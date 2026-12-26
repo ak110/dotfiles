@@ -301,7 +301,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 raise ValueError(Check.MISTAKE.explain(f"{flag}には対象となる割当の--laneか--recordが必要"))
             target = None
             if args.lane is not None:
-                target = _lane_records.find_lane(args.lane, args.repo.resolve() if args.repo else None)
+                target = _lane_records.find_lane(args.lane, args.repo.resolve() if args.repo else None, record_option=True)
             elif args.record is not None:
                 target = _lane_records.registered_path(args.record)
             caller = pathlib.Path.cwd()
