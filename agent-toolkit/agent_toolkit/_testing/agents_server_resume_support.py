@@ -118,8 +118,10 @@ class ControlledClaudeClient:
             while True:
                 message = await self.messages.get()
                 if message is _STREAM_END:
+                    self.messages.task_done()
                     return
                 yield message
+                self.messages.task_done()
 
         return stream()
 

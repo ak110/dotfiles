@@ -62,6 +62,7 @@ TAKE_SECONDS = 60.0
 EFFORT_SECONDS = 30.0
 DIRECT_SECONDS = 10.0
 REQUIRED_DIRECT_SECONDS = 120.0
+STEWARD_CHECK_SECONDS = 2.0
 """常駐は値なしで始めるため、`TAKE_SECONDS`より長くする。 pyfltr: allow-comment(連動先)"""
 _CHILD_NEXT_ACTION = (
     "しばらく待って同じ依頼で1回だけ起動し直す。続けて失敗する時は、作業を自分で行うか、"
@@ -578,7 +579,7 @@ async def _response(message_id: int, timeout: float | None = None) -> dict[str, 
         moment = time.monotonic()
         if timeout is not None and moment - started >= timeout:
             raise TimeoutError
-        if moment - checked >= 2.0:
+        if moment - checked >= STEWARD_CHECK_SECONDS:
             checked = moment
             await asyncio.to_thread(steward.ensure)
         await asyncio.sleep(POLL_SECONDS)

@@ -15,6 +15,7 @@ import pytest
 from agent_toolkit._agents_server import (
     claude,
     claude_plugins,
+    claude_runtime,
     claude_stream,
     launch_prompts,
     launch_requests,
@@ -593,6 +594,8 @@ async def test_unconfirmed_cleanup_blocks_followup_and_reaches_owner_cleanup(
                     disconnect_cancelled.set()
                     raise
 
+    if disconnect_timeout:
+        monkeypatch.setattr(claude_runtime, "_DISCONNECT_TIMEOUT", 0.05)
     client = Client(
         [
             [

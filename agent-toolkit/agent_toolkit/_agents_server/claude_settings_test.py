@@ -168,6 +168,7 @@ async def test_unconfigured_start_and_cold_resume_preserve_parent_auth(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-key")
     monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
     monkeypatch.setattr(
