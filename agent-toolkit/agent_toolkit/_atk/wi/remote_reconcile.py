@@ -40,9 +40,16 @@ def match_hosts(
     `remote_hosts`の値はSSHの別名のことがあり、同じPCのWindowsとWSLは同じ名前を名乗るため、接続先へ照会し、相手が名乗
     った名前とOSの種類で当てる。 pyfltr: allow-comment(外部制約)
     """
+    owners = list(owners)
     states = _place_status.remote_states(list(remote_hosts))
     answered = [state for state in states if state.state != _place_status.UNANSWERED]
     silent = [state for state in states if state.state == _place_status.UNANSWERED]
+    if silent and any(not any(state.at(owner) for state in answered) for owner in owners):
+        # 最初の照会は画面にも使う短い上限で、混んだ場所では間に合わない。別名の接続先は、名前を聞くまで当てられない。
+        # pyfltr: allow-comment(判断の理由)
+        states = _place_status.remote_states([state.host for state in silent], timeout=CONFIRM_SECONDS)
+        answered += [state for state in states if state.state != _place_status.UNANSWERED]
+        silent = [state for state in states if state.state == _place_status.UNANSWERED]
     return {
         owner: [state for state in answered if state.at(owner)] or [state for state in silent if state.at(owner)]
         for owner in owners
@@ -97,19 +104,8 @@ def cmd_reconcile_remote(
                 )
                 continue
             if state.state == _place_status.UNANSWERED:
-                # 最初の照会は画面にも使う短い上限で、混んだ場所では照合に成功しても間に合わない。
-                # pyfltr: allow-comment(判断の理由)
-                [state] = _place_status.remote_states([state.host], timeout=CONFIRM_SECONDS)
-            if state.state == _place_status.UNANSWERED:
                 reason, action = state.problem or ("理由は不明", _CONNECTION_ACTION)
                 failed.append((f"{where}で照合したが、場所の名前の照会は{reason}ため、所有者の場所かは確かめていない", action))
-            elif not state.at(owner):
-                failed.append(
-                    (
-                        f"{where}は別の場所（{state.name}）だった",
-                        "remote_hostsの設定で、所有者の場所につながる接続先を確かめて再実行する",
-                    )
-                )
             else:
                 done.append(f"{owner}（{state.host}）")
     if done:

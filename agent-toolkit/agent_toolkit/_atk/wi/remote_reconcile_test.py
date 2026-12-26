@@ -219,18 +219,32 @@ def test_a_silent_entry_is_tried_but_not_reported_as_the_owners_place(
     assert all(text in captured.err for text in _SLOW)
 
 
-@pytest.mark.parametrize(("later", "code"), [("eco@circe", 0), ("eco@helios", 1)], ids=["owner", "another-place"])
-def test_a_place_silent_only_at_first_is_asked_again_after_it_reconciled(
-    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], later: str, code: int
+@pytest.mark.parametrize(
+    ("later", "used"),
+    [
+        ({"eco@circe": "eco@circe"}, "eco@circe"),
+        ({"eco@circe": "eco@helios"}, None),
+        ({"stheno": "eco@circe", "eco@circe": "eco@helios"}, "stheno"),
+    ],
+    ids=["owner", "another-place", "alias"],
+)
+def test_a_place_silent_only_at_first_is_asked_again_with_a_longer_limit(
+    notes: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    later: dict[str, _Given],
+    used: str | None,
 ) -> None:
     path = _write(notes, "circe")
     before = path.read_text(encoding="utf-8")
-    asked = _answer(monkeypatch, {"stheno": None, "eco@circe": None}, later={"eco@circe": later})
-    assert _run(notes, _Runner()) == code
-    assert asked == [("stheno", "eco@circe"), ("eco@circe",)]
+    asked = _answer(monkeypatch, {"stheno": None, "eco@circe": None}, later=later)
+    runner = _Runner()
+    assert _run(notes, runner) == (1 if used is None else 0)
+    assert asked == [("stheno", "eco@circe")] * 2
+    assert [host for host, _, _ in runner.calls] == ([] if used is None else [used])
     captured = capsys.readouterr()
-    assert ("circe（eco@circe）" in captured.out) is (code == 0)
-    assert ("eco@helios" in captured.err) is (code == 1)
+    assert (f"circe（{used}）" in captured.out) is (used is not None)
+    assert ("戻していない" in captured.err) is (used is None)
     assert path.read_text(encoding="utf-8") == before
 
 
