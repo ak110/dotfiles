@@ -428,6 +428,7 @@ def test_only_an_orchestrator_sends_a_note_to_another_place_as_its_own(hosts, mo
     monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: "worker-a")
     code, out = circe.tell(*note)
     assert code == tell_cli.USAGE_ERROR and "委譲元へ伝え" in out
+    assert "ユーザーに" not in out and "課金" not in out
 
     monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: supervisor.state.orchestrator)
     refused = (("止める", *note), (*note, "--keep"), note[2:], ("--to", "eco@circe", *note[2:]))

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import config
+from agent_toolkit._atk import config, config_settings
 from agent_toolkit._atk.loop import surplus
 from agent_toolkit._common import antigravity_cli, usage_observation, usage_settings
 
@@ -52,6 +52,8 @@ def test_an_exhausted_agy_group_does_not_hide_the_other_group() -> None:
     assert not _found()
     _observe("agy", "gemini-weekly", 10, group="gemini-neon,gemini-helium")
     assert _found() == {"agy": 20}
+    config_settings.save_config({"gemini_credits_api_key": "fixture-key"})
+    assert _found() == {"agy": 20}, "クレジットの鍵がある場所でも、枠の余りを知らせる"
 
 
 def test_status_shows_the_running_improvement_work_or_why_it_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:

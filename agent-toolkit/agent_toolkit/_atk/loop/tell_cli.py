@@ -164,8 +164,8 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     if delegated and state_file.current(runner.root(), orchestrator_identity.own_session()) is None:
         outcome.report_failure(
             "オーケストレーターへ伝えられるのは、ユーザーが起動したセッションと、別の場所のオーケストレーターだけ",
-            next_action="`atk agents notify`か完了の返却で委譲元へ伝え、委譲元からオーケストレーターへ届ける",
-            check=Check.AUTHORITY,
+            next_action="`atk agents notify`か完了の返却で委譲元へ伝える（監査役は、返却の「別の場所への依頼」に書く）",
+            check=Check.OWNER,
         )
         return USAGE_ERROR
     peer_note = delegated and args.release is None
@@ -173,7 +173,7 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
         outcome.report_failure(
             "オーケストレーターが送れるのは、別の場所のオーケストレーターへの注記だけ",
             next_action="--to <ユーザー>@<ホスト>（atk wi process-loop statusが示す別の場所）と--noteだけを渡す",
-            check=Check.AUTHORITY,
+            check=Check.MISTAKE,
         )
         return USAGE_ERROR
     if args.wait is not None and args.status is None:
