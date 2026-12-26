@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import threading
@@ -74,6 +75,18 @@ def test_every_target_exists_and_every_check_is_listed() -> None:
         test.partition("::")[0] for check in checks.CHECKS for run in (check.audit or check.candidate) for test in run.tests
     }
     assert listed >= {case.path for case in run_interleaving_mutants.collect()}
+
+
+@pytest.mark.parametrize("check", checks.CHECKS, ids=_NAMES)
+def test_skill_description_lists_production_targets(check: checks.Check) -> None:
+    skill = checks.ROOT / ".claude" / "skills" / f"{check.name}-interleavings" / "SKILL.md"
+    metadata = yaml.safe_load(skill.read_text(encoding="utf-8").split("---", 2)[1])
+    listed = set(re.findall(r"`([^`]+\.py)`", metadata["description"]))
+    assert listed == {
+        target.removeprefix("agent-toolkit/agent_toolkit/")
+        for target in check.targets
+        if not target.endswith("_test.py") and "_testing" not in pathlib.PurePosixPath(target).parts
+    }
 
 
 def test_range_variables_are_read_by_the_tests() -> None:
