@@ -184,14 +184,15 @@ def _claude_block(candidate: ModelCandidate, model_type: str, *, new_work: bool,
 
 
 def check_antigravity_quota(model: str | None, recorded: str | None = None) -> bool:
-    if _config_resolution.agy_payment(model) != "subscription":
+    payments = _config_resolution.agy_payments(model)
+    if "subscription" not in payments:
         return False
     now = datetime.datetime.now(datetime.UTC)
     resets_at = antigravity_usage.antigravity_exhausted_until(model, now=now.timestamp())
-    credits = _config_resolution.agy_credits_ready(model)
+    others = len(payments) > 1
     if resets_at is None:
-        return credits and recorded is not None and candidate_exclusions.quota_exclusion("agy", recorded)
-    if credits:
+        return others and recorded is not None and candidate_exclusions.quota_exclusion("agy", recorded)
+    if others:
         return True
     until = datetime.datetime.fromtimestamp(resets_at, datetime.UTC)
     raise backends.StartCandidateUnavailable(antigravity_cli.describe_quota("観測残量0%", until), retain_until=until)
@@ -304,7 +305,11 @@ type Passes = list[tuple[_config_resolution.PaygMode | Literal["recorded"], list
 
 def payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> list[ModelCandidate]:
     engines = {engine for engine in {candidate[0] for candidate in candidates} if payg_launch.available(engine, model_type)}
-    return [candidate for candidate in candidates if candidate[0] in engines]
+    return [
+        candidate
+        for candidate in candidates
+        if candidate[0] in engines or candidate[0] == "agy" and _config_resolution.agy_payg_ready(candidate[1])
+    ]
 
 
 def trial_passes(
@@ -424,8 +429,7 @@ def evaluate(
             if (stopped := _connection_refusal(candidate, model_type, payment, held)) is not None:
                 refused.setdefault(candidate, stopped)
                 continue
-            choice = None if connection_limit.current() is not None else (model_type, candidate)
-            with _config_resolution.payg_mode_scope(mode, choice):
+            with _config_resolution.payg_mode_scope(mode):
                 result = judge(candidate, model_type, launch_kind=launch_kind, new_work=new_work)
             result = dataclasses.replace(result, payment=payment)
             if result.blocked is None:

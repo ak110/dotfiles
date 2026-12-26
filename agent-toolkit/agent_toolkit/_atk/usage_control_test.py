@@ -388,8 +388,6 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     completed = [("agy", "gemini-4-neon", "medium"), ("agy", "claude-opus-5-5", "medium")]
     decided = [("codex", "gpt-6.3-astra", "high"), *completed]
     assert config.parse_unresolved_model_candidates("execute") == decided
-    with config_resolution.payg_mode_scope("all", ("execute", ("codex", "gpt-6.3-astra", "high"))):
-        assert config_resolution.connection_order("codex", "delegate") == ("subscription", "credits")
     assert config_resolution.connection_order("codex", "delegate") == ("credits", "subscription")
     assert config.parse_unresolved_model_candidates("review") == config.parse_stage_model_candidates(
         config_settings.MODEL_DEFAULTS["review_model"]
@@ -567,22 +565,6 @@ def test_unknown_account_keeps_a_revoked_subscription_closed(tmp_path: Path):
     assert "subscription" not in config_resolution.allocation_kinds("codex")
     assert codex_connection.managed()
     assert codex_connection.provider_entries("delegate") == ()
-
-
-@pytest.mark.parametrize(
-    ("decided", "order", "expected"),
-    [
-        ((), ("credits", "subscription", "payg"), ("credits", "subscription", "payg")),
-        (("subscription",), ("credits", "subscription", "payg"), ("subscription", "credits", "payg")),
-        (("payg", "subscription"), ("payg", "credits", "subscription"), ("payg", "subscription", "credits")),
-        (("credits",), ("subscription",), ("subscription",)),
-    ],
-)
-def test_decided_payments_reorder_only_subscription_and_credits(monkeypatch, decided, order, expected):
-    from agent_toolkit._atk import config_resolution
-
-    monkeypatch.setattr(config_resolution, "_decided_payments", lambda _engine: decided)
-    assert config_resolution._apply_decided_payments("codex", order) == expected
 
 
 def test_explicit_payg_choice_is_scoped_to_current_account_and_stage(tmp_path, monkeypatch):

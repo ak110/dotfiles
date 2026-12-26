@@ -189,6 +189,7 @@ class AntigravityManager(CliTurnManager):
         if session.terminal:
             return
         session.interrupt_requested = True
+        self._cancelled_turns[session.session_id] = session.turn_seq
         session.touch()
         try:
             if (acp := self._acp.get(session.session_id)) is None:
@@ -213,10 +214,10 @@ class AntigravityManager(CliTurnManager):
         if payload.get("method") == "session/update":
             await self._update(session, payload.get("params"))
         elif isinstance(body := payload.get("result"), dict):
-            if (
-                session.gemini_connection
-                and not session.current_turn_output_observed
+            if session.gemini_connection and (
+                not session.current_turn_output_observed
                 and gemini.payment_required_notice(session.agent_message)
+                or gemini.interrupted_by_rejection(session.agent_message)
             ):
                 raise DelegateBackendError("Gemini API: HTTP 402")
             usage = body.get("usage")

@@ -218,8 +218,10 @@ async def test_allocated_agy(tmp_path: Path, monkeypatch, kind):
         _usage(tmp_path, "prior")
         assert "payg" in _refs()
     _select(tmp_path, kind)
-    with config_resolution.payg_mode_scope("exclude", ("execute", ("agy", _MODEL, "medium"))):
-        assert config_resolution.agy_payment() == kind
+    if kind != "credits":
+        assert _main(tmp_path, "config", "set", _KEY, "--clear") == 0
+    with config_resolution.payg_mode_scope("only" if kind == "payg" else "exclude"):
+        assert config_resolution.agy_payments(_MODEL)[0] == kind
         if kind != "subscription":
             monkeypatch.setattr(
                 launch_admission.antigravity_usage, "antigravity_exhausted_until", lambda *a, **kw: time.time() + 99
@@ -253,7 +255,7 @@ async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch
     for trial in range(2):
         assert "credits" in _refs()
         _select(tmp_path, "credits")
-        with config_resolution.payg_mode_scope("exclude", ("execute", ("agy", _MODEL, "medium"))):
+        with config_resolution.payg_mode_scope("exclude"):
             async with antigravity.AntigravityManager() as backend:
                 session = await backend.start("執筆", str(tmp_path), _MODEL)
                 while not session.terminal:
@@ -316,18 +318,15 @@ async def test_parallel_agy(tmp_path: Path, monkeypatch, kind, count):
         monkeypatch.setitem(model_pricing.MODEL_PRICES, _MODEL, model_pricing.ModelPrice((1, 1, 1, 1), "test"))
         _usage(tmp_path, "prior")
     _select(tmp_path, kind)
-    with config_resolution.payg_mode_scope("exclude", ("execute", ("agy", _MODEL, "medium"))):
+    with config_resolution.payg_mode_scope("only" if kind == "payg" else "exclude"):
         async with antigravity.AntigravityManager() as backend:
             try:
                 results = await asyncio.gather(
                     *(backend.start("執筆", str(tmp_path), _MODEL) for _ in range(2)), return_exceptions=True
                 )
-                assert sum(isinstance(r, gemini.StartCandidateUnavailable) for r in results) == 2 - count, [
-                    str(r) for r in results if isinstance(r, BaseException)
-                ]
-                assert len(ledger.read_text().splitlines()) == count
                 active = [r for r in results if not isinstance(r, BaseException)]
-                assert len(active) == count and not any(r.terminal for r in active)
+                assert len(active) == 2 and not any(r.terminal for r in active), results
+                assert sum(json.loads(line)["api"] for line in ledger.read_text().splitlines()) == count
             finally:
                 gate.unlink()
             while not all(r.terminal for r in active):
@@ -340,7 +339,7 @@ async def test_error_402_in_model_output_is_not_a_rejection(tmp_path: Path, monk
     _install(tmp_path, monkeypatch, "credits", mention=True)
     assert _main(tmp_path, "config", "set", _KEY, "dummy-credits") == 0
     _select(tmp_path, "credits")
-    with config_resolution.payg_mode_scope("exclude", ("execute", ("agy", _MODEL, "medium"))):
+    with config_resolution.payg_mode_scope("exclude"):
         async with antigravity.AntigravityManager() as backend:
             session = await backend.start("執筆", str(tmp_path), _MODEL)
             while not session.terminal:

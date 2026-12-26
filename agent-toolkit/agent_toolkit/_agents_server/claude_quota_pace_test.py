@@ -271,7 +271,6 @@ def test_supervisor_launches_pass_the_finishing_reason(tmp_path, kind) -> None:
 @pytest.mark.parametrize("exhausted", [False, True], ids=["agy-100", "agy-0"])
 def test_agy_counts_as_another_candidate_only_with_quota_left(monkeypatch, exhausted) -> None:
     monkeypatch.setattr(configured_model.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(config_resolution, "agy_payment", lambda _model=None: "subscription")
     monkeypatch.setattr(config_resolution, "agy_credits_ready", lambda _model: False)
     monkeypatch.setattr(antigravity_usage, "antigravity_exhausted_until", lambda *_a, **_kw: _RESET if exhausted else None)
     assert configured_model._engine_pass1_available("agy", "execute", model="gemini-3-pro") is not exhausted  # noqa: SLF001
