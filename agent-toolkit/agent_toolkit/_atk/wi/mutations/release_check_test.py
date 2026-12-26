@@ -239,3 +239,19 @@ def test_quoted_attachments_are_copied_to_the_check(
     assert _split(tmp_path, name="shown.md", procedure="- 手順: attachment:steps.txt\n- 不合格: 残る") == 0
     saved = {item.name: item.read_bytes() for item in attachments.paths(notes, _NEW)}
     assert saved == {"screen.png": b"screen.png", "steps.txt": "手順".encode()}
+
+
+def test_refused_attachment_leaves_the_waiting_entry_unchanged(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting = {"depends_on": ["entry.md"], "cooldown_until": "2000-01-01T00:00:00+00:00", "cooldown_recheck": "1"}
+    follower = _entry(notes, "follower.md", "# 続き\n", **waiting)
+    before = follower.read_bytes()
+    (tmp_path / "steps.txt").write_text("手順", encoding="utf-8")
+    procedure = "- 手順: attachment:steps.txt\n- 不合格: 残る"
+    with monkeypatch.context() as patch:
+        patch.setattr(attachments, "_stored", lambda folder: 10**12 if folder.is_relative_to(notes) else 0)
+        assert _split(tmp_path, procedure=procedure) == 1
+    assert follower.read_bytes() == before and not list(notes.rglob(_NEW))
+    assert _split(tmp_path, procedure=procedure) == 0
+    assert _NEW in follower.read_text(encoding="utf-8")

@@ -1,6 +1,7 @@
 import json
 import pathlib
 import re
+import shutil
 
 import pytest
 
@@ -8,6 +9,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import attachment_references, attachments, entries, uwi_thread
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._testing.atk_support import _write_awi_file
 from agent_toolkit._testing.serve_support import _disable_wi_git
 from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit._testing.wi_entry_files import entry_path
@@ -219,6 +221,28 @@ def test_batch_saves_the_referenced_file_or_refuses(
     draft.write_text(referring, encoding="utf-8")
     assert _atk(notes, "add", "--batch", f"--body-file={draft}") == 0
     assert _saved(notes) == {_AWI: {"screen.png": b"image"}}
+
+
+def test_batch_moves_shown_items_before_their_attachments(
+    notes: pathlib.Path, drafts: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = "20261125-101303-003.md"
+    for name in (_AWI, other):
+        _write_awi_file(notes, name, body="# 表題\n\nattachment:screen.png\n")
+        folder = notes / "attachments" / pathlib.Path(name).stem
+        folder.mkdir(parents=True)
+        (folder / "screen.png").write_bytes(name.encode())
+    assert _atk(notes, "show", _AWI, other) == 0
+    exported = drafts / "exported.md"
+    exported.write_text(capsys.readouterr().out, encoding="utf-8")
+    for path in [*notes.rglob("*.md")]:
+        path.unlink()
+    shutil.rmtree(notes / "attachments")
+
+    assert _atk(notes, "add", "--batch", f"--body-file={exported}") == 0
+    shown = capsys.readouterr().err
+    assert {path.name for path in notes.rglob("*.md")} == {_AWI, other}
+    assert f"atk wi attach {_AWI}" in shown and f"atk wi attach {other}" in shown
 
 
 @pytest.mark.parametrize(

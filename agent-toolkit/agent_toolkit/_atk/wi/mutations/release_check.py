@@ -144,7 +144,6 @@ def split(
         created_name = f"{timestamp}-{filenames.next_seq(private_notes, timestamp):03d}.md"
         created_body = _body(path.name, body, procedure)
         attached = attachment_references.changes(created_body, directory, inherited=attachments.paths(private_notes, path.name))
-        changed = _repoint(private_notes, path.name, created_name)
         created: dict[str, object] = {
             "target_repo": data.get("target_repo"),
             **{key: data[key] for key in _INHERITED_KEYS if key in data},
@@ -160,6 +159,7 @@ def split(
         target.parent.mkdir(parents=True, exist_ok=True)
         content = frontmatter.serialize_frontmatter(created, "\n" + created_body + "\n")
         with attached.applied(private_notes, created_name) if attached is not None else contextlib.nullcontext():
+            changed = _repoint(private_notes, path.name, created_name)
             frontmatter.write_entry_text(target, content)
         frontmatter.write_entry_text(path, frontmatter.serialize_frontmatter({**data, WI_OBSERVED_BY_KEY: created_name}, body))
         relatives = [item.relative_to(private_notes).as_posix() for item in (path, target, *changed)]

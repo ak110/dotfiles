@@ -56,6 +56,7 @@ class BatchEntry:
     frontmatter: dict[str, typing.Any]
     body: str
     directory: pathlib.Path | None = None
+    attachment_count: int = 0
 
 
 def _is_structural_line(line: str) -> bool:
@@ -156,10 +157,11 @@ def parse_show_batch(text: str, directory: pathlib.Path | None = None) -> list[B
         entry_lines[0] = entry_lines[0].removeprefix("\ufeff")
         while entry_lines and _is_structural_line(entry_lines[-1]):
             entry_lines.pop()
+        count = int(heading.group("attachments") or 0)
         if heading.group("attachments") is not None:
-            entry_lines = _without_attachment_list(heading.group("name"), entry_lines, int(heading.group("attachments")))
+            entry_lines = _without_attachment_list(heading.group("name"), entry_lines, count)
         entry = _validate_entry(heading.group("name"), "\n".join(entry_lines) + "\n")
-        entries.append(dataclasses.replace(entry, directory=directory))
+        entries.append(dataclasses.replace(entry, directory=directory, attachment_count=count))
     return entries
 
 
@@ -480,10 +482,13 @@ def add_batch_entries(
 
 
 def _referenced_attachments(entries: list[BatchEntry]) -> attachments.Changes | None:
-    """画面からの取り込みは添付を渡せないため、directoryのない項目は確かめない。 pyfltr: allow-comment(判断の理由)"""
+    """画面からの取り込みは添付を渡せないため、directoryのない項目は確かめない。
+    `atk wi show`の出力で添付の件数を持つ項目は、本文を先に移して添付を後から付けるため、確かめない。
+    pyfltr: allow-comment(判断の理由)
+    """
     found = []
     for entry in entries:
-        if entry.directory is None:
+        if entry.directory is None or entry.attachment_count:
             continue
         try:
             changes = attachment_references.changes(attachment_references.entry_text(entry.body), entry.directory)
@@ -673,6 +678,12 @@ def cmd_add_batch(
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION)
     saved_names = dict(mapping)
     for entry in entries:
+        if entry.attachment_count and entry.original_name in saved_names:
+            saved = saved_names[entry.original_name]
+            _outcome.report_warning(
+                f"{saved}は本文だけを取り込んだ。元のWIには添付が{entry.attachment_count}件ある",
+                next_action=f"添付を移す元から受け取り、`atk wi attach {saved} <ファイル>...`で付ける",
+            )
         if (
             entry.original_name in saved_names
             and entry.frontmatter["type"] == WI_TYPE_AWI
