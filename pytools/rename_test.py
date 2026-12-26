@@ -240,6 +240,18 @@ class TestExitCode:
         assert {path.name for path in tmp_path.iterdir()} == {"abc", "_b.txt"}
         assert "置換後の名前が空になる" in caplog.text
 
+    def test_fullpath_keeps_item_whose_last_part_becomes_empty(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        source = tmp_path / "dir" / "abc"
+        source.parent.mkdir()
+        source.touch()
+
+        assert self._run_main(monkeypatch, "--fullpath", "abc$", "", str(source)) == 1
+
+        assert source.is_file()
+        assert "置換後の名前が空になる" in caplog.text and "同名の項目" not in caplog.text
+
     def test_pattern_file_form_exit_code_one_on_failure(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         target = tmp_path / "target"
         target.mkdir()

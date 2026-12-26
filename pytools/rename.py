@@ -3,6 +3,7 @@
 import argparse
 import dataclasses
 import logging
+import os
 import pathlib
 import re
 import sys
@@ -117,7 +118,7 @@ def main() -> None:
                 change = f"{src_path.stem} -> {dst_stem}"
             if src_path == dst_path:
                 continue
-            if not new_name:
+            if not new_name or new_name.endswith(("/", os.sep)):
                 failures.add(src_path, _EMPTY_NAME)
                 continue
             print(change)
