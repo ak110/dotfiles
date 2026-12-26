@@ -102,6 +102,8 @@ class BashInvocation:
 
     loop_condition: bool = False
 
+    loops: tuple[object, ...] = ()
+
     pipelines: tuple[tuple[object, int], ...] = ()
 
     bindings: tuple[Binding, ...] = ()
@@ -568,6 +570,7 @@ def _bash_function_body(tokens: Sequence[BashToken], start: int) -> int | None:
 def _bash_compound(tokens: Sequence[BashToken], start: int) -> tuple[list[BashInvocation], int]:
     kind = tokens[start].value
     index = start + 1
+    loop = object()
     result: list[BashInvocation] = []
     bindings: tuple[Binding, ...] = ()
     if kind in {"for", "select", "case"}:
@@ -619,10 +622,9 @@ def _bash_compound(tokens: Sequence[BashToken], start: int) -> tuple[list[BashIn
             return result, index
     if kind in {"while", "until"}:
         condition, index = _bash_command_list(tokens, index, "do")
-        result.extend(dataclasses.replace(item, loop_condition=True) for item in condition)
+        result.extend(dataclasses.replace(item, loop_condition=True, loops=(loop, *item.loops)) for item in condition)
     body, index = _bash_command_list(tokens, index, "done")
-    if bindings:
-        body = [dataclasses.replace(item, bindings=(*bindings, *item.bindings)) for item in body]
+    body = [dataclasses.replace(item, bindings=(*bindings, *item.bindings), loops=(loop, *item.loops)) for item in body]
     return [*result, *_conditional(body, frozenset({object()}))], index
 
 
