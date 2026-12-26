@@ -113,7 +113,8 @@ def test_cli_returns_error_status_for_rejected_tool_result(
     with pytest.raises(SystemExit, match="1"):
         atk.main(["agents", "kill", "--arguments-file", str(arguments)])
 
-    assert "拒否\n次の操作: 確かめる" in capsys.readouterr().out
+    printed = capsys.readouterr()
+    assert "拒否\n次の操作: 確かめる" in printed.err and not printed.out
     assert sent[0][2] == 1260, "操作の待ち時間より先に応答を諦めない"
 
 
@@ -127,7 +128,7 @@ def test_unsent_operation_is_reported_as_not_executed(
     _serve(monkeypatch, refuse)
     assert _run(command, {"session_id": _SESSION, **extra}) == 1
     expected = delivery_class.RESENDABLE if command == "send-message" else None
-    assert delivery_class.parse(capsys.readouterr().out) == expected
+    assert delivery_class.parse(capsys.readouterr().err) == expected
 
 
 def test_cli_does_not_resend_when_response_is_lost(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -139,7 +140,7 @@ def test_cli_does_not_resend_when_response_is_lost(monkeypatch: pytest.MonkeyPat
     assert _run("send-message", {"session_id": _SESSION, "prompt": "m"}) == 1
 
     assert len(sent) == 1
-    output = capsys.readouterr().out
+    output = capsys.readouterr().err
     assert "成否を確定できません" in output and "同じ配送ID" in output
 
 
@@ -161,7 +162,7 @@ def test_an_agent_without_its_old_service_is_refused_with_the_next_step(
         )
     extra = {"prompt": "m"} if command == "send-message" else {}
     assert _run(command, {"session_id": _SESSION, **extra}) == 1
-    output = capsys.readouterr().out
+    output = capsys.readouterr().err
     assert "次の操作: " in output
     assert ("管理サービスが動いていない" in output) is registered
     if command == "send-message":
@@ -239,7 +240,7 @@ def test_a_service_that_cannot_be_reached_is_reported_as_not_sent(
 ) -> None:
     monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [{**_TARGET, "endpoint": "missing"}])
     assert _run("send-message", {"session_id": _SESSION, "prompt": "m"}) == 1
-    output = capsys.readouterr().out
+    output = capsys.readouterr().err
     assert "未配送" in output and "確定できません" not in output
 
 

@@ -66,7 +66,7 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     finally:
         call.finish(outcome)
         logging_config.close_logging()
-    print(result.text)
+    print(result.text, file=sys.stderr if result.is_error else sys.stdout)
     if tool == "send_message" and not result.is_error and conversation:
         send_delivery_ids.release(conversation, "cli", arguments)
     return 1 if result.is_error else 0
