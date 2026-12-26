@@ -35,6 +35,8 @@ _CLAUDE_PRIVATE_TRANSPORT_ENV = (
 )
 _CLAUDE_MAX_SHARED_AGE_SECONDS = 30
 _CLAUDE_USAGE_TIMEOUT_SECONDS = 30
+# 子を回収できない失敗は、時間切れで止めた後に起きる。 pyfltr: allow-comment(判断の理由)
+TIMEOUT_ERRORS = (TimeoutError, subprocess.TimeoutExpired, process_tree.ReclaimError)
 
 
 def _claude_identity(
@@ -180,10 +182,10 @@ def _share_claude_usage(
         _raise_shared_failure(key, requested_at, now)
         try:
             windows = request()
-        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        except (OSError, ValueError, subprocess.TimeoutExpired, process_tree.ReclaimError) as error:
             failure = {
                 "at": time.time(),
-                "timed_out": isinstance(error, (TimeoutError, subprocess.TimeoutExpired)),
+                "timed_out": isinstance(error, TIMEOUT_ERRORS),
                 "error": type(error).__name__,
             }
             usage_settings.record_metadata(key, {"failure": failure})
@@ -232,10 +234,11 @@ def _request_claude_usage(
         "request_id": "usage",
         "request": {"subtype": "get_usage", "skip_behaviors": True},
     }
-    events = _run_claude(settings, environment, ["--input-format", "stream-json"], json.dumps(request) + "\n")
+    deadline = time.monotonic() + _CLAUDE_USAGE_TIMEOUT_SECONDS
+    events = _run_claude(settings, environment, deadline, ["--input-format", "stream-json"], json.dumps(request) + "\n")
     responses = [event["response"] for event in events if isinstance(event.get("response"), dict)]
     if any(response.get("error_code") == "unsupported_request" for response in responses):
-        reports = _slash_usage_reports(settings, environment)
+        reports = _slash_usage_reports(settings, environment, deadline)
     else:
         reports = [_response_report(response.get("response")) for response in responses]
     windows = None
@@ -272,9 +275,9 @@ def _report_row(row: object) -> object:
     }
 
 
-def _slash_usage_reports(settings: str, environment: Mapping[str, str]) -> list[dict[str, Any] | None]:
+def _slash_usage_reports(settings: str, environment: Mapping[str, str], deadline: float) -> list[dict[str, Any] | None]:
     reports: list[dict[str, Any] | None] = []
-    for event in _run_claude(settings, environment, ["--", "/usage"], None):
+    for event in _run_claude(settings, environment, deadline, ["--", "/usage"], None):
         report = event.get("usage_report")
         if report is None and isinstance(event.get("message"), dict):
             report = event["message"].get("usage_report")
@@ -283,7 +286,7 @@ def _slash_usage_reports(settings: str, environment: Mapping[str, str]) -> list[
 
 
 def _run_claude(
-    settings: str, environment: Mapping[str, str], arguments: list[str], content: str | None
+    settings: str, environment: Mapping[str, str], deadline: float, arguments: list[str], content: str | None
 ) -> list[dict[str, Any]]:
     result = process_tree.run_with_timeout(
         [
@@ -307,7 +310,7 @@ def _run_claude(
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=_CLAUDE_USAGE_TIMEOUT_SECONDS,
+        timeout=max(0.0, deadline - time.monotonic()),
         check=False,
     )
     if result.returncode != 0:

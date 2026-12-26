@@ -54,7 +54,12 @@ async def test_display_refresh_at_five_minutes(usage_client, monkeypatch: pytest
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("failure", "expected"),
-    [(None, 1), (subprocess.TimeoutExpired("claude", 30), 1), (ValueError("一時的な失敗"), 2)],
+    [
+        (None, 1),
+        (subprocess.TimeoutExpired("claude", 30), 1),
+        (process_tree.ReclaimError([], [], context="試験"), 1),
+        (ValueError("一時的な失敗"), 2),
+    ],
 )
 async def test_display_cycle_starts_the_claude_fetch_a_bounded_number_of_times(
     usage_client, monkeypatch: pytest.MonkeyPatch, failure: Exception | None, expected: int

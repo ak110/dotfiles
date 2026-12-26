@@ -22,7 +22,7 @@ from agent_toolkit._atk import (
     usage_refresh,
     weekly_schedule,
 )
-from agent_toolkit._common import file_lock, state_paths, usage_observation, usage_settings, windows_job
+from agent_toolkit._common import file_lock, process_tree, state_paths, usage_observation, usage_settings, windows_job
 from agent_toolkit._common.claude_connection import Connection
 from agent_toolkit._testing import claude_usage, isolation
 
@@ -328,7 +328,11 @@ def test_failed_claude_usage_is_not_sent_twice(tmp_path: pathlib.Path, monkeypat
 @pytest.mark.parametrize("force", [False, True])
 @pytest.mark.parametrize(
     ("failure", "timed_out"),
-    [(subprocess.TimeoutExpired("claude", 30), True), (ValueError("synthetic failure"), False)],
+    [
+        (subprocess.TimeoutExpired("claude", 30), True),
+        (process_tree.ReclaimError([], [], context="試験"), True),
+        (ValueError("synthetic failure"), False),
+    ],
 )
 def test_claude_refreshes_waiting_for_a_failed_one_do_not_start_another(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, force: bool, failure: Exception, timed_out: bool
@@ -359,8 +363,8 @@ def test_claude_refreshes_waiting_for_a_failed_one_do_not_start_another(
     with ThreadPoolExecutor(max_workers=3) as pool:
         errors = [future.exception() for future in [pool.submit(refresh) for _ in range(3)]]
     assert starts == [100]
-    assert all(isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) is timed_out for error in errors)
-    assert all(isinstance(error, (OSError, ValueError, subprocess.TimeoutExpired)) for error in errors)
+    assert all(isinstance(error, claude_usage_refresh.TIMEOUT_ERRORS) is timed_out for error in errors)
+    assert all(isinstance(error, (*claude_usage_refresh.TIMEOUT_ERRORS, ValueError)) for error in errors)
     clock[0] = 131
     assert refresh()
     assert starts == [100, 131]
@@ -390,11 +394,15 @@ def test_claude_refresh_does_not_start_beside_one_that_keeps_the_lock(
 def _refresh_with_outputs(monkeypatch: pytest.MonkeyPatch, *outputs: str) -> tuple[list[list[str]], list[typing.Any]]:
     remaining = iter(outputs)
     starts: list[list[str]] = []
+    clock = [0.0]
+    monkeypatch.setattr(claude_usage_refresh.time, "monotonic", lambda: clock[0])
 
-    def run(argv, **_kwargs):
+    def run(argv, timeout, **_kwargs):
         if "auth" in argv:
             return SimpleNamespace(returncode=0, stdout='{"email":"same@example.test","subscriptionType":"pro"}')
         starts.append(argv)
+        clock[0] += 10
+        assert clock[0] - 10 + timeout == 30
         return SimpleNamespace(returncode=0, stdout=next(remaining))
 
     monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)

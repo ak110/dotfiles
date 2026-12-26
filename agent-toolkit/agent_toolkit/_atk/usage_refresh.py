@@ -19,6 +19,7 @@ from agent_toolkit._common import (
     claude_usage_limit,
     codex_models,
     codex_weekly,
+    process_tree,
     usage_observation,
     usage_settings,
 )
@@ -378,9 +379,9 @@ def refresh(
     try:
         selected = claude_connection.observation_connection()
         claude_usage_refresh.refresh_claude(selected, environment, force=force)
-    except (OSError, ValueError, StopIteration, subprocess.TimeoutExpired) as error:
+    except (OSError, ValueError, StopIteration, subprocess.TimeoutExpired, process_tree.ReclaimError) as error:
         errors.append(f"Claude: {type(error).__name__}: {error}")
-        timed_out = timed_out or isinstance(error, (TimeoutError, subprocess.TimeoutExpired))
+        timed_out = timed_out or isinstance(error, claude_usage_refresh.TIMEOUT_ERRORS)
     if not quiet:
         for error in errors:
             print(f"利用枠の取得失敗（過去の観測は保持）: {error}")
