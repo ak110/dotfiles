@@ -44,9 +44,31 @@ def test_failed_command_summary_precedes_errors_and_warnings_are_dropped() -> No
     lines = ci_annotations.from_pyfltr_jsonl(text)
 
     assert lines == [
-        "::error title=pyfltr ruff-check::ruff-checkが失敗した（終了コード1、診断2件）。",
+        "::error title=pyfltr ruff-check::ruff-checkが失敗した（終了コード1、診断1件）。",
         "::error file=b.py,line=5,col=1,title=ruff-check%3A F401::未使用のインポート",
-        "::error file=b.py,line=2,col=3,title=ruff-check%3A W1::警告相当",
+    ]
+
+
+def test_command_failed_only_by_warnings_keeps_their_locations() -> None:
+    warning = {"line": 2, "severity": "warning", "msg": "警告"}
+    text = _jsonl(
+        _command("warns", "failed"),
+        {"kind": "diagnostic", "command": "warns", "file": "a.py", "messages": [warning]},
+        _command("mixed", "failed"),
+        {
+            "kind": "diagnostic",
+            "command": "mixed",
+            "file": "b.py",
+            "messages": [{"line": 5, "severity": "error", "msg": "誤り"}],
+        },
+        {"kind": "diagnostic", "command": "mixed", "file": "c.py", "messages": [warning]},
+    )
+
+    assert ci_annotations.from_pyfltr_jsonl(text) == [
+        "::error title=pyfltr warns::warnsが失敗した（終了コード1、診断1件）。",
+        "::error title=pyfltr mixed::mixedが失敗した（終了コード1、診断1件）。",
+        "::error file=b.py,line=5,title=mixed::誤り",
+        "::error file=a.py,line=2,title=warns::警告",
     ]
 
 
