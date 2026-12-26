@@ -304,6 +304,8 @@ def register_usage_routes(app: quart.Quart) -> None:
             failures = usage_refresh.split_failures(display.get("refresh_failures", []))[0]
             display["refresh_failures"] = [*failures, "agy: 取得失敗"] if store.get("antigravity").error else failures
         hosts = await read_thread.run(_payg_remote_hosts)
+        if hosts is not None:
+            await store.follow_hosts("usage", hosts)
         display["payg_remote_hosts"] = hosts
         display["remote_usage"] = {host: cached_remote(host) for host in hosts or ()}
         display["antigravity"] = cached_antigravity()
