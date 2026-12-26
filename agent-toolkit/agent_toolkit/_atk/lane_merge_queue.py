@@ -238,7 +238,7 @@ def _contains(tree: pathlib.Path, branch: str, head: str, base: str, tips: dict[
     if git_command.run(["cat-file", "-e", f"{head}^{{commit}}"], tree, capture_output=True, check=False).returncode:
         if tips.get(branch) != head:
             return False
-        lane_records.git(tree, "fetch", "--no-tags", "origin", f"refs/heads/{branch}")
+        lane_records.git(tree, "fetch", "--no-tags", "--no-write-fetch-head", "origin", f"refs/heads/{branch}")
     return lane_records.is_ancestor(tree, head, base)
 
 
