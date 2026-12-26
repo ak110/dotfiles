@@ -353,7 +353,9 @@ async def read_codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) ->
     return raw
 
 
-def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None, force: bool = False) -> list[str]:
+def refresh(
+    *, quiet: bool = False, environment: Mapping[str, str] | None = None, force: bool = False, antigravity: bool = True
+) -> list[str]:
     if refresh_disabled():
         return []
     errors = []
@@ -361,10 +363,11 @@ def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None
         asyncio.run(codex_models.with_app_server(read_codex_usage))
     except (OSError, RuntimeError, ValueError) as error:
         errors.append(f"Codex: {type(error).__name__}: {error}")
-    try:
-        antigravity_usage.refresh_antigravity()
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-        errors.append(f"agy: {type(error).__name__}: {error}")
+    if antigravity:
+        try:
+            antigravity_usage.refresh_antigravity()
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            errors.append(f"agy: {type(error).__name__}: {error}")
     try:
         selected = claude_connection.observation_connection()
         claude_usage_refresh.refresh_claude(selected, environment, force=force)
@@ -395,12 +398,16 @@ def ensure_fresh(*, force: bool = False, environment: Mapping[str, str] | None =
     _refresh_locked(force=force, environment=environment)
 
 
-def refresh_for_display(*, force: bool = False) -> dict[str, Any]:
-    return _refresh_locked(force=force, requested_at=time.time())
+def refresh_for_display(*, force: bool = False, antigravity: bool = True) -> dict[str, Any]:
+    return _refresh_locked(force=force, requested_at=time.time(), antigravity=antigravity)
 
 
 def _refresh_locked(
-    *, force: bool, environment: Mapping[str, str] | None = None, requested_at: float | None = None
+    *,
+    force: bool,
+    environment: Mapping[str, str] | None = None,
+    requested_at: float | None = None,
+    antigravity: bool = True,
 ) -> dict[str, Any]:
     if refresh_disabled():
         return usage_settings.read_settings()
@@ -425,7 +432,7 @@ def _refresh_locked(
                 )
             ):
                 return state
-            errors = refresh(quiet=True, environment=environment, force=force)
+            errors = refresh(quiet=True, environment=environment, force=force, antigravity=antigravity)
             with path.with_suffix(".lock").open("a+", encoding="utf-8") as settings_lock:
                 acquire_lock(settings_lock)
                 try:

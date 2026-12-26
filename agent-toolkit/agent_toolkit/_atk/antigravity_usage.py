@@ -102,7 +102,9 @@ def _quota_windows(buckets: list[dict[str, Any]]) -> list[usage_observation.Quot
 
 def read_antigravity_usage() -> list[dict[str, Any]]:
     buckets = _antigravity_buckets() or []
-    starts = [window.get("started_at") for window in usage_observation.with_starts(_quota_windows(buckets))]
+    windows = _quota_windows(buckets)
+    usage_refresh.store_windows(windows)
+    starts = [window.get("started_at") for window in usage_observation.with_starts(windows)]
     return [
         {key: bucket[key] for key in ("group", "name", "remaining_fraction", "resets_at")}
         | ({} if start is None else {"started_at": start})

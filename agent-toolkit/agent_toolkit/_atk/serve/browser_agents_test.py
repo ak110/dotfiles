@@ -43,7 +43,7 @@ def isolate_background_backends(monkeypatch: pytest.MonkeyPatch) -> None:
         pass
 
     monkeypatch.setattr(sessions_remote.RemoteSessionClient, "run", skip_resident_connection)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda *, force=False: {})
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {})
 
 
 @pytest.mark.cpu_limit(

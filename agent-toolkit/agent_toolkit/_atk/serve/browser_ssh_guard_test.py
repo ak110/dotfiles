@@ -37,7 +37,7 @@ async def _wait_for_calls(log: pathlib.Path, host: str) -> list[str]:
 async def test_browser_fixture_blocks_real_ssh(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda *, force=False: {})
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {})
     guard = shutil.which("ssh")
     assert guard is not None
     log = pathlib.Path(guard).parent / "calls.log"
