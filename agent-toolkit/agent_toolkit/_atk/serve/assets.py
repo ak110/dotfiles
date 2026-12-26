@@ -62,6 +62,7 @@ SCRIPTS = {
         "common.js",
         "read_status.js",
         "event_stream.js",
+        "connection_recovery.js",
         "current_read.js",
         "write_request.js",
         "copy_button.js",

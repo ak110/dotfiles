@@ -1,4 +1,5 @@
 import {SERVE_HOST, setBusy} from "./common.js";
+import {sendWhenConnected} from "./connection_recovery.js";
 import {focusScreenContent} from "./shell.js";
 
 const updateErrors = new Map();
@@ -259,10 +260,14 @@ async function takeReadTurn(screen, signal) {
 export async function sendRead(screen, url, {signal, headers, ...options} = {}, timeoutMs = 45_000) {
   const endTurn = await takeReadTurn(screen, signal);
   try {
-    return await fetch(url, {
-      ...options, headers: {...headers, ...hiddenScreenHeaders(screen)},
-      signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]),
-    });
+    return await sendWhenConnected(async resumed => {
+      const response = await fetch(url, {
+        ...options, headers: {...headers, ...hiddenScreenHeaders(screen)},
+        signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), resumed, ...(signal ? [signal] : [])]),
+      });
+      await response.clone().arrayBuffer().catch(() => resumed.throwIfAborted());
+      return response;
+    }, signal);
   } finally {
     endTurn();
   }
