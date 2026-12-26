@@ -14,7 +14,10 @@ lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common import agents_db, registry_index, session_registry, state_paths
 
 _LONG_CONTRACT_CHARACTERS = 4_000
+# 上限の直前まで短くしただけでは、次の書き足しでまた超える。 pyfltr: allow-comment(判断の理由)
+_SHORTENED_CONTRACT_CHARACTERS = 3_000
 _WRITE_CHECK_KEY = "work_contract_checked_mtime_ns"
+_LENGTH_CHECK_KEY = "work_contract_checked_length"
 
 RETURN_CRITERION = (
     "要求・制約が変わったら、成果物を編集する前に作業契約を直してください"
@@ -98,17 +101,21 @@ def write_error(session_id: str, tool_input: dict, *, writes: bool) -> str | Non
         length = len(path.read_text(encoding="utf-8").rstrip("\n"))
     except OSError, UnicodeError:
         return None
-    previous = read_state(session_id).get(_WRITE_CHECK_KEY)
+    checked = read_state(session_id)
+    previous = checked.get(_WRITE_CHECK_KEY)
     if previous == updated:
         return None
-    update_state(session_id, lambda state: {**state, _WRITE_CHECK_KEY: updated})
+    update_state(session_id, lambda state: {**state, _WRITE_CHECK_KEY: updated, _LENGTH_CHECK_KEY: length})
     if length <= _LONG_CONTRACT_CHARACTERS or (previous is None and not writes):
+        return None
+    if (previous_length := checked.get(_LENGTH_CHECK_KEY)) is not None and length < previous_length:
         return None
     return (
         f"作業契約が{_LONG_CONTRACT_CHARACTERS}文字を超えています（{length}文字）: `{path}`。"
         "次の作業へ進む前に、`agent-toolkit:work-contract/SKILL.md`「記録する内容」に従い、"
         "`## 完遂事項`の要求の行（済んだ要求も含む）と現行の制約は消さず、"
-        "セッション記録・WI・計画・Git履歴から戻せる履歴と、終えた細かい作業の行を除いてください。"
+        "セッション記録・WI・計画・Git履歴から戻せる履歴と、終えた細かい作業の行を除いて、"
+        f"{_SHORTENED_CONTRACT_CHARACTERS}文字以下まで短くしてください。"
     )
 
 

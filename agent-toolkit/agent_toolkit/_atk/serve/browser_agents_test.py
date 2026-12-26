@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import usage_refresh
-from agent_toolkit._atk.serve import sessions_local, sessions_remote
+from agent_toolkit._atk.serve import retained, sessions_local, sessions_remote
 from agent_toolkit._atk.ssh import remote
 from agent_toolkit._common import session_activity, session_layout, session_registry, state_paths
 from agent_toolkit._testing.agents_server_commands_support import (
@@ -28,7 +28,9 @@ from agent_toolkit._testing.serve_browser_layout_support import measure, measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
+    _CountedRoute,
     _serve,
+    _wait_read_retry,
     retry_pressed,
     watch_retry_presses,
 )
@@ -43,7 +45,7 @@ def isolate_background_backends(monkeypatch: pytest.MonkeyPatch) -> None:
         pass
 
     monkeypatch.setattr(sessions_remote.RemoteSessionClient, "run", skip_resident_connection)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda *, force=False: {})
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {})
 
 
 @pytest.mark.cpu_limit(
@@ -63,7 +65,7 @@ async def test_agent_record_link_and_independent_remote_failure(
     exited = threading.Event()
     recovered = threading.Event()
 
-    def agent_listing(_terminated: bool) -> list[dict[str, object]]:
+    def agent_listing() -> list[dict[str, object]]:
         return [
             {
                 "id": session_id,
@@ -94,7 +96,9 @@ async def test_agent_record_link_and_independent_remote_failure(
         panel = page.locator("#agents-hosts")
         expect = playwright.async_api.expect
         remote = panel.locator("section").filter(has=page.get_by_role("heading", name="old-host", exact=True))
-        await expect(remote.get_by_text("一覧を取得できません。", exact=True)).to_be_visible()
+        await expect(
+            remote.get_by_text(re.compile(r"一覧を取得できません。 .+。 old-hostの電源とSSHの接続を確かめてください。"))
+        ).to_be_visible()
         await expect(panel.get_by_role("button", name="再取得")).to_have_count(1)
         await expect(page.locator("#update-status")).to_be_hidden()
         await expect(page.get_by_role("region", name="ホストの注意")).to_have_count(0)
@@ -106,6 +110,12 @@ async def test_agent_record_link_and_independent_remote_failure(
         recovered.set()
         await playwright.async_api.expect(panel.locator('[data-agent-id="remote-recovered"]')).to_be_visible(timeout=45_000)
         await playwright.async_api.expect(remote.locator(".agent-host-failure")).to_be_hidden()
+        recovered.clear()
+        retained.for_app(app).request("agents-list")
+        await expect(remote.get_by_text("一覧を更新できません。")).to_be_visible(timeout=15_000)
+        await expect(remote.locator('[data-agent-id="remote-recovered"]')).to_be_visible()
+        recovered.set()
+        await expect(remote.locator(".agent-host-failure")).to_be_hidden(timeout=45_000)
         record = panel.get_by_role("link", name="claude", exact=True)
         await playwright.async_api.expect(panel.locator(".agent-title", has_text="Claudeの発話")).to_be_visible()
         await record.focus()
@@ -117,6 +127,71 @@ async def test_agent_record_link_and_independent_remote_failure(
         await playwright.async_api.expect(
             page.locator("#screen-sessions").get_by_text("Claudeの発話", exact=True).first
         ).to_be_visible()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_retry_reads_the_host_again_and_stays_pressable(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retained, "BACKOFF_INITIAL_SEC", 600.0)
+    monkeypatch.setattr(retained, "BACKOFF_MAX_SEC", 600.0)
+    names = ["before"]
+    failed = 0
+
+    async def peer(_host: str, op: str, _args: list[str]) -> str:
+        nonlocal failed
+        if op == "agents-list" and not names:
+            failed += 1
+            raise ConnectionError("接続が中断しました")
+        return json.dumps({"roots": [{"id": name, "status": "running", "children": []} for name in names], "records": {}})
+
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    app = _browser_app(tmp_path, plans, remote_hosts=("old-host",), ssh_runner=peer, agent_listing=list)
+    async with _serve(app, browser) as (_context, page, port):
+        expect = playwright.async_api.expect
+        await page.goto(f"http://127.0.0.1:{port}/agents")
+        await expect(page.locator('[data-agent-id="before"]')).to_be_visible()
+        names.clear()
+        store = retained.for_app(app)
+        await store.reread("agents-list", "old-host")
+        await store.reread("agents-list", "old-host")
+        retry = page.locator("#agents-hosts").get_by_role("button", name="再取得")
+        await expect(retry).to_be_enabled()
+        shown = failed
+        await retry.click()
+        await expect(retry).to_be_enabled()
+        assert failed == shown + 1
+        await expect(page.locator('[data-agent-id="before"]')).to_be_visible()
+        names.append("after")
+        await retry.click()
+        await expect(page.locator('[data-agent-id="after"]')).to_be_visible()
+        await expect(retry).to_be_hidden()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_unreachable_server_shows_one_notice_for_all_hosts(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path
+) -> None:
+    async def peer(_host: str, _op: str, _args: list[str]) -> str:
+        return json.dumps({"roots": [{"id": "peer-row", "status": "running", "children": []}], "records": {}})
+
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    app = _browser_app(tmp_path, plans, remote_hosts=("old-host",), ssh_runner=peer, agent_listing=list)
+    async with _serve(app, browser) as (_context, page, port):
+        expect = playwright.async_api.expect
+        await page.goto(f"http://127.0.0.1:{port}/agents")
+        row = page.locator('[data-agent-id="peer-row"]')
+        await expect(row).to_be_visible()
+        unreachable = _CountedRoute(lambda route: route.abort())
+        await page.route("**/api/agents/list?host=*", unreachable)
+        await page.route("**/api/agents/list", lambda route: route.abort())
+        await expect(page.locator("#update-status")).to_contain_text("「atk serve」が動いているか確かめてください。")
+        await _wait_read_retry(lambda: unreachable.count)
+        await expect(page.get_by_role("button", name="再取得")).to_have_count(1)
+        await expect(row).to_be_visible()
 
 
 @pytest.mark.cpu_limit(0.75, reason="保存状態を実ブラウザーへ通し、4幅のリンク操作と記録本文への遷移を確認する")
@@ -180,7 +255,7 @@ async def test_agent_launch_reason_is_not_listed(
     app = _browser_app(tmp_path, plans, agent_listing=atk.serve_agent_listing)
     async with _serve(app, browser) as (_context, page, port):
         await page.set_viewport_size({"width": 320, "height": 650})
-        async with page.expect_response(re.compile(r"/api/agents/list\?")) as response:
+        async with page.expect_response("**/api/agents/list") as response:
             await page.goto(f"http://127.0.0.1:{port}/agents")
         listing = await (await response.value).json()
         children = listing["roots"][0]["children"]
@@ -394,7 +469,7 @@ async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(
             }
         )
 
-    await page.route("**/api/agents/list?*", agents)
+    await page.route("**/api/agents/list*", agents)
     await page.goto(screen_harness.base_url + "/agents")
     expect = playwright.async_api.expect
     for width in (1280, 360):
@@ -411,11 +486,10 @@ async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_agent_screen_always_excludes_terminated_without_result(screen_harness: _ScreenHarness) -> None:
+async def test_agent_screen_has_no_display_options(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    async with page.expect_request("**/api/agents/list?*") as observed:
+    async with page.expect_request("**/api/agents/list"):
         await page.goto(screen_harness.base_url + "/agents")
-    assert "terminated=0" in (await observed.value).url
     screen = page.locator("#screen-agents")
     expect = playwright.async_api.expect
     await expect(screen.get_by_role("checkbox")).to_have_count(0)
@@ -444,7 +518,7 @@ async def test_rebuilt_hosts_ignore_the_reads_of_the_previous_list(screen_harnes
         else:
             await route.fulfill(json={"roots": [{"id": "current", "name": "現在の担当", "status": "running", "children": []}]})
 
-    await page.route("**/api/agents/list?*", answer)
+    await page.route("**/api/agents/list*", answer)
     await page.route("**/api/agents/hosts", answer)
     stopped: list[str] = []
     page.on("requestfailed", lambda request: stopped.append(request.url))
@@ -483,7 +557,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
         payload = {"error": "一覧を返せません"} if roots is None else {"roots": roots}
         await route.fulfill(json=payload)
 
-    await page.route("**/api/agents/list?*", agents)
+    await page.route("**/api/agents/list*", agents)
     expect = playwright.async_api.expect
     await page.clock.install()
     panel = page.locator("#agents-hosts")
@@ -541,7 +615,7 @@ async def test_agent_elapsed_only_change_keeps_rows(screen_harness: _ScreenHarne
         root = {"id": "root", "name": "会話", "status": "running", "elapsed": elapsed["root"], "children": [child]}
         await route.fulfill(json={"roots": [root]})
 
-    await page.route("**/api/agents/list?*", agents)
+    await page.route("**/api/agents/list*", agents)
     await page.clock.install()
     await page.goto(screen_harness.base_url + "/agents")
     expect = playwright.async_api.expect

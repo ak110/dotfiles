@@ -523,16 +523,19 @@ def _released(lock: pathlib.Path) -> Callable[[], bool | None]:
     return lambda: True if not os.path.lexists(lock) else None
 
 
-def remaining_locks(stderr: str, cwd: pathlib.Path | str | None) -> list[pathlib.Path]:
+def _quoted_locks(stderr: str, cwd: pathlib.Path | str | None) -> list[pathlib.Path]:
     base = pathlib.Path(cwd) if cwd is not None else pathlib.Path.cwd()
-    paths = dict.fromkeys(base / match for match in _LOCK_PATH_PATTERN.findall(stderr))
-    return [path for path in paths if os.path.lexists(path)]
+    return list(dict.fromkeys(base / match for match in _LOCK_PATH_PATTERN.findall(stderr)))
+
+
+def remaining_locks(stderr: str, cwd: pathlib.Path | str | None) -> list[pathlib.Path]:
+    return [path for path in _quoted_locks(stderr, cwd) if os.path.lexists(path)]
 
 
 def recover_after_failure(
     stderr: str, cwd: pathlib.Path | str | None, *, wait_seconds: float, context: LockContext | None = None
 ) -> Recovery:
-    candidates = remaining_locks(stderr, cwd)
+    candidates = _quoted_locks(stderr, cwd)
     if not candidates:
         return Recovery(False)
     # 作業ツリー内のユーザーのファイル（例: pathspecに指定した`foo.lock`）は、Gitのロックではないため回収しない。
@@ -544,6 +547,8 @@ def recover_after_failure(
     if not locks:
         return Recovery(False)
     deadline = time.monotonic() + max(wait_seconds, 0.0)
+    # 失敗を調べる前に相手が放したロックも、放すのを待ったロックと同じく、やり直してよい。
+    # pyfltr: allow-comment(判断の理由)
     for lock in locks:
         try:
             _settle(

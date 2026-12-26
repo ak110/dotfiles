@@ -12,7 +12,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft, append_agent_post
 
 pytestmark = [pytest.mark.browser]
 
@@ -109,7 +109,7 @@ async def test_second_post_follows_the_first_and_choices_keep_the_attachment(bro
         '{"question": "もう一度、どちらにしますか？", "choices": [{"label": "B"}, {"label": "C"}], "body": ""}'
     )
     again = uwi_thread.agent_post("", kind=uwi_thread.KIND_QUESTION, question=question)
-    path.write_text(uwi_thread.add_agent_post(path.read_text(encoding="utf-8"), again)[0], encoding="utf-8")
+    append_agent_post(path, again)
     detail = await _open(harness)
     await _expect(detail.locator("#answer-choices button:visible")).to_have_text(["B", "C"])
     answer = detail.locator("#answer-input")

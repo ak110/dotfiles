@@ -37,7 +37,7 @@ async def test_agents_list_reuses_record_paths_until_the_record_set_changes(
     state.record_watch = session_watch.RecordWatch(tracker)
     context = sessions_models.SessionsContext("local", claude_home, codex_home, (), _unused_runner, state)
     app = quart.Quart(__name__)
-    agent_routes.register_agent_routes(app, context, lambda _terminated: copy.deepcopy(roots))
+    agent_routes.register_agent_routes(app, context, lambda: copy.deepcopy(roots))
     client = app.test_client()
     scans: list[pathlib.Path] = []
     original = session_record_format.claude_session_records
@@ -116,7 +116,7 @@ def test_remote_helper_serve_mode_reuses_record_paths_until_the_record_set_chang
         }
     ]
     helper = _load_remote_helper()
-    monkeypatch.setattr(helper, "_agent_listing", lambda _include_terminated: copy.deepcopy(roots))
+    monkeypatch.setattr(helper, "_agent_listing", lambda: copy.deepcopy(roots))
     tracker = session_watch.RecordChangeTracker(
         [(claude_home / "projects", "claude"), (codex_home / "sessions", "codex")], lambda _refresh, _records: None
     )

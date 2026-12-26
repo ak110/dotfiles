@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -190,7 +191,7 @@ def test_run_subprocess_timeout_stops_grandchildren(monkeypatch, tmp_path):
         assert not [p for p in started if _holds_resources(p)]
     finally:
         for process in started:
-            if process.is_running():
+            with contextlib.suppress(psutil.NoSuchProcess):
                 process.kill()
 
 
@@ -214,12 +215,12 @@ def test_run_subprocess_timeout_stops_grandchild_whose_parent_exited(tmp_path: P
 
     monkeypatch.setattr(subprocess, "Popen", ExitedParentPopen)
     assert common.run_subprocess([sys.executable, "-c", parent], timeout=0.05) is None
-    grandchild = int(pid_file.read_text(encoding="utf-8"))
-    try:
-        assert not psutil.pid_exists(grandchild) or not _holds_resources(psutil.Process(grandchild))
-    finally:
-        if psutil.pid_exists(grandchild):
-            psutil.Process(grandchild).kill()
+    with contextlib.suppress(psutil.NoSuchProcess):
+        grandchild = psutil.Process(int(pid_file.read_text(encoding="utf-8")))
+        try:
+            assert not _holds_resources(grandchild)
+        finally:
+            grandchild.kill()
 
 
 @pytest.mark.parametrize("held", [False, True])

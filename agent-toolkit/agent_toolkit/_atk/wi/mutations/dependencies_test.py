@@ -56,8 +56,8 @@ def test_hold_entries_accept_processing_terminal_removal_and_content_operations(
     append_before = append_path.read_bytes()
     edited = edit_before.replace("本文", "編集後")
     appended = append_before + "\n追記\n".encode()
-    assert mutation_content.edit_entry_content(notes, state="hold", filename="edit.md", content=edited)
-    assert mutation_content.append_entry_content(notes, state="hold", filename="append.md", content=appended)
+    assert mutation_content.edit_entry_content(notes, state="hold", filename="edit.md", content=edited, draft=None)
+    assert mutation_content.append_entry_content(notes, state="hold", filename="append.md", content=appended, draft=None)
 
     assert "state: processing\n" in (notes / "2026/10/process.md").read_text(encoding="utf-8")
     assert "state: adopted\n" in untouched.read_text(encoding="utf-8")

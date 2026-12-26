@@ -120,7 +120,15 @@ class ClaudeRuntime:
         failures = self._reclaim_failures.get(session_id, [])
         if not targets and not unresolved and not failures:
             return
-        result = await run_file_operation(process_tree.stop_tree, None, known=targets, pins=pins)
+        # `_owned_runtime_processes`が、入力を閉じて猶予を与えた`claude`本体を先頭に置く。 pyfltr: allow-comment(連動先)
+        result = await run_file_operation(
+            process_tree.stop_tree,
+            None,
+            known=targets,
+            pins=pins,
+            allow_kernel_wait=True,
+            graced=targets[0] if targets else None,
+        )
         unresolved = [*unresolved, *(reason for reason in result.unresolved if reason not in unresolved)]
 
         remaining: list[process_tree.ReclaimError] = []

@@ -27,6 +27,8 @@ RECLAIM_TIMEOUT_SECONDS = 5.0
 pyfltr: allow-comment(判断の理由)
 """
 
+KERNEL_WAIT_SECONDS = 1.0
+
 _POLL_INTERVAL_SECONDS = 0.05
 
 _FREEZE_MAX_ROUNDS = 10
@@ -115,28 +117,38 @@ def stop_tree(
     known: Iterable[psutil.Process] = (),
     pins: ProcessIdentityPins | None = None,
     timeout: float = RECLAIM_TIMEOUT_SECONDS,
+    allow_kernel_wait: bool = False,
+    graced: psutil.Process | None = None,
 ) -> TreeStopResult:
+    """`allow_kernel_wait`は、強制終了を受けてカーネル内の待ちで残るものを`residual`から除く。
+    消えたことを続けて確かめる呼び出し元は使わない。
+    `graced`は終了の猶予を先に与えた対象で、これだけがカーネル内の待ちで残れば、終了要求の猶予を打ち切る。
+    pyfltr: allow-comment(判断の理由)
+    """
     with _OwnedTree(root, include_root=include_root, known=known, pins=pins) as tree:
-        return _stop_owned_tree(tree, timeout)
+        return _stop_owned_tree(tree, timeout, allow_kernel_wait, graced)
 
 
-def _stop_owned_tree(tree: _OwnedTree, timeout: float) -> TreeStopResult:
+def _stop_owned_tree(
+    tree: _OwnedTree, timeout: float, allow_kernel_wait: bool, graced: psutil.Process | None
+) -> TreeStopResult:
     finished = False
+    wait = _wait_until_killed if allow_kernel_wait else wait_until_released
     try:
         tree.freeze()
         descriptions = {process.pid: describe(process) for process in tree.targets()}
         if sys.platform == "win32" or FORCE_STOP.get():
             tree.kill_all()
         else:
-            tree.terminate_gracefully(timeout)
+            tree.terminate_gracefully(timeout, graced)
             tree.suspended.clear()
             tree.freeze()
             tree.kill_all()
-        residual = wait_until_released(tree.targets(), timeout=timeout)
+        residual = wait(tree.targets(), timeout=timeout)
 
         if late := tree.scan():
             tree.kill_all()
-            residual = wait_until_released(tree.targets(), timeout=timeout)
+            residual = wait(tree.targets(), timeout=timeout)
             tree.unresolve_late(late)
         tree.resolve_suspend_failures()
         finished = True
@@ -275,7 +287,7 @@ class _OwnedTree:
             return []
         return self.add(found)
 
-    def terminate_gracefully(self, timeout: float) -> None:
+    def terminate_gracefully(self, timeout: float, graced: psutil.Process | None) -> None:
         targets = self.targets()
         for process in targets:
             with contextlib.suppress(psutil.Error, OSError):
@@ -283,8 +295,13 @@ class _OwnedTree:
         for process in targets:
             with contextlib.suppress(psutil.Error, OSError):
                 process.resume()
-        deadline = time.monotonic() + timeout
-        while any(_holds_resources(process) for process in self.targets()) and time.monotonic() < deadline:
+        moved = time.monotonic()
+        deadline = moved + timeout
+        while (holding := [process for process in self.targets() if _holds_resources(process)]) and time.monotonic() < deadline:
+            if holding != [graced] or not _waits_in_kernel(holding[0]):
+                moved = time.monotonic()
+            elif time.monotonic() - moved >= KERNEL_WAIT_SECONDS:
+                return
             time.sleep(_POLL_INTERVAL_SECONDS)
             for process in self.scan():
                 with contextlib.suppress(psutil.Error, OSError):
@@ -669,7 +686,9 @@ def reclaim_descendants(descendants: list[psutil.Process], *, timeout: float = R
     return [descriptions[process.pid] for process in reclaim_processes(descendants, timeout=timeout)]
 
 
-def reclaim_processes(targets: list[psutil.Process], *, timeout: float = RECLAIM_TIMEOUT_SECONDS) -> list[psutil.Process]:
+def reclaim_processes(
+    targets: list[psutil.Process], *, timeout: float = RECLAIM_TIMEOUT_SECONDS, allow_kernel_wait: bool = False
+) -> list[psutil.Process]:
     if not targets:
         return []
     for process in targets:
@@ -679,7 +698,7 @@ def reclaim_processes(targets: list[psutil.Process], *, timeout: float = RECLAIM
     for process in alive:
         with contextlib.suppress(psutil.Error, OSError):
             process.kill()
-    return wait_until_released(alive, timeout=timeout)
+    return (_wait_until_killed if allow_kernel_wait else wait_until_released)(alive, timeout=timeout)
 
 
 def reclaim_unreaped(targets: list[psutil.Process], *, timeout: float = RECLAIM_TIMEOUT_SECONDS) -> list[psutil.Process]:
@@ -708,6 +727,37 @@ def wait_until_released(targets: list[psutil.Process], *, timeout: float) -> lis
             break
         time.sleep(_POLL_INTERVAL_SECONDS)
     return remaining
+
+
+def _wait_until_killed(targets: list[psutil.Process], *, timeout: float) -> list[psutil.Process]:
+    """強制終了を受けたプロセスは、カーネル内の待ちが終わるまで残っても、自分のコードをもう実行しない。
+    pyfltr: allow-comment(外部制約)
+    """
+    remaining = wait_until_released(targets, timeout=min(timeout, KERNEL_WAIT_SECONDS))
+    deadline = time.monotonic() + timeout - KERNEL_WAIT_SECONDS
+    while remaining := [process for process in remaining if _holds_resources(process) and not _killed_in_kernel(process)]:
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(_POLL_INTERVAL_SECONDS)
+    return remaining
+
+
+def _waits_in_kernel(process: psutil.Process) -> bool:
+    try:
+        return process.status() == psutil.STATUS_DISK_SLEEP
+    except psutil.Error, OSError:
+        return False
+
+
+def _killed_in_kernel(process: psutil.Process) -> bool:
+    if not _waits_in_kernel(process):
+        return False
+    try:
+        process.kill()
+    except psutil.Error, OSError:
+        return False
+    logging.getLogger(__name__).info("process_killed_in_kernel_wait process=%s", describe(process))
+    return True
 
 
 def _holds_resources(process: psutil.Process) -> bool:

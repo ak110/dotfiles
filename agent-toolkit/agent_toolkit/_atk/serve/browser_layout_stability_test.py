@@ -757,7 +757,6 @@ async def test_retained_host_order_and_late_update(
         ("usage", usage, 300),
         ("settings", sample, 60),
         ("agents-list", agents, 10),
-        ("agents-list-all", agents, 10),
     ):
         store.register(source, reader, seconds, lambda: hosts)
     await screen_harness.prepare_values()

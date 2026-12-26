@@ -12,7 +12,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import entries as wi_entries
-from agent_toolkit._atk.wi import entry_index
+from agent_toolkit._atk.wi import entry_index, uwi_thread
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._testing import git_repository
@@ -452,3 +452,10 @@ async def _restore_draft(scope: playwright.async_api.Locator) -> None:
     offer = scope.get_by_role("button", name="前回の書きかけを戻す")
     await offer.click()
     await playwright.async_api.expect(offer).to_be_hidden()
+
+
+def append_agent_post(path: pathlib.Path, post: uwi_thread.Post) -> None:
+    text = path.read_text(encoding="utf-8")
+    last = uwi_thread.last_user_post(text)
+    updated, _inserted = uwi_thread.add_agent_post(text, post, read_post=last.id if last is not None else None)
+    path.write_text(updated, encoding="utf-8")

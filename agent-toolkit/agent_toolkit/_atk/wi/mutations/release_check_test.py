@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import frontmatter, readiness
+from agent_toolkit._atk.wi import attachments, frontmatter, readiness
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._atk.wi.entry_index import EntryIndex
 from agent_toolkit._atk.wi.mutations import release_check
@@ -233,3 +233,39 @@ def test_headings_in_the_procedure_stay_inside_its_section(notes: pathlib.Path, 
     assert [name for name, _ in markdown_headings.h2_sections(nested)] == names
     section = "\n".join(markdown_headings.last_h2_section_lines(nested, "再確認の手順") or [])
     assert section.strip() == f"### 条件\n\n終わる\n\n#### 見る場所\n\n{fence}\n\n### 操作\n\n更新する"
+
+
+def test_quoted_attachments_are_copied_to_the_check(
+    notes: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = "# 画面\n\nattachment:unquoted.png\n\n## ユーザー発言の逐語引用\n\n> 直して\n\n添付: attachment:screen.png\n"
+    path = _entry(notes, "shown.md", body)
+    before = path.read_bytes()
+    assert _split(tmp_path, name="shown.md") == 1
+    assert "screen.png" in capsys.readouterr().err
+    assert path.read_bytes() == before and not list(notes.rglob(_NEW))
+
+    folder = notes / "attachments" / "shown"
+    folder.mkdir(parents=True)
+    for name in ("screen.png", "unquoted.png"):
+        (folder / name).write_bytes(name.encode())
+    (tmp_path / "steps.txt").write_text("手順", encoding="utf-8")
+    assert _split(tmp_path, name="shown.md", procedure="- 手順: attachment:steps.txt\n- 不合格: 残る") == 0
+    saved = {item.name: item.read_bytes() for item in attachments.paths(notes, _NEW)}
+    assert saved == {"screen.png": b"screen.png", "steps.txt": "手順".encode()}
+
+
+def test_refused_attachment_leaves_the_waiting_entry_unchanged(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting = {"depends_on": ["entry.md"], "cooldown_until": "2000-01-01T00:00:00+00:00", "cooldown_recheck": "1"}
+    follower = _entry(notes, "follower.md", "# 続き\n", **waiting)
+    before = follower.read_bytes()
+    (tmp_path / "steps.txt").write_text("手順", encoding="utf-8")
+    procedure = "- 手順: attachment:steps.txt\n- 不合格: 残る"
+    with monkeypatch.context() as patch:
+        patch.setattr(attachments, "_stored", lambda folder: 10**12 if folder.is_relative_to(notes) else 0)
+        assert _split(tmp_path, procedure=procedure) == 1
+    assert follower.read_bytes() == before and not list(notes.rglob(_NEW))
+    assert _split(tmp_path, procedure=procedure) == 0
+    assert _NEW in follower.read_text(encoding="utf-8")

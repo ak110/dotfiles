@@ -78,7 +78,6 @@ OPERATION_TIMEOUT_SEC = {
     "read": 30.0,
     "search": 30.0,
     "agents-list": 15.0,
-    "agents-list-all": 15.0,
     place_status.RUNNING_OPERATION: place_status.RUNNING_SECONDS,
     "process-loop-status": 60.0,
     "process-loop-transcript": 30.0,

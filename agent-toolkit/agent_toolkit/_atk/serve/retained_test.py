@@ -76,7 +76,7 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
             await asyncio.sleep(0.01)
         before = list(calls)
         for host in context.remote_hosts:
-            assert {"agents-list", "agents-list-all", "settings", "usage"} <= {op for name, op in before if name == host}
+            assert {"agents-list", "settings", "usage"} <= {op for name, op in before if name == host}
         assert ("zeta", process_loop_remote.TRANSCRIPT) in before
         client = app.test_client()
         for _ in range(2):
@@ -178,7 +178,7 @@ async def test_initial_reads_share_inflight_local_samples(tmp_path: pathlib.Path
         calls["settings"] += 1
         return {"settings": {"number": calls["settings"]}}
 
-    def listing(_terminated: bool) -> list[dict[str, typing.Any]]:
+    def listing() -> list[dict[str, typing.Any]]:
         calls["agents"] += 1
         return []
 
@@ -255,7 +255,7 @@ async def test_preload_reads_again_when_the_unwatched_agents_sample_is_stale(tmp
     store = retained.for_app(app)
     calls = []
 
-    def listing(_terminated: bool) -> list[dict[str, typing.Any]]:
+    def listing() -> list[dict[str, typing.Any]]:
         calls.append(1)
         return []
 
@@ -273,3 +273,40 @@ async def test_preload_reads_again_when_the_unwatched_agents_sample_is_stale(tmp
         assert len(calls) == 2
     finally:
         await app.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_reread_waits_for_a_read_that_starts_after_the_request() -> None:
+    gates = [asyncio.Event(), asyncio.Event()]
+    started = asyncio.Event()
+    calls = 0
+
+    async def read(_host: str) -> dict[str, typing.Any]:
+        nonlocal calls
+        calls += 1
+        started.set()
+        await gates[calls - 1].wait()
+        return {"number": calls}
+
+    store = retained.Observations(quart.Quart(__name__))
+    hosts = ("peer",)
+    store.register("kind", read, 600, lambda: hosts)
+    await store.start()
+    await started.wait()
+    asked = asyncio.create_task(store.reread("kind", "peer"))
+    await asyncio.sleep(0)
+    started.clear()
+    gates[0].set()
+    await started.wait()
+    assert not asked.done()
+    gates[1].set()
+    await asked
+    assert store.get("kind", "peer").value == {"number": 2}
+
+    gates.append(asyncio.Event())
+    removed = asyncio.create_task(store.reread("kind", "peer"))
+    await asyncio.sleep(0.01)
+    hosts = ()
+    await store.configure()
+    await removed
+    await store.stop()

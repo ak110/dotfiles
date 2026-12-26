@@ -179,6 +179,7 @@ async def test_agents_list_reports_and_recovers_from_a_remote_failure(tmp_path, 
     url = "/api/agents/list?host=peer"
     store = retained.for_app(app)
     sample = store.samples["agents-list", "peer"] = retained.Sample()
+    assert await (await client.get(url)).get_json() == {"pending": True}
     await store.refresh("agents-list", "peer", sample)
     for _ in range(3):
         response = await client.get(url)
@@ -202,6 +203,18 @@ async def test_agents_list_reports_and_recovers_from_a_remote_failure(tmp_path, 
     assert response.status_code == 200
     assert (await response.get_json())["roots"][0]["id"] == "new-root"
     assert caplog.text.count("取得が回復しました") == 1
+    error = ConnectionError("模擬した切断")
+    await store.refresh("agents-list", "peer", sample)
+    assert (await client.get(url)).status_code == 200
+    for _ in range(3):
+        await store.refresh("agents-list", "peer", sample)
+        assert (await client.get(url)).status_code == 503
+    assert caplog.text.count("模擬した切断") == 1
+    assert caplog.text.count("取得が回復しました") == 1
+    error = None
+    await store.refresh("agents-list", "peer", sample)
+    assert (await client.get(url)).status_code == 200
+    assert caplog.text.count("取得が回復しました") == 2
 
 
 @pytest.mark.parametrize("path", ["/api/sessions/list", "/api/sessions/detail?host=peer&engine=codex&path=/fake.jsonl"])

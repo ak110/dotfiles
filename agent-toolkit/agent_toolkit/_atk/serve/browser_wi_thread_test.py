@@ -15,7 +15,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
     _browser_fixture,
     _BrowserHarness,
 )
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, append_agent_post
 
 pytestmark = [
     pytest.mark.browser,
@@ -66,10 +66,7 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await playwright.async_api.expect(detail.locator("#answer-clear-hint")).to_be_hidden()
     await playwright.async_api.expect(posts.nth(1).get_by_role("button", name="この回答を編集")).to_be_visible()
 
-    text, _post = uwi_thread.add_agent_post(
-        path.read_text(encoding="utf-8"), uwi_thread.agent_post("日付順にします。", kind=uwi_thread.KIND_REPLY)
-    )
-    path.write_text(text, encoding="utf-8")
+    append_agent_post(path, uwi_thread.agent_post("日付順にします。", kind=uwi_thread.KIND_REPLY))
     await page.goto(harness.base_url + "/")
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await playwright.async_api.expect(posts).to_have_count(3)
@@ -81,8 +78,7 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await detail.locator("#save-answer-button").click()
     await page.get_by_role("status").filter(has_text="返信しました").wait_for(state="visible")
     again = uwi_thread.agent_post("", kind=uwi_thread.KIND_QUESTION, question=question)
-    updated, _post = uwi_thread.add_agent_post(path.read_text(encoding="utf-8"), again)
-    path.write_text(updated, encoding="utf-8")
+    append_agent_post(path, again)
     await page.goto(harness.base_url + "/")
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await playwright.async_api.expect(posts).to_have_count(5)
@@ -340,11 +336,8 @@ async def test_own_question_is_edited_until_agent_posts(browser_harness: _Browse
     await page.get_by_role("status").filter(has_text="保存しました").wait_for(state="visible")
     assert uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).title == "今週の予定を決めますか？"
 
-    text, _post = uwi_thread.add_agent_post(
-        path.read_text(encoding="utf-8").replace("決めますか", "きめますか"),
-        uwi_thread.agent_post("決めます。", kind=uwi_thread.KIND_REPLY),
-    )
-    path.write_text(text, encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace("決めますか", "きめますか"), encoding="utf-8")
+    append_agent_post(path, uwi_thread.agent_post("決めます。", kind=uwi_thread.KIND_REPLY))
     await edit_title()
     await expect(detail).to_contain_text("エージェントの投稿の後は書き換えられない")
     await expect(detail).to_contain_text("新しい投稿として送る")

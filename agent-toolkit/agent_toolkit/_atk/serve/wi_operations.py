@@ -404,6 +404,7 @@ class Operations:
                 storage=self._storage,
                 expected_content=expected_content,
                 allow_terminal=True,
+                draft=None,
                 attachment_changes=attachment_changes,
             )
         except SystemExit as error:
@@ -446,6 +447,7 @@ class Operations:
                 storage=self._storage,
                 expected_content=expected_content,
                 check_request_body=False,
+                draft=None,
             )
         except SystemExit as error:
             raise WebApiInputError("指定したエントリを操作できません") from error

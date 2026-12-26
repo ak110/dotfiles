@@ -62,7 +62,7 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     started = threading.Event()
     release = threading.Event()
 
-    def refresh_for_display(*, force: bool = False):
+    def refresh_for_display(*, force: bool = False, **_kwargs):
         if force:
             started.set()
             if not release.wait():
@@ -219,7 +219,7 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
 async def test_usage_is_prepared_before_the_first_screen_switch(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refresh_for_display(*, force: bool = False):
+    def refresh_for_display(*, force: bool = False, **_kwargs):
         return {
             "refresh_context": usage_settings.context_id(),
             "last_refresh_at": time.time(),
@@ -545,7 +545,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
             }
         ]
 
-    def refresh_for_display(*, force: bool = False):
+    def refresh_for_display(*, force: bool = False, **_kwargs):
         return {
             "refresh_context": usage_settings.context_id(),
             "last_refresh_at": time.time(),
@@ -597,10 +597,11 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await expect(card).not_to_contain_text("観測")
     await expect(card.get_by_text("60%", exact=True)).to_be_visible()
     await expect(card.get_by_role("progressbar", name="Gemini Models・週の使用率")).to_be_visible()
-    await expect(page.locator("#update-status")).to_be_hidden()
+    await expect(page.locator("#update-status")).to_contain_text("Antigravityの利用枠を取得できません。")
+    await expect(page.locator("#update-status")).to_contain_text("browser-testで「agy」を起動し")
 
     mode = "available"
-    await press_usage_refresh(page)
+    await expect(page.locator("#update-status")).to_be_hidden(timeout=45_000)
     await expect(card.get_by_role("progressbar", name="Gemini Models・週の使用率")).to_be_visible()
 
 
@@ -638,3 +639,48 @@ async def test_displayed_failure_clears_by_periodic_refresh_after_recovery(
     await expect(banner).to_be_hidden()
     await expect(page.locator("#screen-usage").get_by_role("button", name="再取得", exact=True)).to_be_enabled()
     assert attempts == 3
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_antigravity_failure_is_shown_by_the_age_of_its_own_values(screen_harness: _ScreenHarness) -> None:
+    now = time.time()
+    codex = {
+        "engine": "codex",
+        "window_id": "codex:primary",
+        "scope": "all",
+        "used_percent": 20,
+        "observed_at": now,
+        "resets_at": now + 3600,
+        "duration_seconds": 18000,
+    }
+    quota: dict[str, object] = {
+        "group": "Gemini Models",
+        "name": "Weekly Remaining",
+        "remaining_fraction": 0.6,
+        "resets_at": now + 3600,
+    }
+    quotas: list[dict[str, object]] = []
+    observed_at = None
+
+    async def usage(route: playwright.async_api.Route) -> None:
+        antigravity = {"windows": quotas, "observed_at": observed_at, "stale": True}
+        payload = {"windows": [codex], "refresh_failures": ["agy: 取得失敗"], "manual": False, "antigravity": antigravity}
+        response = await route.fetch()
+        await route.fulfill(json={**await response.json(), **payload})
+
+    page = screen_harness.page
+    await page.route("**/api/usage", usage)
+    expect = playwright.async_api.expect
+    notice = page.locator("#update-status")
+    await page.goto(screen_harness.base_url + "/usage")
+    await expect(notice).to_contain_text("Antigravityの利用枠を取得できません。")
+    quotas = [quota]
+    observed_at = now - 7200
+    await page.reload()
+    await expect(page.locator("#usage-antigravity")).to_contain_text("40%")
+    await expect(notice).to_contain_text("Antigravityの利用枠を取得できません。")
+    observed_at = now - 60
+    await page.reload()
+    await expect(page.locator("#usage-antigravity")).to_contain_text("40%")
+    await expect(notice).to_be_hidden()
