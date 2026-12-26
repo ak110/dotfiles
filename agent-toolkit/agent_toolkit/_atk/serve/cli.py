@@ -67,7 +67,10 @@ def show_logs(*, follow: bool = False, since: str | None = None, priority: str |
         command.extend(["--priority", priority])
     if follow:
         command.append("-f")
-    return subprocess.run(command, check=False).returncode
+    try:
+        return subprocess.run(command, check=False).returncode
+    except KeyboardInterrupt:
+        return 0
 
 
 def _show_file_logs(*, follow: bool, since: str | None, priority: str | None) -> int:
@@ -78,7 +81,7 @@ def _show_file_logs(*, follow: bool, since: str | None, priority: str | None) ->
             str(error), next_action=for_error(error, known="`journalctl`と同じ書式で--sinceか--priorityを指定する")
         )
         return 1
-    except OSError as error:
+    except log_file.UnreadableLogError as error:
         _next_action.report(
             f"atk serveのログを開けません: {error}",
             next_action=f"このホストで`atk serve`を起動してから、もう一度実行する（保存先: {log_file.path()}）",

@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi import entries, sync
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_PROCESSING, WI_STATE_REJECTED, WI_TYPE_UWI
 from agent_toolkit._atk.wi.mutations import transition_preflight
 from agent_toolkit._common import atomic_file
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import locations
 
@@ -248,10 +249,9 @@ def requested(args: argparse.Namespace) -> dict[str, Row]:
 
 def require(problems: Sequence[str]) -> None:
     if problems:
-        raise ValueError(
-            Check.MISTAKE.explain(
-                "WIの扱いを決められない:\n- " + "\n- ".join(problems) + "\n直して同じ`atk lane submit`を再実行する"
-            )
+        raise ActionableError(
+            Check.MISTAKE.explain("WIの扱いを決められない:\n- " + "\n- ".join(problems)),
+            next_action="上の項目の対処をすべて終えてから、同じ`atk lane submit`を再実行する",
         )
 
 
