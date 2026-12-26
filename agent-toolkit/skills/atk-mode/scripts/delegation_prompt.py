@@ -100,6 +100,7 @@ def _request(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Promp
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
+        prog="atk run-script delegation-prompt",
         allow_abbrev=False,
         description=(
             (__doc__ or "") + " 入力名と説明の所在は --kind inputs <役割名> か --role <役割名> --kind inputs で確認する。"

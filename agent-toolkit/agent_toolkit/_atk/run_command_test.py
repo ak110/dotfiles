@@ -154,6 +154,7 @@ def test_short_static_run_reports_unmet_conditions_once_and_keeps_the_exit_statu
         assert not lines
     else:
         assert len(lines) == 1 and message in lines[0]
+        assert "atk run-script verify-command" in lines[0]
     assert bool(held) is ("--commands=ruff-check" in suffix and not any("--short-static" in token for token in suffix))
 
 
