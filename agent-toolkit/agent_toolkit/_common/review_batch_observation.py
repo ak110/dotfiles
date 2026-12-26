@@ -9,8 +9,8 @@ from typing import Literal, TypedDict
 ANSWER_TRANSITIONS = "manage-wi/SKILL.md"
 BATCH_PLAYBOOK = "review-session/references/batch.md"
 REPORT_PLAYBOOK = "report-to-user/SKILL.md"
-AGGREGATES = {"review-adoption": "採否集計", "review-second-round": "2回目の合格率"}
-AGGREGATE_ROWS = (*AGGREGATES.values(), "CI履歴", "MCP", "フックの所要")
+AGGREGATES = {"review-adoption": "採否集計"}
+AGGREGATE_ROWS = (*AGGREGATES.values(), "フックの所要")
 AGGREGATE_STATES = {
     "未着手": (True, "まだ集計していない"),
     "起動済み": (True, "`起動済み（<実行識別子>）`。複数回は実行ごとに記録し、終了を確かめて結果を回収する"),
@@ -90,7 +90,9 @@ def summarize(log_root: pathlib.Path, since: datetime.datetime, until: datetime.
                     row = json.loads(line.removeprefix(LOG_PREFIX))
                     started = datetime.datetime.fromisoformat(row["started_at"])
                     offset = row["log_offset"]
-                    items = row["items"]
+                    recorded = row["items"]
+                    # 2026年12月26日より前の記録は、集計をやめた項目も持つ。 pyfltr: allow-comment(外部制約)
+                    items = [item for item in recorded if item["item"] in ITEMS]
                     if (
                         started.tzinfo is None
                         or not isinstance(offset, int)

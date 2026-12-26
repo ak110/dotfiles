@@ -33,7 +33,7 @@
 
 ## レビュー修正の履歴統合
 
-- プッシュ前の自ブランチ上のレビュー修正は、`agent-toolkit:commit-changes`に従いamendまたはfixup＋autosquashで整理し新HEADで再検証する。
+- プッシュ前の自ブランチ上のレビュー修正は、`agent-toolkit:commit-changes`に従いamendまたはfixup＋autosquashで整理し、再検証の要否は同書「操作前後の確認」で決める。
   共有ブランチやプッシュ済み履歴で書き換え不可の場合は通常コミットを追加する。
 - CI修正担当が`pyfltr run`を直接起動する時は`--slot-priority`を付ける（pyfltrは優先の環境変数を読まないため）。
 

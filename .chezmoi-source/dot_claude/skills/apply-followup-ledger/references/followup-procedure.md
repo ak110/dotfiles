@@ -2,7 +2,7 @@
 
 守る結果: 追従AWIの届かないプロジェクトや巡回対象へ、一覧の改善項目を重複判定や記録破損なく反映する。
 
-巡回対象は適用AWIを受けたレーンが担当し、巡回外やWI未対応のプロジェクト（および明示起動時）は`apply-followup-ledger`で扱う（届く姉妹プロジェクトは通常どおり追従AWIで扱う）。
+巡回対象は適用AWIを受けたレーンが担当し、巡回外やWI未対応のプロジェクト（および明示起動時）は`apply-followup-ledger`で扱う（届く姉妹プロジェクトの扱いは`operate-ak110-projects/SKILL.md`「前提」に従う）。
 一覧全6ファイルはすべて`apply-followup-ledger/references/`配下にあり、全体索引は`operate-ak110-projects/references/project-synchronization.md`「一覧の所在と項目」にある。
 
 ## 確認記録
