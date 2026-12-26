@@ -31,8 +31,11 @@ def test_agents_list_returns_diagnostic_fields_without_prompt(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list", "--json"])
     detailed = json.loads(capsys.readouterr().out)["sessions"][0]
+    # 2回の実行の間に秒が進むことがある。 pyfltr: allow-comment(外部制約)
+    elapsed = {key: detailed[key] for key in ("seconds_since_activity", "display_status")}
     assert detailed == {
         **session,
+        **elapsed,
         "model": "model",
         "effort": "medium",
         "last_action": "Bash: git status",

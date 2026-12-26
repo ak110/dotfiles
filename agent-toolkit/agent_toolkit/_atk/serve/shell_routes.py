@@ -1,6 +1,7 @@
 import contextlib
 import dataclasses
 import functools
+import hashlib
 import html
 import json
 import re
@@ -128,6 +129,8 @@ def register_error_handlers(app: quart.Quart) -> None:
 
 
 SCREENS = ("wi", "plans", "process-loop", "agents", "sessions", "usage", "settings")
+PAGES = {"": "wi", "wi-processing-lists": "plans"} | {screen: screen for screen in SCREENS if screen != "wi"}
+"""URLのパスと、最初に出す画面。`static/shell_worker.js`の`pages`と合わせる。 pyfltr: allow-comment(連動先)"""
 
 
 def render_index(
@@ -135,6 +138,14 @@ def render_index(
     base_path: str,
     initial_screen: str,
 ) -> str:
+    body, _bootstrap = _page_template(plans_context, base_path)
+    for screen in SCREENS:
+        placeholder = f"__{screen.upper().replace('-', '_')}_HIDDEN__"
+        body = body.replace(placeholder, "" if initial_screen == screen else "hidden")
+    return body.replace("__INITIAL_SCREEN__", initial_screen)
+
+
+def _page_template(plans_context: serve_plans.PlansContext, base_path: str) -> tuple[str, dict[str, typing.Any]]:
     local_root_info = plans_context.state.root_info[plans_context.hostname]
     if len(local_root_info) == 1 and "" in local_root_info:
         root_dirs: dict[str, typing.Any] = {plans_context.hostname: plans_context.state.host_info[plans_context.hostname]}
@@ -155,16 +166,12 @@ def render_index(
         "local_host_name": plans_context.hostname,
         "root_dirs": root_dirs,
     }
-    body = assets.HTML
-    for screen in SCREENS:
-        placeholder = f"__{screen.upper().replace('-', '_')}_HIDDEN__"
-        body = body.replace(placeholder, "" if initial_screen == screen else "hidden")
-    return (
-        body.replace("__BASE_PATH_HTML__", html.escape(base_path, quote=True))
-        .replace("__INITIAL_SCREEN__", initial_screen)
+    body = (
+        assets.HTML.replace("__BASE_PATH_HTML__", html.escape(base_path, quote=True))
         .replace("__SERVE_BOOTSTRAP_JSON__", json.dumps(serve_bootstrap, ensure_ascii=False).replace("</", "<\\/"))
         .replace("__PLANS_BOOTSTRAP_JSON__", json.dumps(plans_bootstrap, ensure_ascii=False).replace("</", "<\\/"))
     )
+    return body, serve_bootstrap
 
 
 def served_css() -> str:
@@ -182,6 +189,22 @@ def register_awi_asset_routes(app: quart.Quart, plans_context: serve_plans.Plans
     @app.get("/static/app.css")
     async def css() -> quart.Response:
         return quart.Response(served_css(), content_type="text/css; charset=utf-8")
+
+    @app.get("/api/shell")
+    async def shell() -> quart.Response:
+        """別々に取ると、間に`atk serve`が更新された時に新旧のファイルが混ざり、画面が動かないため、1つの応答にまとめる。
+        pyfltr: allow-comment(判断の理由)
+        """
+        body, bootstrap = _page_template(plans_context, safe_base_path(quart.request.root_path))
+        scripts = {
+            f"static/{name}": {"type": "text/javascript; charset=utf-8", "body": text} for name, text in assets.SCRIPTS.items()
+        }
+        files = {**scripts, "static/app.css": {"type": "text/css; charset=utf-8", "body": served_css()}}
+        content = {"bootstrap": bootstrap, "html": body, "pages": PAGES, "files": files}
+        version = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()[:16]
+        if quart.request.args.get("have") == version:
+            return json_no_store({"version": version})
+        return json_no_store({"version": version, **content})
 
 
 def register_shell_routes(app: quart.Quart) -> None:

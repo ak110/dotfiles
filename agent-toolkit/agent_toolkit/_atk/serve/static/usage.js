@@ -1,5 +1,6 @@
-import {orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, runUpdateRetry, sendRead} from "./common.js";
+import {contentShown, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, runUpdateRetry, sendRead} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
+import {keptResponse} from "./kept_reads.js";
 import {holdFocus} from "./focus_keeper.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, meterRow, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
@@ -289,9 +290,9 @@ function render(payload, reportFailure = lastReportFailure) {
   restoreFocus();
 }
 
-async function request(path, body) {
+async function request(path, body, kept) {
   const url = BASE_PATH + path;
-  const response = await (body ? fetch(url, {
+  const response = await (kept ? keptResponse(url) : body ? fetch(url, {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000),
   }) : sendRead("usage", url, {}, 90_000));
   const result = await response.json();
@@ -301,21 +302,29 @@ async function request(path, body) {
 
 let usageBusy = {reading: false, options: null, queued: null};
 const usageRead = createCurrentRead({
-  screen: "usage", key: "refresh", message: error => error.quota ?? "利用枠を取得できません。", target: "usage",
-  read: async (_target, {options}) => {
+  screen: "usage", key: "refresh", message: error => error.quota ?? "利用枠を取得できません。", target: "usage", kept: true,
+  read: async (_target, {options, kept}) => {
+    // 前回の換算の率は、いつまで使えるか分からないため使わない。 pyfltr: allow-comment(判断の理由)
+    if (kept) return {next: {...await request("/api/usage", undefined, kept), refreshing: false, antigravity_refreshing: false, earlier: true}, requestedAt: -Infinity};
     const requestedAt = Date.now();
     const next = options.force ? await request("/api/usage/refresh", {force: true}) : await request("/api/usage");
     return {next, requestedAt};
   },
-  show: ({next, requestedAt}) => {
+  show: ({next, requestedAt}, {kept}) => {
+    contentShown("usage", {kept});
     remoteHostList = orderedHosts(next.payg_remote_hosts).slice(1);
+    const earlier = new Map(remoteUsage);
     remoteUsage.clear();
-    for (const [host, sample] of Object.entries(next.remote_usage ?? {})) remoteUsage.set(host, sample);
+    // `atk serve`の再起動の後は、別のホストの分が届くまで前の内容を残す。 pyfltr: allow-comment(判断の理由)
+    for (const [host, sample] of Object.entries(next.remote_usage ?? {})) {
+      remoteUsage.set(host, sample.pending ? earlier.get(host) ?? sample : sample);
+    }
     updateRemotePaygHosts(next.payg_remote_hosts, next.remote_budgets);
     usePaygSnapshot(next.payg_snapshot, requestedAt);
     renderAntigravity(next.antigravity ?? {windows: []});
     data = next;
     render(data, reportsFailure(data));
+    if (kept) renderBusy();
   },
   problem: ({next}) => reportsFailure(next) ? quotaFailure(next) : null,
   // 失敗の帯が出ると見出しの再取得は隠れるため、そこにあった操作位置を帯の再取得へ移す。
@@ -327,11 +336,15 @@ const usageRead = createCurrentRead({
   retryManually: retryFromNotice,
   onBusy: state => {
     usageBusy = state;
-    renderRefreshButton();
-    document.getElementById("usage-loading").hidden = !state.reading || Boolean(data);
-    antigravityLoading.hidden = state.reading ? antigravityLoading.hidden : !data?.antigravity_refreshing;
+    renderBusy();
   },
 });
+
+function renderBusy() {
+  renderRefreshButton();
+  document.getElementById("usage-loading").hidden = !usageBusy.reading || Boolean(data);
+  antigravityLoading.hidden = usageBusy.reading ? antigravityLoading.hidden : !data?.antigravity_refreshing;
+}
 
 function reportsFailure(usage) {
   return Boolean(usage.refresh_failures?.length) && (usage.manual || !quietFailure(usage));
@@ -414,7 +427,7 @@ function refreshRequested() {
 }
 
 function renderRefreshButton() {
-  setBusy(refreshButton, (usageBusy.reading && !data) || refreshRequested() || Boolean(data?.refreshing));
+  setBusy(refreshButton, (usageBusy.reading && (!data || data.earlier)) || refreshRequested() || Boolean(data?.refreshing));
 }
 
 function refreshProviders() {

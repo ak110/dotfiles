@@ -29,6 +29,7 @@ export const wiState = {
   repoNames: null,
   registeredRepos: {values: [], names: {}},
   keptLists: new Map(),
+  subscribed: Promise.resolve(),
   listLoadingVisible: false,
   listRequestPending: false,
   detailRequestPending: false,

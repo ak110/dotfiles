@@ -1,6 +1,7 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {SERVE_HOST, contentShown, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, showKeptLoading, stopDisplayedRetry} from "./common.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
+import {keptResponse} from "./kept_reads.js";
 import {registerScreen} from "./shell.js";
 import {writeRequest} from "./write_request.js";
 
@@ -262,17 +263,35 @@ function watchHost(content, host, heading, signal) {
   failure.append(line);
   content.before(failure);
   let snapshot;
+  let keptMark;
+  const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
+  function clearLoading() {
+    if (keptMark) keptMark.remove();
+    else if (lastSuccess === undefined) content.replaceChildren();
+  }
+  async function showKept() {
+    try {
+      const {roots} = await (await keptResponse(BASE_PATH + url)).json();
+      if (lastSuccess !== undefined || signal.aborted || !roots) return;
+      if (host === null) contentShown("agents", {kept: true});
+      renderRoots(content, roots, heading);
+      keptMark = showKeptLoading(heading, "エージェント一覧を取得中");
+    } catch {
+      // 前回の内容がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
+    }
+  }
   async function refresh() {
     clearTimeout(timer);
     if (pending || signal.aborted) return;
     pending = true;
-    const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
     try {
       const payload = await fetchJson(url, signal, host === null && !failed && lastSuccess === undefined);
       if (signal.aborted) return;
       if (payload.pending) return;
       if (payload.error) throw new Error(payload.error);
       lastSuccess = Date.now();
+      keptMark?.remove();
+      if (host === null) contentShown("agents");
       const next = withoutElapsed(payload.roots);
       if (snapshot !== next) {
         renderRoots(content, payload.roots, heading);
@@ -286,11 +305,12 @@ function watchHost(content, host, heading, signal) {
       message.textContent = "";
       recordUpdateSuccess("agents", key);
     } catch (error) {
+      await keptShown;
       if (signal.aborted) return;
       failed = true;
       if (host === null) {
-        if (lastSuccess === undefined) content.replaceChildren();
-        setDisplayedReadError("agents", key, LIST_FAILURE, refresh, {shown: lastSuccess !== undefined});
+        clearLoading();
+        setDisplayedReadError("agents", key, LIST_FAILURE, refresh, {shown: lastSuccess !== undefined || keptMark !== undefined});
         return;
       }
       const temporary = readFailure(error?.status, error?.kind) === "temporary";
@@ -301,8 +321,8 @@ function watchHost(content, host, heading, signal) {
         retryDisplayedRead("agents", key, refresh);
         return;
       }
-      if (lastSuccess === undefined) content.replaceChildren();
-      const summary = lastSuccess === undefined ? "一覧を取得できません。" : "一覧を更新できません。";
+      clearLoading();
+      const summary = lastSuccess === undefined && !keptMark ? "一覧を取得できません。" : "一覧を更新できません。";
       const text = `${summary} ${error.message}` + (temporary ? ` ${hostCheck(host)}` : "");
       if (message.textContent !== text) message.textContent = text;
       failure.hidden = false;
@@ -340,14 +360,22 @@ function watchHost(content, host, heading, signal) {
   document.addEventListener("atk-screen-change", ({detail}) => {
     if (detail === "agents") void refresh();
   }, {signal});
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && document.body.dataset.screen === "agents") void refresh();
+  }, {signal});
   signal.addEventListener("abort", () => {
     clearTimeout(timer);
     stopDisplayedRetry("agents", key);
   });
+  const keptShown = showKept();
   void refresh();
 }
 
-function addHost(hostname, signal) {
+const remoteHosts = data => orderedHosts(data.remote, null).filter(hostname => hostname !== null);
+
+function addHost(hostname, listeningSignal) {
+  const removal = new AbortController();
+  const signal = AbortSignal.any([listeningSignal, removal.signal]);
   const section = document.createElement("section");
   section.className = "agents-host ui-panel ui-stack";
   section.dataset.plain = "";
@@ -361,9 +389,14 @@ function addHost(hostname, signal) {
   section.append(heading, content);
   hosts.append(section);
   watchHost(content, hostname, heading, signal);
+  return () => {
+    removal.abort();
+    section.remove();
+  };
 }
 
 let listening;
+let keptHosts;
 document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind !== "hosts" || !listening) return;
   listening.abort();
@@ -374,6 +407,19 @@ document.addEventListener("atk-observation", ({detail}) => {
   restoreFocus();
 });
 
+async function showKeptHosts(signal) {
+  const shown = new Map();
+  try {
+    const names = remoteHosts(await (await keptResponse(BASE_PATH + "/api/agents/hosts")).json());
+    if (!signal.aborted) for (const hostname of names) shown.set(hostname, addHost(hostname, signal));
+    // 控えたホストごとに印が出る。 pyfltr: allow-comment(判断の理由)
+    if (shown.size) hosts.querySelector(":scope > .loading-state")?.remove();
+  } catch {
+    // 前回の一覧がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
+  }
+  return shown;
+}
+
 async function init() {
   if (hosts.dataset.initialized) return;
   hosts.dataset.initialized = "true";
@@ -381,18 +427,21 @@ async function init() {
     listening = new AbortController();
     addHost(null, listening.signal);
     hosts.append(loadingState("ホスト一覧を取得中"));
+    keptHosts = showKeptHosts(listening.signal);
   }
   const signal = listening.signal;
   try {
     const data = await fetchJson("/api/agents/hosts", signal);
+    const shown = await keptHosts;
     if (signal.aborted) return;
     recordUpdateSuccess("agents", "hosts");
-    for (const hostname of orderedHosts(data.remote, null)) {
-      if (hostname !== null) addHost(hostname, signal);
-    }
+    const names = remoteHosts(data);
+    for (const [hostname, remove] of shown) if (!names.includes(hostname)) remove();
+    for (const hostname of names) if (!shown.has(hostname)) addHost(hostname, signal);
   } catch {
+    const shown = await keptHosts;
     if (signal.aborted) return;
-    setDisplayedReadError("agents", "hosts", LIST_FAILURE, init, {shown: false});
+    setDisplayedReadError("agents", "hosts", LIST_FAILURE, init, {shown: shown.size > 0});
     delete hosts.dataset.initialized;
   } finally {
     if (!signal.aborted) hosts.querySelector(":scope > .loading-state")?.remove();

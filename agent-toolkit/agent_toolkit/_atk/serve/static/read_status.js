@@ -1,5 +1,6 @@
 import {SERVE_HOST, setBusy} from "./common.js";
 import {sendWhenConnected} from "./connection_recovery.js";
+import {keepResponse, keptResponse} from "./kept_reads.js";
 import {focusScreenContent} from "./shell.js";
 
 const updateErrors = new Map();
@@ -203,6 +204,11 @@ export function setUpdateError(screen, key, message, retry, {shown, check} = {})
   renderUpdateStatus();
 }
 
+export function markShown(screen) {
+  shownScreens.add(screen);
+  renderUpdateStatus();
+}
+
 export function recordUpdateSuccess(screen, key) {
   shownScreens.add(screen);
   setUpdateError(screen, key);
@@ -265,11 +271,13 @@ export async function sendRead(screen, url, {signal, headers, ...options} = {}, 
   const endTurn = await takeReadTurn(screen, signal);
   try {
     return await sendWhenConnected(async resumed => {
+      const requestedAt = Date.now();
       const response = await fetch(url, {
         ...options, headers: {...headers, ...hiddenScreenHeaders(screen)},
         signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), resumed, ...(signal ? [signal] : [])]),
       });
       await response.clone().arrayBuffer().catch(() => resumed.throwIfAborted());
+      if (response.ok) keepResponse(url, response.clone(), requestedAt);
       return response;
     }, signal);
   } finally {
@@ -278,7 +286,8 @@ export async function sendRead(screen, url, {signal, headers, ...options} = {}, 
 }
 
 export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
-  const {signal, fresh, ...requestOptions} = options;
+  const {signal, fresh, kept, ...requestOptions} = options;
+  if (kept) return keptResponse(url);
   if (signal?.aborted) return Promise.reject(signal.reason);
   const headers = new Headers(options.headers);
   headers.delete("X-Atk-Request-Id");
