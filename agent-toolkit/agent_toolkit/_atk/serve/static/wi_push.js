@@ -44,11 +44,11 @@ async function syncButtons(isCurrent = () => true) {
   if (!isCurrent()) return '';
   subscription = saved;
   const failing = Boolean(state) && (!state.subscribed || 'refused' in state);
-  subscribe.hidden = Boolean(state) && !(failing && canResubscribe(state)) || Notification.permission === 'denied';
-  // 購読し直す間は解除を出さない。2つ並べると、狭い画面で同期と新規追加が画面の外へ出る。
+  subscribe.hidden = Boolean(state) && !(failing && canResubscribe(state)) || Notification.permission !== 'granted';
+  // 許可を求める間は「通知を有効化」だけ、購読し直す間は購読だけを出す。2つ並べると、狭い画面で同期と新規追加が画面の外へ出る。
   // pyfltr: allow-comment(判断の理由)
   unsubscribe.hidden = !subscription || !subscribe.hidden;
-  return failing && Notification.permission !== 'denied' ? deliveryFailure(state) : '';
+  return failing && Notification.permission === 'granted' ? deliveryFailure(state) : '';
 }
 
 function checkDelivery({repeat = false} = {}) {

@@ -417,6 +417,8 @@ def branch_scope(repo: pathlib.Path, base_branch: str) -> str | None:
         settings = config_settings.repository_branch_settings()
         location = config_repositories.locate(repo) if settings else None
         registered = location is not None and location.repo_id in settings
+    except subprocess.TimeoutExpired:
+        raise
     except OSError, UnicodeError, ValueError:
         registered = False
     return config_repositories.branch_slug(base_branch) if registered else None
@@ -432,6 +434,8 @@ def registered_branch(repo: pathlib.Path, branch: str) -> str:
         if git(repo, "config", "--get", f"branch.{branch}.remote") != "origin":
             return branch
         upstream = git(repo, "config", "--get", f"branch.{branch}.merge").removeprefix("refs/heads/")
+    except subprocess.TimeoutExpired:
+        raise
     except OSError, UnicodeError, ValueError:
         return branch
     return upstream if upstream in registered.branches else branch

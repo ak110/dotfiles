@@ -87,6 +87,36 @@ async def test_unconfirmed_helper_stop_blocks_reconnect_until_same_process_stops
     ]
 
 
+@pytest.mark.asyncio
+async def test_unreachable_host_is_logged_once_until_it_connects_or_the_reason_changes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = sessions.RemoteSessionClient("peer", _context(tmp_path, remote_hosts=["peer"]).state)
+    ready = types.SimpleNamespace(stdout=asyncio.StreamReader(), stdin=None, returncode=0)
+    ready.stdout.feed_data(b'{"type": "ready"}\n')
+    ready.stdout.feed_eof()
+    outcomes = [*[OSError("時間切れ")] * 5, OSError("拒否"), ready, OSError("時間切れ")]
+
+    async def connect() -> object:
+        if not outcomes:
+            raise asyncio.CancelledError
+        if isinstance(outcome := outcomes.pop(0), Exception):
+            raise outcome
+        return outcome
+
+    async def no_wait() -> None:
+        return None
+
+    monkeypatch.setattr(client, "_connect", connect)
+    monkeypatch.setattr(client, "_wait_before_reconnect", no_wait)
+    caplog.set_level("INFO")
+    with pytest.raises(asyncio.CancelledError):
+        await client.run()
+    rows = [(record.levelname, record.getMessage().rpartition(": ")[2]) for record in caplog.records]
+    assert rows[:3] == [("INFO", "時間切れ"), ("WARNING", "時間切れ"), ("WARNING", "拒否")]
+    assert [reason for _level, reason in rows[3:]] == ["時間切れ"]
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [

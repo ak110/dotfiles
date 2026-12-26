@@ -25,7 +25,9 @@ _PERMISSION_DENIAL_MARKER = "denied by the Claude Code auto mode classifier"
 _TRANSIENT_CLASSIFIER_ERROR = "The server-side auto mode classifier gave no verdict (error)"
 
 
-_FAILURE_PATH = re.compile(r"(?<!\w)(?:~?/|[A-Za-z]:[\\/])[^\s'\"`]+", re.ASCII)
+# 「作成/更新」のような日本語の区切りを残すため、日本語の直後の「/」は、2階層以上のパスだけを読む。
+# pyfltr: allow-comment(判断の理由)
+_FAILURE_PATH = re.compile(r"(?<!\w)(?:(?<!(?u:\w))/|/[A-Za-z0-9._~-]+/|~/|[A-Za-z]:[\\/])[^\s'\"`]+", re.ASCII)
 
 
 _FAILURE_RECORD_ID = re.compile(r"\b(?:codex|claude|agy|opencode):[A-Za-z0-9_-]+(?::\d+)?", re.ASCII)
