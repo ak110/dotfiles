@@ -242,10 +242,13 @@ async def test_effort_error_at_start_does_not_exclude_model(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("when", ["start", "conversation"])
 async def test_model_rejected_on_credits_is_avoided_only_on_credits(tmp_path, monkeypatch, when):
+    connections = []
+
     class Backend(FakeBackend):
         async def start(self, *args, **kwargs):
             session = await super().start(*args, **kwargs)
-            connection = gemini.start_order(session.model)[0]
+            connection = gemini.start_order(session.model, session.effort)[0]
+            connections.append(connection)
             session.gemini_connection = connection if connection != "subscription" else None
             if connection == "credits":
                 if when == "start":
@@ -262,9 +265,7 @@ async def test_model_rejected_on_credits_is_avoided_only_on_credits(tmp_path, mo
         agy = Backend(owner.sessions, "agy")
         _install_backend(owner, "agy", agy)
         _install_backend(owner, "claude", FakeBackend(owner.sessions, "claude"))
-        for _ in range(2):
-            assert (await owner.start(candidates, "調査", str(tmp_path)))["engine"] == "claude"
-        assert len(agy.start_calls) == 1, "クレジットで断られたモデルを、次の起動でも選んだ"
-        usage_materials.observe_gemini_rejection("dummy-credits")
+        assert (await owner.start(candidates, "調査", str(tmp_path)))["engine"] == "claude"
         result = await owner.start(candidates, "調査", str(tmp_path))
         assert (result["engine"], result["model"]) == ("agy", "gemini-4-neon"), "サブスクの枠でもモデルが外れた"
+        assert connections == ["credits", "subscription"], "クレジットで断られたモデルを、次の起動でもクレジットで選んだ"

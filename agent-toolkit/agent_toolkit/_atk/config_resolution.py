@@ -588,8 +588,23 @@ def agy_payments(model: str | None) -> tuple[ConnectionKind, ...]:
     return (*(kind for kind in PREPAID_ORDER if kind != "credits" or agy_credits_ready(model)), *payg)
 
 
-def agy_credits_replace_exhausted(engine: str, model: str, reason: str) -> bool:
-    return engine == "agy" and candidate_exclusions.quota_exclusion(engine, reason) and agy_credits_ready(model)
+def agy_offers(kind: ConnectionKind, model: str | None, effort: str | None) -> bool:
+    if model in stop_reasons.rejected_models(config_stage_models.connection_scope("agy", kind)):
+        return False
+    catalog = config_stage_models.connection_catalog("agy", kind, fetch=False)
+    if model is None or catalog is None:
+        return True
+    levels = catalog.get(model)
+    return model in catalog and (not levels or (effort or "medium") in levels)
+
+
+def agy_credits_replace_exhausted(engine: str, model: str, effort: str | None, reason: str) -> bool:
+    return (
+        engine == "agy"
+        and candidate_exclusions.quota_exclusion(engine, reason)
+        and agy_credits_ready(model)
+        and agy_offers("credits", model, effort)
+    )
 
 
 def _configured_connection_order(
