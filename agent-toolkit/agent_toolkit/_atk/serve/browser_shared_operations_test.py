@@ -13,14 +13,14 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
     _write_session_records,
 )
-from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
+from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
     _BrowserHarness,
     _serve,
 )
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
+from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
@@ -106,28 +106,6 @@ async def test_agent_name_opens_the_session_without_reloading(
             await item.click(modifiers=["ControlOrMeta"])
         other = await opened.value
         await expect(other.locator("#screen-sessions").get_by_text("Claudeの発話", exact=True).first).to_be_visible()
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_group_heading_text_is_vertically_centered(browser_harness: _BrowserHarness) -> None:
-    page = browser_harness.page
-    _entry_path(browser_harness.root, "low.md").write_text(
-        "---\ntype: awi\nstate: inbox\npriority: low\ntarget_repo: github.com/example/repo\n---\n\n# 後回し\n", encoding="utf-8"
-    )
-    await page.goto(browser_harness.base_url + "/")
-    heading = page.get_by_text("priority: low（このページ 1件）")
-    await playwright.async_api.expect(heading).to_be_visible()
-    gaps = await measure(
-        heading,
-        """element => {
-          const range = document.createRange();
-          range.selectNodeContents(element);
-          const text = range.getBoundingClientRect();
-          const row = element.closest('.ui-table-row').getBoundingClientRect();
-          return [text.top - row.top, row.bottom - text.bottom];
-        }""",
-    )
-    assert abs(gaps[0] - gaps[1]) <= 2, gaps
 
 
 @pytest.mark.asyncio(loop_scope="session")

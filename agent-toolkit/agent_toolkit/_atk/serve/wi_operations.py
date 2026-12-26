@@ -69,13 +69,6 @@ EDIT_CONFLICT_MESSAGE = "編集中に他プロセスが対象を変更しまし�
 _WINDOWS = os.name == "nt"
 
 
-def _display_order(item: _Entry) -> tuple[int, str]:
-    priority = item.get("priority")
-    if priority == "high" and item["state"] in wi_constants.WI_ACTIVE_STATES:
-        return 2, str(item["filename"])
-    return 0 if priority == "low" else 1, str(item["filename"])
-
-
 def _git_status_command(repository: pathlib.Path) -> str:
     argv = ["git", "-C", str(repository), "status"]
     return subprocess.list2cmdline(argv) if _WINDOWS else shlex.join(argv)
@@ -272,9 +265,7 @@ class Operations:
                     **_branch_field(item_branch),
                 }
             )
-        if waiting:
-            return sorted(result, key=lambda item: str(item["filename"])), warnings
-        return sorted(result, key=_display_order, reverse=True), warnings
+        return sorted(result, key=lambda item: str(item["filename"]), reverse=not waiting), warnings
 
     def _notice_path(self, indexed: entry_index.IndexedEntry) -> _NoticePath:
         if indexed.kind != wi_constants.WI_TYPE_UWI:
@@ -294,7 +285,7 @@ class Operations:
         scanned, warnings = self._entry_index.scan(wi_constants.WI_STATES)
         entries: list[NotificationEntry] = sorted(
             ({**_cached_entry(row), **self._notice_path(row)} for row in scanned if row.state in wi_constants.WI_ACTIVE_STATES),
-            key=_display_order,
+            key=lambda item: str(item["filename"]),
             reverse=True,
         )
         warnings = [

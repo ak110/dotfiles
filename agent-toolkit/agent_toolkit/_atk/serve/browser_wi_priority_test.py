@@ -70,11 +70,13 @@ async def test_browser_changes_and_filters_priority(browser_harness: _BrowserHar
     await mark.click()
     await expect(detail).to_be_hidden()
     assert "priority: low" in minor.read_text(encoding="utf-8")
-    await expect(page.get_by_text("priority: low（このページ 1件）")).to_be_visible()
+    await expect(
+        minor_row.locator("xpath=ancestor::*[contains(@class,'entry-row')]").locator(".priority-badge")
+    ).to_be_visible()
     loaded = await page.locator("#entry-list .entry-select").evaluate_all(
         "elements => elements.map(element => element.dataset.key)"
     )
-    assert loaded.index("a-normal.md") < loaded.index("z-minor.md")
+    assert loaded.index("z-minor.md") < loaded.index("a-normal.md")
     await _open_filters(page)
     await page.locator("#priority-filter").select_option("low")
     await expect(normal_row).to_have_count(0)
@@ -176,32 +178,6 @@ async def test_browser_recovers_after_priority_conflict(browser_harness: _Browse
     await expect(detail).to_be_hidden()
     assert "priority: low" in target.read_text(encoding="utf-8")
     assert "別の担当が追記した本文。" in target.read_text(encoding="utf-8")
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_low_heading_aligns_with_row_text(browser_harness: _BrowserHarness) -> None:
-    page = browser_harness.page
-    _entry_path(browser_harness.root, "minor.md").write_text(
-        "---\ntype: awi\nstate: inbox\npriority: low\ntarget_repo: github.com/example/repo\n---\n\n# 軽い不具合\n",
-        encoding="utf-8",
-    )
-    for width in [320, 1280]:
-        async with _at_viewport(page, width, 800):
-            await page.goto(browser_harness.base_url + "/")
-            await playwright.async_api.expect(page.get_by_text("priority: low（このページ 1件）")).to_be_visible()
-            lefts = await measure(
-                page.locator("#entry-list"),
-                """list => {
-                  const left = node => {
-                    const range = document.createRange();
-                    range.selectNodeContents(node);
-                    return range.getBoundingClientRect().left;
-                  };
-                  return [left(list.querySelector('[data-key="low-heading"] > *')),
-                    left(list.querySelector('.entry-select[data-key="minor.md"]'))];
-                }""",
-            )
-            assert abs(lefts[0] - lefts[1]) < 0.5, lefts
 
 
 @routed_responses
