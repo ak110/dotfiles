@@ -93,6 +93,7 @@ export function createCurrentRead(spec) {
     const {visit: mine, options, opening} = request;
     const context = {
       options, opening, first: request.first, signal: request.controller.signal, positioned: false,
+      replacesKept: mine.showsKept ?? false,
       isCurrent: () => visit === mine && drawing === request,
     };
     let value;
@@ -156,7 +157,7 @@ export function createCurrentRead(spec) {
       if (visit !== mine || running !== request) return null;
       drawing = request;
       await spec.show(value, keptContext);
-      context.replacesKept = true;
+      mine.showsKept = context.replacesKept = true;
       if (!spec.keptLoading) return null;
       return showKeptLoading(...spec.keptLoading());
     } catch {

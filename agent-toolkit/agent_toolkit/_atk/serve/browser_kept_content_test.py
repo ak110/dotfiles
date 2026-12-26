@@ -7,6 +7,7 @@ import quart
 from agent_toolkit._atk.serve import assets
 from agent_toolkit._atk.serve.browser_read_turns_test import _FILENAME, _app
 from agent_toolkit._testing.serve_browser_harness_support import _write_session_records
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (
     _browser_fixture,  # noqa: F401
     _serve,
@@ -221,3 +222,37 @@ async def test_returning_reads_the_screen_again_without_waiting_for_the_interval
             )
         while path not in read:
             await asyncio.sleep(0.05)
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_retries_keep_the_reading_position_in_the_last_content(browser, tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    (tmp_path / "plans" / "plan.md").write_text("段落\n\n" * 200, encoding="utf-8")
+    answered = True
+
+    async def preview(route: playwright.async_api.Route) -> None:
+        if answered:
+            await route.continue_()
+        else:
+            await route.fulfill(status=503, json={"error": "失敗"})
+
+    async with _serve(app, browser) as (_, page, port):
+        await page.route("**/api/plans/file?*", preview)
+        await page.goto(f"http://127.0.0.1:{port}/plans")
+        await page.locator("#files [data-key]").first.click()
+        await _wait_async_condition(page, KEPT, ["/api/shell", "/api/plans/file"])
+        answered = False
+        await _reload(page)
+        reading = page.locator("#plans-app main")
+        await reading.evaluate("element => { element.scrollTop = 1500; }")
+        failure = page.locator("#update-status")
+        await _expect(failure).to_contain_text("表示は最新でないことがあります")
+        async with page.expect_response("**/api/plans/file?*") as retried:
+            await page.get_by_role("button", name="再取得").click()
+        assert (await retried.value).status == 503
+        await _expect(failure).to_contain_text("表示は最新でないことがあります")
+        answered = True
+        await page.get_by_role("button", name="再取得").click()
+        await _expect(page.get_by_role("button", name="再取得")).to_have_count(0)
+        assert await measure(reading, "element => element.scrollTop") == 1500
