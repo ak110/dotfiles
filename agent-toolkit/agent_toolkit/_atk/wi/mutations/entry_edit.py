@@ -378,7 +378,7 @@ def normalize_thread_edit(
     """
     if updated_data.get("question_type") != stored_data.get("question_type"):
         raise WebInputError(
-            Check.DATA.explain("スレッド形式のUWIの回答形式は変えられない"), next_action="question_typeを保存済みの値に戻す"
+            Check.MISTAKE.explain("スレッド形式のUWIの回答形式は変えられない"), next_action="question_typeを保存済みの値に戻す"
         )
     if "choices" in updated_data and "choices" not in stored_data:
         raise WebInputError(

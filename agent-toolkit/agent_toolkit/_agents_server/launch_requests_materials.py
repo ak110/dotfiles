@@ -338,7 +338,7 @@ def _check_lane_launch_worktree(launch_cwd: str, record: Mapping[str, object]) -
     ):
         raise _lane_input_error(
             "cwd",
-            Check.OWNER.explain(f"起動先が所有登録のレーンworktreeと一致しない: {launch_cwd}"),
+            Check.MISTAKE.explain(f"起動先が所有登録のレーンworktreeと一致しない: {launch_cwd}"),
             fix=f"`cwd`（`atk agents start`では`-C`）へ{registered_worktree}を渡すか、"
             "`所有登録`へ起動先のレーンの`record_path`を渡して",
         )
@@ -374,7 +374,7 @@ def check_lane_owner_inputs(params: Mapping[str, str], *, launch_cwd: str | None
         if not isinstance(record, dict):
             raise _lane_input_error(
                 "所有登録",
-                Check.OWNER.explain(f"`atk lane create`の所有登録ファイルを絶対パスで読めない: {path}"),
+                Check.MISTAKE.explain(f"`atk lane create`の所有登録ファイルを絶対パスで読めない: {path}"),
                 fix="`所有登録`へ、`atk lane create`か`atk lane delete --list`の出力の`record_path`を渡して",
             )
         if launch_cwd is not None:
@@ -385,14 +385,14 @@ def check_lane_owner_inputs(params: Mapping[str, str], *, launch_cwd: str | None
                 names = "か".join(dict.fromkeys(f"`{name}`" for key in ("display_lane", "lane") if (name := record.get(key))))
                 raise _lane_input_error(
                     "レーン識別子",
-                    Check.OWNER.explain(f"所有登録のレーン（{names}）と一致しない: {lane}"),
+                    Check.MISTAKE.explain(f"所有登録のレーン（{names}）と一致しない: {lane}"),
                     fix=f"`レーン識別子`へ{names}を渡すか、{other_record}",
                 )
             params = {**params, "レーン識別子": str(record["lane"])}
         if "統合先branch" in params and params["統合先branch"] != (base := record.get("base_branch")):
             raise _lane_input_error(
                 "統合先branch",
-                Check.OWNER.explain(f"所有登録の`base_branch`（{base}）と一致しない: {params['統合先branch']}"),
+                Check.MISTAKE.explain(f"所有登録の`base_branch`（{base}）と一致しない: {params['統合先branch']}"),
                 fix=f"`統合先branch`へ`{base}`を渡すか、{other_record}",
             )
     if "統合先worktree" in params:
@@ -413,7 +413,7 @@ def check_lane_owner_inputs(params: Mapping[str, str], *, launch_cwd: str | None
             if not matches:
                 raise _lane_input_error(
                     "統合先worktree",
-                    Check.OWNER.explain(
+                    Check.MISTAKE.explain(
                         f"所有登録のGit共通ディレクトリ・統合先ブランチと一致しない: {target}"
                         f"（統合先ブランチ: {record.get('base_branch')}）"
                     ),

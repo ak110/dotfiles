@@ -75,7 +75,7 @@ export function register(on: On, session: { delegated: boolean }): void {
     const stopped: { id: string; command: string }[] = [];
     const home = (await $.env.get("HOME")) || (await $.env.get("USERPROFILE"));
     const path = exitStatePath(await $.session.id(), await $.env.get("CLAUDE_CONFIG_DIR"), home, "restart");
-    if (!path) return { text: "再開予約の保存先を解決できないため再起動していない。セッションIDとHOMEまたはUSERPROFILEの取得可否を、この診断とともにプラグイン管理者へ報告せよ。" };
+    if (!path) return { text: "再開予約の保存先を解決できないため再起動していない。環境変数HOMEかUSERPROFILEを設定した端末で、セッションを終了して開き直してください。" };
     try {
       for (const wait of Object.values(waits)) {
         if (wait.replExpiresAt !== undefined) continue;
@@ -120,7 +120,7 @@ export function register(on: On, session: { delegated: boolean }): void {
       }
       return result;
     } catch (error) {
-      return { text: `再起動の準備を完了できないため再起動していない。${String(error)}。この診断と/tasksのバックグラウンドタスク一覧をプラグイン管理者へ報告せよ。` };
+      return { text: `再起動の準備を完了できないため再起動していない。${String(error)}。/tasksで残るバックグラウンドタスクを確かめ、同じコマンドをもう一度実行するか、セッションを終了して開き直してください。` };
     }
   });
 }

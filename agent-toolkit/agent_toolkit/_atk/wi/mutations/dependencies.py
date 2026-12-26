@@ -86,7 +86,9 @@ def set_entry_dependencies(
         entry_repo = resolve_repo_id(raw_entry_repo)
         if normalized_target_repo is not None and entry_repo != normalized_target_repo:
             raise WebInputError(
-                Check.DATA.explain(f"target_repoが一致しません: {path.name}は{entry_repo}、指定値は{normalized_target_repo}"),
+                Check.MISTAKE.explain(
+                    f"target_repoが一致しません: {path.name}は{entry_repo}、指定値は{normalized_target_repo}"
+                ),
                 next_action=(
                     f"実際の値を--target-repoへ指定し直すか、`atk wi show {path.name}`で別リポジトリの項目でないか確認する"
                 ),

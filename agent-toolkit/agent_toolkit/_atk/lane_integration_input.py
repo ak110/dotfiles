@@ -109,7 +109,7 @@ def _wait_for_shared_lock(lock: pathlib.Path) -> None:
             raise ValueError(
                 Check.DATA.explain(
                     f"共有Gitロックが残っている: {lock}（待機 {elapsed:.2f}秒、更新から {age:.2f}秒）。"
-                    "gitプロセスの稼働を確かめ、動いていないと確認できた場合だけロックを手動で除いて再実行する"
+                    "gitプロセスの稼働を確かめ、動いていないと確認できた場合だけロックを自分で除いて再実行する"
                 )
             )
         time.sleep(min(_PACKED_REFS_POLL_SECONDS, remaining))

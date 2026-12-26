@@ -258,7 +258,7 @@ async def test_start_does_not_suggest_reissuing_after_auto_mode_rejection(
         assert next_action.startswith("agy:gemini-4-hydrogen/medium: ")
         assert "同じ入力で起動し直さない" in next_action
         assert "下書き" in next_action
-        assert "`write_model`" in next_action
+        assert "`write_models`" in next_action
         assert "同じ工程名で起動し直す" not in next_action
 
 

@@ -318,9 +318,9 @@ def _checked_additions(
     for name, data in added:
         validate_name(name)
         if name.casefold() == HISTORY_NAME:
-            raise _rejected("history.mdは経緯の記録に使うため、別の添付名を指定する", next_action=rename, check=Check.DATA)
+            raise _rejected("history.mdは経緯の記録に使うため、別の添付名を指定する", next_action=rename, check=Check.MISTAKE)
         if name.casefold() in names:
-            raise _rejected(f"同名の添付がある: {name}", next_action=rename, check=Check.DATA)
+            raise _rejected(f"同名の添付がある: {name}", next_action=rename, check=Check.MISTAKE)
         names.add(name.casefold())
         catalog = catalog or secret_values.collect()
         original = data

@@ -101,7 +101,7 @@ class ServiceHandoff:
         if resolution.phase in session_registry.ACTIVE_PHASES:
             raise ActionableError(
                 Check.OWNER.explain(f"中間の子 {previous} がターンを実行中です"),
-                next_action="中間の子のターン終了を待つか、認可済みならkillしてから再実行する",
+                next_action="中間の子のターン終了を待つか、その結果が要らなければ`atk agents kill`で中断してから再実行する",
             )
 
     async def _predecessors(self, successor: str, predecessor: str) -> frozenset[str]:
