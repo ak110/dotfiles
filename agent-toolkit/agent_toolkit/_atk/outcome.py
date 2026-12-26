@@ -236,7 +236,7 @@ def report_success(message: str, kind: ResultKind = ResultKind.STATE_CHANGE) -> 
 def report_failure(message: str, *, next_action: str, check: Check | None = None) -> None:
     if check is not None:
         message = check.explain(message)
-    _next_action.report_failure(f"{FAILURE_PREFIX}{message}", next_action=next_action)
+    _next_action.report_unprefixed_failure(f"{FAILURE_PREFIX}{message}", next_action=next_action)
 
 
 _stderr_warning_record: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.ContextVar(

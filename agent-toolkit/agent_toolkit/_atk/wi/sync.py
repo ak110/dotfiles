@@ -328,6 +328,19 @@ def _withdraw_claim(private_notes: pathlib.Path, before: str, originals: Mapping
         path.write_bytes(original.content)
 
 
+def _claim_delivered(private_notes: pathlib.Path) -> bool:
+    """リモートは、反映した着手を拒否と返すことがある。
+    取り消してやり直すと、自分の着手を別の担当の着手と取り違える。
+    この確認が時間を使い切ると着手を取り消せないため、取り消しの時間を残す。 pyfltr: allow-comment(外部制約)
+    """
+    try:
+        with _atk_git_sync.rollback_reserved():
+            run_git(["fetch"], private_notes, forward_error_output=False)
+            return _atk_git_sync.remote_contains_head(private_notes, run_git=run_git)
+    except subprocess.CalledProcessError, subprocess.TimeoutExpired:
+        return False
+
+
 def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[pathlib.Path, ClaimOriginal]) -> int | None:
     """拒否の後にリベースして送り直すと、取得時にinboxだった根拠を再検証できないので送り直さない。
     拒否された着手のコミットを残すと、後の別の操作のプッシュで公開され、失敗を受け取った担当の知らない処理中の項目になる。
@@ -341,6 +354,8 @@ def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[
         if not _atk_git_sync.push_refused(error):
             _git_command.forward_output(error)
             raise
+        if _claim_delivered(private_notes):
+            return 0
         _withdraw_claim(private_notes, before, originals)
         raise _atk_git_sync.ClaimRefusedError(error.returncode, error.cmd, error.output, error.stderr) from error
     return 0

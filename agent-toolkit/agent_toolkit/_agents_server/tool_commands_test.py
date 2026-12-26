@@ -13,6 +13,7 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import (
     admission,
     agent_operations,
+    commands,
     input_validation,
     launch_requests,
     launch_requests_preflight,
@@ -335,3 +336,39 @@ def test_refusals_are_recorded_and_only_unexpected_failures_are_logged(
     assert end_row["result"] == result
     assert start_row["transport"] == end_row["transport"] == "cli"
     assert start_row["call_id"] == end_row["call_id"]
+
+
+@pytest.mark.parametrize(
+    ("argv", "name"),
+    [
+        (["start", "--role", "exec-review", "--param", "WI記録=a.md\udce3b.md"], "--param WI記録"),
+        (["start", "--role", "explore", "調べる\udce3"], "prompt"),
+        (["send-message", _SESSION, "続けて\udce3"], "prompt"),
+        (["start-submit", "--label", "a\udce3", str(uuid.uuid4()), "調べる"], "--label"),
+        (["start", "--arguments", r'{"prompt": "\udce3"}'], "prompt"),
+        (["notify", "進捗\udce3"], "message"),
+        (["effort", "up", "a2-\udce3"], "session_id"),
+        (["show", "a2-\udce3"], "session_id"),
+        (["logs", "a2-\udce3"], "session_id"),
+        (["logs", "--project-dir", "/tmp/\udce3"], "project_dir"),
+        (["wait", "a2-\udce3"], "session_id"),
+    ],
+)
+def test_undecodable_values_are_refused_before_the_operation(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    name: str,
+) -> None:
+    def unexpected(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("読めない値のまま操作へ進んだ")
+
+    monkeypatch.setattr(tool_commands, "_perform", unexpected)
+    monkeypatch.setattr(commands, "send_notification", unexpected)
+    with pytest.raises(SystemExit, match="2"):
+        atk.main(["agents", *argv])
+    error = capsys.readouterr().err
+    assert name in error and "UTF-8として読めない" in error
+    assert "証拠" not in error and "不具合" not in error
+    assert not caplog.records

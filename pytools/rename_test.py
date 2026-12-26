@@ -227,6 +227,31 @@ class TestExitCode:
         assert self._run_main(monkeypatch, "foo", "bar", str(tmp_path / "foo_a.txt")) == 0
         assert (tmp_path / "bar_a.txt").exists()
 
+    @pytest.mark.parametrize("mode", ["--name", "--stem", "--fullpath"])
+    def test_args_form_keeps_items_whose_new_name_is_empty(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, mode: str
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "abc").touch()
+        (tmp_path / "foo_b.txt").touch()
+
+        assert self._run_main(monkeypatch, "--overwrite", mode, "^abc$|foo", "", "abc", "foo_b.txt") == 1
+
+        assert {path.name for path in tmp_path.iterdir()} == {"abc", "_b.txt"}
+        assert "置換後の名前が空になる" in caplog.text
+
+    def test_fullpath_keeps_item_whose_last_part_becomes_empty(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        source = tmp_path / "dir" / "abc"
+        source.parent.mkdir()
+        source.touch()
+
+        assert self._run_main(monkeypatch, "--fullpath", "abc$", "", str(source)) == 1
+
+        assert source.is_file()
+        assert "置換後の名前が空になる" in caplog.text and "同名の項目" not in caplog.text
+
     def test_pattern_file_form_exit_code_one_on_failure(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         target = tmp_path / "target"
         target.mkdir()

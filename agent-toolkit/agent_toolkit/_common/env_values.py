@@ -12,10 +12,7 @@ from agent_toolkit._common.rejection import Check
 REFERENCE_PREFIX = "atk-env:"
 MASK = "[REDACTED]"
 GEMINI_KEYS = ("gemini_credits_api_key", "gemini_payg_api_key")
-GEMINI_NOTICE = (
-    "特典用のキーは前払い（Prepay）の請求先で作り、少額（最低5ドル）を入金して自動チャージを切ってください。"
-    "同じ請求先のキーは1つの環境だけに登録してください。"
-)
+GEMINI_NOTICE = "特典用のキーは前払い（Prepay）の請求先で作り、少額（最低5ドル）を入金して自動チャージを切ってください。"
 GEMINI_MIGRATION = "gemini_api_keyはgemini_credits_api_keyへ移したため、今後はgemini_credits_api_keyを使ってください。"
 OBFUSCATED_PREFIX = "atk-obfuscated-v1:"
 _OBFUSCATION_KEY = b"agent-toolkit-config"

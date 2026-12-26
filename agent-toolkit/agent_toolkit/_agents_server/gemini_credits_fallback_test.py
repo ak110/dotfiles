@@ -9,7 +9,7 @@ import pathlib
 import stat
 import sys
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Generator
 from typing import Any
 
 import pytest
@@ -43,6 +43,7 @@ _FAKE_AGY = """#!{python}
 import json
 import os
 import sys
+import time
 
 if sys.argv[1:] != ["acp", "--dangerously-skip-permissions"]:
     print("Usage: agy acp [flags]")
@@ -50,24 +51,37 @@ if sys.argv[1:] != ["acp", "--dangerously-skip-permissions"]:
 api = False
 identifier = "conv-" + str(os.getpid())
 methods = [{{"id": "oauth-personal"}}, {{"id": "gemini-api-key"}}]
-replies = {{"initialize": {{"protocolVersion": 1, "authMethods": methods}}, "session/new": {{"sessionId": identifier}}}}
+capabilities = {{"loadSession": True}}
+initialized = {{"protocolVersion": 1, "authMethods": methods, "agentCapabilities": capabilities}}
+replies = {{"initialize": initialized, "session/load": {{}}, "session/new": {{"sessionId": identifier}}}}
 for line in sys.stdin:
     request = json.loads(line)
     if request["method"] == "authenticate":
         api = request["params"] == {{"methodId": "gemini-api-key"}}
-    if request["method"] == "session/new":
+    if request["method"] in ("session/new", "session/load"):
         with open({ledger!r}, "a", encoding="utf-8") as ledger:
             record = {{"api": api, "key": os.environ.get("GEMINI_API_KEY"), "argv": sys.argv[1:]}}
+            if "sessionId" in request["params"]:
+                record["loaded"] = identifier = request["params"]["sessionId"]
             ledger.write(json.dumps(record) + "\\n")
+    if request["method"] == "session/load" and not api and os.path.isfile({ledger!r} + ".silent"):
+        continue
     if request["method"] == "session/prompt":
         exhausted = os.path.isfile({ledger!r} + ".exhausted")
         depleted = os.path.isfile({ledger!r} + ".depleted")
         text = "\\n⚠ Weekly quota reached. Resets in 120h0m0s.\\n" if exhausted and not api else "状態: completed"
+        while os.path.isfile({ledger!r} + ".held"):
+            time.sleep(0.01)
         if depleted and api:
-            text = {depleted_notice!r}
-        chunk = {{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": text}}}}
-        notice = {{"method": "session/update", "params": {{"sessionId": identifier, "update": chunk}}}}
-        print(json.dumps({{"jsonrpc": "2.0", **notice}}), flush=True)
+            with open({ledger!r} + ".depleted", encoding="utf-8") as marker:
+                text = (marker.read() + "\\n\\n").lstrip() + {depleted_notice!r}
+        head, separator, tail = text.partition("\\n\\n⚠")
+        for part in (head, separator + tail) if separator else (text,):
+            chunk = {{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": part}}}}
+            notice = {{"method": "session/update", "params": {{"sessionId": identifier, "update": chunk}}}}
+            print(json.dumps({{"jsonrpc": "2.0", **notice}}), flush=True)
+        while api and depleted and os.path.isfile({ledger!r} + ".hold"):
+            time.sleep(0.01)
         reply = {{"stopReason": "end_turn"}}
     else:
         reply = replies.get(request["method"], {{}})
@@ -98,8 +112,22 @@ class _Agy:
     def exhaust_subscription(self) -> None:
         pathlib.Path(str(self.ledger) + ".exhausted").touch()
 
-    def deplete_credits(self) -> None:
-        pathlib.Path(str(self.ledger) + ".depleted").touch()
+    def deplete_credits(self, *, after_work: bool = False) -> None:
+        pathlib.Path(str(self.ledger) + ".depleted").write_text("作業中" if after_work else "", encoding="utf-8")
+
+    def mark(self, name: str) -> pathlib.Path:
+        marker = pathlib.Path(f"{self.ledger}.{name}")
+        marker.touch()
+        return marker
+
+    @contextlib.contextmanager
+    def held_reply(self) -> Generator[None]:
+        path = pathlib.Path(str(self.ledger) + ".held")
+        path.touch()
+        try:
+            yield
+        finally:
+            path.unlink()
 
     def launches(self) -> list[dict[str, Any]]:
         if not self.ledger.exists():
@@ -143,10 +171,6 @@ def _use_candidates(monkeypatch: pytest.MonkeyPatch, source: str, candidates: st
         config_settings.save_config({**config_settings.load_config(), "execute_models": candidates})
     else:
         monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_args: candidates)
-        real = config_resolution._decided_payments
-        monkeypatch.setattr(
-            config_resolution, "_decided_payments", lambda engine: ("subscription",) if engine == "agy" else real(engine)
-        )
 
 
 def _exhaust(agy: _Agy, how: str, candidate: tuple[str, str, str] = _GEMINI) -> None:
@@ -213,8 +237,7 @@ async def test_exhausted_gemini_candidate_starts_with_credits(
     assert session.gemini_connection == "credits"
     launches = agy.launches()
     assert launches[-1]["api"] and launches[-1]["key"] == _KEY
-    expected = [False, True] if how == "notice" else [True]
-    assert [launch["api"] for launch in launches] == expected, "枯渇が分かっていればサブスクリプションで起動し直さない"
+    assert [launch["api"] for launch in launches] == [True]
 
 
 @_EXHAUSTIONS
@@ -274,7 +297,7 @@ def test_rejection_is_released_after_six_hours(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 - 60)
     assert config_resolution.agy_payments(_GEMINI[1]) == ("subscription",)
     monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 + 60)
-    assert config_resolution.agy_payments(_GEMINI[1]) == ("subscription", "credits")
+    assert config_resolution.agy_payments(_GEMINI[1]) == ("credits", "subscription")
 
 
 @pytest.mark.parametrize("how", ["observation", "notice"])
@@ -298,16 +321,72 @@ async def test_gemini_candidate_after_exhausted_non_gemini_starts(
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-async def test_busy_credit_slot_moves_to_the_next_candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("trouble", ["rejected", "depleted", "mid-turn"])
+async def test_a_conversation_started_with_credits_continues_on_the_subscription(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, trouble: str
+) -> None:
     agy = _Agy(tmp_path, monkeypatch)
     _register_key()
-    _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium,claude:opus/medium")
-    _exhaust(agy, "observation")
+    _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium")
+    usage_materials.synchronize(usage_control.local_store())
     async with _manager() as manager:
-        with gemini.credit_slot():
-            response = await manager.start("execute", "作業", str(tmp_path))
-    assert response["engine"] == "claude"
-    assert agy.launches() == []
+        session = await _finished(manager, await manager.start("execute", "作業", str(tmp_path)))
+        assert (session.gemini_connection, session.status) == ("credits", "completed"), session.error
+        if trouble == "rejected":
+            _reject_credits()
+        else:
+            agy.deplete_credits(after_work=trouble == "mid-turn")
+        await manager.send_message(session.session_id, "続きの作業")
+        while not session.terminal:
+            await asyncio.sleep(0.01)
+    assert (session.gemini_connection, session.status) == (None, "completed"), session.error
+    retried = trouble in {"depleted", "mid-turn"}
+    turns = [(launch["api"], launch.get("loaded")) for launch in agy.launches()]
+    assert turns == [(True, None), *([(True, session.session_id)] if retried else []), (False, session.session_id)]
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("event", ["interrupted", "silent", "child-finished"])
+async def test_a_rejection_in_the_middle_of_work_respects_what_happened_before_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, event: str
+) -> None:
+    agy = _Agy(tmp_path, monkeypatch)
+    _register_key()
+    _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium")
+    usage_materials.synchronize(usage_control.local_store())
+    agy.deplete_credits(after_work=True)
+    hold = agy.mark("hold")
+    async with _manager() as manager:
+        response = await manager.start("execute", "作業", str(tmp_path))
+        session = manager.sessions[response["session_id"]]
+        while "Error 402" not in session.agent_message:
+            await asyncio.sleep(0.01)
+        if event == "interrupted":
+            await manager._backend("agy").interrupt(session)
+        elif event == "silent":
+            agy.mark("silent")
+            monkeypatch.setattr(state, "SESSION_INITIALIZATION_TIMEOUT", 1.0)
+        else:
+            session.terminal_child_session_ids.add("child")
+        hold.unlink()
+        async with asyncio.timeout(20):
+            while not (session.terminal or session.agent_message == "状態: completed"):
+                await asyncio.sleep(0.01)
+        if event == "child-finished":
+            assert "child" in session.terminal_child_session_ids
+        else:
+            assert session.status == "failed", session.agent_message
+    assert [launch["api"] for launch in agy.launches()] == ([True] if event == "interrupted" else [True, False])
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_credits_rejected_between_the_check_and_the_launch_leave_the_subscription_notice(monkeypatch) -> None:
+    config_settings.save_config({"gemini_credits_api_key": _KEY})
+    _reject_credits()
+    monkeypatch.setattr(config_resolution, "agy_payg_ready", lambda _model: False)
+    with config_resolution.agy_subscription_exhausted():
+        assert gemini.acquire(contextlib.AsyncExitStack(), _GEMINI[1], None, None, 1) is None
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -332,7 +411,7 @@ async def test_successor_of_a_limited_session_starts_with_credits(
 @_SOURCES
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-async def test_remaining_subscription_starts_unchanged(
+async def test_credits_are_used_while_the_subscription_remains(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
     agy = _Agy(tmp_path, monkeypatch)
@@ -341,34 +420,37 @@ async def test_remaining_subscription_starts_unchanged(
     async with _manager() as manager:
         response = await manager.start("execute", "作業", str(tmp_path))
         session = await _finished(manager, response)
-    assert (session.gemini_connection, session.status) == (None, "completed")
+    assert (session.gemini_connection, session.status) == ("credits", "completed")
     (launch,) = agy.launches()
-    assert launch == {"api": False, "key": None, "argv": ["acp", "--dangerously-skip-permissions"]}
+    assert launch == {"api": True, "key": _KEY, "argv": ["acp", "--dangerously-skip-permissions"]}
 
 
 @pytest.mark.parametrize(
-    ("model", "decided", "registered", "expected"),
+    ("model", "mode", "registered", "payg", "expected"),
     [
-        ("gemini-4-neon", (), True, ("subscription", "credits")),
-        ("gemini-4-neon", ("subscription",), True, ("subscription", "credits")),
-        ("gemini-4-neon", ("credits", "subscription"), True, ("credits", "subscription")),
-        ("gemini-4-neon", ("credits",), True, ("credits", "subscription")),
-        ("gemini-4-neon", ("payg",), True, ("payg", "subscription", "credits")),
-        ("gemini-4-neon", (), False, ("subscription",)),
-        ("gemini-4-neon", ("credits", "subscription"), False, ("subscription", "credits")),
-        ("claude-sonnet-5-5", ("subscription",), True, ("subscription",)),
-        (None, (), True, ("subscription",)),
+        ("gemini-4-neon", "all", True, True, ("credits", "subscription", "payg")),
+        ("gemini-4-neon", "exclude", True, True, ("credits", "subscription")),
+        ("gemini-4-neon", "only", True, True, ("payg",)),
+        ("gemini-4-neon", "only", True, False, ()),
+        ("gemini-4-neon", "all", False, False, ("subscription",)),
+        ("claude-sonnet-5-5", "all", True, False, ("subscription",)),
+        (None, "all", True, False, ("subscription",)),
     ],
 )
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_agy_payment_order(
-    monkeypatch: pytest.MonkeyPatch, model: str | None, decided: tuple[str, ...], registered: bool, expected: tuple[str, ...]
+    monkeypatch: pytest.MonkeyPatch,
+    model: str | None,
+    mode: config_resolution.PaygMode,
+    registered: bool,
+    payg: bool,
+    expected: tuple[str, ...],
 ) -> None:
     if registered:
         config_settings.save_config({"gemini_credits_api_key": _KEY})
-    monkeypatch.setattr(config_resolution, "_decided_payments", lambda _engine: decided)
-    assert config_resolution.agy_payments(model) == expected
-    assert config_resolution.agy_payment(model) == expected[0]
+    monkeypatch.setattr(config_resolution, "agy_payg_ready", lambda _model: payg)
+    with config_resolution.payg_mode_scope(mode):
+        assert config_resolution.agy_payments(model) == expected
 
 
 @pytest.mark.parametrize("subscription", ["remaining", "exhausted"])
@@ -380,9 +462,6 @@ async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
     agy = _Agy(tmp_path, monkeypatch)
     _register_key()
     _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium,claude:opus/medium")
-    monkeypatch.setattr(
-        config_resolution, "_decided_payments", lambda engine: ("credits", "subscription") if engine == "agy" else ()
-    )
     usage_materials.synchronize(usage_control.local_store())
     agy.deplete_credits()
     if subscription == "exhausted":
@@ -406,3 +485,28 @@ async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
     )
     expected = [True] if subscription == "exhausted" else [True, False, False]
     assert [launch["api"] for launch in agy.launches()] == expected
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_depleted_credits_after_the_start_response_continue_on_subscription(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agy = _Agy(tmp_path, monkeypatch)
+    _register_key()
+    _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium")
+    monkeypatch.setattr(state, "AGY_START_AVAILABILITY_TIMEOUT", 0.01)
+    usage_materials.synchronize(usage_control.local_store())
+    agy.deplete_credits()
+    async with _manager() as manager:
+        with agy.held_reply():
+            response = await manager.start("execute", "作業", str(tmp_path))
+            assert response["status"] == "running"
+        predecessor = await _finished(manager, response)
+        assert predecessor.status == "failed" and "402" in str(predecessor.error)
+        monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_kwargs: "前任の作業を引き継ぐ")
+        successor = await manager.start_handoff(predecessor.session_id)
+        assert (successor["engine"], successor["model"]) == _GEMINI[:2]
+        session = await _finished(manager, successor)
+    assert (session.gemini_connection, session.status) == (None, "completed"), session.error
+    assert [launch["api"] for launch in agy.launches()] == [True, False]

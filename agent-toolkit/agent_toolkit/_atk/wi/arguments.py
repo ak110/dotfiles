@@ -40,6 +40,13 @@ def add_source_arg(parser: argparse.ArgumentParser, *, multiple: bool = False) -
     parser.set_defaults(_source_filter=True)
 
 
+READ_TARGET_REPO_OPTIONS = ("--target-repo", "--repo", "--repository")
+
+
+def add_all_states_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--all", action="store_true", dest="all_states", help="--state=allと同じ（--stateが優先）。")
+
+
 def add_target_repo_arg(
     parser: argparse.ArgumentParser,
     *,
@@ -48,13 +55,14 @@ def add_target_repo_arg(
     required: bool = False,
     allow_all: bool = False,
     resolved_by_consumer: bool = False,
+    read_only: bool = False,
 ) -> None:
     default_note = (
         "" if required else "省略時はカレントディレクトリが属するリポジトリを対象とし、Gitの作業ツリー外では対象を限定しない。"
     )
     all_note = f"`{_wi_repo.TARGET_REPO_ALL}`を指定すると対象を限定しない。" if allow_all else ""
     parser.add_argument(
-        "--target-repo",
+        *(READ_TARGET_REPO_OPTIONS if read_only else READ_TARGET_REPO_OPTIONS[:1]),
         metavar="REPO",
         action="append" if multiple else "store",
         default=None,

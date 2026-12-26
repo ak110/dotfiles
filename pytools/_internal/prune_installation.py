@@ -37,7 +37,6 @@ DEVELOPMENT_TOOLS = frozenset(
     {
         "actionlint",
         "github:editorconfig-checker/editorconfig-checker",
-        "git-cliff",
         "pinact",
         "shellcheck",
         "shfmt",
@@ -218,6 +217,7 @@ def _check_shared_runtime_root(path: Path, checkout: Path | None) -> None:
 class _NpmRoot:
     modules: Path | None
     kept: bool = False
+    changed: bool = False
 
 
 def _prune_global_npm(command: list[str], root: Path, *, path: str | None = None) -> _NpmRoot:
@@ -276,7 +276,7 @@ def _prune_global_npm(command: list[str], root: Path, *, path: str | None = None
             targets.append(package_name)
     if targets:
         _command([*command, "uninstall", "--global", *targets], path=path)
-    return _NpmRoot(modules, kept=kept)
+    return _NpmRoot(modules, kept=kept, changed=bool(targets))
 
 
 def _warn_unconfirmed_package(manifest: Path, reason: str) -> None:
@@ -446,6 +446,8 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
             node_reasons: list[str] = []
 
             def record(result: _NpmRoot) -> None:
+                nonlocal changed
+                changed |= result.changed
                 if result.modules is None:
                     node_reasons.append("npmの導入先を確認できない")
                     return
@@ -531,7 +533,18 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
                     "`mise ls --current`の失敗を解消して`update-dotfiles`を再実行する"
                 )
             else:
+                versions = [
+                    location
+                    for entries in installed.values()
+                    if isinstance(entries, list)
+                    for entry in entries
+                    if isinstance(entry, dict)
+                    and isinstance(value := entry.get("install_path"), str)
+                    and (location := Path(value)).is_absolute()
+                    and location.is_dir()
+                ]
                 _command([str(mise), *arguments])
+                changed |= any(not location.is_dir() for location in versions)
         _command([str(mise), "reshim", "--force"])
     except (OSError, ValueError, RuntimeError, psutil.Error) as error:
         return post_apply_outcome.PostApplyOutcome(
@@ -539,7 +552,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
             failure=str(error),
             next_action="失敗理由に示された環境設定と使用中のプロセスを確認し、update-dotfilesを再実行してください。",
         )
-    return post_apply_outcome.PostApplyOutcome(changed=True)
+    return post_apply_outcome.PostApplyOutcome(changed=changed)
 
 
 def _state_directory() -> Path:

@@ -58,9 +58,24 @@ function emphasizeAnswerAction() {
   byId('save-answer-button').className = confirming ? 'button-secondary' : 'button-primary';
 }
 
-// 会話形式の報告で、最後の投稿がユーザーの返信（エージェントが未処理）の間は確認させない。
+// 会話形式の報告で、最後の投稿がユーザーの返信（エージェントが未処理）の間と、調べている担当が最後の返事を書く前は確認させない。
 // 確認すると返信がエージェントの処理候補から外れるため。 pyfltr: allow-comment(判断の理由)
 export function reportAwaitingReply(entry) {
+  return userReplyPending(entry) || replyUnfinished(entry);
+}
+
+export function reportWaitText(entry) {
+  if (userReplyPending(entry)) return '返信への返事を待っているため確認できません。';
+  if (!replyUnfinished(entry)) return '';
+  const replied = entry.thread === true && entry.posts?.some(post => post.author === 'user');
+  return `${replied ? '確認済みです。' : ''}エージェントが調べています。最後の返事が届くと${replied ? 'もう一度' : ''}確認できます。`;
+}
+
+function replyUnfinished(entry) {
+  return entry?.report === true && entry.reply_unfinished === true && entry.unconfirmed_reply !== true;
+}
+
+function userReplyPending(entry) {
   if (entry?.report !== true || entry.thread !== true || !Array.isArray(entry.posts)) return false;
   const last = entry.posts.at(-1);
   return last?.author === 'user' && last.kind === 'answer';

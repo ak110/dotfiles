@@ -48,6 +48,9 @@ _GIT_OPERATIONS = (
 _RECOVERY_ERRORS = (ManagedTempError, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, psutil.Error)
 
 
+_HARMLESS_KEYS = frozenset({"safe.directory", "grep.patterntype"})
+
+
 @dataclasses.dataclass(frozen=True)
 class Result:
     path: pathlib.Path
@@ -79,7 +82,7 @@ def _git(
         or not _only_hooks_path(os.environ.get("GIT_CONFIG_PARAMETERS"))
         or (
             not re.fullmatch(r"[0-9]{1,3}", count)
-            or any(os.environ.get(f"GIT_CONFIG_KEY_{index}", "").lower() != "safe.directory" for index in range(int(count)))
+            or any(os.environ.get(f"GIT_CONFIG_KEY_{index}", "").lower() not in _HARMLESS_KEYS for index in range(int(count)))
         )
     ):
         raise ValueError(Check.DATA.explain("Gitのリポジトリ選択を上書きする環境変数を解除してから再実行する"))

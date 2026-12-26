@@ -13,8 +13,10 @@ from agent_toolkit._agents_server import agent_operations, launch_requests
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.role_runtime import RuntimeCode
 from agent_toolkit._agents_server.session_errors import StartInputError
-from agent_toolkit._common import agents_server_tools, startup_documents, task_documents
-from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
+from agent_toolkit._agents_server.state import SessionState
+from agent_toolkit._atk import managed_temp
+from agent_toolkit._common import agents_server_tools, startup_documents, task_documents, user_utterance
+from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError, LaunchInputError
 from agent_toolkit._testing import git_repository, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _actionable_message,
@@ -80,13 +82,15 @@ async def test_public_start_distinguishes_loaded_code_from_updated_role(
             )
         assert not backend.start_calls
     message = rejected.value.message if isinstance(rejected.value, ActionableError) else str(rejected.value)
+    next_action = rejected.value.next_action if isinstance(rejected.value, ActionableError) else ""
     if stage == "input":
         assert "対象" in message and "バージョン不一致" not in message
     else:
         assert f"root={str(root)!r}" in message and "2.1.0" in message
         assert "更新された構文を受理できない" in message
         assert ("バージョン不一致" in message) == updated
-        assert ("MCP再接続" in message) == updated
+        assert ("役割名" in next_action) == updated
+        assert "MCP" not in f"{message}{next_action}"
         assert runtime.version == "2.1.0"
 
 
@@ -507,3 +511,54 @@ def test_freeform_orchestrate_is_accepted_only_for_the_supervisor_launch(tmp_pat
     for label in (None, "delegate", "audit"):
         with pytest.raises(StartInputError):
             launch_requests.validate_model_type_for_mode("delegate", "orchestrate", label=label)
+
+
+@pytest.mark.parametrize(
+    "guidance",
+    [
+        user_utterance.launch_for_uwi("20261226-115746-102.md"),
+        user_utterance.launch_for_message("msg-1798259569842778503-circe-2092"),
+    ],
+)
+def test_the_reply_delegate_command_has_an_accepted_label(guidance: str) -> None:
+    label = guidance.partition("--label ")[2].split()[0]
+    launch_requests.validate_start_label(label)
+
+
+@pytest.mark.parametrize("with_documents", [False, True])
+@pytest.mark.parametrize("with_record", [False, True])
+@pytest.mark.parametrize("role", ["exec", "add-wi"])
+def test_explicit_role_model_is_read_behind_inserted_materials(
+    tmp_path: pathlib.Path, role: str, with_documents: bool, with_record: bool
+) -> None:
+    inputs = _observed_input_params(f"{role}.subagent.md", tmp_path)
+    declared, prompt, _, _ = launch_requests.task_document_request(role, inputs)
+    if with_documents:
+        document = launch_requests.resolve_task_document_path(role)
+        documents = startup_documents.compose(document, inputs) or startup_documents.render([document])
+        prompt = launch_requests.with_startup_documents(prompt, f"{startup_documents.NOTICE}\n\n{documents}")
+    if with_record:
+        prompt = launch_requests.with_launcher_record(prompt, {"status": "missing"})
+    session = SessionState(session_id="s", engine="codex", cwd=str(tmp_path), prompt=prompt)
+    assert session.explicit_role_model is None
+    for model_type, expected in ((declared, False), ("write", True)):
+        session.model_type = model_type
+        assert launch_requests.role_model_was_explicit(session) is expected, model_type
+
+
+@pytest.mark.parametrize("role", ["exec", "add-wi"])
+def test_unavailable_handoff_area_is_not_reported_as_missing_input(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
+    inputs = _observed_input_params(f"{role}.subagent.md", tmp_path)
+    inputs.pop("引き継ぎ記録先", None)
+
+    def unavailable(*_args: Any, **_kwargs: Any) -> pathlib.Path:
+        raise managed_temp.ManagedTempError("一時領域を作れない", next_action="権限を確かめる")
+
+    monkeypatch.setattr(managed_temp, "resolve_session_temp", unavailable)
+    monkeypatch.setattr(managed_temp, "create_managed_temp", unavailable)
+    with pytest.raises(ActionableError, match="作業記録先を用意できません") as failed:
+        launch_requests.task_document_request(role, inputs)
+    assert not isinstance(failed.value, LaunchInputError)
+    assert "managed-temp" in failed.value.next_action

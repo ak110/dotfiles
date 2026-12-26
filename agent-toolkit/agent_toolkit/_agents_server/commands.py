@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     logs_export,
     logs_since,
     session_listing,
+    tool_arguments,
     tool_commands,
     wait_exit,
 )
@@ -38,6 +39,8 @@ lazy from agent_toolkit._agents_server import agents_wait, runner_client, sessio
 _WATCH_INTERVAL_SECONDS = 2.0
 _COLUMN_GAP = 2
 _MIN_DESCRIPTION_WIDTH = 20
+_MIN_NAME_WIDTH = 12
+_MAX_ROW_LINES = 2
 _ELLIPSIS = "…"
 _CLEAR_SCREEN = "\x1b[H\x1b[2J"
 
@@ -54,6 +57,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         ),
         epilog=f"{wait_exit.help_section()}\n\n{wait_help['epilog']}",
     )
+    wait.set_defaults(error_parser=wait)
     wait.add_argument("session_id", nargs="?", help="待機対象に含まれるかを確認する担当のID。ほかの担当も待つ。")
     wait.add_argument(
         "--root-session-id",
@@ -77,9 +81,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=f"人が端末で一覧の変化を追跡するため、約{_WATCH_INTERVAL_SECONDS:g}秒ごとに画面を描き替える。Ctrl-Cで終了する。",
     )
     show = _help.add_command(sub, "show", **_help.HELP["atk agents show"])
+    show.set_defaults(error_parser=show)
     show.add_argument("session_id", help="表示するセッション識別子。")
     show.add_argument("--delivery-id", help="指定した配送IDの配送結果を`delivery`へ含める。")
     effort = _help.add_command(sub, "effort", **_help.HELP["atk agents effort"])
+    effort.set_defaults(error_parser=effort)
     effort.add_argument("direction", choices=("up", "down"), help="推論量を1段上げるか下げる。")
     effort.add_argument("session_id", nargs="?", help="直接の子のID。省略時は自身。")
     tool_commands.build_parsers(sub)
@@ -124,6 +130,8 @@ def _dump(payload: Any, environment: Mapping[str, str]) -> str:
 
 
 def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None = None) -> int:
+    if args.agents_subcommand not in tool_commands.TOOLS and (broken := tool_arguments.check_text(vars(args), ())) is not None:
+        args.error_parser.error(broken)
     if args.agents_subcommand == "wait":
         return agents_wait.wait_for_result(
             environment=environment,
@@ -144,7 +152,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                     with_next_action(f"--body-fileをUTF-8で読めません: {error}", "UTF-8で保存した本文ファイルを指定する")
                 )
         assert body is not None
-        return send_notification(body)
+        return send_notification(body, environment=environment)
     env = os.environ if environment is None else environment
     if args.agents_subcommand in tool_commands.TOOLS:
         return tool_commands.dispatch(args, env)
@@ -192,13 +200,11 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                         "端末で実行するか、--watchを外した`atk agents list`で一覧を1回取得する",
                     )
                 )
-            return _watch_list(include_terminated=args.include_terminated)
-        groups, omitted = session_views.groups(viewer, human=human, include_terminated=args.include_terminated)
+            return _watch_list(viewer, include_terminated=args.include_terminated)
         if human:
-            print(_human_tree(groups, columns=shutil.get_terminal_size().columns, now=datetime.datetime.now(datetime.UTC)))
-            if omitted:
-                print(f"解放が古い委譲先{omitted}件を省いた。{session_listing.RELEASED_OMITTED_NEXT_ACTION}")
+            print(_human_list(viewer, include_terminated=args.include_terminated, now=datetime.datetime.now(datetime.UTC)))
         else:
+            groups, omitted = session_views.groups(viewer, human=False, include_terminated=args.include_terminated)
             print(_dump(session_views.listing(groups, omitted), env))
         return 0
     if args.agents_subcommand == "logs":
@@ -256,15 +262,44 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
     return 0
 
 
-def _watch_list(*, include_terminated: bool) -> int:
+def _human_list(
+    viewer: session_views.Viewer, *, include_terminated: bool, now: datetime.datetime, height: int | None = None
+) -> str:
+    groups, omitted = session_views.groups(viewer, human=True, include_terminated=include_terminated)
+    columns = shutil.get_terminal_size().columns
+    while True:
+        tree = _human_tree(groups, columns=columns, now=now)
+        note = _released_note(groups, omitted)
+        excess = 0 if height is None else len(tree.splitlines()) + _line_count(note, columns) - height
+        groups, dropped = session_listing.drop_oldest_released(groups, -(-excess // _MAX_ROW_LINES))
+        if not dropped:
+            return f"{tree}\n{note}" if note else tree
+        omitted += dropped
+
+
+def _released_note(groups: session_listing.Groups, omitted: int) -> str:
+    if omitted:
+        return f"解放が古い委譲先{omitted}件を省いた。{session_listing.RELEASED_OMITTED_NEXT_ACTION}"
+    if any("released" in row for _, sessions in groups for row in sessions):
+        return "解放済みの委譲先は、`atk agents send-message`で同じ会話を継続できる"
+    return ""
+
+
+def _line_count(text: str, columns: int) -> int:
+    return -(-_display_width(text) // max(columns, 1))
+
+
+def _watch_list(viewer: session_views.Viewer, *, include_terminated: bool) -> int:
     command = "atk agents list --include-terminated" if include_terminated else "atk agents list"
     try:
         while True:
             now = datetime.datetime.now(datetime.UTC)
-            groups = session_listing.list_groups(human=True, root_session_id=None, include_terminated=include_terminated)
-            columns = shutil.get_terminal_size().columns
             header = f"{_WATCH_INTERVAL_SECONDS:g}秒ごとに更新: {command}  {now.astimezone():%H:%M:%S}  Ctrl-Cで終了"
-            sys.stdout.write(f"{_CLEAR_SCREEN}{header}\n\n{_human_tree(groups, columns=columns, now=now)}\n")
+            size = shutil.get_terminal_size()
+            blank_line = cursor_line = 1
+            height = size.lines - _line_count(header, size.columns) - blank_line - cursor_line
+            body = _human_list(viewer, include_terminated=include_terminated, now=now, height=height)
+            sys.stdout.write(f"{_CLEAR_SCREEN}{header}\n\n{body}\n")
             sys.stdout.flush()
             time.sleep(_WATCH_INTERVAL_SECONDS)
     except KeyboardInterrupt:
@@ -281,14 +316,12 @@ def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.d
         return "\n".join(str(row) for row in rows)
     left_width = max(_display_width(left) for left, _ in session_rows)
     names = {id(session): session_listing.session_name(session) for _, session in session_rows}
-    parts = {id(session): session_listing.status_parts(session, now) for _, session in session_rows}
     available = columns - left_width - _COLUMN_GAP
-    right_width = max(_display_width(right_text) for _, right_text in parts.values())
-
-    shared = available - right_width - 2 * _COLUMN_GAP
+    parts = {id(session): session_listing.status_parts(session, now) for _, session in session_rows}
+    shared = available - max(_display_width(right_text) for _, right_text in parts.values()) - 2 * _COLUMN_GAP
     name_width = min(
         max(_display_width(name) for name in names.values()),
-        max(shared - _MIN_DESCRIPTION_WIDTH, shared // 3, 0),
+        max(shared - _MIN_DESCRIPTION_WIDTH, min(shared, _MIN_NAME_WIDTH), 0),
     )
     lines: list[str] = []
     for row in rows:
@@ -297,6 +330,12 @@ def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.d
             continue
         left, session = row
         description, right_text = parts[id(session)]
+        if shared < _MIN_NAME_WIDTH:
+            name = _truncate(names[id(session)], columns - _display_width(left) - _COLUMN_GAP)
+            branch = left.removesuffix(session["session_id"]).replace("├─", "│ ").replace("└─", "  ")
+            detail = _status_line("", description, right_text, columns - _display_width(branch), 0)
+            lines += [f"{left}{' ' * _COLUMN_GAP}{name}".rstrip(), f"{branch}{detail}"]
+            continue
         status = _status_line(names[id(session)], description, right_text, available, name_width)
         if not status:
             lines.append(left)
@@ -376,8 +415,11 @@ def _show_conversation(
                 data = stream.read()
                 if data:
                     pending += data
-                    complete, separator, remainder = pending.rpartition(b"\n")
-                    if separator:
+                    if follow:
+                        complete, _, pending = pending.rpartition(b"\n")
+                    else:
+                        complete, pending = session_record_format.split_unfinished_line(pending)
+                    if complete:
                         records, broken = session_record_format.parse_records(complete, history=history)
                         for item in logs_export.text_items(engine, records, path, verbose=verbose, since=since):
                             if shown is not None and not printed:
@@ -386,7 +428,6 @@ def _show_conversation(
                             printed = True
                         if broken:
                             report(f"解析できない行: {broken}", next_action=logs_export.BROKEN_LINES_NEXT_ACTION)
-                        pending = remainder
                 if not follow:
                     break
                 time.sleep(0.2)

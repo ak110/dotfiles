@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi.cli_parser_support import (
 )
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import arguments as _arguments
+lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 
 _WAITS_REFERENCE = (
@@ -50,6 +51,8 @@ def _add_user_instruction_arg(parser: Any, operation: str) -> None:
 
 def _add_wi_add_parser(sub: Any) -> None:
     add = _atk_help.add_command(sub, "add", **_atk_help.HELP["atk wi add"])
+    add.set_defaults(repo_path_override=None)
+    add.legacy_positional = ("repo_path_override", _wi_cli_input.legacy_repo_path)
     add.add_argument(
         "--body-file",
         metavar="PATH",

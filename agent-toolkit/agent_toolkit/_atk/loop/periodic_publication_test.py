@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._atk import publication_mark
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop import (
     boot_state,
@@ -24,15 +25,19 @@ from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
     _queue,
     _worktree,
 )
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import agents_db, session_registry, state_paths
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 from agent_toolkit._testing.process_loop_snapshot_support import git
 
 
+def _publishing(tree: pathlib.Path, session: str) -> None:
+    with pytest.MonkeyPatch.context() as child:
+        child.setenv(agents_db.AGENT_ENV, session)
+        publication_mark.begin(tree)
+
+
 def _publication(atk: _Atk, *, publisher: str | None = None, lanes: str = "") -> None:
-    sessions = (
-        [] if publisher is None else [{"session_id": "publisher-1", "status": publisher, "label": "publication: dotfiles"}]
-    )
+    sessions = [] if publisher is None else [{"session_id": "publisher-1", "status": publisher, "label": "task"}]
     atk.reply("agents list --json", {"sessions": sessions})
     atk.reply("lane delete --list", lanes)
 
@@ -51,6 +56,7 @@ def test_publication_hands_over_unpublished_commits_without_a_publisher(
     context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, publisher: str | None, handoff: bool
 ) -> None:
     git(worktree, "commit", "--allow-empty", "-m", "second")
+    _publishing(worktree, "publisher-1")
     _publication(atk, publisher=publisher)
     result = periodic_commands.execute("publication", context)
     assert result.handoff is handoff and (f"{REPO}:develop 1件" in result.text) is handoff
@@ -86,8 +92,9 @@ def test_the_publisher_is_told_by_its_role_and_repository(
 def test_the_agents_child_output_shows_the_running_publisher(
     context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = {"session_id": "publisher-1", "status": "running", "label": "publication: dotfiles", "result_available": False}
+    session = {"session_id": "publisher-1", "status": "running", "label": "task", "result_available": False}
     _write_root_sessions(state_paths.state_dir(), "sup", [session])
+    _publishing(worktree, "publisher-1")
     git(worktree, "commit", "--allow-empty", "-m", "second")
     _publication(atk)
 

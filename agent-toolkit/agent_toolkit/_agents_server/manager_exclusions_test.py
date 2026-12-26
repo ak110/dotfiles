@@ -838,7 +838,7 @@ async def test_only_implicit_orchestration_moves_codex_models_last(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("budget", "expected"), [("50", ["payg"]), ("0", ["subscription"]), ("50", ["payg", "subscription"])])
+@pytest.mark.parametrize(("budget", "expected"), [("50", ["payg"]), ("0", ["credits"]), ("50", ["payg", "credits"])])
 async def test_stage_payment_follows_effort_after_unavailable_candidate(monkeypatch, tmp_path, budget, expected):
     from agent_toolkit._atk import codex_connection
     from agent_toolkit._common import codex_models, usage_allocation, usage_permissions
@@ -902,7 +902,7 @@ async def test_stage_payment_follows_effort_after_unavailable_candidate(monkeypa
             await manager.start(stage, "作業", str(tmp_path))
     assert attempts == [
         ("execute", "gpt-6-astra", "medium", "credits"),
-        ("review", "gpt-6-astra", "medium", "subscription"),
+        ("review", "gpt-6-astra", "medium", "credits"),
         *(("review", "gpt-6-astra", "high", payment) for payment in expected),
     ]
 

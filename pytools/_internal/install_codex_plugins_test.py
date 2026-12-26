@@ -72,6 +72,35 @@ def test_source_outside_worktree_is_skipped_with_warning(
     assert "マニフェストが不正なためスキップ" in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("listed", "command"),
+    [
+        ((1, ""), "codex plugin marketplace list --json"),
+        ((0, "not json"), "codex plugin marketplace list --json"),
+        ((0, '{"marketplaces": []}'), "codex plugin marketplace add "),
+    ],
+    ids=["list-fails", "not-json", "add-fails"],
+)
+def test_marketplace_failure_shows_a_warning_with_the_next_action(
+    plugin_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    listed: tuple[int, str],
+    command: str,
+) -> None:
+    def run_subprocess(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        returncode, stdout = listed if cmd[1:4] == ["plugin", "marketplace", "list"] else (1, "")
+        return subprocess.CompletedProcess(cmd, returncode, stdout, "")
+
+    monkeypatch.setattr(common, "run_subprocess", run_subprocess)
+
+    outcome = install_codex_plugins.run()
+
+    assert not outcome.changed
+    (warning,) = (record.getMessage() for record in caplog.records if record.levelname == "WARNING")
+    assert command in warning and "update-dotfilesを再実行" in warning
+
+
 def test_empty_codex_home_updates_default_directory(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Path, "home", lambda: plugin_env.parent)
     monkeypatch.setenv("CODEX_HOME", "")
@@ -596,3 +625,26 @@ def test_plugin_add_failure_guides_to_existing_diagnostic(
         record.getMessage().lstrip().startswith("codex: ") and "plugin add agent-toolkit@ak110-dotfiles" in record.getMessage()
         for record in caplog.records
     )
+
+
+def test_wrapper_replaces_old_file_without_overwriting_it(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wrapper = install_codex_plugins._hook_bin() / "atk-hook"
+    wrapper.write_bytes(b"old")
+    old = wrapper.with_suffix(".old")
+    old.hardlink_to(wrapper)
+    _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state()])
+    assert install_codex_plugins.run().changed
+    assert old.read_bytes() == b"old"
+    assert wrapper.read_bytes() == (plugin_env / "agent-toolkit/scripts/atk-hook").read_bytes()
+    if sys.platform != "win32":
+        assert wrapper.stat().st_mode & 0o777 == 0o755
+
+
+def test_failed_wrapper_write_keeps_previous_version(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wrapper = install_codex_plugins._hook_bin() / "atk-hook"
+    wrapper.write_bytes(b"old")
+    _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state()])
+    monkeypatch.setattr(common, "atomic_write_bytes", lambda *_args, **_kwargs: False)
+    with pytest.raises(OSError, match="atk-hook"):
+        install_codex_plugins.run()
+    assert wrapper.read_bytes() == b"old"

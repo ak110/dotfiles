@@ -63,7 +63,8 @@ def _candidate_compare_base(jobs: list[dict[str, typing.Any]], attempt: int) -> 
     if len(markers) != 1 or {part["conclusion"] for part in markers[0]} != {"success"}:
         return None
     match = _COMPARE_BASE_STEP.fullmatch(markers[0][1]["name"])
-    return match[1] if match is not None and int(match[2]) == attempt else None
+    # 落ちたジョブだけを動かし直したrunでは、成功済みのジョブの名前に前の試行の番号が残る。 pyfltr: allow-comment(外部制約)
+    return match[1] if match is not None and int(match[2]) <= attempt else None
 
 
 def _ran_all_checks(jobs: list[dict[str, typing.Any]], *, release: bool) -> bool:

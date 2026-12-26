@@ -196,7 +196,7 @@
     },
     "agents-delegation": {
       "summary": "agents_serverで委譲先を起動し、継続・交代させ、終了をatk agents waitで受け取る",
-      "entry": "MCPのstart / send_message、atk agents start / wait",
+      "entry": "atk agents start / send-message / wait",
       "state": "管理サービスの世代とセッションの登録簿、状態ファイル、待機の記録、保持した結果、ランナーの担当のDB",
       "owners": [
         "agent-toolkit/agent_toolkit/_agents_server/**",

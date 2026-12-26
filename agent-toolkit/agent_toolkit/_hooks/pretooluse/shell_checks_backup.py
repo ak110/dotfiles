@@ -23,23 +23,23 @@ _STDIN_POWERSHELLS = frozenset({"pwsh", "powershell", "pwsh.exe", "powershell.ex
 _SCRIPT_SIZE_LIMIT = 1 << 20
 
 
-def _destination(tokens: tuple[str, ...]) -> str | None:
-    operands: list[str] = []
+def _destination(tokens: tuple[str, ...]) -> tuple[int, str] | None:
+    operands: list[tuple[int, str]] = []
     index = 1
     options_ended = False
     while index < len(tokens):
         token = tokens[index]
         index += 1
         if options_ended or not token.startswith("-") or token == "-":
-            operands.append(token)
+            operands.append((index - 1, token))
         elif token == "--":
             options_ended = True
         elif token in {"-t", "--target-directory"}:
-            return tokens[index] if index < len(tokens) else None
+            return (index, tokens[index]) if index < len(tokens) else None
         elif token.startswith("--target-directory="):
-            return token.partition("=")[2]
+            return index - 1, token.partition("=")[2]
         elif token.startswith("-t") and not token.startswith("--"):
-            return token[2:]
+            return index - 1, token[2:]
         elif token in _VALUED_OPTIONS:
             index += 1
     return operands[-1] if len(operands) >= 2 else None
@@ -66,9 +66,11 @@ def _local_backup_copy(command: str, cwd: str = "") -> bool:
         tokens = invocation.variable_tokens
         if not tokens or pathlib.PurePosixPath(tokens[0]).name not in _COPY_COMMANDS:
             continue
-        home = any(getattr(word, "unquoted", "").startswith("~") for word in invocation.segment.tokens)
-        destination = _destination(tokens)
-        if destination is None or _directory_is_unknown(destination[int(home) :]):
+        if (found := _destination(tokens)) is None:
+            continue
+        index, destination = found
+        home = getattr(invocation.segment.tokens[index], "unquoted", "").startswith("~")
+        if _directory_is_unknown(destination[int(home) :]):
             continue
         if _is_backup_outside_temp(destination, position):
             return True

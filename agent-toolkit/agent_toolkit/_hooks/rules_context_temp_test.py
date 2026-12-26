@@ -184,3 +184,28 @@ def test_hook_reports_unaccepted_child_failure_at_next_start(tmp_path, monkeypat
     batch = f"`{'$' if host == 'codex' else '/'}atk-mode review-session batch`"
     assert next_context.index("先に原因を是正") < next_context.index(f"確認できた場合だけ、{batch}")
     assert session_review.pending()
+
+
+@pytest.mark.parametrize("event", ["SessionStart", "SessionEnd"])
+@pytest.mark.parametrize("mode", ["batch", "meta"])
+@pytest.mark.parametrize("subject", [True, False])
+def test_an_evaluation_subject_never_starts_the_real_review(tmp_path, monkeypatch, event, mode, subject) -> None:
+    slot = datetime.datetime(2026, 11, 30, 14, tzinfo=datetime.UTC)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START", "true")
+    monkeypatch.setattr(weekly_schedule, "latest_scheduled_slot", lambda _now: slot if mode == "meta" else None)
+    monkeypatch.setattr(weekly_schedule, "enabled", lambda work: work == "meta")
+    monkeypatch.setattr(session_activity, "host_process", object)
+    started: list[object] = []
+
+    def spawn(argv, **_kwargs):
+        started.append(argv)
+        return types.SimpleNamespace(pid=None)
+
+    monkeypatch.setattr(windows_job, "start_independent_process", spawn)
+    waiting = {"session_id": "waiting", "cwd": str(tmp_path), "transcript_path": str(tmp_path / "waiting.jsonl")}
+    session_review.record({"hook_event_name": "SessionStart", **waiting}, host="claude")
+    if subject:
+        for name, value in session_review.evaluation_subject_environment({}).items():
+            monkeypatch.setenv(name, value)
+    assert run_skill_batch_hook.hook_request({"hook_event_name": event, "session_id": "subject"}, host="claude") is None
+    assert len(started) == (0 if subject else 1)

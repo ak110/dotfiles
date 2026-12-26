@@ -234,11 +234,20 @@ class _Queue:
         self.queue["neglect_candidates"] = {}
         self.queue["undecided"] = []
         self.reports = 0
+        self.ready: set[str] = set()
         self.atk = atk
         monkeypatch.setattr(snapshot, "scan_entries", lambda _notes: self.entries if self.readable else None)
-        monkeypatch.setattr(snapshot, "scan_queue", lambda *_args, **_kwargs: self.queue)
+        monkeypatch.setattr(snapshot, "scan_queue", self._scan)
         monkeypatch.setattr(config_usage_view, "startable", lambda _stage: True)
         monkeypatch.setattr(snapshot, "queue_lines", lambda *_args: ["未割当の内訳"])
+
+    def _scan(self, *_args: Any, actionable: set[str], **_kwargs: Any) -> dict[str, Any]:
+        actionable.update(self.ready)
+        return self.queue
+
+    def due(self, name: str) -> None:
+        self.entries.append(_entry(name, cooldown_until=_iso(SINCE + 60)))
+        self.ready.add(name)
 
     def neglect(self, name: str) -> None:
         self.entries.append(_entry(name))
@@ -282,11 +291,34 @@ def test_queue_is_quiet_when_nothing_needs_a_decision(context: periodic_commands
     assert ["review-audit", "pending", "--repo=example/app"] in atk.calls
 
 
+@pytest.mark.parametrize("finished", [False, True])
+def test_queue_tells_an_expired_cooldown_only_after_its_dependency_ends(
+    context: periodic_commands.Context, atk: _Atk, finished: bool
+) -> None:
+    before, due = "20261207-100000-001.md", "20261207-100000-002.md"
+    folder = context.notes / "2026" / "12"
+    folder.mkdir(parents=True)
+    common = f"target_repo: {REPO}\ntype: awi\n"
+    write_wi(folder / before, frontmatter=f"{common}state: {'adopted' if finished else 'processing'}", body="# 先行")
+    waiting = f"{common}state: inbox\ndepends_on: [{before}]\ncooldown_until: '{_iso(SINCE + 60)}'"
+    write_wi(folder / due, frontmatter=waiting, body="# 後続")
+    git_repository.init_repository(context.notes, initial_branch="main")
+    git_repository.commit_all(context.notes, "queue")
+    atk.reply("wi reconcile-remote", "")
+    atk.reply("status --pull --json", {"attention": [], "unconfirmed": [], "repositories": []})
+    atk.reply("review-audit pending", {"counts": {}})
+
+    result = periodic_commands.execute("queue", context)
+
+    assert (f"期限を迎えた項目が1件ある: {due}" in result.text) is finished, result.text
+    assert finished or not result.handoff, result.text
+
+
 _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
     "要対応": lambda queue: queue.status["attention"].append({"kind": "next_assignment"}),
     "未確認": lambda queue: queue.status["unconfirmed"].append({"source": "lanes"}),
     "回答済みUWI": lambda queue: queue.queue["unassigned"]["回答済みUWI"].update(count=1),
-    "期限を迎えた項目": lambda queue: queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60))),
+    "期限を迎えた項目": lambda queue: queue.due("due.md"),
     "根拠のない冷却期限": lambda queue: queue.entries.append(_entry("cool.md", cooldown_until=_iso(NOW + 60))),
     "進められるのに担当がいない時間が6時間以上": lambda queue: queue.neglect("idle.md"),
     "行き先を決めていないAWIが1件ある: any.md": lambda queue: queue.queue["undecided"].append("any.md"),
@@ -555,7 +587,7 @@ def test_queue_does_not_turn_a_local_reference_into_an_observation_or_wake(
     queue.status["freshness"] = {"wi_queue": "local_lock_deferred", "wi_queue_revision": "a" * 40}
     queue.status["repositories"] = [{"target": REPO, "local_ready_inbox": ["committed.md"]}]
     queue.queue["unassigned"]["回答済みUWI"].update(count=1)
-    queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60)))
+    queue.due("due.md")
     queue.neglect("idle.md")
     result = queue.run(context, reconcile=int(other_failure))
     assert result.handoff is other_failure

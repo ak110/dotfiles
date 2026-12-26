@@ -17,7 +17,7 @@ from agent_toolkit._atk.managed_temp.creation import resolve_session_temp
 from agent_toolkit._atk.run_script import registered_script_path
 from agent_toolkit._atk.serve.process_loop_transcript import read_page
 from agent_toolkit._atk.serve.sessions_models import build_detail
-from agent_toolkit._atk.session_record_format import parse_records, record_events
+from agent_toolkit._atk.session_record_format import is_question_tool, parse_records, record_events
 from agent_toolkit._common import host_homes, payg_ledgers, record_rows, session_cost, session_cost_records, session_cost_slim
 from agent_toolkit._common.correction_evidence import latest_turn, source_lines_match
 from agent_toolkit._common.session_record_data import _load_records_checked
@@ -208,6 +208,60 @@ def test_every_surface_reads_the_same_conversation(
 
     hook_events = record_events(engine, read_transcript_entries(str(path)))
     assert sorted((event.kind, event.text or "") for event in hook_events if event.kind in kinds) == sorted(utterances)
+
+
+def _agy(step: int, kind: str, **fields: object) -> _Row:
+    """Antigravity CLIの`transcript_full.jsonl`の行。時刻は`created_at`だけが持つ。 pyfltr: allow-comment(外部制約)"""
+    source = "USER_EXPLICIT" if kind == "USER_INPUT" else "MODEL"
+    created = f"2026-12-23T20:28:{step:02}Z"
+    return {"step_index": step, "source": source, "type": kind, "status": "DONE", "created_at": created, **fields}
+
+
+_AGY_USAGE = {"model": "gemini-4-neon-medium", "input_tokens": 100_000, "cache_read_tokens": 0, "output_tokens": 1000}
+_AGY_QUESTION = {"name": "ask_question", "args": {"questions": json.dumps([{"question": "範囲は？", "options": ["全体"]}])}}
+_AGY_RECORD = [
+    _agy(0, "USER_INPUT", content="<USER_REQUEST>\n依頼\n</USER_REQUEST>"),
+    _agy(1, "PLANNER_RESPONSE", tool_calls=[_AGY_QUESTION], **_AGY_USAGE),
+    _agy(2, "GENERIC", content="A1: 全体"),
+    _agy(3, "PLANNER_RESPONSE", content="了解した", **_AGY_USAGE),
+]
+
+
+def _agy_path() -> pathlib.Path:
+    return pathlib.Path.home() / ".gemini/antigravity-cli/brain" / _SESSION / ".system_generated/logs/transcript_full.jsonl"
+
+
+def test_native_antigravity_record_keeps_time_question_and_line() -> None:
+    path = _write(_agy_path(), _AGY_RECORD)
+    entries, _ = payg_ledgers.read_record(path)
+    prices = list(session_cost.response_prices("gemini", entries))
+    assert [price.moment for price in prices] == [
+        datetime.datetime(2026, 12, 23, 20, 28, second, tzinfo=datetime.UTC) for second in (1, 3)
+    ]
+    charges = payg_ledgers.session_charges("gemini", {_SESSION}, *_PERIOD)[_SESSION]
+    assert charges.complete and len(charges.amounts) == 2
+    assert sum(usd for _, usd in charges.amounts.values()) == pytest.approx(sum(price.usd or 0 for price in prices))
+
+    records, _ = parse_records(path.read_bytes(), include_positions=True)
+    shown = [event.to_json() for event in record_events("agy", records)]
+    assert [(event["kind"], event["line"], event["ordinal"]) for event in shown] == [
+        ("user", 1, 0),
+        ("tool_call", 2, 0),
+        ("tool_result", 3, 0),
+        ("assistant", 4, 0),
+    ]
+    assert [is_question_tool(event["name"]) for event in shown if event["kind"] == "tool_call"] == [True]
+
+
+def test_streamed_antigravity_response_uses_the_outer_model_and_time() -> None:
+    usage = {key: value for key, value in _AGY_USAGE.items() if key != "model"}
+    body = {"step_index": 1, "step_type": "agent_response", "state": "DONE", "usage": usage}
+    row = {"event": "step_update", "model": _AGY_USAGE["model"], "created_at": "2026-12-23T20:28:01Z", "step_update": body}
+    path = _write(_agy_path(), [row])
+    charges = payg_ledgers.session_charges("gemini", {_SESSION}, *_PERIOD)[_SESSION]
+    assert charges.complete and len(charges.amounts) == 1
+    (price,) = session_cost.response_prices("gemini", payg_ledgers.read_record(path)[0])
+    assert price.model == _AGY_USAGE["model"] and price.usd
 
 
 def _files_naming(pattern: re.Pattern[str]) -> set[str]:

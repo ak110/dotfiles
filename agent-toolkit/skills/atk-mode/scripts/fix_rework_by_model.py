@@ -177,11 +177,12 @@ def _parse_time(value: str) -> datetime.datetime:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
+        prog="atk run-script fix-rework",
         description=(
             "期間内の非マージコミットを、最初のCo-Authored-Byトレーラーのモデル別に数え、"
             "追加行の中央値と、3時間後から7日後までにfixで書き換えられたコミットの割合をJSONで標準出力へ書く。"
             "書かれてから7日を経ていないコミットは数えず、件数だけを示す。"
-        )
+        ),
     )
     parser.add_argument(
         "--repo",
@@ -200,13 +201,15 @@ def main(argv: list[str] | None = None) -> int:
         since = _parse_time(args.since)
         until = _parse_time(args.until)
     except ValueError as error:
-        _next_action.report_failure(
+        _next_action.report_unprefixed_failure(
             f"失敗: 日時を解釈できない: {error}",
             next_action=for_error(error, known="--sinceと--untilをISO 8601で指定して再実行する"),
         )
         return 2
     if until <= since:
-        _next_action.report_failure("失敗: --untilが--since以前である", next_action="期間の終了を開始より後にして再実行する")
+        _next_action.report_unprefixed_failure(
+            "失敗: --untilが--since以前である", next_action="期間の終了を開始より後にして再実行する"
+        )
         return 2
     try:
         result = collect(
@@ -217,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
             now=datetime.datetime.now().astimezone(),
         )
     except RuntimeError as error:
-        _next_action.report_failure(
+        _next_action.report_unprefixed_failure(
             f"失敗: {error}", next_action=for_error(error, known="--repoが対象リポジトリを指していることを確かめて再実行する")
         )
         return 1

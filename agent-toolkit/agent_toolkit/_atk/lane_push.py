@@ -199,14 +199,22 @@ def _was_returned(previous: dict[str, typing.Any], notes: pathlib.Path) -> bool:
     return any(lane_merge_queue.was_returned(text, previous["merge_branch"], previous["head"]) for text in texts)
 
 
-def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, head: str) -> Plan:
+def _plan(
+    request: Request,
+    record: dict[str, typing.Any],
+    tree: pathlib.Path,
+    head: str,
+    handed: frozenset[str] = frozenset(),
+    published: tuple[str] | tuple[()] = (),
+) -> Plan:
     base = request.base
     names = lane_records.allocation(json.loads(json.dumps(record)))["remaining_wis"]
     chosen = dict(request.chosen)
     # ブランチはまだ統合先に入らないため、採用の根拠に示せるのは公開済みのコミットだけである。
     # pyfltr: allow-comment(判断の理由)
-    lane_treatments.resolve(chosen, tree, head, base, no_merge=True)
-    facts, orphans = lane_treatments.read_facts(names, tree, record["initial_head"], base, head, (), no_merge=False)
+    lane_treatments.resolve(chosen, tree, head, *(published or (base,)), no_merge=True)
+    facts, orphans = lane_treatments.read_facts(names, tree, record["initial_head"], base, head, published, no_merge=False)
+    names = [name for name in names if name not in handed or name in chosen or facts[name].commits]
     decision = lane_treatments.decide(names, chosen, facts, orphans)
     described = [lane_treatments.describe(row, facts[row["name"]]) for row in decision.rows]
     if request.check_only:
@@ -248,13 +256,14 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
                     f"手放して`inbox`へ戻すなら`--leave {name}`、コミットなしで終えたなら`--adopt {name}`を足す"
                 )
             returned.append(name)
-    traced = lane_settlement.wi_commits(tree, base, head)
-    if outside := sorted(traced.keys() - set(names)):
+    traced = lane_settlement.wi_commits(tree, base, head, published)
+    if outside := sorted(traced.keys() - {*names, *handed}):
         problems.append(f"割当で扱わないWIのコミットがブランチにある: {'、'.join(outside)}。そのコミットを除いて再レビューする")
-    if not finished and not lane_records.is_ancestor(tree, head, base):
+    excluded = (f"^{commit}" for commit in (base, *published))
+    if not finished and lane_records.git(tree, "rev-list", "-n1", *(["--no-merges"] if handed else []), head, *excluded):
         problems.append("未公開のコミットがあるのに、渡すWIがない。コミットに`WI: <ファイル名>`の行を付けるか、コミットを除く")
     lane_treatments.require(problems)
-    if not finished and not lane_treatments.of(decision.rows, {"adopt", "reject", "return"}):
+    if not handed and not finished and not lane_treatments.of(decision.rows, {"adopt", "reject", "return"}):
         raise ValueError(Check.MISTAKE.explain(f"渡す変更も、終えるWIもない。{lane_treatments.CHOICES}"))
     lane_treatments.check_answers(decision.rows, request.answers)
     return Plan(decision.rows, described, finished, returned)
@@ -272,6 +281,7 @@ def _merge_texts(
     if not target:
         raise ValueError("originから対象リポジトリを確定できない")
     checks: dict[str, str] = {}
+    problems: list[lane_merge_preflight.Problem] = []
     for wi in plan.finished:
         data, body = frontmatter.parse_frontmatter(texts[wi]) or ({}, "")
         if (
@@ -282,13 +292,23 @@ def _merge_texts(
         ):
             raise ValueError(f"ブランチで渡せるのは、同じリポジトリで処理中の通常のAWIだけである: {wi}")
         text = frontmatter.serialize_frontmatter({**data, "merge_branch": branch}, body)
-        lane_merge_preflight.preflight(f"{text}\n\n{report}\n", tree, record["base_branch"])
+        problem = lane_merge_preflight.problem(wi, f"{text}\n\n{report}\n", tree, record["base_branch"])
+        if problem is not None:
+            problems.append(problem)
+            continue
         inputs = merge_verification.merge_input(text)
         assert inputs is not None
         _, _, local, workflow = merge_verification.validate_input(inputs)
         if local is not None:
             raise ValueError("ブランチで渡す時は、手元の検証でCIを代替できない")
         checks[workflow] = text
+    if problems:
+        raise ActionableError(
+            "\n".join(problem.reason for problem in problems),
+            next_action="\n".join(
+                [*(problem.next_action for problem in problems), "直したら、同じ`atk lane submit`を再実行する"]
+            ),
+        )
     return checks
 
 
@@ -332,10 +352,13 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
                 _continue(record, previous.get("chosen", []), callers)
             return previous
         if not lane_records.is_ancestor(tree, previous["head"], published):
-            raise ActionableError(
+            waiting = ActionableError(
                 f"前に渡したブランチ（{previous['merge_branch']}）がまだ取り込まれていない",
                 next_action="取り込まれた後に、同じ`atk lane submit`を再実行する",
             )
+            if not request.check_only:
+                raise waiting
+            return _check_next(request, record, tree, head, previous, callers, waiting)
     pending = record.get("handoff_pending")
     resumed = pending if pending and _same_request(pending, request, head) else None
     if resumed is not None and _completed(resumed, notes):
@@ -347,15 +370,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         lane_treatments.check_answers(plan.rows, request.answers)
     else:
         plan = _plan(request, record, tree, head)
-    branch = f"handoff/{record['lane']}-{head}"
-    ref = f"refs/heads/{branch}"
-    report = (request.result or "").strip() or _summary(tree, published, head)
-    texts = _texts([*plan.finished, *plan.returned], notes)
-    for wi in plan.returned:
-        if (frontmatter.parse_frontmatter(texts[wi]) or ({}, ""))[0].get("state") != WI_STATE_PROCESSING:
-            del texts[wi]
-    checks = _merge_texts(plan, record, texts, tree, branch, report)
-    lane_records.git(tree, "check-ref-format", ref)
+    branch, ref, report, texts, checks = _prepare(plan, request, record, tree, head, notes)
     if plan.finished:
         _require_mergeable(tree, record["base_branch"], published, head)
     if request.check_only:
@@ -394,6 +409,64 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
     lane_records.save(path, record)
     _return(plan, tree, ref, head, branch, f"{report}\n\n{_head_line(head)}\nCI: {ci}\n", texts, notes)
     return _finish(path, record)
+
+
+def _prepare(
+    plan: Plan, request: Request, record: dict[str, typing.Any], tree: pathlib.Path, head: str, notes: pathlib.Path
+) -> tuple[str, str, str, dict[str, str], dict[str, str]]:
+    branch = f"handoff/{record['lane']}-{head}"
+    ref = f"refs/heads/{branch}"
+    report = (request.result or "").strip() or _summary(tree, request.base, head)
+    texts = _texts([*plan.finished, *plan.returned], notes)
+    for wi in plan.returned:
+        if (frontmatter.parse_frontmatter(texts[wi]) or ({}, ""))[0].get("state") != WI_STATE_PROCESSING:
+            del texts[wi]
+    checks = _merge_texts(plan, record, texts, tree, branch, report)
+    lane_records.git(tree, "check-ref-format", ref)
+    return branch, ref, report, texts, checks
+
+
+def _check_next(
+    request: Request,
+    record: dict[str, typing.Any],
+    tree: pathlib.Path,
+    head: str,
+    previous: dict[str, typing.Any],
+    callers: frozenset[str],
+    waiting: ActionableError,
+) -> dict[str, typing.Any]:
+    """渡せない理由で終わると続きの変更の誤りに気付くのがレビューの後になるため、全部の判定を集めてから返す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    handed = frozenset(previous["finished"])
+    published = request.base
+    if lane_records.is_ancestor(tree, previous["head"], head):
+        request = dataclasses.replace(request, base=previous["head"])
+    plan: Plan | None = None
+    problems: list[ValueError] = []
+
+    def decide() -> None:
+        nonlocal plan
+        plan = _plan(request, record, tree, head, handed, (published,))
+        _prepare(plan, request, record, tree, head, locations.private_notes_root())
+
+    own = {**record, "wis": [wi for wi in record.get("wis", []) if wi not in handed]}
+    for check in (
+        lambda: lane_records.require_integrable_leases(own, callers),
+        decide,
+        lambda: _require_mergeable(tree, record["base_branch"], published, head),
+    ):
+        try:
+            check()
+        except ValueError as error:
+            problems.append(error)
+    if problems:
+        raise ActionableError(
+            "\n".join(map(str, [*problems, waiting])),
+            next_action="。".join(dict.fromkeys([*map(for_error, problems), waiting.next_action])),
+        )
+    assert plan is not None
+    return {"head": head, "merge_branch": None, "treatments": plan.described, "waiting": waiting.message}
 
 
 def _continue(record: dict[str, typing.Any], rows: Iterable[lane_treatments.Row], callers: frozenset[str]) -> None:

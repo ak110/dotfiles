@@ -27,6 +27,14 @@ pyfltr: allow-comment(判断の理由)
 """
 
 
+SATURATED_LOAD_FACTOR = 1.0
+"""1分の負荷平均が論理CPU数のこの倍率に届いたら、CPUが足りないとみなす。
+新しい担当の起動を断る線（`admission.LOAD_FACTOR`）と同じ1.5倍にしていた時は、ホストの負荷平均を論理CPU数以下に収める
+目標を超えても、1.5倍までは試験がワーカーを減らさなかった（2026年12月26日のeuryaleで、1時間のうち22分）。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
 def worker_limit(
     environ: collections.abc.Mapping[str, str],
     cpus: int | None,
@@ -38,7 +46,7 @@ def worker_limit(
     if environ.get("GITHUB_ACTIONS") == "true":
         return None
     share = ((cpus or 1) - RESERVED_CPUS - short_pytest.MAX_CPUS) // max(1, slots)
-    saturated = load is not None and load[0] >= admission.LOAD_FACTOR * load[1]
+    saturated = load is not None and load[0] >= SATURATED_LOAD_FACTOR * load[1]
     return max(1, share // (HALVED if browser or saturated else 1))
 
 

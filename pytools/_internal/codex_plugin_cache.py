@@ -48,7 +48,11 @@ def last_installed_at(marketplace_cache: Path) -> float | None:
     """バージョンのディレクトリの更新時刻は使い始めた後のファイルの追加でも進むため、マニフェストの時刻で見る。
     pyfltr: allow-comment(判断の理由)
     """
-    return max((path.stat().st_mtime for path in marketplace_cache.glob(str(_manifest(Path("*/*"))))), default=None)
+    times = []
+    for path in marketplace_cache.glob(str(_manifest(Path("*/*")))):
+        with contextlib.suppress(OSError):
+            times.append(path.stat().st_mtime)
+    return max(times, default=None)
 
 
 def prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:

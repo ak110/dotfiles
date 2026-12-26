@@ -89,7 +89,7 @@ def test_public_transitions_locate_user_fields(
         if destination == "adopted" and kind == "awi":
             assert added_frontmatter_lines == 2
         else:
-            marked = action == "return-to-inbox" and kind == "awi"
+            marked = action == "return-to-inbox"
             assert (added_frontmatter_lines > 0) == (destination == "processing" or marked)
         expected_line = (13 if kind == "awi" else 11) + added_frontmatter_lines
         field = next(line for line in fields if line.startswith(f"記入欄: {name} "))

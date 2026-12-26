@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from scripts.verification_scan_rules import BASICS_SEARCH_SKILLS, scan_files
+from scripts.verification_scan_rules import scan_files
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent
 _BASICS = _REPO_ROOT / "agent-basics"
@@ -106,10 +106,9 @@ def test_agent_basics_references_resolve_inside_distribution() -> None:
     )
 
 
-@pytest.mark.parametrize("skill", BASICS_SEARCH_SKILLS)
-def test_search_skills_are_only_published_from_basics(skill: str) -> None:
-    assert (_SKILLS / skill / "SKILL.md").is_file()
-    assert not (_REPO_ROOT / "agent-toolkit/skills" / skill / "SKILL.md").exists()
+def test_search_skill_is_only_published_from_basics() -> None:
+    assert (_SKILLS / "search/SKILL.md").is_file()
+    assert not (_REPO_ROOT / "agent-toolkit/skills/search/SKILL.md").exists()
 
 
 @pytest.mark.cpu_limit(

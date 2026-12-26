@@ -537,10 +537,12 @@ _RECORD_FORMAT = """--dialogueと--executionに渡すJSONの書式
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="固定課題の準備と保存対話・成果物の採点")
+    parser = argparse.ArgumentParser(
+        prog="atk run-script multi-turn-trials", description="固定課題の準備と保存対話・成果物の採点"
+    )
     parser.add_argument("--list", action="store_true", help="課題名と開示条件をJSONで表示")
-    commands = parser.add_subparsers(dest="command", help="公開素材を準備するprepare、提出物を採点するgrade")
-    prepare = commands.add_parser("prepare", help="公開依頼とtask.pyだけを新しい領域へ複製")
+    commands = parser.add_subparsers(dest="command", help="公開素材を準備するprepare、被験を起動するrun、提出物を採点するgrade")
+    prepare = commands.add_parser("prepare", help="課題の公開素材（public/の全ファイル）を新しい領域へ複製")
     prepare.add_argument("--case", choices=CASES, required=True, help="--listで表示した固定課題名")
     prepare.add_argument(
         "--output", type=pathlib.Path, metavar="DIR", required=True, help="公開素材を複製する新規ディレクトリのパス"
@@ -553,8 +555,8 @@ def main(argv: list[str] | None = None) -> int:
             "Claudeは作業領域の外を指す編集と担当の起動・追送・停止をPreToolUseのフックで拒否し、"
             "BashをターンごとのLinuxの名前空間の中（外への書き込み・プロセス・ネットワークへ届かない）で実行させる。"
             "名前空間を作れないホストではBashを全部断る。"
+            "ClaudeのJSONにだけbackground_stoppedを出す。最終の返答の後に背景の処理だけが残れば、2分待ってから止め、この値を真にする。"
             "Codexは書込を作業領域に限るサンドボックスとagents_serverの担当操作を無効化する設定（起動前に反映を確認）で起動する。"
-            "最終の返答の後に背景の処理だけが残れば、2分待ってから止めて終え、JSONのbackground_stoppedを真にする。"
             "起動の前にagents_serverと同じ利用枠の判定を通し、止める状態なら起動せず、JSONも記録も出さずに"
             "標準エラーへ理由を示して終了コード3で終わる。"
             "記録を走査して作業領域の外を指す編集か担当の操作の実行を見つけた時と、"
@@ -616,6 +618,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if not args.command:
             parser.error("--list、prepare、runまたはgradeを指定してください")
+        if args.command in {"run", "grade"} and not 0 < args.timeout < float("inf"):
+            parser.error("--timeoutには正の有限秒数を指定してください")
         if args.command == "run":
             return _run_subject(args)
         if args.command == "grade" and bool(args.subject_record) != (args.workspace is not None):
@@ -632,8 +636,6 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("対話課題には--dialogueを指定してください")
         if trial["kind"] == "single" and args.execution is None:
             parser.error("単独課題には--executionを指定してください")
-        if not 0 < args.timeout < float("inf"):
-            parser.error("--timeoutには正の有限秒数を指定してください")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         record_path = args.dialogue if trial["kind"] == "dialogue" else args.execution
         if args.output.resolve() in (args.candidate.resolve(), record_path.resolve()):

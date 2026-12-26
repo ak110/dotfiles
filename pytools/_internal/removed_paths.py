@@ -5,6 +5,7 @@
 
 import datetime
 import logging
+import sys
 from pathlib import Path
 
 from pytools._internal import cleanup_paths, log_format, post_apply_outcome
@@ -129,6 +130,12 @@ _REMOVED_PATHS_IF_CONTENT: dict[Path, list[cleanup_paths.RemovedPathIfContent]] 
             b"[virtualenvs]\nin-project = false\n\n[installer]\n",
         ),
         cleanup_paths.RemovedPathIfContent(Path("rest-client/environment.json"), datetime.date(2026, 10, 7), b""),
+        cleanup_paths.RemovedPathIfContent(
+            Path("uv/uv.toml"),
+            datetime.date(2026, 12, 26),
+            "75c6505c5a61b57c79d4b12558e577a49418c073347b9c2c2d9d23569902051d",
+            windows_only=True,
+        ),
     ],
     Path.home() / ".ipython": [
         cleanup_paths.RemovedPathIfContent(
@@ -153,7 +160,9 @@ def cleanup() -> post_apply_outcome.PostApplyOutcome:
         )
     for base_dir, content_entries in _REMOVED_PATHS_IF_CONTENT.items():
         total_removed += cleanup_paths.cleanup_paths_if_content_matches(
-            base_dir, {entry.path: entry.expected for entry in content_entries}, failures=failures
+            base_dir,
+            {e.path: e.expected for e in content_entries if not e.windows_only or sys.platform == "win32"},
+            failures=failures,
         )
     if total_removed == 0:
         logger.info(log_format.format_status("cleanup", "削除対象なし"))

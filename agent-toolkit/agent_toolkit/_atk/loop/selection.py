@@ -13,13 +13,13 @@ from filelock import Timeout
 
 from agent_toolkit._atk.loop import assignment, judgment, periodic, selection_lanes, selection_low, surplus
 from agent_toolkit._atk.loop_state import drain, state_file
-from agent_toolkit._atk.wi import assignments, filters, listing_candidates, sections, sync
-from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE, WI_STATE_PROCESSING, WI_TYPE_UWI
+from agent_toolkit._atk.wi import assignments, filters, listing_candidates, provisional, sections, sync, uwi_scan
+from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE, WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_source
 from agent_toolkit._atk.wi.frontmatter import is_observation
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, user_utterance
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
@@ -34,6 +34,7 @@ OLDEST_LIMIT = 10
 TOGETHER = listing_candidates.TOGETHER
 WAITING = listing_candidates.WAITING
 LOW = "low"
+GLATASKS_SOURCE = "glatasks"
 UNDECIDED = "行き先を決めていないAWI"
 UNDECIDED_ACTION = "割り当ての前に、agent-toolkit:process-wi/references/selection.md「行き先の決定」に従って行き先を決める"
 ENTRUST = "別の場所に任せる"
@@ -179,6 +180,10 @@ def parse_input(text: str) -> dict[str, str]:
     return {name: " ".join(item.split()) for name, item in value.items()}
 
 
+_RELIST = "表にないWIは、atk wi process-loop candidatesを出し直し、それでも表にない時（割り当て済みなど）は--fileから除く。"
+_KEEP_HERE = "任せられないWIは、この場所で扱う。判断を、割り当てるレーンか処置する担当、待つならその理由に書き直す。"
+
+
 def judge(
     directory: pathlib.Path, session_id: str | None, values: Mapping[str, str], *, private_notes: pathlib.Path | None = None
 ) -> tuple[int, int, dict[str, str]]:
@@ -190,18 +195,17 @@ def judge(
             next_action="private-notesの同期を確認し、atk wi process-loop candidatesで結果を確かめてから判断する",
         )
     record = read(directory)
-    problems = []
+    problems: list[tuple[str, str]] = []
     for name, text in values.items():
         if name not in record.shown:
-            problems.append(f"{name}: 最後に出した候補の表にない")
+            problems.append((f"{name}: 最後に出した候補の表にない", _RELIST))
         repeated = name in record.judged and record.judged[name].text == text
         if text.startswith(ENTRUST) and not repeated and (reason := record.kept.get(name)):
-            problems.append(f"{name}: {reason}ため、別の場所に任せられない")
+            problems.append((f"{name}: {reason}ため、別の場所に任せられない", _KEEP_HERE))
     if problems:
         raise InvalidInput(
-            "判断を1件も記録していない。" + "、".join(problems),
-            next_action="表にないWIは、atk wi process-loop candidatesを出し直し、"
-            "それでも表にない時（割り当て済みなど）は--fileから除く。直したら再実行する",
+            "判断を1件も記録していない。" + "、".join(reason for reason, _ in problems),
+            next_action="".join(dict.fromkeys(action for _, action in problems)) + "--fileを直したら再実行する",
         )
     now = time.time()
     judged = {name: row for name, row in record.judged.items() if name not in values}
@@ -304,6 +308,15 @@ def _unmarked(labels: str) -> str:
 
 def _same_distinction(judged: str | None, current: str) -> bool:
     return judged is None or _PREREQUISITES.sub("", _unmarked(judged)) == _PREREQUISITES.sub("", _unmarked(current))
+
+
+def _reply_guidance(entry: tuple[pathlib.Path, str, str, str, str | None]) -> str:
+    path, _repo, text, _state, kind = entry
+    if kind != WI_TYPE_UWI or uwi_scan.only_choices_pending(text):
+        return ""
+    if parse_source(text) == GLATASKS_SOURCE:
+        return f"\n  - 要求の全文の添付があれば割り当てる。なければ: {user_utterance.launch_for_uwi(path.name)}"
+    return f"\n  - {user_utterance.launch_for_uwi(path.name)}"
 
 
 def _full(rows: list[_Row]) -> list[str]:
@@ -586,7 +599,25 @@ def table(
     if found.idle and here.supervisor_id is not None:
         lines += _surplus_lines(here.supervisor_id)
     if found.immediate:
-        lines += ["", f"## すぐ処置するもの {len(found.immediate)}件", *(row.line for row in found.immediate)]
+        replies = {entry[0].name: _reply_guidance(entry) for item in snapshots for entry in item.candidates}
+        lines += ["", f"## すぐ処置するもの {len(found.immediate)}件"]
+        lines += [row.line + replies[row.name] for row in found.immediate]
+    written = [
+        path.name
+        for item in snapshots
+        for path, _repo, text, state, kind in item.candidates
+        if kind == WI_TYPE_AWI
+        and state == WI_STATE_INBOX
+        and provisional.awaits_detail((parse_frontmatter(text) or ({}, ""))[0])
+        and record.seen.get(path.name) != digests[path.name]
+    ]
+    if written:
+        lines += [
+            "",
+            f"## ユーザーが直接書いた新しいWI {len(written)}件（同じ本文では1回だけ出す）",
+            f"対象: {'、'.join(written)}",
+        ]
+        lines.append(f"作業の完了を待たずに答える問いか是正が本文にあれば: {user_utterance.launch_for_wi()}")
     counts = "、".join(f"〔{mark}〕{sum(row.mark == mark for row in found.queue)}件" for mark in "新変済")
     lines += ["", f"## 割り当ての列 {len(found.queue)}件（{counts}）"]
     if show_all:

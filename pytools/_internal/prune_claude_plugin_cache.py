@@ -6,7 +6,6 @@ pyfltr: allow-comment(外部制約)
 """
 
 import contextlib
-import json
 import logging
 import uuid
 from pathlib import Path
@@ -56,7 +55,16 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         plugin_dir = cache_root / marketplace / name
         if any(common.is_link_like(directory) for directory in (plugin_dir, plugin_dir.parent)):
             continue
-        plugin_dir = plugin_dir.resolve()
+        try:
+            plugin_dir = plugin_dir.resolve()
+        except OSError as error:
+            logger.warning(
+                log_format.format_status(
+                    _TAG,
+                    f"{plugin_dir} を解決できないため保持: {error}。アクセス権を確認し、update-dotfilesを再実行してください。",
+                )
+            )
+            continue
         if cache_resolved not in plugin_dir.parents:
             continue
         with claude_plugin_references.cache_lock(plugin_dir):
@@ -67,13 +75,14 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 installed = {
                     current
                     for path in refreshed.get((marketplace, name), ())
-                    if _resolve(path.parent) == plugin_dir and (current := _resolve(path)).parent == plugin_dir
+                    if common.safe_resolve(path.parent) == plugin_dir
+                    and (current := common.safe_resolve(path)).parent == plugin_dir
                 }
                 if not installed:
                     continue
                 for current in installed:
                     claude_plugin_references.mark_current(current)
-                registered_under_any_name = {_resolve(path) for paths in refreshed.values() for path in paths}
+                registered_under_any_name = {common.safe_resolve(path) for paths in refreshed.values() for path in paths}
                 retired = [
                     entry for entry in _retired_versions(plugin_dir, installed) if entry[0] not in registered_under_any_name
                 ]
@@ -94,7 +103,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                         extra=log_format.LOG_ONLY,
                     )
                     continue
-                if cache_resolved not in _resolve(version_dir).parents:
+                if cache_resolved not in common.safe_resolve(version_dir).parents:
                     continue
                 # 長い名前へ移すと、Windowsのパスの長さの上限を超えて消せないファイルが出る。 pyfltr: allow-comment(外部制約)
                 if plugin_cache_versions.remove_version(version_dir, removing_root / uuid.uuid4().hex[:8]):
@@ -174,21 +183,11 @@ def _belongs_to_vanished_project(entry: object) -> bool:
 
 
 def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
-    try:
-        data = json.loads(_INSTALLED_PLUGINS_PATH.read_text(encoding="utf-8"))
-    except FileNotFoundError:
+    missing: dict[str, object] = {}
+    data = common.load_json_dict(_INSTALLED_PLUGINS_PATH, missing, tag=_TAG)
+    if data is None or data is missing:
         return None
-    except (OSError, json.JSONDecodeError) as error:
-        logger.warning(
-            log_format.format_status(
-                _TAG,
-                f"プラグイン一覧を読み込めないためキャッシュの整理を見送り、処理は継続します: {error}。"
-                f"{_INSTALLED_PLUGINS_PATH}のJSONと読取権限を確認し、"
-                "Claude Codeでプラグイン一覧を正常に読み込める状態にしてからupdate-dotfilesを再実行してください。",
-            )
-        )
-        return None
-    plugins = data.get("plugins") if isinstance(data, dict) else None
+    plugins = data.get("plugins")
     if not isinstance(plugins, dict):
         logger.warning(
             log_format.format_status(
@@ -223,10 +222,3 @@ def _retired_versions(plugin_dir: Path, installed: set[Path]) -> list[tuple[Path
     except FileNotFoundError:
         return []
     return plugin_cache_versions.retired(candidates, installed, ".claude-plugin/plugin.json")
-
-
-def _resolve(path: Path) -> Path:
-    try:
-        return path.resolve()
-    except OSError:
-        return path

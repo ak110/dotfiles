@@ -602,6 +602,79 @@ def test_prepare_syncs_dependencies_only_and_publishes_after_success(
     assert plugin_environment.prepared_python(root, environment) is not None
 
 
+def _wait_until_ended(processes: list[psutil.Process]) -> None:
+    # SIGKILLの送信と子孫の終了状態への遷移は非同期なので、状態を有限時間待つ。 pyfltr: allow-comment(外部制約)
+    for child in processes:
+        while True:
+            try:
+                if child.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+                    break
+            except psutil.NoSuchProcess:
+                break
+            time.sleep(0.01)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIXの終了シグナルと所有プロセスグループの回収を実プロセスで検証する")
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)])
+@pytest.mark.parametrize("option", ["--prepare", "--prepare-if-missing"])
+def test_prepare_stops_sync_and_exits_when_signaled(tmp_path: pathlib.Path, signum: signal.Signals, option: str) -> None:
+    ignored = signal.SIGINT if signum == signal.SIGHUP else signal.SIGHUP
+    root = _plugin_root(tmp_path / "plugin")
+    target = root / "target.py"
+    launched = tmp_path / "launched"
+    target.write_text(f"import pathlib; pathlib.Path({str(launched)!r}).touch()", encoding="utf-8")
+    ready = tmp_path / "ready"
+    uv = tmp_path / "bin" / "uv"
+    uv.parent.mkdir()
+    uv.write_text(
+        f"#!{sys.executable}\n"
+        "import pathlib, subprocess, sys\n"
+        f"child = subprocess.Popen([sys.executable, '-c', {late_descendant.held_source(tmp_path / 'uv.release')!r}])\n"
+        f"ready = pathlib.Path({str(ready)!r})\n"
+        "ready.with_suffix('.tmp').write_text(str(child.pid))\n"
+        "ready.with_suffix('.tmp').replace(ready)\n"
+        "child.wait()\n",
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
+    waiting = tmp_path / "waiting"
+    script = (
+        "import importlib.util, pathlib, signal, sys\n"
+        f"signal.signal(signal.{ignored.name}, signal.SIG_IGN)\n"
+        f"spec = importlib.util.spec_from_file_location('probe_launch', {str(_LAUNCH_RUNTIME)!r})\n"
+        "module = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(module)\n"
+        "wait = module._wait_until_signaled\n"
+        "def wait_after_marking(*args, **kwargs):\n"
+        f"    pathlib.Path({str(waiting)!r}).touch()\n"
+        "    return wait(*args, **kwargs)\n"
+        "module._wait_until_signaled = wait_after_marking\n"
+        f"sys.argv = ['launch.py', '--project', {str(root)!r}, {option!r}, {str(target)!r}]\n"
+        "sys.exit(module.main())\n"
+    )
+    environment = {
+        **os.environ,
+        plugin_environment.RUNTIME_DATA_ENV: str(tmp_path / "runtime"),
+        "PATH": os.pathsep.join([str(uv.parent), os.environ["PATH"]]),
+    }
+    owned: list[psutil.Process] = []
+    with process_tree.process_scope([sys.executable, "-c", script], env=environment, start_new_session=True) as process:
+        try:
+            while not (ready.exists() and waiting.exists()):
+                assert process.poll() is None
+                time.sleep(0.01)
+            owned = process_tree.collect_descendants(process.pid)
+            assert len(owned) == 2
+            process.send_signal(ignored)
+            process.send_signal(signum)
+            assert process.wait(timeout=30) == 128 + signum
+            _wait_until_ended(owned)
+        finally:
+            process_tree.reclaim_processes(owned, timeout=0.5)
+    assert not launched.exists()
+    assert plugin_environment.prepared_python(root, environment) is None
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの所有プロセスグループ回収を実プロセスで検証する")
 def test_prepare_timeout_reclaims_its_descendants(
     launcher: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, request: pytest.FixtureRequest
@@ -639,15 +712,7 @@ def test_prepare_timeout_reclaims_its_descendants(
     assert launcher._prepare(root, "fake-uv", environment) == 1
     assert plugin_environment.prepared_python(root, environment) is None
     assert children
-    # SIGKILLの送信と子孫の終了状態への遷移は非同期なので、状態を有限時間待つ。 pyfltr: allow-comment(外部制約)
-    for child in children:
-        while True:
-            try:
-                if child.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
-                    break
-            except psutil.NoSuchProcess:
-                break
-            time.sleep(0.01)
+    _wait_until_ended(children)
 
 
 @pytest.mark.parametrize("failure", [None, "assign", "terminate"])
@@ -760,47 +825,39 @@ def test_launcher_job_reclaims_orphan_and_preserves_breakaway(launcher: ModuleTy
                 detached.wait()
 
 
-def _launcher_stderr_tail(
-    launcher: ModuleType, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, independent: bool, data: bytes
-) -> str:
-    generation = "G1"
-    (tmp_path / f"{generation}.stderr.log").write_bytes(data)
+def _launcher_stderr_tail(launcher: ModuleType, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, data: bytes) -> str:
     events = tmp_path / "events.jsonl"
 
     @contextlib.contextmanager
     def lifetime(_arguments, _environment, _received, buffer, **_kwargs):
-        if not independent:
-            with monkeypatch.context() as patch:
-                patch.setattr(sys, "stderr", io.TextIOWrapper(io.BytesIO(), encoding="utf-8"))
-                launcher._tee_stderr(io.BytesIO(data), buffer)
+        with monkeypatch.context() as patch:
+            patch.setattr(sys, "stderr", io.TextIOWrapper(io.BytesIO(), encoding="utf-8"))
+            launcher._tee_stderr(io.BytesIO(data), buffer)
         yield object()
 
     monkeypatch.setattr(launcher, "_server_lifetime", lifetime)
-    monkeypatch.setattr(launcher, "_wait_owned_server", lambda *_args: 1)
     monkeypatch.setattr(launcher, "_wait_server", lambda *_args: 1)
     monkeypatch.setattr(logging_config, "read_launch_record", lambda _path: events)
 
-    assert launcher._run_agents_server([str(tmp_path), generation], {}, independent=independent) == 1
+    assert launcher._run_agents_server([], {}) == 1
     return json.loads(events.read_text(encoding="utf-8"))["stderr_tail"]
 
 
-@pytest.mark.parametrize("independent", [True, False])
 def test_launcher_termination_diagnostic_redacts_stderr_tail(
-    launcher: ModuleType, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, independent: bool
+    launcher: ModuleType, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     token = "A" * 48
     tail = "z" * 16350
     data = f"https://{token}@example.org\n{tail}".encode()
-    saved = _launcher_stderr_tail(launcher, tmp_path, monkeypatch, independent=independent, data=data)
+    saved = _launcher_stderr_tail(launcher, tmp_path, monkeypatch, data=data)
     assert saved == f"https://[REDACTED]@example.org\n{tail}"
 
 
-@pytest.mark.parametrize("independent", [True, False])
 def test_launcher_termination_diagnostic_hides_key_started_before_window(
-    launcher: ModuleType, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, independent: bool
+    launcher: ModuleType, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     secret = "synthetic-key-body-0123456789"
     key_type = "PRIVATE" + " KEY"
     data = f"-----BEGIN RSA {key_type}-----\n".encode() + f"{secret}\n".encode() * 3000
-    saved = _launcher_stderr_tail(launcher, tmp_path, monkeypatch, independent=independent, data=data)
+    saved = _launcher_stderr_tail(launcher, tmp_path, monkeypatch, data=data)
     assert secret not in saved

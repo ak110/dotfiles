@@ -2,6 +2,7 @@ import logging
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 
 import pytest
@@ -118,6 +119,20 @@ def test_reports_install_commands_when_hooks_cannot_be_installed(repo: pathlib.P
     ]
     assert not (repo / ".git/hooks/pre-commit").exists()
     assert not (repo / ".git/hooks/pre-push").exists()
+
+
+def test_prek_notice_includes_stdout_and_stderr(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(setup_commit_hook, "_prek", lambda _root: "prek")
+    run = setup_commit_hook.common.run_subprocess
+
+    def fail_install(cmd, **kwargs):
+        if cmd[0] == "prek":
+            return subprocess.CompletedProcess(cmd, 1, "details", "failed")
+        return run(cmd, **kwargs)
+
+    monkeypatch.setattr(setup_commit_hook.common, "run_subprocess", fail_install)
+    outcome = setup_commit_hook.run(repo)
+    assert "stderr: failed / stdout: details" in outcome.notices[0].message
 
 
 def _deny_open(path: pathlib.Path, *args: object, **kwargs: object) -> object:

@@ -1,0 +1,166 @@
+import dataclasses
+import datetime
+import pathlib
+
+import pytest
+
+from agent_toolkit._atk.loop.selection_test import Run, _change, _name
+from agent_toolkit._atk.loop.selection_test import _notes as _notes
+from agent_toolkit._atk.loop.selection_test import _run as _run
+from agent_toolkit._atk.wi import frontmatter, lease, sync, uwi, uwi_reply, uwi_thread
+from agent_toolkit._atk.wi.layout import entry_path
+from agent_toolkit._atk.wi.mutations import transitions
+from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import session_registry, user_utterance, work_holder
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_bodies import question_json
+from agent_toolkit.atk_test import _write_awi_file
+
+_LOCAL = sync.Storage(local_only=True)
+_UWI = _name(1)
+_COMMAND = f"atk agents start --role user-reply --param 発話='UWI {_UWI}' --label user-reply-20261201-000000-001"
+
+
+@dataclasses.dataclass
+class Thread:
+    notes: pathlib.Path
+
+    @property
+    def text(self) -> str:
+        return entry_path(self.notes, _UWI).read_text(encoding="utf-8")
+
+    def ask(self, **metadata: object) -> None:
+        question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
+        data = {"state": "inbox", "type": "uwi", "target_repo": "github.com/example/foo", "question_type": "choice", **metadata}
+        path = entry_path(self.notes, _UWI)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(frontmatter.serialize_frontmatter(data, uwi_thread.new_question_thread(question).render()), "utf-8")
+
+    def answer(self, body: str) -> None:
+        assert uwi.answer_uwi(self.notes, filename=_UWI, answer=body, storage=_LOCAL)
+
+    def reply(self, body: str) -> None:
+        post = uwi_thread.last_user_post(self.text)
+        assert post is not None
+        uwi_reply.reply_uwi(self.notes, filename=_UWI, body=body, read_post=post.id, storage=_LOCAL)
+
+
+@pytest.fixture(name="thread")
+def _thread(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Thread:
+    git_repository.init_repository(notes, commit_message="キュー")
+    monkeypatch.setattr(lease, "guard", lambda *_args, **_kwargs: None)
+    return Thread(notes)
+
+
+def test_a_written_reply_shows_the_launch_command_and_a_choice_does_not(thread: Thread, run: Run) -> None:
+    thread.ask()
+    thread.answer("A")
+    table = run("candidates")
+    assert _UWI in table.partition("## すぐ処置するもの")[2]
+    assert user_utterance.ROLE not in table
+
+    thread.answer("何を言っているか分からない")
+    assert run("candidates").count(_COMMAND) == 1
+
+
+def test_a_reply_after_the_uwi_was_closed_shows_the_same_command(thread: Thread, run: Run) -> None:
+    thread.ask()
+    thread.answer("なぜ？")
+    _change(thread.notes, _UWI, "state: inbox\n", "state: adopted\n")
+    assert _UWI not in run("candidates")
+
+    thread.answer("答えになっていない")
+    assert run("candidates").count(_COMMAND) == 1
+
+
+@pytest.mark.parametrize("ending", ["processing", "released"])
+def test_a_uwi_acknowledged_by_an_ended_delegate_stays_in_the_table(
+    thread: Thread, run: Run, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    thread.ask()
+    thread.answer("なぜ？")
+    if ending == "processing":
+        _change(thread.notes, _UWI, "state: inbox\n", "state: processing\n")
+        thread.reply("受け取りました。原因を調べます。")
+    else:
+        monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup", True))
+        owner = lease.Owner(
+            "a" * 32, lease.host_name(), lease.Kind.DELEGATE, "ended", None, datetime.datetime.now(datetime.UTC)
+        )
+        parsed = frontmatter.parse_frontmatter(thread.text)
+        assert parsed is not None
+        data = parsed[0] | {"state": "processing", "owner": owner.to_frontmatter()}
+        entry_path(thread.notes, _UWI).write_text(frontmatter.serialize_frontmatter(data, parsed[1]), "utf-8")
+        thread.reply("受け取りました。原因を調べます。")
+        git_repository.commit_all(thread.notes, "受け取り")
+        observer = lease.Observer(
+            lease.host_name(),
+            frozenset(),
+            lambda _session: work_holder.Answer(work_holder.State.ENDED, None, session_registry.Phase.MISSING),
+        )
+        result = lease.reconcile(thread.notes, now=datetime.datetime.now(datetime.UTC), observer=observer)
+        assert result is not None and len(result.released) == 1
+        assert "state: inbox" in thread.text
+    assert run("candidates").count(_COMMAND) == 1
+
+    text = thread.text.replace("state: processing", "state: adopted").replace("state: inbox", "state: adopted")
+    entry_path(thread.notes, _UWI).write_text(text, "utf-8")
+    assert _UWI not in run("candidates")
+
+
+@pytest.mark.parametrize(
+    ("marks", "unfinished"),
+    [({"state": "processing"}, True), ({"next_step_missing": True}, True), ({}, False)],
+)
+def test_a_report_acknowledging_a_message_stays_until_the_final_answer(
+    thread: Thread, run: Run, marks: dict[str, object], unfinished: bool
+) -> None:
+    data = {"state": "inbox", "type": "uwi", "target_repo": "github.com/example/foo", "question_type": "report", **marks}
+    report = uwi_thread.new_report_thread("受け取りました。原因を調べます。\n\n発話の元: 伝言 msg-1")
+    path = entry_path(thread.notes, _UWI)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(frontmatter.serialize_frontmatter(data, report.render()), "utf-8")
+    assert run("candidates").count(_COMMAND) == int(unfinished)
+
+    def confirm() -> None:
+        transitions.transition_entries(
+            thread.notes, action="adopt", filenames=[_UWI], now=datetime.datetime.now(), storage=_LOCAL
+        )
+
+    if unfinished:
+        with pytest.raises(WebInputError):
+            confirm()
+        transitions.transition_entries(
+            thread.notes,
+            action="adopt",
+            filenames=[_UWI],
+            now=datetime.datetime.now(),
+            storage=_LOCAL,
+            actor_is_agent=True,
+            closing_reply="原因は設定の誤りです。",
+        )
+    else:
+        confirm()
+    assert "state: adopted" in thread.text
+    assert _UWI not in run("candidates")
+
+
+@pytest.mark.parametrize("change", [("state: inbox\n", "state: processing\n"), ("type: awi\n", "type: awi\ndetailed: true\n")])
+def test_a_started_or_detailed_wi_is_not_new_from_the_user(notes: pathlib.Path, run: Run, change: tuple[str, str]) -> None:
+    written = _name(2)
+    _write_awi_file(notes, written, body="# なぜ止まっている？\n\n本文")
+    _change(notes, written, *change)
+    assert "ユーザーが直接書いた" not in run("candidates")
+
+
+def test_a_wi_written_by_the_user_is_pointed_out_once_per_body(notes: pathlib.Path, run: Run) -> None:
+    written, delegated = _name(2), _name(3)
+    _write_awi_file(notes, written, body="# なぜ止まっている？\n\n本文")
+    _write_awi_file(notes, delegated)
+    _change(notes, delegated, "type: awi\n", "type: awi\nsource: intervene\n")
+    heading = f"対象: {written}\n"
+    first = run("candidates")
+    assert heading in first and first.count(f"--role {user_utterance.ROLE} --param 発話='WI <ファイル名>'") == 1
+    assert "ユーザーが直接書いた" not in run("candidates")
+    _change(notes, written, "本文", "まだ直っていない")
+    assert heading in run("candidates")

@@ -92,7 +92,7 @@ atk lane submit --check-only
 
 ```sh
 atk agents start --role exec-review -C '<作業ツリー>' \
-  --param レビュー基準=WI --param WI記録='<WIのファイル名（複数は「、」区切り）>' \
+  --param レビュー基準=WI --param WI記録='<WIのファイル名（複数は`,`区切り）>' \
   --param 開始時のHEAD='<完全OID>' --param 対象HEAD='<完全OID>' \
   --param 検証結果のファイル='<検証結果の絶対パス>'
 atk agents wait
@@ -142,7 +142,7 @@ atk agents send-message '<レビュー担当>' --instruction 再レビューせ�
 
 公開後にしか確かめられない完成条件が残るWIがあれば、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
 
-レーンの作業ツリーで次を実行すると、割当のWIごとの扱いの決定から仕上がりの引き渡しまでが進む（数分から30分かかるため、バックグラウンドで実行する）。
+レーンの作業ツリーで次を実行すると、割当のWIごとの扱いの決定から仕上がりの引き渡しまでが進む（数分から45分かかるため、バックグラウンドで実行し、Claude CodeのBashツールでは`timeout`を`4500000`にする。既定の30分では途中で止められる）。
 
 ```sh
 atk lane submit

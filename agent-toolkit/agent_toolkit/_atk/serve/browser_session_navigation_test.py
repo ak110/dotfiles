@@ -1,5 +1,4 @@
 import asyncio
-import datetime
 import json
 import os
 import re
@@ -369,22 +368,12 @@ async def test_session_detail_recovers_without_reopening_the_record(screen_harne
 
 
 @routed_responses
+@pytest.mark.parametrize("late", [False, True], ids=["prompt-subscription", "late-subscription"])
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("subscription_delay", [0.0, 1.0], ids=["prompt-subscription", "late-subscription"])
-async def test_session_detail_permission_error_is_not_retried(
-    screen_harness: _ScreenHarness, subscription_delay: float
-) -> None:
+async def test_session_detail_permission_error_is_not_retried(screen_harness: _ScreenHarness, late: bool) -> None:
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
     page = screen_harness.page
-    await page.clock.install()
-    await page.clock.pause_at(datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=1))
     requests: list[str] = []
-
-    async def delayed(route: playwright.async_api.Route) -> None:
-        await asyncio.sleep(subscription_delay)
-        await route.continue_()
-
-    await page.route("**/api/sessions/events*", delayed)
 
     async def denied(route: playwright.async_api.Route) -> None:
         requests.append(route.request.url)
@@ -394,13 +383,12 @@ async def test_session_detail_permission_error_is_not_retried(
     await page.route(pattern, denied)
     query = urlencode({"host": "browser-test", "engine": "claude", "path": record.as_posix()})
     try:
-        await page.goto(screen_harness.base_url + "/sessions?" + query, wait_until="domcontentloaded")
+        await screen_harness.open_with_subscription("/sessions?" + query, late=late)
         notice = page.locator("#detail").get_by_role("status").filter(has_text="アクセスが拒否されました。")
         await playwright.async_api.expect(notice).to_have_text(
             re.compile(r"^アクセスが拒否されました。接続先の認証または読み取り権限を確認してください。 .*browser-test")
         )
         await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
-        await asyncio.sleep(subscription_delay + 0.5)
         await page.clock.run_for(3_000)
         assert len(requests) == 1
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
@@ -410,7 +398,6 @@ async def test_session_detail_permission_error_is_not_retried(
                 await page.screenshot(path=Path(directory) / f"093627-session-permission-{width}.png")
     finally:
         await page.unroute(pattern, denied)
-        await page.unroute("**/api/sessions/events*", delayed)
 
 
 @routed_responses

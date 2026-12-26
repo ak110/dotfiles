@@ -51,20 +51,15 @@ def budget_preview() -> Generator[None]:
 
 
 type ModelCandidate = tuple[str, str, str]
-_LAUNCH_CHOICE: contextvars.ContextVar[tuple[str, ModelCandidate] | None] = contextvars.ContextVar(
-    "launch_choice", default=None
-)
 
 
 @contextlib.contextmanager
-def payg_mode_scope(mode: PaygMode, choice: tuple[str, ModelCandidate] | None = None) -> Generator[None]:
-    launch = _LAUNCH_CHOICE.set(choice)
+def payg_mode_scope(mode: PaygMode) -> Generator[None]:
     token = PAYG_MODE.set(mode)
     try:
         yield
     finally:
         PAYG_MODE.reset(token)
-        _LAUNCH_CHOICE.reset(launch)
 
 
 def payg_has_sufficient_remaining(budget: payg_budget.PaygBudgetStatus) -> bool:
@@ -177,6 +172,10 @@ def claude_cli_subscription_pressure(observed: Mapping[str, object], profile: Ma
     return "imminent" if imminent else "sufficient" if sufficient else "unknown"
 
 
+PREPAID_ORDER: tuple[ConnectionKind, ...] = ("credits", "subscription")
+"""ユーザーが決めた、全製品の委譲先で共通の順（docs/development/concepts-connections.md）。期間配分の判断でも変えない。
+pyfltr: allow-comment(判断の理由)
+"""
 CREDITS_CONNECTION_KEYS = {"claude": "claude_credits_env", "codex": "codex_credits_provider"}
 
 
@@ -248,13 +247,18 @@ def subscription_covers_model(engine: str, model: str) -> bool:
     """同じTeamでもFableは席種で課金先が変わるため、直近の内数の観測を必要とする。 pyfltr: allow-comment(外部制約)"""
     if engine != "claude" or not model.removesuffix("[1m]").startswith(("fable", "claude-fable-")):
         return True
-    from agent_toolkit._atk import config_usage
+    from agent_toolkit._atk import claude_usage_refresh, config_usage, launch_refresh
 
-    account = usage_settings.read_metadata("claude").get("account")
+    profile = usage_settings.read_metadata("claude")
+    account = profile.get("account")
     fetch = config_usage.report_fetch(account)
     now = time.time()
-    if not account or not fetch or not 0 <= now - fetch["at"] <= usage_observation.FRESH_SECONDS:
+    if not account or not fetch:
         return False
+    if not 0 <= now - fetch["at"] <= usage_observation.FRESH_SECONDS:
+        if not launch_refresh.usable_without_waiting(fetch["at"]) or not claude_usage_refresh.same_login(profile):
+            return False
+        claude_usage_refresh.refresh_claude_later()
     for row in usage_observation.latest_windows("claude", account):
         if row["window_id"] != "weekly_scoped" or row["observed_at"] < fetch["at"]:
             continue
@@ -311,7 +315,7 @@ def _matching_choices(
 
 
 def prefer_metered(stage: str, candidate: ModelCandidate) -> bool:
-    if candidate[0] not in payg_budget.ENGINES:
+    if candidate[0] not in {*payg_budget.ENGINES, "agy"}:
         return False
     snapshot = _allocation_snapshot()
     if snapshot is None or (saved := snapshot.last_decision) is None:
@@ -508,7 +512,11 @@ def allocated_codex_fast(
     if snapshot is None or (saved := snapshot.last_decision) is None:
         return None
     choices = _matching_choices(saved, stage, ("codex", model, effort or "medium"))
-    fast = next((choice.fast for choice in choices if choice.payment.value == payment), None)
+    metered = payment == "payg"
+    fast = next(
+        (choice.fast for choice in choices if (choice.payment == usage_permissions.Payment.PAYG) == metered),
+        None,
+    )
     if fast is None:
         return None
     instant = now or datetime.datetime.now(datetime.UTC)
@@ -538,7 +546,7 @@ def connection_order(
         engine, selected_role, orchestrator_prefer_payg=orchestrator_prefer_payg, payg_mode=payg_mode
     )
     kinds = allocation_kinds(engine)
-    return _apply_decided_payments(engine, tuple(kind for kind in order if kind in kinds))
+    return tuple(kind for kind in order if kind in kinds)
 
 
 def in_connection_order(engine: str, kind: str | None, role: str) -> bool:
@@ -549,16 +557,6 @@ def in_connection_order(engine: str, kind: str | None, role: str) -> bool:
     return kind in connection_order(engine, role, payg_mode="exclude" if ignores_budget else None)
 
 
-def _decided_payments(engine: str) -> tuple[ConnectionKind, ...]:
-    launch = _LAUNCH_CHOICE.get()
-    if launch is None or launch[1][0] != engine:
-        return ()
-    snapshot = _allocation_snapshot()
-    if snapshot is None or (saved := snapshot.last_decision) is None:
-        return ()
-    return tuple(choice.payment.value for choice in _matching_choices(saved, *launch))
-
-
 def agy_credits_ready(model: str | None) -> bool:
     if connection_limit.current() is not None or not model or not model.startswith("gemini-"):
         return False
@@ -567,17 +565,24 @@ def agy_credits_ready(model: str | None) -> bool:
     return usage_materials.credits_available(resolve_mutable_setting("gemini_credits_api_key"))
 
 
-def agy_payments(model: str | None) -> tuple[str, ...]:
+def agy_payg_ready(model: str | None) -> bool:
+    return (
+        connection_limit.current() is None
+        and model is not None
+        and bool(resolve_mutable_setting("gemini_payg_api_key"))
+        and model in payg_budget.gemini_models()[0]
+        and payg_budget_status("gemini").allowed
+    )
+
+
+def agy_payments(model: str | None) -> tuple[ConnectionKind, ...]:
     if connection_limit.current() is not None:
         return ("subscription",)
-    base = ("subscription", "credits") if agy_credits_ready(model) else ("subscription",)
-    decided = _decided_payments("agy")
-    ranked = tuple(sorted(base, key=lambda kind: decided.index(kind) if kind in decided else len(decided)))
-    if decided and decided[0] == "credits" and model and model.startswith("gemini-") and "credits" not in base:
-        return (*ranked, "credits")
-    if decided and decided[0] not in base:
-        return (decided[0], *ranked)
-    return ranked
+    mode = PAYG_MODE.get()
+    payg: tuple[ConnectionKind, ...] = ("payg",) if mode != "exclude" and agy_payg_ready(model) else ()
+    if mode == "only":
+        return payg
+    return (*(kind for kind in PREPAID_ORDER if kind != "credits" or agy_credits_ready(model)), *payg)
 
 
 _AGY_SUBSCRIPTION_EXHAUSTED: contextvars.ContextVar[bool] = contextvars.ContextVar("agy_subscription_exhausted", default=False)
@@ -592,28 +597,15 @@ def agy_subscription_exhausted(exhausted: bool = True) -> Generator[None]:
         _AGY_SUBSCRIPTION_EXHAUSTED.reset(token)
 
 
-def agy_payment(model: str | None = None) -> str:
+def agy_open_payments(model: str | None) -> tuple[ConnectionKind, ...]:
     payments = agy_payments(model)
     if _AGY_SUBSCRIPTION_EXHAUSTED.get():
-        payments = tuple(kind for kind in payments if kind != "subscription") or payments
-    return payments[0]
+        payments = tuple(kind for kind in payments if kind != "subscription")
+    return payments
 
 
 def agy_credits_replace_exhausted(engine: str, model: str, reason: str) -> bool:
     return engine == "agy" and candidate_exclusions.quota_exclusion(engine, reason) and agy_credits_ready(model)
-
-
-def _apply_decided_payments(engine: str, order: tuple[ConnectionKind, ...]) -> tuple[ConnectionKind, ...]:
-    decided = [kind for kind in _decided_payments(engine) if kind != "payg"]
-    if not decided:
-        return order
-    slots = [index for index, kind in enumerate(order) if kind != "payg"]
-    movable = [order[index] for index in slots]
-    ranked = sorted(movable, key=lambda kind: decided.index(kind) if kind in decided else len(decided))
-    result = list(order)
-    for index, kind in zip(slots, ranked, strict=True):
-        result[index] = kind
-    return tuple(result)
 
 
 def _configured_connection_order(
@@ -625,7 +617,7 @@ def _configured_connection_order(
 ) -> tuple[ConnectionKind, ...]:
     effective_mode = PAYG_MODE.get() if payg_mode is None else payg_mode
     if effective_mode == "exclude":
-        return ("credits", "subscription") if role == "delegate" else ("subscription",)
+        return PREPAID_ORDER if role == "delegate" else ("subscription",)
     budget = payg_budget_status(engine)
     if effective_mode == "only":
         return ("payg",) if budget.allowed else ()
@@ -641,8 +633,7 @@ def _configured_connection_order(
         return ("subscription", "payg") if budget.allowed else ("subscription",)
     if role == "orchestrate":
         return ("subscription", "payg") if budget.allowed else ("subscription",)
-    base: tuple[ConnectionKind, ...] = ("credits", "subscription")
-    return (*base, "payg") if budget.allowed else base
+    return (*PREPAID_ORDER, "payg") if budget.allowed else PREPAID_ORDER
 
 
 def connections_configured(engine: str) -> bool:

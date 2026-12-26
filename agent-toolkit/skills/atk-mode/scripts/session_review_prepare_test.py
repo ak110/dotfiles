@@ -604,6 +604,11 @@ def test_prepare_reports_missing_items(
     assert captured.err.splitlines()[0] == "不足: transcript_path"
     assert "`--transcript`" in captured.err.splitlines()[1].removeprefix("次の操作: ")
 
+    assert prepare.main(["--agy-session-id", "absent-conversation", "--work-dir", str(work_dir)]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "`--agy-session-id`" in captured.err and "`--agents-session-id`" in captured.err
+
     assert prepare.main(["--transcript", str(transcript), "--work-dir", str(tmp_path / "absent")]) == 2
     captured = capsys.readouterr()
     assert captured.out == ""

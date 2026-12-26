@@ -389,10 +389,19 @@ def _remove_pnpm_standalone(home: Path) -> bool:
             )
         )
         return False
+    if sys.platform == "win32":
+        try:
+            _remove_windows_pnpm_registration(home)
+        except OSError as error:
+            logger.warning(
+                log_format.format_status(
+                    _TAG,
+                    f"pnpmのユーザー環境変数の整理に失敗: {error}。"
+                    f"Windowsの「環境変数」でPNPM_HOMEとPathを確認し、削除済みの{home}への登録を手動で削除する",
+                )
+            )
     if _same(Path(os.environ.get("PNPM_HOME") or home), home):
         os.environ.pop("PNPM_HOME", None)
-    if sys.platform == "win32":
-        _remove_windows_pnpm_registration(home)
     logger.info(log_format.format_status(_TAG, f"dotfiles外で導入したpnpm（スタンドアロン）を削除しました: {home}"))
     return True
 
@@ -407,14 +416,21 @@ def _retry_writable(function: typing.Callable[[str], object], path: str, error: 
 def _remove_windows_pnpm_registration(home: Path) -> None:
     key = winutils.path_key(str(home))
     registered, _ = winutils.read_user_env_var("PNPM_HOME")
-    if registered and winutils.path_key(registered) == key:
-        winutils.delete_user_env_var("PNPM_HOME")
     user_path, reg_type = winutils.read_user_env_var("Path")
+    registered_here = registered is not None and winutils.path_key(registered) == key
+
+    def points_here(entry: str) -> bool:
+        if entry.rstrip("/\\").upper() == "%PNPM_HOME%":
+            return registered_here
+        return winutils.path_key(entry) == key
+
     if user_path:
         entries = [entry for entry in user_path.split(";") if entry]
-        kept = [entry for entry in entries if entry.upper() != "%PNPM_HOME%" and winutils.path_key(entry) != key]
+        kept = [entry for entry in entries if not points_here(entry)]
         if kept != entries:
             winutils.write_user_env_var("Path", ";".join(kept), reg_type)
+    if registered_here:
+        winutils.delete_user_env_var("PNPM_HOME")
     winutils.broadcast_environment_change()
 
 

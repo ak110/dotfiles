@@ -1,10 +1,12 @@
 import asyncio
 from textwrap import indent
+from typing import Any, cast
 
 import pytest
 
 from agent_toolkit._agents_server import (
     antigravity,
+    state,
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.antigravity_test import _install_fake_agy
@@ -62,8 +64,79 @@ async def test_kill_distinguishes_acp_cancel_delivery_from_terminal_result(tmp_p
             await manager.kill(session.session_id, timeout=0.3)
         while not signal.exists():
             await asyncio.sleep(0.01)
-        assert not session.terminal
+        assert not session.terminal and session.interrupt_requested
+        with pytest.raises(ValueError, match="being interrupted"):
+            await manager.send_message(session.session_id, "割り込む追送")
         finish.touch()
         while not session.terminal:
             await asyncio.sleep(0.01)
-        assert session.status == "interrupted"
+        assert session.status == "interrupted" and not session.interrupt_requested
+
+
+class _Acp:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.cancelled = 0
+
+    async def cancel(self) -> None:
+        self.cancelled += 1
+        if self.error is not None:
+            raise self.error
+
+
+def _running(backend: antigravity.AntigravityManager, acp: _Acp) -> state.SessionState:
+    session = state.SessionState(session_id="conv-1", cwd=".", engine="agy", status="running", turn_seq=1)
+    state.initialize_turn(session)
+    backend.sessions[session.session_id] = session
+    backend._acp[session.session_id] = cast(Any, acp)
+    return session
+
+
+@pytest.mark.asyncio
+async def test_undelivered_interrupt_can_be_requested_again():
+    async with antigravity.AntigravityManager() as backend:
+        session = _running(backend, _Acp(ConnectionError("closed")))
+        with pytest.raises(ValueError, match="中断要求の到達を確認できない"):
+            await backend.interrupt(session)
+        assert not session.terminal and not session.interrupt_requested
+
+
+@pytest.mark.asyncio
+async def test_turn_that_ends_after_the_interrupt_request_is_not_held():
+    async with antigravity.AntigravityManager() as backend:
+        acp = _Acp()
+        session = _running(backend, acp)
+        await backend.interrupt(session)
+        assert acp.cancelled == 1 and session.interrupt_requested
+        session.live_child_session_ids.add("child")
+        session.agent_message = "待機中: child"
+        await backend.process_event(session, {"result": {"stopReason": "end_turn"}})
+        assert session.terminal and not session.awaiting_auto_resume and not session.interrupt_requested
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("force", [False, True])
+async def test_kill_after_the_result_keeps_the_completed_turn(tmp_path, monkeypatch, force):
+    fake = _install_fake_agy(tmp_path, monkeypatch)
+    answered = tmp_path / "answered"
+    with fake.open("a", encoding="utf-8") as script:
+        script.write(f"import pathlib, time\npathlib.Path({str(answered)!r}).touch()\ntime.sleep(600)\n")
+    async with server_manager.AgentsServerManager() as manager:
+        session = await manager._backend("agy").start("完了する作業", str(tmp_path))
+        while not answered.exists():
+            await asyncio.sleep(0.01)
+        assert not session.terminal
+        killed = await manager.kill(session.session_id, force=force)
+        assert killed["status"] == "completed", killed
+        assert session.status == "completed" and session.agent_message.endswith("完了する作業")
+
+
+@pytest.mark.asyncio
+async def test_force_kill_before_the_result_interrupts_the_turn(tmp_path, monkeypatch):
+    _install_fake_agy(tmp_path, monkeypatch)
+    async with server_manager.AgentsServerManager() as manager:
+        session = await manager._backend("agy").start("中断する作業", str(tmp_path))
+        while not session.model_output_observed:
+            await asyncio.sleep(0.01)
+        killed = await manager.kill(session.session_id, force=True)
+        assert killed["status"] == "interrupted", killed

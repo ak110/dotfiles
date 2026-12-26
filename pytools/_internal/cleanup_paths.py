@@ -27,6 +27,7 @@ class RemovedPathIfContent:
     path: Path
     registered: datetime.date
     expected: bytes | str
+    windows_only: bool = False
 
 
 def _report_failure(failures: list[str] | None, message: str) -> None:
@@ -36,10 +37,20 @@ def _report_failure(failures: list[str] | None, message: str) -> None:
         failures.append(message)
 
 
-def cleanup_paths(base_dir: Path, relative_paths: Iterable[Path], *, failures: list[str] | None = None) -> int:
+def _resolve_base(base_dir: Path, failures: list[str] | None) -> Path | None:
     if not base_dir.exists():
+        return None
+    try:
+        return base_dir.resolve()
+    except OSError as error:
+        _report_failure(failures, f"{base_dir} の検査に失敗: {error}")
+        return None
+
+
+def cleanup_paths(base_dir: Path, relative_paths: Iterable[Path], *, failures: list[str] | None = None) -> int:
+    base_resolved = _resolve_base(base_dir, failures)
+    if base_resolved is None:
         return 0
-    base_resolved = base_dir.resolve()
     removed = 0
     for rel in relative_paths:
         target = base_dir / rel
@@ -76,12 +87,8 @@ def cleanup_paths(base_dir: Path, relative_paths: Iterable[Path], *, failures: l
 
 
 def cleanup_empty_dirs(base_dir: Path, relative_dirs: Iterable[Path], *, failures: list[str] | None = None) -> int:
-    if not base_dir.exists():
-        return 0
-    try:
-        base_resolved = base_dir.resolve()
-    except OSError as error:
-        _report_failure(failures, f"{base_dir} の検査に失敗: {error}")
+    base_resolved = _resolve_base(base_dir, failures)
+    if base_resolved is None:
         return 0
     removed = 0
     for rel in relative_dirs:
@@ -116,9 +123,9 @@ def _content_matches(actual: bytes, expected: bytes | str) -> bool:
 def cleanup_paths_if_content_matches(
     base_dir: Path, expected: dict[Path, bytes | str], *, failures: list[str] | None = None
 ) -> int:
-    if not base_dir.exists():
+    base_resolved = _resolve_base(base_dir, failures)
+    if base_resolved is None:
         return 0
-    base_resolved = base_dir.resolve()
     removed = 0
     for rel, expected_content in expected.items():
         target = base_dir / rel

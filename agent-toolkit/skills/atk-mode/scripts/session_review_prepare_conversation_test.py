@@ -340,6 +340,26 @@ def _file_body(name: str) -> str:
     return "\n".join(f"{name}-line-{index}" for index in range(20))
 
 
+@pytest.mark.parametrize(
+    ("mode", "limit", "expected"),
+    [("--conversation-window", None, 16000), ("--conversation-digest", None, 30000), ("--conversation-digest", 16000, 16000)],
+)
+def test_conversation_limit(tmp_path, capsys, mode, limit, expected):
+    args = [
+        "--transcript",
+        str(_write_claude_transcript(tmp_path)),
+        "--work-dir",
+        str(_work_dir(tmp_path)),
+        "--conversation-only",
+    ]
+    if limit is not None:
+        args.extend(["--conversation-max-bytes", str(limit)])
+        assert prepare.main(args, now=_FIXED_NOW) == 2
+        assert "--conversation-window" in capsys.readouterr().err
+    assert prepare.main([*args, mode], now=_FIXED_NOW) == 0
+    assert json.loads(capsys.readouterr().out)["conversation_limit_bytes"] == expected
+
+
 def test_digest_distinguishes_delivered_replies_from_attempts_and_clarification(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
