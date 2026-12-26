@@ -13,6 +13,7 @@ _GIT_SECONDS = 120
 class Settings(typing.NamedTuple):
     verification: list[str]
     guide: str
+    precheck: tuple[str, ...] = ()
 
 
 def settings(tree: pathlib.Path, commit: str) -> Settings | None:
@@ -25,20 +26,23 @@ def settings(tree: pathlib.Path, commit: str) -> Settings | None:
     table = tables.get("tool", {}).get("agent-toolkit", {}).get("merge-queue")
     if table is None:
         return None
-    verification, guide = table.get("verification"), table.get("guide")
+    verification, guide, precheck = table.get("verification"), table.get("guide"), table.get("precheck", [])
     if (
         not isinstance(verification, list)
         or not verification
         or not all(isinstance(value, str) and value for value in verification)
         or not isinstance(guide, str)
         or not guide
+        or not isinstance(precheck, list)
+        or not all(isinstance(value, str) and value for value in precheck)
     ):
         raise ValueError(
             Check.MISTAKE.explain(
-                "pyproject.tomlの[tool.agent-toolkit.merge-queue]には、verification（空でないargv配列）とguide（手順書のパス）が要る"
+                "pyproject.tomlの[tool.agent-toolkit.merge-queue]には、verification（空でないargv配列）とguide（手順書のパス）が要る。"
+                "precheck（事前の確認のargv配列）は省ける"
             )
         )
-    return Settings(verification, guide)
+    return Settings(verification, guide, tuple(precheck))
 
 
 def _git(tree: pathlib.Path, *argv: str) -> str:

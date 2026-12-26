@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import concurrent.futures
 import dataclasses
+import functools
 import gc
 import json
 import os
@@ -21,11 +22,13 @@ import re
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable, Iterable
 
 import check_script_imports
 from check_rejection import Check
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+_WORKERS = min(4, os.cpu_count() or 1)
 
 
 def _display_path(path: pathlib.Path) -> pathlib.Path:
@@ -273,9 +276,9 @@ print(json.dumps(failures, ensure_ascii=False))
 """
 
 
-def _load_eagerly(
+def _eager_loads(
     entry: _Entry, python: list[str], payload: dict[str, object], targets: list[list[str]], *, separately: bool
-) -> list[str]:
+) -> list[Callable[[], list[str]]]:
     roots = [_REPO_ROOT / path for path in entry.paths]
     local = sorted({marker.parent.name for root in roots for marker in root.glob("*/__init__.py")})
 
@@ -299,11 +302,13 @@ def _load_eagerly(
             for target, error, frames in json.loads(result.stdout)
         ]
 
-    workers = min(4, os.cpu_count() or 1, len(targets)) if separately else min(1, len(targets))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(workers, 1)) as pool:
-        return [
-            problem for problems in pool.map(run, [targets[index::workers] for index in range(workers)]) for problem in problems
-        ]
+    batches = min(_WORKERS if separately else 1, len(targets))
+    return [functools.partial(run, targets[index::batches]) for index in range(batches)]
+
+
+def _run_together(checks: Iterable[Callable[[], list[str]]]) -> list[str]:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+        return [problem for problems in pool.map(lambda check: check(), checks) for problem in problems]
 
 
 def _display_name(value: str) -> str:
@@ -425,6 +430,7 @@ def _cyclic_modules(modules: dict[str, pathlib.Path]) -> list[str]:
 def _check_eager_load() -> list[str]:
     python = _project_python()
     problems: list[str] = []
+    loads: list[Callable[[], list[str]]] = []
     for entry in _ENTRIES:
         scripts = [_REPO_ROOT / script for script in entry.scripts]
         if not all(path.is_file() for path in scripts):
@@ -445,13 +451,13 @@ def _check_eager_load() -> list[str]:
             payload["distributions"] = [*locked, *entry.distributions]
         targets = [["script", path.stem, str(path)] for path in scripts]
         targets += [["module", module, ""] for module in entry.modules]
-        problems += _load_eagerly(entry, command, payload, targets, separately=True)
+        loads += _eager_loads(entry, command, payload, targets, separately=True)
         if entry.package is not None:
             modules = _package_modules(entry.package)
-            problems += _load_eagerly(entry, command, payload, [["module", name, ""] for name in modules], separately=False)
+            loads += _eager_loads(entry, command, payload, [["module", name, ""] for name in modules], separately=False)
             cyclic = [["module", name, ""] for name in _cyclic_modules(modules)]
-            problems += _load_eagerly(entry, command, payload, cyclic, separately=True)
-    return list(dict.fromkeys(problems))
+            loads += _eager_loads(entry, command, payload, cyclic, separately=True)
+    return list(dict.fromkeys([*problems, *_run_together(loads)]))
 
 
 _DEFERRED_PACKAGE = "agent-toolkit/agent_toolkit"
@@ -520,7 +526,8 @@ def _external_packages() -> dict[str, set[str]]:
 
 
 def _check_deferred_use() -> list[str]:
-    problems = []
+    problems: list[str] = []
+    probed: list[str] = []
     for package, modules in sorted(_external_packages().items()):
         if package in _NEVER_DEFERRED:
             if extra := sorted(modules - set(_NEVER_DEFERRED[package])):
@@ -534,24 +541,21 @@ def _check_deferred_use() -> list[str]:
                 "次の操作: 代表的な使い方を`_DEFERRED_PROBES`へ加える"
             )
         else:
-            result = subprocess.run(  # noqa: S603
-                [
-                    str(_project_python()),
-                    "-I",
-                    "-c",
-                    f"import sys\nsys.set_lazy_imports('all')\n{_DEFERRED_PROBES[package]}",
-                ],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                check=False,
-            )
-            if result.returncode:
-                problems.append(
-                    f"{package}: 全インポートの遅延の下で失敗する（{result.stderr.strip()[-500:]}）。次の操作: 使う操作を"
-                    "`_atk/short_operations.py`の登録から外し、`_NEVER_DEFERRED`へ移す"
-                )
-    return problems
+            probed.append(package)
+    return problems + _run_together(functools.partial(_probe_deferred, package) for package in probed)
+
+
+def _probe_deferred(package: str) -> list[str]:
+    code = f"import sys\nsys.set_lazy_imports('all')\n{_DEFERRED_PROBES[package]}"
+    result = subprocess.run(  # noqa: S603
+        [str(_project_python()), "-I", "-c", code], capture_output=True, text=True, encoding="utf-8", check=False
+    )
+    if not result.returncode:
+        return []
+    return [
+        f"{package}: 全インポートの遅延の下で失敗する（{result.stderr.strip()[-500:]}）。次の操作: 使う操作を"
+        "`_atk/short_operations.py`の登録から外し、`_NEVER_DEFERRED`へ移す"
+    ]
 
 
 _LAZY_SYNTAX = re.compile(r"^\s*lazy\s+(?:import|from)\s", re.MULTILINE)

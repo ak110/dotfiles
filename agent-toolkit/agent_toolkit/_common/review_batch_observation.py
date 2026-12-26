@@ -6,6 +6,8 @@ import re
 from collections.abc import Mapping
 from typing import Literal, TypedDict
 
+from agent_toolkit._common import file_times
+
 ANSWER_TRANSITIONS = "manage-wi/SKILL.md"
 BATCH_PLAYBOOK = "review-session/references/batch.md"
 REPORT_PLAYBOOK = "report-to-user/SKILL.md"
@@ -79,7 +81,7 @@ def summarize(log_root: pathlib.Path, since: datetime.datetime, until: datetime.
     counts: dict[Verdict, int] = dict.fromkeys(VERDICTS, 0)
     intervals = malformed = 0
     for path in sorted(log_root.glob("*-agent-toolkit_review-session_batch-*.log")):
-        if path.stat().st_mtime < since.timestamp():
+        if not file_times.maybe_written_after(path.stat(), since.timestamp()):
             continue
         offsets: set[int] = set()
         with path.open(encoding="utf-8") as log:

@@ -40,12 +40,18 @@ async def test_sse_refreshes_open_detail_preserves_input_and_closes_missing_entr
     detail = page.locator("#detail-dialog")
     await detail.wait_for(state="visible")
 
-    awi_path.write_text(
-        "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: browser\n---\n\n外部更新後の本文\n",
-        encoding="utf-8",
-    )
-    harness.current_state.publish()
-    await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text("外部更新後の本文")
+    links = "[一つ目](https://example.test/1)\n\n[二つ目](https://example.test/2)\n"
+    second_link = detail.get_by_role("link", name="二つ目")
+    for body in ("リンクのある本文", "外部更新後の本文"):
+        awi_path.write_text(
+            f"---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: browser\n---\n\n{body}\n\n{links}",
+            encoding="utf-8",
+        )
+        harness.current_state.publish()
+        await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(body)
+        if body == "リンクのある本文":
+            await second_link.focus()
+    await playwright.async_api.expect(second_link).to_be_focused()
 
     await detail.get_by_role("button", name="編集", exact=True).click()
     edit_input = detail.locator("#edit-content")
@@ -130,6 +136,12 @@ async def test_sse_reconciliation_preserves_identity_and_owned_dialogs(
     await playwright.async_api.expect(page.locator("#entry-list .entry-select").first).to_be_focused()
 
 
+async def _following_row(page: playwright.async_api.Page, key: str) -> str:
+    await page.locator(f'.entry-select[data-key="{key}"]').wait_for(state="visible")
+    keys = await page.locator("#entry-list .entry-select").evaluate_all("rows => rows.map(row => row.dataset.key)")
+    return f'#entry-list .entry-select[data-key="{keys[keys.index(key) + 1]}"]'
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_delete_and_sse_completion_orders_close_owned_dialogs_once(
     browser_harness: _BrowserHarness,
@@ -155,6 +167,7 @@ async def test_delete_and_sse_completion_orders_close_owned_dialogs_once(
     try:
         harness.current_state.publish()
         await _wait_for_detail_reload_deferred(page)
+        await playwright.async_api.expect(sse_first).to_have_count(0)
     finally:
         harness.operations.remove_release.set()
     await delete_dialog.wait_for(state="hidden")
@@ -163,6 +176,7 @@ async def test_delete_and_sse_completion_orders_close_owned_dialogs_once(
     await playwright.async_api.expect(page.locator("#entry-list .entry-select").first).to_be_focused()
 
     response_first = page.locator('.entry-select[data-key="response-first.md"]')
+    following = await _following_row(page, "response-first.md")
     await response_first.click()
     await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()
@@ -170,7 +184,7 @@ async def test_delete_and_sse_completion_orders_close_owned_dialogs_once(
     await delete_dialog.wait_for(state="hidden")
     await detail.wait_for(state="hidden")
     harness.current_state.publish()
-    await playwright.async_api.expect(page.locator("#entry-list .entry-select").first).to_be_focused()
+    await playwright.async_api.expect(page.locator(following)).to_be_focused()
 
 
 @routed_responses

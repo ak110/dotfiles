@@ -1,5 +1,6 @@
 import {formatDisplayTime, loadingState} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
+import {holdFocus} from "./focus_keeper.js";
 import {keptFor, readPlace} from "./process_loop_places.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 
@@ -103,7 +104,9 @@ function applyReports(data) {
   if (selected && reports.length && !reports.some(row => row.session === selected.session && row.at === selected.at)) {
     reports.push(selected);
   }
+  const restoreFocus = holdFocus(reportBody, {fallback: () => document.getElementById("process-loop-overview-button")});
   renderReport(selected ? Math.max(0, reports.findIndex(row => row.session === selected.session && row.at === selected.at)) : 0);
+  restoreFocus();
 }
 
 const reportRead = createCurrentRead({

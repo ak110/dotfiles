@@ -119,6 +119,9 @@ SCANS: dict[str, dict[str, Scan]] = {
             mode="tracked-and-untracked",
         ),
     },
+    "agent-toolkit/file_time_comparison_invariant_test.py": {
+        "source": Scan(("",), ("*.py",), ("*_test.py", "test_*.py", "conftest.py"), ("_testing", "tests"), mode="tracked"),
+    },
     "agent-toolkit/import_cycle_invariant_test.py": {"source": Scan((_TOOLKIT,), ("*.py",), ("*_test.py", "conftest.py"))},
     "agent-toolkit/json_lines_invariant_test.py": {
         "source": Scan(("",), ("*.py",), ("*_test.py", "test_*.py", "conftest.py"), ("_testing", "tests"), mode="tracked"),

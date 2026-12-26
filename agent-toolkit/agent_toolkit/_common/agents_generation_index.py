@@ -15,13 +15,12 @@ from typing import Any, Literal, NamedTuple, TypedDict
 
 lazy import psutil
 
-from agent_toolkit._common import file_lock, private_directory, service_alive
+from agent_toolkit._common import file_lock, file_times, private_directory, service_alive
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._common import process_identity
 
 REPOSITORY_READER_MINIMUM = (2, 311, 0)
 _WINDOWS_EPOCH = 116444736000000000
-_SECOND_NS = 1_000_000_000
 _INDEX_CACHE_LIMIT = 8
 type _IndexStamp = tuple[int, int, int, int, int]
 _index_cache: OrderedDict[pathlib.Path, tuple[int, _IndexStamp, dict[str, Any] | None]] = OrderedDict()
@@ -160,9 +159,7 @@ def current_generation(directory: pathlib.Path) -> dict[str, Any] | None:
         # 原子的置換を行うLinuxの読み取りだけを再利用し、変更を決める側は毎回本文を読む。
         # pyfltr: allow-comment(判断の理由)
         if sys.platform == "linux" and (stamp := _file_stamp(path)) is not None:
-            mtime, ctime = stamp[-2:]
-            coarse = mtime % _SECOND_NS == 0 or ctime % _SECOND_NS == 0
-            if not coarse or max(mtime, ctime) // _SECOND_NS < time_ns() // _SECOND_NS:
+            if file_times.settled(*stamp[-2:], read_started_ns=time_ns()):
                 return _cached_current(path, stamp)
         return _current_entry(path)
 

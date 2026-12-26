@@ -1,5 +1,7 @@
 import pathlib
 
+from agent_toolkit._common import file_times
+
 type Stamp = tuple[int, int, int, int, int]
 
 
@@ -9,4 +11,4 @@ def stamp(path: pathlib.Path) -> Stamp:
 
 
 def stable(value: Stamp, now_ns: int) -> bool:
-    return all(ns % 1_000_000_000 != 0 or ns < now_ns - 2_000_000_000 for ns in value[-2:])
+    return file_times.settled(*value[-2:], read_started_ns=now_ns)

@@ -29,6 +29,9 @@ _SOURCES = (
 )
 _ENGINES = (("Codex", r"codex.* app-server"), ("Claude", r"(^|/)claude( |$)"))
 _ADOPTER = re.compile(r"(^|/)(systemd|init)( |$)")
+_BOOTSTRAP = "import os, runpy, sys;"
+"""`agent_toolkit._common.module_launch`の起動の行。分類にも表示にも使わない。 pyfltr: allow-comment(連動先)"""
+_COMMAND_CHARS = 800
 _SAMPLE_SECONDS = 0.3
 _YOUNG_SECONDS = 1.5
 """起動からこの時間は`exec`で起動コマンドが変わりうるため、読み直す。 pyfltr: allow-comment(外部制約)"""
@@ -98,9 +101,10 @@ class Ledger:
             )
             known = self._commands.get((pid, start))
             if known is None or now - known[1] < _YOUNG_SECONDS:
-                command = _read(f"/proc/{entry}/cmdline").replace("\0", " ").strip()
+                arguments = _read(f"/proc/{entry}/cmdline").split("\0")
+                command = " ".join(argument for argument in arguments if not argument.startswith(_BOOTSTRAP)).strip()
                 name = stat[stat.index("(") : stat.rindex(")") + 1]
-                self._commands[pid, start] = (command or name)[:400], now if known is None else known[1]
+                self._commands[pid, start] = (command or name)[:_COMMAND_CHARS], now if known is None else known[1]
         for pid, process in found.items():
             parent = found.get(process.parent)
             self._parents.setdefault((pid, process.start), (process.parent, parent.start if parent else 0))
