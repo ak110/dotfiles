@@ -142,8 +142,9 @@ function endSwitching() {
 
 function restorePlace() {
   endSwitching();
-  placeSelect.value = view.wanted;
+  placeSelect.value = view.wanted ?? announcedPlace?.host;
   if (lastStatus) displayStatus(lastStatus);
+  else statusSummary.replaceChildren();
   showSampleTime(sampleUnavailable);
   announcePlace(announcedPlace);
 }
@@ -253,7 +254,7 @@ function applyStatus(data, switched) {
   showSampleTime(data.stale);
   const previous = view.wanted;
   view.wanted = host;
-  followHost(host, previous);
+  followHost(host, previous, switched);
   refreshReports(host);
   refreshDirectives(host);
   refreshRepositories(host);
@@ -265,6 +266,8 @@ const statusRead = createCurrentRead({
   read: async (_target, {signal, opening}) => {
     const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {signal, fresh: !opening});
     if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      if (view.wanted === null && !view.switching && body?.places) showPlaces(body.places, body.host, false);
       throw placeFailure(response, view.selected ?? view.wanted, `オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
     }
     return response.json();

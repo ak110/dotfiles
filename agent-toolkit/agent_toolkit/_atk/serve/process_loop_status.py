@@ -116,8 +116,9 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
         places = loop_observations.places(store)
         host = process_loop_remote.select(places, quart.request.args.get("place")) or ""
         entry = store.get("loop-status", host)
+        listed = [dataclasses.asdict(item) for item in places]
         if entry.value is None:
-            response = json_no_store({"error": "稼働状況を取得中です"})
+            response = json_no_store({"error": "稼働状況を取得中です", "host": host, "places": listed})
             response.status_code = 503
             return response
         lost = any(item.host == host and not item.answered for item in places)
@@ -125,6 +126,6 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             {
                 **entry.value,
                 "stale": lost or entry.error is not None or store.get("loop-host").error is not None,
-                "places": [dataclasses.asdict(item) for item in places],
+                "places": listed,
             }
         )

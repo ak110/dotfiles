@@ -199,8 +199,8 @@ export function keepTail() {
   if (followingTail) followTail();
 }
 
-export function followHost(host, previous) {
-  if (shownHost !== host && (shownHost !== null || (previous !== null && previous !== host))) switchHost(host);
+export function followHost(host, previous, switched) {
+  if (shownHost !== host && (shownHost !== null || switched || (previous !== null && previous !== host))) switchHost(host);
 }
 
 export function loadIfEmpty() {

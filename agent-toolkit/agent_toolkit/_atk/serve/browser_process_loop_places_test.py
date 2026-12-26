@@ -517,3 +517,48 @@ async def test_a_silent_place_is_named_and_does_not_cover_the_confirmation(
             await page.keyboard.press("Escape")
             await expect(dialog).to_be_hidden()
         await page.unroute_all(behavior="wait")
+
+
+@routed_responses
+@pytest.mark.cpu_limit(2.0, reason="状況を一度も取れない場所から、2回場所を切り替える")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_another_place_can_be_chosen_before_the_first_status_is_read(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hosts, _running = _two_places(tmp_path, monkeypatch)
+    answer = process_loop_remote.read
+
+    async def read(context: typing.Any, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if host == "stheno":
+            raise ConnectionError("応答しない")
+        return await answer(context, host, op, args)
+
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return RunningPlace("euryale", "user@euryale"), RunningPlace("stheno", "user@stheno", answered=False)
+
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        banner = page.locator("#update-status")
+        places = page.get_by_role("combobox", name="表示する場所")
+        await page.goto(f"http://127.0.0.1:{port}/process-loop?tab=log&place=stheno")
+        await expect(banner).to_contain_text("sthenoの電源とSSHの接続を確かめてください。")
+        await expect(places).to_have_value("stheno")
+        await expect(page.locator("#process-loop-transcript")).to_have_text("発話を取得できません。")
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=pathlib.Path(directory) / "process-loop-no-status.png")
+
+        other_status = "**/api/process-loop/status?place=euryale"
+        await page.route(other_status, lambda route: route.fulfill(status=503, json={"error": "取得できません"}))
+        await places.select_option("euryale")
+        await expect(banner).to_contain_text("euryaleへ切り替えられません。")
+        await expect(places).to_have_value("stheno")
+        await expect(page.locator("#process-loop-status")).not_to_contain_text("取得中")
+        await page.unroute(other_status)
+
+        await places.select_option("euryale")
+        await expect(page.locator("#process-loop-transcript .event").last).to_contain_text(hosts["euryale"][1][-1])
+        await expect(places).to_have_value("euryale")
+        await expect(page).to_have_url(re.compile("place=euryale"))
+        await expect(banner).to_be_hidden()
