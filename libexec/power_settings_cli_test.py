@@ -133,7 +133,7 @@ function Test-IsAdministrator {{ $AutoElevated }}
 function Start-Process {{ param($FilePath, $Verb, $ArgumentList, [switch]$Wait, [switch]$PassThru)
     Microsoft.PowerShell.Management\\Start-Process -FilePath $env:CHILD_SHELL -ArgumentList $ArgumentList -NoNewWindow `
         -Wait:$Wait -PassThru:$PassThru }}
-function Read-Host {{}}
+function Read-Host {{ Write-Host 'PROMPT' }}
 function Disable-FastStartup {{ Start-Sleep -Milliseconds 300; Set-Content -Path $env:CHILD_DONE -Value 'done'; {child} }}
 function Disable-UsbSelectiveSuspend {{}}
 function Disable-PerDeviceUsbPowerManagement {{}}
@@ -162,6 +162,8 @@ function Show-CurrentState {{}}
     )
     assert result.returncode == code, (result.stdout, result.stderr)
     assert done.exists()
+    before_prompt, prompted, _ = result.stdout.partition("PROMPT")
+    assert prompted and ("child failed" in before_prompt) is (code == 1)
 
 
 def _run_functions(script: Path, body: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:

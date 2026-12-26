@@ -208,6 +208,12 @@ try {
     Write-Host ""
     Write-Host "optimize-power-settings: 完了しました。"
 }
+catch {
+    if ($AutoElevated) {
+        Write-Host $_
+    }
+    throw
+}
 finally {
     if ($AutoElevated) {
         Read-Host -Prompt 'Enter キーを押して終了'
