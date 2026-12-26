@@ -545,7 +545,7 @@ def test_rejected_claim_leaves_no_lease_and_can_be_retried(
         return int(finished.value.code or 0)
 
     assert claim() != 0
-    assert "今回の着手を取り消した" in capsys.readouterr().err
+    assert "今回の状態の変更を取り消した" in capsys.readouterr().err
     assert git_repository.git_output(host_a, "rev-parse", "HEAD") == before
     assert target.read_text(encoding="utf-8") == edited_target
     if staged == "edit":

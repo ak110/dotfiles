@@ -203,9 +203,6 @@ def cmd_set_dependencies(args: argparse.Namespace, private_notes: pathlib.Path) 
             check=Check.MISTAKE,
         )
         sys.exit(2)
-    target_repo = args.target_repo
-    if target_repo is None:
-        target_repo, _local_worktree = _add.resolve_add_target(None)
     try:
         details = set_entry_dependencies(
             private_notes,
@@ -213,7 +210,7 @@ def cmd_set_dependencies(args: argparse.Namespace, private_notes: pathlib.Path) 
             depends_on=tuple(args.depends_on or ()),
             add_depends_on=add_deps,
             remove_depends_on=remove_deps,
-            target_repo=target_repo,
+            target_repo=args.target_repo,
         )
     except WebInputError as error:
         _outcome.report_failure(f"依存更新を拒否した: {error}", next_action=error.next_action)

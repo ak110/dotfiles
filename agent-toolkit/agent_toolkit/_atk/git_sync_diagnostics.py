@@ -41,7 +41,7 @@ class ClaimRefusedError(subprocess.CalledProcessError):
     pyfltr: allow-comment(判断の理由)
     """
 
-    reason = "着手のプッシュをリモートが拒否したため、今回の着手を取り消した"
+    reason = "プッシュをリモートが拒否したため、今回の状態の変更を取り消した"
     next_action = "同じ操作を再実行する。別の担当が先に着手していれば、その項目は選び直す"
 
     def __str__(self) -> str:
