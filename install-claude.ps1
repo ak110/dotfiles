@@ -119,13 +119,14 @@ function Invoke-CodexMarketplaceScopeMigration {
         $process.StandardInput.WriteLine('{"id":1,"method":"config/read","params":{"includeLayers":true}}')
         $settings = Read-CodexMarketplaceResponse $process 1
         $users = @($settings.layers | Where-Object { $_.name.type -eq 'user' })
-        if ($users.Count -ne 1 -or $null -ne $users[0].name.profile) { throw 'マーケットプレイスの設定元が一意な既定ユーザー設定ではない。' }
+        if ($users.Count -ne 1 -or $null -ne ($users[0].name | Select-Object -Property profile).profile) { throw 'マーケットプレイスの設定元が一意な既定ユーザー設定ではない。' }
         $user = $users[0]
         $marketplaces = $user.config.PSObject.Properties['marketplaces']
         $property = if ($marketplaces) { $marketplaces.Value.PSObject.Properties['ak110-dotfiles'] } else { $null }
         if (-not $property) { throw '正規のGitHub登録が存在しない。' }
         $source = $property.Value
-        if ($source.source_type -ne 'git' -or $source.source -cne 'https://github.com/ak110/dotfiles.git') {
+        $registered = $source | Select-Object -Property source_type, source
+        if ($registered.source_type -ne 'git' -or $registered.source -cne 'https://github.com/ak110/dotfiles.git') {
             throw '正規のGitHub登録と設定が一致しないため、既存の登録を保持した。'
         }
         $scope = @('.claude-plugin', 'agent-toolkit', 'agent-basics')

@@ -694,6 +694,7 @@ def test_mouse_reporting_resets_only_on_terminal_prompts(tmp_path: pathlib.Path)
             tty.close()
             assert result.returncode == 1, result.stderr
             output = read_pty_output(master) if tty_out else result.stdout
+            assert (b"\033]2;" in output) is (tty_in and tty_out)
             if tty_in and tty_out:
                 assert output.count(reset) == 2
                 output = output.replace(reset, b"")
@@ -734,3 +735,52 @@ def test_prompt_shows_exit_code_of_last_command(tmp_path: pathlib.Path) -> None:
         check=False,
     )
     assert "Exit code: 3 0" in result.stdout
+
+
+@pytest.mark.parametrize("existing", ["kept", "kept;", "kept; "])
+def test_tmux_prompt_hook_stays_separate_from_existing_command(tmp_path: pathlib.Path, existing: str) -> None:
+    calls = tmp_path / "calls"
+    tmux = tmp_path / "tmux"
+    tmux.write_text('#!/bin/sh\necho "$*" >> "$CALLS"\n', encoding="utf-8")
+    tmux.chmod(0o755)
+    result = subprocess.run(
+        [
+            "/bin/bash",
+            "--noprofile",
+            "--norc",
+            "-i",
+            "-c",
+            'kept() { echo KEPT; }\n. "$1"\n. "$1"\neval "$PROMPT_COMMAND"',
+            "bash",
+            str(BASHRC),
+        ],
+        capture_output=True,
+        text=True,
+        env={
+            "HOME": str(tmp_path),
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "TERM": "dumb",
+            "PROMPT_COMMAND": existing,
+            "TMUX": "test",
+            "TMUX_PANE": "%1",
+            "CALLS": str(calls),
+        },
+        cwd=tmp_path,
+        check=False,
+    )
+    assert result.stdout.splitlines()[-1] == "KEPT", result.stderr
+    assert "-qu @cmd_running" in calls.read_text(encoding="utf-8")
+
+
+def test_startup_reads_dotenv_without_leaving_variables_or_messages(tmp_path: pathlib.Path) -> None:
+    lines = ["# comment=1", "", "export FIRST=a=b", "SECOND=two", "BAD-NAME=x", "SPACED=a b", "1ST=x", "plain", "line=kept"]
+    (tmp_path / ".env").write_text("\n".join(lines), encoding="utf-8")
+    probe = 'printf "%s|%s|%s|%s|%s|%s" "$FIRST" "$SECOND" "${SPACED-unset}" "$line" "${key-unset}" "${!_dotfiles_env*}"'
+    result = subprocess.run(
+        ["/bin/bash", "--norc", "-c", f'. "$1"\n{probe}', "bash", str(BASHRC)],
+        capture_output=True,
+        text=True,
+        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        check=True,
+    )
+    assert (result.stdout, result.stderr) == ("a=b|two|unset|kept|unset|", "")
