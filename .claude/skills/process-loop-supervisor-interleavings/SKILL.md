@@ -5,7 +5,7 @@ description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_commands.py`・`supervisor_inbox.py`・
   `supervisor_audit.py`・`audit_requests.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・`supervisor_budget.py`・
   `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
-  定時便の状態遷移（`scheduled_release.py`・`publication_workers.py`）、監査役と終了待ちの扱い（`loop_state/drain.py`・`supervisor_drain.py`）と、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに取り込んだ後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
+  定時便の状態遷移（`scheduled_release.py`・`publication_workers.py`・`_atk/publication_mark.py`）、監査役と終了待ちの扱い（`loop_state/drain.py`・`supervisor_drain.py`）と、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに取り込んだ後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 ---
 
@@ -110,6 +110,11 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   - この確認から公開までの間に試行が入れ替わる順序。
   - 反映待ちに、存在しないコミットか取り込まれないコミットを書いた便（未処理の理由に出続ける）。
   - 別の公開担当が、定時便の担当の稼働中に始まる順序。
+  - 役割の文書を使わずに起動した公開担当が、公開のコマンドを実行して公開中の印を付ける前に、定時便が始まる順序。
+    守りは、`release_dotfiles.py`の`candidate`と`prepare`が、開始時とプッシュの直前に行うoriginの`release/*`の確認である。
+    名前の違う2つの便が、どちらも最後の確認からプッシュまでの間に入る順序は防げない。
+  - 公開中の印（`publication_mark.py`）の付け外し、3時間の期限、リポジトリの判別（代用が常に対象のリポジトリを返す）。
+    `scheduled_release_test.py`・`lane_publish_test.py`・`release_dotfiles_test.py`が確かめる。
 
 ## 性質と害、試験が働く証拠
 
