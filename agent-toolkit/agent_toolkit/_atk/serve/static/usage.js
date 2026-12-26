@@ -319,7 +319,7 @@ const usageRead = createCurrentRead({
     data = next;
     render(data, reportsFailure(data));
   },
-  problem: ({next}) => reportsFailure(next) ? quotaFailure(next.refresh_failures) : null,
+  problem: ({next}) => reportsFailure(next) ? quotaFailure(next) : null,
   // 失敗の帯が出ると見出しの再取得は隠れるため、そこにあった操作位置を帯の再取得へ移す。
   // pyfltr: allow-comment(判断の理由)
   beforeNotice: () => {
@@ -339,11 +339,15 @@ function reportsFailure(usage) {
   return Boolean(usage.refresh_failures?.length) && (usage.manual || !quietFailure(usage));
 }
 
-function quotaFailure(failures) {
+function quotaFailure({refresh_failures: failures, windows = [], antigravity}) {
   const failed = failures.map(message => localQuotas.find(({engine}) => message.startsWith(`${engine}:`)));
-  const error = new Error("利用枠を取得できません。");
-  if (failed.includes(undefined)) return error;
+  const unknown = failed.includes(undefined);
   const quotas = localQuotas.filter(quota => failed.includes(quota));
+  const engines = new Set(windows.map(window => window.engine));
+  if (antigravity?.windows.length) engines.add("agy");
+  const shown = unknown ? engines.size > 0 : quotas.some(quota => engines.has(quota.engine.toLowerCase()));
+  const error = Object.assign(new Error("利用枠を取得できません。"), {shown});
+  if (unknown) return error;
   const commands = quotas.map(quota => `「${quota.command}」`).join("");
   return Object.assign(error, {
     quota: `${quotas.map(quota => quota.name).join("・")}の利用枠を取得できません。`,

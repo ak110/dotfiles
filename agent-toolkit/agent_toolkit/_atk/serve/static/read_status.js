@@ -3,6 +3,7 @@ import {sendWhenConnected} from "./connection_recovery.js";
 import {focusScreenContent} from "./shell.js";
 
 const updateErrors = new Map();
+const shownScreens = new Set();
 const updateStatus = document.getElementById("update-status");
 
 let lastFocus;
@@ -32,7 +33,7 @@ export function hostCheck(host) {
   return `${host}の電源とSSHの接続を確かめてください。`;
 }
 
-function updateAdvice(errors) {
+function updateAdvice(screen, errors) {
   const keys = [...errors.keys()];
   if (keys.includes("place")) return errors.get("place").check ?? "";
   const host = keys.every(key => key.startsWith("host:")) && keys[0]?.slice("host:".length);
@@ -40,7 +41,9 @@ function updateAdvice(errors) {
   const next = check && !others.length ? check : host ? hostCheck(host) :
     keys.every(key => key === "sync") ? "「再取得」を押して、表示される原因を確かめてください。" :
     `${SERVE_HOST}で「atk serve」が動いているか確かめてください。`;
-  return `表示は最新でないことがあります。自動でやり直しています。続く時は、${next}`;
+  const stale = [...errors.values()].some(item => item.shown ?? shownScreens.has(screen));
+  const state = stale ? "表示は最新でないことがあります。" : "まだ表示できていない内容があります。";
+  return `${state}自動でやり直しています。続く時は、${next}`;
 }
 
 export function unansweredText(action, check) {
@@ -135,7 +138,7 @@ function renderUpdateStatus() {
   updateStatus.querySelector("[data-update-retrying]").textContent = retrying ? "再取得しています。" : "";
   if (status.textContent !== message) status.textContent = message;
   const advice = updateStatus.querySelector("[data-update-advice]");
-  if (advice) advice.textContent = !failures.length ? "" : updateAdvice(updateErrors.get(screen));
+  if (advice) advice.textContent = !failures.length ? "" : updateAdvice(screen, updateErrors.get(screen));
   button.onclick = () => {
     if (retrying) return;
     rememberRetryFocus();
@@ -184,15 +187,15 @@ export function retryDisplayedRead(screen, key, retry, manual = retry) {
   return () => run(manual);
 }
 
-export function setDisplayedReadError(screen, key, message, retry, manual = retry, check = undefined) {
-  setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual), check);
+export function setDisplayedReadError(screen, key, message, retry, {shown, manual = retry, check} = {}) {
+  setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual), {shown, check});
 }
 
-export function setUpdateError(screen, key, message, retry, check) {
+export function setUpdateError(screen, key, message, retry, {shown, check} = {}) {
   if (!updateErrors.has(screen)) updateErrors.set(screen, new Map());
   const errors = updateErrors.get(screen);
   if (message) {
-    errors.set(key, {message, retry, check, located: key === "place" || key.startsWith("host:")});
+    errors.set(key, {message, retry, shown, check, located: key === "place" || key.startsWith("host:")});
   } else {
     stopDisplayedRetry(screen, key);
     errors.delete(key);
@@ -201,6 +204,7 @@ export function setUpdateError(screen, key, message, retry, check) {
 }
 
 export function recordUpdateSuccess(screen, key) {
+  shownScreens.add(screen);
   setUpdateError(screen, key);
 }
 

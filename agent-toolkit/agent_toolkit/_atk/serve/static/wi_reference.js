@@ -269,7 +269,7 @@ async function openReferencedWi(filename, origin) {
         setUpdateError(screen, key);
         content.textContent = error.status === 404 ? 'WIが見つかりません。' : error.message;
       } else {
-        setDisplayedReadError(screen, key, 'WIの参照を取得できません。', read);
+        setDisplayedReadError(screen, key, 'WIの参照を取得できません。', read, {shown: false});
       }
     }
   }

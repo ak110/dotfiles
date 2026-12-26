@@ -5,7 +5,7 @@ import {
   showKeptList, syncNotificationButton
 } from "./wi_list.js";
 import {
-  beginOperation, bindSearchScopeTooltip, connectEvents, notifyDelayMs, readFailure, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
+  beginOperation, bindSearchScopeTooltip, connectEvents, notifyDelayMs, readFailure, resyncWhenVisible, attachScrollEdges, setUpdateError
 } from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {
@@ -341,7 +341,7 @@ function subscribeEvents() {
     },
     'sync-ok': () => {
       syncFailures = 0;
-      recordUpdateSuccess('wi', 'sync');
+      setUpdateError('wi', 'sync');
     },
   });
 }
