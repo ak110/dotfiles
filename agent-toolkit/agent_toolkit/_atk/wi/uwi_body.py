@@ -7,6 +7,7 @@ from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import markdown_headings as _markdown_headings
+from agent_toolkit._common.frontmatter import normalize_newlines
 from agent_toolkit._common.rejection import Check
 
 ANSWER_MARKER = "<!-- ユーザーはこの行以降に回答を追記する -->"
@@ -79,7 +80,7 @@ def append_progress(previous: str, message: str) -> tuple[str, str]:
     position = sections[names.index(progress) + 1 if existing else end][0]
     before, after = "".join(lines[:position]), "".join(lines[position:])
     newline = "\r\n" if before.endswith("\r\n") else "\n"
-    body = _markdown_headings.normalize_newlines(message).strip("\n").replace("\n", newline)
+    body = normalize_newlines(message).strip("\n").replace("\n", newline)
     heading = "" if existing else PROGRESS_HEADING + newline * 2
     separator = "" if before.endswith(newline * 2) else newline
     insertion = separator + heading + body + newline * 2

@@ -182,7 +182,7 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
         )
         return USAGE_ERROR
     if args.status is not None:
-        if args.text or args.note or args.said_at or args.keep or args.to:
+        if args.text or args.note or args.said_at or args.keep or args.until or args.to:
             outcome.report_failure(
                 "配達の照会には--wait以外の指定を渡さない",
                 next_action="--status <ID>だけか、--status <ID> --wait <秒数>で渡す",

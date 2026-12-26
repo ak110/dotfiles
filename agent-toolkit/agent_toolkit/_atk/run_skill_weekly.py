@@ -116,9 +116,20 @@ def run(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespa
         if definition.require_saved_result:
             return run_skill_weekly_result.resume(definition, args, execute, _weekly_failed)
         slot = getattr(args.resume_record, "weekly_slot", None) or previous.get("slot")
-        if isinstance(slot, str):
-            args.weekly_slot = slot
-        return execute(args)
+        if not isinstance(slot, str):
+            return execute(args)
+        args.weekly_slot = slot
+        resumed: dict[str, Any] = (
+            previous
+            if previous.get("slot") == slot
+            else {"slot": slot, "started_at": datetime.datetime.fromtimestamp(time.time()).astimezone().isoformat()}
+        )
+        detail = None
+        try:
+            code = execute(args)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            detail, code = _logged_failure(definition, error), 1
+        return _settle(definition, args, resumed, code=code, stage="execution", detail=detail, report_target=args.target_repo)
     work_dir = getattr(args, "work_dir", None)
     if manual:
         latest = weekly_schedule.manual_slot(datetime.datetime.fromtimestamp(time.time(), datetime.UTC))
@@ -202,26 +213,47 @@ def run(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespa
         stage = "execution"
         code = execute(args)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        _LOG.error("%sを完了できなかった: %s", definition.title, redact_secrets(str(error)))
-        detail = str(error)
+        detail = _logged_failure(definition, error)
         code = 1
+    return _settle(definition, args, dict(record), code=code, stage=stage, detail=detail, report_target=report_target)
+
+
+def _logged_failure(definition: weekly_work.WeeklyWork, error: Exception) -> str:
+    _LOG.error("%sを完了できなかった: %s", definition.title, redact_secrets(str(error)))
+    return str(error)
+
+
+def _settle(
+    definition: weekly_work.WeeklyWork,
+    args: argparse.Namespace,
+    record: dict[str, Any],
+    *,
+    code: int,
+    stage: str,
+    detail: str | None,
+    report_target: str | None,
+) -> int:
+    work, identifier = definition.mode, record["slot"]
     failure_stage, _, failure_detail = (getattr(args, "batch_failure", None) or "").partition(":")
     stage = failure_stage or f"{stage}-{code}"
     if not code and definition.require_saved_result and not run_skill_weekly_result.result_saved(definition, identifier, args):
         stage, code = "result-uwi", 1
+    current = weekly_schedule.read_record(work).get("slot") in (None, identifier)
     if not code:
         if work == "research":
             research_sources.commit_positions(identifier)
-        weekly_schedule.write_record(
-            work, {"slot": identifier, "started_at": record["started_at"], "completed_slot": identifier}
-        )
+        if current:
+            weekly_schedule.write_record(
+                work, {"slot": identifier, "started_at": record.get("started_at"), "completed_slot": identifier}
+            )
         if definition.require_saved_result:
             run_skill_weekly_result.finish(args, identifier)
+        return code
+    if not current:
         return code
     if definition.failure_policy == "count-failures":
         _weekly_failed(definition, record, stage, code)
         return code
-    failure_key = hashlib.sha256(f"meta:{stage}".encode()).hexdigest()
     evidence = run_skill_batch_evidence.meta_failure_evidence(
         run_skill_batch_failures.PLUGIN_ROOT,
         stage=stage,
@@ -233,17 +265,17 @@ def run(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespa
         failure_version=evidence["failure_version"],
         failure_source=evidence["failure_source"],
         failure_diagnostics=evidence["failure_diagnostics"],
-        failure_key=failure_key,
+        failure_key=hashlib.sha256(f"meta:{stage}".encode()).hexdigest(),
         failure_stage=stage,
         exit_code=code,
         report_synced=False,
     )
-    weekly_schedule.write_record(work, dict(record))
-    _save_meta_failure(start, dict(record))
+    weekly_schedule.write_record(work, record)
+    _save_meta_failure(weekly_schedule.record_path(work), record)
     return code
 
 
-def _weekly_failed(definition: weekly_work.WeeklyWork, record: _WeeklyRun | dict[str, Any], stage: str, code: int) -> None:
+def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], stage: str, code: int) -> None:
     failures = int(record.get("failures", 0)) + 1
     record.update(
         failures=failures,
@@ -275,7 +307,7 @@ def _weekly_failed(definition: weekly_work.WeeklyWork, record: _WeeklyRun | dict
             record["failure_reported"] = True
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             _LOG.error("%sの失敗を報告できない。次の失敗で再試行する: %s", definition.title, redact_secrets(str(error)))
-    weekly_schedule.write_record(definition.mode, dict(record))
+    weekly_schedule.write_record(definition.mode, record)
 
 
 def _save_meta_failure(start: pathlib.Path, record: dict[str, Any]) -> bool:

@@ -430,12 +430,6 @@ def delete_state(session_id: str) -> bool:
     return _delete_state_paths((path, pathlib.Path(tempfile.gettempdir()) / path.name))
 
 
-def clear_session_state(session_id: str) -> bool:
-    if not isinstance(session_id, str) or not session_id:
-        return False
-    return delete_state(session_id)
-
-
 def _delete_state_paths(paths: tuple[pathlib.Path, ...]) -> bool:
     succeeded = True
     try:

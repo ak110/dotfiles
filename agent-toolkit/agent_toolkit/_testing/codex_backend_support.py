@@ -23,19 +23,6 @@ from agent_toolkit._testing.agents_server_support import FakeCodexClient, instal
 from agent_toolkit._testing.lane_support import _create_args, settle
 
 
-class _ThreadStartClient:
-    def __init__(self) -> None:
-        self.params: dict[str, Any] | None = None
-
-    async def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        assert method == "thread/start"
-        self.params = params
-        return {"thread": {"id": "inner-thread"}}
-
-    async def close(self) -> list[str]:
-        return []
-
-
 class _TierClient(FakeCodexClient):
     closed = False
     reader_failure = None

@@ -68,27 +68,26 @@ def bootstrap_failures(directory: pathlib.Path) -> list[BootstrapFailure]:
     return failures
 
 
-def _advance_failure(previous: dict, title: str, detail: str) -> tuple[str, str, str, int, bool]:
+def _advance_failure(previous: dict, title: str, detail: str) -> tuple[str, str, str, int]:
     title = diagnostic_excerpt(title, prefix_chars=160, collapse_whitespace=True)
     normalized = re.sub(r"\b\d+\b", "<number>", redact_secrets(detail))
     key = hashlib.sha256(f"{title}\n{normalized}".encode()).hexdigest()
     old = previous.get(key, {})
     count = old.get("count", 0) if isinstance(old, dict) else 0
     count = count if isinstance(count, int) and not isinstance(count, bool) else 0
-    saved = bool(old.get("saved")) if isinstance(old, dict) else False
-    return key, title, normalized, count + 1, saved
+    return key, title, normalized, count + 1
 
 
 def advance_state(
     previous: dict, failures: list[tuple[str, str]]
-) -> tuple[dict[str, dict[str, int | bool]], list[tuple[str, str, str]]]:
-    current: dict[str, dict[str, int | bool]] = {}
+) -> tuple[dict[str, dict[str, int]], list[tuple[str, str, str]]]:
+    current: dict[str, dict[str, int]] = {}
     to_file: list[tuple[str, str, str]] = []
     for title, detail in failures:
-        key, title, normalized, count, saved = _advance_failure(previous, title, detail)
+        key, title, normalized, count = _advance_failure(previous, title, detail)
         if key in current:
             continue
-        current[key] = {"count": count, "saved": saved}
+        current[key] = {"count": count}
         if count >= 3:
             to_file.append((key, title, normalized))
     return current, to_file
@@ -110,12 +109,11 @@ def report(failures: list[tuple[str, str]], state: pathlib.Path, root: pathlib.P
                 if not notes.is_dir():
                     continue
                 if _pending(notes, key):
-                    current[key]["saved"] = True
                     continue
                 body = state.parent / f"update-failure-{key}.md"
                 body.write_text(_body(key, title, normalized), encoding="utf-8")
                 try:
-                    result = process_tree.run_with_timeout(
+                    process_tree.run_with_timeout(
                         [atk, "wi", "add", "--body-file", str(body), "--target-repo", str(root), "--source", "agent"],
                         check=False,
                         capture_output=True,
@@ -123,7 +121,6 @@ def report(failures: list[tuple[str, str]], state: pathlib.Path, root: pathlib.P
                         errors="replace",
                         timeout=120,
                     )
-                    current[key]["saved"] = result.returncode == 0
                 finally:
                     body.unlink(missing_ok=True)
             atomic_file.atomic_write(state, json.dumps(current, ensure_ascii=False))

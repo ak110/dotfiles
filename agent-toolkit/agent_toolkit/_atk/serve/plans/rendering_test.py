@@ -11,7 +11,8 @@ from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._plan import viewer_files as plan_viewer_files
 from agent_toolkit._testing import plan_fixture
-from agent_toolkit._testing.serve_plans_support import _context, _failed_ssh, _plan
+from agent_toolkit._testing.serve_plans_support import _context, _plan
+from agent_toolkit._testing.serve_support import _failed_ssh
 
 
 def test_symlinked_root_is_deduplicated_by_identity(tmp_path: pathlib.Path) -> None:

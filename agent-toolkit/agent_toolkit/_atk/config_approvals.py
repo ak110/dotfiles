@@ -396,7 +396,9 @@ def _approvals(root: pathlib.Path, tool_input: dict[str, Any]) -> Iterator[_Appr
     from agent_toolkit._atk.wi import uwi_body as _uwi_body
     from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
 
-    for path, _repo, text, _state, _kind in list(_wi_entries.iter_entries(root, WI_ACTIVE_STATES, None, "uwi")):
+    for path, _repo, text, _state, _kind in list(
+        _wi_entries.iter_entries(root, WI_ACTIVE_STATES, None, "uwi", archive_states=())
+    ):
         parsed = _frontmatter.parse_frontmatter(text)
         parts = _uwi_body.approval_parts(parsed[1]) if parsed is not None else None
         if parsed is None or parts is None:

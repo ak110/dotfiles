@@ -259,14 +259,16 @@ class StartRequests:
         if not created:
             accept()
             return
+        settled: service_types.StartRecord = service_types.unknown(record)
         with runner_client.ON_ACCEPTED.set(accept):
             try:
                 settled = await self._run(path, record, params, start)
+                await run_file_operation(atomic_write, path, json.dumps(settled))
             except _Full as full:
                 if not receipt.done():
                     receipt.set_exception(full)
-                return
-        accept(settled)
+            finally:
+                accept(settled)
 
     def _reserve(
         self,
@@ -335,7 +337,6 @@ class StartRequests:
                 _LOG.exception("非同期起動の成否を確定できません")
         if record["state"] != "started":
             record = await run_file_operation(_from_runner, path.name, record)
-        await run_file_operation(atomic_write, path, json.dumps(record))
         return record
 
     def _finished(self, task: asyncio.Task[Any]) -> None:

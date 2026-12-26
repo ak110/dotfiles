@@ -6,6 +6,7 @@ import {
 import {createCurrentRead, responseFailure} from "./current_read.js";
 import {createPlanPreview} from "./plans_preview.js";
 import {registerScreen, restoreSearch, writeSearch} from "./shell.js";
+import {isPlainPrimaryClick} from "./wi_state.js";
 
 let ROOT_DIRS = {};
 
@@ -61,7 +62,7 @@ function fileSource(file) { return file.source_id || file.source || ""; }
 
 function fileKey(file) {
   const source = fileSource(file);
-  return source ? file.host + "\\u0000" + source + "\\u0000" + file.path : file.host + "\\u0000" + file.path;
+  return source ? file.host + "\u0000" + source + "\u0000" + file.path : file.host + "\u0000" + file.path;
 }
 
 function fileQuery(host, path, source) {
@@ -92,10 +93,6 @@ function fileSelectionFromUrl() {
   const path = query.get("path");
   if (!host || !path) return null;
   return {host, path, source: query.get("source") || ""};
-}
-
-function isPlainPrimaryClick(event) {
-  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
 function isSelectedFile(file) {

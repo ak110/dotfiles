@@ -60,12 +60,3 @@ def _runner_returning(payload: dict[str, typing.Any]) -> tuple[plans_roots.SshRu
         return json.dumps(payload)
 
     return runner, calls
-
-
-def _failed_ssh(returncode: int, stderr: bytes) -> typing.Callable[..., typing.Awaitable[tuple[int, bytes, bytes]]]:
-
-    async def run(cmd: list[str], timeout: float) -> tuple[int, bytes, bytes]:
-        del cmd, timeout
-        return returncode, b"", stderr
-
-    return run

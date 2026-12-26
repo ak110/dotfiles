@@ -147,7 +147,9 @@ def _limit_state(records: Iterable[dict[str, Any]], *, complete: bool) -> tuple[
     return outcome_known, latest
 
 
-def from_thread(thread_id: str | None, *, codex_home: pathlib.Path | None = None) -> UsageLimitState | None:
+def from_thread(
+    thread_id: str | None, *, codex_home: pathlib.Path | None = None, written_since: float | None = None
+) -> UsageLimitState | None:
     if not thread_id:
         return None
     sessions, archive = session_record_paths.codex_record_roots(host_homes.codex_home() if codex_home is None else codex_home)
@@ -161,4 +163,6 @@ def from_thread(thread_id: str | None, *, codex_home: pathlib.Path | None = None
         sessions.glob("*/*/*/rollout-*.jsonl"),
     )
     found = next((path for path in candidates if path.name.endswith(f"-{thread_id}.jsonl")), None)
-    return from_rollout(found) if found is not None else None
+    if found is None or (written_since is not None and found.stat().st_mtime < written_since):
+        return None
+    return from_rollout(found)
