@@ -25,6 +25,7 @@ import check_plugin_version
 import release_verification
 import rust_releases
 from agent_toolkit._atk import commit_ci
+from agent_toolkit._atk.loop import scheduled_release
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import release_content, remote
@@ -242,15 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "candidate" and args.receipt:
             if args.require_wi:
                 raise ValueError("定時便では緊急便の条件を指定できない")
-            base = args.receipt.parent
-            stamp = str(int(args.cutoff.timestamp()))
-            rows = json.loads((base.parent / "scheduled-releases.json").read_text(encoding="utf-8"))
-            slot = rows.get(stamp, {})
-            if base.name != f"release-{stamp}-{slot.get('attempt')}":
-                raise ValueError("定時便の試行が交代した。公開せず終了する")
-            if not slot.get("session"):
-                raise ValueError("この試行には定時便の担当が確定していない")
-            if evidence := slot.get("evidence"):
+            if evidence := scheduled_release.confirmed_evidence(args.receipt, args.cutoff):
                 print(json.dumps(evidence, ensure_ascii=False, indent=2))
                 return 0
         _git(repo, "fetch", "--quiet", "origin", "develop", "master")
