@@ -384,7 +384,7 @@ function init() {
     if (detail === "settings") view.syncGlatasksStatus({fresh: true});
     else view.closeItems();
   });
-  resyncWhenVisible(() => view.syncGlatasksStatus({fresh: true}), {focus: false});
+  resyncWhenVisible(() => view.syncGlatasksStatus({fresh: true}));
   document.addEventListener("atk-observation", ({detail}) => {
     if (detail.kind === "settings") void loadHost(detail.host, {background: true, fresh: true});
     if (detail.kind === "hosts" || detail.kind === "resync") void refreshSettings();

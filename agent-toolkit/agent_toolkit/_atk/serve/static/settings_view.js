@@ -105,6 +105,12 @@ export function createSettingsView({content, navigation, actions}) {
     }
   }
 
+  function keepGlatasksFocus(control) {
+    if (control.hidden && [document.body, control].includes(document.activeElement)) {
+      glatasksCard.card.querySelector("summary").focus();
+    }
+  }
+
   function ensureGlatasksCard() {
     if (glatasksCard) return;
     const section = sections.get("automation");
@@ -150,7 +156,8 @@ export function createSettingsView({content, navigation, actions}) {
       if (state === "done") setGlatasksMessage("GLATasksとの連携を解除しました。", "success");
       else setGlatasksMessage(failure, "error");
       setGlatasksBusy(null);
-      void refreshGlatasksStatus();
+      await refreshGlatasksStatus();
+      keepGlatasksFocus(disconnectButton);
     }, "button-secondary");
     disconnectButton.hidden = true;
     const retryButton = button("再取得", async () => {
@@ -158,7 +165,7 @@ export function createSettingsView({content, navigation, actions}) {
       setGlatasksBusy(retryButton);
       await refreshGlatasksStatus();
       setGlatasksBusy(null);
-      if (retryButton.hidden && [document.body, retryButton].includes(document.activeElement)) summary.focus();
+      keepGlatasksFocus(retryButton);
     }, "button-secondary");
     retryButton.hidden = true;
     actionsRow.append(connectButton, disconnectButton, retryButton);
@@ -184,6 +191,7 @@ export function createSettingsView({content, navigation, actions}) {
       const info = await response.json();
       if (glatasksRead !== read) return;
       glatasksCard.retryButton.hidden = true;
+      if (info.connected && glatasksCard.message.dataset.tone === "success") setGlatasksMessage("", "");
       if (!info.url) {
         glatasksCard.summaryValue.textContent = "未設定";
         glatasksCard.statusText.textContent = "未設定（glatasks_url を設定して保存してください）";

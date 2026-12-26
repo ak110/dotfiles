@@ -73,3 +73,38 @@ async def test_late_connection_status_does_not_replace_a_newer_one(screen_harnes
     await (await late.value).finished()
     await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     await _expect(current).to_have_text("未連携")
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_disconnecting_keeps_focus_and_reconnecting_elsewhere_clears_the_result(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    url = "https://tasks.example.com"
+    connected = True
+
+    async def status(route: playwright.async_api.Route) -> None:
+        await route.fulfill(json={"url": url, "connected": connected, "url_matches": connected, "auth_url": url})
+
+    async def disconnect(route: playwright.async_api.Route) -> None:
+        nonlocal connected
+        connected = False
+        await route.fulfill(json={})
+
+    await page.route("**/api/glatasks/status", status)
+    await page.route("**/api/glatasks/oauth/disconnect", disconnect)
+    await page.goto(screen_harness.base_url + "/settings?group=automation")
+    card = page.locator("#settings-glatasks-oauth")
+    current = card.locator(".settings-current-values")
+    await _expect(current).to_have_text("連携済み")
+    await _open_setting(card)
+    await card.get_by_role("button", name="連携を解除").press("Enter")
+    await _expect(current).to_have_text("未連携")
+    await _expect(card.locator("summary")).to_be_focused()
+    message = page.locator("#settings-glatasks-message")
+    await _expect(message).to_have_text("GLATasksとの連携を解除しました。")
+
+    connected = True
+    await page.evaluate("() => window.dispatchEvent(new Event('focus'))")
+    await _expect(current).to_have_text("連携済み")
+    await _expect(message).to_be_hidden()
