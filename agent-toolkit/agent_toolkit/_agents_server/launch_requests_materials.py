@@ -19,9 +19,13 @@ from agent_toolkit._plan import related_wis, wi_originals
 lazy from agent_toolkit._atk import managed_temp
 
 
+def _sentence(reason: str) -> str:
+    return reason if reason.endswith("。") else f"{reason}。"
+
+
 def _material_error(name: str, reason: str, *, next_action: str | None = None) -> LaunchInputError:
     return LaunchInputError(
-        f"入力が不成立です: {name}: {reason}。委譲先へは配送していない。",
+        f"入力が不成立です: {name}: {_sentence(reason)}委譲先へは配送していない。",
         next_action=next_action or f"`{name}`へ、UTF-8で読める実在のファイルの絶対パスを渡して再発行する",
     )
 
@@ -316,13 +320,10 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
         material_paths("差分ファイル", params["差分ファイル"])
 
 
-def _lane_input_error(name: str, reason: str) -> LaunchInputError:
+def _lane_input_error(name: str, reason: str, *, fix: str) -> LaunchInputError:
     return LaunchInputError(
-        f"レーン担当の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
-        next_action=(
-            "`atk lane create`の出力（record_path、base_branch、"
-            "lane）と所有登録を確かめ、同じ入力で`atk agents start`を再発行する"
-        ),
+        f"レーン担当の入力が不成立です: {name}: {_sentence(reason)}委譲先は起動していない。",
+        next_action=f"{fix}、`atk agents start`を再実行する",
     )
 
 
@@ -335,18 +336,30 @@ def _check_lane_launch_worktree(launch_cwd: str, record: Mapping[str, object]) -
         or not cwd.is_absolute()
         or cwd.resolve() != pathlib.Path(registered_worktree).resolve()
     ):
-        raise _lane_input_error("cwd", Check.OWNER.explain("起動先が所有登録のレーンworktreeと一致しない"))
+        raise _lane_input_error(
+            "cwd",
+            Check.OWNER.explain(f"起動先が所有登録のレーンworktreeと一致しない: {launch_cwd}"),
+            fix=f"`cwd`（`atk agents start`では`-C`）へ{registered_worktree}を渡すか、"
+            "`所有登録`へ起動先のレーンの`record_path`を渡して",
+        )
     if "common_dir" in record:
         if record.get("ready") is not True:
-            raise _lane_input_error("cwd", Check.OWNER.explain("起動先の所有登録が準備済みではない"))
+            raise _lane_input_error(
+                "cwd",
+                Check.OWNER.explain("起動先の所有登録が準備済みではない"),
+                fix="レーンを作った時と同じ引数で`atk lane create`を実行し、出力の`ready`が`true`になってから",
+            )
         try:
             actual = lane_records.worktrees(cwd).get(str(cwd.resolve()))
             matches = bool(actual) and actual == record.get("branch") and lane_records.common(cwd) == record["common_dir"]
         except (OSError, ValueError) as error:
-            raise _lane_input_error("cwd", str(error)) from error
+            raise _lane_input_error("cwd", str(error), fix="起動先でGitが応答することを確かめて") from error
         if not matches:
             raise _lane_input_error(
-                "cwd", Check.OWNER.explain("起動先のGit共通ディレクトリ・専用ブランチが所有登録と一致しない")
+                "cwd",
+                Check.OWNER.explain("起動先のGit共通ディレクトリ・専用ブランチが所有登録と一致しない"),
+                fix=f"起動先のブランチを所有登録の`branch`（{record.get('branch')}）に合わせるか、"
+                "`所有登録`へ起動先のレーンの`record_path`を渡して",
             )
 
 
@@ -360,30 +373,51 @@ def check_lane_owner_inputs(params: Mapping[str, str], *, launch_cwd: str | None
             record = None
         if not isinstance(record, dict):
             raise _lane_input_error(
-                "所有登録", Check.OWNER.explain(f"`atk lane create`の所有登録ファイルを絶対パスで読めない: {path}")
+                "所有登録",
+                Check.OWNER.explain(f"`atk lane create`の所有登録ファイルを絶対パスで読めない: {path}"),
+                fix="`所有登録`へ、`atk lane create`か`atk lane delete --list`の出力の`record_path`を渡して",
             )
         if launch_cwd is not None:
             _check_lane_launch_worktree(launch_cwd, record)
-        for name, key in (("レーン識別子", "lane"), ("統合先branch", "base_branch")):
-            if name in params and params[name] != record.get(key):
+        other_record = "別のレーンを始めるなら`所有登録`へそのレーンの`record_path`を渡して"
+        if (lane := params.get("レーン識別子")) is not None:
+            if not lane_records.is_named(record, lane):
+                names = "か".join(dict.fromkeys(f"`{name}`" for key in ("display_lane", "lane") if (name := record.get(key))))
                 raise _lane_input_error(
-                    name, Check.OWNER.explain(f"所有登録の`{key}`（{record.get(key)}）と一致しない: {params[name]}")
+                    "レーン識別子",
+                    Check.OWNER.explain(f"所有登録のレーン（{names}）と一致しない: {lane}"),
+                    fix=f"`レーン識別子`へ{names}を渡すか、{other_record}",
                 )
+            params = {**params, "レーン識別子": str(record["lane"])}
+        if "統合先branch" in params and params["統合先branch"] != (base := record.get("base_branch")):
+            raise _lane_input_error(
+                "統合先branch",
+                Check.OWNER.explain(f"所有登録の`base_branch`（{base}）と一致しない: {params['統合先branch']}"),
+                fix=f"`統合先branch`へ`{base}`を渡すか、{other_record}",
+            )
     if "統合先worktree" in params:
+        integration = "`統合先worktree`へ、レーンと同じリポジトリで統合先ブランチを開いている作業ツリーの絶対パスを渡して"
         target = pathlib.Path(params["統合先worktree"])
         if not target.is_absolute() or not target.is_dir():
             raise _lane_input_error(
-                "統合先worktree", Check.MISTAKE.explain(f"実在するディレクトリの絶対パスではない: {target}")
+                "統合先worktree",
+                Check.MISTAKE.explain(f"実在するディレクトリの絶対パスではない: {target}"),
+                fix=integration,
             )
         if record is not None and "common_dir" in record:
             try:
                 registered = lane_records.worktrees(target).get(str(target.resolve()))
                 matches = registered == record.get("base_branch") and lane_records.common(target) == record["common_dir"]
             except (OSError, ValueError) as error:
-                raise _lane_input_error("統合先worktree", str(error)) from error
+                raise _lane_input_error("統合先worktree", str(error), fix=integration) from error
             if not matches:
                 raise _lane_input_error(
-                    "統合先worktree", Check.OWNER.explain("所有登録のGit共通ディレクトリ・統合先ブランチと一致しない")
+                    "統合先worktree",
+                    Check.OWNER.explain(
+                        f"所有登録のGit共通ディレクトリ・統合先ブランチと一致しない: {target}"
+                        f"（統合先ブランチ: {record.get('base_branch')}）"
+                    ),
+                    fix=integration,
                 )
     return params
 
@@ -394,6 +428,8 @@ def prepare_lane_owner_inputs(
     role = params.get("担当種別")
     if document.name == "exec.subagent.md" and (role == "レーン担当" or (role == "レビュー修正担当" and "所有登録" in params)):
         return check_lane_owner_inputs(params, launch_cwd=launch_cwd)
+    if document.name == "exec.subagent.md" and "所有登録" in params:
+        return check_lane_owner_inputs(params)
     return params
 
 
@@ -449,7 +485,7 @@ def _review_bases(value: str) -> tuple[str, ...]:
 
 def _review_basis_error(reason: str) -> LaunchInputError:
     return LaunchInputError(
-        f"exec-reviewの起動入力が不成立です: {reason}。委譲先は起動していない。",
+        f"exec-reviewの起動入力が不成立です: {_sentence(reason)}委譲先は起動していない。",
         next_action=(
             "`レビュー基準`には`計画`・`CI記録`・`WI`の基準名だけを読点（`、`または`,`）で区切って書き、"
             "資料は基準ごとの別入力へ渡して`atk agents start`を再発行する。"
@@ -482,7 +518,7 @@ def _check_review_bases(params: Mapping[str, str]) -> None:
 
 def _review_wi_record_error(reason: str) -> LaunchInputError:
     return LaunchInputError(
-        f"exec-reviewの起動入力が不成立です: `WI記録`: {reason}。委譲先は起動していない。",
+        f"exec-reviewの起動入力が不成立です: `WI記録`: {_sentence(reason)}委譲先は起動していない。",
         next_action="`WI記録`へ、対象のWIのファイル名を書いて`atk agents start`を再発行する。"
         "対象のWIがなければ`記録なし`と書く",
     )
