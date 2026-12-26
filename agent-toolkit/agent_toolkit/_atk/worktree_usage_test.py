@@ -231,6 +231,38 @@ def test_lane_preserves_session_when_running_or_owner_unresponsive(
         assert not requests
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIXの権限の補いを検証する")
+def test_prepare_unignored_asks_git_once_and_keeps_ignored_permissions(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", files={".gitignore": "ignored/\n*.log\n!keep.log\n"})
+    (repo / "data").mkdir()
+    for index in range(20):
+        (repo / "data" / f"{index}.txt").touch()
+    for name in ("plain", "ignored", "data/ignored", "keep.log", "drop.log", ":odd", " 空白\n"):
+        (repo / name).mkdir()
+        (repo / name).chmod(0)
+    (repo / "data").chmod(0)
+    commands: list[list[str]] = []
+    command_line = _lane_activity.git_command.command_line
+
+    def recorded(arguments: Any) -> list[str]:
+        commands.append(list(arguments))
+        return command_line(arguments)
+
+    monkeypatch.setattr(_lane_activity.git_command, "command_line", recorded)
+    try:
+        _lane_activity.prepare_unignored(repo)
+        assert [arguments[0] for arguments in commands] == ["ls-files", "check-ignore"]
+        modes = {name: (repo / name).stat().st_mode & 0o777 for name in ("ignored", "data/ignored", "drop.log")}
+        assert set(modes.values()) == {0}, modes
+        for name in ("plain", "data", "keep.log", ":odd", " 空白\n"):
+            assert (repo / name).stat().st_mode & 0o700 == 0o700, name
+    finally:
+        for name in ("ignored", "drop.log", "data", "data/ignored"):
+            (repo / name).chmod(0o700)
+
+
 @pytest.mark.parametrize("condition", ["collected", "uncollected", "executor"])
 @pytest.mark.cpu_limit(
     1.5, reason="実Git worktreeと生存所有者を保持し、終了・回収の証拠ごとに解放か保持かを判定する代表3条件。"

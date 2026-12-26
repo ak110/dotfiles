@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk.loop import lane_timeline, lead_time, neglect, throughput
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._common import display_time
 
 if TYPE_CHECKING:
-    from agent_toolkit._atk.loop.snapshot import Snapshot
+    from agent_toolkit._atk.loop.snapshot import Snapshot, Summary
 
 
 def _fmt_duration(seconds: int | None) -> str:
@@ -64,7 +64,7 @@ def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
     return [f"  段階: {' → '.join(steps)}", f"  {verify_text} / {review_text}"]
 
 
-def _throughput_lines(data: Snapshot) -> list[str]:
+def _throughput_lines(data: Summary, waiting: dict[str, Any] | None) -> list[str]:
     win30 = data["windows"]["30m"]
     win3h = data["windows"]["3h"]
     kinds = throughput.kinds_text(win3h["adopted_kinds"])
@@ -79,11 +79,11 @@ def _throughput_lines(data: Snapshot) -> list[str]:
     return [
         f"処理量(3時間): 採用 {w3_adopted}（{kinds}、束ねた代表と公開後の確認を含めて {w3_all}、新規 {w3_add}、交代 {w3_rot}）",
         f"処理量(30分): 採用 {w30_adopted}（束ねた代表と公開後の確認を含めて {w30_all}、新規 {w30_add}、交代 {w30_rot}）",
-        *([] if data["supervisor"].get("drain") else [neglect.line(neglect.from_json(data["neglect"]))]),
+        *([] if waiting else [neglect.line(neglect.from_json(data["neglect"]))]),
     ]
 
 
-def _capacity_lines(data: Snapshot) -> list[str]:
+def _capacity_lines(data: Summary) -> list[str]:
     lines = []
     queue = data["queue"]
     if queue is None:
@@ -114,9 +114,8 @@ def _capacity_lines(data: Snapshot) -> list[str]:
     return lines
 
 
-def summary_lines(data: Snapshot) -> list[str]:
-    waiting = data["supervisor"].get("drain")
-    return [*([drain.line(waiting)] if waiting else []), *_throughput_lines(data), *_capacity_lines(data)]
+def summary_lines(data: Summary, waiting: dict[str, Any] | None) -> list[str]:
+    return [*([drain.line(waiting)] if waiting else []), *_throughput_lines(data, waiting), *_capacity_lines(data)]
 
 
 def format_text(data: Snapshot) -> str:
@@ -141,7 +140,7 @@ def format_text(data: Snapshot) -> str:
     lines = [
         f"スーパーバイザー: {status_label}（第{gen}世代、最終起こし {wake_age}、未達積残 {pending_text}）",
         *([drain.line(waiting)] if waiting else []),
-        *_throughput_lines(data),
+        *_throughput_lines(data, waiting),
         lead_time.line(data["lead_times"]),
     ]
     for row in sup.get("held_wakes", []):

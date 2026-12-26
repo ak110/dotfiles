@@ -311,7 +311,6 @@ def respond(
             Check.MISTAKE.explain("対応内容と対応不要理由のどちらも指定されていない"),
             next_action="--response-fileか--no-response-reason-fileのどちらか一方を指定する",
         )
-    needed = "yes" if replacement else "no"
     track = _normalize_track(track)
     given = [
         (index, _normalized(value)) for index, value in enumerate((round_value, track, location, issue)) if _normalized(value)
@@ -362,7 +361,6 @@ def respond(
                     ),
                 )
             unchanged.append(True)
-            expected.append(row[column])
             return rows
         final_issue = row[3]
         if corrected_decision is not None:
@@ -388,31 +386,22 @@ def respond(
                     next_action="採否と応答を照合する。記録済みの採否も訂正する場合は--decision=<採用|不採用|移管>と応答を同時に指定する",
                 )
         body = response_with_history(replacement or reason, row[5], row[6])
-        expected.append(body)
+        expected.append((matches[0], body))
         updated = [*rows]
         updated[matches[0]] = [*row[:3], final_issue, row[4], body if replacement else "", "" if replacement else body]
         return updated
 
-    expected: list[str] = []
-    unchanged: list[bool] = []
-    _locked_update(target, updater)
-    current_rows = _read(target)
-    saved_rows = (
-        [current_rows[row_id - 1]]
-        if row_id is not None and 1 <= row_id <= len(current_rows)
-        else [row for row in current_rows if matches_key(row)]
-    )
-    if len(saved_rows) != 1:
-        raise _ActionableError(
-            Check.DATA.explain(f"更新した行を保存済みの表から一意に解決できない: {len(saved_rows)}件"),
-            next_action=_SAVED_UNRESOLVED_NEXT_ACTION,
-        )
-    saved_row = saved_rows[0]
-    saved_body = saved_row[5] if needed == "yes" else saved_row[6]
-    expected_body = expected[0]
-    if _body_match.verdict(expected_body, saved_body) != "一致":
+    def verify(_expected_rows: list[list[str]], saved_rows: list[list[str]]) -> None:
+        [(index, expected_body)] = expected
+        if index >= len(saved_rows):
+            raise _ActionableError(
+                Check.DATA.explain("更新した行が保存済みの表にない"), next_action=_SAVED_UNRESOLVED_NEXT_ACTION
+            )
+        column = "response" if replacement else "no_response_reason"
+        saved_body = saved_rows[index][5 if replacement else 6]
+        if _body_match.verdict(expected_body, saved_body) == "一致":
+            return
         position = _body_match.first_difference(expected_body, saved_body)
-        column = "response" if needed == "yes" else "no_response_reason"
         raise _ActionableError(
             Check.DATA.explain(
                 f"保存本文が送信元本文と一致しない: {target}\n"
@@ -423,6 +412,10 @@ def respond(
             ),
             next_action=_SAVED_RESPONSE_MISMATCH_NEXT_ACTION,
         )
+
+    expected: list[tuple[int, str]] = []
+    unchanged: list[bool] = []
+    _locked_update(target, updater, verify=verify)
     if unchanged:
         _outcome.report_success(f"判定済みの行と同じ応答のため、表を変更しなかった: {target}")
     else:
@@ -565,12 +558,14 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
         recorded.append((column, receipt, block, None if verdict == RECHECK_DONE else carried_id))
         return updated
 
-    _locked_update(target, updater)
-    saved = _read(target)[row_id - 1]
-    if not recorded or not saved[recorded[0][0]].endswith(recorded[0][1]):
-        raise _ActionableError(
-            Check.DATA.explain(f"再確認の保存を確認できない: {target}"), next_action=_SAVED_UNRESOLVED_NEXT_ACTION
-        )
+    def verify(_expected_rows: list[list[str]], saved_rows: list[list[str]]) -> None:
+        saved = saved_rows[row_id - 1] if row_id <= len(saved_rows) else None
+        if saved is None or not saved[recorded[0][0]].endswith(recorded[0][1]):
+            raise _ActionableError(
+                Check.DATA.explain(f"再確認の保存を確認できない: {target}"), next_action=_SAVED_UNRESOLVED_NEXT_ACTION
+            )
+
+    _locked_update(target, updater, verify=verify)
     _outcome.report_success(f"再確認を記録した: {target}（{_row_position(row_id)}、{recorded[0][2]}）")
     return 0
 

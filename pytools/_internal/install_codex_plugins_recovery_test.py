@@ -628,7 +628,6 @@ def test_running_codex_session_defers_unused_plugin_removal(plugin_env: Path, mo
     outcome = install_codex_plugins.run()
 
     assert ["plugin", "remove", "compact-plus@compact-plus"] not in calls
-    assert outcome.deferred is True
     assert [notice for notice in outcome.notices if "compact-plus@compact-plus" in notice.message and "延期" in notice.message]
 
 

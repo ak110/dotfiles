@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from pydantic import ValidationError
@@ -473,6 +473,31 @@ async def test_reload_failure_reports_response_entries(tmp_path: Path, inventory
             for key in ("name", "path", "source"):
                 assert json.dumps(entry.get(key), ensure_ascii=False) in message
         assert json.dumps(str(mirror.resolve()), ensure_ascii=False) in message
+
+
+@pytest.mark.parametrize("sent", [False, True])
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("manual_observer")
+async def test_failed_reload_drops_its_generation_only_before_the_request(
+    tmp_path: Path, inventory: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, sent: bool
+) -> None:
+    root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
+    inventory.items = [_installed(root)]
+    options = _options(tmp_path, root)
+    async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
+        mirror = Path(options["plugins"][0]["path"])
+        before = set(mirror.parent.glob("generation-*"))
+        (root / "skills/content.md").write_text("未確定内容", encoding="utf-8")
+        request = AsyncMock(side_effect=TimeoutError)
+        if not sent:
+            monkeypatch.setattr(reloader, "_expected_plugins", Mock(side_effect=claude_plugins.PluginReloadError("不正")))
+        with pytest.raises((TimeoutError, claude_plugins.PluginReloadError)):
+            await reloader.reload(SimpleNamespace(_query=SimpleNamespace(_send_control_request=request)))
+        assert request.await_count == sent
+        assert (mirror / "skills/content.md").read_text(encoding="utf-8") == "初期内容"
+        added = set(mirror.parent.glob("generation-*")) - before
+        assert len(added) == sent, "CLIが読んだ可能性のある世代は、フックの起動先なので残す"
+    assert not mirror.parent.exists()
 
 
 @pytest.mark.parametrize("failure", ["error-count", "version", "missing", "unexpected", "shape"])

@@ -107,7 +107,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         logger.info("プラグインキャッシュ: 参照中のキャッシュ %d 件を保持。参照終了後の通常更新で自動整理します。", held)
     return post_apply_outcome.PostApplyOutcome(
         changed=unregistered or removed > 0,
-        deferred=held > 0,
         failure=" / ".join(failures) or None,
         next_action=(
             "表示されたキャッシュを参照するClaude Codeセッションを終了し、"

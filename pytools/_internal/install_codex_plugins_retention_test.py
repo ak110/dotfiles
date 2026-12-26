@@ -130,7 +130,6 @@ def test_removes_version_that_codex_selects_by_name_over_target(
 
     outcome = install_codex_plugins.run()
 
-    assert outcome.deferred is running
     assert ("2.326.0.9995" in _remaining()) is running
     assert selected() == ("2.326.0.9995" if running else target)
     deferral = [notice for notice in outcome.notices if "2.326.0.9995" in notice.message]
@@ -251,7 +250,7 @@ def test_update_keeps_live_hook_available(
     sync = install_codex_plugins._sync_local_plugin
     args = (plugin_env, "ak110-dotfiles", "agent-toolkit", "1.2.4", {"version": "1.2.3", "enabled": True})
     if failure == "success":
-        assert sync(*args, []) == (True, False)
+        assert sync(*args, []) is True
         assert (target / "agent_toolkit/hook.py").read_text(encoding="utf-8") == "new"
     else:
         with caplog.at_level("INFO"), pytest.raises(RuntimeError) as raised:
