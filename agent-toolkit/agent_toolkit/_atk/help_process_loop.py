@@ -16,7 +16,6 @@ PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
         "description": (
             "目的: glatasks_urlとglatasks_list_nameで指定したリストからstatusがactive（未着手）とrunning（処理中）のタスクを取得する。\n"
             "対象と出力: 未設定または取得成功は終了コード0、未連携・トークン失効は終了コード2、その他の接続・設定エラーは終了コード1。"
-            "非0で終了する実行は標準エラーへ失敗の理由を書く。"
         ),
         "epilog": "実行例:\n\n  atk wi glatasks check\n  atk wi glatasks check --json",
     },
@@ -24,8 +23,7 @@ PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
         "summary": "GLATasksのタスクの状態（running・completed・active等）を更新する",
         "description": (
             "目的: GLATasks上の指定タスクの状態を更新し、必要なら本文末尾へUWIファイル名などの1行を追記する。\n"
-            "対象と出力: 状態変更が成立した実行は標準出力の1行目へ`成功: `で始まる行を書く。"
-            "非0で終了する実行は標準エラーへ`失敗: `で始まる行を書く。"
+            "対象と出力: GLATasksのタスクを書き換える。"
         ),
         "epilog": (
             "実行例:\n\n"

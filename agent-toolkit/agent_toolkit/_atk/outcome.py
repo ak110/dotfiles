@@ -67,7 +67,6 @@ STATE_CHANGE_COMMANDS = frozenset(
         "atk review-table add",
         "atk review-table respond",
         "atk review-table recheck",
-        "atk review-table validate",
         "atk wi glatasks update",
     }
 )
@@ -131,6 +130,7 @@ READ_ONLY_COMMANDS = frozenset(
         "atk agents show",
         "atk agents start-status",
         "atk review-table show",
+        "atk review-table validate",
         "atk review-audit list",
         "atk review-audit pending",
         "atk wait-background",
@@ -144,13 +144,63 @@ OUT_OF_SCOPE_COMMANDS = frozenset({"atk wi process-loop run", "atk serve", "atk 
 _WARNING_LINES = f"標準エラーに`{WARNING_PREFIX}`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
 _FAILURE_LINES = f"標準エラーに`{FAILURE_PREFIX}`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
 _LANE_FAILURE = f"処理の失敗は終了2で、{_FAILURE_LINES}"
+_AGENT_OPERATION_FAILURE = (
+    f"操作を断るか失敗した時は終了1で、標準出力に理由と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く"
+    f"（標準エラーに`{FAILURE_PREFIX}`の行は出ない）。"
+)
+_CONFIG_LIST_FAILURE = f"実効値を決められない項目は表示せずに終了2で、項目ごとに{_WARNING_LINES}ほかの失敗では{_FAILURE_LINES}"
 _TRIAL_EXCEPTION = "処理の例外は終了1。標準出力なしで、標準エラーに接頭辞のない本文だけを書く。"
 
+SUCCESS_RESULT_HELP = {
+    "atk review-table validate": (
+        f"違反がなければ標準出力に`{SUCCESS_PREFIX}`で始まる行を書く（`--for-repair`では何も書かない）。"
+    ),
+    "atk wi process-loop tell": (
+        f"伝言を受け付けた時は標準出力の1行目へ`{SUCCESS_PREFIX}`で始まる行を書く。"
+        "受け付けても、private-notesにリモートがないかプッシュできていない時は、終了0のまま"
+        f"{_WARNING_LINES}"
+        "`--status`は伝言と状態の行を、`--status --wait`は`結果: `で始まる行を標準出力に書く。"
+    ),
+}
+
 NONZERO_RESULT_HELP = {
+    **dict.fromkeys(
+        (
+            "atk agents start",
+            "atk agents start-submit",
+            "atk agents start-status",
+            "atk agents send-message",
+            "atk agents kill",
+            "atk agents stop",
+            "atk agents transfer-ownership",
+        ),
+        _AGENT_OPERATION_FAILURE,
+    ),
+    "atk agents effort": (
+        "変更できない時は終了1。段を変えられない時は標準出力のJSONのerrorに理由を示す。"
+        f"対象を決められない時などは、{_FAILURE_LINES}"
+    ),
+    "atk ops": (
+        "一部でも読み取れなければ終了1で、標準出力のJSONのうち読めなかった元のstatusが`失敗`になる（標準エラーなし）。"
+        f"点検を始められない時は終了1で、{_FAILURE_LINES}"
+    ),
+    "atk status": (
+        "WIの一覧を取得できない時は終了1で、理由を標準出力の報告の未確認の範囲に示す（標準エラーなし）。"
+        f"ほかの失敗では{_FAILURE_LINES}"
+    ),
+    **dict.fromkeys(("atk config", "atk config show", "atk config list"), _CONFIG_LIST_FAILURE),
+    "atk wi wait": f"時間切れでは標準エラーに接頭辞のない1行を書く。ほかの非0では{_FAILURE_LINES}",
+    "atk lane list": (
+        "登録を読み取れない時は終了1で、標準出力のJSONのerrorsに示す（標準エラーなし）。"
+        "`--summary`で扱いを判定できない割当がある時も終了1で、その行のdelete_actionが`indeterminate`になる（標準エラーなし）。"
+        f"{_LANE_FAILURE}"
+    ),
     "atk lane delete": (
         "終了1で資源を保持したときは標準出力のJSONのretainedに理由を示し、"
         f"標準エラーに`{WARNING_PREFIX}未回収のレーン資源を保持した`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
         "--repoなしの--listで登録を読み取れない場合は終了1で、標準出力のJSONのerrorsに示す（標準エラーなし）。"
+        "--list --summaryで扱いを判定できない割当がある場合も終了1で、"
+        "その行のdelete_actionが`indeterminate`になる（標準エラーなし）。"
         f"{_LANE_FAILURE}"
     ),
     "atk lane submit": (

@@ -107,6 +107,11 @@ def test_unpushed_local_history_is_unconfirmed_and_waiting_does_not_push_it(host
     assert _ahead(sender.notes) == 1, "待つための照会は未送信のコミットをプッシュしない"
 
 
+def test_status_rejects_a_release_condition(hosts) -> None:
+    code, out = hosts("circe")[0].tell("--status", "msg-1765000000000000000-circe-1", "--until", "解除の条件")
+    assert code == tell_cli.USAGE_ERROR and "--wait以外の指定を渡さない" in out
+
+
 def test_unknown_id_and_wait_without_status_keep_the_usage_error(hosts) -> None:
     sender = hosts("circe")[0]
     code, out = sender.tell("--status", "msg-1765000000000000000-circe-1", "--wait", "1")
