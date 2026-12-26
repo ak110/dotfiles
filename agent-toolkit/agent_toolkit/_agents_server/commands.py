@@ -22,7 +22,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import help_text as _help
-from agent_toolkit._atk import session_record_format
+from agent_toolkit._atk import outcome, session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._common import agents_db, effort_requests
 from agent_toolkit._common.next_action import (
@@ -30,7 +30,6 @@ from agent_toolkit._common.next_action import (
     for_error,
     recover_from_failure,
     report,
-    report_failure,
     with_next_action,
 )
 from agent_toolkit._common.record_rows import RowHistory
@@ -158,7 +157,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                 else asyncio.run(runner_client.change_effort(agent_id, args.direction, env))
             )
         except (OSError, ValueError, TimeoutError) as error:
-            report_failure(
+            outcome.report_failure(
                 str(error),
                 next_action=for_error(
                     error,
@@ -251,7 +250,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             viewer, args.session_id, delivery_id=getattr(args, "delivery_id", None), human=not is_agent_environment(env)
         )
     except ActionableError as error:
-        report_failure(str(error), next_action=error.next_action)
+        outcome.report_failure(str(error), next_action=error.next_action)
         return 2
     print(_dump(public, env))
     return 0
@@ -392,7 +391,7 @@ def _show_conversation(
                     break
                 time.sleep(0.2)
     except OSError as error:
-        report_failure(
+        outcome.report_failure(
             f"セッションの記録を読めません: {session_id}: {error}", next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION
         )
         return None

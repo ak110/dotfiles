@@ -29,6 +29,12 @@ def _material_error(name: str, reason: str, *, next_action: str | None = None) -
 _PATH_START = r"(?:(?<![!-~])|(?<=[\"'`(<\[=:,;|]))"
 _PATH_TOKEN = re.compile(rf"`(/[^`\n]+)`|{_PATH_START}(/[^\s`\"'（）()「」、。，,；;]+)")
 _PROSE = re.compile(r"[`（）「」、。，；;]|\s/")
+_NAME_REST = re.compile(r"\s*[^\s/`]+\.[A-Za-z][A-Za-z0-9]*")
+_BRACKETED_NAME_REST = re.compile(r"[(（\[][^\s/`()（）\[\]]*[)）\]]\.[A-Za-z][A-Za-z0-9]*")
+_ATTACHED_NAME_REST = re.compile(r"[^\W\d_][^\s/`、。，；：,;:（(]*\.[A-Za-z]")
+_TRAILING_PUNCTUATION = re.compile(r"[.,:;!?)\]}>|*'\"]+")
+_AFTER_NAME = frozenset("`:#,;!?()[]{}<>|*='\"")
+_LISTED_AFTER_NAME = frozenset(":#、，,；;とや")
 _PATH_PLACEHOLDER = re.compile(r"[*?<>{}\[\]$|…]")
 
 
@@ -51,19 +57,39 @@ def _decoded_strings(value: str) -> list[str]:
     return strings
 
 
-def _existing_path(token: str, text: str) -> pathlib.Path:
+def _ends_name(path: pathlib.Path, rest: str) -> bool:
+    if not rest or _TRAILING_PUNCTUATION.fullmatch(rest):
+        return True
+    if rest[0].isascii() and not rest[0].isspace() and rest[0] not in _AFTER_NAME:
+        return False
+    if _BRACKETED_NAME_REST.match(rest):
+        return False
+    if not path.suffix and not path.is_dir() and _ATTACHED_NAME_REST.match(rest):
+        return False
+    if not _NAME_REST.fullmatch(rest):
+        return True
+    if path.is_dir():
+        return not rest[0].isascii() and rest[0].isalnum()
+    return bool(path.suffix) and rest[0] in _LISTED_AFTER_NAME
+
+
+def _existing_path(token: str, line: str) -> pathlib.Path:
     path = pathlib.Path(token)
-    if path.exists():
+    if token.endswith("/"):
         return path
-    name = path.name
-    for end in range(len(name) - 1, 0, -1):
-        if not re.match(r"[A-Za-z0-9_\-]", name[end]) and (shorter := path.with_name(name[:end])).exists():
-            return shorter
-    with contextlib.suppress(OSError):
-        for sibling in path.parent.iterdir():
-            if sibling.name.startswith(name + " ") and str(sibling) in text:
-                return sibling
-    return path
+    base = token.removesuffix(path.name)
+    try:
+        names = [entry.name for entry in path.parent.iterdir() if line.startswith(base + entry.name)]
+    except OSError:
+        return path
+    if not names:
+        return path
+    longest = path.with_name(max(names, key=len))
+    rest = line[len(base + longest.name) :]
+    if _ends_name(longest, rest):
+        return longest
+    continued = _BRACKETED_NAME_REST.match(rest) or _NAME_REST.fullmatch(rest)
+    return pathlib.Path(f"{base}{longest.name}{continued[0]}") if continued else path
 
 
 def _shown_paths(value: str) -> list[pathlib.Path]:
@@ -73,7 +99,10 @@ def _shown_paths(value: str) -> list[pathlib.Path]:
         if whole.is_absolute() and (whole.exists() or whole.drive):
             paths.append(whole)
         else:
-            shown = [_existing_path(quoted or bare, text) for quoted, bare in _PATH_TOKEN.findall(text)]
+            shown = [
+                _existing_path(match[1], match[1]) if match[1] else _existing_path(match[2], text[match.start(2) :])
+                for match in _PATH_TOKEN.finditer(text)
+            ]
             cut = whole.is_absolute() and not _PROSE.search(text) and not any(p.exists() for p in shown)
             paths.extend([whole] if cut else shown)
     return list(dict.fromkeys(paths))

@@ -8,8 +8,8 @@ const waitingLabel = "利用上限の解除待ち";
 const retryLabel = "API再試行";
 const LIST_FAILURE = "エージェント一覧を取得できません。";
 
-async function fetchJson(url, preload = false) {
-  const response = await recoverRead("agents", BASE_PATH + url, preload ? {headers: {"X-Atk-Preload": "1"}} : {});
+async function fetchJson(url, signal, preload = false) {
+  const response = await recoverRead("agents", BASE_PATH + url, {signal, ...(preload ? {headers: {"X-Atk-Preload": "1"}} : {})});
   if (!response.ok) {
     const kind = response.headers.get("X-Atk-Read-Failure");
     const body = kind ? await response.json().catch(() => null) : null;
@@ -266,13 +266,14 @@ function watchHost(content, host, heading, signal) {
   let snapshot;
   async function refresh() {
     clearTimeout(timer);
-    if (pending) return;
+    if (pending || signal.aborted) return;
     pending = true;
     if (!failure.hidden) setBusy(button, true);
     const params = new URLSearchParams({terminated: "0"});
     if (host !== null) params.set("host", host);
     try {
-      const payload = await fetchJson("/api/agents/list?" + params, host === null && !failed && lastSuccess === undefined);
+      const payload = await fetchJson("/api/agents/list?" + params, signal, host === null && !failed && lastSuccess === undefined);
+      if (signal.aborted) return;
       if (payload.error) throw new Error(payload.error);
       lastSuccess = Date.now();
       const next = withoutElapsed(payload.roots);
@@ -288,6 +289,7 @@ function watchHost(content, host, heading, signal) {
       message.textContent = "";
       recordUpdateSuccess("agents", key);
     } catch (error) {
+      if (signal.aborted) return;
       failed = true;
       if (lastSuccess === undefined) content.replaceChildren();
       if (host === null) {
@@ -364,17 +366,18 @@ async function init() {
   }
   const signal = listening.signal;
   try {
-    const data = await fetchJson("/api/agents/hosts");
+    const data = await fetchJson("/api/agents/hosts", signal);
     if (signal.aborted) return;
     recordUpdateSuccess("agents", "hosts");
     for (const hostname of orderedHosts(data.remote, null)) {
       if (hostname !== null) addHost(hostname, signal);
     }
   } catch {
+    if (signal.aborted) return;
     setDisplayedReadError("agents", "hosts", LIST_FAILURE, init);
     delete hosts.dataset.initialized;
   } finally {
-    hosts.querySelector(":scope > .loading-state")?.remove();
+    if (!signal.aborted) hosts.querySelector(":scope > .loading-state")?.remove();
   }
 }
 registerScreen("agents", {init});
