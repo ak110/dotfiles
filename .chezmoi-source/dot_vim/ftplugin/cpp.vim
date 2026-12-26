@@ -1,1 +1,1 @@
-link c.vim
+runtime ftplugin/c.vim

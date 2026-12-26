@@ -700,7 +700,7 @@ def _fill_weeks(weeks: dict[str, dict[str, Any]], since: datetime.datetime, unti
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="atk run-script cost-metrics", description=__doc__)
     parser.add_argument(
         "--since", metavar="DATE", help="開始日時（efficiencyは7日前、他は必須）。日付・ISO 8601、時差なしはローカル時刻。"
     )
@@ -732,7 +732,10 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
-        "--claude-projects-dir", type=Path, metavar="DIR", help="Claude記録ディレクトリのパス。省略時は~/.claude/projects。"
+        "--claude-projects-dir",
+        type=Path,
+        metavar="DIR",
+        help="Claude記録ディレクトリのパス。省略時は$CLAUDE_CONFIG_DIR/projects（CLAUDE_CONFIG_DIRが絶対パスでなければ~/.claude/projects）。",
     )
     parser.add_argument(
         "--codex-sessions-dir", type=Path, metavar="DIR", help="Codex記録の所在。省略時はCodexの通常記録とアーカイブ。"
@@ -811,7 +814,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         codex_sessions, codex_archive = session_record_paths.codex_record_roots(host_homes.codex_home())
         roots = {
-            "claude": args.claude_projects_dir or Path.home() / ".claude" / "projects",
+            "claude": args.claude_projects_dir or host_homes.claude_config_dir() / "projects",
             "codex": args.codex_sessions_dir or codex_sessions,
             "agy": args.agy_brain_dir or Path.home() / ".gemini" / "antigravity-cli" / "brain",
         }

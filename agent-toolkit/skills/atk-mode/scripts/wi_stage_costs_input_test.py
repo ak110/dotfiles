@@ -35,6 +35,22 @@ def test_period_requires_offset_before_reading_records(
     assert list(state.iterdir()) == []
 
 
+@pytest.mark.parametrize(
+    ("since", "options", "flag"),
+    [
+        (_UNTIL, [], "--since"),
+        ("2026-12-19T00:00:00Z", [], "--since"),
+        (_SINCE, ["--table", "--summary", "--remote", "invalid"], "--summary"),
+    ],
+)
+def test_period_rejects_conflicting_inputs(tmp_path, capsys, since, options, flag):
+    with pytest.raises(SystemExit, match="2"):
+        main(["period", "--state-dir", str(tmp_path), "--since", since, "--until", _UNTIL, *options])
+    result = capsys.readouterr()
+    assert not result.out
+    assert flag in result.err
+
+
 def test_period_accepts_offset_and_utc_for_the_same_instant(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path) -> None:
     inputs = [
         (_SINCE, _UNTIL),

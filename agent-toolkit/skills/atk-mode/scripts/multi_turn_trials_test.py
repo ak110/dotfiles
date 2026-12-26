@@ -724,6 +724,26 @@ def _load_module():
     return module
 
 
+@pytest.mark.parametrize("timeout", ["0", "-1", "nan", "inf"])
+def test_run_rejects_invalid_timeout_before_launch(tmp_path, capsys, timeout):
+    record = tmp_path / "subject.jsonl"
+    args = [
+        "run",
+        "--engine",
+        "claude",
+        "--workspace",
+        str(tmp_path / "missing"),
+        "--message-file",
+        "message",
+        "--record",
+        str(record),
+    ]
+    with pytest.raises(SystemExit, match="2"):
+        _load_module().main([*args, "--timeout", timeout])
+    assert "--timeout" in capsys.readouterr().err
+    assert not record.exists()
+
+
 def test_codex_subject_command_disables_agents_server_operations_for_new_and_resume(tmp_path: pathlib.Path) -> None:
     from agent_toolkit._common import subject_write_guard
 

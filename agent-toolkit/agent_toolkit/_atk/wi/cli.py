@@ -169,7 +169,11 @@ def _normalize_repeatable_wi_filters(args: argparse.Namespace) -> None:
         getattr(args, "closed_since", None) is not None or getattr(args, "closed_until", None) is not None
     )
     args.status = args.status or (
-        [_wi_constants.WI_STATE_ADOPTED, _wi_constants.WI_STATE_REJECTED] if closed_range else ["active"]
+        ["all"]
+        if getattr(args, "all_states", False)
+        else [_wi_constants.WI_STATE_ADOPTED, _wi_constants.WI_STATE_REJECTED]
+        if closed_range
+        else ["active"]
     )
     args.answered = args.answered or ["all"]
 

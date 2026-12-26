@@ -160,20 +160,14 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
         remote_pid = int(await process.stdout.readline())
         process.kill()
         assert await process.wait() == 255
-        for _ in range(100):
-            if process_state.stopped(remote_pid):
-                break
+        while not process_state.stopped(remote_pid):
             await asyncio.sleep(0.05)
-        assert process_state.stopped(remote_pid)
         with pytest.raises(subprocess.TimeoutExpired):
             await asyncio.to_thread(ssh_mux.run, _ssh(token, sleeper), input=None, timeout=0.5)
         with pytest.raises(subprocess.TimeoutExpired):
             await remote.run_ssh(_ssh(token, sleeper), timeout=0.5)
-        for _ in range(100):
-            if not _connection(token)._channels:
-                break
+        while _connection(token)._channels:
             await asyncio.sleep(0.1)
-        assert not _connection(token)._channels
 
 
 @pytest.mark.windows
@@ -194,11 +188,8 @@ async def test_idle_connection_closes_but_is_kept_while_a_resident_channel_runs(
         assert resident.stdin is not None
         resident.stdin.close()
         assert await resident.wait() == 0
-        for _ in range(50):
-            if ssh_mux._lookup(token) is None:
-                break
+        while ssh_mux._lookup(token) is not None:
             await asyncio.sleep(0.1)
-        assert ssh_mux._lookup(token) is None
         renewed = await _path(transport)
         assert renewed != token
         assert launches.count == 2
@@ -211,12 +202,13 @@ async def test_disconnect_separates_unsent_from_unknown_and_only_a_new_path_reco
     async with _transport(launches=launches) as transport:
         token = await _path(transport)
         running = await ssh_mux.create_process(
-            *_ssh(token, _python("import time; time.sleep(30)")),
-            stdin=asyncio.subprocess.DEVNULL,
+            *_ssh(token, _python("import sys; print('ready', flush=True); sys.stdin.read()")),
+            stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        await asyncio.sleep(0.3)
+        assert running.stdout is not None
+        assert (await running.stdout.readline()).strip() == b"ready"
         _connection(token)._process.kill()
         unknown = await running.communicate()
         assert running.returncode == 255

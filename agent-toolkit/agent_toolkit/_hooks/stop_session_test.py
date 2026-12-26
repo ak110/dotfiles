@@ -2,7 +2,14 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._hooks.stop_session import append_stop_log
+from agent_toolkit._hooks.stop_session import append_stop_log, parse_stop_session
+
+
+@pytest.mark.parametrize("text", ["", "not json", "null", "[]", "1", '"x"'])
+def test_input_without_a_session_is_approved(text: str) -> None:
+    approved: list[bool] = []
+    assert parse_stop_session(text, lambda: approved.append(True)) is None
+    assert approved == [True]
 
 
 class TestAppendStopLog:

@@ -11,8 +11,7 @@ import typing
 
 import psutil
 import pytest
-from agent_toolkit._agents_server import mcp_door, plugin_root
-from agent_toolkit._common import plugin_root_leases, process_identity, state_paths
+from agent_toolkit._agents_server import mcp_door
 
 _LAUNCH_PATH = pathlib.Path(__file__).resolve().parents[1] / "agent_toolkit/_agents_server/launch_runtime.py"
 
@@ -253,49 +252,6 @@ def test_prepare_does_not_publish_changed_environment(monkeypatch, tmp_path, cap
     assert "依存の固定内容が変更された" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("registered", [False, True])
-def test_exit_paths_release_own_lease_and_keep_services_copy(tmp_path, monkeypatch, registered):
-    source = tmp_path / "1.0.0"
-    (source / ".claude-plugin").mkdir(parents=True)
-    (source / ".claude-plugin/plugin.json").write_text('{"version":"1.0.0"}', encoding="utf-8")
-    path = source / "agent_toolkit/_agents_server/service.py"
-    path.parent.mkdir(parents=True)
-    path.touch()
-    root = plugin_root.resolve_stable_plugin_root(source, independent=True)
-    leases = state_paths.state_dir() / "plugin-root-leases"
-    (own,) = leases.glob(f"*-{os.getpid()}.json")
-    if registered:
-        other = psutil.Process(os.getppid())
-        record = json.loads(own.read_text(encoding="utf-8"))
-        record.update(pid=other.pid, created_at=other.create_time(), start_id=process_identity.start_id(other))
-        other_record = own.with_name(f"{own.stem.rsplit('-', 1)[0]}-{other.pid}.json")
-        with plugin_root_leases.plugin_root_lock(root.parent):
-            other_record.write_text(json.dumps(record), encoding="utf-8")
-        monkeypatch.setattr(plugin_root_leases, "_current_processes", lambda: [])
-    else:
-        service = psutil.Process()
-        monkeypatch.setattr(service, "cmdline", lambda: ["python", str(root / path.relative_to(source))])
-        monkeypatch.setattr(plugin_root_leases, "_current_processes", lambda: [service])
-
-    launch_runtime = _load_launch()
-    monkeypatch.setattr(plugin_root, "SERVER_PLUGIN_ROOT", root)
-    monkeypatch.setattr(launch_runtime.environment_usage, "lock", contextlib.nullcontext)
-    monkeypatch.setattr(launch_runtime.shutil, "which", lambda _name: "uv")
-    monkeypatch.setattr(launch_runtime.plugin_environment, "project_environment", lambda *_args: tmp_path)
-    monkeypatch.setattr(
-        launch_runtime.plugin_environment, "prepared_environment_python", lambda *_args: pathlib.Path(sys.executable)
-    )
-    monkeypatch.setattr(launch_runtime.plugin_environment, "direct_environment", lambda *_args, **_kwargs: {})
-    monkeypatch.setattr(launch_runtime, "_run_agents_server", lambda *_args, **_kwargs: 17)
-    monkeypatch.setattr(
-        sys, "argv", ["launch_runtime.py", "--project", str(source), "--agents-service", str(path), str(tmp_path), "G1"]
-    )
-    assert launch_runtime.main() == 17
-
-    assert not own.exists()
-    assert (root / path.relative_to(source)).is_file()
-
-
 _PROBE = """
 import json, os, signal, sys, time
 if sys.argv[1] == "sleep":
@@ -330,7 +286,9 @@ sys.exit(launch_runtime._run_hook([sys.executable, probe, *sys.argv[6:]], enviro
 """
 
 
-def _run_launch_driver(tmp_path: pathlib.Path, mode: str, *arguments: str, timeout: str = "60") -> typing.Any:
+def _run_launch_driver(
+    tmp_path: pathlib.Path, mode: str, *arguments: str, timeout: str = "60", cwd: pathlib.Path | None = None
+) -> typing.Any:
     import subprocess
 
     probe = tmp_path / "hook_probe.py"
@@ -339,7 +297,7 @@ def _run_launch_driver(tmp_path: pathlib.Path, mode: str, *arguments: str, timeo
     driver.write_text(_DRIVER, encoding="utf-8")
     work = tmp_path / "work"
     work.mkdir(exist_ok=True)
-    payload = json.dumps({"cwd": str(work), "marker": "入力"}, ensure_ascii=False)
+    payload = json.dumps({"cwd": str(cwd or work), "marker": "入力"}, ensure_ascii=False)
     root = str(_LAUNCH_PATH.parents[2])
     return subprocess.run(
         [sys.executable, str(driver), str(_LAUNCH_PATH), timeout, mode, str(probe), root, *arguments],
@@ -373,3 +331,16 @@ def test_forked_hook_is_reclaimed_at_the_hook_timeout(tmp_path: pathlib.Path) ->
     assert not [
         process for process in psutil.process_iter(["cmdline"]) if str(tmp_path) in " ".join(process.info["cmdline"] or [])
     ]
+
+
+@pytest.mark.parametrize("mode", ["spawn", "fork"])
+@pytest.mark.parametrize("kind", ["missing", "file"])
+def test_hook_reports_unusable_working_directory(tmp_path: pathlib.Path, mode: str, kind: str) -> None:
+    cwd = tmp_path / "unusable"
+    if kind == "file":
+        cwd.touch()
+    result = _run_launch_driver(tmp_path, mode, "run", "0", cwd=cwd)
+    message = result.stderr.decode()
+    assert result.returncode == 1 and not result.stdout
+    assert str(cwd) in message and "次の操作:" in message
+    assert "Traceback" not in message

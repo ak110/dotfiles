@@ -126,6 +126,12 @@ def _assert_status_is_compact(layout: dict[str, typing.Any]) -> None:
     assert layout["appTop"] <= layout["status"]["bottom"] + 0.5, layout
 
 
+async def _load_older_pages(page: playwright.async_api.Page, events: playwright.async_api.Locator, total: int) -> None:
+    while (loaded := await events.count()) < total:
+        await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
+        await playwright.async_api.expect(events).not_to_have_count(loaded)
+
+
 @pytest.mark.cpu_limit(1.0, reason="数百件の発話を実ブラウザーで描画し、上へのスクロールで3世代を読み足す")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
@@ -157,11 +163,7 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
         assert abs(top_after - top_before) > 0
         assert await measure(page.locator("#process-loop-app"), "element => element.scrollTop") > 0
 
-        for _ in range(10):
-            if await events.count() == len(texts):
-                break
-            await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
-            await page.wait_for_timeout(100)
+        await _load_older_pages(page, events, len(texts))
         assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
         status = await measure(
             page.locator("#process-loop-status"),
@@ -238,11 +240,7 @@ async def test_utterances_arriving_after_an_empty_screen_can_be_read_to_the_firs
         await page.clock.fast_forward(11_000)
         events = page.locator("#process-loop-transcript > .event")
         await expect(events.last).to_contain_text(texts[-1])
-        for _ in range(20):
-            if await events.count() == len(texts):
-                break
-            await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
-            await page.wait_for_timeout(100)
+        await _load_older_pages(page, events, len(texts))
         assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
 
 

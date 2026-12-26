@@ -160,7 +160,6 @@
 
 .markdown-body input[type="checkbox"] {
   margin-inline-end: var(--space-2);
-  accent-color: var(--color-primary);
 }
 
 .markdown-body[data-density="compact"] h1 { font-size: var(--font-size-heading); }

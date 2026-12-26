@@ -87,7 +87,7 @@ export function repositoriesUnavailable(host) {
   repositoriesState.hidden = false;
   repositoriesState.textContent = repositoriesKey
     ? "最新の件数を取得できません。前回取得した内容です。"
-    : `件数を取得できません。${host ? "この場所のatkが古い場合は、更新すると表示されます。" : ""}`;
+    : `件数を取得できません。${host ? "この場所のatkが古い場合は、更新すると表示されます。" : "失敗が続く場合は、手動起動なら端末の標準エラー、サービス起動なら atk serve logs で原因を確認してください。"}`;
 }
 
 function applyRepositories(data) {

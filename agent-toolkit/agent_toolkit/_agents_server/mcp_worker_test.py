@@ -14,6 +14,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 from agent_toolkit._agents_server import agent_operations, direct, mcp_tools, mcp_worker, tool_commands
 from agent_toolkit._atk import child_atk
 from agent_toolkit._common import agents_db, connection_limit, runtime_environment, state_paths, subject_write_guard
+from agent_toolkit._testing import helpers
 
 
 @pytest.mark.asyncio
@@ -109,9 +110,9 @@ async def test_a_cancelled_atk_agents_call_stops_its_command(monkeypatch: pytest
     monkeypatch.setattr(child_atk, "argv", lambda _args: [sys.executable, "-c", code])
     call = asyncio.create_task(mcp_tools.atk_agents(["wait"], str(tmp_path)))
     async with asyncio.timeout(30):
-        while not ready.exists():
+        while (published := helpers.read_published(ready)) is None:
             await asyncio.sleep(0.02)
-        process = psutil.Process(int(ready.read_text(encoding="utf-8")))
+        process = psutil.Process(int(published))
         call.cancel()
         with pytest.raises(asyncio.CancelledError):
             await call
