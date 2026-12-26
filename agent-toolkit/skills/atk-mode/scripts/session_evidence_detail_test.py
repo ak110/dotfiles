@@ -10,6 +10,7 @@ from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_support import (
     read_jsonl,
     timestamped_entry,
+    write_subagent,
 )
 
 
@@ -428,6 +429,38 @@ def test_grep_mode_reports_matching_lines_and_entry_count(
     assert [event["kind"] for event in events] == ["match", "match", "summary"]
     assert [event["line"] for event in events[:2]] == [2, 3]
     assert events[-1]["count"] == 2
+
+
+def test_grep_since_counts_only_matches_in_period_across_delegates(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    start = "2026-12-26T18:11:00Z"
+    end = "2026-12-26T19:01:00Z"
+    transcript = _write_transcript(
+        tmp_path,
+        [timestamped_entry(start, "一致"), timestamped_entry("2026-12-27T03:12:00+09:00", "一致")],
+    )
+    write_subagent(
+        transcript.with_suffix("") / "subagents",
+        "agent-child",
+        [
+            timestamped_entry(None, "一致"),
+            timestamped_entry(start, "一致"),
+            timestamped_entry(end, "一致"),
+            timestamped_entry("2026-12-26T19:01:01Z", "一致"),
+        ],
+    )
+    args = [str(transcript), "--grep", "一致", "--since", start]
+    assert evidence.main([*args, "--observation-boundary", end]) == 0
+    events = read_jsonl(capsys, raw=True)
+    assert [(event["record"], event["line"]) for event in events if event["kind"] == "match"] == [
+        ("claude:transcript", 2),
+        ("claude:transcript/agent-child", 3),
+    ]
+    assert [event["count"] for event in events if event["kind"] == "summary"] == [1, 1, 2]
+
+    assert evidence.main(args) == 0
+    assert [event["count"] for event in read_jsonl(capsys, raw=True) if event["kind"] == "summary"] == [1, 2, 3]
 
 
 def test_grep_mode_rejects_invalid_regular_expression(
