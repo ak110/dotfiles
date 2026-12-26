@@ -200,7 +200,12 @@ def _was_returned(previous: dict[str, typing.Any], notes: pathlib.Path) -> bool:
 
 
 def _plan(
-    request: Request, record: dict[str, typing.Any], tree: pathlib.Path, head: str, handed: frozenset[str] = frozenset()
+    request: Request,
+    record: dict[str, typing.Any],
+    tree: pathlib.Path,
+    head: str,
+    handed: frozenset[str] = frozenset(),
+    published: tuple[str, ...] = (),
 ) -> Plan:
     base = request.base
     names = lane_records.allocation(json.loads(json.dumps(record)))["remaining_wis"]
@@ -208,7 +213,7 @@ def _plan(
     # ブランチはまだ統合先に入らないため、採用の根拠に示せるのは公開済みのコミットだけである。
     # pyfltr: allow-comment(判断の理由)
     lane_treatments.resolve(chosen, tree, head, base, no_merge=True)
-    facts, orphans = lane_treatments.read_facts(names, tree, record["initial_head"], base, head, (), no_merge=False)
+    facts, orphans = lane_treatments.read_facts(names, tree, record["initial_head"], base, head, published, no_merge=False)
     names = [name for name in names if name not in handed or name in chosen or facts[name].commits]
     decision = lane_treatments.decide(names, chosen, facts, orphans)
     described = [lane_treatments.describe(row, facts[row["name"]]) for row in decision.rows]
@@ -251,10 +256,11 @@ def _plan(
                     f"手放して`inbox`へ戻すなら`--leave {name}`、コミットなしで終えたなら`--adopt {name}`を足す"
                 )
             returned.append(name)
-    traced = lane_settlement.wi_commits(tree, base, head)
+    traced = lane_settlement.wi_commits(tree, base, head, published)
     if outside := sorted(traced.keys() - {*names, *handed}):
         problems.append(f"割当で扱わないWIのコミットがブランチにある: {'、'.join(outside)}。そのコミットを除いて再レビューする")
-    if not finished and not lane_records.is_ancestor(tree, head, base):
+    excluded = (f"^{commit}" for commit in (base, *published))
+    if not finished and lane_records.git(tree, "rev-list", "-n1", *(["--no-merges"] if handed else []), head, *excluded):
         problems.append("未公開のコミットがあるのに、渡すWIがない。コミットに`WI: <ファイル名>`の行を付けるか、コミットを除く")
     lane_treatments.require(problems)
     if not handed and not finished and not lane_treatments.of(decision.rows, {"adopt", "reject", "return"}):
@@ -430,7 +436,7 @@ def _check_next(
 
     def decide() -> None:
         nonlocal plan
-        plan = _plan(request, record, tree, head, handed)
+        plan = _plan(request, record, tree, head, handed, (published,))
         _prepare(plan, request, record, tree, head, locations.private_notes_root())
 
     own = {**record, "wis": [wi for wi in record.get("wis", []) if wi not in handed]}

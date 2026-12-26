@@ -191,6 +191,12 @@ def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow
     checked = json.loads(flow.ok(*args, "--check-only"))
     assert "まだ取り込まれていない" in checked["waiting"] and "report" not in checked
     assert [row.partition(":")[0] for row in checked["treatments"]] == [following]
+    _advance_base(flow, bare, "elsewhere", message="feat: 別のレーン\n\nWI: 20261001-000000-009.md")
+    git_repository.git_output(tree, "fetch", "--quiet", str(bare), "main")
+    git_repository.git_output(tree, "merge", "--quiet", "--no-edit", "FETCH_HEAD")
+    merged = _submit(flow, git_repository.git_output(tree, "rev-parse", "HEAD"))
+    assert json.loads(flow.ok(*merged, "--check-only"))["treatments"] == checked["treatments"]
+    git_repository.run_git(tree, "reset", "--quiet", "--hard", successor)
     git_repository.run_git(bare, "update-ref", "refs/heads/main", head)
     assert json.loads(flow.ok(*args))["branch"] == f"handoff/lane-01-{successor}"
     assert json.loads(path.read_text(encoding="utf-8"))["handoff"]["finished"] == [following]
@@ -378,12 +384,12 @@ def test_a_wi_changed_while_waiting_for_ci_is_named_and_the_rerun_finishes(
     assert "補足を足した。" in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
 
 
-def _advance_base(flow: _Flow, bare: pathlib.Path, name: str) -> None:
+def _advance_base(flow: _Flow, bare: pathlib.Path, name: str, message: str = "feat: elsewhere") -> None:
     clone = flow.tmp / "elsewhere"
     git_repository.git_output(flow.tmp, "clone", "--quiet", "--branch", "main", str(bare), str(clone))
     (clone / name).parent.mkdir(parents=True, exist_ok=True)
     (clone / name).write_text("別の担当の変更\n", encoding="utf-8")
-    git_repository.commit_all(clone, "feat: elsewhere")
+    git_repository.commit_all(clone, message)
     git_repository.git_output(clone, "push", "--quiet", "origin", "HEAD:refs/heads/main")
 
 
