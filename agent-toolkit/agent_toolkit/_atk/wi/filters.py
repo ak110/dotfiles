@@ -41,7 +41,7 @@ def parse_state_filter(value: str) -> str:
 _CLOSED_STATES = f"{WI_STATE_ADOPTED},{WI_STATE_REJECTED}"
 _READ_STATE_ALIASES = {
     **dict.fromkeys(("open", "unprocessed", "unresolved", "pending"), "active"),
-    "held": WI_STATE_HOLD,
+    **dict.fromkeys(("held", "waiting"), WI_STATE_HOLD),
     **dict.fromkeys(("closed", "done"), _CLOSED_STATES),
 }
 

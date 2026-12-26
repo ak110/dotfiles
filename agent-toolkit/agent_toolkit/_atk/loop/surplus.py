@@ -63,8 +63,8 @@ class Surplus:
         if self.global_reset is not None:
             return (
                 f"{NAMES[self.engine]}の週の枠は残り{100 - self.percent}%。外部の予測では、"
-                f"{display_time.format_display_time(self.resets_at)}までに全体リセットが起きる見込みが{self.global_reset:.0%}で、"
-                f"通常のリセットより先に消えうる。この枠だけで動く担当は{self.running}人（要るのは{self.needed}人）"
+                f"{display_time.format_display_time(self.resets_at)}までに全体リセットかリセット権の配布がある確率は{self.global_reset:.0%}。"
+                f"配布だけでは枠は戻らないため、この値は枠が戻る確率の上限。この枠だけで動く担当は{self.running}人（要るのは{self.needed}人）"
             )
         return (
             f"{NAMES[self.engine]}の週の枠は、{display_time.format_display_time(self.resets_at)}のリセット時点で"

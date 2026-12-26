@@ -77,7 +77,7 @@ async def test_start_followup_wait_and_stop(
         assert await runner_client.stop(agent_id) == {}
         with pytest.raises(ActionableError, match="stopped"):
             await agent_operations.send_message(agent_id, "まだ続ける")
-        assert len(place.prompts) == 2
+        assert [body.count('kind="plugin-resources"') for body in place.prompts] == [1, 0]
         assert (await agent_calls.listing(include_terminated=True))["sessions"] == []
 
 
@@ -322,6 +322,13 @@ async def test_process_loop_agents_belong_to_the_supervisor(
     place.release.set()
     async with conversation(tmp_path, monkeypatch) as asker:
         orchestrator = await start_explore(asker, caller, "orchestrate")
+        if starter == "supervisor":
+            agent_id = orchestrator["session_id"]
+            for message in ("伝言1", "伝言2"):
+                await ended(agent_id)
+                await agent_operations.send_message(agent_id, message)
+            await ended(agent_id)
+            assert [body.count('kind="plugin-resources"') for body in place.prompts] == [1, 0, 0]
     environment = {
         "supervisor": {},
         "new-orchestrator": {agents_db.AGENT_ENV: orchestrator["session_id"], "AGENT_TOOLKIT_DELEGATED_SESSION": "1"},
@@ -496,6 +503,7 @@ async def test_handoff_replaces_the_conversation_and_keeps_the_agent(
         code, out = await asyncio.to_thread(_wait, capsys)
     assert code == 0 and all(f"依頼{number}件" in out for number in range(1, 6)), out
     assert "残りの工程" in place.prompts[-2] and "前任からの引き継ぎ" in place.prompts[-2]
+    assert [body.count('kind="plugin-resources"') for body in place.prompts] == [1, 1, 0, 1, 0]
 
 
 def _conversation_state(agent_id: str) -> tuple[Any, ...]:

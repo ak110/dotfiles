@@ -384,6 +384,7 @@ class PendingItem(TypedDict, total=False):
     next_action: str
     diagnostic: dict[str, Any]
     notices: str
+    improvement_ids: list[str]
     unsaved_improvements: int
     uwi_answered: str
     choice_only: bool

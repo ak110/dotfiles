@@ -98,3 +98,16 @@ def test_preserves_log_as_destination_even_with_same_contents(tmp_path: pathlib.
     log = tmp_path / _md5_name(b"", ".log")
     assert _run_main(monkeypatch, "-f", str(log), str(tmp_path)) == 1
     assert source.read_bytes() == log.read_bytes() == b""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windowsのリンクの作成には権限が要る")
+def test_link_to_the_hash_named_file_keeps_the_content(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / _md5_name(b"a", ".txt")
+    target.write_bytes(b"a")
+    link = tmp_path / "a.txt"
+    link.symlink_to(target.name)
+
+    assert _run_main(monkeypatch, str(tmp_path)) == 0
+
+    assert link.is_symlink()
+    assert target.read_bytes() == link.read_bytes() == b"a"
