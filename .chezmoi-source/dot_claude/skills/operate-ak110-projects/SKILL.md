@@ -181,11 +181,12 @@ dotfilesではmaster宛て全PR（ベース変更を含む）を対象にライ�
 
 ## ドキュメントの構成
 
-`README.md`・`AGENTS.md`・`docs/development/development.md`の章順は`operate-ak110-projects/references/doc-structure.md`にそろえ、`ak110/.github`のファイルからコピーした文面は一字一句一致させる。
+`README.md`・`docs/development/development.md`の章順と、`AGENTS.md`に書く内容は`operate-ak110-projects/references/doc-structure.md`にそろえる。
+`ak110/.github`のファイルからコピーした文面は一字一句一致させる。
 探しやすさや保守に影響しない言い回し差だけで波及を広げず、1リポジトリだけの章順変更は避けて「同期の手順」で扱う。
 
 - READMEを配布物へ同梱する製品はリンク切れ防止のためGitHub表示で代用せず展開物から相対リンクを実確認し、CI・Release・Deployバッジは参照形式`ci-url`・`release-url`・`deploy-url`にそろえる。
-- `AGENTS.md`の章順はClaude Code・Codex共有指示へ適用し、`CLAUDE.local.md`併用時は`# CLAUDE.md`と`@AGENTS.md`の2行アダプターを`.git/info/exclude`の`/CLAUDE.md`で未追跡配置する。
+- `AGENTS.md`はClaude CodeとCodexの共有指示とし、`CLAUDE.local.md`併用時は`# CLAUDE.md`と`@AGENTS.md`の2行アダプターを`.git/info/exclude`の`/CLAUDE.md`で未追跡配置する。
 - `development.md`「開発コマンド」に実行可能チェック例、「サプライチェーン攻撃対策」にロック・公開待機・ピン方針と理由を記す。
   Python配布物は`UV_FROZEN=1`を常時有効、glatasksは`exclude-newer`のみ、開発専用ロックのみのライブラリは脆弱性検知なし、実行ツール・アプリはDependabot alerts有効・自動修正PR無効・定期監査配置とする。
 - `docs/development/`は二重保守を防ぐため一般知識や別定義を再掲せず値変化に強い手順を書く（現在値詳細は設定コメントへ置く）。

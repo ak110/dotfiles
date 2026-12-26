@@ -35,8 +35,6 @@
   他のプロジェクトのPythonのバージョンの行列へそろえず、バージョンの宣言は将来のバージョンを許す下限で表す。
 - pytilpackの`docs.yaml`に`paths:`なし（pytilpackのみ）: mkdocstringsがPythonのソースから文書を生成するため、ソースの変更でもdocsワークフローを起動する。
 - Dependabot alertsの有効・無効（dotfiles・GLATasksは有効、pytilpackは無効）: pytilpackはライブラリであり、ロックファイルが開発専用のため、エンドユーザーの実行環境への脆弱性の影響が限られる。
-- dotfilesの`AGENTS.md`に「開発手順」「注意点」の章なし（dotfilesのみ）: dotfilesの`AGENTS.md`は概要と参照先の案内だけにし、開発手順と注意点を`.claude/skills/`配下のスキルへ置く。
-  そのため、`operate-ak110-projects/references/doc-structure.md`の`AGENTS.md`の必須の章のうちこの2章を適用から外す。
 
 ## 一覧の所在と項目
 
