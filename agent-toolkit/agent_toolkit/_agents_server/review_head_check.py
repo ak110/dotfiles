@@ -11,6 +11,7 @@ import pathlib
 import subprocess
 import tomllib
 
+from agent_toolkit._common import process_tree
 from agent_toolkit._common.next_action import LaunchInputError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
@@ -29,7 +30,7 @@ def require_ready(head: str, cwd: str | None, *, undelivered: str) -> None:
         changed = _git(tree, "status", "--porcelain", "--untracked-files=no") if lane and current == head else []
         command = _check_command(pathlib.Path(tree))
         result = (
-            subprocess.run(
+            process_tree.run_with_timeout(
                 [*command, head],
                 cwd=tree,
                 stdin=subprocess.DEVNULL,
