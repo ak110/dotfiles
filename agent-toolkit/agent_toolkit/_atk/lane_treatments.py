@@ -20,7 +20,8 @@ from agent_toolkit._common import atomic_file
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import locations
 
-type Treatment = Literal["adopt", "continue", "reject", "return", "untouched", "done"]
+type Treatment = Literal["adopt", "continue", "reject", "return", "untouched", "done", "automatic"]
+"""`automatic`は、メモだけを渡されたWIの指定で、扱いを決めた後の行には残らない。 pyfltr: allow-comment(判断の理由)"""
 
 LABELS: dict[Treatment, str] = {
     "adopt": "採用",
@@ -29,6 +30,7 @@ LABELS: dict[Treatment, str] = {
     "return": "差し戻し",
     "untouched": "手を付けていない",
     "done": "終了済み",
+    "automatic": "コミットと状態から決める",
 }
 
 PLANNED: dict[Treatment, lane_settlement.Disposition] = {
@@ -116,11 +118,16 @@ def decide(
     rows: list[Row] = []
     problems = [f"{name}: 割当に無いWIには扱いを指定できない" for name in sorted(set(chosen) - set(names))]
     for name in names:
-        if name in chosen:
-            row, problem = _chosen(chosen[name], facts[name])
+        given = chosen.get(name)
+        if given is not None and given["treatment"] != "automatic":
+            row, problem = _chosen(given, facts[name])
         else:
             treatment, problem = _automatic(facts[name])
             row = Row(name=name, treatment=treatment)
+            if given is not None and treatment == "adopt":
+                row["note"] = given["note"]
+            elif given is not None and treatment != "done" and problem is None:
+                problem = f"メモは採用か不採用にするWIにだけ付けられる。扱いは「{LABELS[treatment]}」に決まった。{CHOICES}"
         rows.append(row)
         if problem is not None:
             problems.append(f"{name}: {problem}")
@@ -134,7 +141,7 @@ def decide(
     ]
     suspected = None
     if unlabeled and unlabeled_wis:
-        kept = [name for name in unlabeled_wis if name in chosen]
+        kept = [name for name in unlabeled_wis if name in chosen and chosen[name]["treatment"] != "automatic"]
         ways = []
         if len(kept) < len(unlabeled_wis):
             ways.append("扱わないWIを`--leave <WI>`で示す")
@@ -150,6 +157,34 @@ def decide(
             f"再実行する。付け忘れでなければ、{'。'.join(ways)}"
         )
     return Decision(rows, problems, suspected)
+
+
+_NOTE_TARGET = "メモは採用か不採用にするWIにだけ付けられる。`--continue`・`--return`・`--leave`のWIからはメモを外す"
+
+
+def carried(rows: Iterable[Row]) -> dict[str, Row]:
+    """止まった取り込みで渡された指定とメモを、次の実行へ引き継ぐ形で返す。 pyfltr: allow-comment(判断の理由)"""
+    return {
+        row["name"]: row if row.get("chosen") else {"name": row["name"], "treatment": "automatic", "note": row["note"]}
+        for row in rows
+        if row.get("chosen") or "note" in row
+    }
+
+
+def combined(saved: Mapping[str, Row], given: Mapping[str, Row]) -> dict[str, Row]:
+    """メモだけの指定で、前に指定した扱いを消さない。 pyfltr: allow-comment(判断の理由)"""
+    result = dict(saved)
+    problems = []
+    for name, row in given.items():
+        previous = saved.get(name)
+        if row["treatment"] != "automatic" or previous is None or not previous.get("chosen"):
+            result[name] = row
+        elif previous["treatment"] in {"adopt", "reject"}:
+            result[name] = {**previous, "note": row["note"]}
+        else:
+            problems.append(f"{name}: 前の実行で「{LABELS[previous['treatment']]}」と指定している。{_NOTE_TARGET}")
+    require(problems)
+    return result
 
 
 def requested(args: argparse.Namespace) -> dict[str, Row]:
@@ -198,8 +233,10 @@ def requested(args: argparse.Namespace) -> dict[str, Row]:
                     continue
             notes[name] = value
     for name, note in notes.items():
-        if name not in rows or rows[name]["treatment"] not in {"adopt", "reject"}:
-            problems.append(f"{name}: メモは`--adopt`か`--reject`で指定したWIにだけ付けられる")
+        if name not in rows:
+            rows[name] = {"name": name, "treatment": "automatic", "note": note}
+        elif rows[name]["treatment"] not in {"adopt", "reject"}:
+            problems.append(f"{name}: {_NOTE_TARGET}")
         else:
             rows[name]["note"] = note
     for row in rows.values():
@@ -349,7 +386,11 @@ def answers_of(raw: str | None) -> dict[str, object]:
 
 
 def same_choice(requested: Row, saved: Row | None) -> bool:
-    if saved is None or not saved.get("chosen"):
+    if saved is None:
+        return False
+    if requested["treatment"] == "automatic":
+        return saved["treatment"] in {"adopt", "reject"} and saved.get("note") == requested["note"]
+    if not saved.get("chosen"):
         return False
     if (commit := requested.get("commit")) is not None and not saved.get("commit", "").startswith(commit):
         return False

@@ -15,6 +15,7 @@ from check_rejection import Check
 _RECORDS_DIR = "dotfiles-verification-records"
 _IMPACT_FILE = "impact.json"
 _REVIEW_STATIC_FILE = "review-static.json"
+_REVIEW_STATIC_UNFINISHED_DIR = "review-static-unfinished"
 _MAX_RECORDS = 64
 _RETENTION_SECONDS = 14 * 24 * 3600
 
@@ -105,6 +106,7 @@ def record_review_static_success(
     records = [item for item in _read_records(path) if not (item.get("head") == head and item.get("base") == base)]
     records.append({"head": head, "base": base, "branch": _branch(repo_root), "recorded_at": timestamp})
     _write_records(path, records, now=timestamp)
+    (directory / _REVIEW_STATIC_UNFINISHED_DIR / head).unlink(missing_ok=True)
     return path
 
 
@@ -138,6 +140,33 @@ def own_files_changed_since(repo_root: pathlib.Path, previous: str) -> set[str]:
     if since is None or own is None:
         raise ValueError(f"前に成功した{previous}からの変更を調べられない")
     return since & own
+
+
+def start_review_static(repo_root: pathlib.Path) -> None:
+    """途中で止められた検査も成功とみなされないよう、始める時に記録し、成功した時に消す。
+    並行するレーンが互いの記録を消さないよう、先端ごとに別のファイルへ書く。 pyfltr: allow-comment(判断の理由)
+    """
+    if (directory := records_dir(repo_root)) is None:
+        return
+    unfinished = directory / _REVIEW_STATIC_UNFINISHED_DIR
+    unfinished.mkdir(parents=True, exist_ok=True)
+    cutoff = time.time() - _RETENTION_SECONDS
+    for path in unfinished.iterdir():
+        with contextlib.suppress(OSError):
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+    (unfinished / _git(repo_root, "rev-parse", "HEAD").stdout.strip()).touch()
+
+
+def finish_review_static(repo_root: pathlib.Path) -> None:
+    if (directory := records_dir(repo_root)) is not None:
+        head = _git(repo_root, "rev-parse", "HEAD").stdout.strip()
+        (directory / _REVIEW_STATIC_UNFINISHED_DIR / head).unlink(missing_ok=True)
+
+
+def review_static_unfinished(repo_root: pathlib.Path, head: str) -> bool:
+    directory = records_dir(repo_root)
+    return directory is not None and (directory / _REVIEW_STATIC_UNFINISHED_DIR / head).exists()
 
 
 def matching_review_static_bases(repo_root: pathlib.Path, head: str) -> list[str]:

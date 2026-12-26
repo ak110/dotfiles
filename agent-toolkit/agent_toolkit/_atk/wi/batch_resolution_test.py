@@ -46,6 +46,21 @@ def test_reimport_of_edited_item_requires_resolution_and_never_duplicates(
     assert stored.read_text(encoding="utf-8") == processed
 
 
+@pytest.mark.parametrize(("state", "kept"), [("inbox", True), ("processing", True), ("hold", True), ("adopted", False)])
+def test_import_forgets_the_landed_branch_only_of_an_adopted_item(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, state: str, kept: bool
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    merge = "merge_branch: handoff/x\nmerge_local_verification: '1'\nmerge_ci_workflow: ci.yaml\n"
+    text = f"### same.md\n---\ntarget_repo: github.com/example/foo\ntype: awi\nstate: {state}\n{merge}---\n\n本文\n"
+    batch.add_batch_entries(notes, texts=[text], now=_FIXED_DT)
+    stored = frontmatter.parse_frontmatter((notes / "2024" / "01" / "same.md").read_text(encoding="utf-8"))
+    assert stored is not None and stored[0]["state"] == "inbox"
+    assert {key.startswith("merge_") for key in stored[0]} == ({True, False} if kept else {False})
+    assert batch.add_batch_entries(notes, texts=[text], now=_FIXED_DT)[1] == ["same.md"]
+
+
 @pytest.mark.parametrize("state", ["processing", "adopted"])
 def test_reimport_of_item_matching_stored_text_after_state_change_is_skipped(
     monkeypatch: pytest.MonkeyPatch,

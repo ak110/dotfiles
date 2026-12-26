@@ -101,6 +101,7 @@ def test_review_static_record_and_pre_push_enforcement(
     monkeypatch.setattr(pyfltr_precommit, "_run_review_static", lambda *_args, **_kwargs: 1)
     assert pyfltr_precommit.main(["--review-static", base]) == 1
     assert verification_records.matching_review_static_bases(repo, head) == []
+    assert verification_records.review_static_unfinished(repo, head)
 
     monkeypatch.setattr(pyfltr_precommit, "_run_review_static", lambda *_args, **_kwargs: 0)
     assert pyfltr_precommit.main(["--review-static", head]) == 0
@@ -112,6 +113,7 @@ def test_review_static_record_and_pre_push_enforcement(
     assert pyfltr_precommit.main(["--review-static", base]) == 0
     assert run_push(repo, "refs/heads/fix/example", head) == []
     assert run_push(worktree, "refs/heads/fix/example", head) == []
+    assert not verification_records.review_static_unfinished(worktree, head)
 
     (repo / "src" / "mod.py").write_text("VALUE = 4\n", encoding="utf-8")
     newer_head = commit_all(repo, "follow-up fix")

@@ -62,6 +62,7 @@ def test_after_a_success_only_the_fixed_files_are_checked(
     assert "`--whole`を足す" in capsys.readouterr().out
     head = git_output(repo, "rev-parse", "HEAD")
     assert verification_records.needs_review_static(repo, head), "絞った実行を、全部の成功として扱わせない"
+    assert not verification_records.review_static_unfinished(repo, head), "再レビューを頼める"
 
     launched.clear()
     assert pyfltr_precommit.main(["--review-static", base, "--whole"]) == 0
@@ -75,6 +76,15 @@ def test_failure_in_the_fixed_files_is_returned(tmp_path: pathlib.Path, monkeypa
     commit_all(repo, "誤った修正")
     _record_pyfltr(monkeypatch, pytest_code=1)
     assert pyfltr_precommit.main(["--review-static", base]) == 1
+    assert verification_records.review_static_unfinished(repo, git_output(repo, "rev-parse", "HEAD"))
+
+
+def test_followup_without_own_changes_is_finished(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, base = _reviewed_lane(tmp_path, monkeypatch)
+    run_git(repo, "commit", "--quiet", "--allow-empty", "-m", "差分なし")
+    _record_pyfltr(monkeypatch)
+    assert pyfltr_precommit.main(["--review-static", base]) == 0
+    assert not verification_records.review_static_unfinished(repo, git_output(repo, "rev-parse", "HEAD"))
 
 
 @pytest.mark.parametrize("case", ["other-branch", "integrated", "failed"])

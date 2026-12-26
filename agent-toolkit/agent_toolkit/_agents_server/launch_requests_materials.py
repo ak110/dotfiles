@@ -9,6 +9,7 @@ import subprocess
 from collections.abc import Mapping
 from typing import Any
 
+from agent_toolkit._agents_server import review_head_check
 from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIMEOUT
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import renamed_fields, task_documents
@@ -457,7 +458,9 @@ def full_review_head(value: str, cwd: str | None, *, undelivered: str) -> str:
             f"`対象HEAD`を一意なコミットの完全OIDへ解決できない: {value}: {result.stderr.strip()}。{undelivered}",
             next_action=next_action,
         )
-    return result.stdout.strip()
+    head = result.stdout.strip()
+    review_head_check.require_ready(head, cwd, undelivered=undelivered)
+    return head
 
 
 def prepare_exec_review_head(document: pathlib.Path, params: Mapping[str, str], cwd: str | None) -> Mapping[str, str]:

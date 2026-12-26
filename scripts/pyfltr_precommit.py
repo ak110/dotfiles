@@ -228,6 +228,8 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             listing.add_preconditions(root, commit, ci_passed=ci_record is not None, timeout=_QUERY_TIMEOUT_SECONDS)
         elif impact_error := verification_records.check_integration_impact_record(root, commit):
             return impact_error
+    else:
+        verification_records.start_review_static(root)
     changes = git_command.run(
         ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "--diff-filter=AMT", commit, "HEAD", "--"],
         root,
@@ -263,6 +265,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
                 flush=True,
             )
             if not paths:
+                verification_records.finish_review_static(root)
                 return 0
         deleted = bool(
             git_command.run(
@@ -286,8 +289,11 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     ]
     if not tests:
         code = _run_review_static(root, executable, excluded, paths, config, label=label, whole=previous is None)
-        if code == 0 and previous is None:
-            verification_records.record_review_static_for_head(root, commit)
+        if code == 0:
+            if previous is None:
+                verification_records.record_review_static_for_head(root, commit)
+            else:
+                verification_records.finish_review_static(root)
         return code
     changed_tests = [path for path in paths if path.endswith("_test.py")]
     print(f"{rerun.INPUTS_LINE}{rerun.inputs_identity()}", flush=True)
