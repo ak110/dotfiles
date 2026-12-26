@@ -37,8 +37,10 @@
 前提と再検証は`docs/development/audit-records-project-verification.md`の「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月4日」にある。
 実行コマンド、run_idと終了コード、対象と利用側、未実施理由を対応付けて`agent-basics:check-execution/SKILL.md`「合否の判定」で確かめ、記録は`agent-toolkit:report-to-user/SKILL.md`「検証結果と実行記録」に従う。
 
-- 横断テストは`--review-static`が全件実行する。
-  それだけなら`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）で実行する。
+- 横断テストは、最初の`--review-static`が全件実行する。
+  指摘を直した後の`--review-static`は、変えた試験だけを実行する。
+  直しが壊しうる横断テストは、名前を指定して実行する。
+  全件だけを動かし直す時は`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）で実行する。
   同じパッケージの複数のモジュールから呼び出し元などを列挙する試験は、名前でも横断テストとしても選ばれないため、列挙の範囲が変われば加える。
 - コミットフックは、変更ファイルの整形・軽量なlint・textlint・行数上限と、鍵やトークンの混入だけを確かめる。
   鍵やトークンの誤検出は、その行へ`gitleaks:allow`のコメントを付けて通す。

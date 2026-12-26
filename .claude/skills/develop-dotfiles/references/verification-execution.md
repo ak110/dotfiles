@@ -177,7 +177,7 @@ CIの所要を調べるか縮める作業は、始めに`.claude/skills/develop-
 | `--collect-only`のpytest | 使わない |
 | `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
 | `git diff --check`（ラッパー・取り込みで引数がHEADか完全OIDだけの形） | 使わない |
-| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型チェック、変わった試験、横断テストを含む）。変更ファイルの整形とlint（文書のチェックを除く）を先に枠外で済ませ、自分の`統合時の検証`と重ねずに実行する。実行する時機は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」が定める |
+| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型チェック、変わった試験、横断テストを含む。同じブランチで成功した後は、その後に変えたファイルのlintと試験だけ）。変更ファイルの整形とlint（文書のチェックを除く）を先に枠外で済ませ、自分の`統合時の検証`と重ねずに実行する。実行する時機は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」が定める |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと`統合時の検証`は開始からワーカー・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。

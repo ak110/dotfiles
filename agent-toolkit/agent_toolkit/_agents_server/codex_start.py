@@ -189,7 +189,7 @@ class CodexStartMixin:
         validate_cwd(cwd)
         validate_model_effort(model, effort)
         async with contextlib.AsyncExitStack() as resources:
-            client = await self._ensure_client(launch_kind, prompt)
+            client = await self._ensure_client(launch_kind, prompt, cwd)
             resources.push_async_callback(self._discard_client, client)
             thread_response, selection, owner_session_id, writer_session_id = await self._start_thread(
                 client, cwd, model, launch_kind, role=codex_connection.role_of(model_type), stage=model_type, effort=effort
@@ -429,7 +429,7 @@ class CodexStartMixin:
             kind = codex_connection.recorded_explicit_kind(model_provider, subscription_provider)
             limit.require_match("codex", kind)
         try:
-            client = await self._acquire_owned_client(session_id, launch_kind, handoff_prompt)
+            client = await self._acquire_owned_client(session_id, launch_kind, handoff_prompt, cwd=cwd)
         except Exception as exc:
             prompt.before_send_error = before_send_error("acquire_client", exc)
             raise

@@ -119,6 +119,8 @@ def test_review_static_record_and_pre_push_enforcement(
     newer_head = commit_all(repo, "follow-up fix")
     assert len(run_push(repo, "refs/heads/fix/example", newer_head)) == 1
     assert pyfltr_precommit.main(["--review-static", base]) == 0
+    assert len(run_push(repo, "refs/heads/fix/example", newer_head)) == 1, "絞った実行は成功記録を作らない"
+    assert pyfltr_precommit.main(["--review-static", base, "--whole"]) == 0
     assert run_push(repo, "refs/heads/fix/example", newer_head) == []
 
     for exempt_ref, oid in (

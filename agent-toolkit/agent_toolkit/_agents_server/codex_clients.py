@@ -37,7 +37,7 @@ class CodexClientsMixin:
         task.add_done_callback(self._background_tasks.discard)
 
     async def _ensure_client(
-        self: CodexManager, launch_kind: LaunchKind | None = None, handoff_prompt: str = ""
+        self: CodexManager, launch_kind: LaunchKind | None = None, handoff_prompt: str = "", cwd: str | None = None
     ) -> JsonRpcProcess:
         client: JsonRpcProcess | None = None
 
@@ -62,6 +62,7 @@ class CodexClientsMixin:
             root_session_id=self._root_session_id,
             launch_kind=launch_kind,
             handoff_prompt=handoff_prompt,
+            session_cwd=cwd,
         )
         self._unassigned_clients[id(client)] = client
         async with contextlib.AsyncExitStack() as resources:
@@ -86,7 +87,7 @@ class CodexClientsMixin:
         return client
 
     async def _acquire_owned_client(
-        self: CodexManager, session_id: str, launch_kind: LaunchKind, handoff_prompt: str = ""
+        self: CodexManager, session_id: str, launch_kind: LaunchKind, handoff_prompt: str = "", *, cwd: str
     ) -> JsonRpcProcess:
         client = self._clients.get(session_id)
         if client is not None and not getattr(client, "closed", False) and getattr(client, "reader_failure", None) is None:
@@ -94,7 +95,7 @@ class CodexClientsMixin:
         if client is not None:
             await self._release_owned_client(session_id)
         original = self.sessions.get(session_id)
-        client = await self._ensure_client(launch_kind, original.prompt if original else handoff_prompt)
+        client = await self._ensure_client(launch_kind, original.prompt if original else handoff_prompt, cwd)
         self._clients[session_id] = client
         self._unassigned_clients.pop(id(client), None)
         return client
