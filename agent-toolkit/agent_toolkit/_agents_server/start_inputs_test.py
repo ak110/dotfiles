@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import re
+import shlex
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -88,6 +90,17 @@ def test_command_line_gives_the_same_arguments_as_json() -> None:
     assert agents_server_tools.canonical_arguments(written) == agents_server_tools.canonical_arguments(called)
     submitted = _command_arguments("start-submit", "id", "依頼", "--role", "explore")
     assert submitted == {"request_id": "id", "arguments": {"prompt": "依頼", "role": "explore"}}
+
+
+@pytest.mark.parametrize("command", tool_commands.TOOLS)
+def test_examples_in_the_help_are_accepted_as_written(command: str) -> None:
+    for item in tool_arguments.OPERATIONS[tool_commands.TOOLS[command]]:
+        examples = [] if item.hidden or not item.flags else re.findall(r"例: `([^`]+)`", item.text)
+        assert examples or item.name != "params"
+        for example in examples:
+            words = shlex.split(example) if example.startswith("-") else [item.flags[0], example]
+            given = _command_arguments(command, *words)
+            assert item.name in given.get("arguments", given)
 
 
 @pytest.mark.parametrize("command", ["start", "send-message", "kill", "stop"])

@@ -119,6 +119,30 @@ class TestGrepBasic:
             f"a.md:7:needle\na.md:8:{huge}\nb.md:7:needle\n",
         )
 
+    def test_all_states_returns_every_line(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+        notes = _setup_notes(tmp_path)
+        _write_awi_file(notes, "a.md", body="needle" + "x" * output_file.AUTO_SAVE_THRESHOLD_BYTES)
+        everything = _run_wi(["grep", "needle", "--state=all"], tmp_path, capsys)
+        assert everything[0] == 0 and everything[1].startswith("a.md:7:needle")
+        assert _run_wi(["grep", "needle", "--all"], tmp_path, capsys) == everything
+
+    @pytest.mark.parametrize("bound", ["--closed-since=2026-12-01T00:00:00+09:00", "--closed-until=2026-12-31T00:00:00+09:00"])
+    def test_guidance_for_a_closed_period_retrieves_the_same_entries(
+        self, bound: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        line = "needle" + "x" * output_file.AUTO_SAVE_THRESHOLD_BYTES
+        for name, state in (("a.md", "adopted"), ("b.md", "rejected"), ("c.md", "inbox")):
+            path = _write_awi_file(
+                notes, name, body=f"{line}\n\n## 処理結果\n\n- 採否: {state}\n- 処理日時: 2026-12-14T00:00:00+09:00"
+            )
+            path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {state}"), encoding="utf-8")
+        code, out, _ = _run_wi(["grep", "needle", bound], tmp_path, capsys)
+        assert code == 0 and "2件のWIで2行" in out and "active" not in out and "inbox" not in out
+        guided = re.search(r"全件取得するには (--state=\S+)", out)
+        assert guided is not None
+        assert _run_wi(["grep", "needle", bound, guided[1]], tmp_path, capsys)[:2] == (0, f"a.md:7:{line}\nb.md:7:{line}\n")
+
     def test_ignore_case_option_decides_case_sensitivity(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

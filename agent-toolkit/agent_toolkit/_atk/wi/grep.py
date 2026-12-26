@@ -44,14 +44,15 @@ class _DefaultLines:
         self.remaining = -1
         self.lines.clear()
 
-    def write(self, files: int, matches: int) -> None:
+    def write(self, files: int, matches: int, states: Sequence[str]) -> None:
         if self.remaining >= 0:
             for row in self.lines:
                 print(row)
             return
         print(f"検索結果: {files}件のWIで{matches}行が一致。表示上限を超えたため件数を表示します。")
-        print("候補一覧: --summary-only。具体的な検索語や状態（例: --state=inbox）で対象を限定できます。")
-        print("同じ対象の該当行を全件取得するには --state=active を指定してください。")
+        example = _wi_filters.resolve_states(states)[0]
+        print(f"候補一覧: --summary-only。具体的な検索語や状態（例: --state={example}）で対象を限定できます。")
+        print(f"同じ対象の該当行を全件取得するには --state={','.join(states)} を指定してください。")
 
 
 def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
@@ -78,8 +79,8 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         raise AssertionError("unreachable") from error  # pragma: no cover - args.subparser.error()はSystemExitを送出する
     per_pattern = args.summary_only and len(set(patterns)) > 1
     lines_only = not (args.count or args.files_with_matches or args.summary_only)
-    default_lines = _DefaultLines() if lines_only and args.status is None else None
-    omitted = "all" if args.all_states else (WI_STATE_ADOPTED, WI_STATE_REJECTED) if ranged else "active"
+    default_lines = _DefaultLines() if lines_only and args.status is None and not args.all_states else None
+    omitted = ("all",) if args.all_states else (WI_STATE_ADOPTED, WI_STATE_REJECTED) if ranged else ("active",)
     status = args.status or omitted
     matched_files = 0
     matched_lines = 0
@@ -139,7 +140,7 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         _outcome.report_no_match("検索条件に一致する行は無い。検索は正常に完了した")
         return 0
     if default_lines is not None:
-        default_lines.write(matched_files, matched_lines)
+        default_lines.write(matched_files, matched_lines, omitted)
     if per_pattern:
         _write_by_rarest_pattern(patterns, held_records)
     return 0
