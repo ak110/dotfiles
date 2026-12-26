@@ -1,5 +1,6 @@
 import pathlib
 import subprocess
+import sys
 import time
 import types
 
@@ -240,6 +241,24 @@ def test_missing_hook_types_do_not_blame_the_change(
     monkeypatch.setattr(check_function_hooks_types, "worktree_definitions", lambda _root: [])
     types = [pathlib.Path("claude-code.d.ts")] if has_types else []
     monkeypatch.setattr(check_function_hooks_types, "_bundled_types", lambda: (types, "9.9.9"))
-    monkeypatch.setattr(verify.subprocess, "run", lambda *_a, **_kw: subprocess.CompletedProcess([], code))
+    monkeypatch.setattr(verify.subprocess, "run", lambda *_a, **_kw: subprocess.CompletedProcess([], code, b""))
     assert verify.main(["head"]) == expected
     assert ("ci" in calls) == (expected == verify.PASSED)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_only_failed_local_check_shows_its_output(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], *, fails: bool
+) -> None:
+    def check(name: str, code: int) -> list[str]:
+        script = f"import os, sys; os.write(1, b'{name}-out '); os.write(2, b'{name}-err '); sys.exit({code})"
+        return [sys.executable, "-c", script]
+
+    checks = [check("passed", 0), check("last", int(fails))]
+    monkeypatch.setattr(verify, "_local_checks", lambda _root, _base: checks)
+
+    assert verify._failed_local_check(tmp_path, "base") is fails
+
+    shown = capfd.readouterr()
+    assert "passed-" not in (shown.out + shown.err).partition("merge-queue:")[0]
+    assert ("last-out last-err " in shown.out) is fails

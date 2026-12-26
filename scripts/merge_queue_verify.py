@@ -69,6 +69,16 @@ def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
     ]
 
 
+def _run_check(argv: list[str], root: pathlib.Path) -> int:
+    """`atk lane`はこの出力の末尾だけを失敗の理由として示すため、合格した検査の警告は出さない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    completed = subprocess.run(argv, cwd=root, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if completed.returncode:
+        print(completed.stdout.decode("utf-8", errors="replace"), end="", flush=True)
+    return completed.returncode
+
+
 def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
     """型はClaude Codeの更新のたびに用意し直すため、Function hooksを変えた候補だけで求め、なければ変更のせいにしない。
     pyfltr: allow-comment(判断の理由)
@@ -83,13 +93,12 @@ def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
             print(f"merge-queue: {check_function_hooks_types._missing_bundled_guidance(version)}", flush=True)
             return UNKNOWN
     argv = [sys.executable, "-E", "scripts/check_function_hooks_types.py"]
-    code = subprocess.run(argv, cwd=root, check=False).returncode
-    return FAILED if code else PASSED
+    return FAILED if _run_check(argv, root) else PASSED
 
 
 def _failed_local_check(root: pathlib.Path, base: str) -> bool:
     for argv in _local_checks(root, base):
-        code = subprocess.run(argv, cwd=root, check=False).returncode
+        code = _run_check(argv, root)
         if code:
             print(f"merge-queue: 手元の検査に落ちた（終了{code}）: {' '.join(argv)}", flush=True)
             return True
