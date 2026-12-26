@@ -578,12 +578,16 @@ class ManagerResume(responses.ManagerResponses):
         turn_seq = session.turn_seq
         try:
             delivery = await self._send_with_resources(session, prompt)
-            # ターンが進んだ失敗は、バックエンドが理由とともに公開している。 pyfltr: allow-comment(判断の理由)
-            if delivery.get("delivery") == "reply_failed" and session.turn_seq == turn_seq:
+            if delivery.get("delivery") == "reply_failed":
                 failure = delivery.get("error")
                 reason = failure.get("beforeSendReason") if isinstance(failure, dict) else None
                 raise RuntimeError("再開の入力を配送できなかった" + (f": {reason}" if reason else ""))
         except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
+            # ターンが進んでいれば、バックエンドが公開した失敗か、先に届いた追送のターンなので、上書きしない。
+            # pyfltr: allow-comment(判断の理由)
+            if session.turn_seq != turn_seq:
+                _LOG.warning("auto_resume_superseded session_id=%s error=%s", session.session_id, exc)
+                return False
             clear_wait(session)
             session.status = pending_result["status"]
             session.agent_message = pending_result["agent_message"]

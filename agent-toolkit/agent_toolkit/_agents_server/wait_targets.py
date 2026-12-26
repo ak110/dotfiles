@@ -35,7 +35,10 @@ def read_wait_targets(
         path = pathlib.Path(entry.path)
         if path.suffix != ".json" or not entry.is_file() or not valid_session_id(path.stem):
             continue
-        inode = entry.inode()
+        try:
+            inode = entry.inode()
+        except FileNotFoundError:
+            continue
         if known.get(entry.name) != inode:
             try:
                 payload: Any = json.loads(path.read_text(encoding="utf-8"))

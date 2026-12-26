@@ -161,6 +161,32 @@ async def test_undelivered_resume_is_published_as_failure(
 
 
 @pytest.mark.asyncio
+async def test_failed_resume_keeps_the_turn_started_by_a_reply(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    monkeypatch.setattr(
+        _atk_config, "parse_unresolved_model_candidates", lambda _m, **_kwargs: [("codex", "gpt-6.1-sol", "high")]
+    )
+    monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)
+    monkeypatch.setattr(resume_waits, "OVERLOAD_RESUME_DELAYS_SECONDS", (0.0,))
+    async with server_manager.AgentsServerManager() as manager:
+        backend = OverloadingBackend(manager.sessions, manager._condition, overloads=1)
+        reply = backend.send_message
+
+        async def steer_rejected_after_reply(session: state.SessionState, _prompt: str) -> dict[str, Any]:
+            await reply(session, "追送")
+            raise RuntimeError("turn/steer rejected")
+
+        monkeypatch.setattr(backend, "send_message", steer_rejected_after_reply)
+        _install_backend(manager, "codex", backend)
+
+        await manager.start("execute", "作業する", str(tmp_path))
+        backend.finish_release.set()
+        response = await _wait_until_terminal(manager)
+
+        assert response["status"] == "completed" and response["agent_message"] == "継続後の結果"
+        await manager.close()
+
+
+@pytest.mark.asyncio
 async def test_overload_within_availability_check_switches_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
