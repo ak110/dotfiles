@@ -37,10 +37,6 @@ def journal_path(root_session_id: str, state_root: pathlib.Path | None = None) -
     return shared_layout.status_directory(root_session_id, state_root) / DIRECTORY_NAME / FILE_NAME
 
 
-def reference(path: pathlib.Path, seq: int) -> str:
-    return f"{path}#{seq}"
-
-
 def end_key(session_id: str, end: tuple[int, str] | None) -> str:
     return f"end:{session_id}:{end[0]}:{end[1]}" if end is not None else f"end:{session_id}:unknown"
 

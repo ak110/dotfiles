@@ -10,12 +10,16 @@ import pytest
 from agent_toolkit._common import skill_modes
 
 from _test_helpers import _PLUGIN_PREFIX, _tracked_source_paths
-from pytools._internal import repository_references
 
-_SKILL_INVOCATION_PATTERN = repository_references.SKILL_INVOCATION_PATTERN
-_SKILL_PATH_PATTERN = repository_references.SKILL_PATH_PATTERN
-_QUALIFIED_RESOURCE_PATTERN = repository_references.QUALIFIED_RESOURCE_PATTERN
-_PYTHON_PATH_PATTERN = repository_references.PYTHON_PATH_PATTERN
+_BOUNDARY = r"(?<![A-Za-z0-9_:-])"
+_SKILL_INVOCATION_PATTERN = re.compile(rf"{_BOUNDARY}{_PLUGIN_PREFIX}:([A-Za-z0-9][A-Za-z0-9_-]*)")
+_SKILL_PATH_PATTERN = re.compile(rf"{_BOUNDARY}{_PLUGIN_PREFIX}/skills/[A-Za-z0-9][A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*/?")
+_QUALIFIED_RESOURCE_PATTERN = re.compile(
+    rf"{_BOUNDARY}{_PLUGIN_PREFIX}:(/?[A-Za-z0-9_-]+/[A-Za-z0-9_./-]+\.md)(?![A-Za-z0-9_./-])"
+)
+_PYTHON_PATH_PATTERN = re.compile(
+    rf"{_BOUNDARY}{_PLUGIN_PREFIX}/(?:scripts|agent_toolkit)/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.py"
+)
 
 
 _ATK_MODE_RETIRED_SKILLS = (

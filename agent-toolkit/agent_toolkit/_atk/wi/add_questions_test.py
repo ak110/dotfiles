@@ -54,7 +54,7 @@ def test_run_report_sync_ignores_later_answer_and_state(tmp_path: pathlib.Path, 
     updated = content.replace("state: inbox", f"state: {outcome}") + "了解した。\n\n## 処理結果\n採否を記録した。\n"
     report.write_text(updated, encoding="utf-8")
     git_repository.commit_all(notes, "answer")
-    assert add_module.has_synced_run_report(notes, run_id="run-1")
+    assert add_module.check_run_report_sync(notes, run_id="run-1") is None
     missing = add_module.check_run_report_sync(notes, run_id="run-2")
     assert missing is not None and missing.reason == "報告用UWIが無い"
     assert missing.confirmed_unsynced
@@ -64,7 +64,7 @@ def test_run_report_sync_ignores_later_answer_and_state(tmp_path: pathlib.Path, 
     git_repository.commit_all(notes, "edit report")
     assert _gap_reason(notes) == unreached
     git_repository.run_git(notes, "push", "origin", "HEAD")
-    assert add_module.has_synced_run_report(notes, run_id="run-1")
+    assert add_module.check_run_report_sync(notes, run_id="run-1") is None
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -92,7 +92,6 @@ def test_report_sync_distinguishes_remote_failure_from_missing_report(tmp_path, 
 
 def _gap_reason(notes: pathlib.Path) -> str | None:
     gap = add_module.check_run_report_sync(notes, run_id="run-1")
-    assert add_module.has_synced_run_report(notes, run_id="run-1") is (gap is None)
     if gap is not None:
         assert gap.confirmed_unsynced
     return None if gap is None else gap.reason

@@ -473,13 +473,3 @@ def optional_output(args: Sequence[str], cwd: _Cwd, *, timeout: float) -> str | 
     if result.returncode != 0:
         return None
     return result.stdout.strip()
-
-
-def lines(args: Sequence[str], cwd: _Cwd = None) -> list[str] | None:
-    try:
-        result = run(args, cwd, capture_output=True, text=True)
-    except OSError, subprocess.SubprocessError:
-        return None
-    if result.returncode != 0:
-        return None
-    return result.stdout.splitlines()

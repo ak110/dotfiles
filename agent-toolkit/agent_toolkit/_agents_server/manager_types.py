@@ -69,10 +69,6 @@ class Resolved(TypedDict):
 type LauncherRecord = Unresolved | Missing | Unreadable | Ambiguous | Resolved
 
 
-class Empty(TypedDict, closed=True):
-    pass
-
-
 class NewLaunch(TypedDict):
     startup_profile: NotRequired[StartupProfile | None]
     mode: StartMode

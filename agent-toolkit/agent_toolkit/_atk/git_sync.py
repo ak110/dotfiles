@@ -40,7 +40,6 @@ LOCK_OPERATION = _lock.LOCK_OPERATION
 LOCK_WAIT_TIMEOUT_SECONDS = _lock.LOCK_WAIT_TIMEOUT_SECONDS
 RepoLockTimeoutError = _lock.RepoLockTimeoutError
 assert_repo_lock_held = _lock.assert_repo_lock_held
-git_common_dir = _lock.git_common_dir
 repo_lock = _lock.repo_lock
 repo_lock_path = _lock.repo_lock_path
 _GitResultRunner = _diagnostics.GitResultRunner
@@ -96,7 +95,6 @@ def _run_git_result(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedP
 class _SyncAttempt(threading.local):
     def __init__(self) -> None:
         self.push_deferred: set[pathlib.Path] = set()
-        self.sync_attempted = False
         self.displaced: dict[str, str] = {}
 
 
@@ -121,14 +119,6 @@ def _report_missing_upstream(private_notes: pathlib.Path) -> None:
 
 def push_was_deferred(private_notes: pathlib.Path) -> bool:
     return private_notes.resolve() in _SYNC_ATTEMPT.push_deferred
-
-
-def reset_sync_attempt() -> None:
-    _SYNC_ATTEMPT.sync_attempted = False
-
-
-def sync_attempted() -> bool:
-    return _SYNC_ATTEMPT.sync_attempted
 
 
 def _git_path(private_notes: pathlib.Path, name: str, *, result_runner: _GitResultRunner) -> pathlib.Path | None:
@@ -479,7 +469,6 @@ def _push_pending_commits_impl(
     if is_human_terminal():
         print(f"リモートへ送信して同期中: {private_notes}", file=sys.stderr, flush=True)
     count = pending_commit_count(private_notes, result_runner=result_runner)
-    _SYNC_ATTEMPT.sync_attempted = True
 
     def integrate() -> bool:
         nonlocal count
@@ -616,7 +605,6 @@ def commit_and_push(
             raise CommitIdentityError(error.returncode, error.cmd) from None
         _forward_error_output(error)
         raise
-    _SYNC_ATTEMPT.sync_attempted = True
     if skip_push:
         return 0
     with undisplaced(paths):
@@ -649,6 +637,3 @@ def remote_contains_head(
     run_git: _GitRunner = _run_git,
 ) -> bool:
     return _is_ancestor("HEAD", "@{u}", private_notes, run_git=run_git)
-
-
-_repo_lock = repo_lock

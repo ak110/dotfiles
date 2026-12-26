@@ -25,7 +25,6 @@ lazy from agent_toolkit._common import session_activity, session_state, work_hol
 
 KEY = WI_OWNER_KEY
 LEGACY_KEY = WI_LEASE_KEY
-LEGACY_TTL = datetime.timedelta(hours=6)
 _HELD = "wi_held_leases"
 
 

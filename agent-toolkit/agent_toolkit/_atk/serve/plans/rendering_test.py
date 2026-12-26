@@ -87,12 +87,12 @@ async def test_local_watcher_broadcasts_on_local_change(
     context.state.debounce_sec = 0.01
     queue = await plans.subscribe(context.state)
 
-    plans.start_local_watchers(context)
+    await plans.start_local_watchers_async(context)
     try:
         _plan(root, "p.md")
         payload = await queue.get()
     finally:
-        plans.stop_local_watchers(context)
+        await plans.stop_local_watchers_async(context)
 
     assert json.loads(payload)["type"] == "refresh"
 

@@ -1,0 +1,18 @@
+#!/bin/sh
+# GNUのtailは`-5`のように`-n`を省くとファイルを1つしか受け付けず、2つ以上では何も表示しない。
+# このディレクトリをPATHの先頭に置くのは担当のシェルだけなので、ユーザーの端末のtailは変わらない。
+# 複数のバージョンのこのディレクトリがPATHに並ぶため、atkのある所を全て飛ばして本物を探す。
+# pyfltr: allow-comment(外部制約)
+case "${1-}" in
+- | -*[!0-9]*) ;;
+-*) set -- -n "$@" ;;
+esac
+set -f
+IFS=:
+for directory in $PATH; do
+    if [ -x "$directory/tail" ] && [ ! -e "$directory/atk" ]; then
+        exec "$directory/tail" "$@"
+    fi
+done
+echo "tail: PATHに本物のtailがない。次の操作: coreutilsのあるディレクトリをPATHへ足す" >&2
+exit 127

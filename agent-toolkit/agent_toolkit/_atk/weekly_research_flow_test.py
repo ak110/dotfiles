@@ -103,7 +103,6 @@ def _flow(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
     (notes / research_subscriptions.FILENAME).write_text('{"accounts":["poteto"]}', encoding="utf-8")
     monkeypatch.setattr("time.time", lambda: _NOW)
-    monkeypatch.setattr(run_skill._wi_add, "has_synced_run_report", lambda *_args, **_kwargs: True)  # noqa: SLF001
     monkeypatch.setattr(run_skill_weekly.repo, "resolve_repo_id_or_raise", lambda value, **_kwargs: value or _REPO)
     state = _FlowState(work_dir=tmp_path)
 
