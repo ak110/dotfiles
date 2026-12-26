@@ -19,7 +19,8 @@ WI_REVIEW_TABLE_NAME_FORMAT = "wi-<処理開始時点の短縮OID>-<先頭WIのs
 WI_REVIEW_TABLE_NAME = re.compile(r"wi-([0-9a-f]{7,64})-([0-9]{8}-[0-9]{6}-[0-9]{3})\.exec-review\.tsv")
 CI_REVIEW_TABLE_NAME_FORMAT = "ci-<修正系列の開始時のHEADの7文字以上の一意な短縮OID>.exec-review.tsv"
 _INPUT_GUIDANCE = (
-    "記録済みのレビュー指摘管理表の絶対パス（`.exec-review.tsv`）を確認する。旧名の表も改名せず、そのパスを指定する。"
+    "`atk review-table list`で作業先の表を確認し、目的の表の絶対パス（`.exec-review.tsv`）を指定し直す。"
+    "`atk review-table list <先頭WIのファイル名>`で絞り込める。旧名の表も改名せず、そのパスを指定する。"
     f"CI対応の表を探す場合は`{CI_REVIEW_TABLE_NAME_FORMAT}`を確認する。"
     "標準入力、パイプおよびプロセス置換は受理しない"
 )
