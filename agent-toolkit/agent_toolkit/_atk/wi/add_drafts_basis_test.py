@@ -256,7 +256,8 @@ def test_body_without_repository_path_is_rejected(tmp_path, capsys, destination)
         assert _add(tmp_path, destination, body, options=options) == code
         err = capsys.readouterr().err
         assert "1件目の原稿の本文にリポジトリ相対パスが無く" in err
-        assert "上流があれば取得し" in err
+        assert "リポジトリの最上位からのパスで本文に書く" in err
+        assert "基点を選び直す" not in err
         assert "重なったファイル" not in err
     assert not _saved(tmp_path)
 
@@ -269,6 +270,33 @@ def test_body_with_only_directory_mentions_is_rejected(tmp_path, capsys, destina
         err = capsys.readouterr().err
         assert "1件目の原稿の本文にリポジトリ相対パスが無く" in err
         assert "原稿の参照するパスを変えた" not in err
+    assert not _saved(tmp_path)
+
+
+@pytest.mark.parametrize("reference", ["`lib/util.py`", "`util.py`", "`lib/`の`util.py`"])
+def test_partial_path_is_checked_as_the_only_matching_file(tmp_path, capsys, destination, reference):
+    destination.advance(_write("docs/guide.md"))
+    for options in (("--dry-run",), ()):
+        assert _add(tmp_path, destination, _body(reference), options=options) == 0
+        output = capsys.readouterr()
+        assert "util.py: src/lib/util.py" in output.out
+        assert "リポジトリ相対パスが無く" not in output.err
+    assert len(_saved(tmp_path)) == 1
+
+    destination.advance(_write("src/lib/util.py"))
+    assert _add(tmp_path, destination, "追記\n\n" + _body(reference)) == 1
+    assert "1件目の原稿: src/lib/util.py" in capsys.readouterr().err
+    assert len(_saved(tmp_path)) == 1
+
+
+def test_partial_path_matching_several_files_is_rejected_with_candidates(tmp_path, capsys, destination):
+    destination.advance(_write("docs/lib/util.py"))
+    for options, code in ((("--dry-run",), 0), ((), 1)):
+        assert _add(tmp_path, destination, _body("`lib/util.py`と`libx.py`"), options=options) == code
+        err = capsys.readouterr().err
+        assert "lib/util.pyに当たるファイルが2件ある: docs/lib/util.py、src/lib/util.py" in err
+        assert "リポジトリの最上位からのパスで本文に書く" in err
+        assert "基点を選び直す" not in err
     assert not _saved(tmp_path)
 
 

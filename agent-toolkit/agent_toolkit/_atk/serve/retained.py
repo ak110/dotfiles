@@ -31,6 +31,7 @@ class Sample:
     wake: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     task: asyncio.Task[None] | None = None
     ready: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
+    finished: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     revision: int = 0
     failures: int = 0
     refreshed_at: float | None = None
@@ -81,7 +82,9 @@ class Observations:
     async def _remove(self, keys: set[tuple[str, str]]) -> None:
         tasks = []
         for key in keys:
-            if (task := self.samples.pop(key).task) is not None:
+            sample = self.samples.pop(key)
+            sample.finished.set()
+            if (task := sample.task) is not None:
                 task.cancel()
                 tasks.append(task)
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -172,6 +175,15 @@ class Observations:
                 if kind != _FOREMOST and not host and not sample.reading and not sample.ready.is_set():
                     sample.wake.set()
 
+    async def reread(self, kind: str, host: str) -> None:
+        # 既に始まっている取得の結果は求めた時より古いことがあるため、次に始まる取得を待つ。
+        # pyfltr: allow-comment(判断の理由)
+        if (sample := self.samples.get((kind, host))) is None:
+            return
+        finished = sample.finished
+        self.request(kind, host)
+        await finished.wait()
+
     async def _observe(self, kind: str, host: str, sample: Sample) -> None:
         backoff = BACKOFF_INITIAL_SEC
         if kind != _FOREMOST and not host and not self._foremost_read.is_set():
@@ -179,7 +191,11 @@ class Observations:
                 await asyncio.wait_for(sample.wake.wait(), _FOREMOST_LIMIT_SECONDS)
         while True:
             sample.wake.clear()
-            await self.refresh(kind, host, sample)
+            finished, sample.finished = sample.finished, asyncio.Event()
+            try:
+                await self.refresh(kind, host, sample)
+            finally:
+                finished.set()
             if kind == _FOREMOST:
                 self._finish_foremost()
             if sample.error is None:

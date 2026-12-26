@@ -373,3 +373,43 @@ class TestBashSelfMatchingPgrep:
     def test_allows(self, command: str):
         result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
         assert "`pgrep -f`のパターン" not in result.stdout + result.stderr
+
+
+_NEWEST = "$(ls -t /tmp/claude-1000/p/s/tasks/*.output | head -1)"
+
+
+class TestBashWaitsOnNewestOutput:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            f'O={_NEWEST}; for i in $(seq 58); do grep -q "exited with code" $O && break; sleep 10; done; tail -5 $O',
+            f'until grep -q "exited with code" "{_NEWEST}"; do sleep 10; done',
+            f'O={_NEWEST}; while ! [ -s "$O" ]; do sleep 5; done',
+            f'while true; do O={_NEWEST}; grep -q done "$O" && break; sleep 5; done',
+            "D=/tmp/c/tasks; O=$(ls -1t $D/*.output 2>/dev/null | head -n 1); until grep -q done $O; do sleep 5; done",
+            f"timeout 600 bash -c 'O={_NEWEST}; until grep -q done $O; do sleep 5; done'",
+            f"for f in {_NEWEST}; do until grep -q done $f; do sleep 5; done; done",
+            "O=$(ls -tr /tmp/c/tasks/*.output | tail -1); until grep -q done $O; do sleep 5; done",
+        ],
+    )
+    def test_warns(self, command: str) -> None:
+        result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
+        assert "deny" not in result.stdout
+        reason = _additional_context(result)
+        assert "このコマンド自身の出力が選ばれ" in reason and "起動の結果に出たパス" in reason
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            f"tail -5 {_NEWEST}",
+            f"O={_NEWEST}; sleep 5; cat $O",
+            f"O={_NEWEST}; tail $O; until curl -sf localhost; do sleep 1; done",
+            f"O={_NEWEST}; O=/tmp/c/tasks/b1.output; until grep -q done $O; do sleep 5; done",
+            'for i in $(seq 58); do grep -q "exited with code" /tmp/c/tasks/b1.output && break; sleep 10; done',
+            "O=$(ls -t /tmp/c/tasks/*.output | sed -n 2p); until grep -q done $O; do sleep 5; done",
+            "O=$(ls -t logs/*.output | head -1); until grep -q done $O; do sleep 5; done",
+        ],
+    )
+    def test_allows(self, command: str) -> None:
+        result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
+        assert "このコマンド自身の出力が選ばれ" not in result.stdout + result.stderr

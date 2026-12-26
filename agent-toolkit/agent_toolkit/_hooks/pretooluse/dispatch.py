@@ -71,6 +71,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _check_bash_process_kill_by_pattern,
     _check_bash_self_matching_pgrep,
     _check_bash_unquoted_heredoc_substitution,
+    _check_bash_waits_on_newest_output,
     _git_commit_messages,
     _git_commit_warning,
     _warn_container_root_bind_mount,
@@ -316,6 +317,7 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         warnings.append(output_loss)
     for check in (
         _check_bash_self_matching_pgrep,
+        _check_bash_waits_on_newest_output,
         _warn_container_root_bind_mount,
     ):
         if message := check(command):

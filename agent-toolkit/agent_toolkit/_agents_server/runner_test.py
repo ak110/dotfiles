@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -11,6 +12,7 @@ import time
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
+import psutil
 import pytest
 
 from agent_toolkit._agents_server import claude, configured_model, manager, runner, runner_manager, runner_requests
@@ -114,7 +116,7 @@ def test_leftovers_started_while_stopping_are_stopped(monkeypatch: pytest.Monkey
     running = [Mock(pid=-1)]
     reclaimed: list[int] = []
 
-    def reclaim(targets: list[Mock]) -> list[Mock]:
+    def reclaim(targets: list[Mock], **_options: Any) -> list[Mock]:
         reclaimed.extend(target.pid for target in targets)
         running[:] = [Mock(pid=-1 - len(reclaimed))] if endless or len(reclaimed) == 1 else []
         return []
@@ -408,6 +410,34 @@ def test_finished_turn_survives_an_engine_that_is_slow_to_stop(
     assert reclaimed[0][1:] == (0, False)
     if not stoppable:
         assert agent["run_id"] == reclaimed[0][0]
+
+
+@pytest.mark.parametrize("status", [psutil.STATUS_DISK_SLEEP, psutil.STATUS_RUNNING])
+def test_finished_turn_is_not_repeated_while_the_killed_engine_waits_in_the_kernel(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    engine = Mock(pid=-1)
+    engine.name.return_value = "claude"
+    engine.is_running.return_value = True
+    engine.status.return_value = status
+    monkeypatch.setattr(runner, "_marked_processes", lambda _run_id: [engine])
+    reclaim = functools.partial(runner.process_tree.reclaim_processes, timeout=0.1)
+    monkeypatch.setattr(runner.process_tree, "reclaim_processes", reclaim)
+    monkeypatch.setattr(runner.process_tree, "KERNEL_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(
+        runner_manager.RunnerManager,
+        "_backend",
+        lambda self, engine: self._backends.setdefault(engine, _UnclosableBackend(self.sessions, engine)),
+    )
+    _create(tmp_path)
+    stopped = status == psutil.STATUS_DISK_SLEEP
+    assert runner.run(_AGENT) == (0 if stopped else 1)
+    engine.kill.assert_called()
+    with agents_db.connect() as connection:
+        reports = agents_db.pending_reports(connection, [_AGENT])
+        remaining = agents_db.runnable(connection, float("inf"))
+    agent = _state()
+    assert (agent["state"], len(reports), len(remaining)) == (("done", 1, 0) if stopped else ("active", 0, 1))
 
 
 def _refuse_the_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -13,6 +13,18 @@ def body(head: str) -> str:
     return f"## {PARTIAL_INTEGRATION_HEADING}\n\n- 統合commit: {head}\n"
 
 
+def is_record(text: str) -> bool:
+    return any(normalize_newlines(text).strip() == body(head).strip() for head in heads(text))
+
+
+def without_records(text: str) -> str:
+    lines = normalize_newlines(text).split("\n")
+    for section in reversed(section_ranges.sections(text)):
+        if section.heading == PARTIAL_INTEGRATION_HEADING:
+            del lines[section.start : section.stop]
+    return "\n".join(lines)
+
+
 def heads(text: str) -> set[str]:
     if PARTIAL_INTEGRATION_HEADING not in text:
         return set()

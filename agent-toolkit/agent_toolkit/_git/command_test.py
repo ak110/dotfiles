@@ -321,6 +321,27 @@ def test_run_keeps_lock_while_git_is_running(stale_lock_repo: pathlib.Path, monk
     assert lock.exists()
 
 
+def test_run_retries_when_the_lock_is_released_before_the_failure_is_examined(
+    stale_lock_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lock = stale_lock_repo / ".git" / "index.lock"
+    lock.write_bytes(b"")
+    launch = subject._launch  # pylint: disable=protected-access  # 失敗の直後に相手が放す順序を固定する。
+
+    def release_after_failure(command, **kwargs):
+        result = launch(command, **kwargs)
+        if "add" in command:
+            lock.unlink(missing_ok=True)
+        return result
+
+    monkeypatch.setattr(subject, "_launch", release_after_failure)
+
+    result = _add(stale_lock_repo)
+
+    assert result.returncode == 0, result.stderr
+    assert git_repository.git_output(stale_lock_repo, "ls-files") == "file.txt"
+
+
 @pytest.mark.parametrize("retry", [False, True])
 def test_run_wait_is_bounded_by_timeout_scope(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, retry: bool) -> None:
     clock = [100.0]

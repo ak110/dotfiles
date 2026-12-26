@@ -211,7 +211,7 @@ def _record_partial_results(record: dict[str, typing.Any], state: dict[str, typi
 
 _RESUME_AFTER_CONFLICT = "検証してから、解消した先端を--reviewed-headへ渡して`atk lane submit`をやり直す。"
 _PREPARE_AFTER_CONFLICT = (
-    "解消した先端を--reviewed-headへ渡し、`--run-verification`を足して`atk lane submit`をやり直す"
+    "解消した先端を--reviewed-headへ渡し、{option}を足して`atk lane submit`をやり直す"
     "（準備コマンドを実行してから検証する。その前に手で行った検証は、古い依存での結果のため使わない）。"
 )
 _REVIEW_AFTER_CONFLICT = (
@@ -226,7 +226,11 @@ def _changed_while_checking(head: str, current: str) -> ValueError:
     )
 
 
-def _merge_target(worktree: pathlib.Path, head: str, base: str, *, prepares: bool) -> str:
+def _verification_option(*, configured: bool) -> str:
+    return "`--run-verification`" if configured else "`--run-verification '<コマンド>'`"
+
+
+def _merge_target(worktree: pathlib.Path, head: str, base: str, *, prepares: bool, configured: bool) -> str:
     """ほかの担当がマージの前後に足したコミットは、確かめていないため取り込まない。 pyfltr: allow-comment(判断の理由)"""
     try:
         _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--no-edit", base)
@@ -234,12 +238,13 @@ def _merge_target(worktree: pathlib.Path, head: str, base: str, *, prepares: boo
         conflicts = _lane_records.git(worktree, "-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U")
         if not conflicts:
             raise
+        prepare = _PREPARE_AFTER_CONFLICT.format(option=_verification_option(configured=configured))
         raise ActionableError(
             f"統合先（{base}）のレーンへのマージが競合した: {'、'.join(conflicts.splitlines())}。"
             f"競合はレーンの作業ツリーに残した: {worktree}",
             next_action=(
                 "レーンの作業ツリーで競合を解消してコミットし、"
-                f"{_PREPARE_AFTER_CONFLICT if prepares else _RESUME_AFTER_CONFLICT}{_REVIEW_AFTER_CONFLICT}"
+                f"{prepare if prepares else _RESUME_AFTER_CONFLICT}{_REVIEW_AFTER_CONFLICT}"
             ),
         ) from error
     merged = _lane_records.git(worktree, "rev-parse", "HEAD")
@@ -292,6 +297,8 @@ def _check_input(
     unlabeled: str | None,
     *,
     no_merge: bool,
+    needs_command: bool,
+    unprepared: bool,
     bypass_warnings: list[str],
 ) -> dict[str, typing.Any]:
     """稼働中の担当の検査と、統合先の作業ツリーの静止の確認は取り込みの時点の状態に依るため、本実行に任せる。
@@ -306,6 +313,25 @@ def _check_input(
         publication = verify_publication_candidate(worktree, head, record["base_branch"])
         if contained:
             project = [argv for argv, _ in _lane_integration_steps.project_verification(worktree, target_head, head)]
+    if not contained:
+        action = "統合先が先に進んでいるため、先に統合先をマージして検証するか、--check-onlyを外してコマンドに取り込みを任せる"
+    elif needs_command:
+        action = "統合先を取り込んだ先端が検証待ちである。" + (
+            "準備コマンドを実行してから検証するため、検証はコマンドに任せる"
+            if unprepared
+            else f"検証して`--reviewed-head {head}`を足すか、コマンドに検証を任せる"
+        )
+    else:
+        action = (
+            "この合格はproject_verificationの検査の合格を含まない。"
+            "project_verificationの各argvをレーンの作業ツリーで実行し、成功してから--check-onlyを外す"
+        )
+    if needs_command:
+        action += (
+            f"。任せる時は、実行する検証のコマンドを{_verification_option(configured=False)}で渡す"
+            "（プロジェクトの設定（[tool.agent-toolkit.lane-integration]のverification）がないため、"
+            "コマンドを省いた`--run-verification`は断られる）"
+        )
     result: dict[str, typing.Any] = {
         "check_only": True,
         "target_contained": contained,
@@ -313,13 +339,7 @@ def _check_input(
         "project_verification": project,
         "project_verification_checks": lane_integration_checks.describe(worktree, target_head, head, project),
         "publication_commit_format": publication,
-        "next_action": (
-            "指定の検査に合格した。この合格はproject_verificationの検査の合格を含まない。"
-            "project_verificationの各argvをレーンの作業ツリーで実行し、成功してから--check-onlyを外す"
-            if contained
-            else "指定の検査に合格した。統合先が先に進んでいるため、先に統合先をマージして検証するか、"
-            "--check-onlyを外してコマンドに取り込みを任せる"
-        ),
+        "next_action": f"指定の検査に合格した。{action}",
     }
     if bypass_warnings:
         result.update(bypass_warnings=bypass_warnings, bypass_reason=request.reason)
@@ -545,13 +565,11 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
             print(f"{outcome.INFO_PREFIX}{lane_treatments.describe(row, facts[row['name']])}", file=sys.stderr)
     lane_treatments.require(decision.problems)
     lane_treatments.check_answers(rows, request.answers)
-    if (
-        request.run_verification == ""
-        and not no_merge
-        and not request.force
-        and not _lane_records.is_ancestor(worktree, target_head, head)
-        and not _lane_integration_steps.project_verification(target, target_head, head)
-    ):
+    merging = not no_merge and not _lane_records.is_ancestor(worktree, target_head, head)
+    awaits_verification = not no_merge and (merging or unverified or unprepared)
+    configured = awaits_verification and bool(_lane_integration_steps.project_verification(target, target_head, head))
+    needs_command = awaits_verification and not configured and not request.run_verification and not request.force
+    if needs_command and request.run_verification is not None:
         raise ValueError(Check.MISTAKE.explain(_MISSING_VERIFICATION))
     if request.check_only:
         return _check_input(
@@ -564,6 +582,8 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
             facts,
             decision.unlabeled,
             no_merge=no_merge,
+            needs_command=needs_command,
+            unprepared=unprepared,
             bypass_warnings=bypass_warnings,
         )
     if state is not None and state["phase"] != "finalized":
@@ -585,7 +605,6 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
     _lane_records.save(path, record)
     if not no_merge:
         # 直前に確かめた後に統合先が進んでいても、更新の直前にもう一度照合する。 pyfltr: allow-comment(判断の理由)
-        merging = not _lane_records.is_ancestor(worktree, target_head, head)
         prepares = "prepare" in record["commands"]
         new_head = head
         if merging:
@@ -595,10 +614,10 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
             if not request.force:
                 state["merge_verification_required"] = head
             _lane_records.save(path, record)
-            new_head = _merge_target(worktree, head, target_head, prepares=prepares)
+            new_head = _merge_target(worktree, head, target_head, prepares=prepares, configured=configured)
         state.update(phase="verified", new_head=new_head, verified_base=target_head, new_base=target_head)
         # 準備の前に担当が行った検証は、古い依存での結果である。 pyfltr: allow-comment(判断の理由)
-        if (merging or unverified or unprepared) and not request.force:
+        if awaits_verification and not request.force:
             state["merge_verification_required"] = new_head
         _lane_records.save(path, record)
         if merging and request.force and request.run_verification is None:

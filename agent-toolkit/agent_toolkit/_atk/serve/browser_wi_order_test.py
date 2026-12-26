@@ -28,6 +28,7 @@ from agent_toolkit._testing.serve_browser_wi_support import (
     _open_detail_more_if_needed,
     _restore_draft,
     _state_text,
+    append_agent_post,
 )
 
 pytestmark = [pytest.mark.browser]
@@ -88,7 +89,7 @@ def _add_agent_post(path: pathlib.Path, body: str, *, question: bool = False) ->
         if question
         else uwi_thread.agent_post(body, kind=uwi_thread.KIND_REPLY)
     )
-    path.write_text(uwi_thread.add_agent_post(path.read_text(encoding="utf-8"), post)[0], encoding="utf-8")
+    append_agent_post(path, post)
 
 
 def _write(harness: _BrowserHarness, filename: str, content: str, state: str = "inbox") -> pathlib.Path:

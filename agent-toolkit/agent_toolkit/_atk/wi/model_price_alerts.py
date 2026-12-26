@@ -143,6 +143,7 @@ def _append_to_waiting(private_notes: pathlib.Path, models: dict[str, int], pric
             content=(f"{content}\n{comment}" if comment else content).encode(),
             target_repo=DOTFILES_REPO,
             expected_content=snapshot,
+            draft=None,
         )
         return path.name
     return None

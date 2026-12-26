@@ -61,6 +61,10 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "reclaim_unreaped",
     ): "回収待ちの直接の子をゾンビ表示でも強制終了し、PID世代の消滅を待つ共通実装",
     (
+        "agent-toolkit/agent_toolkit/_common/process_tree.py",
+        "_killed_in_kernel",
+    ): "カーネル内の待ちで残る対象へ、強制終了を送れることを確かめる共通実装",
+    (
         "scripts/check_update_dotfiles_upgrade.py",
         "stop_selected_services",
     ): "独立起動した検証用管理サービスを検証ルートとプロセスの世代で特定してから有限時間で停止する",
