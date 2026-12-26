@@ -194,9 +194,9 @@ def _recording_candidates(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 _REJECTED_START_CASES = [
-    pytest.param({}, "prompt", id="nothing"),
-    pytest.param({"role": "explore"}, "prompt", id="light-role-without-prompt"),
-    pytest.param({"role": "shell"}, "prompt", id="shell-without-command"),
+    pytest.param({}, "依頼の本文", id="nothing"),
+    pytest.param({"role": "explore"}, "依頼の本文", id="light-role-without-prompt"),
+    pytest.param({"role": "shell"}, "依頼の本文", id="shell-without-command"),
     pytest.param({"role": "write", "prompt": "本文", "command": "ls"}, "command", id="command-without-shell"),
     pytest.param({"role": "exec"}, "必須入力が欠けています", id="role-without-inputs-or-prompt"),
 ]

@@ -248,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
                 result = [
                     {"id": identifier, **_row(row, wall_now)}
                     for identifier, row in records.items()
-                    if (target is None or _repo(row["report"].get("target_repo") or "", repos) == target)
+                    if (target is None or ((repo := row["report"].get("target_repo")) and _repo(repo, repos) == target))
                     and (not (args.undecided or args.open) or (row.get("decision") or {}).get("status", "waiting") == "waiting")
                 ]
                 if args.undecided:

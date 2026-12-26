@@ -392,7 +392,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                 Check.MISTAKE.explain(
                     "コマンド実行の前任の引き継ぎには追加の指示を渡せません。後任の起動の本文は前任のコマンドです。"
                 ),
-                next_action="`prompt`を省いて引き継ぐか、別のコマンドは`role=shell`の新規起動で実行する",
+                next_action="本文を省いて引き継ぐか、別のコマンドは`role=shell`の新規起動で実行する",
             )
         if cwd is None:
             require_working_directory(predecessor.cwd, session_id)

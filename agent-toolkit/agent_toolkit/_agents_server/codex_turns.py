@@ -201,7 +201,7 @@ class CodexTurnsMixin:
         auth_observed_at: datetime.datetime | None = None,
     ) -> str:
         if client is None:
-            client = await self._acquire_owned_client(session.session_id, session.launch_kind)
+            client = await self._acquire_owned_client(session.session_id, session.launch_kind, cwd=session.cwd)
         await session.attach_executor_async(_client_pid(client))
         provider = session.codex_model_provider or session.codex_state_provider
         allocation = await run_file_operation(config_resolution.allocation_kinds, "codex")

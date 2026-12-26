@@ -222,24 +222,30 @@ def _safe_stem(value: str) -> str:
 
 def _render_text(target: RecordTarget, records: list[dict[str, typing.Any]], *, bulk: bool, verbose: bool) -> str:
     items = [f"### {target.session_id}"] if bulk else []
-    items.extend(text_items(target.engine, records, target.path, verbose=verbose))
+    items.extend(text_items(target.engine, records, target.path, TextView(verbose=verbose)))
     return "".join(f"{item}\n\n" for item in items)
 
 
-def text_items(
-    engine: str,
-    records: typing.Iterable[dict[str, typing.Any]],
-    path: pathlib.Path,
-    *,
-    verbose: bool,
-    since: logs_since.Instant | None = None,
-) -> list[str]:
+@dataclasses.dataclass(frozen=True)
+class TextView:
+    verbose: bool = False
+    responses: bool = False
+    since: logs_since.Instant | None = None
+    until: logs_since.Instant | None = None
+
+
+def text_items(engine: str, records: typing.Iterable[dict[str, typing.Any]], path: pathlib.Path, view: TextView) -> list[str]:
     items: list[str] = []
     for event in session_record_format.record_events(engine, records, subagent=session_record_format.is_subagent_record(path)):
-        if since is not None and not logs_since.is_later(event.timestamp, since):
+        if view.since is not None and not logs_since.is_later(event.timestamp, view.since):
+            continue
+        if view.until is not None and not logs_since.is_within(event.timestamp, view.until):
             continue
         detail = event.text or event.name or ""
-        if not verbose:
+        if view.responses:
+            if event.kind != "assistant" or not detail.strip():
+                continue
+        elif not view.verbose:
             if event.kind in {"tool_call", "thinking"} or (
                 event.kind == "tool_result" and not (event.detail or {}).get("is_error")
             ):

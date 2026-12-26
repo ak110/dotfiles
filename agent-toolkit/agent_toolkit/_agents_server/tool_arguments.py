@@ -115,7 +115,7 @@ _START_VISIBLE = (
         "handoff_from",
         str | None,
         "終了した前任のsession_id。役割・作業場・起動時の依頼と進捗を引き継いだ後任を起動する。"
-        "ほかに渡せるのは`prompt`・`cwd`・`step`・`model_override`だけで、`cwd`と`step`は変える時だけ渡す。"
+        "ほかに渡せるのは本文・`cwd`・`step`・`model_override`だけで、`cwd`と`step`は変える時だけ渡す。"
         "実行中の前任は、終了を待つか`atk agents kill`してから指定する。応答の`session_id`は後任である。"
         + HANDOFF_MODEL_INPUTS,
         flags=("--handoff-from",),

@@ -14,6 +14,7 @@ from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     child_environment,
+    clone_trust,
     engine_availability,
     engine_types,
     gemini,
@@ -441,6 +442,7 @@ class CliTurnManager:
                     if session is None or session.cli_prompt_digest != digest:
                         prompt = f"{system}\n\n{prompt}"
                 environment = _child_env(root_session_id, session.prompt if session is not None else prompt)
+                environment.update(await run_file_operation(clone_trust.environment, cwd))
                 writer_session_id = None
                 if root_session_id is not None:
                     writer_session_id = await self._writer_session_id(root_session_id, conversation_id)

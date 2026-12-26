@@ -70,8 +70,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 手元では、直している操作の試験だけを、pytestのnode ID（5件まで）、`-k`、試験が5件以下のファイルのどれかで指定して動かす。
 6件以上になるファイル全体は、CIの`browser-e2e`で確かめる。
 CIは`実行レビュー`の後に`atk lane submit`が動かす。
-CIだけで起きる失敗を直していて、結果を見ないと次の直し方を決められない時だけ、レビューの前にコミットして`uv run --frozen python scripts/ci_candidate.py`を実行する。
-始める時機は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」に従う。
+レビューの前に始めてよい例外は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」に従う。
 並んだ担当がまとめて動かすとホストのCPUを使い切るため、レーンでファイルかディレクトリを指定し、選ばれる試験が6件以上になると、共通プラグインが断る。
 確かめたコミットのまま`atk lane submit`へ渡すと、CIは同じ結果を使う。
 ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。

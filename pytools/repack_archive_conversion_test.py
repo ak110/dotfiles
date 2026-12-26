@@ -1,8 +1,10 @@
+import io
 import logging
 import pathlib
 import shutil
 import zipfile
 
+import PIL.Image
 import pytest
 
 from pytools import repack_archive
@@ -69,6 +71,28 @@ class TestImageConversionBackupRetention:
         entries = _zip_entries(tmp_path / "sample.zip")
         assert "readme.txt" in entries
         assert "img.png" in entries
+
+    def test_kept_originals_stay_in_the_output_and_retain_backup(
+        self,
+        tmp_path: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        trashed: list[str] = []
+        monkeypatch.setattr(
+            "pytools.repack_archive.send2trash.send2trash",
+            lambda path: trashed.append(str(path)),
+        )
+        frames = io.BytesIO()
+        first, second = (PIL.Image.new("RGB", (16, 12), color=color) for color in ("red", "blue"))
+        first.save(frames, format="GIF", save_all=True, append_images=[second])
+        archive = tmp_path / "sample.zip"
+        _make_zip(archive, {"a.gif": frames.getvalue(), "data.h5": b"\x89HDF\r\n\x1a\n" + bytes(64)})
+
+        assert _run_main(monkeypatch, [str(archive)]) == 0
+
+        assert _zip_entries(archive) == {"a.gif", "a.jpg", "data.h5"}
+        assert (tmp_path / "bk" / "sample.zip").exists()
+        assert not trashed
 
     def test_clean_run_trashes_backup(
         self,

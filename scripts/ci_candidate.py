@@ -14,7 +14,7 @@ import typing
 import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import commit_ci, lane_records, wait_ci_records
+from agent_toolkit._atk import ci_query_failures, commit_ci, lane_records, wait_ci_records
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
@@ -24,7 +24,6 @@ _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
 _POLL_SECONDS = 60
-_VIEW_FAILURES = 3
 _QUEUE_CANDIDATE = re.compile(r"Merge commit '[0-9a-f]{40}' into HEAD")
 """マージキューはブランチを指さない作業ツリーで候補を作るため、件名がこの形になる。 pyfltr: allow-comment(外部制約)"""
 _YIELD_SECONDS = 1200.0
@@ -40,7 +39,7 @@ _DESCRIPTION = (
     "手元の検査（pyfltr_precommit.py --review-static）の成功記録がない候補は、プッシュの前に検査し、"
     "落ちたらプッシュせずに終了1を返す。"
     "実行レビューの結果を待つ間は始めない（指摘を直すと出し直しになるため）。収束した先端は`atk lane submit`が確かめる。"
-    "レビューの前に使うのは、CIだけで起きる失敗の直し方を決めるのに結果が要る時と、--required-onlyの時に限る。"
+    "レビューの前に使うのは、CIだけで起きる失敗を直していて結果を見ないと次の直し方を決められない時（レビューと並べて始めない）と、--required-onlyの時に限る。"
     "--required-onlyは、手元で確かめられない変更がある時だけ候補のCIを待つ。"
     "マージキューかリリースの候補のCIに始まっていないジョブがある間は、新しいCIを始めずに最長20分待つ（マージキューの候補は待たない）。"
     "時間内に終わらない時は終了2、CIの結果を照会できない時は終了3を返し、どちらも一時ブランチを残す。"
@@ -56,6 +55,10 @@ def _run(*argv: str) -> str:
     return process_tree.run_with_timeout(
         argv, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_COMMAND_TIMEOUT
     ).stdout.strip()
+
+
+def _error_detail(error: Exception) -> str:
+    return error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) and error.stderr else str(error)
 
 
 def _repository() -> str:
@@ -138,7 +141,7 @@ def _yield_to_priority(repository: str) -> None:
         try:
             reason = _waiting_priority(repository)
         except (subprocess.SubprocessError, ValueError, KeyError) as error:
-            print(f"ci-candidate: 先に終わらせるCIを照会できないため、待たずに始める: {_detail(error)}", flush=True)
+            print(f"ci-candidate: 先に終わらせるCIを照会できないため、待たずに始める: {_error_detail(error)}", flush=True)
             return
         if reason is None:
             return
@@ -160,22 +163,22 @@ def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
 
 
 def _settled(repository: str, number: int, attempt: int, deadline: float) -> dict[str, typing.Any] | None:
-    failures = 0
+    failures = ci_query_failures.QueryFailures()
     while True:
         try:
             fields = "attempt,status,conclusion,url,jobs"
             run = json.loads(_run("gh", "run", "view", str(number), "--repo", repository, "--json", fields))
-            failures = 0
-        except subprocess.SubprocessError, ValueError:
-            failures += 1
-            if failures >= _VIEW_FAILURES:
+            failures.clear()
+        except (subprocess.SubprocessError, ValueError) as error:
+            failures.add(_error_detail(error))
+            if failures.gives_up(deadline - time.monotonic()):
                 raise
         else:
             if run["attempt"] >= attempt and run["status"] == "completed":
                 return run
         if (rest := deadline - time.monotonic()) <= 0:
             return None
-        time.sleep(min(_POLL_SECONDS, rest))
+        time.sleep(min(failures.pause(_POLL_SECONDS, rest), rest))
 
 
 def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float) -> int | None:
@@ -314,7 +317,7 @@ def _check_locally(candidate: str) -> int:
     print(
         f"ci-candidate: 候補 {candidate} は手元の検査の成功記録がない。{base} からの変更をプッシュの前に検査する。", flush=True
     )
-    if pyfltr_precommit.main(["--review-static", base]) == 0:
+    if pyfltr_precommit.main(["--review-static", base, "--whole"]) == 0:
         return 0
     print(
         f"ci-candidate: 候補 {candidate} は手元の検査を通らなかったため、プッシュしなかった。"
@@ -342,10 +345,6 @@ def _delete(branch: str, candidate: str) -> None:
             return
     if remote:
         print(f"ci-candidate: 一時ブランチ {branch} は別のコミット {remote} を指すため削除しなかった。")
-
-
-def _detail(error: Exception) -> object:
-    return error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) and error.stderr else error
 
 
 def verify(
@@ -465,7 +464,7 @@ def verify(
                 f"ci-candidate: 一時ブランチ {branch} を消せずに残した。上の合否は変わらない。"
                 "新しいコミットの候補は、このブランチを置き換える。"
                 f"同じコミットのCIをやり直す時は、先に`{shlex.join(_delete_command(branch, candidate))}`で消す。"
-                f"理由: {_detail(error)}"
+                f"理由: {_error_detail(error)}"
             )
     return code
 
@@ -487,8 +486,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return verify(args.base, prefix=args.branch_prefix, timeout=args.timeout, required_only=args.required_only)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        print(f"ci-candidate: 候補のCIを確かめられない: {_detail(error)}", file=sys.stderr)
-        print("次の操作: originへのプッシュ権限とghの認証を確かめて、同じ引数で再実行する。", file=sys.stderr)
+        detail = _error_detail(error)
+        print(f"ci-candidate: 候補のCIを確かめられない: {detail}", file=sys.stderr)
+        action = (
+            ci_query_failures.RATE_LIMIT_NEXT_ACTION
+            if ci_query_failures.is_rate_limited(detail)
+            else "originへのプッシュ権限とghの認証を確かめて、同じ引数で再実行する。"
+        )
+        print(f"次の操作: {action}", file=sys.stderr)
         return 3
 
 
