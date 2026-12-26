@@ -100,7 +100,9 @@ def export_logs(
 
     for index, target in enumerate(targets):
         try:
-            records, broken = session_record_format.parse_records(target.path.read_bytes())
+            records, broken = session_record_format.parse_records(
+                session_record_format.split_unfinished_line(target.path.read_bytes())[0]
+            )
         except OSError as error:
             outcome.report_failure(
                 f"セッションの記録を読めません: {target.session_id}: {error}", next_action=UNREADABLE_RECORD_NEXT_ACTION
@@ -146,8 +148,7 @@ def _bulk_targets(project_dir: pathlib.Path | None) -> list[RecordTarget]:
         if project is None:
             project_roots = sorted(path for path in claude_projects.iterdir() if path.is_dir())
         else:
-            encoded = project.replace("/", "-").replace(".", "-")
-            project_roots = [claude_projects / encoded]
+            project_roots = [claude_projects / re.sub(r"[^0-9A-Za-z]", "-", project)]
         for root in project_roots:
             if not root.is_dir():
                 continue

@@ -2,11 +2,15 @@
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
-  process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_commands.py`・`supervisor_inbox.py`・
-  `supervisor_audit.py`・`audit_requests.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・`supervisor_budget.py`・
-  `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
-  定時便の状態遷移（`scheduled_release.py`・`publication_workers.py`）、監査役と終了待ちの扱い（`loop_state/drain.py`・`supervisor_drain.py`）と、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに取り込んだ後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
+  process-loopのスーパーバイザーの起動、照会、待ち、交代、停止、定時便の状態遷移、監査役と終了待ち、定期の仕事の順序・期日・コマンドの実行・結果の受け渡し・再通知を変える時と、
+  対象ファイルの変更を検査せずに取り込んだ後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
+  次のどのファイルを変える時も対象（`agent-toolkit/agent_toolkit/`からの相対パス）: `_atk/loop/audit_requests.py`、`_atk/loop_state/drain.py`、`_atk/loop/glatasks_request.py`、
+  `_atk/loop/neglect.py`、`_atk/loop/periodic.py`、`_atk/loop/publication_workers.py`、`_atk/loop/scheduled_release.py`、
+  `_atk/loop/supervisor.py`、`_atk/loop/supervisor_audit.py`、
+  `_atk/loop/supervisor_budget.py`、`_atk/loop/supervisor_commands.py`、`_atk/loop/supervisor_drain.py`、`_atk/loop/supervisor_handoff.py`、
+  `_atk/loop/supervisor_inbox.py`、`_atk/loop/supervisor_limits.py`、`_atk/loop/supervisor_lines.py`、`_atk/loop/supervisor_payg.py`、
+  `_atk/loop/supervisor_records.py`、`_atk/loop/supervisor_streaks.py`、`_atk/loop/supervisor_wakes.py`、`_common/stop_reasons.py`。
 ---
 
 # スーパーバイザーの点検の総当たり試験

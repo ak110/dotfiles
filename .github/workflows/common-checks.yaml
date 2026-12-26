@@ -218,8 +218,6 @@ jobs:
           name: ${{ steps.pytest.outputs.artifact }}
           path: ${{ steps.pytest.outputs.junit }}
           if-no-files-found: error
-      - name: Prune uv cache for CI
-        run: uv cache prune --ci
   pytest-toolkit:
     name: pytest-toolkit (3.15, ${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -239,7 +237,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/prepare-python-check
         with:
-          native: 'true'
+          native: 'false'
       - name: Python 3.15 pytest toolkit
         id: pytest
         env:
@@ -271,8 +269,6 @@ jobs:
           name: ${{ steps.pytest.outputs.artifact }}
           path: ${{ steps.pytest.outputs.junit }}
           if-no-files-found: error
-      - name: Prune uv cache for CI
-        run: uv cache prune --ci
     strategy:
       fail-fast: false
       matrix:

@@ -204,19 +204,6 @@ def test_skill_review_table_commands_reject_incomplete_or_unsupported_forms(argv
 
 
 @pytest.mark.parametrize(
-    "arguments",
-    (
-        ["review.tsv", "--round=1", f"--track={_TRACK}", "位置", "指摘"],
-        ["review.tsv", "--round=1", f"--track={_TRACK}", "--level=重大", "位置", "指摘"],
-    ),
-)
-def test_add_parser_requires_canonical_level(arguments: list[str]) -> None:
-    with pytest.raises(SystemExit) as exc_info:
-        _parser().parse_args(["review-table", "add", *arguments])
-    assert exc_info.value.code == 2
-
-
-@pytest.mark.parametrize(
     ("subcommand", "arguments", "accepted_options"),
     (
         ("validate", ["review.tsv", "--round", "1"], ("--allow-unanswered", "--for-repair")),

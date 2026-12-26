@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import subprocess
 from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import agent_operations, launch_requests_materials
+from agent_toolkit._agents_server import agent_operations, launch_requests_materials, plugin_root
 from agent_toolkit._agents_server.launch_requests_continuation import continuation_prompt
-from agent_toolkit._common import task_documents
+from agent_toolkit._common import delivery_class, task_documents
 from agent_toolkit._common.next_action import ActionableError, LaunchInputError
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import _actionable_message, _observed_input_params
@@ -38,6 +39,60 @@ def test_prepare_exec_review_preserves_existing_full_head(tmp_path: pathlib.Path
     inputs = {"対象HEAD": head, "round": "1"}
 
     assert launch_requests_materials.prepare_exec_review_head(document, inputs, str(repo)) == inputs
+
+
+@pytest.mark.parametrize("failure", ["missing-cwd", "timeout", "empty"])
+def test_unresolvable_review_head_is_an_undelivered_failure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    def timed_out(*_args: object, **_kwargs: object) -> None:
+        if failure == "empty":
+            pytest.fail("空の対象HEADでGitを起動した")
+        raise subprocess.TimeoutExpired("git", 20)
+
+    cwd = tmp_path / "missing" if failure == "missing-cwd" else tmp_path
+    if failure != "missing-cwd":
+        monkeypatch.setattr(launch_requests_materials.git_command, "run", timed_out)
+    value = " " if failure == "empty" else "HEAD"
+    with pytest.raises(ActionableError, match="再レビューは未配送。") as failed:
+        launch_requests_materials.full_review_head(value, str(cwd), undelivered="再レビューは未配送。")
+    assert isinstance(failed.value, LaunchInputError) is (failure == "empty")
+    assert "git rev-parse" in failed.value.next_action
+
+
+def test_rereview_with_missing_cwd_is_rejected_before_delivery(tmp_path: pathlib.Path) -> None:
+    with pytest.raises(ActionableError, match="未配送") as failed:
+        continuation_prompt(
+            _review_launch("WI", tmp_path),
+            instruction="再レビューせよ",
+            extra_params={"round": "2", "対象HEAD": "HEAD"},
+            cwd=str(tmp_path / "missing"),
+        )
+    assert delivery_class.classify(failed.value) == delivery_class.REJECTED
+
+
+def _review_launch(basis: str, tmp_path: pathlib.Path) -> str:
+    role = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, "exec-review.subagent.md")
+    assert role is not None
+    material = "WI記録: 記録なし" if basis == "WI" else f"計画: {tmp_path / 'plan.md'}"
+    return f"{task_documents.task_prompt_header(role)}\n入力:\nレビュー基準: {basis}\n{material}\n"
+
+
+@pytest.mark.parametrize("basis", ["WI", "計画"])
+@pytest.mark.parametrize("form", ["instruction", "prompt"])
+def test_rereview_round_is_checked_without_a_review_table(tmp_path: pathlib.Path, basis: str, form: str) -> None:
+    launch = _review_launch(basis, tmp_path)
+
+    def send(value: str) -> str:
+        if form == "prompt":
+            return continuation_prompt(launch, prompt=f"再レビューせよ\nround: {value}")
+        return continuation_prompt(launch, instruction="再レビューせよ", extra_params={"round": value})
+
+    for value in ("not-an-int", "0", "-1", "1.5"):
+        with pytest.raises(LaunchInputError, match="roundは1以上の整数") as failed:
+            send(value)
+        assert delivery_class.classify(failed.value) == delivery_class.REJECTED
+    assert send("2") == "再レビューせよ\nround: 2"
 
 
 def _reader_repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str, str]:

@@ -58,14 +58,16 @@ def _requests_short_checks(mode: str, arguments: list[str]) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="既存のpyfltr CLIへ、呼出しごとのフィクスチャ用一時領域を渡す。")
+    parser = argparse.ArgumentParser(
+        prog="atk run-script verification", description="既存のpyfltr CLIへ、呼出しごとのフィクスチャ用一時領域を渡す。"
+    )
     parser.add_argument("--launcher", choices=("uv-run", "uvx"), default="uv-run", help="pyfltrの起動方法（既定: uv-run）")
     parser.add_argument("mode", choices=("run", "fast", "ci"), help="pyfltrの検証モード")
     parser.add_argument("arguments", nargs=argparse.REMAINDER, help="検証モードの後ろからpyfltrに渡す引数")
     options = parser.parse_args()
     executable = shutil.which("uv")
     if executable is None:
-        next_action.report_failure("uvが見つからない", next_action="uvを導入し、同じ検証を実行してください。")
+        next_action.report_unprefixed_failure("uvが見つからない", next_action="uvを導入し、同じ検証を実行してください。")
         return 127
     launcher = ["run", "--frozen"] if options.launcher == "uv-run" else ["tool", "run", "--from", "pyfltr2"]
     command = [executable, *launcher, "pyfltr", options.mode]

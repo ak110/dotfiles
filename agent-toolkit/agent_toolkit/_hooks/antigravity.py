@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import datetime
 import importlib
 import io
 import json
@@ -22,7 +23,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._hooks import notice
-lazy from agent_toolkit._atk.managed_temp import finished_sessions
+lazy from agent_toolkit._atk.managed_temp import auto_sweep
 
 EVENTS = frozenset({"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"})
 PENDING_CONTEXTS = "antigravity_pending_contexts"
@@ -332,9 +333,6 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
         },
     )
     if event == "SessionStart":
-        session_state.sweep_stale_states(
-            keep_session_id=session_id, protected_sessions=finished_sessions.protected_state_sessions
-        )
         response = _invoke("rules_context", normalized)
         identity = message_format.auto_message(
             "このセッションの原文が必要な場合は`atk run-script session-review-evidence -- --transcript "
@@ -343,6 +341,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
             kind="notice",
         )
         _enqueue(session_id, [*response.contexts(), identity])
+        auto_sweep.schedule(datetime.datetime.now())
         session_activity.record_activity(normalized)
         return {}
     if event in {"PreInvocation", "PostInvocation"}:

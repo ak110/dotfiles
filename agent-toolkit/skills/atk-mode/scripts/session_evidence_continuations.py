@@ -430,6 +430,7 @@ def _period(value: str, *, end: bool) -> datetime.datetime:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
+        prog="atk run-script continuation-count",
         description=(
             "agents_serverの登録簿から解決できた委譲先の記録で、継続の入力を送った委譲と継続なしの未完了を、"
             "帰属するターンのengine・model・effort・model_type・役割別に数える。本文と識別子は出力しない。"

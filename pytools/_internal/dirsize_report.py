@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shlex
 import stat
 import subprocess
@@ -80,7 +81,7 @@ def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[path
     template = pathlib.Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     output.mkdir(parents=True, exist_ok=True)
     _save(output / "report.html", template.replace("__REPORT_DATA__", payload).encode("utf-8"))
-    existing = history.read_text(encoding="utf-8-sig") if history.exists() else ""
+    existing = history.read_text(encoding="utf-8-sig", newline="") if history.exists() else ""
     stream = io.StringIO(newline="")
     stream.write(existing)
     writer = csv.writer(stream)
@@ -104,7 +105,10 @@ def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[path
 
 
 def _history_path(path: str) -> str:
-    return path.encode("utf-8", "backslashreplace").decode("utf-8")
+    # SAFETY: 旧履歴で区別できない両方の名前を、絶対パスと重ならない引用符始まりのJSON文字列にする。
+    if re.search(r"[\ud800-\udfff]|\\ud[89a-f][0-9a-f]{2}", path):
+        return json.dumps(path, ensure_ascii=True)
+    return path
 
 
 def _is_link(metadata: os.stat_result) -> bool:
