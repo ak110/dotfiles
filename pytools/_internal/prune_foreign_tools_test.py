@@ -302,13 +302,19 @@ def test_run_keeps_unreadable_pnpm_home_with_retry_guidance(
     assert "`update-dotfiles`を再実行" in caplog.text
 
 
-@pytest.mark.parametrize("denied", [False, True])
-def test_windows_pnpm_cleanup_before_clearing_environment(host, monkeypatch, caplog, denied):
+@pytest.mark.parametrize("scenario", ["matching", "registry_only", "other", "denied"])
+def test_windows_pnpm_cleanup_before_clearing_environment(host, monkeypatch, caplog, scenario):
     monkeypatch.setattr(prune_foreign_tools.sys, "platform", "win32")
     _executable(host.pnpm_home / "pnpm.exe")
     monkeypatch.setattr(prune_foreign_tools, "_managed_names", lambda mise: {"pnpm"})
-    host.registry["Path"] = r"%PNPM_HOME%\;C:\keep"
-    if denied:
+    path = r"%PNPM_HOME%\;%pnpm_home%;C:\keep"
+    host.registry["Path"] = path
+    if scenario == "registry_only":
+        monkeypatch.delenv("PNPM_HOME")
+        monkeypatch.setenv("LOCALAPPDATA", str(host.pnpm_home.parent))
+    if scenario == "other":
+        host.registry["PNPM_HOME"] = r"C:\other"
+    if scenario == "denied":
 
         def deny(name):
             raise PermissionError("registry denied")
@@ -316,7 +322,9 @@ def test_windows_pnpm_cleanup_before_clearing_environment(host, monkeypatch, cap
         monkeypatch.setattr(winutils, "read_user_env_var", deny)
     assert prune_foreign_tools.run().changed
     assert "PNPM_HOME" not in os.environ
-    if denied:
+    if scenario == "denied":
         assert "registry denied" in caplog.text
+    elif scenario == "other":
+        assert host.registry == {"PNPM_HOME": r"C:\other", "Path": path}
     else:
         assert host.registry == {"Path": r"C:\keep"}
