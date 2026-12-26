@@ -70,7 +70,6 @@ def _observed_input_lines(task_name: str, root: pathlib.Path, *, rereview: bool 
         )
         return [
             "担当種別: レーン担当",
-            '書込担当一覧: ["root-session"]',
             "レーン識別子: lane-01",
             f"所有登録: {root / 'lane-01.json'}",
             f"統合先worktree: {root}",

@@ -216,7 +216,7 @@ def recorded_exclusions(
         if candidate in recorded
         and not (ignore_rejected and recorded[candidate] == engine_availability.ENGINE_MODEL_REJECTED_REASON)
         and candidate_exclusions.excludes_recorded(candidate[0], recorded[candidate])
-        and not _config_resolution.agy_credits_replace_exhausted(candidate[0], candidate[1], recorded[candidate])
+        and not _config_resolution.agy_credits_replace_exhausted(*candidate, recorded[candidate])
     }
 
 

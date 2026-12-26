@@ -27,7 +27,9 @@ from agent_toolkit._atk import (
 from agent_toolkit._common import (
     antigravity_cli,
     connection_limit,
+    effort,
     model_catalog,
+    payg_budget,
     stop_reasons,
     storage_locations,
     usage_observation,
@@ -249,6 +251,87 @@ async def test_exhausted_gemini_candidate_starts_with_credits(
     assert [launch["api"] for launch in launches] == [True]
 
 
+@pytest.mark.parametrize("payg", [False, True])
+@pytest.mark.parametrize("subscription", ["usable", "rejected", "not-listed", "exhausted"])
+@pytest.mark.parametrize("credits", ["usable", "rejected", "not-listed", "unregistered"])
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_configured_gemini_starts_on_the_first_connection_that_can_use_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, credits: str, subscription: str, payg: bool
+) -> None:
+    agy = _Agy(tmp_path, monkeypatch)
+    opened = gemini._open
+
+    def open_connection(resources: contextlib.AsyncExitStack, kind: str, *args: Any) -> gemini.Connection:
+        return gemini.Connection("payg", "dummy-payg") if kind == "payg" else opened(resources, kind, *args)
+
+    monkeypatch.setattr(gemini, "_open", open_connection)
+    monkeypatch.setattr(config_resolution, "agy_payg_ready", lambda _model: payg)
+    monkeypatch.setattr(payg_budget, "gemini_models", lambda: ({_GEMINI[1]: None}, None))
+    monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_args: "claude:opus/medium")
+    config_settings.save_config(
+        {
+            **config_settings.load_config(),
+            "execute_models": "agy:gemini-4-neon/medium",
+            "gemini_payg_api_key": "dummy-payg" if payg else "",
+        }
+    )
+    if credits != "unregistered":
+        _register_key()
+    unlisted = set()
+    for kind, trouble in (("credits", credits), ("subscription", subscription)):
+        scope = config_stage_models.connection_scope("agy", kind)
+        if trouble == "not-listed":
+            unlisted.update({scope, "agy"} if kind == "subscription" else {scope})
+        elif trouble == "rejected":
+            now = datetime.datetime.now(datetime.UTC)
+            stop_reasons.record("execute", "delegate", _GEMINI, "modelRejected", now=now, scope=scope)
+    monkeypatch.setattr(
+        model_catalog, "cached", lambda scope: {"other": None} if scope in unlisted else {_GEMINI[1]: ["medium"]}
+    )
+    if subscription == "exhausted":
+        _exhaust(agy, "record")
+    states = {"credits": credits, "subscription": subscription, "payg": "usable" if payg else "off"}
+    expected = next((kind for kind, trouble in states.items() if trouble == "usable"), None)
+    async with _manager() as manager:
+        response = await manager.start("execute", "作業", str(tmp_path))
+        if expected is None:
+            assert response["engine"] == "claude"
+            return
+        assert response["engine"] == "agy"
+        session = await _finished(manager, response)
+    assert (session.gemini_connection or "subscription", session.status) == (expected, "completed"), session.error
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_model_missing_from_a_freshly_fetched_credits_list_starts_on_the_subscription(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cached = model_catalog.cached
+    _Agy(tmp_path, monkeypatch)
+    monkeypatch.setattr(model_catalog, "cached", cached)
+    monkeypatch.setattr(config_resolution, "agy_payg_ready", lambda _model: False)
+    monkeypatch.setattr(effort, "fetch_agy_models", lambda key=None: {"other" if key else _GEMINI[1]: ["medium"]})
+    _register_key()
+    _use_candidates(monkeypatch, "user", "agy:gemini-4-neon/medium")
+    async with _manager() as manager:
+        session = await _finished(manager, await manager.start("execute", "作業", str(tmp_path)))
+    assert (session.engine, session.gemini_connection, session.status) == ("agy", None, "completed")
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_configured_third_party_model_on_agy_does_not_borrow_gemini_credits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _Agy(tmp_path, monkeypatch)
+    _register_key()
+    candidate = "agy:claude-sonnet-5-5/medium"
+    assert config_resolution.usable_user_candidates("execute", candidate, None) == candidate
+    _record_exhausted(_CLAUDE, time.time() + 86400)
+    assert not config_resolution.usable_user_candidates("execute", candidate, None)
+
+
 @_EXHAUSTIONS
 @pytest.mark.parametrize("credits", ["unregistered", "rejected"])
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -395,7 +478,7 @@ def test_credits_rejected_between_the_check_and_the_launch_leave_the_subscriptio
     _reject_credits()
     monkeypatch.setattr(config_resolution, "agy_payg_ready", lambda _model: False)
     monkeypatch.setattr(gemini.antigravity_usage, "antigravity_exhausted_until", lambda *_args, **_kwargs: time.time() + 99)
-    assert gemini.acquire(contextlib.AsyncExitStack(), _GEMINI[1], None, None, 1) is None
+    assert gemini.acquire(contextlib.AsyncExitStack(), _GEMINI[1], None, None, None, 1) is None
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

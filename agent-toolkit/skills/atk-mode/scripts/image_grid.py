@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import io
 import itertools
 import math
 import pathlib
 
 from agent_toolkit._atk import outcome
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import for_error
 from PIL import Image, ImageDraw, ImageFont
 
@@ -19,7 +21,14 @@ def main() -> int:
         description="画像を入力順に左から原寸で並べます。見出しの番号は入力順です。",
         epilog="例: atk run-script image-grid -- -o grid.png -c 2 before.png after.png --crop long.png 400 900",
     )
-    parser.add_argument("-o", "--output", required=True, type=pathlib.Path, metavar="PATH", help="新規のPNG保存先")
+    parser.add_argument(
+        "-o",
+        "--output",
+        required=True,
+        type=pathlib.Path,
+        metavar="PATH",
+        help="PNGの保存先（前の画像は置き換えます。並べる画像とは別のパス）",
+    )
     parser.add_argument("-c", "--columns", type=int, default=2, help="列数（既定は2）")
     parser.add_argument("images", nargs="*", type=pathlib.Path, metavar="PATH", help="全体を並べる画像")
     parser.add_argument(
@@ -33,15 +42,20 @@ def main() -> int:
     if args.columns < 1 or not (args.images or args.crop):
         parser.error("1以上の列数と画像を指定してください。")
     try:
+        for source in [*args.images, *(pathlib.Path(name) for name, _, _ in args.crop or [])]:
+            if args.output.exists() and args.output.samefile(source):
+                raise ValueError(f"保存先が、並べる画像と同じファイルです: {args.output}")
         tiles = [_tile(path, i) for i, path in enumerate(args.images, 1)]
         for name, top, bottom in args.crop or []:
             tiles.append(_tile(pathlib.Path(name), len(tiles) + 1, (int(top), int(bottom))))
         grid = _grid(tiles, min(args.columns, len(tiles)))
-        with args.output.open("xb") as stream:
-            grid.save(stream, "PNG")
+        encoded = io.BytesIO()
+        grid.save(encoded, "PNG")
+        atomic_write(args.output, encoded.getvalue(), mode=0o644)
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         outcome.report_failure(
-            str(exc), next_action=for_error(exc, hint="画像と切り出す範囲を確認し、-o に新しい保存先を指定してください。")
+            str(exc),
+            next_action=for_error(exc, hint="画像と切り出す範囲を確認し、-o に並べる画像とは別の保存先を指定してください。"),
         )
         return 1
     outcome.report_success(str(args.output))

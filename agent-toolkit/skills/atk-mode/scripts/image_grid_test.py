@@ -40,11 +40,30 @@ def test_grid_preserves_scale_order_and_only_the_selected_rows(tmp_path: pathlib
         assert x1 == x3 and x3 + 1280 < x2 == x4
 
 
-@pytest.mark.parametrize("output,bottom", [("source.png", "20"), ("new.png", "21")])
+@pytest.mark.windows
+def test_same_destination_is_replaced_by_the_latest_images(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    for color in ((255, 0, 0), (0, 0, 255)):
+        Image.new("RGB", (320, 60), color).save("shot.png")
+        assert _run("-o", "grid.png", "shot.png") == 0
+        with Image.open("grid.png") as grid:
+            assert grid.get_flattened_data().count(color) == 320 * 60
+    previous = (tmp_path / "grid.png").read_bytes()
+    assert _run("-o", "grid.png", "--crop", "shot.png", "0", "61") == 1
+    assert (tmp_path / "grid.png").read_bytes() == previous
+    assert {path.name for path in tmp_path.iterdir()} == {"grid.png", "shot.png"}
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize(
+    "output,bottom", [("source.png", "20"), ("sub/../source.png", "20"), ("{absolute}", "20"), ("new.png", "21")]
+)
 def test_invalid_destination_or_crop_preserves_files(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, output: str, bottom: str
 ) -> None:
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "sub").mkdir()
+    output = output.format(absolute=tmp_path / "source.png")
     source = tmp_path / "source.png"
     Image.new("RGB", (320, 20)).save(source)
     original = source.read_bytes()

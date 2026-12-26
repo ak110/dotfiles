@@ -71,7 +71,6 @@ async def test_adding_wi_after_finalization_refreshes_same_lane_and_finalizes_ag
     launch_input = {
         "担当種別": "レーン担当",
         "所有登録": record["record_path"],
-        "書込担当一覧": "[]",
         "レーン識別子": record["lane"],
         "統合先worktree": str(repo),
         "統合先branch": record["base_branch"],

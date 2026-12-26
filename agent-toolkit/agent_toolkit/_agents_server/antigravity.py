@@ -33,6 +33,14 @@ from agent_toolkit._common.next_action import ActionableError
 
 _AUTO_APPROVE = "--dangerously-skip-permissions"
 
+SCRIPT_INPUT_NOTICE = auto_message(
+    "複数行のスクリプトは、`python -c`や`node -e`の引用符の中に書かず、"
+    "クォート付きヒアドキュメント（例: `uv run --no-project python - <<'EOF'`）で標準入力から渡す"
+    "（PowerShellでは、ファイルへ書いて実行する）。",
+    source="agent-toolkit",
+    kind="script-input",
+)
+
 
 def _delegation_binary(environment: dict[str, str]) -> str:
     try:
@@ -46,6 +54,7 @@ def _system_prompt(launch_kind: LaunchKind) -> str:
     parts = [
         launch_prompt(launch_kind),
         PUBLIC_WAIT_NOTICE,
+        SCRIPT_INPUT_NOTICE,
         cli_runtime_instructions(root),
         f"agent-toolkit plugin root: {root}",
     ]
