@@ -5,6 +5,7 @@ import contextlib
 import functools
 import logging
 import sqlite3
+from collections.abc import Callable
 from typing import Any, cast
 
 from agent_toolkit._agents_server import (
@@ -568,6 +569,37 @@ class ManagerResume(responses.ManagerResponses):
             self._publish_pending_result(session)
         await self._notify_waiters()
 
+    async def _send_auto_resume(
+        self,
+        session: SessionState,
+        prompt: str,
+        pending_result: dict[str, Any],
+        clear_wait: Callable[[SessionState], None],
+    ) -> bool:
+        finalize_pending_result(session, touch=False, keep_resume_chain=True)
+        turn_seq = session.turn_seq
+        try:
+            delivery = await self._send_with_resources(session, prompt)
+            if delivery.get("delivery") == "reply_failed":
+                failure = delivery.get("error")
+                reason = failure.get("beforeSendReason") if isinstance(failure, dict) else None
+                raise RuntimeError("再開の入力を配送できなかった" + (f": {reason}" if reason else ""))
+        except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
+            # ターンが進んでいれば、バックエンドが公開した失敗か、先に届いた追送のターンなので、上書きしない。
+            # pyfltr: allow-comment(判断の理由)
+            if session.turn_seq != turn_seq:
+                _LOG.warning("auto_resume_superseded session_id=%s error=%s", session.session_id, exc)
+                return False
+            clear_wait(session)
+            session.status = pending_result["status"]
+            session.agent_message = pending_result["agent_message"]
+            error = pending_result["error"]
+            session.error = {**error, "autoResumeError": f"{type(exc).__name__}: {exc}"} if isinstance(error, dict) else error
+            session.record_turn_completed()
+            session.touch()
+            return False
+        return True
+
     async def _resume_after_overload(self, session: SessionState) -> None:
         pending_result = session.pending_result
         assert pending_result is not None
@@ -579,18 +611,8 @@ class ManagerResume(responses.ManagerResponses):
             "中断前の作業を続け、所定の返却形式を返せ。",
             await self._unread_followups(session),
         )
-        finalize_pending_result(session, touch=False, keep_resume_chain=True)
-        try:
-            await self._send_with_resources(session, prompt)
-        except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
-            clear_overload_resume(session)
-            session.status = pending_result["status"]
-            session.agent_message = pending_result["agent_message"]
-            session.error = {**error, "autoResumeError": f"{type(exc).__name__}: {exc}"} if isinstance(error, dict) else error
-            session.record_turn_completed()
-            session.touch()
-            return
-        session.api_error = None
+        if await self._send_auto_resume(session, prompt, pending_result, clear_overload_resume):
+            session.api_error = None
 
     async def _resume_after_usage_limit(self, session: SessionState) -> None:
         """再び拒否された場合はバックエンドが同じ待機へ戻すため、回数と総時間では打ち切らない。
@@ -620,17 +642,7 @@ class ManagerResume(responses.ManagerResponses):
                 await self._resume_claude_wait(session, text)
             return
         prompt = _continuation(text, await self._unread_followups(session))
-        finalize_pending_result(session, touch=False, keep_resume_chain=True)
-        try:
-            await self._send_with_resources(session, prompt)
-        except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
-            clear_usage_limit_wait(session)
-            session.status = pending_result["status"]
-            session.agent_message = pending_result["agent_message"]
-            session.error = {**error, "autoResumeError": f"{type(exc).__name__}: {exc}"} if isinstance(error, dict) else error
-            session.record_turn_completed()
-            session.touch()
-            return
+        await self._send_auto_resume(session, prompt, pending_result, clear_usage_limit_wait)
 
     async def _run_resume(
         self,

@@ -711,7 +711,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             snap = _snapshot(record, admin, allow_dirty=True)
             if snap.submodule_dirty:
                 raise _Retained(Check.DATA.explain("サブモジュールに変更がある"))
-        elif record.hold and record.phase != "creating":
+        elif record.hold:
             if not integrated:
                 raise _Retained(Check.MISTAKE.explain("試行の消費完了が明示されていない"))
             try:

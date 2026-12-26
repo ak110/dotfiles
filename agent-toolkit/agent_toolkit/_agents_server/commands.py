@@ -55,6 +55,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         ),
         epilog=f"{wait_exit.help_section()}\n\n{wait_help['epilog']}",
     )
+    wait.add_argument("session_id", nargs="?", help="待機対象に含まれるかを確認する担当のID。ほかの担当も待つ。")
     wait.add_argument(
         "--root-session-id",
         help="agents_serverの起動応答が返した待機ルート。環境からルートを解決できない場合に指定する。",
@@ -63,6 +64,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     notify = _help.add_command(sub, "notify", **_help.HELP["atk agents notify"])
     notify.set_defaults(error_parser=notify)
     notification_body = notify.add_mutually_exclusive_group(required=True)
+    notification_body.add_argument("message", nargs="?", help="委譲元へ送る本文。")
     notification_body.add_argument("--body", help="委譲元へ送る本文。")
     notification_body.add_argument("--body-file", type=pathlib.Path, help="委譲元へ送る本文を保持するUTF-8ファイルの絶対パス。")
     list_ = _help.add_command(sub, "list", **_help.HELP["atk agents list"])
@@ -125,10 +127,13 @@ def _dump(payload: Any, environment: Mapping[str, str]) -> str:
 def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None = None) -> int:
     if args.agents_subcommand == "wait":
         return agents_wait.wait_for_result(
-            environment=environment, root_session_id=args.root_session_id, receipt=args.receipt_file
+            environment=environment,
+            root_session_id=args.root_session_id,
+            receipt=args.receipt_file,
+            requested_id=args.session_id,
         )
     if args.agents_subcommand == "notify":
-        body = args.body
+        body = args.body if args.message is None else args.message
         if args.body_file is not None:
             if not args.body_file.is_absolute():
                 args.error_parser.error(with_next_action("--body-fileが絶対パスではない", "--body-fileには絶対パスを指定する"))

@@ -313,3 +313,30 @@ class _QuietHandler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *args: typing.Any, **kwargs: typing.Any) -> None:
         del args, kwargs
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linuxの初期導入")
+@pytest.mark.parametrize(
+    ("listed", "list_status", "copy_status"),
+    [(False, 42, 0), (True, 42, 0), (True, 0, 43), (False, 0, 0), (True, 0, 0)],
+)
+def test_backup_before_apply(tmp_path: pathlib.Path, listed: bool, list_status: int, copy_status: int) -> None:
+    (tmp_path / "dotfiles").mkdir()
+    (tmp_path / ".config-file").write_bytes(b"original")
+    commands = tmp_path / ".local/bin"
+    commands.mkdir(parents=True)
+    output = "echo .config-file" if listed else ":"
+    managed = f'if [ "$1" = managed ]; then {output}; exit {list_status}; fi\n[ "$1" = init ] && touch "$HOME/applied"'
+    scripts = {"uv": "echo full", "chezmoi": managed}
+    if copy_status:
+        scripts["cp"] = f"exit {copy_status}"
+    for name, body in scripts.items():
+        script = commands / name
+        script.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        script.chmod(0o755)
+    result = _run_install_sh({**os.environ, "HOME": str(tmp_path)})
+    assert result.returncode == (list_status or copy_status), result.stderr
+    assert (tmp_path / "applied").exists() == (result.returncode == 0)
+    if listed and not result.returncode:
+        (backup,) = (tmp_path / ".dotfiles-backup").glob("*/.config-file")
+        assert backup.read_bytes() == b"original"

@@ -143,10 +143,6 @@ class RepositorySnapshot:
         return selection_candidates(self.entries, self.readiness)
 
     @property
-    def has_work(self) -> bool:
-        return bool(self.candidates or self.readiness.actionable_count)
-
-    @property
     def surplus_wis(self) -> frozenset[str]:
         marked = {path.name for path, _repo, text, _state, _kind in self.entries if parse_source(text) == SURPLUS_SOURCE}
         return assignments.surplus_lane_wis() | marked

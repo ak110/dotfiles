@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -105,6 +106,12 @@ def _python(root: pathlib.Path, environment: Mapping[str, str]) -> str | None:
 def _agent_scopes_work(environment: Mapping[str, str]) -> bool:
     if not sys.platform.startswith("linux"):
         return False
+    keys = ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "PATH", "HOME", "XDG_CONFIG_HOME")
+    return _probe_scope(tuple((name, environment[name]) for name in keys if name in environment))
+
+
+@functools.lru_cache(maxsize=8)
+def _probe_scope(environment: tuple[tuple[str, str], ...]) -> bool:
     with contextlib.suppress(OSError, subprocess.SubprocessError, process_tree.ReclaimError):
         process_tree.run_with_timeout(
             [*loop_cgroup.AGENT_SCOPE, "true"],
@@ -135,11 +142,10 @@ def ensure() -> None:
         spawn("steward")
 
 
-def ensure_for_open_agents() -> None:
-    if not agents_db.exists() or agents_db.held(LOCK):
+def ensure_for_open_agents(connection: sqlite3.Connection) -> None:
+    if agents_db.held(LOCK):
         return
-    with agents_db.connect() as connection:
-        waiting = [row["id"] for row in agents_db.runnable(connection, float("inf"))]
+    waiting = [row["id"] for row in agents_db.runnable(connection, float("inf"))]
     if any(not agents_db.held(agents_db.lock_name(agent_id)) for agent_id in waiting):
         spawn("steward")
 
@@ -181,7 +187,7 @@ def serve(*, successor: bool = False) -> int:
                             replace_after = time.monotonic() + REPLACE_RETRY_SECONDS
                     for agent in agents_db.runnable(connection, time.time()):
                         _start(agent["id"], pathlib.Path(agent["plugin_root"]), spawned)
-                spawned = {key: value for key, value in spawned.items() if value[0].poll() is None}
+                spawned = {key: value for key, value in spawned.items() if _running(value[0])}
                 if moment - busy >= IDLE_EXIT_SECONDS and not spawned:
                     return 0
                 time.sleep(POLL_SECONDS)
@@ -246,10 +252,17 @@ def _running_before(version: tuple[int, ...]) -> list[psutil.Process]:
     return found
 
 
+def _running(process: windows_job.IndependentProcess) -> bool:
+    status = process.poll()
+    if status:
+        _probe_scope.cache_clear()
+    return status is None
+
+
 def _start(agent_id: str, root: pathlib.Path, spawned: dict[str, tuple[windows_job.IndependentProcess, float]]) -> None:
     if agents_db.held(agents_db.lock_name(agent_id)):
         return
-    if (previous := spawned.get(agent_id)) is not None and previous[0].poll() is None:
+    if (previous := spawned.get(agent_id)) is not None and _running(previous[0]):
         if time.monotonic() - previous[1] < RESPAWN_SECONDS:
             return
         _LOG.warning("runner_lock_not_taken agent=%s pid=%d", agent_id, previous[0].pid)

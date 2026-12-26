@@ -83,7 +83,6 @@ class RequestTiming:
     work_ms: float = 0.0
     lock_wait_ms: float = 0.0
     lock_hold_ms: float = 0.0
-    filename: str | None = None
 
     def add_lock_wait(self, seconds: float) -> None:
         self.lock_wait_ms += seconds * 1000

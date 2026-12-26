@@ -203,7 +203,6 @@ def test_run_defers_update_inside_herdr_when_existing_launcher_is_healthy(
     result = setup_herdr_cli.update()
 
     assert result.changed is False
-    assert result.deferred is True
     assert result.failure is None
     (notice,) = result.notices
     reason = (

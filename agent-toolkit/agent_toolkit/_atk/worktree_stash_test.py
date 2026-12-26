@@ -144,10 +144,11 @@ def test_existing_stash_is_preserved(tmp_path: pathlib.Path) -> None:
     assert git_repository.run_git(first, "rev-parse", "--verify", "refs/worktree/new-save").returncode == 0
 
 
-def test_save_accepts_an_intent_to_add_file(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("name", ["日本語 [a].txt", " leading.txt"])
+def test_save_accepts_an_intent_to_add_file(tmp_path: pathlib.Path, name: str) -> None:
     repo = _make_repository(tmp_path)
     (repo / "state.txt").write_text("changed\n", encoding="utf-8")
-    (repo / "日本語 [a].txt").write_text("intent\n", encoding="utf-8")
+    (repo / name).write_text("intent\n", encoding="utf-8")
     git_repository.run_git(repo, "add", "--intent-to-add", ".")
 
     result = _save(repo, "intent")
@@ -156,7 +157,21 @@ def test_save_accepts_an_intent_to_add_file(tmp_path: pathlib.Path) -> None:
     assert git_repository.run_git(repo, "status", "--short").stdout == ""
     git_repository.run_git(repo, "stash", "apply", "--index", "refs/worktree/intent")
     assert (repo / "state.txt").read_text(encoding="utf-8") == "changed\n"
-    assert (repo / "日本語 [a].txt").read_text(encoding="utf-8") == "intent\n"
+    assert (repo / name).read_text(encoding="utf-8") == "intent\n"
+
+
+@pytest.mark.parametrize("stderr", ["壊れた\n", "壊れた\n".encode()])
+def test_record_failure_shows_text_and_binary_diagnostics(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stderr: str | bytes
+) -> None:
+    repo = _make_repository(tmp_path)
+
+    def fail(*_args: object) -> typing.NoReturn:
+        raise subprocess.CalledProcessError(1, ["git"], stderr=stderr)
+
+    monkeypatch.setattr(worktree_content, "record", fail)
+    assert stash.save("label", cwd=repo) == 1
+    assert "退避を記録できない: 壊れた\n" in capsys.readouterr().err
 
 
 def test_failed_save_does_not_offer_an_unrelated_stash(tmp_path: pathlib.Path) -> None:

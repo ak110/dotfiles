@@ -187,8 +187,7 @@ function Initialize-CodexMarketplace {
             [Environment]::SetEnvironmentVariable($key, 'core.longpaths', 'Process')
             [Environment]::SetEnvironmentVariable($value, 'true', 'Process')
         }
-        $ErrorActionPreference = 'Continue'
-        $output = & codex plugin marketplace add ak110/dotfiles --sparse .claude-plugin --sparse agent-toolkit --sparse agent-basics --json 2>&1
+        $output = @(& { $ErrorActionPreference = 'Continue'; & codex plugin marketplace add ak110/dotfiles --sparse .claude-plugin --sparse agent-toolkit --sparse agent-basics --json 2>&1 })
         if ($LASTEXITCODE -ne 0) {
             try {
                 Invoke-CodexMarketplaceScopeMigration
@@ -325,6 +324,19 @@ function Restore-CodexPluginCacheSnapshot {
     }
 }
 
+function Restore-CodexMarketplacePluginCache {
+    param([object[]]$plugins)
+    $failures = @()
+    foreach ($p in $plugins) {
+        try {
+            Restore-CodexPluginCacheSnapshot $p.Cache $p.Saved '' $false
+        } catch {
+            $failures += "退避先: $($p.Saved)。$($_.Exception.Message) $savedCacheRetry"
+        }
+    }
+    if ($failures.Count -gt 0) { throw ($failures -join [Environment]::NewLine) }
+}
+
 function Invoke-CodexMarketplaceUpgrade {
     $restored = $false
     try {
@@ -337,20 +349,12 @@ function Invoke-CodexMarketplaceUpgrade {
                 Saved = Join-Path (Split-Path -Parent $savedCacheRoot) $_
             }
         }
-        foreach ($p in $plugins) { Restore-CodexPluginCacheSnapshot $p.Cache $p.Saved '' $false }
+        Restore-CodexMarketplacePluginCache $plugins
         $restored = $true
         foreach ($p in $plugins) { Move-CodexPluginCacheSnapshot $p.Cache $p.Saved '' $true }
         Invoke-RequiredNativeCommand codex @('plugin', 'marketplace', 'upgrade', 'ak110-dotfiles', '--json')
     } finally {
-        if ($restored) {
-            foreach ($p in $plugins) {
-                try {
-                    Restore-CodexPluginCacheSnapshot $p.Cache $p.Saved '' $false
-                } catch {
-                    throw "退避先: $($p.Saved)。$($_.Exception.Message) $savedCacheRetry"
-                }
-            }
-        }
+        if ($restored) { Restore-CodexMarketplacePluginCache $plugins }
     }
 }
 

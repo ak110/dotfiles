@@ -71,7 +71,7 @@ def test_absent_root_keeps_the_recorded_creation_times(tmp_path: pathlib.Path, i
     root = tmp_path / "plans"
     root.mkdir()
     _plan(root, "plan.md", mtime=1_000.0)
-    plans_local_scan.list_files(root, "local-host")
+    plans_local_scan.scan_files(root, "local-host")
     stored = json.loads(index_path.read_text(encoding="utf-8"))
     (root / "plan.md").unlink()
     root.rmdir()
@@ -89,7 +89,7 @@ def test_unreadable_index_is_not_overwritten(
     root = tmp_path / "plans"
     root.mkdir()
     _plan(root, "plan.md", mtime=1_000.0)
-    plans_local_scan.list_files(root, "local-host")
+    plans_local_scan.scan_files(root, "local-host")
     stored = index_path.read_text(encoding="utf-8")
     _plan(root, "added.md", mtime=2_000.0)
     read_text = pathlib.Path.read_text
@@ -101,7 +101,7 @@ def test_unreadable_index_is_not_overwritten(
 
     with monkeypatch.context() as patch:
         patch.setattr(pathlib.Path, "read_text", denied)
-        assert len(plans_local_scan.list_files(root, "local-host")) == 2
+        assert len(plans_local_scan.scan_files(root, "local-host")[0]) == 2
 
     assert index_path.read_text(encoding="utf-8") == stored
 
@@ -112,7 +112,7 @@ def test_unchanged_rescan_does_not_rewrite_creation_time_index(
     root = tmp_path / "plans"
     root.mkdir()
     _plan(root, "plan.md", mtime=1_000.0)
-    plans_local_scan.list_files(root, "local-host")
+    plans_local_scan.scan_files(root, "local-host")
     stored = index_path.read_text(encoding="utf-8")
     writes: list[object] = []
     original = plan_creation_times._write_index
@@ -123,12 +123,12 @@ def test_unchanged_rescan_does_not_rewrite_creation_time_index(
 
     monkeypatch.setattr(plan_creation_times, "_write_index", recording)
 
-    plans_local_scan.list_files(root, "local-host")
+    plans_local_scan.scan_files(root, "local-host")
     assert not writes
     assert index_path.read_text(encoding="utf-8") == stored
 
     _plan(root, "added.md", mtime=2_000.0)
-    plans_local_scan.list_files(root, "local-host")
+    plans_local_scan.scan_files(root, "local-host")
     assert len(writes) == 1
 
 

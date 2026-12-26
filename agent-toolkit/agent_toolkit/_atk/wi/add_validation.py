@@ -187,8 +187,8 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "reservation": "通常新規投入では除き、移行・復元では--batchを使う",
     "reservation_companion": "通常新規投入では除き、移行・復元では--batchを使う",
     "target_commit_history": "通常新規投入では除き、移行・復元では--batchを使う",
-    "repair_target": "通常新規投入では除き、修復UWIの生成処理に任せる",
-    "repair_kind": "通常新規投入では除き、修復UWIの生成処理に任せる",
+    "repair_target": "frontmatterからrepair_targetを除いて再実行する（撤去した修復UWIの記録で、新しく書けない）",
+    "repair_kind": "frontmatterからrepair_kindを除いて再実行する（撤去した修復UWIの記録で、新しく書けない）",
 }
 
 _RETIRED_ADD_KEYS = frozenset(
@@ -363,6 +363,13 @@ def _validate_add_entries(
         reject_incomplete_policy(
             {"source": source, _constants.DETAILED_KEY: detailed, **frontmatter}, body, entry_type=entry_type
         )
+        if recheck or wait_releases:
+            _waits.require_recheck_procedure(
+                body,
+                draft_sources[index - 1] if draft_sources else input_name,
+                option="--recheck" if recheck else "--wait-release",
+                unsaved=True,
+            )
         if body_scope is not None:
             frontmatter["scope"] = body_scope
         parsed_messages.append((frontmatter, body))

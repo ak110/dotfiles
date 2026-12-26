@@ -10,6 +10,8 @@ from collections.abc import Generator, Mapping
 import psutil
 import pytest
 
+from _test_helpers import POSIX_UPDATE_STAGE_JOB
+
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _PS = shutil.which("powershell.exe") or shutil.which("pwsh")
 
@@ -684,3 +686,68 @@ function Start-ScheduledTask {
         assert [operation for operation in operations if operation in order] == list(order)
         assert not (serve / "service-stopped").exists()
     assert not (tmp_path / "dotfiles" / "update-stopped" / "atk-serve").exists()
+
+
+@pytest.mark.linux_vm
+@pytest.mark.skipif(os.name == "nt" or _PS is None, reason="POSIXの代役でpowershell.exeの起動を受けるPowerShellが必要")
+def test_bootstrap_installs_and_reinstalls_uv_as_managed_install(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    libexec = tmp_path / "libexec"
+    shutil.copytree(_ROOT / "libexec", libexec, ignore=shutil.ignore_patterns("*.py", "__pycache__"))
+    (libexec / "update_stage_job.ps1").write_text(
+        POSIX_UPDATE_STAGE_JOB
+        + """
+function Start-OwnedUpdateStageProcess {
+    param([string]$Program, [string[]]$Arguments, [bool]$Probe, [IO.TextWriter]$Diagnostics)
+    $quoted = @($Arguments | ForEach-Object { '"' + $_.Replace('"', '\\"') + '"' }) -join ' '
+    return [UpdateStageJob]::new($Program, $quoted, $Probe, $Diagnostics)
+}
+""",
+        encoding="utf-8-sig",
+    )
+    uv = tmp_path / "bin" / "uv"
+    uv.parent.mkdir()
+    prepared = tmp_path / "uv-prepared"
+    prepared.write_text(
+        "#!/bin/sh\n"
+        'case "$1 $2" in\n'
+        '"self update") echo "but the standalone installer was used to install uv to old" >&2; exit 2;;\n'
+        '"python find") echo managed-python;;\n'
+        "esac\n",
+        encoding="utf-8",
+    )
+    prepared.chmod(0o755)
+    # 公式インストーラーの取得だけを差し替え、導入のコマンドは実物を実行する。 pyfltr: allow-comment(外部制約)
+    installer = (
+        'Copy-Item $env:PREPARED_UV $env:UV_INSTALL_DIR/uv; Add-Content $env:CALLS "unmanaged=$env:UV_UNMANAGED_INSTALL"'
+    )
+    program = uv.parent / "powershell.exe"
+    program.write_text(
+        "#!/bin/sh\n"
+        "for last; do :; done\n"
+        "stub='function Invoke-RestMethod { $env:INSTALLER }'\n"
+        'case " $* " in\n'
+        f'*" -File "*) exec "{_PS}" -NoProfile -Command "$stub; & \'$UPDATE_UV\' \'$last\'";;\n'
+        f'*) exec "{_PS}" -NoProfile -Command "$stub; $last";;\n'
+        "esac\n",
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    calls = tmp_path / "calls"
+    for key, value in {
+        "CALLS": str(calls),
+        "INSTALLER": installer,
+        "LOCALAPPDATA": str(tmp_path),
+        "PATH": f"{uv.parent}{os.pathsep}{os.environ['PATH']}",
+        "PREPARED_UV": str(prepared),
+        "UPDATE_UV": str(libexec / "update_uv.ps1"),
+        "UV_UNMANAGED_INSTALL": str(tmp_path / "unmanaged"),
+    }.items():
+        monkeypatch.setenv(key, value)
+    result = _run_exact_python_bootstrap(monkeypatch, libexec / "update_bootstrap.ps1", uv, {})
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text(encoding="utf-8").splitlines() == ["unmanaged=", "unmanaged="]
+    notice = "uvの導入先の記録を現在の実体へそろえるため、公式インストーラーで再導入する。"
+    assert result.stderr.count(notice) == 1
+    assert (tmp_path / "agent-toolkit/uv-uvの自己更新.log").read_text(encoding="utf-8").count(notice) == 1

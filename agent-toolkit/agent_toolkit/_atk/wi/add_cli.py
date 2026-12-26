@@ -418,7 +418,7 @@ def _cmd_add(
                 choices=choices,
                 scope=args.scope,
                 target_commit=target_commit,
-                source=args.source,
+                source=add.resolve_run_skill_source(args.type, args.source),
                 cooldown_until=getattr(args, "cooldown_until", None),
                 cooldown_reason=getattr(args, "cooldown_reason", None),
                 agent_cli=is_agent_environment(),

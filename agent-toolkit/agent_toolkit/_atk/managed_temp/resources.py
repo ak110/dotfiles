@@ -152,6 +152,10 @@ def _marker_stamp(metadata: os.stat_result) -> tuple[int, ...]:
     return metadata.st_dev, metadata.st_ino, metadata.st_mode, metadata.st_mtime_ns, metadata.st_ctime_ns
 
 
+def _candidate_stamp(metadata: os.stat_result) -> tuple[int, ...]:
+    return *_marker_stamp(metadata), metadata.st_uid, metadata.st_gid
+
+
 def _empty_marker_stamp(marker: pathlib.Path, metadata: os.stat_result) -> tuple[int, ...] | None:
     if not stat.S_ISDIR(metadata.st_mode) or paths.is_link(metadata):
         return None
@@ -319,7 +323,7 @@ def cleanup_regenerable(
                     elif (
                         not path.resolve().is_relative_to(root.resolve())
                         or paths.is_link(path.lstat())
-                        or path.stat() != metadata
+                        or _candidate_stamp(path.lstat()) != _candidate_stamp(metadata)
                     ):
                         reason = "確認中に対象が変化した"
                 if reason:

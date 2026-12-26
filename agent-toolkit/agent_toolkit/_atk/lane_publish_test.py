@@ -13,6 +13,7 @@ from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.lane_template import LaneTemplate, _lane_tmp_path
 from agent_toolkit._testing.process_flow_publication_support import _finalize as _finalize
 from agent_toolkit._testing.process_flow_publication_support import _publication_lane as _publication_lane
 from agent_toolkit._testing.process_flow_publication_support import _start as _start
@@ -22,7 +23,7 @@ from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 from agent_toolkit._testing.process_flow_support import _implement as _implement
 
-__all__ = ["_flow"]
+__all__ = ["_flow", "_lane_tmp_path"]
 
 pytestmark = [pytest.mark.timeout(120), pytest.mark.usefixtures("own_process_tree")]
 
@@ -79,19 +80,44 @@ class _Site:
         return (runs if sent else []) if command[:3] == ["gh", "run", "list"] else [{"total_count": 0, "jobs": []}]
 
 
+type _Publication = tuple[str, str, pathlib.Path]
+
+
+@pytest.fixture(name="lane_template", scope="module")
+def _lane_template(tmp_path_factory: pytest.TempPathFactory) -> LaneTemplate[_Publication]:
+    return LaneTemplate(tmp_path_factory.mktemp("publish"))
+
+
 @pytest.fixture(name="site")
-def _site(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Site:
+def _site(
+    tmp_path: pathlib.Path,
+    lane_template: LaneTemplate[_Publication],
+    request: pytest.FixtureRequest,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> _Site:
     monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
-    wi = _add_awi(flow, "公開対象")
-    base = _track(flow)
-    lane = _publication_lane(flow, wi)
-    _start(flow, wi)
-    head = _implement(flow, lane, wi)
-    candidate = _finalize(flow, lane, head)
-    bare = git_repository.init_bare_repository(flow.tmp / "origin.git")
-    git_repository.run_git(flow.repo, "remote", "set-url", "origin", str(bare))
-    git_repository.run_git(flow.repo, "push", "--quiet", "origin", f"{base}:refs/heads/main")
-    site = _Site(flow, base, candidate, pathlib.Path(lane["record_path"]), bare)
+    bare = tmp_path / "origin.git"
+
+    def build() -> _Publication:
+        source: _Flow = request.getfixturevalue("flow")
+        wi = _add_awi(source, "公開対象")
+        base = _track(source)
+        lane = _publication_lane(source, wi)
+        _start(source, wi)
+        head = _implement(source, lane, wi)
+        candidate = _finalize(source, lane, head)
+        git_repository.init_bare_repository(bare)
+        git_repository.run_git(source.repo, "remote", "set-url", "origin", str(bare))
+        git_repository.run_git(source.repo, "push", "--quiet", "origin", f"{base}:refs/heads/main")
+        return base, candidate, pathlib.Path(lane["record_path"])
+
+    base, candidate, path = lane_template.prepare(build)
+    flow = _Flow(tmp_path, tmp_path / "repo", tmp_path / "notes", capsys)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(flow.notes))
+    monkeypatch.setenv(lane_records.SESSION_ENV, "flow-owner")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "flow-owner")
+    site = _Site(flow, base, candidate, path, bare)
 
     normalize, run, wait = git_remote.normalize_remote_url, git_command.run, wait_ci.main
 

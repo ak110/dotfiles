@@ -13,7 +13,7 @@ import subprocess
 import types
 import typing
 
-from agent_toolkit._atk import lane_merge_groups, outcome
+from agent_toolkit._atk import git_sync, lane_merge_groups, outcome
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop_state import drain
@@ -25,6 +25,7 @@ from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._common import private_notes
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._git import command as _git_command
 
 _ATTEMPTS = 3
 
@@ -144,6 +145,8 @@ def claim(
             )
         except (subprocess.CalledProcessError, ValueError, SystemExit) as error:
             if attempt == _ATTEMPTS:
+                if isinstance(error, git_sync.ClaimRefusedError):
+                    _git_command.forward_output(error)
                 raise ValueError(f"割り当てるWIに着手できない: {error}。`atk wi list`で状態を確かめて再実行する") from error
             continue
         _lease.remember(notes, plan.started, owner.id)

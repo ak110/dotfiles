@@ -4,7 +4,6 @@ import functools
 import pathlib
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping
-from typing import Literal
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import branches as _wi_branches
@@ -19,6 +18,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_OBSERVES_KEY,
     WI_PROCESSABLE_STATES,
     WI_STATE_ADOPTED,
+    WI_STATE_HOLD,
     WI_STATE_INBOX,
     WI_STATE_REJECTED,
     WI_STATES,
@@ -32,8 +32,6 @@ from agent_toolkit._atk.wi.uwi_scan import is_uwi_answered as _is_uwi_answered
 from agent_toolkit._atk.wi.uwi_scan import reply_unfinished as _reply_unfinished
 from agent_toolkit._common import display_time, wi_archive
 from agent_toolkit._git import remote as _git_remote
-
-type RepairKind = Literal["frontmatter"]
 
 RELEASE_WAIT_LIMIT = datetime.timedelta(days=7)
 """別の場所からの公開を取得していない時や、公開の前にコミットを作り直した時は、手元の判定が公開待ちのまま変わらない。
@@ -54,8 +52,6 @@ class QueueEntry:
     cooldown_present: bool
     cooldown_until: object | None
     legacy_dependency: dict[str, object] | None
-    repair_target_filename: str | None
-    repair_kind: RepairKind | None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -64,7 +60,6 @@ class ReadinessResult:
     blocked: tuple[str, ...] = ()
     internal_dependency_waits: tuple[str, ...] = ()
     frontmatter_broken: tuple[str, ...] = ()
-    frontmatter_broken_needs_uwi: tuple[str, ...] = ()
     invalid_dependencies: tuple[str, ...] = ()
     missing_dependencies: tuple[str, ...] = ()
     self_dependencies: tuple[str, ...] = ()
@@ -105,18 +100,6 @@ class ReadinessResult:
             reasons.update(dict.fromkeys(filenames, reason))
         return reasons
 
-    @property
-    def actionable_count(self) -> int:
-        repair_targets = {
-            *self.frontmatter_broken_needs_uwi,
-            *self.invalid_dependencies,
-            *self.missing_dependencies,
-            *self.self_dependencies,
-            *self.cyclic_dependencies,
-            *self.invalid_cooldowns,
-        }
-        return len(set(self.ready) | repair_targets)
-
 
 def _normalized_repo_or_none(
     value: str | None,
@@ -145,15 +128,6 @@ def _queue_entry(
     parsed = parse_frontmatter(text)
     frontmatter_broken = parsed is None
     data = parsed[0] if parsed is not None else {}
-    repair_target = data.get("repair_target") if entry_type == WI_TYPE_UWI else None
-    raw_repair_kind = data.get("repair_kind") if entry_type == WI_TYPE_UWI else None
-    repair_kind: RepairKind | None
-    if not isinstance(repair_target, str):
-        repair_kind = None
-    elif raw_repair_kind is None or raw_repair_kind == "frontmatter":
-        repair_kind = "frontmatter"
-    else:
-        repair_kind = None
     schedule = data.get("queue_schedule")
     legacy_dependency = schedule.get("dependency") if isinstance(schedule, dict) else None
     cooldown = data.get("cooldown_until")
@@ -171,8 +145,6 @@ def _queue_entry(
         cooldown_present="cooldown_until" in data,
         cooldown_until=cooldown,
         legacy_dependency=legacy_dependency if isinstance(legacy_dependency, dict) else None,
-        repair_target_filename=repair_target if isinstance(repair_target, str) else None,
-        repair_kind=repair_kind,
     )
 
 
@@ -457,11 +429,11 @@ class _ReleaseWaits:
 
 def _repository_comparison_names(
     all_active: tuple[QueueEntry, ...],
-    terminal: tuple[QueueEntry, ...],
+    inactive: tuple[QueueEntry, ...],
     dependency_map: dict[str, tuple[str, ...] | None],
     dependency_names: set[str],
 ) -> tuple[set[str], set[str]]:
-    counts = Counter(entry.filename for entry in (*all_active, *terminal) if entry.filename in dependency_names)
+    counts = Counter(entry.filename for entry in (*all_active, *inactive) if entry.filename in dependency_names)
     ambiguous = {name for name, count in counts.items() if count > 1}
     names = set(ambiguous)
     for entry in all_active:
@@ -521,13 +493,18 @@ def calculate_readiness(
         for path, repo, text, state, kind in snapshot
         if state in (WI_STATE_ADOPTED, WI_STATE_REJECTED) and path.name in dependency_names
     )
-    missing = dependency_names.difference(entry.filename for entry in (*all_active, *terminal))
+    held = tuple(
+        _queue_entry(path, repo, text, kind)
+        for path, repo, text, state, kind in snapshot
+        if state == WI_STATE_HOLD and path.name in dependency_names
+    )
+    missing = dependency_names.difference(entry.filename for entry in (*all_active, *held, *terminal))
     for record in wi_archive.records(private_notes, missing).values():
         data = record.metadata
         text = EntryText.from_parsed("", (data, ""))
         archived = _queue_entry(private_notes / record.path, data["target_repo"], text, data["type"])
         terminal += (dataclasses.replace(archived, uwi_answered=record.answered),)
-    compared, ambiguous = _repository_comparison_names(all_active, terminal, all_dependency_map, dependency_names)
+    compared, ambiguous = _repository_comparison_names(all_active, (*held, *terminal), all_dependency_map, dependency_names)
 
     def normalized(entry: QueueEntry, *, needed: bool) -> QueueEntry:
         if not needed:
@@ -545,6 +522,7 @@ def calculate_readiness(
         )
         for entry in all_active
     )
+    held = tuple(normalized(entry, needed=entry.filename in compared) for entry in held)
     terminal = tuple(normalized(entry, needed=entry.filename in compared) for entry in terminal)
     active = (
         all_active
@@ -563,13 +541,9 @@ def calculate_readiness(
             )
         )
     )
-    existing_repairs = {
-        (entry.repair_target_filename, entry.repair_kind)
-        for entry in all_active
-        if entry.kind == WI_TYPE_UWI and entry.uwi_answered is False
-    }
-    entries_by_name = _entries_by_filename((*all_active, *terminal))
-    active_pairs = {(entry.filename, entry.target_repo) for entry in all_active}
+    entries_by_name = _entries_by_filename((*all_active, *held, *terminal))
+    held_pairs = {(entry.filename, entry.target_repo) for entry in held}
+    unfinished_pairs = {(entry.filename, entry.target_repo) for entry in all_active} | held_pairs
     target_pairs = {(entry.filename, entry.target_repo) for entry in active}
     cooldown_values: dict[str, str] = {}
     invalid_cooldowns: set[str] = set()
@@ -587,10 +561,9 @@ def calculate_readiness(
 
     deferred = cooldown_pending
     broken = tuple(sorted(entry.filename for entry in active if entry.frontmatter_broken))
-    broken_needs_uwi = tuple(name for name in broken if (name, "frontmatter") not in existing_repairs)
 
     dependency_map = {entry.filename: effective_dependencies(entry) for entry in active if not entry.frontmatter_broken}
-    all_entries_by_name = {entry.filename: entry for entry in (*all_active, *terminal)}
+    all_entries_by_name = {entry.filename: entry for entry in (*all_active, *held, *terminal)}
     invalid_external_user_targets: set[str] = set()
     for entry in active:
         if _has_explicit_dependencies(entry):
@@ -668,7 +641,7 @@ def calculate_readiness(
             target
             for dependency in graph.get(entry.filename, ())
             for target in _dependency_targets(entry, dependency, entries_by_name)
-            if (target.filename, target.target_repo) in active_pairs
+            if (target.filename, target.target_repo) in unfinished_pairs
             and target.filename not in (landing_together or {}).get(entry.filename, ())
         )
         legacy_satisfied = _legacy_dependency_is_satisfied(
@@ -683,7 +656,9 @@ def calculate_readiness(
             waiting = bool(waiting_targets)
         else:
             waiting = legacy_satisfied is False or any(
-                not (target.kind == WI_TYPE_UWI and target.uwi_answered is True) for target in waiting_targets
+                (target.filename, target.target_repo) in held_pairs
+                or not (target.kind == WI_TYPE_UWI and target.uwi_answered is True)
+                for target in waiting_targets
             )
         key = (entry.filename, entry.target_repo)
         unconfirmed = entry.filename in unconfirmed_branches
@@ -725,7 +700,6 @@ def calculate_readiness(
         blocked=tuple(sorted(blocked)),
         internal_dependency_waits=tuple(sorted(name for name, _repo in internal_waits)),
         frontmatter_broken=broken,
-        frontmatter_broken_needs_uwi=broken_needs_uwi,
         invalid_dependencies=invalid,
         missing_dependencies=missing_dependencies,
         self_dependencies=self_dependencies,

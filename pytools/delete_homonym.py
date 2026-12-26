@@ -28,7 +28,9 @@ def main() -> None:
     enable_completion(parser)
     args = parser.parse_args()
     setup_logging()
-    with args.log_file.open("a", encoding="utf-8") if args.log_file else contextlib.nullcontext() as log_fp:
+    with (
+        args.log_file.open("a", encoding="utf-8") if args.log_file and not args.dry_run else contextlib.nullcontext()
+    ) as log_fp:
         failures = delete_homonym(
             args.paths,
             pattern=args.pattern,
@@ -91,10 +93,11 @@ def _delete(
     log_fp: io.TextIOBase | None,
 ) -> None:
     logger.info("delete: %s by %s", target, kept)
+    if dry_run:
+        return
     if log_fp is not None:
         log_fp.write(f'"{target}" by "{kept}"\n')
-    if not dry_run:
-        target.unlink(missing_ok=True)
+    target.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

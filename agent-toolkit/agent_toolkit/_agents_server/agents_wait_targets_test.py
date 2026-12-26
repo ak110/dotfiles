@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import pathlib
@@ -75,6 +76,23 @@ def test_wait_does_not_reread_ownership_projection_for_each_registered_target(
     registered, error = wait_targets.read_wait_targets("root-session", "root.json", wait_environment.parents[2])
     assert error is None and set(registered) == set(sessions)
     assert loaded <= 4
+
+
+def test_target_removed_while_listing_leaves_the_rest(monkeypatch: pytest.MonkeyPatch, wait_environment: pathlib.Path) -> None:
+    state_root = wait_environment.parents[2]
+    wait_targets.retain_wait_targets("root-session", "root.json", ["session-1", "session-2"], state_root)
+    scandir = os.scandir
+
+    def remove_after_listing(directory: pathlib.Path) -> contextlib.nullcontext[list[os.DirEntry[str]]]:
+        with scandir(directory) as listing:
+            entries = list(listing)
+        (pathlib.Path(directory) / "session-1.json").unlink()
+        return contextlib.nullcontext(entries)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", remove_after_listing)
+        assert wait_targets.read_wait_targets("root-session", "root.json", state_root) == ({"session-2"}, None)
+    assert wait_targets.read_wait_targets("root-session", "root.json", state_root) == ({"session-2"}, None)
 
 
 def test_agents_wait_keeps_waiting_for_starting_session(
@@ -204,10 +222,13 @@ def test_agents_wait_rejects_turn(capsys: pytest.CaptureFixture[str]) -> None:
     assert not capsys.readouterr().out
 
 
-def test_agents_wait_rejects_positional_session(capsys: pytest.CaptureFixture[str]) -> None:
+def test_agents_wait_rejects_unregistered_session(wait_environment: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _write_own_status(wait_environment, [])
     with pytest.raises(SystemExit, match="2"):
         atk.main(["agents", "wait", "session-1"])
-    assert not capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "session-1" in captured.err and "待機対象" in captured.err
 
 
 @pytest.mark.parametrize(

@@ -623,8 +623,6 @@ async def test_displayed_failure_clears_by_periodic_refresh_after_recovery(
 
     monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
     page = screen_harness.page
-    await page.route("**/api/usage/payg-budget", lambda route: route.fulfill(json={}))
-    await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
     await _pause_clock(page)
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
