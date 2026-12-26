@@ -40,9 +40,7 @@ def state_root(platform: str = sys.platform) -> pathlib.Path:
         return base / "agent-toolkit" / "update-jobs"
     if platform == "darwin":
         return pathlib.Path.home() / "Library" / "Application Support" / "agent-toolkit" / "update-jobs"
-    return (
-        pathlib.Path(os.environ.get("XDG_STATE_HOME", str(pathlib.Path.home() / ".local/state"))) / "agent-toolkit/update-jobs"
-    )
+    return pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "agent-toolkit/update-jobs"
 
 
 class SeparationOptions(TypedDict):

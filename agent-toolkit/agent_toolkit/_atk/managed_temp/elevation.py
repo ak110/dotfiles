@@ -43,7 +43,7 @@ sys.exit(failed)
         "-WorkingDirectory (Get-Location).Path -Verb RunAs -Wait -PassThru -ErrorAction Stop; "
         "exit $p.ExitCode"
     )
-    powershell = pathlib.Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    powershell = pathlib.Path(os.environ.get("SYSTEMROOT") or r"C:\Windows") / "System32/WindowsPowerShell/v1.0/powershell.exe"
     return [str(powershell), "-NoProfile", "-NonInteractive", "-EncodedCommand", _encoded(launch, "utf-16-le")]
 
 

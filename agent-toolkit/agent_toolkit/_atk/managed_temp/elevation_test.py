@@ -84,3 +84,13 @@ def test_windows_command_transports_names_as_data() -> None:
     content = base64.b64decode(argv[-1]).decode("utf-16-le")
     assert "-Verb RunAs -Wait" in content and "-I -S" in content
     assert all(name not in content for name in names)
+
+
+@pytest.mark.parametrize("value", ["", None])
+def test_elevation_uses_the_default_system_directory(monkeypatch: pytest.MonkeyPatch, value: str | None) -> None:
+    if value is None:
+        monkeypatch.delenv("SYSTEMROOT", raising=False)
+    else:
+        monkeypatch.setenv("SYSTEMROOT", value)
+    expected = pathlib.PureWindowsPath(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
+    assert pathlib.PureWindowsPath(subject._windows_command(["target"])[0]) == expected

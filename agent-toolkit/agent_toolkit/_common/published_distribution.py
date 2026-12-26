@@ -135,7 +135,7 @@ def restart_argv(plugin_root: pathlib.Path, arguments: list[str]) -> list[str]:
     script = plugin_root / "agent_toolkit" / "atk.py"
     if os.name == "nt":
         if plugin_environment.native_launcher() is None:
-            return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(plugin_root / "scripts" / "atk.cmd"), *arguments]
+            return [os.environ.get("COMSPEC") or "cmd.exe", "/d", "/c", str(plugin_root / "scripts" / "atk.cmd"), *arguments]
         return plugin_environment.launch_tool_command(plugin_root, "--prepare-if-missing", str(script), *arguments)
     launch = plugin_root / "scripts" / "launch.py"
     return [str(plugin_environment.base_python()), str(launch), "--prepare-if-missing", str(script), *arguments]
