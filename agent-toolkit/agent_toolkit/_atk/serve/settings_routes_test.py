@@ -531,21 +531,26 @@ async def test_temporary_actions_do_not_allow_retired_keys_or_account_writes(mon
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("remote", [False, True])
 @pytest.mark.parametrize(
-    ("raised", "next_action"),
+    ("remote", "raised", "next_action"),
     [
-        (ValueError(Check.MISTAKE.explain("0以上の数値（USD）、またはunlimitedで指定する")), None),
-        (ActionableError("難読化した設定値を復元できない", next_action="その設定の値を入力し直して保存する"), "入力し直して"),
-        (PermissionError(13, "Permission denied", "config.json"), "`config.json`の有無と"),
-        (TypeError("unhashable type"), "画面を再読み込みし"),
+        *(
+            (remote, raised, next_action)
+            for remote in (False, True)
+            for raised, next_action in (
+                (ValueError(Check.MISTAKE.explain("0以上の数値（USD）、またはunlimitedで指定する")), None),
+                (
+                    ActionableError("難読化した設定値を復元できない", next_action="その設定の値を入力し直して保存する"),
+                    "入力し直して",
+                ),
+            )
+        ),
+        (False, PermissionError(13, "Permission denied", "config.json"), "`config.json`の有無と"),
+        (False, TypeError("unhashable type"), "画面を再読み込みし"),
     ],
-    ids=["explained", "own_action", "file", "unexpected"],
+    ids=["explained", "own_action", "remote_explained", "remote_own_action", "file", "unexpected"],
 )
 async def test_a_refused_save_shows_an_action_only_when_the_reason_does_not_tell_it(monkeypatch, raised, next_action, remote):
-    if remote and not isinstance(raised, ValueError):
-        pytest.skip("接続先では、値の誤りだけが失敗の行で届く")
-
     def refuse(*_args, **_kwargs):
         raise raised
 
