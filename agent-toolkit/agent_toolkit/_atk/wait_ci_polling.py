@@ -237,13 +237,20 @@ def wait_for_ci(
     if forge == "gitlab" and use_default_fetchers and pipeline_id is None:
         errors = gitlab_ci_exclusion(repository, sha, ref, subprocess_timeout)
         if errors is not None:
-            try:
-                listed = commit_ci.related(
-                    glab_published_pipelines(repository, ref, sha, subprocess_timeout), forge, key="source"
-                )
-            except RunListError as exc:
-                print_progress(0.0, f"GitLabの監視対象の照会に失敗: {exc}")
-                return finish(EXIT_GH_ERROR, forge_error_next_action(repository, exc))
+            exclusion_failures = QueryFailures()
+            while True:
+                try:
+                    listed = commit_ci.related(
+                        glab_published_pipelines(repository, ref, sha, subprocess_timeout), forge, key="source"
+                    )
+                    break
+                except RunListError as exc:
+                    exclusion_failures.add(str(exc))
+                    elapsed = now_fn() - start
+                    print_progress(elapsed, f"GitLabの監視対象の照会に失敗 (attempt {exclusion_failures.count}): {exc}")
+                    if exclusion_failures.gives_up(timeout - elapsed):
+                        return finish(EXIT_GH_ERROR, forge_error_next_action(repository, exc))
+                    sleep_fn(exclusion_failures.pause(poll_interval, timeout - elapsed))
             if all(item["id"] in baseline_ids for item in listed):
                 target = parse_repository(repository)
                 project = f"{target.authority}/{target.project_path}" if target.hostname is not None else target.project_path

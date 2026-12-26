@@ -391,19 +391,21 @@ def test_gitlab_can_recover_from_initial_wrong_pipeline_id(tmp_path, monkeypatch
     assert rejected.value.code == wait_ci.EXIT_USAGE
 
 
-@pytest.mark.parametrize("complete", [False, True])
-def test_gitlab_exclusion_needs_a_complete_lookup_of_matching_pipelines(monkeypatch, complete):
+@pytest.mark.parametrize(("failed", "expected"), [(0, 8), (1, 8), (3, 3)])
+def test_gitlab_exclusion_needs_a_complete_lookup_of_matching_pipelines(monkeypatch, failed, expected):
+    lookups = 0
     error = "The pipeline did not run. Review the workflow:rules configuration for the pipeline."
 
     def run(command, **_kwargs):
         if "/ci/lint?" in command[2]:
             payload = {"valid": False, "jobs": [], "errors": [error]}
         else:
+            nonlocal lookups
+            lookups += 1
             assert "/pipelines?" in command[2] and "--paginate" in command
-            payload = [] if complete else [{"id": 42}]
+            payload = [{"id": 42}] if lookups <= failed else []
         return subprocess.CompletedProcess(command, 0, json.dumps(payload).encode(), b"")
 
     monkeypatch.setattr(json_command.subprocess, "run", run)
-    assert wait_ci.main(["--wait-sha", _FULL_SHA, *_port_endpoint_options("group/repo")]) == (
-        wait_ci.EXIT_CI_EXCLUDED if complete else wait_ci.EXIT_GH_ERROR
-    )
+    assert wait_ci.main(["--wait-sha", _FULL_SHA, "--poll-interval", "0.01", *_port_endpoint_options("group/repo")]) == expected
+    assert lookups == min(failed + 1, 3)
