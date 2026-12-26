@@ -215,7 +215,7 @@ pub(super) fn parse_session(value: &Value) -> Option<Session> {
     let model = optional_string(object, "model")?;
     let effort = optional_string(object, "effort")?;
     required_string(object, "model_type")?;
-    let session = Session {
+    Some(Session {
         session_id: required_string(object, "session_id")?,
         result_end: object.get("turn_seq").and_then(Value::as_u64).zip(
             object
@@ -240,7 +240,7 @@ pub(super) fn parse_session(value: &Value) -> Option<Session> {
         // 必須項目にすると、その間は行を表示できない。 pyfltr: allow-comment(判断の理由)
         last_action: absent_as_empty_string(object, "last_action")?,
         label: required_string(object, "label")?,
-        started_at: required_string(object, "started_at")?,
+        started_at: parse_utc(object.get("started_at")?.as_str()?)?,
         updated_at: object
             .get("updated_at")
             .and_then(Value::as_str)
@@ -248,9 +248,7 @@ pub(super) fn parse_session(value: &Value) -> Option<Session> {
         api_error: object.get("api_error").and_then(parse_api_error),
         context_tokens: object.get("context_tokens").cloned(),
         context_window: object.get("context_window").cloned(),
-    };
-    DateTime::parse_from_rfc3339(&session.started_at).ok()?;
-    Some(session)
+    })
 }
 
 fn parse_api_error(value: &Value) -> Option<ApiError> {
@@ -270,8 +268,7 @@ fn parse_api_error(value: &Value) -> Option<ApiError> {
         }
         _ => return None,
     };
-    let first_at = object.get("first_at")?.as_str()?;
-    DateTime::parse_from_rfc3339(first_at).ok()?;
+    let first_at = parse_utc(object.get("first_at")?.as_str()?)?;
     let count = object.get("count")?.as_u64()?;
     if count == 0 {
         return None;
@@ -286,11 +283,17 @@ fn parse_api_error(value: &Value) -> Option<ApiError> {
     Some(ApiError {
         error_type: error_type.to_string(),
         http_status,
-        first_at: first_at.to_string(),
+        first_at,
         count,
         limit_type: optional_string("limit_type"),
         resets_at: optional_string("resets_at"),
     })
+}
+
+fn parse_utc(text: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|value| value.with_timezone(&Utc))
 }
 
 fn required_string(object: &Map<String, Value>, key: &str) -> Option<String> {

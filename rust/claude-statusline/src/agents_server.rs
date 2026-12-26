@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::render::DEFAULT_COLUMNS;
@@ -42,7 +42,7 @@ struct Session {
     progress: String,
     last_action: String,
     label: String,
-    started_at: String,
+    started_at: DateTime<Utc>,
     updated_at: Option<String>,
     api_error: Option<ApiError>,
     context_tokens: Option<Value>,
@@ -53,7 +53,7 @@ struct Session {
 struct ApiError {
     error_type: String,
     http_status: Option<u64>,
-    first_at: String,
+    first_at: DateTime<Utc>,
     count: u64,
     limit_type: Option<String>,
     resets_at: Option<String>,
