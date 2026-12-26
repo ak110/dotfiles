@@ -125,6 +125,52 @@ def test_forget_exited_removes_only_discovery_files_of_exited_processes(tmp_path
     assert (tmp_path / "killed.stderr.log").exists()
 
 
+@pytest.mark.parametrize("blocked", [(), ("old.json",), ("old.load.json",), ("old.json", "old.load.json")])
+def test_forget_unpublished_counts_only_generations_with_a_deletion(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, blocked: tuple[str, ...]
+) -> None:
+    registry = OldRegistry(tmp_path)
+    registry.reserve("old", tmp_path, "1")
+    receipt = tmp_path / "old.json"
+    load = tmp_path / "old.load.json"
+    receipt.write_text(json.dumps({"process": _DEAD}), encoding="utf-8")
+    load.write_text("{}", encoding="utf-8")
+    unlink = pathlib.Path.unlink
+
+    def restricted(path: pathlib.Path, missing_ok: bool = False) -> None:
+        if path.parent == tmp_path and path.name in blocked:
+            raise PermissionError(path)
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(pathlib.Path, "unlink", restricted)
+    assert registry.forget_exited() == (0 if len(blocked) == 2 else 1)
+    assert registry.forget_exited() == 0
+    assert {path.name for path in (receipt, load) if path.exists()} == set(blocked)
+
+
+@pytest.mark.parametrize("broken", ["{}", "[]", '{"process":null}', '{"process":"invalid"}'])
+def test_prune_all_protects_unreadable_successor_and_continues(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    monkeypatch.setattr(service_prune, "_service_processes", list)
+    base, other = _isolated(tmp_path)
+    registry = OldRegistry(base)
+    for name in ("old", "current"):
+        registry.reserve(name, tmp_path, "1")
+        registry.publish(name, endpoint="unused", process=_DEAD)
+    receipt = base / "old.json"
+    load = base / "old.load.json"
+    receipt.write_text(broken, encoding="utf-8")
+    load.write_text("{}", encoding="utf-8")
+
+    results = dict(service_prune.prune_all(base, wait_seconds=0.0))
+
+    assert isinstance(results[base], ValueError)
+    assert receipt.read_text(encoding="utf-8") == broken and load.exists()
+    report = results[other]
+    assert isinstance(report, service_prune.PruneReport) and report.removed
+
+
 def test_old_version_without_retire_request_reports_reason_without_signal(monkeypatch: pytest.MonkeyPatch) -> None:
     def unsupported(*_args: Any, **_kwargs: Any) -> None:
         raise RuntimeError("未対応の操作: request_retire")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import pathlib
+import re
 from contextlib import AbstractContextManager
 from typing import cast
 
@@ -14,9 +15,13 @@ _LOAD_SUFFIX = ".load.json"
 
 def _ready_process(path: pathlib.Path) -> str | None:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))["process"]
+        record = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
+    process = record.get("process") if isinstance(record, dict) else None
+    if not isinstance(process, str) or not re.fullmatch(r"[1-9][0-9]{0,9}:[0-9]{1,20}", process):
+        raise ValueError(f"受付記録のprocess欄が不正: {path.name}")
+    return process
 
 
 class GenerationRegistry:
@@ -39,24 +44,21 @@ class GenerationRegistry:
     def forget_exited(self) -> int:
         removed = 0
         with self._locked(write=False) as data:
-            entries = data["generations"]
-            for name, entry in entries.items():
-                process = entry.get("process")
-                if not process and name != data["current"]:
-                    removed += self._forget_unpublished(name)
+            for name, entry in data["generations"].items():
+                if name == data["current"]:
                     continue
-                if (
-                    name == data["current"]
-                    or not entry.get("ready")
-                    or not process
-                    or service_transport.process_alive(process)
-                    or self._has_live_successor(name, process)
-                ):
+                process = entry.get("process")
+                if process and (not entry.get("ready") or service_transport.process_alive(process)):
+                    continue
+                receipt = self.directory / f"{name}.json"
+                ready_process = _ready_process(receipt)
+                if not process and ready_process is None:
+                    continue
+                if ready_process != process and agents_generation_index.generation_process_alive(ready_process):
                     continue
                 found = False
-                with contextlib.suppress(OSError, ValueError):
-                    receipt = self.directory / f"{name}.json"
-                    if _ready_process(receipt) == process:
+                if not process or _ready_process(receipt) == process:
+                    with contextlib.suppress(OSError):
                         receipt.unlink()
                         found = True
                 with contextlib.suppress(OSError):
@@ -64,21 +66,3 @@ class GenerationRegistry:
                     found = True
                 removed += found
         return removed
-
-    def _forget_unpublished(self, name: str) -> bool:
-        receipt = self.directory / f"{name}.json"
-        try:
-            ready_process = _ready_process(receipt)
-        except OSError, ValueError, KeyError, TypeError:
-            return False
-        if ready_process is None or agents_generation_index.generation_process_alive(ready_process):
-            return False
-        with contextlib.suppress(OSError):
-            receipt.unlink()
-        with contextlib.suppress(OSError):
-            (self.directory / (name + _LOAD_SUFFIX)).unlink()
-        return True
-
-    def _has_live_successor(self, generation: str, process: str | None) -> bool:
-        ready_process = _ready_process(self.directory / f"{generation}.json")
-        return ready_process != process and agents_generation_index.generation_process_alive(ready_process)
