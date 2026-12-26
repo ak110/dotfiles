@@ -184,9 +184,10 @@ WI_HELP: dict[str, dict[str, str]] = {
             "`-c`・`--count`は一致した項目ごとに`<ファイル名>:<一致行数>`を書き、値は項目ごとの一致行数で`atk wi list --count`の総件数（整数1つ）とは異なる。"
             "`-l`・`--files-with-matches`は一致した項目のファイル名だけを書く。"
             "`--summary-only`は一致した項目ごとに`atk wi list --summary-only`と同じ`filename`・`summary`（採用・不採用なら`outcome`も）へ一致行数の`match_count`と状態の`state`を加えた1件1行のJSON Linesを書く。"
+            "`--summary-only`で複数の語を渡すと、各項目へ当たった語の一覧`patterns`を加えて該当の少ない語の項目から並べ、標準エラーへ`語ごとの該当WI数: `で始まる行（0件の語も含む）を書く。"
             "3つの形式は併用できない。"
             "エージェント環境の長い出力は生成側が全量を保存して保存先と行数を返す。"
-            "`--summary-only`では保存時に未終了の件数と表示上限に収まるファイル名・状態・表題も示す。"
+            "`--summary-only`では保存時に未終了の件数と表示上限に収まるファイル名・状態・表題も示す（複数の語では当たった語を添え、該当の少ない語では終了済みも示し、省いた件数を語ごとに書く）。"
             "該当が0件のときも終了コード0で、標準エラーへ`該当0件: `で始まる行を書く。"
             "ファイルは変更しない。\n"
             "前提: PATTERNは、省略時と`-E`ではPythonのreモジュールが解釈できる正規表現として、`-F`・`--fixed-strings`では固定文字列として解釈する。"
@@ -205,6 +206,7 @@ WI_HELP: dict[str, dict[str, str]] = {
             "実行例:\n\n"
             '  atk wi grep --summary-only -F "worktree-stash" --state=active\n'
             '  atk wi grep --summary-only -F "worktree-stash" --state=all\n'
+            '  atk wi grep --summary-only -F -e "worktree-stash" -e "stash-pop" --state=all\n'
             '  atk wi grep -F "text[1] 文字" --state=all\n'
             '  atk wi grep "worktree-stash|stash-pop" --state=active\n'
             '  atk wi grep -F -e "worktree-stash" -e "stash-pop" --state=active'
