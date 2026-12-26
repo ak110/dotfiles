@@ -249,7 +249,7 @@ def test_user_namespaces_do_not_hide_the_real_account(prefix: list[str], tmp_pat
     environment = {name: value for name, value in os.environ.items() if name not in _DIRECTORY_NAMES}
     command = ["unshare", *prefix]
     try:
-        available = subprocess.run([*command, "true"], capture_output=True, check=False, timeout=5).returncode == 0
+        available = subprocess.run([*command, "true"], capture_output=True, check=False).returncode == 0
     except OSError:
         available = False
     if not available:

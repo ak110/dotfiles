@@ -203,8 +203,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                         assert direct_servers
                         server = direct_servers[-1]
                         arguments = server.cmdline()
-                        assert pathlib.Path(arguments[1]).parts[-2:] == ("agent_toolkit", "agents_server_mcp.py")
-                        assert pathlib.Path(arguments[1]).is_relative_to(area)
+                        assert str(area / version / "agent_toolkit/agents_server_mcp.py") in arguments
                         with monkeypatch.context() as probe:
                             probe.setattr(psutil, "process_iter", lambda: [server])
                             probe.setattr(state_paths, "state_dir", lambda: leases.parent)
