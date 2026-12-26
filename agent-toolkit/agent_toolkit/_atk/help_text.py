@@ -488,8 +488,17 @@ def _configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParse
     return parser
 
 
+class _ShowVersion(argparse.Action):
+    @typing.override
+    def __call__(self, parser: argparse.ArgumentParser, *_args: object, **_kwargs: object) -> typing.NoReturn:
+        from agent_toolkit._atk import info  # noqa: PLC0415
+
+        print(info.version_text())
+        parser.exit()
+
+
 def create_root_parser(prog: str, *, description: str, epilog: str) -> argparse.ArgumentParser:
-    return _configure_parser(
+    parser = _configure_parser(
         argparse.ArgumentParser(
             prog=prog,
             description=description,
@@ -498,6 +507,8 @@ def create_root_parser(prog: str, *, description: str, epilog: str) -> argparse.
             add_help=False,
         )
     )
+    parser.add_argument("--version", action=_ShowVersion, nargs=0, help="実行中のプラグインのバージョンを表示して終了する")
+    return parser
 
 
 def add_subcommands(
