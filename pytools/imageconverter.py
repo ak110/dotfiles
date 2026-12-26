@@ -244,7 +244,7 @@ def convert_paths(
     return ConvertSummary(events=events, success_count=success_count)
 
 
-def _normalize_mode(img: PIL.Image.Image, output_type: OutputType) -> PIL.Image.Image:
+def _normalize_mode(img: PIL.Image.Image, output_type: OutputType, path: pathlib.Path) -> PIL.Image.Image:
     """`PIL.Image.fromarray`は配列の形状と要素型だけからモードを推定するため、往復の入力を推定結果が元と一致する
     モードへ限定する。
     限定しないと、`CMYK`はJPEGが保存できない`RGBA`として再構成され、パレット画像は索引値を輝度とする`L`になっ
@@ -253,6 +253,8 @@ def _normalize_mode(img: PIL.Image.Image, output_type: OutputType) -> PIL.Image.
     profile = img.info.get("icc_profile")
     if "icc_profile" in img.info and not profile:
         raise ValueError("画像に埋め込まれたICCプロファイルを読み取れません")
+    if img.mode in {"L", "RGB"} and "transparency" in img.info:
+        _match_png_key_depth(img, path)
     if img.mode.startswith("I;16"):
         values = np.asarray(img)
         gray = PIL.Image.fromarray(np.rint(values / np.float32(257)).astype(np.uint8))
@@ -276,6 +278,19 @@ def _normalize_mode(img: PIL.Image.Image, output_type: OutputType) -> PIL.Image.
         background.paste(img, mask=img)
         return background
     return img
+
+
+def _match_png_key_depth(img: PIL.Image.Image, path: pathlib.Path) -> None:
+    # Pillowは2・4ビットの白黒と16ビットのRGBで、画素だけを8ビットへ変え、tRNSを元の精度で返す。 pyfltr: allow-comment(外部制約)
+    with path.open("rb") as stream:
+        header = stream.read(26)
+    if not header.startswith(_PNG_SIGNATURE) or header[12:16] != b"IHDR":
+        return
+    depth, color_type = header[24:26]
+    if color_type == 0 and depth in {2, 4}:
+        img.info["transparency"] *= 255 // ((1 << depth) - 1)
+    elif color_type == 2 and depth == 16:
+        raise ValueError("16ビットRGBのPNGは読み込み時に下位8ビットを失うため、透明色を判別できません")
 
 
 def _to_srgb(img: PIL.Image.Image, profile: bytes) -> PIL.Image.Image:
@@ -346,7 +361,7 @@ def _convert_one(
                 )
                 tqdm.tqdm.write(f"{_format_log_path(path, log_root)}: warning ({message})")
                 return (path, "warning", message), False
-            normalized = _normalize_mode(img, output_type)
+            normalized = _normalize_mode(img, output_type, path)
             if normalized is not img:
                 images.enter_context(normalized)
             img = normalized

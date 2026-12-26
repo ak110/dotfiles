@@ -7,6 +7,7 @@ import types
 import typing
 import unittest.mock
 import warnings
+import zlib
 
 import PIL.Image
 import PIL.ImageCms
@@ -480,6 +481,60 @@ def test_transparency_on_white_only_for_jpeg(tmp_path: pathlib.Path, mode: str, 
         for x, alpha in enumerate((0, 128, 255)):
             expected = (255 - alpha,) * 3 + (255,) if output_type == "jpeg" else (0, 0, 0, alpha)
             assert rgba.getpixel((16 * x + 8, 8)) == pytest.approx(expected, abs=1)
+
+
+def _keyed_png(depth: int, color_type: int, key: bytes, row: bytes) -> bytes:
+    def chunk(name: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+    header = struct.pack(">IIBBBBB", 32, 16, depth, color_type, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"tRNS", key)
+        + chunk(b"IDAT", zlib.compress((b"\x00" + row) * 16))
+        + chunk(b"IEND", b"")
+    )
+
+
+@pytest.mark.parametrize("output_type", ["jpeg", "png", "webp"])
+@pytest.mark.parametrize(("depth", "packed"), [(1, 0xFF), (2, 0x55), (4, 0x11), (8, 0x01)])
+def test_gray_png_transparency_key(
+    tmp_path: pathlib.Path, output_type: imageconverter.OutputType, depth: int, packed: int
+) -> None:
+    source = tmp_path / "gray.png"
+    row = bytes([packed]) * (2 * depth)
+    source.write_bytes(_keyed_png(depth, 0, b"\x00\x01", row + bytes(len(row))))
+
+    summary = imageconverter.convert_paths([source], output_type=output_type)
+
+    assert summary.success_count == 1
+    [saved] = tmp_path.iterdir()
+    with PIL.Image.open(saved) as result, result.convert("RGBA") as rgba:
+        if output_type == "jpeg":
+            assert rgba.getpixel((8, 8)) == (255, 255, 255, 255)
+        else:
+            assert rgba.getchannel("A").getpixel((8, 8)) == 0
+        assert rgba.getpixel((24, 8)) == pytest.approx((0, 0, 0, 255), abs=2)
+
+
+@pytest.mark.parametrize("output_type", ["jpeg", "png", "webp"])
+@pytest.mark.parametrize("key", [128, 2000])
+def test_rgb_png_with_indistinguishable_key_keeps_original(
+    tmp_path: pathlib.Path, output_type: imageconverter.OutputType, key: int
+) -> None:
+    source = tmp_path / "color.png"
+    transparent = struct.pack(">H", key) * 3
+    opaque = struct.pack(">H", key + 1) * 3
+    original = _keyed_png(16, 2, transparent, transparent * 16 + opaque * 16)
+    source.write_bytes(original)
+
+    summary = imageconverter.convert_paths([source], output_type=output_type)
+
+    assert summary.success_count == 0
+    assert [severity for _, severity, _ in summary.events] == ["error"]
+    assert list(tmp_path.iterdir()) == [source]
+    assert source.read_bytes() == original
 
 
 def test_transparent_key_is_matched_before_reducing_luminance(tmp_path: pathlib.Path) -> None:
