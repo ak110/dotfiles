@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import fnmatch
 import logging
 import os
 import shutil
@@ -22,9 +23,11 @@ _LINK_LOOP = 1921
 class Failures:
     def __init__(self) -> None:
         self.count = 0
+        self.details: list[tuple[Path, str]] = []
 
     def add(self, path: Path, reason: object) -> None:
         self.count += 1
+        self.details.append((path, str(reason)))
         logger.warning(
             "処理できなかった項目を残しました: %s（%s）。ほかの項目の処理は続けます。原因を取り除いてから再実行してください。",
             path,
@@ -64,6 +67,57 @@ def scan(
             if recursive and stat.S_ISDIR(mode):
                 pending.append(path)
     return found
+
+
+def scan_files(
+    root: Path, failures: Failures, pattern: str, *, recursive: bool = False, shell_glob: bool = False
+) -> list[Path]:
+    relative = Path(pattern)
+    if relative.anchor:
+        raise ValueError("相対パターンを指定してください")
+    if not relative.parts or pattern.endswith(os.sep) or (os.altsep and pattern.endswith(os.altsep)):
+        return []
+    parts = ("**", *relative.parts) if recursive else relative.parts
+    listings: dict[Path, list[Path]] = {}
+
+    def entries(directory: Path, part: str) -> Generator[Path]:
+        if directory not in listings:
+            listings[directory] = scan(directory, failures, recursive=False)
+        for path in listings[directory]:
+            if shell_glob and path.name.startswith(".") and not part.startswith("."):
+                continue
+            if fnmatch.fnmatch(path.name, part):
+                yield path
+
+    def expand(directory: Path, part: str, last: bool) -> Generator[Path]:
+        if part == "..":
+            if not last:
+                yield directory / ".."
+            return
+        if part == "**" and not last:
+            yield directory
+        pending = [directory]
+        while pending:
+            for path in entries(pending.pop(), part):
+                with failures.keep_going(path):
+                    mode = _mode(path)
+                    if stat.S_ISDIR(mode):
+                        if part == "**":
+                            if not shell_glob and path.is_symlink():
+                                continue
+                            pending.append(path)
+                        if not last:
+                            yield path
+                    elif last and stat.S_ISREG(mode):
+                        yield path
+
+    matches = [root]
+    for index, part in enumerate(parts):
+        last = index + 1 == len(parts)
+        if part == "**" and not last and parts[index + 1] == "**":
+            continue
+        matches = list(dict.fromkeys(path for directory in matches for path in expand(directory, part, last)))
+    return matches
 
 
 def _mode(path: Path) -> int:

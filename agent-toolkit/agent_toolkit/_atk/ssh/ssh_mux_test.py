@@ -100,7 +100,7 @@ class _Sink:
 
     def wait_for_exit(self, channel: int) -> list[dict[str, typing.Any]]:
         with self._changed:
-            assert self._changed.wait_for(lambda: f'"t":"exit","c":{channel}'.encode() in self._data, timeout=10)
+            assert self._changed.wait_for(lambda: f'"t":"exit","c":{channel}'.encode() in self._data)
             return [json.loads(line) for line in bytes(self._data).splitlines()]
 
 

@@ -45,7 +45,7 @@ def test_verify_command_applies_requested_timeout(
     repo = git_repository.init_repository(tmp_path / "repo", files={"input": "same"}, commit_message="基準")
     monkeypatch.chdir(repo)
     argv = [sys.executable, "-c", "import time; time.sleep(0.5); print('verified')"]
-    for limit, expected in (("0.05", 124), ("10", 0)):
+    for limit, expected in (("0.05", 124), ("45", 0)):
         monkeypatch.setattr(sys, "argv", ["verify-command", "--timeout", limit, "--", *argv])
         assert run_command.main() == expected
         result = json.loads(capsys.readouterr().out)

@@ -15,8 +15,9 @@ _CANDIDATE = re.compile(
 )
 _SUBPROCESS_ATTRS = frozenset({"run", "call", "check_call", "check_output"})
 _POSITIONAL_WAIT_ATTRS = frozenset({"wait", "join", "poll", "result"})
-_SYNC_ATTRS = _POSITIONAL_WAIT_ATTRS | {"communicate", "acquire", "get"}
-_WAIT_ATTRS = _SUBPROCESS_ATTRS | _SYNC_ATTRS | {"wait_for", "timeout", "fail_after", "wait_procs"}
+_SYNC_ATTRS = _POSITIONAL_WAIT_ATTRS | {"communicate", "acquire", "get", "wait_for"}
+_DIAGNOSTIC_RUN = "run_with_timeout_diagnostics"
+_WAIT_ATTRS = _SUBPROCESS_ATTRS | _SYNC_ATTRS | {_DIAGNOSTIC_RUN, "timeout", "fail_after", "wait_procs"}
 _TIMEOUT_NAMES = ("Timeout", "Empty", "BrokenBarrier")
 _LIMIT_SECONDS = 10
 _PYTHON_CHILD_LIMIT_SECONDS = 30
@@ -30,11 +31,6 @@ def _argument(node: ast.Call, name: str, position: int | None = None) -> ast.exp
     return value
 
 
-def _is_python_child(node: ast.Call) -> bool:
-    args = _argument(node, "args", 0)
-    return isinstance(args, ast.List | ast.Tuple) and bool(args.elts) and ast.unparse(args.elts[0]) == "sys.executable"
-
-
 def _threaded_call(node: ast.Call) -> ast.Call:
     if ast.unparse(node.func) != "asyncio.to_thread" or not node.args:
         return node
@@ -42,12 +38,16 @@ def _threaded_call(node: ast.Call) -> ast.Call:
 
 
 def _call_limit(node: ast.Call) -> tuple[ast.expr | None, str]:
+    if isinstance(node.func, ast.Name):
+        return (_argument(node, "timeout"), _DIAGNOSTIC_RUN) if node.func.id == _DIAGNOSTIC_RUN else (None, "")
     if not isinstance(node.func, ast.Attribute):
         return None, ""
     attr = node.func.attr
     if attr not in _WAIT_ATTRS:
         return None, ""
     owner = ast.unparse(node.func.value)
+    if attr == _DIAGNOSTIC_RUN:
+        return _argument(node, "timeout"), attr
     if owner == "asyncio":
         if attr == "wait_for":
             return _argument(node, "timeout", 1), attr
@@ -62,6 +62,8 @@ def _call_limit(node: ast.Call) -> tuple[ast.expr | None, str]:
         return (_argument(node, "timeout"), "subprocess") if attr in _SUBPROCESS_ATTRS else (None, "")
     if attr not in _SYNC_ATTRS or owner == "page":
         return None, ""
+    if attr == "wait_for":
+        return (_argument(node, "timeout", 1), "wait") if _argument(node, "predicate", 0) else (None, "")
     if attr == "get":
         blocking = bool(node.args) and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, bool)
         return _argument(node, "timeout", 1 if blocking else None), attr
@@ -118,9 +120,34 @@ class _Source:
             node = parent
         return found
 
+    def is_python_child(self, node: ast.Call) -> bool:
+        args = _argument(node, "args", 0)
+        if isinstance(args, ast.List | ast.Tuple) and args.elts and isinstance(args.elts[0], ast.Starred):
+            args = args.elts[0].value
+        if isinstance(args, ast.Name):
+            args = self._assigned_value(args)
+        if isinstance(args, ast.Call):
+            return ast.unparse(args.func) in {"runner.children.argv", "children.argv", "child_atk.argv"}
+        return isinstance(args, ast.List | ast.Tuple) and bool(args.elts) and ast.unparse(args.elts[0]) == "sys.executable"
+
+    def _assigned_value(self, name: ast.Name) -> ast.expr | None:
+        scope = next(
+            ancestor
+            for ancestor in self.ancestors(name)
+            if isinstance(ancestor, ast.FunctionDef | ast.AsyncFunctionDef | ast.Module)
+        )
+        for statement in reversed(scope.body):
+            if not isinstance(statement, ast.Assign) or statement.lineno >= name.lineno:
+                continue
+            if any(isinstance(target, ast.Name) and target.id == name.id for target in statement.targets):
+                return statement.value
+        return None
+
     def expects_timeout(self, node: ast.AST, attr: str) -> bool:
         asynchronous = attr in {"wait_for", "timeout"}
         names = ("TimeoutError",) if asynchronous else _TIMEOUT_NAMES
+        if attr == _DIAGNOSTIC_RUN:
+            names = ("Failed",)
         inner = node
         for ancestor in self.ancestors(node):
             if isinstance(ancestor, ast.With | ast.AsyncWith) and any(
@@ -245,7 +272,8 @@ def _violations(source: str) -> list[tuple[int, float]]:
             called = _threaded_call(node)
             expression, attr = _call_limit(called)
             limit = parsed.number(expression)
-            threshold = _PYTHON_CHILD_LIMIT_SECONDS if attr == "subprocess" and _is_python_child(called) else _LIMIT_SECONDS
+            python_child = attr in {"subprocess", _DIAGNOSTIC_RUN} and parsed.is_python_child(called)
+            threshold = _PYTHON_CHILD_LIMIT_SECONDS if python_child else _LIMIT_SECONDS
             if (
                 limit is not None
                 and 0 < limit <= threshold
@@ -277,6 +305,15 @@ def _violations(source: str) -> list[tuple[int, float]]:
         ),
         ("_WAIT = 5\ndef t():\n    assert event.wait(_WAIT)\n", [(3, 5.0)]),
         ("def t():\n    thread.join(timeout=10)\n", [(2, 10.0)]),
+        ("self._changed.wait_for(lambda: ready, timeout=10)", [(1, 10.0)]),
+        ("condition.wait_for(ready, 11)", []),
+        ("locator.wait_for(state='attached', timeout=10)", []),
+        ("subprocess_diagnostics.run_with_timeout_diagnostics([sys.executable], timeout=30)", [(1, 30.0)]),
+        ("run_with_timeout_diagnostics(runner.children.argv(args), timeout=20)", [(1, 20.0)]),
+        ("cmd = [sys.executable]\nrun_with_timeout_diagnostics([*cmd, '--list'], timeout=30)", [(2, 30.0)]),
+        ("run_with_timeout_diagnostics([sys.executable], timeout=31)", []),
+        ("run_with_timeout_diagnostics(['echo'], timeout=30)", []),
+        ("with pytest.raises(Failed):\n    run_with_timeout_diagnostics([sys.executable], timeout=0.3)", []),
         ("def t():\n    subprocess.run(['echo'], timeout=10)\n", [(2, 10.0)]),
         ("def t():\n    assert peer.poll(5)\n", [(2, 5.0)]),
         ("def t():\n    q.get(True, 5)\n", [(2, 5.0)]),

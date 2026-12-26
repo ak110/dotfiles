@@ -9,6 +9,7 @@ import pytest
 
 from pytools import repack_archive
 from pytools._internal.repack_archive_test_helpers import (
+    _cgbi_png_bytes,
     _make_input,
     _make_pdf,
     _make_tar,
@@ -49,10 +50,12 @@ class TestImageConversionBackupRetention:
         assert (tmp_path / "bk" / "sample.zip").exists()
         assert not trashed
 
+    @pytest.mark.parametrize("original", [b"not a PNG file at all", _cgbi_png_bytes()], ids=["unknown", "cgbi"])
     def test_unreadable_image_is_kept_and_retains_backup(
         self,
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
+        original: bytes,
     ) -> None:
         trashed: list[str] = []
         monkeypatch.setattr(
@@ -61,16 +64,17 @@ class TestImageConversionBackupRetention:
         )
         archive = tmp_path / "sample.zip"
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as zf:
-            zf.writestr("img.png", b"not a PNG file at all")
+            zf.writestr("img.png", original)
             zf.writestr("readme.txt", b"hello")
+        backup = archive.read_bytes()
         exit_code = _run_main(monkeypatch, [str(archive)])
         assert exit_code == 0
         assert not trashed
-        assert (tmp_path / "bk" / "sample.zip").exists()
+        assert (tmp_path / "bk" / "sample.zip").read_bytes() == backup
 
-        entries = _zip_entries(tmp_path / "sample.zip")
-        assert "readme.txt" in entries
-        assert "img.png" in entries
+        with zipfile.ZipFile(archive) as zf:
+            assert set(zf.namelist()) == {"readme.txt", "img.png"}
+            assert zf.read("img.png") == original
 
     def test_kept_originals_stay_in_the_output_and_retain_backup(
         self,

@@ -8,6 +8,7 @@ import sys
 lazy import numpy as np
 lazy import tqdm
 
+from pytools._internal import file_ops
 from pytools._internal.cli import enable_completion, setup_logging
 lazy from pytools.imageconverter import open_image_with_exif
 
@@ -23,14 +24,14 @@ def main() -> None:
     enable_completion(parser)
     args = parser.parse_args()
     setup_logging(verbose=True)
-    _do_dir(args.target_dir)
-    sys.exit(0)
+    sys.exit(_do_dir(args.target_dir))
 
 
-def _do_dir(target_dir: pathlib.Path) -> None:
+def _do_dir(target_dir: pathlib.Path) -> int:
     width_list = []
     height_list = []
-    files = [p for p in target_dir.glob("**/*") if p.is_file()]
+    failures = file_ops.Failures()
+    files = file_ops.scan_files(target_dir, failures, "*", recursive=True)
     for file in tqdm.tqdm(files, ascii=True, ncols=100):
         try:
             img, _ = open_image_with_exif(file)
@@ -47,8 +48,9 @@ def _do_dir(target_dir: pathlib.Path) -> None:
             )
 
     if not width_list:
-        print(f"画像がありません: {target_dir}。画像のあるディレクトリを指定してください。", file=sys.stderr)
-        sys.exit(1)
+        if not failures.count:
+            print(f"画像がありません: {target_dir}。画像のあるディレクトリを指定してください。", file=sys.stderr)
+        return 1
     width_list = np.array(width_list)
     height_list = np.array(height_list)
     _print_histogram(width_list, "width")
@@ -56,6 +58,7 @@ def _do_dir(target_dir: pathlib.Path) -> None:
 
     sizes = np.sqrt(width_list * height_list)
     _print_histogram(sizes, "sqrt(width * height)")
+    return 1 if failures.count else 0
 
 
 def _print_histogram(values: np.ndarray, title: str) -> None:

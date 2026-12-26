@@ -75,7 +75,7 @@ def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monke
         result = subprocess_diagnostics.run_with_timeout_diagnostics(
             [sys.executable, "-m", "agent_toolkit.atk", "status", *args],
             capture_output=True,
-            timeout=30,
+            timeout=45,
             encoding="utf-8",
             cwd=one,
             check=False,

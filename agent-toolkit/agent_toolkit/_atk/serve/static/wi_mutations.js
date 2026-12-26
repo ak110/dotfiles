@@ -114,6 +114,9 @@ function mutationFailureRecovery(key, error, reopen = DETAIL_CONFLICT_RECOVERY) 
   if (!recoveryRequired) return '';
   wiState.detailRefreshRequired = true;
   syncDetailMutationAvailability();
+  if (!byId('edit-panel').hidden && error.payload?.code === 'edit_conflict') {
+    return (/[。.]$/.test(error.wiReason) ? '' : '。') + EDIT_CONFLICT_RECOVERY;
+  }
   return ` ${key}は外部で更新されました。${byId('edit-panel').hidden ? reopen : EDIT_CONFLICT_RECOVERY}`;
 }
 
@@ -243,7 +246,7 @@ export async function saveEntry() {
   const changesAttachments = editAttachments.changed();
   const draft = editDraft.sent();
   const matchesSaved = draft.confirm(entry => !byId('edit-panel').hidden && byId('edit-content').value === content &&
-    (entry.content === content || entry.content === content + '\n') && editAttachments.savedIn(entry));
+    (entry.content === content || entry.content === content + '\n') && editDraft.filesSavedIn(entry));
   clearDialogMessages('detail');
   try {
     await (runDetailMutation('save', byId('save-entry-button'),
@@ -270,9 +273,12 @@ export async function saveEntry() {
     if (!failure) return;
     failure.inputMode = 'edit';
     if (!reportUnconfirmedSave(key, error, byId('save-entry-button'), failure)) {
-      deliverOperationFailure(error, {
-        ...failure, prefix: `${failed} `, recovery: '', staleRecovery: mutationFailureRecovery(key, error)
-      });
+      const staleRecovery = mutationFailureRecovery(key, error);
+      if (error.payload?.code === 'edit_conflict') {
+        // 狭い画面でも退避手順まで読めるよう、診断パスは一覧の通知に残す。 pyfltr: allow-comment(判断の理由)
+        failure.staleMessage = `${failed} ${error.wiReason}${staleRecovery}`;
+      }
+      deliverOperationFailure(error, {...failure, prefix: `${failed} `, staleRecovery});
     }
     if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusBelowAlert(byId('edit-content'), byId('detail-alert'));
   }

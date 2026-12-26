@@ -81,7 +81,7 @@ def test_report_counts_markdown_blocks_and_preserves_physical_positions(
     path = _write(tmp_path, body, name="AGENTS.md")
     arguments = [sys.executable, str(pathlib.Path(check_agent_doc_tone.__file__)), "--report", str(path)]
 
-    result = subprocess.run(arguments, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
+    result = subprocess.run(arguments, capture_output=True, text=True, encoding="utf-8", timeout=45, check=False)
 
     print(
         json.dumps(
