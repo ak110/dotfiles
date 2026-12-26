@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import pathlib
+import re
+import shlex
 import shutil
 from typing import Any
 
@@ -15,6 +18,8 @@ from agent_toolkit._agents_server import (
     progress_history,
     session_handoff,
     state,
+    tool_arguments,
+    tool_commands,
 )
 from agent_toolkit._atk import managed_temp, review_table
 from agent_toolkit._common import delegated_session, plugin_root_leases
@@ -32,6 +37,19 @@ from agent_toolkit._testing.helpers import delivery_payload
 from agent_toolkit._testing.plugin_root_support import forget_own_use
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+def _shown_commands(message: str, session_id: str, replaced: dict[str, str]) -> list[dict[str, Any]]:
+    parser = argparse.ArgumentParser()
+    tool_commands.build_parsers(parser.add_subparsers())
+    commands = []
+    for text in re.findall(r"`(atk agents send-message '<session_id>'.*?)`", message):
+        words = shlex.split(text)
+        for placeholder, value in {"<session_id>": session_id, **replaced}.items():
+            words = [word.replace(placeholder, value) for word in words]
+        assert words[:2] == ["atk", "agents"]
+        commands.append(tool_arguments.given(parser.parse_args(words[2:]), tool_arguments.SEND))
+    return commands
 
 
 @pytest.mark.asyncio
@@ -269,8 +287,8 @@ async def test_continuation_input_errors_return_reason_and_next_action(
     manager, backend, started = await _start_exec_review_session(monkeypatch, tmp_path)
     session_id = started["session_id"]
     count = len(backend.prompts)
-    freeform: dict[str, str] = {}
-    forms: list[dict[str, Any]] = []
+    shown: list[dict[str, Any]] = []
+    replaced = {"<今回の指示と新しい入力>": "原稿の「結論」を\n'短く'直す", "<round>": "2"}
     cases = [
         ("send_message", {"session_id": session_id}, "どちらかが必要"),
         ("send_message", {"session_id": session_id, "prompt": "続行する", "instruction": "再レビューせよ"}, "入力がありません"),
@@ -289,17 +307,17 @@ async def test_continuation_input_errors_return_reason_and_next_action(
             assert len(backend.prompts) == count
             assert not manager.sessions[session_id].followup_prompts
             if reason in {"どちらかが必要", "宣言された継続指示ではありません"}:
-                freeform, _ = json.JSONDecoder().raw_decode(message.split("自由文の再実行形: ", 1)[1])
-                forms = json.loads(message.split("定型指示の最小の再実行形: ", 1)[1])
-                assert freeform == {"prompt": "<今回の指示と新しい入力>"}
-                assert {"instruction": "再レビューせよ", "params": {"round": "<round>"}} in forms
-        assert freeform and forms
-        await agent_calls.call("send_message", {"session_id": session_id, **freeform})
-        assert "<今回の指示と新しい入力>" in backend.prompts[-1]
-        retry = next(item for item in forms if item["instruction"] == "再レビューせよ")
-        retry["params"]["round"] = "2"
-        await agent_calls.call("send_message", {"session_id": session_id, **retry})
-        assert "再レビューせよ\nround: 2" in backend.prompts[-1]
+                shown = _shown_commands(message, session_id, replaced)
+            elif reason == "入力がありません":
+                [retry] = _shown_commands(message, session_id, replaced)
+                assert retry["params"] == {"round": "2"}
+        freeform, *forms = shown
+        await agent_calls.call("send_message", freeform)
+        assert len(backend.prompts) == count + 1
+        assert delivery_payload(backend.prompts[-1]) == replaced["<今回の指示と新しい入力>"]
+        await agent_calls.call("send_message", next(item for item in forms if item["instruction"] == "再レビューせよ"))
+        assert len(backend.prompts) == count + 2
+        assert delivery_payload(backend.prompts[-1]) == "再レビューせよ\nround: 2"
         await agent_calls.call("send_message", {"session_id": session_id, "message": "別名で続行する"})
         assert "別名で続行する" in backend.prompts[-1]
     finally:
@@ -458,7 +476,7 @@ async def test_continuation_recovery_without_readable_declaration(
     else:
         monkeypatch.setattr(launch_requests.task_documents, "read_declaration", lambda _path: "読取失敗の診断")
     count = len(backend.prompts)
-    retry: dict[str, str] = {}
+    retry: dict[str, Any] = {}
     try:
         for args in ({}, {"instruction": "未知の指示"}):
             with pytest.raises(agent_calls.Refused) as raised:
@@ -472,10 +490,9 @@ async def test_continuation_recovery_without_readable_declaration(
                 diagnosis = "読取失敗の診断" if declaration_state == "取得不能" else "起動記録の役割文書へ到達できません"
                 assert "定型指示は確認できません: " + diagnosis in message
                 assert "定型指示はありません" not in message
-            retry, _ = json.JSONDecoder().raw_decode(message.split("自由文の再実行形: ", 1)[1])
-        assert retry
-        await agent_calls.call("send_message", {"session_id": session.session_id, **retry})
-        assert "<今回の指示と新しい入力>" in backend.prompts[-1]
+            [retry] = _shown_commands(message, session.session_id, {"<今回の指示と新しい入力>": "続きを頼む"})
+        await agent_calls.call("send_message", retry)
+        assert delivery_payload(backend.prompts[-1]) == "続きを頼む"
         assert len(session.followup_prompts) == 1
     finally:
         await manager.close()
@@ -644,9 +661,13 @@ async def test_declared_role_continuations_keep_required_inputs(
                     "send_message",
                     {"session_id": started["session_id"], "instruction": instruction, "params": invalid_params},
                 )
-            assert "最小の再実行形" in str(raised.value) and missing in str(raised.value)
+            assert missing in str(raised.value)
             assert len(backend.prompts) == received
             assert session.followup_prompts == history
+            placeholder = "<レビュー指摘管理表の実在するファイルの絶対パス>"
+            [retry] = _shown_commands(str(raised.value), started["session_id"], {placeholder: str(table)})
+            await agent_calls.call("send_message", retry)
+            assert delivery_payload(backend.prompts[-1]) == f"{instruction}\nレビュー指摘管理表: {json.dumps([str(table)])}"
 
 
 @pytest.mark.asyncio

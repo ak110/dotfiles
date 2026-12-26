@@ -13,7 +13,7 @@ lazy from agent_toolkit._agents_server import session_handoff
 FINISH_DRAFT = "指定された執筆候補が使えません。委譲元が自分で下書きを仕上げ、内容を確認してください。"
 _REVIEW_ROLE = "exec-review"
 _REVIEW_HANDOFF_INPUTS = (
-    "前任は実行レビューの担当のため、同じ起動の`prompt`へ今の`round`・`対象HEAD`（完全OID）・`前回確認版`を書く"
+    "前任は実行レビューの担当のため、同じ起動の本文へ今の`round`・`対象HEAD`（完全OID）・`前回確認版`を書く"
     "（後任は前任の最初の依頼の値で判定しうる）。"
 )
 
