@@ -578,3 +578,17 @@ def test_execute_records_owner_process_in_saved_area(tmp_path: pathlib.Path) -> 
     assert metadata["stdout_path"] is not None
     area = pathlib.Path(metadata["stdout_path"]).parent
     assert sweep.owner_alive((area / managed_temp.OWNER_FILE).read_text(encoding="ascii"))
+
+
+def test_success_in_the_short_pytest_slot_is_reusable(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", files={"value.txt": "original"}, commit_message="初期状態")
+    monkeypatch.setattr(run_command.short_pytest, "arguments_are_short", lambda *_args: True)
+    monkeypatch.setattr(run_command.short_pytest, "pytest_arguments", lambda _argv: ["sample_test.py"])
+    monkeypatch.setattr(run_command.short_pytest, "uses_short_slot", lambda short: short)
+    monkeypatch.setattr(run_command.short_pytest, "hold", lambda **_kwargs: contextlib.nullcontext())
+    marker = run_command.short_pytest.LAUNCH_ENV
+    argv = [sys.executable, "-c", f"import os; assert os.environ[{marker!r}] == '1'"]
+    observed, code, failure = run_command.execute(argv, repo, 30, verification=True)
+    assert code == 0 and failure is None
+    assert observed["record_path"] is not None
+    assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is not None
