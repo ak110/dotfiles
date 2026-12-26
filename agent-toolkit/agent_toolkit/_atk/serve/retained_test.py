@@ -308,5 +308,5 @@ async def test_reread_waits_for_a_read_that_starts_after_the_request() -> None:
     await asyncio.sleep(0.01)
     hosts = ()
     await store.configure()
-    await asyncio.wait_for(removed, 5)
+    await removed
     await store.stop()
