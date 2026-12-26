@@ -84,6 +84,11 @@ let detection = [&fileencodings, &fileformats]
 edit sample.{extension}
 call assert_equal(detection, [&fileencodings, &fileformats])
 call assert_equal({int(extension in ("php", "rb"))}, !empty(maparg(',l', 'n')))
+let language = &filetype
+set filetype=text
+call assert_equal([1, 8, 0], [&expandtab, &tabstop, &cindent])
+call assert_equal('', maparg(',l', 'n'))
+let &filetype = language
 edit script.sh
 call assert_equal([1, 8, 0], [&expandtab, &tabstop, &cindent])
 call assert_equal('', maparg(',l', 'n'))

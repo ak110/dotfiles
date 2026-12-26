@@ -4,6 +4,7 @@ endif
 let b:did_ftplugin = 1
 
 setlocal cindent expandtab tabstop=4
+let b:undo_ftplugin = 'setlocal cindent< expandtab< tabstop< | silent! nunmap <buffer> ,l'
 
 " } を押したら自動インデント
 "imap } }<Esc>=%
