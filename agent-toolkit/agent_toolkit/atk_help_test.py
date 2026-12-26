@@ -583,7 +583,7 @@ def test_other_result_lines_are_unchanged():
         assert "状態変更が成立した実行は標準出力の1行目へ`成功: `で始まる行を書く。" + failure in text, command
 
 
-# test-copy-contract: 失敗を標準出力だけに書く操作を実際に失敗させ、出力先がヘルプの案内と一致することを見る。
+# test-copy-contract: 失敗を接頭辞なしで書く操作を実際に失敗させ、出力先がヘルプの案内と一致することを見る。
 @pytest.mark.parametrize(
     "arguments", [["agents", "kill", "missing"], ["agents", "stop", "missing"], ["agents", "start", "--role", "missing", "x"]]
 )
@@ -595,11 +595,11 @@ def test_agent_operation_failure_goes_where_the_help_says(
         atk.main(arguments)
     output = capsys.readouterr()
     assert failed.value.code == 1
-    assert "\n次の操作: " in output.out and "失敗: " not in output.err
+    assert "\n次の操作: " in output.err and "失敗: " not in output.err and not output.out
     with pytest.raises(SystemExit, match="0"):
         atk.main([*arguments[:2], "--help"])
     text = " ".join(capsys.readouterr().out.split())
-    assert "終了1で、標準出力に理由と`次の操作: `の行を書く" in text and "非0で終了する実行は" not in text
+    assert "終了1で、標準エラーに理由と`次の操作: `の行を書く" in text and "非0で終了する実行は" not in text
 
 
 # test-copy-contract: 接頭辞のある失敗の行を案内する操作を実際に失敗させ、標準エラーの1行目が案内と一致することを見る。

@@ -732,7 +732,7 @@ def test_background_work_is_not_started_under_common_isolation(tmp_path: pathlib
     background_sync.schedule_if_stale(notes)
     background_sync.schedule(notes, wait_for_worker=True)
     auto_sweep.schedule(datetime(2026, 12, 3, tzinfo=UTC))
-    assert usage_refresh.refresh(quiet=True) == []
+    assert usage_refresh.refresh(quiet=True).failures == []
     usage_refresh.ensure_fresh(force=True)
     usage_refresh.refresh_for_display(force=True)
     assert antigravity_usage.read_antigravity_usage() == []
@@ -744,7 +744,7 @@ def test_background_work_is_not_started_under_common_isolation(tmp_path: pathlib
     assert started == []
 
     isolation.allow_usage_refresh(monkeypatch)
-    errors = usage_refresh.refresh(quiet=True)
+    errors = usage_refresh.refresh(quiet=True).failures
     assert started[:1] == ["Codexの利用枠の取得"]
     assert errors and errors[0].startswith("Codex: RuntimeError")
     started.clear()

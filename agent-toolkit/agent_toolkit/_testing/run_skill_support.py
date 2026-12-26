@@ -74,7 +74,7 @@ def hold(release):
         time.sleep(0.01)
 record_dir = pathlib.Path(os.environ["FAKE_RECORD_DIR"])
 probe = "availability-probe" in args[-1]
-usage = "/usage" in args or args[-2:] == ["auth", "status"] or args[:1] == ["app-server"]
+usage = "--input-format" in args or "/usage" in args or args[-2:] == ["auth", "status"] or args[:1] == ["app-server"]
 kind = "child" if args[:1] == ["--hold-child"] else "probe" if probe else "usage" if usage else "session"
 record = {{
     "name": name,

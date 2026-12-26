@@ -57,6 +57,7 @@ from agent_toolkit._common import (
     agents_db,
     agents_replacement,
     display_time,
+    module_launch,
     process_tree,
     published_distribution,
     session_registry,
@@ -335,7 +336,7 @@ class AgentsOperations:
         ]
         with log.open("wb") as stream:
             process = subprocess.Popen(
-                [sys.executable, "-m", "agent_toolkit._atk.loop.periodic_commands", *arguments],
+                module_launch.command(children.PLUGIN_ROOT, "agent_toolkit._atk.loop.periodic_commands", *arguments),
                 env=children.environment(self.supervisor_id),
                 stdin=subprocess.DEVNULL,
                 stdout=stream,

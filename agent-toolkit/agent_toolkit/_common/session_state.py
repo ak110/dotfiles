@@ -28,7 +28,7 @@ import time
 from collections.abc import Callable, Generator
 lazy import argparse
 
-from agent_toolkit._common import record_rows, state_paths
+from agent_toolkit._common import record_rows, state_paths, storage_locations
 from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.agy_records import is_agy_entry
 from agent_toolkit._common.atomic_file import atomic_write as _atomic_write
@@ -66,6 +66,7 @@ def _lock_path(path: pathlib.Path) -> pathlib.Path:
 
 @contextlib.contextmanager
 def _locked_state(path: pathlib.Path) -> Generator[None]:
+    storage_locations.refuse_one_off_write(path.parent.parent)
     path.parent.mkdir(parents=True, exist_ok=True)
     with _lock_path(path).open("a+", encoding="utf-8") as lock_file:
         _acquire_lock(lock_file)
@@ -356,6 +357,7 @@ def _transcript_predecessors(session_id: str, transcript_path: str, target: path
         "predecessors": seen,
     }
     if state != cursor:
+        storage_locations.refuse_one_off_write(target.parent.parent)
         with contextlib.suppress(OSError):
             _atomic_write(cursor_path, json.dumps(state, ensure_ascii=False))
     return predecessors

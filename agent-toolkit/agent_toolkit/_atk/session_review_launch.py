@@ -2,15 +2,15 @@ import pathlib
 import subprocess
 import sys
 
-from agent_toolkit._common import session_review, windows_job
+from agent_toolkit._common import module_launch, session_review, windows_job
 
 
 def main() -> int:
-    target = pathlib.Path(__file__).resolve().parents[1] / "atk.py"
+    root = pathlib.Path(__file__).resolve().parents[2]
     code = 1
     try:
         code = subprocess.run(
-            [sys.executable, str(target), *sys.argv[1:]],
+            module_launch.command(root, root / "agent_toolkit" / "atk.py", *sys.argv[1:]),
             stdin=subprocess.DEVNULL,
             creationflags=windows_job.CREATE_NO_WINDOW,
             check=False,

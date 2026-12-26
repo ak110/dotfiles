@@ -268,8 +268,13 @@ async def test_same_mtime_rewrites_refresh_plan_preview(screen_harness: _ScreenH
         assert harness.plan_path.stat().st_mtime_ns == fixed_stat.st_mtime_ns
         await serve_plans.schedule_broadcast(harness.plans_state)
 
-    await rewrite_keeping_mtime(_valid_diagram_markdown("更新1"))
+    links = "\n[一つ目](https://example.test/1)\n\n[二つ目](https://example.test/2)\n"
+    await rewrite_keeping_mtime(_valid_diagram_markdown("更新0") + links)
+    second_link = harness.page.locator("#preview").get_by_role("link", name="二つ目")
+    await second_link.focus()
+    await rewrite_keeping_mtime(_valid_diagram_markdown("更新1") + links)
     await harness.page.locator("#preview h1", has_text="更新1").wait_for()
+    await playwright.async_api.expect(second_link).to_be_focused()
     first_image = harness.page.locator("#preview .diagram-svg img")
     await first_image.wait_for(state="visible")
     first_blob_url = await first_image.get_attribute("src")
@@ -856,7 +861,7 @@ async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarn
     finally:
         release.set()
     await answered.wait()
-    # 再取得は応答を読んでから予約され、要求の前に0秒の待ちも挟むため、一度に進めると見逃す。 pyfltr: allow-comment(判断の理由)
+    # 再取得は応答を読んでから予約され、要求の前に0秒の待ちもあるため、一度に進めると見逃す。 pyfltr: allow-comment(判断の理由)
     for _ in range(3):
         await page.evaluate("url => fetch(url).then(response => response.text())", screen_harness.base_url + "/plans")
         await page.clock.run_for(10_000)

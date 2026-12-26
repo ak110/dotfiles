@@ -17,7 +17,7 @@ crash_site({depth}, os.environ["CRASH_TEST_VALUE"])
 
 def _crash_instead_of_atk(monkeypatch: pytest.MonkeyPatch, depth: int = 0) -> None:
     options = children.argv([])
-    options = options[: options.index("-m")]
+    options = options[: options.index("-c")]
     monkeypatch.setenv("CRASH_TEST_VALUE", "value-not-to-be-logged")
     monkeypatch.setattr(children, "argv", lambda _args: [*options, "-c", _CRASH.format(depth=depth)])
 

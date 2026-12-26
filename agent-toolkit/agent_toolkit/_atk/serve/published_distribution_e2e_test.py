@@ -82,7 +82,7 @@ def _dotfiles(tmp_path: pathlib.Path, share_package_caches: None) -> pathlib.Pat
 def test_a_running_server_keeps_its_version_while_the_checkout_changes(dotfiles: pathlib.Path, tmp_path: pathlib.Path) -> None:
     release = distribution_files.release(dotfiles, "a")
     with _serve(dotfiles, tmp_path) as (port, process):
-        assert process.cmdline()[1] == str(release / "agent_toolkit" / "atk.py")
+        assert str(release / "agent_toolkit" / "atk.py") in process.cmdline()
 
         distribution_files.replace_code_with_raising(dotfiles / "agent-toolkit")
 
@@ -101,7 +101,7 @@ def test_a_running_server_keeps_its_version_while_the_checkout_changes(dotfiles:
 
 def test_launched_code_serves_the_checkout(dotfiles: pathlib.Path, tmp_path: pathlib.Path) -> None:
     with _serve(dotfiles, tmp_path, "--launched-code") as (port, process):
-        assert process.cmdline()[1] == str(dotfiles / "agent-toolkit" / "agent_toolkit" / "atk.py")
+        assert str(dotfiles / "agent-toolkit" / "agent_toolkit" / "atk.py") in process.cmdline()
         identity = versions.serve_identity("127.0.0.1", port)
         assert identity is not None
         assert identity.generation == published_distribution.serving_generation(dotfiles / "agent-toolkit")

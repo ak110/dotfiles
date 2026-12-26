@@ -203,9 +203,10 @@ def test_successor_waits_and_only_one_waits(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.mark.real_host
+@pytest.mark.parametrize("through_pythonpath", [False, True], ids=["arguments", "pythonpath"])
 @pytest.mark.parametrize("same_release", [False, True])
 def test_update_replaces_a_steward_that_never_ends_by_itself(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, same_release: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, same_release: bool, through_pythonpath: bool
 ) -> None:
     newer = _release(tmp_path / "3.0.0.11", "3.0.0.11")
     assert not steward.replace_older(newer, environment={}), "常駐のいないホストで始めた"
@@ -217,9 +218,9 @@ def test_update_replaces_a_steward_that_never_ends_by_itself(
         f"with agents_db.hold({steward.LOCK!r}): print(child.pid, flush=True); time.sleep(60)\n"
     )
     root = str(newer if same_release else _release(tmp_path / "3.0.0.10", "3.0.0.10"))
-    environment = {**os.environ, "PYTHONPATH": root}
+    environment = {**os.environ, **({"PYTHONPATH": root} if through_pythonpath else {})}
     path = f"import sys; sys.path.insert(0, {str(pathlib.Path(steward.__file__).parents[2])!r})\n"
-    command = [sys.executable, "-c", path + script, steward.__name__]
+    command = [sys.executable, "-c", path + script, *([] if through_pythonpath else [root]), steward.__name__]
     with subprocess.Popen(command, cwd=agents_db.directory(), env=environment, stdout=subprocess.PIPE) as old:
         try:
             assert old.stdout is not None
@@ -374,7 +375,7 @@ def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatc
         assert message_id is not None
         spawn = steward.spawn
         started: list[windows_job.IndependentProcess] = []
-        monkeypatch.setattr(steward, "spawn", lambda *arguments: started.append(spawn(*arguments)))
+        monkeypatch.setattr(steward, "spawn", lambda *arguments, **options: started.append(spawn(*arguments, **options)))
         steward.ensure()
         (process,) = started
         try:

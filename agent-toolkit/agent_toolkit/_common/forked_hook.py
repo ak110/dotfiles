@@ -74,6 +74,7 @@ def start(
     environment: dict[str, str],
     site_packages: Path,
     *,
+    distribution: Path,
     stdin: BinaryIO,
     cwd: Path,
     pass_fds: tuple[int, ...],
@@ -86,7 +87,16 @@ def start(
     pid = os.fork()
     if pid == 0:
         os.close(read_end)
-        _run_child(python, arguments, environment, site_packages, stdin=stdin.fileno(), cwd=cwd, stderr=write_end)
+        _run_child(
+            python,
+            arguments,
+            environment,
+            site_packages,
+            distribution=distribution,
+            stdin=stdin.fileno(),
+            cwd=cwd,
+            stderr=write_end,
+        )
     os.close(write_end)
     return ForkedProcess(pid, os.fdopen(read_end, "rb"))
 
@@ -97,6 +107,7 @@ def _run_child(
     environment: dict[str, str],
     site_packages: Path,
     *,
+    distribution: Path,
     stdin: int,
     cwd: Path,
     stderr: int,
@@ -110,7 +121,7 @@ def _run_child(
         os.chdir(cwd)
         os.environ.clear()
         os.environ.update(environment)
-        _enter_environment(python, Path(arguments[1]), environment, site_packages)
+        _enter_environment(python, Path(arguments[1]), environment, site_packages, distribution)
         code = _run_script(Path(arguments[1]), arguments[2:])
     except BaseException:  # noqa: BLE001 -- 子の失敗は標準エラーへ書いて終了状態で返す
         import traceback
@@ -123,13 +134,15 @@ def _run_child(
         os._exit(code)
 
 
-def _enter_environment(python: Path, script: Path, environment: dict[str, str], site_packages: Path) -> None:
+def _enter_environment(
+    python: Path, script: Path, environment: dict[str, str], site_packages: Path, distribution: Path
+) -> None:
     import site
 
     base = Path(sys.base_prefix)
     standard = [entry for entry in sys.path if entry and _is_standard_library(Path(entry), base)]
     python_path = [entry for entry in environment.get("PYTHONPATH", "").split(os.pathsep) if entry]
-    sys.path[:] = [str(script.parent), *python_path, *standard]
+    sys.path[:] = [str(script.parent), str(distribution), *python_path, *standard]
     venv = str(site_packages.parents[2])
     sys.prefix = sys.exec_prefix = venv
     sys.executable = str(python)

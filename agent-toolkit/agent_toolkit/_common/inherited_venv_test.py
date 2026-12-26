@@ -104,55 +104,60 @@ def test_value_changed_after_recording_is_restored_for_children(caller_pythonpat
     caller = {"PATH": "/usr/bin", **({"PYTHONPATH": caller_pythonpath} if caller_pythonpath else {})}
     env = {**caller, "UV_PROJECT_ENVIRONMENT": "/shared/env", "PYTHONPATH": "/dotfiles/agent-toolkit"}
     _inherited_venv.record_launch_changes(env, caller)
-    env["PYTHONPATH"] = "/managed-temp/plugin-root-copy/agent-toolkit"
-    _inherited_venv.record_launch_value(env, "PYTHONPATH", caller.get("PYTHONPATH"))
     _inherited_venv.strip_inherited_venv(env)
     assert env == caller
 
 
-def _pythonpath_assignments(function: ast.AST) -> list[ast.Assign]:
-    return [
-        node
-        for node in ast.walk(function)
-        if isinstance(node, ast.Assign)
-        and any(
-            isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Constant) and target.slice.value == "PYTHONPATH"
-            for target in node.targets
-        )
-    ]
+def _is_pythonpath(node: ast.AST | None) -> bool:
+    return isinstance(node, ast.Constant) and node.value == "PYTHONPATH"
 
 
-def _records_launch_value(function: ast.AST) -> bool:
-    for node in ast.walk(function):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute | ast.Name):
-            name = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
-            if name == "record_launch_changes" or (
-                name == "record_launch_value"
-                and any(isinstance(argument, ast.Constant) and argument.value == "PYTHONPATH" for argument in node.args)
-            ):
-                return True
-    return False
+def _pythonpath_writes(tree: ast.AST) -> list[int]:
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "strip_distribution_pythonpath":
+            lines.extend(-line for line in _pythonpath_writes(ast.Module(node.body, [])))
+        elif (
+            (isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store) and _is_pythonpath(node.slice))
+            or (isinstance(node, ast.Dict) and any(map(_is_pythonpath, node.keys)))
+            or (
+                isinstance(node, ast.Call)
+                and (
+                    any(keyword.arg == "PYTHONPATH" for keyword in node.keywords)
+                    or isinstance(node.func, ast.Attribute)
+                    and node.func.attr in {"setdefault", "__setitem__", "putenv"}
+                    and bool(node.args)
+                    and _is_pythonpath(node.args[0])
+                )
+            )
+        ):
+            lines.append(node.lineno)
+    allowed = {-line for line in lines if line < 0}
+    return [line for line in lines if line > 0 and line not in allowed]
 
 
-_NARROWING_ONLY = frozenset({"strip_distribution_pythonpath"})
+@pytest.mark.parametrize(
+    "source",
+    [
+        'env["PYTHONPATH"] = root',
+        'env = {**env, "PYTHONPATH": root}',
+        "env.update(PYTHONPATH=root)",
+        'env.setdefault("PYTHONPATH", root)',
+    ],
+)
+def test_pythonpath_write_is_detected(source: str) -> None:
+    assert _pythonpath_writes(ast.parse(source)) == [1]
 
 
-def test_launch_pythonpath_assignments_record_caller_value() -> None:
+def test_product_code_never_passes_modules_through_pythonpath() -> None:
     package = pathlib.Path(_inherited_venv.__file__).resolve().parents[1]
-    violations: list[str] = []
-    for path in sorted(package.rglob("*.py")):
-        relative = path.relative_to(package)
-        if path.name.endswith("_test.py") or relative.parts[0] == "_testing":
-            continue
-        text = path.read_text(encoding="utf-8")
-        if '"PYTHONPATH"]' not in text:
-            continue
-        for function in ast.walk(ast.parse(text)):
-            if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) or function.name in _NARROWING_ONLY:
-                continue
-            if not _records_launch_value(function):
-                violations.extend(f"{relative}:{node.lineno}" for node in _pythonpath_assignments(function))
-    assert not violations, f"`inherited_venv.record_launch_value`なしで`PYTHONPATH`を設定している: {violations}"
+    violations = [
+        f"{path.relative_to(package)}:{line}"
+        for path in sorted(package.rglob("*.py"))
+        if not path.name.endswith("_test.py") and path.relative_to(package).parts[0] != "_testing"
+        for line in _pythonpath_writes(ast.parse(path.read_text(encoding="utf-8")))
+    ]
+    assert not violations, f"`PYTHONPATH`は担当のシェルまで伝わる。`module_launch.command`で渡す: {violations}"
 
 
 def test_strip_distribution_pythonpath_drops_only_foreign_agent_toolkit_roots(tmp_path: pathlib.Path) -> None:

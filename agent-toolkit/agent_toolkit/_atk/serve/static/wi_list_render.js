@@ -5,7 +5,7 @@ import {
   BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, renderList, renderWarnings, withNextAction
 } from "./common.js";
 import {
-  entryButtonForKey, selectEntry
+  selectEntry
 } from "./wi_detail.js";
 import {
   showCopyFailure
@@ -339,8 +339,6 @@ function renderListWarnings(lines) {
 
 export function renderEntries(warnings = [], announce = false) {
   const list = byId('entry-list');
-  const focusedKey = document.activeElement?.classList?.contains('entry-select')
-    ? document.activeElement.dataset.key : null;
   wiState.entryStateDisplays.clear();
   const lowCount = wiState.entries.filter(entry => entry.priority === 'low').length;
   const firstLow = wiState.entries.findIndex(entry => entry.priority === 'low');
@@ -356,11 +354,8 @@ export function renderEntries(warnings = [], announce = false) {
     cell.setAttribute('role', 'cell');
     cell.textContent = `priority: low（このページ ${lowCount}件）`;
     return heading;
-  });
+  }, {whenEmpty: () => byId('search-input')});
   refreshCooldownDisplays();
-  if (focusedKey) {
-    (entryButtonForKey(focusedKey) || list.querySelector('.entry-select') || byId('empty-clear-button')).focus();
-  }
   renderPagination();
   renderEffectiveConditions();
   renderListWarnings(warnings.map(item => diagnostic(

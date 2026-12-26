@@ -1,6 +1,7 @@
 import {decorateWiReferences} from "./wi_reference.js";
 import {BASE_PATH, attachScrollEdges, beginOperation, isSelected, timedFetch, formatUsd} from "./common.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";
+import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {renderSessionEvent} from "./session_event.js";
 
 export const MISSING_REASON = "削除されたか、移動先を特定できません。一覧から記録を選び直してください。";
@@ -128,35 +129,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     for (const block of detailEl.querySelectorAll("details[data-event-index]")) {
       openStates.set(block.dataset.eventIndex, block.open);
     }
-    return {openStates, focus: captureDetailFocus(), renderLimit, scrollTop: detailEl.parentElement.scrollTop,
+    const restoreFocus = holdFocus(detailEl, {items: itemsWith("data-event-index"), fallback: () => detailTitleEl});
+    return {openStates, restoreFocus, renderLimit, scrollTop: detailEl.parentElement.scrollTop,
       subagentsOpen: detailEl.querySelector(".subagents")?.open};
-  }
-
-  function focusMatches(scope, target) {
-    const {tag, key} = target;
-    return [...scope.querySelectorAll(tag)].filter(node =>
-      (node.dataset.focusKey ?? node.getAttribute("href")) === key &&
-      (node.closest("[data-event-index]") ?? detailEl) === scope);
-  }
-
-  function captureDetailFocus() {
-    const active = document.activeElement;
-    if (!detailEl.contains(active)) return null;
-    const scope = active.closest("[data-event-index]") ?? detailEl;
-    const target = {
-      event: scope.dataset.eventIndex,
-      tag: active.localName,
-      key: active.dataset.focusKey ?? active.getAttribute("href"),
-    };
-    return {...target, ordinal: focusMatches(scope, target).indexOf(active)};
-  }
-
-  function restoreDetailFocus(target) {
-    if (!target) return;
-    const scope = target.event === undefined ? detailEl :
-      detailEl.querySelector(`[data-event-index="${CSS.escape(target.event)}"]`);
-    if (!scope) return;
-    focusMatches(scope, target)[target.ordinal]?.focus({preventScroll: true});
   }
 
   function renderCost(detail) {
@@ -417,7 +392,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
     setReadingControlsVisible(true);
     appendEvents(preserved ? preserved.renderLimit : DETAIL_PAGE_SIZE, preserved);
-    restoreDetailFocus(preserved?.focus);
+    preserved?.restoreFocus();
     refreshSearch(false, preserved ? searchMatches[searchPosition] : null);
     detailScroller().scrollTop = preserved ? preserved.scrollTop : 0;
     renderEventsNearEnd();

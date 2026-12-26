@@ -82,7 +82,14 @@ def test_both_checks_show_the_same_action_for_a_missing_release(
     assert queue.partition("次の操作:")[2].strip() == ci.partition("次の操作:")[2].strip()
     assert ("git merge origin/develop" in queue) is developed
     assert ("入るのを待つ" in queue) is not developed
+    assert verify.main(["--precheck", candidate]) == verify.UNKNOWN
+    assert capsys.readouterr().out == queue
     assert "origin/master`" not in ci and f"候補{candidate}がorigin/master" in queue
+
+
+def test_precheck_runs_neither_local_checks_nor_ci(calls: list[str]) -> None:
+    assert verify.main(["--precheck", "head"]) == verify.PASSED
+    assert not calls
 
 
 def test_failed_local_check_does_not_use_ci(calls: list[str], monkeypatch: pytest.MonkeyPatch) -> None:

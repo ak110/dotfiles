@@ -129,31 +129,15 @@ def test_source_metadata_warning_preserves_corruption_until_repaired(tmp_path: P
     assert json.loads(metadata.read_text(encoding="utf-8")) == {str(root.resolve()): "1.0.0"}
 
 
-def test_direct_environment_puts_current_root_before_existing_pythonpath(tmp_path: Path) -> None:
-    root = _root(tmp_path / "plugin")
-    environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "data"), "PYTHONPATH": "existing"}
-    direct = subject.direct_environment(root, environment)
-    assert direct["PYTHONPATH"].split(os.pathsep) == [str(root.resolve()), "existing"]
-    assert Path(direct["UV_PROJECT_ENVIRONMENT"]).is_relative_to(tmp_path / "data" / "environments")
-
-
 @pytest.mark.parametrize("caller_pythonpath", [None, "existing"])
-def test_direct_environment_restores_callers_pythonpath_for_child(tmp_path: Path, caller_pythonpath: str | None) -> None:
+def test_launch_environment_leaves_callers_pythonpath(tmp_path: Path, caller_pythonpath: str | None) -> None:
     root = _root(tmp_path / "plugin")
     environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "data")}
     if caller_pythonpath is not None:
         environment["PYTHONPATH"] = caller_pythonpath
-    child = subject.direct_environment(root, environment)
-    inherited_venv.strip_inherited_venv(child)
-    assert child.get("PYTHONPATH") == caller_pythonpath
-
-
-def test_nested_direct_environment_keeps_only_inner_root(tmp_path: Path) -> None:
-    outer = _root(tmp_path / "outer")
-    inner = _root(tmp_path / "inner")
-    environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "data"), "PYTHONPATH": "existing"}
-    nested = subject.direct_environment(inner, subject.direct_environment(outer, environment))
-    assert nested["PYTHONPATH"].split(os.pathsep) == [str(inner.resolve()), "existing"]
+    launched = subject.launch_environment(root, environment)
+    assert launched.get("PYTHONPATH") == caller_pythonpath
+    assert Path(launched["UV_PROJECT_ENVIRONMENT"]).is_relative_to(tmp_path / "data" / "environments")
 
 
 @pytest.mark.parametrize("caller_has_value", [False, True])
@@ -171,7 +155,7 @@ def test_key_added_to_launch_layer_returns_to_caller_value_without_restore_chang
     environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "data")}
     if caller_has_value:
         environment["UV_PYTHON"] = "caller-python"
-    direct = subject.direct_environment(root, environment)
+    direct = subject.launch_environment(root, environment)
     assert direct["UV_PYTHON"] == "launch-python"
     inherited_venv.strip_inherited_venv(direct)
     assert direct.get("UV_PYTHON") == environment.get("UV_PYTHON")
@@ -205,7 +189,7 @@ def _prepared_without_project(root: Path, environment: dict[str, str]) -> None:
 _CHILD_ENVIRONMENT_PROBE = """\
 import json, os, pathlib, subprocess, sys
 from agent_toolkit._atk import lane
-from agent_toolkit._common import claude_connection, inherited_venv, plugin_environment
+from agent_toolkit._common import claude_connection, inherited_venv, module_launch, plugin_environment
 
 
 root = pathlib.Path(__file__).resolve().parent
@@ -217,9 +201,9 @@ key_file = pathlib.Path(sys.argv[1])
 key_file.write_text("ANTHROPIC_API_KEY=probe-key\\n", encoding="utf-8")
 restarts = {
     "lane": subprocess.run(lane._atk_script("--help"), **options),
-    "direct_environment": subprocess.run(
-        [sys.executable, str(root / "agent_toolkit/atk.py"), "--help"],
-        **{**options, "env": plugin_environment.direct_environment(root, child)},
+    "script": subprocess.run(
+        module_launch.command(root, root / "agent_toolkit/atk.py", "--help"),
+        **{**options, "env": plugin_environment.launch_environment(root, child)},
     ),
     "api_key_helper": subprocess.run(claude_connection.api_key_helper(str(key_file)), shell=True, **options),
 }
@@ -295,7 +279,7 @@ def test_public_launcher_child_receives_caller_environment_and_internal_restarts
     assert normalized(observed["child"]) == normalized(caller)
     assert {name: result[0] for name, result in observed["restarts"].items()} == {
         "lane": 0,
-        "direct_environment": 0,
+        "script": 0,
         "api_key_helper": 0,
     }, observed["restarts"]
     assert observed["restarts"]["api_key_helper"][1] == "probe-key"

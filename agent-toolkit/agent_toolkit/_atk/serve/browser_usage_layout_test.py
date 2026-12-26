@@ -57,7 +57,7 @@ def _record_scoped_claude_limits(monkeypatch: pytest.MonkeyPatch, *, now: int | 
     ]
     usage_settings.record_metadata("claude", {"account": "local-claude", "contract": "team"})
     usage_refresh.record_claude_report({"rate_limits": {"limits": limits}}, contract="team")
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
 
 
 async def test_quota_rows_sit_under_their_target(screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch) -> None:
