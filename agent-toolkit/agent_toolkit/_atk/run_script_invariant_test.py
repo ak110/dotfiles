@@ -41,6 +41,7 @@ def test_every_registered_script_argument_states_its_value(monkeypatch: pytest.M
     checked: list[str] = []
     for script_name in sorted(run_script.SCRIPT_PATHS):
         parser = _registered_parser(monkeypatch, script_name)
+        assert parser.prog.removesuffix(" --") == f"atk run-script {script_name}"
         for action in parser._actions:
             if isinstance(action, argparse._HelpAction):
                 continue

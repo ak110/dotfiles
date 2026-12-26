@@ -50,6 +50,7 @@ _COMMONMARK = markdown_it.MarkdownIt("commonmark")
 
 def main() -> int:
     parser = argparse.ArgumentParser(
+        prog="atk run-script writing-check-dash",
         description="Markdownの地の文・見出しに禁止されたダッシュ文字があるか確かめる。",
     )
     parser.add_argument(

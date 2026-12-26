@@ -71,8 +71,9 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
    `git fetch origin`や`ls-remote origin`のようにoriginを名指しする取得は、識別用のURLへ向かって失敗する。
    `url.<base>.insteadOf`は`git remote get-url`の結果も書き換えて識別子を変える害があるため使わない。
    ブランチの登録（`atk config repos add --branches`）は`ls-remote origin`失敗を招くため隔離試行では行わず、ブランチなしの投入で検証する。
-6. `atk wi add`の成功は`<S>/private-notes`への保存だけを示し、裏の同期の完了を待たない。
-   到達が完成条件なら、`<sandbox> run <S> notes-sync atk wi commit`で同期し、`git -C <S>/notes-remote.git`の`log`と`show <commit>:<年>/<月>/<WI名>`で送り先の本文を読む。
+6. `atk wi add`・`atk wi adopt`・`atk wi-processing-lists commit`など、裏で同期する操作の成功は`<S>/private-notes`への保存だけを示し、裏の同期の完了を待たない。
+   送り先への到達を確かめる時は、履歴を読む前に`<sandbox> run <S> notes-sync atk wi commit`で同期し、終了コード0を確かめる。
+   WIは`git -C <S>/notes-remote.git`の`log`と`show <commit>:<年>/<月>/<WI名>`で送り先の本文を読む。
    ローカル保存、照会時点の未到達、到達または失敗（終了コードと診断、待機上限と最後の照会結果）を分けて記録する。
    保存で改行などが正規化されるため、送り先の本文は原稿でなく、`<S>/private-notes`の保存結果と比べる。
    `--target-repo`へ作業ツリーのパスを渡した試行ではfrontmatterの`target_commit`が試行のリビジョンと一致し、URLを渡した試行では`target_commit`がない。
@@ -93,7 +94,21 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 
 ## 後始末
 
-`<sandbox> cleanup <S>`を、成功した後と、失敗した反復の後に実行する。
+成功した後も失敗した反復の後も、裏の同期ワーカーの終了を確かめてから`<sandbox> cleanup <S>`を実行する。
+「操作」の手順6で送り先へ届いた後もワーカーが残ることがある。
+次のコマンドで`cleanup`と同じ条件で調べ、残存PIDの一覧が空になるまで最長60秒待つ。
+
+```sh
+uv run --frozen python -c 'import pathlib, sys, time
+from scripts.atk_sandbox import remaining_processes
+end = time.monotonic() + 60
+while processes := remaining_processes(pathlib.Path(sys.argv[1])):
+    if time.monotonic() >= end:
+        sys.exit(f"残存PID: {[p.pid for p in processes]}")
+    time.sleep(0.2)' <S>
+```
+
+待機上限に達したら残存PIDを記録する。
 環境変数`HOME`か`USERPROFILE`が`<S>/home`のプロセスが残っていれば、一覧を出して何も消さずに失敗する。
 実環境プロセスの誤停止を防ぐため、残ったプロセスは名前一致ではなく、起動時に控えたPIDと起動時刻の両方が一致するものだけを止めてから再実行する。
 残りがなければ`<S>`だけを消して不在を確かめ、`<E>`に残った証拠の件数を示す。
@@ -180,7 +195,7 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 | `atk wi start-processing <WI名>` | `processing`へ移る |
 | `atk wi adopt <WI名> --note=検証で採用` | `adopted`へ移り、`atk wi list --state adopted`に並ぶ |
 
-最後に送り先の履歴を読む。
+採用後に「操作」の手順6で同期し、`<sandbox> run <S> history git -C <S>/notes-remote.git log --stat`で送り先の履歴を読む。
 初期化の後に投入、処理開始、採用の3件のコミットがあり、どれも`<WI名>`の1ファイルだけを変えている。
 本文は`state: adopted`で、`## 処理結果`の下に`メモ: 検証で採用`がある。
 
@@ -217,7 +232,8 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 4. `<sandbox> run <S> table-checkout atk wi-processing-lists checkout ci/ci-0123456.exec-review.tsv`を実行する。
    `成功:`の行に取得先の絶対パスが出る。
    `<sandbox> run <S> table-diff diff -- <S>/work/table-original.tsv <取得先>`は出力なしで終了コード0になる。
-5. `<sandbox> run <S> table-remote-log git -C <S>/notes-remote.git log --stat -1`の出力で、`plans/ci/ci-0123456.exec-review.tsv`を足している。
+5. 「操作」の手順6で同期する。
+   `<sandbox> run <S> table-remote-log git -C <S>/notes-remote.git log --stat -1`の出力で、`plans/ci/ci-0123456.exec-review.tsv`を足している。
 
 以前のバージョンが作った処理対象WI一覧（`<日>-<名称>.md`）も、手順3と4の操作で保存・取得できる。
 

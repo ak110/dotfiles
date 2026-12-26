@@ -104,8 +104,6 @@ async def _finished_failed_claude_session(
         ) as backend:
             install_backend(manager, "claude", backend)
             session = await backend.start("調査", str(tmp_path))
-            for _ in range(20):
-                if session.result_available and session.session_id not in backend._channels:
-                    break
+            while not session.result_available or session.session_id in backend._channels:
                 await asyncio.sleep(0.01)
             yield manager, backend, session
