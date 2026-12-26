@@ -756,9 +756,9 @@ labelが`-review`で終わるセッションの`completed`結果には、受領�
 
 ## `explore`・`shell`・`write`
 
-### `explore`と`delegate`の選び方の所在
+### 役割の選び方の所在
 
-`explore`と`delegate`を選ぶ目安は`tool_descriptions.py`の`MODE_DESCRIPTION`だけが持つ。
+`explore`・`write`・`shell`・役割名と、役割を省く通常の委譲を選ぶ目安は、`tool_arguments.py`の`role`引数（`--role`）の説明だけが持つ。
 起動のたびに共有資料の全文を読む案は、探索や出力分離が節約する量と同程度以上のコンテキストを先に消費するため採らない。
 探索の意味上の完了は委譲元が検収する。
 
