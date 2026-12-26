@@ -1,6 +1,8 @@
 import asyncio
+import contextlib
 import typing
 import urllib.parse
+from collections.abc import AsyncGenerator
 
 import playwright.async_api
 import pytest
@@ -18,6 +20,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _observe_screen_requests,
     _open_filters,
+    _pause_clock,
     _shift_click_default_prevented,
     _wait_connected,
     _wait_screen_requests_consumed,
@@ -75,7 +78,7 @@ async def test_entry_copy_button_copies_filename_without_selecting(
     screen_harness: _ScreenHarness,
 ) -> None:
     page = screen_harness.page
-    for width, list_width in [
+    sizes: list[tuple[int, int | None]] = [
         (320, None),
         (500, None),
         (501, None),
@@ -89,31 +92,44 @@ async def test_entry_copy_button_copies_filename_without_selecting(
         (1920, 1168),
         (1920, 1169),
         (1920, None),
-    ]:
+    ]
+    row = page.locator('.entry-row:has(.entry-select[data-key="awi.md"])')
+    copy = row.locator(".entry-copy")
+
+    @contextlib.asynccontextmanager
+    async def sized(width: int, list_width: int | None) -> AsyncGenerator[None]:
         async with _at_viewport(page, width, 800):
-            await page.goto(screen_harness.base_url + "/")
-            await _wait_connected(page)
-            if list_width is not None:
-                await page.locator(".entry-pane").evaluate(
-                    "(element, width) => { element.style.boxSizing = 'content-box'; element.style.width = `${width}px`; }",
-                    list_width,
-                )
-            row = page.locator('.entry-row:has(.entry-select[data-key="awi.md"])')
-            await row.locator(".entry-copy").wait_for(state="visible")
-            await row.locator(".entry-copy").scroll_into_view_if_needed()
-            filename = await row.locator(".entry-select").inner_text()
-            visible_summary = await row.locator(".summary-cell").inner_text()
-            original = await _row_boxes(row)
+            await page.locator(".entry-pane").evaluate(
+                """(element, width) => {
+                  element.style.boxSizing = width === null ? "" : "content-box";
+                  element.style.width = width === null ? "" : `${width}px`;
+                }""",
+                list_width,
+            )
+            await copy.wait_for(state="visible")
+            await copy.scroll_into_view_if_needed()
+            yield
 
-            assert visible_summary
+    await page.goto(screen_harness.base_url + "/")
+    await _wait_connected(page)
+    originals = []
+    for size in sizes:
+        async with sized(*size):
+            assert await row.locator(".summary-cell").inner_text()
+            originals.append(await _row_boxes(row))
+            await _assert_row_readable(row, originals[-1])
+            await copy.click(trial=True)
+
+    # 時計を止めると、コピー済みの表示が全部の幅を調べるまで残る。 pyfltr: allow-comment(判断の理由)
+    await _pause_clock(page)
+    await copy.click()
+    assert await page.evaluate("() => navigator.clipboard.readText()") == await row.locator(".entry-select").inner_text()
+    await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
+    for size, original in zip(sizes, originals, strict=True):
+        async with sized(*size):
+            await playwright.async_api.expect(copy).to_have_attribute("data-copied", "true")
             await _assert_row_readable(row, original)
-
-            await row.locator(".entry-copy").click()
-
-            assert await page.evaluate("() => navigator.clipboard.readText()") == filename
-            await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
-            await _assert_row_readable(row, original)
-            assert await page.locator("#detail-dialog").evaluate("element => element.open") is False
+    assert await page.locator("#detail-dialog").evaluate("element => element.open") is False
 
 
 @pytest.mark.asyncio(loop_scope="session")
