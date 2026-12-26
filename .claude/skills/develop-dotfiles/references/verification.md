@@ -60,7 +60,7 @@
 | `atk agents start`の公開入力の受理条件 | `agent-toolkit/agent_toolkit/_agents_server`全体 |
 | `_agents_server/`の`codex_*.py`のうち接続先・利用上限・`thread/resume`の処理と、`_common/quota_failure.py`のCodexの判定 | `agent-toolkit/agent_toolkit/_agents_server/codex_usage_limit_integration_test.py`（CIでは動かない。`codex`のあるLinuxで実行し、スキップを成功とみなさない） |
 | 会話・委譲の環境変数入力 | `agent-toolkit/session_environment_invariant_test.py` |
-| `_atk/serve/static/`の`common.js`・`update_status.js`・`events.js`・`wi.js`・`wi_*.js`・`index.html`と`_testing/serve_support.py` | `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`。`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、`atk lane submit`の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」も行う |
+| `_atk/serve/static/`の`common.js`・`read_status.js`・`event_stream.js`・`wi.js`・`wi_*.js`・`index.html`と`_testing/serve_support.py` | `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`。`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、`atk lane submit`の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」も行う |
 | serveのAPIの辞書の項目 | 辞書全体を完全一致で比べる試験（`_atk/serve/`の`assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など） |
 | `.github/workflows/`のジョブ名・ステップ名やpytestの対象指定 | `ci_workflow_test.py`、`ci_workflow_ownership_test.py`、`ci_workflow_windows_test.py`、`scripts/ci_result_test.py`（結果の再利用が読む名前と判定）、`scripts/interleaving_checks_test.py` |
 | `agent-toolkit/hooks/hooks.json`・`hooks.codex.json`の登録、`hook.py`と各イベント処理が読むモジュール | `agent-toolkit/agent_toolkit/hook_test.py`（フック設定を新たに読む処理では、その処理を実行する試験のフィクスチャも） |
@@ -82,7 +82,9 @@
 - `test_durations.json`: 1秒以上の試験ごとの所要。
   手元で少数の試験を指定した実行が、共有枠を待たずに動かせる短さかの判定（`.claude/skills/develop-dotfiles/references/verification-execution.md`「短い検証を共有枠の外で進める」）だけに使う。
 
-偏りがあれば、全件を実行した同じ成功run（統合候補のプッシュなど）から、名前が`pytest-*-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
+CIの所要を調べるか縮める作業の始めに、その担当が、直近の成功runから作り直す。
+記録にない試験は0.5秒とみなして配るため、記録が古いと、最も長い分割が平均より1〜4割長くなる（2026年12月26日の計測）。
+全件を実行した同じ成功run（統合候補のプッシュなど）から、名前が`pytest-*-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
 分割の偏りは`test_file_seconds.json`だけで直るが、2つの記録の時点をそろえるため、本書「pytest分割の計測例」で両方を作り直してコミットする。
 最長の分割と平均の比を更新前後で比べ、試験集合が同じコミットの収集集合と一致し分割間で重ならないことを確かめる。
 

@@ -164,6 +164,30 @@ def test_judges_saved_report_by_run_id_without_scope(
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
+def test_unpushed_report_is_saved_but_uncommitted_edit_is_not(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes", files={"README": "base\n"}, commit_message="base")
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    git_repository.run_git(notes, "remote", "add", "origin", str(origin))
+    git_repository.run_git(notes, "push", "-u", "origin", "HEAD")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv(run_skill_report_gate.RUN_ID_ENV, _RUN_ID)
+    monkeypatch.setenv(mcp_environment.SESSION_START_INPUT_ENV, json.dumps({"source": "run-skill", "skill": _SKILL}))
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    report = notes / "2026/10/report.md"
+    report.parent.mkdir(parents=True)
+    report.write_text(
+        f"---\nstate: inbox\ntype: uwi\nsource: run-skill\nrun_skill_report: true\nrun_skill_run_id: {_RUN_ID}\n---\n報告\n",
+        encoding="utf-8",
+    )
+
+    decision, reason = run_skill_report_gate.evaluate(_payload(tmp_path))
+    assert decision == "notify_user"
+    assert "プッシュ" not in reason
+    git_repository.commit_all(notes, "report")
+    assert run_skill_report_gate.evaluate(_payload(tmp_path)) == ("approve", "")
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
 def test_approves_report_saved_without_mark(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = git_repository.init_repository(tmp_path / "notes")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))

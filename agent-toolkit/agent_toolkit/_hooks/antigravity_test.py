@@ -16,6 +16,7 @@ from agent_toolkit._hooks import antigravity, host, notice, notice_render, rules
 from agent_toolkit._hooks.antigravity import _Response
 from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._hooks.pretooluse.decision import Decision
+from agent_toolkit._testing import git_repository
 
 
 @pytest.fixture(autouse=True)
@@ -112,6 +113,73 @@ def test_session_start_defers_context(tmp_path: pathlib.Path, capsys: pytest.Cap
     delivered = _run(raw, "PreInvocation", capsys)
     assert any("agent-toolkit" in step["ephemeralMessage"] for step in delivered["injectSteps"])
     assert _run(raw, "PostInvocation", capsys) == {}
+
+
+def _policy(rule: str) -> str:
+    return f"""---
+target_repo: github.com/example/demo
+type: awi
+source: add-awi-by-user
+state: inbox
+---
+
+# 作業
+
+### 先行適用
+
+- 対象: agent-toolkit
+- 根拠: 誤報を防ぐ
+- 指示: {rule}
+- 解除: agent-toolkit 3.0.0
+"""
+
+
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("interruption", [None, ValueError, KeyboardInterrupt])
+def test_start_policies_are_delivered_once_with_the_first_utterance(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    changed: bool,
+    interruption: type[BaseException] | None,
+) -> None:
+    kept, revised = "2026/12/20261213-111111-001.md", "2026/12/20261213-111111-002.md"
+    files = {kept: _policy("集計日を書く"), revised: _policy("締め日を書く")}
+    notes = git_repository.init_repository(tmp_path / "notes", files=files, commit_message="投入")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    raw = _payload(tmp_path)
+
+    def speak(index: int) -> list[str]:
+        step = {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": index, "content": "集計してください"}
+        pathlib.Path(raw["transcriptPath"]).write_text(json.dumps(step), encoding="utf-8")
+        steps = _run(raw, "PreInvocation", capsys).get("injectSteps", [])
+        return [step["ephemeralMessage"] for step in steps if "先行適用" in step["ephemeralMessage"]]
+
+    def revise(rule: str) -> None:
+        (notes / revised).write_text(_policy(rule), encoding="utf-8")
+        git_repository.commit_all(notes, "訂正")
+
+    assert _run(raw, "SessionStart", capsys) == {}
+    if changed:
+        revise("締め時刻を書く")
+    if interruption is not None:
+
+        def interrupted(*_: object) -> _Response:
+            raise interruption
+
+        with monkeypatch.context() as patched:
+            patched.setattr(antigravity, "_invoke", interrupted)
+            with pytest.raises(interruption):
+                speak(1)
+    delivered = speak(2)
+    assert "全件" in delivered[0] and sum("集計日を書く" in text for text in delivered) == 1
+    assert len(delivered) == 1 + changed
+    if changed:
+        assert "差分" in delivered[1] and "締め時刻を書く" in delivered[1]
+    revise("締め日時を書く")
+    (later,) = speak(3)
+    assert "差分" in later and "締め日時を書く" in later and "集計日を書く" not in later
 
 
 def test_session_start_leaves_expired_states_to_one_daily_worker(

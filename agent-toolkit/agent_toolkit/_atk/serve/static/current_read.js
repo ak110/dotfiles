@@ -1,4 +1,4 @@
-import {readFailure, recordUpdateSuccess, setDisplayedReadError, setUpdateError} from "./update_status.js";
+import {readFailure, recordUpdateSuccess, setDisplayedReadError, setUpdateError} from "./common.js";
 
 export function responseFailure(response, message = `HTTP ${response.status}`) {
   return Object.assign(new Error(message), {status: response.status, kind: response.headers.get("X-Atk-Read-Failure")});

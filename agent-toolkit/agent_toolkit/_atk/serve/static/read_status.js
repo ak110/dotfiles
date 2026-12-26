@@ -1,4 +1,4 @@
-import {SERVE_HOST, recoveryDelay, setBusy} from "./common.js";
+import {SERVE_HOST, setBusy} from "./common.js";
 import {focusScreenContent} from "./shell.js";
 
 const updateErrors = new Map();
@@ -27,10 +27,6 @@ export function readFailure(status, kind) {
 
 const updateRetriesInProgress = new Set();
 
-function serveCheck() {
-  return `${SERVE_HOST}で「atk serve」が動いているか確かめてください。`;
-}
-
 export function hostCheck(host) {
   return `${host}の電源とSSHの接続を確かめてください。`;
 }
@@ -42,8 +38,24 @@ function updateAdvice(errors) {
   const [check, ...others] = new Set([...errors.values()].map(item => item.check));
   const next = check && !others.length ? check : host ? hostCheck(host) :
     keys.every(key => key === "sync") ? "「再取得」を押して、表示される原因を確かめてください。" :
-    serveCheck();
+    `${SERVE_HOST}で「atk serve」が動いているか確かめてください。`;
   return `表示は最新でないことがあります。自動でやり直しています。続く時は、${next}`;
+}
+
+export function unansweredText(action, check) {
+  return `${action}か確かめられません。${SERVE_HOST}から応答がありませんでした。${check}`;
+}
+
+export function withNextAction(reason, nextAction) {
+  if (typeof nextAction !== "string" || !nextAction.trim()) return reason;
+  return `${reason.replace(/[。.]$/, "")}。次の操作: ${nextAction}`;
+}
+
+export function requireAnswer(response) {
+  if ([502, 503, 504].includes(response.status) && !response.headers.get("Content-Type")?.includes("json")) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return response;
 }
 
 export async function runUpdateRetry(screen, retrieve) {
@@ -136,6 +148,10 @@ if (updateStatus) {
   for (const dialog of document.querySelectorAll("dialog")) observer.observe(dialog, {attributes: true, attributeFilter: ["open"]});
 }
 
+export function recoveryDelay(failures) {
+  return Math.min(30_000, 1500 * 2 ** Math.min(5, failures - 1));
+}
+
 const displayedRetries = new Map();
 
 export function stopDisplayedRetry(screen, key) {
@@ -202,6 +218,8 @@ export function retryReadsNow(screen) {
     if (history.screen === screen) retryReadNow(history);
   }
 }
+
+export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
   const {signal, fresh, ...requestOptions} = options;

@@ -75,12 +75,11 @@ def acquire(
             previous = info.gemini_connection if info else None
         if previous is None:
             return None
-        rest = (kind for kind in config_resolution.agy_payments(model) if kind != previous)
-        if antigravity_usage.antigravity_exhausted_until(model, now=time.time()) is not None:
-            rest = (kind for kind in rest if kind != "subscription")
-        kinds = (previous, *rest)
+        kinds = (previous, *(kind for kind in config_resolution.agy_payments(model) if kind != previous))
     else:
-        kinds = config_resolution.agy_open_payments(model) or config_resolution.agy_payments(model)
+        kinds = config_resolution.agy_payments(model)
+    if len(kinds) > 1 and antigravity_usage.antigravity_exhausted_until(model, now=time.time()) is not None:
+        kinds = tuple(kind for kind in kinds if kind != "subscription")
     refusal = StartCandidateUnavailable("Geminiの接続を確認できません", scope="launch_engine")
     for kind in kinds:
         if kind == "subscription":

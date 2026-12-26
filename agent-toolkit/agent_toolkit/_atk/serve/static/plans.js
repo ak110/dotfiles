@@ -1,8 +1,8 @@
-import {bindSearchScopeTooltip} from "./common.js";
-import {readFailure} from "./update_status.js";
-import {BASE_PATH, diagnostic, isSelected, renderList, renderWarnings, resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges} from "./common.js";
-import {connectEvents, handleSseMessage} from "./events.js";
-import {recordUpdateSuccess, setUpdateError, createReadRecovery} from "./update_status.js";
+import {bindSearchScopeTooltip, readFailure} from "./common.js";
+import {
+  BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
+  resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery
+} from "./common.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";
 import {createPlanPreview} from "./plans_preview.js";
 import {registerScreen, restoreSearch, writeSearch} from "./shell.js";
@@ -351,6 +351,7 @@ const rootInfoRead = createStateRead("root-info", info => {
   }
   Object.assign(ROOT_DIRS, info);
   if (planPreview.selection.host) planPreview.updateCopyPathButton(planPreview.selection.host, planPreview.selection.source);
+  renderFiles();
 }, "host-info");
 
 const rootStatusRead = createStateRead("root-status", info => {
@@ -420,11 +421,18 @@ function subscribeEvents() {
   });
 }
 
-async function forceResync() {
+// 同じ接続先への同時接続は6本までで、3本を更新通知が使う。3件を同時に取得すると、一覧と本文が接続の空きを待つ。
+// pyfltr: allow-comment(外部制約)
+async function refreshSourceStates() {
   await hostStatusRead.refresh();
   await rootInfoRead.refresh();
   await rootStatusRead.refresh();
-  await (resyncFromServer());
+}
+
+async function forceResync() {
+  const listed = resyncFromServer();
+  void refreshSourceStates();
+  await listed;
 }
 
 function bindScreenEvents() {
@@ -492,10 +500,9 @@ async function init() {
       planPreview.showLoading();
     }
   }
-  await hostStatusRead.refresh();
-  await rootInfoRead.refresh();
-  await rootStatusRead.refresh();
-  await (refreshFiles());
+  const listed = refreshFiles();
+  void refreshSourceStates();
+  await listed;
   setupSentinelObserver();
   if (explicitPreview || planPreview.used) {
     await explicitPreview;

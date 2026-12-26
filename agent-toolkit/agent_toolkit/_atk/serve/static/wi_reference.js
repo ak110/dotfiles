@@ -1,8 +1,7 @@
-import {readFailure} from "./update_status.js";
+import {readFailure} from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {openScreenTarget} from "./shell.js";
-import {BASE_PATH} from "./common.js";
-import {recoverRead, setDisplayedReadError, setUpdateError} from "./update_status.js";
+import {BASE_PATH, recoverRead, setDisplayedReadError, setUpdateError} from "./common.js";
 
 const DATED = String.raw`\d{8}-\d{6}-\d{3,}\.md`;
 

@@ -1,6 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, setBusy} from "./common.js";
-import {hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, stopDisplayedRetry} from "./update_status.js";
+import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {writeRequest} from "./write_request.js";
 

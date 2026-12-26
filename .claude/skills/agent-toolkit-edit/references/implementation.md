@@ -153,5 +153,5 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
   手順は`.claude/skills/develop-dotfiles/references/browser.md`「画面の作成と検収」、自動チェックは`agent-toolkit/agent_toolkit/_testing/serve_layout_guard.py`にある。
   共有コンポーネントのファイルは`app.css`・`app_ui.css`・`app_ui_parts.css`・`app_markdown.css`・`app_events.css`である。
   レイアウト崩れを防ぐため画面固有CSSで共通シェルの高さ・文字サイズを上書きせず、スタイル漏出を防ぐため本文装飾は`.markdown-body`内へ限定する。
-- 共通処理は`common.js`（一覧の差分描画、警告、ドロワーなど）、`update_status.js`（失敗の表示と読み直し）、`events.js`（SSEの購読）に置き、画面ごとの差分を引数で渡す。
+- 共通処理（一覧の差分描画、計測、ドロワーなど）は`common.js`、SSEの購読は`event_stream.js`、取得の失敗の表示と回復は`read_status.js`に置き、画面ごとの差分を引数で渡す。
   `index.html`からESモジュールとして読み、リクエスト固有の値は`serve-bootstrap`などのJSONブロックから取る。

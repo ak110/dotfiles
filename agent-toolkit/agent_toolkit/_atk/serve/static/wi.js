@@ -4,9 +4,9 @@ import {
   isCurrentUserListOperation, loadBranchRegistry, loadEntries, loadTargetRepos, movePage, prepareOtherLists, refreshKnownEntries,
   showKeptList, syncNotificationButton
 } from "./wi_list.js";
-import {beginOperation, bindSearchScopeTooltip, notifyDelayMs, resyncWhenVisible, attachScrollEdges} from "./common.js";
-import {connectEvents} from "./events.js";
-import {readFailure, recordUpdateSuccess, setUpdateError} from "./update_status.js";
+import {
+  beginOperation, bindSearchScopeTooltip, connectEvents, notifyDelayMs, readFailure, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
+} from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {
   api, closeOperationNotice, keepOperationNoticeSpace, resolveFailure, runPending, setGlobalError, showCopyFailure
@@ -58,10 +58,10 @@ async function synchronizeAndLoad() {
         syncFailure = error;
         syncFailed = true;
       }
-      await loadTargetRepos({timing});
-      await loadBranchRegistry({timing});
-      if (!isCurrentUserListOperation(operation)) return;
-      await loadEntries({announce: true, timing});
+      const listed = isCurrentUserListOperation(operation) ? loadEntries({announce: true, timing}) : null;
+      void loadTargetRepos({timing});
+      void loadBranchRegistry({timing});
+      await listed;
       if (!isCurrentUserListOperation(operation)) return;
       if (syncFailure) setGlobalError(`${syncFailure.outcomeUnknown || syncFailure.message.includes('Git同期に失敗しました') ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`, 'sync');
     }));

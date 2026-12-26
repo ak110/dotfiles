@@ -1,5 +1,4 @@
-import {orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST} from "./common.js";
-import {recentlyObserved, runUpdateRetry} from "./update_status.js";
+import {orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, runUpdateRetry} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, meterRow, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";

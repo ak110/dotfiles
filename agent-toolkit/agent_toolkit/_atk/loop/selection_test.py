@@ -713,6 +713,64 @@ def test_the_shown_command_succeeds_while_a_lane_is_integrating_or_being_edited(
     assert assign() == ([done, left, added] if joins else [added])
 
 
+@pytest.mark.parametrize("limit", [1, 2])
+@pytest.mark.parametrize("phase", [None, "verified"])
+def test_a_lane_under_submission_is_offered_only_after_it_ends(
+    phase: str | None,
+    limit: int,
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", limit)
+    repo = tmp_path / "repo"
+    (repo / "README.md").write_text("foo", encoding="utf-8")
+    git_repository.commit_all(repo, "first")
+
+    def create(argv: list[str]) -> None:
+        with pytest.raises(SystemExit) as result:
+            atk.main(argv, home=tmp_path)
+        assert result.value.code == 0, capsys.readouterr().err
+        capsys.readouterr()
+
+    running, following, other = map(_name, range(1, 4))
+    _write_awi_file(notes, running)
+    create(_next(run("candidates")))
+    _write_awi_file(notes, following)
+    _change(notes, following, "type: awi\n", f"type: awi\ndepends_on: [{running}]\n")
+    _write_awi_file(notes, other)
+    path = pathlib.Path(lane_records.list_resources()["records"][0]["record_path"])
+    saved = path.read_text(encoding="utf-8")
+    if phase is not None:
+        path.write_text(json.dumps({**json.loads(saved), "integration": {"phase": phase}}), encoding="utf-8")
+
+    with lane_records.lane_locked(path, operation=lane_records.SUBMITTING):
+        started = assignments.submitting_since(path)
+        table = run("candidates", "--all")
+        assert f"lane-01は取り込みの検証中（{started}に開始）" in table and f"終わった後に足すWI: {following}" in table
+        assert "ほかに追加を受けられるレーン" not in table
+        if limit == 1:
+            assert "## 次の割り当て: なし（今始められるものがない" in table and "atk lane create " not in table
+        else:
+            assert _wis(_next(table)) == [other]
+            create(_next(table))
+        holder = json.loads(path.with_suffix(".lock").read_text(encoding="utf-8"))
+    path.write_text(saved, encoding="utf-8")
+
+    for left in ({"pid": 2**22 + 1}, {"started": "2020-01-01T00:00:00+09:00"}):
+        path.with_suffix(".lock").write_text(" " + json.dumps(holder | left), encoding="utf-8")
+        table = run("candidates")
+        assert "検証中" not in table, "強制終了した取り込みの記録が残っても、足せるレーンとして示す"
+    assert _wis(argv := _next(table)) == [running, following]
+    create(argv)
+
+
 @pytest.mark.parametrize(
     ("limit", "accepting", "place"),
     [(2, True, "lane-01へ足す"), (2, False, "新しいレーン"), (1, True, "lane-01へ足す"), (1, False, None)],

@@ -92,6 +92,17 @@ def test_time_judge_separates_load_from_slower_code() -> None:
     assert not work_probe.judge_time([0.9, 1.1, 1.0], [2.4, 2.6, 2.5]).ok
 
 
+def test_time_judge_ignores_delays_on_one_side_only() -> None:
+    base = [0.158, 0.143, 0.146, 0.155, 0.17]
+    candidate = [0.16, 0.149, 0.294, 0.893, 0.675]
+    assert work_probe.judge_time(base, candidate, slack=0.05).ok
+    assert not work_probe.judge_time(base, [value * 3 for value in candidate], slack=0.05).ok
+
+
+def test_time_judge_finds_slower_code_when_base_is_delayed() -> None:
+    assert not work_probe.judge_time([1.0, 1.1, 4.0], [2.4, 2.5, 2.6]).ok
+
+
 def test_cpu_only_regression_is_rejected_although_counts_match() -> None:
     counts = {100: {"open": 9, "list": 1, "spawn": 0}}
     assert work_probe.judge_against_base(counts, counts).ok

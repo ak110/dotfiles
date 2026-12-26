@@ -156,10 +156,10 @@ def test_question_saved_before_the_report_does_not_complete_the_slot(notes, monk
     )
     _add(notes, [question], source=source, entry_type="uwi", question_type="choice")
     assert not weekly_schedule.completed_slot("architecture", datetime.date(2026, 11, 22))
-    assert add.check_run_report_sync(notes, run_id="run-1", local_only=True) is not None
+    assert add.check_run_report_sync(notes, run_id="run-1") is not None
     _add(notes, ["# 報告: 設計の点検の結果\n\n点検した範囲。"], source=source, entry_type="uwi", question_type="post-approval")
     assert weekly_schedule.completed_slot("architecture", datetime.date(2026, 11, 22))
-    assert add.check_run_report_sync(notes, run_id="run-1", local_only=True) is None
+    assert add.check_run_report_sync(notes, run_id="run-1") is None
 
 
 def test_scope_is_not_filled_outside_run_skill_results(notes, monkeypatch):

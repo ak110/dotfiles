@@ -366,9 +366,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         continue
                     earlier_creation_possible = creation.possible
                     try:
-                        subscription_exhausted = await launch_admission.check(
-                            candidate, model_type, launch_kind=launch_kind, new_work=new_work
-                        )
+                        await launch_admission.check(candidate, model_type, new_work=new_work)
                         creation.possible = True
                         start_candidate = functools.partial(
                             self._start_until_initialized,
@@ -382,15 +380,12 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             excluded_candidates=frozenset(item for item in excluded if item != candidate),
                             request_prompt=prompt,
                         )
-                        with _config_resolution.agy_subscription_exhausted(subscription_exhausted):
-                            session = await start_candidate()
+                        session = await start_candidate()
                         if engine == "agy":
                             session = await self._restart_after_credits_rejection(
                                 session,
                                 start_candidate,
-                                functools.partial(
-                                    launch_admission.check, candidate, model_type, launch_kind=launch_kind, new_work=new_work
-                                ),
+                                functools.partial(launch_admission.check, candidate, model_type, new_work=new_work),
                             )
                     except backends.StartCandidateUnavailable as exc:
                         if start_not_created_evidence(exc) is not None:

@@ -1,5 +1,4 @@
-import {SERVE_HOST, formatDisplayTime, identifierElement, textWithIdentifiers} from "./common.js";
-import {recoverRead, setUpdateError} from "./update_status.js";
+import {SERVE_HOST, formatDisplayTime, identifierElement, recoverRead, setUpdateError, textWithIdentifiers} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {registerScreen, replaceUrl} from "./shell.js";
 import "./process_loop_drain.js";

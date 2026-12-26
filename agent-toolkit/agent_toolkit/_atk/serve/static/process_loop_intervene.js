@@ -1,5 +1,4 @@
-import {BASE_PATH, SERVE_HOST, formatDisplayTime, setBusy, textWithIdentifiers} from "./common.js";
-import {recoverRead} from "./update_status.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, recoverRead, setBusy, textWithIdentifiers} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {bindFormDraft} from "./drafts.js";
 

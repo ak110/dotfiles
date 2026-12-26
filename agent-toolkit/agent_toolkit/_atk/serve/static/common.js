@@ -1,5 +1,8 @@
-import {recoverRead} from "./update_status.js";
+import {recoverRead} from "./read_status.js";
 import {writeRequest} from "./write_request.js";
+
+export * from "./event_stream.js";
+export * from "./read_status.js";
 
 const bootstrap = readBootstrap();
 
@@ -7,6 +10,7 @@ export const BASE_PATH = typeof bootstrap.base_path === "string" ? bootstrap.bas
 export const INITIAL_HOSTS = bootstrap.remote_hosts ?? [];
 export const SERVE_HOST = bootstrap.host_name || location.hostname;
 export const WI_ROOT = bootstrap.wi_root || "WI保存元";
+export const STALL_MS = bootstrap.stall_ms;
 export const ENCRYPTED_TRANSPORT = bootstrap.encrypted_transport === true;
 
 export function isTransportWorker(worker) {
@@ -23,7 +27,6 @@ if (LEAVING_TRANSPORT) {
     .then(() => location.reload());
 }
 
-export const STALL_MS = bootstrap.stall_ms;
 export const ATTACHMENT_LIMITS = bootstrap.attachment_limits;
 export const SIGNED_IN_PASSKEY = bootstrap.signed_in ?? "";
 
@@ -216,27 +219,17 @@ function readBootstrap() {
   return element ? JSON.parse(element.textContent) : {};
 }
 
-export function unansweredText(action, check) {
-  return `${action}か確かめられません。${SERVE_HOST}から応答がありませんでした。${check}`;
-}
-
-export function withNextAction(reason, nextAction) {
-  if (typeof nextAction !== "string" || !nextAction.trim()) return reason;
-  return `${reason.replace(/[。.]$/, "")}。次の操作: ${nextAction}`;
-}
-
-export function requireAnswer(response) {
-  if ([502, 503, 504].includes(response.status) && !response.headers.get("Content-Type")?.includes("json")) {
-    throw new Error(`HTTP ${response.status}`);
+export function handleSseMessage(event, handlers, fallback = null) {
+  let payload = null;
+  try {
+    payload = JSON.parse(event.data);
+  } catch (_) {
+    payload = null;
   }
-  return response;
+  const handler = payload ? handlers[payload.type] : undefined;
+  if (handler) return handler(payload);
+  return fallback ? fallback(payload) : undefined;
 }
-
-export function recoveryDelay(failures) {
-  return Math.min(30_000, 1500 * 2 ** Math.min(5, failures - 1));
-}
-
-export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export function isSelected(selection, candidate) {
   return Boolean(selection) && Object.keys(selection).every((key) => selection[key] === candidate[key]);
@@ -276,11 +269,23 @@ export function renderWarnings(element, lines) {
 
 // タブの表示とウィンドウのフォーカスは別々に変わる（PWAのウィンドウはフォーカスだけが変わる）。
 // pyfltr: allow-comment(外部制約)
+// 1回の復帰で両方が続けて届いた時は、先の1回だけで読み直す。読み直しを始めた後の変更は、更新通知で届く。
+// pyfltr: allow-comment(判断の理由)
+const SAME_RETURN_MS = 1000;
+
 export function resyncWhenVisible(resync, {focus = true} = {}) {
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") void resync();
+  let started = null;
+  const returned = ({type, timeStamp}) => {
+    const repeated = started !== null && started.type !== type && timeStamp - started.timeStamp < SAME_RETURN_MS;
+    started = repeated ? null : {type, timeStamp};
+    if (!repeated) void resync();
+  };
+  document.addEventListener("visibilitychange", event => {
+    if (document.visibilityState === "visible") returned(event);
+    else started = null;
   });
-  if (focus) globalThis.addEventListener?.("focus", () => { void resync(); });
+  // 隠れたままの通知は数えない。読み直しは、この後の表示の通知で行う。 pyfltr: allow-comment(判断の理由)
+  if (focus) globalThis.addEventListener?.("focus", event => { if (!document.hidden) returned(event); });
 }
 
 const TIMING_FLUSH_MS = 5000;

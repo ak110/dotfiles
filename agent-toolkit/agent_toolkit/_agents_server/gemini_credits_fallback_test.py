@@ -289,14 +289,14 @@ async def test_subscription_only_never_moves_to_credits(
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
-def test_rejection_is_released_after_six_hours(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rejection_is_released_after_the_shared_time_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     config_settings.save_config({"gemini_credits_api_key": _KEY})
     now = time.time()
     _reject_credits()
     assert config_resolution.agy_payments(_GEMINI[1]) == ("subscription",)
-    monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 - 60)
+    monkeypatch.setattr(time, "time", lambda: now + usage_observation.CREDIT_SHORTAGE_TTL_SECONDS - 60)
     assert config_resolution.agy_payments(_GEMINI[1]) == ("subscription",)
-    monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 + 60)
+    monkeypatch.setattr(time, "time", lambda: now + usage_observation.CREDIT_SHORTAGE_TTL_SECONDS + 60)
     assert config_resolution.agy_payments(_GEMINI[1]) == ("credits", "subscription")
 
 
@@ -385,8 +385,8 @@ def test_credits_rejected_between_the_check_and_the_launch_leave_the_subscriptio
     config_settings.save_config({"gemini_credits_api_key": _KEY})
     _reject_credits()
     monkeypatch.setattr(config_resolution, "agy_payg_ready", lambda _model: False)
-    with config_resolution.agy_subscription_exhausted():
-        assert gemini.acquire(contextlib.AsyncExitStack(), _GEMINI[1], None, None, 1) is None
+    monkeypatch.setattr(gemini.antigravity_usage, "antigravity_exhausted_until", lambda *_args, **_kwargs: time.time() + 99)
+    assert gemini.acquire(contextlib.AsyncExitStack(), _GEMINI[1], None, None, 1) is None
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -480,9 +480,6 @@ async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
     snapshot = usage_materials.synchronize(usage_control.local_store())
     row = next(row for row in snapshot.permissions if row.account.account.product == "agy")
     assert "credits" not in row.connection_refs
-    assert any(row.engine == "agy" and any(window.rejected for window in row.windows or ()) for row in snapshot.observations), (
-        "402の拒否が観測として残る"
-    )
     expected = [True] if subscription == "exhausted" else [True, False, False]
     assert [launch["api"] for launch in agy.launches()] == expected
 

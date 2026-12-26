@@ -1,5 +1,5 @@
-import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, STALL_MS, recoveryDelay} from "./common.js";
-import {recordUpdateSuccess, setUpdateError} from "./update_status.js";
+import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, STALL_MS} from "./common.js";
+import {recordUpdateSuccess, recoveryDelay, setUpdateError} from "./read_status.js";
 
 const DEFAULT_STALL_MS = 45000;
 
@@ -186,16 +186,4 @@ export function connectEvents(path, handlers) {
   globalThis.addEventListener?.("pagehide", close);
   globalThis.addEventListener?.("pageshow", (event) => { if (event.persisted) start(); });
   return {close, reopen: start};
-}
-
-export function handleSseMessage(event, handlers, fallback = null) {
-  let payload = null;
-  try {
-    payload = JSON.parse(event.data);
-  } catch (_) {
-    payload = null;
-  }
-  const handler = payload ? handlers[payload.type] : undefined;
-  if (handler) return handler(payload);
-  return fallback ? fallback(payload) : undefined;
 }
