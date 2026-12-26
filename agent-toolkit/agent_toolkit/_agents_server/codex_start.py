@@ -74,9 +74,9 @@ def _quota_origin(
 
 def _same_recovered_quota(origin: codex_types.QuotaOrigin, latest: codex_types.QuotaOrigin, resets_at: float | None) -> bool:
     """`resets_at`は、上限に達した枠の今の解除時刻。枠が応答からなくなっていれば`None`。
-    pyfltr: allow-comment(判断の理由)
+    5時間枠がなくなると週の枠の位置（`weekly_id`）が変わるため、位置は比べない。 pyfltr: allow-comment(判断の理由)
     """
-    if any(origin[key] != latest[key] for key in ("provider", "account", "contract", "weekly_id")):
+    if any(origin[key] != latest[key] for key in ("provider", "account", "contract")):
         return False
     observed = latest["observed_at"]
     return observed > origin["observed_at"] and (
@@ -159,8 +159,7 @@ class CodexStartMixin:
                             and session.codex_model_provider == origin["provider"]
                             and binding is not None
                             and binding.completed.generation == active.quota_generation
-                            and (binding.account, binding.contract, binding.weekly_id)
-                            == (origin["account"], origin["contract"], origin["weekly_id"])
+                            and (binding.account, binding.contract) == (origin["account"], origin["contract"])
                         ):
                             client = active
                             break

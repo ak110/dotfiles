@@ -186,11 +186,7 @@ class CodexResetMixin:
             or generation != client.quota_generation
             or binding.completed.generation != generation
             or binding.weekly_id is None
-            or (
-                origin is not None
-                and (binding.account, binding.contract, binding.weekly_id)
-                != (origin["account"], origin["contract"], origin["weekly_id"])
-            )
+            or (origin is not None and (binding.account, binding.contract) != (origin["account"], origin["contract"]))
         ):
             return
         try:

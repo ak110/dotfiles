@@ -221,7 +221,10 @@ async def test_fallback_records_the_quota_origin_without_exposing_account(
     [
         ("same-week", True),
         ("weekly-only", True),
+        ("weekly-only-after-both", True),
         ("weekly-only-exhausted", False),
+        ("weekly-only-other-account", False),
+        ("weekly-only-other-contract", False),
         ("weekly-only-after-five-hour", True),
         ("new-week", True),
         ("future-week", False),
@@ -250,14 +253,14 @@ async def test_quota_recovery_uses_the_exact_subscription_without_consumption(
             read = await super().request_quota(method, params)
             data = read.result
             if method == "account/read":
-                if scenario.startswith("other-account"):
+                if "other-account" in scenario:
                     data["workspaceRouting"]["chatgptAccountId"] = "other"
-                if scenario == "other-contract":
+                if scenario.endswith("other-contract"):
                     data["account"]["planType"] = "plus"
             else:
                 if scenario == "unavailable":
                     raise OSError("rate limits unavailable")
-                if scenario.startswith("other-account"):
+                if "other-account" in scenario:
                     data["accountId"] = "other"
                 data["ordinaryUsageAllowed"] = True
                 data["rateLimits"]["secondary"]["usedPercent"] = 10
@@ -279,7 +282,7 @@ async def test_quota_recovery_uses_the_exact_subscription_without_consumption(
         "provider": "openai",
         "account": "current-account",
         "contract": "pro",
-        "weekly_id": "codex:primary" if scenario.startswith("weekly-only") else "codex:secondary",
+        "weekly_id": "codex:primary" if scenario == "weekly-only" else "codex:secondary",
         "observed_at": now - 10,
         "resets_at": (
             int(now - 1)
