@@ -45,6 +45,10 @@ _CONTINUE = (
     "この担当を動かすプロセスが途中で止まったため、同じ会話を続きから再開した。裏で動いていたコマンドも止まっている。\n"
     "この会話に残る操作と成果物を確かめ、済んだ操作を繰り返さずに残りを進め、所定の返却を返してください。"
 )
+_REBOOTED = (
+    "ホストが再起動した。直前に動かしていた処理が原因のおそれがある。"
+    "メモリ・CPU・ディスクを使い切る処理でないと確かめるか、上限を付けるまで、その処理を実行し直さない。"
+)
 _LOST_START = "起動の途中で担当のプロセスが止まり、依頼が始まったかを確かめられないため、送り直していない"
 
 
@@ -73,6 +77,11 @@ def _marked_processes(run_id: str) -> list[psutil.Process]:
 def _ensure_stopped(run_id: str | None) -> None:
     if residual := stop_leftovers(run_id):
         raise RuntimeError(f"前のプロセスが止まったことを確かめられない: {'、'.join(residual)}")
+
+
+def _continuation(engine_start: float | None) -> str:
+    rebooted = engine_start is not None and engine_start < psutil.boot_time()
+    return f"{_CONTINUE}\n{_REBOOTED}" if rebooted else _CONTINUE
 
 
 class Runner(RequestHandler):
@@ -205,7 +214,9 @@ class Runner(RequestHandler):
                 self.fail(_LOST_START)
                 return
             self._restore()
-            response = await self.manager.send_message(self.conv_id, unread_sends.attach(_CONTINUE, unread.values()))
+            response = await self.manager.send_message(
+                self.conv_id, unread_sends.attach(_continuation(self.agent["engine_start"]), unread.values())
+            )
             if self.session is None:
                 raise RuntimeError(f"続きの指示を配送できない: {response.get('error') or response['delivery']}")
             self.save(force=True)
