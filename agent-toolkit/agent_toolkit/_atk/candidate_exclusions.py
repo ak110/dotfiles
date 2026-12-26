@@ -100,7 +100,7 @@ def limit_observed(engine: str, model: str | None, recorded_at: float) -> bool:
             and (contract.startswith("unknown") or window["contract"] == contract)
         ]
     else:
-        history = [window for window in history if model in str(window.get("group") or "").split(",")]
+        history = [window for window in history if antigravity_cli.in_group(model, window)]
     at_refusal: dict[tuple[str, str], usage_observation.StoredWindow] = {}
     later: list[usage_observation.StoredWindow] = []
     for window in sorted(history, key=lambda item: item["observed_at"]):
@@ -120,7 +120,7 @@ def observed_recovery(engine: str, model: str | None, recorded_at: float, now: f
         observed = usage_observation.latest_windows(engine, antigravity_cli.USAGE_ACCOUNT)
     except OSError, ValueError:
         return False
-    windows = [window for window in observed if model in str(window.get("group") or "").split(",")]
+    windows = [window for window in observed if antigravity_cli.in_group(model, window)]
     return bool(windows) and all(
         window["observed_at"] > recorded_at
         and (

@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import candidate_exclusions, config_resolution, config_settings, usage_control, usage_materials
 from agent_toolkit._common import (
     antigravity_cli,
+    connection_limit,
     model_catalog,
     stop_reasons,
     storage_locations,
@@ -239,6 +240,28 @@ async def test_without_usable_credits_exhausted_candidate_is_still_excluded(
         else:
             with pytest.raises((session_errors.CandidatesQuotaExhausted, session_errors.ActionableRuntimeError)):
                 await manager.start("execute", "作業", str(tmp_path))
+    assert not any(launch["api"] for launch in agy.launches())
+
+
+@_EXHAUSTIONS
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_subscription_only_never_moves_to_credits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    agy = _Agy(tmp_path, monkeypatch)
+    _register_key()
+    _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium")
+    _exhaust(agy, how)
+    for name, value in connection_limit.subscription_only("agy", {}).items():
+        monkeypatch.setenv(name, value)
+    async with _manager() as manager:
+        if how == "observation":
+            with pytest.raises((session_errors.CandidatesQuotaExhausted, session_errors.ActionableRuntimeError)):
+                await manager.start("execute", "作業", str(tmp_path))
+        else:
+            session = await _finished(manager, await manager.start("execute", "作業", str(tmp_path)))
+            assert session.status == "failed" and session.gemini_connection is None
     assert not any(launch["api"] for launch in agy.launches())
 
 

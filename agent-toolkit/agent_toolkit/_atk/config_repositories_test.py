@@ -4,6 +4,8 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import config, config_repositories, config_repositories_cli, config_screen, config_settings
+from agent_toolkit._common import usage_settings
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import remote
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main, _saved, _write_config
@@ -82,6 +84,43 @@ def test_repository_cli_round_trip(tmp_path: pathlib.Path, capsys: pytest.Captur
     assert _main(tmp_path, "config", "repos", "remove", repo_id) == 0
     assert json.loads(_saved(tmp_path)["repositories"]) == {}
     assert _main(tmp_path, "config", "repos", "remove", repo_id) == 2
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"platforms": "mac"}, "platformsに使える値はlinux、windows"),
+        ({"branches": "main"}, "default_branchが必要"),
+        ({"repo": "github.com/example/registered"}, "一覧にあるこのリポジトリの登録で属性を変更する"),
+        ({"action": "temporary-value", "key": "claude_payg_weekly_budget_usd", "value": "zz"}, "0以上の数値（USD）"),
+        (
+            {"action": "temporary", "key": "claude_code_mode", "value": "true", "until": "2020-01-01T00:00:00Z"},
+            "一時指定の期限が過ぎている。今より後の日時を指定する",
+        ),
+        ({"action": "temporary", "key": "claude_code_mode", "value": "true", "until": "x"}, "時差付きの日時で指定する"),
+    ],
+    ids=["choice", "missing_branch", "registered", "temporary_value", "past", "deadline_format"],
+)
+def test_a_refusal_on_the_settings_screen_points_to_its_fields_and_not_to_the_cli(
+    payload: dict[str, str], expected: str, tmp_path: pathlib.Path
+) -> None:
+    assert _main(tmp_path, "config", "repos", "add", "github.com/example/registered", "--edit", "awi") == 0
+    form = {"action": "repo", "operation": "add", "repo": "github.com/example/new", "edit": "awi"}
+    with pytest.raises(ValueError, match=expected) as caught:
+        config_screen.update_settings(form | payload)
+    assert type(caught.value) is ValueError
+    assert not any(word in str(caught.value) for word in ("--", "atk config", "pydantic"))
+
+
+@pytest.mark.parametrize("content", [b"{broken", b"\xff", b"[]"])
+def test_a_broken_temporary_settings_file_is_named_with_the_way_to_fix_it(content: bytes, tmp_path: pathlib.Path) -> None:
+    path = usage_settings.settings_path()
+    assert path.is_relative_to(tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    with pytest.raises(ActionableError) as caught:
+        config_screen.update_settings({"action": "temporary-clear"})
+    assert f"`{path}`をUTF-8のJSON" in caught.value.next_action
 
 
 def test_repository_short_name_cli_and_settings_share_the_same_value(tmp_path: pathlib.Path) -> None:

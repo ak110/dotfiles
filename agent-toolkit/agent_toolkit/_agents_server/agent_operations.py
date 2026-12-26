@@ -95,7 +95,7 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
     model_override_evidence: str | None = None,
     startup_profile: startup_features.StartupProfile | None = None,
     claude_quota_override: str | None = None,
-    subscription_only: Literal["claude", "codex"] | None = None,
+    subscription_only: Literal["claude", "codex", "agy"] | None = None,
     excluded_engines: list[str] | None = None,
     payg_only_engines: list[str] | None = None,
 ) -> dict[str, Any]:
