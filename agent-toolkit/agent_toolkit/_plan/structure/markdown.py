@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 import markdown_it
@@ -148,9 +148,9 @@ class PlanHeading:
     text: str
 
 
-def extract_headings(content: str) -> list[PlanHeading]:
+def extract_headings(lines: Iterable[tuple[int, str]]) -> list[PlanHeading]:
     headings: list[PlanHeading] = []
-    for lineno, line in iter_markdown_body_lines(content):
+    for lineno, line in lines:
         match = _HEADING_PATTERN.match(line)
         if match is not None:
             headings.append(PlanHeading(lineno, len(match.group(1)), match.group(2)))

@@ -12,6 +12,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Generator
+from typing import Any
 from unittest.mock import Mock
 
 import psutil
@@ -197,6 +198,43 @@ def test_public_codex_job_orders_pipeline_and_retrieves_same_result(
     assert explicit.returncode == own.returncode == result.returncode
     assert "更新出力" in own.stdout and "更新診断" in explicit.stderr
     assert pathlib.Path(environment["CALLS"]).read_text(encoding="utf-8").splitlines().count("self update") == 1
+
+
+def test_own_job_is_found_among_broken_jobs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "jobs"
+    monkeypatch.setattr(update_dotfiles_job, "state_root", lambda: root)
+    monkeypatch.setenv("CODEX_THREAD_ID", "own-thread")
+
+    def add(name: str, text: str) -> pathlib.Path:
+        job = root / name
+        job.mkdir(parents=True)
+        (job / "input.json").write_text(text, encoding="utf-8")
+        return job
+
+    def own(hour: int) -> str:
+        return json.dumps({"thread_id": "own-thread", "started_at": f"2026-12-26T{hour:02}:00:00+00:00"})
+
+    add(str(uuid.uuid4()), own(1))
+    latest = add(str(uuid.uuid4()), own(2))
+    for text in ("{", "[]", "{}", '{"thread_id": "own-thread"}', '{"thread_id": "own-thread", "started_at": 3}'):
+        add(str(uuid.uuid4()), text)
+    add("not-a-uuid", own(3))
+    removed = add(str(uuid.uuid4()), own(4)) / "input.json"
+    read_text = pathlib.Path.read_text
+
+    def read(path: pathlib.Path, *args: Any, **kwargs: Any) -> str:
+        if path == removed:
+            path.unlink()
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", read)
+    for name in ("stdout.log", "stderr.log"):
+        (latest / name).touch()
+    (latest / "result.json").write_text('{"exit_code": 7, "finished_at": "2026-12-26T02:01:00+00:00"}', encoding="utf-8")
+    assert update_dotfiles_job.main(["job"]) == 7
+    assert latest.name in capsys.readouterr().out
 
 
 @_POSIX

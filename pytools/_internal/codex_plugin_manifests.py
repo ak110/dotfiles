@@ -8,7 +8,7 @@ from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
 
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
-from agent_toolkit._common import mcp_environment, next_action, plugin_environment
+from agent_toolkit._common import mcp_environment, next_action, plugin_environment, published_distribution
 
 from pytools._internal import common, local_plugin_release, setup_atk_launcher
 from pytools._internal.codex_hook_projection import CODEX_EVENTS as CODEX_EVENTS
@@ -296,10 +296,7 @@ def _outputs(root: Path | _Files) -> dict[Path, str]:
     if _read(root, MCP_SOURCE) is not None:
         source = _load(root, MCP_SOURCE)
         _agent_mcp(source)
-        servers = source.get("mcpServers")
-        if not isinstance(servers, dict):
-            raise ValueError("agent-toolkit/.mcp.jsonはmcpServersオブジェクトを持つ必要がある")
-        shared = {name: value for name, value in servers.items() if name in SHARED_MCP_SERVER_NAMES}
+        shared = {name: value for name, value in source["mcpServers"].items() if name in SHARED_MCP_SERVER_NAMES}
         shared_source = {"mcpServers": shared}
         result[MCP_CODEX_TARGET] = json.dumps(_codex_mcp(shared_source), ensure_ascii=False, indent=2) + "\n"
         result[AGENT_MCP_TARGET] = json.dumps(_agent_mcp(shared_source), ensure_ascii=False, indent=2) + "\n"
@@ -368,6 +365,7 @@ def _plugin_files(root: Path, source_root: Path, generated: dict[Path, str]) -> 
         capture_output=True,
     )
     paths = [Path(item.decode()) for item in result.stdout.split(b"\0") if item]
+    paths = [path for path in paths if published_distribution.is_distributed(path.relative_to(source_root))]
     outputs = {}
     for path in paths:
         source = root / path
@@ -452,6 +450,8 @@ def _codex_root_difference_details(root: Path, expected: _Files) -> tuple[tuple[
     compared_mode = stat.S_IWRITE if os.name == "nt" else 0o7777
     existing = {}
     for path in target_root.rglob("*"):
+        if common.RUNTIME_CACHE_DIRECTORIES.intersection(path.relative_to(target_root).parts):
+            continue
         try:
             metadata = path.lstat()
         except OSError:

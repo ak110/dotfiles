@@ -32,6 +32,7 @@ from agent_toolkit._git import command as _git_command
 
 GIT_TIMEOUT_NEXT_ACTION = _diagnostics.GIT_TIMEOUT_NEXT_ACTION
 GitSyncError = _diagnostics.GitSyncError
+ClaimRefusedError = _diagnostics.ClaimRefusedError
 RebaseInProgressError = _diagnostics.RebaseInProgressError
 git_timeout_reason = _diagnostics.git_timeout_reason
 is_reported = _diagnostics.is_reported
@@ -593,11 +594,20 @@ def commit_and_push(
             return push_fn(private_notes)
         return 0
     stage_paths = _usable_pathspecs(private_notes, paths, result_runner=result_runner)
+    # 前回のコミットが失敗すると、消したファイルはインデックスにも残らず、`git add`の対象にならない。
+    # pyfltr: allow-comment(判断の理由)
+    removed = [
+        path
+        for path in paths
+        if path not in stage_paths and _target_has_staged_changes(private_notes, [path], result_runner=result_runner)
+    ]
+    if stage_paths:
+        run_git(["add", "--all", "--", *stage_paths], private_notes)
+    stage_paths += removed
     if not stage_paths:
         if not skip_push:
             return push_fn(private_notes)
         return 0
-    run_git(["add", "--all", "--", *stage_paths], private_notes)
     staged = _target_has_staged_changes(private_notes, stage_paths, result_runner=result_runner)
     if staged is False:
         if not skip_push:

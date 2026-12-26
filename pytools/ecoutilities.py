@@ -206,6 +206,10 @@ def download_custom_sites(sites: list[Site], client: httpx.Client) -> int:
     failures = 0
     for site in sites:
         print(f"処理開始: {site.first_url} => {site.download_folder_path}")
+        if not site.link_patterns:
+            failures += 1
+            print("リンクパターンが未設定のため、取得せずに次へ進みます。設定ファイルのLinkPatternsを追加してください。")
+            continue
         link_patterns = [re.compile(p) for p in site.link_patterns]
         exclude_patterns = [re.compile(p) for p in site.exclude_patterns]
         failures += _download_by_pattern(site, client, site.first_url, link_patterns, exclude_patterns, visited)
@@ -283,7 +287,7 @@ def _download_data(
         else:
             for c in '?:*"><|':
                 rel = rel.replace(c, "_")
-            rel = rel.replace("/", os.sep)
+            rel = rel.lstrip("/\\").replace("/", os.sep)
         download_path = Path(site.download_folder_path) / rel
         if not download_path.exists():
             download_path.parent.mkdir(parents=True, exist_ok=True)

@@ -20,6 +20,7 @@ from agent_toolkit._common import dotfiles_mode, plugin_environment, windows_job
 
 from pytools._internal import (
     codex_processes,
+    codex_runtime,
     common,
     log_format,
     post_apply_outcome,
@@ -72,21 +73,21 @@ def excluded_tools(root: Path, *, minimal: bool) -> frozenset[str]:
 
 
 def _rustup_home() -> Path:
-    return Path(os.environ.get("RUSTUP_HOME", Path.home() / ".rustup"))
+    return Path(os.environ.get("RUSTUP_HOME") or Path.home() / ".rustup")
 
 
 def removal_paths() -> tuple[Path, ...]:
     home = Path.home()
-    local = Path(os.environ.get("LOCALAPPDATA", home / "AppData/Local"))
-    data = Path(os.environ.get("MISE_DATA_DIR", platformdirs.user_data_dir("mise", appauthor=False)))
-    codex_home = Path(os.environ.get("CODEX_HOME", home / ".codex"))
-    claude_home = Path(os.environ.get("CLAUDE_CONFIG_DIR", home / ".claude"))
+    local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local")
+    data = Path(os.environ.get("MISE_DATA_DIR") or platformdirs.user_data_dir("mise", appauthor=False))
+    codex_home = codex_runtime.codex_home()
+    claude_home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")
     rustup = _rustup_home()
-    cargo = Path(os.environ.get("CARGO_HOME", home / ".cargo"))
+    cargo = Path(os.environ.get("CARGO_HOME") or home / ".cargo")
     paths = [
         *(rustup / name for name in ("toolchains", "downloads", "tmp", "update-hashes")),
         *(cargo / name for name in ("registry", "git")),
-        Path(os.environ.get("MISE_DOTNET_ROOT", data / "dotnet-root")),
+        Path(os.environ.get("MISE_DOTNET_ROOT") or data / "dotnet-root"),
         *(
             home / ".dotnet" / name
             for name in ("sdk", "host", "shared", "packs", "sdk-manifests", "templates", "metadata", "dotnet", "dotnet.exe")
@@ -847,7 +848,6 @@ def _merge(*outcomes: post_apply_outcome.PostApplyOutcome) -> post_apply_outcome
     return post_apply_outcome.PostApplyOutcome(
         changed=any(outcome.changed for outcome in outcomes),
         notices=tuple(notice for outcome in outcomes for notice in outcome.notices),
-        deferred=any(outcome.deferred for outcome in outcomes),
         failure=" / ".join(failures) or None,
         next_action=" ".join(next_actions) or None,
     )

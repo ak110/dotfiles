@@ -455,7 +455,7 @@ def calculate_readiness(
     if now.tzinfo is None:
         raise ValueError("nowはタイムゾーン付き日時で指定してください")
     if snapshot is None:
-        snapshot = tuple(_wi_entries.iter_entries(private_notes, WI_STATES, None, texts=texts))
+        snapshot = tuple(_wi_entries.iter_entries(private_notes, WI_STATES, None, texts=texts, archive_states=()))
     now_utc = now.astimezone(datetime.UTC)
     resolver_cache = {} if resolver_cache is None else resolver_cache
     canonical_target = _normalized_repo_or_none(target_repo, resolver_cache)

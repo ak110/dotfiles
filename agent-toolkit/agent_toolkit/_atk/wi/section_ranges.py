@@ -7,7 +7,7 @@ import re
 import markdown_it
 
 from agent_toolkit._atk.wi import frontmatter
-from agent_toolkit._common.markdown_headings import normalize_newlines
+from agent_toolkit._common.frontmatter import normalize_newlines
 
 _MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": True, "linkify": False})
 

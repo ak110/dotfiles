@@ -400,6 +400,10 @@ async def test_display_refresh_waits_for_cli_and_reuses_only_matching_context(
 
     monkeypatch.setattr(usage_refresh, "acquire_lock", acquire_lock)
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
+    store = retained.for_app(usage_client.app)
+    store.sources = {"local-usage": store.sources["local-usage"]}
+    store.samples["local-usage", ""] = retained.Sample()
+    store.started = True
     cli = asyncio.create_task(asyncio.to_thread(run_cli))
     display = None
     response = None
@@ -791,3 +795,102 @@ async def test_first_settings_failure_without_a_previous_value_is_shown(usage_cl
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("host",))
     retained.for_app(usage_client.app).samples["settings", "host"] = retained.Sample(error=OSError("切断"), failures=1)
     assert (await (await usage_client.get("/api/usage")).get_json())["remote_budgets"]["host"]["error"]
+
+
+@pytest.mark.asyncio
+async def test_manual_refresh_outlasts_a_periodic_antigravity_read(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    started, release = asyncio.Queue(), asyncio.Queue()
+    loop = asyncio.get_running_loop()
+
+    def read():
+        loop.call_soon_threadsafe(started.put_nowait, None)
+        asyncio.run_coroutine_threadsafe(release.get(), loop).result()
+        return []
+
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", read)
+    store = retained.for_app(usage_client.app)
+    store.sources = {"antigravity": store.sources["antigravity"]}
+
+    async def refreshing():
+        return (await (await usage_client.get("/api/usage")).get_json())["antigravity_refreshing"]
+
+    await store.start()
+    try:
+        await started.get()
+        assert not await refreshing()
+        await usage_client.post("/api/usage/refresh", json={"force": True})
+        release.put_nowait(None)
+        await started.get()
+        assert await refreshing()
+        release.put_nowait(None)
+        await store.get("antigravity").ready.wait()
+        while await refreshing():
+            await asyncio.sleep(0)
+    finally:
+        release.put_nowait(None)
+        await store.stop()
+
+
+@pytest.mark.asyncio
+async def test_manual_refresh_without_monitoring_does_not_stay_in_progress(usage_client) -> None:
+    payload = await (await usage_client.post("/api/usage/refresh", json={"force": True})).get_json()
+    assert payload["refreshing"] is False
+    assert payload["antigravity_refreshing"] is False
+
+
+@pytest.mark.asyncio
+async def test_interrupted_configuration_does_not_leave_manual_refresh_in_progress(
+    usage_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = retained.for_app(usage_client.app)
+
+    async def interrupted():
+        raise OSError("構成を読めない")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "configure", interrupted)
+        await usage_client.post("/api/usage/refresh", json={"force": True})
+    payload = await (await usage_client.get("/api/usage")).get_json()
+    assert payload["refreshing"] is False
+    assert payload["antigravity_refreshing"] is False
+
+
+@pytest.mark.asyncio
+async def test_earlier_manual_antigravity_read_does_not_end_a_later_one(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    started, release = asyncio.Queue(), asyncio.Queue()
+    loop = asyncio.get_running_loop()
+
+    def read():
+        loop.call_soon_threadsafe(started.put_nowait, None)
+        asyncio.run_coroutine_threadsafe(release.get(), loop).result()
+        return []
+
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", read)
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda *, force: {})
+    store = retained.for_app(usage_client.app)
+    store.sources = {name: store.sources[name] for name in ("antigravity", "local-usage")}
+
+    async def usage():
+        return await (await usage_client.get("/api/usage")).get_json()
+
+    async def press():
+        await usage_client.post("/api/usage/refresh", json={"force": True})
+        while (await usage())["refreshing"]:
+            await asyncio.sleep(0)
+
+    await store.start()
+    try:
+        await started.get()
+        await press()
+        release.put_nowait(None)
+        await started.get()
+        await press()
+        release.put_nowait(None)
+        await started.get()
+        assert (await usage())["antigravity_refreshing"]
+        release.put_nowait(None)
+        while (await usage())["antigravity_refreshing"]:
+            await asyncio.sleep(0)
+    finally:
+        release.put_nowait(None)
+        await store.stop()

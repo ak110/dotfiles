@@ -36,7 +36,7 @@ lazy from agent_toolkit._atk.managed_temp import creation, finished_sessions, re
 lazy from agent_toolkit._common import interval_gate, registry_index, session_activity, state_paths
 lazy from agent_toolkit._common.session_state import (  # noqa: E402
     STALE_STATE_MAX_AGE_SECONDS,
-    clear_session_state,
+    delete_state,
     sweep_stale_states,
 )
 lazy from agent_toolkit._hooks.background_tasks_entries import sweep_nested_launch_caches
@@ -85,5 +85,5 @@ def main(payload_text: str) -> int:
             resources.log_retained(cleaned["retained"])
     if not discarded or session_id is None:
         return 0
-    clear_session_state(session_id)
+    delete_state(session_id)
     return 0

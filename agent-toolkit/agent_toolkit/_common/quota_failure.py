@@ -229,12 +229,12 @@ def _combine(connections: Mapping[str, Connection], engine: str | None) -> Failu
     waiting = [item for item in quota if item.waits]
     limits = [item for item in quota if item.reason == USAGE_LIMIT]
     representative = waiting or limits
-    resets = sorted(stamp for item in representative if (stamp := item.resets_at) is not None and _epoch(stamp) is not None)
+    resets = [(epoch, item.resets_at) for item in representative if (epoch := _epoch(item.resets_at)) is not None]
     return Failure(
         USAGE_LIMIT if limits else CREDIT_SHORTAGE,
         bool(waiting),
         next((item.limit_type for item in representative if item.limit_type), None),
-        resets[0] if resets else None,
+        min(resets, key=lambda reset: reset[0])[1] if resets else None,
         dict(connections),
         engine,
     )

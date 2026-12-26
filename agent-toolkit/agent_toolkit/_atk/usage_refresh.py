@@ -347,7 +347,7 @@ async def read_codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) ->
     record_codex(
         raw,
         account=codex_account(auth),
-        contract=str(account.get("planType", "")),
+        contract=text_value(account.get("planType")) or "",
         permission_account=codex_permission_account(auth),
     )
     return raw

@@ -4,7 +4,7 @@ import re
 
 from agent_toolkit._atk.wi import section_ranges
 from agent_toolkit._atk.wi.constants import PARTIAL_INTEGRATION_HEADING
-from agent_toolkit._common.markdown_headings import normalize_newlines
+from agent_toolkit._common.frontmatter import normalize_newlines
 
 _HEAD = re.compile(r"- 統合commit: ([0-9a-f]{40}(?:[0-9a-f]{24})?)\s*")
 

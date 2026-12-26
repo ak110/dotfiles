@@ -52,12 +52,17 @@ _THREADS_QUERY = (
 )
 
 
-_GRAPHQL_NEXT_ACTION = recover_from_failure(
-    component="GraphQLの照会",
-    evidence="エラー本文",
-    first_step="`gh auth status`で認証を確かめる",
-    retry="認証や接続を回復してから照会を再実行する",
-)
+def _query_next_action(component: str) -> str:
+    return recover_from_failure(
+        component=component,
+        evidence="エラー本文",
+        first_step="`gh auth status`で認証を確かめる",
+        retry="認証や接続を回復してから照会を再実行する",
+    )
+
+
+_GRAPHQL_NEXT_ACTION = _query_next_action("GraphQLの照会")
+_DEPENDABOT_NEXT_ACTION = _query_next_action("DependabotのREST APIの照会")
 
 
 def _graphql_error(reason: str) -> _next_action.ActionableError:
@@ -222,7 +227,7 @@ def _error_body(stdout: str) -> dict:
 
 
 def _dependabot_error(reason: str) -> _next_action.ActionableError:
-    return _next_action.ActionableError(reason, next_action=_GRAPHQL_NEXT_ACTION)
+    return _next_action.ActionableError(reason, next_action=_DEPENDABOT_NEXT_ACTION)
 
 
 class _NotFound(Exception):
@@ -281,7 +286,12 @@ def _waiting_alert_keys(repository: str) -> set[str]:
     if not notes.is_dir():
         return set()
     entries = _wi_entries.iter_entries(
-        notes, _wi_constants.WI_ACTIVE_STATES, f"github.com/{repository}", _wi_constants.WI_TYPE_AWI, indexed=True
+        notes,
+        _wi_constants.WI_ACTIVE_STATES,
+        f"github.com/{repository}",
+        _wi_constants.WI_TYPE_AWI,
+        indexed=True,
+        archive_states=(),
     )
     return {key for _, _, text, _, _ in entries for key in _wi_formatters.parse_alert_keys(text)}
 

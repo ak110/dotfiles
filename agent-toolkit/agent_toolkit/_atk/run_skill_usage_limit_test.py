@@ -335,7 +335,7 @@ def test_usage_limit_resumes_work_conversation_outside_timeout(
 
 @pytest.mark.parametrize(
     "engine,limit_type,policy",
-    [("codex", "", "never")],
+    [("codex", "", "never"), ("codex", "seven_day", "five-hour")],
 )
 def test_usage_limit_outside_wait_policy_returns_failure(
     engine_env: _Env,
@@ -357,6 +357,48 @@ def test_usage_limit_outside_wait_policy_returns_failure(
     assert "異常終了" in err
     assert len(_records(engine_env, "session")) == 1
     assert not sleeps
+
+
+@pytest.mark.parametrize(("policy", "limit_type"), [("never", ""), ("five-hour", "seven_day")])
+def test_codex_limit_hands_off_to_another_candidate(
+    engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], policy: str, limit_type: str
+) -> None:
+    set_orchestrate_environment(monkeypatch, "codex:gpt-5.6-sol/low,claude:opus/high")
+    limit_policies.use(monkeypatch, "codex", wait=policy)
+    monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
+    monkeypatch.setenv("FAKE_LIMIT_TYPE", limit_type)
+    monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
+    observe_stopping_subscriptions()
+    sleeps = _advancing_clock(monkeypatch, run_skill)
+    code, _out, err = _run(["--target-repo", str(engine_env.repo), "resume-skill"], capsys)
+    assert code == 0, err
+    first, last = _records(engine_env, "session")
+    assert (first["name"], last["name"]) == ("codex", "claude")
+    assert "01234567-89ab-cdef-0123-456789abcdef" in last["argv"][-1]
+    assert not sleeps
+
+
+def test_resumed_codex_keeps_the_known_session_when_it_stops_before_announcing_it(
+    engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    set_orchestrate_environment(monkeypatch, "codex:test-model/high")
+    limit_policies.use(monkeypatch, "codex", wait="never")
+    monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "2")
+    monkeypatch.setenv("FAKE_LIMIT_TYPE", "")
+    monkeypatch.setenv("FAKE_RESUME_WITHOUT_THREAD_STARTED", "1")
+    monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
+    observe_stopping_subscriptions()
+    assert _run(["--target-repo", str(engine_env.repo), "resume-skill"], capsys)[0] == 1
+    run_id = _records(engine_env, "session")[0]["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"]
+
+    code, _out, err = _run(["--resume", run_id], capsys)
+
+    assert code == 1 and "利用上限" in err
+    limit_policies.use(monkeypatch, "codex", wait="always")
+    code, _out, err = _run(["--resume", run_id], capsys)
+    assert code == 0, err
+    sessions = _records(engine_env, "session")
+    assert all("01234567-89ab-cdef-0123-456789abcdef" in session["argv"] for session in sessions[1:])
 
 
 def test_claude_session_retry_waits_without_waiting_for_cli_exit(engine_env, monkeypatch, capsys):

@@ -313,6 +313,26 @@ def test_crawl_single_pattern(tmp_path: Path):
     assert not (dl / "b.jpg").exists()
 
 
+def test_base_url_without_trailing_slash_saves_under_folder(tmp_path: Path) -> None:
+    dl = tmp_path / "dl"
+    site = Site(
+        download_folder_path=str(dl),
+        first_url="http://example.com/index.html",
+        base_url="http://example.com",
+        link_patterns=[r"\.jpg$"],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        is_page = request.url.path == "/index.html"
+        return httpx.Response(200, text=f'<a href="{tmp_path.as_posix()}/img/a.jpg">x</a>' if is_page else "IMG")
+
+    with _client(handler) as client:
+        assert download_custom_sites([site], client) == 0
+
+    assert [path.name for path in tmp_path.iterdir()] == ["dl"]
+    assert [path.read_bytes() for path in dl.rglob("a.jpg")] == [b"IMG"]
+
+
 def test_crawl_two_patterns(tmp_path: Path):
     dl = tmp_path / "dl"
     base = "http://example.com/"
@@ -571,3 +591,20 @@ class TestMainExitCode:
 
         assert self._run_main(monkeypatch, "DownloadCustom", str(sites)) == 0
         assert (dl / "img" / "ok.jpg").read_bytes() == b"OK"
+
+    def test_download_custom_reports_missing_link_patterns_without_access(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        sites = tmp_path / "Sites.xml"
+        self._write_sites(sites, tmp_path / "dl", [])
+        requested = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requested.append(request.url)
+            return httpx.Response(200, text="")
+
+        self._use_mock_client(monkeypatch, handler)
+
+        assert self._run_main(monkeypatch, "DownloadCustom", str(sites)) == 1
+        assert not requested
+        assert "LinkPatterns" in capsys.readouterr().out

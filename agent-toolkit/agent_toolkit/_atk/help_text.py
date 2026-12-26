@@ -153,6 +153,7 @@ HELP: dict[str, dict[str, str]] = {
             "`stop`は、次の`start`かPCの起動（Windowsではログオン）まで続き、`update-dotfiles`も起動し直さない。\n"
             "`logs`は直近100行を表示し、`--follow`では追従する。"
             "systemdのあるLinuxではuser serviceのジャーナルを、それ以外（Windowsなど）では`atk serve`が保存したファイルを読む。\n"
+            "`versions`は、公開したコミットと動いているサービスのバージョンを照合して表示する。\n"
             "前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。"
             "参照元も`atk config`の`serve_*`キーで指定する。"
             "dotfilesの作業ツリーから起動すると、`update-dotfiles`が公開した配布物へ移って動く。"
@@ -160,7 +161,7 @@ HELP: dict[str, dict[str, str]] = {
             "復元・後始末: 端末で起動した分はCtrl+C、サービスは`atk serve stop`で止める。"
             "ブラウザーから行った変更はprivate-notesへコミットする。"
         ),
-        "epilog": "実行例:\n\n  atk serve --port=28766\n  agent-toolkit/scripts/atk serve --launched-code  # 作業ツリーのコードでの試走\n  atk serve start\n  atk serve stop\n  atk serve logs --follow",
+        "epilog": "実行例:\n\n  atk serve --port=28766\n  agent-toolkit/scripts/atk serve --launched-code  # 作業ツリーのコードでの試走\n  atk serve start\n  atk serve stop\n  atk serve logs --follow\n  atk serve versions",
     },
     "atk weekly": {
         "summary": "週次の作業を実行し、OSのスケジューラへ定期確認を登録する",
@@ -219,6 +220,7 @@ HELP: dict[str, dict[str, str]] = {
             "完了済み実行は再起動しない。\n"
             "終了コード: 0は正常終了。"
             "1は同じ対象リポジトリと同じスキル・モードの実行が進行中のため起動しなかった場合、振り返りの起動を保留した場合、セッションを起動できなかった場合。"
+            "86は利用上限で中断し、`--resume`で再開できる場合。"
             "124は`--timeout`を超えたためセッションと子孫を終了させた場合。"
             "それ以外の値はセッションの異常終了の終了コード（シグナルによる終了は128＋シグナル番号）と、全候補の可用性判定の失敗で最後の候補が返した終了コード。"
             "2は引数と、`orchestrate_models`の設定の書式の誤り。\n"
@@ -238,11 +240,11 @@ HELP: dict[str, dict[str, str]] = {
     },
 }
 
-HELP["atk config list"] = HELP["atk config show"]
+HELP["atk config list"] = dict(HELP["atk config show"])
 _STATE_CHANGE_RESULT_LINE = f"状態変更が成立した実行は標準出力の1行目へ`{_outcome.SUCCESS_PREFIX}`で始まる行を書く。"
 _VALUE_OUTPUT_RESULT_LINE = "成功結果は標準出力の値と構造化データで返す。"
 _FAILURE_RESULT_LINE = f"非0で終了する実行は標準エラーへ`{_outcome.FAILURE_PREFIX}`で始まる行を書く。"
-_READ_ONLY_RESULT_LINE = f"成功行は書かない。{_FAILURE_RESULT_LINE}"
+_READ_ONLY_RESULT_LINE = "成功行は書かない。"
 _ARGUMENT_ERROR = "引数を解釈できないときは終了2で、標準エラーに使い方と`error:`の行を書く。"
 
 
@@ -267,13 +269,10 @@ def _with_result_line(description: str, result_line: str) -> str:
     return f"{head}{result_line}{separator}{tail}"
 
 
-def with_read_only_result(description: str, *, non_failure: str | None = None) -> str:
-    result_line = (
-        f"成功行は書かない。{non_failure}は失敗ではない。失敗時は標準エラーへ`失敗: `で始まる行を書く。"
-        if non_failure is not None
-        else _READ_ONLY_RESULT_LINE
+def with_read_only_result(description: str, *, non_failure: str) -> str:
+    return _with_result_line(
+        description, f"成功行は書かない。{non_failure}は失敗ではない。失敗時は標準エラーへ`失敗: `で始まる行を書く。"
     )
-    return _with_result_line(description, result_line)
 
 
 def _with_bulk_transition_help(description: str) -> str:
@@ -291,13 +290,12 @@ for _command in BULK_TRANSITION_COMMANDS:
 for _command, _result_line in (
     *((command, _STATE_CHANGE_RESULT_LINE) for command in _outcome.STATE_CHANGE_COMMANDS),
     *((command, _VALUE_OUTPUT_RESULT_LINE) for command in _outcome.VALUE_OUTPUT_COMMANDS),
+    *((command, _READ_ONLY_RESULT_LINE) for command in _outcome.READ_ONLY_COMMANDS - {"atk agents wait"}),
 ):
     _nonzero = _outcome.NONZERO_RESULT_HELP.get(_command)
+    _result_line = _outcome.SUCCESS_RESULT_HELP.get(_command, _result_line)
     _result_line += _nonzero + _ARGUMENT_ERROR if _nonzero else _FAILURE_RESULT_LINE
     HELP[_command]["description"] = _with_result_line(HELP[_command]["description"], _result_line)
-
-for _command in _outcome.READ_ONLY_COMMANDS - {"atk agents wait"}:
-    HELP[_command]["description"] = with_read_only_result(HELP[_command]["description"])
 
 
 MAIN_OPTIONS: dict[str, tuple[str, ...]] = {

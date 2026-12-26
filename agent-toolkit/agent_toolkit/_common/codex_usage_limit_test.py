@@ -208,3 +208,7 @@ def test_usage_limit_is_read_from_thread_record(tmp_path: pathlib.Path, thread_i
         ],
     )
     assert codex_usage_limit.from_thread(thread_id, codex_home=tmp_path) == codex_usage_limit.UsageLimitState(1200, "five_hour")
+    (record,) = tmp_path.rglob(f"rollout-*-{thread_id}.jsonl")
+    written = record.stat().st_mtime
+    assert codex_usage_limit.from_thread(thread_id, codex_home=tmp_path, written_since=written) is not None
+    assert codex_usage_limit.from_thread(thread_id, codex_home=tmp_path, written_since=written + 1) is None

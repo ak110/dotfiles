@@ -15,7 +15,6 @@ from agent_toolkit._common import session_state
 from agent_toolkit._common.session_state import (  # noqa: E402
     AUTOMATED_STATE_MAX_AGE_SECONDS,
     STALE_STATE_MAX_AGE_SECONDS,
-    clear_session_state,
     delete_state,
     inherit_state_from_transcript,
     read_state,
@@ -60,7 +59,7 @@ def test_legacy_state_migrates_once(tmp_path: pathlib.Path) -> None:
     legacy.write_text('{"stale": true}', encoding="utf-8")
     assert update_state("legacy", lambda current: {**current, "new": True})
     assert read_state("legacy") == {"old": True, "new": True}
-    assert clear_session_state("legacy")
+    assert delete_state("legacy")
     assert not read_state("legacy")
 
 
@@ -101,7 +100,7 @@ def test_state_cleanup_keeps_one_fixed_lock() -> None:
         assert update_state(f"session-{index}", lambda _current: {"active": True})
     directory = state_path("session-0").parent
     assert {path.name for path in directory.glob("*.lock")} == {".state.lock"}
-    assert clear_session_state("session-0")
+    assert delete_state("session-0")
     assert sweep_stale_states(now=time.time() + STALE_STATE_MAX_AGE_SECONDS + 60) == 9
     assert {path.name for path in directory.iterdir()} == {".state.lock"}
 
@@ -184,7 +183,6 @@ def test_invalid_session_ids_are_rejected(session_id: object) -> None:
     sid = cast(str, session_id)
     assert update_state(sid, lambda current: {**current, "a": 1}) is False
     assert delete_state(sid) is False
-    assert clear_session_state(sid) is False
     assert read_state(sid) == {}
 
 
@@ -318,11 +316,10 @@ class TestStateInheritance:
 
 
 class TestDeleteState:
-    @pytest.mark.parametrize("remove", [delete_state, clear_session_state])
-    def test_existing_state_is_deleted_but_lock_is_kept(self, remove: Any) -> None:
+    def test_existing_state_is_deleted_but_lock_is_kept(self) -> None:
         update_state("sid", lambda current: {**current, "a": 1})
 
-        assert remove("sid") is True
+        assert delete_state("sid") is True
         assert not state_path("sid").exists()
         assert _lock_path("sid").exists()
 

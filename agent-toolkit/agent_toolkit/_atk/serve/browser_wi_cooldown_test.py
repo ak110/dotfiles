@@ -1,6 +1,7 @@
 import datetime
-import functools
 import re
+from collections.abc import Callable
+from typing import Any
 
 import playwright.async_api
 import pytest
@@ -254,8 +255,16 @@ async def test_cooldown_expiry_updates_remaining_blocked_reasons(
     now = datetime.datetime(2099, 1, 2, tzinfo=datetime.UTC)
     until = now + datetime.timedelta(seconds=20)
     calculate = readiness.calculate_readiness
+
+    def at(moment: datetime.datetime) -> Callable[..., readiness.ReadinessResult]:
+        def fixed(*args: Any, **kwargs: Any) -> readiness.ReadinessResult:
+            kwargs["now"] = moment
+            return calculate(*args, **kwargs)
+
+        return fixed
+
     await page.clock.install(time=now)
-    monkeypatch.setattr(readiness, "calculate_readiness", functools.partial(calculate, now=now))
+    monkeypatch.setattr(readiness, "calculate_readiness", at(now))
     prefix = "---\nstate: inbox\ntarget_repo: github.com/example/repo\n"
     _entry_path(harness.root, "prerequisite.md").write_text(prefix + "type: awi\n---\n\n前提\n", encoding="utf-8")
     _entry_path(harness.root, "question.md").write_text(prefix + "type: uwi\n---\n\n## 回答\n", encoding="utf-8")
@@ -278,7 +287,7 @@ async def test_cooldown_expiry_updates_remaining_blocked_reasons(
     focused = page.locator('.entry-select[data-key="awi.md"]')
     await playwright.async_api.expect(focused.locator("..").locator("..").locator(".state-badge")).to_have_text("cooldown")
     await focused.focus()
-    monkeypatch.setattr(readiness, "calculate_readiness", functools.partial(calculate, now=until))
+    monkeypatch.setattr(readiness, "calculate_readiness", at(until))
     await page.clock.run_for(21000)
     for name, (_, reason) in examples.items():
         row = page.locator(f'.entry-select[data-key="{name}"]')

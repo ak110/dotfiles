@@ -7,7 +7,7 @@ from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing.serve_app_support import _fixed_path
-from agent_toolkit._testing.serve_support import _patch_comment_edit_dependencies, _session_review_awi
+from agent_toolkit._testing.serve_support import _disable_wi_git, _session_review_awi
 
 
 @pytest.mark.asyncio
@@ -15,7 +15,7 @@ async def test_user_comment_api_rejects_non_inbox_states_and_uwi(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_comment_edit_dependencies(monkeypatch)
+    _disable_wi_git(monkeypatch)
     contents = {
         "processing": _session_review_awi("processing本文\n"),
         "adopted": _session_review_awi("adopted本文\n"),
@@ -55,7 +55,7 @@ async def test_user_comment_api_empty_comment_removes_section(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_comment_edit_dependencies(monkeypatch)
+    _disable_wi_git(monkeypatch)
     inbox = _fixed_path(tmp_path, "entry.md").parent
     inbox.mkdir(parents=True, exist_ok=True)
     kept = _session_review_awi("通常本文\n")

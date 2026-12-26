@@ -169,6 +169,9 @@ CHECKS = (
             f"{_ATK}/loop/glatasks_request.py",
             f"{_ATK}/loop/neglect.py",
             f"{_ATK}/loop/periodic.py",
+            f"{_ATK}/loop/publication_workers.py",
+            f"{_ATK}/loop/scheduled_release.py",
+            f"{_ATK}/loop/scheduled_release_interleaving_test.py",
             f"{_ATK}/loop/supervisor.py",
             f"{_ATK}/loop/supervisor_audit.py",
             f"{_ATK}/loop/supervisor_budget.py",
@@ -188,10 +191,12 @@ CHECKS = (
             "agent-toolkit/agent_toolkit/_testing/supervisor_explorer_support.py",
             "agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py",
         ),
-        candidate=(Run((f"{_ATK}/loop/supervisor_interleaving_test.py",)),),
+        candidate=(
+            Run((f"{_ATK}/loop/supervisor_interleaving_test.py", f"{_ATK}/loop/scheduled_release_interleaving_test.py")),
+        ),
         audit=(
             SectionedRun(
-                (f"{_ATK}/loop/supervisor_interleaving_test.py",),
+                (f"{_ATK}/loop/supervisor_interleaving_test.py", f"{_ATK}/loop/scheduled_release_interleaving_test.py"),
                 ("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS", "all"),
                 heavy_per_section=1,
             ),

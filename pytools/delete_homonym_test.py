@@ -1,5 +1,6 @@
 import os
 import pathlib
+import sys
 
 import pytest
 
@@ -41,3 +42,22 @@ def test_different_contents_are_kept_and_reported(tmp_path: pathlib.Path, conten
 
     assert delete_homonym.delete_homonym([tmp_path], pattern="*.jpg", recursive=True, hash_only=hash_only) == 1
     assert [file.read_text(encoding="utf-8") for file in files] == list(contents)
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_only_real_deletion_is_logged(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool) -> None:
+    files = [tmp_path / directory / _NAME for directory in ("a", "b")]
+    for file in files:
+        file.parent.mkdir()
+        file.touch()
+        os.utime(file, (1_000, 1_000))
+    log = tmp_path / "deleted.log"
+    options = ["--dry-run"] if dry_run else []
+    monkeypatch.setattr(sys, "argv", ["delete-homonym", "-f", str(log), *options, "*.jpg", *(str(f.parent) for f in files)])
+
+    with pytest.raises(SystemExit) as exit_info:
+        delete_homonym.main()
+
+    assert exit_info.value.code == 0
+    assert log.exists() is not dry_run
+    assert files[1].exists() is dry_run

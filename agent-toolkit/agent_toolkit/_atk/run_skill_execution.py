@@ -386,8 +386,8 @@ def run_locked(
         if observe_start is not None:
             observe_start("resumed", {"candidate": candidate, "log_path": str(log_path.resolve())})
 
-    def follow_codex_limit(usage_limit: _orchestrator.UsageLimitState) -> int | None:
-        for route in usage_limit_policy.routes(orchestrator, usage_limit.limit_type) or ("wait",):
+    def follow_codex_limit(usage_limit: _orchestrator.UsageLimitState, returncode: int) -> int | None:
+        for route in usage_limit_policy.routes(orchestrator, usage_limit.limit_type):
             if route == "candidate" and any(item[0] != orchestrator for item in candidates):
                 if (exit_code := hand_off()) is not None:
                     return exit_code
@@ -395,9 +395,13 @@ def run_locked(
                 delay = usage_limit.delay_seconds(clock.time())
                 record_wait(candidate, usage_limit, delay)
                 clock.sleep(delay)
-                break
-        resumed()
-        return None
+                resumed()
+                return None
+        _outcome.report_failure(
+            f"Codexが利用上限（{usage_limit.limit_type or '不明'}）で異常終了し、引き継げる別の候補がない（ログ: {log_path}）",
+            next_action=f"利用枠の画面で解除予定を確かめ、解除後に`atk run-skill --resume {run_id}`で再開する",
+        )
+        return returncode if returncode > 0 else 128 - returncode
 
     def payg_fits() -> bool:
         try:
@@ -493,7 +497,8 @@ def run_locked(
             log_line(log, f"終了状態: {orchestrator}の接続を使えないため起動しなかった（{error}）")
             _outcome.report_failure(str(error), next_action=for_error(error, known="設定画面で現在の接続と課金先を確認する"))
             return 1
-        output = _SessionOutput()
+        known_session = writer.record.session_id
+        output = _SessionOutput(thread_id=known_session, unannounced_since=clock.time() if known_session is not None else None)
 
         def completed(current: _SessionOutput = output) -> bool:
             return (
@@ -683,7 +688,7 @@ def run_locked(
             blocks[kind] = claude_connection_plan.refused(kind, "usage_limit", clock.time(), limit=usage_limit)
             exit_code = follow_claude_limit()
         else:
-            exit_code = follow_codex_limit(usage_limit)
+            exit_code = follow_codex_limit(usage_limit, code)
         if exit_code is not None:
             return exit_code
         if orchestrator == "claude":
@@ -728,6 +733,7 @@ def run_locked(
 @dataclasses.dataclass
 class _SessionOutput:
     thread_id: str | None = None
+    unannounced_since: float | None = None
     usage_limit: _orchestrator.UsageLimitState | None = None
     on_thread_id: typing.Callable[[str], None] | None = None
     exit_code: int | None = None
@@ -736,6 +742,8 @@ class _SessionOutput:
 
     def receive(self, line: str) -> None:
         thread_id = _codex_usage_limit.thread_id_from_stream_lines((line,))
+        if thread_id is not None:
+            self.unannounced_since = None
         if thread_id is not None and thread_id != self.thread_id:
             self.thread_id = thread_id
             if self.on_thread_id is not None:

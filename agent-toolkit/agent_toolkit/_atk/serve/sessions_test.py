@@ -17,10 +17,10 @@ from agent_toolkit._testing.serve_sessions_support import (
     _claude_record,
     _connected_client,
     _context,
-    _failed_ssh,
     _FakeRpcClient,
     _runner_returning,
 )
+from agent_toolkit._testing.serve_support import _failed_ssh
 
 
 @pytest.mark.asyncio

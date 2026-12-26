@@ -382,6 +382,8 @@ function showReloadedEntry(resolvedEntry, {unchanged = false} = {}) {
       displayEntry(resolvedEntry);
       if (unconfirmed.onSuccess) return unconfirmed.onSuccess(message);
       setTextMessage('detail-status', message);
+      const focused = document.activeElement;
+      if (focused === document.body || !focused.checkVisibility()) byId('detail-dialog-body').focus({preventScroll: true});
       return true;
     }
     if (detailChanged) wiState.unconfirmedDetailSave = null;

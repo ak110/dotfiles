@@ -231,3 +231,27 @@ def test_retired_lane_records_follow_shared_sweep(tmp_path: pathlib.Path) -> Non
     _age(retired, days=8, now=now)
     shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
     assert not retired.exists()
+
+
+def test_undeletable_alias_does_not_stop_the_rest_of_the_sweep(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    now = time.time()
+    aliases = shared_layout.aliases_directory(tmp_path)
+    aliases.mkdir(parents=True)
+    for name in ("a", "b", "c"):
+        (aliases / f"{name}.json").write_text(json.dumps({"root_session_id": "gone"}), encoding="utf-8")
+    old = _diagnostics(tmp_path, "srv-old", age_days=8, now=now)
+    unlink = pathlib.Path.unlink
+
+    def refuse(path: pathlib.Path, *args: bool, **kwargs: bool) -> None:
+        if path == aliases / "b.json":
+            raise PermissionError("使用中")
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "unlink", refuse)
+    with caplog.at_level("WARNING"):
+        shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
+    assert [path.name for path in aliases.iterdir()] == ["b.json"]
+    assert not old.exists()
+    assert "b.json" in caplog.text
