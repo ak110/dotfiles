@@ -94,7 +94,7 @@ def test_candidates_include_removed_comment_late_answer_and_new_conversation(tmp
                 {
                     "kind": "tool-call",
                     "line": 60,
-                    "tool": "AskUserQuestion",
+                    "tool": "ask_question",
                     "call_id": "unknown-shape",
                     "text": '{"prompt": "形の違う問い"}',
                 },
