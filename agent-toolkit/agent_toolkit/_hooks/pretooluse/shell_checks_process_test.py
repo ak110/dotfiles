@@ -389,9 +389,9 @@ class TestBashIgnoredErrexit:
     )
     def test_is_told_before_the_first_run_of_each_actor(self, command: str) -> None:
         payload = {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "errexit"}
-        assert "`set -e`は効かない" in _denial_reason(_run(payload))
+        assert "`set -e`は、`Bash`ツールでは無視される" in _denial_reason(_run(payload))
         assert "deny" not in _run(payload).stdout
-        assert "`set -e`は効かない" in _denial_reason(_run({**payload, "agent_id": "child"}))
+        assert "`set -e`は、`Bash`ツールでは無視される" in _denial_reason(_run({**payload, "agent_id": "child"}))
 
     @pytest.mark.parametrize(
         "command",
