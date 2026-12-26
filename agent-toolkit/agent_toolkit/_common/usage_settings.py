@@ -9,7 +9,7 @@ import pathlib
 import time
 from typing import Any, TypedDict
 
-from agent_toolkit._common import state_paths, storage_locations, usage_observation
+from agent_toolkit._common import next_action, state_paths, storage_locations, usage_observation
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 
@@ -41,7 +41,9 @@ def read_settings() -> dict[str, Any]:
     except FileNotFoundError:
         return {}
     if not isinstance(value, dict):
-        raise ValueError("利用枠の一時設定はJSONオブジェクトで保存する")
+        raise next_action.ActionableError(
+            "利用枠の一時設定を読めない", next_action=f"`{settings_path()}`をJSONのオブジェクトに直す"
+        )
     value.pop("decisions", None)
     return value
 
@@ -93,7 +95,9 @@ def _saved_values(state: dict[str, Any]) -> dict[str, str]:
     if not isinstance(values, dict) or any(
         not isinstance(key, str) or not isinstance(value, str) for key, value in values.items()
     ):
-        raise ValueError("一時設定のキーと値は文字列で保存する")
+        raise next_action.ActionableError(
+            "利用枠の一時設定を読めない", next_action=f"`{settings_path()}`の`values`を、キーと値が文字列のオブジェクトに直す"
+        )
     return {key: value for key, value in values.items() if key in TEMPORARY_KEYS}
 
 

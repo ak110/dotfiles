@@ -18,6 +18,7 @@ from agent_toolkit._atk import (
     publisher,
 )
 from agent_toolkit._atk.environment import is_human_terminal
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 
@@ -205,7 +206,10 @@ def update_repositories(
         entries = config_repositories.local_entries(latest.get("repositories", "{}"))
         matches = config_repositories.local_entries_by_id(entries).get(repo_id, [])
         if len(matches) > 1:
-            raise ValueError(Check.MISTAKE.explain(f"同じリポジトリの端末登録が重複している: {repo_id}"))
+            raise ActionableError(
+                Check.MISTAKE.explain(f"同じリポジトリの端末登録が重複している: {repo_id}"),
+                next_action=f"{path}の`repositories`から、片方の登録を消す",
+            )
         old_key, current = matches[0] if matches else (repo_id, None)
         if corrected_path is not None and isinstance(current, dict):
             config_repositories.parse_local_entry(old_key, current)
@@ -250,7 +254,9 @@ def _save_short_name(shared_path: pathlib.Path, alias: pathlib.Path, repo_id: st
         if short_name:
             current = config_settings.load_shared_settings(shared_path).get("repositories", "{}")
             if repo_id not in config_repositories.parse_shared(current):
-                raise ValueError(Check.MISTAKE.explain(f"共有側に登録がない: {repo_id}"))
+                raise ActionableError(
+                    Check.MISTAKE.explain(f"共有側に登録がない: {repo_id}"), next_action="このリポジトリを登録し直す"
+                )
             return {"name": short_name}
         return {}
 
@@ -271,7 +277,10 @@ def _with_shared_entry(
         repositories.pop(repo_id, None)
     elif fields is None:
         if repo_id in repositories:
-            raise ValueError(Check.MISTAKE.explain(f"別の端末が先に登録した: {repo_id}"))
+            raise ActionableError(
+                Check.MISTAKE.explain(f"別の端末が先に登録した: {repo_id}"),
+                next_action="登録の一覧を読み直し、変えたい属性だけを変更する",
+            )
         repositories[repo_id] = attributes
     elif fields:
         if repo_id not in repositories:

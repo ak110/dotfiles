@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal, TypedDict
 import pydantic
 
 from agent_toolkit._common import runtime_environment, storage_locations
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 from agent_toolkit._git import remote
@@ -147,7 +148,10 @@ def git_storage(path: pathlib.Path, *, git_options: Sequence[str] = ()) -> GitSt
         return None
     lines = result.stdout.splitlines()
     if len(lines) != 2:
-        raise ValueError(Check.MISTAKE.explain(f"Git実体を解決できない: {path}"))
+        raise ActionableError(
+            Check.MISTAKE.explain(f"Git実体を解決できない: {path}"),
+            next_action="このホストに実在するGitの作業ツリーのパスを指定する",
+        )
     worktree, common_dir = (pathlib.Path(line).resolve() for line in lines)
     origin_result = git.run(["--git-dir", str(common_dir), "remote", "get-url", "origin"], capture_output=True, text=True)
     origin = origin_result.stdout.strip() if origin_result.returncode == 0 else None
@@ -174,7 +178,10 @@ def identifier(value: str) -> tuple[str, str | None]:
             return normalized, None
         location = locate(pathlib.Path(normalized))
         if location is None:
-            raise ValueError(Check.MISTAKE.explain(f"Git作業ツリーを解決できない: {value}"))
+            raise ActionableError(
+                Check.MISTAKE.explain(f"Git作業ツリーを解決できない: {value}"),
+                next_action="このホストに実在するGitの作業ツリーのパスを指定する",
+            )
         return location.repo_id, str(location.worktree)
     if any(char.isspace() for char in value):
         raise ValueError(Check.MISTAKE.explain("リポジトリ識別子には空白を含められない"))
@@ -315,7 +322,10 @@ def parse_local_entry(key: str, raw: Any) -> tuple[str, RepositoryEntry]:
         if "overrides" in item:
             overrides = item["overrides"]
             if not isinstance(overrides, dict) or not overrides.keys() <= set(SHARED_ATTRIBUTES):
-                raise ValueError(Check.MISTAKE.explain(f"{key}の端末側の上書き属性が不正"))
+                raise ActionableError(
+                    Check.MISTAKE.explain(f"{key}の端末側の上書き属性が不正"),
+                    next_action=f"設定`repositories`の`overrides`を、{'・'.join(SHARED_ATTRIBUTES)}だけのオブジェクトに直す",
+                )
             item["overrides"] = shared_attributes(
                 _parse_item(key, {"edit": "deny", **overrides}, None, check_paths=False, require_path=False)
             )
@@ -337,7 +347,10 @@ def parse_local(value: str) -> Repositories:
     for key, raw in local_entries(value).items():
         repo_id, item = parse_local_entry(key, raw)
         if repo_id in repositories:
-            raise ValueError(Check.MISTAKE.explain(f"同じリポジトリの登録が重複している: {repo_id}"))
+            raise ActionableError(
+                Check.MISTAKE.explain(f"同じリポジトリの登録が重複している: {repo_id}"),
+                next_action="設定`repositories`から、片方の登録を消す",
+            )
         repositories[repo_id] = item
     return repositories
 
@@ -376,7 +389,10 @@ def parse(value: str, *, check_paths: bool = True) -> Repositories:
     for key, raw in _load_object(value).items():
         repo_id, local = identifier(key)
         if repo_id in repositories:
-            raise ValueError(Check.MISTAKE.explain(f"同じリポジトリの登録が重複している: {repo_id}"))
+            raise ActionableError(
+                Check.MISTAKE.explain(f"同じリポジトリの登録が重複している: {repo_id}"),
+                next_action="設定`repositories`から、片方の登録を消す",
+            )
         repositories[repo_id] = _parse_item(
             key, raw, local, check_paths=check_paths, require_path=not is_shared_id(repo_id), repo_id=repo_id
         )
