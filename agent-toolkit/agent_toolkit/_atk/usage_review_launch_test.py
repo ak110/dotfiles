@@ -73,7 +73,7 @@ def test_changed_work_and_rework_change_the_next_launch(engine_env, tmp_path, mo
         tmp_path,
         capsys,
         review,
-        "手動利用のためClaudeを25%残し、新版Astraを評判から暫定採用。残り5%で小修正を先行",
+        "手動利用のためClaudeを25%残し、新バージョンAstraを評判から暫定採用。残り5%で小修正を先行",
         "codex",
         "gpt-6-astra",
     )
@@ -86,7 +86,7 @@ def test_changed_work_and_rework_change_the_next_launch(engine_env, tmp_path, mo
         tmp_path,
         capsys,
         review,
-        "月曜公開に必要な金曜修正を優先。Astraで手戻り2回のため次版前倒しをやめOpusで精度を取る",
+        "月曜公開に必要な金曜修正を優先。Astraで手戻り2回のため次バージョン前倒しをやめOpusで精度を取る",
         "claude",
         "opus",
     )

@@ -45,7 +45,7 @@ def stamp_installed(version_dir: Path) -> None:
 
 
 def last_installed_at(marketplace_cache: Path) -> float | None:
-    """版のディレクトリの更新時刻は使い始めた後のファイルの追加でも進むため、マニフェストの時刻で見る。
+    """バージョンのディレクトリの更新時刻は使い始めた後のファイルの追加でも進むため、マニフェストの時刻で見る。
     pyfltr: allow-comment(判断の理由)
     """
     return max((path.stat().st_mtime for path in marketplace_cache.glob(str(_manifest(Path("*/*"))))), default=None)

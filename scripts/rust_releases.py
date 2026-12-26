@@ -2,7 +2,7 @@
 
 `needed`は配布物を作る要否を、`tags`は公開の対象を、CIとReleaseのワークフローへ出力する。
 `publish`は、成功したCIの実行が作った配布物の来歴を確かめて公開する。同じソースのReleaseがあれば何もしない。
-ソースが同じなら同じタグになるため、公開のために版番号を変える作業はない。
+ソースが同じなら同じタグになるため、公開のためにバージョン番号を変える作業はない。
 CIのランナーの`python3`で依存を入れずに動かすため、標準ライブラリだけを使う。
 """
 
@@ -165,7 +165,7 @@ def _download_and_create(
         f"[ビルド来歴の検証手順]({_GUIDE}#{binary.crate}配布バイナリのビルド来歴を検証する)"
         f"・[証明一覧](https://github.com/{_REPOSITORY}/attestations)"
     )
-    # リポジトリ全体の latest は、更新前の版が使う最後の`statusline-v`のReleaseに残す。
+    # リポジトリ全体の latest は、更新前のバージョンが使う最後の`statusline-v`のReleaseに残す。
     # pyfltr: allow-comment(判断の理由)
     options = ["--latest=false", *(["--prerelease"] if branch == _DEVELOP else [])]
     create = ("gh", "release", "create", tag, *files, "--repo", _REPOSITORY, "--target", head)

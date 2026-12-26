@@ -126,7 +126,7 @@ def scan(
         receipt = hashlib.sha256(f"{location}:{current[key]}".encode()).hexdigest()
         notify(
             f"# 報告: 公開投稿に非公開の語があります（{status}）\n\n場所: {location}\n\n"
-            "コメントの著者か書込権限者は、editedで対象版を選びOptions → Delete revision from history → OKで"
+            "コメントの著者か書込権限者は、editedで対象のバージョンを選びOptions → Delete revision from history → OKで"
             f"変更内容を削除できます。編集者と時刻は残ります。コメント以外は個別に確認してください。\n{_GUIDE}\n"
             f"\n<!-- public-post:{receipt} -->"
         )

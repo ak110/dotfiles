@@ -553,7 +553,7 @@ def load(directory: pathlib.Path) -> State:
             text += f"。前任の最後のターンへ届けた伝言: {delivered}"
         state.pending.insert(0, {"id": f"rotation-{state.generation}", "note": text})
     for attempt in state.wake_attempts.values():
-        # 前の版は、マージ待ちの知らせを含む伝言だけに本文を残した。 pyfltr: allow-comment(判断の理由)
+        # 前のバージョンは、マージ待ちの知らせを含む伝言だけに本文を残した。 pyfltr: allow-comment(判断の理由)
         attempt.setdefault("text", None)
         attempt.setdefault("idle_since", None)
     return state

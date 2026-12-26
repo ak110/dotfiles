@@ -16,7 +16,7 @@ lazy from agent_toolkit._agents_server import wait_journal
 lazy from agent_toolkit._agents_server.file_operations import run_file_operation
 
 _LOOKUP_CHUNK = 500
-"""SQLiteの変数の上限（古い版で999）より小さく取る。 pyfltr: allow-comment(外部制約)"""
+"""SQLiteの変数の上限（古いバージョンで999）より小さく取る。 pyfltr: allow-comment(外部制約)"""
 
 
 @dataclasses.dataclass(frozen=True)

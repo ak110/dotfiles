@@ -99,7 +99,7 @@ def build_parser(sub: Any) -> None:
     )
     allocation.add_argument(
         "--work-revision",
-        help=("claim用。締切・優先度・見込みを変えた仕事の版。前と違う値なら、次の担当の起動時に配分を見直す"),
+        help=("claim用。締切・優先度・見込みを変えた仕事のバージョン。前と違う値なら、次の担当の起動時に配分を見直す"),
     )
     allocation.add_argument(
         "--reset-check",
@@ -329,7 +329,7 @@ def dispatch(
     if args.config_subcommand == "allocation":
         if args.work_revision is not None and (args.action != "claim" or not args.work_revision.strip()):
             raise ActionableError(
-                Check.MISTAKE.explain("--work-revisionには配分のclaimで仕事の版を指定してください"),
+                Check.MISTAKE.explain("--work-revisionには配分のclaimで仕事のバージョンを指定してください"),
                 next_action="atk config allocation --helpで引数を確認する",
             )
         if args.save_claim and args.action != "claim":

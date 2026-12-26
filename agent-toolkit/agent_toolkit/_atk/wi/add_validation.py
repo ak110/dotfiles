@@ -172,7 +172,7 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "upstream_releases": "--wait-releaseで指定する",
     "next_step_missing": "指定せずに除く。処理中から戻した時にatkが記録する",
     "owner": "保存と同時に着手するには--start-processingを指定する（所有はatkが記録する）",
-    "lease": "frontmatterからleaseを除いて再実行する（旧版の所有の記録で、新しく書けない）",
+    "lease": "frontmatterからleaseを除いて再実行する（旧バージョンの所有の記録で、新しく書けない）",
     "hold_record": "frontmatterからhold_recordを除いて再実行する（撤去した保留の記録で、新しく書けない）",
     "target_commit": "atkによる対象HEADの自動取得に任せる",
     "proposal_fingerprint": "atkによる原稿の指紋の記録に任せる",

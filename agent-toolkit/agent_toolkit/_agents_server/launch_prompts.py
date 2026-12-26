@@ -258,8 +258,8 @@ def cli_runtime_instructions(plugin_root: pathlib.Path) -> str:
 _READING_BYTES = 24_000
 """Codexの1回の取得で全文が届く区間の目安（改行込み）。既定の出力上限に余裕を持たせた値。
 
-1行でこれを超える資料と、版を確かめられない配布物には区間を示さず、通常の取得手順に任せる。
-全文の一律配送や役割ごとの固定行番号は、不要な読込と版のずれを生むため採らない。 pyfltr: allow-comment(判断の理由)
+1行でこれを超える資料と、バージョンを確かめられない配布物には区間を示さず、通常の取得手順に任せる。
+全文の一律配送や役割ごとの固定行番号は、不要な読込とバージョンのずれを生むため採らない。 pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -282,7 +282,7 @@ def _reading_ends(path: pathlib.Path) -> list[int]:
 
 @functools.lru_cache(maxsize=8)
 def _reading_ranges(root: pathlib.Path, _version: str) -> str:
-    """実体のパスと版の組で直近8件だけを覚え、起動ごとの本文走査と世代交代による記憶の増加を避ける。
+    """実体のパスとバージョンの組で直近8件だけを覚え、起動ごとの本文走査と世代交代による記憶の増加を避ける。
     pyfltr: allow-comment(判断の理由)
     """
     entries = []

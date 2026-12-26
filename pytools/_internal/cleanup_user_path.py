@@ -87,7 +87,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 
 def _filter_missing_winget_paths(value: str) -> tuple[str, list[str]]:
-    """WinGetは版を上げると新しい版のPATHを足し、消えた古い版の分を残す。 pyfltr: allow-comment(外部制約)"""
+    """WinGetは更新のたびに新しいバージョンのPATHを足し、消えたバージョンの分を残す。 pyfltr: allow-comment(外部制約)"""
     local = os.environ.get("LOCALAPPDATA")
     if not local:
         return value, []

@@ -285,7 +285,7 @@ def _not_executed(label: str, reason: str) -> str:
 
 def _handshake_free(params: Mapping[str, Any]) -> bool:
     """ツールのプロセスは、最初に受けた要求で接続の方式を決め、以後はもう一方の方式の要求を断る。
-    2026-07-28の版からの方式の会話でも、ホストが先に`initialize`を試して断られていることがあるので、要求の形で見分ける。
+    2026-07-28のバージョンからの方式の会話でも、ホストが先に`initialize`を試して断られていることがあるので、要求の形で見分ける。
     pyfltr: allow-comment(外部制約)
     """
     metadata = params.get("_meta")

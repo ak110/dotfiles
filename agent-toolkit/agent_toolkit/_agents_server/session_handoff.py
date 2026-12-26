@@ -35,7 +35,7 @@ _FULL_HANDOFF_NOTICE = (
 _RECORD_HANDOFF_NOTICE = "前任の引き継ぎ記録から現在の成果と残工程を復元する。"
 _CONVERSATION_HANDOFF_NOTICE = "前任のセッション記録から現在の成果と残工程を復元する。"
 _FORMER_CONVERSATION_HANDOFF_NOTICE = "前任の会話原本から現在の成果と残工程を復元する。"
-"""2026年12月24日より前の版が書いた引き継ぎの節も見分けられるよう残す。 pyfltr: allow-comment(判断の理由)"""
+"""2026年12月24日より前のバージョンが書いた引き継ぎの節も見分けられるよう残す。 pyfltr: allow-comment(判断の理由)"""
 
 
 def cache_window_elapsed(session: SessionState | SessionResumeState, now: datetime.datetime) -> bool:

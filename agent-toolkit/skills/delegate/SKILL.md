@@ -174,7 +174,7 @@ Haikuは、手順を並べた頼み方で9回中6回、目的と基準だけで8
 #### 利用枠の配分
 
 候補の順と支払い方は、枠や許可が変わった時に`agents_server`が起動する`allocation-review`が、許可された枠の中で決める（基準は`agent-toolkit:delegate/roles/allocation-review.subagent.md`「配分の基準」）。
-締切や急ぐ仕事で配分を変えたい時は、`atk config allocation claim --save-claim --work-revision <仕事の版>`を実行すると、次の委譲の時に見直される。
+締切や急ぐ仕事で配分を変えたい時は、`atk config allocation claim --save-claim --work-revision <仕事のバージョン>`を実行すると、次の委譲の時に見直される。
 Claudeの従量課金の週予算がない場所では、Claudeの枠を対話・オーケストレーター・難しい実装や手直しに残し、使用率が週の経過の割合を超えない並行数で委譲する。
 
 process-loopのオーケストレーターは、着手済みの作業の仕上げ（公開・取り込み・`実行レビュー`など）と`high`の仕事を始める時、利用枠に余裕があっても`atk agents start`の`--claude-quota-override`に理由を書く。

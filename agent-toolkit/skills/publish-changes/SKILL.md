@@ -134,7 +134,7 @@ git -C <対象リポジトリの絶対パス> log --oneline origin/<取り込む
 
 操作を減らす方法を先に検討し、利用ガイドとREADMEのうち今の動作と食い違う記述は、消す案から考え、残すものだけを同じ公開で直して、配備前の準備を済ませる。
 残すのも足すのも、`agent-basics:writing-standards/references/document-types.md`の表の、その文書の行（「README」「利用ガイド・運用手順」）の条件に当たることだけにする。
-公開後は認可済みの環境で反映と稼働版を確かめ、`agent-toolkit:draft-wi/references/draft-uwi.md`「通知UWIの届け方」が公開した変更に求める内容をユーザーへ届ける。
+公開後は認可済みの環境で反映と稼働中のバージョンを確かめ、`agent-toolkit:draft-wi/references/draft-uwi.md`「通知UWIの届け方」が公開した変更に求める内容をユーザーへ届ける。
 届け方は起動の形で決まる。
 
 - 対話と単回実行の自律モード（公開を別の担当に任せた時も含む）: 起動元の会話の完了報告か報告用UWIに載せ、通知UWIは作らない。

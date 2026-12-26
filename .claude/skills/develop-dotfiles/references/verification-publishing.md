@@ -18,12 +18,12 @@
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. `uv run --frozen pyfltr run --commands=function-hooks-types`を実行する。
-   成功とするのは、終了0で、チェックの出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある時だけである。
+   成功とするのは、終了0で、チェックの出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <バージョン>」の行がある時だけである。
    成功時は出力が省かれるので、`header`レコードの`run_id`を渡した`uv run --frozen pyfltr show-run <run_id> --commands=function-hooks-types --output`で読む。
-   止まった時とこの行がない時は、チェックの出力が示す操作で同じ版の型を用意し、再実行する。
-   型は同版の`plugin-authoring`を起動した会話が作るので、既存の会話がなければ、認可と利用枠の内で新しく起動する。
+   止まった時とこの行がない時は、チェックの出力が示す操作で同じバージョンの型を用意し、再実行する。
+   型は同じバージョンの`plugin-authoring`を起動した会話が作るので、既存の会話がなければ、認可と利用枠の内で新しく起動する。
    できなければ暫定の結果と理由を返す。
-   成功記録を再利用する時は、その行の版が今の`claude --version`と同じことも確かめる。
+   成功記録を再利用する時は、その行のバージョンが今の`claude --version`と同じことも確かめる。
 3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate --short-static=claude-plugin-validate <ファイル...>`を実行する。
    ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す。
 
@@ -271,7 +271,7 @@ Python 3.15のpytestは、直下を2分割した`pytest (3.15, 1/2)`・`(3.15, 2
   `test-windows (tests, 1/2)`と`(tests, 2/2)`は`windows` マーカーの試験を分けて実行する。
   `test-windows (codex, atk-launcher)`はCodex統合・公開ランチャー・`rust/atk-launcher/`の検証、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
-- `test-linux`: 旧版を適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的チェック、コンテナーで動かせない試験（`linux_vm` マーカー）を、1つのジョブで順に実行する。
+- `test-linux`: 旧バージョンを適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的チェック、コンテナーで動かせない試験（`linux_vm` マーカー）を、1つのジョブで順に実行する。
   先の工程が失敗しても後の工程は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`、`powershell-lint`、`vm-tests`）と終了コードで見分ける。
   失敗したジョブのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はワークフロー定義上の識別子）。
 - `skip-check`: どのジョブでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。

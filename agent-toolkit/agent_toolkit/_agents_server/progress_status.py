@@ -641,7 +641,7 @@ _LABELS = {
     "handoff_pending": "完了返却・引き継ぎ待ち",
     "lane_stalled": "レーン停滞",
     "publication_pending": "公開・反映待ち",
-    "published_version_mismatch": "自動更新が当てた版と稼働中のバージョンが不一致",
+    "published_version_mismatch": "自動更新が当てたバージョンと稼働中のバージョンが不一致",
     "cpu_saturated": "CPUの負荷が高い",
     "verification_saturated": "検証枠が飽和",
     "released_delegate_leftover": "解放後も残る委譲先のCLI",

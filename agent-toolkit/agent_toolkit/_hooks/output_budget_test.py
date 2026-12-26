@@ -194,7 +194,7 @@ def test_oversized_delayed_notifications_use_one_reference() -> None:
 def test_reference_counts_as_delivery_only_when_the_full_body_is_available(can_save: bool) -> None:
     notice.begin_delivery()
     with notice.notice_cycle(_SESSION, "fixture", "main"), message_format.record_generated() as generated:
-        text = notice.formatter("fixture")("原" * (output_budget.NOTICE_BODY_CHARS + 1), repeat_identity="版")
+        text = notice.formatter("fixture")("原" * (output_budget.NOTICE_BODY_CHARS + 1), repeat_identity="バージョン")
     response = {"hookSpecificOutput": {"additionalContext": text}}
     assert output_budget.bound_response(response, _SESSION if can_save else "", generated)
     context = notice.output_text(response)

@@ -584,7 +584,7 @@ class TestResolveBaseVersion:
         monkeypatch.setattr(bump, "resolve_base_version", lambda _target: None)
 
         def _fail(_rollback: ExitStack, _target: bump.PluginTarget, _new_version: str) -> None:
-            raise AssertionError("基準版が未確定のまま書き込んではならない")
+            raise AssertionError("基準のバージョンが未確定のまま書き込んではならない")
 
         monkeypatch.setattr(bump, "_write_version", _fail)
 

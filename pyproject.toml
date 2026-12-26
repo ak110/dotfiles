@@ -236,8 +236,8 @@ gitleaks-subproject-aware = false
 textlint-args = []
 # 変更ファイルだけなら数秒で終わり、CIでの失敗が多いためコミット時にも実行する（pyfltrの既定はfalse）。
 textlint-fast = true
-# textlint・markdownlint・oxlintは、package.jsonとpnpm-lock.yamlで固定した版を使う（導入はpnpm-workspace.yamlの設定で自動で行う）。
-# 既定のpnpxは起動のたびに新しい版を取得し、文書を変えていないコミットのCIの結果を変える。
+# textlint・markdownlint・oxlintは、package.jsonとpnpm-lock.yamlで固定したバージョンを使う（導入はpnpm-workspace.yamlの設定で自動で行う）。
+# 既定のpnpxは起動のたびに新しいバージョンを取得し、文書を変えていないコミットのCIの結果を変える。
 js-runner = "pnpm"
 cargo-fmt-fast = false
 cargo-clippy-fast = false
@@ -255,7 +255,7 @@ extend-exclude = [
     "agent-toolkit-codex/**",
     "agent-toolkit-agy/**",
     "agent-basics-agy/**",
-    # Git管理外のプラグイン配布物（数十版・数十万ファイル）。gitignoreで最終的に外れるが、
+    # Git管理外のプラグイン配布物（数十バージョン・数十万ファイル）。gitignoreで最終的に外れるが、
     # pyfltrはexcludeだけで走査するディレクトリを絞るため、ここで外さないと対象の展開に約1分半かかる（2026年12月11日に計測）。
     ".local-plugin-marketplace",
     # 上流（kuraneko1/gemini-desktop-commander-mcp）から取り込んだコード。差分を最小に保ち、上流との比較と追従をしやすくする。
@@ -653,7 +653,7 @@ addopts = [
 markers = [
     "heavy_scenario: 総当たり試験の重いシナリオ（agent_toolkit._testing.exhaustive_marksが付ける）。scripts/interleaving_checks.pyが長い試験を区切って動かす時の単位",
     "browser: 通常のpytest実行から除外するChromium統合テスト（make test-browserで実行）",
-    "perf_controls: 通常のpytest実行から除外する性能回帰の旧版対照と基点比較（全履歴が要り、CIのpython-lint-otherで実行）",
+    "perf_controls: 通常のpytest実行から除外する性能回帰の旧バージョン対照と基点比較（全履歴が要り、CIのpython-lint-otherで実行）",
     "windows: Windows CIの「Windows境界テスト」が選択して実行する、Windows実機で確かめる境界の試験",
     "linux_vm: CIのコンテナーに無いコマンド（pwsh・make・vim・tmuxなど）か一般ユーザーの権限が要り、CIのtest-linuxが選択して実行する試験",
     "real_host: 実OSのプロセス走査、実インストーラー・実配布物の起動、SSH、実ネットワークを使う試験。通常のpytest実行に含め、マーカーの無い試験からはこれらの起動を拒否する",

@@ -159,7 +159,7 @@ def is_rebase_in_progress(
 
 
 def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
-    """同期は`git rebase`を使わないため、途中のリベースは旧版か人の操作が残したもので、直しかけの内容があり得る。
+    """同期は`git rebase`を使わないため、途中のリベースは旧バージョンか人の操作が残したもので、直しかけの内容があり得る。
     pyfltr: allow-comment(判断の理由)
     """
     if is_rebase_in_progress(private_notes):
@@ -405,7 +405,7 @@ def push_with_retry(
     wait: Callable[[float, subprocess.CalledProcessError], None] | None = None,
 ) -> None:
     """拒否の理由の文言は判定に使わない。
-    同じ競合でもGitの版とホスティングで文言が違い、一覧では漏れるためである。 pyfltr: allow-comment(判断の理由)
+    同じ競合でもGitのバージョンとホスティングで文言が違い、一覧では漏れるためである。 pyfltr: allow-comment(判断の理由)
     """
     try:
         push()

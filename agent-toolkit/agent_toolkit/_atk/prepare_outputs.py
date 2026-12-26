@@ -66,7 +66,7 @@ def absent_roots(worktree: pathlib.Path, raw_roots: Iterable[str]) -> list[pathl
 def compact(record: dict[str, Any]) -> None:
     """準備で新しくできた宣言先だけを登録に残す。
 
-    旧い版の登録は、宣言先の全部と、準備の前になかった宣言先の全ファイルの一覧を持つ。
+    旧バージョンの登録は、宣言先の全部と、準備の前になかった宣言先の全ファイルの一覧を持つ。
     pyfltr: allow-comment(判断の理由)
     """
     outputs = record.get("prepare_outputs")

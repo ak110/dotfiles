@@ -175,7 +175,7 @@ def test_unreadable_frontmatter_does_not_fall_back_to_legacy(tmp_path: Path, tex
 def test_legacy_role_rejects_launch_and_keeps_saved_continuation_readable(tmp_path: Path) -> None:
     path = _document(tmp_path, "refine-prompt", _settings())
     path.write_text(
-        "# 旧版の単発評価\n\n## 入力\n\n```text\n必須入力名: 対象プロンプト,シナリオ\n"
+        "# 旧バージョンの単発評価\n\n## 入力\n\n```text\n必須入力名: 対象プロンプト,シナリオ\n"
         "mode: explore\n作業ツリーへの書込: なし\n"
         '継続入力: {"instruction":"追加確認","required":["対象"]}\n```\n',
         encoding="utf-8",

@@ -10,7 +10,7 @@
 agent-toolkitが配るフックごとの処理と、Claude Code・Codexでの対応状況を示す。
 識別子はイベント名と処理名の組で示し、`plugin`はagent-toolkitプラグインの配布分、`個人設定`はdotfilesが`~/.claude/settings.json`へ配る分を指す。
 Codex欄の「対応」「部分対応」「非対応」は、2026年9月にCodex 0.154.0の実機検証で作った。
-その後に足した行と記述を、どの版で確かめたかは記録にない。
+その後に足した行と記述を、どのバージョンで確かめたかは記録にない。
 Codexでの登録は`agent-toolkit/hooks/hooks.codex.json`、Claude Codeでの登録は`agent-toolkit/hooks/hooks.json`にある。
 
 | フック識別子 | 処理概要 | Claude対応状況 | Codex対応状況 |

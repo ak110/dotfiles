@@ -1,5 +1,5 @@
 """世代の応答（保持する会話や資源）や、外から読めないメモリ内だけの状態は残す理由にしない（2026-12-21のユーザーの指示。
-旧版や応じない世代が何日も残り、手で止めるまで資源を使い続けた）。 pyfltr: allow-comment(判断の理由)
+旧バージョンや応じない世代が何日も残り、手で止めるまで資源を使い続けた）。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ class PruneReport:
             parts.append(f"残置{len(self.kept)}件（" + "、".join(f"{label}: {reason}" for label, reason in self.kept) + "）")
         if self.forgotten:
             parts.append(f"終了済みの世代の発見・負荷情報{self.forgotten}件を削除")
-        return "古い版の管理サービス: " + "、".join(parts)
+        return "古いバージョンの管理サービス: " + "、".join(parts)
 
 
 class _PruneTarget(service_types.GenerationTarget):
@@ -138,7 +138,7 @@ def _request_shutdown(target: _PruneTarget) -> list[str] | str:
     except RuntimeError as error:
         if "未対応" not in str(error):
             return f"終了要求が失敗した: {error}"
-        return "旧版のため終了を求められない"
+        return "旧バージョンのため終了を求められない"
     except (OSError, EOFError, TimeoutError) as error:
         return f"接続できない: {type(error).__name__}: {error}"
     if not result.get("accepted"):
@@ -488,7 +488,7 @@ def _stamp(info: os.stat_result) -> tuple[int, int, int]:
 
 def remove_unused(directory: pathlib.Path, candidates: list[tuple[int, list[str]]], *, own_stamp: object = None) -> str | None:
     """Windowsは開いたファイルを含むディレクトリを移せないため、ロックを閉じてから移し、移せなければ残す。
-    閉じてから移すまでに書かれた予約は領域とともに消えるが、古い版の起動側は、起動ロックを取った領域の索引に予約が無
+    閉じてから移すまでに書かれた予約は領域とともに消えるが、古いバージョンの起動側は、起動ロックを取った領域の索引に予約が無
     いことを見分けて予約からやり直す。 pyfltr: allow-comment(外部制約)
     """
     if (reason := _unused_reason(directory, candidates, own_stamp)) is not None:

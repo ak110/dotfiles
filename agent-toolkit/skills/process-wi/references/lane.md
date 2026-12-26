@@ -126,7 +126,7 @@ atk agents send-message '<レビュー担当>' --instruction 再レビューせ�
 
 ## 取り込み
 
-以前の版で処理対象WI一覧（計画）を作ったレーンだけは、先に`atk wi-processing-lists commit <計画の絶対パス>`で計画と表を保存する（`atk lane submit`が保存するのは、WI単独のレビュー指摘管理表だけである）。
+以前のバージョンで処理対象WI一覧（計画）を作ったレーンだけは、先に`atk wi-processing-lists commit <計画の絶対パス>`で計画と表を保存する（`atk lane submit`が保存するのは、WI単独のレビュー指摘管理表だけである）。
 
 公開後にしか確かめられない完成条件が残るWIがあれば、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
 

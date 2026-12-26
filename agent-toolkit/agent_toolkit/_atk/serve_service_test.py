@@ -93,7 +93,7 @@ def test_a_former_version_without_a_record_is_found_by_its_port(
         monkeypatch.setattr(service, "_start_linux", started.append)
         monkeypatch.setattr(service, "_start_windows", started.append)
         if refused:
-            with pytest.raises(ActionableError, match="前の版のatk serve"):
+            with pytest.raises(ActionableError, match="前のバージョンのatk serve"):
                 service.start(lambda _limit: None)
         else:
             service.start(lambda _limit: None)

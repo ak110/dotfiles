@@ -83,7 +83,7 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
         type=float,
         help="--jsonの集計時刻（UNIX秒）。省略時は現在で、工程別の候補（stages）も出す",
     )
-    parser.add_argument("--previous", type=int, help="旧版のatk serveとの互換のために受け取り、使わない")
+    parser.add_argument("--previous", type=int, help="旧バージョンのatk serveとの互換のために受け取り、使わない")
 
 
 def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> None:

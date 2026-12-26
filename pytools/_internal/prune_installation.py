@@ -526,7 +526,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
             arguments = setup_mise_tools.prune_arguments(mise)
             if arguments is None:
                 logger.warning(
-                    "miseの設定が選ぶ版を確かめられないため、使わない版を残した。"
+                    "miseの設定が選ぶバージョンを確かめられないため、使わないバージョンを残した。"
                     "`mise ls --current`の失敗を解消して`update-dotfiles`を再実行する"
                 )
             else:

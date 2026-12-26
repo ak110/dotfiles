@@ -4,7 +4,7 @@ from agent_toolkit._review import similar_review
 
 
 def issue_body(summary: str, classification: str | None = None) -> str:
-    lines = [summary, "検収: 修正後の版で該当箇所の契約を確かめる"]
+    lines = [summary, "検収: 修正後のバージョンで該当箇所の契約を確かめる"]
     if classification is not None:
         lines.append(f"区分: {classification}")
     return "\n".join(lines)

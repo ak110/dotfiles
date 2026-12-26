@@ -300,7 +300,7 @@ class RequestHandler:
         self._opened(message_id, response, cwd)
 
     async def _give_way(self, message_id: int) -> None:
-        """次のランナーは頼んだ側の版と環境で始まるため、新しい会話はここでは始めない。
+        """次のランナーは頼んだ側のバージョンと環境で始まるため、新しい会話はここでは始めない。
         pyfltr: allow-comment(判断の理由)
         """
         session = self.session

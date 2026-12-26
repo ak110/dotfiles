@@ -138,9 +138,9 @@ def _environment_from_payload(payload: object, environment: Mapping[str, str]) -
 
 
 def legacy_project_environment(root: Path, environment: Mapping[str, str], *, python_executable: Path) -> Path:
-    """依存の固定内容が`uv.lock`だった旧形式の版が使う共有環境を返す。
+    """依存の固定内容が`uv.lock`だった旧形式のバージョンが使う共有環境を返す。
 
-    現行のキーでは旧形式の版の環境を特定できないため、Claude CodeかCodexの登録が旧形式の版を指す間は、
+    現行のキーでは旧形式のバージョンの環境を特定できないため、Claude CodeかCodexの登録が旧形式のバージョンを指す間は、
     回収の側がこのキーで照合して環境を残す。 pyfltr: allow-comment(判断の理由)
     """
     data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
@@ -419,7 +419,7 @@ def cli_instructions(root: Path, *, windows: bool | None = None) -> str:
     version_note = "CLIはこの配布物と、そのバージョンの依存環境を使う。"
     if not is_windows and shutil.which(shell_tokens.ATK_POSIX):
         command = shell_tokens.ATK_POSIX
-        version_note = "SSHの接続先でも`atk`で呼び、`releases/`の下の版は選ばない。"
+        version_note = "SSHの接続先でも`atk`で呼び、`releases/`の下のバージョンは選ばない。"
     shell = "Windows PowerShell 5.1で" if is_windows else ""
     return (
         f"起動部分: {command}\n{shell}この起動部分へサブコマンドと引数を続けよ。"

@@ -53,7 +53,7 @@
   相手の場所の稼働を`atk wi process-loop status`で確かめられない時と、処理中の一覧を読めない時は、任せずに割り当てる（待たせるより、後で競合を直す方が損失が小さい）。
   `high`のAWI、処理中の先行のレーンへ足すWI、「すぐ処置するもの」は任せられない（記録が断られる）。
 - 上流依存が未解消の項目は`atk wi set-dependencies`と`atk wi return-to-inbox`で差し戻し、リポジトリ移動済みの項目は`atk wi edit`で`target_repo`を更新してから候補へ含める。
-  外部条件を待つ項目は、PyPIかnpmの新しい版なら`atk wi edit <WI> --wait-release`、ほかは`--recheck`で設定する。
+  外部条件を待つ項目は、PyPIかnpmの新しいバージョンなら`atk wi edit <WI> --wait-release`、ほかは`--recheck`で設定する。
 - 改善受付の未処置分は`atk run-script improvement-intake -- list --undecided`で確認する。
   処置は`atk run-script improvement-intake -- decide --id <受付ID> --status <区分> --reason <根拠>`で記録する。
   製品の改善点は、既存のWIとの重複を確かめてAWIにする。

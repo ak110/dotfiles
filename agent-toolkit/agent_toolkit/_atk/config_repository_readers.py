@@ -20,8 +20,8 @@ class _ReaderReadiness(enum.Enum):
 
 _RETRY_REGISTRATION = {
     _ReaderReadiness.LEGACY_IN_USE: (
-        "旧版を使う作業が残っています",
-        "旧版での作業が終わるか、新しい管理サービスへ引き継ぐまで待つ",
+        "旧バージョンを使う作業が残っています",
+        "旧バージョンでの作業が終わるか、新しい管理サービスへ引き継ぐまで待つ",
     ),
     _ReaderReadiness.INDETERMINATE: (
         "管理サービスの状態を確認できません",

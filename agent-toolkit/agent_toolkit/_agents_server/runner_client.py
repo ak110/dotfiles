@@ -473,7 +473,7 @@ def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_ke
             if agent["state"] == "active" and not agents_db.records_conversations(connection, agent):
                 raise delivery_class.mark(
                     ActionableError(
-                        Check.OWNER.explain(f"古い版で動作中の担当には、契約の変更を渡せません: {agent_id}"),
+                        Check.OWNER.explain(f"古いバージョンで動作中の担当には、契約の変更を渡せません: {agent_id}"),
                         next_action="変更の内容を`prompt`にだけ書いて送るか、`atk agents wait`で終了を待って送り直す",
                     ),
                     delivery_class.REJECTED,

@@ -19,7 +19,7 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
   新しいツール名を対象にするときは、`share/claude_settings_json_managed.posix.json`と`share/claude_settings_json_managed.win32.json`の`matcher`を確かめる。
 - `hooks.json`と`share/claude_settings_json_managed.*.json`が指すスクリプトの改名・移動・削除は、起動パスの互換性維持に従う。
   定義は`agent-basics:agent-hook-design/references/hook-implementation.md`「フックスクリプトの基本プロトコル」にある。
-  導入エラーを防ぐため無効な配置は新配布物に残さず、旧版実体の保持か更新時移行処理で更新前パスの呼び出しを保護する。
+  導入エラーを防ぐため無効な配置は新配布物に残さず、旧バージョン実体の保持か更新時移行処理で更新前パスの呼び出しを保護する。
 - 同じイベントへフックを足すときのエントリーポイントの集約（同節）は、matcherの条件が互いに重ならない登録なら満たすものとして扱う。
   入力契約の違いなどで統合が難しいときは、理由を書いてエントリを分ける。
 - フックを足すか、処理か登録するイベントを変えた時は、`docs/development/design-hooks-hosts.md`「フックのホスト対応」の表も同じ変更で直す。

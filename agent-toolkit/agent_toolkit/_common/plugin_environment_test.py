@@ -68,7 +68,7 @@ def test_dependency_environments_share_roots_and_ignore_non_dependency_metadata(
     assert first == subject.project_environment(root, environment)
     assert first == subject.project_environment(other, environment)
     script = other / subject.DEPENDENCY_SCRIPT
-    script.write_text(script.read_text(encoding="utf-8") + "print('別の版の起動部分')\n", encoding="utf-8")
+    script.write_text(script.read_text(encoding="utf-8") + "print('別のバージョンの起動部分')\n", encoding="utf-8")
     assert first == subject.project_environment(other, environment)
     subject.dependency_lock(root).write_text("changed lock", encoding="utf-8")
     locked = subject.project_environment(root, environment)

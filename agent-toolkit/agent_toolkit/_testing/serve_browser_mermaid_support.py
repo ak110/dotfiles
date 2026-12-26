@@ -6,7 +6,7 @@ from pathlib import Path
 import playwright.async_api
 
 # 更新時はnpmのmermaidの`package/dist/mermaid.min.js`がCDNと同じSHA256か確かめ、gzip -n9で圧縮する。
-# LICENSE、下の版と展開後のSHA256、`.pre-commit-config.yaml`の除外パスも更新する。 pyfltr: allow-comment(連動先)
+# LICENSE、下のバージョンと展開後のSHA256、`.pre-commit-config.yaml`の除外パスも更新する。 pyfltr: allow-comment(連動先)
 _VERSION = "12.0.0"
 _SHA256 = "28fca7ae6ebc7ed7bb63bde63136a74bfef14f296a57e403657eeb8b32836073"
 MERMAID_CDN_URL = f"https://cdn.jsdelivr.net/npm/mermaid@{_VERSION}/dist/mermaid.min.js"

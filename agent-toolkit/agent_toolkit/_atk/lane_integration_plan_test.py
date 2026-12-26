@@ -94,7 +94,7 @@ def test_lane_with_saved_plan_integrates_twice(
 
 
 @pytest.mark.parametrize("stage", ["working", "checked-out"])
-@pytest.mark.cpu_limit(4.0, reason="更新の前の版が残した形から、保存・取り出し・再保存・取り込みを実Gitで通す。")
+@pytest.mark.cpu_limit(4.0, reason="更新の前のバージョンが残した形から、保存・取り出し・再保存・取り込みを実Gitで通す。")
 def test_lane_started_with_a_list_of_the_previous_version_finishes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stage: str
 ) -> None:
@@ -106,7 +106,7 @@ def test_lane_started_with_a_list_of_the_previous_version_finishes(
     (working / ".agent-toolkit-plan-create.lock").touch()
     saved = notes / "plans/2026/10" / _NAME
     if stage == "checked-out":
-        # 更新の前の版は、旧形式の付属も取り出し、取得記録へ書いていた。 pyfltr: allow-comment(判断の理由)
+        # 更新の前のバージョンは、旧形式の付属も取り出し、取得記録へ書いていた。 pyfltr: allow-comment(判断の理由)
         detail = source.with_suffix(".detail.md")
         detail.write_text("# 詳細\n", encoding="utf-8")
         members = (source, review, detail)
@@ -117,7 +117,7 @@ def test_lane_started_with_a_list_of_the_previous_version_finishes(
         for member in members:
             shutil.copy(member, saved.parent)
             shutil.copy(member, checkout / "files")
-        git_repository.commit_all(notes, "以前の版の一覧")
+        git_repository.commit_all(notes, "以前のバージョンの一覧")
         git_repository.run_git(notes, "push")
     review.write_text("更新の後の指摘\n", encoding="utf-8")
 
@@ -180,7 +180,7 @@ def test_findings_added_after_save_keep_earlier_findings(
 
 
 @pytest.mark.parametrize("phase", ["verified", "git-integrated"])
-@pytest.mark.cpu_limit(3.0, reason="旧い版が途中まで進めた取り込みの記録を、実Gitで最後まで進める。")
+@pytest.mark.cpu_limit(3.0, reason="旧バージョンが途中まで進めた取り込みの記録を、実Gitで最後まで進める。")
 def test_integration_started_by_old_version_finishes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str
 ) -> None:

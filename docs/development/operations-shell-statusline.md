@@ -14,7 +14,7 @@ GitHub Releaseから取得したバイナリが、公開タグのコミットか
 
 ReleaseはクレートのGitツリーごとに試験版と正式版がそれぞれ最大1つあり、`develop`からは`claude-statusline-develop-`で始まる試験版、リリースブランチからは`claude-statusline-`で始まる正式版を、`master`へのマージより前に公開する。
 コミットから求める時、タグの末尾のOIDは`git rev-parse <コミット>:rust/claude-statusline`の出力である。
-2026年12月25日までのReleaseのタグは`statusline-v<版>`で、同じ手順で検証できる。
+2026年12月25日までのReleaseのタグは`statusline-v<バージョン>`で、同じ手順で検証できる。
 
 GitHub CLIを `gh auth login` または `GH_TOKEN` で認証する。
 dotfilesのチェックアウトで、`tag` に検証するReleaseのタグを指定して実行する（タグは`gh release list --repo ak110/dotfiles`で選ぶ）。

@@ -83,7 +83,7 @@ def _body(name: str, original: str, procedure: str) -> str:
             "不合格なら、結果と直す内容をこの節に書き、このAWIで直す"
             "（手順は`agent-toolkit:process-wi/references/integration.md`「公開後の確認」）。",
             f"## {RECHECK_PROCEDURE_HEADING}\n\n{procedure}",
-            f"## 完成条件\n\n- `{name}`の実装を含む版で、「{RECHECK_PROCEDURE_HEADING}」の条件の全部を満たす。",
+            f"## 完成条件\n\n- `{name}`の実装を含むバージョンで、「{RECHECK_PROCEDURE_HEADING}」の条件の全部を満たす。",
             *quoted,
         ]
     )
@@ -152,7 +152,7 @@ def _repoint(private_notes: pathlib.Path, original: str, observing: str) -> list
     """`--recheck`で元のAWIの観測の結果を待つ後続を、確認のAWIにも依存させる。
 
     依存の判定（`readiness`）は`observed_by`をたどるため、書かなくても待つ。
-    書くのは、`observed_by`を読まない旧い版のホストでも、元のAWIの採用だけで動き出さないようにするためである。
+    書くのは、`observed_by`を読まない旧バージョンのホストでも、元のAWIの採用だけで動き出さないようにするためである。
     pyfltr: allow-comment(判断の理由)
     """
     changed = []

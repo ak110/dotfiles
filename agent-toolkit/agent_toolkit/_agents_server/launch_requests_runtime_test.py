@@ -265,7 +265,7 @@ async def test_explore_role_and_free_text_share_investigation_capability(
         params = {"成果物": str(artifact), "種別": "文書", "読者像": "読者", "修正範囲": comparison, "比較資料": comparison}
         await agent_operations.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
         await agent_operations.start(
-            str(repository), mode="explore", prompt="Gitの同じ版から本文と差分を比較する。\n" + comparison
+            str(repository), mode="explore", prompt="Gitの同じバージョンから本文と差分を比較する。\n" + comparison
         )
         assert [call[2] for call in backend.start_calls] == ["explore", "explore"]
         rereview = {**params, "レビュー種別": "再レビュー"}
@@ -294,7 +294,7 @@ def test_imported_server_keeps_role_documents_after_distribution_removal(
     )
     skill = source / "skills" / "sample" / "SKILL.md"
     skill.parent.mkdir(parents=True)
-    skill.write_text("# この版の手順\n", encoding="utf-8")
+    skill.write_text("# このバージョンの手順\n", encoding="utf-8")
     module_dir = source / "agent_toolkit" / "_agents_server"
     module_dir.mkdir(parents=True)
     for module in (plugin_roots, launch_requests):
@@ -327,4 +327,4 @@ def test_imported_server_keeps_role_documents_after_distribution_removal(
     assert model_type == "execute"
     assert str(task_documents.role_document_directory(stable) / task.name) in prompt
     assert str(stable / "skills" / "sample" / "SKILL.md") in prompt
-    assert (stable / "skills" / "sample" / "SKILL.md").read_text(encoding="utf-8") == "# この版の手順\n"
+    assert (stable / "skills" / "sample" / "SKILL.md").read_text(encoding="utf-8") == "# このバージョンの手順\n"

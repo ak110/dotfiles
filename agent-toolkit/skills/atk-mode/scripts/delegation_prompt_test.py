@@ -142,7 +142,7 @@ def test_inputs_returns_declared_continuation_inputs(tmp_path: pathlib.Path, cap
 def test_inputs_uses_the_requested_version_and_returns_conditions(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    root = tmp_path / "plugin 版"
+    root = tmp_path / "plugin バージョン"
     manifest = root / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"name": "agent-toolkit", "version": "0.0.1"}', encoding="utf-8")

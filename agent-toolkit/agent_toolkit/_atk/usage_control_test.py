@@ -610,7 +610,7 @@ def test_changed_work_starts_a_review_once(tmp_path, capsys):
         assert _main(tmp_path, "config", "allocation", "claim", "--work-revision", work) == 0
         return json.loads(capsys.readouterr().out)
 
-    first = claim("次版")
+    first = claim("次バージョン")
     urgent = claim("重要バグ:金曜修正・月曜リリース")
     submit(tmp_path, first)
     assert usage_control.review_due(), "判断の後に届いた急ぐ仕事を、次の見直しで扱う"
@@ -618,7 +618,7 @@ def test_changed_work_starts_a_review_once(tmp_path, capsys):
     assert not usage_control.review_due()
     claim("重要バグ:金曜修正・月曜リリース")
     assert not usage_control.review_due()
-    claim("月曜リリース後に次版を再開")
+    claim("月曜リリース後に次バージョンを再開")
     assert usage_control.review_due()
 
 

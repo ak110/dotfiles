@@ -23,7 +23,7 @@ runs:
         set -euo pipefail
         bin_dir="${BIN_DIR:-$HOME/.local/bin}"
         runner_temp="${RUNNER_TEMP:-$HOME}"
-        # 版を上げる時は、公式Releaseの資材と対応するSHA-256を一緒に更新する。
+        # バージョンを上げる時は、公式Releaseの資材と対応するSHA-256を一緒に更新する。
         version=2.75.0
         case "${RUNNER_OS}-${RUNNER_ARCH}" in
           Linux-X64)
@@ -90,7 +90,7 @@ runs:
           exit 1
         fi
         if ! (cd "$staging" && printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check --status); then
-          echo "::error::chezmoiのSHA-256が一致しません: $archive。action.ymlの固定版・照合値を公式Releaseのチェックサム一覧と照合してください。" >&2
+          echo "::error::chezmoiのSHA-256が一致しません: $archive。action.ymlの固定したバージョン・照合値を公式Releaseのチェックサム一覧と照合してください。" >&2
           exit 1
         fi
 

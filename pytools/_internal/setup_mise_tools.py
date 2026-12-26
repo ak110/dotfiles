@@ -243,9 +243,9 @@ def _global_lock_path() -> Path:
 
 
 def keep_installed_versions(mise_bin: Path) -> None:
-    """miseは、ロックの版が未導入なら、ほかの版が導入済みでも起動に失敗する。
-    全体の設定のロックの版を導入済みの版に替えると、`latest`・`lts`・固定の版のどの指定でも、通信なしで導入済みの版に決
-    まる（ロックから該当のツールを除く形では、`lts`が通信で得た新しい版に決まり、使えない）。
+    """miseは、ロックのバージョンが未導入なら、ほかのバージョンが導入済みでも起動に失敗する。
+    全体の設定のロックのバージョンを導入済みのバージョンに替えると、`latest`・`lts`・固定のバージョンのどの指定でも、通信なしで導入済みのバージョンに決
+    まる（ロックから該当のツールを除く形では、`lts`が通信で得た新しいバージョンに決まり、使えない）。
     pyfltr: allow-comment(外部制約)
     """
     missing = missing_tools(mise_bin, cwd=Path.home())
@@ -581,7 +581,9 @@ def ensure_orphan_shims_removed(mise_bin: Path, *, prune_tools: tuple[str, ...] 
     if arguments is None:
         setup_mise_common.logger.warning(
             log_format.format_status(
-                "mise", "設定が選ぶ版を確かめられないため、使わない版を残した（処理は継続した）。`update-dotfiles`を再実行する"
+                "mise",
+                "設定が選ぶバージョンを確かめられないため、使わないバージョンを残した（処理は継続した）。"
+                "`update-dotfiles`を再実行する",
             )
         )
         return False

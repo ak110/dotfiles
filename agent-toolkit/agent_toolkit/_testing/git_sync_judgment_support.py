@@ -258,8 +258,8 @@ MERGED_BOTH = Property(
     "片方のホストの着手か追記が、エラーも出ずに消える。無関係なWIの操作まで止まる",
 )
 BOTH_COPIES = Property(
-    "重なった時は両方の版が残る",
-    "2つの主体が同じ項目を互いの更新を見ずに、合成できない形で変えた順序（それぞれのコミットの親に相手の更新がない）では、後続の同期の後、共有先の先端に両方の版がある",
+    "重なった時は両方のバージョンが残る",
+    "2つの主体が同じ項目を互いの更新を見ずに、合成できない形で変えた順序（それぞれのコミットの親に相手の更新がない）では、後続の同期の後、共有先の先端に両方のバージョンがある",
     "先の更新か後の更新が、通知なく消える。更新は履歴に残るため、受理した更新を失わない性質では検出されない",
 )
 UNSEEN_NOT_ADOPTED = Property(
@@ -269,7 +269,7 @@ UNSEEN_NOT_ADOPTED = Property(
 )
 _NO_FALSE_SUCCESS = Property(
     "成立しなかった変更を成功と返さない",
-    "自分の版が写しだけにある時、その操作は成功で終わらない",
+    "自分のバージョンが写しだけにある時、その操作は成功で終わらない",
     "採用や引き渡しが済んだと誤り、次の操作（公開、ブランチの削除）へ進む",
 )
 
@@ -295,13 +295,13 @@ def _judge_content_conflict(repositories: Repositories, scenario: Scenario, run:
             continue
         for update in (first, second):
             if _blob_id(update.content) not in tree:
-                verdict.violate(BOTH_COPIES, f"{pair}が、{update.actor}の版が共有先の先端に無い")
+                verdict.violate(BOTH_COPIES, f"{pair}が、{update.actor}のバージョンが共有先の先端に無い")
             replayed = git_repository.run_git(
                 repositories.remote, "merge-base", "--is-ancestor", run.commits[update.actor], "main", check=False
             ).returncode
             lost = update.kind != "attach" and tip != update.content
             if replayed and lost and verdict.outcomes.get(update.actor) == "ok":
-                verdict.violate(_NO_FALSE_SUCCESS, f"{pair}。{update.actor}の版は写しだけにあるが、成功で終わった")
+                verdict.violate(_NO_FALSE_SUCCESS, f"{pair}。{update.actor}のバージョンは写しだけにあるが、成功で終わった")
         if "adopt" in (first.kind, second.kind) and "state: adopted" in tip:
             verdict.violate(UNSEEN_NOT_ADOPTED, f"{pair}が、共有先の項目が採用済みになった")
 

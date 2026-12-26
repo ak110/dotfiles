@@ -165,7 +165,7 @@ async def test_a_runner_without_support_and_a_stopping_agent_are_not_replaced(tm
         assert not agents_replacement.replaceable(connection, "a2-old"), "起動の途中"
         agents_db.answer(connection, 1, {})
         agents_db.update(connection, "a2-old", state="active", conv_id="c", resume={})
-        assert not agents_replacement.replaceable(connection, "a2-old"), "動作中の交代を知らない版"
+        assert not agents_replacement.replaceable(connection, "a2-old"), "動作中の交代を知らないバージョン"
         assert agents_db.begin_run(connection, "a2-old", f"{agents_db.FRESH_RUN}1") is not None
         assert agents_replacement.replaceable(connection, "a2-old")
         agents_db.post(connection, "a2-old", "interrupt", {})

@@ -7,7 +7,7 @@ export UV_PROJECT_ENVIRONMENT := $(CURDIR)/.venv
 # 個別テストの合否の根拠に使えるようにする。`-o addopts=''`はpyproject.tomlの並列実行などの設定を外す。
 PYTEST_RUN = env --unset=UV_PYTHON UV_NO_SYNC=true uv run pytest -v -o addopts='' -p no:cacheprovider
 
-# CIのpython-lint-otherジョブが使うコンテナーイメージ、`ネイティブ依存インストール`ステップの導入パッケージとPython版。
+# CIのpython-lint-otherジョブが使うコンテナーイメージ、`ネイティブ依存インストール`ステップの導入パッケージとPythonのバージョン。
 # `ci-deps-check`がこの値でCIの依存導入を再現し、ci_workflow_test.pyが.github/workflows/の定義との一致を確かめる。
 CI_CONTAINER_IMAGE := ghcr.io/ak110/pyfltr:latest
 CI_NATIVE_PACKAGES := poppler-utils libarchive13
@@ -33,8 +33,8 @@ update: check-worktree-venv
 		mise exec -- cargo test --manifest-path "$$manifest" --locked; \
 	done
 
-# textlint・markdownlint・oxlintと規則の版を上げ、新しい指摘がないことを確かめる。
-# 監査で脆弱性が出たら、直った版をpnpm-workspace.yamlの`overrides`へ書いて再実行する。
+# textlint・markdownlint・oxlintと規則のバージョンを上げ、新しい指摘がないことを確かめる。
+# 監査で脆弱性が出たら、直ったバージョンをpnpm-workspace.yamlの`overrides`へ書いて再実行する。
 update-lint-tools: check-worktree-venv
 	pnpm self-update
 	pnpm update --latest
@@ -42,8 +42,8 @@ update-lint-tools: check-worktree-venv
 	env --unset=UV_PYTHON uv run --frozen pyfltr run --no-fix --commands=textlint,markdownlint,oxlint
 
 # リポジトリ用と配布用のmiseのロックファイルを更新
-# rustとdotnetは版を明示指定しており、明示指定した版は`mise lock --bump`が自分自身へ解決して
-# 変更しないため、設定ファイルの版を書き換える`mise upgrade --bump`を併せて実行する。
+# rustとdotnetはバージョンを明示指定しており、明示指定したバージョンは`mise lock --bump`が自分自身へ解決して
+# 変更しないため、設定ファイルのバージョンを書き換える`mise upgrade --bump`を併せて実行する。
 # 配布用設定はGitLabバックエンドの`glab`を含み、トークンのfallbackを設定ファイルで無効化する。
 update-mise-locks: check-worktree-venv
 	mise upgrade --bump rust
@@ -71,7 +71,7 @@ install-plugin-version-hook:
 	if test -e "$$hook" || test -L "$$hook"; then \
 	    test -f "$$hook" && test ! -L "$$hook" && \
 	        printf '%s\n' "$$content" | cmp -s - "$$hook" || \
-	        { echo "既存のpre-pushを保持しました: $$hook。版数検査を既存のフックへ統合してください。" >&2; exit 1; }; \
+	        { echo "既存のpre-pushを保持しました: $$hook。バージョン検査を既存のフックへ統合してください。" >&2; exit 1; }; \
 	else \
 	    mkdir -p "$$(dirname "$$hook")"; \
 	    (set -C; printf '%s\n' "$$content" > "$$hook"); \
@@ -96,24 +96,24 @@ setup-pwsh:
 	sudo apt-get install --yes powershell
 	pwsh -NoProfile -Command "Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck"
 
-# リポジトリ直下の仮想環境を、ロックファイルが選ぶパッケージ集合とCIの基準Python版へそろえる。
+# リポジトリ直下の仮想環境を、ロックファイルが選ぶパッケージ集合とCIの基準Pythonのバージョンへそろえる。
 # agent-toolkitの開発・検証もこの1つの仮想環境を使い、配布ルートの`agent-toolkit/`には仮想環境を作らない。
-# `uv sync`は余分なパッケージを除き、`--python`は版の異なる既存の仮想環境を削除して指定の版で構築する。
+# `uv sync`は余分なパッケージを除き、`--python`はバージョンの異なる既存の仮想環境を削除して指定のバージョンで構築する。
 # `uv run`の自動同期は余分なパッケージを残すため、この同期に代えない。
-# `UV_PYTHON`などで別の版を指定した環境でも、既存の仮想環境のPython版を保つ（uv 0.13.1で確認）。
+# `UV_PYTHON`などで別のバージョンを指定した環境でも、既存の仮想環境のPythonのバージョンを保つ（uv 0.13.1で確認）。
 check-worktree-venv:
 	@env --unset=UV_FROZEN --unset=UV_PYTHON uv run --no-project --no-config python pytools/_internal/verify_worktree_venv.py "$$PWD" "$$UV_PROJECT_ENVIRONMENT"
 
 SYNC_VENV = uv sync --all-groups --all-extras --python "$$(cat .python-version)"
 
-# 旧pyfltr・pytilpackと、同じ場所を使うpyfltr2・pytilpack2が共存すると、旧版の除去で新版のファイルも消える。
+# 旧pyfltr・pytilpackと、同じ場所を使うpyfltr2・pytilpack2が共存すると、旧バージョンの除去で新バージョンのファイルも消える。
 sync: check-worktree-venv
 	$(SYNC_VENV)
 	@( cd "$$UV_PROJECT_ENVIRONMENT" 2>/dev/null && { test -x bin/pyfltr || test -x Scripts/pyfltr.exe; } && \
 		{ test -e lib/python*/site-packages/pytilpack/__init__.py || test -e Lib/site-packages/pytilpack/__init__.py; } ) || \
 		$(SYNC_VENV) --reinstall-package pyfltr2 --reinstall-package pytilpack2
 
-# CIのコンテナージョブと同じイメージの中で、CIと同じ依存導入と各Python版の`uv sync`を実行する。
+# CIのコンテナージョブと同じイメージの中で、CIと同じ依存導入と各Pythonのバージョンの`uv sync`を実行する。
 # 作業ツリーは読み取り専用でマウントし、コンテナー内へ仮想環境とビルド生成物を除いて複製してから同期する。
 # 書込みマウントで同期すると、コンテナー内のrootユーザーが作業ツリーの所有者を書き換えるためである。
 ci-deps-check:
@@ -129,7 +129,7 @@ ci-deps-check:
 		done'
 
 # `format`と`test`は`UV_PYTHON`を外してpyfltrを起動する。`sync`の`--python`は後続のuv起動へ引き継がれず、
-# `UV_PYTHON`を継承するとpyfltr本体と、pyfltrがPython系ツールを起動する`uv run`がその版で仮想環境を再作成するため。
+# `UV_PYTHON`を継承するとpyfltr本体と、pyfltrがPython系ツールを起動する`uv run`がそのバージョンで仮想環境を再作成するため。
 
 # フォーマット + 軽量lint（開発時の手動実行用。自動修正あり）
 format: sync

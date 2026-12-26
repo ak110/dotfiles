@@ -13,7 +13,7 @@ def test_heading_and_python_observations_do_not_block(tmp_path: pathlib.Path, ca
     source = (
         "# 起動、終了の順\n"
         "## 開発環境について\n"
-        "## 旧版ではなく新版\n"
+        "## 旧バージョンではなく新バージョン\n"
         "> ## 引用について\n"
         "```bash\n"
         "python script.py\n"

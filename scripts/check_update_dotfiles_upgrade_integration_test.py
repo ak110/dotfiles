@@ -38,7 +38,7 @@ def test_initial_apply_retried_once_and_update_verified_only_after_old_version_a
         if arguments[0] == "chezmoi":
             attempt = sum(call[0] == "chezmoi" for call in calls)
             status = next(initial_statuses)
-            stdout = f"失敗したステップ: 旧版の工程{attempt}\n" if status else ""
+            stdout = f"失敗したステップ: 旧バージョンの工程{attempt}\n" if status else ""
             return subprocess.CompletedProcess(arguments, status, stdout=stdout, stderr=f"child-error-{attempt}\n")
         if "--format=%cI" in arguments:
             return subprocess.CompletedProcess(arguments, 0, stdout="1970-01-09T02:26:40+00:00\n", stderr="")
@@ -64,10 +64,10 @@ def test_initial_apply_retried_once_and_update_verified_only_after_old_version_a
     initial_applies = [arguments for arguments in calls if arguments[0] == "chezmoi"]
     assert len(initial_applies) == 2
     assert initial_applies[0] == initial_applies[1]
-    assert "失敗したステップ: 旧版の工程1\n" in stdout
+    assert "失敗したステップ: 旧バージョンの工程1\n" in stdout
     assert "child-error-1\n" in stderr
     assert "更新元コミットold-oidの初期適用に失敗したため、同じコミットで1回だけ再試行する" in stderr
-    assert ("失敗したステップ: 旧版の工程2\n" in stdout) == (retry_status != 0)
+    assert ("失敗したステップ: 旧バージョンの工程2\n" in stdout) == (retry_status != 0)
     assert sum(arguments[0] == "cmd.exe" for arguments in calls) == (retry_status == 0)
     assert ("更新経路を確認した: old-oid -> current-oid" in stdout) == (retry_status == 0)
 
@@ -113,7 +113,7 @@ def test_linux_initial_apply_evidence_is_separate_from_update(
                 "run=old WARNING 初期適用だけの警告 token=example-log-value\n", encoding="utf-8"
             )
             return subprocess.CompletedProcess(
-                arguments, 0, stdout="旧版で適用したファイル\n", stderr="Authorization: Bearer example-output-value\n"
+                arguments, 0, stdout="旧バージョンで適用したファイル\n", stderr="Authorization: Bearer example-output-value\n"
             )
         if arguments[0] == "bash":
             home = pathlib.Path(kwargs["env"]["HOME"])
@@ -134,10 +134,10 @@ def test_linux_initial_apply_evidence_is_separate_from_update(
         )
     (initial,) = tmp_path.glob("update-dotfiles-upgrade-*/initial-apply")
     commits = (initial / "commits.log").read_text(encoding="utf-8")
-    assert commits == "旧版=old-oid\n更新先=current-oid\n"
+    assert commits == "旧バージョン=old-oid\n更新先=current-oid\n"
     apply_output = (initial / "attempt-1/apply.log").read_text(encoding="utf-8")
     assert "所要=" in apply_output and "終了状態=0" in apply_output
-    assert "旧版で適用したファイル" in apply_output
+    assert "旧バージョンで適用したファイル" in apply_output
     assert "[REDACTED]" in apply_output and "example-output-value" not in apply_output
     assert not (initial / "attempt-1/update-dotfiles.log.lock").exists()
     assert (initial / "attempt-1/update-dotfiles.log.1").exists()

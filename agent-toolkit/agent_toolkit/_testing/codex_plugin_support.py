@@ -70,7 +70,7 @@ def _make_plugin_root(base: pathlib.Path, version: str, *, versioned: bool, root
 
 def _lease_plugin_source(base: pathlib.Path, version: str = "1.0.0") -> pathlib.Path:
     root = _make_plugin_root(base, version, versioned=True, root_is_version=True)
-    (root / "payload.txt").write_text("起動した版", encoding="utf-8")
+    (root / "payload.txt").write_text("起動したバージョン", encoding="utf-8")
     return root
 
 

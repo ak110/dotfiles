@@ -33,7 +33,7 @@ _TOOL_COMMAND = "printf 'USAGE_LIMIT_%s' TOOL_OUTPUT"
 class _PseudoResponsesApi:
     """応答の形はCodex CLI 0.162.1が解釈するResponses APIのSSEイベント
     （`response.created`・`response.output_item.done`・`response.completed`）と、
-    同版が`usageLimitExceeded`へ分類する429本文（`error.type`が`usage_limit_reached`）に合わせる。
+    同じバージョンが`usageLimitExceeded`へ分類する429本文（`error.type`が`usage_limit_reached`）に合わせる。
     pyfltr: allow-comment(外部制約)
     """
 

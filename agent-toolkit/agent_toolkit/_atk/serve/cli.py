@@ -284,7 +284,7 @@ def show_versions(
         if agents_version:
             agents = agents_version()
         if not agents[0] and not comparison_json:
-            print("agents_server: 担当ごとに起動した時の版で動き、常駐しないため照合の対象外")
+            print("agents_server: 担当ごとに起動した時のバージョンで動き、常駐しないため照合の対象外")
     if comparison_json:
         return versions.show_versions(
             repo,

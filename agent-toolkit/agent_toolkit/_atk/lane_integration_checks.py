@@ -1,6 +1,6 @@
 """取り込みの事前確認で示す、取り込み時の必須検査の内訳を取得する。
 
-設定を`lane-integration`と別の表に置くのは、旧版の取り込みの処理が`lane-integration`の知らないキーを拒否し、
+設定を`lane-integration`と別の表に置くのは、旧バージョンの取り込みの処理が`lane-integration`の知らないキーを拒否し、
 設定を加えたコミットを取り込めなくなるためである。 pyfltr: allow-comment(判断の理由)
 """
 

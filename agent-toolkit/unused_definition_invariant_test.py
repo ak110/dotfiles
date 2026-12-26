@@ -33,7 +33,7 @@ _CALLED_FROM_TESTS = {
     "QUALIFIED_RESOURCE_PATTERN",
     "PYTHON_PATH_PATTERN",
     "basetemps",
-    # 更新の途中で、旧版の更新処理が新しい版のこの関数を呼ぶ。 pyfltr: allow-comment(判断の理由)
+    # 更新の途中で、旧バージョンの更新処理が新しいバージョンのこの関数を呼ぶ。 pyfltr: allow-comment(判断の理由)
     "sweep_for_update",
 }
 

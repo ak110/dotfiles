@@ -122,7 +122,7 @@ def test_decision_stays_after_inputs_and_permissions_change(tmp_path: Path) -> N
     revoked = allocation.Permission(account=usage_permissions.Permissions(_ACCOUNT, subscription=False))
     cutover = allocation.Cutover(source_revision="test", generation=1, members=("local",))
     assert store.update_permissions(0, lambda _: (cutover, (revoked,)))
-    assert not store.update_permissions(0, lambda _: (cutover, (_PERMISSION,))), "古い版からは書き換えない"
+    assert not store.update_permissions(0, lambda _: (cutover, (_PERMISSION,))), "古いバージョンからは書き換えない"
     persisted = allocation.Store(tmp_path, "test-work", clock=clock).snapshot()
     assert persisted.last_decision is not None and persisted.last_decision.decision == _DECISION
     assert persisted.permissions == (revoked,) and persisted.observations == (later,)

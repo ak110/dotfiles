@@ -73,7 +73,7 @@ ACP通知のどちらにも子の会話IDや結果原本がなく、親の生成
 ACPのログ（`~/.gemini/antigravity-cli/log/acp-server-*.log`）には、保存済みのトークンを読もうとした記録がなかった。
 代わりに`Silent sign-in failed; session requests fail with auth_required until the client signs in.`を記録した。
 2026年12月14日の1.5.30では、同じ送り方でもトークンを読み込んで認証できていた（`ChainedAuth: authenticated via keyring`）。
-2026年12月15日の1.5.30ではすでに拒否されており、版の番号だけでは挙動を判別できない。
+2026年12月15日の1.5.30ではすでに拒否されており、バージョンの番号だけでは挙動を判別できない。
 `initialize`の`authMethods`が示す`oauth-personal`で`authenticate`を送ると、ブラウザーを開かずに保存済みのトークンを読み込んで成功した（`ChainedAuth: authenticated via keyring`）。
 続く`session/new`と、`claude-sonnet-5-5`・`low`への短い返却の要求は`end_turn`で終わった。
 保存済みのログインがない空のHOMEで同じ`authenticate`を送ると、画面がない環境ではすぐに-32603（`No browser is available here …`）を返し、`agy acp --login`でのログインを案内した。

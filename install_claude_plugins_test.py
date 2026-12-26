@@ -247,7 +247,7 @@ def test_cache_restore_failure_reports_retained_backup(kind: str, tmp_path: path
     home = tmp_path / "home"
     home.mkdir()
     cache_root = home / ".codex/plugins/cache/ak110-dotfiles/agent-basics"
-    original = {"1.2.0/data.bin": b"\x00\xff\r\n", "1.2.1/nested/marker": "旧版".encode()}
+    original = {"1.2.0/data.bin": b"\x00\xff\r\n", "1.2.1/nested/marker": "旧バージョン".encode()}
     for relative, body in original.items():
         path = cache_root / relative
         path.parent.mkdir(parents=True, exist_ok=True)

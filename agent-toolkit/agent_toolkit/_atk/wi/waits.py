@@ -28,7 +28,7 @@ from agent_toolkit._common.rejection import Check
 COOLDOWN_REASON_NEXT_ACTION = (
     "--cooldown-reasonに、期限の時刻の根拠を1行で渡す"
     "（例: 利用枠の回復時刻が12-10 09:00と画面に出ている）。"
-    "PyPIかnpmの新しい版の公開を待つ時は--wait-releaseを、ほかの時刻の分からない外部の出来事を待つ時は--recheckを、"
+    "PyPIかnpmの新しいバージョンの公開を待つ時は--wait-releaseを、ほかの時刻の分からない外部の出来事を待つ時は--recheckを、"
     "期限の代わりに指定する。"
     "作業で解ける条件は担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
     "手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある"
@@ -39,8 +39,8 @@ _RECHECK_HEADING = re.compile(rf"^## {re.escape(RECHECK_PROCEDURE_HEADING)}\s*$"
 _DEADLINE_KEYS = ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY, WI_UPSTREAM_RELEASES_KEY)
 _PACKAGE = r"pypi:[A-Za-z0-9][A-Za-z0-9._-]*|npm:(?:@[a-z0-9~-][a-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*"
 _RELEASE = re.compile(rf"(?P<package>{_PACKAGE})@(?P<version>[0-9]+(?:\.[0-9]+)*(?:\.post[0-9]+)?)")
-_RELEASE_REASON_HEAD = "上流の新しい版の公開を待つ"
-_RELEASE_REASON = f"{_RELEASE_REASON_HEAD}（1日1回の点検が版を確かめ、期限も延ばす）"
+_RELEASE_REASON_HEAD = "上流の新しい"
+_RELEASE_REASON = f"{_RELEASE_REASON_HEAD}バージョンの公開を待つ（1日1回の点検がバージョンを確かめ、期限も延ばす）"
 
 
 def split_release(value: str) -> tuple[str, str]:
@@ -49,7 +49,7 @@ def split_release(value: str) -> tuple[str, str]:
         raise WebInputError(
             Check.MISTAKE.explain(f"--wait-releaseの書き方が不正です: {value}"),
             next_action=(
-                "`pypi:<名前>@<確かめ終えた版>`か`npm:<名前>@<確かめ終えた版>`で、安定版の番号を指定する"
+                "`pypi:<名前>@<確かめ終えたバージョン>`か`npm:<名前>@<確かめ終えたバージョン>`で、安定版の番号を指定する"
                 "（例: pypi:dill@0.4.1、npm:@scope/name@1.2.3）"
             ),
         )
@@ -62,7 +62,7 @@ def normalize_releases(values: Iterable[str] | None) -> tuple[str, ...]:
     if repeated := sorted({name for name in packages if packages.count(name) > 1}):
         raise WebInputError(
             Check.MISTAKE.explain(f"--wait-releaseに同じパッケージが2回あります: {'、'.join(repeated)}"),
-            next_action="パッケージごとに、確かめ終えた最新の版を1つだけ指定する",
+            next_action="パッケージごとに、確かめ終えた最新のバージョンを1つだけ指定する",
         )
     return releases
 
@@ -105,7 +105,7 @@ def validate_cooldown_options(
     if releases and (until or recheck):
         raise WebInputError(
             Check.MISTAKE.explain(f"--wait-releaseは{deadline_option}・--recheckと同時に指定できません"),
-            next_action="版の公開を待つなら--wait-releaseだけを指定する",
+            next_action="バージョンの公開を待つなら--wait-releaseだけを指定する",
         )
     if recheck and until:
         raise WebInputError(
@@ -162,7 +162,7 @@ def set_recheck(data: MutableMapping[str, object], body: str, name: str, now: da
 def set_release_wait(
     data: MutableMapping[str, object], releases: tuple[str, ...], body: str, name: str, now: datetime.datetime
 ) -> None:
-    """期限も併せて付けるのは、このキーを知らない版の`atk`にも待たせ、点検が止まった時は期限で着手できるようにするためである。
+    """期限も併せて付けるのは、このキーを知らないバージョンの`atk`にも待たせ、点検が止まった時は期限で着手できるようにするためである。
     pyfltr: allow-comment(判断の理由)
     """
     require_recheck_procedure(body, name, option="--wait-release")
@@ -179,7 +179,7 @@ def _release_deadline(now: datetime.datetime) -> str:
 
 
 def release_wait(data: Mapping[str, object]) -> tuple[str, ...]:
-    """根拠も照らすのは、このキーを知らない版の`atk`で別の待ちに替えると、キーだけが残るためである。
+    """根拠も照らすのは、このキーを知らないバージョンの`atk`で別の待ちに替えると、キーだけが残るためである。
     pyfltr: allow-comment(判断の理由)
     """
     releases = data.get(WI_UPSTREAM_RELEASES_KEY)
@@ -236,7 +236,10 @@ def basis_line(data: Mapping[str, object]) -> str | None:
     if data.get("cooldown_until") is None:
         return None
     if releases := release_wait(data):
-        return f"{WI_UPSTREAM_RELEASES_KEY}: {'、'.join(releases)}（これより新しい版の公開待ち。cooldown_untilは点検が延ばす）"
+        return (
+            f"{WI_UPSTREAM_RELEASES_KEY}: {'、'.join(releases)}"
+            "（これより新しいバージョンの公開待ち。cooldown_untilは点検が延ばす）"
+        )
     recheck = data.get(WI_COOLDOWN_RECHECK_KEY)
     if recheck is not None:
         return f"cooldown_recheck: {recheck}（時刻の分からない出来事の再確認待ち。数値は待ち直した回数）"

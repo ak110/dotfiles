@@ -543,7 +543,7 @@ class Handoffs(Wakes):
         )
         request = self._read_request("handoff.json")
         if request is not None and (request.get("conversation_id") is None or not self._requested_now(request)):
-            # 会話を書かない前の版の求めを残すと、担当のIDが同じ後任の求めと見分けられない。
+            # 会話を書かない前のバージョンの求めを残すと、担当のIDが同じ後任の求めと見分けられない。
             # pyfltr: allow-comment(判断の理由)
             (self.directory / "handoff.json").unlink(missing_ok=True)
         self._save()

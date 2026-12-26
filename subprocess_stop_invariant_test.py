@@ -19,7 +19,7 @@ _ALLOWED: dict[tuple[str, str], str] = {
     (
         "agent-toolkit/agent_toolkit/_agents_server/steward.py",
         "replace_older",
-    ): "子ではない古い版の常駐だけに終了を求める。それが始めた担当は子孫でも動かし続ける",
+    ): "子ではない古いバージョンの常駐だけに終了を求める。それが始めた担当は子孫でも動かし続ける",
     (
         "agent-toolkit/agent_toolkit/_agents_server/mcp_door.py",
         "run",

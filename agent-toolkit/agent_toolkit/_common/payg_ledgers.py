@@ -66,8 +66,8 @@ def _record_charges(
 ) -> dict[pathlib.Path, Charges]:
     """週の判定は記録の中身の時刻で行い、ファイルの更新時刻を使わない（移動・複製した記録の週内の課金を数えない
     誤りを防ぐ）。
-    索引はコードの版ごとに分ける。
-    1つにすると、更新をまたいで2つの版が動く間、交互に相手の索引を無効にし、毎回全件を読み直す。
+    索引はコードのバージョンごとに分ける。
+    1つにすると、更新をまたいで2つのバージョンが動く間、交互に相手の索引を無効にし、毎回全件を読み直す。
     pyfltr: allow-comment(判断の理由)
     """
     directory = (state_paths.state_dir() if state_root is None else state_root) / "payg-budget"

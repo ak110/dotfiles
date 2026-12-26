@@ -43,7 +43,7 @@ class DataclassCodec:
         return tuple(field.name for field in dataclasses.fields(cast(Any, cls)))
 
     def _saved_names(self, value: Any) -> list[str]:
-        """知らない項目を断る版も同じDBを読むため、既定値の項目は書かない。 pyfltr: allow-comment(判断の理由)"""
+        """知らない項目を断るバージョンも同じDBを読むため、既定値の項目は書かない。 pyfltr: allow-comment(判断の理由)"""
         fields = {field.name: field for field in dataclasses.fields(value)}
         return [name for name in self._field_names(type(value)) if not _is_default(fields[name], getattr(value, name))]
 
@@ -87,9 +87,9 @@ class DataclassCodec:
             }
             if missing := sorted(required - set(fields)):
                 unknown = sorted(set(fields) - allowed)
-                detail = f"。この版にない項目: {', '.join(unknown)}" if unknown else ""
+                detail = f"。このバージョンにない項目: {', '.join(unknown)}" if unknown else ""
                 raise ValueError(f"保存した{value['type']}に必要な項目がない: {', '.join(missing)}{detail}")
-            # 更新の前後の版が同じDBを読むため、知らない項目は使わず、ない項目は既定の値にする。
+            # 更新の前後のバージョンが同じDBを読むため、知らない項目は使わず、ない項目は既定の値にする。
             # pyfltr: allow-comment(判断の理由)
             return cls(**{key: self.decode(item) for key, item in fields.items() if key in allowed})
         raise ValueError("未対応のcodec種別です")

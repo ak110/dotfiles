@@ -53,7 +53,7 @@ class VersionCheck:
             self.status
         ]
         if self.contains_published is True:
-            status = "公開OIDを含む（より新しい版で稼働）"
+            status = "公開OIDを含む（より新しいバージョンで稼働）"
         elif self.contains_published is None and self.status == "mismatch":
             status = "公開OIDを含むか確認できません"
         elif explain_serve_oid and self.service == "atk serve":
@@ -142,9 +142,9 @@ _published_generation = functools.lru_cache(maxsize=4)(published_distribution.se
 
 
 class RunningCode:
-    """起動した`atk serve`のコードの版を答える。
+    """起動した`atk serve`のコードのバージョンを答える。
 
-    中身が同じ配布物が公開し直されても再起動しないため、元のコミットと版番号は、公開中の配布物の世代が稼働中と同じ間、
+    中身が同じ配布物が公開し直されても再起動しないため、元のコミットとバージョン番号は、公開中の配布物の世代が稼働中と同じ間、
     照会のたびに読み直す。
     作業ツリーから動く時は、起動した時のHEADを答える。
     pyfltr: allow-comment(判断の理由)
@@ -172,7 +172,7 @@ class RunningCode:
     def _read_published_source(self) -> None:
         if self._released:
             # `pytools/_internal/local_plugin_release.py`の公開は一覧、元のコミットの順に書く。
-            # 逆の順に読めば、次の配布物のコミットを今の版と取り違えない。
+            # 逆の順に読めば、次の配布物のコミットを今のバージョンと取り違えない。
             # pyfltr: allow-comment(連動先)
             source = full_oid(published_distribution.published_source(self._dotfiles))
             published = published_distribution.published_root(self._root)
@@ -180,7 +180,7 @@ class RunningCode:
                 if source and published and self._generation_of(published) == self._identity.generation:
                     self._identity = dataclasses.replace(self._identity, revision=source, version=_manifest_version(published))
             except OSError as error:
-                _LOGGER.warning("公開中の配布物を読めないため、前に確かめた版を答える: %s", error)
+                _LOGGER.warning("公開中の配布物を読めないため、前に確かめたバージョンを答える: %s", error)
 
 
 def _manifest_version(root: pathlib.Path) -> str | None:
@@ -281,19 +281,19 @@ def published_plugin(repo: pathlib.Path, revision: str | None, branch: str | Non
     try:
         return _published_plugin(repo, revision, branch == "develop")
     except (*_GIT_ERRORS, tarfile.TarError) as error:
-        _LOGGER.warning("agents_serverの公開中の版を取得できない: %s", _failure_reason(error))
+        _LOGGER.warning("agents_serverの公開中のバージョンを取得できない: %s", _failure_reason(error))
         return None
 
 
 def _identity_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result = dict(pairs)
     if len(result) != len(pairs):
-        raise ValueError("稼働中の版の応答に重複した欄がある")
+        raise ValueError("稼働中のバージョンの応答に重複した欄がある")
     return result
 
 
 def _reject_identity_constant(value: str) -> object:
-    raise ValueError(f"稼働中の版のJSONに非有限値がある: {value}")
+    raise ValueError(f"稼働中のバージョンのJSONに非有限値がある: {value}")
 
 
 def serve_running(host: str, port: int) -> str | None:
@@ -304,7 +304,7 @@ def serve_running(host: str, port: int) -> str | None:
 def serve_identity(host: str, port: int, *, strict: bool = False) -> ServeIdentity | None:
     identity, reason = _query_serve(host, port, strict=strict)
     if strict and (identity is None or identity.revision is None):
-        _LOGGER.warning("atk serveの稼働中の版を取得できない: %s", reason)
+        _LOGGER.warning("atk serveの稼働中のバージョンを取得できない: %s", reason)
     return identity
 
 
@@ -328,7 +328,7 @@ def _query_serve(host: str, port: int, *, strict: bool) -> tuple[ServeIdentity |
                 result = json.loads(response.read(4096))
             fields = result if isinstance(result, dict) else {}
             texts = {key: value if isinstance(value := fields.get(key), str) else None for key in ("generation", "version")}
-            return ServeIdentity(full_oid(fields.get("revision")), **texts), "応答に版がない"
+            return ServeIdentity(full_oid(fields.get("revision")), **texts), "応答にバージョンがない"
     except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
         return None, f"{type(error).__name__}: {error}"
     finally:
@@ -350,7 +350,7 @@ def _contains_published(repo: pathlib.Path, running: str, published: str) -> boo
                 reason = _failure_reason(error)
     except _GIT_ERRORS as error:
         reason = _failure_reason(error)
-    _LOGGER.warning("atk serveの稼働中の版が公開OIDを含むか確認できない: %s", reason)
+    _LOGGER.warning("atk serveの稼働中のバージョンが公開OIDを含むか確認できない: %s", reason)
     return None
 
 

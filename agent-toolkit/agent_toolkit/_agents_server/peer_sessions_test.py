@@ -69,12 +69,12 @@ async def test_send_depends_only_on_the_targets_saved_state(
             else:
                 with pytest.raises(ValueError) as failure:
                     await agent_operations.send_message(target, "続きの指示")
-                assert "resumeに必要な項目がない: cwd。この版にない項目: directory" in str(failure.value)
+                assert "resumeに必要な項目がない: cwd。このバージョンにない項目: directory" in str(failure.value)
                 assert str(caller) not in str(failure.value)
     unread = {record.getMessage() for record in caplog.records if "resume_unreadable" in record.getMessage()}
     assert unread == {
         f"resume_unreadable agent={peer if broken == 'peer' else target} "
-        "error=ValueError: 保存したresumeに必要な項目がない: cwd。この版にない項目: directory"
+        "error=ValueError: 保存したresumeに必要な項目がない: cwd。このバージョンにない項目: directory"
     }
 
 

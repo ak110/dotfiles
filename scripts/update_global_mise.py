@@ -53,7 +53,7 @@ def update(root: Path) -> None:
         if staged_locks.is_dir():
             if existing_locks.exists():
                 shutil.rmtree(existing_locks)
-            # chezmoiの`exact_`属性で、版の更新後に古いロックが配布先へ残らないようにする。
+            # chezmoiの`exact_`属性で、バージョンの更新後に古いロックが配布先へ残らないようにする。
             # pyfltr: allow-comment(判断の理由)
             for entry in staged_locks.iterdir():
                 if entry.is_dir():

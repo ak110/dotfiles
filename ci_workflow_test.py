@@ -320,7 +320,7 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
         names.index(name)
         for name in (
             "検証の準備",
-            "旧版からの更新と結果確認",
+            "旧バージョンからの更新と結果確認",
             "install.sh 実行",
             "主要ファイルの存在確認",
             "PowerShellスクリプトの静的検査",

@@ -135,7 +135,7 @@ def test_old_version_without_retire_request_reports_reason_without_signal(monkey
 
     reason = service_prune._request_shutdown({"generation": "G", "process": "4242:1", "endpoint": "unused"})  # noqa: SLF001
 
-    assert isinstance(reason, str) and "旧版" in reason
+    assert isinstance(reason, str) and "旧バージョン" in reason
     assert not signals
 
 

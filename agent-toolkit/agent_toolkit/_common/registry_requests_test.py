@@ -14,8 +14,8 @@ def test_result_is_read_from_the_request_or_from_the_older_response_file(tmp_pat
     response = request.with_suffix(".effort-response")
     registry_requests.write_request(request, {"version": 1})
     assert registry_requests.read_result(request, response) == (None, None)
-    response.write_text('{"observed": "古い版"}', encoding="utf-8")
-    assert registry_requests.read_result(request, response) == ('{"observed": "古い版"}', None)
+    response.write_text('{"observed": "古いバージョン"}', encoding="utf-8")
+    assert registry_requests.read_result(request, response) == ('{"observed": "古いバージョン"}', None)
     legacy_service_requests.answer(request, {"observed": "完了"})
     text, denial = registry_requests.read_result(request, response)
     assert text is not None and json.loads(text) == {"observed": "完了"} and denial is None

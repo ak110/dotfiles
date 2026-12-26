@@ -29,7 +29,7 @@
 | 画面統合とセッション・計画一覧 | atk serveは作業状況や計画をブラウザーで確認する画面を提供するコマンド。画面の構成、SSEとサーバーの停止、SSH先のヘルパー、設定、WI画面、計画ファイル画面、セッション画面、画面のコンポーネントと作成・検収を扱う | [design-serve.md](design-serve.md)、[画面のコンポーネントと作成・検収](design-serve-ui.md) |
 | 独自用語の処置 | agent-toolkitとagent-basicsが独自に定義・使用する用語の定義元、置換・統合・維持の処置と理由 | [design-terminology.md](design-terminology.md) |
 | パッケージと検証環境の配置 | agent-toolkitのPythonパッケージとテスト環境の配置。pyfltrは整形・静的解析・テストをまとめて実行するツール | [パッケージと検証環境](design-packages.md)、[主要な流れの一覧とCIでの固定](design-golden-paths.md) |
-| 公開前の性能回帰試験 | フック・管理サービス・atkコマンドの仕事量を規模を変えて数え、件数に見合わない増加・子孫の生成・単価の悪化を公開前のCIで止める。旧版5対照を含む。稼働中のホストの負荷を下げる作業で従う手順も持つ | [design-performance-regression.md](design-performance-regression.md) |
+| 公開前の性能回帰試験 | フック・管理サービス・atkコマンドの仕事量を規模を変えて数え、件数に見合わない増加・子孫の生成・単価の悪化を公開前のCIで止める。旧バージョン5対照を含む。稼働中のホストの負荷を下げる作業で従う手順も持つ | [design-performance-regression.md](design-performance-regression.md) |
 
 ## 効率化の仕組みの棚卸し
 

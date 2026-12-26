@@ -159,7 +159,8 @@ def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str
     notes = locations.private_notes_root()
     for name, _, text in rows:
         if copies := conflict_copy.pending(notes, name):
-            return f"{name}: 別の場所での変更と重なった版が添付に残る（{'、'.join(copies)}）。{conflict_copy.next_action(name)}"
+            kept = "、".join(copies)
+            return f"{name}: 別の場所での変更と重なったバージョンが添付に残る（{kept}）。{conflict_copy.next_action(name)}"
         try:
             lane_merge_preflight.preflight(text, tree, base_branch)
         except ValueError as error:

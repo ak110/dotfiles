@@ -256,7 +256,7 @@ class ReviewState(_Record):
     read_id: str | None = None
     """最後の判断の温存を決めた読み取り。同じ読み取りからの保存し直しを、別の判断と区別する。
 
-    以前の版は`allocation_state`の知らない欄を拒むため、以前の版が読まないこの表に置く。
+    以前のバージョンは`allocation_state`の知らない欄を拒むため、以前のバージョンが読まないこの表に置く。
     pyfltr: allow-comment(判断の理由)
     """
 

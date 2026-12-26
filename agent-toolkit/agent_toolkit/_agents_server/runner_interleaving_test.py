@@ -83,7 +83,7 @@ _CARRIED = Property(
 _NEXT_RUNNER = Property(
     "交代は後のランナーが始める",
     "交代は、受け付けた後に始まったランナーが始める",
-    "後任が、前の版と前の資格情報で動き続ける",
+    "後任が、前のバージョンと前の資格情報で動き続ける",
 )
 
 
@@ -227,7 +227,7 @@ class _World:
                 )
             )
         if agent["run_id"] == self.accepted_in and self.accepted_in is not None:
-            self.wrong.append(_NEXT_RUNNER.violated("交代を、頼まれる前から動くランナーが前の版と環境で始めた"))
+            self.wrong.append(_NEXT_RUNNER.violated("交代を、頼まれる前から動くランナーが前のバージョンと環境で始めた"))
         return _Conversation([*found.inherited, *found.received])
 
     def write(self, kind: str, text: str) -> None:

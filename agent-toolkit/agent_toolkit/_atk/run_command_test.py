@@ -254,7 +254,7 @@ def test_reuse_requires_unchanged_execution_state(monkeypatch, tmp_path, changed
     if changed == "worktree":
         argv = [sys.executable, "-c", "import pathlib; pathlib.Path('value.txt').write_text('changed', encoding='utf-8')"]
     elif changed == "head":
-        argv = ["git", "commit", "--quiet", "--allow-empty", "-m", "実行中の版変更"]
+        argv = ["git", "commit", "--quiet", "--allow-empty", "-m", "実行中のバージョン変更"]
     else:
         argv = [sys.executable, "-c", "pass"]
     observed, code, failure = run_command.execute(argv, repo, 30)
@@ -273,7 +273,7 @@ def test_reuse_uses_supplied_evidence_head_without_accepting_dirty_worktree(tmp_
     assert code == 0 and failure is None
     assert observed["record_path"] is not None
     record = pathlib.Path(observed["record_path"])
-    git_repository.run_git(repo, "commit", "--quiet", "--allow-empty", "-m", "記録後の版変更")
+    git_repository.run_git(repo, "commit", "--quiet", "--allow-empty", "-m", "記録後のバージョン変更")
     assert run_command.reusable_success(record, argv, repo) is None
     assert run_command.reusable_success(record, argv, repo, equivalent_head=original) is not None
     (repo / "value.txt").write_text("dirty", encoding="utf-8")

@@ -26,7 +26,7 @@ def test_codec_preserves_types_and_all_fields() -> None:
 
 def test_codec_reads_values_saved_by_another_version() -> None:
     codec = DataclassCodec(_TYPES)
-    original = AssistantMessage(content=[TextBlock(text="旧版")], model="model", parent_tool_use_id=None)
+    original = AssistantMessage(content=[TextBlock(text="旧バージョン")], model="model", parent_tool_use_id=None)
     encoded = codec.encode(original)
     assert encoded["kind"] == "dataclass"
     defaulted = next(
@@ -44,5 +44,5 @@ def test_codec_reads_values_saved_by_another_version() -> None:
     assert missing_required["kind"] == "dataclass"
     del missing_required["fields"]["model"]
     missing_required["fields"]["renamed"] = {"kind": "value", "value": "秘密の値"}
-    with pytest.raises(ValueError, match="AssistantMessageに必要な項目がない: model。この版にない項目: renamed$"):
+    with pytest.raises(ValueError, match="AssistantMessageに必要な項目がない: model。このバージョンにない項目: renamed$"):
         codec.decode(missing_required)

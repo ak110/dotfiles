@@ -67,7 +67,7 @@ def test_sync_reports_only_changes_it_made(
             "restored.txt": "canonical",
             "removed.txt": "obsolete",
         },
-        commit_message="生成物の旧版を保存",
+        commit_message="生成物の旧バージョンを保存",
     )
     (repo / "unrelated.txt").write_text("work in progress", encoding="utf-8")
     (repo / "役割 文書.txt").write_text("stale", encoding="utf-8")

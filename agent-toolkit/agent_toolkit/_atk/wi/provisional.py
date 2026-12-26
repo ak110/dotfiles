@@ -162,7 +162,7 @@ def _index(root: pathlib.Path) -> dict[str, Policy]:
             command.run(["merge-base", "--is-ancestor", head, previous], cwd=root, capture_output=True, timeout=4).returncode
             == 0
         ):
-            raise RuntimeError("private-notesのHEADが照合済みの版より古い")
+            raise RuntimeError("private-notesのHEADが照合済みのバージョンより古い")
         changes = _git(root, "diff", "--no-renames", "--name-status", previous, head, "--", "20*/*/*.md")
     except OSError, ValueError, TypeError, AttributeError, subprocess.CalledProcessError:
         changes = None

@@ -13,7 +13,7 @@ pytestmark = [
     pytest.mark.perf_controls,
     pytest.mark.skipif(sys.platform == "win32", reason="仕事量の基準はLinuxで校正した"),
     pytest.mark.timeout(600),
-    pytest.mark.cpu_limit(120.0, reason="旧版・修正版・基点の版を、それぞれ複数の規模の合成環境で別プロセスとして起動する"),
+    pytest.mark.cpu_limit(120.0, reason="旧バージョン・修正後・基点を、それぞれ複数の規模の合成環境で別プロセスとして起動する"),
 ]
 
 _REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
@@ -145,7 +145,7 @@ def test_candidate_time_against_base(
         try:
             base.append(entry.measure(base_tree, tmp_path / f"base-{index}", size)[metric])
         except work_entries.EntryUnavailable:
-            pytest.skip("基点にこの入口が無い（旧版の起動不能は退行として扱わない）")
+            pytest.skip("基点にこの入口が無い（旧バージョンの起動不能は退行として扱わない）")
         candidate.append(entry.measure(_CANDIDATE, tmp_path / f"candidate-{index}", size)[metric])
     work_entries.record(f"{name}:{metric}", "base-vs-candidate", {"base": base, "candidate": candidate})
     verdict = work_probe.judge_time(base, candidate, slack=_TIME_SLACK[metric])

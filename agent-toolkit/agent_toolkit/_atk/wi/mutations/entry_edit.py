@@ -75,14 +75,14 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "cooldown_count": "frontmatterからcooldown_countを除く。見送りの回数はatkが記録する",
     "cooldown_recheck": "frontmatterからcooldown_recheckを除き、再確認は`atk wi edit <FILE> --recheck`で設定する",
     "upstream_releases": (
-        "frontmatterからupstream_releasesを除き、上流の版の待ちは`atk wi edit <FILE> --wait-release`で設定する"
+        "frontmatterからupstream_releasesを除き、上流のバージョンの待ちは`atk wi edit <FILE> --wait-release`で設定する"
     ),
     "next_step_missing": (
         "frontmatterからnext_step_missingを除く"
         "（`atk wi start-processing`の後に`atk wi return-to-inbox --next-step <文>`で外れる）"
     ),
     "owner": "frontmatterからownerを除いて再実行する（所有は`atk wi start-processing`が記録する）",
-    "lease": "frontmatterからleaseを除いて再実行する（旧版の所有の記録で、atkが読み取りにだけ使う）",
+    "lease": "frontmatterからleaseを除いて再実行する（旧バージョンの所有の記録で、atkが読み取りにだけ使う）",
     "hold_record": "frontmatterからhold_recordを除いて再実行する（撤去した保留の記録で、新しく書けない）",
     "observation": "frontmatterのobservationは保存済みの値を保つ（撤去した観測待ちの記録で、新しく書けない）",
     "observes": '公開後の確認のAWIは`atk wi check-after-release`が作る。不合格を直すAWIへ変える時だけ、observes: ""と書く',

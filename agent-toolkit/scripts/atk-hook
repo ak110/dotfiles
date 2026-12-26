@@ -10,7 +10,7 @@ exit 0
 ":"""
 # uvのshimが呼出元や配布元のプロジェクト設定を読む前にcwdを外す。相対起動のパスも保持する。
 # ホストは終了コード2を遮断として扱うため、uvの起動失敗などの非0は非遮断のフックエラー（終了コード1）へ変える。
-# 編集途中のdotfiles作業ツリーは自動fallbackに使わない。現行版の導入と有効状態はCodex公式CLIへ委ね、
+# 編集途中のdotfiles作業ツリーは自動fallbackに使わない。現行バージョンの導入と有効状態はCodex公式CLIへ委ね、
 # 古いバージョンの保存管理表は設けない。
 
 import contextlib
@@ -150,7 +150,7 @@ def select_claude_plugin(installed: object, plugin_id: str, project: Path) -> Pa
     if item.get("enabled") is not True:
         raise ValueError(f"Claude Codeの{plugin_id}は無効: claude plugin list --jsonで有効設定を確認する")
     # sourceがdirectoryのマーケットプレイスでは、Claude CodeはinstallPathのキャッシュではなく配布元のフォルダーを読み込み、
-    # 公開一覧がその所在を`readFromFolder`で示す。スコープの登録が古い版のキャッシュを指したまま残っても
+    # 公開一覧がその所在を`readFromFolder`で示す。スコープの登録が古いバージョンのキャッシュを指したまま残っても
     # 実際の読込元を選ぶため、この値を優先する（ユーザーの導入登録は変更しない）。
     folder = item.get("readFromFolder")
     path = folder if isinstance(folder, str) and folder else item.get("installPath")
@@ -208,14 +208,14 @@ def _expected_codex_root(root: Path) -> bool:
 
 
 def _restore_from_claude_cache(root: Path) -> Path | None:
-    """同版のClaude Codeキャッシュを欠落したCodexキャッシュへ原子的に復旧する。"""
+    """同じバージョンのClaude Codeキャッシュを欠落したCodexキャッシュへ原子的に復旧する。"""
     if not _expected_codex_root(root):
         return None
     source = _claude_cache_root(root.name)
     if not _usable_root(source, version=root.name):
         return None
     root.parent.mkdir(parents=True, exist_ok=True)
-    # 単独配布のshimは旧版のキャッシュも復旧するため、パッケージをインポートせずにprivate_directory.MODEと同じ権限で作る。
+    # 単独配布のshimは旧バージョンのキャッシュも復旧するため、パッケージをインポートせずにprivate_directory.MODEと同じ権限で作る。
     mode = 0o777 if os.name == "nt" else 0o700
     for _ in range(tempfile.TMP_MAX):
         temporary = root.parent / f".{root.name}-restore-{secrets.token_hex(16)}"
@@ -242,7 +242,7 @@ def _restore_from_claude_cache(root: Path) -> Path | None:
 
 
 def _external_root() -> Path:
-    """個人binから、保持版または独立した配布キャッシュを解決する。"""
+    """個人binから、保持したバージョンまたは独立した配布キャッシュを解決する。"""
     pinned_value = os.environ.get("PLUGIN_ROOT")
     if pinned_value:
         pinned = Path(pinned_value)
@@ -255,7 +255,7 @@ def _external_root() -> Path:
 
 @contextlib.contextmanager
 def _restored_hook_input(*, antigravity: bool) -> Generator[None]:
-    """project外でのuv起動後、保持版の選別より前に元cwdと標準入力を復元する。"""
+    """project外でのuv起動後、保持したバージョンの選別より前に元cwdと標準入力を復元する。"""
     raw = sys.stdin.buffer.read()
     payload = json.loads(raw)
     cwd = payload.get("cwd") if isinstance(payload, dict) else None
@@ -292,7 +292,7 @@ def main(*, restore_cwd: bool = False) -> int:
         bundled = source.parent.name == "scripts"
         root = source.parent.parent if bundled else _external_root()
         launcher = root / "scripts" / "launch.py"
-        # プラグイン外の旧呼出し用shimは、更新失敗・延期中の導入済み旧版も起動する。
+        # プラグイン外の旧呼出し用shimは、更新失敗・延期中の導入済み旧バージョンも起動する。
         # 新しい配布内の直接呼出しは、この互換の起動方法を使わず自身のlaunch.pyを必須とする。
         if not bundled and not launcher.is_file() and (root / "agent_toolkit/hook.py").is_file():
             return subprocess.call(

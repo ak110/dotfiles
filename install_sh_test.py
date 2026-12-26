@@ -139,7 +139,7 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
     installed = _tool_versions(fake_home)
     assert "claude-agent-sdk" in installed, "pytoolsの依存が導入されていない"
     unlocked = {name: version for name, version in installed.items() if versions.get(name, version) != version}
-    assert not unlocked, f"uv.lockと違う版を取得した: {unlocked}"
+    assert not unlocked, f"uv.lockと違うバージョンを取得した: {unlocked}"
 
     plugins_dir = fake_home / ".tmux" / "plugins"
     assert (plugins_dir / "tpm").is_dir(), "tpmが導入されていない"
@@ -154,7 +154,7 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
 
 
 def _write_locked_constraints(path: pathlib.Path, uv: pathlib.Path) -> dict[str, str]:
-    """`uv tool install`は`uv.lock`を使わず、公開直後の大きな版の取得で時間切れになる。 pyfltr: allow-comment(外部制約)"""
+    """`uv tool install`は`uv.lock`を使わず、公開直後の大きな配布物の取得で時間切れになる。 pyfltr: allow-comment(外部制約)"""
     argv = [str(uv), "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project", "--no-annotate", "--no-header"]
     text = subprocess.run(argv, cwd=REPO_ROOT, check=True, capture_output=True, text=True).stdout
     path.write_text(text, encoding="utf-8")

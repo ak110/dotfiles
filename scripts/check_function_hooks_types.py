@@ -143,7 +143,7 @@ def _npx_environment() -> dict[str, str]:
     """npxへ渡す環境として、pnpmの公開待機のキーを表記によらず除いた現在の環境を返す。
 
     pyfltrは検査の環境へこのキーを渡すが、npmはこのキーを知らず警告する。
-    npmの公開待機は~/.npmrcのmin-release-ageが担い、依存のない固定版の取得はこのキーの有無で変わらない。
+    npmの公開待機は~/.npmrcのmin-release-ageが担い、依存のない固定したバージョンの取得はこのキーの有無で変わらない。
     pyfltr: allow-comment(外部制約)
     """
     return {key: value for key, value in os.environ.items() if key.upper() != "NPM_CONFIG_MINIMUM_RELEASE_AGE"}

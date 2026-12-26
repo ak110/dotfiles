@@ -51,7 +51,7 @@ def strip_inherited_venv(env: MutableMapping[str, str]) -> None:
 def strip_distribution_pythonpath(env: MutableMapping[str, str], *, keep_under: pathlib.Path | None = None) -> None:
     """起動層が記録した値は`restore_launch_environment`が戻すが、呼出元のシェルへ手で入った値は記録に無く、委譲先の会話
     と検証の子へ引き継がれる。
-    隠しディレクトリの下にある公開版の置き場や別の作業ツリーは、中にあっても別の版なので外す（2026-12-22、残った旧版
+    隠しディレクトリの下にある公開済みのバージョンの置き場や別の作業ツリーは、中にあっても別のバージョンなので外す（2026-12-22、残った旧バージョン
     の`PYTHONPATH`でpost-applyの新旧のコードが混ざった）。 pyfltr: allow-comment(判断の理由)
     """
     value = env.get("PYTHONPATH")

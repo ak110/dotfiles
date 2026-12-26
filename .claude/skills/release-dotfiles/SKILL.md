@@ -181,7 +181,7 @@ GitHubは`workflow_run`のワークフローを`master`の内容で動かすた�
    0件なら`agent-basics:writing-standards/SKILL.md`「人が読む部分」の変更説明の基準でタイトルと本文を一時領域へ書く。
    - 本文はユーザーへの影響と必要な操作を先に短く示し、詳しい証拠は記録（計画、WI、CIのrun）の所在で示す。
    - エンドユーザーに影響する変更を先頭の章に置き、変更の種類ごとに章を分け、1件ずつエンドユーザーが読んで分かる粒度で書く。
-   - バージョンは末尾の章にまとめる（手本は#209）。
+   - バージョンは末尾の`## バージョン`の章にまとめる。
 
    作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含める）、headを`release/<名前>`、baseを`master`としてPRを作る。
    - 完成条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。

@@ -371,7 +371,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         "chosen": [row for row in plan.rows if row.get("chosen")],
         "rows": plan.rows,
         "treatments": plan.described,
-        # 更新の前の版が残した受け渡しは、WIごとの扱いを持たない。 pyfltr: allow-comment(判断の理由)
+        # 更新の前のバージョンが残した受け渡しは、WIごとの扱いを持たない。 pyfltr: allow-comment(判断の理由)
         "completed": resumed.get("completed", []) if resumed is not None else [],
     }
     record["handoff_pending"] = state

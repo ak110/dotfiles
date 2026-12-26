@@ -490,7 +490,7 @@ def test_reissuing_legacy_batch_failure_does_not_copy_terminal_projection(tmp_pa
     log.write_text(
         f"[stdout] {json.dumps(first)}\ntool: Read\n"
         f"[stdout] {json.dumps(event, ensure_ascii=False)}\nassistant: {model_text}\n"
-        "[stderr] 旧版のエラー\n終了状態: exit code 3\n",
+        "[stderr] 旧バージョンのエラー\n終了状態: exit code 3\n",
         encoding="utf-8",
     )
     version, oid = "0.0.1", "a" * 40
@@ -520,5 +520,5 @@ def test_reissuing_legacy_batch_failure_does_not_copy_terminal_projection(tmp_pa
     [report] = run_skill_batch_test._failure_awis(notes)
     body = report.read_text(encoding="utf-8")
     assert "0.0.1" in body and "a" * 40 in body
-    assert "旧版のエラー" in body and "終了状態: exit code 3" in body
+    assert "旧バージョンのエラー" in body and "終了状態: exit code 3" in body
     assert "旧ログの会話" not in body

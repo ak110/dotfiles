@@ -105,7 +105,7 @@ def _save_update_output(context: Context, result: dotfiles_update.UpdateResult, 
     previous = [old for old in sorted(directory.glob("dotfiles-output-*.txt"), reverse=True) if old != path]
     head = (
         f"{stamp:%Y-%m-%d %H:%M} 所要{result.seconds:.0f}秒、終了{result.exit_code}、"
-        f"版の照合{result.versions}、候補{(result.candidate or '')[:12]}"
+        f"バージョンの照合{result.versions}、候補{(result.candidate or '')[:12]}"
     )
     text = f"{head}\n\n{result.output}\n\n## 保存ログ（今回の更新だけ）\n{log}\n"
     atomic_write(path, text)
@@ -588,9 +588,11 @@ def _upstream(context: Context) -> CommandResult:
     woken, failures = upstream_releases.check(context.notes, context.directory, entries, context.at)
     report = _Report()
     if woken:
-        report.reasons.append(f"上流の新しい版が取り込めるようになり、着手できるWIが{len(woken)}件ある: {'、'.join(woken)}")
+        report.reasons.append(
+            f"上流の新しいバージョンが取り込めるようになり、着手できるWIが{len(woken)}件ある: {'、'.join(woken)}"
+        )
     if failures:
-        report.reasons.append(f"上流の版を続けて読めない: {'、'.join(failures)}")
+        report.reasons.append(f"上流のバージョンを続けて読めない: {'、'.join(failures)}")
     return report.result()
 
 

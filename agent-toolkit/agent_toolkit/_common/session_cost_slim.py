@@ -25,7 +25,7 @@ from agent_toolkit._common.record_rows import is_codex_event
 logger = logging.getLogger(__name__)
 
 _VERSION = 3
-"""残す項目を変えたら上げ、前の版の縮約記録を作り直す。 pyfltr: allow-comment(判断の理由)"""
+"""残す項目を変えたら上げ、前のバージョンの縮約記録を作り直す。 pyfltr: allow-comment(判断の理由)"""
 
 _HEAD_BYTES = 4096
 _TAIL_BYTES = 64

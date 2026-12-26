@@ -35,7 +35,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     if failures:
         return post_apply_outcome.PostApplyOutcome(
             changed=changed,
-            failure="古い版の管理サービスを片付けられない: " + "; ".join(failures),
+            failure="古いバージョンの管理サービスを片付けられない: " + "; ".join(failures),
             next_action=post_apply_outcome.CHECK_UPDATE_LOG,
         )
     return post_apply_outcome.PostApplyOutcome(changed=changed)

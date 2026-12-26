@@ -57,8 +57,8 @@ jobs:
         # runの概要へ失敗した検査と箇所を出し、ログの末尾を読まずに原因を特定できるようにする。
         if: ${{ failure() && steps.pyfltr.outcome == 'failure' }}
         run: uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"
-      - name: 性能回帰の旧版対照と基点比較
-        # 旧版と基点の取り出しに全履歴が要るため、全履歴をチェックアウトするこのジョブで実行する（設計: docs/development/design-performance-regression.md）。
+      - name: 性能回帰の旧バージョン対照と基点比較
+        # 旧バージョンと基点の取り出しに全履歴が要るため、全履歴をチェックアウトするこのジョブで実行する（設計: docs/development/design-performance-regression.md）。
         id: perf
         if: ${{ !cancelled() }}
         env:

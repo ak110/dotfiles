@@ -10,7 +10,7 @@ from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit.atk_test import _FIXED_DT, _write_awi_file
 
 notes = waits_recheck_test.notes
-_BODY = "要求\n\n## 再確認の手順\n\n版の変更点を読む\n"
+_BODY = "要求\n\n## 再確認の手順\n\nバージョンの変更点を読む\n"
 _WAIT = ["--wait-release", "pypi:sample@0.4.1", "--wait-release", "npm:@scope/name@1.2.3"]
 
 

@@ -106,7 +106,7 @@ def _account_row_keys(engine: str, identifier: str) -> tuple[str, ...] | None:
 
 
 def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[str, dict[str, str]]:
-    """共有設定は版の異なる端末が読み書きするため、新しい版が足したエンジンの行とキーを検査せずに保ち、書き戻しても消さな
+    """共有設定はバージョンの異なる端末が読み書きするため、新しいバージョンが足したエンジンの行とキーを検査せずに保ち、書き戻しても消さな
     い（共有設定の最上位の未知のキーを読み飛ばすのと同じ扱い）。 pyfltr: allow-comment(判断の理由)
     """
     try:

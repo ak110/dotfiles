@@ -620,7 +620,7 @@ _RETIRED_TERMS = (
             _AllowedLocation("retired_terms_invariant_test.py"),
             _AllowedLocation("docs/development/design-terminology.md"),
             _AllowedLocation("docs/development/concepts-document-writing.md", "「枝」と書いてはならない"),
-            _AllowedLocation("agent-basics/skills/writing-standards/SKILL.md", "「枝」のような直訳"),
+            _AllowedLocation("agent-basics/skills/writing-standards/SKILL.md", "「枝」や`版`・`版数`のような直訳"),
             _AllowedLocation("scripts/review_eval_materials/*/*"),
         ),
     ),
