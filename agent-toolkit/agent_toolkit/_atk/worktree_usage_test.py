@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import asyncio
 import json
 import os
@@ -14,7 +13,6 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import commands
 from agent_toolkit._atk import agents_exit_session, lane
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._common import session_layout, session_registry, session_release, state_paths
@@ -213,9 +211,10 @@ def test_lane_preserves_session_when_running_or_owner_unresponsive(
     reason = held["retained"][0]["reason"]
     command = "atk agents stop held-session" if terminal else "atk agents kill held-session --stop"
     assert f"`{command}`" in reason and "`atk lane delete`" in reason
-    parser = argparse.ArgumentParser()
-    commands.build_parser(parser)
-    assert parser.parse_args(command.split()[2:]).agents_subcommand == command.split()[2]
+    with pytest.raises(SystemExit, match="0"):
+        atk.main([*command.split()[1:3], "--help"])
+    published = capsys.readouterr().out
+    assert command.split()[2] in published and (terminal or "--stop" in published)
     if not terminal:
         assert reason.index("自然終了") < reason.index("atk agents wait") < reason.index("stop") < reason.index("lane delete")
         assert session_registry.resolve("held-session").state is session_registry.Resolution.RUNNING
