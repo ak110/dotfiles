@@ -75,7 +75,7 @@ def estimate(rows: Sequence[Mapping[str, Any]], now: float) -> Pace:
                 seconds == duration
                 and reset is not None
                 and row["observed_at"] >= now - usage_forecast.WEEK_SECONDS
-                and (row["rejected"] or row["used_percent"] == 100)
+                and (row.get("rejected") or (row["used_percent"] or 0) >= 100)
             ):
                 key = next((known for known in hits if usage_forecast.same_window(known, reset)), float(reset))
                 hits.setdefault(key, min(float(reset), float(row["observed_at"])))

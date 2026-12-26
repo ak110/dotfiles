@@ -1,7 +1,6 @@
 """公式Codexの実行環境へ固定パスのコミット検査を導入する。"""
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
@@ -15,11 +14,10 @@ def main() -> int:
     parser.add_argument("--remove", action="store_true", help="検査用の設定を消し、ユーザーの設定を保持する")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     directory = None if args.remove else host_homes.commit_hook_directory(Path.home(), "codex")
     if directory is not None:
         commit_hook_environment.install(directory, root)
-    if commit_hook_environment.merge_codex_config(codex_home / "config.toml", directory):
+    if commit_hook_environment.merge_codex_config(host_homes.codex_home() / "config.toml", directory):
         print("changed")
     return 0
 

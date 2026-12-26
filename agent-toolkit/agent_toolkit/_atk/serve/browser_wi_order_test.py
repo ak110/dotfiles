@@ -1,5 +1,6 @@
 import asyncio
 import pathlib
+import re
 import typing
 
 import playwright.async_api
@@ -775,3 +776,73 @@ async def test_conflict_check_ending_after_closing_leaves_the_current_input(
         await page.locator("#operation-notice-close-button").click()
         await _expect(notice).to_be_hidden()
     assert [path.read_text(encoding="utf-8") for path in written] == before
+
+
+@routed_responses
+@pytest.mark.parametrize(
+    ("action", "moved_to", "observed", "note"),
+    [
+        ("adopt", "adopted", "", "1行目の理由\n\n3行目の理由"),
+        ("reject", "rejected", "", "1行目の理由\n\n3行目の理由"),
+        ("adopt", "adopted", "observed_by: other.md\n", "1行だけの理由"),
+        ("adopt", "adopted", "observed_by: other.md\n", "1行目の理由\n\n3行目の理由"),
+    ],
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_note_saved_without_a_response_is_not_reported_as_lost(
+    browser_harness: _BrowserHarness, action: str, moved_to: str, observed: str, note: str
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness, "target.md", _AGENT_AWI.replace("---\n", f"---\n{observed}", 1))
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    await _lose_response(page, f"**/api/entries/{action}")
+    await _open_detail_more_if_needed(page, f"#{action}-button")
+    await page.locator(f"#{action}-button").click()
+    await page.locator("#decision-note").fill(note)
+    await page.locator(f"#confirm-{action}-button").click()
+    await _expect(detail.locator("#detail-alert")).to_contain_text("確かめられません")
+    assert all(line in path.read_text(encoding="utf-8") for line in note.split("\n"))
+    harness.current_state.publish()
+    moved = f"target.mdは、もう{moved_to}へ移っています。"
+    await _expect(detail).to_contain_text(moved)
+    await _expect(detail).not_to_contain_text("書いたメモは保存していません。")
+    await _expect(page.locator("#detail-dialog-body")).to_be_focused()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_changed_entry_is_listed_before_slow_repository_candidates(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    candidates = _Held("GET")
+    await page.route("**/api/repos?*", candidates)
+    reads: list[str] = []
+    active = overlapped = 0
+
+    async def listed(route: playwright.async_api.Route) -> None:
+        nonlocal active, overlapped
+        reads.append(route.request.url)
+        active += 1
+        overlapped = max(overlapped, active)
+        response = await route.fetch()
+        active -= 1
+        await route.fulfill(response=response)
+
+    await page.route(re.compile(r"/api/entries\?.*view=normal"), listed)
+    _write(harness, "added.md", _AGENT_AWI.replace("example/repo", "example/added"))
+    harness.current_state.publish()
+    await candidates.started.wait()
+    await _expect(page.locator('.entry-select[data-key="added.md"]')).to_be_visible()
+    before = len(reads)
+    for name in ("second.md", "third.md"):
+        _write(harness, name, _AGENT_AWI)
+        harness.current_state.publish()
+    await _expect(page.locator('.entry-select[data-key="third.md"]')).to_be_visible()
+    await _expect(page.locator('.entry-select[data-key="second.md"]')).to_be_visible()
+    candidates.release.set()
+    await _expect(page.locator('#target-filter option[value="example/added"]')).to_have_count(1)
+    assert len(reads) > before
+    assert overlapped == 1

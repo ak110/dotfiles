@@ -180,3 +180,22 @@ def test_has_user_message_skips_lines_without_user(tmp_path: pathlib.Path, monke
     assert session_scan.has_user_message(without_user, "codex") is False
     assert session_scan.has_user_message(with_user, "codex") is True
     assert len(parsed) == 1
+
+
+def test_first_message_is_found_after_a_textless_user_record(tmp_path: pathlib.Path) -> None:
+    claude = _write(
+        tmp_path / "claude.jsonl",
+        [
+            {"type": "user", "message": {"content": [{"type": "tool_result"}]}},
+            {"type": "user", "message": {"content": "後の発話"}},
+        ],
+    )
+    codex = _write(
+        tmp_path / "codex.jsonl",
+        [
+            {"type": "response_item", "payload": {"role": "user", "content": [{"type": "input_image"}]}},
+            {"type": "response_item", "payload": {"role": "user", "content": [{"text": "後の発話"}]}},
+        ],
+    )
+    assert session_scan.first_user_message(claude, "claude") == "後の発話"
+    assert session_scan.first_user_message(codex, "codex") == "後の発話"
