@@ -13,6 +13,8 @@ from pytools._internal.cli import enable_completion, setup_logging
 
 logger = logging.getLogger(__name__)
 
+_EMPTY_NAME = "置換後の名前が空になる。空にならない置換ルールへ直す"
+
 RuleTarget = typing.Literal["both", "file", "dir"]
 
 
@@ -101,22 +103,24 @@ def main() -> None:
             continue
         with failures.keep_going(src_path):
             if args.fullpath:
-                dst_path = pathlib.Path(regex.sub(replacement, str(src_path)))
-                if src_path == dst_path:
-                    continue
-                print(f"{src_path} -> {dst_path}")
+                new_name = regex.sub(replacement, str(src_path))
+                dst_path = pathlib.Path(new_name)
+                change = f"{src_path} -> {dst_path}"
             elif args.name:
-                dst_name = regex.sub(replacement, src_path.name).strip()
-                dst_path = src_path.parent / dst_name
-                if src_path == dst_path:
-                    continue
-                print(f"{src_path.name} -> {dst_name}")
+                new_name = regex.sub(replacement, src_path.name).strip()
+                dst_path = src_path.parent / new_name
+                change = f"{src_path.name} -> {new_name}"
             else:
                 dst_stem = regex.sub(replacement, src_path.stem).strip()
-                dst_path = src_path.parent / (dst_stem + src_path.suffix)
-                if src_path == dst_path:
-                    continue
-                print(f"{src_path.stem} -> {dst_stem}")
+                new_name = dst_stem + src_path.suffix
+                dst_path = src_path.parent / new_name
+                change = f"{src_path.stem} -> {dst_stem}"
+            if src_path == dst_path:
+                continue
+            if not new_name:
+                failures.add(src_path, _EMPTY_NAME)
+                continue
+            print(change)
             _rename(
                 src_path,
                 dst_path,
@@ -245,7 +249,7 @@ def rename_tree(
             if new_name == path.name:
                 continue
             if not new_name:
-                failures.add(path, "置換後の名前が空になる。空にならない置換ルールへ直す")
+                failures.add(path, _EMPTY_NAME)
                 continue
             print(f"{path.name} -> {new_name}")
             _rename(path, path.parent / new_name, failures, make_parents=enable_mkdir, overwrite=overwrite, dry_run=dry_run)
