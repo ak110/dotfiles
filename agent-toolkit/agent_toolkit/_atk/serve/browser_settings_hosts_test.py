@@ -334,38 +334,27 @@ async def test_one_retry_per_cause(
     broken = set(failed) if initial else set()
     unreachable = len(failed) == 3
 
-    async def respond(route: playwright.async_api.Route) -> None:
+    first_local = True
 
+    async def respond(route: playwright.async_api.Route) -> None:
+        nonlocal first_local
         host = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query).get("host", [""])[0]
-        if host in broken and not await retry_pressed(page, "" if unreachable else host):
+        if not initial and not host and first_local:
+            first_local = False
+            snapshot = await (await route.fetch()).json()
+            snapshot["settings"]["serve_host"]["value"] = "preloaded-host"
+            await route.fulfill(json=snapshot)
+        elif host in broken and not await retry_pressed(page, "" if unreachable else host):
             await route.fulfill(status=400, json={"error": "Failed to fetch"})
         else:
             await route.continue_()
 
-    reads: set[playwright.async_api.Request] = set()
-    local_reads: list[str] = []
-    settled = asyncio.Event()
-
-    def started(request: playwright.async_api.Request) -> None:
-        if re.search(r"/api/settings(?:\?|$)", request.url):
-            reads.add(request)
-            settled.clear()
-            if "host=" not in request.url:
-                local_reads.append(request.url)
-
-    def finished(request: playwright.async_api.Request) -> None:
-        reads.discard(request)
-        if len(local_reads) >= 2 and not reads:
-            settled.set()
-
-    page.on("request", started)
-    page.on("requestfinished", finished)
-    page.on("requestfailed", finished)
     await page.route(re.compile(r"/api/settings(?:\?|$)"), respond)
     await page.goto(screen_harness.base_url + "/settings")
     if not initial:
-        await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
-        await settled.wait()
+        for host in ("", "alpha", "beta"):
+            field = page.locator(f'[data-setting="serve_host"] [data-host="{host}"] input')
+            await expect(field).to_have_value(f"{host or 'local'}-host")
         broken.update(failed)
         await page.evaluate("""() => document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}))""")
     retry = page.get_by_role("button", name=re.compile(r"^(?:.+の設定を)?再取得$"))
