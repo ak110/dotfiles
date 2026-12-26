@@ -249,6 +249,56 @@ async def test_exhausted_gemini_candidate_starts_with_credits(
     assert [launch["api"] for launch in launches] == [True]
 
 
+@pytest.mark.parametrize("trouble", ["model-rejected", "not-listed", "exhausted"])
+@pytest.mark.parametrize("credits", ["usable", "model-rejected", "depleted", "unregistered"])
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_configured_gemini_stays_while_any_connection_can_use_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, credits: str, trouble: str
+) -> None:
+    agy = _Agy(tmp_path, monkeypatch)
+    monkeypatch.setattr(config_resolution, "agy_payg_ready", lambda _model: False)
+    monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_args: "claude:opus/medium")
+    config_settings.save_config({**config_settings.load_config(), "execute_models": "agy:gemini-4-neon/medium"})
+    if credits != "unregistered":
+        _register_key()
+    if credits == "depleted":
+        _reject_credits()
+    subscription = config_stage_models.connection_scope("agy", "subscription")
+    now = datetime.datetime.now(datetime.UTC)
+    if credits == "model-rejected":
+        scope = config_stage_models.connection_scope("agy", "credits")
+        stop_reasons.record("execute", "delegate", _GEMINI, "modelRejected", now=now, scope=scope)
+    if trouble == "model-rejected":
+        stop_reasons.record("execute", "delegate", _GEMINI, "modelRejected", now=now, scope=subscription)
+    elif trouble == "not-listed":
+        listed = {_GEMINI[1]: ["medium"]}
+        monkeypatch.setattr(
+            model_catalog, "cached", lambda scope: {"other": None} if scope in {"agy", subscription} else listed
+        )
+    else:
+        _exhaust(agy, "record")
+    async with _manager() as manager:
+        response = await manager.start("execute", "作業", str(tmp_path))
+        if credits != "usable":
+            assert response["engine"] == "claude"
+            return
+        session = await _finished(manager, response)
+    assert (response["model"], session.gemini_connection, session.status) == (_GEMINI[1], "credits", "completed")
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_configured_third_party_model_on_agy_does_not_borrow_gemini_credits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _Agy(tmp_path, monkeypatch)
+    _register_key()
+    candidate = "agy:claude-sonnet-5-5/medium"
+    assert config_resolution.usable_user_candidates("execute", candidate, None) == candidate
+    _record_exhausted(_CLAUDE, time.time() + 86400)
+    assert not config_resolution.usable_user_candidates("execute", candidate, None)
+
+
 @_EXHAUSTIONS
 @pytest.mark.parametrize("credits", ["unregistered", "rejected"])
 @pytest.mark.usefixtures("agents_server_isolation")

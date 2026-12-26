@@ -430,7 +430,10 @@ def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> s
     usable = []
     for raw in value.split(","):
         engine, model, effort = config_stage_models.parse_stage_model(raw)
-        kinds = connection_order(engine, role, payg_mode="all") if engine in CREDITS_CONNECTION_KEYS else ("subscription",)
+        if engine in CREDITS_CONNECTION_KEYS:
+            kinds = connection_order(engine, role, payg_mode="all")
+        else:
+            kinds = agy_payments(model) if engine == "agy" else ("subscription",)
         for kind in kinds:
             if kind == "subscription" and engine in CREDITS_CONNECTION_KEYS and not subscription_covers_model(engine, model):
                 continue
@@ -455,7 +458,7 @@ def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> s
             if resolved in rejected or (
                 reason
                 and candidate_exclusions.excludes_recorded(engine, reason)
-                and not agy_credits_replace_exhausted(engine, resolved, reason)
+                and not (engine == "agy" and kind != "subscription" and candidate_exclusions.quota_exclusion(engine, reason))
             ):
                 continue
             usable.append(raw)
