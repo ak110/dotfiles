@@ -102,9 +102,11 @@ E   TypeError: argument 1 must be str, not None</error></testcase>
 
     assert lines == [
         "::error title=pytest::pytestで3件の試験が失敗した。各試験の注釈とジョブのログを確認する。",
-        "::error file=pkg/mod_test.py,line=10,title=pytest failure%3A pkg.mod_test%3A%3Atest_ng::assert 1 == 2",
-        "::error title=pytest error%3A pkg.other_test%3A%3Atest_setup::fixture",
-        "::error title=pytest error%3A pkg.broken_test::収集のエラー%0ATypeError: argument 1 must be str, not None",
+        "::error file=pkg/mod_test.py,line=10,title=pytest failure%3A pkg.mod_test%3A%3Atest_ng::"
+        "pkg.mod_test::test_ng%0Aassert 1 == 2",
+        "::error title=pytest error%3A pkg.other_test%3A%3Atest_setup::pkg.other_test::test_setup%0Afixture",
+        "::error title=pytest error%3A pkg.broken_test::"
+        "pkg.broken_test%0A収集のエラー%0ATypeError: argument 1 must be str, not None",
     ]
 
 
