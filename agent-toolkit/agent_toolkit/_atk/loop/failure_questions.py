@@ -111,19 +111,22 @@ def _store(notes: pathlib.Path, proposal: str, message: str) -> str:
     return name
 
 
-def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> None:
+def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> bool:
+    """回答済みで閉じずに残した時だけ偽を返す。 pyfltr: allow-comment(判断の理由)"""
     name = name or add_drafts.registered_filename(notes, proposal)
     if name is None:
-        return
+        return True
     path = layout.entry_path(notes, name)
     if not path.exists():
-        return
+        return True
     text = path.read_text(encoding="utf-8")
     parsed = frontmatter.parse_frontmatter(text)
     if not parsed or parsed[0].get("proposal_id") != proposal or parsed[0].get("type") != "uwi":
         raise ValueError(f"復旧した失敗とUWIの記録が一致しません: {name}")
-    if layout.entry_state_of(path, text) != "inbox" or uwi_scan.is_uwi_answered(text):
-        return
+    if layout.entry_state_of(path, text) != "inbox":
+        return True
+    if uwi_scan.is_uwi_answered(text):
+        return False
     try:
         transitions.transition_entries(
             notes,
@@ -137,3 +140,5 @@ def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> None
     except WebInputError:
         if not uwi_scan.is_uwi_answered(layout.entry_path(notes, name).read_text(encoding="utf-8")):
             raise
+        return False
+    return True

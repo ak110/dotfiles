@@ -1,3 +1,4 @@
+import dataclasses
 import datetime
 import math
 import sqlite3
@@ -16,9 +17,10 @@ def proposal() -> tuple[int, str] | None:
         return None
     if "payg" not in config_resolution.allocation_kinds("claude"):
         return None
-    status = config_resolution.payg_budget_status("claude")
+    # 予算を使い果たした時の状態は仮計上を含まないため、仮計上を必ず足して必要額を求める。 pyfltr: allow-comment(判断の理由)
+    status = config_resolution.payg_budget_status("claude", include_reservations=False)
     if (
-        not status.budget_usd
+        not (budget := status.budget_usd)
         or status.unlimited
         or status.reason
         or status.stale_hosts
@@ -28,6 +30,7 @@ def proposal() -> tuple[int, str] | None:
         and not status.wallet_protocol
     ):
         return None
+    status = payg_spending.default().with_reservations(dataclasses.replace(status, allowed=True))
     candidates, _ = config_resolution.stage_model_candidates("orchestrate")
     estimates = []
     for raw in candidates.split(","):
@@ -37,10 +40,10 @@ def proposal() -> tuple[int, str] | None:
     if not estimates:
         return None
     needed = status.used_usd + status.reserved_usd + status.margin_usd + min(estimates)
-    if status.allowed and round(needed, 6) <= status.budget_usd:
+    if status.allowed and round(needed, 6) <= budget:
         return None
     until = status.week_start + datetime.timedelta(days=7)
-    return max(math.ceil(needed), math.floor(status.budget_usd) + 1), until.isoformat()
+    return max(math.ceil(needed), math.floor(budget) + 1), until.isoformat()
 
 
 def reconcile(state: State, ops: Operations, save: Callable[[], None], now: float, *, waiting: bool) -> None:
@@ -55,10 +58,23 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
             )
             return
         if change is not None:
-            if wait is not None and (change[0] > wait["amount"] or change[1] != wait["until"]):
-                # 新しい依頼を保存する前に閉じ、途中で落ちても開いている依頼を2件にしない。 pyfltr: allow-comment(判断の理由)
+            if wait is not None and (wait.get("replacing") or change[0] > wait["amount"] or change[1] != wait["until"]):
+                # 閉じる前に印を保存し、途中で落ちても次の点検が差し替えを終える。閉じてから新しい依頼を保存し、2件を同時に開かない。
+                # pyfltr: allow-comment(判断の理由)
+                wait["replacing"] = True
+                save()
                 try:
-                    ops.close_failure(str(wait["proposal"]), wait.get("uwi"))
+                    closed = ops.close_failure(str(wait["proposal"]), wait.get("uwi"))
+                    # 断ったユーザーへ聞き直さない。依頼の額を設定した後に足りなくなった時は、再開を望んでいるので聞き直す。
+                    # pyfltr: allow-comment(判断の理由)
+                    if (
+                        not closed
+                        and (config_resolution.payg_budget_status("claude", include_reservations=False).budget_usd or 0)
+                        < wait["amount"]
+                    ):
+                        del wait["replacing"]
+                        save()
+                        return
                 except (Exception, SystemExit) as error:  # noqa: BLE001
                     print(
                         "WARNING process-loop: "
