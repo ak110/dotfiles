@@ -235,6 +235,10 @@ def _value_flags(positionals: list[str]) -> set[str]:
             "--team",
             "--clone",
         }
+    if positionals[:2] in (["pr", "edit"], ["issue", "edit"]):
+        flags = flags | {
+            f"--{action}-{field}" for action in ("add", "remove") for field in ("label", "assignee", "reviewer", "project")
+        }
     if positionals[1:2] in (["review"], ["merge"], ["comment"]):
         return flags | {"-b", "-t", "-A", "--author-email", "--match-head-commit"}
     if positionals[1:2] in (["close"], ["reopen"]):

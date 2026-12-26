@@ -25,8 +25,8 @@ _GIT_GREP_SHORT_FLAGS = frozenset("EFGPivwahnHIlLczonqrsuVpWN")
 def _bundled_search_value_option(token: str, *, command: str) -> tuple[str, str] | None:
     if not token.startswith("-") or token.startswith("--"):
         return None
-    valued = "efABCm" if command == "git" else "efmABCdgtMTrjE" if command == "rg" else "efmABCDd"
-    flags = _GIT_GREP_SHORT_FLAGS if command == "git" else frozenset("EFGPivwxabhnHIlLczonqrsRsuUZV")
+    valued = "efABCm" if command == "git" else "efmABCdgGtMTrjE" if command == "rg" else "efmABCDd"
+    flags = _GIT_GREP_SHORT_FLAGS if command == "git" else frozenset("EFGPivwxabhnHIlLczonqrsRsuUZVSN0p")
     for position, char in enumerate(token[1:], 1):
         if char in valued:
             return "-" + char, token[position + 1 :]
@@ -92,6 +92,58 @@ _OPTION_TERMINATOR_PATTERN_COMMANDS = frozenset({"rg", "grep", "egrep", "fgrep"}
 _OPTION_TERMINATOR_PATTERN_OPTIONS = frozenset({"-e", "--regexp", "-f", "--file"})
 
 
+_SEARCH_VALUE_OPTIONS = frozenset(
+    {
+        "--after-context",
+        "--before-context",
+        "--context",
+        "--max-count",
+        "--group-separator",
+        "--label",
+        "--binary-files",
+        "--directories",
+        "--devices",
+        "--include",
+        "--exclude",
+        "--exclude-from",
+        "--exclude-dir",
+        "--in",
+        "--in0",
+        "--pre",
+        "--pre-glob",
+        "--dfa-size-limit",
+        "--encoding",
+        "--engine",
+        "--max-bytes",
+        "--regex-size-limit",
+        "--threads",
+        "--glob",
+        "--glob-not",
+        "--iglob",
+        "--ignore-file",
+        "--max-depth",
+        "--maxdepth",
+        "--max-filesize",
+        "--type",
+        "--type-not",
+        "--type-add",
+        "--type-clear",
+        "--colors",
+        "--context-separator",
+        "--field-context-separator",
+        "--field-match-separator",
+        "--hostname-bin",
+        "--hyperlink-format",
+        "--max-columns",
+        "--path-separator",
+        "--replace",
+        "--sort",
+        "--sortr",
+        "--generate",
+    }
+)
+
+
 _OPTION_TERMINATOR_GIT_SUBCOMMANDS = frozenset({"log", "diff", "show", "grep"})
 
 
@@ -124,6 +176,10 @@ def _pattern_command_slot(arguments: Sequence[str], *, command: str) -> set[int]
             pattern_seen = True
             if not separator:
                 index += 1
+        elif not separator and (option in _SEARCH_VALUE_OPTIONS or (command == "rg" and option == "--color")):
+            index += 1
+        elif not token.startswith("-") or token == "-":
+            pattern_seen = True
         index += 1
     return set(range(len(arguments)))
 

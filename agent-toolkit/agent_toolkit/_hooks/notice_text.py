@@ -1,6 +1,7 @@
 from agent_toolkit._common import user_utterance
 from agent_toolkit._hooks.notice import NoticeText
 
+APPROVED_SETTING_CHANGE = "接続・課金の設定の変更は、ユーザーが承認したUWIの内容と一致している。"
 LANGUAGE_FINAL_REPLY = NoticeText(
     "最後の本文を日本語の説明として判定できない。",
     "次の回答は通常のテキストで日本語で書いてください。"

@@ -57,6 +57,9 @@ def test_missing_terms(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     [
         ("pr create -t Qz -b https://github.com/org/hidden/issues/1", True),
         ("issue comment https://github.com/org/hidden/issues/1 -b Qz", False),
+        ("issue edit --add-label bug https://github.com/org/hidden/issues/1 --body Qz", False),
+        ("pr edit --remove-project docs --add-reviewer alice https://github.com/org/hidden/pull/1 -b Qz", False),
+        ("pr edit --remove-label bug https://github.com/org/public/pull/1 -b Qz", True),
         ("issue -R org/public create -t Qz -b https://github.com/org/hidden/issues/1", True),
         ("issue close 1 --comment Qz", True),
         ("pr reopen 1 -c Qz", True),
