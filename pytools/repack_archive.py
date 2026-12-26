@@ -9,6 +9,7 @@ import os
 import pathlib
 import re
 import shutil
+import stat
 import sys
 import typing
 import zipfile
@@ -23,8 +24,8 @@ lazy import pytilpack.zipfile
 lazy import send2trash
 lazy import tqdm
 lazy import yaml
-lazy from pdf2image import convert_from_path
-lazy from pdf2image.exceptions import PDFInfoNotInstalledError
+lazy from pdf2image import convert_from_path, pdfinfo_from_path
+lazy from pdf2image.exceptions import PDFInfoNotInstalledError, PDFSyntaxError
 
 from pytools._internal import file_ops, libarchive_resolver, repack_archive_args
 from pytools._internal.cli import setup_logging
@@ -526,8 +527,7 @@ def _fill_work_dir(
     is_archive: bool,
 ) -> list[EntryFailure]:
     if is_pdf:
-        _render_pdf(source, work_dir, config.image)
-        return []
+        return _render_pdf(source, work_dir, config.image)
     if is_archive:
         return _extract_archive(source, work_dir, compiled)
     return _copy_filtered(source, work_dir, compiled)
@@ -593,10 +593,17 @@ def _check_truncated_zip(target: pathlib.Path) -> None:
         )
 
 
-def _render_pdf(pdf: pathlib.Path, dest: pathlib.Path, image_config: _ImageConfig) -> None:
+def _render_pdf(pdf: pathlib.Path, dest: pathlib.Path, image_config: _ImageConfig) -> list[EntryFailure]:
     dest.mkdir(parents=True, exist_ok=True)
+    convert = functools.partial(convert_from_path, str(pdf), size=(None, image_config.max_height))
+    reasons: list[str] = []
     try:
-        images = convert_from_path(str(pdf), size=(None, image_config.max_height))
+        try:
+            images = convert(strict=True)
+        except PDFSyntaxError as error:
+            images = convert()
+            reasons.append(" / ".join(str(error).split("\n")).strip(" /"))
+        page_count = pdfinfo_from_path(str(pdf))["Pages"]
     except PDFInfoNotInstalledError as e:
         raise RuntimeError(
             "PDF を画像化するには Poppler (pdftoppm) のインストールが必要です。\n"
@@ -604,6 +611,17 @@ def _render_pdf(pdf: pathlib.Path, dest: pathlib.Path, image_config: _ImageConfi
             "  macOS: brew install poppler\n"
             "  Windows: poppler のバイナリを入手して PATH へ追加してください。"
         ) from e
+    if not images:
+        raise ValueError("PDFのページを1枚も画像にできませんでした")
+    if len(images) != page_count:
+        reasons.append(f"{page_count}ページのうち{len(images)}ページだけを画像にできました")
+    for reason in reasons:
+        logger.warning(
+            "%s: PDFの一部を正しく描画できませんでした: %s。"
+            "バックアップを保持します。出力ZIPと原本を比べ、欠けたページは原本から取り出すか、原本を再取得して再実行してください。",
+            pdf.name,
+            reason,
+        )
     with tqdm.tqdm(total=len(images), desc="render", unit="page", ascii=True, ncols=100) as pbar:
         for i, image in enumerate(images):
             try:
@@ -611,6 +629,7 @@ def _render_pdf(pdf: pathlib.Path, dest: pathlib.Path, image_config: _ImageConfi
             finally:
                 image.close()
             pbar.update(1)
+    return [(pdf.name, "error", reason) for reason in reasons]
 
 
 @functools.cache
@@ -693,6 +712,9 @@ def _excluded_entry(normalized: str, *, is_dir: bool, excluded: set[pathlib.Pure
     return _under_excluded(path if is_dir else path.parent, excluded)
 
 
+_UNNAMED_ENTRY = "（名前のない項目）"
+
+
 def _record_extraction_failure(archive: pathlib.Path, entry_path: str, error: OSError, failures: list[EntryFailure]) -> None:
     failures.append((entry_path, "error", str(error)))
     logger.warning(
@@ -713,6 +735,17 @@ def _create_extraction_path(dest: pathlib.Path, normalized: str, *, is_dir: bool
     return out_path
 
 
+def _open_new(path: pathlib.Path, mode: int, *, is_hardlink: bool = False) -> typing.BinaryIO:
+    if is_hardlink or stat.S_ISLNK(mode):
+        raise OSError("リンクは展開できません")
+    if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
+        raise OSError("通常のファイルではないため展開できません")
+    try:
+        return path.open("xb")
+    except FileExistsError as error:
+        raise OSError("同じ場所へ展開する項目が書庫内に複数あります") from error
+
+
 def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRules) -> list[EntryFailure]:
     dest.mkdir(parents=True, exist_ok=True)
     failures: list[EntryFailure] = []
@@ -727,6 +760,7 @@ def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledR
             for info, entry_path in infos:
                 pbar.update(1)
                 if not entry_path:
+                    _record_extraction_failure(archive, _UNNAMED_ENTRY, OSError("項目名が空です"), failures)
                     continue
                 is_dir = info.is_dir() or entry_path.endswith("/")
                 normalized = _prepare_archive_entry(archive, entry_path, is_dir=is_dir, compiled=compiled, failures=failures)
@@ -738,7 +772,7 @@ def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledR
                     out_path = _create_extraction_path(dest, normalized, is_dir=is_dir)
                     if out_path is None:
                         continue
-                    with zf.open(info) as src, out_path.open("wb") as fp:
+                    with zf.open(info) as src, _open_new(out_path, info.external_attr >> 16) as fp:
                         shutil.copyfileobj(src, fp)
                 except OSError as e:
                     _record_extraction_failure(archive, entry_path, e, failures)
@@ -777,6 +811,7 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
             pbar.update(1)
             entry_path = entry.pathname or ""
             if not entry_path:
+                _record_extraction_failure(archive, _UNNAMED_ENTRY, OSError("項目名が空です"), failures)
                 continue
             is_dir = entry.isdir
             normalized = _prepare_archive_entry(archive, entry_path, is_dir=is_dir, compiled=compiled, failures=failures)
@@ -788,7 +823,7 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
                 out_path = _create_extraction_path(dest, normalized, is_dir=is_dir)
                 if out_path is None:
                     continue
-                with out_path.open("wb") as fp:
+                with _open_new(out_path, entry.filetype, is_hardlink=entry.islnk) as fp:
                     for block in entry.get_blocks():
                         fp.write(block)
             except OSError as e:
@@ -796,6 +831,15 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
     if target_count == 0 or (excluded and file_count == 0):
         raise ValueError("対象ファイルが0件のためスキップします")
     return failures
+
+
+def _links_outside(path: pathlib.Path, root: pathlib.Path) -> bool:
+    """原本はバックアップ先へ動かした後に読むため、フォルダの外を指す相対リンクは別のファイルを指す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if not path.is_symlink() or (link := path.readlink()).is_absolute():
+        return False
+    return os.path.normpath(path.parent.relative_to(root) / link).split(os.sep)[0] == os.pardir
 
 
 def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRules) -> list[EntryFailure]:
@@ -806,7 +850,7 @@ def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRul
     for item in file_ops.scan(src, scan_errors):
         with scan_errors.keep_going(item):
             is_dir = file_ops.is_dir(item)
-            if is_dir or (file_ops.is_file(item) and not compiled.should_ignore_file(item.name)):
+            if is_dir or not compiled.should_ignore_file(item.name):
                 candidates.append((item.relative_to(src), is_dir))
     failures: list[EntryFailure] = [(path.relative_to(src).as_posix(), "error", reason) for path, reason in scan_errors.details]
     unreadable = {path for path, _ in scan_errors.details}
@@ -819,7 +863,13 @@ def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRul
         try:
             target = dest / rel
             if is_dir:
+                if (src / rel).is_symlink():
+                    raise OSError("フォルダを指すリンクはコピーできません")
                 target.mkdir(parents=True, exist_ok=True)
+            elif _links_outside(src / rel, src):
+                raise OSError("フォルダの外を指す相対リンクはコピーできません")
+            elif not file_ops.is_file(src / rel):
+                raise OSError("リンク先がないか、通常のファイルではないためコピーできません")
             else:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src / rel, target)
