@@ -255,7 +255,7 @@ process-loopの会話は個別の振り返りの対象にならないため、�
 
 ## 設計の点検の報告
 
-書き込みの成果は、採用した提案のAWI、記録のない変更を残すかの質問UWI（あれば1件）、結果の報告用UWI 1件とする。
+手順3・4で決めた質問UWIのほかに、採用した提案のAWIと、結果の報告用UWIを1件残す。
 
 - 「直す」と決めた提案は、`agent-toolkit:draft-wi/SKILL.md`に従い検収して、提案の所属リポジトリへ`proposal_id`と`source: session-review`を付けたAWIとして登録する。
 - 報告用UWIは、表題を`# 報告:`で始め、`atk wi add --type=uwi --question-type=post-approval --source run-skill --target-repo <起動入力のtarget_repo> --body-file <原稿>`で保存する。

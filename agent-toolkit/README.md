@@ -99,7 +99,7 @@ atk serve
 - `agents_server` MCP: 調査・実装・レビューを別のエージェントへ委譲する
 - `atk`: キュー、設定、委譲先、Web画面などを操作するCLI
 
-検証や横断検索にはプロジェクトが定めるpyfltrの起動方法（例: `uv run pyfltr`）を使う。
+検証や横断検索にはプロジェクトが定めるpyfltrの起動方法を使う。
 起動方法の指定がなければ`uvx --from pyfltr2 pyfltr`を使う。
 
 ホストごとのフックの対応範囲は[フックのホスト対応](https://github.com/ak110/dotfiles/blob/master/docs/development/design-hooks-hosts.md#フックのホスト対応)の対応表を参照。

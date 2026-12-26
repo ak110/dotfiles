@@ -15,7 +15,7 @@ description: >
 ## 主な手順
 
 1. **着手と方針確認**:
-   - 既存AWIの更新・懸念時は並行着手防止のため先に`atk wi start-processing`で自分の担当にする（保存後は必ず`atk wi return-to-inbox`で戻し、`hold`の項目は着手せずに直し、保留を保つ）。
+   - 既存AWIの更新・懸念時は並行着手防止のため先に`atk wi start-processing`で自分の担当にする（`hold`の項目の扱いと、保存した後の戻し方は`agent-toolkit:manage-wi/SKILL.md`「主な手順」の「着手と解放」に従う）。
    - 宛先ブランチの完全OIDを基点に現物と既存WIを調査し、`agent-toolkit:intake-request/SKILL.md`「依頼の種類と確認」に従い、必要な時だけ`方針確認`をする。
 2. **起草・投入前レビュー・保存**:
    - `agent-toolkit:draft-wi`に従い粒度を自律決定して原稿を作成し（不具合は`agent-basics:bugfix`で原因と再発防止を整理）、`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の`投入前レビュー`を通す。

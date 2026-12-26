@@ -30,11 +30,10 @@
 ほかの担当種別には`agent-toolkit:delegate/references/exec-worker.md`が届き、プッシュやレビューをしないこと、試験の絞り方、コミットの作り方もそこにある。
 WIごとの扱いなど取り込みの指定はレーン担当が自分で決めるため、委譲元は取り込みの前に追送しない。
 
-`atk lane create`で用意した専用worktreeを`-C`に指定し、`--role exec`で起動する（対象リポジトリのプッシュは委譲元が担い、`atk lane submit`の一時ブランチのプッシュとprivate-notesのWI/計画更新はレーン担当が行う）。
-
 ## 起動
 
-`atk agents start --role exec`で起動する。
+`atk lane create`で用意した専用worktreeを`-C`に指定し、`atk agents start --role exec`で起動する。
+対象リポジトリのプッシュは委譲元が担い、`atk lane submit`の一時ブランチのプッシュとprivate-notesのWIの更新はレーン担当が行う。
 
 ## 読込表
 

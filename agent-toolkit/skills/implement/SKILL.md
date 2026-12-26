@@ -22,7 +22,7 @@ description: >
    - 関連する複数未処理AWIをまとめる場合は代表AWIへ要件と逐語引用を統合し、元AWIに代表への`depends_on`を付ける。
 2. **隔離worktreeでの実装・検証・コミット**:
    - 最新のクリーンな取り込み済みコミットから隔離worktreeと作業ブランチを作成し、実装・`変更範囲の検証`・コミットを行う。
-   - 誤ると作り直しが大きい判断がある時と、常駐・定期の仕組みを足すか、動く数・場所・主体を変える時と、並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える時は、先に`agent-toolkit:implement/references/pre-check.md`の`実装前確認`をする。
+   - 実装の前に、本書「実装前確認が要る時」に当たるかを見る。
    - AWI本文を基準にそのまま次工程へ進む（WIをまとめる別の文書は作らない）。
 3. **実行レビューの収束**:
    - `agent-toolkit:exec-review`に従い、実装担当と別コンテキストのレビュー担当で収束させる（画面・通知の変更がある場合は`ui-ux-review`合格も通す）。
@@ -45,6 +45,17 @@ description: >
      `agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」で自分が取り込み・公開してよい場合は、常駐へ渡さず主作業ツリーへの取り込みと`agent-toolkit:publish-changes`まで完遂する。
      取り込んだ直後に、プッシュを待たずに同スキルの「ローカルの開発環境への反映」を始める。
      レーンをまとめて渡す時は単発と違い、`agent-toolkit:process-wi/references/lane.md`「取り込み」に従って渡す。
+
+### 実装前確認が要る時
+
+<!-- references:pre-check-when:start -->
+<!-- 生成元: agent-toolkit/skills/implement/references/pre-check.md「実装前確認が要る時」。手動編集しない。 -->
+次のどれかに当たる時は、実装の前に`agent-toolkit:implement/references/pre-check.md`の`実装前確認`をする。
+
+- 誤ると作り直しが大きい判断がある。
+- 常駐・定期の仕組みを足すか、動く数・場所・主体を変える。
+- 並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える。
+<!-- references:pre-check-when:end -->
 
 ## 注意点
 

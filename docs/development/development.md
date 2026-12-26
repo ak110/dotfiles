@@ -187,8 +187,6 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 `master`のブランチルールセットは`master-release-pr`という固定名の1件だけを使い、bypass主体を空にし、PR経由の更新、会話スレッドの解決、最新の`master`を含む必須チェック、削除禁止および強制プッシュ禁止を設定する。
 必須チェックは`common-checks / required / result`、`plugin-version`、`Dependency Review`の3つとする。
 今の一覧は`gh api repos/ak110/dotfiles/rulesets/21524717`で読む。
-`common-checks.yaml`が`master`に入るまでは、前の名前が並んでいるのが正しい。
-切り替えは、`.claude/skills/release-dotfiles/SKILL.md`「`rust/`のバイナリの公開と必須チェックを切り替える最初の便」に当たる便だけで行い、ほかの時に合わせない（早く変えると、新しい名前のチェックを出さないPRがマージできなくなる）。
 
 1. ルールセット一覧には個別ref条件が含まれないため、同名候補の完全なIDを取得した後に個別GETで対象リポジトリ、ブランチルールセットおよび`refs/heads/master`を確認する。
    候補が0件なら作成し、1件なら完全IDへPUTし、複数件・取得失敗・対象不一致なら設定を変えない。

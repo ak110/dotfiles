@@ -19,7 +19,7 @@ description: >
 2. **本文への統合または取り下げ**: コメントもユーザーの発話なので、反映の前に`agent-toolkit:atk-mode/SKILL.md`「発話を受けた最初の応答」に従う（是正なら原因と再発防止を本文へ入れる）。
    コメントが中止・不要化を指示していれば`atk wi reject --target-repo <リポジトリ> <ファイル名> --note-file <理由絶対パス>`で終える。
    仕様変更や補足であれば本文と完成条件を更新し、`atk wi edit --target-repo <リポジトリ> <ファイル名> --body-file <原稿絶対パス> --move-user-comment <保存コメント絶対パス>`で本文保存とコメント節移動を同時に行う。
-3. **状態の復元**: 自分の担当にした項目は`atk wi return-to-inbox --target-repo <リポジトリ> <ファイル名>`で戻す。
+3. **状態の復元**: 本文を更新した後も`processing`の項目を、`agent-toolkit:manage-wi/SKILL.md`「主な手順」の「着手と解放」に従って戻す。
    `hold`の項目は、ユーザーが解除を指示した時だけ`atk wi unhold --user-instruction`で戻す。
 
 ## 注意点

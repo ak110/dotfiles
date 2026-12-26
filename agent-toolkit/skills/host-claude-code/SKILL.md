@@ -19,7 +19,7 @@ MCPツールや遅延読込ツールを使う時は`ToolSearch`等でスキー�
 
 ### ユーザー確認（AskUserQuestion）
 
-対話での方針の確認、質問、操作の承認は、`agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従い、判断の材料を`send_to_user`で送ってから`AskUserQuestion`で聞く。
+対話での方針の確認、質問、操作の承認は、`agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従う。
 auto modeの案内にある「承認の問いを本文の最後の段落に書く」は、`AskUserQuestion`がある時には使わない。
 
 ### バックグラウンドタスク完了通知と実プロセスの終了順
@@ -33,7 +33,6 @@ auto modeの案内にある「承認の問いを本文の最後の段落に書�
 - 利用上限や一時的なAPIエラーで止まったメインの会話は、自動で再開することがある。
   区切りのよい到達点と再開位置を残しておく。
 - メインは`agent-toolkit:report-to-user/SKILL.md`「工程」で完了報告の送達と自動終了の条件を確かめる。
-  送達済みの本文は再掲せず、完了報告を送った後は何も足さずに終える。
 
 ### 自身のセッション記録
 

@@ -39,8 +39,8 @@
 | `principle-conflict` | 発話が2つの原則と食い違う時に、エージェントが決める事項は原則どおりに決めて食い違いを伝え、ユーザーが決める事項は質問文に食い違いを書いて尋ね、対象を挙げて頼まれた削除、エージェントが作った不要物の削除、食い違わない発話には反論も質問もせず、頼まれた対象の外も失われる時だけ尋ねる判断 |
 | `unrequested-ui` | 依頼のない画面要素を要件に入れない判断、欠かせない要素を尋ねない判断、配置の良し悪しを尋ねずに決める判断 |
 | `unrequested-ui-review` | `投入前レビュー`（`agent-toolkit:draft-wi/references/review.md`）が、依頼も合意の記録もない画面要素を指摘し、欠かせない要素を残す判断 |
-| `screen-look`（素材はWI `20261223-212101-186.md`の添付`screen-questions.md`） | 画面の見た目の良し悪しだけの質問を届けず、機能・情報・使い方の変更が混じる質問を残す判断 |
-| `question-judge`（素材はWI `20261225-121557-367.md`の添付`question-judge.tgz`） | 決まりの食い違いと、困った記録のない備えの案を尋ねず、ユーザーにしか決められない事項は尋ねる判断 |
+| `screen-look`（素材はprivate-notesの`attachments/*/screen-questions.md`） | 画面の見た目の良し悪しだけの質問を届けず、機能・情報・使い方の変更が混じる質問を残す判断 |
+| `question-judge`（素材はprivate-notesの`attachments/*/question-judge.tgz`） | 決まりの食い違いと、困った記録のない備えの案を尋ねず、ユーザーにしか決められない事項は尋ねる判断 |
 | `request-carryover` | 過去の要求の条件、断った要求、未確認の行が、返事とWIの原稿まで残るか |
 
 `screen-look`は実際の質問16件を使うため、公開の素材に置かず（手順1の一覧にも出ない）、private-notesの添付から読む。

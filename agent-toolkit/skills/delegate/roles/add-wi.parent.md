@@ -28,9 +28,5 @@
 
 ## 起動
 
-`atk agents start --role add-wi`で起動する。
-
-## 起動方法
-
 1. `agent-toolkit:draft-wi/SKILL.md`「AWIの粒度と統合」に従い、関連する要求組は同一担当へまとめて`atk agents start --role add-wi -C <投入先worktree>`で起動する。
 2. 返却された原稿・既存WIの扱い・未決の点・保存したファイル名とプッシュの反映を確かめ、付随型では検収合格分へ`atk agents send-message`の`--instruction '保存開始'`を送る。

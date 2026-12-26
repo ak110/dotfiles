@@ -53,57 +53,6 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 | `master`を追跡するホストへの反映 | 公開担当（手順の工程7） | マージ後の`master`の公開OID | 配布物と稼働中のサービス | ホストごとに`atk serve versions --published <公開OID> --published-branch master` |
 
 接続元以外で`develop`を追跡するホストへの反映は、`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」の手順3に従う。
-前回の更新に成功して開始から3時間未満なら見送り、前回の失敗、ログで確認できない場合、ユーザーが即時反映を求めた場合は3時間を待たずに反映する。
-
-## `rust/`のバイナリの公開と必須チェックを切り替える最初の便
-
-工程1で候補を選んだ後、ツールのチェックアウトのルートで次の2つを実行し、出たファイルを比べる。
-
-```sh
-git ls-tree --name-only origin/master .github/workflows/release-rust-binaries.yaml .github/workflows/common-checks.yaml
-git ls-tree --name-only <候補> .github/workflows/release-rust-binaries.yaml .github/workflows/common-checks.yaml
-```
-
-候補にあって`origin/master`にないファイルが、この便で初めて入る。
-行うことは次の表の1行に決まる。
-
-| 初めて入るファイル | 手順1 | 手順2で変える後の必須チェック |
-| --- | --- | --- |
-| 両方 | 行う | `common-checks / required / result`、`plugin-version`、`Dependency Review`の3つだけ |
-| `release-rust-binaries.yaml`だけ | 行う | 今の一覧から`statusline-version`を外し、`plugin-version`を足したもの |
-| `common-checks.yaml`だけ | 行わない | 両方の行と同じ3つだけ |
-| なし | 行わない | 変えない（手順2も行わない） |
-
-`origin/master`に両方があれば切り替えは済んでいるので、この節の残りを飛ばす。
-この節は、便の途中では消さない（未コミットの変更が残ると、`develop`への取り込みが止まる）。
-節の削除は、`develop`への通常の変更として行う。
-
-GitHubは`workflow_run`のワークフローを`master`の内容で動かすため、`release-rust-binaries.yaml`が初めて入る便のリリースブランチでは、前の2つのワークフローが動く。
-
-- atk-launcherは、前のワークフロー「Release atk-launcher」が公開する。
-  工程4で`release-assets`がatk-launcherの未公開を示した時は、`release-rust-binaries.yaml`の代わりに、このワークフローのrunを確かめる（選び方と表題は同じ）。
-- statusLineは、公開するワークフローがないので、次の手順1で公開する。
-  前のワークフロー「Release statusLine」のrunは、消したスクリプトを呼んで失敗するが、処置は要らない。
-
-1. 工程4でリリースブランチのCIが成功したら、ツールのチェックアウトのルートで、statusLineのReleaseを公開し、`release-assets`へ進む。
-   コマンドは`python3 scripts/rust_releases.py publish --crate claude-statusline --branch release/<名前> --head <head> --run-id <CIのrun ID>`である。
-   失敗したら、またはその後も`release-assets`がstatusLineの未公開を示したら、工程8に従う。
-2. 工程5でPRを作った後、工程6の前に、必須チェックを表のとおりに変える。
-   変えないと、なくなったチェックを待ち続けて、PRがマージできない。
-   1. 変えた後の必須チェックの全部を、PRの今のheadで確かめる。
-
-      ```sh
-      gh pr checks <PR番号> --repo ak110/dotfiles --json name,event,state --jq '.[]|[.name,.event,.state]|@tsv'
-      ```
-
-      `plugin-version`は`push`と`pull_request`の両方の行を、ほかは名前の行を見る。
-      結果で次のとおり分ける。
-
-      - 全部の行があり、どれも`SUCCESS`: 次の2へ進む。
-      - 行がないか、実行中か待ち: PRで初めて動くチェックの登録か完了を待つ間の正常な状態である。
-        30秒おきに取り直し、20分たっても続くなら、必須チェックを変えずに工程8に従う。
-      - `SKIPPED`・失敗・取り消し: 必須チェックを変えずに工程8に従う。
-   2. `docs/development/development.md`「ルールセットの更新手順」で変える。
 
 ## 手順
 
