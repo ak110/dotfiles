@@ -510,6 +510,9 @@ def pytest_configure(config: pytest.Config) -> None:
     _check_lane_targets(config)
     pytest_timeout_floor.apply_lane_default(config)
     pytest_cpu_budget.configure(config)
+    # リポジトリの外の試験は、`-c`でこのプラグインを読み込んでも`conftest.py`を読まない。 pyfltr: allow-comment(外部制約)
+    if not config.pluginmanager.is_registered(isolation):
+        config.pluginmanager.register(isolation, "dotfiles-isolation")
     if not config.pluginmanager.is_registered(xdist_stop):
         config.pluginmanager.register(xdist_stop, "dotfiles-xdist-stop")
     if not config.pluginmanager.is_registered(pytest_timeout_floor):

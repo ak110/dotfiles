@@ -289,9 +289,14 @@ def test_browser_evidence_does_not_require_access_to_the_users_managed_temp(tmp_
     (tmp_path / "conftest.py").write_text(
         textwrap.dedent(f"""\
             import pathlib
+            import pytest
             from agent_toolkit._common import storage_locations
 
             storage_locations.account_home = lambda: pathlib.Path({str(home)!r})
+
+            @pytest.fixture
+            def _isolate_development_state():
+                pass
             """),
         encoding="utf-8",
     )
@@ -609,14 +614,13 @@ def test_collection_order_preserves_isolation_and_overrides(tmp_path: pathlib.Pa
 
             def unchanged_subdirectories():
                 assert registry._state_root_path is original_state
-                assert os.environ["AI_AGENT"] == "outside"
-                assert pathlib.Path(os.environ["XDG_STATE_HOME"]).name == "outside-state"
+                assert "AI_AGENT" not in os.environ
+                assert pathlib.Path(os.environ["XDG_STATE_HOME"]).name != "outside-state"
 
             def managed(tmp_path):
                 common()
                 assert registry._state_root_path() == tmp_path / "external-state"
                 assert registry._temp_root_path() == tmp_path / "managed-temp"
-                assert os.environ["AI_AGENT"] == "outside"
 
             def mutations(tmp_path):
                 common()

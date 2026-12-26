@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
@@ -230,6 +231,50 @@ def test_real_user_locations_follow_the_host_while_platform_is_simulated(monkeyp
         assert storage_locations.real_user_locations() == expected
     finally:
         storage_locations.real_user_locations.cache_clear()
+
+
+_RESOLVE_ALL = """
+from agent_toolkit._common import storage_locations as s
+for resolve in (s.state_dir, s.config_dir, s.data_dir, s.managed_temp_dir, s.private_notes_dir):
+    try:
+        print(resolve())
+    except s.UserStorageRefused:
+        print("拒否")
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="ユーザー名前空間はLinuxだけにある")
+@pytest.mark.parametrize("prefix", [["-Urm"], ["-rn"], ["-Ur", "unshare", "-Urm"]], ids=["mount", "network", "nested"])
+def test_user_namespaces_do_not_hide_the_real_account(prefix: list[str], tmp_path: pathlib.Path) -> None:
+    environment = {name: value for name, value in os.environ.items() if name not in _DIRECTORY_NAMES}
+    command = ["unshare", *prefix]
+    try:
+        available = subprocess.run([*command, "true"], capture_output=True, check=False, timeout=5).returncode == 0
+    except OSError:
+        available = False
+    if not available:
+        pytest.skip("この環境では非特権のユーザー名前空間を作れない")
+    home = storage_locations.account_home()
+    if home.stat().st_uid != os.getuid():
+        pytest.skip("アカウントのホームの持ち主が違う環境では、起動元を見分けられない")
+    probe = [*command, sys.executable, "-c", _RESOLVE_ALL]
+
+    def resolved(**changed: str) -> list[str]:
+        result = subprocess.run(
+            probe,
+            env={**environment, "HOME": str(home), "PYTHONPATH": str(pathlib.Path(atk.__file__).parents[1]), **changed},
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        return result.stdout.splitlines()
+
+    assert resolved() == ["拒否"] * 5
+    for name in storage_locations.TEST_ENVS:
+        environment.pop(name, None)
+    relocated = resolved(XDG_STATE_HOME=str(tmp_path))
+    assert relocated == [str(tmp_path / storage_locations.APP_NAME), *["拒否"] * 4]
 
 
 def test_storage_root_alone_isolates_from_real_home(
