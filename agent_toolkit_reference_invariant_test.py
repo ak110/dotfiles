@@ -213,7 +213,7 @@ def test_entry_work_names_resolve_only_outside_documents(tmp_path: pathlib.Path)
     ]
 
 
-@pytest.mark.parametrize("name", ["test_durations.json", "test_file_seconds.json"])
+@pytest.mark.parametrize("name", ["test_durations.json", "test_file_seconds.json", "test_long_seconds.json"])
 def test_duration_node_ids_are_not_current_skill_invocations(tmp_path: pathlib.Path, name: str) -> None:
     reference = f"{_PLUGIN_PREFIX}:fixture-only"
     record = pathlib.Path("agent-toolkit/agent_toolkit/_testing") / name
@@ -282,6 +282,7 @@ def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list
         if relative.parent == pathlib.Path("agent-toolkit/agent_toolkit/_testing") and relative.name in {
             "test_durations.json",
             "test_file_seconds.json",
+            "test_long_seconds.json",
         }:
             continue
         content = (root / relative).read_text(encoding="utf-8")
