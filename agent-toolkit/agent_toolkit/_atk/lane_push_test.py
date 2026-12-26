@@ -188,9 +188,29 @@ def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow
     args[args.index("--reviewed-head") + 1] = successor = git_repository.commit_all(tree, f"feat: 続き\n\nWI: {following}")
     code, _, err = flow.atk(*args)
     assert code == 2 and "まだ取り込まれていない" in err, err
+    checked = json.loads(flow.ok(*args, "--check-only"))
+    assert "まだ取り込まれていない" in checked["waiting"] and "report" not in checked
+    assert [row.partition(":")[0] for row in checked["treatments"]] == [following]
     git_repository.run_git(bare, "update-ref", "refs/heads/main", head)
     assert json.loads(flow.ok(*args))["branch"] == f"handoff/lane-01-{successor}"
     assert json.loads(path.read_text(encoding="utf-8"))["handoff"]["finished"] == [following]
+
+
+def test_check_shows_mistakes_while_the_previous_branch_waits(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    flow.ok(*_submit(flow, _implement(flow, record, first), "--continue", second))
+    tree = pathlib.Path(record["worktree"])
+    (tree / "clash").write_text("続き", encoding="utf-8")
+    head = git_repository.commit_all(tree, "feat: WIの行がない続き")
+    _advance_base(flow, bare, "clash")
+    saved = pathlib.Path(record["record_path"]).read_text(encoding="utf-8")
+    code, _, err = flow.atk(*_submit(flow, head), "--check-only")
+    assert code == 2 and all(text in err for text in ("`WI:`の行がない", "- clash", "まだ取り込まれていない")), err
+    assert second in err and first not in err
+    assert pathlib.Path(record["record_path"]).read_text(encoding="utf-8") == saved
 
 
 @pytest.mark.parametrize("label", ["続きのブランチ", "続きの\u679d"], ids=["今の行", "2026年12月25日までの行"])

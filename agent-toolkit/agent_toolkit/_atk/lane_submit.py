@@ -282,6 +282,8 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
         pushed = lane_push.push(handoff, callers, head)
         output = _output(record, "submitted", head, pushed.get("treatments", []), branch=pushed["merge_branch"])
         if args.check_only:
+            if "waiting" in pushed:
+                output["waiting"] = pushed["waiting"]
             return _checked(output, review)
         output["report"] = report = _save(path, output)
         continued = lane_treatments.of(pushed.get("chosen", []), {"continue"})
