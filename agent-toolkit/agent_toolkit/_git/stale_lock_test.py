@@ -9,6 +9,7 @@ import psutil
 import pytest
 
 from agent_toolkit._git import stale_lock
+from agent_toolkit._testing import git_repository
 
 _DEAD_OWNER_PID = 2**22 + 12345
 
@@ -160,6 +161,26 @@ def test_updater_scan_understands_windows_command_lines(
 
     assert bool(scan.processes) == detected
     assert not scan.indeterminate
+
+
+@pytest.mark.real_host
+@pytest.mark.parametrize("options", [[], ["--attr-source", "HEAD"], ["--attr-source=HEAD"]])
+def test_running_git_keeps_lock_with_any_global_option(tmp_path: pathlib.Path, options: list[str]) -> None:
+    repo = git_repository.init_repository(tmp_path, files={"a": "本文"}, commit_message="初版")
+    lock = repo / ".git/index.lock"
+    lock.touch()
+    context = stale_lock.command_context(lock, repo)
+    with subprocess.Popen(
+        ["git", *options, "cat-file", "--batch"], cwd=repo, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as running:
+        assert running.stdin is not None and running.stdout is not None
+        running.stdin.write(b"HEAD\n")
+        running.stdin.flush()
+        assert running.stdout.readline()
+        assert running.pid in {item.pid for item in context.scan_git().processes}
+        running.stdin.close()
+        running.stdout.read()
+    assert running.pid not in {item.pid for item in context.scan_git().processes}
 
 
 def test_git_scan_understands_windows_command_line(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

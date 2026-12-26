@@ -5,6 +5,7 @@ import re
 lazy import subprocess
 lazy from collections.abc import Iterable, Sequence
 
+from agent_toolkit._common.git_options import GLOBAL_OPTIONS_WITH_VALUE
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import git_invocation, shell_cwd
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_unknown_word
@@ -20,7 +21,6 @@ lazy from agent_toolkit._hooks.notice_render import (
 lazy from agent_toolkit._hooks.notice_text import GIT_STASH_SHARED
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 
-_GLOBAL_OPTIONS_WITH_VALUE = git_invocation.GLOBAL_OPTIONS_WITH_VALUE
 _GLOBAL_OPTIONS_LOCATING_REPOSITORY: frozenset[str] = frozenset({"-C", "--git-dir", "--work-tree"})
 
 
@@ -55,7 +55,7 @@ _STASH_LONG_OPTIONS_WITH_VALUE = frozenset({"--message", "--pathspec-from-file"}
 def _git_global_help(tokens: Sequence[str]) -> bool:
     options = iter(tokens)
     for token in options:
-        if token in _GLOBAL_OPTIONS_WITH_VALUE:
+        if token in GLOBAL_OPTIONS_WITH_VALUE:
             next(options, None)
         elif token in _GIT_HELP_OPTIONS or token == "--version":
             return True
