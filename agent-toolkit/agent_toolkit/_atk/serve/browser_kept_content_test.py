@@ -95,7 +95,11 @@ async def test_page_opens_while_the_kept_storage_does_not_answer(browser, tmp_pa
         await page.goto(f"http://127.0.0.1:{port}/")
         await _wait_async_condition(page, KEPT, ["/api/shell", "/api/entries"])
         (worker,) = context.service_workers
-        await worker.evaluate("() => { caches.match = () => new Promise(() => {}); }")
+        stop = """const wait = setTimeout;
+            globalThis.setTimeout = (run, ms, ...values) => wait(run, ms === 2000 ? 0 : ms, ...values);
+            CacheStorage.prototype.match = () => new Promise(() => {});"""
+        await worker.evaluate(f"() => {{ {stop} }}")
+        await page.add_init_script(stop)
         await _reload(page)
         await _expect(page.get_by_text("表示する項目")).to_be_visible()
 
@@ -177,6 +181,17 @@ async def test_content_kept_before_another_tabs_logout_notice_arrives_is_removed
         await _wait_async_condition(page, KEPT, ["/api/shell", "/api/entries"])
         await page.evaluate("new BroadcastChannel('atk-kept-forget').postMessage('atk-kept:/')")
         await _wait_async_condition(page, "async () => (await caches.keys()).length === 0", None)
+        await page.evaluate(
+            """async () => {
+                const {active} = await navigator.serviceWorker.ready;
+                const keep = (path, at) => active.postMessage(
+                    {type: "atk-keep", entries: [{key: new URL(path, location.href).href, body: "{}", at}]});
+                keep("/api/entries", Date.now() - 60_000);
+                keep("/api/usage", Date.now() + 60_000);
+            }"""
+        )
+        await _wait_async_condition(page, KEPT, ["/api/usage"])
+        assert not await page.evaluate(KEPT, ["/api/entries"])
 
 
 @pytest.mark.cpu_limit(2.0, reason="セッションとレビューの記録の詳細を、応答を止めて読み直す。")

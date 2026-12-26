@@ -6,6 +6,7 @@ const OPENING_READS = /^\/api\/(?:entries|repos|branches|plans\/(?:files|root-in
 const DETAIL_READS = /^\/api\/(?:sessions\/detail|plans\/file)$/;
 const KEEP_MS = 7 * 24 * 60 * 60_000;
 const WRITE_INTERVAL_MS = 5000;
+const STORAGE_WAIT_MS = 2000;
 const KEPT_AT = "X-Atk-Kept-At";
 
 const waiting = new Map();
@@ -34,20 +35,33 @@ function keyOf(url) {
 }
 
 export async function keptResponse(url) {
-  const response = await caches.match(keyOf(url), {cacheName: cacheName()});
+  // 保存領域が応答しない時も、サーバーの応答を出せるように、待つ時間を限る。 pyfltr: allow-comment(判断の理由)
+  const response = await Promise.race([
+    caches.match(keyOf(url), {cacheName: cacheName()}), new Promise(resolve => { setTimeout(resolve, STORAGE_WAIT_MS); }),
+  ]);
   if (!response || Date.now() - Number(response.headers.get(KEPT_AT)) >= KEEP_MS) throw new Error("前回の内容はありません。");
   return response;
+}
+
+// 同じサーバーの`/`で開いた別の`atk serve`のService Workerへ渡すと、控えが別の画面のものになる。
+// pyfltr: allow-comment(判断の理由)
+async function keeper() {
+  const scope = `${BASE_PATH}/`;
+  const registration = await navigator.serviceWorker?.getRegistration(scope);
+  return registration && new URL(registration.scope).pathname === scope ? registration.active : null;
 }
 
 // 画面が書いている最中にタブを閉じると、Chromiumの保存領域がブラウザー全体で応答しなくなり、次に開く画面が出ない。
 // タブより長く動くService Workerに書かせる。 pyfltr: allow-comment(外部制約)
 async function write() {
-  const {active} = await navigator.serviceWorker.ready;
+  await navigator.serviceWorker.ready;
+  const worker = await keeper();
+  if (!worker) return;
   const taken = [...waiting];
   waiting.clear();
   const entries = await Promise.all(taken.map(async ([url, {response, requestedAt}]) =>
     ({key: keyOf(url), body: await response.text(), at: requestedAt})));
-  if (!forgotten) active.postMessage({type: "atk-keep", entries: entries.filter(({body}) => !INCOMPLETE.test(body))});
+  if (!forgotten) worker.postMessage({type: "atk-keep", entries: entries.filter(({body}) => !INCOMPLETE.test(body))});
 }
 
 // 容量不足などで控えられなくても、画面はサーバーの応答で動くため、失敗は知らせない。 pyfltr: allow-comment(判断の理由)
@@ -82,7 +96,7 @@ forgetting?.addEventListener("message", ({data}) => { if (data === cacheName()) 
 
 async function drop() {
   stopKeeping();
-  navigator.serviceWorker?.controller?.postMessage({type: "atk-forget"});
+  (await keeper().catch(() => null))?.postMessage({type: "atk-forget"});
   await globalThis.caches?.delete(cacheName()).catch(() => {});
 }
 

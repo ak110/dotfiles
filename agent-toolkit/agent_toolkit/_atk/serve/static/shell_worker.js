@@ -22,21 +22,16 @@
   const passed = new WeakSet();
   let refreshing = null;
   let leavesNext = false;
-  let forgotten = 0;
+  let forgottenAt = 0;
+  let storing = Promise.resolve();
   let pruned = false;
 
-  // ログアウトの前に始めた取得は、画面が控えを消した後に終わることがある。 pyfltr: allow-comment(判断の理由)
-  new BroadcastChannel('atk-kept-forget').addEventListener('message', ({data}) => {
-    if (data === cacheName) void forget();
-  });
-
   function forget() {
-    forgotten += 1;
+    forgottenAt = Date.now();
     return caches.delete(cacheName);
   }
 
   async function keep(entries) {
-    const before = forgotten;
     const cache = await caches.open(cacheName);
     for (const {key, body, at} of entries) {
       // 別のタブが、後から始めた読み取りの新しい応答を先に控えていることがある。 pyfltr: allow-comment(判断の理由)
@@ -45,7 +40,8 @@
       if (isDetail(key)) pruned = false;
     }
     if (!pruned) await prune(cache);
-    if (forgotten !== before) await caches.delete(cacheName);
+    // ログアウトの前に読んだ内容は、ほかのタブから後で届くことがある。 pyfltr: allow-comment(判断の理由)
+    if (entries.some(({at}) => at <= forgottenAt)) await caches.delete(cacheName);
   }
 
   async function prune(cache) {
@@ -81,7 +77,7 @@
   }
 
   async function fetchShell() {
-    const before = forgotten;
+    const startedAt = Date.now();
     const kept = await readShell();
     const response = await send(kept ? `${shellUrl}?have=${kept.version}` : shellUrl);
     // 401・403・404は、ログインの期限切れ、暗号化の設定の変更、この応答のないバージョンへ戻したことを表し、控えのままでは動かない。
@@ -95,7 +91,8 @@
     if (shell.version === kept?.version) return kept.bootstrap;
     shell.policy = response.headers.get('content-security-policy');
     await (await caches.open(cacheName)).put(shellUrl, new Response(JSON.stringify(shell)));
-    if (forgotten !== before) {
+    // ログアウトの前に始めた取得は、画面が控えを消した後に終わることがある。 pyfltr: allow-comment(判断の理由)
+    if (startedAt <= forgottenAt) {
       await caches.delete(cacheName);
       return null;
     }
@@ -168,7 +165,10 @@
 
   self.addEventListener('message', event => {
     if (event.data?.type === 'atk-shell-refresh') event.waitUntil(refresh());
-    if (event.data?.type === 'atk-keep') event.waitUntil(keep(event.data.entries).catch(() => {}));
+    if (event.data?.type === 'atk-keep') {
+      storing = storing.then(() => keep(event.data.entries)).catch(() => {});
+      event.waitUntil(storing);
+    }
     if (event.data?.type === 'atk-forget') event.waitUntil(forget());
   });
 })();
