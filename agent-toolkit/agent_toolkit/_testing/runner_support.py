@@ -145,6 +145,7 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
     monkeypatch.setattr(runner_client, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(runner_client, "STEWARD_CHECK_SECONDS", 0.05)
     monkeypatch.setattr(usage_control, "review_due", lambda: False)
     monkeypatch.setattr(steward, "ensure", place.ensure)
     monkeypatch.setattr(steward, "ensure_for_open_agents", lambda _connection: place.ensure())

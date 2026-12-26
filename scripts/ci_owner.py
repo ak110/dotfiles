@@ -18,6 +18,12 @@ _COMPARE_BASE_STEP = re.compile(r"共通CI比較元: ([0-9a-f]{40}) \(attempt (\
 _COMPARE_BASE_STEP_PREFIX = "共通CI比較元: "
 
 
+_VERSION_FILE = re.compile(
+    r"\.claude-plugin/marketplace\.json|agent-(?:basics|toolkit)/(?:\.(?:claude|codex)-plugin/)?plugin\.json"
+)
+_VERSION_CHANGE = re.compile(r'diff --git .*|(?:---|\+\+\+) [ab]/.*|[-+]\s*"version": "\d+\.\d+\.\d+",?')
+
+
 def _paginated(path: str, key: str) -> typing.Iterator[dict[str, typing.Any]]:
     api = os.environ["GITHUB_API_URL"].rstrip("/")
     url = f"{api}/{path}"
@@ -44,18 +50,39 @@ def _paginated(path: str, key: str) -> typing.Iterator[dict[str, typing.Any]]:
         raise ValueError(f"{key}の一覧の一部を取得できない（{total}件のうち{count}件）")
 
 
-def _second_parent_for_reuse(sha: str) -> str | None:
-    def git(*arguments: str) -> str:
-        return subprocess.check_output(["git", *arguments], text=True, encoding="utf-8").strip()
+def _git(*arguments: str, env: dict[str, str] | None = None) -> str:
+    return subprocess.check_output(["git", *arguments], text=True, encoding="utf-8", env=env).strip()
 
-    parents = git("rev-list", "--parents", "-n", "1", sha).split()
-    if len(parents) != 3:
+
+def _merge_parents(sha: str) -> tuple[str, str] | None:
+    parents = _git("rev-list", "--parents", "-n", "1", sha).split()[1:]
+    return (parents[0], parents[1]) if len(parents) == 2 else None
+
+
+def _second_parent_for_reuse(sha: str) -> str | None:
+    if (parents := _merge_parents(sha)) is None:
         return None
-    _, first, second = parents
+    first, second = parents
     relation = subprocess.run(["git", "merge-base", "--is-ancestor", first, second], check=False)
     if relation.returncode != 0:
         return None
-    return second if git("rev-parse", f"{sha}^{{tree}}") == git("rev-parse", f"{second}^{{tree}}") else None
+    return second if _git("rev-parse", f"{sha}^{{tree}}") == _git("rev-parse", f"{second}^{{tree}}") else None
+
+
+def _version_changes(base: str, head: str) -> list[str] | None:
+    """差分が配布プラグインのバージョンの値だけなら、その行を返す。
+
+    CIのチェックアウトは過去のファイルの中身を持たないため、対象のファイルに限定してから、この比較の分だけ取り寄せる。
+    pyfltr: allow-comment(外部制約)
+    """
+    names = _git("diff", "--name-only", "--no-renames", base, head).splitlines()
+    if not names or not all(_VERSION_FILE.fullmatch(name) for name in names):
+        return None
+    fetching = {key: value for key, value in os.environ.items() if key != "GIT_NO_LAZY_FETCH"}
+    options = ("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--unified=0")
+    patch = _git("diff", *options, "--src-prefix=a/", "--dst-prefix=b/", base, head, env=fetching).splitlines()
+    changes = [line for line in patch if not line.startswith(("index ", "@@ "))]
+    return changes if all(_VERSION_CHANGE.fullmatch(line) for line in changes) else None
 
 
 def _candidate_compare_base(jobs: list[dict[str, typing.Any]], attempt: int) -> str | None:
@@ -134,6 +161,32 @@ def _reusable_candidate_run(repository: str, sha: str, base: str) -> tuple[dict[
     return other
 
 
+def _reusable_release_merge_runs(repository: str, sha: str) -> tuple[dict[str, typing.Any], dict[str, typing.Any]] | None:
+    """取り込みの結果そのものは検証していないため、検証済みの2つの内容の違いがバージョンの値だけの時に限定する。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if (parents := _merge_parents(sha)) is None:
+        return None
+    first, second = parents
+    merged = _version_changes(first, sha)
+    if merged is None or merged != _version_changes(_git("merge-base", first, second), second):
+        return None
+    develop = next(
+        ((run, jobs) for run, jobs in _successful_runs(repository, first, "develop") if run["head_branch"] == "develop"), None
+    )
+    if develop is None:
+        return None
+    run, jobs = develop
+    if not _ran_all_checks(jobs, release=False) and not any(
+        _ran_all_checks(candidate, release=False) for _, candidate in _successful_runs(repository, first, "ci-candidate/")
+    ):
+        return None
+    # `develop`へ取り込むのは`master`のマージコミットで、検証したリリースブランチの先端はその第二親である。
+    # pyfltr: allow-comment(判断の理由)
+    release = _reusable_release_run(repository, second)
+    return None if release is None else (run, release)
+
+
 def main() -> None:
     owns = True
     lint_base = ""
@@ -161,6 +214,12 @@ def main() -> None:
                     if not same_base:
                         lint_base = base
                         reason += f"候補の比較元が違うため、比較元に依存する検査だけを{base}と比べてやり直す。"
+                elif (merged := _reusable_release_merge_runs(repository, sha)) is not None:
+                    owns = False
+                    reason = (
+                        "全体検証済みの2つの内容の違いがバージョンの値だけ: "
+                        f"取り込む前のCI {merged[0]['html_url']} とリリースブランチのCI {merged[1]['html_url']} を再利用する。"
+                    )
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             print(f"他のCIの成功を確認できないため、このrunで共通検証を実行する: {type(error).__name__}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

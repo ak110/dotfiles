@@ -247,6 +247,8 @@ def _validate_add_args(args: argparse.Namespace) -> None:
                 ("--target-repo", args.target_repo),
                 ("--target-branch", args.target_branch),
                 ("--source", args.source),
+                ("--kind", args.kind),
+                ("--priority", args.priority),
                 ("--process-wi-timing", args.process_wi_timing),
                 ("REPO_PATH", args.repo_path_override),
             )
@@ -263,6 +265,8 @@ def _validate_add_args(args: argparse.Namespace) -> None:
             args.subparser.error("--confirm-planは--type=awiの通常の投入でのみ指定できます。--batch・UWIとは併用できません。")
         if getattr(args, "detailed", False):
             args.subparser.error("--confirm-planは--detailedと併用できません。")
+    if args.type != _wi_constants.WI_TYPE_AWI and (args.kind or args.priority):
+        args.subparser.error("--kindと--priorityは--type=awiでのみ指定できます。UWIでは外して投入してください。")
     if args.hold and args.type != _wi_constants.WI_TYPE_AWI:
         args.subparser.error("--holdは--type=awiでのみ指定できます。UWIは--holdを外して投入してください。")
     if args.hold and args.process_wi_timing is not None:

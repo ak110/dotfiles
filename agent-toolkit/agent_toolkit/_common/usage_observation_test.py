@@ -299,7 +299,8 @@ def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_p
     conn.execute("DROP TABLE latest")
     conn.commit()
     conn.close()
-    started = time.monotonic()
+    pauses: list[float] = []
+    monkeypatch.setattr(subject.time, "sleep", pauses.append)
     with pytest.raises(ValueError, match="no such table: latest"):
         subject.snapshot()
-    assert time.monotonic() - started < 2.0
+    assert not pauses

@@ -40,9 +40,8 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 pytestmark = [pytest.mark.browser]
 
 _WIDTHS = (1280, 390)
-
-
-_SETTLE_MS = 800
+_AWI_ENTRIES = 10
+_ALL_ENTRIES = 12
 
 
 # 測定は検索からやり直すため、作り直しを続けると、検索と測定の間に毎回重なって終わらない。
@@ -107,14 +106,21 @@ async def test_measured_box_of_a_hidden_element_is_none(screen_harness: _ScreenH
 
 
 async def _assert_typing_keeps_in_place(
-    search: playwright.async_api.Locator, fixed: playwright.async_api.Locator, text: str, context: str
+    search: playwright.async_api.Locator,
+    fixed: playwright.async_api.Locator,
+    items: playwright.async_api.Locator,
+    text: str,
+    context: str,
+    *,
+    found: int,
+    cleared: int,
 ) -> None:
     before = await element_boxes(fixed)
     await search.press_sequentially(text, delay=30)
-    await search.page.wait_for_timeout(_SETTLE_MS)
+    await playwright.async_api.expect(items).to_have_count(found)
     assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力の直後")
     await search.fill("")
-    await search.page.wait_for_timeout(_SETTLE_MS)
+    await playwright.async_api.expect(items).to_have_count(cleared)
     assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力を消した後")
 
 
@@ -146,7 +152,7 @@ async def _assert_wi_search_loading_keeps_in_place(
     await playwright.async_api.expect(indicator).to_be_hidden()
     assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力の読み込みの完了後")
     await search.fill("")
-    await page.wait_for_timeout(_SETTLE_MS)
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(_ALL_ENTRIES)
     await playwright.async_api.expect(indicator).to_be_hidden()
 
 
@@ -171,7 +177,13 @@ async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: 
                     page.locator("#search-input"), controls, "awi", f"WIの{mode}での検索（幅{width}）"
                 )
                 await _assert_typing_keeps_in_place(
-                    page.locator("#search-input"), controls, "awi", f"WIの{mode}での検索（幅{width}）"
+                    page.locator("#search-input"),
+                    controls,
+                    page.locator("#entry-list .entry-select"),
+                    "awi",
+                    f"WIの{mode}での検索（幅{width}）",
+                    found=_AWI_ENTRIES,
+                    cleared=_ALL_ENTRIES,
                 )
             before = await element_boxes(controls)
             refresh = page.locator("#refresh-button")
@@ -190,14 +202,22 @@ async def test_list_search_typing_keeps_panes_in_place(screen_harness: _ScreenHa
     page = screen_harness.page
     for width in _WIDTHS:
         async with _at_viewport(page, width, 900):
-            for path, search, item in (
-                ("/wi-processing-lists", "#plans-filter", "#screen-plans .file"),
-                ("/sessions", "#sessions-filter", "#screen-sessions .session-item"),
+            for path, search, item, text, cleared in (
+                ("/wi-processing-lists", "#plans-filter", "#screen-plans .file", "本文", 1),
+                ("/sessions", "#sessions-filter", "#screen-sessions .session-item", "needle", 2),
             ):
                 await page.goto(screen_harness.base_url + path)
                 await page.locator(item).first.wait_for(state="visible")
                 fixed = page.locator(f"{search}, .app-header, main h2:not(.visually-hidden)")
-                await _assert_typing_keeps_in_place(page.locator(search), fixed, "a", f"{path}の検索（幅{width}）")
+                await _assert_typing_keeps_in_place(
+                    page.locator(search),
+                    fixed,
+                    page.locator(item),
+                    text,
+                    f"{path}の検索（幅{width}）",
+                    found=1,
+                    cleared=cleared,
+                )
 
 
 @pytest.mark.asyncio(loop_scope="session")

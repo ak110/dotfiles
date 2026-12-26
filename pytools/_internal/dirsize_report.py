@@ -16,6 +16,7 @@ from agent_toolkit._common.process_tree import process_scope
 from pytools._internal.common import format_cli_error
 
 _FIELDS = ["time", "target", "conditions", "run_status", "path", "kind", "size", "status"]
+_VIEW_FIELDS = ("path", "kind", "size", "status", "detail", "delta")
 _DEFAULT_NAMES = ("Pictures", "Photos", "OneDrive", "Dropbox", "iCloudDrive")
 _CLOUD_VARIABLES = ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")
 
@@ -72,7 +73,7 @@ def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[path
         "conditions": conditions,
         "excluded": [str(p) for p in excluded],
         "status": "partial" if failed else "success",
-        "nodes": [dataclasses.asdict(node) for node in nodes],
+        "nodes": [{name: getattr(node, name) for name in _VIEW_FIELDS} for node in nodes],
         "previous": bool(previous),
         "candidate": candidate,
         "candidate_reason": candidate_reason,

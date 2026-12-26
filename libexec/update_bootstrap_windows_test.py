@@ -727,10 +727,7 @@ function Start-OwnedUpdateStageProcess {
         "#!/bin/sh\n"
         "for last; do :; done\n"
         "stub='function Invoke-RestMethod { $env:INSTALLER }'\n"
-        'case " $* " in\n'
-        f'*" -File "*) exec "{_PS}" -NoProfile -Command "$stub; & \'$UPDATE_UV\' \'$last\'";;\n'
-        f'*) exec "{_PS}" -NoProfile -Command "$stub; $last";;\n'
-        "esac\n",
+        f"exec \"{_PS}\" -NoProfile -Command \"$stub; & '$UPDATE_UV' '$last'\"\n",
         encoding="utf-8",
     )
     program.chmod(0o755)

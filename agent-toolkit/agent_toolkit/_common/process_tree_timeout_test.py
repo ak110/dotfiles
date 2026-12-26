@@ -274,27 +274,36 @@ def test_run_with_timeout_reclaims_output_holder_left_by_exited_root(tmp_path, m
     3.0, reason="起点・中間・保持者の実プロセス3つで、観測できない出力保持者が残っても時間上限内に戻ることを確かめる。"
 )
 @pytest.mark.timeout(25)
-def test_run_with_timeout_returns_while_unobserved_holder_keeps_output(tmp_path):
+def test_run_with_timeout_returns_while_unobserved_holder_keeps_output(tmp_path, monkeypatch):
     holder_pid = tmp_path / "holder.pid"
-    holder = f"import os, pathlib, time; pathlib.Path({str(holder_pid)!r}).write_text(str(os.getpid())); time.sleep(60)"
-    intermediate = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {holder!r}])"
-    root = (
-        "import pathlib, subprocess, sys, time; "
-        f"subprocess.run([sys.executable, '-c', {intermediate!r}], check=True); "
-        f"path = pathlib.Path({str(holder_pid)!r}); deadline = time.monotonic() + 30\n"
-        "while not path.exists() and time.monotonic() < deadline: time.sleep(0.05)\n"
-        "time.sleep(60)"
+    holder = (
+        "import os, pathlib, sys, time\n"
+        "while os.getppid() == int(sys.argv[1]): time.sleep(0.01)\n"
+        f"pathlib.Path({str(holder_pid)!r} + '.tmp').write_text(str(os.getpid())); "
+        f"os.replace({str(holder_pid)!r} + '.tmp', {str(holder_pid)!r}); time.sleep(60)"
     )
-    started = time.monotonic()
+    intermediate = f"import os, subprocess, sys; subprocess.Popen([sys.executable, '-c', {holder!r}, str(os.getpid())])"
+    root = f"import subprocess, sys, time; subprocess.run([sys.executable, '-c', {intermediate!r}], check=True); time.sleep(60)"
+    holders: list[psutil.Process] = []
+
+    class ReadyPopen(subprocess.Popen):
+        def communicate(self, input=None, timeout=None):
+            while not holders:
+                if (published := helpers.read_published(holder_pid)) is None:
+                    time.sleep(0.01)
+                else:
+                    holders.append(psutil.Process(int(published)))
+            return super().communicate(input, timeout=timeout)
+
+    monkeypatch.setattr(subprocess, "Popen", ReadyPopen)
     try:
         with pytest.raises(subprocess.TimeoutExpired):
-            process_tree.run_with_timeout([_python_without_launcher(), "-c", root], capture_output=True, timeout=3)
-        elapsed = time.monotonic() - started
+            process_tree.run_with_timeout([_python_without_launcher(), "-c", root], capture_output=True, timeout=1)
+        assert holders[0].is_running(), "出力を保持する子孫の終了まで待った"
     finally:
-        if holder_pid.exists():
+        for process in holders:
             with contextlib.suppress(psutil.Error):
-                psutil.Process(int(holder_pid.read_text())).kill()
-    assert elapsed < 3 + process_tree.RECLAIM_TIMEOUT_SECONDS + 10, f"出力を保持する子孫の終了まで待った: {elapsed:.1f}秒"
+                process.kill()
 
 
 @pytest.mark.cpu_limit(1.0, reason="出力を閉じて正常終了する実プロセス1つで、終了後の全OS走査を省くことを確かめる。")
