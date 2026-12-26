@@ -322,9 +322,9 @@ def validate_update(payload: dict[str, Any]) -> None:
             raise _malformed("保存値だけを確認できる設定は従量課金の週予算です")
         _config_settings.validate_mutable_setting(key, value or "")
     elif action == "temporary-value":
-        config_usage.validate_temporary(key, value, None)
+        config_usage.validate_temporary(key, value, None, settings_form=True)
     elif action == "temporary":
-        config_usage.validate_temporary(key, value, operation_text(payload, "until", optional=True))
+        config_usage.validate_temporary(key, value, operation_text(payload, "until", optional=True), settings_form=True)
     elif key not in _config_settings.ARRAY_KEYS:
         raise _malformed("設定の操作が不正です")
 
@@ -388,9 +388,9 @@ def update_settings(payload: dict[str, Any]) -> None:
         else:
             config_verify.verify_saved_setting(key, normalized)
     elif action == "temporary-value":
-        config_usage.update_temporary(key, value, None, keep_until=True)
+        config_usage.update_temporary(key, value, None, keep_until=True, settings_form=True)
     elif action == "temporary":
-        config_usage.update_temporary(key, value, operation_text(payload, "until", optional=True))
+        config_usage.update_temporary(key, value, operation_text(payload, "until", optional=True), settings_form=True)
     else:
         updated = array_setting_update(key, value, remove=action == "array-remove")
         if updated is not None:

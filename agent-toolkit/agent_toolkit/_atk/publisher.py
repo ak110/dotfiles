@@ -49,7 +49,9 @@ def _destination(value: str) -> Publisher:
         else:
             if len(matches) == 1:
                 return matches.pop()
-    raise ValueError(Check.MISTAKE.explain(f"公開担当を特定できない: {value}。担当の場所で--publisher hereを指定する"))
+    raise ValueError(
+        Check.MISTAKE.explain(f"公開担当を特定できない: {value}。担当の場所で公開担当をhereにする（CLIでは--publisher here）")
+    )
 
 
 def _path(settings: Path, repo: str) -> Path:

@@ -48,6 +48,32 @@ def test_repository_cli_round_trip(tmp_path: pathlib.Path, capsys: pytest.Captur
     assert _main(tmp_path, "config", "repos", "remove", repo_id) == 2
 
 
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"platforms": "mac"}, "platformsに使える値はlinux、windows"),
+        ({"branches": "main"}, "default_branchが必要"),
+        ({"repo": "github.com/example/registered"}, "一覧にあるこのリポジトリの登録で属性を変更する"),
+        ({"action": "temporary-value", "key": "claude_payg_weekly_budget_usd", "value": "zz"}, "0以上の数値（USD）"),
+        (
+            {"action": "temporary", "key": "claude_code_mode", "value": "true", "until": "2020-01-01T00:00:00Z"},
+            "今より後の日時を指定する",
+        ),
+        ({"action": "temporary", "key": "claude_code_mode", "value": "true", "until": "x"}, "時差付きの日時で指定する"),
+    ],
+    ids=["choice", "missing_branch", "registered", "temporary_value", "past", "deadline_format"],
+)
+def test_a_refusal_on_the_settings_screen_points_to_its_fields_and_not_to_the_cli(
+    payload: dict[str, str], expected: str, tmp_path: pathlib.Path
+) -> None:
+    assert _main(tmp_path, "config", "repos", "add", "github.com/example/registered", "--edit", "awi") == 0
+    form = {"action": "repo", "operation": "add", "repo": "github.com/example/new", "edit": "awi"}
+    with pytest.raises(ValueError, match=expected) as caught:
+        config_screen.update_settings(form | payload)
+    assert type(caught.value) is ValueError
+    assert not any(word in str(caught.value) for word in ("--", "atk config", "pydantic"))
+
+
 def test_repository_short_name_cli_and_settings_share_the_same_value(tmp_path: pathlib.Path) -> None:
     repo = "github.com/example/long-repo"
     assert _main(tmp_path, "config", "repos", "add", repo, "--edit", "awi", "--short-name", "  作業  ") == 0

@@ -85,7 +85,7 @@ def _validate_branches(key: str, attributes: RepositoryAttributes) -> _Branches:
     if not attributes.default_branch:
         raise ValueError(
             Check.MISTAKE.explain(
-                f"{key}はbranchesを登録する場合にdefault_branchが必要。--default-branchでブランチを省略したWIの宛先にするブランチを指定する"
+                f"{key}はbranchesを登録する場合にdefault_branchが必要。ブランチを省略したWIの宛先にするブランチを指定する"
             )
         )
     unknown = sorted({attributes.default_branch, *attributes.merge_from, *attributes.merge_from.values()} - set(names))
@@ -399,6 +399,24 @@ def parse(value: str, *, check_paths: bool = True) -> Repositories:
     return repositories
 
 
+def _attribute_errors(error: pydantic.ValidationError) -> str:
+    found: dict[str, str] = {}
+    for item in error.errors():
+        name = str(item["loc"][0]) if item["loc"] else "登録"
+        match item["type"]:
+            case "literal_error":
+                expected = "、".join(re.findall(r"'([^']*)'", item["ctx"]["expected"]))
+                reason = f"{name}に使える値は{expected}（渡した値: {item['input']}）"
+            case "missing" | "too_short":
+                reason = f"{name}の値が必要"
+            case "extra_forbidden":
+                reason = f"{name}は使えない属性"
+            case _:
+                reason = f"{name}: {item['msg']}"
+        found.setdefault(name, reason)
+    return "。".join(found.values())
+
+
 def _parse_item(
     key: str,
     raw: Any,
@@ -412,7 +430,7 @@ def _parse_item(
     try:
         attributes = RepositoryAttributes.model_validate(raw)
     except pydantic.ValidationError as error:
-        raise ValueError(Check.MISTAKE.explain(f"{key}のリポジトリ属性が不正: {error}")) from error
+        raise ValueError(Check.MISTAKE.explain(f"{key}のリポジトリ属性が不正: {_attribute_errors(error)}")) from error
     enabled = attributes.process_loop
     platforms = attributes.platforms
     if len(set(platforms)) != len(platforms):
