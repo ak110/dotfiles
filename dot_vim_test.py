@@ -1,3 +1,4 @@
+import gzip
 import os
 import pathlib
 import shutil
@@ -178,6 +179,36 @@ def test_missing_file_can_be_created_with_sudo(tmp_path: pathlib.Path) -> None:
     assert target.read_bytes() == b""
     _edit_with_sudo(tmp_path, target, "call setline(1, 'created')", "write")
     assert target.read_bytes() == b"created\n"
+
+
+def test_sudo_reload_keeps_folded_lines(tmp_path: pathlib.Path) -> None:
+    target = tmp_path / "target.conf"
+    content = b"first\n# {{{\ninside\nlast\n"
+    target.write_bytes(content)
+    _edit_with_sudo(tmp_path, target, "setlocal foldmethod=marker foldlevel=0", "edit", "write", screen=True)
+    assert target.read_bytes() == content
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [("broken.conf", b"\xff\xfe\x81\nvalue\n"), ("archive.gz", gzip.compress(b"value\n", mtime=0))],
+    ids=["undecodable", "gzip"],
+)
+def test_sudo_does_not_change_content_it_cannot_restore(tmp_path: pathlib.Path, name: str, content: bytes) -> None:
+    target = tmp_path / name
+    target.write_bytes(content)
+    _edit_with_sudo(tmp_path, target, "write")
+    assert target.read_bytes() == content
+
+
+@pytest.mark.parametrize("failing", [False, True])
+def test_inserting_with_sudo_keeps_the_opened_content(tmp_path: pathlib.Path, failing: bool) -> None:
+    target, other = tmp_path / "target.conf", tmp_path / "other.conf"
+    target.write_bytes(b"first\nsecond\n")
+    other.write_bytes(b"inserted\n")
+    script = f'case "$*" in *{other.name}*) exit 1;; esac' if failing else ""
+    _edit_with_sudo(tmp_path, target, f"1read sudo:{other}", "write", script=script)
+    assert target.read_bytes() == b"first\n" + (b"" if failing else b"inserted\n") + b"second\n"
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "cp932", "euc-jp", "iso-2022-jp"])

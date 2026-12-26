@@ -45,35 +45,76 @@ endfunction
 function! s:Reason(errors) abort
 	return filereadable(a:errors) ? ' '.join(readfile(a:errors), ' ') : ''
 endfunction
+function! s:Fetch(file, content, missing) abort
+	let errors = tempname()
+	let script = 'if [ -e "$1" ]; then exec cat -- "$1"; else exit '.a:missing.'; fi'
+	try
+		let status = s:Run('sh -c '.shellescape(script, 1).' sh '.shellescape(a:file, 1).' >'.shellescape(a:content, 1), errors)
+		if status && status != a:missing
+			throw 'sudo.vim: 読み込みに失敗しました: '.a:file.s:Reason(errors)
+		endif
+	finally
+		call delete(errors)
+	endtry
+	return status
+endfunction
+function! s:Save(content) abort
+	let v:errmsg = ''
+	execute 'silent noautocmd keepalt write! '.fnameescape(a:content)
+	return v:errmsg ==# '' && filereadable(a:content)
+endfunction
+function! s:Restorable(content) abort
+	let saved = tempname()
+	try
+		let before = readfile(a:content, 'b')
+		if !empty(before) && before[-1] !=# ''
+			call add(before, '')
+		endif
+		return s:Save(saved) && readfile(saved, 'b') ==# before
+	finally
+		call delete(saved)
+	endtry
+endfunction
 function! SudoRead(url) abort
 	let file = s:File(a:url)
 	let content = tempname()
-	let errors = tempname()
-	let missing = 66
 	silent %delete _
 	let b:sudo_unread = file
 	try
-		let script = 'if [ -e "$1" ]; then exec cat -- "$1"; else exit '.missing.'; fi'
-		let status = s:Run('sh -c '.shellescape(script, 1).' sh '.shellescape(file, 1).' >'.shellescape(content, 1), errors)
-		if status && status != missing
-			throw 'sudo.vim: 読み込みに失敗しました。:eで読み直すまで保存できません: '.file.s:Reason(errors)
-		endif
-		if !status && getfsize(content) > 0
+		let missing = s:Fetch(file, content, 66)
+		if getfsize(content) > 0
 			" Exモードの:readは空のバッファーの空行を消すため、目印の行を置いて、どのモードでも同じ1行を消す。
 			call setline(1, 'sudo')
 			execute 'silent keepalt 0read ++edit '.fnameescape(content)
-			silent $delete _
+			call deletebufline('%', line('$'))
 			call cursor(1, 1)
 		endif
 		unlet b:sudo_unread
+		" 元の名前で呼ぶと、gzipなどのプラグインが中身を展開し、保存の時に圧縮し直さない。
+		execute 'doautocmd <nomodeline>' (missing ? 'BufNewFile' : 'BufReadPost') fnameescape(content)
+		if !missing && !s:Restorable(content)
+			setlocal readonly
+			echomsg 'sudo.vim: 元の内容に戻せない文字があるため、読み取り専用で開きました: '.file
+		endif
 	finally
 		call delete(content)
-		call delete(errors)
 		set nomodified
 	endtry
-	execute 'doautocmd <nomodeline>' status ? 'BufNewFile' : 'BufReadPost'
 	filetype detect
 	set nomodified
+endfunction
+function! s:Insert(url) abort
+	let line = line("'[")
+	let file = s:File(a:url)
+	let content = tempname()
+	try
+		if s:Fetch(file, content, 66)
+			throw 'sudo.vim: ファイルがありません: '.file
+		endif
+		execute 'silent keepalt '.line.'read '.fnameescape(content)
+	finally
+		call delete(content)
+	endtry
 endfunction
 function! SudoWrite(url) abort
 	let file = s:File(a:url)
@@ -83,9 +124,7 @@ function! SudoWrite(url) abort
 	let content = tempname()
 	let errors = tempname()
 	try
-		let v:errmsg = ''
-		execute 'silent noautocmd keepalt write! '.fnameescape(content)
-		if v:errmsg !=# '' || !filereadable(content)
+		if !s:Save(content)
 			throw 'sudo.vim: 書き込む内容を用意できません。変更はバッファーに残しています: '.file.' '.v:errmsg
 		endif
 		if s:Run('tee -- '.shellescape(file, 1).' <'.shellescape(content, 1).' >/dev/null', errors)
@@ -102,7 +141,7 @@ command! -nargs=1 SudoWrite call SudoWrite(<f-args>)
 augroup Sudo
 	autocmd!
 	au BufReadCmd	sudo:*,sudo:*/* SudoRead <afile>
-	au FileReadCmd	sudo:*,sudo:*/* SudoRead <afile>
+	au FileReadCmd	sudo:*,sudo:*/* call s:Insert('<afile>')
 	au BufWriteCmd	sudo:*,sudo:*/* SudoWrite <afile>
 	au FileWriteCmd	sudo:*,sudo:*/* SudoWrite <afile>
 augroup END
