@@ -93,14 +93,18 @@ def test_junit_failures_and_errors() -> None:
 <testcase classname="pkg.mod_test" name="test_ng" file="pkg/mod_test.py" line="9" time="0.1">
 <failure message="assert 1 == 2">traceback</failure></testcase>
 <testcase classname="pkg.other_test" name="test_setup" time="0.1"><error message="fixture">tb</error></testcase>
+<testcase classname="" name="pkg.broken_test" time="0.0"><error message="collection failure">pkg/broken_test.py:3: in load
+    load(None)
+E   TypeError: argument 1 must be str, not None</error></testcase>
 </testsuite></testsuites>
 """
     lines = ci_annotations.from_junit(text)
 
     assert lines == [
-        "::error title=pytest::pytestで2件の試験が失敗した。各試験の注釈とジョブのログを確認する。",
+        "::error title=pytest::pytestで3件の試験が失敗した。各試験の注釈とジョブのログを確認する。",
         "::error file=pkg/mod_test.py,line=10,title=pytest failure%3A pkg.mod_test%3A%3Atest_ng::assert 1 == 2",
         "::error title=pytest error%3A pkg.other_test%3A%3Atest_setup::fixture",
+        "::error title=pytest error%3A pkg.broken_test::収集のエラー%0ATypeError: argument 1 must be str, not None",
     ]
 
 
