@@ -49,12 +49,34 @@ def test_serve_settings_round_trip_through_public_cli_and_serve_resolution(tmp_p
 
 @pytest.mark.usefixtures("_isolate_serve_environment")
 @pytest.mark.parametrize(
-    ("key", "value"), [("serve_port", "0"), ("serve_port", "x"), ("serve_host", " "), ("remote_hosts", '["a", ""]')]
+    ("key", "value"),
+    [
+        ("serve_port", "0"),
+        ("serve_port", "x"),
+        *(
+            ("serve_host", value)
+            for value in (" ", "bad value(", " localhost", "[::1]", "300.0.0.1", "http://localhost", "a..b")
+        ),
+        ("remote_hosts", '["a", ""]'),
+    ],
 )
 def test_serve_settings_reject_invalid_values_without_saving(tmp_path, capsys, key, value):
     assert _main(tmp_path, "config", "set", key, value) == 2
     assert "設定値の書式が不正" in capsys.readouterr().err
     assert not _config_file(tmp_path).exists()
+
+
+@pytest.mark.usefixtures("_isolate_serve_environment")
+@pytest.mark.parametrize("value", ["127.0.0.1", "0.0.0.0", "::1", "localhost", "host_1.example-lan."])
+def test_serve_host_replaces_an_unusable_saved_value(tmp_path, capsys, value):
+    _write_config(tmp_path, {"serve_host": "bad value("})
+    assert _main(tmp_path, "config", "show") == 0
+    assert "serve_host bad value(\n" in capsys.readouterr().out
+    assert config_screen.settings_snapshot(tmp_path)["settings"]["serve_host"]["saved"] == "bad value("
+    config_screen.update_settings({"action": "set", "key": "serve_port", "value": "3000"})
+    assert _main(tmp_path, "config", "set", "serve_host", value) == 0
+    assert _main(tmp_path, "config", "get", "serve_host") == 0
+    assert capsys.readouterr().out.splitlines()[-1] == value
 
 
 @pytest.mark.usefixtures("_isolate_serve_environment")
