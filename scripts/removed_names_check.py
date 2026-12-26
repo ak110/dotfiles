@@ -539,7 +539,7 @@ def check(root: pathlib.Path, base: str) -> Report:
     targets = removed_names(root, base, report)
     found = _occurrences(root, {target.name for target in targets})
     for target in targets:
-        dotted = re.compile(rf"(?<![\w./]){re.escape(target.label)}(?!\w)")
+        dotted = re.compile(rf"(?<![\w./]){re.escape(target.label)}(?!\w)", re.ASCII)
         blocking: list[str] = []
         candidates: list[str] = []
         for relative, hits in sorted(found[target.name].items()):

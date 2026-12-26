@@ -88,9 +88,9 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         target_branch=target_branch,
         branch_settings=branch_settings,
         indexed=True,
-        submitted_since=getattr(args, "since", None),
+        submitted_since=getattr(args, "created_since", None),
     ):
-        if not _wi_filters.submitted_matches(path.name, getattr(args, "since", None)):
+        if not _wi_filters.submitted_matches(path.name, getattr(args, "created_since", None)):
             continue
         if ranged and not _wi_filters.closed_matches(text, state, entry_type, closed_since, closed_until):
             continue

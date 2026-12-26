@@ -180,7 +180,7 @@ def test_list_candidates_distinguishes_unregistered_resources(
     by_path = {item["worktree"]: item for item in candidates}
     assert by_path[str(detached.resolve())]["origin"] == "agent"
     assert by_path[str(unrelated.resolve())]["origin"] == "unknown"
-    assert "ユーザー確認" in by_path[str(unrelated.resolve())]["reason"]
+    assert "作成者を確認できないため残す" in by_path[str(unrelated.resolve())]["reason"]
     assert pathlib.Path(record["worktree"]).is_dir() and detached.is_dir()
 
 

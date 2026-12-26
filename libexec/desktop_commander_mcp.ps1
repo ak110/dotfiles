@@ -78,7 +78,9 @@ function Assert-DesktopCommanderMcpMigration {
         # pyfltr: allow-comment(外部制約)
         $python = Get-DesktopCommanderMcpPython $Task
         $check = "import json, pathlib, sys; data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')); sys.exit(not isinstance(data, dict))"
-        & $python -I -S -c $check $path 2>$null
+        # Windows PowerShell 5.1ではStopのまま標準エラーをリダイレクトすると最初の1行で止まるため、呼び出しの範囲だけContinueにする。
+        # pyfltr: allow-comment(外部制約)
+        & { $ErrorActionPreference = 'Continue'; & $python -I -S -c $check $path 2>$null }
         if ($LASTEXITCODE -ne 0) { throw 'store.json' }
     } catch {
         throw '移行に必要な store.json を読み取れません。移行元かバックアップから復元し、update-dotfilesを再実行してください。'

@@ -312,5 +312,5 @@ def test_block_formatter_distinguishes_mistakes_from_other_owners() -> None:
     mistake = block("指定に誤り", fix="指定を直す", check=Check.MISTAKE)
     protected = block("所有者が異なる", fix="作業を止める", check=Check.OWNER)
     assert "うっかり防止" in mistake and "自分で進めて" in mistake
-    assert "動かせない制約" in protected and "他の担当" in protected
-    assert "自分で進めて" not in protected
+    assert "他の担当" in protected and "迂回せず" in protected
+    assert "うっかり防止" not in protected

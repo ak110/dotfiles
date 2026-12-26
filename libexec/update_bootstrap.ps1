@@ -38,7 +38,7 @@ if ($ReportOnly) {
     exit 0
 }
 function Get-ManagedPythonEntry([string] $Source) {
-    $code = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('python', 'list', 'cpython-3.15', $Source, '--managed-python', '--output-format', 'json') -Probe
+    $code = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('python', 'list', 'cpython-3.15', $Source, '--managed-python', '--no-cache', '--output-format', 'json') -Probe
     if ($code -ne 0) { throw '管理Pythonのバージョンを取得できないため更新を見送ります。' }
     $script:lastStageOutput | ConvertFrom-Json | ForEach-Object { $_ }
 }

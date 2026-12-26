@@ -15,7 +15,7 @@ from agent_toolkit._common.git_invocation import git_subcommand_tokens
 
 __all__ = ["command_inputs"]
 
-_SAVED = re.compile(r"atk-output-|agents-wait-|/tool-results/|/tasks/[^\s'\"]*\.output(?!\w)")
+_SAVED = re.compile(r"atk-output-|agents-wait-|/tool-results/|/tasks/[^\s'\"]*\.output(?!\w)", re.ASCII)
 _PYTHON = re.compile(r"python(?:\d+(?:\.\d+)*)?$")
 _READ_COMMANDS = frozenset({"cat", "head", "nl", "tail"})
 _PATH_WORD = re.compile(r"/|\.[A-Za-z0-9]{1,6}$")

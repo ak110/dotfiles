@@ -2,6 +2,7 @@ import asyncio
 from pathlib import Path
 from typing import Any, cast
 
+import hypercorn.asyncio
 import playwright.async_api
 import pytest
 
@@ -69,16 +70,17 @@ async def test_serve_stops_server_when_browser_context_close_fails(monkeypatch: 
     class App:
         config = {"SERVE_CONFIG": config.ServeConfig("127.0.0.1", 28766)}  # noqa: RUF012
 
-        async def run_task(self, *_args: Any, shutdown_trigger: Any, **_kwargs: Any) -> None:
-            try:
-                await shutdown_trigger()
-            finally:
-                stopped.set()
+    async def serve(*_args: Any, shutdown_trigger: Any) -> None:
+        try:
+            await shutdown_trigger()
+        finally:
+            stopped.set()
 
     async def ready(_port: int) -> None:
         pass
 
     monkeypatch.setattr(serve_browser_support, "_wait_for_server", ready)
+    monkeypatch.setattr(hypercorn.asyncio, "serve", serve)
     with pytest.raises(RuntimeError, match="context close failed"):
         async with _serve(App(), cast(playwright.async_api.Browser, Browser())):
             pass

@@ -131,7 +131,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
                 storage_locations.account_home = lambda: account_home
                 storage_locations.real_user_locations.cache_clear()
                 original = Path.write_text
-                checks = iter(range(22))
+                checks = iter(range(24))
 
                 def write(path, body, *args, **kwargs):
                     if path.name == "failure.txt" and "[call-save-error]" in body:
@@ -152,12 +152,18 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
             @pytest.mark.asyncio(loop_scope="session")
             @pytest.mark.parametrize("mode", [
                 "no-directory", "setup", "call", "teardown", "both", "call-save-error", "save-only", "tracker", "closed-early",
+                "closed-by-failure",
             ])
             async def test_probe(browser, prepared, mode):
                 if mode in ("closed-early", "save-only"):
                     await browser.contexts[1].close()
                 if mode == "closed-early":
                     raise RuntimeError("after close")
+                if mode == "closed-by-failure":
+                    try:
+                        raise RuntimeError("browser operation")
+                    finally:
+                        await browser.contexts[1].close()
                 if mode in ("call", "call-save-error"):
                     raise RuntimeError("browser operation")
 
@@ -236,7 +242,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
     assert result.returncode == 1, result.stdout + result.stderr
     assert "PASSED probe_test.py::test_probe[save-only]" in result.stdout
     rows = [line.removeprefix("- ") for line in summary.read_text(encoding="utf-8").splitlines() if line.startswith("- ")]
-    assert len(rows) == 10
+    assert len(rows) == 11
     separate = next(line for line in rows if "test_separate_browser" in line)
     assert "trace: 1/1, PNG: 1" in separate and (pathlib.Path(separate.split(" / ")[2]) / "failure.txt").is_file()
     assert "証拠なし" in next(line for line in rows if "test_unrecorded_browser" in line)
@@ -249,7 +255,8 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
         "both": ("準備・後始末", "trace: 2/2, PNG: 2"),
         "call-save-error": ("試験中", "failure.txt: なし, trace: 1/2, PNG: 1"),
         "tracker": ("後始末", "failure.txt: あり, trace: 0/2, PNG: 0"),
-        "closed-early": ("試験中", "trace: 2/2, PNG: 2"),
+        "closed-early": ("試験中", "trace: 2/2, PNG: 1"),
+        "closed-by-failure": ("試験中", "trace: 2/2, PNG: 2"),
     }
     for mode, (phases, evidence) in cases.items():
         row = next(line for line in rows if f"[{mode}]" in line)
@@ -276,7 +283,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
             if mode == "tracker":
                 assert "resource_tracker生存検査" in details
     evidence_root = runner_temp if location == "ci" else os_temp
-    assert len(list(evidence_root.rglob("browser-failure-*"))) == 8
+    assert len(list(evidence_root.rglob("browser-failure-*"))) == 9
     assert not list((account / ".cache" / "agent-toolkit" / "managed-temp").rglob("browser-failure-*"))
     if retained is not None:
         assert {entry.name for entry in retained.glob("run-[0-9]*")} == {"run-0", "run-3", "run-4", "run-5"}
@@ -915,3 +922,15 @@ def test_named_tests_excluded_by_default_run_or_are_announced(
     assert outcome in (before if command else last), result.stdout + result.stderr
     assert command is None or command in last
     assert "動いていません" not in (before if command else result.stdout)
+
+
+def test_named_file_with_syntax_error_is_reported_by_collection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "broken_test.py").write_text("import os\n\ndef test_a(:\n    pass\n", encoding="utf-8")
+    (tmp_path / "plain_test.py").write_text("def test_plain():\n    pass\n", encoding="utf-8")
+    monkeypatch.setenv(network_isolation.ISOLATED_ENV, "1000")
+    monkeypatch.delenv("_PYFLTR_PYTEST_MARK_REPORT", raising=False)
+    result = _run_child_pytest(tmp_path, "-o", "addopts=-m 'not browser'", "broken_test.py", "plain_test.py")
+    assert result.returncode == pytest.ExitCode.INTERRUPTED, result.stdout + result.stderr
+    assert "ERROR collecting broken_test.py" in result.stdout and 'broken_test.py", line 3' in result.stdout

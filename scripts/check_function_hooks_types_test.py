@@ -250,7 +250,7 @@ def _missing_types_error(
     monkeypatch.setattr("sys.argv", ["check", *argv])
     assert check_function_hooks_types.main() == 2
     error = capsys.readouterr().err
-    assert "開発担当へ報告" in error
+    assert "原因を調べて直す" in error
     return error
 
 
@@ -314,4 +314,4 @@ def test_compiler_start_failure_guides_preparation_and_report(
     monkeypatch.setattr(check_function_hooks_types, "run_subprocess", lambda *_a, **_k: None)
     assert check_function_hooks_types.main() == 2
     error = capsys.readouterr().err
-    assert "Node.js・npm" in error and "開発担当へ報告" in error
+    assert "Node.js・npm" in error and "原因を調べて直す" in error

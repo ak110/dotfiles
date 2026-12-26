@@ -93,7 +93,7 @@ def main() -> int:
     if not target.is_relative_to(root) or not target.is_file():
         _parser().error(
             next_action.with_next_action(
-                Check.DATA.explain("targetは指定された配布ルート内の実在するスクリプトである必要がある"),
+                Check.MISTAKE.explain("targetは指定された配布ルート内の実在するスクリプトである必要がある"),
                 "配布ルート内のスクリプトのパスをtargetへ指定して再実行してください。",
             )
         )

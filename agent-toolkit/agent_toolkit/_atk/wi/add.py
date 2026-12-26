@@ -132,7 +132,7 @@ def _track_batch_report_save(
         if private_notes.resolve() != expected_notes.resolve():
             status = "wrong-destination"
             raise WebInputError(
-                Check.AUTHORITY.explain("振り返りの報告は起動元と同じprivate-notesへ保存する"),
+                Check.MISTAKE.explain("振り返りの報告は起動元と同じprivate-notesへ保存する"),
                 next_action="保存先の上書きを外し、振り返りバッチ内で保存し直す",
             )
         yield

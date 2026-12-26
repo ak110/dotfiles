@@ -140,9 +140,12 @@ def antigravity_exhausted_until(model: str | None, *, now: float) -> float | Non
         ]
 
     windows = exhausted()
+    # 起動の失敗から記録した枠は`/usage`に含まれず、取り直しても観測の時刻が変わらない。
+    # pyfltr: allow-comment(外部制約)
+    fetched = [window for window in windows if window["window_id"] != antigravity_cli.THIRD_PARTY_LIMIT_WINDOW]
     if (
-        windows
-        and min(float(window.get("observed_at") or 0.0) for window in windows) < now - usage_observation.FRESH_SECONDS
+        fetched
+        and min(float(window.get("observed_at") or 0.0) for window in fetched) < now - usage_observation.FRESH_SECONDS
         and launch_refresh.refresh_for_launch("agy", refresh_antigravity)
     ):
         windows = exhausted()

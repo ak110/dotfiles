@@ -46,7 +46,7 @@ from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations
 
 _HEAD_LINE = re.compile(r"^先端: ([0-9a-f]{40})\s*$", re.MULTILINE)
-_REVERT_LINE = re.compile(r"^取り消すcommit: [0-9a-f]{40}\b", re.MULTILINE)
+_REVERT_LINE = re.compile(r"^取り消すcommit: [0-9a-f]{40}\b", re.MULTILINE | re.ASCII)
 _RETURN_HEADING = "## 列から戻した変更"
 _CONTINUED = "続きのブランチ: `{branch}`"
 # 2026年12月25日までに戻したWIの本文に残る行。 pyfltr: allow-comment(外部制約)
@@ -355,7 +355,7 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
             )
         if (config := settings(tree, base)) is None:
             raise ValueError(
-                Check.AUTHORITY.explain("このリポジトリはマージキューを使う設定がない（[tool.agent-toolkit.merge-queue]）")
+                Check.MISTAKE.explain("このリポジトリはマージキューを使う設定がない（[tool.agent-toolkit.merge-queue]）")
             )
         with _checking_place(tree):
             _verify_merges(tree, base, candidate, {item["head"] for item in items})

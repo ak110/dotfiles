@@ -183,7 +183,7 @@ def check_clearable(key: str) -> None:
                 next_action=account_setting_guidance(key),
             )
         raise _next_action.ActionableError(
-            Check.DATA.explain(f"{key}は表を持つ設定であり、既定値へ戻すと全ての行を消すため対象外である"),
+            Check.MISTAKE.explain(f"{key}は表を持つ設定であり、既定値へ戻すと全ての行を消すため対象外である"),
             next_action=(
                 "`atk config repos remove <REPO>`で登録ごとに消す"
                 if key in _config_settings.SPLIT_SETTING_KEYS

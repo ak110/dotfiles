@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from agent_toolkit._atk.wi.listing import ProgressWiSnapshot
     from agent_toolkit._common.session_registry import ResumeInfo
 
-_MENTIONED_WI = re.compile(rf"(?<![\w.-]){DATED_NAME.pattern}(?![\w.-])")
+_MENTIONED_WI = re.compile(rf"(?<![\w.-]){DATED_NAME.pattern}(?![\w.-])", re.ASCII)
 
 type RepositoryIdentity = tuple[pathlib.Path, pathlib.Path, str]
 

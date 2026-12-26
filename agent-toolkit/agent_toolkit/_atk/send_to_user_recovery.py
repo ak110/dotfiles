@@ -13,7 +13,7 @@ _BODY_REFERENCE = re.compile(r"rejected-send-to-user-[0-9a-z_-]{8}", re.ASCII)
 
 def load_body_reference(session_id: str, reference: object) -> str:
     if not session_id or not isinstance(reference, str) or not _BODY_REFERENCE.fullmatch(reference):
-        raise ValueError(Check.OWNER.explain("body_refにはこの会話に保存された本文の参照を指定する"))
+        raise ValueError(Check.MISTAKE.explain("body_refにはこの会話に保存された本文の参照を指定する"))
     try:
         root = managed_temp.find_session_temp(session_id)
         if root is None:

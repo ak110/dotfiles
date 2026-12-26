@@ -171,7 +171,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     if tool_name in _MAIN_ONLY_MCP_TOOLS and (
         payload.get("agent_id") is not None or delegated_session.is_delegated(os.environ)
     ):
-        return Decision(block=_block_notice(USER_OUTPUT_MAIN_ONLY, check=Check.AUTHORITY))
+        return Decision(block=_block_notice(USER_OUTPUT_MAIN_ONLY, check=Check.OWNER))
     hydrated = None
     if is_send_to_user_tool(tool_name) and (reference := tool_input.get("body_ref")) is not None:
         if tool_input.get("message") is not None:

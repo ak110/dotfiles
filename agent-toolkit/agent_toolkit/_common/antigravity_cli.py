@@ -16,11 +16,15 @@ _GROUP_MODELS = re.compile(r"Models within this group:\s*(?P<models>[^\n]+)")
 
 # ACPは上限の拒否をJSON-RPCのエラーでなく、警告記号で始まる本文と`end_turn`で返す（agy 1.5.27）。
 # 2026-12-16には`5-hour third-party usage limit reached`の文言でも届いた。 pyfltr: allow-comment(外部制約)
-_QUOTA_NOTICE = re.compile(r"⚠\s*(?P<notice>.*\b(?:quota|usage limit)\b.*\b(?:reached|exceeded|exhausted)\b.*)", re.IGNORECASE)
-_QUOTA_MARK = re.compile(r"\bthird-party (?:quota|usage limit)\b|\bResets in \d", re.IGNORECASE)
-_THIRD_PARTY = re.compile(r"\bthird-party\b", re.IGNORECASE)
+_QUOTA_NOTICE = re.compile(
+    r"⚠\s*(?P<notice>.*\b(?:quota|usage limit)\b.*\b(?:reached|exceeded|exhausted)\b.*)", re.IGNORECASE | re.ASCII
+)
+_QUOTA_MARK = re.compile(r"\bthird-party (?:quota|usage limit)\b|\bResets in \d", re.IGNORECASE | re.ASCII)
+_THIRD_PARTY = re.compile(r"\bthird-party\b", re.IGNORECASE | re.ASCII)
 THIRD_PARTY_LIMIT_WINDOW = "third-party-limit"
-_RESETS_IN = re.compile(r"\bResets in (?:(?P<d>\d+)d)?(?:(?P<h>\d+)h)?(?:(?P<m>\d+)m)?(?:(?P<s>\d+)s)?", re.IGNORECASE)
+_RESETS_IN = re.compile(
+    r"\bResets in (?:(?P<d>\d+)d)?(?:(?P<h>\d+)h)?(?:(?P<m>\d+)m)?(?:(?P<s>\d+)s)?", re.IGNORECASE | re.ASCII
+)
 
 CAPTURED_CREATIONFLAGS = windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
@@ -143,7 +147,7 @@ def record_third_party_limit(model: str | None, notice: str, resets_at: float) -
         if window.get("window_id") != THIRD_PARTY_LIMIT_WINDOW and in_group(model, window)
     }
     members = sorted({name for group in groups for name in group.split(",") if name} | {model})
-    hours = re.search(r"\b(\d+)-hour\b", notice)
+    hours = re.search(r"\b(\d+)-hour\b", notice, re.ASCII)
     window = usage_observation.QuotaWindow(
         "agy",
         USAGE_ACCOUNT,

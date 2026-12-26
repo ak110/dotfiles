@@ -124,5 +124,5 @@ def test_verify_target_repo_content_mismatch_guides_actual_value(
         )
 
     assert exc_info.value.code == 2
-    _failure, next_action = _failure_and_next_action(capsys.readouterr().err, Check.DATA)
+    _failure, next_action = _failure_and_next_action(capsys.readouterr().err, Check.MISTAKE)
     assert "`--target-repo=github.com/example/other`" in next_action

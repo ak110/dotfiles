@@ -135,7 +135,7 @@ def timeout_cwd(error: subprocess.TimeoutExpired) -> str | None:
 def _timeout_error(
     args: Sequence[str], seconds: float, cwd: _Cwd, *, stdout: str | bytes | None = None, stderr: str | bytes | None = None
 ) -> subprocess.TimeoutExpired:
-    error = subprocess.TimeoutExpired(command_line(args), seconds, output=stdout, stderr=stderr)
+    error = process_tree.CommandTimeoutError(command_line(args), seconds, output=stdout, stderr=stderr)
     setattr(error, _CWD_ATTRIBUTE, str(pathlib.Path.cwd() if cwd is None else cwd))
     return error
 
@@ -410,7 +410,7 @@ def _recover_and_retry(
         return _attempt(args, cwd, capture_output, timeout, raw_input, env, stdout, stderr, text)
     if recovery.diagnosis is None:
         return result
-    guidance = "所有者が終了していることを確かめ、ロックを手動で削除してから再実行してください。"
+    guidance = "所有者が終了していることを確かめ、ロックを削除してから再実行してください。"
     extra = f"\n{recovery.diagnosis.text(guidance)}\n".encode()
     return subprocess.CompletedProcess(result.args, result.returncode, result.stdout, result.stderr + extra)
 

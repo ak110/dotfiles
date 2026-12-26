@@ -70,7 +70,7 @@ def bootstrap_failures(directory: pathlib.Path) -> list[BootstrapFailure]:
 
 def _advance_failure(previous: dict, title: str, detail: str) -> tuple[str, str, str, int]:
     title = diagnostic_excerpt(title, prefix_chars=160, collapse_whitespace=True)
-    normalized = re.sub(r"\b\d+\b", "<number>", redact_secrets(detail))
+    normalized = re.sub(r"\b\d+\b", "<number>", redact_secrets(detail), flags=re.ASCII)
     key = hashlib.sha256(f"{title}\n{normalized}".encode()).hexdigest()
     old = previous.get(key, {})
     count = old.get("count", 0) if isinstance(old, dict) else 0

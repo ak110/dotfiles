@@ -184,11 +184,51 @@ def test_read_commands_accept_guessed_repository_and_all_states(
         assert run(*listed, "--all", option) == run(*listed, "--state=inbox")
 
 
+@pytest.mark.parametrize("command", [("list", "--jsonl"), ("grep", ".", "--summary-only")], ids=["list", "grep"])
+def test_guessed_filters_match_the_original_spelling(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: tuple[str, ...]
+) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="init")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    states = ("inbox", "processing", "hold", "adopted", "rejected")
+    for number, state in enumerate(states, start=1):
+        name = f"2026120{number}-000000-00{number}.md"
+        wi_entry_files.write_awi(notes, name, state=state, target_repo=f"github.com/example/repo{number}")
+    git_repository.commit_all(notes, "seed")
+
+    def run(*options: str) -> tuple[int | str | None, list[str]]:
+        with pytest.raises(SystemExit) as result:
+            atk.main(["wi", *command, "--skip-pull", *options], home=tmp_path)
+        return result.value.code, [json.loads(line)["filename"][:8] for line in capsys.readouterr().out.splitlines()]
+
+    everything = "--target-repo=all"
+    for guessed, original, found in (
+        ("held", "hold", [3]),
+        ("unprocessed", "active", [1, 2, 3]),
+        ("unresolved", "active", [1, 2, 3]),
+        ("pending", "active", [1, 2, 3]),
+        ("closed", "adopted,rejected", [4, 5]),
+        ("done", "adopted,rejected", [4, 5]),
+        ("held,done", "hold,adopted,rejected", [3, 4, 5]),
+    ):
+        expected = (0, [f"2026120{number}" for number in found])
+        assert run(everything, f"--state={guessed}") == run(everything, f"--state={original}") == expected, guessed
+    assert run("--all-repos", "--state=all") == run(everything, "--state=all")
+    assert len(run("--all-repos", "--state=all")[1]) == len(states)
+    for option in ("--since", "--created-since"):
+        assert run(everything, "--state=all", f"{option}=2026-12-04") == (0, ["20261204", "20261205"]), option
+    for unknown in ("waiting", "finished"):
+        assert run(everything, f"--state={unknown}")[0] == 2
+
+
 @pytest.mark.parametrize("option", ["--repo", "--repository"])
 def test_guessed_repository_is_accepted_only_by_read_commands(option: str) -> None:
     parser = atk._build_parser()
     name, repo = "20261201-000000-001.md", "github.com/example/repo"
     assert parser.parse_args(["status", option, repo]).target_repo == repo
+    with pytest.raises(SystemExit) as rejected:
+        parser.parse_args(["wi", "adopt", "--all", "--all-repos"])
+    assert rejected.value.code == 2
     for command in (
         ("add", "--body-file=x.md"),
         ("edit", name),

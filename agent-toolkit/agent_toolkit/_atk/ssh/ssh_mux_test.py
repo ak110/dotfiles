@@ -162,10 +162,12 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
         assert await process.wait() == 255
         while not process_state.stopped(remote_pid):
             await asyncio.sleep(0.05)
-        with pytest.raises(subprocess.TimeoutExpired):
+        with pytest.raises(subprocess.TimeoutExpired) as raised:
             await asyncio.to_thread(ssh_mux.run, _ssh(token, sleeper), input=None, timeout=0.5)
-        with pytest.raises(subprocess.TimeoutExpired):
+        assert isinstance(raised.value, OSError)
+        with pytest.raises(subprocess.TimeoutExpired) as raised:
             await remote.run_ssh(_ssh(token, sleeper), timeout=0.5)
+        assert isinstance(raised.value, OSError)
         while _connection(token)._channels:
             await asyncio.sleep(0.1)
 

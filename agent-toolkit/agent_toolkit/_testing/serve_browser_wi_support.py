@@ -406,8 +406,7 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
     buttons = page.locator("#detail-dialog button")
     labels = [
         await button.evaluate('e => e.id || e.getAttribute("aria-label")')
-        for button in await buttons.all()
-        if await button.is_visible() and await button.is_enabled()
+        for button in await buttons.locator("visible=true").and_(page.locator(":enabled")).all()
     ]
     required = set(labels)
     assert all(labels) and len(required) == len(labels)
@@ -415,6 +414,8 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
     await page.locator("#detail-close-button").focus()
     stops = page.locator("#detail-dialog :is(a, button, input, select, summary, textarea, [tabindex])")
     for _ in range(await stops.count()):
+        if visited == required:
+            break
         await page.keyboard.press("Tab")
         focused = await page.evaluate("""() => {
           const element = document.activeElement;

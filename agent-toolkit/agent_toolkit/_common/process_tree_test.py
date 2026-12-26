@@ -848,12 +848,15 @@ def test_run_with_timeout_stops_descendants(monkeypatch, tmp_path):
     child = late_descendant.held_source(marker.with_suffix(".release"))
     monkeypatch.setattr(subprocess, "Popen", ReadyPopen)
     try:
-        with pytest.raises(subprocess.TimeoutExpired):
+        with pytest.raises(subprocess.TimeoutExpired) as raised:
             process_tree.run_with_timeout(
                 [sys.executable, "-c", _parent_source(child, tmp_path / "parent.release")],
                 timeout=0.05,
                 capture_output=True,
             )
+        error = raised.value
+        assert isinstance(error, OSError) and not isinstance(error, TimeoutError)
+        assert error.cmd[0] == sys.executable and error.timeout == 0.05 and isinstance(error.stdout, bytes)
         assert started and not _still_holding_resources(started)
     finally:
         process_tree.reclaim_descendants(started, timeout=0.1)

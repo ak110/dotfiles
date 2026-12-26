@@ -415,14 +415,17 @@ async def test_every_tab_fits_the_width_of_the_body(
         body = page.locator(".process-loop-body")
         fits = "el => [el.scrollWidth - el.clientWidth, document.documentElement.scrollWidth - innerWidth]"
         listed = page.locator("#process-loop-repositories-body")
-        for name, extra in (("alpha", None), ("beta", surplus), ("w" * 31, None), ("x" * 31, surplus)):
-            rows = [_repository(name, (128, 10, 1024), used=12, stopped=2, surplus=extra)]
-            store.request("loop-repositories")
-            await expect(listed).to_contain_text(name)
-            for width in (320, 640, 673, 700, 768, 850, 900, 1280):
-                await page.set_viewport_size({"width": width, "height": 800})
-                over, document = await measure(body, fits)
-                assert over <= 0 and document <= 0, (width, name)
+        rows = [
+            _repository(name, (128, 10, 1024), used=12, stopped=2, surplus=extra)
+            for name, extra in (("alpha", None), ("beta", surplus), ("w" * 31, None), ("x" * 31, surplus))
+        ]
+        store.request("loop-repositories")
+        for row in ("alpha", "beta", "w" * 31, "x" * 31):
+            await expect(listed).to_contain_text(row)
+        for width in (320, 640, 673, 700, 768, 850, 900, 1280):
+            await page.set_viewport_size({"width": width, "height": 800})
+            over, document = await measure(body, fits)
+            assert over <= 0 and document <= 0, width
         spoken = page.locator("#process-loop-transcript .event-markdown").last
         for tab in ("概要", "指示", "ログ", "介入・停止"):
             await page.get_by_role("tab", name=tab, exact=True).click()

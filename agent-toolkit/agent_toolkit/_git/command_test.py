@@ -108,8 +108,9 @@ def test_scoped_deadline_preserves_defaults_explicit_limits_and_restores_context
         with subject.timeout_scope(20):
             subject.run(["status"], timeout=30)
         clock[0] = 111
-        with pytest.raises(subprocess.TimeoutExpired):
+        with pytest.raises(subprocess.TimeoutExpired) as raised:
             subject.run(["status"])
+        assert isinstance(raised.value, OSError)
     subject.run(["status"])
     with pytest.raises(RuntimeError), subject.timeout_scope(10):
         raise RuntimeError("文脈を中断した")

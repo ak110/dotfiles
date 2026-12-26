@@ -65,7 +65,8 @@ async def test_drain_is_confirmed_shown_and_resumed(
     monkeypatch.setattr(drain, "published_here", lambda: _REPOS)
     cli = _Cli(monkeypatch)
     expect = playwright.async_api.expect
-    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+    app = _app(tmp_path)
+    async with _serve(app, browser) as (_context, page, port):
         await page.set_viewport_size({"width": 320, "height": 640})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         opener = page.locator("#process-loop-intervene-button")
@@ -159,6 +160,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
             "own": [],
         }
         state_path.write_text(json.dumps({**state, "drain": observed}), encoding="utf-8")
+        retained.for_app(typing.cast(typing.Any, app)).request("loop-status")
         await expect(_summary_value(status, "終了待ち")).to_have_text("残りの担当 2件・理由 1件", timeout=15_000)
         await expect(reasons).to_have_text(["動いている担当: レーン1、監査役"])
         await _shot(page, "waiting-1280")

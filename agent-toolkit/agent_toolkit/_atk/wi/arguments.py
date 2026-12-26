@@ -69,6 +69,14 @@ def add_target_repo_arg(
         required=required,
         help="対象リポジトリ（パスまたは正規化リモートURL）でフィルターまたは検証する。" + default_note + all_note + help_extra,
     )
+    if read_only and allow_all:
+        parser.add_argument(
+            "--all-repos",
+            dest="target_repo",
+            action="append_const" if multiple else "store_const",
+            const=_wi_repo.TARGET_REPO_ALL,
+            help=f"--target-repo={_wi_repo.TARGET_REPO_ALL}と同じ。",
+        )
     parser.set_defaults(
         _target_repo_multiple=multiple,
         _target_repo_allow_all=allow_all,

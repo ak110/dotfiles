@@ -34,7 +34,7 @@ for (const scenario of ["restart", "update", "none", "other", "repl", "failure",
     } else {
       const result = await $.command.run({ command: scenario === "update" ? "update" : "restart", args: "", origin: { kind: "composer" }, presentation: { isFullscreen: false, columns: 80 } });
       if (["path", "ownership", "denied", "exception"].includes(scenario)) {
-        expect(result.text).toContain(scenario === "path" || scenario === "exception" ? "プラグイン管理者へ報告せよ" : "/tasks");
+        expect(result.text).toContain(scenario === "path" || scenario === "exception" ? "セッションを終了して開き直して" : "/tasks");
         expect(core).toBe(0);
         expect(saved).toEqual([]);
         expect(stopped).toEqual([]);

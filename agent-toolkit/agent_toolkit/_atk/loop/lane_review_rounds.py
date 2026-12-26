@@ -19,7 +19,7 @@ _REVIEW_ROLE = "exec-review.subagent.md"
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _ROUND = re.compile(r"[1-9][0-9]{0,5}")
 _HISTORIC_REVIEW = re.compile(r"^(?:再レビュー（round ([0-9]+)）|round ([0-9]+)の再レビュー)を依頼します。")
-_HISTORIC_HEAD = re.compile(r"対象HEAD[: ]+([0-9a-f]{7,64})\b")
+_HISTORIC_HEAD = re.compile(r"対象HEAD[: ]+([0-9a-f]{7,64})\b", re.ASCII)
 _EVIDENCE_PREFIXES = (
     "状態: ",
     "続行できない区分:",

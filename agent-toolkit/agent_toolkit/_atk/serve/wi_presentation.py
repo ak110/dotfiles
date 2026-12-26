@@ -25,9 +25,7 @@ from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi.formatters import uwi_question_line
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
-from agent_toolkit._common import display_time, wi_archive
-from agent_toolkit._common.frontmatter import normalize_newlines
-from agent_toolkit._common.markdown_headings import top_level_atx_headings
+from agent_toolkit._common import wi_archive
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 lazy from agent_toolkit._atk.wi import listing as wi_listing
@@ -52,25 +50,6 @@ MARKDOWN = (
 
 class WebApiInputError(ValueError):
     pass
-
-
-def _terminal_processing_time(text: str) -> datetime.datetime | None:
-    lines = normalize_newlines(text).split("\n")
-    headings = top_level_atx_headings(text, 2)
-    matching = [index for index, (_, title) in enumerate(headings) if title == "処理結果"]
-    if not matching:
-        return None
-    position = matching[-1]
-    token = headings[position][0]
-    assert token.map is not None
-    following = headings[position + 1][0] if position + 1 < len(headings) else None
-    end = following.map[0] if following is not None and following.map is not None else len(lines)
-    prefix = "- 処理日時: "
-    section = lines[token.map[1] : end]
-    timestamps = [line.removeprefix(prefix) for line in section if line.startswith(prefix)]
-    if len(timestamps) != 1:
-        return None
-    return display_time.parse_aware(timestamps[0])
 
 
 def _without_source_frontmatter(message: str) -> str:

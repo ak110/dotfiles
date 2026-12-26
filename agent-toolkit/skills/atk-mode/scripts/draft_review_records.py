@@ -17,7 +17,7 @@ from agent_toolkit._common.shell_tokens import is_atk_command
 from session_evidence_calls import _record_tool_calls, _recorded_input, _recorded_result
 
 _FIELD = re.compile(r"^\s*(?:-\s+)?(要求識別子|判定|確認段階|対象資料|未解決指摘|区分):[ \t]*(.*?)\s*$")
-_WRAPPED_CALL = re.compile(r"\btools\.mcp__agents_server__(start_submit|start_status|start|send_message|wait)\s*\(")
+_WRAPPED_CALL = re.compile(r"\btools\.mcp__agents_server__(start_submit|start_status|start|send_message|wait)\s*\(", re.ASCII)
 _WRAPPED_ARGUMENT = re.compile(
     r"""(?:["']?(role|subagent_md_path|handoff_from|session_id|request_id|label|instruction|原稿|要求識別子)["']?)\s*:\s*"""
     r"""("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')"""
@@ -261,7 +261,9 @@ def _extract(path: Path) -> _Record | None:
             if len(operations) == 1:
                 operation = operations[0]
                 args = _wrapped_arguments(call.text)
-            elif not operations and "tools.write_stdin" not in call.text and re.search(r"\bagents\s+wait\b", call.text):
+            elif (
+                not operations and "tools.write_stdin" not in call.text and re.search(r"\bagents\s+wait\b", call.text, re.ASCII)
+            ):
                 operation = "wait"
         if operation not in {"start", "start_submit", "start_status", "send_message", "wait"} or call.result_line is None:
             continue

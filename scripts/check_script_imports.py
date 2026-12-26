@@ -445,7 +445,7 @@ def _check_script_directories() -> list[str]:
     return problems
 
 
-_RELATIVE_IMPORT_RE = re.compile(r"\bfrom[\s\\]*\.")
+_RELATIVE_IMPORT_RE = re.compile(r"\bfrom[\s\\]*\.", re.ASCII)
 
 
 def _may_break_layers(text: str, higher_layers: tuple[str, ...]) -> bool:
@@ -877,7 +877,7 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
         observed: set[tuple[str, str]] = set()
         # 全ファイルの構文解析はCPUを約7秒使う。
         # インポートする対象の末尾の名前は必ず本文に現れるので、見逃しは増えない。 pyfltr: allow-comment(判断の理由)
-        named = re.compile(rf"\b(?:{'|'.join(re.escape(name.rpartition('.')[2]) for name in boundary.internals)})\b")
+        named = re.compile(rf"\b(?:{'|'.join(re.escape(name.rpartition('.')[2]) for name in boundary.internals)})\b", re.ASCII)
         inside = [
             path
             for path in package_root.rglob("*.py")

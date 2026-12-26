@@ -113,6 +113,13 @@ def _rollout(codex: pathlib.Path, session_id: str, entries: list[dict[str, Any]]
     write_jsonl(codex / "sessions" / "2026" / "12" / "06" / f"rollout-2026-12-06T01-00-00-{session_id}.jsonl", entries)
 
 
+def test_wi_names_between_japanese_are_counted(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "rollout.jsonl"
+    write_jsonl(path, [_said("2026-12-06T01:00:00Z", f"対象は{WI_1}である。次は {WI_2} を扱う")])
+    usage = records._read_files(("codex", [path], []), None, False, False)
+    assert usage.mentions == {WI_1, WI_2}
+
+
 def _wi(notes: pathlib.Path, name: str, state: str, at: str) -> None:
     path = notes / "2026" / "12" / name
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -130,7 +130,7 @@ def _published(repo: pathlib.Path, slot: str) -> str | None:
         raise ValueError("masterの履歴を確認できない")
     for line in log.stdout.splitlines():
         head, _, subject = line.partition(" ")
-        if re.search(rf"{re.escape(branch)}(?![\w-])", subject):
+        if re.search(rf"{re.escape(branch)}(?![\w-])", subject, re.ASCII):
             return head
     return None
 

@@ -383,7 +383,8 @@ def _compaction_durations(directory: Path, thread_id: str) -> list[float]:
 
 _NORM_DOC_PATTERN = re.compile(
     r"(?:(?P<plugin>agent-basics|agent-toolkit)(?:/[^/\s'\"`|;&()<>]+)*?/(?P<kind>skills|share|rules)"
-    r"|(?P<project>\.claude/skills))/(?P<rest>[^\s'\"`|;&()<>]+?\.md)\b"
+    r"|(?P<project>\.claude/skills))/(?P<rest>[^\s'\"`|;&()<>]+?\.md)\b",
+    re.ASCII,
 )
 _DISPLAY_TOOLS = frozenset({"Read", "View", "read_file"})
 _COMPACTION_TOP_DOCUMENTS = 5

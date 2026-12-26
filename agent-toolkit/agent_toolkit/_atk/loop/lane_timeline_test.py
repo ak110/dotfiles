@@ -178,6 +178,11 @@ def test_snapshot_counts_recorded_rounds(tmp_path: pathlib.Path, monkeypatch: py
         broken = {**_review_session(2), "followup_prompts": followups}
         assert lane_timeline.collect(record, record_path, NOW, review_sessions=[("review", broken)])["review_count"] is None
     assert lane_timeline.collect(record, record_path, NOW, review_sessions=[])["review_count"] is None
+    # 日本語の直後のOIDを読めないと、レビューの依頼の回数を数えられない。 pyfltr: allow-comment(判断の理由)
+    for ending in ("を確認", " を確認"):
+        request = f"round 2の再レビューを依頼します。\n対象HEAD: {HEAD}{ending}"
+        historic = {**_review_session(2), "followup_prompts": [request]}
+        assert lane_timeline.collect(record, record_path, NOW, review_sessions=[("review", historic)])["review_count"] == 2
 
 
 def test_reviews_of_runner_agents_are_counted_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

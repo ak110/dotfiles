@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import pathlib
 import time
-from typing import Any, TypedDict, TypeGuard
+from typing import Any, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._atk.wi import assignments
@@ -15,6 +15,7 @@ class LaneReason(TypedDict):
     text: str
     at: float
     lanes: list[str]
+    parts: NotRequired[dict[str, str]]
 
 
 class Judgment(TypedDict, total=False):
@@ -52,6 +53,9 @@ def _valid(value: dict[str, Any]) -> TypeGuard[Judgment]:
             return False
         if not isinstance(item.get("lanes"), list) or any(not isinstance(lane, str) for lane in item["lanes"]):
             return False
+        parts = item.get("parts", {})
+        if not isinstance(parts, dict) or any(not isinstance(text, str) for text in parts.values()):
+            return False
     return True
 
 
@@ -80,14 +84,26 @@ def lane_reason(directory: pathlib.Path) -> LaneReason | None:
     return record.get("lane_reason")
 
 
-def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: str) -> None:
+def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: str, *, part: str | None = None) -> list[str]:
+    """`text`には全部の部分をつないだ文を持つ。部分を知らないバージョンのホストの画面も、`text`だけを読んで表示する。
+    pyfltr: allow-comment(判断の理由)
+    """
     record = _current_record(directory, session_id)
     path = directory / "judgment.json"
+    parts: dict[str, str] = {}
+    if part is not None and (saved := record.get("lane_reason")) is not None:
+        parts = dict(saved.get("parts", {"": saved["text"]}))
     if text:
+        parts[part or ""] = text
+    else:
+        parts.pop(part or "", None)
+    if parts:
         current_lanes = lanes()
         if current_lanes is None:
             raise ValueError("現在のレーン登録を確かめられない")
-        record["lane_reason"] = {"text": text, "at": time.time(), "lanes": sorted(current_lanes)}
+        joined = "\n\n".join(f"【{name}】\n{body}" if name else body for name, body in parts.items())
+        record["lane_reason"] = {"text": joined, "at": time.time(), "lanes": sorted(current_lanes), "parts": parts}
     else:
         record.pop("lane_reason", None)
     atomic_write(path, json.dumps(record, ensure_ascii=False))
+    return list(parts)
