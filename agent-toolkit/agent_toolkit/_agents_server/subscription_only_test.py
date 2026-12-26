@@ -32,6 +32,7 @@ from agent_toolkit._atk import (
     usage_limit_policy,
     usage_refresh,
 )
+from agent_toolkit._atk.loop import surplus
 from agent_toolkit._common import agents_db, connection_limit, runtime_environment, usage_observation, usage_settings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import limit_policies
@@ -90,13 +91,18 @@ async def test_the_limit_survives_followup_handoff_and_reaches_descendants(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, seen: list[dict[str, str]]
 ) -> None:
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
-    place.release.set()
     async with conversation(tmp_path, monkeypatch):
         started = await _start(caller, subscription_only="claude")
         agent_id = started["session_id"]
+        with agents_db.connect() as connection:
+            launcher = connection.execute("SELECT launcher FROM agents WHERE id=?", (agent_id,)).fetchone()["launcher"]
+        assert surplus.subscription_only_working(launcher) == {"claude": 1}
+        assert surplus.subscription_only_working("other") == {}
+        place.release.set()
         assert _shown(agent_id)["engine"] == "claude", "候補の先頭のCodexへ移らない"
         assert connection_limit.current() is None, "頼んだ側の接続は変えない"
         await ended(agent_id)
+        assert surplus.subscription_only_working(launcher) == {}
         await agent_operations.send_message(agent_id, "追加の指示")
         await ended(agent_id)
         for _ in range(2):
@@ -131,7 +137,7 @@ async def test_a_start_without_the_option_is_not_limited(
     assert _limits(seen) == [None]
 
 
-@pytest.mark.parametrize("engine", ["claude", "codex"])
+@pytest.mark.parametrize("engine", ["claude", "codex", "agy"])
 def test_the_command_line_option_limits_the_launch(
     caller: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], engine: str
 ) -> None:

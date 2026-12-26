@@ -260,12 +260,45 @@ def test_partial_read_keeps_unread_range_for_next_run(x_settings, monkeypatch):
     assert not state["gaps"]
 
 
+def _post_id(when):
+    return (int(when.timestamp() * 1000) - research_sources._X_EPOCH_MS) << 22  # noqa: SLF001
+
+
+@pytest.mark.parametrize(("offset_minutes", "requests"), [(-1, 2), (0, 1), (10, 1)])
+def test_search_resumes_across_gap_expiry(x_settings, monkeypatch, offset_minutes, requests):
+    del x_settings
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
+    monkeypatch.setattr(research_sources.config_settings, "X_MAX_POSTS", 10)
+    _subscriptions(accounts=[])
+    source = "x:search:claude code hooks"
+    endpoint = f"{research_sources.X_API_BASE}/tweets/search/recent"
+    until = _post_id(_NOW)
+    first = _Recorded({**_base_responses(), endpoint: _timeline(11, newest=until + 9)})
+    research_sources.collect(_SLOT, fetch=first, now=_NOW)
+    assert research_sources.commit_positions(_SLOT)
+    assert research_sources.load_state()["gaps"][source]["until_id"] == str(until)
+
+    later = _NOW + research_sources.X_SEARCH_WINDOW + datetime.timedelta(minutes=offset_minutes)
+    newest = _post_id(later)
+    fetch = _Recorded({**_base_responses(), endpoint: _timeline(1, newest=newest)})
+    slot = "research@2026-11-29"
+    result = _by_source(research_sources.collect(slot, fetch=fetch, now=later))[source]
+    assert len(fetch.x_calls()) == requests
+    assert "until_id" not in fetch.x_calls()[-1]
+    assert [post["id"] for post in result["items"]] == [str(newest)]
+    assert result["reason"].count("直近7日") == 1
+    assert research_sources.commit_positions(slot)
+    state = research_sources.load_state()
+    assert source not in state["gaps"]
+    assert state["positions"][source] == str(newest)
+
+
 def test_search_lower_bound_is_kept_within_seven_days(x_settings, monkeypatch):
     del x_settings
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
     _subscriptions(accounts=[])
     old = _NOW - datetime.timedelta(days=7, minutes=1)
-    old_id = str((int(old.timestamp() * 1000) - research_sources._X_EPOCH_MS) << 22)  # noqa: SLF001
+    old_id = str(_post_id(old))
     session_review.directory().joinpath("weekly").mkdir(parents=True, exist_ok=True)
     session_review.write(research_sources.positions_path(), {"positions": {"x:search:claude code hooks": old_id}})
     fetch = _Recorded({**_base_responses(), f"{research_sources.X_API_BASE}/tweets/search/recent": _timeline(0)})

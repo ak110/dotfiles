@@ -12,6 +12,7 @@ lazy from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, extract_
 lazy from agent_toolkit._common.shell_cwd import CwdResolution, bash_invocation_cwds
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.notice_text import BACKUP_COPY_OUTSIDE_TEMP
+lazy from agent_toolkit._hooks.pretooluse.file_reads import read_regular_text
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 
 _COPY_COMMANDS = frozenset({"cp", "mv", "install"})
@@ -91,12 +92,7 @@ def _read_script(path: str, cwd: str) -> str | None:
     target = pathlib.Path(re.sub(rf"^{STATIC_UNKNOWN}(?=/)", "~", path)).expanduser()
     if not target.is_absolute() and cwd:
         target = pathlib.Path(cwd) / target
-    try:
-        if target.stat().st_size > _SCRIPT_SIZE_LIMIT:
-            return None
-        return target.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
+    return read_regular_text(target, _SCRIPT_SIZE_LIMIT, errors="replace")
 
 
 def _remote_scripts(command: str, cwd: str) -> list[str]:

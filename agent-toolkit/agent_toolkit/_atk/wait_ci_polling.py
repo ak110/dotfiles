@@ -63,13 +63,12 @@ def _fetch_snapshot(
     sha: str,
     run_list_fn: WaitRunListFn,
     job_list_fn: JobListFn,
-    expected_ids: set[int] | None = None,
-    excluded_ids: frozenset[int] = frozenset(),
+    *,
+    excluded_ids: frozenset[int],
 ) -> _WaitSnapshot:
     discovery = commit_ci.as_discovery(run_list_fn(sha))
     superseded_ids = commit_ci.superseded_ids(discovery.runs)
-    new_runs = [run for run in commit_ci.counted(discovery.runs) if run["databaseId"] not in excluded_ids]
-    runs = new_runs if expected_ids is None else [run for run in new_runs if run["databaseId"] in expected_ids]
+    runs = [run for run in commit_ci.counted(discovery.runs) if run["databaseId"] not in excluded_ids]
     return runs, _snapshot_jobs(runs, job_list_fn), superseded_ids, discovery.issues, discovery.pending_registration
 
 
@@ -77,18 +76,17 @@ def _fetch_follow_snapshot(
     follow_shas: set[str],
     run_list_fn: WaitRunListFn,
     job_list_fn: JobListFn,
-    expected_ids: set[int] | None = None,
-    excluded_ids: frozenset[int] = frozenset(),
+    *,
+    excluded_ids: frozenset[int],
 ) -> _WaitSnapshot:
     discoveries = [commit_ci.as_discovery(run_list_fn(follow_sha)) for follow_sha in sorted(follow_shas)]
     candidates = [run for discovery in discoveries for run in discovery.runs]
     superseded_ids = commit_ci.superseded_ids(candidates, later_commits=True)
-    new_runs = [
+    runs = [
         run
         for run in commit_ci.counted(candidates, later_commits=True)
         if run.get("headSha") in follow_shas and run["databaseId"] not in excluded_ids
     ]
-    runs = new_runs if expected_ids is None else [run for run in new_runs if run["databaseId"] in expected_ids]
     return (
         runs,
         _snapshot_jobs(runs, job_list_fn),

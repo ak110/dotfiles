@@ -227,6 +227,26 @@ def test_gitlab_merge_gate_preserves_observed_pipeline_source(monkeypatch, sourc
             merge_verification.check(body, head=_COMMIT)
 
 
+def test_gitlab_merge_failure_reports_only_blocking_jobs(monkeypatch):
+    def forge_json(command, *_args, **_kwargs):
+        if command[:3] == ["glab", "ci", "list"]:
+            return [{"id": 7, "status": "manual", "sha": _COMMIT, "source": "push"}]
+        assert "pipelines/7/jobs?" in command[2]
+        return [
+            {"id": 8, "name": "deploy", "status": "manual", "allow_failure": False},
+            {"id": 9, "name": "preview", "status": "manual", "allow_failure": True},
+            {"id": 10, "name": "lint", "status": "failed", "allow_failure": True},
+        ]
+
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", forge_json)
+    with pytest.raises(merge_verification.FailedCiError) as failure:
+        merge_verification.check(_body().replace(_REPO, "gitlab.example.com/group/project"), head=_COMMIT)
+    message = str(failure.value)
+    assert "deploy" in message
+    assert "preview" not in message
+    assert "lint" not in message
+
+
 def test_failed_ci_reports_failed_jobs_and_tests_without_the_full_log(monkeypatch):
     run = {
         "databaseId": 7,

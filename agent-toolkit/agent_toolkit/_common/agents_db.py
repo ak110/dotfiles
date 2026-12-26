@@ -65,6 +65,7 @@ from agent_toolkit._common.agents_db_reads import (
     unsettled_children,
     with_conversations,
     working,
+    working_environment,
 )
 from agent_toolkit._common.agents_db_storage import (
     RETENTION,
@@ -174,6 +175,7 @@ __all__ = [
     "unread_kinds",
     "unsettled",
     "unsettled_children",
+    "working_environment",
     "untake",
     "update",
     "with_conversations",

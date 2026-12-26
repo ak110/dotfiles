@@ -161,6 +161,7 @@ def wait_for_result(
     environment: Mapping[str, str] | None = None,
     state_root: pathlib.Path | None = None,
     root_session_id: str | None = None,
+    requested_id: str | None = None,
     deadline: float | None = None,
     receipt: pathlib.Path | None = None,
 ) -> int:
@@ -197,6 +198,20 @@ def wait_for_result(
     if target_error is not None:
         message, code, next_action = target_error
         return fail(message, code, next_action=next_action)
+    if (
+        requested_id is not None
+        and requested_id not in origins
+        and requested_id not in route.runner_targets()
+        and all(entry["session_id"] != requested_id for entry in released_interruptions)
+    ):
+        message = f"この会話の待機対象に含まれない担当のID: {requested_id}"
+        if released_interruptions:
+            message += "; " + wait_summary.interrupted_targets_text(released_interruptions)
+        return fail(
+            message,
+            WaitExit.USAGE,
+            next_action="担当のIDを確かめるか、IDを省いて`atk agents wait`で全担当を待つ",
+        )
     ordered_ids = sorted(origins)
     own_sessions = wait_status.read_sessions(route.own_status_path)
     if (

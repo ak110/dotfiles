@@ -17,6 +17,7 @@ SCRIPT_PATHS = {
     "followup-record": pathlib.Path("agent_toolkit/_atk/loop/followup_records.py"),
     "wait-ci": pathlib.Path("agent_toolkit/wait_ci.py"),
     "cost-metrics": pathlib.Path("skills/atk-mode/scripts/cost_metrics.py"),
+    "image-grid": pathlib.Path("skills/atk-mode/scripts/image_grid.py"),
     "work-dir": pathlib.Path("agent_toolkit/_atk/managed_temp/work_dir.py"),
     "improvement-intake": pathlib.Path("skills/atk-mode/scripts/improvement_intake.py"),
     "review-adoption": pathlib.Path("skills/atk-mode/scripts/review_adoption.py"),

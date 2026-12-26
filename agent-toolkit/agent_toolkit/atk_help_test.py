@@ -253,6 +253,9 @@ def _required_arguments(parser: argparse.ArgumentParser) -> tuple[list[str], arg
             continue
         action = group._group_actions[0]
         value = _sample_value(action)
+        if not action.option_strings:
+            arguments.append(value)
+            continue
         option = next(option for option in action.option_strings if option.startswith("--"))
         arguments.extend((option, value))
     return arguments, parser
@@ -403,6 +406,15 @@ def test_agents_wait_help_states_own_limit_and_standalone_invocation(
     assert limit.is_integer()
     assert f"{int(limit)}秒" in description
     assert "240秒" not in description
+
+
+def test_exit_session_help_describes_cleanup_and_both_exit_modes(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit, match="^0$"):
+        atk.main(["agents-exit-session", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "再開" not in help_text
+    for term in ("Function hooks", "/exit", "Claude Code", "Codex", "Antigravity CLI", "PID", "レーン", "回収", "--repo"):
+        assert term in help_text
 
 
 def test_agents_wait_help_lists_every_supported_exit_code(capsys: pytest.CaptureFixture[str]) -> None:

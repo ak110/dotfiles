@@ -104,6 +104,16 @@ def group_models(description: str) -> list[str]:
     return [re.sub(r"[\s.]+", "-", name.lower()) for name in names if name]
 
 
+def in_group(model: str | None, window: Mapping[str, Any]) -> bool:
+    """`/usage`の組の説明は、`gemini-4-neon`を世代の番号なしの`Gemini Neon`と書く（2026-12-26に観測）。
+    pyfltr: allow-comment(外部制約)
+    """
+    if model is None:
+        return False
+    names = {model, re.sub(r"^gemini-\d+(?:-\d+)?-", "gemini-", model)}
+    return not names.isdisjoint(str(window.get("group") or "").split(","))
+
+
 def record_third_party_limit(model: str | None, notice: str, resets_at: float) -> None:
     """agyが返したthird-party上限の通知を、同じ系統のモデルが使えない枠としてリセットまで保存する。
     `/usage`の残量はこの上限を反映しない（2026-12-16、残81.96%の表示中に起動が上限で失敗した）。
@@ -114,7 +124,7 @@ def record_third_party_limit(model: str | None, notice: str, resets_at: float) -
     groups = {
         str(window["group"])
         for window in usage_observation.latest_windows("agy", USAGE_ACCOUNT)
-        if window.get("window_id") != THIRD_PARTY_LIMIT_WINDOW and model in str(window.get("group") or "").split(",")
+        if window.get("window_id") != THIRD_PARTY_LIMIT_WINDOW and in_group(model, window)
     }
     members = sorted({name for group in groups for name in group.split(",") if name} | {model})
     hours = re.search(r"\b(\d+)-hour\b", notice)

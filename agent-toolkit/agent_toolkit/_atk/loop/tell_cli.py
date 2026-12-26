@@ -151,13 +151,29 @@ def tell_record(
 _STATUS_HINT = "atk wi process-loop tell --status {ident}で配達の印を確かめられる"
 
 
+def _is_note_to_another_place(args: argparse.Namespace) -> bool:
+    return (
+        args.to is not None
+        and not place.addressed(args.to, place.current())
+        and not (args.text or args.said_at or args.keep or args.until or args.replace)
+    )
+
+
 def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
-    inventory = args.release is not None and state_file.current(runner.root(), orchestrator_identity.own_session()) is not None
-    if delegated_session.is_delegated(os.environ) and args.status is None and not inventory:
+    delegated = delegated_session.is_delegated(os.environ) and args.status is None
+    if delegated and state_file.current(runner.root(), orchestrator_identity.own_session()) is None:
         outcome.report_failure(
-            "オーケストレーターへ伝えられるのはユーザーが起動したセッションだけ",
-            next_action="ユーザーに/interveneのセッションから伝えてもらう",
-            check=Check.AUTHORITY,
+            "オーケストレーターへ伝えられるのは、ユーザーが起動したセッションと、別の場所のオーケストレーターだけ",
+            next_action="`atk agents notify`か完了の返却で委譲元へ伝える（監査役は、返却の「別の場所への依頼」に書く）",
+            check=Check.OWNER,
+        )
+        return USAGE_ERROR
+    peer_note = delegated and args.release is None
+    if peer_note and not _is_note_to_another_place(args):
+        outcome.report_failure(
+            "オーケストレーターが送れるのは、別の場所のオーケストレーターへの注記だけ",
+            next_action="--to <ユーザー>@<ホスト>（atk wi process-loop statusが示す別の場所）と--noteだけを渡す",
+            check=Check.MISTAKE,
         )
         return USAGE_ERROR
     if args.wait is not None and args.status is None:
@@ -211,6 +227,8 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
             check=Check.MISTAKE,
         )
         return USAGE_ERROR
+    if peer_note:
+        record["note"] = f"オーケストレーター（{place.current()}）の連絡・依頼: {record['note']}"
     private_notes = wi_sync.ensure_environment(home)
     target = args.release or args.replace
     directory = runner.root()
