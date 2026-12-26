@@ -56,6 +56,25 @@ def test_wait_declaration_is_accepted_in_any_layout(message: str, only_wait: boo
     assert result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message}) is None
 
 
+@pytest.mark.parametrize(
+    ("role", "ci_result", "rechecked"),
+    [
+        ("publication.subagent.md", "CIの結果: CI修正待ち\n", False),
+        ("publication.subagent.md", "CIの結果: CI成功\n", True),
+        ("publication.subagent.md", "", True),
+        ("exec.subagent.md", "CIの結果: CI修正待ち\n", True),
+    ],
+)
+def test_publication_waiting_for_a_ci_fix_is_not_rechecked(role: str, ci_result: str, rechecked: bool) -> None:
+    session = _role_session(role)
+    message = f"続行できない区分: owner_input\n続行できない理由: 委譲元の手配が必要\n{ci_result}診断: lintの失敗\n"
+    for _reply in range(2):
+        result = {"status": "completed", "agent_message": message, "error": None}
+        assert result_contract.hold_invalid_result(session, result) is rechecked
+        assert result["agent_message"] == message and result["error"] is None
+        state.begin_reply(session)
+
+
 def test_wait_without_target_is_not_a_wait() -> None:
     assert result_contract.wait_statement_target("状況の説明\n待機中: なし") is None
 

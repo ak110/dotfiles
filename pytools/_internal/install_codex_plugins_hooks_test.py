@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import psutil
 import pytest
@@ -114,6 +115,37 @@ def test_hooks_list_reports_unreclaimed_app_server_instead_of_unavailable(monkey
     monkeypatch.setattr(process_tree, "stop_owned_process", stop_root_only)
     with pytest.raises(process_tree.ReclaimError):
         _REAL_HOOKS_LIST()
+
+
+@pytest.mark.parametrize("status", [psutil.STATUS_DISK_SLEEP, psutil.STATUS_RUNNING])
+def test_hooks_list_keeps_the_answer_only_when_the_exit_is_merely_late(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
+    child_code = """
+import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" in message:
+        print(json.dumps({"id": message["id"], "result": {"data": []}}), flush=True)
+"""
+    real_popen = subprocess.Popen
+
+    def popen(_argv: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+        return real_popen([sys.executable, "-c", child_code], **kwargs)
+
+    def leave_root(process: subprocess.Popen[str], **_kwargs: Any) -> process_tree.ReclaimError:
+        process.kill()
+        process.wait()
+        left = mock.Mock(pid=process.pid)
+        left.is_running.return_value = True
+        left.status.return_value = status
+        return process_tree.ReclaimError([f"{process.pid}: 回収未確認"], [left], context="試験")
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(process_tree, "stop_owned_process", leave_root)
+    if status == psutil.STATUS_DISK_SLEEP:
+        assert _REAL_HOOKS_LIST() == {"data": []}
+    else:
+        with pytest.raises(process_tree.ReclaimError):
+            _REAL_HOOKS_LIST()
 
 
 @pytest.mark.parametrize(

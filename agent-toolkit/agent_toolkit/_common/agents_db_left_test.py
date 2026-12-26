@@ -32,7 +32,7 @@ def _create(connection: sqlite3.Connection, agent_id: str, parent: str | None, *
         plugin_root="/",
         launch={"reply_awaited": reply_awaited},
         row={"turn_seq": 1, "status": "starting", "label": "子"},
-        steward_after=float("inf"),
+        steward_delay=float("inf"),
     )
 
 
