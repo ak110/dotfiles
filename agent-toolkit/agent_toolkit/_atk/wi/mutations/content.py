@@ -261,7 +261,7 @@ def _cmd_edit(
         if args.filename is None:
             _wi_sync.pull(private_notes)
             candidates = sorted(
-                (record[0] for record in _wi_entries.iter_entries(private_notes, (WI_STATE_INBOX,), None)),
+                (record[0] for record in _wi_entries.iter_entries(private_notes, (WI_STATE_INBOX,), None, archive_states=())),
                 key=lambda p: p.name,
             )
             if not candidates:

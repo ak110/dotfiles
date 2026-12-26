@@ -125,7 +125,7 @@ def _append_to_waiting(private_notes: pathlib.Path, models: dict[str, int], pric
     pyfltr: allow-comment(判断の理由)
     """
     for path, _, text, _, _ in _entries.iter_entries(
-        private_notes, (WI_STATE_INBOX, WI_STATE_HOLD), DOTFILES_REPO, WI_TYPE_AWI
+        private_notes, (WI_STATE_INBOX, WI_STATE_HOLD), DOTFILES_REPO, WI_TYPE_AWI, archive_states=()
     ):
         keys = parse_alert_keys(text)
         if not any(key == UNNAMED_KEY or key.startswith(KEY_PREFIX) for key in keys):

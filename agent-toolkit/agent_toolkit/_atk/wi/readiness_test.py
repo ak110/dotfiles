@@ -591,7 +591,7 @@ def test_readiness_reuses_parsed_dependencies_and_terminal_metadata(
 ) -> None:
     notes = readiness_with_dependencies
     with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
-        acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None)) if snapshot else None
+        acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None, archive_states=())) if snapshot else None
         _wi_readiness.calculate_readiness(
             notes, "github.com/example/repo", now=datetime.datetime(2026, 10, 18, tzinfo=datetime.UTC), snapshot=acquired
         )
@@ -603,7 +603,7 @@ def test_readiness_preserves_dependencies_and_cooldown_with_or_without_snapshot(
     readiness_with_dependencies: pathlib.Path, snapshot: bool
 ) -> None:
     notes = readiness_with_dependencies
-    acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None)) if snapshot else None
+    acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None, archive_states=())) if snapshot else None
     result = _wi_readiness.calculate_readiness(
         notes, "github.com/example/repo", now=datetime.datetime(2026, 10, 18, tzinfo=datetime.UTC), snapshot=acquired
     )
