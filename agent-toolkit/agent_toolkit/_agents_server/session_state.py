@@ -13,7 +13,6 @@ from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.result_projection import action_detail, nonempty_error, progress_excerpt
 from agent_toolkit._atk import claude_connection_plan
 from agent_toolkit._common import claude_usage_limit, payg_spending, session_registry, startup_features
-lazy from agent_toolkit._agents_server import result_contract
 
 
 @dataclasses.dataclass(frozen=True)
@@ -329,6 +328,8 @@ class SessionState:
         return progress_excerpt(self._progress_text)
 
     def set_progress(self, text: str) -> None:
+        from agent_toolkit._agents_server import result_contract
+
         self._progress_text = text
         if text.strip():
             self.output_updated_at = contracts.local_now()
