@@ -79,5 +79,3 @@ jobs:
           name: perf-work-linux
           path: ${{ steps.perf.outputs.record }}
           if-no-files-found: error
-      - name: Prune uv cache for CI
-        run: uv cache prune --ci
