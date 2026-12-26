@@ -24,6 +24,7 @@ from agent_toolkit._atk import (
     outcome,
     plans_wi_review,
 )
+from agent_toolkit._atk.ci_query_failures import RATE_LIMIT_NEXT_ACTION, QueryFailures
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
@@ -37,7 +38,6 @@ from agent_toolkit._plan import locations
 _POLL_SECONDS = 20.0
 _CI_SECONDS = 1800.0
 _REGISTRATION_SECONDS = 300.0
-_FETCH_FAILURES = 3
 
 
 def _remote_head(tree: pathlib.Path, ref: str) -> str:
@@ -103,14 +103,17 @@ def _unconfirmed_ci_action(ref: str) -> str:
 
 def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
     started = time.monotonic()
-    fetch_failures = 0
+    failures = QueryFailures()
     announced = False
     while True:
         try:
             return merge_verification.check(text, head=head)
         except ActionableError as error:
             elapsed = time.monotonic() - started
-            fetch_failures = fetch_failures + 1 if isinstance(error.__cause__, RunListError) else 0
+            if isinstance(error.__cause__, RunListError):
+                failures.add(str(error.__cause__))
+            else:
+                failures.clear()
             if isinstance(error, merge_verification.PendingCiError):
                 if not error.registered and elapsed >= _REGISTRATION_SECONDS:
                     raise ActionableError(
@@ -123,8 +126,10 @@ def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
                         f"ブランチのCIが時間内に終わらない: {error}",
                         next_action="同じ`atk lane submit`を再実行すると、プッシュを繰り返さずに続きを待つ",
                     ) from error
-            elif not 0 < fetch_failures < _FETCH_FAILURES:
-                if fetch_failures:
+            elif not failures.count or failures.gives_up(_CI_SECONDS - elapsed):
+                if failures.limited:
+                    next_action = RATE_LIMIT_NEXT_ACTION
+                elif failures.count:
                     next_action = "通信とCIサービスの認証（ghかglab）を直し、同じ`atk lane submit`を再実行する"
                 elif isinstance(error, merge_verification.FailedCiError):
                     next_action = (
@@ -143,7 +148,7 @@ def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
                 file=sys.stderr,
                 flush=True,
             )
-        time.sleep(_POLL_SECONDS)
+        time.sleep(failures.pause(_POLL_SECONDS, _CI_SECONDS - elapsed))
 
 
 @dataclasses.dataclass(frozen=True)

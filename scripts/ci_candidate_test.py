@@ -246,6 +246,31 @@ def test_rerun_that_outlasts_the_wait_is_followed_without_another_rerun(
     assert run.reruns == 2, "結果を返した後の起動は、新しいやり直しである"
 
 
+@pytest.mark.parametrize("recovers", [True, False])
+def test_rate_limit_while_waiting_for_the_rerun_is_waited_out_until_the_deadline(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, recovers: bool
+) -> None:
+    _, origin, _ = _candidate(tmp_path, monkeypatch)
+    _fake_ci(monkeypatch, origin, [])
+    run = _FakeRun(monkeypatch, "failure", "success")
+    fake, now, refused = ci_candidate._run, [0.0], [0]
+
+    def limited(*argv: str) -> str:
+        if argv[:3] == ("gh", "run", "view") and run.reruns and (not recovers or refused[0] < 5):
+            refused[0] += 1
+            raise subprocess.CalledProcessError(1, argv, stderr="HTTP 403: API rate limit exceeded for user ID 1.")
+        return fake(*argv)
+
+    monkeypatch.setattr(ci_candidate, "_run", limited)
+    monkeypatch.setattr(ci_candidate.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(ci_candidate.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+    assert ci_candidate.main([]) == (0 if recovers else 3)
+    assert refused[0] >= 5
+    if not recovers:
+        error = capsys.readouterr().err
+        assert "利用制限" in error and "ghの認証を確かめて" not in error
+
+
 @pytest.mark.parametrize("case", ["cancelled", "refused"])
 def test_run_that_cannot_be_rerun_starts_the_whole_ci(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str

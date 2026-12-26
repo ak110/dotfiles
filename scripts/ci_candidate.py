@@ -11,7 +11,7 @@ import typing
 import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import commit_ci, lane_records, wait_ci_records
+from agent_toolkit._atk import ci_query_failures, commit_ci, lane_records, wait_ci_records
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
@@ -21,7 +21,6 @@ _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
 _POLL_SECONDS = 30
-_VIEW_FAILURES = 3
 _DESCRIPTION = (
     "HEADのコミットをoriginの一時ブランチへプッシュし、GitHub ActionsのCI全体の結果を返す。"
     "一時ブランチは作業ツリーごとに1つで、新しい候補は前の候補を置き換え、前の候補の実行中のCIは取り消される。"
@@ -42,6 +41,10 @@ def _run(*argv: str) -> str:
     return process_tree.run_with_timeout(
         argv, check=True, capture_output=True, text=True, encoding="utf-8", timeout=_COMMAND_TIMEOUT
     ).stdout.strip()
+
+
+def _error_detail(error: Exception) -> str:
+    return str(error.stderr if isinstance(error, subprocess.CalledProcessError) and error.stderr else error)
 
 
 def _repository() -> str:
@@ -83,22 +86,22 @@ def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
 
 
 def _settled(repository: str, number: int, attempt: int, deadline: float) -> dict[str, typing.Any] | None:
-    failures = 0
+    failures = ci_query_failures.QueryFailures()
     while True:
         try:
             fields = "attempt,status,conclusion,url,jobs"
             run = json.loads(_run("gh", "run", "view", str(number), "--repo", repository, "--json", fields))
-            failures = 0
-        except subprocess.SubprocessError, ValueError:
-            failures += 1
-            if failures >= _VIEW_FAILURES:
+            failures.clear()
+        except (subprocess.SubprocessError, ValueError) as error:
+            failures.add(_error_detail(error))
+            if failures.gives_up(deadline - time.monotonic()):
                 raise
         else:
             if run["attempt"] >= attempt and run["status"] == "completed":
                 return run
         if (rest := deadline - time.monotonic()) <= 0:
             return None
-        time.sleep(min(_POLL_SECONDS, rest))
+        time.sleep(min(failures.pause(_POLL_SECONDS, rest), rest))
 
 
 def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float) -> int | None:
@@ -389,9 +392,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return verify(args.base, prefix=args.branch_prefix, timeout=args.timeout, required_only=args.required_only)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        detail = error.stderr if isinstance(error, subprocess.CalledProcessError) and error.stderr else error
+        detail = _error_detail(error)
         print(f"ci-candidate: 候補のCIを確かめられない: {detail}", file=sys.stderr)
-        print("次の操作: originへのプッシュ権限とghの認証を確かめて、同じ引数で再実行する。", file=sys.stderr)
+        action = (
+            ci_query_failures.RATE_LIMIT_NEXT_ACTION
+            if ci_query_failures.is_rate_limited(detail)
+            else "originへのプッシュ権限とghの認証を確かめて、同じ引数で再実行する。"
+        )
+        print(f"次の操作: {action}", file=sys.stderr)
         return 3
 
 

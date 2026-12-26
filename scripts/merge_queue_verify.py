@@ -123,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return verify(pathlib.Path.cwd(), args.candidate, precheck=args.precheck)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        print(f"merge-queue: 候補を確かめられない: {error}", file=sys.stderr)
+        print(f"merge-queue: 候補を確かめられない: {ci_candidate._error_detail(error)}", file=sys.stderr)
         return UNKNOWN
 
 

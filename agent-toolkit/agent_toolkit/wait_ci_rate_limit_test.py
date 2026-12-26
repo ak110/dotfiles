@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from agent_toolkit import wait_ci
+from agent_toolkit._atk import wait_ci_records
+from agent_toolkit._testing.wait_ci_support import _next_action, _run
+
+# 2026年12月27日の公開の待機で、`gh run list`が返した文。 pyfltr: allow-comment(外部制約)
+_LIMITED = "gh run list failed (exit=1): failed to get runs: HTTP 403: API rate limit exceeded for user ID 1. (https://api.github.com/...)"
+_SECONDARY = "gh api jobs failed (exit=1): gh: You have exceeded a secondary rate limit. (HTTP 403)"
+
+
+class _Forge:
+    """`since`から`until`までの照会を`error`で断る。 pyfltr: allow-comment(判断の理由)"""
+
+    def __init__(self, error: str, *, since: float, until: float, partial: bool, done: float) -> None:
+        self.error, self.since, self.until, self.partial, self.done = error, since, until, partial, done
+        self.now = 0.0
+        self.refused: list[float] = []
+
+    def runs(self, sha: str) -> list[dict[str, Any]] | wait_ci_records.RunDiscovery:
+        if self.since <= self.now < self.until:
+            self.refused.append(self.now)
+            if self.partial:
+                return wait_ci_records.RunDiscovery([], (self.error,))
+            raise wait_ci.RunListError(self.error)
+        if self.now < self.done:
+            return [_run(status="in_progress", conclusion=None, head_sha=sha)]
+        return [_run(head_sha=sha)]
+
+    def wait(self, runs: Callable[[str], Any] | None = None, *, follow: bool = False, timeout: float = 1800.0) -> int:
+        def sleep(seconds: float) -> None:
+            assert seconds > 0
+            self.now += seconds
+
+        return wait_ci.wait_for_ci(
+            "sha1",
+            timeout,
+            20.0,
+            60.0,
+            follow,
+            10.0,
+            repository="owner/repository",
+            ref="refs/heads/main",
+            baseline_ids=frozenset(),
+            sleep_fn=sleep,
+            now_fn=lambda: self.now,
+            run_list_fn=runs or self.runs,
+            job_list_fn=lambda _run_record: [],
+            follow_target_fn=lambda _sha: wait_ci.FollowTarget("descendant", ("sha2",)),
+        )
+
+
+@pytest.mark.parametrize("error", [_LIMITED, _SECONDARY])
+@pytest.mark.parametrize("partial", [False, True])
+@pytest.mark.parametrize("since", [0.0, 200.0])
+def test_wait_survives_a_rate_limit_and_returns_the_ci_result(error: str, partial: bool, since: float) -> None:
+    forge = _Forge(error, since=since, until=since + 600.0, partial=partial, done=since + 700.0)
+    assert forge.wait() == wait_ci.EXIT_SUCCESS
+    assert len(forge.refused) >= 4
+    gaps = [later - earlier for earlier, later in zip(forge.refused, forge.refused[1:], strict=False)]
+    assert gaps == sorted(gaps) and gaps[0] >= 60.0, "制限の間は、照会の間隔を空ける"
+
+
+def test_wait_for_later_commits_survives_a_rate_limit() -> None:
+    forge = _Forge(_LIMITED, since=0.0, until=600.0, partial=False, done=700.0)
+
+    def runs(sha: str) -> Any:
+        return [_run(conclusion="cancelled")] if sha == "sha1" else forge.runs(sha)
+
+    assert forge.wait(runs, follow=True) == wait_ci.EXIT_SUCCESS
+    assert len(forge.refused) >= 4
+
+
+@pytest.mark.parametrize("since", [0.0, 200.0])
+@pytest.mark.parametrize("partial", [False, True])
+def test_rate_limit_until_the_deadline_is_reported_as_such(
+    capsys: pytest.CaptureFixture[str], since: float, partial: bool
+) -> None:
+    forge = _Forge(_LIMITED, since=since, until=float("inf"), partial=partial, done=0.0 if since == 0.0 else float("inf"))
+    assert forge.wait(timeout=900.0) == wait_ci.EXIT_GH_ERROR
+    assert forge.now == 900.0
+    action = _next_action(capsys.readouterr().err)
+    assert "利用制限" in action and "gh api rate_limit" in action and "gh auth status" not in action
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_other_failures_still_end_after_three_queries(capsys: pytest.CaptureFixture[str], partial: bool) -> None:
+    error = "gh run list failed (exit=1): HTTP 401: Bad credentials"
+    forge = _Forge(error, since=0.0, until=float("inf"), partial=partial, done=0.0)
+    assert forge.wait() == wait_ci.EXIT_GH_ERROR
+    assert forge.refused == [0.0, 20.0, 40.0]
+    assert "gh auth status" in _next_action(capsys.readouterr().err)
