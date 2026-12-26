@@ -662,3 +662,36 @@ async def test_reading_toolbar_separates_groups_with_wider_gaps(screen_harness: 
                 gaps = await measure(toolbar, _READING_GAPS_SCRIPT)
                 assert gaps, query
                 assert set(gaps) == ({8, 24} if width == 1280 else {8}), (query, gaps)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_narrow_session_url_shows_a_record_again_after_returning_to_the_list(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": 390, "height": 780})
+    await page.goto(screen_harness.base_url + "/sessions")
+    expect = playwright.async_api.expect
+    item = page.locator("#sessions .session-item").first
+    record = page.locator("#sessions-app main")
+    await item.click()
+    await expect(record).to_be_visible()
+    target = page.url
+
+    await page.go_back()
+    await expect(record).to_be_hidden()
+    await page.go_forward()
+    await expect(record).to_be_visible()
+    await expect(page.locator("#detail-title")).to_be_focused()
+
+    await page.locator("#sessions-menu-btn").click()
+    await expect(record).to_be_hidden()
+    await page.evaluate(
+        """href => {
+          const link = Object.assign(document.createElement("a"), {href, textContent: "記録を開く"});
+          link.dataset.screenLink = "";
+          document.querySelector("#sessions-sidebar").prepend(link);
+        }""",
+        target,
+    )
+    await page.get_by_role("link", name="記録を開く").click()
+    await expect(record).to_be_visible()
+    await expect(page.locator("#detail .event").first).to_be_visible()
