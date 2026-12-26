@@ -11,7 +11,7 @@ import zlib
 
 import pytest
 
-from agent_toolkit._agents_server import commands
+from agent_toolkit._agents_server import commands, logs_export
 from agent_toolkit._atk.completion_correction import claim_unresolved_correction_hold
 from agent_toolkit._atk.managed_temp.creation import resolve_session_temp
 from agent_toolkit._atk.run_script import registered_script_path
@@ -189,7 +189,7 @@ def test_every_surface_reads_the_same_conversation(
     page = read_page(_supervisor(tmp_path), before=None, limit=99, claude_home=claude_home, codex_home=codex_home)
     assert sorted((event["kind"], event["text"]) for event in page.events) == sorted(utterances)
 
-    assert commands._show_logs(_SESSION, follow=False, verbose=True, since=None) == 0
+    assert commands._show_logs(_SESSION, follow=False, view=logs_export.TextView(verbose=True)) == 0
     logged = [line.partition("] ")[2] for line in capsys.readouterr().out.split("\n\n")]
     assert sorted(line for line in logged if line.startswith(("user: ", "assistant: "))) == sorted(
         f"{kind}: {text}" for kind, text in utterances
@@ -321,7 +321,7 @@ def test_followed_log_shows_kept_rows_once(monkeypatch: pytest.MonkeyPatch, caps
         _write(record, _RECORD)
 
     monkeypatch.setattr(commands.time, "sleep", append)
-    assert commands._show_logs(_SESSION, follow=True, verbose=False, since=None) == 0
+    assert commands._show_logs(_SESSION, follow=True, view=logs_export.TextView()) == 0
     assert capsys.readouterr().out.count("そこは違う") == 1
 
 

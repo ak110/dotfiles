@@ -13,7 +13,7 @@ def validate_prompt(prompt: str) -> None:
         raise delivery_class.mark(
             ActionableError(
                 Check.MISTAKE.explain("prompt must be a non-empty string"),
-                next_action="委譲先へ渡す空でない本文を`prompt`へ指定する",
+                next_action="委譲先へ渡す空でない本文を指定する",
             ),
             delivery_class.REJECTED,
         )

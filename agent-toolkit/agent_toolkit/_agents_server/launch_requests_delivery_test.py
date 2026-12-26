@@ -202,7 +202,7 @@ async def test_start_validates_required_input_for_task_document_from_other_plugi
     with pytest.raises(ValueError) as exc_info:
         await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
     message = _actionable_message(exc_info.value)
-    assert "`params`" in message.split(NEXT_ACTION_PREFIX, 1)[1]
+    assert "--param" in message.split(NEXT_ACTION_PREFIX, 1)[1]
     assert "必須入力が欠けています: 対象" in message
     assert str(task_document) in message
 

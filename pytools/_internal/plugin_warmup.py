@@ -444,7 +444,12 @@ def run_with_uv_dependency_retry(
 
     try:
         return network_retry.retry_call(
-            attempt, deadline=deadline, max_retries=2, retry_if=_uv_dependency_failure, logger=logger
+            attempt,
+            deadline=deadline,
+            max_retries=2,
+            retry_if=_uv_dependency_failure,
+            logger=logger,
+            loglevel=logging.INFO,
         )
     except subprocess.CalledProcessError:
         return result

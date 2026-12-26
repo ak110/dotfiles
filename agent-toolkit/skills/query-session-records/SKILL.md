@@ -42,6 +42,10 @@ atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/proje
 記録のファイルを直接指す時は`--transcript <絶対パス>`を使う。
 Claude Codeの記録はプロジェクト別のJSONLで、親会話とsubagentの会話に分かれる。
 Codexの記録のファイルを探す時は、`sessions`の日付階層と`archived_sessions`の直下の両方を見る。
+担当のID（`a2-`で始まる）は`atk agents logs`に渡す。
+交代の前の会話も含むため、`--since <時刻>`と`--until <時刻>`で範囲を絞る。
+応答だけを読むなら`--responses`、操作と結果も読むなら`--verbose`を足す。
+
 巨大なJSONLは全量表示や無制限の全文検索を避け、件数制限か要約を使い、全文が必要なら`保存先:`のファイルを部分読みする。
 
 ## 集計値の典拠

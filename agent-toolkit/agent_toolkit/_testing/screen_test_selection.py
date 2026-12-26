@@ -143,7 +143,7 @@ def _whole_browser_refusal(detail: str) -> pytest.UsageError:
         f"手元では直している試験だけを{short_pytest.MAX_TARGETS}件まで動かします（{detail}）。"
         "試験の名前（<ファイル>::<試験>）を指定するか、-kで絞ってください。"
         "まとめて動かす場合は、実行レビューの後に`atk lane submit`がCIで確かめます。"
-        "CIだけで起きる失敗の直し方を決めるのに結果が要る時だけ、レビューの前にコミットして次を実行します: "
+        "CIだけで起きる失敗を直していて、結果を見ないと次の直し方を決められない時だけ、レビューへ渡す前にコミットして次を実行します: "
         "uv run --frozen python scripts/ci_candidate.py"
     )
 

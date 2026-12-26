@@ -27,7 +27,7 @@ def parse_since(value: str) -> Instant:
     instant = _instant(value)
     if instant is None:
         raise argparse.ArgumentTypeError(
-            with_next_action("--sinceの基準時刻の形式が不正", "2026-12-19T09:00:00+09:00のように、秒と時差を含めて指定する")
+            with_next_action("時刻の形式が不正", "2026-12-19T09:00:00+09:00のように、秒と時差を含めて指定する")
         )
     return instant
 
@@ -35,3 +35,8 @@ def parse_since(value: str) -> Instant:
 def is_later(timestamp: str | None, since: Instant) -> bool:
     instant = _instant(timestamp)
     return instant is not None and instant > since
+
+
+def is_within(timestamp: str | None, until: Instant) -> bool:
+    instant = _instant(timestamp)
+    return instant is not None and instant <= until
