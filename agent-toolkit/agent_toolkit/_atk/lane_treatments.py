@@ -137,14 +137,14 @@ def decide(
         if not facts[row["name"]].commits
         and row["treatment"] in {"adopt", "continue", "return", "untouched"}
         and "commit" not in row
-        and not (row.get("chosen") and row["treatment"] == "untouched")
+        and not (row.get("chosen") and row["treatment"] in {"continue", "untouched"})
     ]
     suspected = None
     if unlabeled and unlabeled_wis:
         kept = [name for name in unlabeled_wis if name in chosen and chosen[name]["treatment"] != "automatic"]
         ways = []
         if len(kept) < len(unlabeled_wis):
-            ways.append("扱わないWIを`--leave <WI>`で示す")
+            ways.append("このレーンで続けるWIを`--continue <WI>`、扱わないWIを`--leave <WI>`で示す")
         if kept:
             ways.append(
                 f"扱いを指定したWI（{'、'.join(kept)}）は、"
