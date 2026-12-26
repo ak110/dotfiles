@@ -495,9 +495,6 @@ async def test_depleted_credits_after_the_start_response_continue_on_subscriptio
     agy = _Agy(tmp_path, monkeypatch)
     _register_key()
     _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium")
-    monkeypatch.setattr(
-        config_resolution, "_decided_payments", lambda engine: ("credits", "subscription") if engine == "agy" else ()
-    )
     monkeypatch.setattr(state, "AGY_START_AVAILABILITY_TIMEOUT", 0.01)
     usage_materials.synchronize(usage_control.local_store())
     agy.deplete_credits()
