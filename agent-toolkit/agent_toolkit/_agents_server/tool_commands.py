@@ -36,7 +36,13 @@ def build_parsers(sub: argparse._SubParsersAction) -> None:
         parser.set_defaults(error_parser=parser)
         tool_arguments.add_flags(parser, tool_arguments.OPERATIONS[tool])
         if tool in _BODY_TOOLS:
-            parser.add_argument("--prompt-file", metavar="PATH", help="本文を保持するUTF-8のファイル。`-`は標準入力から読む。")
+            parser.add_argument(
+                "--prompt-file",
+                "--body-file",
+                dest="prompt_file",
+                metavar="PATH",
+                help="本文を保持するUTF-8のファイル。`-`は標準入力から読む。",
+            )
         parser.add_argument("--arguments", help=argparse.SUPPRESS)
         parser.add_argument("--arguments-file", type=pathlib.Path, help=argparse.SUPPRESS)
 

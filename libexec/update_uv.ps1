@@ -10,7 +10,7 @@ try {
     try {
         Invoke-RestMethod -Uri 'https://astral.sh/uv/install.ps1' -TimeoutSec 120 | Invoke-Expression
     } catch {
-        Write-Error "uvの再導入に失敗した: $_"
+        Write-Error "uvの導入に失敗した: $_"
         exit 1
     }
     exit 0

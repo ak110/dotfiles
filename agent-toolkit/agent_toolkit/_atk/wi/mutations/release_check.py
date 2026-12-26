@@ -1,12 +1,25 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import pathlib
 
 from agent_toolkit._atk import config_settings, git_sync, outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import add, entries, filenames, frontmatter, lease, release_wait, sections, sync, waits
+from agent_toolkit._atk.wi import (
+    add,
+    attachment_references,
+    attachments,
+    entries,
+    filenames,
+    frontmatter,
+    lease,
+    release_wait,
+    sections,
+    sync,
+    waits,
+)
 from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
     RECHECK_PROCEDURE_HEADING,
@@ -61,11 +74,7 @@ def _procedure(path: pathlib.Path) -> str:
         raise _rejected(
             "--body-fileが空である", "未確認の完成条件（元の文のまま）、見る場所、操作、合格と不合格の基準を書いて再実行する"
         )
-    if markdown_headings.h2_sections(procedure):
-        raise _rejected(
-            "--body-fileに`## `の見出しがある", "確認のAWIの1つの節に入るので、見出しを`### `以下か箇条書きに直して再実行する"
-        )
-    return procedure
+    return markdown_headings.nest_headings(procedure, 2)
 
 
 def _body(name: str, original: str, procedure: str) -> str:
@@ -90,7 +99,14 @@ def _body(name: str, original: str, procedure: str) -> str:
 
 
 def split(
-    private_notes: pathlib.Path, name: str, *, procedure: str, due: str, now: datetime.datetime, branch: str | None = None
+    private_notes: pathlib.Path,
+    name: str,
+    *,
+    procedure: str,
+    directory: pathlib.Path,
+    due: str,
+    now: datetime.datetime,
+    branch: str | None = None,
 ) -> str:
     inbox = private_notes / WI_STATE_INBOX
     filenames.validate_filenames_only([name], inbox)
@@ -122,7 +138,8 @@ def split(
         verify = lease.guard(private_notes, [path], claiming=False) if is_agent_environment() else None
         timestamp = now.strftime("%Y%m%d-%H%M%S")
         created_name = f"{timestamp}-{filenames.next_seq(private_notes, timestamp):03d}.md"
-        changed = _repoint(private_notes, path.name, created_name)
+        created_body = _body(path.name, body, procedure)
+        attached = attachment_references.changes(created_body, directory, inherited=attachments.paths(private_notes, path.name))
         created: dict[str, object] = {
             "target_repo": data.get("target_repo"),
             **{key: data[key] for key in _INHERITED_KEYS if key in data},
@@ -136,10 +153,14 @@ def split(
         waits.set_known_deadline(created, due, "公開後の確認を始める期日")
         target = entries.entry_path(private_notes, created_name)
         target.parent.mkdir(parents=True, exist_ok=True)
-        content = frontmatter.serialize_frontmatter(created, "\n" + _body(path.name, body, procedure) + "\n")
-        frontmatter.write_entry_text(target, content)
+        content = frontmatter.serialize_frontmatter(created, "\n" + created_body + "\n")
+        with attached.applied(private_notes, created_name) if attached is not None else contextlib.nullcontext():
+            changed = _repoint(private_notes, path.name, created_name)
+            frontmatter.write_entry_text(target, content)
         frontmatter.write_entry_text(path, frontmatter.serialize_frontmatter({**data, WI_OBSERVED_BY_KEY: created_name}, body))
         relatives = [item.relative_to(private_notes).as_posix() for item in (path, target, *changed)]
+        if attached is not None:
+            relatives += attached.relative_paths(private_notes)
         message = "chore: split 1 check after release"
         if verify is not None:
             mutation.commit_guarded(message, relatives, verify)
@@ -171,7 +192,13 @@ def _repoint(private_notes: pathlib.Path, original: str, observing: str) -> list
 
 def cmd_check_after_release(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
     name = split(
-        private_notes, args.filename, procedure=_procedure(args.body_file), due=_due(args.at), now=now, branch=args.branch
+        private_notes,
+        args.filename,
+        procedure=_procedure(args.body_file),
+        directory=pathlib.Path(args.body_file).expanduser().absolute().parent,
+        due=_due(args.at),
+        now=now,
+        branch=args.branch,
     )
     outcome.report_success(f"公開後の確認を{name}へ分けた。{args.filename}は、残りの完成条件を満たせば採用できる")
     print(entries.entry_path(private_notes, name))

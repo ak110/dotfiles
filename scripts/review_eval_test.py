@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import json
 import pathlib
-import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 import review_eval
-from _review_eval_test_helpers import _case_repository, _cleanup_argv, _git, _results
+from _review_eval_test_helpers import _case_repository, _cleanup, _git, _results
 from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがフィクスチャとして収集する。
 from agent_toolkit._agents_server import agent_operations
 from agent_toolkit._atk import review_table
@@ -167,7 +166,7 @@ def test_prepare_rebuilds_worktree_and_launch_values(tmp_path, monkeypatch, caps
     assert base != old
     assert "--force" not in prepared["cleanup"]
     (worktree / "unsaved.txt").write_text("未保存成果", encoding="utf-8")
-    assert subprocess.run(_cleanup_argv(prepared), check=False, capture_output=True).returncode != 0
+    assert _cleanup(prepared) != 0
     assert (worktree / "unsaved.txt").exists()
     (worktree / "unsaved.txt").unlink()
     table = _prepared_table(pathlib.Path(prepared["table"]), [], capsys)
@@ -258,7 +257,7 @@ async def test_prepare_passes_saved_wi_originals_accepted_by_launch_preflight(tm
     )
     again_originals = json.loads(pathlib.Path(again["start"]["params"]["評価用WIの一覧"]).read_text(encoding="utf-8"))
     assert pathlib.Path(again_originals["20261001-000000-001.md"]).read_text(encoding="utf-8") == saved_text
-    subprocess.run(_cleanup_argv(again), check=True)
+    assert _cleanup(again) == 0
     try:
         response = await agent_operations.start(**prepared["start"])
         assert response["session_id"] == "review"
@@ -269,7 +268,7 @@ async def test_prepare_passes_saved_wi_originals_accepted_by_launch_preflight(tm
             await agent_operations.start(**prepared["start"])
         sender.assert_not_awaited()
     finally:
-        subprocess.run(_cleanup_argv(prepared), check=True)
+        assert _cleanup(prepared) == 0
 
 
 def test_prepare_uses_case_extra_params_for_other_roles(tmp_path, monkeypatch, capsys) -> None:
@@ -299,7 +298,7 @@ def test_prepare_uses_case_extra_params_for_other_roles(tmp_path, monkeypatch, c
         "起点": old,
         "記録": f"{case_dir}/handoff.md",
     }
-    subprocess.run(_cleanup_argv(prepared), check=True)
+    assert _cleanup(prepared) == 0
 
 
 def test_bundled_cases_load_and_compile() -> None:
@@ -417,7 +416,7 @@ def test_store_then_prepare_uses_saved_plan(tmp_path, monkeypatch, capsys) -> No
     assert "実機証拠は欠測として扱う" in plan_text and "指摘1を採用した" not in plan_text
     assert saved["temporary_evidence"] == {"referenced": 0, "missing": []}
     for prepared in (generated, saved):
-        subprocess.run(_cleanup_argv(prepared), check=True)
+        assert _cleanup(prepared) == 0
 
 
 @pytest.mark.parametrize("issues", [[], ["本文配送の方針違反\n  根拠を親指摘へ含める"], ["本文の問題", "配送の方針違反"]])

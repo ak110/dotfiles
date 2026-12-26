@@ -156,6 +156,27 @@ def top_level_atx_headings(text: str, level: int) -> list[tuple[Token, str]]:
     ]
 
 
+def nest_headings(text: str, parent_level: int) -> str:
+    lines = normalize_newlines(text).split("\n")
+    headings = [
+        (token, int(token.tag[1:]))
+        for token in _MARKDOWN.parse("\n".join(lines))
+        if token.type == "heading_open" and token.level == 0 and token.map is not None
+    ]
+    shift = parent_level + 1 - min((level for _, level in headings), default=parent_level + 1)
+    if shift <= 0:
+        return "\n".join(lines)
+    for token, level in reversed(headings):
+        assert token.map is not None
+        start, end = token.map
+        marker = "#" * min(level + shift, 6)
+        if token.markup.startswith("#"):
+            lines[start] = marker + lines[start].lstrip().removeprefix(token.markup)
+        else:
+            lines[start:end] = [f"{marker} {' '.join(line.strip() for line in lines[start : end - 1])}"]
+    return "\n".join(lines)
+
+
 def h2_section_bodies(text: str) -> list[tuple[str, list[str]]]:
     normalized = normalize_newlines(text)
     lines = normalized.split("\n")

@@ -137,7 +137,7 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
     assert shown["finished-unread"]["result_available"] is True
     assert shown["finished-unread"]["status"] == "completed"
     assert admission.observe(state_root).working_sessions == (_SAME_LABEL_LIVE, "next-turn")
-    [screen_root] = session_listing.serve_agent_listing(include_terminated=False)
+    [screen_root] = session_listing.serve_agent_listing()
     assert {child["id"]: child["running"] for child in screen_root["children"]} == {
         _SAME_LABEL_LIVE: True,
         "next-turn": True,
@@ -147,12 +147,12 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
     directory = orchestrator_identity.supervisor_directory(state_root)
     directory.mkdir(parents=True)
     (directory / "state.json").write_text(json.dumps({"supervisor_id": _ROOT}), encoding="utf-8")
-    [stopped] = session_listing.serve_agent_listing(include_terminated=False)
+    [stopped] = session_listing.serve_agent_listing()
     assert (stopped.get("name"), stopped["status"]) == ("process-loop", "終了")
     process = process_identity.ProcessIdentity.of(os.getpid())
     assert process is not None
     (directory / "runner.json").write_text(json.dumps({"process": process.payload()}), encoding="utf-8")
-    [running] = session_listing.serve_agent_listing(include_terminated=False)
+    [running] = session_listing.serve_agent_listing()
     assert (running.get("name"), running["status"]) == ("process-loop", "稼働中")
 
 
@@ -171,11 +171,10 @@ async def test_ended_agent_waiting_to_continue_is_running_everywhere(state_root:
         for ended in (False, True):
             groups = session_listing.list_groups(human=False, root_session_id=_ROOT, include_terminated=ended)
             found.update(str(session["status"]) for _root, rows in groups for session in rows)
-            screen = [
-                child for root in session_listing.serve_agent_listing(include_terminated=ended) for child in root["children"]
-            ]
-            found.update(child["status"] for child in screen)
-            assert len(screen) == sum(len(rows) for _root, rows in groups) == int(ended or "completed" not in found)
+            assert sum(len(rows) for _root, rows in groups) == int(ended or "completed" not in found)
+        screen = [child for root in session_listing.serve_agent_listing() for child in root["children"]]
+        found.update(child["status"] for child in screen)
+        assert len(screen) == int("completed" not in found)
         return found
 
     with agents_db.connect() as connection:

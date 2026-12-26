@@ -5,6 +5,7 @@ import dataclasses
 import datetime
 import json
 import re
+import shlex
 import uuid
 from collections.abc import Mapping, Sequence
 
@@ -561,7 +562,7 @@ def question_message(
     return _frontmatter.serialize_frontmatter(dict(frontmatter), body) if frontmatter else body
 
 
-def add_agent_post(text: str, post: Post) -> tuple[str, str]:
+def add_agent_post(text: str, post: Post, *, read_post: str | None) -> tuple[str, str]:
     from agent_toolkit._atk.wi import frontmatter as _frontmatter
     from agent_toolkit._common import operation_approvals
 
@@ -575,6 +576,11 @@ def add_agent_post(text: str, post: Post) -> tuple[str, str]:
         raise WebInputError(
             f"UWIのスレッドを読めません（{error}）", next_action="`atk wi show <ファイル名>`で投稿の標識を確かめる"
         ) from error
+    if unread := unread_user_posts(text, read_post):
+        raise WebInputError(
+            Check.MISTAKE.explain("最後のユーザーの投稿を読んだと確かめられない。\n" + unread_message("保存済みのUWI", unread)),
+            next_action="上の投稿を読み、投稿する本文が答えになっているかを確かめてからやり直す",
+        )
     updated = thread.with_posts([*thread.posts, post])
     if post.kind == KIND_QUESTION:
         metadata.pop("unconfirmed_reply", None)
@@ -594,6 +600,11 @@ def add_agent_post(text: str, post: Post) -> tuple[str, str]:
     return _frontmatter.serialize_frontmatter(metadata, updated.render()), inserted
 
 
+def add_record(text: str, record: str) -> tuple[str, str]:
+    inserted = f"\n{record.strip()}\n"
+    return text.rstrip("\n") + "\n" + inserted, inserted
+
+
 def has_unconfirmed_reply(metadata: Mapping[str, object]) -> bool:
     return metadata.get("unconfirmed_reply") in (True, "true")
 
@@ -609,6 +620,14 @@ def leaves_user_post_unanswered(body: str) -> bool:
 def last_user_post(text: str) -> Post | None:
     thread = parse_or_none(body_of(text)) if is_thread(text) else None
     return next((post for post in reversed(thread.posts) if post.is_user), None) if thread is not None else None
+
+
+def disposition_guide(name: str, post_id: str) -> str:
+    example = {name: {"artifact": "<ファイル名>の<反映箇所>に、<回答から決めたこと>と書いた", "post": post_id}}
+    return (
+        f"閉じる時の指定の例: --answer-dispositions {shlex.quote(json.dumps(example, ensure_ascii=False))}"
+        '（artifactはAWI名だけでは断る。保存しないなら、代わりに"reason": "<保存対象外の理由>"を書く）'
+    )
 
 
 def unread_user_posts(text: str, read_id: str | None) -> tuple[Post, ...]:
@@ -638,4 +657,8 @@ def add_closing_post(text: str, message: str, *, now: datetime.datetime | None =
             Check.MISTAKE.explain("閉じる一言はスレッド形式のUWIにだけ書ける"),
             next_action="--replyを外すか、対象をスレッド形式のUWIだけにする",
         )
-    return add_agent_post(text, agent_post(message, kind=KIND_CLOSING, now=now))[0]
+    # 読んだ確認は、採否の前の検査（`transition_preflight.answer_disposition_notes`）が済ませている。
+    # pyfltr: allow-comment(連動先)
+    last = last_user_post(text)
+    post = agent_post(message, kind=KIND_CLOSING, now=now)
+    return add_agent_post(text, post, read_post=last.id if last is not None else None)[0]

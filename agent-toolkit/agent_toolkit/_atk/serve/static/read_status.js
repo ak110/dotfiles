@@ -27,10 +27,16 @@ export function readFailure(status, kind) {
 
 const updateRetriesInProgress = new Set();
 
-function updateAdvice(keys) {
+export function hostCheck(host) {
+  return `${host}の電源とSSHの接続を確かめてください。`;
+}
+
+function updateAdvice(errors) {
+  const keys = [...errors.keys()];
   if (keys.includes("place")) return "";
   const host = keys.every(key => key.startsWith("host:")) && keys[0]?.slice("host:".length);
-  const next = host ? `${host}の電源とSSHの接続を確かめてください。` :
+  const [check, ...others] = new Set([...errors.values()].map(item => item.check));
+  const next = check && !others.length ? check : host ? hostCheck(host) :
     keys.every(key => key === "sync") ? "「再取得」を押して、表示される原因を確かめてください。" :
     `${SERVE_HOST}で「atk serve」が動いているか確かめてください。`;
   return `表示は最新でないことがあります。自動でやり直しています。続く時は、${next}`;
@@ -128,13 +134,11 @@ function renderUpdateStatus() {
   updateStatus.querySelector("[data-update-retrying]").textContent = retrying ? "再取得しています。" : "";
   if (status.textContent !== message) status.textContent = message;
   const advice = updateStatus.querySelector("[data-update-advice]");
-  if (advice) advice.textContent = !failures.length ? "" : updateAdvice([...updateErrors.get(screen).keys()]);
+  if (advice) advice.textContent = !failures.length ? "" : updateAdvice(updateErrors.get(screen));
   button.onclick = () => {
     if (retrying) return;
     rememberRetryFocus();
-    for (const history of readFailures.values()) {
-      if (history.screen === screen) retryReadNow(history);
-    }
+    retryReadsNow(screen);
     new Set(failures.map(item => item.retry)).forEach(retry => retry());
   };
 }
@@ -179,15 +183,15 @@ export function retryDisplayedRead(screen, key, retry, manual = retry) {
   return () => run(manual);
 }
 
-export function setDisplayedReadError(screen, key, message, retry, manual = retry) {
-  setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual));
+export function setDisplayedReadError(screen, key, message, retry, manual = retry, check = undefined) {
+  setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual), check);
 }
 
-export function setUpdateError(screen, key, message, retry) {
+export function setUpdateError(screen, key, message, retry, check) {
   if (!updateErrors.has(screen)) updateErrors.set(screen, new Map());
   const errors = updateErrors.get(screen);
   if (message) {
-    errors.set(key, {message, retry, located: key === "place" || key.startsWith("host:")});
+    errors.set(key, {message, retry, check, located: key === "place" || key.startsWith("host:")});
   } else {
     stopDisplayedRetry(screen, key);
     errors.delete(key);
@@ -207,6 +211,12 @@ const readFailures = new Map();
 function retryReadNow(history) {
   history.next = Date.now();
   history.wake?.();
+}
+
+export function retryReadsNow(screen) {
+  for (const history of readFailures.values()) {
+    if (history.screen === screen) retryReadNow(history);
+  }
 }
 
 export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));

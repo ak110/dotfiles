@@ -149,13 +149,13 @@ class Assessment:
 
 
 _REASONS = {
-    "owner-alive": "ロックを作成した更新プロセスが生存中の",
-    "owner-unknown": "ロックを作成した更新プロセスの生死を確認できない",
-    "git-active": "対象を操作中のGitプロセスが生存中、または確認できない",
-    "updater-active": "他のupdate-dotfilesが生存中の",
-    "scan-unknown": "プロセスを確認できず、更新主体の不在を確かめられない",
+    "owner-alive": "ロックを作成した更新プロセスが生存中",
+    "owner-unknown": "ロックを作成した更新プロセスの生死が不明",
+    "git-active": "対象を操作中のGitプロセスが生存中か、確認不能",
+    "updater-active": "他のupdate-dotfilesが生存中",
+    "scan-unknown": "プロセスを確認できず、更新主体の不在が不明",
     "orphan": "所有者は見つからないが、期限内の同一ロックの2回連続確認が未完了",
-    "reclaim-busy": "回収の排他を取得できない、またはロックが差し替わった",
+    "reclaim-busy": "回収の排他を取得できないか、ロックが差し替わった状態",
 }
 
 
@@ -169,7 +169,7 @@ class Diagnosis:
 
     @property
     def reason(self) -> str:
-        return _REASONS.get(self.assessment.verdict, "ロックの状態を判定できない")
+        return _REASONS.get(self.assessment.verdict, "ロックの状態が判定不能")
 
     def text(self, guidance: str) -> str:
         modified = display_time.format_display_time(None if self.modified_ns is None else self.modified_ns / 1e9, seconds=True)
@@ -281,16 +281,17 @@ def release(lock: pathlib.Path, identity: os.stat_result) -> None:
         _remove_record(lock.parent, identity.st_dev, identity.st_ino)
 
 
-def _normalize_options(argv: Sequence[str]) -> list[str]:
+def _options_after_chdir(argv: Sequence[str]) -> list[str]:
+    """動いているGitは`-C`の先へ移った後なので、現在のディレクトリから照会する時に`-C`を渡すと二重に移動する。
+    pyfltr: allow-comment(外部制約)
+    """
     options: list[str] = []
     position = 1
     while position < len(argv) and argv[position].startswith("-"):
-        option = argv[position]
-        options.append(option)
-        position += 1
-        if option in GLOBAL_OPTIONS_WITH_VALUE:
-            options.append(argv[position])
-            position += 1
+        width = 2 if argv[position] in GLOBAL_OPTIONS_WITH_VALUE else 1
+        if argv[position] != "-C":
+            options += argv[position : position + width]
+        position += width
     return options
 
 
@@ -304,7 +305,7 @@ def scan_git_processes(
             if not argv or _basename(argv[0]).lower() not in _GIT_NAMES:
                 continue
 
-            options = _normalize_options(argv)
+            options = _options_after_chdir(argv)
             env = dict(base_env()) if base_env is not None else dict(os.environ)
             process_env = process.environ()
             for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):
@@ -522,16 +523,19 @@ def _released(lock: pathlib.Path) -> Callable[[], bool | None]:
     return lambda: True if not os.path.lexists(lock) else None
 
 
-def remaining_locks(stderr: str, cwd: pathlib.Path | str | None) -> list[pathlib.Path]:
+def _quoted_locks(stderr: str, cwd: pathlib.Path | str | None) -> list[pathlib.Path]:
     base = pathlib.Path(cwd) if cwd is not None else pathlib.Path.cwd()
-    paths = dict.fromkeys(base / match for match in _LOCK_PATH_PATTERN.findall(stderr))
-    return [path for path in paths if os.path.lexists(path)]
+    return list(dict.fromkeys(base / match for match in _LOCK_PATH_PATTERN.findall(stderr)))
+
+
+def remaining_locks(stderr: str, cwd: pathlib.Path | str | None) -> list[pathlib.Path]:
+    return [path for path in _quoted_locks(stderr, cwd) if os.path.lexists(path)]
 
 
 def recover_after_failure(
     stderr: str, cwd: pathlib.Path | str | None, *, wait_seconds: float, context: LockContext | None = None
 ) -> Recovery:
-    candidates = remaining_locks(stderr, cwd)
+    candidates = _quoted_locks(stderr, cwd)
     if not candidates:
         return Recovery(False)
     # 作業ツリー内のユーザーのファイル（例: pathspecに指定した`foo.lock`）は、Gitのロックではないため回収しない。
@@ -543,6 +547,8 @@ def recover_after_failure(
     if not locks:
         return Recovery(False)
     deadline = time.monotonic() + max(wait_seconds, 0.0)
+    # 失敗を調べる前に相手が放したロックも、放すのを待ったロックと同じく、やり直してよい。
+    # pyfltr: allow-comment(判断の理由)
     for lock in locks:
         try:
             _settle(

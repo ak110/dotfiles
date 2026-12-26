@@ -532,3 +532,39 @@ def test_kind_warning_does_not_prevent_registration(
         assert "次の操作: 起草時に要望はkind: feature、不具合はkind: bugを指定する" in result.err
     else:
         assert warnings == []
+
+
+@pytest.mark.parametrize(
+    ("header", "options", "expected"),
+    [
+        ("kind: bug\npriority: low\n", [], ("bug", "low")),
+        ("", ["--priority", "low", "--kind", "bug"], ("bug", "low")),
+        ("kind: bug\n", ["--kind", "bug", "--priority", "high"], ("bug", "high")),
+        ("kind: feature\n", ["--kind", "bug"], None),
+        ("priority: high\n", ["--priority", "low"], None),
+    ],
+)
+def test_classification_options_equal_the_frontmatter(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    header: str,
+    options: list[str],
+    expected: tuple[str, str] | None,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    disable_git_sync(monkeypatch)
+    draft = tmp_path / "draft.md"
+    draft.write_text(f"---\n{header}---\n\n{_AGENT_AWI_BODY}" if header else _AGENT_AWI_BODY, encoding="utf-8")
+    with pytest.raises(SystemExit) as ended:
+        atk.main(
+            ["wi", "add", "--target-repo", "github.com/example/repo", "--body-file", str(draft), *options],
+            home=tmp_path,
+            now=_FIXED_DT,
+        )
+    saved = [frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) for path in notes.rglob("2*.md")]
+    if expected is None:
+        assert ended.value.code == 1 and not saved
+        return
+    [parsed] = saved
+    assert ended.value.code == 0 and parsed is not None
+    assert (parsed[0]["kind"], parsed[0]["priority"]) == expected

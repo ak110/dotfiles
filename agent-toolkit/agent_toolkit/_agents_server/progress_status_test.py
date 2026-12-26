@@ -21,13 +21,14 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.loop import lane_presence
-from agent_toolkit._atk.wi import lease, listing, listing_candidates
+from agent_toolkit._atk.wi import background_sync, lease, listing, listing_candidates, sync
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._atk.wi.listing import RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common import published_distribution, session_registry, state_paths, work_holder
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._git import command as git
 from agent_toolkit._testing import git_repository, legacy_registry, subprocess_diagnostics
 from agent_toolkit._testing.atk_support import _setup_notes, _setup_notes_with_pending_commit, _write_awi_file
 from agent_toolkit._testing.service_index_support import OldRegistry
@@ -822,6 +823,62 @@ def test_status_shows_why_the_queue_of_one_repository_cannot_be_read(tmp_path, m
     report = progress_status.collect(_setup_notes(tmp_path), None, pull=False, home=tmp_path, now=1.0)
     (reason,) = [item["reason"] for item in report.unconfirmed if item["source"] == "wi_queue"]
     assert "依存の記録が壊れている" in reason and "記録を直す" in reason
+
+
+def test_status_shows_when_shared_changes_were_last_received(tmp_path):
+    notes = _setup_notes_with_pending_commit(tmp_path, pending=False)
+
+    def received_at(*, pull):
+        value = progress_status.collect(notes, None, pull=pull, home=tmp_path, now=1.0).freshness.get("wi_fetch_at")
+        return None if value is None else datetime.datetime.fromisoformat(value).timestamp()
+
+    assert received_at(pull=False) is None
+    assert background_sync.run(notes)
+    background = sync.last_pull_time(notes)
+    assert background is not None and received_at(pull=False) == pytest.approx(background, rel=0, abs=0.01)
+    url = git_repository.git_output(notes, "remote", "get-url", "origin")
+    git_repository.run_git(notes, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+    with pytest.raises(subprocess.CalledProcessError):
+        git_repository.run_git(notes, "fetch")
+    os.utime(notes / ".git/FETCH_HEAD", (background + 100, background + 100))
+    assert received_at(pull=False) == pytest.approx(background, rel=0, abs=0.01)
+    git_repository.run_git(notes, "remote", "set-url", "origin", url)
+    os.utime(sync.sync_path(notes).with_suffix(".received"), (background - 100, background - 100))
+    pulled = received_at(pull=True)
+    assert pulled is not None and pulled >= background
+    assert not background_sync.fetch_is_stale(notes)
+
+
+def test_status_pull_combines_unsent_and_newly_shared_items(tmp_path, monkeypatch):
+    notes = _setup_notes_with_pending_commit(tmp_path, pending=False)
+    other = tmp_path / "other"
+    git_repository.run_git(
+        tmp_path, "clone", "--quiet", git_repository.git_output(notes, "remote", "get-url", "origin"), str(other)
+    )
+    shared, unsent = "20261205-010000-001.md", "20261205-010000-002.md"
+    _write_awi_file(other, shared)
+    git_repository.commit_all(other, "別の場所の追加")
+    git_repository.run_git(other, "push", "--quiet")
+    _write_awi_file(notes, unsent)
+    git_repository.commit_all(notes, "未送信の追加")
+
+    limits: dict[str, float | None] = {}
+    launch = git.run
+
+    def record_limit(args, *positional, **kwargs):
+        limits[next((word for word in args if word in {"fetch", "merge", "reset"}), "")] = git.remaining_timeout()
+        return launch(args, *positional, **kwargs)
+
+    monkeypatch.setattr(git, "run", record_limit)
+    report = progress_status.collect(notes, None, pull=True, home=tmp_path, now=1.0)
+
+    limit = limits["fetch"]
+    assert limit is not None and limit <= 8.0
+    rewriting = [limits[word] for word in ("merge", "reset")]
+    assert all(value is None or value > 8.0 for value in rewriting), "作業ツリーの書き換えは取得の期限で止めない"
+    assert report.freshness["wi_queue"] == "pulled"
+    assert not [item for item in report.unconfirmed if "候補を取得できない" in item["reason"]]
+    assert {path.name for path in notes.rglob("*.md")} >= {shared, unsent}
 
 
 def test_status_shows_why_the_queue_cannot_be_synchronized(tmp_path):

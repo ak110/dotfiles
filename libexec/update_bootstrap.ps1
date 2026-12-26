@@ -46,11 +46,7 @@ function Get-ManagedPythonEntry([string] $Source) {
 try {
     if (-not (Test-Path -LiteralPath $UvPath)) {
         Write-UpdateError 'uvの導入: Ctrl+Cで中断できます。'
-        Remove-Item Env:UV_UNMANAGED_INSTALL -ErrorAction SilentlyContinue
-        $env:UV_INSTALL_DIR = Split-Path -Parent $UvPath
-        $env:UV_NO_MODIFY_PATH = '1'
-        $installer = 'Invoke-RestMethod -Uri https://astral.sh/uv/install.ps1 -TimeoutSec 120 | Invoke-Expression'
-        [void](Invoke-UpdateInstallStage 'uvの導入' 300 'powershell.exe' @('-NoProfile', '-Command', $installer))
+        [void](Invoke-UpdateInstallStage 'uvの導入' 300 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'update_uv.ps1'), $UvPath))
     }
     try {
     if (-not $PrepareOnly -and $env:AGENT_TOOLKIT_PROCESS_LOOP_SESSION -ne '1') {
