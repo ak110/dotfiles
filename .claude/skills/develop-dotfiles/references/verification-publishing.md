@@ -248,11 +248,12 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 | 作業ブランチ・`ci-candidate/*`・リリースブランチへのプッシュ、作業ブランチから`master`へのPR | 共通の検証 |
 | 候補のCIに成功したコミットの`develop`へのプッシュ | 比較元が同じなら共通の検証は動かない。違えば`compare-base-lint`だけが動く |
 | リリースブランチをマージした`master`へのプッシュ | 共通の検証は動かない |
+| リリースの採番を`develop`へ戻しただけのプッシュ | 共通の検証は動かない（条件は`docs/development/design-release.md`「必須チェックとCIの実処理所有権」） |
 | 上の再利用の条件を満たさない`develop`・`master`へのプッシュ | 共通の検証 |
 | リリースPRの`pull_request` | 共通の検証は動かない（リリースブランチへのプッシュのrunが持つ） |
 
 `handoff/*`へのプッシュではCIが動かない。
-共通の検証が動かないrunでは、`common-ci-owner`のログが示すrunの結果を、検証済みの根拠として読む。
+共通の検証が動かないrunでは、`common-ci-owner`のログが示すrun（採番を戻したプッシュでは2つ）の全部の結果を、検証済みの根拠として読む。
 
 下の名前のうち、`plugin-version`以外は、CIでは前に`common-checks /`が付く。
 `master`の必須チェックは`common-checks / required / result`、`plugin-version`、`Dependency Review`である。
