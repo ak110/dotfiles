@@ -144,7 +144,8 @@ fn live_descendant_hosts(files: &[StateFile]) -> HashSet<String> {
             };
             if !live.contains(host)
                 && file.sessions.iter().any(|session| {
-                    session.status == "running" || live.contains(&session.session_id)
+                    matches!(session.status.as_str(), "running" | "starting")
+                        || live.contains(&session.session_id)
                 })
             {
                 live.insert(host.to_string());

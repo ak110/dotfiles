@@ -71,13 +71,13 @@ fn runner_agents_are_shown_with_status_file_agents_until_collected() {
         "done",
         &row("a2-sent", "completed", 7),
     );
-    insert(
-        &connection,
-        "a2-replaced",
-        None,
-        "done",
-        &row("a2-replaced", "completed", 8),
-    );
+    insert(&connection, "a2-replaced", None, "done", &{
+        let mut value = row("a2-replaced", "completed", 8);
+        value["api_error"] = serde_json::json!({
+            "type":"rate_limit_error", "http_status":429, "count":3, "first_at":"2026-01-01T00:00:08Z"
+        });
+        value
+    });
     insert(
         &connection,
         "a2-closed",
@@ -110,12 +110,29 @@ fn runner_agents_are_shown_with_status_file_agents_until_collected() {
         ("legacy", 0, "running"),
         ("a2-unread", 0, "completed"),
         ("a2-sent", 0, "running"),
-        ("a2-replaced", 0, "running"),
+        ("a2-replaced", 0, "starting"),
     ];
     assert_eq!(
         shown,
         expected.map(|(id, depth, status)| (id.to_string(), depth, status.to_string()))
     );
+    let now = DateTime::parse_from_rfc3339("2026-01-01T00:02:00Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    assert!(render_state_files(&files, 140, now)
+        .iter()
+        .any(|line| line.contains("a2-replaced") && line.ends_with("starting")));
+    connection
+        .execute_batch(
+            "UPDATE messages SET consumed_at='' WHERE kind='replace';
+        UPDATE agents SET state='active' WHERE id='a2-replaced'",
+        )
+        .unwrap();
+    let mut next = Vec::new();
+    super::super::runner::append(&base, "root", &mut next);
+    assert!(flatten_sessions(&next)
+        .iter()
+        .any(|item| item.session.session_id == "a2-replaced" && item.session.status == "running"));
     let mut other = Vec::new();
     super::super::runner::append(&base, "other", &mut other);
     assert!(other.is_empty());

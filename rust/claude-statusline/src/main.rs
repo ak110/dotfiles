@@ -10,16 +10,16 @@ use std::io::Read as _;
 
 fn main() {
     let mode = std::env::args().nth(1);
-    let mut raw = String::new();
-    if std::io::stdin().read_to_string(&mut raw).is_err() {
-        return;
-    }
-    match mode.as_deref() {
-        Some("statusline") => statusline::run(&raw),
-        Some("agy-statusline") => agy::run(&raw),
+    let run = match mode.as_deref() {
+        Some("statusline") => statusline::run,
+        Some("agy-statusline") => agy::run,
         _ => {
             eprintln!("usage: claude-statusline <statusline|agy-statusline>");
             std::process::exit(1);
         }
+    };
+    let mut raw = String::new();
+    if std::io::stdin().read_to_string(&mut raw).is_ok() {
+        run(&raw);
     }
 }
