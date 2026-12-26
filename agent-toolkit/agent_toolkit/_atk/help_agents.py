@@ -52,7 +52,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
             "process-loopのオーケストレーターが実行すると、待たずに終わる（結果と空きは伝言で届く）。\n\n"
             "起動したルートセッションで実行する。"
             "環境から解決できない場合は、起動応答のroot_session_idを渡す。\n"
-            "待機上限は、Claude Codeでキャッシュ保持が1hなら1740秒、5mなら270秒、その他のホストでは270秒。\n"
+            "待機上限はAntigravityとキャッシュ保持が1hのClaude Codeで1740秒、5mのClaude Codeとその他のホストで270秒。\n"
             "Claude CodeでCLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1の場合は、上限を最大540秒とする。\n"
             "外部のタイムアウト、パイプ、他コマンドとの連結を使わずに単独で実行する。"
             "ホスト別の起動方法は\n"
