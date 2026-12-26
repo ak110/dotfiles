@@ -43,7 +43,7 @@ def _add_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Cal
 def test_add_dry_run_warns_once_about_placeholder_in_prose(add: Callable[..., int], capsys: pytest.CaptureFixture[str]) -> None:
     assert add(_awi(_PROSE)) == 0
     err = capsys.readouterr().err
-    assert err.count(_WARNED) == 1 and "行目の{{REVIEW}}" in err
+    assert err.count(_WARNED) == 1 and "がある: {{REVIEW}}\n" in err and "投入前なら原稿を" in err
 
 
 @pytest.mark.parametrize(
@@ -113,7 +113,7 @@ def test_append_warns_only_about_the_appended_body(
         with pytest.raises(SystemExit) as result:
             atk.main(_edit_body_args(tmp_path, "append.md", message, append=True), home=tmp_path)
         assert result.value.code == 0
-        assert (f"追記する本文に{_WARNED}: 1行目の{{{{REVIEW}}}}" in capsys.readouterr().err) == warned
+        assert (f"追記する本文に{_WARNED}: {{{{REVIEW}}}}" in capsys.readouterr().err) == warned
         assert path.read_text(encoding="utf-8").endswith(message)
 
 

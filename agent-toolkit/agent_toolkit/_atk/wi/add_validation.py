@@ -77,7 +77,7 @@ _TEMPORARY_PATH = re.compile(
 )
 
 
-def _unquoted_lines(body: str) -> list[tuple[int, str]]:
+def _unquoted_lines(body: str) -> list[str]:
     normalized = _frontmatter.normalize_newlines(body)
     lines = normalized.split("\n")
     excluded = [False] * len(lines)
@@ -91,31 +91,34 @@ def _unquoted_lines(body: str) -> list[tuple[int, str]]:
         following = headings[index + 1][0].map if index + 1 < len(headings) else None
         end = following[0] if following is not None else len(lines)
         excluded[token.map[0] : end] = [True] * (end - token.map[0])
-    return [(number, line) for number, line in enumerate(lines, start=1) if not excluded[number - 1]]
+    return [line for line, skipped in zip(lines, excluded, strict=True) if not skipped]
 
 
-def unfilled_placeholders(body: str) -> list[tuple[int, str]]:
-    return [
-        (number, match.group())
-        for number, line in _unquoted_lines(body)
+def _unfilled_placeholders(body: str) -> Counter[str]:
+    return Counter(
+        match.group()
+        for line in _unquoted_lines(body)
         for match in _PLACEHOLDER.finditer(requirement_units.INLINE_CODE.sub("", line))
-    ]
+    )
+
+
+def _locations(found: Mapping[str, int]) -> str:
+    """原稿のファイルとは行番号がずれるため、検索できる語と数だけを示す。 pyfltr: allow-comment(判断の理由)"""
+    return "、".join(text if count == 1 else f"{text}（{count}か所）" for text, count in found.items())
 
 
 def _temporary_paths(body: str) -> Counter[str]:
-    return Counter(match.group() for _, line in _unquoted_lines(body) for match in _TEMPORARY_PATH.finditer(line))
+    return Counter(match.group() for line in _unquoted_lines(body) for match in _TEMPORARY_PATH.finditer(line))
 
 
 def warn_temporary_paths(body: str, *, target: str, saved: str = "", adding: bool = False) -> None:
     known = _temporary_paths(saved)
     if found := {path: count for path, count in _temporary_paths(body).items() if path not in known}:
-        # 原稿のファイルとは行番号がずれるため、検索できるパスと数だけを示す。 pyfltr: allow-comment(判断の理由)
-        locations = "、".join(path if count == 1 else f"{path}（{count}か所）" for path, count in found.items())
         attach = "`atk wi attach <WI> <ファイル>`で添付し"
         if adding:
             attach = f"投入前なら原稿と同じディレクトリに置き、投入後なら{attach}"
         outcome.report_warning(
-            f"{target}に、7日で消える一時領域のパスがある: {locations}",
+            f"{target}に、7日で消える一時領域のパスがある: {_locations(found)}",
             next_action=f"後の担当が読むファイル（ディレクトリなら中のファイル）は、{attach}、"
             "本文のパスを`attachment:<名前>`に直す。添付済みなら本文だけを直す。消えても困らない記録なら対応は要らない",
         )
@@ -127,14 +130,16 @@ def _applies_agent_awi_checks(frontmatter: Mapping[str, object], *, entry_type: 
     return entry_type == WI_TYPE_AWI and bool(item_source) and item_source != "human"
 
 
-def warn_unfilled_placeholders(body: str, frontmatter: Mapping[str, object], *, entry_type: str | None, target: str) -> None:
+def warn_unfilled_placeholders(
+    body: str, frontmatter: Mapping[str, object], *, entry_type: str | None, target: str, adding: bool = False
+) -> None:
     if not _applies_agent_awi_checks(frontmatter, entry_type=entry_type, source=None):
         return
-    if found := unfilled_placeholders(body):
-        locations = "、".join(f"{number}行目の{placeholder}" for number, placeholder in found)
+    if found := _unfilled_placeholders(body):
+        repair = "投入前なら原稿を、投入後なら`atk wi edit`で本文を直す" if adding else "`atk wi edit`で本文を直す"
         outcome.report_warning(
-            f"{target}に未置換のプレースホルダーらしい語がある: {locations}",
-            next_action="書き足し忘れなら`atk wi edit`で本文を直す。その語自体を示す文なら対応は要らない",
+            f"{target}に未置換のプレースホルダーらしい語がある: {_locations(found)}",
+            next_action=f"書き足し忘れなら、{repair}。その語自体を示す文なら対応は要らない",
         )
 
 
@@ -388,7 +393,9 @@ def _validate_add_entries(
             _normalize_agent_source(
                 frontmatter, source, draft_sources[index - 1] if draft_sources and len(messages) > 1 else None
             )
-        warn_unfilled_placeholders(body, {"source": source, **frontmatter}, entry_type=entry_type, target=f"{input_name}の本文")
+        warn_unfilled_placeholders(
+            body, {"source": source, **frontmatter}, entry_type=entry_type, target=f"{input_name}の本文", adding=True
+        )
         reject_incomplete_policy(
             {"source": source, _constants.DETAILED_KEY: detailed, **frontmatter}, body, entry_type=entry_type
         )
