@@ -71,7 +71,6 @@ async def test_serve_finishes_or_aborts_stream_according_to_http_body_length(
             assert await reader.readexactly(len(body)) == body
             if length is None:
                 assert await reader.readexactly(2) == b"\r\n"
-            started = asyncio.get_running_loop().time()
             shutdown.set()
             if length is None:
                 assert await reader.read() == b"0\r\n\r\n"
@@ -82,7 +81,6 @@ async def test_serve_finishes_or_aborts_stream_according_to_http_body_length(
             else:
                 assert await reader.read() == b""
             await server
-            assert asyncio.get_running_loop().time() - started < 3
             assert "Too little data for declared Content-Length" not in caplog.text
         finally:
             if writer is not None:

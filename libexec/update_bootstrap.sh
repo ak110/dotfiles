@@ -89,16 +89,8 @@ run_stage() {
     fi
 }
 if [[ ! -x "$uv_path" ]]; then
-    install_uv() {
-        set -o pipefail
-        export UV_INSTALL_DIR="${uv_path%/*}" UV_NO_MODIFY_PATH=1
-        unset UV_UNMANAGED_INSTALL
-        curl --fail --silent --show-error --location --max-time 120 https://astral.sh/uv/install.sh | sh
-    }
-    export -f install_uv
-    export uv_path
-    if ! run_stage 'uvの導入' abort 300 bash -c install_uv; then
-        run_stage 'uvの導入' abort 300 bash -c install_uv || true
+    if ! run_stage 'uvの導入' abort 300 bash "$root/update_uv.sh" "$uv_path"; then
+        run_stage 'uvの導入' abort 300 bash "$root/update_uv.sh" "$uv_path" || true
     fi
     if [[ ! -x "$uv_path" ]]; then
         printf '%s\n' 'uvを導入できません。https://docs.astral.sh/uv/getting-started/installation/ の公式手順で導入しupdate-dotfilesを再実行してください。' >&2

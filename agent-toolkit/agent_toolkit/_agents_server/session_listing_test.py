@@ -136,31 +136,32 @@ async def test_login_query_failure_is_unknown() -> None:
     assert await codex_instructions.logged_in_payment(request, None) is None
 
 
+def _create_agent(connection: sqlite3.Connection, agent_id: str, *, root: str, started_at: str) -> dict[str, Any]:
+    row = {"session_id": agent_id, "status": "running", "turn_seq": 1, "started_at": started_at}
+    start = agents_db.create(
+        connection,
+        agent_id=agent_id,
+        owner_root=root,
+        owner_writer="root.json",
+        launcher="launcher",
+        parent_id=None,
+        cwd="/work",
+        caller={"environment": {}},
+        plugin_root="/plugin",
+        launch={"mode": "explore", "reply_awaited": False},
+        row=row,
+    )
+    agents_db.answer(connection, start, {})
+    return row
+
+
 def _with_agents(roots: int) -> None:
     with agents_db.connect() as connection:
         for root in range(roots):
             session_layout.status_directory(f"root-{root}").mkdir(parents=True)
             for name in ("working", "unread", "settled", "noticed", "closed"):
                 agent_id = f"a2-{name}-{root}"
-                start = agents_db.create(
-                    connection,
-                    agent_id=agent_id,
-                    owner_root=f"root-{root}",
-                    owner_writer="root.json",
-                    launcher="launcher",
-                    parent_id=None,
-                    cwd="/work",
-                    caller={"environment": {}},
-                    plugin_root="/plugin",
-                    launch={"mode": "explore", "reply_awaited": False},
-                    row={
-                        "session_id": agent_id,
-                        "status": "running",
-                        "turn_seq": 1,
-                        "started_at": f"2026-12-25T00:00:0{root % 10}Z",
-                    },
-                )
-                agents_db.answer(connection, start, {})
+                _create_agent(connection, agent_id, root=f"root-{root}", started_at=f"2026-12-25T00:00:0{root % 10}Z")
                 if name == "working":
                     agents_db.update(connection, agent_id, state="active")
                     continue
@@ -191,6 +192,29 @@ def test_listing_shows_the_same_agents_whether_settled_ones_are_read() -> None:
     assert listed(include_terminated=True) == {
         f"root-{n}": [f"a2-{name}-{n}" for name in ("noticed", "settled", "unread", "working")] for n in range(3)
     }
+
+
+def test_ended_agents_are_limited_to_the_newest_while_open_ones_stay() -> None:
+    limit = session_listing.ENDED_LIMIT
+    with agents_db.connect() as connection:
+        session_layout.status_directory("root").mkdir(parents=True)
+        for index in range(limit + 7):
+            agent_id = f"a2-{index:02}"
+            row = _create_agent(connection, agent_id, root="root", started_at=f"2026-12-25T00:{59 - index}:00Z")
+            if index == 0:
+                agents_db.update(connection, agent_id, state="active")
+                continue
+            row |= {"status": "completed", "finalized_at": f"2026-12-25T01:{index:02}:00Z"}
+            agents_db.finish_turn(connection, agent_id, turn_seq=1, row=row, result={"status": "completed"})
+            if index > 1:
+                agents_db.consume(connection, [row["id"] for row in agents_db.pending_reports(connection, [agent_id])])
+
+    groups = session_listing.list_groups(human=False, root_session_id="root", include_terminated=True)
+    [(_, rows)], omitted = session_listing.limit_ended(session_listing.with_released(groups))
+    assert sorted(row["session_id"] for row in rows) == ["a2-00", "a2-01", *(f"a2-{index:02}" for index in range(7, limit + 7))]
+    assert omitted == 5
+    [(_, rows)], dropped = session_listing.drop_oldest_ended([("root", rows)], 100)
+    assert (sorted(row["session_id"] for row in rows), dropped) == (["a2-00", "a2-01"], limit)
 
 
 def test_listing_connects_no_more_when_conversations_pile_up(monkeypatch: pytest.MonkeyPatch) -> None:
