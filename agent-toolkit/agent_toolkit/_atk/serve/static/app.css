@@ -52,7 +52,7 @@
   --page-gutter: clamp(var(--space-3), 3vw, var(--space-7));
   --workspace-width: 64rem;
   --reading-width: 52rem;
-  --reading-tools-width: 14rem;
+  --reading-tools-width: 15rem;
   --icon-size: 1.125rem;
   --icon-size-button: 1rem;
   --disclosure-mark-size: 0.625rem;

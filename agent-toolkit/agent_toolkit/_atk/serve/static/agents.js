@@ -412,6 +412,8 @@ async function showKeptHosts(signal) {
   try {
     const names = remoteHosts(await (await keptResponse(BASE_PATH + "/api/agents/hosts")).json());
     if (!signal.aborted) for (const hostname of names) shown.set(hostname, addHost(hostname, signal));
+    // 控えたホストごとに印が出る。 pyfltr: allow-comment(判断の理由)
+    if (shown.size) hosts.querySelector(":scope > .loading-state")?.remove();
   } catch {
     // 前回の一覧がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
   }
