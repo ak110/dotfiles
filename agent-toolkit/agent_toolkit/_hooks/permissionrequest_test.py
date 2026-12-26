@@ -1,6 +1,7 @@
 import json
 import pathlib
 import threading
+import time
 
 import pytest
 
@@ -179,18 +180,27 @@ class TestRecord:
         assert not _rotated_log_path(state_dir).exists()
 
     def test_waits_for_another_writer_before_rotating(
-        self, state_dir: pathlib.Path, capsys: pytest.CaptureFixture[str]
+        self, state_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
+        acquire = file_lock.acquire_lock
+        reached = threading.Event()
+
+        def acquire_after_marking(*args, **kwargs) -> None:
+            reached.set()
+            acquire(*args, **kwargs)
+
         state_dir.mkdir(parents=True)
         full = "x" * hook._LOG_SIZE_LIMIT  # noqa: SLF001
         _log_path(state_dir).write_text(full, encoding="utf-8")
         writer = threading.Thread(target=hook.main, args=(json.dumps({"tool_name": "Bash"}),))
         with (state_dir / "permissionrequest.log.lock").open("a+", encoding="utf-8") as held:
-            file_lock.acquire_lock(held)
+            acquire(held)
+            monkeypatch.setattr(file_lock, "acquire_lock", acquire_after_marking)
             try:
                 writer.start()
-                writer.join(timeout=0.3)
-                assert writer.is_alive()
+                while not reached.is_set():
+                    assert writer.is_alive(), "排他を取らずに記録を終えた"
+                    time.sleep(0.01)
                 assert not _rotated_log_path(state_dir).exists()
             finally:
                 file_lock.release_lock(held)
