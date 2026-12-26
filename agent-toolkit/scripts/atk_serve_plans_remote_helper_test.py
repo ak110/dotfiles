@@ -223,3 +223,33 @@ def test_serve_answers_after_a_request_that_is_not_an_object(monkeypatch: pytest
     monkeypatch.setattr(sys, "stdin", io.StringIO('1\n[]\nnull\n{"id": 7, "op": "unknown"}\n'))
     assert helper._serve() == 0
     assert [(payload["id"], payload["ok"]) for payload in emitted] == [(-1, False)] * 3 + [(7, False)]
+
+
+def test_change_during_the_first_scan_is_sent_after_the_snapshot(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    _, root = _isolate(monkeypatch, tmp_path)
+    observer = _Observer()
+    emitted: list[dict[str, typing.Any]] = []
+    monkeypatch.setattr(watch_observer, "new_observer", lambda: observer)
+    monkeypatch.setattr(helper, "_emit", emitted.append)
+    old, new = root / "old.md", root / "new.md"
+    old.write_text("本文\n", encoding="utf-8")
+    scan = helper._scan_snapshot
+
+    def renamed_after_scan():
+        result = scan()
+        old.rename(new)
+        handler = next(handler for path, handler in observer.handlers.items() if pathlib.Path(path) == root)
+        handler.on_any_event(watchdog.events.FileMovedEvent(str(old), str(new)))
+        return result
+
+    monkeypatch.setattr(helper, "_scan_snapshot", renamed_after_scan)
+    stop = threading.Event()
+    helper._start_observer(stop)
+    stop.set()
+    assert [(payload["type"], payload.get("path")) for payload in emitted[:3]] == [
+        ("snapshot", None),
+        ("deleted", "old.md"),
+        ("upsert", "new.md"),
+    ]

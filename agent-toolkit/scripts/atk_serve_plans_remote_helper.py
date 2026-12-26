@@ -148,6 +148,17 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
 
     specs = _root_specs()
     root_status: dict[str, dict[str, str]] = {}
+    # `agent_toolkit/_atk/serve/plans/remote.py`の`_handle_snapshot`は一覧を置き換えるため、走査中の変更は後に送る。
+    # pyfltr: allow-comment(連動先)
+    held: list[dict[str, typing.Any]] | None = []
+    held_lock = threading.Lock()
+
+    def publish(payload: dict[str, typing.Any]) -> None:
+        with held_lock:
+            if held is not None:
+                held.append(payload)
+                return
+        _emit(payload)
 
     class Handler(watchdog.events.FileSystemEventHandler):
         def __init__(self, spec: viewer_files.RootSpec) -> None:
@@ -181,7 +192,7 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
             payload = {"type": "deleted", "path": path.relative_to(self.spec.path).as_posix()}
             if self.spec.source_id:
                 payload["source_id"] = self.spec.source_id
-            _emit(payload)
+            publish(payload)
 
         def _emit_upsert(self, path: pathlib.Path) -> None:
             try:
@@ -207,7 +218,7 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
             }
             if self.spec.source_id:
                 payload["source_id"] = self.spec.source_id
-            _emit(payload)
+            publish(payload)
 
     def ping_loop() -> None:
         while not stop_event.wait(_PING_INTERVAL_SEC):
@@ -246,6 +257,10 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
             "root_status": scanned_status,
         }
     )
+    with held_lock:
+        for payload in held:
+            _emit(payload)
+        held = None
 
     ping_thread = threading.Thread(target=ping_loop, daemon=True)
     ping_thread.start()
