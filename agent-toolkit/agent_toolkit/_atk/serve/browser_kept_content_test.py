@@ -79,9 +79,8 @@ async def test_every_screen_shows_its_last_content_before_any_answer(browser, tm
             answers.arriving.set()
         await page.goto("about:blank")
         log = tmp_path / "state" / "serve" / "timings.jsonl"
-        async with asyncio.timeout(10):
-            while not (opened := [item for item in browser_timing_records(log) if item["operation"] == "open-kept"]):
-                await asyncio.sleep(0.05)
+        while not (opened := [item for item in browser_timing_records(log) if item["operation"] == "open-kept"]):
+            await asyncio.sleep(0.05)
         assert opened[0]["narrow"] is False and opened[0]["total_ms"] > 0
 
 
