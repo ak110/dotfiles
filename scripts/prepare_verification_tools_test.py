@@ -111,7 +111,6 @@ def test_prepare_uses_only_needed_tool_after_lock_change(tmp_path: pathlib.Path,
         capture_output=True,
         text=True,
         check=False,
-        timeout=15,
     )
     if case == "no-tools":
         assert result.returncode == 0 and result.stdout.strip() == "no mise required"

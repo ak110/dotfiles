@@ -122,7 +122,6 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                 text=True,
                 encoding="utf-8",
                 env=environment,
-                timeout=15,
                 check=False,
             )
 

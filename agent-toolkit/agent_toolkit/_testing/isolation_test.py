@@ -86,7 +86,7 @@ def test_cli_child_schedules_sweep_only_on_explicit_opt_in(
         atk.main(["config", "set", "claude_payg_env", "ANTHROPIC_DEFAULT_OPUS_MODEL=synthetic-model"])
         """)
     result = subprocess.run(
-        [sys.executable, "-c", code], cwd=tmp_path, check=False, timeout=15, capture_output=True, text=True, encoding="utf-8"
+        [sys.executable, "-c", code], cwd=tmp_path, check=False, capture_output=True, text=True, encoding="utf-8"
     )
     assert result.returncode == 0, result.stderr
     assert ("worker requested" in result.stdout.splitlines()) is request_sweep

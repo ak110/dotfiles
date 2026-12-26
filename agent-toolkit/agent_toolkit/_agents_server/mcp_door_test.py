@@ -365,7 +365,6 @@ def test_the_door_starts_without_the_prepared_environment(tmp_path: pathlib.Path
         env=environment,
         cwd=tmp_path,
         check=False,
-        timeout=_WAIT,
     )
     assert result.returncode == 0, result.stderr.decode()
     assert json.loads(result.stdout) == {"jsonrpc": "2.0", "id": 1, "result": {}}

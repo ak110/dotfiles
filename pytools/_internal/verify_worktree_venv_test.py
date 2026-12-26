@@ -34,7 +34,6 @@ def test_rejects_synchronizing_the_parent_worktrees_environment(nested_worktree:
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=15,
     )
 
     assert result.returncode == 1

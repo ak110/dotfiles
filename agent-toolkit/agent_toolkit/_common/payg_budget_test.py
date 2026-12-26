@@ -381,13 +381,16 @@ def test_omission_needs_measurement(engine: str) -> None:
 
 @pytest.mark.parametrize("case", ["zero", "past", "unknown", "empty", "broken", "invalid", "missing", "absent", "no_turn"])
 def test_weekly_zero_needs_priced_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
-    spending = payg_spending.Spending(tmp_path / "wallet", "host-a")
+    now = datetime.datetime(2026, 12, 9, 12, tzinfo=datetime.UTC)
+    week_start = payg_budget.week_start_jst
+    monkeypatch.setattr(payg_budget, "week_start_jst", lambda moment=None: week_start(moment or now))
+    monkeypatch.setattr(payg_budget, "time", types.SimpleNamespace(time=now.timestamp))
+    spending = payg_spending.Spending(tmp_path / "wallet", "host-a", clock=lambda: now)
     monkeypatch.setattr(payg_spending, "_default", spending)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     if case != "no_turn":
         status = dataclasses.replace(_gemini_status(reason=""), engine="claude", budget_usd=1000.0, allowed=True)
         spending.open(status, launch="s", turn="1", model="opus", role="delegate", session_id="measured")
-    now = datetime.datetime.now(datetime.UTC)
     message = {"model": "unknown" if case == "unknown" else "claude-opus-5-5", "usage": {"output_tokens": 0}}
     if case in ("invalid", "missing"):
         message["usage"] = {"output_tokens": "invalid"} if case == "invalid" else {}

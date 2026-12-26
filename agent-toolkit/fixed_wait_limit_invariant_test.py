@@ -19,7 +19,7 @@ _SYNC_ATTRS = _POSITIONAL_WAIT_ATTRS | {"communicate", "acquire", "get"}
 _WAIT_ATTRS = _SUBPROCESS_ATTRS | _SYNC_ATTRS | {"wait_for", "timeout", "fail_after", "wait_procs"}
 _TIMEOUT_NAMES = ("Timeout", "Empty", "BrokenBarrier")
 _LIMIT_SECONDS = 10
-_CHECKED_PYTHON_CHILD_LIMIT_SECONDS = 30
+_PYTHON_CHILD_LIMIT_SECONDS = 30
 _SCHEDULING_FLOOR_SECONDS = 1
 
 
@@ -30,15 +30,9 @@ def _argument(node: ast.Call, name: str, position: int | None = None) -> ast.exp
     return value
 
 
-def _is_checked_python_child(node: ast.Call) -> bool:
-    args, check = _argument(node, "args", 0), _argument(node, "check")
-    return (
-        isinstance(args, ast.List | ast.Tuple)
-        and bool(args.elts)
-        and ast.unparse(args.elts[0]) == "sys.executable"
-        and isinstance(check, ast.Constant)
-        and check.value is True
-    )
+def _is_python_child(node: ast.Call) -> bool:
+    args = _argument(node, "args", 0)
+    return isinstance(args, ast.List | ast.Tuple) and bool(args.elts) and ast.unparse(args.elts[0]) == "sys.executable"
 
 
 def _call_limit(node: ast.Call) -> tuple[ast.expr | None, str]:
@@ -242,11 +236,7 @@ def _violations(source: str) -> list[tuple[int, float]]:
         elif isinstance(node, ast.Call):
             expression, attr = _call_limit(node)
             limit = parsed.number(expression)
-            threshold = (
-                _CHECKED_PYTHON_CHILD_LIMIT_SECONDS
-                if attr == "subprocess" and _is_checked_python_child(node)
-                else _LIMIT_SECONDS
-            )
+            threshold = _PYTHON_CHILD_LIMIT_SECONDS if attr == "subprocess" and _is_python_child(node) else _LIMIT_SECONDS
             if (
                 limit is not None
                 and 0 < limit <= threshold
@@ -287,7 +277,7 @@ def _violations(source: str) -> list[tuple[int, float]]:
         ("def t():\n    subprocess.run(['echo'], timeout=30)\n", []),
         ("def t():\n    subprocess.run([sys.executable, 'cold.py'], timeout=15, check=True)\n", [(2, 15.0)]),
         ("def t():\n    subprocess.run(args=(sys.executable, 'probe.py'), timeout=30, check=True)\n", [(2, 30.0)]),
-        ("def t():\n    subprocess.run([sys.executable, 'cold.py'], timeout=30, check=False)\n", []),
+        ("def t():\n    subprocess.run([sys.executable, 'cold.py'], timeout=30, check=False)\n", [(2, 30.0)]),
         ("def t():\n    subprocess.run([sys.executable, 'cold.py'], timeout=31, check=True)\n", []),
         (
             "def t():\n    end = time.monotonic() + 5\n    while not done() and time.monotonic() < end:\n        pass\n",
