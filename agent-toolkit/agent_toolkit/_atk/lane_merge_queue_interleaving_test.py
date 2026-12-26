@@ -1,5 +1,6 @@
 import contextlib
 import pathlib
+import re
 from typing import Any
 
 import pytest
@@ -10,8 +11,11 @@ from agent_toolkit._atk.wi import entries
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 from agent_toolkit._testing.interleaving_properties import Property, completed
 
+pytestmark = [pytest.mark.cpu_limit(6.0, reason="担当2人とリリースかユーザーの全ての順序を列挙する。")]
+
 _BASE = "base"
 _CHANGES = {"x": "X.md", "y": "Y.md"}
+_RELEASE = "release"
 
 
 class _Killed(BaseException):
@@ -80,6 +84,26 @@ class _World:
             self.violations.append(_CANCELED_OUT.violated("検証の間に取り消した変更が入った"))
         self.develop = target
 
+    def release(self) -> None:
+        """リリースの採番の戻し。遅れた側は取り直して入れ直すため、1手順で必ず入る。 pyfltr: allow-comment(判断の理由)"""
+        modelcheck.step("develop", write=True, label="release")
+        moved = f"{self.develop}+{_RELEASE}"
+        self.contents[moved] = self.contents[self.develop] | {_RELEASE}
+        self.develop = moved
+
+    def carry(self, _tree: pathlib.Path, argv: list[str], **_options: Any) -> tuple[int, str]:
+        modelcheck.step("develop", write=False, label="carry")
+        if self.contents[self.develop] - self.contents[argv[1]] - {_RELEASE}:
+            return lane_merge_queue.REBUILD, ""
+        return lane_merge_queue.PASSED, f"統合先: {self.develop}"
+
+    def join(self, _tree: pathlib.Path, _branch: str, tip: str, candidate: str) -> str:
+        joined = f"{tip}&{candidate}"
+        self.contents[joined] = self.contents[tip] | self.contents[candidate]
+        if candidate in self.passed and self.contents[tip] - self.contents[_BASE] <= {_RELEASE}:
+            self.passed.add(joined)
+        return joined
+
     def queue(self, _tree: pathlib.Path, branch: str) -> lane_merge_queue.Queue:
         modelcheck.step("develop", write=False, label="queue:develop")
         base = self.develop
@@ -136,10 +160,15 @@ def _install(monkeypatch: pytest.MonkeyPatch, world: _World, *, kill: bool) -> N
     monkeypatch.setattr(lane_merge_queue, "queue", world.queue)
     monkeypatch.setattr(lane_merge_queue, "_read", lambda *_values: dict.fromkeys(_CHANGES))
     monkeypatch.setattr(lane_merge_queue, "verify", world.verify)
+    monkeypatch.setattr(lane_merge_queue, "_run_check", world.carry)
+    monkeypatch.setattr(lane_merge_queue, "_CARRIED_LINE", re.compile(r"^統合先: (.+)$"))
+    monkeypatch.setattr(lane_merge_queue, "_joined", world.join)
     monkeypatch.setattr(lane_merge_queue, "transition_entries", world.adopt)
     monkeypatch.setattr(lane_merge_queue, "_repository", lambda _tree: "repo")
     monkeypatch.setattr(
-        lane_merge_queue, "settings", lambda _tree, _commit: merge_queue_settings.Settings(["check"], "guide.md")
+        lane_merge_queue,
+        "settings",
+        lambda _tree, _commit: merge_queue_settings.Settings(["check"], "guide.md", carry=("carry",)),
     )
     for name in ("_verify_merges", "_verify_wis"):
         monkeypatch.setattr(lane_merge_queue, name, lambda *_values: None)
@@ -179,6 +208,14 @@ def _adopt_first(verify: Any) -> Any:
     return run
 
 
+def _carry_anything(carry: Any) -> Any:
+    def run(tree: pathlib.Path, argv: list[str], **options: Any) -> tuple[int, str]:
+        carry(tree, argv, **options)
+        return lane_merge_queue.PASSED, f"統合先: {carry.__self__.develop}"
+
+    return run
+
+
 def _all_entries() -> list[lane_merge_queue.Entry]:
     return [
         {
@@ -205,6 +242,14 @@ MUTANTS = Mutants(
             (Swap(lane_records, "git", _without_lease),),
             ("test_two_workers_never_lose_or_repeat_a_change[other-change]",),
             detail="入っていた変更が統合先から消えた",
+        ),
+        Mutant(
+            "carry-anything",
+            "統合先に入ったものがリリースの採番だけかを確かめずに、検証の結果を使う。",
+            _VERIFIED_ONLY,
+            (Swap(lane_merge_queue, "_run_check", _carry_anything),),
+            ("test_two_workers_never_lose_or_repeat_a_change[other-change]",),
+            detail="検証に合格していない候補",
         ),
         Mutant(
             "skip-reread",
@@ -245,9 +290,15 @@ _STOPS = Property(
 
 
 @pytest.mark.parametrize(
-    "second, cancel, kill",
-    [(("x", "y"), False, False), (("y",), False, False), (("y",), True, False), (("x", "y"), False, True)],
-    ids=["same-changes", "other-change", "canceled", "killed-after-push"],
+    "second, cancel, kill, release",
+    [
+        (("x", "y"), False, False, False),
+        (("y",), False, False, False),
+        (("y",), True, False, False),
+        (("x", "y"), False, True, False),
+        (("y",), False, False, True),
+    ],
+    ids=["same-changes", "other-change", "canceled", "killed-after-push", "release"],
 )
 def test_two_workers_never_lose_or_repeat_a_change(
     request: pytest.FixtureRequest,
@@ -257,6 +308,7 @@ def test_two_workers_never_lose_or_repeat_a_change(
     *,
     cancel: bool,
     kill: bool,
+    release: bool,
 ) -> None:
     world = _World()
     _install(monkeypatch, world, kill=kill)
@@ -269,6 +321,8 @@ def test_two_workers_never_lose_or_repeat_a_change(
     actors = {"A": lambda: world.land(tmp_path / "A", ["x"]), "B": lambda: world.land(tmp_path / "B", list(second))}
     if cancel:
         actors["U"] = world.cancel
+    if release:
+        actors["R"] = world.release
     explorer = modelcheck.ThreadExplorer(actors, setup, count_equivalent=False)
     violations: dict[str, str] = {}
     results: dict[tuple[str, ...], int] = {}
@@ -280,7 +334,12 @@ def test_two_workers_never_lose_or_repeat_a_change(
         ]
         found = [*world.violations, *errors, *([_STOPS.violated(f"待ち続けた: {run.blocked}")] if run.deadlock else [])]
         world.violations = []
-        landed = sorted(world.contents[world.develop])
+        if release and not world.contents[world.develop] & _CHANGES.keys():
+            # 判定とプッシュの間にリリースが入ると断られ、同じ引数の再実行で入る。 pyfltr: allow-comment(判断の理由)
+            world.land(tmp_path / "A", ["x"])
+        if release and _RELEASE not in world.contents[world.develop]:
+            found.append(_NOT_LOST.violated("リリースが統合先から消えた"))
+        landed = sorted(world.contents[world.develop] - {_RELEASE})
         if left := [name for name in landed if world.wis[_CHANGES[name]] == "inbox"]:
             world.land(tmp_path / "next", left)
         states = tuple(f"{name}={state}{'+' if name[0].lower() in landed else ''}" for name, state in world.wis.items())

@@ -14,6 +14,7 @@ class Settings(typing.NamedTuple):
     verification: list[str]
     guide: str
     precheck: tuple[str, ...] = ()
+    carry: tuple[str, ...] = ()
 
 
 def settings(tree: pathlib.Path, commit: str) -> Settings | None:
@@ -26,23 +27,25 @@ def settings(tree: pathlib.Path, commit: str) -> Settings | None:
     table = tables.get("tool", {}).get("agent-toolkit", {}).get("merge-queue")
     if table is None:
         return None
-    verification, guide, precheck = table.get("verification"), table.get("guide"), table.get("precheck", [])
+    verification, guide = table.get("verification"), table.get("guide")
+    optional = [table.get(name, []) for name in ("precheck", "carry")]
     if (
-        not isinstance(verification, list)
-        or not verification
-        or not all(isinstance(value, str) and value for value in verification)
+        not verification
+        or not all(_is_argv(value) for value in (verification, *optional))
         or not isinstance(guide, str)
         or not guide
-        or not isinstance(precheck, list)
-        or not all(isinstance(value, str) and value for value in precheck)
     ):
         raise ValueError(
             Check.MISTAKE.explain(
                 "pyproject.tomlの[tool.agent-toolkit.merge-queue]には、verification（空でないargv配列）とguide（手順書のパス）が要る。"
-                "precheck（事前の確認のargv配列）は省ける"
+                "precheck（事前の確認のargv配列）とcarry（統合先が進んでも検証の結果を使えるかを判定するargv配列）は省ける"
             )
         )
-    return Settings(verification, guide, tuple(precheck))
+    return Settings(verification, guide, *(tuple(value) for value in optional))
+
+
+def _is_argv(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(part, str) and part for part in value)
 
 
 def _git(tree: pathlib.Path, *argv: str) -> str:

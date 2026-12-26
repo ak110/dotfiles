@@ -123,6 +123,8 @@ list = ["uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--lis
 verification = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py"]
 # atk lane submitが、何も変える前に（--check-onlyでも）、同じ前提のうち短い時間で決まる分だけを確かめる。
 precheck = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--precheck"]
+# atk lane landが、検証の前とプッシュの直前に、今の統合先へ候補を入れられるかを確かめる。末尾に、候補を作った時の統合先と候補の完全OIDが付く。
+carry = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--carry"]
 guide = ".claude/skills/develop-dotfiles/references/merge-queue.md"
 
 [tool.pyfltr]
