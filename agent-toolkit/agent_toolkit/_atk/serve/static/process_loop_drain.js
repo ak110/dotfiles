@@ -1,5 +1,6 @@
 import {BASE_PATH, setBusy, textWithIdentifiers} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
+import {decorateWiReferences} from "./wi_reference.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
 const section = document.getElementById("process-loop-drain");
@@ -42,6 +43,7 @@ function showReasons(texts) {
     item.append(...textWithIdentifiers(text));
     return item;
   }));
+  decorateWiReferences(reasons);
 }
 
 function setResult(message, tone) {

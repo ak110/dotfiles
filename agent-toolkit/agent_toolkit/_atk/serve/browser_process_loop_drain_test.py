@@ -141,7 +141,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
         await expect(section).to_be_visible()
         await expect(page.locator("#process-loop-drain-result")).to_contain_text("終了待ちにしました")
         status = page.locator("#process-loop-status")
-        await expect(_summary_value(status, "終了待ち")).to_have_text("残りの担当 確認中（理由は「介入・停止」）")
+        await expect(_summary_value(status, "終了待ち")).to_have_text("残りの担当 確認中")
         reasons = page.get_by_role("list", name="待っている理由").get_by_role("listitem")
         await expect(reasons).to_have_text(["残る仕事の確認中"])
         await expect(button).to_have_text("受け付けを再開")
@@ -159,7 +159,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
             "own": [],
         }
         state_path.write_text(json.dumps({**state, "drain": observed}), encoding="utf-8")
-        await expect(_summary_value(status, "終了待ち")).to_contain_text("残りの担当 2件", timeout=15_000)
+        await expect(_summary_value(status, "終了待ち")).to_have_text("残りの担当 2件・理由 1件", timeout=15_000)
         await expect(reasons).to_have_text(["動いている担当: レーン1、監査役"])
         await _shot(page, "waiting-1280")
         await page.set_viewport_size({"width": 320, "height": 640})
@@ -300,6 +300,7 @@ async def test_waiting_reasons_leave_the_status_as_low_as_a_single_reason(
                 await expect(page.locator("#process-loop-status-summary")).to_contain_text("稼働中")
                 await expect(page.locator("#process-loop-place")).to_be_visible(visible=count > 1)
                 await expect(reasons).to_have_text(shown)
+                await expect(reasons.get_by_role("link")).to_have_count(sum("WI:" in text for text in shown))
                 if shown:
                     await reasons.last.scroll_into_view_if_needed()
                     await expect(reasons.last).to_be_in_viewport(ratio=1)
