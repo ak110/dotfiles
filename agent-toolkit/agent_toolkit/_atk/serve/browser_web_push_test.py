@@ -17,6 +17,7 @@ from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import web_push
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries  # noqa: F401
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_app,
@@ -508,9 +509,16 @@ async def test_phone_toolbar_shows_one_notification_step_at_a_time(
 
 
 async def _expect_phone_toolbar(page: playwright.async_api.Page, step: playwright.async_api.Locator) -> None:
-    for width in (320, 390, 430):
+    async def measure_right(selector: str) -> int:
+        return await measure(page.locator(selector), "element => Math.round(element.getBoundingClientRect().right)")
+
+    for width in (320, 390, 430, 1024):
         async with _at_viewport(page, width, 640):
             for button in (step, page.get_by_role("button", name="今すぐ同期"), page.get_by_role("button", name="新規追加")):
                 await playwright.async_api.expect(button).to_be_in_viewport(ratio=1)
                 await button.click(trial=True)
+                box = await measured_box(button)
+                assert box is not None and (width == 1024 or min(box["width"], box["height"]) >= 40), (width, box)
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            ends = [await measure_right(selector) for selector in (".ui-command-bar", "#create-button")]
+            assert ends[0] == ends[1], f"幅{width}で操作の右端が動いた: {ends}"
