@@ -352,7 +352,7 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
             )
         if (config := settings(tree, base)) is None:
             raise ValueError(
-                Check.AUTHORITY.explain("このリポジトリはマージキューを使う設定がない（[tool.agent-toolkit.merge-queue]）")
+                Check.MISTAKE.explain("このリポジトリはマージキューを使う設定がない（[tool.agent-toolkit.merge-queue]）")
             )
         with _checking_place(tree):
             _verify_merges(tree, base, candidate, {item["head"] for item in items})

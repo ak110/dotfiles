@@ -419,7 +419,8 @@ def _detach(
 
 _BRANCH_CONFIG_REASON = (
     "ブランチ固有の設定があるため回収しない。"
-    "`git config --show-origin --name-only --list`で設定元を確かめ、回収してよいか手動で判断する"
+    "`git config --show-origin --name-only --list`で設定元を確かめ、"
+    "要らない設定なら`git config --remove-section branch.<ブランチ>`で消して再実行し、使っているなら残す"
 )
 
 

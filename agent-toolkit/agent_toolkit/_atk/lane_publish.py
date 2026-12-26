@@ -68,7 +68,7 @@ class _Publication:
                 self.state.update(target)
             elif {key: self.state.get(key) for key in target} != target:
                 raise ValueError(
-                    Check.AUTHORITY.explain(f"記録{self.path}は別の公開を示す。別の候補の公開には新しい記録先を指定する")
+                    Check.MISTAKE.explain(f"記録{self.path}は別の公開を示す。別の候補の公開には新しい記録先を指定する")
                 )
         else:
             self.state = {**target, "wis": None, "pushed": False, "lanes": {}, "ci_exit": None}

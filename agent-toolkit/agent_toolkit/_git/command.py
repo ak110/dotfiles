@@ -410,7 +410,7 @@ def _recover_and_retry(
         return _attempt(args, cwd, capture_output, timeout, raw_input, env, stdout, stderr, text)
     if recovery.diagnosis is None:
         return result
-    guidance = "所有者が終了していることを確かめ、ロックを手動で削除してから再実行してください。"
+    guidance = "所有者が終了していることを確かめ、ロックを削除してから再実行してください。"
     extra = f"\n{recovery.diagnosis.text(guidance)}\n".encode()
     return subprocess.CompletedProcess(result.args, result.returncode, result.stdout, result.stderr + extra)
 

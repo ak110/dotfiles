@@ -344,7 +344,7 @@ def test_sweep_preserves_foreign_owned_tree_and_reports_limited_failure(monkeypa
         and "通常の掃引では安全を確認できた対象だけを回収する" in reason
         and "削除の認可" in reason
         and "現在の利用" in reason
-        and "残った理由をユーザーへ伝える" in reason
+        and "残った理由を報告に書く" in reason
         for path, reason in result.failed
     )
 

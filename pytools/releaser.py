@@ -792,7 +792,7 @@ def _run_git_with_lock_recovery(args: list[str]) -> None:
             if recovery.retry:
                 continue
             if recovery.diagnosis is not None:
-                guidance = "所有者が終了していることを確かめ、ロックを手動で削除してから再実行してください。"
+                guidance = "所有者が終了していることを確かめ、ロックを削除してから再実行してください。"
                 print(recovery.diagnosis.text(guidance), file=sys.stderr)
         raise subprocess.CalledProcessError(result.returncode, args, stderr=stderr)
 

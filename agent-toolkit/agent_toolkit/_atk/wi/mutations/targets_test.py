@@ -671,7 +671,7 @@ def test_transition_with_multiple_target_repos_mismatch_names_recovery(
 
     assert exc_info.value.code == 2
     failure, guidance, next_action = capsys.readouterr().err.splitlines()
-    assert guidance == Check.DATA
+    assert guidance == Check.MISTAKE
     assert "target_repoが一致しない" in failure
     assert next_action.startswith("次の操作: ")
     assert "--target-repo" in next_action
