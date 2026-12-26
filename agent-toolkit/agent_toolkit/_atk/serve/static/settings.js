@@ -26,12 +26,17 @@ function render() {
   view.render({names, entries});
 }
 
+const REMOVALS = new Set(["temporary-remove", "temporary-clear"]);
+const runningActions = new WeakMap();
+
 async function send(host, payload) {
   const query = host ? "?" + new URLSearchParams({host}) : "";
   const {state, payload: data, reason, message} = await settleAnswer(writeRequest(BASE_PATH + "/api/settings" + query, {
     timeoutMs: 400_000,
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
-  }), {action: "保存でき", check: "入力は残っています。もう一度保存してください。"});
+  }), REMOVALS.has(payload.action)
+    ? {action: "解除でき", check: "一時指定が残っていれば、もう一度解除してください。"}
+    : {action: "保存でき", check: "入力は残っています。もう一度保存してください。"});
   if (state === "done") return data;
   if (state === "unknown") throw Object.assign(new Error(message), {outcomeUnknown: true});
   throw new Error(reason);
@@ -284,21 +289,25 @@ async function runAction(host, payload, output, successMessage = "保存しま�
   returnResult(output);
   output.setAttribute("role", "status");
   output.replaceChildren(progressText("保存中"));
+  runningActions.set(output, (runningActions.get(output) ?? 0) + 1);
   return enqueue(host, async () => {
     let result;
     try {
       result = await send(host, payload);
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
-      // 待つ間に前の操作が失敗していれば、その理由を成功の文で消さない。 pyfltr: allow-comment(判断の理由)
-      if (output.getAttribute("role") !== "alert") {
+      // 前の操作の失敗の理由と、後の操作の「保存中」を、この操作の成功の文で消さない。 pyfltr: allow-comment(判断の理由)
+      if (output.getAttribute("role") !== "alert" && runningActions.get(output) === 1) {
         output.textContent = successMessage + (result.warning ?? "");
         output.classList.toggle("settings-long-result", Boolean(result.warning));
       }
     } catch (error) {
+      const earlier = output.getAttribute("role") === "alert" ? output.textContent : "";
       output.classList.add("settings-long-result");
       output.setAttribute("role", "alert");
-      output.textContent = error.message;
+      output.textContent = earlier && earlier !== error.message ? `${earlier} ${error.message}` : error.message;
       if (field) showResultIn(output, field);
+    } finally {
+      runningActions.set(output, runningActions.get(output) - 1);
     }
     const form = output.closest(".settings-temporary-form");
     if (form?.contains(document.activeElement) && output.classList.contains("settings-long-result")) {
