@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import (
     codex_reply_evidence,
     codex_resume_state,
     codex_types,
+    launch_prompts,
     launch_requests,
     result_projection,
     resume_waits,
@@ -228,6 +229,7 @@ class CodexRepliesMixin:
         prompt: str,
     ) -> codex_types.ReplyStart:
         held = resume_waits.HeldTurn.capture(session)
+        prompt = f"{launch_prompts.CODEX_RESUMED_TURN_NOTICE}\n\n{prompt}"
 
         stage = "acquire_client"
         try:

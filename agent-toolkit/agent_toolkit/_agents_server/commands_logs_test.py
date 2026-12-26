@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import os
 import pathlib
+from typing import Any
 
 import pytest
 
@@ -482,3 +484,52 @@ def test_agents_logs_shows_the_last_line_without_a_newline(
             atk.main(["agents", "logs", *argv])
         captured = capsys.readouterr()
         assert "最初の依頼" in captured.out and "解析できない行" not in captured.err
+
+
+def _claude_record(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    path = tmp_path / "projects" / "sample" / "session-1.jsonl"
+    record = {"type": "user", "timestamp": "2026-09-24T00:00:00Z", "message": {"content": "調査して"}}
+    _write_jsonl(path, [record])
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    return path
+
+
+@pytest.mark.parametrize("option", ["--verbose", "--follow"])
+def test_agents_logs_closed_output_is_not_an_unreadable_record(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], option: str
+) -> None:
+    _claude_record(tmp_path, monkeypatch)
+    parser = argparse.ArgumentParser()
+    commands.build_parser(parser)
+    args = parser.parse_args(["logs", "session-1", option])
+
+    def closed(*_args: object, **_kwargs: object) -> None:
+        raise BrokenPipeError(32, "Broken pipe")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(commands, "print", closed, raising=False)
+        with pytest.raises(BrokenPipeError):
+            commands.dispatch(args, environment={})
+
+    assert not capsys.readouterr().err
+
+
+def test_agents_logs_reports_unreadable_record(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    record = _claude_record(tmp_path, monkeypatch)
+    original = pathlib.Path.open
+
+    def denied(self: pathlib.Path, *args: Any, **kwargs: Any) -> Any:
+        if self == record and args[:1] == ("rb",):
+            raise PermissionError(13, "denied", str(self))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "open", denied)
+    with pytest.raises(SystemExit, match="2"):
+        atk.main(["agents", "logs", "session-1", "--verbose"])
+
+    error = capsys.readouterr().err
+    assert "セッションの記録を読めません: session-1" in error
+    assert NEXT_ACTION_PREFIX in error

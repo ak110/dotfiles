@@ -438,12 +438,27 @@ def _show_conversation(
 ) -> bool | None:
     session_id, engine, path = conversation.session_id, conversation.record.engine, conversation.record.paths[0]
     printed = False
+
+    def report_unreadable(error: OSError) -> None:
+        outcome.report_failure(
+            f"セッションの記録を読めません: {session_id}: {error}", next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION
+        )
+
     try:
-        with path.open("rb") as stream:
+        stream = path.open("rb")
+    except OSError as error:
+        report_unreadable(error)
+        return None
+    try:
+        with stream:
             pending = b""
             history = RowHistory()
             while True:
-                data = stream.read()
+                try:
+                    data = stream.read()
+                except OSError as error:
+                    report_unreadable(error)
+                    return None
                 if data:
                     pending += data
                     if follow:
@@ -462,11 +477,6 @@ def _show_conversation(
                 if not follow:
                     break
                 time.sleep(0.2)
-    except OSError as error:
-        outcome.report_failure(
-            f"セッションの記録を読めません: {session_id}: {error}", next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION
-        )
-        return None
     except KeyboardInterrupt:
         pass
     return printed

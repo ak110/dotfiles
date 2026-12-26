@@ -16,6 +16,7 @@ SECRET_MARKER_PREFIX = "[伏せた秘匿値: "
 
 
 DELEGATE_NOTICE_HEADING = "委譲を受けた担当であることの通知"
+RESUMED_TURN_KIND = "resumed-turn"
 _CLOSING_AUTO = f"</{AUTO_INSERTED_ELEMENT}>"
 _AUTO_OPENING = re.compile(rf"<{AUTO_INSERTED_ELEMENT}\b[^>]*>", re.ASCII)
 
@@ -53,7 +54,7 @@ def delegation_delivery_body(text: str) -> str | None:
     text = _unmarked(text)
     while parsed := _auto_header(text):
         source, kind = _auto_kind(parsed[0])
-        if source != "agent-toolkit" or kind not in ("plugin-resources", "caller-runtime"):
+        if source != "agent-toolkit" or kind not in ("plugin-resources", "caller-runtime", RESUMED_TURN_KIND):
             break
         _, closing, rest = parsed[1].partition(_CLOSING_AUTO)
         if not closing:

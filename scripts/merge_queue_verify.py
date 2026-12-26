@@ -9,6 +9,7 @@
 """
 
 import argparse
+import json
 import pathlib
 import subprocess
 import sys
@@ -39,6 +40,7 @@ _CI_RESULTS = {
     wait_ci.EXIT_NEW_FAILURE: FAILED,
     wait_ci.EXIT_TIMEOUT: PENDING,
 }
+_PLUGIN_CHECK = "scripts/validate-claude-plugins.sh"
 _CROSS_FILE_TESTS = (
     "skill_reference_form_invariant_test.py",
     "agent_toolkit_reference_invariant_test.py",
@@ -65,8 +67,38 @@ def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
         [*python, "scripts/removed_paths_check.py", base],
         [*python, "scripts/removed_names_check.py", base],
         [sys.executable, "-m", "pytest", "-q", "-rfE", *_CROSS_FILE_TESTS],
-        ["bash", "scripts/validate-claude-plugins.sh", *manifests],
+        ["bash", _PLUGIN_CHECK, *manifests],
     ]
+
+
+def _run_check(argv: list[str], root: pathlib.Path) -> int:
+    """`atk lane`はこの出力の末尾だけを失敗の理由として示すため、合格した検査の警告は出さない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    completed = subprocess.run(argv, cwd=root, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if completed.returncode:
+        print(completed.stdout.decode("utf-8", errors="replace"), end="", flush=True)
+    return completed.returncode
+
+
+def _print_plugin_problems(root: pathlib.Path, manifests: list[str]) -> None:
+    """`claude plugin validate`は理由の後に長い警告を出す。
+    `atk lane`が示す末尾に理由が残るように、理由だけを最後に並べる。 pyfltr: allow-comment(外部制約)
+    """
+    for manifest in manifests:
+        argv = ["claude", "plugin", "validate", "--strict", "--json", manifest]
+        try:
+            report = json.loads(subprocess.run(argv, cwd=root, check=False, capture_output=True).stdout)
+            problems = [
+                f"{part['file']}: {problem['path']}: {problem['message']}"
+                for part in (report["manifest"], *report["contents"])
+                for problem in (*part["errors"], *part["warnings"])
+            ]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"merge-queue: {manifest}の失敗の理由を取り出せない（{error!r}）。`{' '.join(argv)}`で確かめる。", flush=True)
+            continue
+        for problem in problems:
+            print(problem, flush=True)
 
 
 def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
@@ -83,14 +115,15 @@ def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
             print(f"merge-queue: {check_function_hooks_types._missing_bundled_guidance(version)}", flush=True)
             return UNKNOWN
     argv = [sys.executable, "-E", "scripts/check_function_hooks_types.py"]
-    code = subprocess.run(argv, cwd=root, check=False).returncode
-    return FAILED if code else PASSED
+    return FAILED if _run_check(argv, root) else PASSED
 
 
 def _failed_local_check(root: pathlib.Path, base: str) -> bool:
     for argv in _local_checks(root, base):
-        code = subprocess.run(argv, cwd=root, check=False).returncode
+        code = _run_check(argv, root)
         if code:
+            if _PLUGIN_CHECK in argv:
+                _print_plugin_problems(root, argv[argv.index(_PLUGIN_CHECK) + 1 :])
             print(f"merge-queue: 手元の検査に落ちた（終了{code}）: {' '.join(argv)}", flush=True)
             return True
     return False
