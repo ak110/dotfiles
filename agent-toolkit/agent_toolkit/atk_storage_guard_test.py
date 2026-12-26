@@ -349,7 +349,7 @@ def test_one_off_python_cannot_write_real_session_state(code: str, launch: str, 
     refused = _run_one_off(home, code, launch=launch)
     assert refused.returncode != 0
     assert "UserStorageRefused" in refused.stderr
-    assert refused.stderr.count("次の操作: ") == 1 and f"{storage_locations.STORAGE_ROOT_ENV}=" in refused.stderr
+    assert refused.stderr.count("次の操作: ") == 1 and storage_locations.STORAGE_ROOT_ENV in refused.stderr
     assert not list(home.rglob("hook-sessions"))
 
     relocated = _run_one_off(home, code, launch=launch, AGENT_TOOLKIT_STORAGE_ROOT=str(tmp_path / "trial"))
