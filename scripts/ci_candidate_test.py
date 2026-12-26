@@ -67,6 +67,7 @@ def test_success_pushes_candidate_waits_for_ci_and_removes_branch(
     assert ci_candidate.main([sha]) == 0
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
     assert f"refs/heads/{_own_branch()}" in calls[0]
+    assert calls[1][calls[1].index("--poll-interval") + 1] == "60"
     assert _branches(origin) == ""
 
 

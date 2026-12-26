@@ -706,7 +706,7 @@ def _watch_run(
     logger.info("リリースのrun %s の完了を待機する。", run_id)
     for attempt in range(attempts):
         result = subprocess.run(
-            ["gh", "run", "watch", str(run_id), f"--repo={repo}", "--compact", "--exit-status"],
+            ["gh", "run", "watch", str(run_id), f"--repo={repo}", "--compact", "--interval=15", "--exit-status"],
             check=False,
         )
         if result.returncode == 0:
