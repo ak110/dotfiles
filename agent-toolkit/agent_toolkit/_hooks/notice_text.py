@@ -38,7 +38,7 @@ SUBAGENT_EMPTY_RESULT = NoticeText(
 )
 
 VERIFICATION_NOTICE_BODY = (
-    "応答の前に、`agent-toolkit:atk-mode/SKILL.md`「割り込み・訂正・中止」に従い、現物との比較の要否を判定してください。"
+    "応答の前に、`agent-toolkit:atk-mode/SKILL.md`「原文の保持と取り込み」に従い、現物との比較の要否を判定してください。"
 )
 _UNDERSTAND_UTTERANCE_BODY = (
     "調査より先に「発話の理解」を伝えてください。送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。"
