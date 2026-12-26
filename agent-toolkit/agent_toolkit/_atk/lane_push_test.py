@@ -8,7 +8,15 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_merge_queue, lane_push, lane_records, merge_queue_settings, place, plans_wi_review
+from agent_toolkit._atk import (
+    lane_merge_queue,
+    lane_push,
+    lane_records,
+    lane_treatments,
+    merge_queue_settings,
+    place,
+    plans_wi_review,
+)
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._common.next_action import ActionableError
@@ -743,6 +751,30 @@ def test_a_lane_without_changes_does_not_push(flow: _Flow, monkeypatch: pytest.M
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
     code, deleted = _delete(flow, record)
     assert code == 0 and deleted["removed"] == ["lane-01"], deleted
+
+
+def test_nothing_is_settled_when_a_commit_is_added_after_the_judgment(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi = _add_awi(flow, "survey")
+    record = _create_lane(flow, "lane-01", wi)
+    _bare_origin(flow, monkeypatch)
+    path = pathlib.Path(record["record_path"])
+    before = path.read_bytes()
+    read_facts = lane_treatments.read_facts
+
+    def commit_then_read(*args: Any, **kwargs: Any) -> Any:
+        git_repository.run_git(pathlib.Path(record["worktree"]), "commit", "--quiet", "--allow-empty", "-m", "別の担当の成果")
+        return read_facts(*args, **kwargs)
+
+    args = ["lane", "submit", "--push", "--lane", "lane-01", "--reject", f"{wi}=対象の機能がなくなった"]
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_treatments, "read_facts", commit_then_read)
+        code, _, err = flow.atk(*args)
+    assert code == 2 and "確かめている間に、レーンの先端が" in err, err
+    assert _states(flow, [wi]) == ["processing"] and path.read_bytes() == before
+
+    git_repository.run_git(pathlib.Path(record["worktree"]), "reset", "--quiet", "--hard", record["initial_head"])
+    flow.ok(*args)
+    assert _states(flow, [wi]) == ["rejected"]
 
 
 def test_every_wi_without_the_prevention_record_is_named_at_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -413,6 +413,8 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
     if judged.returned is not None:
         return _finish(path, record)
     assert judged.plan is not None
+    # 判定の後に足されたコミットは、WIの扱いに反映していない。 pyfltr: allow-comment(判断の理由)
+    lane_records.require_head(tree, head)
     return _hand_off(judged, judged.plan, request, record, tree, callers, head, notes)
 
 

@@ -267,6 +267,17 @@ def git(repo: pathlib.Path, *argv: str) -> str:
     return result.stdout.strip()
 
 
+def changed_while_checking(head: str, current: str) -> ValueError:
+    return ValueError(
+        Check.MISTAKE.explain(f"確かめている間に、レーンの先端が{head}から{current}へ変わった。同じ指定で再実行する")
+    )
+
+
+def require_head(worktree: pathlib.Path, head: str) -> None:
+    if (current := git(worktree, "rev-parse", "HEAD")) != head:
+        raise changed_while_checking(head, current)
+
+
 def common(repo: pathlib.Path) -> str:
     return git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
 
