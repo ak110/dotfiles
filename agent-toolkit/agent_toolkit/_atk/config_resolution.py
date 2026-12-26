@@ -580,25 +580,6 @@ def agy_payments(model: str | None) -> tuple[ConnectionKind, ...]:
     return (*(kind for kind in PREPAID_ORDER if kind != "credits" or agy_credits_ready(model)), *payg)
 
 
-_AGY_SUBSCRIPTION_EXHAUSTED: contextvars.ContextVar[bool] = contextvars.ContextVar("agy_subscription_exhausted", default=False)
-
-
-@contextlib.contextmanager
-def agy_subscription_exhausted(exhausted: bool = True) -> Generator[None]:
-    token = _AGY_SUBSCRIPTION_EXHAUSTED.set(exhausted)
-    try:
-        yield
-    finally:
-        _AGY_SUBSCRIPTION_EXHAUSTED.reset(token)
-
-
-def agy_open_payments(model: str | None) -> tuple[ConnectionKind, ...]:
-    payments = agy_payments(model)
-    if _AGY_SUBSCRIPTION_EXHAUSTED.get():
-        payments = tuple(kind for kind in payments if kind != "subscription")
-    return payments
-
-
 def agy_credits_replace_exhausted(engine: str, model: str, reason: str) -> bool:
     return engine == "agy" and candidate_exclusions.quota_exclusion(engine, reason) and agy_credits_ready(model)
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import json
 import time
@@ -13,7 +12,7 @@ from agent_toolkit._atk import (
     config_stage_models,
     usage_refresh,
 )
-from agent_toolkit._atk.usage_store import digest, local_store
+from agent_toolkit._atk.usage_store import digest
 from agent_toolkit._common import (
     antigravity_cli,
     claude_usage_limit,
@@ -33,9 +32,6 @@ lazy from agent_toolkit._atk.wi import entry_index
 
 CREDITS_KEYS = config_resolution.CREDITS_CONNECTION_KEYS
 PAYG_KEYS = {"claude": "claude_payg_env", "codex": "codex_payg_provider"}
-
-_DEPLETED_CREDITS_SECONDS = 6 * 3600
-"""残高不足は入金まで直らないため、期間配分の見直しの時刻とは切り離して長く外す。 pyfltr: allow-comment(判断の理由)"""
 
 
 def setting_sources() -> dict[str, str]:
@@ -79,28 +75,15 @@ def _products(snapshot: allocation.Snapshot) -> dict[str, str]:
     return current
 
 
-def credits_available(key: str, snapshot: allocation.Snapshot | None = None) -> bool:
+def credits_available(key: str) -> bool:
     if not key:
         return False
-    account = "gemini:" + digest(key)
-    now = time.time()
-    return not any(
-        window.rejected and window.resets_at is not None and window.resets_at > now
-        for row in (snapshot or local_store().snapshot()).observations
-        if row.engine == "agy" and row.account == account
-        for window in row.windows or ()
-    )
+    observed_at = usage_observation.read_credit_shortage("gemini:" + digest(key))
+    return observed_at is None or time.time() - observed_at >= usage_observation.CREDIT_SHORTAGE_TTL_SECONDS
 
 
 def observe_gemini_rejection(key: str) -> None:
-    store = local_store()
-    now = time.time()
-    account = "gemini:" + digest(key)
-    window = usage_observation.QuotaWindow("agy", account, "credits", None, now + _DEPLETED_CREDITS_SECONDS, now, rejected=True)
-    store.record_observation(
-        allocation.Observation(engine="agy", account=account, observed_at=now, windows=(window,)),
-        commit_guard=lambda: contextlib.nullcontext(True),
-    )
+    usage_observation.record_credit_shortage("gemini:" + digest(key), time.time())
 
 
 def _live(row: allocation.Permission, values: Mapping[str, str]) -> allocation.Permission:
