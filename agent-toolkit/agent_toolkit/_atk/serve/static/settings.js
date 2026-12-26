@@ -238,7 +238,7 @@ function showResult(row, message, failed, warning, single) {
 
 function revealResult(result, record) {
   const active = document.activeElement;
-  if (active && record.block?.contains(active) && active.matches("button")) result.scrollIntoView({block: "nearest"});
+  if (active && record.block?.contains(active)) result.scrollIntoView({block: "nearest"});
 }
 
 function saveRows(rows) {
