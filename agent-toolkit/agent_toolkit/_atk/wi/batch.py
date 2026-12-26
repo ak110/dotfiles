@@ -514,6 +514,14 @@ def _referenced_attachments(entries: list[BatchEntry]) -> attachments.Changes | 
     return found[0][1] if found else None
 
 
+def _undo_creation(path: pathlib.Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        mark_creation_written()
+        raise
+
+
 def _save_batch_entries(
     private_notes: pathlib.Path,
     entries: list[BatchEntry],
@@ -582,7 +590,7 @@ def _save_batch_entries(
                 for path, data in contents:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     with path.open("xb") as file:
-                        rollback.callback(path.unlink, missing_ok=True)
+                        rollback.callback(_undo_creation, path)
                         file.write(data)
             rollback.pop_all()
         if contents:

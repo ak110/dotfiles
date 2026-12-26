@@ -46,6 +46,35 @@ async def test_batch_invalid_date_is_correctable_with_same_id(tmp_path: pathlib.
 
 
 @pytest.mark.asyncio
+async def test_batch_does_not_replay_after_incomplete_rollback(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_batch_repo_operations(monkeypatch)
+    client = _serve_app(tmp_path).test_client()
+    headers = {"X-Atk-Creation-Id": "partial-batch"}
+    text = _BATCH_TEXT + _BATCH_TEXT.replace("keep.md", "later.md")
+    original_open, original_unlink = pathlib.Path.open, pathlib.Path.unlink
+
+    def write(path, mode="r", *args, **kwargs):
+        if path.name == "later.md" and mode == "xb":
+            raise PermissionError
+        return original_open(path, mode, *args, **kwargs)
+
+    def unlink(path, *args, **kwargs):
+        if path.name == "keep.md":
+            raise PermissionError
+        return original_unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pathlib.Path, "open", write)
+        patch.setattr(pathlib.Path, "unlink", unlink)
+        response = await client.post("/api/entries/batch", json={"text": text}, headers=headers)
+    assert response.status_code == 403
+    assert list(_saved_files(tmp_path)) == ["keep.md"]
+    resent = await client.post("/api/entries/batch", json={"text": text}, headers=headers)
+    assert resent.status_code == 403
+    assert list(_saved_files(tmp_path)) == ["keep.md"]
+
+
+@pytest.mark.asyncio
 async def test_add_api_rejects_missing_type(tmp_path: pathlib.Path) -> None:
     app = serve_app.create_app(
         tmp_path,
