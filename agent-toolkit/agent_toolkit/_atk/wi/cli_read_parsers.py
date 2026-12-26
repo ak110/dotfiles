@@ -285,7 +285,7 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         "--summary-only",
         action="store_true",
         help="一致した項目ごとに`filename`・`summary`・`match_count`・`state`を持つ1件1行のJSON Linesを出力する。"
-        + _SUMMARY_OUTCOME_HELP,
+        "-eで複数の語を渡すと、当たった語の`patterns`も加える。" + _SUMMARY_OUTCOME_HELP,
     )
     grep.add_argument(
         "--type",

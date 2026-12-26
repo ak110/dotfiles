@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import functools
 import json
@@ -8,7 +9,7 @@ import logging
 import pathlib
 import sqlite3
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from agent_toolkit._agents_server import (
@@ -32,6 +33,7 @@ from agent_toolkit._agents_server import (
     unsettled_children,
 )
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import (
     agents_db,
@@ -40,6 +42,7 @@ from agent_toolkit._common import (
     connection_limit,
     delegated_session,
     delivery_class,
+    file_lock,
     runtime_environment,
     startup_features,
 )
@@ -131,6 +134,34 @@ def _first_engine(model_type: str, launch_kind: state.LaunchKind) -> str:
     except ValueError as error:
         raise ActionableError(
             Check.MISTAKE.explain(str(error)), next_action=for_error(error, known=launch_requests.MODEL_TYPE_NEXT_ACTION)
+        ) from error
+
+
+@contextlib.contextmanager
+def _saving() -> Generator[None]:
+    try:
+        yield
+    except sqlite3.OperationalError as error:
+        if not agents_db.write_turn_missed(error):
+            raise
+        refusal = ActionableError(
+            f"担当のDBに書き込む順番が{agents_db.WRITE_WAIT_SECONDS:.0f}秒待っても回らなかったため、依頼を保存していない",
+            next_action="保存していないので、同じ内容をそのまま頼み直す。続けて失敗する時は、ホストのディスクの混み具合を確かめる",
+        )
+        session_errors.mark_start_not_created(refusal, "saving")
+        raise delivery_class.mark(refusal, delivery_class.RESENDABLE) from error
+
+
+@contextlib.contextmanager
+def _saved(agent_id: str) -> Generator[None]:
+    try:
+        yield
+    except sqlite3.OperationalError as error:
+        if not agents_db.write_turn_missed(error):
+            raise
+        raise ActionableError(
+            f"依頼は保存済みだが、担当のDBに書き込む順番が回らず、その後を確かめられない: {agent_id}",
+            next_action="同じ依頼を頼み直さず、`atk agents show <session_id>`で状態を確かめる",
         ) from error
 
 
@@ -227,7 +258,9 @@ async def start(
             response = await _response(message_id, TAKE_SECONDS)
         except TimeoutError:
             refused = refuse_start(parent)
-            if await asyncio.to_thread(_withdraw, agent_id, refused):
+            with _saved(agent_id):
+                withdrawn = await asyncio.to_thread(_withdraw, agent_id, refused)
+            if withdrawn:
                 _LOG.warning("runner_not_started agent=%s", agent_id)
                 if await asyncio.to_thread(_stop_requested, agent_id):
                     raise _interrupted(agent_id) from None
@@ -283,7 +316,7 @@ async def _cancel_start(creation: asyncio.Future[int], agent_id: str) -> None:
     # 書き込みのスレッドは取り消しで止まらないため、担当の行ができてから破棄を頼む。 pyfltr: allow-comment(外部制約)
     try:
         await creation
-    except admission.Full:
+    except ActionableError:
         return
     await asyncio.to_thread(_post, agent_id, "close", {})
 
@@ -332,7 +365,7 @@ async def hand_off(conversation: CallerConversation, agent_id: str, **options: A
     @session_errors.confirm_before_creation("replacement_request")
     def request() -> int:
         root = _own_root()
-        with agents_db.connect() as connection:
+        with _saving(), agents_db.connect() as connection:
             message_id = agents_replacement.request_replacement(
                 connection,
                 agent_id,
@@ -343,7 +376,7 @@ async def hand_off(conversation: CallerConversation, agent_id: str, **options: A
                 parent_id=place.parent_id,
                 caller=payload,
                 plugin_root=root,
-                steward_after=_steward_after(withheld, payload) or time.time() + DIRECT_SECONDS,
+                steward_delay=_steward_delay(withheld, payload) or DIRECT_SECONDS,
                 request_id=submitted,
             )
             if message_id is None:
@@ -399,8 +432,8 @@ def _taken(message_id: int) -> bool:
 
 def _create(asker: admission.Asker, new_work: bool, withheld: Mapping[str, str], **values: Any) -> int:
     model_type = values["launch"]["model_type"]
-    with admission.seat(asker, model_type=model_type, new_work=new_work), agents_db.connect() as connection:
-        message_id = agents_db.create(connection, **values, steward_after=_steward_after(withheld, values["caller"]))
+    with _saving(), admission.seat(asker, model_type=model_type, new_work=new_work), agents_db.connect() as connection:
+        message_id = agents_db.create(connection, **values, steward_delay=_steward_delay(withheld, values["caller"]))
     _spawn_runner(values["agent_id"], values["plugin_root"], withheld)
     return message_id
 
@@ -408,14 +441,14 @@ def _create(asker: admission.Asker, new_work: bool, withheld: Mapping[str, str],
 def _create_conversation(withheld: Mapping[str, str], **values: Any) -> int:
     agent_id, plugin_root = values["agent_id"], values["plugin_root"]
     place = {name: values[name] for name in ("owner_root", "owner_writer", "launcher", "parent_id", "caller")}
-    with agents_db.connect() as connection:
+    with _saving(), agents_db.connect() as connection:
         message_id = agents_replacement.request_replacement(
             connection,
             agent_id,
             values["launch"],
             **place,
             plugin_root=plugin_root,
-            steward_after=_steward_after(withheld, values["caller"]) or time.time() + DIRECT_SECONDS,
+            steward_delay=_steward_delay(withheld, values["caller"]) or DIRECT_SECONDS,
             request_id=REQUEST_ID.get(),
             fresh=True,
         )
@@ -425,11 +458,11 @@ def _create_conversation(withheld: Mapping[str, str], **values: Any) -> int:
     return message_id
 
 
-def _steward_after(withheld: Mapping[str, str], caller: Mapping[str, Any] | None) -> float | None:
+def _steward_delay(withheld: Mapping[str, str], caller: Mapping[str, Any] | None) -> float | None:
     if not withheld:
         return None
     required = caller_credentials.required(caller or {}).intersection(withheld)
-    return time.time() + (REQUIRED_DIRECT_SECONDS if required else DIRECT_SECONDS)
+    return REQUIRED_DIRECT_SECONDS if required else DIRECT_SECONDS
 
 
 def _spawn_runner(agent_id: str, plugin_root: str, withheld: Mapping[str, str]) -> None:
@@ -451,6 +484,11 @@ def _withdraw(agent_id: str, refused: ActionableError) -> bool:
 
 
 def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_key: str | None = None) -> int:
+    with _saving():
+        return _save(agent_id, kind, body, dedup_key)
+
+
+def _save(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_key: str | None) -> int:
     with agents_db.connect() as connection:
         agent = agents_db.agent(connection, agent_id)
         withheld = _resupplied(agent, runtime_environment.environment()) if agent is not None and kind == "send" else {}
@@ -472,7 +510,7 @@ def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_ke
             kind,
             body,
             dedup_key=dedup_key,
-            steward_after=_steward_after(withheld, saved),
+            steward_delay=_steward_delay(withheld, saved),
             plugin_root=root,
             resend=agent is not None and dedup_key is not None and _lost(connection, agent, dedup_key),
         )
@@ -623,7 +661,9 @@ async def send(
             "delivery": "reply_queued",
             "next_action": ("追送は保存済みで、担当が受け取れる時に届く。同じ本文を送り直さず、結果は担当の終了の後に受け取る"),
         }
-        if await asyncio.to_thread(_acknowledge, message_id, queued):
+        with _saved(agent_id):
+            acknowledged = await asyncio.to_thread(_acknowledge, message_id, queued)
+        if acknowledged:
             return queued
         response = await _response(message_id)
     if (error := response.get("error")) is not None and "message" in error:
@@ -657,7 +697,7 @@ def deliver(agent_id: str, delivery_id: str, prompt: str | None, caller: runtime
             return "not_delivered"
         try:
             with runtime_environment.bind(caller):
-                message_id = _post(agent_id, "send", {"prompt": _compose(agent_id, {"prompt": prompt}), "watched": True}, key)
+                message_id = _save(agent_id, "send", {"prompt": _compose(agent_id, {"prompt": prompt}), "watched": True}, key)
         except (ActionableError, ValueError) as error:
             _LOG.warning("wake_refused agent=%s error=%s", agent_id, error)
             return "gone"
@@ -697,7 +737,7 @@ def effort_target(target: str | None, environment: Mapping[str, str]) -> str | N
 
 
 async def change_effort(agent_id: str, direction: str, environment: Mapping[str, str]) -> dict[str, Any]:
-    def request() -> int | None:
+    def request() -> tuple[int, float]:
         with agents_db.connect() as connection:
             selected = agents_db.agent(connection, agent_id)
             if selected is None:
@@ -709,27 +749,43 @@ async def change_effort(agent_id: str, direction: str, environment: Mapping[str,
             ended = selected["state"] == "done"
             root = _own_root() if ended else None
             withheld = _resupplied(selected, environment)
-            body = {"direction": direction, "actor": caller, "deadline": time.time() + EFFORT_SECONDS}
-            message_id = agents_db.post(
-                connection,
-                agent_id,
-                "effort",
-                body,
-                plugin_root=root,
-                steward_after=time.time() + DIRECT_SECONDS if ended else None,
-            )
-        if root is not None and message_id is not None:
+            # 旧ランナーは本文の期限だけを読む。保存後の期限をDBへ追記すると再び書き込み待ちが入る。 pyfltr: allow-comment(判断の理由)
+            body = {
+                "direction": direction,
+                "actor": caller,
+                "deadline": time.time() + EFFORT_SECONDS,
+                "deadline_file": str(path),
+            }
+            with path.open("xb") as handle:
+                file_lock.acquire_lock(handle)
+                message_id = agents_db.post(
+                    connection,
+                    agent_id,
+                    "effort",
+                    body,
+                    plugin_root=root,
+                    steward_delay=DIRECT_SECONDS if ended else None,
+                )
+                if message_id is None:
+                    raise _closed(agent_id)
+                deadline = time.time() + EFFORT_SECONDS
+                handle.write(str(deadline).encode("ascii"))
+        if root is not None:
             _spawn_directly(agent_id, root, withheld)
-        return message_id
+        return message_id, deadline
 
-    if (message_id := await asyncio.to_thread(request)) is None:
-        raise _closed(agent_id)
+    area = await asyncio.to_thread(managed_temp.create_managed_temp, "effort")
+    path = area / "deadline"
     try:
-        response = await _response(message_id, EFFORT_SECONDS)
-    except TimeoutError:
-        refusal = {"error": {"type": "Expired", "message": "段の変更を頼んだ側の待つ時間が過ぎた"}}
-        await asyncio.to_thread(_answer, message_id, refusal)
-        raise
+        message_id, deadline = await asyncio.to_thread(request)
+        try:
+            response = await _response(message_id, deadline - time.time())
+        except TimeoutError:
+            refusal = {"error": {"type": "Expired", "message": "段の変更を頼んだ側の待つ時間が過ぎた"}}
+            await asyncio.to_thread(_answer, message_id, refusal)
+            raise
+    finally:
+        await asyncio.to_thread(managed_temp.cleanup_managed_temp, area)
     if (error := response.get("error")) is not None:
         return {"session_id": agent_id, "error": error["message"], "next_action": "`atk agents show`で対象と現在値を確かめる"}
     return {"session_id": agent_id, **response}

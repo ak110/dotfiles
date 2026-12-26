@@ -15,6 +15,7 @@ lazy from agent_toolkit._git import command, remote
 
 _HEADING = "先行適用"
 _MARKER = f"### {_HEADING}"
+_HEADING_PATTERN = rf"###[[:blank:]]+{_HEADING}"
 FORMAT_GUIDANCE = f"""次の節を1つだけ置き、4項目を書いて保存し直す（節の位置と項目の順は問わない）
 {_MARKER}
 
@@ -38,7 +39,7 @@ class Policy(NamedTuple):
 
 
 def _policy(text: str) -> Policy | None:
-    if _MARKER not in text:
+    if _HEADING not in text:
         return None
     parsed = frontmatter.parse_frontmatter(text)
     if not parsed:
@@ -145,7 +146,7 @@ def _head(root: pathlib.Path) -> str:
 
 
 def _candidates(root: pathlib.Path, head: str) -> set[str]:
-    matches = _git(root, "grep", "-l", "-F", _MARKER, head, "--", "20*/*/*.md")
+    matches = _git(root, "grep", "-l", "-E", _HEADING_PATTERN, head, "--", "20*/*/*.md")
     return {line.partition(":")[2] for line in matches.splitlines()}
 
 
@@ -185,6 +186,8 @@ def _match(root: pathlib.Path) -> tuple[str, dict[str, Policy]]:
         ):
             raise RuntimeError("private-notesのHEADが照合済みのバージョンより古い")
         changes = _git(root, "diff", "--no-renames", "--name-status", previous, head, "--", "20*/*/*.md")
+    except subprocess.TimeoutExpired:
+        raise
     except OSError, ValueError, TypeError, AttributeError, subprocess.CalledProcessError:
         changes = None
     if changes is None or len(changes.splitlines()) > 32:

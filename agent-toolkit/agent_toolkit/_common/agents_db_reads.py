@@ -448,6 +448,16 @@ def seat(session_id: str, state_root: pathlib.Path | None = None) -> str | None:
         return None if selected is None else selected["id"]
 
 
+def seated_conversations(state_root: pathlib.Path | None = None) -> frozenset[str]:
+    if not exists(state_root):
+        return frozenset()
+    with connect(state_root) as connection:
+        rows = connection.execute(
+            "SELECT conv_id FROM agents WHERE conv_id IS NOT NULL UNION SELECT conv_id FROM conversations"
+        )
+        return frozenset(row["conv_id"] for row in rows)
+
+
 def same_worker(session_id: str, state_root: pathlib.Path | None = None) -> frozenset[str]:
     if (agent_id := seat(session_id, state_root)) is None:
         return frozenset({session_id})

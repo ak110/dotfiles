@@ -4,8 +4,6 @@
 ヘルプの文章は、別々の文を直した並行の変更が競合しないよう、1文か1改行ごとに1行で書く。 pyfltr: allow-comment(判断の理由)
 """
 
-# ruff: noqa: E501
-
 from __future__ import annotations
 
 import argparse
@@ -205,7 +203,7 @@ HELP: dict[str, dict[str, str]] = {
             "利用場面: ログの点検など、ユーザーが定期的に任せたいスキルをcronの1行から起動するとき。\n"
             "対象と出力: `orchestrate_models`の候補列から可用な候補を選び（Claudeは利用可能なオーケストレーター接続への切替を先に試し、代替がない場合の利用上限の待機はエンジン別設定に従う）、Claudeは`claude -p`、Codexは`codex exec`で対象リポジトリの作業ツリーのルートから起動する。"
             "--work-dirで実行cwdを指定した場合は--target-repoに報告先リポジトリURLも受理する。"
-            "review-session batch（--args batch agent-toolkit:review-session）はアカウント共通排他・非活動対象の固定・対象別準備・報告同期後の範囲確定を済ませ、対象0件ではモデルを起動しない。"
+            "review-session batch（--args batch agent-toolkit:review-session）はアカウント共通排他・非活動対象の固定・対象別準備・報告用UWIのコミット後の範囲確定を済ませ、対象0件ではモデルを起動しない。"
             "報告先は対象最多のリポジトリ、全対象不明なら実行プラグインの配布元とする。"
             "セッションは結果を報告用UWIへ保存し、判断が要る対応は事前承認型UWIへ回す。"
             "これらのUWIは`source`が`run-skill`、`scope`がスキル名とモードの組（通常起動はスキル名）となり、回答すると同じ対象リポジトリと同じスキルの次回の実行が取り込む。"

@@ -250,6 +250,7 @@ async def test_save_is_enabled_only_while_the_input_differs_from_the_saved_value
 @pytest.mark.cpu_limit(
     2.0, reason="一時指定の保存と全解除の前後で、全解除の出入りと入力欄・保存ボタンの位置を実ブラウザーで比べる。"
 )
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_clear_all_temporary_appears_only_while_overrides_exist(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -278,16 +279,32 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
             before = await _relative_boxes(section, watched)
             save_before = await _relative_boxes(section, save)
             await _fill(section.locator(row).get_by_label("value", exact=True), "5")
+            result = section.locator(f"{row} .settings-item-result")
             await save.click()
             await expect(clear).to_be_visible()
+            await expect(result).to_have_text("保存しました。")
             assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の保存（幅{width}）")
             assert_unmoved(save_before, await _relative_boxes(section, save), context=f"一時指定の保存ボタン（幅{width}）")
+            answer_allowed = asyncio.Event()
+
+            async def hold(route: playwright.async_api.Route, *, allowed: asyncio.Event = answer_allowed) -> None:
+                if route.request.method == "POST":
+                    await allowed.wait()
+                await route.continue_()
+
+            await section.page.route("**/api/settings", hold)
             await clear.press("Enter")
             await section.page.locator("#confirm-dialog").get_by_role("button", name="全解除する").press("Enter")
+            try:
+                await expect(result).to_have_text("解除中")
+            finally:
+                answer_allowed.set()
             await expect(clear).to_be_hidden()
+            await expect(result).to_have_text("解除しました。")
             await expect(section.locator(f"{row} > summary")).to_be_focused()
             assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の全解除（幅{width}）")
             assert_unmoved(save_before, await _relative_boxes(section, save), context=f"全解除の後の保存ボタン（幅{width}）")
+            await section.page.unroute("**/api/settings", hold)
 
 
 @pytest.mark.parametrize("width", [390, 320])

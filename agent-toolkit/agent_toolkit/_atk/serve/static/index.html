@@ -54,7 +54,7 @@
           <input id="search-input" type="search" placeholder="検索" aria-describedby="search-input-scope">
           <span id="search-input-scope" role="tooltip">本文・ファイル名・リポジトリ・source</span>
         </search>
-        <div id="wi-page-toolbar" class="ui-actions wi-page-toolbar">
+        <div id="wi-page-toolbar" class="ui-actions wi-page-toolbar" data-align="end" data-narrow="tight">
           <h2 id="entry-heading" class="visually-hidden">ワークアイテム一覧</h2>
           <button id="notification-button" class="button-secondary" type="button" hidden>通知を有効化</button>
           <button id="push-subscribe-button" class="button-secondary" type="button" hidden>閉じていても通知する</button>
@@ -390,7 +390,7 @@
     </form>
   </dialog>
 
-  <dialog id="delete-dialog" class="ui-dialog" aria-labelledby="delete-dialog-heading">
+  <dialog id="delete-dialog" class="ui-dialog" data-confirmation aria-labelledby="delete-dialog-heading">
     <form id="delete-form" class="dialog-frame wi-dialog-frame">
       <header class="dialog-header ui-dialog-header">
         <h2 id="delete-dialog-heading" class="page-heading">削除の確認</h2>
@@ -482,7 +482,7 @@
   </section>
 
   <section id="screen-process-loop" class="screen process-loop-screen" __PROCESS_LOOP_HIDDEN__>
-    <dialog id="process-loop-drain-dialog" class="ui-dialog" aria-labelledby="process-loop-drain-heading">
+    <dialog id="process-loop-drain-dialog" class="ui-dialog" data-confirmation aria-labelledby="process-loop-drain-heading">
       <form id="process-loop-drain-form" class="dialog-frame wi-dialog-frame">
         <header class="dialog-header ui-dialog-header">
           <h2 id="process-loop-drain-heading" class="page-heading">受け付けの停止の確認</h2>
@@ -552,7 +552,7 @@
         </table>
       </section>
       <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="process-loop-panel ui-stack">
-        <p id="process-loop-directives-state" role="status"><span class="loading-state" role="progressbar" aria-label="指示を取得中"></span></p>
+        <p id="process-loop-directives-state" class="empty-state ui-panel ui-bleed" data-plain role="status"><span class="loading-state" role="progressbar" aria-label="指示を取得中"></span></p>
         <p id="process-loop-directives-result" class="ui-notice" role="status" tabindex="-1" hidden></p>
         <div id="process-loop-directives-body" class="ui-stack" hidden>
           <section class="process-loop-directive-group ui-panel ui-bleed ui-stack" data-plain aria-labelledby="process-loop-kept-heading">
@@ -799,7 +799,7 @@
     </main>
   </section>
 
-  <dialog id="confirm-dialog" class="ui-dialog" aria-labelledby="confirm-dialog-heading" aria-describedby="confirm-dialog-message">
+  <dialog id="confirm-dialog" class="ui-dialog" data-confirmation aria-labelledby="confirm-dialog-heading" aria-describedby="confirm-dialog-message">
     <form class="dialog-frame wi-dialog-frame" method="dialog">
       <header class="dialog-header ui-dialog-header">
         <h2 id="confirm-dialog-heading" class="page-heading"></h2>

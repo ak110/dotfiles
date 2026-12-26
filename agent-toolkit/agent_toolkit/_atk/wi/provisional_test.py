@@ -1,10 +1,13 @@
 import pathlib
 import subprocess
+import typing
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter, provisional
+from agent_toolkit._common import process_tree
+from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _make_subprocess_fake, _setup_notes, _write_awi_file
 
@@ -102,9 +105,10 @@ def test_ineligible_entries_are_checked_once_they_become_eligible() -> None:
         _VALID,
         _APPENDED,
         f"{_VALID}\n続きの説明。\n",
+        _VALID.replace("### 先行適用", "###  先行適用"),
         f"{_PLAIN}\n### 先行適用\n- 解除: 3.0.0\n* **指示**: 集計日を\n  書く\n根拠：誤報を防ぐ\n- 対象: `agent-toolkit`\n",
     ],
-    ids=["last-in-first-section", "appendix", "followed", "free-order"],
+    ids=["last-in-first-section", "appendix", "followed", "two-spaces", "free-order"],
 )
 def test_policy_is_delivered_wherever_it_is_written(tmp_path: pathlib.Path, body: str) -> None:
     metadata = {"target_repo": _REPO, "type": "awi", "state": "processing", "source": "process-wi"}
@@ -117,5 +121,29 @@ def test_policy_is_delivered_wherever_it_is_written(tmp_path: pathlib.Path, body
         },
         commit_message="投入",
     )
+    assert not provisional.undeliverable(metadata, body)
     (policy,) = provisional.current(notes, "").values()
     assert (policy.basis, policy.rule, policy.release) == ("誤報を防ぐ", "集計日を書く", "3.0.0")
+
+
+def test_timeout_does_not_let_an_older_checkout_replace_the_matched_policies(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes", files={"a": "1"}, commit_message="古い")
+    older = git_repository.run_git(notes, "rev-parse", "HEAD").stdout.strip()
+    (notes / "a").write_text("2", encoding="utf-8")
+    git_repository.commit_all(notes, "新しい")
+    provisional.current(notes, "")
+    git_repository.run_git(notes, "checkout", "--detach", older)
+    with pytest.raises(RuntimeError, match="より古い"):
+        provisional.current(notes, "")
+    launch = git_command._launch
+
+    def stalled(command: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[bytes]:
+        if "merge-base" in command:
+            raise process_tree.CommandTimeoutError(command, 4)
+        return launch(command, **kwargs)
+
+    monkeypatch.setattr(git_command, "_launch", stalled)
+    with pytest.raises(subprocess.TimeoutExpired):
+        provisional.current(notes, "")

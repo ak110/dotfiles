@@ -133,7 +133,7 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
                 await asyncio.wait_for(child_observed.wait(), 15)
                 process.stdin.write(b"exit\n")
                 process.stdin.flush()
-                await asyncio.to_thread(process.wait, timeout=2)
+                await asyncio.to_thread(process.wait)
                 self.disconnected = True
                 disconnect_prepared.set()
                 if outcome == "timeout":

@@ -41,7 +41,7 @@ async def test_blocking_waits_do_not_stall_event_loop(monkeypatch: pytest.Monkey
     controller_thread.start()
 
     async def heartbeat() -> None:
-        await asyncio.to_thread(entered.wait, 5)
+        await asyncio.to_thread(entered.wait)
         progressed.set()
 
     heartbeat_task = asyncio.create_task(heartbeat())

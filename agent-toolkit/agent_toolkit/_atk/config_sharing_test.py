@@ -290,6 +290,8 @@ def test_local_only_repository_stays_on_host(hosts):
         ("", {"codex_payg_provider": "openai"}, []),
         ("", {"codex_payg_provider": ""}, []),
         ("not toml = [", {"codex_payg_provider": "my-payg"}, ["unchecked"]),
+        ("", {"codex_credits_provider": "openai"}, ["conflict"]),
+        ("", {"codex_credits_provider": "openai", "codex_payg_provider": "openai"}, ["conflict", "conflict"]),
     ],
 )
 def test_provider_warnings_only_for_unusable_ids(tmp_path, toml, providers, states):

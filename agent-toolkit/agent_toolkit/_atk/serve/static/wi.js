@@ -158,6 +158,8 @@ function attachDialogCloseHandlers(dialogId, closeButtonId, close) {
   byId(closeButtonId).addEventListener('click', close);
   dialog.querySelector('[id$="-cancel-button"]')?.addEventListener('click', close);
   dialog.addEventListener('cancel', event => {
+    // ファイル選択の取り消しも、同じ名前で中の入力欄から伝わる。 pyfltr: allow-comment(外部制約)
+    if (event.target !== dialog) return;
     event.preventDefault();
     close();
   });

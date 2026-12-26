@@ -58,7 +58,11 @@ def register_history(store: retained.Observations, context: SessionsContext, dir
         return await read(host, remote.REPORTS)
 
     async def directives(host: str) -> dict[str, Any]:
-        return await read(host, remote.DIRECTIVES)
+        value = await read(host, remote.DIRECTIVES)
+        if value.get("lane_reason_state") in {"ok", "none"}:
+            return value
+        reason = value.get("lane_reason_error", "相手のatkが理由を返さない。相手のatkを更新する")
+        return retained.PartialValue(value, [f"段取りを読めない: {reason}"])
 
     async def transcript(host: str) -> _Transcript:
         if not host:

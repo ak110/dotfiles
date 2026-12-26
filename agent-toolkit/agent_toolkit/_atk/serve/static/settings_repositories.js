@@ -148,7 +148,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.footer.after(shared.result);
     record.sharedRow = shared;
     const remove = button("登録を削除", async () => {
-      if (await confirmAction({title: "登録の削除の確認", text: `${repo}の登録を削除しますか？`, action: "削除する", danger: true})) void actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
+      if (await confirmAction({title: "登録の削除の確認", text: `${repo}の登録を削除しますか？`, action: "削除する", danger: true})) void actions.run("", {action: "repo", operation: "remove", repo}, record.outcome, "削除");
     }, "button-danger settings-form-start form-actions-start");
     record.footer.prepend(remove);
     record.collect = () => [shared, owner, ...record.hostRows.values()];

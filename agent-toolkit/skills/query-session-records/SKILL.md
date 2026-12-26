@@ -31,6 +31,14 @@ atk run-script session-review-evidence -- --claude-session-id <ID> --stats --sum
 原文で判断する時は、印のある行を`--detail <記録>:<行番号>`で読む。
 `main`はメインの記録を指し、範囲の始点は`--grep`や`--user-events`が返す行番号から決める。
 
+複数の会話から失敗した操作を探す時は、文言と期間で絞る。
+全プロジェクトの会話から、結果に文言を含んで失敗したツール呼び出しが、記録のパスと行番号付きで返る。
+Codexの記録は`--scan-codex-history ~/.codex`で探す。
+
+```sh
+atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/projects --tool-calls --failure-fixed-string '<文言>' --since '<開始の時刻>' --observation-boundary '<終了の時刻>'
+```
+
 記録のファイルを直接指す時は`--transcript <絶対パス>`を使う。
 Claude Codeの記録はプロジェクト別のJSONLで、親会話とsubagentの会話に分かれる。
 Codexの記録のファイルを探す時は、`sessions`の日付階層と`archived_sessions`の直下の両方を見る。

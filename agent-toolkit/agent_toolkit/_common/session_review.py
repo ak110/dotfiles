@@ -361,7 +361,7 @@ class BatchWriter:
         with locked():
             value = self._active()
             if not (report_synced or report_committed):
-                raise ValueError("report-unsynced: 報告の同期を確認できない")
+                raise ValueError("report-unsynced: 報告用UWIが手元でコミット済みと確認できない")
             if not value.get("analysis_succeeded"):
                 raise ValueError("analysis-incomplete: session-review-state finishの実行が必要")
             for prepared in value["prepared"]:

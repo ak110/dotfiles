@@ -1,5 +1,3 @@
-# ruff: noqa: E501
-
 WI_ATTACHMENTS_HELP: dict[str, dict[str, str]] = {
     "atk wi attach": {
         "summary": "保存済みのWIにファイルを添付する",

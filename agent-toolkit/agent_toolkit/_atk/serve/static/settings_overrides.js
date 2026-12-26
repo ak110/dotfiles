@@ -76,7 +76,7 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
       showKeys();
       const remove = button("選択した1件を解除", () => {
         const key = keyField.value;
-        if (Object.hasOwn(values, key)) void actions.run(host, {action: "temporary-remove", key}, output, "解除しました。");
+        if (Object.hasOwn(values, key)) void actions.run(host, {action: "temporary-remove", key}, output, "解除");
       }, "button-secondary");
       const keyWrapper = element("div", "", "settings-field ui-field ui-field-inline");
       const keyLabel = element("label", "key");
@@ -134,7 +134,7 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
         const size = Object.keys(values).length;
         if (!size) return;
         if (await confirmAction({title: "全解除の確認", text: `${hostLabel(host)}の一時指定${size}件をすべて解除しますか？指定した値は残りません。`,
-          action: "全解除する", danger: true})) void actions.run(host, {action: "temporary-clear"}, output);
+          action: "全解除する", danger: true})) void actions.run(host, {action: "temporary-clear"}, output, "解除");
       }, "button-danger settings-form-start form-actions-start");
       const showClear = () => clear.classList.toggle("settings-reserved", !Object.keys(values).length);
       showClear();

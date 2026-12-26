@@ -454,7 +454,8 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         if not request_targets and isinstance(request_data, dict) and isinstance(request_data.get("filenames"), list):
             request_targets = [name for name in request_data["filenames"] if isinstance(name, str)]
         if response.status_code >= 400:
-            logger.warning(
+            logger.log(
+                logging.WARNING if response.status_code >= 500 else logging.INFO,
                 "WI更新失敗: 操作=%s 対象=%s HTTP=%s",
                 operation,
                 ", ".join(request_targets) or "-",

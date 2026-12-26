@@ -69,7 +69,7 @@ from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import auth_store, config_accounts, config_local_migration, git_sync
+lazy from agent_toolkit._atk import auth_store, config_accounts, config_local_migration, config_values, git_sync
 lazy from agent_toolkit._atk.loop_state import service as _loop_service
 lazy from agent_toolkit._atk.wi import background_sync, sync
 
@@ -128,6 +128,16 @@ def save_service_setting(value: str) -> None:
     _save_mutable_settings({_config_settings.PROCESS_LOOP_SERVICE_SETTING: value})
 
 
+def _reject_provider_conflicts(updates: dict[str, str]) -> None:
+    given = {key for key in _config_settings.PROVIDER_KEYS if updates.get(key)}
+    if not given:
+        return
+    providers = {key: updates.get(key, resolve_mutable_setting(key)) for key in _config_settings.PROVIDER_KEYS}
+    for key, message in config_values.provider_conflicts(providers).items():
+        if key in given:
+            raise ValueError(Check.MISTAKE.explain(message))
+
+
 def _save_mutable_settings(updates: dict[str, str]) -> bool:
     for key, value in updates.items():
         if key not in _config_settings.MUTABLE_KEY_DEFAULTS:
@@ -140,6 +150,7 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
         _config_settings.validate_mutable_setting(key, value, stored=True)
         config_stage_models.check_new_candidates(key, value)
     updates = {key: _config_settings.normalize_setting(key, value) for key, value in updates.items()}
+    _reject_provider_conflicts(updates)
     updates, budgets_changed = config_accounts.save_payg_budgets(updates)
     updates, defaults = config_defaults.partition_default_values(updates)
     defaults_changed = config_defaults.remove_saved_keys(defaults) or budgets_changed
