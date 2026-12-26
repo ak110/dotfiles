@@ -9,6 +9,7 @@
 #     "markdown-it-py[linkify]>=4.0.0",
 #     "mcp>=2.0.0,<3",
 #     "mdit-py-plugins>=0.6",
+#     "pillow",
 #     "platformdirs>=4.0",
 #     "psutil>=6",
 #     "pydantic>=2",
