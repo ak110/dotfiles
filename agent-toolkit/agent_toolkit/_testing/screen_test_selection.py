@@ -171,7 +171,7 @@ def check_lane_targets(config: pytest.Config) -> None:
     )
 
 
-def pytest_collection_finish(session: pytest.Session) -> None:
+def take_slot_after_count(session: pytest.Session) -> None:
     if (take_slot := session.config.stash.get(SLOT_AFTER_COUNT, None)) is None:
         return
     if len(session.items) > short_pytest.MAX_TARGETS:

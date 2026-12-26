@@ -496,4 +496,6 @@ def pytest_collection(session: pytest.Session) -> Generator[None, object, object
     if basetemp is None:
         raise pytest.UsageError("収集時のホームを隔離するbasetempが未設定です。--basetempを指定して再実行してください")
     with isolation.import_time_home(pathlib.Path(basetemp) / "import-time-home"):
-        return (yield)
+        result = yield
+    screen_test_selection.take_slot_after_count(session)
+    return result

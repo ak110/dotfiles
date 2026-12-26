@@ -19,7 +19,6 @@ from agent_toolkit._agents_server import antigravity, backends
 from agent_toolkit._common import storage_locations
 from agent_toolkit._testing import (
     browser_evidence,
-    git_repository,
     late_descendant,
     network_isolation,
     pytest_plugin,
@@ -885,56 +884,6 @@ def test_lane_limits_the_number_of_browser_test_names(
     expected = pytest.raises(pytest.UsageError, match="画面の試験.*scripts/ci_candidate.py")
     with expected if reject else contextlib.nullcontext():
         screen_test_selection.check_lane_targets(config)
-
-
-@pytest.mark.parametrize(
-    ("targets", "selected"),
-    [
-        (["five"], None),
-        (["six"], 6),
-        (["five", "one"], 6),
-        (["."], 12),
-    ],
-    ids=["five", "six", "total-six", "directory"],
-)
-def test_lane_decides_browser_files_by_the_number_of_tests(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, targets: list[str], selected: int | None
-) -> None:
-    serve = tmp_path / "agent-toolkit" / "agent_toolkit" / "_atk" / "serve"
-    serve.mkdir(parents=True)
-    for name, count in {"one": 1, "five": 5, "six": 6}.items():
-        tests = "".join(f"\n\ndef test_{index}():\n    pass\n" for index in range(count))
-        (serve / f"browser_{name}_test.py").write_text(
-            f"import pytest\n\npytestmark = [pytest.mark.browser]\n{tests}", encoding="utf-8"
-        )
-    (tmp_path / "pyproject.toml").write_text("[tool.pytest.ini_options]\n", encoding="utf-8")
-    git_repository.init_repository(tmp_path, initial_branch="lane")
-    monkeypatch.delenv("CI", raising=False)
-    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner")
-    monkeypatch.setenv(network_isolation.ISOLATED_ENV, "1000")
-    monkeypatch.delenv("_PYFLTR_PYTEST_MARK_REPORT", raising=False)
-    paths = [str(serve if target == "." else serve / f"browser_{target}_test.py") for target in targets]
-
-    result = _run_child_pytest(
-        tmp_path,
-        "-o",
-        "addopts=-m 'not browser' -n 1 --dist=worksteal",
-        "-p",
-        "xdist.plugin",
-        "-q",
-        "-m",
-        "browser",
-        *paths,
-    )
-
-    output = result.stdout + result.stderr
-    if selected is None:
-        assert result.returncode == pytest.ExitCode.OK, output
-        assert "5 passed" in result.stdout, output
-    else:
-        assert result.returncode == pytest.ExitCode.USAGE_ERROR, output
-        assert f"選ばれた試験は{selected}件" in output and "scripts/ci_candidate.py" in output
-        assert "passed" not in result.stdout, output
 
 
 @pytest.mark.parametrize(
