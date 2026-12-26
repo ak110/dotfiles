@@ -26,7 +26,6 @@ class PostApplyOutcome:
     recommendations: tuple[str, ...] = ()
     failure: str | None = None
     next_action: str | None = None
-    deferred: bool = False
     postponed: str | None = None
 
     def __post_init__(self) -> None:

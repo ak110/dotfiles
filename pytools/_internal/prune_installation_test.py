@@ -185,3 +185,30 @@ def test_shared_mcp_defers_installation_cleanup(tmp_path, monkeypatch, mode):
     monkeypatch.setattr(prune_installation.setup_desktop_commander_mcp, "needs_shared_tools", lambda: True)
     assert prune_installation._remove_installation().failure is None
     assert not calls
+
+
+def test_empty_environment_variables_do_not_add_working_directory_to_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    names = (
+        "RUSTUP_HOME",
+        "CARGO_HOME",
+        "CODEX_HOME",
+        "CLAUDE_CONFIG_DIR",
+        "MISE_DATA_DIR",
+        "MISE_DOTNET_ROOT",
+        "LOCALAPPDATA",
+    )
+    for name in names:
+        monkeypatch.setenv(name, "")
+
+    paths = prune_installation.removal_paths()
+
+    assert all(path.is_absolute() for path in paths)
+    assert {
+        tmp_path / ".rustup/toolchains",
+        tmp_path / ".cargo/registry",
+        tmp_path / ".codex/packages",
+        tmp_path / ".claude/plugins/cache",
+    } <= set(paths)

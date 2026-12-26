@@ -106,7 +106,6 @@ def install(
 def not_replaced(destination: pathlib.Path) -> post_apply_outcome.PostApplyOutcome:
     if sys.platform == "win32" and destination.is_file():
         return post_apply_outcome.PostApplyOutcome(
-            deferred=True,
             notices=(
                 post_apply_outcome.PostApplyNotice(
                     message=f"{destination.name}を置換できなかったため既存のファイルを維持した。"

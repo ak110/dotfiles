@@ -2,7 +2,7 @@ import json
 import logging
 import shutil
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 
 from agent_toolkit._common import dotfiles_mode
 
@@ -65,9 +65,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         listing = claude_common.list_plugins()
         external_changed = external_web_guidance.run("claude", listing)
         external_changed = external_pstack.run(listing) or external_changed
-        changed, recommendations, disable_failed_count, artifact_failed_count, deferred = _install_plugins(
-            initial_enabled, listing
-        )
+        changed, recommendations, disable_failed_count, artifact_failed_count = _install_plugins(initial_enabled, listing)
     except claude_plugin_settings.PluginSettingsError as error:
         return post_apply_outcome.PostApplyOutcome(
             failure=str(error),
@@ -89,15 +87,14 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         recommendations=tuple(recommendations),
         failure=failure,
         next_action="`update-dotfiles`を再実行して失敗した処理をやり直す。" if failure is not None else None,
-        deferred=deferred,
     )
 
 
 def _install_plugins(
     initial_enabled: dict[str, bool], listing: claude_common.PluginListing | None
-) -> tuple[bool, list[str], int, int, bool]:
+) -> tuple[bool, list[str], int, int]:
     if not _prerequisites_ok():
-        return False, [], 0, 0, False
+        return False, [], 0, 0
 
     external_changed = _remove_unused_plugins(listing)
 
@@ -110,7 +107,7 @@ def _install_plugins(
             ),
             extra=log_format.SHOW,
         )
-        return external_changed, [], 0, 0, False
+        return external_changed, [], 0, 0
 
     dotfiles_root = codex_plugin_manifests.local_marketplace(dotfiles_root)
     target_versions, deprecated_names = _read_target_info(dotfiles_root)
@@ -121,7 +118,7 @@ def _install_plugins(
                 "marketplace.json に対象プラグインが無いためスキップ。導入対象が無いため対応不要",
             ),
         )
-        return external_changed, [], 0, 0, False
+        return external_changed, [], 0, 0
 
     expected = {}
     disabled_ids = []
@@ -134,7 +131,7 @@ def _install_plugins(
     failed_operations: dict[str, str] = {}
     try:
         if not claude_marketplace.ensure_marketplace():
-            return external_changed, [], 0, 0, False
+            return external_changed, [], 0, 0
 
         raw_data: object = _read_installed_plugins_from_file()
         if raw_data is None:
@@ -147,14 +144,14 @@ def _install_plugins(
                     ),
                     extra=log_format.SHOW,
                 )
-                return external_changed, [], 0, 0, False
-        changed, recommendations, disable_failed, artifact_failed, deferred = _sync_plugins(
+                return external_changed, [], 0, 0
+        changed, recommendations, disable_failed, artifact_failed = _sync_plugins(
             dotfiles_root, target_versions, deprecated_names, raw_data, expected, failed_operations
         )
     finally:
         claude_plugin_settings.restore_disabled_plugins(disabled_ids)
     _verify_target_plugins(target_versions, failed_operations, expected)
-    return external_changed or changed, recommendations, disable_failed, artifact_failed, deferred
+    return external_changed or changed, recommendations, disable_failed, artifact_failed
 
 
 def _sync_plugins(
@@ -164,7 +161,7 @@ def _sync_plugins(
     raw_data: object,
     expected: dict[str, bool],
     failed_operations: dict[str, str],
-) -> tuple[bool, list[str], int, int, bool]:
+) -> tuple[bool, list[str], int, int]:
     any_change = False
 
     for name in deprecated_names:
@@ -226,19 +223,15 @@ def _sync_plugins(
 
     # CLI が成功終了しても、同じ version を既に導入済みと判定した場合はキャッシュが検証されない。
     # pyfltr: allow-comment(外部制約)
-    cache_deferred = False
     for name in cache_check_names:
-        cache_state = _ensure_plugin_cache_complete(name)
-        if cache_state == "repaired":
+        if _repair_plugin_cache(name):
             expected.setdefault(name, True)
             any_change = True
-        cache_deferred = cache_deferred or cache_state == "deferred"
     artifact_failed_count = 0
     for name in cache_check_names:
-        removed, failed, held = _remove_development_artifacts(name)
+        removed, failed = _remove_development_artifacts(name)
         any_change = any_change or removed
         artifact_failed_count += failed
-        cache_deferred = cache_deferred or held
 
     enabled_map = claude_plugin_settings.read_enabled_plugins()
     disabled_count, disable_failed_count = _auto_disable_plugins(raw_data, enabled_map)
@@ -256,7 +249,7 @@ def _sync_plugins(
             + (f" / CLI操作の失敗 {failed_count} 件" if failed_count else ""),
         ),
     )
-    return any_change, recommendations, disable_failed_count, artifact_failed_count, cache_deferred
+    return any_change, recommendations, disable_failed_count, artifact_failed_count
 
 
 def _plugin_content_matches(root: Path, name: str) -> bool:
@@ -399,7 +392,7 @@ def _prerequisites_ok() -> bool:
             extra=log_format.SHOW,
         )
         return False
-    if common.resolve_executable("uv", preferred_directories=(Path.home() / ".local" / "bin",)) is None:
+    if common.resolve_uv_path() is None:
         logger.warning(
             log_format.format_status(
                 "plugins",
@@ -599,7 +592,7 @@ def _missing_plugin_cache_files(name: str, cache_dir: Path) -> list[str]:
     return [relative for relative in _plugin_cache_required_files(name) if not (cache_dir / relative).is_file()]
 
 
-def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired", "deferred"]:
+def _repair_plugin_cache(name: str) -> bool:
     """`claude plugin install/update` は同じ version のプラグインを既に導入済みと判定した場合にキャッシュを検証せずスキッ
     プするため、CLI の終了コード 0 はキャッシュの完全性を含意しない。 pyfltr: allow-comment(外部制約)
     """
@@ -615,7 +608,7 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
                     "`claude plugin list --json`でこのプラグインの導入状態を確認して`update-dotfiles`を再実行する",
                 ),
             )
-            return "unchanged"
+            return False
         if not _in_plugin_cache(cache_dir, plugin_dir):
             logger.info(
                 log_format.format_status(
@@ -623,7 +616,7 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
                     f"確保したプラグインキャッシュの直下にない導入先のため検査を省略: {log_format.home_short(cache_dir)}。",
                 ),
             )
-            return "unchanged"
+            return False
         try:
             claude_plugin_references.mark_current(cache_dir)
         except OSError as error:
@@ -634,10 +627,10 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
                     "導入先の書込権限を確認してupdate-dotfilesを再実行してください。",
                 )
             )
-            return "deferred"
+            return False
         missing = _missing_plugin_cache_files(name, cache_dir)
         if not missing:
-            return "unchanged"
+            return False
         reasons = claude_plugin_references.holding_reasons(claude_plugin_references.scan(), cache_dir)
         if reasons:
             logger.warning(
@@ -648,7 +641,7 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
                     + "更新担当はセッションの終了を待ち、稼働中の参照がなくなってから`update-dotfiles`を再実行する。",
                 ),
             )
-            return "deferred"
+            return False
         logger.info(
             log_format.format_status(
                 name,
@@ -671,7 +664,7 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
                     "`claude plugin list --json`でこのプラグインの導入状態を確認して`update-dotfiles`を再実行する",
                 ),
             )
-            return "deferred"
+            return False
         missing = _missing_plugin_cache_files(name, repaired_dir)
         if missing:
             command = f"claude plugin install {name}@{claude_common.MARKETPLACE_NAME} --scope=user -y"
@@ -681,29 +674,27 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
             )
             raise RuntimeError(f"{name}: {message}")
         logger.info(log_format.format_status(name, "プラグインキャッシュの欠落を再インストールで解消しました"))
-        return "repaired"
+        return True
 
 
-def _remove_development_artifacts(name: str) -> tuple[bool, int, bool]:
+def _remove_development_artifacts(name: str) -> tuple[bool, int]:
     cache_dir = _plugin_cache_directory(name)
     if cache_dir is None or not _in_plugin_cache(cache_dir, _plugin_cache_parent(name)):
-        return False, 0, False
+        return False, 0
     targets = [
         cache_dir / artifact
         for artifact in _PLUGIN_CACHE_DEVELOPMENT_ARTIFACTS
         if (cache_dir / artifact).is_dir() and not (cache_dir / artifact).is_symlink()
     ]
     if not targets:
-        return False, 0, False
+        return False, 0
     processes = claude_plugin_references.scan()
     removed = False
     failed = 0
-    held = False
     for target in targets:
         short = log_format.home_short(target)
         reasons = claude_plugin_references.holding_reasons(processes, target, sessions_may_reference=False)
         if reasons:
-            held = True
             logger.warning(
                 log_format.format_status(
                     name,
@@ -726,7 +717,7 @@ def _remove_development_artifacts(name: str) -> tuple[bool, int, bool]:
             continue
         removed = True
         logger.info(log_format.format_status(name, f"プラグインキャッシュの開発用生成物を削除しました: {short}"))
-    return removed, failed, held
+    return removed, failed
 
 
 def _remove_stale_source_environment(dotfiles_root: Path) -> bool:
