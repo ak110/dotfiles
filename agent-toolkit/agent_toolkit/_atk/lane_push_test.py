@@ -23,6 +23,7 @@ from agent_toolkit._testing.process_flow_support import (
     _edit_elsewhere,
     _Flow,
     _implement,
+    _stem,
 )
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 
@@ -546,6 +547,15 @@ def test_check_only_runs_the_precheck_and_shows_its_reason(flow: _Flow, monkeypa
     following = _submit(flow, _implement(flow, record, second))
     code, _, err = flow.atk(*following, "--check-only")
     assert code == 2 and "次の操作: リリースを取り込む" in err and "まだ取り込まれていない" in err, err
+    unfinished = _submit(flow, head, "--check-only")
+    git_repository.run_git(pathlib.Path(record["worktree"]), "reset", "--quiet", "--hard", head)
+    _advance_base(flow, bare, f"src/{_stem(flow, first)}.py")
+    for treatment in (("--return", second), ("--leave", second), ("--reject", f"{second}=不要になった")):
+        assert "waiting" in json.loads(flow.ok(*unfinished, *treatment)), "渡すブランチがなければ、競合と事前の確認を見ない"
+    git_repository.run_git(pathlib.Path(record["worktree"]), "reset", "--quiet", "--hard", "ORIG_HEAD")
+    code, _, err = flow.atk(*following, "--check-only")
+    assert code == 2 and "次の操作: リリースを取り込む" in err and "と競合する" in err, err
+    git_repository.run_git(bare, "update-ref", "refs/heads/main", "refs/heads/main~1")
     monkeypatch.setattr(lane_merge_queue, "settings", lambda _tree, _commit: None)
     assert "waiting" in json.loads(flow.ok(*following, "--check-only"))
 
