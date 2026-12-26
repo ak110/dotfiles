@@ -4,8 +4,11 @@ import base64
 import logging
 import os
 import pathlib
+import re
 import shutil
+import stat
 import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -84,6 +87,38 @@ def test_windows_command_transports_names_as_data() -> None:
     content = base64.b64decode(argv[-1]).decode("utf-16-le")
     assert "-Verb RunAs -Wait" in content and "-I -S" in content
     assert all(name not in content for name in names)
+
+
+def test_windows_deletion_removes_read_only_files_and_links_without_following(tmp_path: pathlib.Path) -> None:
+    root = tmp_path / "root"
+    outside = tmp_path / "outside"
+    nested = root / "tree" / "nested"
+    nested.mkdir(parents=True)
+    outside.mkdir()
+    (outside / "kept").write_text("kept", encoding="utf-8")
+    read_only = nested / "object"
+    read_only.write_text("object", encoding="utf-8")
+    read_only.chmod(stat.S_IREAD)
+    names = ["tree", "link", "missing"]
+    for link in (root / "link", nested / "link"):
+        link.symlink_to(outside, target_is_directory=True)
+    if sys.platform == "win32":
+        import _winapi  # noqa: PLC0415
+
+        for link in (root / "junction", nested / "junction"):
+            _winapi.CreateJunction(str(outside), str(link))
+        names.append("junction")
+
+    launch = base64.b64decode(subject._windows_command(names)[-1]).decode("utf-16-le")
+    code = re.search(r'-I -S -c "(.+?)"', launch)
+    assert code is not None
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-I", "-S", "-c", code[1].replace("''", "'")], cwd=root, capture_output=True, text=True, check=False
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert not list(root.iterdir())
+    assert (outside / "kept").read_text(encoding="utf-8") == "kept"
 
 
 @pytest.mark.parametrize("value", ["", None])

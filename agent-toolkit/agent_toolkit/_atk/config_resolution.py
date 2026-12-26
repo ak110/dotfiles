@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import dataclasses
 import datetime
 import json
 import math
@@ -82,6 +83,7 @@ def payg_budget_status(
     include_peers: bool = True,
     refresh_peers: bool = False,
     include_reservations: bool = True,
+    reservations_when_spent: bool = False,
 ) -> payg_budget.PaygBudgetStatus:
     raw_budget = resolve_mutable_setting(payg_budget.budget_setting_key(engine))
     account = payg_budget.parse_account(resolve_mutable_setting(payg_budget.account_setting_key(engine)))
@@ -96,6 +98,8 @@ def payg_budget_status(
         status = payg_peers.shared_status(status, hosts, refresh=refresh_peers)
     if not include_reservations:
         return status
+    if reservations_when_spent and not status.reason:
+        status = dataclasses.replace(status, allowed=True)
     return payg_spending.default().with_reservations(status, refresh=not _BUDGET_PREVIEW.get())
 
 

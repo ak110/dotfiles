@@ -317,7 +317,7 @@ def preview_managed_settings_update(original: dict, managed: dict) -> dict:
     )
 
 
-class _ReadError(Exception):
+class _ReadError(ValueError):
     pass
 
 
@@ -354,16 +354,12 @@ def update_claude_settings(
     short = log_format.home_short(settings_path)
     try:
         source, original = common.read_settings(settings_path)
-    except OSError as error:
+        data = merge(original)
+        if not common.json_values_equal(original, data) and common.read_settings_text(settings_path, newline="") != source:
+            source, original = common.read_settings(settings_path)
+            data = merge(original)
+    except (OSError, ValueError) as error:
         raise _ReadError(str(error)) from error
-    data = merge(original)
-    if not common.json_values_equal(original, data):
-        try:
-            if common.read_settings_text(settings_path, newline="") != source:
-                source, original = common.read_settings(settings_path)
-                data = merge(original)
-        except (OSError, ValueError) as error:
-            raise _ReadError(str(error)) from error
     _warn_orphan_dotfiles_hook_commands(data, managed, managed_path, overrides or [])
     if common.json_values_equal(original, data):
         logger.info(log_format.format_status(short, "変更なし"))
