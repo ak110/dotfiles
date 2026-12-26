@@ -199,7 +199,7 @@ with pathlib.Path(sys.argv[1]).open("a+", encoding="utf-8") as file:
             assert owner.poll() is None
             assert not metrics_path.exists()
         finally:
-            await asyncio.to_thread(owner.communicate, timeout=10)
+            await asyncio.to_thread(owner.communicate)
             assert owner.returncode == 0
     assert await invoke() == actual
     start_row, end_row = _read(metrics_path)

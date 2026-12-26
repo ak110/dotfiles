@@ -9,7 +9,7 @@ from scripts.verification_scan_rules import scan_files
 _GAP = r"(?:\s|#[^\n]*\n)*"
 _LIMIT = rf"{_GAP}(?!None\b)(?:\d|\.\d|_?[A-Z]|[a-z_]*(?:timeout|limit|seconds|delay))"
 _CANDIDATE = re.compile(
-    rf"wait_for\s*\(|fail_after|asyncio\.timeout|timeout\s*={_LIMIT}|\b(?:sleep|wait_for_timeout)\s*\(|"
+    rf"wait_for\s*\(|to_thread\s*\(|fail_after|asyncio\.timeout|timeout\s*={_LIMIT}|\b(?:sleep|wait_for_timeout)\s*\(|"
     rf"\.\s*(?:wait|join|poll|result)\s*\({_LIMIT}|\.\s*get\s*\({_GAP}(?:True|False)\b|"
     rf"(?:monotonic|perf_counter|time)\(\)\s*[-+]|\+\s*[\w.()]{{0,60}}(?:monotonic|perf_counter|time)\(\)"
 )
@@ -39,6 +39,12 @@ def _is_checked_python_child(node: ast.Call) -> bool:
         and isinstance(check, ast.Constant)
         and check.value is True
     )
+
+
+def _threaded_call(node: ast.Call) -> ast.Call:
+    if ast.unparse(node.func) != "asyncio.to_thread" or not node.args:
+        return node
+    return ast.Call(func=node.args[0], args=node.args[1:], keywords=node.keywords)
 
 
 def _call_limit(node: ast.Call) -> tuple[ast.expr | None, str]:
@@ -144,6 +150,8 @@ class _Source:
 
     def is_negated_or_polling(self, node: ast.Call, attr: str, limit: float) -> bool:
         ancestors = self.ancestors(node)
+        if _threaded_call(node) is not node and isinstance(ancestors[0], ast.Await):
+            ancestors = ancestors[1:]
         parent = ancestors[0]
         if isinstance(parent, ast.UnaryOp) and isinstance(parent.op, ast.Not) and isinstance(ancestors[1], ast.Assert):
             return True
@@ -240,11 +248,12 @@ def _violations(source: str) -> list[tuple[int, float]]:
             if limit is not None and 0 < limit <= _LIMIT_SECONDS:
                 found.append((node.lineno, limit))
         elif isinstance(node, ast.Call):
-            expression, attr = _call_limit(node)
+            called = _threaded_call(node)
+            expression, attr = _call_limit(called)
             limit = parsed.number(expression)
             threshold = (
                 _CHECKED_PYTHON_CHILD_LIMIT_SECONDS
-                if attr == "subprocess" and _is_checked_python_child(node)
+                if attr == "subprocess" and _is_checked_python_child(called)
                 else _LIMIT_SECONDS
             )
             if (
@@ -264,6 +273,7 @@ def _violations(source: str) -> list[tuple[int, float]]:
         ("async def t():\n    async with asyncio.timeout(3):\n        pass\n", [(2, 3.0)]),
         ("async def t():\n    await asyncio.wait_for(e.wait(), timeout=0.1)\n", [(2, 0.1)]),
         ("async def t():\n    await asyncio.wait_for(e.wait(), 30)\n", []),
+        ("async def t():\n    assert not await asyncio.wait_for(f(), 5)\n", [(2, 5.0)]),
         ("async def t():\n    with pytest.raises(TimeoutError):\n        await asyncio.wait_for(e.wait(), 0.1)\n", []),
         ("def t():\n    try:\n        p.wait(5)\n    except subprocess.TimeoutExpired:\n        p.kill()\n", []),
         ("def t():\n    try:\n        f()\n    except subprocess.TimeoutExpired:\n        p.wait(5)\n", [(5, 5.0)]),
@@ -281,6 +291,12 @@ def _violations(source: str) -> list[tuple[int, float]]:
         ("def t():\n    assert peer.poll(5)\n", [(2, 5.0)]),
         ("def t():\n    q.get(True, 5)\n", [(2, 5.0)]),
         ("def t():\n    assert not event.wait(0.2)\n", []),
+        ("async def t():\n    assert await asyncio.to_thread(event.wait, 5)\n", [(2, 5.0)]),
+        ("async def t():\n    await asyncio.to_thread(process.wait, timeout=2)\n", [(2, 2.0)]),
+        ("async def t():\n    await asyncio.to_thread(event.wait)\n", []),
+        ("async def t():\n    await asyncio.to_thread(event.wait, 30)\n", []),
+        ("async def t():\n    assert not await asyncio.to_thread(event.wait, 0.2)\n", []),
+        ("async def t():\n    with pytest.raises(queue.Empty):\n        await asyncio.to_thread(q.get, timeout=1)\n", []),
         ("def t():\n    thread.join(0.2)\n    assert thread.is_alive()\n", []),
         ("def t():\n    while not done:\n        if stop.wait(0.01):\n            return\n", []),
         ("def t():\n    d = {'a': 1}\n    return d.get('a', 0)\n", []),

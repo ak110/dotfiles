@@ -183,7 +183,7 @@ async def test_user_comment_ui_appends_replaces_and_recovers_from_external_updat
         "document.getElementById('save-user-comment-button').click(); "
         "document.getElementById('save-user-comment-button').click()"
     )
-    assert await asyncio.to_thread(harness.operations.user_comment_started.wait, 5)
+    await asyncio.to_thread(harness.operations.user_comment_started.wait)
     await playwright.async_api.expect(comment_input).to_be_disabled()
     await playwright.async_api.expect(detail.locator("#save-user-comment-button")).to_be_disabled()
     assert harness.operations.user_comment_calls == 2
@@ -220,7 +220,7 @@ async def test_user_comment_ui_appends_replaces_and_recovers_from_external_updat
     retry_payload = (await retry_request_info.value).post_data_json
     assert isinstance(retry_payload, dict)
     assert retry_payload["expected_content"] == latest
-    assert await asyncio.to_thread(harness.operations.user_comment_started.wait, 5)
+    await asyncio.to_thread(harness.operations.user_comment_started.wait)
     await _release_save_when_waiting(page, harness.operations.user_comment_release)
     await _wait_and_close_operation_notice(page, "ユーザーコメントを保存しました")
     await playwright.async_api.expect(detail).to_be_hidden()
