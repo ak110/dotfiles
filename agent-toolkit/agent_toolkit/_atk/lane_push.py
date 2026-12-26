@@ -263,7 +263,11 @@ def _plan(
             returned.append(name)
     traced = lane_settlement.wi_commits(tree, base, head, published)
     if outside := sorted(traced.keys() - {*names, *handed}):
-        problems.append(f"割当で扱わないWIのコミットがブランチにある: {'、'.join(outside)}。そのコミットを除いて再レビューする")
+        problems.append(
+            f"割当で扱わないWIのコミットがブランチにある: {'、'.join(outside)}。"
+            f"別のレーンが渡した変更を意図して含めたなら、そのコミットが統合先（origin/{record['base_branch']}）に入ったことを"
+            "確かめてから、同じ`atk lane submit`を再実行する。誤って含めたなら、そのコミットを除いて再レビューする"
+        )
     # `atk`は会話のGitフックを外して動くため、`atk`の中のプッシュではフックの書式の検査が働かない。
     # pyfltr: allow-comment(判断の理由)
     if malformed := commit_format.candidate_violations(tree, head, base, *published):
