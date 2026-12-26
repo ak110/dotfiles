@@ -145,9 +145,53 @@ def test_check_only_tells_the_rejection_that_only_run_verification_adds(
 
     rc, result, stderr = _check(capsys, record, repo, head)
     assert rc == 0 and result["check_only"], stderr
+    assert ("--run-verification '<コマンド>'" in result["next_action"]) == advanced
     rc, result, stderr = _check(capsys, record, repo, head, "--run-verification", *([verification] if verification else []))
     assert (rc == 2 and expected in stderr) if warned else (rc == 0 and result["check_only"]), stderr
+    assert "--run-verification" not in result.get("next_action", "")
     assert _saved(repo, record) == before
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_check_only_after_a_merge_tells_what_the_pending_verification_needs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], configured: bool
+) -> None:
+    repo, record, worktree = _prepare(tmp_path, monkeypatch, capsys, state="adopted")
+    head = _commit(worktree, "実装")
+    (repo / "other").write_text("統合先の前進\n", encoding="utf-8")
+    git_repository.commit_all(repo, "統合先の前進")
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
+    assert code == 1 and (merged := result["merge_verification_required"]), stderr
+    if configured:
+        (worktree / "pyproject.toml").write_text(
+            '[tool.agent-toolkit.lane-integration]\nverification = ["true"]\n', encoding="utf-8"
+        )
+        merged = git_repository.commit_all(worktree, "検証の設定")
+    submit = ("submit", "--lane", record["lane"])
+
+    code, result, stderr = _invoke(capsys, *submit, "--check-only")
+    assert code == 0, stderr
+    assert ("--run-verification '<コマンド>'" in result["next_action"]) != configured
+    code, _, stderr = _invoke(capsys, *submit, "--check-only", "--run-verification")
+    assert code == (0 if configured else 2), stderr
+    code, result, stderr = _invoke(capsys, *submit, "--check-only", "--reviewed-head", merged)
+    assert code == 0 and "--run-verification" not in result["next_action"], stderr
+
+
+def test_check_only_asks_for_no_command_when_the_project_has_a_verification(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, worktree = _prepare(tmp_path, monkeypatch, capsys, state="adopted")
+    head = _commit(worktree, "実装")
+    (repo / "pyproject.toml").write_text(
+        '[tool.agent-toolkit.lane-integration]\nverification = ["python", "check.py"]\n', encoding="utf-8"
+    )
+    git_repository.commit_all(repo, "統合先の前進")
+
+    rc, result, stderr = _check(capsys, record, repo, head)
+
+    assert rc == 0 and not result["target_contained"], stderr
+    assert "--run-verification" not in result["next_action"]
 
 
 def test_next_integration_after_finalized_rejects_missing_merge_verification_before_saving(

@@ -12,7 +12,7 @@ from agent_toolkit._atk import run_skill_batch_failures, weekly_schedule
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._common import session_review, startup_features
-from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.run_skill_support import (
     _engine_env,
     _Env,
@@ -218,42 +218,6 @@ def test_wi_save_and_edit_bind_report_to_run(
     assert saved[0]["state"] == "inbox"
     assert "更新後の実行結果" in saved[1]
     assert wi_add.check_run_report_sync(notes, run_id="run-1") is None
-
-
-@pytest.mark.parametrize("collision", ["none", "branch-tag", "remote-current", "remote-ref"])
-def test_report_sync_uses_current_branch_config_with_ref_collisions(tmp_path: pathlib.Path, collision: str) -> None:
-    notes = git_repository.init_repository(
-        tmp_path / "notes", initial_branch="review/reports", files={"README": "base\n"}, commit_message="base"
-    )
-    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
-    other = git_repository.init_bare_repository(tmp_path / "other.git")
-    git_repository.run_git(notes, "remote", "add", "origin", str(origin))
-    git_repository.run_git(notes, "remote", "add", "other", str(other))
-    git_repository.run_git(notes, "push", "-u", "origin", "HEAD:refs/heads/published/reports")
-    git_repository.run_git(notes, "push", "other", "HEAD:refs/heads/unrelated")
-
-    git_repository.run_git(notes, "config", "branch.heads/review/reports.remote", "other")
-    git_repository.run_git(notes, "config", "branch.heads/review/reports.merge", "refs/heads/unrelated")
-    if collision == "branch-tag":
-        git_repository.run_git(notes, "tag", "review/reports")
-    elif collision == "remote-current":
-        git_repository.run_git(notes, "update-ref", "refs/remotes/review/reports", "HEAD")
-    elif collision == "remote-ref":
-        git_repository.run_git(notes, "tag", "origin/published/reports")
-        git_repository.run_git(notes, "branch", "--no-track", "origin/published/reports", "HEAD")
-    report = wi_entry_files.entry_path(notes, "report.md")
-    content = (
-        "---\nstate: inbox\ntype: uwi\nsource: run-skill\nscope: my-skill\n"
-        "run_skill_report: true\nrun_skill_run_id: run-1\n---\n\n実行の報告\n"
-    )
-    report.write_text(content, encoding="utf-8")
-    git_repository.commit_all(notes, "report")
-
-    assert wi_add.check_run_report_sync(notes, run_id="run-1") is not None
-    git_repository.run_git(notes, "push", "origin", "HEAD:refs/heads/published/reports")
-    assert wi_add.check_run_report_sync(notes, run_id="run-1") is None
-    report.write_text(content + "未コミットの変更\n", encoding="utf-8")
-    assert wi_add.check_run_report_sync(notes, run_id="run-1") is not None
 
 
 def test_diagnostic_stream_preserves_conversation_but_redacts_errors(engine_env, capsys):

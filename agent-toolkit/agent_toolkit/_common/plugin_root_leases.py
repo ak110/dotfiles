@@ -158,7 +158,10 @@ def leased_areas() -> set[Path]:
     for path in _directory().glob("*.json"):
         if path.name.startswith("capability-"):
             continue
-        record = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
         if isinstance(record, dict) and isinstance(record.get("path"), str):
             areas.add(Path(record["path"]))
     return areas

@@ -19,6 +19,7 @@ from agent_toolkit._common import (
     subject_sandbox,
 )
 from agent_toolkit._common.bash_invocations import bash_commands
+from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN
 from agent_toolkit._common.shell_tokens import is_atk_command
 
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
@@ -182,12 +183,21 @@ def operates_agents(tool_name: object) -> bool:
     return isinstance(tool_name, str) and _AGENT_TOOL.fullmatch(tool_name) is not None
 
 
+def _operates_agent(tokens: Sequence[str]) -> bool:
+    if not is_atk_command(tokens) or tuple(tokens[1:2]) != ("agents",) or _AGENT_COMMANDS.isdisjoint(tokens[2:3]):
+        return False
+    for token in tokens[3:]:
+        if token in {"-h", "--help"}:
+            return False
+        # この後ろの`--help`は依頼の本文になる。展開で`--`になりうる語も同じに扱う。 pyfltr: allow-comment(判断の理由)
+        if token == "--" or STATIC_UNKNOWN in token or "{" in token:
+            return True
+    return True
+
+
 def _operates_agents_by_command(tool_name: object, tool_input: object) -> bool:
     command = tool_input.get("command") if tool_name in SHELL_TOOLS and isinstance(tool_input, Mapping) else None
-    return isinstance(command, str) and any(
-        is_atk_command(tokens) and tuple(tokens[1:2]) == ("agents",) and not _AGENT_COMMANDS.isdisjoint(tokens[2:3])
-        for tokens in bash_commands(command)
-    )
+    return isinstance(command, str) and any(map(_operates_agent, bash_commands(command)))
 
 
 def _deny(reason: str) -> Denial:

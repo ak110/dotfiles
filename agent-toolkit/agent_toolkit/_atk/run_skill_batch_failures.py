@@ -130,7 +130,6 @@ def fail_batch(
     defer_push = sync_diagnostic.get("reason") in {
         "報告の回復を保留",
         "報告の回復に失敗",
-        "報告用UWIのコミットがリモートへ未到達",
     }
     saved = save_failure_report(
         failure_key,

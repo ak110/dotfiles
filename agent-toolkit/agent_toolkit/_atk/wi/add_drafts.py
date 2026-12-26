@@ -268,6 +268,8 @@ def warn_already_registered(name: str) -> None:
 
 
 DRAFT_BASIS_NEXT = "上流があれば取得し、無ければ宛先ブランチを使って基点を選び直す。影響する前提を調べ、原稿を検収し直す"
+_PATH_NEXT = "原稿が扱うファイルを、リポジトリの最上位からのパスで本文に書く"
+_SHOWN_CANDIDATES = 5
 
 
 class BasisMismatch(WebInputError):
@@ -401,6 +403,8 @@ class DraftBasis:
                 Check.MISTAKE.explain(f"{error.reason}（宛先: {ref}、{self.label()}）"), next_action=error.next_action
             ) from error
         missing: list[str] = []
+        ambiguous: list[str] = []
+        completed: list[str] = []
         overlaps: list[str] = []
         resolved: dict[str, frozenset[str]] = {}
 
@@ -418,8 +422,19 @@ class DraftBasis:
         for position, body in enumerate(bodies):
             files = frozenset().union(*(read_paths(name) for name in referenced_paths(body, roots, root_files)))
             if not files:
-                missing.append(f"{position + 1}件目")
-                continue
+                partial = partial_paths(body, roots, self._files(git, tip))
+                several = {name: paths for name, paths in partial.items() if len(paths) > 1}
+                if several or not partial:
+                    missing.append(f"{position + 1}件目")
+                    ambiguous.extend(
+                        f"{position + 1}件目の原稿の{name}に当たるファイルが{len(paths)}件ある: "
+                        + "、".join(paths[:_SHOWN_CANDIDATES])
+                        + ("など" if len(paths) > _SHOWN_CANDIDATES else "")
+                        for name, paths in several.items()
+                    )
+                    continue
+                files = frozenset(path for (path,) in partial.values())
+                completed.extend(f"{position + 1}件目の原稿の{name}: {path}" for name, (path,) in partial.items())
             overlapped = [path for path in advance.paths if path in files]
             if overlapped:
                 overlaps.append(f"{position + 1}件目の原稿: " + "、".join(overlapped))
@@ -440,9 +455,14 @@ class DraftBasis:
                 f"{'、'.join(missing)}の原稿の本文にリポジトリ相対パスが無く、"
                 f"基点（{branch}）と取得済みの宛先ref（{ref}）を照合する範囲を決められない（{self.label()}）"
             )
+            reason = "\n".join((reason, *ambiguous))
             if separate:
-                raise BasisMismatch(reason, next_action=DRAFT_BASIS_NEXT)
-            self._reject(reason, DRAFT_BASIS_NEXT)
+                raise BasisMismatch(reason, next_action=_PATH_NEXT)
+            self._reject(reason, _PATH_NEXT)
+        if completed:
+            outcome.report_info(
+                "途中から書かれたパスを、当たるファイルが1つだけのため、次のファイルとして照合した: " + "、".join(completed)
+            )
         if not overlaps and not missing:
             if separate:
                 basis = "宛先へ未取り込みの基点を含む" if base != self.oid else "宛先refの先端かその祖先に基点を持つ"
@@ -481,6 +501,15 @@ class DraftBasis:
                     files.add(name)
         return frozenset(roots), frozenset(files)
 
+    def _files(self, git: collections.abc.Callable[..., subprocess.CompletedProcess[str]], tip: str) -> frozenset[str]:
+        files: set[str] = set()
+        for revision in (self.oid, tip):
+            listed = git("ls-tree", "-r", "--name-only", "-z", revision)
+            if listed.returncode != 0:
+                raise WebInputError("起草の基点か取得済みの宛先refの一覧を取得できない", next_action=DRAFT_BASIS_NEXT)
+            files.update(filter(None, listed.stdout.split("\0")))
+        return frozenset(files)
+
     @staticmethod
     def _invalid_branch(candidate: str | None = None) -> WebInputError:
         forms = "refs/heads/<ブランチ>、宛先に実在する / を含まないブランチ名、または取得済みの宛先ref（origin/<ブランチ>）"
@@ -497,25 +526,41 @@ _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://\S*")
 _NAMESPACED = re.compile(r"(?<![A-Za-z0-9_.@+\-/])([A-Za-z0-9_.\-]+):([A-Za-z0-9_.@+\-/]+)")
 
 
-def referenced_paths(body: str, roots: collections.abc.Set[str], root_files: collections.abc.Set[str]) -> frozenset[str]:
+_FILE_NAME = re.compile(r"[^/]*\.[A-Za-z0-9]+")
+
+
+def _path_tokens(body: str, roots: collections.abc.Set[str]) -> collections.abc.Iterator[tuple[str, bool]]:
     def namespaced(match: re.Match[str]) -> str:
         namespace, rest = match.groups()
         return f" {namespace}/skills/{rest} " if namespace in roots else f" {rest} "
 
-    found: set[str] = set()
     for token in _PATH_TOKEN.findall(_NAMESPACED.sub(namespaced, _URL.sub(" ", body))):
         if token.startswith("/"):
             continue
         relative = token.removeprefix("./")
         path = relative.rstrip("./")
-        if not path or ".." in path.split("/"):
-            continue
-        if "/" not in relative:
-            if path in root_files:
-                found.add(path)
-        elif path.split("/", 1)[0] in roots:
-            found.add(path)
-    return frozenset(found)
+        if path and ".." not in path.split("/"):
+            yield path, "/" in relative
+
+
+def referenced_paths(body: str, roots: collections.abc.Set[str], root_files: collections.abc.Set[str]) -> frozenset[str]:
+    return frozenset(
+        path for path, nested in _path_tokens(body, roots) if (path.split("/", 1)[0] in roots if nested else path in root_files)
+    )
+
+
+def partial_paths(body: str, roots: collections.abc.Set[str], files: collections.abc.Set[str]) -> dict[str, tuple[str, ...]]:
+    """最上位からのパスを1つも書かない本文について、途中から書かれたパスとファイル名に当たるファイルを返す。
+
+    拡張子のない1語は、コマンド名や普通の単語と見分けられないため対象にしない。 pyfltr: allow-comment(判断の理由)
+    """
+    found: dict[str, tuple[str, ...]] = {}
+    for path, _nested in _path_tokens(body, roots):
+        if "/" in path or _FILE_NAME.fullmatch(path):
+            matched = tuple(sorted(name for name in files if name.endswith(f"/{path}")))
+            if matched:
+                found[path] = matched
+    return found
 
 
 @dataclasses.dataclass(frozen=True)

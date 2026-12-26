@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import datetime
 import json
 import os
@@ -9,6 +10,8 @@ import sys
 import time
 import typing
 from collections.abc import Generator
+
+lazy import psutil
 
 from agent_toolkit._atk import outcome, prepare_outputs
 from agent_toolkit._common import atomic_file, file_lock, state_paths
@@ -55,14 +58,38 @@ def _write_holder(stream: typing.IO[str], operation: str | None) -> None:
         stream.flush()
 
 
-def _read_holder(lock_path: pathlib.Path) -> tuple[str | None, str]:
+@dataclasses.dataclass(frozen=True)
+class _Holder:
+    description: str = "ほかの操作"
+    submitting_since: str | None = None
+    pid: int | None = None
+
+
+def _read_holder(record_path: pathlib.Path) -> _Holder:
     try:
-        with lock_path.open("rb") as stream:
+        with record_path.with_suffix(".lock").open("rb") as stream:
             stream.seek(1)
             holder = json.loads(stream.read())
-        return holder["operation"], f"{holder['operation']}（PID {holder['pid']}、{holder['started']}に開始）"
+        operation, started = holder["operation"], str(holder["started"])
+        description = f"{operation}（PID {holder['pid']}、{started}に開始）"
+        return _Holder(description, started if operation == SUBMITTING else None, int(holder["pid"]))
     except OSError, ValueError, KeyError, TypeError:
-        return None, "ほかの操作"
+        return _Holder()
+
+
+def submitting_since(record_path: pathlib.Path) -> str | None:
+    """強制終了した操作の記録は残るため、記録したプロセスが今も動いているかを確かめる。
+    ロックを試しに取ると、同時に始まった別の操作を断らせる。 pyfltr: allow-comment(判断の理由)
+    """
+    holder = _read_holder(record_path)
+    if holder.submitting_since is None or holder.pid is None:
+        return None
+    # 記録の開始時刻は秒未満を切り捨てている。 pyfltr: allow-comment(判断の理由)
+    latest = datetime.datetime.fromisoformat(holder.submitting_since).timestamp() + 1
+    try:
+        return holder.submitting_since if psutil.Process(holder.pid).create_time() < latest else None
+    except psutil.NoSuchProcess:
+        return None
 
 
 def _acquire(stream: typing.IO[str], record_path: pathlib.Path, *, blocking: bool) -> None:
@@ -72,12 +99,12 @@ def _acquire(stream: typing.IO[str], record_path: pathlib.Path, *, blocking: boo
             file_lock.acquire_lock(stream, blocking=False)
             return
         except (BlockingIOError, PermissionError) as error:
-            operation, holder = _read_holder(record_path.with_suffix(".lock"))
-            reason = f"レーン{record_path.stem}を{holder}が使っている"
+            holder = _read_holder(record_path)
+            reason = f"レーン{record_path.stem}を{holder.description}が使っている"
             if not blocking:
                 raise ValueError(Check.OWNER.explain(f"{reason}。その終了後に同じ操作を再実行する")) from error
             now = time.monotonic()
-            if operation == SUBMITTING or (deadline is not None and now >= deadline):
+            if holder.submitting_since is not None or (deadline is not None and now >= deadline):
                 raise ActionableError(
                     Check.OWNER.explain(f"{reason}ため、何も変えずに終えた"),
                     next_action="その操作の終了後に、同じコマンドを再実行する。"

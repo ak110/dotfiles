@@ -26,6 +26,7 @@ _FIELD = re.compile(r"\s*(?:[-*+]\s+)?(?:\*\*)?(対象|根拠|指示|解除)(?:\
 _COMMON = "agent-toolkit"
 _ORCHESTRATOR = "process-loop"
 _PATH = re.compile(r"\d{4}/\d{2}/" + wi_layout.DATED_NAME.pattern)
+_MATCH_ATTEMPTS = 3
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
@@ -148,7 +149,22 @@ def _candidates(root: pathlib.Path, head: str) -> set[str]:
     return {line.partition(":")[2] for line in matches.splitlines()}
 
 
+def _detached(root: pathlib.Path) -> bool:
+    return command.run(["symbolic-ref", "--quiet", "HEAD"], cwd=root, capture_output=True, timeout=4).returncode != 0
+
+
 def _index(root: pathlib.Path) -> dict[str, Policy]:
+    """並行する保存でHEADが動いても、読んだコミットの結果は正しいため、失敗にしない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    for _ in range(_MATCH_ATTEMPTS):
+        head, items = _match(root)
+        if _head(root) == head:
+            break
+    return items
+
+
+def _match(root: pathlib.Path) -> tuple[str, dict[str, Policy]]:
     head = _head(root)
     key = hashlib.sha256(str(root).encode()).hexdigest()
     cache = state_paths.state_dir() / "wi-policies-v5" / f"{key}.json"
@@ -157,9 +173,14 @@ def _index(root: pathlib.Path) -> dict[str, Policy]:
         previous, records = json.loads(cache.read_text(encoding="utf-8"))
         items = {path: Policy(*fields) for path, fields in records.items()}
         if head == previous:
-            return items
+            return head, items
+        # 送信できなかった保存の取り消しは、ブランチの先端を戻す。古いコミットを人が開いた時は、ブランチから離れる。
+        # pyfltr: allow-comment(判断の理由)
         if (
-            command.run(["merge-base", "--is-ancestor", head, previous], cwd=root, capture_output=True, timeout=4).returncode
+            _detached(root)
+            and command.run(
+                ["merge-base", "--is-ancestor", head, previous], cwd=root, capture_output=True, timeout=4
+            ).returncode
             == 0
         ):
             raise RuntimeError("private-notesのHEADが照合済みのバージョンより古い")
@@ -179,10 +200,8 @@ def _index(root: pathlib.Path) -> dict[str, Policy]:
     for path in sorted(paths):
         if _PATH.fullmatch(path) and (item := _policy(_git(root, "show", f"{head}:{path}"))):
             items[path] = item
-    if _head(root) != head:
-        raise RuntimeError("先行適用の照合中にprivate-notesが更新された")
     atomic_file.atomic_write(cache, json.dumps([head, items], ensure_ascii=False))
-    return items
+    return head, items
 
 
 def current(root: pathlib.Path, cwd: str, *, orchestrator: bool = False) -> dict[str, Policy]:

@@ -90,8 +90,12 @@ def test_verification_done_before_preparation_is_not_accepted(
     assert code == 2, stderr
     if stopped == "conflict":
         assert ("準備コマンドを実行してから検証する" in stderr) is prepares, stderr
+        assert ("`--run-verification '<コマンド>'`を足して" in stderr) is prepares, stderr
         (worktree / "dependency").write_text("new", encoding="utf-8")
         git_repository.commit_all(worktree, "競合の解消")
+    if prepares:
+        _, result, _ = _invoke(capsys, "submit", "--lane", record["lane"], "--check-only")
+        assert "--run-verification '<コマンド>'" in result["next_action"] and "--reviewed-head" not in result["next_action"]
     broken.unlink()
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
 
