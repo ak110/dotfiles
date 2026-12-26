@@ -32,8 +32,10 @@ def read_launcher(path: pathlib.Path, *, load: typing.Callable[[pathlib.Path], t
 
 def launcher_of(session_id: str, *, state_root: pathlib.Path | None = None) -> str | None:
     root = state_paths.state_dir() if state_root is None else state_root
-    if (launcher := read_launcher(registry_directory(root) / f"{session_id}.json")) is not None:
-        return launcher
+    if _SESSION_ID_PATTERN.fullmatch(session_id):
+        launcher = read_launcher(registry_directory(root) / f"{session_id}.json")
+        if launcher is not None:
+            return launcher
     if (agent_id := agents_db.seat(session_id, root)) is None or not agents_db.exists(root):
         return None
     with agents_db.connect(root) as connection:
@@ -54,8 +56,7 @@ def launcher_reader(state_root: pathlib.Path | None) -> typing.Callable[[str], s
 
     def read(session_id: str) -> str | None:
         name = f"{session_id}.json"
-        if not _SESSION_ID_PATTERN.fullmatch(session_id) or name not in names:
-            return valid_launcher(runner.get(session_id))
-        return read_launcher(directory / name)
+        recorded = read_launcher(directory / name) if _SESSION_ID_PATTERN.fullmatch(session_id) and name in names else None
+        return recorded or valid_launcher(runner.get(session_id))
 
     return read

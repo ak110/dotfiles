@@ -675,3 +675,17 @@ def test_fable_limited_right_is_reobserved_inside_the_shared_weekly_window(monke
         for window in usage_observation.latest_windows("claude", "team-premium")
     }
     assert "週 · Fable（全体の週の利用枠の内数）" in names
+
+
+@pytest.mark.asyncio
+async def test_codex_contract_falls_back_when_the_account_has_no_plan() -> None:
+    async def request(method, _params):
+        if method == "account/read":
+            return {
+                "account": {"email": "user@example.test", "type": "chatgpt", "planType": None},
+                "workspaceRouting": {"chatgptAccountId": "workspace"},
+            }
+        return {"accountId": "workspace", "rateLimits": {"planType": "pro"}}
+
+    await usage_refresh.read_codex_usage(request)
+    assert usage_settings.read_metadata("codex")["contract"] == "pro"

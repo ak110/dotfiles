@@ -11,7 +11,7 @@ from threading import Barrier
 
 import pytest
 
-from agent_toolkit._atk import config_resolution, payg_peers
+from agent_toolkit._atk import config_resolution, payg_peers, payg_remote
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import payg_budget, payg_ledgers, payg_spending, state_paths
 
@@ -62,8 +62,6 @@ class _Network:
         }, None
 
     def rpc(self, host, operation, payload, **kwargs):
-        from agent_toolkit._atk import payg_remote
-
         assert host in self.hosts[self.current.get()]
         self.calls.append((self.current.get(), host, payload["op"]))
         if (self.current.get(), host) in self.offline:
@@ -300,3 +298,32 @@ def test_monday_peer_cannot_join_until_weeks_match(network, monkeypatch):
         network.launch("b", "old-week")
     monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     network.launch("b", "current-week")
+
+
+def test_representative_queries_each_host_once_per_reservation(network, monkeypatch):
+    queried = []
+    snapshot = network.snapshot
+
+    def counted(host, **kwargs):
+        queried.append((network.current.get(), host))
+        return snapshot(host, **kwargs)
+
+    monkeypatch.setattr(config_access, "remote_snapshot", counted)
+    network.current.set("a")
+    status = config_resolution.payg_budget_status("claude", refresh_peers=True, include_reservations=False)
+    queried.clear()
+    payg_remote.reserve(status, 5, 0)
+    assert queried == [("a", "b"), ("b", "a")]
+
+
+def test_host_registered_while_waiting_to_issue_is_not_left_out(network, monkeypatch):
+    acquire = payg_remote.acquire_lock
+
+    def register(handle):
+        acquire(handle)
+        network.hosts["a"].append("c")
+
+    monkeypatch.setattr(payg_remote, "acquire_lock", register)
+    with pytest.raises(payg_spending.Refused):
+        network.launch("a", "first")
+    assert network.spending["a"].reserved_usd("claude") == 0

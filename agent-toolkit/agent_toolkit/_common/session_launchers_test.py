@@ -1,12 +1,13 @@
 import json
 import os
 import pathlib
+import types
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
-from agent_toolkit._common import session_launchers
+from agent_toolkit._common import agents_db, session_launchers
 
 
 def _write_record(state_root: pathlib.Path, session_id: str, payload: Any) -> None:
@@ -71,3 +72,21 @@ def test_launcher_reader_closes_scandir_on_enumeration_failure(tmp_path: pathlib
 
     assert iterator.closed
     assert read("child") is None
+
+
+def test_record_without_launcher_falls_back_to_the_agents_database(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_record(tmp_path, "child", {"version": 3})
+    launched = types.SimpleNamespace(launcher="parent", conversations=("child",))
+    monkeypatch.setattr(agents_db, "launched", lambda _root: [launched])
+    assert session_launchers.launcher_reader(tmp_path)("child") == "parent"
+
+
+def test_launcher_of_ignores_records_of_invalid_session_ids(tmp_path: pathlib.Path) -> None:
+    _write_record(tmp_path, "child", {session_launchers.LAUNCHER_KEY: "parent"})
+    (tmp_path / "agents-server" / "outside.json").write_text(
+        json.dumps({session_launchers.LAUNCHER_KEY: "parent"}), encoding="utf-8"
+    )
+    assert session_launchers.launcher_of("child", state_root=tmp_path) == "parent"
+    assert session_launchers.launcher_of("../outside", state_root=tmp_path) is None

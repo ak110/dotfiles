@@ -35,6 +35,7 @@ _notify_slot_wait = slot_wait_notice.notifier(
 )
 
 _GIT_STATE_TIMEOUT_SECONDS = 30.0
+_WRAPPER_MARKERS = (delegated_session.RERUN_CALLER, short_pytest.LAUNCH_ENV)
 # 成功記録の再利用判定で値を比べない環境変数。
 # エージェントの会話・ツール呼び出し・委譲・process-loopの識別子と引き継ぎ記録の場所、
 # ホストとのメッセージング、端末・SSH・D-Busのセッション、シェルの作業ディレクトリと階層、
@@ -510,7 +511,8 @@ def execution_conditions(environment: dict[str, str] | None = None) -> Execution
     environment = dict(os.environ if environment is None else environment)
     strip_inherited_venv(environment)
     strip_distribution_pythonpath(environment)
-    environment.pop(delegated_session.RERUN_CALLER, None)
+    for name in _WRAPPER_MARKERS:
+        environment.pop(name, None)
     for name in _VOLATILE_ENVIRONMENT_NAMES & environment.keys():
         environment[name] = ""
     return {
@@ -584,7 +586,7 @@ def _reusable_success(
             return None
         conditions = execution_conditions()
         previous = observed.get("execution_conditions")
-        if previous != conditions or not isinstance(previous, dict) or isinstance(previous.get("version"), bool):
+        if previous != conditions:
             reasons = []
             if not isinstance(previous, dict) or previous.get("version") != conditions["version"]:
                 reasons.append("実行条件の項目別内訳がない、または形式が異なる")
@@ -843,18 +845,17 @@ def _execute(
         metadata["running"] = running
     if pyfltr_evidence is not None:
         metadata["pyfltr_run"] = pyfltr_evidence
-    if directory is not None:
-        record_path = (directory / "record.json").resolve()
-        metadata["record_path"] = str(record_path)
-        try:
-            with record_path.open("x", encoding="utf-8") as stream:
-                stream.write(json.dumps(metadata, ensure_ascii=False, sort_keys=True) + "\n")
-        except OSError as error:
-            metadata["record_path"] = None
-            wrapper_exit_code = _EXIT_WRAPPER_FAILURE
-            failure = f"実行結果JSONを保存できない: {error}"
-            metadata["wrapper_exit_code"] = wrapper_exit_code
-            metadata["failure"] = failure
+    record_path = (directory / "record.json").resolve()
+    metadata["record_path"] = str(record_path)
+    try:
+        with record_path.open("x", encoding="utf-8") as stream:
+            stream.write(json.dumps(metadata, ensure_ascii=False, sort_keys=True) + "\n")
+    except OSError as error:
+        metadata["record_path"] = None
+        wrapper_exit_code = _EXIT_WRAPPER_FAILURE
+        failure = f"実行結果JSONを保存できない: {error}"
+        metadata["wrapper_exit_code"] = wrapper_exit_code
+        metadata["failure"] = failure
     return metadata, wrapper_exit_code, failure
 
 

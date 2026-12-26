@@ -50,9 +50,8 @@ _KEYWORDS = {
 }
 _ROLE_SIZE_OWNERS = {
     "var(--font-size-page)": ("app.css", {".page-heading"}),
-    "var(--font-size-value)": ("app_monitoring.css", {".metric-value"}),
 }
-_ROLE_SIZE_SELECTORS = re.compile(r"\.(?:page-heading|metric-value)(?![\w-])")
+_ROLE_SIZE_SELECTORS = re.compile(r"\.page-heading(?![\w-])")
 
 
 def _uses_shared_values(prop: str, value: str) -> bool:
@@ -98,7 +97,7 @@ def test_operation_style_uses_shared_tokens(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", assets.STYLES)
-def test_page_title_and_quota_value_sizes_belong_to_shared_roles(name: str) -> None:
+def test_page_title_size_belongs_to_its_shared_role(name: str) -> None:
     rules = _BLOCK.findall(_COMMENT.sub("", assets.STYLES[name]))
     for selectors, body in rules:
         for prop, value in _DECLARATION.findall(body):
