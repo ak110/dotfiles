@@ -15,6 +15,7 @@ def _reviewed_lane(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> t
     """統合先`develop`から分かれたレーンで、最初のレビュー前チェックに成功した状態。 pyfltr: allow-comment(判断の理由)"""
     repo = _repository(tmp_path)
     (repo / "pyproject.toml").write_text('[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n', encoding="utf-8")
+    (repo / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
     (repo / "scan_invariant_test.py").write_text(_TEST.format(value=1), encoding="utf-8")
     base = commit_all(repo, "統合先")
     run_git(repo, "branch", "-M", "develop")
