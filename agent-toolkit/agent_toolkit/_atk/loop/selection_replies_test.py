@@ -164,3 +164,26 @@ def test_a_wi_written_by_the_user_is_pointed_out_once_per_body(notes: pathlib.Pa
     assert "ユーザーが直接書いた" not in run("candidates")
     _change(notes, written, "本文", "まだ直っていない")
     assert heading in run("candidates")
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_a_wi_already_answered_on_another_host_is_not_offered_again(notes: pathlib.Path, run: Run, closed: bool) -> None:
+    git_repository.init_repository(notes, commit_message="キュー")
+    git_repository.run_git(notes, "config", "submodule.recurse", "true")
+    answered, waiting = _name(2), _name(3)
+    for name in (answered, waiting):
+        _write_awi_file(notes, name, body="# なぜ止まっている？\n\n本文")
+    git_repository.commit_all(notes, "要望")
+    state = {"state": "adopted"} if closed else {"state": "processing"}
+    data = {**state, "type": "uwi", "target_repo": "github.com/example/foo", "question_type": "report"}
+    report = uwi_thread.new_report_thread(f"調べます。{waiting}ではありません。\n\n発話の元: WI {answered}")
+    entry_path(notes, _UWI).write_text(frontmatter.serialize_frontmatter(data, report.render()), "utf-8")
+    git_repository.commit_all(notes, "受け取り")
+
+    table = run("candidates")
+    assert f"対象: {waiting}\n" in table
+    assert answered in table.partition("## 割り当ての列")[2]
+
+    _change(notes, answered, "本文", "まだ直っていない")
+    git_repository.commit_all(notes, "書き換え")
+    assert f"対象: {answered}\n" in run("candidates")
