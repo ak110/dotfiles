@@ -12,7 +12,7 @@ import argparse
 import sys
 import textwrap
 import typing
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from agent_toolkit._atk import outcome as _outcome
@@ -396,6 +396,9 @@ class GuidedSubcommandParser(argparse.ArgumentParser):
     pyfltr: allow-comment(判断の理由)
     """
 
+    legacy_positional: tuple[str, Callable[[str], str | None]] | None = None
+    """ヘルプに載せない旧形式の位置引数の保存先と、受理する値の変換（受理しなければNone）。 pyfltr: allow-comment(判断の理由)"""
+
     @typing.override
     def _check_value(self, action: argparse.Action, value: Any) -> None:
         if action.dest == "agents_subcommand" and value in _MCP_ONLY_AGENTS_OPERATIONS:
@@ -421,6 +424,11 @@ class GuidedSubcommandParser(argparse.ArgumentParser):
         initial_values = vars(namespace).copy() if namespace is not None else {}
         parsed, remaining = super().parse_known_args(supplied, namespace)
         assert parsed is not None
+        if remaining and self.legacy_positional is not None:
+            dest, accept = self.legacy_positional
+            if (value := accept(remaining[0])) is not None:
+                setattr(parsed, dest, value)
+                remaining = remaining[1:]
         if remaining:
             if "--" in supplied:
                 separator = supplied.index("--")

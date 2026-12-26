@@ -145,7 +145,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                     with_next_action(f"--body-fileをUTF-8で読めません: {error}", "UTF-8で保存した本文ファイルを指定する")
                 )
         assert body is not None
-        return send_notification(body)
+        return send_notification(body, environment=environment)
     env = os.environ if environment is None else environment
     if args.agents_subcommand in tool_commands.TOOLS:
         return tool_commands.dispatch(args, env)

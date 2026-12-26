@@ -1,3 +1,4 @@
+import argparse
 import json
 import pathlib
 import re
@@ -5,7 +6,7 @@ import re
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import claude_options, launch_prompts, notify, shared_layout
+from agent_toolkit._agents_server import claude_options, commands, launch_prompts, notify, shared_layout
 from agent_toolkit._common import agents_db, state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing import agents_wait_support, legacy_registry
@@ -279,3 +280,14 @@ def test_agents_notify_fails_when_the_agent_record_cannot_receive(
     assert captured.out.startswith("成功: ") is (state == "active")
     if state != "active":
         assert "完了報告へ含める" in captured.err.split(NEXT_ACTION_PREFIX, 1)[1]
+
+
+def test_dispatch_notifies_the_owner_in_the_given_environment(
+    notify_environment: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment = {"AGENT_TOOLKIT_OWNER_SESSION": "root-session", "CODEX_THREAD_ID": "given-session"}
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "other-root")
+    parser = argparse.ArgumentParser()
+    commands.build_parser(parser)
+    assert commands.dispatch(parser.parse_args(["notify", "--body", "本文"]), environment=environment) == 0
+    assert len(list(notify_environment.glob("given-session.*.json"))) == 1
