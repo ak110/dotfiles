@@ -20,12 +20,19 @@ def _encoded(value: str, encoding: str = "utf-8") -> str:
 def _windows_command(names: list[str]) -> list[str]:
     payload = _encoded(json.dumps(names, ensure_ascii=True))
     deletion = f"""
-import base64, json, os, shutil, sys
+import base64, json, os, shutil, stat, sys
+def retry(function, path, error):
+    if isinstance(error, FileNotFoundError):
+        return
+    if not isinstance(error, PermissionError) or function not in (os.unlink, os.rmdir):
+        raise error
+    os.chmod(path, stat.S_IWRITE)
+    function(path)
 failed = False
 for name in json.loads(base64.b64decode({payload!r})):
     try:
-        if os.path.isdir(name):
-            shutil.rmtree(name)
+        if os.path.isdir(name) and not (os.path.islink(name) or os.path.isjunction(name)):
+            shutil.rmtree(name, onexc=retry)
         else:
             os.unlink(name)
     except FileNotFoundError:
