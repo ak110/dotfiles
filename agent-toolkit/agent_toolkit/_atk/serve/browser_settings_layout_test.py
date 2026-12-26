@@ -106,6 +106,9 @@ async def test_inputs_in_each_settings_group_share_left_edge_and_width(
                 broken = [label for label in labels if label["lines"] != 1 or label["clipped"]]
                 assert not broken, f"{group}（幅{width}）: ラベルが折り返すか省略された: {broken}"
                 assert not await page.evaluate(GROUP_GAPS_SCRIPT), f"{group}（幅{width}）"
+                if group == "repos":
+                    added = await element_boxes(section.locator(".settings-add-repository").locator(_CONTROLS))
+                    assert len({round(box["left"] + box["width"]) for box in added.values()}) == 1, f"幅{width}: {added}"
 
 
 async def _relative_boxes(

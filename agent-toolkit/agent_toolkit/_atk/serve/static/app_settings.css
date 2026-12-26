@@ -279,7 +279,7 @@
   .settings-content .settings-repository-host-fields .settings-field:nth-child(2):not([hidden]) {
     grid-template-columns: auto 6rem;
   }
-  .settings-content .settings-repository-host-fields > :not(.settings-field) { grid-column: 1 / -1; }
+  .settings-content .settings-repository-host-fields > :is(:not(.settings-field), .settings-field:only-child) { grid-column: 1 / -1; }
 }
 .settings-content .form-actions.settings-form-actions {
   box-sizing: border-box;

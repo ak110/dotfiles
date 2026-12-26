@@ -71,6 +71,7 @@ ACTION_GAPS_SCRIPT = """root => [...root.querySelectorAll('.ui-actions:not(.ui-a
 # 見出しのすぐ下に続く組（見出しがその組を含む）、中身がまだない見出しは見ない。 pyfltr: allow-comment(判断の理由)
 GROUP_GAPS_SCRIPT = """() => {
   const HEADS = 'label, legend, h2, h3, h4, h5, dt';
+  const REGION = 'form, section, search, nav, dialog, main';
   const TITLES = 'legend, h1, h2, h3, h4, h5';
   const WHOLE = 'button, select, summary, table, pre, .status-chip';
   const box = item => item.getBoundingClientRect();
@@ -99,6 +100,7 @@ GROUP_GAPS_SCRIPT = """() => {
       const body = head.matches('label') ? head.control : items.find(item => precedes(head, item));
       if (head.matches('label') && body && shown(body) && sameRow(head, body) && box(body).left >= box(head).right - 1) {
         const left = items.filter(item => item.matches('input, select, textarea') && precedes(item, head))
+          .filter(item => item.closest(REGION) === head.closest(REGION))
           .filter(item => sameRow(item, head) && box(item).right <= box(head).left + 1)
           .reduce((nearest, item) => !nearest || box(item).right > box(nearest).right ? item : nearest, null);
         if (left) compare(head, body, left, box(body).left - box(head).right, box(head).left - box(left).right);
