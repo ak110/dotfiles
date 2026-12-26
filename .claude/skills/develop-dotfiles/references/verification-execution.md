@@ -64,7 +64,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   `--from-run`を省くとホスト全体の直近の実行を参照し、自分の失敗が残っていても終了0になる。
 - 直接pytestで確かめる時は収集件数を見る。
   修正前の失敗の件数を数える時は`--maxfail=0`を付ける（既定は5件で止まる）。
-  `-o addopts=''`では`-p no:cacheprovider`も付け、並列化だけを止めるのは`-n 0`とする（`-p no:xdist`は収集前に終了4）。
+  `-o addopts=''`では`-p no:cacheprovider`も付け、並列化だけを止めるのは`-n 0`とする。
   `-o`・`-p`を`pyfltr run`へ渡すと終了2になる。
 - リポジトリの外（managed-tempなど）に置いた一時の試験は、ルートをcwdにして`uv run --frozen pytest -n 0 -c pyproject.toml --rootdir . -p conftest <一時の試験の絶対パス>`で起動する。
   この形でないと設定と隔離が読まれない（ブラウザー試験は`-m browser`を加える）。

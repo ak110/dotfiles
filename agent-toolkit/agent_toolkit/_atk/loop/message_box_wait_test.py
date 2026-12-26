@@ -227,17 +227,18 @@ def test_an_unknown_id_is_a_usage_error_only_when_the_history_is_confirmed(hosts
     assert sender.tell("--status", unknown, "--wait", "1")[0] == tell_cli.USAGE_ERROR, "リモートが無ければ手元で確かめる"
 
 
+@pytest.mark.usefixtures("wait_clock")
 def test_the_wait_limit_counts_from_the_command_entry(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
     sender = hosts("circe")[0]
     sent = message_id(sender.tell("lane-09を見直す")[1])
     locate = tell_cli.notes_location.default_private_notes
 
     def slow_locate(home: pathlib.Path) -> pathlib.Path | None:
-        tell_cli.time.sleep(0.3)
+        tell_cli.time.sleep(3)
         return locate(home)
 
     monkeypatch.setattr(tell_cli.notes_location, "default_private_notes", slow_locate)
-    code, out = sender.tell("--status", sent, "--wait", "0.2")
+    code, out = sender.tell("--status", sent, "--wait", "2")
     assert code == tell_cli.WAIT_UNCONFIRMED and "照会を終えられなかった" in out
     assert "上限を延ばして" in out and "同期の失敗を解消" not in out, "観測していない同期の失敗へ誘導しない"
 

@@ -67,8 +67,7 @@ async def test_observed_order_publishes_requested_turn(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, via: str
 ) -> None:
     async with _held_then_resumed(monkeypatch, tmp_path, idle_after_empty=False, via=via) as (manager, replacement):
-        await _await_state(replacement.messages.empty)
-        await asyncio.sleep(0.3)
+        await replacement.messages.join()
         early = await manager_conversation.wait(manager, once=True)
         assert early["status"] == "running", early
         replacement.emit(AssistantMessage([SimpleNamespace(text="状態: completed\n結果: 最終結果")]))
@@ -86,7 +85,6 @@ async def test_idle_between_empty_result_and_requested_turn(monkeypatch: pytest.
         manager,
         replacement,
     ):
-        await _await_state(replacement.messages.empty)
-        await asyncio.sleep(0.3)
+        await replacement.messages.join()
         early = await manager_conversation.wait(manager, once=True)
         assert early["status"] == "running", early

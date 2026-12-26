@@ -525,6 +525,37 @@ def test_launcher_runs_cleanup_after_continued_failures_only(tmp_path: pathlib.P
 
 
 @_LINUX_ONLY
+@pytest.mark.parametrize(
+    ("body_end", "cleanup", "expected"),
+    [("exit 0", "exit 7", 7), ("exit 1", None, 1), ("kill -INT $PPID; exit 1", None, 130)],
+    ids=["cleanup-fails", "cleanup-missing", "interrupted"],
+)
+def test_launcher_leaves_no_ready_mark_when_cleanup_does_not_remove_it(
+    tmp_path: pathlib.Path, body_end: str, cleanup: str | None, expected: int
+) -> None:
+    home = tmp_path / "home"
+    created = tmp_path / "created"
+    commands = {"uv": f'mkdir -p "$XDG_STATE_HOME/agent-toolkit"\ntouch "$DOTFILES_PRUNE_READY_FILE" "{created}"\n{body_end}'}
+    if cleanup is not None:
+        commands["dotfiles-post-apply"] = cleanup
+    for name, body in commands.items():
+        path = home / ".local/bin" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+        path.chmod(0o755)
+    environment = {
+        "HOME": str(home),
+        "PATH": os.environ["PATH"],
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+    }
+    result = subprocess.run([_LAUNCHER], env=environment, capture_output=True, encoding="utf-8", timeout=30, check=False)
+    assert result.returncode == expected, result.stdout + result.stderr
+    assert created.exists()
+    assert not list((tmp_path / "state/agent-toolkit").iterdir())
+
+
+@_LINUX_ONLY
 @pytest.mark.skipif(os.name == "nt", reason="Bashランチャーの異常終了と診断受渡しを検査する")
 @pytest.mark.parametrize("acknowledged", [False, True])
 @pytest.mark.parametrize("job", [False, True])

@@ -74,11 +74,7 @@ def _procedure(path: pathlib.Path) -> str:
         raise _rejected(
             "--body-fileが空である", "未確認の完成条件（元の文のまま）、見る場所、操作、合格と不合格の基準を書いて再実行する"
         )
-    if markdown_headings.h2_sections(procedure):
-        raise _rejected(
-            "--body-fileに`## `の見出しがある", "確認のAWIの1つの節に入るので、見出しを`### `以下か箇条書きに直して再実行する"
-        )
-    return procedure
+    return markdown_headings.nest_headings(procedure, 2)
 
 
 def _body(name: str, original: str, procedure: str) -> str:

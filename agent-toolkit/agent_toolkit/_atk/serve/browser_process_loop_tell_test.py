@@ -91,7 +91,8 @@ async def test_a_late_delivery_check_does_not_overwrite_a_newer_result(
         await text.fill("1通目")
         await page.locator("#process-loop-tell-submit").click()
         await expect(result).to_contain_text("伝言msg-1-browser-1を送りました")
-        await result.get_by_role("button", name="配達を確認").click()
+        first_check = await result.get_by_role("button", name="配達を確認").element_handle()
+        await first_check.click()
         await arrived.wait()
         await text.fill("2通目")
         await page.locator("#process-loop-tell-submit").click()
@@ -99,7 +100,7 @@ async def test_a_late_delivery_check_does_not_overwrite_a_newer_result(
         await expect(result).to_contain_text(expected)
         box.mark = message_box.Mark(message_box.DELIVERED, "supervisor-1", host="euryale", at=1_796_562_000)
         await held[0].continue_()
-        await page.wait_for_timeout(300)
+        await page.wait_for_function("button => !button.hasAttribute('aria-busy')", arg=first_check)
         await expect(result).to_contain_text(expected)
         await expect(result).not_to_contain_text("msg-1-browser-1")
 

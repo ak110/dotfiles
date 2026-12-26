@@ -528,11 +528,14 @@ async def test_a_codex_refusal_the_observation_does_not_show_is_retried_every_30
             assert orchestrator is not None
             await asyncio.to_thread(server.fail, orchestrator, {"codexErrorInfo": "usageLimitExceeded"})
             codex.refuses = True
-        for offset in range(30, 3 * sv.USAGE_LIMIT_WAIT_SECONDS, 30):
-            codex.now = begin + offset
-            assert await _step(supervisor, codex.now) == "continue"
         first = 0 if refused == "launch" else 30
         rejected = [first + sv.USAGE_LIMIT_WAIT_SECONDS * index for index in range(3)]
+        checked = supervisor_payg.CHECK_SECONDS
+        for start in rejected:
+            for elapsed in (0, 30, checked, checked + 30, sv.USAGE_LIMIT_WAIT_SECONDS - 30):
+                if start + elapsed:
+                    codex.now = begin + start + elapsed
+                    assert await _step(supervisor, codex.now) == "continue"
         expected = rejected if refused == "launch" else [0, *rejected[1:]]
         assert [round(at - begin) for at in codex.starts] == expected
         assert supervisor.waiting and not supervisor.state.failures
@@ -764,8 +767,8 @@ async def test_orchestrator_that_keeps_stopping_during_the_limit_is_not_notified
         supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
         assert await _step(supervisor, NOW) == "continue"
         at, pauses = NOW, []
-        while at < NOW + 3 * supervisor_records.FAILURE_NOTICE_SECONDS:
-            at += 300
+        while at - NOW <= supervisor_records.FAILURE_NOTICE_SECONDS or supervisor.state.failure_pause_until is None:
+            at = max(at + 300, supervisor.state.failure_pause_until or 0)
             current = supervisor.state.orchestrator
             if current in server.manager.sessions and server.manager.sessions[current].status == "running":
                 await asyncio.to_thread(server.fail, current, error)

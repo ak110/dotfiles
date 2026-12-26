@@ -1,5 +1,6 @@
 import contextlib
 import pathlib
+import shutil
 import subprocess
 from collections.abc import Generator
 from typing import Any
@@ -11,11 +12,10 @@ from agent_toolkit._testing.git_repository import commit_all, init_repository, r
 
 
 def _repository(tmp_path: pathlib.Path) -> pathlib.Path:
-    repository = init_repository(tmp_path / "repo")
-    (repository / "src").mkdir()
-    (repository / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
-    commit_all(repository, "init")
-    return repository
+    template = tmp_path.parent / "pyfltr-precommit-template"
+    if not template.exists():
+        init_repository(template, files={"src/a.py": "x = 1\n"}, commit_message="init")
+    return shutil.copytree(template, tmp_path / "repo")
 
 
 @pytest.fixture(autouse=True)

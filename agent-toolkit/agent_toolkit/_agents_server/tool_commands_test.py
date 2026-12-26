@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import types
 import uuid
 from typing import Any
 
@@ -372,3 +373,23 @@ def test_undecodable_values_are_refused_before_the_operation(
     assert name in error and "UTF-8として読めない" in error
     assert "証拠" not in error and "不具合" not in error
     assert not caplog.records
+
+
+@pytest.mark.parametrize("command", ["start", "send-message"])
+@pytest.mark.parametrize("option", ["--prompt-file", "--body-file"])
+def test_body_file_options_deliver_the_same_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, command: str, option: str
+) -> None:
+    body = tmp_path / "body.md"
+    body.write_text("続きを頼む\n", encoding="utf-8")
+    received: list[Any] = []
+
+    async def perform(request: Any, _environment: Any) -> Any:
+        received.append(request.arguments["prompt"])
+        return types.SimpleNamespace(result="success", text="", is_error=False)
+
+    monkeypatch.setattr(tool_commands, "_perform", perform)
+    target = [_SESSION] if command == "send-message" else ["--role", "exec"]
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", command, *target, option, str(body)])
+    assert received == ["続きを頼む\n"]

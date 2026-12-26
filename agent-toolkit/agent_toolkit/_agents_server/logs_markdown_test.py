@@ -351,3 +351,16 @@ def test_separate_assistant_messages_keep_turn_boundary_and_string_result(tmp_pa
     assert "<summary>Tool: Read" in markdown
     assert "**Result:**\n\n```\n内容\n```" in markdown
     assert markdown.count("## Human") == 1
+
+
+def test_tool_summary_stays_on_one_line(tmp_path: pathlib.Path) -> None:
+    command = "set -e\n\n# 見出し\necho a"
+    tool = {"type": "tool_use", "id": "tool1", "name": "Bash", "input": {"command": command}}
+    records = [{"type": "assistant", "timestamp": "2026-01-01T00:00:01Z", "message": {"id": "msg1", "content": [tool]}}]
+
+    def lines(*, tool_details: bool) -> list[str]:
+        path = tmp_path / "session-1.jsonl"
+        return logs_markdown.render_session("claude", records, "session-1", path, tool_details=tool_details).splitlines()
+
+    assert "<summary>Tool: Bash — `set -e # 見出し echo a`</summary>" in lines(tool_details=True)
+    assert "> Tool: Bash — `set -e # 見出し echo a`" in lines(tool_details=False)

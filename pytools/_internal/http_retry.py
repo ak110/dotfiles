@@ -1,7 +1,7 @@
 import logging
 import time
 
-from agent_toolkit._common import network_retry
+from agent_toolkit._common import network_failures, network_retry
 lazy import httpx
 
 from pytools._internal import common
@@ -41,4 +41,7 @@ def _is_transient(error: Exception) -> bool:
     if isinstance(error, httpx.HTTPStatusError):
         status = error.response.status_code
         return status == 429 or 500 <= status <= 599
-    return isinstance(error, (httpx.NetworkError, httpx.TimeoutException)) or network_retry.is_transient_error(error)
+    if network_failures.has_permanent_marker(str(error)):
+        return False
+    transient = (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError)
+    return isinstance(error, transient) or network_retry.is_transient_error(error)

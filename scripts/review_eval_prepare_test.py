@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import pathlib
-import subprocess
 
 import pytest
 import review_eval
-from _review_eval_test_helpers import _cleanup_argv, _results
+from _review_eval_test_helpers import _cleanup, _results
 from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがフィクスチャとして収集する。
 from agent_toolkit._atk import trial_worktree
 from agent_toolkit._atk.managed_temp import paths as trial_paths
@@ -28,7 +27,7 @@ def test_prepare_passes_a_contract_without_case_identity(capsys) -> None:
         assert text.startswith("# 作業契約\n") and "## 目的" in text and "## 守る制約" in text
         assert not [cue for cue in (_CASE, prepared["kind"], "評価", "見逃し", "誤指摘") if cue in text], text
     finally:
-        subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
+        assert _cleanup(prepared) == 0
 
 
 def test_prepare_and_cleanup_accept_hooks_path_only_git_config(tmp_path, monkeypatch, capsys) -> None:
@@ -37,7 +36,7 @@ def test_prepare_and_cleanup_accept_hooks_path_only_git_config(tmp_path, monkeyp
     (prepared,) = _results(capsys)
     worktree = pathlib.Path(prepared["start"]["cwd"])
     assert worktree.is_dir()
-    subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
+    assert _cleanup(prepared) == 0
     assert not worktree.exists()
 
 
@@ -56,7 +55,7 @@ def test_prepare_reruns_with_the_same_out_after_failing_before_the_trial(monkeyp
     monkeypatch.setattr(trial_worktree, "create", create)
     assert _prepare(out) == 0
     (prepared,) = _results(capsys)
-    subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
+    assert _cleanup(prepared) == 0
 
 
 def test_prepare_keeps_an_existing_out(capsys) -> None:
@@ -70,7 +69,7 @@ def test_prepare_keeps_an_existing_out(capsys) -> None:
         assert pathlib.Path(prepared["start"]["whole_contract_path"]).is_file()
         assert case_dir.is_dir()
     finally:
-        subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
+        assert _cleanup(prepared) == 0
 
 
 @pytest.fixture(autouse=True)

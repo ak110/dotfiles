@@ -127,7 +127,7 @@ def add_answer_dispositions_arg(parser: argparse.ArgumentParser) -> None:
         "--answer-dispositions",
         metavar="JSON",
         help=(
-            "回答済みの通常UWIをエージェントが終える時に、ファイル名ごとに反映先（artifact）か保存対象外の理由（reason）を指定する。"
+            "回答済みの通常UWIをエージェントが終える時に、ファイル名ごとに反映先（artifact。AWI名だけでは断り、反映箇所と判断も1行で書く）か保存対象外の理由（reason）を指定する。"
             "スレッド形式では、読んだ最後のユーザーの投稿のID（post。`atk wi show`が示す）も添える。"
         ),
     )

@@ -1,3 +1,5 @@
+import concurrent.futures
+import socket
 import time
 
 import httpx
@@ -24,7 +26,10 @@ def _client(responses: list[int | type[httpx.TransportError]], requests: list[st
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-@pytest.mark.parametrize("failure", [429, 500, 502, 503, 599, httpx.ConnectError, httpx.ReadTimeout, httpx.ConnectTimeout])
+@pytest.mark.parametrize(
+    "failure",
+    [429, 500, 502, 503, 599, httpx.ConnectError, httpx.ReadTimeout, httpx.ConnectTimeout, httpx.RemoteProtocolError],
+)
 def test_transient_failures_are_retried_until_success(failure: int | type[httpx.TransportError], _no_wait: list[float]) -> None:
     requests: list[str] = []
     with _client([failure, failure, failure], requests) as client:
@@ -40,6 +45,41 @@ def test_permanent_status_is_not_retried(status: int, _no_wait: list[float]) -> 
     with _client([status], requests) as client, pytest.raises(httpx.HTTPStatusError) as raised:
         http_retry.get(client, "https://example.test/file")
     assert raised.value.response.status_code == status
+    assert len(requests) == 1
+    assert not _no_wait
+
+
+@pytest.mark.parametrize(
+    "sent", [b"", b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nbo"], ids=["before_response", "within_body"]
+)
+def test_server_disconnect_is_retried(sent: bytes) -> None:
+    with socket.create_server(("127.0.0.1", 0)) as server, concurrent.futures.ThreadPoolExecutor(1) as pool:
+        server.settimeout(5)
+
+        def serve() -> None:
+            for reply in (sent, b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nbody"):
+                connection, _ = server.accept()
+                with connection:
+                    connection.recv(65536)
+                    connection.sendall(reply)
+
+        served = pool.submit(serve)
+        with httpx.Client(trust_env=False) as client:
+            assert http_retry.get(client, f"http://127.0.0.1:{server.getsockname()[1]}/file").content == b"body"
+        served.result()
+
+
+def test_certificate_failure_is_not_retried(_no_wait: list[float]) -> None:
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        raise httpx.ConnectError(
+            "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1032)", request=request
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client, pytest.raises(httpx.ConnectError):
+        http_retry.get(client, "https://example.test/file")
     assert len(requests) == 1
     assert not _no_wait
 

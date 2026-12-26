@@ -1,5 +1,7 @@
+import json
 import os
 import pathlib
+import re
 import shlex
 from collections.abc import Iterator
 
@@ -27,6 +29,11 @@ def _browser(
             browser.close()
     finally:
         engine.stop()
+
+
+def _tile_files(titles: list[str]) -> int:
+    groups = [re.search(r" の(?:ほか)?([\d,]+)件 計 ", title) for title in titles]
+    return sum(int(match[1].replace(",", "")) if match else 1 for match in groups)
 
 
 def test_cli_html_candidate_selection_download_and_search(
@@ -66,11 +73,11 @@ def test_cli_html_candidate_selection_download_and_search(
         areas = page.locator(".tile").evaluate_all(
             "tiles => tiles.map(t => ({title:t.title, area:parseFloat(t.style.width)*parseFloat(t.style.height)}))"
         )
-        assert len(areas) == 125
+        assert _tile_files([tile["title"] for tile in areas]) == 125
         assert sum(tile["area"] for tile in areas) == pytest.approx(10000)
-        wheel = next(tile for tile in areas if tile["title"].startswith(str(root / "archive" / "wheel") + " "))
-
-        assert wheel["area"] == pytest.approx(10000 * 41 / 7674, rel=1e-5)
+        for tile in areas:
+            size = int(tile["title"].removesuffix(" B").rsplit(" ", 1)[1].replace(",", ""))
+            assert tile["area"] == pytest.approx(10000 * size / 7674, rel=1e-5)
         expect(page.get_by_role("status").first).to_contain_text("件")
         expect(page.get_by_role("button", name="Shellをダウンロード", exact=True)).to_be_disabled()
         expect(page.get_by_role("button", name="次のページ")).to_be_enabled()
@@ -120,6 +127,79 @@ def test_cli_html_candidate_selection_download_and_search(
         assert not errors
         assert requests == [(output / "report.html").as_uri()]
     assert calls == [["uv", "cache", "dir", "--no-config"]]
+
+
+def test_map_work_does_not_grow_with_the_number_of_files(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: playwright.sync_api.Browser,
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "file").write_bytes(b"x")
+    dirsize_test.mock_uv(monkeypatch, tmp_path / "outside")
+    output = tmp_path / "report"
+    data = dirsize_test.run_report(monkeypatch, target, output)
+    report = output / "report.html"
+    html = report.read_text(encoding="utf-8")
+    root, file = data["nodes"]
+    nodes = json.dumps(data["nodes"])
+    assert html.count(nodes) == 1
+    with browser.new_context(viewport={"width": 1200, "height": 800}) as context:
+        context.add_init_script("""
+            window.layoutReads = 0;
+            for (const name of ["clientWidth", "clientHeight"]) {
+              const original = Object.getOwnPropertyDescriptor(Element.prototype, name).get;
+              Object.defineProperty(Element.prototype, name, {get() { window.layoutReads += 1; return original.call(this); }});
+            }
+        """)
+        page = context.new_page()
+        for count in (2_000, 20_000):
+            files = [{**file, "path": f"{target}/{index}"} for index in range(count)]
+            report.write_text(html.replace(nodes, json.dumps([{**root, "size": count}, *files])), encoding="utf-8")
+            page.goto(report.as_uri())
+            playwright.sync_api.expect(page.locator("#count")).to_have_text(f"{count + 1}件（容量の降順）")
+            titles = page.locator(".tile").evaluate_all("tiles => tiles.map(tile => tile.title)")
+            assert len(titles) <= 1152 * 320 / (112 * 44) * 2
+            assert _tile_files(titles) == count
+            assert page.evaluate("layoutReads") <= 4
+
+
+@pytest.mark.parametrize("width", [320, 600, 960, 1200])
+def test_map_tiles_stay_readable_and_apart(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, browser: playwright.sync_api.Browser, width: int
+) -> None:
+    target = tmp_path / "target"
+    for folder, sizes in {"large": [60_000, 9_000, *[20] * 300], "many": [30] * 500, "deep/only": [12_000]}.items():
+        (target / folder).mkdir(parents=True)
+        for index, size in enumerate(sizes):
+            (target / folder / f"file-{index:03d}").write_bytes(b"x" * size)
+    dirsize_test.mock_uv(monkeypatch, tmp_path / "outside")
+    output = tmp_path / "report"
+    dirsize_test.run_report(monkeypatch, target, output)
+    with browser.new_context(viewport={"width": width, "height": 800}) as context:
+        page = context.new_page()
+        page.goto((output / "report.html").as_uri())
+        tiles = page.locator(".tile").evaluate_all("""tiles => tiles.map(tile => {
+            const box = tile.getBoundingClientRect(), size = tile.children[1];
+            const map = tile.parentElement.getBoundingClientRect();
+            return {title: tile.title,
+              box: [box.left - map.left, box.top - map.top, box.right - map.left, box.bottom - map.top],
+              map: [map.width, map.height], lines: [...tile.children].map(line => line.textContent),
+              cut: tile.scrollHeight > tile.clientHeight || Boolean(size && size.scrollWidth > size.clientWidth)};
+        })""")
+    largest = next(tile for tile in tiles if tile["title"] == f"{target / 'large' / 'file-000'} 60,000 B")
+    assert largest["lines"][:2] == ["file-000", "60,000 B"]
+    assert any(tile["title"] == f"{target / 'many'} の500件 計 15,000 B" for tile in tiles)
+    assert _tile_files([tile["title"] for tile in tiles]) == 803
+    for index, tile in enumerate(tiles):
+        left, top, right, bottom = tile["box"]
+        assert not tile["cut"]
+        assert tile["lines"] or right - left < 72 or bottom - top < 28
+        assert left >= -0.5 and top >= -0.5 and right <= tile["map"][0] + 0.5 and bottom <= tile["map"][1] + 0.5
+        for other in tiles[index + 1 :]:
+            x, y, x2, y2 = other["box"]
+            assert min(right, x2) - max(left, x) <= 0.5 or min(bottom, y2) - max(top, y) <= 0.5
 
 
 def test_cli_html_paging_keeps_keyboard_operation_in_view(
@@ -224,7 +304,7 @@ def test_cli_html_at_narrow_width_with_large_default_text(
         expect(page.get_by_label("表示範囲")).to_be_focused()
         page.keyboard.press("Tab")
         expect(page.get_by_role("region", name="パス別の容量の表")).to_be_focused()
-        expect(page.locator(".tile")).to_have_text("sample.txt 17 B")
+        expect(page.locator(".tile")).to_have_text("sample.txt17 B")
 
 
 def test_search_matches_ascii_path_with_turkish_locale(tmp_path, monkeypatch, browser):
@@ -288,4 +368,5 @@ def test_cli_empty_html_has_no_candidate(
         expect(page.locator("#map-empty")).to_contain_text("通常ファイルがない")
         expect(page.locator("#candidate-reason")).to_contain_text("生成可能な項目なし")
         expect(page.get_by_role("checkbox")).to_have_count(0)
-        expect(page.get_by_role("button", name="Shellをダウンロード", exact=True)).to_be_disabled()
+        expect(page.get_by_role("button", name="ダウンロード")).to_have_count(0)
+        expect(page.get_by_text("候補を選択すると")).to_be_hidden()
