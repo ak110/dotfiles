@@ -1,6 +1,7 @@
 import json
 import pathlib
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -21,6 +22,7 @@ from pytools._internal import common, host_roles, post_apply_outcome, setup_atk_
 
 
 def _run_linux_euryale(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    monkeypatch.setattr(setup_atk_serve.plugin_environment, "native_launcher", lambda: None)
     monkeypatch.setattr(host_roles, "is_linux_server", lambda: True)
     monkeypatch.setattr(setup_atk_serve.pathlib.Path, "home", lambda: tmp_path)
     uv = tmp_path / ".local" / "bin" / "uv"
@@ -259,8 +261,8 @@ class TestRunLauncherDeployment:
             launcher.chmod(0o600)
         events: list[str] = []
         expected = setup_atk_serve._LAUNCHER_TEMPLATE.format(
-            uv=prepared / ".local" / "bin" / "uv",
-            dotfiles=prepared,
+            uv=shlex.quote(str(prepared / ".local" / "bin" / "uv")),
+            dotfiles=shlex.quote(str(prepared)),
         )
 
         def write(path: pathlib.Path, content: str, *, mode: int, tag: str) -> bool:
@@ -298,8 +300,8 @@ class TestRunLauncherDeployment:
         launcher = prepared / ".local" / "bin" / "atk-serve"
         launcher.write_text(
             setup_atk_serve._LAUNCHER_TEMPLATE.format(
-                uv=prepared / ".local" / "bin" / "uv",
-                dotfiles=prepared,
+                uv=shlex.quote(str(prepared / ".local" / "bin" / "uv")),
+                dotfiles=shlex.quote(str(prepared)),
             ),
             encoding="utf-8",
         )
@@ -313,10 +315,10 @@ class TestRunLauncherDeployment:
 
         def setup(**kwargs: typing.Any) -> bool:
             assert kwargs["restart_needed"] is False
-            return True
+            return False
 
         monkeypatch.setattr(systemd_user_unit, "setup", setup)
-        assert setup_atk_serve.run().changed
+        assert not setup_atk_serve.run().changed
 
     def test_launcher_invokes_worktree_project_without_plugin_cache(
         self,
@@ -328,7 +330,10 @@ class TestRunLauncherDeployment:
 
         content = (prepared / ".local" / "bin" / "atk-serve").read_text(encoding="utf-8")
         assert "run --no-cache --no-config --no-project --python 3.15 python" in content
-        assert f'"{prepared}/agent-toolkit/scripts/launch.py" --prepare-if-missing agent_toolkit/atk.py serve "$@"' in content
+        assert (
+            f'{shlex.quote(str(prepared))}/agent-toolkit/scripts/launch.py --prepare-if-missing agent_toolkit/atk.py serve "$@"'
+            in content
+        )
         assert "plugins/cache" not in content
         assert "--script" not in content
         assert "find " not in content
@@ -363,11 +368,11 @@ class TestRunServeSettings:
 
         def setup(**kwargs: typing.Any) -> bool:
             restarts.append(kwargs["restart_needed"])
-            return True
+            return restarts[-1]
 
         monkeypatch.setattr(systemd_user_unit, "setup", setup)
         assert setup_atk_serve.run().changed
-        assert setup_atk_serve.run().changed
+        assert not setup_atk_serve.run().changed
 
         assert restarts == [True, False]
         for key, value in saved.items():
@@ -438,6 +443,7 @@ def test_run_returns_failure_with_recovery_when_user_manager_unavailable(
 
     monkeypatch.setattr(systemd_user_unit, "setup", fail)
     outcome = setup_atk_serve.run()
+    assert outcome.changed
     assert outcome.failure is not None and "ユーザーマネージャーが停止" in outcome.failure
     assert outcome.next_action == "sudo systemctl start user@1000.service"
 
@@ -544,7 +550,7 @@ class TestLegacyPlansViewerUnit:
 def _recording_setup(calls: list[dict[str, typing.Any]]) -> typing.Callable[..., bool]:
     def setup(**kwargs: typing.Any) -> bool:
         calls.append(kwargs)
-        return True
+        return kwargs["restart_needed"]
 
     return setup
 
@@ -558,7 +564,9 @@ class TestRunCodeGeneration:
         monkeypatch.setattr(setup_atk_serve, "_serve_address", lambda: self._ADDRESS)
         launcher = tmp_path / ".local" / "bin" / "atk-serve"
         launcher.write_text(
-            setup_atk_serve._LAUNCHER_TEMPLATE.format(uv=tmp_path / ".local" / "bin" / "uv", dotfiles=tmp_path),
+            setup_atk_serve._LAUNCHER_TEMPLATE.format(
+                uv=shlex.quote(str(tmp_path / ".local" / "bin" / "uv")), dotfiles=shlex.quote(str(tmp_path))
+            ),
             encoding="utf-8",
         )
         launcher.chmod(0o755)
@@ -608,9 +616,19 @@ class TestRunCodeGeneration:
 
         outcome, setup = self._run(monkeypatch, [old, target])
 
-        assert outcome.changed and outcome.failure is None
+        assert outcome.changed is restarts and outcome.failure is None
         assert setup["restart_needed"] is restarts
         assert setup["restart_reason"] == ("コード更新" if restarts else "")
+
+    def test_current_service_skips_wait(self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        current = self._running(distribution_files.release(prepared, "a"))
+        monkeypatch.setattr(setup_atk_serve.service_versions, "serve_identity", lambda *_args: current)
+        monkeypatch.setattr(setup_atk_serve, "_wait_for_generation", lambda *_args, **_kwargs: pytest.fail("待機した"))
+        monkeypatch.setattr(common, "run_subprocess", lambda cmd, **_kwargs: subprocess.CompletedProcess(cmd, 0, "", ""))
+        unit = prepared / ".config/systemd/user/atk-serve.service"
+        unit.parent.mkdir(parents=True)
+        unit.write_text(setup_atk_serve._UNIT_CONTENT, encoding="utf-8")
+        assert setup_atk_serve.run() == post_apply_outcome.PostApplyOutcome()
 
     def test_a_server_run_from_a_terminal_is_shown_instead_of_failing(
         self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -666,7 +684,7 @@ class TestRunCodeGeneration:
             calls.append(kwargs)
             if kwargs["restart_needed"]:
                 answers[:] = [None, target if recovers else old]
-            return True
+            return kwargs["restart_needed"]
 
         def serve_identity(_host: str, _port: int) -> ServeIdentity | None:
             return answers.pop(0) if len(answers) > 1 else answers[0]
@@ -679,7 +697,7 @@ class TestRunCodeGeneration:
         outcome = setup_atk_serve.run()
 
         assert [(call["restart_needed"], call["restart_reason"]) for call in calls] == [(False, ""), (True, "コード更新")]
-        assert (outcome.failure is None) is recovers
+        assert outcome.changed and (outcome.failure is None) is recovers
 
     @pytest.mark.parametrize("answers", [False, True])
     def test_reports_failure_when_restarted_service_keeps_old_code(
@@ -700,3 +718,42 @@ def test_remote_read_stop_leaves_room_within_the_unit_stop_timeout() -> None:
     match = re.search(r"^TimeoutStopSec=(\d+)$", setup_atk_serve._UNIT_CONTENT, re.MULTILINE)
     assert match is not None
     assert int(match.group(1)) >= remote_reads.STOP_SECONDS * 2
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Linuxのランチャーを実行する")
+def test_shell_metacharacters_are_literal(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    home = tmp_path / "it's $HOME"
+    _run_linux_euryale(monkeypatch, home)
+    monkeypatch.setattr(systemd_user_unit, "setup", lambda **_kwargs: True)
+    uv = home / ".local/bin/uv"
+    uv.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+    uv.chmod(0o755)
+    assert setup_atk_serve.run().changed
+    result = subprocess.run(
+        ["sh", str(uv.with_name("atk-serve")), "two words"], capture_output=True, text=True, check=True, timeout=5
+    )
+    assert result.stdout.splitlines()[-5:] == [
+        str(home / "agent-toolkit/scripts/launch.py"),
+        "--prepare-if-missing",
+        "agent_toolkit/atk.py",
+        "serve",
+        "two words",
+    ]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="systemdのユニットはLinuxだけが扱う")
+def test_reload_failure_after_removal(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    _run_linux_euryale(monkeypatch, tmp_path)
+    toolkit_config.save_mutable_settings({"serve_service": "false"})
+    unit = tmp_path / ".config/systemd/user/atk-serve.service"
+    unit.parent.mkdir(parents=True)
+    unit.touch()
+
+    def systemctl(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, int(cmd[2] == "daemon-reload"), "output", "diagnostic")
+
+    monkeypatch.setattr(common, "run_subprocess", systemctl)
+    outcome = setup_atk_serve.run()
+    assert outcome.changed and not unit.exists()
+    assert outcome.failure and "output" in outcome.failure and "diagnostic" in outcome.failure
+    assert outcome.next_action and "daemon-reload" in outcome.next_action

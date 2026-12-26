@@ -131,8 +131,8 @@ def _is_winget_managed(mise_bin: Path) -> bool:
 
 
 def ensure_mise_up_to_date(mise_bin: Path) -> bool:
+    current = setup_mise_common.run_mise(mise_bin, ["--version"])
     if _is_winget_managed(mise_bin):
-        current = setup_mise_common.run_mise(mise_bin, ["--version"])
         match = re.search(r"\b(\d{4}\.\d+\.\d+)\b", current.stdout) if current is not None and current.returncode == 0 else None
         if match is not None:
             record = common.load_json_dict(post_apply_cache.record_path("mise-winget"))
@@ -192,7 +192,14 @@ def ensure_mise_up_to_date(mise_bin: Path) -> bool:
         )
         return False
     setup_mise_common.logger.info(log_format.format_status("mise", "`self-update` を実行しました"))
-    return True
+    updated = setup_mise_common.run_mise(mise_bin, ["--version"])
+    return (
+        current is not None
+        and current.returncode == 0
+        and updated is not None
+        and updated.returncode == 0
+        and current.stdout.strip() != updated.stdout.strip()
+    )
 
 
 def _upgrade_mise_with_winget() -> bool:

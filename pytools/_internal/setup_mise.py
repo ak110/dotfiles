@@ -172,6 +172,7 @@ def _maintenance_key(mise_bin: Path) -> str | None:
         Path(__file__),
         Path(setup_mise_binary.__file__),
         Path(setup_mise_common.__file__),
+        Path(setup_mise_gcloud.__file__),
         Path(setup_mise_tools.__file__),
     ]
     for entry in entries:
