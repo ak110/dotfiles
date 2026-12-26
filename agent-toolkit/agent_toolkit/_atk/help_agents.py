@@ -1,5 +1,3 @@
-# ruff: noqa: E501
-
 AGENTS_HELP: dict[str, dict[str, str]] = {
     "atk wait-background": {
         "summary": "バックグラウンド実行の終了か期限まで待つ",
