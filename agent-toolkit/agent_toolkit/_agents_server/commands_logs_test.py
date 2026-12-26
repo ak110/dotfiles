@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import datetime
+import io
 import json
 import os
 import pathlib
+import sys
 
 import pytest
 
@@ -427,6 +429,23 @@ def test_logs_follow_uses_conversation_summary(
     output = capsys.readouterr().out
     assert output.startswith(f"[{_shown(0)}] user: 調査して\n\n[{_shown(3)}] tool_result: 失敗した出力\n\n")
     assert "思考の本文" not in output and "成功した出力" not in output
+
+
+def test_a_reader_that_closes_early_is_not_an_unreadable_record(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Closed(io.StringIO):
+        def write(self, _text: str) -> int:
+            raise BrokenPipeError
+
+    _write_mixed_claude_record(tmp_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "stdout", Closed())
+
+    with pytest.raises(BrokenPipeError):
+        atk.main(["agents", "logs", "session-1"])
+    assert "読めません" not in capsys.readouterr().err
 
 
 def test_logs_verbose_rejects_markdown(capsys: pytest.CaptureFixture[str]) -> None:

@@ -162,6 +162,15 @@ def test_serve_logs_reads_atk_serve_journal(monkeypatch: pytest.MonkeyPatch, fol
     assert ("-f" in command) is follow
 
 
+def test_interrupting_the_journal_ends_without_an_exception(monkeypatch: pytest.MonkeyPatch) -> None:
+    def interrupted(*_args: object, **_kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess, "run", interrupted)
+    monkeypatch.setattr(serve, "_journal_available", lambda: True)
+    assert serve.show_logs(follow=True) == 0
+
+
 @pytest.mark.parametrize("path", ["/api/sessions/list", "/api/plans/search?q=x"])
 @pytest.mark.asyncio
 async def test_serve_stops_promptly_while_slow_request_is_in_progress(
