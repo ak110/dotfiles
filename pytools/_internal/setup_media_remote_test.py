@@ -113,7 +113,7 @@ def test_creates_shortcut_and_vbs_when_missing(
     assert vbs_path.read_text(encoding="utf-8") == _expected_vbs(exe_path)
 
     cmd_strings = [base64.b64decode(c[-1]).decode("utf-16le") for c in calls]
-    save_scripts = [s for s in cmd_strings if "Save()" in s]
+    save_scripts = [s for s in cmd_strings if "$s.Save()" in s]
     assert save_scripts
     assert any(setup_media_remote.LNK_NAME in s for s in save_scripts)
     assert any(setup_media_remote.WSCRIPT_PATH in s for s in save_scripts)
@@ -136,7 +136,7 @@ def test_create_shortcut_failure_returns_false(
     )
     assert setup_media_remote.run().changed is False
     cmd_strings = [base64.b64decode(c[-1]).decode("utf-16le") for c in calls]
-    assert any("Save()" in s for s in cmd_strings)
+    assert any("$s.Save()" in s for s in cmd_strings)
 
 
 def test_idempotent_when_vbs_and_lnk_match(
@@ -163,7 +163,7 @@ def test_idempotent_when_vbs_and_lnk_match(
     assert setup_media_remote.run().changed is False
     cmd_strings = [base64.b64decode(c[-1]).decode("utf-16le") for c in calls]
     assert len(cmd_strings) == 1 and "OutputEncoding" in cmd_strings[0]
-    assert not any("Save()" in s for s in cmd_strings)
+    assert not any("$s.Save()" in s for s in cmd_strings)
 
 
 def test_existing_pythonw_lnk_is_overwritten(
@@ -189,7 +189,7 @@ def test_existing_pythonw_lnk_is_overwritten(
     assert setup_media_remote.run().changed is True
     assert vbs_path.is_file()
     cmd_strings = [base64.b64decode(c[-1]).decode("utf-16le") for c in calls]
-    save_scripts = [s for s in cmd_strings if "Save()" in s]
+    save_scripts = [s for s in cmd_strings if "$s.Save()" in s]
     assert save_scripts
     assert any(setup_media_remote.WSCRIPT_PATH in s for s in save_scripts)
 
@@ -671,7 +671,7 @@ def test_vbs_replacement_failure_stops_before_shortcut(monkeypatch: pytest.Monke
 
 
 @pytest.mark.windows
-@pytest.mark.skipif(sys.platform != "win32", reason="WScript.Shellで非ASCIIの引数を往復させる")
+@pytest.mark.skipif(sys.platform != "win32", reason="IShellLinkWで非ASCIIの引数を往復させる")
 @pytest.mark.usefixtures("startup_dir")
 def test_windows_startup_link_round_trip() -> None:
     first = setup_media_remote.run()

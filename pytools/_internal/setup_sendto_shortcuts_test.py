@@ -74,7 +74,7 @@ class TestRunShortcutCreation:
         return sendto, target, lnk
 
     @pytest.mark.windows
-    @pytest.mark.skipif(sys.platform != "win32", reason="WScript.Shellで非ASCIIのターゲットを往復させる")
+    @pytest.mark.skipif(sys.platform != "win32", reason="IShellLinkWで非ASCIIのターゲットを往復させる")
     @pytest.mark.usefixtures("prepared")
     def test_windows_sendto_link_round_trip(self) -> None:
         first = setup_sendto_shortcuts.run()
@@ -95,7 +95,7 @@ class TestRunShortcutCreation:
 
         assert setup_sendto_shortcuts.run().changed is True
         cmd_strings = _scripts(calls)
-        assert any("Save()" in s for s in cmd_strings)
+        assert any("$s.Save()" in s for s in cmd_strings)
         assert any(str(target) in s for s in cmd_strings)
         assert any(str(lnk) in s for s in cmd_strings)
 
@@ -114,7 +114,7 @@ class TestRunShortcutCreation:
         assert setup_sendto_shortcuts.run().changed is False
         cmd_strings = _scripts(calls)
 
-        assert not any("Save()" in s for s in cmd_strings)
+        assert not any("$s.Save()" in s for s in cmd_strings)
 
     def test_idempotent_match_is_case_insensitive(
         self, prepared: tuple[pathlib.Path, pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
@@ -130,7 +130,7 @@ class TestRunShortcutCreation:
 
         assert setup_sendto_shortcuts.run().changed is False
         cmd_strings = _scripts(calls)
-        assert not any("Save()" in s for s in cmd_strings)
+        assert not any("$s.Save()" in s for s in cmd_strings)
 
     def test_overwrites_when_target_differs(
         self, prepared: tuple[pathlib.Path, pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
@@ -146,7 +146,7 @@ class TestRunShortcutCreation:
 
         assert setup_sendto_shortcuts.run().changed is True
         cmd_strings = _scripts(calls)
-        assert any("Save()" in s for s in cmd_strings)
+        assert any("$s.Save()" in s for s in cmd_strings)
 
     def test_create_failure_returns_false(
         self, prepared: tuple[pathlib.Path, pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch

@@ -24,6 +24,70 @@ def run_powershell(script: str, *, tag: str, timeout: float = 30.0) -> subproces
     )
 
 
+# WScript.ShellはWindowsのコードページにない文字を「?」へ変換するため、IShellLinkWで読み書きする。
+# pyfltr: allow-comment(外部制約)
+_SHELL_LINK = """$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+
+[ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+class ShellLink {}
+
+[ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellLinkW {
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, IntPtr data, uint flags);
+    void GetIDList(out IntPtr list);
+    void SetIDList(IntPtr list);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int size);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int size);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string text);
+    void GetHotkey(out ushort key);
+    void SetHotkey(ushort key);
+    void GetShowCmd(out int command);
+    void SetShowCmd(int command);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, out int index);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+    void Resolve(IntPtr window, uint flags);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+}
+
+public class Shortcut {
+    readonly IShellLinkW link = (IShellLinkW)new ShellLink();
+    readonly string file;
+
+    public Shortcut(string file) { this.file = file; }
+    public void Load() { ((IPersistFile)link).Load(file, 0); }
+    public void Save() { ((IPersistFile)link).Save(file, true); }
+    public string TargetPath {
+        get {
+            var path = new StringBuilder(32768);
+            link.GetPath(path, path.Capacity, IntPtr.Zero, 4);
+            return path.ToString();
+        }
+        set { link.SetPath(value); }
+    }
+    public string Arguments {
+        get {
+            var args = new StringBuilder(32768);
+            link.GetArguments(args, args.Capacity);
+            return args.ToString();
+        }
+        set { link.SetArguments(value); }
+    }
+    public string WorkingDirectory { set { link.SetWorkingDirectory(value); } }
+    public int WindowStyle { set { link.SetShowCmd(value); } }
+}
+'@
+"""
+
+
 def ensure(
     lnk: pathlib.Path,
     target: str,
@@ -33,13 +97,9 @@ def ensure(
     working_directory: pathlib.Path | None = None,
     window_style: int | None = None,
 ) -> bool:
-    open_link = (
-        "$ErrorActionPreference = 'Stop'; "
-        "$ws = New-Object -ComObject WScript.Shell; "
-        f"$s = $ws.CreateShortcut('{ps_escape(str(lnk))}'); "
-    )
+    open_link = _SHELL_LINK + f"$s = [Shortcut]::new('{ps_escape(str(lnk))}'); "
     if lnk.is_file():
-        read = open_link + "[Console]::Out.Write($s.TargetPath); "
+        read = open_link + "$s.Load(); [Console]::Out.Write($s.TargetPath); "
         if arguments is not None:
             read += "[Console]::Out.Write([char]9); [Console]::Out.Write($s.Arguments)"
         result = run_powershell(read, tag=tag)

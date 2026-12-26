@@ -204,7 +204,7 @@ def make_branching_fake(
         del timeout, cwd, tag, kwargs
         calls.append(list(cmd))
         script = base64.b64decode(cmd[-1]).decode("utf-16le")
-        return create_result if "Save()" in script else read_result
+        return create_result if "$s.Save()" in script else read_result
 
     return fake
 
