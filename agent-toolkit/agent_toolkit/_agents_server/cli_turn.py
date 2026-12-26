@@ -537,10 +537,17 @@ class CliTurnManager:
                                 acp_result = payload
                             else:
                                 await self.process_event(session, payload)
-                await process.wait()
-                if not stderr_task.done() and not (await asyncio.wait([stderr_task], timeout=1))[0]:
-                    await process_tree.close_pipes(process)
-                stderr_text = await stderr_task
+                try:
+                    await process.wait()
+                    if not stderr_task.done() and not (await asyncio.wait([stderr_task], timeout=1))[0]:
+                        await process_tree.close_pipes(process)
+                    stderr_text = await stderr_task
+                except asyncio.CancelledError:
+                    # 結果を受け取った後の中断が止めるのは終了待ちだけで、終えた作業を中断と報告すると再実行される。
+                    # pyfltr: allow-comment(判断の理由)
+                    if acp_result is not None and session is not None:
+                        finalized = await self.process_event(session, acp_result)
+                    raise
                 if acp_result is not None and session is not None:
                     finalized = await self.process_event(session, acp_result, stderr=stderr_text)
                 if session is None:
