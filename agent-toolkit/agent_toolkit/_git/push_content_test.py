@@ -96,3 +96,18 @@ def test_new_refs_on_populated_remote(tmp_path: pathlib.Path) -> None:
     for updates in ([branch], [release], [branch, release, f"HEAD {tip} refs/heads/main {sent}"]):
         contents = push_content(repo, updates, remote_tips=tips)
         assert {m.term for m in find_matches(contents, ["旧語", "中間語", "初版"])} == {"中間語"}
+
+
+def test_lone_carriage_return_and_nul_do_not_hide_added_lines(tmp_path: pathlib.Path) -> None:
+    repo = init_repository(tmp_path, files={"a": "初版\n"}, commit_message="初版")
+    base = git_output(repo, "rev-parse", "HEAD")
+    (repo / "cr").write_bytes(b"safe\rAFTERCR tail\ncrlf\r\n")
+    (repo / "nul").write_bytes(b"a line\n" * 1500 + b"\0\ncommit fake\n\0AFTERNUL\n")
+    middle = commit_all(repo, "途中")
+    (repo / "z").write_text("次のコミット\n", encoding="utf-8")
+    tip = commit_all(repo, "最後")
+    contents = list(push_content(repo, [f"refs/heads/m {tip} refs/heads/m {base}"], remote_tips=[base]))
+    assert Content(f"{middle} cr:1", "safe\rAFTERCR tail") in contents
+    assert Content(f"{middle} cr:2", "crlf") in contents
+    assert Content(f"{middle} nul:1503", "\0AFTERNUL") in contents
+    assert Content(f"{tip} z:1", "次のコミット") in contents

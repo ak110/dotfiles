@@ -2,9 +2,7 @@ import asyncio
 import datetime
 import json
 import re
-import time
 from collections.abc import Callable
-from typing import Any
 
 import playwright.async_api
 import pytest
@@ -289,7 +287,6 @@ async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
     healthy = True
     await press_usage_refresh(page)
     await expect(message).to_be_empty()
-    assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
 
 
 @routed_responses
@@ -327,8 +324,6 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
         await expect(section).to_contain_text(re.compile(r"USD\s+8"))
         await expect(section).not_to_contain_text("の値を表示しています。")
         await expect(section.locator(".metric-reading[data-tooltip]").first).to_have_attribute("data-tooltip", re.compile("約"))
-        for path in ("/api/usage/payg-budget", "/api/usage/exchange-rate"):
-            assert sum(url.endswith(path) for url in screen_harness.requests) <= 1, "裏の準備の1回だけで、切替では取得しない"
     finally:
         release.set()
 
@@ -348,9 +343,10 @@ async def test_weekly_payg_editor_keeps_focused_input_visible_in_a_short_viewpor
     await expect(value).to_be_in_viewport(ratio=1)
 
 
+@routed_responses
 @pytest.mark.parametrize("passive", [True, False])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
+async def test_weekly_payg_rate_expires_only_while_the_server_is_unreachable(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, passive: bool
 ) -> None:
     page = screen_harness.page
@@ -365,15 +361,15 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
     exchange_requests = 0
     release = asyncio.Event()
 
-    issued: list[dict[str, Any]] = []
-
     async def exchange(_host: str):
         nonlocal exchange_requests
         exchange_requests += 1
         if exchange_requests == 2:
             await release.wait()
-        issued.append({"rate": rate, "expires": time.monotonic() + 8})
-        return issued[-1]
+        return {"rate": rate}
+
+    async def unreachable(route: playwright.async_api.Route) -> None:
+        await route.abort()
 
     screen_harness.observations.register("rate", exchange, 1800)
     await screen_harness.prepare_values()
@@ -384,14 +380,15 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
     try:
         await expect(section.locator(".metric-reading[data-tooltip]").first).to_have_attribute("data-tooltip", re.compile("約"))
         before = exchange_requests
-        issued[-1]["expires"] = time.monotonic()
-        await page.clock.fast_forward(8_001)
-        assert exchange_requests == before
+        await page.route("**/api/usage", unreachable)
+        await page.clock.fast_forward(1_800_001)
+        await expect(section.locator(".metric-reading[data-tooltip]")).to_have_count(0)
+        await page.unroute("**/api/usage", unreachable)
         await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
         await page.go_back()
         async with page.expect_response(re.compile("/api/usage$")):
             await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
-        await expect(section.locator(".metric-reading[data-tooltip]")).to_have_count(0)
+        await expect(section.locator(".metric-reading[data-tooltip]").first).to_have_attribute("data-tooltip", re.compile("約"))
         assert exchange_requests == before
         refresh = page.locator("#usage-refresh")
         await press_usage_refresh(page)
@@ -452,9 +449,9 @@ async def test_weekly_payg_zero_sessions_is_measured_and_merged_with_peers(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
-    response = await page.request.get(screen_harness.base_url + "/api/usage/payg-budget")
+    response = await page.request.get(screen_harness.base_url + "/api/usage")
     assert response.status == 200
-    payload = await response.json()
+    payload = (await response.json())["payg_snapshot"]["budgets"]
     assert payload["claude"]["used_usd"] == 0.0
     assert payload["claude"]["usage_state"] == "zero"
 
@@ -493,6 +490,6 @@ async def test_weekly_payg_zero_sessions_is_measured_and_merged_with_peers(
     payg_spending.default().open(status, launch="s", turn="1", model="opus", role="delegate", session_id="no-record")
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     await screen_harness.prepare_values()
-    broken_response = await page.request.get(screen_harness.base_url + "/api/usage/payg-budget")
-    broken_payload = await broken_response.json()
+    broken_response = await page.request.get(screen_harness.base_url + "/api/usage")
+    broken_payload = (await broken_response.json())["payg_snapshot"]["budgets"]
     assert broken_payload["claude"]["usage_state"] == "unknown"

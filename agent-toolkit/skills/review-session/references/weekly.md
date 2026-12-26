@@ -52,7 +52,7 @@
 6. 本書「目立ったレーンの通読」を行う。
 7. 本書「実行レビューの2回目の合格率」を毎回行う。
    下表から必要な指標を選んで2期間比較し（対策の量産・偏りがあれば振り返り自体も見直し）、下の「不具合の型と場所」を行い、初回・前回から90日・モデルやホストの世代交代や制約起因の手戻り発生時は根拠が古くなった規範や回避策を棚卸しする。
-8. 起動入力の報告先へ`agent-toolkit:report-to-user/SKILL.md`に従い、`source: run-skill`を付けた報告用UWI 1件を保存する。
+8. 起動入力の報告先へ`agent-toolkit:report-to-user/SKILL.md`に従い、報告用UWI 1件を保存する。
    束ごとの害・両期間発生数・対策件数と効果不足区分・是正AWI、棚卸し実施回のみの`棚卸し実施日: YYYY-MM-DD`と、削除・緩和で登録したAWIと見送った案の理由、比較件数・効果判定数・実行時間、持ち越し束の「未達・持ち越し:」を記載する。
    「目立ったレーンの通読」「実行レビューの2回目の合格率」「不具合の型と場所」「規範の適用と停止の観測」の結果も書く。
 
@@ -258,8 +258,8 @@ process-loopの会話は個別の振り返りの対象にならないため、�
 手順3・4で決めた質問UWIのほかに、採用した提案のAWIと、結果の報告用UWIを1件残す。
 
 - 「直す」と決めた提案は、`agent-toolkit:draft-wi/SKILL.md`に従い検収して、提案の所属リポジトリへ`proposal_id`と`source: session-review`を付けたAWIとして登録する。
-- 報告用UWIは、表題を`# 報告:`で始め、`atk wi add --type=uwi --question-type=post-approval --source run-skill --target-repo <起動入力のtarget_repo> --body-file <原稿>`で保存する。
-  起動単位（`scope`）と週枠はCLIが補うため、指定しない。
+- 報告用UWIは、表題を`# 報告:`で始め、`atk wi add --type=uwi --question-type=post-approval --target-repo <起動入力のtarget_repo> --body-file <原稿>`で保存する。
+  `source`・起動単位（`scope`）・週枠はCLIが補うため、指定しない。
   登録したAWI（提案IDとファイル名）と、見送った提案ごとの理由を書く。
 - 全登録先について、完全OIDと、次の区別を書く。
   - 読了: 挙げた候補をすべて読み、手順4の点検も終えて、結論を出した。

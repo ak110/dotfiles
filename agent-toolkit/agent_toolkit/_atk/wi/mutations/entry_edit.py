@@ -88,8 +88,8 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "observes": '公開後の確認のAWIは`atk wi check-after-release`が作る。不合格を直すAWIへ変える時だけ、observes: ""と書く',
     "observed_by": "frontmatterからobserved_byを除く（`atk wi check-after-release`が記録する）",
     "effect_check": "frontmatterからeffect_checkを除いて再実行する（effect_checkは廃止した効果確認の記録で、新しく書けない）",
-    "repair_target": "frontmatterからrepair_targetを除いて再実行する（repair_targetはatkが記録する）",
-    "repair_kind": "frontmatterからrepair_kindを除いて再実行する（repair_kindはatkが記録する）",
+    "repair_target": "frontmatterからrepair_targetを除いて再実行する（撤去した修復UWIの記録で、新しく書けない）",
+    "repair_kind": "frontmatterからrepair_kindを除いて再実行する（撤去した修復UWIの記録で、新しく書けない）",
     "plan_file": (
         "frontmatterからplan_fileを除いて再実行する（plan_fileは廃止した型で保存された項目のメタデータであり、新しく書けない）"
     ),

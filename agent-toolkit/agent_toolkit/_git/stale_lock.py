@@ -20,6 +20,7 @@ from typing import Any, Literal
 import psutil
 
 from agent_toolkit._common import atomic_file, display_time, file_lock
+from agent_toolkit._common.git_options import GLOBAL_OPTIONS_WITH_VALUE
 from agent_toolkit._git import command
 
 RECORD_NAME = "update-dotfiles-index-lock.json"
@@ -36,7 +37,6 @@ _GIT_NAMES = frozenset({"git", "git.exe"})
 _MOVED_INFIX = ".reclaim-"
 _UPDATER_STEMS = frozenset({"update_dotfiles", "update-dotfiles", "update_dotfiles_job"})
 _UPDATER_EXECUTABLE_PREFIXES = ("python", "uv", "update-dotfiles", "update_dotfiles")
-_OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
 # Gitのエラー文はロケールで翻訳されるため、「File exists」には依存せず、引用された`.lock`のパスで検出する。
 # pyfltr: allow-comment(外部制約)
 _LOCK_PATH_PATTERN = re.compile(r"'([^'\n]+\.lock)'")
@@ -288,7 +288,7 @@ def _normalize_options(argv: Sequence[str]) -> list[str]:
         option = argv[position]
         options.append(option)
         position += 1
-        if option in _OPTIONS_WITH_VALUE:
+        if option in GLOBAL_OPTIONS_WITH_VALUE:
             options.append(argv[position])
             position += 1
     return options

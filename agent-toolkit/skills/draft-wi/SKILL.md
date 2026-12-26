@@ -181,8 +181,9 @@ atk wi edit <ファイル名> --body-file=<原稿の絶対パス>
 ### 由来と承認
 
 - ユーザー発話・逐語引用・`## ユーザーコメント`・UWI回答で裏付けられる範囲だけを人間由来とし、起草者が補った手段や前提と混同しない。
-- `source`には起動中の作業またはスキル名（振り返りは`session-review`、`atk run-skill`のUWIは`run-skill`、その他は`agent`）を入れ、`atk run-skill`から保存するUWIでは`--scope`を省く。
-  起動単位（スキル名と、あればモード名）は、`atk wi add`が起動入力から書く。
+- `source`には起動中の作業またはスキル名（振り返りは`session-review`、その他は`agent`）を入れる。
+  `atk run-skill`から保存するUWIでは`--source`と`--scope`を省く。
+  `source: run-skill`と起動単位（スキル名と、あればモード名）は、`atk wi add`が書く。
 - 要求を縮小・不採用にするときや別WIへ分けるときは、`agent-toolkit:manage-wi/SKILL.md`「主な手順」の「終了と要求の扱い」に従う。
 - AWIの`## ユーザーコメント`とUWIのユーザー投稿は直接書き換えない（整理は`process-user-comments`を使用）。
 - 発話や観測の出所（`<record>:<line>`）は推測で書かず、保存済み出力または`session-review-evidence`（メインは自セッション、委譲先は`--delegation-record root`または`parent`）で実記録を照会して確かめる。
