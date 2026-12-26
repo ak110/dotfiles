@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -105,6 +106,12 @@ def _python(root: pathlib.Path, environment: Mapping[str, str]) -> str | None:
 def _agent_scopes_work(environment: Mapping[str, str]) -> bool:
     if not sys.platform.startswith("linux"):
         return False
+    keys = ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "PATH", "HOME", "XDG_CONFIG_HOME")
+    return _probe_scope(tuple((name, environment[name]) for name in keys if name in environment))
+
+
+@functools.lru_cache(maxsize=8)
+def _probe_scope(environment: tuple[tuple[str, str], ...]) -> bool:
     with contextlib.suppress(OSError, subprocess.SubprocessError, process_tree.ReclaimError):
         process_tree.run_with_timeout(
             [*loop_cgroup.AGENT_SCOPE, "true"],

@@ -102,6 +102,17 @@ def test_result_is_created_once_per_turn(tmp_path: pathlib.Path) -> None:
         assert agents_db.pending_reports(connection, ["a2-one"]) == []
 
 
+@pytest.mark.parametrize("kind", agents_db.REQUESTS)
+def test_done_agent_with_request_is_runnable(tmp_path, kind):
+    with agents_db.connect(tmp_path) as connection:
+        start = _create(connection)
+        agents_db.answer(connection, start, {})
+        agents_db.finish_turn(connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
+        agents_db.post(connection, "a2-one", kind, {}, steward_after=10)
+        assert bool(agents_db.runnable(connection, 5)) is (kind in ("interrupt", "close"))
+        assert [row["id"] for row in agents_db.runnable(connection, 10)] == ["a2-one"]
+
+
 def test_send_posted_while_turn_finishes_keeps_agent_runnable(tmp_path: pathlib.Path) -> None:
     with agents_db.connect(tmp_path) as connection:
         for agent_id, send_first in (("a2-before", True), ("a2-after", False)):

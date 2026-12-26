@@ -39,27 +39,29 @@ def collect(
         keys: list[list[str]] = []
         consumed: list[int] = []
         announced: list[str] = []
-        for agent_id in agent_ids:
-            current = agents_db.read(agent_id, state_root) or {}
-            reports = agents_db.pending_reports(connection, [agent_id])
-            notices = [
-                {**json.loads(report["body"]), "notice_id": f"db-{report['id']}"}
-                for report in reports
-                if report["kind"] == "notice"
-            ]
-            results = [json.loads(report["body"]) for report in reports if report["kind"] == "result"]
-            notice_keys = [wait_status.notice_key(agent_id, notice) for notice in notices]
-            for index, result in enumerate(results):
-                row = result_row(agent_id, result, notices if index == 0 else [])
-                if isinstance(row, int):
-                    return None
-                rows.append(row)
-                end = wait_journal.end_key(agent_id, (result["turn_seq"], result["finalized_at"]))
-                keys.append([end, *(notice_keys if index == 0 else ())])
-            if not results and (row := _waiting_row(connection, agent_id, current, notices, announced)) is not None:
-                rows.append(row)
-                keys.append(notice_keys if notices else announced[-1:])
-            consumed.extend(report["id"] for report in reports)
+        with agents_db.snapshot(connection):
+            for agent_id in agent_ids:
+                selected = agents_db.agent(connection, agent_id)
+                current = agents_db.public_row(connection, selected) if selected is not None else {}
+                reports = agents_db.pending_reports(connection, [agent_id])
+                notices = [
+                    {**json.loads(report["body"]), "notice_id": f"db-{report['id']}"}
+                    for report in reports
+                    if report["kind"] == "notice"
+                ]
+                results = [json.loads(report["body"]) for report in reports if report["kind"] == "result"]
+                notice_keys = [wait_status.notice_key(agent_id, notice) for notice in notices]
+                for index, result in enumerate(results):
+                    row = result_row(agent_id, result, notices if index == 0 else [])
+                    if isinstance(row, int):
+                        return None
+                    rows.append(row)
+                    end = wait_journal.end_key(agent_id, (result["turn_seq"], result["finalized_at"]))
+                    keys.append([end, *(notice_keys if index == 0 else ())])
+                if not results and (row := _waiting_row(connection, agent_id, current, notices, announced)) is not None:
+                    rows.append(row)
+                    keys.append(notice_keys if notices else announced[-1:])
+                consumed.extend(report["id"] for report in reports)
         if rows:
             wait_output.print_rows(rows)
             record(list(zip(keys, rows, strict=True)))

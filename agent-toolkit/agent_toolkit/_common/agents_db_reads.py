@@ -568,7 +568,7 @@ def runnable(connection: sqlite3.Connection, moment: float) -> list[sqlite3.Row]
         " (state IN ('starting','active') AND (retry_at IS NULL OR retry_at<=?))"
         " OR EXISTS(SELECT 1 FROM messages WHERE agent_id=agents.id AND consumed_at IS NULL"
         "   AND (kind IN ('interrupt','close')"
-        "        OR (kind IN ('start','replace','send') AND (agents.retry_at IS NULL OR agents.retry_at<=?))))"
+        "        OR (kind IN ('start','replace','send','effort') AND (agents.retry_at IS NULL OR agents.retry_at<=?))))"
         ") ORDER BY created_at",
         (moment, moment),
     ).fetchall()

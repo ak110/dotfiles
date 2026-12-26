@@ -14,7 +14,7 @@ from typing import Any
 import psutil
 import pytest
 
-from agent_toolkit._agents_server import steward
+from agent_toolkit._agents_server import runner_wait, steward
 from agent_toolkit._common import (
     agents_db,
     background_priority,
@@ -398,3 +398,41 @@ def test_stopping_the_tree_of_a_launcher_keeps_what_it_spawned(module: str, tmp_
             command_release.touch()
     assert not process_tree.wait_until_released([started], timeout=30)
     assert (agents_db.directory() / f"{module}.log").exists(), "試験の保存先の外で始めた"
+
+
+def test_scope_probe_is_shared_across_spawns(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(steward, "_yields_cpu", lambda _: True)
+    monkeypatch.setattr(steward.process_tree, "run_with_timeout", lambda *a, **kw: calls.append(kw["env"]))
+    monkeypatch.setattr(steward.background_priority, "lower_delegate", lambda _: None)
+    monkeypatch.setattr(steward.windows_job, "start_independent_process", lambda *a, **kw: SimpleNamespace(pid=1))
+    for address in ("first", "first", "second"):
+        steward.spawn(
+            "runner", "a2-worker", environment={"XDG_RUNTIME_DIR": str(tmp_path), "DBUS_SESSION_BUS_ADDRESS": address}
+        )
+    assert [env["DBUS_SESSION_BUS_ADDRESS"] for env in calls] == ["first", "second"]
+
+
+def test_collect_uses_one_snapshot(monkeypatch):
+    ids = ["a2-first", "a2-second"]
+    for agent_id in ids:
+        _create(agent_id)
+    connect = agents_db.connect
+    opened = []
+    pending = agents_db.pending_reports
+
+    def reports(connection, targets):
+        assert connection.in_transaction
+        if targets == ids[:1]:
+            with connect() as writer:
+                agents_db.finish_turn(writer, ids[1], turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
+        return pending(connection, targets)
+
+    monkeypatch.setattr(steward, "ensure_for_open_agents", lambda: None)
+    monkeypatch.setattr(agents_db, "connect", lambda *args: opened.append(args) or connect(*args))
+    monkeypatch.setattr(agents_db, "pending_reports", reports)
+    assert runner_wait.collect(ids, lambda *args: {}, lambda _: None) == 0
+    assert len(opened) == 1
+    with connect() as connection:
+        assert pending(connection, ids[1:])
