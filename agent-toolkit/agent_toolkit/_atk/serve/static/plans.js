@@ -1,6 +1,6 @@
 import {bindSearchScopeTooltip, readFailure} from "./common.js";
 import {
-  BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
+  BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery
 } from "./common.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";

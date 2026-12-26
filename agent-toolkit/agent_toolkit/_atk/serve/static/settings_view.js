@@ -777,7 +777,7 @@ export function createSettingsView({content, navigation, actions}) {
     sections, repositories, data, ready, getState: () => state, newRecord, reconcileInputs, actions,
   });
   const {renderTemporary} = createOverrideSections({
-    sections, temporaries, data, ready, getState: () => state, actions,
+    sections, temporaries, data, ready, actions,
   });
 
   const passkeyCard = createPasskeyCard({getState: () => state, data, actions});

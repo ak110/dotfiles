@@ -1,6 +1,6 @@
 import {formatDisplayTime} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
-import {PAGE_SIZE, REFRESH_SIZE, SCREEN, fetchPage, keepTranscript, keptFor, tabTops, view} from "./process_loop_places.js";
+import {REFRESH_SIZE, SCREEN, fetchPage, keepTranscript, keptFor, tabTops, view} from "./process_loop_places.js";
 import {renderSessionEvent} from "./session_event.js";
 
 const scroller = document.getElementById("process-loop-app");
