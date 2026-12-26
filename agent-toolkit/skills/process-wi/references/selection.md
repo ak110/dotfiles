@@ -35,7 +35,9 @@
   相手の稼働か一覧を確かめられない時、`high`、先行のレーンへ足すWI、すぐ処置するものは任せず、割り当てる。
 - 〔変〕の付いたWIは、前の判断を見直す。
 - 先行が未解消なら`atk wi set-dependencies`と`atk wi return-to-inbox`で戻す。
-- 改善受付は`atk run-script improvement-intake -- list --undecided`で見て、`decide --id <受付ID> --status <区分> --reason <根拠>`で記録する。
+- 改善受付の未処置と見直し対象は`atk run-script improvement-intake -- list --undecided`で見る。
+  伝言か一覧の受付IDを使い、処置を`decide --id <受付ID> --status <区分> --reason <根拠>`で記録する。
+  見直し前の保留と重複がないか調べる時は`list --open`を使う。
   製品の改善点は重複を確かめてAWIにし、ツールの改善点は上の基準に当たるものだけをAWIにして、ほかは`discarded`で閉じる。
   保留（`waiting`）には`--review-at`か`--review-event`を付け、ペース保護を保留の理由にしない。
 

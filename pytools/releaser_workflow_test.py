@@ -210,8 +210,8 @@ class TestWatchRun:
         watch_calls = [call for call in run.call_args_list if call.args[0][2] == "watch"]
         assert len(watch_calls) == 2
         assert [call.args[0] for call in watch_calls] == [
-            ["gh", "run", "watch", "42", f"--repo={_REPO}", "--compact", "--exit-status"],
-            ["gh", "run", "watch", "42", f"--repo={_REPO}", "--compact", "--exit-status"],
+            ["gh", "run", "watch", "42", f"--repo={_REPO}", "--compact", "--interval=15", "--exit-status"],
+            ["gh", "run", "watch", "42", f"--repo={_REPO}", "--compact", "--interval=15", "--exit-status"],
         ]
         assert sleeps == [1.0]
 

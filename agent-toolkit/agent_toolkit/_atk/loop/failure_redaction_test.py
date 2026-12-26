@@ -207,7 +207,7 @@ def test_inbox_and_budget_errors_are_redacted_in_the_journal(
     notices.write_text("気付いた改善点: 架空の改善点\n", encoding="utf-8")
     monkeypatch.setattr(supervisor_inbox.intake_status, "capture_unsorted", broken)
     monkeypatch.setattr(supervisor_inbox.runtime_inserted, "reported_improvement_lines", lambda text: text.splitlines())
-    supervisor_inbox._capture_improvements("session", result=str(notices))  # noqa: SLF001
+    supervisor_inbox._capture_improvements({"id": "notice-1", "session": "session"}, result=str(notices))  # noqa: SLF001
 
     supervisor = _supervisor(tmp_path, ops)
     monkeypatch.setattr(supervisor_budget, "proposal", broken)

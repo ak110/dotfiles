@@ -21,7 +21,7 @@ _RELEASED = "master"
 _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
-_POLL_SECONDS = 30
+_POLL_SECONDS = 60
 _VIEW_FAILURES = 3
 _DESCRIPTION = (
     "HEADのコミットをoriginの一時ブランチへプッシュし、GitHub ActionsのCI全体の結果を返す。"
@@ -343,7 +343,7 @@ def verify(
         replaced = f"前の候補 {previous} を置き換えた。" if previous else ""
         print(f"ci-candidate: 候補 {candidate} を {branch} へプッシュした。{replaced}CI全体を待つ。", flush=True)
     wait = ["--baseline", str(baseline)] if baseline.is_file() else ["--wait-sha", candidate, *target]
-    common = ["--timeout", str(timeout), "--poll-interval", "30", "--registration-grace", "180"]
+    common = ["--timeout", str(timeout), "--poll-interval", str(_POLL_SECONDS), "--registration-grace", "180"]
     with wait_ci_records.EARLY_FAILURE_GUIDANCE.set(
         f"残りのジョブは同じ候補を再プッシュせず、`gh run list --commit {candidate}`で既存のrunを特定し、"
         "`gh run view <run-id>`で確認する"
