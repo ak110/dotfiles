@@ -117,8 +117,8 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
         kept = list(state.get("kept", [])) if isinstance(state, dict) and isinstance(state.get("kept"), list) else []
         try:
             reason = loop_judgment.lane_reason(root)
-        except OSError, ValueError:
-            return {"kept": kept, "lane_reason_state": "unavailable"}
+        except (OSError, ValueError) as error:
+            return {"kept": kept, "lane_reason_state": "unavailable", "lane_reason_error": f"{type(error).__name__}: {error}"}
         if reason is None:
             return {"kept": kept, "lane_reason_state": "none"}
         return {"kept": kept, "lane_reason_state": "ok", "lane_reason": {"text": reason["text"], "at": reason["at"]}}

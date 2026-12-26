@@ -556,6 +556,29 @@ async def test_directives_endpoint_returns_local_kept_and_lane_reason(tmp_path: 
         assert body["state"] == "ok" and body["kept"] and body["lane_reason_state"] == "unavailable"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["", "busy"])
+async def test_unreadable_lane_reason_is_logged_once(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, host: str
+) -> None:
+    local = _supervisor(tmp_path / "local", running=True)
+    (local / "judgment.json").write_text("{broken", encoding="utf-8")
+
+    def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        return process_loop_remote.payload(op, args, directory=local)
+
+    context = _context(tmp_path, remote_hosts=["busy"])
+    context.state.clients.update(typing.cast(typing.Any, {"busy": _Peer(running=True, answer=answer)}))
+    store = retained.for_app(_transcript_app(context, local).app)
+    sample = retained.Sample()
+    caplog.set_level("INFO")
+    for _ in range(3):
+        await store.refresh("loop-directives", host, sample)
+    [message] = [record.getMessage() for record in caplog.records]
+    assert f"kind=loop-directives host={host or 'このホスト'}: 段取りを読めない: ValueError: 段取りの記録が" in message
+    assert sample.value is not None and sample.value["lane_reason_state"] == "unavailable"
+
+
 @pytest.mark.usefixtures("no_repository_counts")
 @pytest.mark.asyncio
 async def test_an_old_remote_without_lane_reason_shows_it_as_unreadable(
