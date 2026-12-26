@@ -8,10 +8,12 @@ import os
 import shutil
 import stat
 import threading
+import types
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from pathlib import Path
 from typing import Any
 
+import hypercorn.asyncio
 import playwright.async_api
 import pytest
 import pytest_asyncio
@@ -19,10 +21,11 @@ import pytest_asyncio
 from agent_toolkit._atk import antigravity_usage, status_resources, usage_refresh
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
+from agent_toolkit._atk.serve import cli as serve_cli
 from agent_toolkit._atk.serve import plans as serve_plans
+from agent_toolkit._atk.serve import session_cost_worker, session_costs, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
-from agent_toolkit._atk.serve import timings, usage_exchange, wi_operations
 from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths
@@ -517,10 +520,28 @@ def _isolate_process_loop_pressure(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(status_resources, "load_pressure", lambda: (0.25, 8))
 
 
+class _InlineCostWorker:
+    """1試験ごとのプロセスの起動と停止は、短い試験のCPU時間の約1割を使う。
+    別プロセスとしての起動・停止は`sessions_costs_test.py`が確かめる。 pyfltr: allow-comment(判断の理由)
+    """
+
+    returncode = None
+
+    def __init__(self) -> None:
+        self.stdin = types.SimpleNamespace(write=self._answer, flush=lambda: None)
+        self.stdout = types.SimpleNamespace(readline=lambda: self._line)
+        self._line = ""
+        self._stores: session_cost_worker.Stores = {}
+
+    def _answer(self, line: str) -> None:
+        self._line = session_cost_worker.answer(line, self._stores)
+
+
 def _isolate_screen_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(plan_creation_times, "index_path", lambda: tmp_path / "cache" / "index.json")
     _isolate_process_loop_pressure(monkeypatch)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
+    monkeypatch.setattr(session_costs, "_start_worker", lambda: contextlib.nullcontext(_InlineCostWorker()))
 
 
 @contextlib.asynccontextmanager
@@ -537,7 +558,9 @@ async def _serve(
         async def shutdown_trigger() -> None:
             await shutdown.wait()
 
-        server_task = asyncio.create_task(app.run_task(_bind_target(held), shutdown_trigger=shutdown_trigger))
+        server_task = asyncio.create_task(
+            hypercorn.asyncio.serve(app, serve_cli.server_config(_bind_target(held)), shutdown_trigger=shutdown_trigger)
+        )
         context = None
         try:
             await _wait_for_server(port)

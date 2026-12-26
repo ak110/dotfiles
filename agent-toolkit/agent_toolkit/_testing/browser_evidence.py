@@ -117,6 +117,11 @@ def _body_succeeded(item: pytest.Item) -> bool:
     return report is not None and not report.failed
 
 
+def _body_running(item: pytest.Item) -> bool:
+    reports = item.stash.get(_BROWSER_REPORTS, {})
+    return "call" not in reports and "setup" in reports and reports["setup"].passed
+
+
 def finish(item: pytest.Item, tracker_failure: pytest.TestReport | None) -> None:
     if _uses_browser(item):
         reports = item.stash.get(_BROWSER_REPORTS, {})
@@ -197,9 +202,9 @@ async def recorded(
             close = context.close
             index = len(contexts)
 
-            async def save_evidence(errors: dict[str, str]) -> None:
+            async def save_evidence(errors: dict[str, str], *, screens: bool) -> None:
                 images = []
-                for number, page in enumerate(context.pages):
+                for number, page in enumerate(context.pages if screens else ()):
                     with contextlib.suppress(playwright.async_api.Error, TimeoutError):
                         images.append(await asyncio.wait_for(page.evaluate(_IMAGE_STATE_SCRIPT), 30))
                     png = f"{index}-{number}.png"
@@ -224,7 +229,10 @@ async def recorded(
                     if _body_succeeded(request.node):
                         await context.tracing.stop()
                     else:
-                        await save_evidence(errors)
+                        # 本体が画面を閉じた後に失敗しても、操作ごとのDOMの写しは残る。
+                        # 画面の撮影は、閉じる時間の大半を占める。 pyfltr: allow-comment(判断の理由)
+                        failing = sys.exception() is not None or not _body_running(request.node)
+                        await save_evidence(errors, screens=failing)
                 except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、終了を続ける
                     errors["PNG"] = str(error)
                     request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
