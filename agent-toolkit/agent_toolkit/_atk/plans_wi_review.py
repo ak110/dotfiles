@@ -76,7 +76,10 @@ def archive_review(
         paths = tuple(
             plans_bundle.as_relative_notes_path(path, notes) for path in members if path in present or path.name in contents
         )
-        git_sync.commit_and_push(notes, f"chore: update WI review {match[2]}", paths, skip_push=skip_push)
+        # 前回の保存がコミットの前に止まると、消した付属はどちらにも残らないため、対象は両方にないものも渡す。
+        # pyfltr: allow-comment(判断の理由)
+        targets = [plans_bundle.as_relative_notes_path(path, notes) for path in members]
+        git_sync.commit_and_push(notes, f"chore: update WI review {match[2]}", targets, skip_push=skip_push)
         if sync and not git_sync.remote_contains_head(notes):
             raise WebInputError(
                 Check.MISTAKE.explain("レビュー表のコミットがリモートブランチへ到達していません"),

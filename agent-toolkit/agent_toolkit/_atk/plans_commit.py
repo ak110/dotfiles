@@ -106,7 +106,10 @@ def commit_plan(
         )
         subject = "CI review" if kind == "ci-review" else "plan"
         message = f"chore: update {subject} {working.stem}"
-        _atk_git_sync.commit_and_push(private_notes, message, relative_paths, skip_push=True)
+        # 前回の保存がコミットの前に止まると、消した付属はどちらにも残らないため、対象は両方にないものも渡す。
+        # pyfltr: allow-comment(判断の理由)
+        targets = [_plans_bundle.as_relative_notes_path(member, private_notes) for member in saved_files]
+        _atk_git_sync.commit_and_push(private_notes, message, targets, skip_push=True)
         _plans_storage.remove_checked_out_working_bundle(working_files, snapshots, pathlib.Path(working.name))
         _release(requested, working, directory)
     sync_code = _background_sync.finish_local_save(private_notes, 0, skip=skip_push)

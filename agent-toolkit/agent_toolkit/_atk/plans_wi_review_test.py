@@ -1,4 +1,5 @@
 import pathlib
+from collections.abc import Iterable
 
 import pytest
 
@@ -37,6 +38,29 @@ def test_removed_sibling_is_also_removed_from_the_saved_record(notes: pathlib.Pa
 
     assert table.read_text(encoding="utf-8") == "2回目"
     assert not sibling.exists()
+    assert not git_repository.git_output(notes, "status", "--porcelain")
+    assert git_repository.git_output(notes, "ls-files", "plans").splitlines() == [table.relative_to(notes).as_posix()]
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_removal_is_committed_when_the_previous_save_stopped_before_the_commit(
+    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, staged: bool
+) -> None:
+    table, _sibling = _archive(notes, _write(table="1回目", sibling="類似"))
+    working = _write(table="2回目")
+    (locations.working_lists_root(None, "plans") / _SIBLING).unlink(missing_ok=True)
+
+    def stop(root: pathlib.Path, _message: str, paths: Iterable[str], **_options: object) -> None:
+        if staged:
+            git_repository.run_git(root, "add", "--all", "--", *paths)
+        raise RuntimeError("止まった")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(git_sync, "commit_and_push", stop)
+        with pytest.raises(RuntimeError, match="止まった"):
+            _archive(notes, working)
+    _archive(notes, working)
+
     assert not git_repository.git_output(notes, "status", "--porcelain")
     assert git_repository.git_output(notes, "ls-files", "plans").splitlines() == [table.relative_to(notes).as_posix()]
 
