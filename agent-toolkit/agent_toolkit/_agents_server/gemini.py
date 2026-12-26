@@ -4,7 +4,6 @@ import contextlib
 import dataclasses
 import re
 import time
-from collections.abc import Generator
 from types import TracebackType
 from typing import Literal
 
@@ -32,21 +31,6 @@ def interrupted_by_rejection(message: str) -> bool:
     """
     _, head, detail = ("\n" + message.strip()).rpartition("\n⚠ agent executor error")
     return bool(head) and "\n\n" not in detail and payment_required(detail)
-
-
-@contextlib.contextmanager
-def credit_slot() -> Generator[None]:
-    path = state_paths.lock_dir() / "gemini-credits.lock"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
-        try:
-            file_lock.acquire_lock(handle, blocking=False)
-        except OSError as error:
-            raise StartCandidateUnavailable("Geminiの特典枠を取得できません", scope="launch_engine") from error
-        try:
-            yield
-        finally:
-            file_lock.release_lock(handle)
 
 
 @dataclasses.dataclass
@@ -116,7 +100,6 @@ def _open(
     if kind == "credits":
         if not usage_materials.credits_available(key):
             raise StartCandidateUnavailable("Gemini APIは残高不足です", scope="launch_engine")
-        resources.enter_context(credit_slot())
         result = Connection(kind, key)
         resources.push_async_exit(result.on_error)
         return result

@@ -310,28 +310,7 @@ async def test_gemini_candidate_after_exhausted_non_gemini_starts(
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("exhausted", [False, True])
-async def test_busy_credit_slot_uses_the_subscription_of_the_same_candidate(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, exhausted: bool
-) -> None:
-    agy = _Agy(tmp_path, monkeypatch)
-    _register_key()
-    _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium,claude:opus/medium")
-    if exhausted:
-        _exhaust(agy, "observation")
-    async with _manager() as manager:
-        with gemini.credit_slot():
-            response = await manager.start("execute", "作業", str(tmp_path))
-            if not exhausted:
-                session = await _finished(manager, response)
-                assert (session.gemini_connection, session.status) == (None, "completed"), session.error
-    assert response["engine"] == ("claude" if exhausted else "agy")
-    assert [launch["api"] for launch in agy.launches()] == ([] if exhausted else [False])
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-@pytest.mark.parametrize("trouble", ["busy", "rejected", "depleted", "mid-turn"])
+@pytest.mark.parametrize("trouble", ["rejected", "depleted", "mid-turn"])
 async def test_a_conversation_started_with_credits_continues_on_the_subscription(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, trouble: str
 ) -> None:
@@ -342,19 +321,13 @@ async def test_a_conversation_started_with_credits_continues_on_the_subscription
     async with _manager() as manager:
         session = await _finished(manager, await manager.start("execute", "作業", str(tmp_path)))
         assert (session.gemini_connection, session.status) == ("credits", "completed"), session.error
-        with contextlib.ExitStack() as held:
-            while trouble == "busy":
-                with contextlib.suppress(gemini.StartCandidateUnavailable):
-                    held.enter_context(gemini.credit_slot())
-                    break
-                await asyncio.sleep(0.01)
-            if trouble == "rejected":
-                _reject_credits()
-            elif trouble != "busy":
-                agy.deplete_credits(after_work=trouble == "mid-turn")
-            await manager.send_message(session.session_id, "続きの作業")
-            while not session.terminal:
-                await asyncio.sleep(0.01)
+        if trouble == "rejected":
+            _reject_credits()
+        else:
+            agy.deplete_credits(after_work=trouble == "mid-turn")
+        await manager.send_message(session.session_id, "続きの作業")
+        while not session.terminal:
+            await asyncio.sleep(0.01)
     assert (session.gemini_connection, session.status) == (None, "completed"), session.error
     retried = trouble in {"depleted", "mid-turn"}
     turns = [(launch["api"], launch.get("loaded")) for launch in agy.launches()]

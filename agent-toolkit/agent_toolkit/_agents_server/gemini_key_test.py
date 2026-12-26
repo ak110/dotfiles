@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import datetime
-import itertools
 import json
 import os
 import stat
@@ -275,38 +273,9 @@ async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch
     assert [json.loads(line) for line in ledger.read_text().splitlines()] == [{"api": True, "keys": ["GEMINI_API_KEY"]}] * 2
 
 
-def test_two_credit_requests():
-    for order in set(itertools.permutations("AAABBB")):
-        for failures in (set(), {"A"}, {"B"}, {"A", "B"}):
-            active = set()
-            held = {}
-            steps = {"A": 0, "B": 0}
-            with contextlib.ExitStack() as cleanup:
-                for request in order:
-                    steps[request] += 1
-                    if steps[request] == 1:
-                        stack = cleanup.enter_context(contextlib.ExitStack())
-                        if held:
-                            with pytest.raises(gemini.StartCandidateUnavailable):
-                                stack.enter_context(gemini.credit_slot())
-                        else:
-                            stack.enter_context(gemini.credit_slot())
-                            held[request] = stack
-                    elif steps[request] == 2 and request in held:
-                        if request in failures:
-                            held.pop(request).close()
-                        else:
-                            active.add(request)
-                    elif request in held:
-                        active.remove(request)
-                        held.pop(request).close()
-                    assert len(active) <= 1
-                assert not active and not held
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("kind", "count"), [("credits", 1), ("payg", 2)])
-async def test_parallel_agy(tmp_path: Path, monkeypatch, kind, count):
+@pytest.mark.parametrize("kind", ["credits", "payg"])
+async def test_parallel_agy(tmp_path: Path, monkeypatch, kind):
     ledger = _install(tmp_path, monkeypatch, kind)
     gate = Path(str(ledger) + ".hold")
     gate.touch()
@@ -326,7 +295,7 @@ async def test_parallel_agy(tmp_path: Path, monkeypatch, kind, count):
                 )
                 active = [r for r in results if not isinstance(r, BaseException)]
                 assert len(active) == 2 and not any(r.terminal for r in active), results
-                assert sum(json.loads(line)["api"] for line in ledger.read_text().splitlines()) == count
+                assert sum(json.loads(line)["api"] for line in ledger.read_text().splitlines()) == 2
             finally:
                 gate.unlink()
             while not all(r.terminal for r in active):

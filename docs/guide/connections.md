@@ -120,12 +120,11 @@ Google Developer Programの特典を使う手順は次のとおりである。
 1. [Google Developer Program](https://developers.google.com/profile/help/faq)の特典を有効にし、請求先に適用する
 2. 請求先を[前払い（Prepay）](https://aistudio.google.com/docs/billing)にし、5ドル以上を入金して、自動チャージを無効にする。
    後払いのキーを登録すると、請求が上限なく増える
-3. その請求先のプロジェクトでAI Studioのキーを作り、1つの端末だけで`gemini_credits_api_key`に登録する
+3. その請求先のプロジェクトでAI Studioのキーを作り、`gemini_credits_api_key`に登録する
 4. 特典が尽きると前払いの残高を使う。
    残高が尽きるとサブスクリプションの枠に移り、入金すれば6時間以内に再び使われる
 
 この特典は、サブスクリプションの枠より先に使われる。
-同時に使うのは1つの委譲先だけで、ほかの委譲先はサブスクリプションの枠で動く。
 従量課金は、別のキーを`gemini_payg_api_key`に登録し、`gemini_payg_weekly_budget_usd`で週予算を決める。
 特典と前払いの分は週予算に含めない。
 やめる時は、キーの欄を空にして保存する。
