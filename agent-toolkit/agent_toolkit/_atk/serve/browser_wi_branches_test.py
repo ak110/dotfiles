@@ -17,7 +17,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _wait_wi_initial_load,
 )
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
 __all__ = ["_isolate_platformdirs"]
 
@@ -98,6 +98,36 @@ async def test_registered_repository_shows_branch_filters_by_it_and_creates_with
     created = page.locator("#entry-list .entry-row").filter(has_text="ブランチを選んだ本文")
     await created.wait_for(state="visible")
     await playwright.async_api.expect(created.locator(".branch-badge")).to_have_text("maint")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_switching_repository_after_restoring_uses_its_default_branch(
+    browser_harness: _BrowserHarness, tmp_path: pathlib.Path
+) -> None:
+    settings = {"edit": "allow", "branches": ["maint", "develop"], "default_branch": "develop"}
+    _write_config(tmp_path, {"repositories": json.dumps({_REGISTERED: settings, _PLAIN: settings})})
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    opener = page.get_by_role("button", name="新規追加")
+    await opener.click()
+    dialog = page.get_by_role("dialog", name="新規追加")
+    target = dialog.locator("#create-target")
+    branch = dialog.locator("#create-branch")
+    await target.select_option(_REGISTERED)
+    await branch.select_option("maint")
+    await dialog.locator("#create-content").fill("対象を切り替える")
+
+    async def reopen(repo: str, expected: str) -> None:
+        await dialog.press("Escape")
+        await opener.click()
+        await _restore_draft(dialog)
+        await playwright.async_api.expect(target).to_have_value(repo)
+        await playwright.async_api.expect(branch).to_have_value(expected)
+
+    await reopen(_REGISTERED, "maint")
+    await target.select_option(_PLAIN)
+    await playwright.async_api.expect(branch).to_have_value("develop")
+    await reopen(_PLAIN, "develop")
 
 
 @pytest.mark.asyncio(loop_scope="session")

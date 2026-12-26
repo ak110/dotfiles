@@ -226,26 +226,50 @@ async def test_reply_draft_reports_new_posts_and_keeps_a_lost_edit(browser_harne
 
 
 @routed_responses
+@pytest.mark.parametrize("reply", [True, False], ids=["answer", "edit"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_reply_already_posted_does_not_come_back(browser_harness: _BrowserHarness) -> None:
+async def test_saved_draft_with_masked_attachment_does_not_come_back(browser_harness: _BrowserHarness, reply: bool) -> None:
     page = browser_harness.page
     path = _entry_path(browser_harness.root, "target.md")
-    _thread(path)
+    if reply:
+        _thread(path)
+    else:
+        path.write_text(_AWI, encoding="utf-8")
     detail = await _open_target(browser_harness)
 
     async def lose(route: playwright.async_api.Route) -> None:
         await route.fetch()
         await route.abort()
 
-    await page.route("**/api/entries/answer", lose)
-    await detail.locator("#answer-input").fill("これで進めて")
-    await detail.locator("#save-answer-button").click()
+    if reply:
+        control = detail.locator("#answer-input")
+        await control.fill("これで進めて ")
+    else:
+        await detail.locator("#edit-button").click()
+        control = detail.locator("#edit-content")
+        await control.press("Control+End")
+    prefix = "answer" if reply else "edit"
+    secret = b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"
+    await detail.locator(f"#{prefix}-attachment-input").set_input_files(
+        {"name": "server.log", "mimeType": "", "buffer": secret}
+    )
+    await _expect(control).to_have_attribute("data-draft-kept", "")
+    await page.route("**/api/entries/answer" if reply else "**/api/entries/target.md", lose, times=1)
+    await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
     await _expect(detail.locator("#detail-alert")).to_be_visible()
-    await page.goto(browser_harness.base_url + "/usage")
-    detail = await _open_target(browser_harness)
-    await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
-    await _expect(detail.locator("#answer-input")).to_have_value("")
+    saved = (browser_harness.root / "attachments/target/server.log").read_bytes()
+    assert secret not in saved and len(saved) != len(secret)
+    keys = "Object.keys(localStorage).filter(key => key.includes(':draft:'))"
+    assert await page.evaluate(keys)
+    await page.reload()
+    if reply:
+        await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
+        await _expect(control).to_have_value("")
+    else:
+        await detail.locator("#edit-button").click()
+        await _expect(control).to_have_value(re.compile("attachment:server.log"))
     await _expect(_offer(detail)).to_have_count(0)
+    assert await page.evaluate(keys) == []
 
 
 @pytest.mark.cpu_limit(3.0, reason="直しかけを置き換えた返信を、開き直すたびに実ブラウザーで確かめる。")

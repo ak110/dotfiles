@@ -315,6 +315,39 @@ async def test_edit_conflict_keeps_attachments_and_can_be_retried(browser_harnes
     assert _names(harness.root) == ["history.md", image, "old.txt"]
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_conflicting_attachment_survives_restoring_the_latest_body(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write_target(harness.root)
+    folder = harness.root / "attachments" / _NAME.removesuffix(".md")
+    dialog = await _open_edit(page, harness.base_url)
+    content = dialog.locator("#edit-content")
+    await content.press("Control+End")
+    await dialog.evaluate(_DROP, [["new.txt", "mine"]])
+    await _expect(content).to_have_attribute("data-draft-kept", "")
+    latest = _BODY + "別の担当の追記 attachment:new.txt\n"
+    (folder / "new.txt").write_bytes(b"other")
+    path.write_text(latest, encoding="utf-8")
+    save = dialog.get_by_role("button", name="保存", exact=True)
+    await save.click()
+    await dialog.get_by_role("button", name="最新の内容を読み込む").click()
+    await page.locator("#confirm-dialog").get_by_role("button", name="本文を置き換える").click()
+    expected = latest + "attachment:new-2.txt"
+    await _expect(content).to_have_value(expected)
+    await _expect(content).to_have_attribute("data-draft-kept", "")
+    await page.reload()
+    await dialog.locator("#edit-button").click()
+    await _restore_draft(dialog)
+    await _expect(_rows(dialog)).to_have_text(["new.txt", "old.txt", "new-2.txt"])
+    await _expect(content).to_have_value(expected)
+    await _expect(dialog.locator("#edit-attachment-error")).to_be_hidden()
+    await save.click()
+    await _expect(dialog).to_be_hidden()
+    assert path.read_text(encoding="utf-8").rstrip() == expected
+    assert (folder / "new.txt").read_bytes() == b"other"
+    assert (folder / "new-2.txt").read_bytes() == b"mine"
+
+
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_retry_after_a_lost_response_reports_the_saved_input(browser_harness: _BrowserHarness) -> None:

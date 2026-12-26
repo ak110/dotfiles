@@ -1,5 +1,6 @@
 import {markDraftKept, markRestored} from "./common.js";
 import {createDraftOffer, draftKeys, draftSent, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
+import {filesSavedIn} from "./wi_attachments.js";
 import {byId, wiState} from "./wi_state.js";
 
 export function bindFieldDraft({control, before = control, attachments = null, key, base, changed, editingPost = () => undefined, restore}) {
@@ -93,11 +94,6 @@ export function bindFieldDraft({control, before = control, attachments = null, k
 }
 
 const sameText = (left, right) => (left ?? '').trim() === (right ?? '').trim();
-
-function filesSavedIn(entry, {files = [], removed = []}) {
-  const sizes = new Map((entry.attachments ?? []).map(item => [item.name, item.size]));
-  return files.every(item => sizes.get(item.name) === item.size) && removed.every(name => !sizes.has(name));
-}
 
 export function answerDraftSaved(entry, draft, editedPost) {
   if (entry.thread !== true) return sameText(entry.answer, draft.text);
