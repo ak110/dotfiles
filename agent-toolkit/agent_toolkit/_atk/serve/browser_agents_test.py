@@ -424,6 +424,50 @@ async def test_agent_screen_always_excludes_terminated_without_result(screen_har
 
 
 @routed_responses
+@pytest.mark.parametrize("current_fails", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_rebuilt_hosts_ignore_the_reads_of_the_previous_list(screen_harness: _ScreenHarness, current_fails: bool) -> None:
+    page = screen_harness.page
+    rebuilt = False
+    late: list[playwright.async_api.Route] = []
+    held = asyncio.Event()
+
+    async def answer(route: playwright.async_api.Route) -> None:
+        if not rebuilt:
+            late.append(route)
+            if len(late) == 2:
+                held.set()
+        elif "/hosts" in route.request.url:
+            await route.fulfill(json={"remote": []})
+        elif current_fails:
+            await route.fulfill(json={"error": "一覧を返せません"})
+        else:
+            await route.fulfill(json={"roots": [{"id": "current", "name": "現在の担当", "status": "running", "children": []}]})
+
+    await page.route("**/api/agents/list?*", answer)
+    await page.route("**/api/agents/hosts", answer)
+    stopped: list[str] = []
+    page.on("requestfailed", lambda request: stopped.append(request.url))
+    await page.goto(screen_harness.base_url + "/agents")
+    await held.wait()
+
+    rebuilt = True
+    await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'hosts'}}))")
+
+    expect = playwright.async_api.expect
+    panel = page.locator("#agents-hosts")
+    status = page.locator("#update-status")
+    if current_fails:
+        await expect(status).to_contain_text("エージェント一覧を取得できません。")
+    else:
+        await expect(panel.locator('[data-agent-id="current"]')).to_be_visible()
+        await expect(status).to_be_hidden()
+    await expect(panel.locator("section")).to_have_count(1)
+    await expect(panel.locator(".loading-state")).to_have_count(0)
+    assert {route.request.url for route in late} <= set(stopped)
+
+
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_agent_progress_and_last_success_survive_a_read_failure(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
