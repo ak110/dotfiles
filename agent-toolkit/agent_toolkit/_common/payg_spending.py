@@ -615,7 +615,7 @@ class Spending:
             host=host,
             members=members,
             week=payg_budget.week_start_jst(now).date(),
-            budget=None if status.unlimited or status.budget_usd is None else int(status.budget_usd * MICRO_USD),
+            budget=None if status.unlimited or status.budget_usd is None else _micro(status.budget_usd),
             used=max(balance.used, _micro(status.used_usd)),
             held=balance.held,
             claims=claims,
