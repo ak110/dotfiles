@@ -19,6 +19,7 @@ REMOTE_OPERATION = "atk wi list --count"
 TIMEOUT_SECONDS = 180
 CONFIRM_SECONDS = 60.0
 _CONNECTION_ACTION = "接続先とremote_hostsの設定を確かめて再実行する"
+_UNKNOWN_PROBLEM = ("理由は不明", _CONNECTION_ACTION)
 
 type Runner = Callable[[str, str, int], subprocess.CompletedProcess[bytes]]
 
@@ -35,8 +36,8 @@ def other_host_items(
 
 def match_hosts(
     owners: Iterable[_place.Place], remote_hosts: Iterable[str]
-) -> dict[_place.Place, list[_place_status.RemoteState]]:
-    """当たる接続先がなければ空。
+) -> tuple[dict[_place.Place, list[_place_status.RemoteState]], list[_place_status.RemoteState]]:
+    """所有者ごとの当たる接続先（なければ空）と、最後まで答えなかった接続先を返す。
     `remote_hosts`の値はSSHの別名のことがあり、同じPCのWindowsとWSLは同じ名前を名乗るため、接続先へ照会し、相手が名乗
     った名前とOSの種類で当てる。 pyfltr: allow-comment(外部制約)
     """
@@ -50,10 +51,11 @@ def match_hosts(
         states = _place_status.remote_states([state.host for state in silent], timeout=CONFIRM_SECONDS)
         answered += [state for state in states if state.state != _place_status.UNANSWERED]
         silent = [state for state in states if state.state == _place_status.UNANSWERED]
-    return {
+    matched = {
         owner: [state for state in answered if state.at(owner)] or [state for state in silent if state.at(owner)]
         for owner in owners
     }
+    return matched, silent
 
 
 def _default_runner(host: str, operation: str, timeout: int) -> subprocess.CompletedProcess[bytes]:
@@ -81,15 +83,17 @@ def cmd_reconcile_remote(
         return 1
     failed: list[tuple[str, str]] = []
     done: list[str] = []
-    for owner, states in match_hosts(owners, remote_hosts).items():
+    matched, silent = match_hosts(owners, remote_hosts)
+    for owner, states in matched.items():
         names = "、".join(owners[owner])
-        if not states:
-            failed.append(
-                (
-                    f"{owner}（{names}）: 応答した接続先の場所にも、応答しない接続先のremote_hostsの値にも当たらない",
-                    _CONNECTION_ACTION,
+        if not states and silent:
+            for state in silent:
+                reason, action = state.problem or _UNKNOWN_PROBLEM
+                failed.append(
+                    (f"{owner}（{names}）: 答えた接続先には当たらず、{state.host}の場所の名前の照会は{reason}", action)
                 )
-            )
+        elif not states:
+            failed.append((f"{owner}（{names}）: どの接続先の場所にも当たらない", _CONNECTION_ACTION))
         for state in states:
             where = f"{owner}（{names}）: {state.host}"
             try:
@@ -104,7 +108,7 @@ def cmd_reconcile_remote(
                 )
                 continue
             if state.state == _place_status.UNANSWERED:
-                reason, action = state.problem or ("理由は不明", _CONNECTION_ACTION)
+                reason, action = state.problem or _UNKNOWN_PROBLEM
                 failed.append((f"{where}で照合したが、場所の名前の照会は{reason}ため、所有者の場所かは確かめていない", action))
             else:
                 done.append(f"{owner}（{state.host}）")

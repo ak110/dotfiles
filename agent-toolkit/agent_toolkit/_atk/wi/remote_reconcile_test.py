@@ -124,16 +124,20 @@ def test_an_owner_behind_an_ssh_alias_is_found_by_the_name_it_gives(
     assert "helios（stheno）" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("silent", [True, False], ids=["silent", "all-answered"])
 def test_an_owner_matching_no_place_is_left_processing(
-    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], silent: bool
 ) -> None:
     path = _write(notes, "helios")
     before = path.read_text(encoding="utf-8")
-    _answer(monkeypatch, {"stheno": None, "eco@circe": "eco@circe"})
+    _answer(monkeypatch, {"stheno": None if silent else "ms@STHENO", "eco@circe": "eco@circe"})
     runner = _Runner()
     assert _run(notes, runner) == 1
     assert not runner.calls and path.read_text(encoding="utf-8") == before
-    assert "helios" in capsys.readouterr().err
+    told = capsys.readouterr().err
+    assert "helios" in told
+    assert all((text in told) is silent for text in ("stheno", *_SLOW))
+    assert ("remote_hostsの設定を確かめて" in told) is not silent
 
 
 def test_nothing_to_ask_without_other_host_items(notes: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -163,7 +167,7 @@ def test_match_hosts_compares_the_host_and_the_named_user(
 
 
 def _matched(owner: Place, hosts: list[str]) -> list[str]:
-    return [state.host for state in remote_reconcile.match_hosts([owner], hosts)[owner]]
+    return [state.host for state in remote_reconcile.match_hosts([owner], hosts)[0][owner]]
 
 
 _WINDOWS = Place("circe", "ms", "Windows")
