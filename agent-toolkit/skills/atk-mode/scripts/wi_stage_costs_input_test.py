@@ -172,8 +172,9 @@ def test_period_uses_original_search_when_layout_is_uncertain(tmp_path: pathlib.
     assert len(observed) == 1 and observed[0]._index is None
 
 
-def test_period_uses_original_search_if_layout_changes_on_both_attempts(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("requested", "attempts"), [(True, [True, True, False]), (False, [True])])
+def test_period_repeats_only_when_requested_records_change(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, requested: bool, attempts: list[bool]
 ) -> None:
     codex, claude, state = (tmp_path / part for part in ("codex", "claude", "state"))
     _touch(claude / "projects" / "fixture" / f"{_V4_ID}.jsonl")
@@ -182,13 +183,16 @@ def test_period_uses_original_search_if_layout_changes_on_both_attempts(
     def summarize(_args: argparse.Namespace, sources: _RecordSources) -> dict[str, int]:
         indexed.append(sources._index is not None)
         if len(indexed) <= 2:
-            _touch(claude / "projects" / "fixture" / f"arrival-{len(indexed)}.jsonl")
+            arrival = f"arrival-{len(indexed)}"
+            if requested:
+                assert sources.find(arrival) is None
+            _touch(claude / "projects" / "fixture" / f"{arrival}.jsonl")
         return {"attempt": len(indexed)}
 
     monkeypatch.setattr(wi_stage_costs, "_period_costs", summarize)
     args = argparse.Namespace(codex_home=codex, claude_home=claude, state_dir=state, self_reviews=False)
-    assert wi_stage_costs.period_costs(args) == {"attempt": 3}
-    assert indexed == [True, True, False]
+    assert wi_stage_costs.period_costs(args) == {"attempt": len(attempts)}
+    assert indexed == attempts
 
 
 def test_table_layout_ignores_only_unrelated_arrivals(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
