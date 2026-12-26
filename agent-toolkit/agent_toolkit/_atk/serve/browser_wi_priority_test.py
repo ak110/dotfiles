@@ -13,7 +13,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_filters,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _open_detail_more_if_needed
 
 pytestmark = [pytest.mark.browser]
 
@@ -51,7 +51,7 @@ async def test_browser_changes_and_filters_priority(browser_harness: _BrowserHar
     if await actions.get_attribute("open") is None:
         await actions.locator("summary").click()
     choice = detail.locator("#priority-select")
-    mark = detail.locator("#priority-button")
+    mark = detail.locator("#settings-button")
     await expect(choice).to_have_value("normal")
     await expect(mark).to_be_disabled()
     delete = detail.locator("#delete-button")
@@ -100,6 +100,31 @@ async def test_browser_changes_and_filters_priority(browser_harness: _BrowserHar
     assert "priority:" not in minor.read_text(encoding="utf-8")
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_browser_changes_confirm_plan_after_the_item_was_added(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    target = _entry_path(browser_harness.root, "plan.md")
+    original = "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/repo\n---\n\n# 方針を確かめる作業\n"
+    target.write_text(original, encoding="utf-8")
+    await page.goto(browser_harness.base_url + "/")
+    detail = page.locator("#detail-dialog")
+    choice = detail.get_by_role("checkbox", name="方針を確認してから進める")
+    change = detail.get_by_role("button", name="変更", exact=True)
+    for checked in (True, False):
+        await page.locator('.entry-select[data-key="plan.md"]').click()
+        await _open_detail_more_if_needed(page, "#settings-button")
+        await expect(choice).to_be_checked(checked=not checked)
+        await expect(change).to_be_disabled()
+        await choice.set_checked(checked)
+        await detail.locator("#priority-select").select_option("low" if checked else "normal")
+        await change.click()
+        await expect(detail).to_be_hidden()
+        saved = target.read_text(encoding="utf-8")
+        assert ("confirm_plan: true" in saved, "priority: low" in saved) == (checked, checked)
+    assert target.read_text(encoding="utf-8") == original
+
+
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_browser_recovers_after_priority_conflict(browser_harness: _BrowserHarness) -> None:
@@ -118,7 +143,8 @@ async def test_browser_recovers_after_priority_conflict(browser_harness: _Browse
             injected = True
         await route.continue_()
 
-    await page.route("**/minor-conflict.md/priority", edit_before_request)
+    await page.route("**/minor-conflict.md/settings", edit_before_request)
+    await page.set_viewport_size({"width": 320, "height": 640})
     await page.goto(harness.base_url + "/")
     expect = playwright.async_api.expect
     row = page.locator('.entry-select[data-key="minor-conflict.md"]')
@@ -128,11 +154,17 @@ async def test_browser_recovers_after_priority_conflict(browser_harness: _Browse
     if await actions.get_attribute("open") is None:
         await actions.locator("summary").click()
     choice = detail.locator("#priority-select")
-    mark = detail.locator("#priority-button")
+    mark = detail.locator("#settings-button")
     await choice.select_option("low")
     await mark.click()
     await expect(mark).to_be_disabled()
+    await expect(actions.locator("summary")).to_be_focused()
     await expect(detail.locator("#detail-alert")).to_contain_text("開き直")
+    message = await measured_box(detail.locator("#detail-alert"))
+    footer = await measured_box(detail.locator("#detail-footer"))
+    assert message is not None and footer is not None
+    assert message["y"] + message["height"] <= footer["y"], "競合の案内が下端に隠れる"
+    await expect(detail.locator("#detail-alert")).not_to_contain_text("前回の書きかけ")
     assert target.read_text(encoding="utf-8") == changed
     await detail.locator("#detail-close-button").click()
     await row.click()

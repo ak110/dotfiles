@@ -95,7 +95,7 @@ def _lease(session_id: str, *, legacy: bool = False) -> None:
     entry.parent.mkdir(parents=True, exist_ok=True)
     acquired = _NOW - datetime.timedelta(hours=1)
     if legacy:
-        held = wi_lease.Lease("lease-id", "host", session_id, True, True, acquired, acquired + wi_lease.LEGACY_TTL)
+        held = wi_lease.Lease("lease-id", "host", session_id, True, True, acquired, acquired + datetime.timedelta(hours=6))
         metadata = {"type": "awi", "state": "processing", wi_lease.LEGACY_KEY: held.to_frontmatter()}
     else:
         owner = wi_lease.Owner("owner-id", "host", wi_lease.Kind.DELEGATE, session_id, None, acquired)

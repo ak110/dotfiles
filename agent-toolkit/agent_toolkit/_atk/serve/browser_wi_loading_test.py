@@ -14,7 +14,10 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _hold_route,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import (
+    _entry_path,
+    _open_detail_more_if_needed,
+)
 
 pytestmark = [
     pytest.mark.browser,
@@ -136,6 +139,7 @@ async def test_switching_does_not_wait_after_an_operation(browser_harness: _Brow
             await page.locator("#refresh-button").click()
         else:
             await normal.click()
+            await _open_detail_more_if_needed(page, "#hold-button")
             await page.locator("#hold-button").click()
     await expect(page.locator("#detail-dialog")).to_be_hidden()
     await expect(page.locator("#loading-indicator")).to_be_hidden()

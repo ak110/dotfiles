@@ -82,23 +82,6 @@ def _check_push(private_notes: pathlib.Path) -> None:
         )
 
 
-def migrate(initial: Subscriptions) -> None:
-    if not initial:
-        return
-    notes = root()
-    with sync.DEFAULT_STORAGE.mutation(notes) as transaction:
-        _require_clean(notes)
-        existing = read(notes)
-        migrated = existing | {
-            field: _values((*existing.get(field, ()), *values), field=field) for field, values in initial.items()
-        }
-        message = "chore: migrate X research subscriptions"
-        if migrated != existing:
-            _save(notes, migrated, message)
-        transaction.commit(message, [])
-        _check_push(notes)
-
-
 def update(*, add: Subscriptions, remove: Subscriptions) -> Subscriptions:
     add, remove = parse(add), parse(remove)
     if any(

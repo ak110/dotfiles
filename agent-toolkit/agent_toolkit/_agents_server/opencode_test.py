@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import pathlib
+import socket
 import stat
 import sys
 from typing import Any
@@ -42,6 +43,19 @@ emit("step_start", part=dict(type="step-start", padding="x" * 200_000))
 prompt = sys.stdin.buffer.read().decode("utf-8")
 with open(os.environ["OPENCODE_CAPTURE"], "a", encoding="utf-8") as capture:
     capture.write(json.dumps(dict(args=args, stdin=prompt)) + "\\n")
+if prompt.endswith(("noisy", "noisy-failure", "noisy-result", "noisy-overflow")):
+    sys.stderr.buffer.write(b"warning\\n" * (1100000 if prompt.endswith("overflow") else 125000) + b"FINAL-ERROR")
+    if prompt.endswith(("noisy-failure", "noisy-overflow")):
+        sys.exit(2)
+if prompt.endswith("inherit"):
+    import socket, subprocess
+    with socket.create_connection(("127.0.0.1", int(os.environ["TEST_PORT"]))) as sock:
+        code = "import socket,sys; socket.socket(fileno=int(sys.argv[1])).recv(1)"
+        subprocess.Popen([sys.executable, "-c", code, str(sock.fileno())], pass_fds=(sock.fileno(),), stdout=subprocess.DEVNULL)
+if prompt.endswith("compact"):
+    emit("text", part=dict(synthetic=True, metadata=dict(compaction_continue=True)))
+    emit("step_finish", part=dict(reason="stop"))
+    emit("step_start")
 if prompt.endswith("auth-failure") or "\\nauth-failure\\n" in prompt:
     emit("error", error=dict(name="ProviderAuthError", data=dict(message="authentication failed")))
     sys.exit(1)
@@ -143,7 +157,7 @@ async def test_long_multiline_prompt_reaches_cli_through_stdin(tmp_path: pathlib
         assert session.status == "completed", session.error
     system = opencode.system_prompt("delegate")
     received = _received(capture)
-    assert [entry["stdin"] for entry in received] == [f"{system}\n\n{prompt}" for prompt in prompts]
+    assert [entry["stdin"] for entry in received] == [f"{system}\n\n{prompts[0]}", prompts[1]]
     options = ["run", "--model", "local/qwen", "--format", "json", "--auto", "--variant", "high"]
     assert [entry["args"] for entry in received] == [options, [*options, "--session", "ses_example"]]
 
@@ -198,18 +212,96 @@ async def test_missing_cli_and_missing_model_fail_start(tmp_path: pathlib.Path, 
 
 
 @pytest.mark.asyncio
-async def test_cli_receives_all_plugin_and_user_rules(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.windows
+@pytest.mark.parametrize("prompt", ["noisy", "noisy-failure", "noisy-overflow"])
+async def test_cli_drains_large_stderr(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prompt: str) -> None:
+    _install_cli(tmp_path, monkeypatch)
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start(prompt, str(tmp_path), "local/qwen")
+        await _finished(manager, session)
+        if prompt != "noisy":
+            assert session.status == "failed"
+            expected = "8MiB" if prompt.endswith("overflow") else "FINAL-ERROR"
+            assert session.error and expected in str(session.error)
+        else:
+            assert session.status == "completed"
+            assert session.agent_message.endswith("noisy")
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name == "nt", reason="pass_fds")
+async def test_inherited_stderr_does_not_hold_result(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_cli(tmp_path, monkeypatch)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.setblocking(False)
+        monkeypatch.setenv("TEST_PORT", str(listener.getsockname()[1]))
+        async with opencode.OpenCodeManager() as manager:
+            session = await manager.start("inherit", str(tmp_path), "local/qwen")
+            peer, _ = await asyncio.get_running_loop().sock_accept(listener)
+            with peer:
+                await _finished(manager, session)
+                assert session.status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_interrupted_compaction_restores_prompt(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    capture = _install_cli(tmp_path, monkeypatch)
+    loop = asyncio.get_running_loop()
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start("start", str(tmp_path), "local/qwen")
+        await _finished(manager, session)
+        append = manager._append_event
+        interrupted = asyncio.Event()
+
+        async def interrupt() -> None:
+            await manager.interrupt(session)
+            interrupted.set()
+
+        def record(identifier: str, event: dict[str, Any]) -> None:
+            append(identifier, event)
+            if event.get("part", {}).get("metadata", {}).get("compaction_continue"):
+                asyncio.run_coroutine_threadsafe(interrupt(), loop)
+                asyncio.run_coroutine_threadsafe(asyncio.sleep(0), loop).result()
+
+        monkeypatch.setattr(manager, "_append_event", record)
+        await manager.send_message(session, "compact")
+        await interrupted.wait()
+        assert session.status == "interrupted"
+        await manager.send_message(session, "next")
+        await _finished(manager, session)
+        assert launch_prompts.launch_prompt("delegate") in _received(capture)[-1]["stdin"]
+
+
+@pytest.mark.asyncio
+async def test_cli_receives_all_plugin_and_user_rules(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     capture = _install_cli(tmp_path, monkeypatch)
     custom = tmp_path / "claude" / "rules" / "nested" / "custom.md"
     custom.parent.mkdir(parents=True)
     custom.write_text("この規範の配送を観測する。", encoding="utf-8")
+    broken = custom.with_name("broken.md")
+    broken.write_bytes(b"\xff")
     legacy = tmp_path / "claude" / "rules" / "agent-toolkit" / "legacy.md"
     legacy.parent.mkdir(parents=True)
     legacy.write_text("回収対象の旧い規範。", encoding="utf-8")
     async with opencode.OpenCodeManager() as manager:
         session = await manager.start("規範の配送を確認", str(tmp_path), "local/qwen")
         await _finished(manager, session)
-    prompt = _received(capture)[0]["stdin"]
+        assert str(broken) in caplog.text
+        await manager.send_message(session, "追送")
+        await _finished(manager, session)
+        broken.write_text("復旧した規範", encoding="utf-8")
+        await manager.send_message(session, "compact")
+        await _finished(manager, session)
+        await manager.send_message(session, "圧縮後")
+        await _finished(manager, session)
+    prompt, reply, changed, restored = [record["stdin"] for record in _received(capture)]
+    assert reply == "追送"
+    assert "復旧した規範" in changed
+    assert "復旧した規範" in restored and launch_prompts.launch_prompt("delegate") in restored
     assert launch_prompts.launch_prompt("delegate") in prompt
     assert custom.read_text(encoding="utf-8") in prompt
     assert legacy.read_text(encoding="utf-8") not in prompt

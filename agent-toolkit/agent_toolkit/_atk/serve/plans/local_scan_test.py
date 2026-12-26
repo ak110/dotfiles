@@ -29,9 +29,9 @@ def test_first_observed_time_is_kept_across_updates(tmp_path: pathlib.Path, inde
     root.mkdir()
     path = _plan(root, "plan.md", mtime=1_000.0)
 
-    first = plans_local_scan.list_files(root, "local-host")[0]
+    first = plans_local_scan.scan_files(root, "local-host")[0][0]
     os.utime(path, (9_000.0, 9_000.0))
-    second = plans_local_scan.list_files(root, "local-host")[0]
+    second = plans_local_scan.scan_files(root, "local-host")[0][0]
 
     assert first.ctime_epoch == 1_000.0
     assert second.ctime_epoch == 1_000.0
@@ -46,7 +46,7 @@ def test_migrates_matching_legacy_entry(tmp_path: pathlib.Path, index_path: path
     legacy = _legacy_cache_path(index_path, "local-host", "plan.md")
     _write_legacy_cache(legacy, "local-host", "plan.md", 500.0)
 
-    entry = plans_local_scan.list_files(root, "local-host")[0]
+    entry = plans_local_scan.scan_files(root, "local-host")[0][0]
 
     assert entry.ctime_epoch == 500.0
     assert not legacy.exists()
@@ -114,13 +114,13 @@ async def test_start_local_watchers_schedules_existing_roots(
         hostname="local-host",
     )
 
-    plans.start_local_watchers(context)
+    await plans.start_local_watchers_async(context)
     try:
         observer = context.state.local_observer
         assert observer is not None
         assert {emitter.watch.path for emitter in observer.emitters} == {str(present.resolve())}
     finally:
-        plans.stop_local_watchers(context)
+        await plans.stop_local_watchers_async(context)
 
 
 @pytest.mark.asyncio
@@ -151,7 +151,7 @@ async def test_unchanged_plans_are_scanned_once_and_changes_are_listed(
         while await listed() != expected:
             await asyncio.sleep(0.02)
 
-    plans.start_local_watchers(context)
+    await plans.start_local_watchers_async(context)
     try:
         first = {"01-1200_計画.md"}
         assert await listed() == await listed() == first
@@ -172,7 +172,7 @@ async def test_unchanged_plans_are_scanned_once_and_changes_are_listed(
         (watched / "04-1200_作り直し.md").write_text("# 作り直し\n", encoding="utf-8")
         assert await listed() == {"03-1200_後から.md", "04-1200_作り直し.md"}
     finally:
-        plans.stop_local_watchers(context)
+        await plans.stop_local_watchers_async(context)
 
 
 @pytest.mark.asyncio
@@ -196,12 +196,12 @@ async def test_directory_that_failed_to_open_once_is_listed_next_time(
             raise OSError(24, "Too many open files")
         return scandir(path)
 
-    plans.start_local_watchers(context)
+    await plans.start_local_watchers_async(context)
     try:
         monkeypatch.setattr(plan_viewer_files.os, "scandir", failing_once)
         listed = [[entry.name for entry in plans_views._scan_local_root(context, context.roots[0])[0]] for _ in range(3)]
     finally:
-        plans.stop_local_watchers(context)
+        await plans.stop_local_watchers_async(context)
     assert listed == [[], ["01-1200_計画.md"], ["01-1200_計画.md"]]
     assert opened.count(month) == 2
 

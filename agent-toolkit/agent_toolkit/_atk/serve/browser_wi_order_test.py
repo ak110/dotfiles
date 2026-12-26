@@ -107,7 +107,7 @@ async def _submit(page: playwright.async_api.Page, operation: str) -> str:
     if operation == "priority":
         await _open_detail_more_if_needed(page, "#priority-select")
         await page.locator("#priority-select").select_option("high")
-        await page.locator("#priority-button").click()
+        await page.locator("#settings-button").click()
         return ""
     if operation == "confirm":
         await page.locator("#confirm-report-button").click()
@@ -150,7 +150,7 @@ async def test_failure_after_closing_the_detail_is_reported(
     _write(harness, "target.md", case.content if case else _REPORT if operation == "confirm" else _AGENT_AWI)
     await page.goto(harness.base_url + "/")
     detail = await _open(page, "target.md")
-    route = {"confirm": "**/api/entries/adopt", "priority": "**/api/entries/target.md/priority"}.get(operation)
+    route = {"confirm": "**/api/entries/adopt", "priority": "**/api/entries/target.md/settings"}.get(operation)
     held = _Held(case.method if case else "POST", response)
     await page.route(route or (case.route if case else ""), held)
     typed = await _submit(page, operation)
@@ -501,7 +501,7 @@ async def _start_input(page: playwright.async_api.Page, name: str) -> playwright
         ("hold", "edit", "target.mdは、もうholdへ移っています。"),
         ("hold", "comment", "target.mdは、もうholdへ移っています。"),
         ("hold", "note", "target.mdは、もうholdへ移っています。"),
-        ("priority", "edit", "target.mdのpriorityは、もうhighです。"),
+        ("priority", "edit", "target.mdの変更は、もう保存してあります。"),
         ("adopt", "edit", "target.mdは、もうadoptedへ移っています。"),
         ("adopt", "note", "target.mdは、もうadoptedへ移っています。"),
         ("confirm", "edit", "target.mdは、もうadoptedへ移っています。"),
@@ -517,7 +517,7 @@ async def test_input_started_after_a_lost_response_stays_open_when_the_save_is_f
     await _wait_connected(page)
     detail = await _open(page, "target.md")
     await _lose_response(
-        page, "**/api/entries/" + {"priority": "target.md/priority", "confirm": "adopt"}.get(operation, operation)
+        page, "**/api/entries/" + {"priority": "target.md/settings", "confirm": "adopt"}.get(operation, operation)
     )
     await _submit(page, operation)
     alert = detail.locator("#detail-alert")

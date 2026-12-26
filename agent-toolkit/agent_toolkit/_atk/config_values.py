@@ -9,7 +9,6 @@ from typing import Literal, TypedDict
 from agent_toolkit._atk.config_descriptions import setting_format
 from agent_toolkit._atk.config_keys import (
     ACCOUNT_SETTING_KEYS,
-    MODEL_DEFAULTS,
     OPENCODE_MODEL_PATTERN,
     PAYG_ACCOUNT_KEYS,
     PAYG_BUDGET_KEYS,
@@ -24,19 +23,22 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_repositories
 
 
-def validate_stage_model_candidates(value: str) -> None:
-    candidates = value.split(",")
-    if not candidates or any(
-        STAGE_MODEL_PATTERN.fullmatch(candidate) is None
-        and not (candidate.startswith("opencode:") and OPENCODE_MODEL_PATTERN.fullmatch(candidate.removeprefix("opencode:")))
-        for candidate in candidates
-    ):
-        raise ValueError(
-            Check.MISTAKE.explain(
-                "受理可能書式: <claude|codex|agy>:<model>[/<effort>]、"
-                "opencode:<provider>/<model>[@<effort>]（複数候補はASCIIカンマ区切り）"
-            )
-        )
+def validate_stage_model_candidates(value: str, *, key: str = "") -> None:
+    allow_opencode = key not in ("orchestrate_model", "orchestrate_models")
+    for candidate in value.split(","):
+        if STAGE_MODEL_PATTERN.fullmatch(candidate):
+            continue
+        if (
+            allow_opencode
+            and candidate.startswith("opencode:")
+            and OPENCODE_MODEL_PATTERN.fullmatch(candidate.removeprefix("opencode:"))
+        ):
+            continue
+        formats = "<claude|codex|agy>:<model>[/<effort>]"
+        if allow_opencode:
+            formats += "、opencode:<provider>/<model>[@<effort>]"
+        target = f"{key}は" if key else ""
+        raise ValueError(Check.MISTAKE.explain(f"受理可能書式: {target}{formats}（複数候補はASCIIカンマ区切り）"))
 
 
 type ConcurrencySetting = tuple[Literal["absolute", "factor"], float]
@@ -199,7 +201,7 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
             number = int(value)
         except ValueError as error:
             raise ValueError(Check.MISTAKE.explain(diagnostic)) from error
-        if key == "serve_port" and not 1 <= number <= 65535:
+        if not 1 <= number <= 65535:
             raise ValueError(Check.MISTAKE.explain(diagnostic))
     elif key in SERVE_HOSTS_KEYS:
         if (own := socket.gethostname()) in parse_remote_hosts(value) and not stored:
@@ -218,17 +220,10 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         parse_ops_sources(value)
     elif key == "private_terms":
         parse_private_terms(value)
-    elif key in usage_settings.STAGE_MODEL_KEYS:
-        if value:
-            validate_mutable_setting(key.removesuffix("s"), value)
-    elif key in MODEL_DEFAULTS:
-        validate_stage_model_candidates(value)
-        if key == "orchestrate_model" and any(candidate.startswith("opencode:") for candidate in value.split(",")):
-            raise ValueError(
-                Check.MISTAKE.explain(f"受理可能書式: {key}はclaude、codex、agyの候補だけをASCIIカンマ区切りで指定する")
-            )
+    elif key in usage_settings.STAGE_MODEL_KEYS and not value:
+        return
     else:
-        validate_stage_model_candidates(value)
+        validate_stage_model_candidates(value, key=key)
 
 
 def parse_remote_hosts(value: str) -> tuple[str, ...]:

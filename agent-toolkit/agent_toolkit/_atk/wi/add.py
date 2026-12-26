@@ -21,7 +21,6 @@ from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_reports import (
     check_run_report_sync,
     has_committed_run_report,
-    has_synced_run_report,
     print_deferral_candidates,
     print_draft_openings,
     report_dry_run_result,
@@ -150,6 +149,14 @@ def _runs_for_one_report() -> bool:
     return bool(os.environ.get(session_review.BATCH_ENV)) or bool(
         os.environ.get(run_skill_state.RUN_ID_ENV) and os.environ.get(session_review.WEEKLY_SLOT_ENV)
     )
+
+
+def resolve_run_skill_source(entry_type: str, source: str | None) -> str | None:
+    if entry_type == WI_TYPE_UWI and (
+        _runs_for_one_report() or (source is None and os.environ.get(run_skill_state.RUN_ID_ENV))
+    ):
+        return "run-skill"
+    return source
 
 
 def _result_scope(data: dict[str, object], scope: str | None, *, source: str | None) -> str | None:
@@ -520,8 +527,7 @@ def add_entries(
         )
     auto_marked: set[str] = set()
     dedicated = entry_type == WI_TYPE_UWI and _runs_for_one_report()
-    if dedicated or (entry_type == WI_TYPE_UWI and source is None and os.environ.get(run_skill_state.RUN_ID_ENV)):
-        source = "run-skill"
+    source = resolve_run_skill_source(entry_type, source)
     normalized_choices = normalize_choices(choices)
     parsed_messages, normalized_target_repo, normalized_cooldown = _validate_add_entries(
         messages=messages,
@@ -723,6 +729,5 @@ __all__ = [
     "body_is_effectively_empty",
     "check_run_report_sync",
     "has_committed_run_report",
-    "has_synced_run_report",
     "normalize_cooldown_until",
 ]

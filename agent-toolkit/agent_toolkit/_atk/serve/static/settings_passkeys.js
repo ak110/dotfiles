@@ -29,7 +29,7 @@ export function createPasskeyCard({getState, data, actions}) {
   removed.setAttribute("role", "status");
   const form = element("form", "", "settings-item-form");
   const rows = element("div", "", "settings-host-rows ui-field-grid");
-  const field = element("div", "", "settings-host-row");
+  const field = element("div", "", "settings-host-row ui-field");
   const input = element("input");
   input.id = `settings-field-${nextFieldId()}`;
   input.maxLength = 60;

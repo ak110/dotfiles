@@ -212,7 +212,7 @@ def _temporary_view(state: dict[str, Any], *, active_only: bool = False) -> Temp
     return {"values": values or None, "until": until, usage_settings.CLAUDE_RESERVE_UNTIL: reserve_until}
 
 
-def validate_temporary(key: str | None, value: str | None, until: str | None) -> None:
+def validate_temporary(key: str | None, value: str | None, until: str | None, *, settings_form: bool = False) -> None:
     if key is not None:
         if key in config_settings.RETIRED_PERMISSIONS:
             raise ValueError(Check.MISTAKE.explain(config_settings.PERMISSION_GUIDANCE))
@@ -238,6 +238,8 @@ def validate_temporary(key: str | None, value: str | None, until: str | None) ->
                 else:
                     config_settings.validate_mutable_setting(key, value)
             except ValueError as error:
+                if settings_form:
+                    raise
                 raise ActionableError(
                     Check.MISTAKE.explain(f"{key}の一時指定値が不正: {error}"),
                     next_action=for_error(error, known=f"値を直して `atk config temporary set {key} <VALUE>` を再実行する"),
@@ -246,6 +248,8 @@ def validate_temporary(key: str | None, value: str | None, until: str | None) ->
         try:
             past = usage_settings.expired(until)
         except ValueError as error:
+            if settings_form:
+                raise ValueError("一時指定の期限は、2030-01-01T12:00:00+09:00のように時差付きの日時で指定する") from error
             raise ActionableError(
                 Check.MISTAKE.explain("一時指定の期限は時差付きISO 8601の日時で指定する"),
                 next_action=for_error(
@@ -253,6 +257,8 @@ def validate_temporary(key: str | None, value: str | None, until: str | None) ->
                 ),
             ) from error
         if past:
+            if settings_form:
+                raise ValueError("一時指定の期限が過ぎている。今より後の日時を指定する")
             raise ActionableError(
                 Check.MISTAKE.explain(f"一時指定の期限が過ぎている: {until}"),
                 next_action="今より後の日時を --until へ指定して `atk config temporary set` を再実行する",
@@ -260,9 +266,9 @@ def validate_temporary(key: str | None, value: str | None, until: str | None) ->
 
 
 def update_temporary(
-    key: str | None, value: str | None, until: str | None, *, keep_until: bool = False
+    key: str | None, value: str | None, until: str | None, *, keep_until: bool = False, settings_form: bool = False
 ) -> tuple[str | None, tuple[str, ...]] | None:
-    validate_temporary(key, value, until)
+    validate_temporary(key, value, until, settings_form=settings_form)
     if key is not None and value is not None:
         config_stage_models.check_new_candidates(key, value, temporary=True)
     changed_deadline = None

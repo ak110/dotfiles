@@ -7,7 +7,14 @@
     "correctness": "off"
   },
   "rules": {
-    "no-undef": "error"
+    "no-undef": "error",
+    "no-unused-vars": [
+      "error",
+      {
+        "caughtErrors": "none",
+        "ignoreRestSiblings": true
+      }
+    ]
   },
   "overrides": [
     {

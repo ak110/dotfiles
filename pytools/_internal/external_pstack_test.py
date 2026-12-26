@@ -121,3 +121,13 @@ def test_failed_disable_and_uninstall_guide_manual_disable(
     assert "全てのセッションで有効" in warning
     assert "`claude plugin disable pstack@pstack-claude --scope=user`" in warning
     assert "update-dotfilesで再試行" not in caplog.text
+
+
+def test_fresh_install_is_not_refreshed_by_next_update(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _fake_claude(monkeypatch)
+    assert external_pstack.run(_listing(plugins=[], marketplaces=[]))
+    completed = list(calls)
+
+    installed = _listing(plugins=[{"id": "pstack@pstack-claude"}], marketplaces=[{"name": "pstack-claude"}])
+    assert not external_pstack.run(installed)
+    assert calls == completed

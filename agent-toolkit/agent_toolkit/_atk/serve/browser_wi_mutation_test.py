@@ -26,6 +26,7 @@ from agent_toolkit._testing.serve_browser_wi_support import (
     _FREE_FORM_UWI,
     _assert_detail_notice_and_controls_reachable,
     _entry_path,
+    _open_detail_more_if_needed,
     _record_self_write_warnings,
     _restore_draft,
     _saved_mutation_commit_failure,
@@ -152,6 +153,7 @@ async def test_pending_edit_and_closed_delete_route_results(browser_harness: _Br
 
     await awi_row.click()
     detail = page.locator("#detail-dialog")
+    await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()
     delete_dialog = page.get_by_role("dialog", name="削除の確認")
     harness.operations.arm_remove_delay()
@@ -211,6 +213,7 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
     await _wait_connected(page)
     await _record_self_write_warnings(page)
     if case.mode_button is not None:
+        await _open_detail_more_if_needed(page, case.mode_button)
         await page.locator(case.mode_button).click()
     if case.field is not None:
         await page.locator(case.field[0]).fill(case.field[1])
@@ -227,6 +230,7 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
         await route.fulfill(response=response)
 
     await page.route(case.route, delay_response)
+    await _open_detail_more_if_needed(page, case.submit)
     await page.locator(case.submit).click()
     await fetched.wait()
 
@@ -432,6 +436,7 @@ async def test_answer_and_delete_target_the_visible_state(browser_harness: _Brow
     await page.keyboard.press("Escape")
     remove_row = page.locator('.entry-select[data-key="remove-same.md"]')
     await remove_row.click()
+    await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()
     delete_dialog = page.get_by_role("dialog", name="削除の確認")
     async with page.expect_request("**/api/entries/remove") as remove_request_info:
@@ -548,6 +553,7 @@ async def test_detail_save_response_lost(browser_harness: _BrowserHarness, opera
     detail = page.locator("#detail-dialog")
     await detail.wait_for(state="visible")
     if case.mode_button is not None:
+        await _open_detail_more_if_needed(page, case.mode_button)
         await page.locator(case.mode_button).click()
     assert case.field is not None
     marker = "応答を受け取れなかった保存内容"
@@ -731,6 +737,7 @@ async def test_failed_deletion_is_explained_in_the_confirmation(browser_harness:
     await page.route("**/api/entries/remove", lambda route: route.fulfill(status=500, json={"error": "削除処理に失敗しました"}))
     await page.goto(browser_harness.base_url + "/?filename=awi.md")
     detail = page.locator("#detail-dialog")
+    await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除", exact=True).click()
     dialog = page.get_by_role("dialog", name="削除の確認")
     await dialog.get_by_role("button", name="削除する").click()

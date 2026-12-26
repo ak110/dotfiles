@@ -89,7 +89,6 @@ class _Setting(TypedDict):
     source: str
     pinned: NotRequired[bool]
     shared: bool
-    shared_sync: bool
     description: str
     environment: NotRequired[bool]
     storage: NotRequired[str]
@@ -166,7 +165,6 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             "source": source,
             **({"pinned": _pinned(key, local, shared)} if config_defaults.follows_default(key) else {}),
             "shared": shared_key,
-            "shared_sync": shared_key and shared_sync,
             "description": description,
             **(
                 {
@@ -250,12 +248,19 @@ def _account_row(key: str, local: dict[str, str], shared: dict[str, str]) -> _Ac
     return {"account_row": {"key": row, "saved": budget is not None}} if row else {}
 
 
+RELOAD_ACTION = "画面を再読み込みし、もう一度保存する"
+
+
+def _malformed(reason: str) -> _next_action.ActionableError:
+    return _next_action.ActionableError(reason, next_action=RELOAD_ACTION)
+
+
 def operation_text(payload: dict[str, Any], name: str, *, optional: bool = False) -> str | None:
     value = payload.get(name)
     if optional and value is None:
         return None
     if not isinstance(value, str):
-        raise ValueError(f"{name}は文字列で指定してください")
+        raise _malformed(f"{name}は文字列で指定してください")
     return value
 
 
@@ -307,19 +312,19 @@ def validate_update(payload: dict[str, Any]) -> None:
         _config.check_clearable(_mutable_key(payload))
         return
     if action not in ("set", "temporary-value", "temporary", "array-add", "array-remove"):
-        raise ValueError("設定の操作が不正です")
+        raise _malformed("設定の操作が不正です")
     key, value = _mutable_key(payload), operation_text(payload, "value")
     if action == "set":
         confirm_saved = payload.get("confirm_saved", False)
         if not isinstance(confirm_saved, bool) or (confirm_saved and key not in _config_settings.PAYG_BUDGET_KEYS):
-            raise ValueError("保存値だけを確認できる設定は従量課金の週予算です")
+            raise _malformed("保存値だけを確認できる設定は従量課金の週予算です")
         _config_settings.validate_mutable_setting(key, value or "")
     elif action == "temporary-value":
-        config_usage.validate_temporary(key, value, None)
+        config_usage.validate_temporary(key, value, None, settings_form=True)
     elif action == "temporary":
-        config_usage.validate_temporary(key, value, operation_text(payload, "until", optional=True))
+        config_usage.validate_temporary(key, value, operation_text(payload, "until", optional=True), settings_form=True)
     elif key not in _config_settings.ARRAY_KEYS:
-        raise ValueError("設定の操作が不正です")
+        raise _malformed("設定の操作が不正です")
 
 
 def update_settings(payload: dict[str, Any]) -> None:
@@ -344,16 +349,16 @@ def update_settings(payload: dict[str, Any]) -> None:
             publisher.set_publisher(repo, value, user_instruction=payload.get("user_instruction") is True)
             return
         if operation not in ("add", "set", "remove") or not repo:
-            raise ValueError("登録操作とリポジトリを指定してください")
+            raise _malformed("登録操作とリポジトリを指定してください")
         fields = ("edit", "path", "platforms", "branches", "default_branch", "merge_from", "short_name")
         values = {name: operation_text(payload, name, optional=True) for name in fields}
         values["github_issue_trusted_authors"] = operation_text(payload, "github_issue_trusted_authors", optional=True)
         github_issues = payload.get("github_issues")
         if github_issues is not None and not isinstance(github_issues, bool):
-            raise ValueError("GitHubのIssueとPRを取り込むかどうかを指定してください")
+            raise _malformed("GitHubのIssueとPRを取り込むかどうかを指定してください")
         process_loop = payload.get("process_loop")
         if process_loop is not None and not isinstance(process_loop, bool):
-            raise ValueError("process-loopの対象かどうかを指定してください")
+            raise _malformed("process-loopの対象かどうかを指定してください")
         if operation == "add" and not values["edit"]:
             raise ValueError("編集可否を指定してください")
         config_repositories_cli.update_repositories(
@@ -374,13 +379,16 @@ def update_settings(payload: dict[str, Any]) -> None:
         _config.save_mutable_settings({key: value})
         if payload.get("confirm_saved"):
             if saved_setting_value(key) != normalized:
-                raise ValueError(f"{key}の保存値を確認できません")
+                raise _next_action.ActionableError(
+                    f"{key}の保存値を確認できません",
+                    next_action="画面を再読み込みして今の値を確かめ、違っていればもう一度保存する",
+                )
         else:
             config_verify.verify_saved_setting(key, normalized)
     elif action == "temporary-value":
-        config_usage.update_temporary(key, value, None, keep_until=True)
+        config_usage.update_temporary(key, value, None, keep_until=True, settings_form=True)
     elif action == "temporary":
-        config_usage.update_temporary(key, value, operation_text(payload, "until", optional=True))
+        config_usage.update_temporary(key, value, operation_text(payload, "until", optional=True), settings_form=True)
     else:
         updated = array_setting_update(key, value, remove=action == "array-remove")
         if updated is not None:

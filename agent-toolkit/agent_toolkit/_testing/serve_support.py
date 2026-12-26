@@ -129,7 +129,7 @@ def _stub_state(
     stopped: list[str],
 ) -> None:
     current = state.ServeState(tmp_path)
-    monkeypatch.setattr(current, "start", lambda loop: None)
+    monkeypatch.setattr(current, "_start_observer", lambda: None)
     monkeypatch.setattr(current, "stop", lambda: stopped.append("stop"))
     monkeypatch.setattr(serve, "_atk_serve_state", types.SimpleNamespace(ServeState=lambda root: current))
 

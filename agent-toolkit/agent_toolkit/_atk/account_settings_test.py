@@ -195,8 +195,9 @@ def test_cli_rejects_invalid_account_requests(tmp_path: pathlib.Path, capsys: py
     assert config.resolve_mutable_setting("account_settings") == "{}"
 
 
+@pytest.mark.parametrize("local", [False, True])
 def test_shared_values_move_to_every_known_row_and_leave_the_shared_file(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, local: bool
 ) -> None:
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     table = _table(**{"codex:other": {"codex_credits_permitted": "false"}})
@@ -210,18 +211,22 @@ def test_shared_values_move_to_every_known_row_and_leave_the_shared_file(
     git_repository.run_git(notes, "push", "-u", "origin", "main")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
+    if local:
+        _write_host_values({"codex_auto_reset": "false"})
+    expected = "false" if local else "true"
     moved = config_accounts.migrate_host_account_settings()
+    assert "codex_auto_reset" not in config_settings.load_config()
     assert sorted(moved) == [
-        "codex_auto_reset=true → codex:codex-a",
+        f"codex_auto_reset={expected} → codex:codex-a",
         "codex_auto_reset=true → codex:other",
     ]
     shared = json.loads(git_repository.git_output(remote, "show", "main:atk-config.json"))
     assert set(shared) == {"account_settings"}
     assert json.loads(shared["account_settings"]) == {
-        "codex:codex-a": {"codex_auto_reset": "true"},
+        "codex:codex-a": {"codex_auto_reset": expected},
         "codex:other": {"codex_auto_reset": "true", "codex_credits_permitted": "false"},
     }
-    assert config.resolve_for_current_account("codex_auto_reset") == "true"
+    assert config.resolve_for_current_account("codex_auto_reset") == expected
 
 
 def test_shared_rows_written_by_a_newer_version_stay_readable_and_are_kept(

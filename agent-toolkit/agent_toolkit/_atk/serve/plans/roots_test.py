@@ -45,12 +45,12 @@ def test_only_legacy_root_migrates_matching_legacy_entry(tmp_path: pathlib.Path,
     legacy = _legacy_cache_path(index_path, "local-host", "same.md")
     _write_legacy_cache(legacy, "local-host", "same.md", 500.0)
 
-    new_entry = plans_local_scan.list_files(new_root, "local-host", plans.NEW_SOURCE_ID)[0]
+    new_entry = plans_local_scan.scan_files(new_root, "local-host", plans.NEW_SOURCE_ID)[0][0]
 
     assert new_entry.ctime_epoch == 2_000.0
     assert legacy.exists()
 
-    legacy_entry = plans_local_scan.list_files(legacy_root, "local-host", plans.LEGACY_SOURCE_ID)[0]
+    legacy_entry = plans_local_scan.scan_files(legacy_root, "local-host", plans.LEGACY_SOURCE_ID)[0][0]
 
     assert legacy_entry.ctime_epoch == 500.0
     assert not legacy.exists()
@@ -77,7 +77,7 @@ def test_dotdir_entries_are_excluded(tmp_path: pathlib.Path, index_path: pathlib
     _plan(root, "p.md", "本文")
     _plan(root, ".hidden/x.md", "本文")
 
-    assert [entry.path for entry in plans_local_scan.list_files(root, "local-host")] == ["p.md"]
+    assert [entry.path for entry in plans_local_scan.scan_files(root, "local-host")[0]] == ["p.md"]
     assert plans_local_scan.search_files(root, "本文") == {"p.md"}
 
 
@@ -87,11 +87,11 @@ async def test_stop_local_watchers_releases_observer(tmp_path: pathlib.Path, ind
     root = tmp_path / "plans"
     root.mkdir()
     context = _context(root)
-    plans.start_local_watchers(context)
+    await plans.start_local_watchers_async(context)
     observer = context.state.local_observer
     assert observer is not None
 
-    plans.stop_local_watchers(context)
+    await plans.stop_local_watchers_async(context)
 
     assert context.state.local_observer is None
     assert not observer.is_alive()

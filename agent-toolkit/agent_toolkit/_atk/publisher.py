@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from agent_toolkit._atk import config_repositories, config_settings, environment, place
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_shared_migration, detached_commit, git_sync
 lazy from agent_toolkit._atk.loop_state import place_status
@@ -26,7 +27,10 @@ class Publisher:
 def here() -> Publisher:
     current = place.current()
     if not current.host or not current.user or not current.system:
-        raise ValueError(Check.DATA.explain("この場所のホスト名・ユーザー・OSを確かめられない"))
+        raise ActionableError(
+            Check.DATA.explain("この場所のホスト名・ユーザー・OSを確かめられない"),
+            next_action="公開担当を`ユーザー@ホスト`の形で指定する",
+        )
     return Publisher(current.host, current.user, current.system)
 
 
@@ -45,12 +49,21 @@ def _destination(value: str) -> Publisher:
         else:
             if len(matches) == 1:
                 return matches.pop()
-    raise ValueError(Check.MISTAKE.explain(f"公開担当を特定できない: {value}。担当の場所で--publisher hereを指定する"))
+    raise ValueError(
+        Check.MISTAKE.explain(f"公開担当を特定できない: {value}。担当の場所で公開担当をhereにする（CLIでは--publisher here）")
+    )
 
 
 def _path(settings: Path, repo: str) -> Path:
     filename = config_repositories.shared_short_name_path(settings, repo).name
     return settings.with_name("atk-repository-publishers") / filename
+
+
+def _broken(path: Path) -> ActionableError:
+    return ActionableError(
+        Check.DATA.explain("公開担当の記録を読めない"),
+        next_action=f"`{path}`を、空でない文字列の`host`・`user`・`system`だけを持つJSONのオブジェクトに直す",
+    )
 
 
 def _read(path: Path) -> Publisher | None:
@@ -60,12 +73,14 @@ def _read(path: Path) -> Publisher | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
+    except ValueError as error:
+        raise _broken(path) from error
     if (
         not isinstance(data, dict)
         or data.keys() != {"host", "user", "system"}
         or not all(isinstance(field, str) and field.strip() for field in data.values())
     ):
-        raise ValueError(Check.DATA.explain(f"公開担当のホスト名・ユーザー・OSを確認する: {path}"))
+        raise _broken(path)
     return Publisher(**data)
 
 

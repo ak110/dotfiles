@@ -151,3 +151,20 @@ def test_lane_directories_are_matched_by_the_assignment_id_not_the_display_numbe
 
     (registry / "lane-20261207-000000-002.json").write_text("{", encoding="utf-8")
     assert ops.registered_lanes() is None, "登録を読めない時はlanes/に触れない"
+
+
+def test_merge_queue_records_expire_only_after_work_ends(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    directory = supervisor.directory
+    active, launching, ended = [directory / f"merge-queue-{i}" for i in range(3)]
+    old = NOW - 8 * DAY
+    for path in (active, launching, ended):
+        _old(path / "progress.log", old)
+        os.utime(path, (old, old))
+    rows = {
+        "a": {"session": "worker", "record": str(active)},
+        "b": {"since": old, "launch": {"record": str(launching)}, "record": str(ended)},
+    }
+    (directory / "merge-queue.json").write_text(json.dumps(rows), encoding="utf-8")
+    retention.sweep(tmp_path, NOW, supervisor._kept_files(), None, pytest.fail)
+    assert active.exists() and launching.exists() and not ended.exists()

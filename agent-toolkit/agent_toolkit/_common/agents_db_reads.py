@@ -541,6 +541,20 @@ def launched(state_root: pathlib.Path | None = None) -> list[Launched]:
         ]
 
 
+def working_environment(launcher: str, name: str, state_root: pathlib.Path | None = None) -> list[str]:
+    if not exists(state_root):
+        return []
+    with connect(state_root) as connection, snapshot(connection):
+        return [
+            row["value"]
+            for row in connection.execute(
+                f"SELECT id, state, json_extract(caller, ?) AS value FROM {_UNSETTLED} WHERE launcher=? AND state<>'closed'",  # noqa: S608
+                (f"$.environment.{name}", launcher),
+            )
+            if row["value"] and working(connection, row)
+        ]
+
+
 def launch_text(
     name: Literal["label", "prompt"], agent_ids: Iterable[str], state_root: pathlib.Path | None = None
 ) -> dict[str, str]:
@@ -568,7 +582,7 @@ def runnable(connection: sqlite3.Connection, moment: float) -> list[sqlite3.Row]
         " (state IN ('starting','active') AND (retry_at IS NULL OR retry_at<=?))"
         " OR EXISTS(SELECT 1 FROM messages WHERE agent_id=agents.id AND consumed_at IS NULL"
         "   AND (kind IN ('interrupt','close')"
-        "        OR (kind IN ('start','replace','send') AND (agents.retry_at IS NULL OR agents.retry_at<=?))))"
+        "        OR (kind IN ('start','replace','send','effort') AND (agents.retry_at IS NULL OR agents.retry_at<=?))))"
         ") ORDER BY created_at",
         (moment, moment),
     ).fetchall()

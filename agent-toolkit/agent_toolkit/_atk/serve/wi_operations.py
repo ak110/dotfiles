@@ -48,8 +48,7 @@ from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
-from agent_toolkit._atk.wi.mutations.destination import set_destination
-from agent_toolkit._atk.wi.mutations.priority import set_priority
+from agent_toolkit._atk.wi.mutations import awi_settings
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as _git_remote
 lazy from agent_toolkit._atk.wi import listing as wi_listing
@@ -410,11 +409,8 @@ class Operations:
         except SystemExit as error:
             raise WebApiInputError("指定したエントリを操作できません") from error
 
-    def set_priority(self, state: str, filename: str, priority: str, expected_content: str) -> bool:
-        return set_priority(self.private_notes, state, filename, priority, expected_content, storage=self._storage)
-
-    def set_destination(self, state: str, filename: str, target_repo: str, expected_content: str) -> bool:
-        return set_destination(self.private_notes, state, filename, target_repo, expected_content, storage=self._storage)
+    def change_settings(self, state: str, filename: str, changes: awi_settings.Changes, expected_content: str) -> bool:
+        return awi_settings.change(self.private_notes, state, filename, changes, expected_content, storage=self._storage)
 
     def user_comment(self, state: str, filename: str, comment: str, expected_content: str) -> bool:
         if state not in {wi_constants.WI_STATE_INBOX, wi_constants.WI_STATE_HOLD}:
@@ -569,6 +565,3 @@ class Operations:
             )
         except SystemExit as error:
             raise WebApiInputError("指定したエントリを操作できません") from error
-
-    def commit(self) -> bool:
-        return awi_mutations.commit_entries(self.private_notes, lock_timeout=_WEB_LOCK_TIMEOUT).changed

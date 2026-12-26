@@ -109,9 +109,8 @@ def test_cost_warmer_checks_launches_once_while_nothing_is_computed(
     assert len(readings) == 1
 
 
-@pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.asyncio
-async def test_local_watch_stop_retains_unreclaimed_cost_worker(tmp_path, monkeypatch, asynchronous):
+async def test_local_watch_stop_retains_unreclaimed_cost_worker(tmp_path, monkeypatch):
     subject = sessions._session_costs
     failure = subject._process_tree.ReclaimError(["fixture-owned"], [], context="fixture", unresolved=["not confirmed"])
     context = _context(tmp_path)
@@ -122,17 +121,11 @@ async def test_local_watch_stop_retains_unreclaimed_cost_worker(tmp_path, monkey
     warmer._worker_failure = failure
     monkeypatch.setattr(failure, "retry", lambda **_kwargs: failure.residual)
     with pytest.raises(subject._process_tree.ReclaimError) as caught:
-        if asynchronous:
-            await sessions.stop_local_watch_async(context)
-        else:
-            sessions.stop_local_watch(context)
+        await sessions.stop_local_watch_async(context)
     assert caught.value is failure
     assert context.state.cost_warmer is warmer
     monkeypatch.setattr(failure, "retry", lambda **_kwargs: [])
-    if asynchronous:
-        await sessions.stop_local_watch_async(context)
-    else:
-        sessions.stop_local_watch(context)
+    await sessions.stop_local_watch_async(context)
     assert context.state.cost_warmer is None
     assert warmer._worker_failure is None
 

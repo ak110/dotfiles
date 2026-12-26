@@ -80,11 +80,6 @@ async def _relay_remote_notification(state: SessionsState, host: str, event: dic
             await deliver_record(state, host, engine, path)
 
 
-def start_local_watch(context: SessionsContext) -> None:
-    loop = asyncio.get_running_loop()
-    context.state.record_watch = _start_local_record_watch(context, loop)
-
-
 def _start_local_record_watch(context: SessionsContext, loop: asyncio.AbstractEventLoop) -> session_watch.RecordWatch | None:
 
     def on_flush(refresh: bool, records: list[tuple[str, str]]) -> None:
@@ -140,21 +135,3 @@ async def stop_local_watch_async(context: SessionsContext) -> None:
     warmer = context.state.cost_warmer
     if warmer is not None:
         await run_sync_operation(warmer.stop, on_success=lambda _result: setattr(context.state, "cost_warmer", None))
-
-
-def stop_local_watch(context: SessionsContext) -> None:
-    with context.state.local_rescan_flag_lock:
-        context.state.local_rescan_stopping = True
-        thread = context.state.local_rescan_thread
-    if thread is not None:
-        thread.join()
-        context.state.local_rescan_thread = None
-    warmer = context.state.cost_warmer
-    if warmer is not None:
-        warmer.stop()
-        context.state.cost_warmer = None
-    watch = context.state.record_watch
-    if watch is None:
-        return
-    context.state.record_watch = None
-    watch.stop()

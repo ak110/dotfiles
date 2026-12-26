@@ -12,6 +12,7 @@ from agent_toolkit._atk.ssh import ssh_mux, ssh_transport
 from agent_toolkit._atk.ssh.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS, stderr_excerpt
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import network_failures, network_retry, usage_settings
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.process_tree import run_with_timeout
 lazy from agent_toolkit._atk.loop_state import service as _loop_service
 
@@ -300,10 +301,10 @@ def remote_snapshot(
     if result.returncode == 0:
         snapshot = json.loads(result.stdout)
         if not isinstance(snapshot, dict) or not isinstance(snapshot.get("settings"), dict):
-            raise ValueError("SSH先の設定一覧を解釈できません")
+            raise ActionableError("SSH先の設定一覧を解釈できません", next_action="SSH先のatkを更新する")
         for key, item in snapshot["settings"].items():
             if not isinstance(item, dict):
-                raise ValueError("SSH先の設定一覧を解釈できません")
+                raise ActionableError("SSH先の設定一覧を解釈できません", next_action="SSH先のatkを更新する")
             if item.get("temporary") and not config_screen.temporary_key_available(key):
                 item["temporary"] = False
             if key not in config_settings.MUTABLE_KEY_DEFAULTS:

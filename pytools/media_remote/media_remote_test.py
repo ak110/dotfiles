@@ -581,6 +581,42 @@ def test_doctor_subcommand_renders_all_sections(
     assert "Start-Process" not in out
 
 
+def test_doctor_uses_specified_port(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(_cli.sys, "platform", "win32")
+    scripts: list[str] = []
+
+    def powershell(script: str) -> tuple[str, int]:
+        scripts.append(script)
+        return "NONE", 0
+
+    monkeypatch.setattr(_cli, "_ps", powershell)
+
+    assert _cli.main(["doctor", "--host", "10.0.0.1", "--port", "29999", "--token-file", str(tmp_path / "token")]) == 0
+
+    out = capsys.readouterr().out
+    assert any("-LocalPort 29999 " in script for script in scripts)
+    assert "ポート29999でlistenしていない" in out
+    assert "serve --port 29999" in out
+    assert "-LocalPort 29999 " in out
+    assert "29123" not in out + "".join(scripts)
+
+
+@pytest.mark.parametrize(
+    ("ports", "covered"),
+    [("29123", False), ("29999", True), ("29123,29999", True), ("29000-30000", True), ("Any", True), ("", False)],
+)
+def test_doctor_counts_only_rules_for_the_port(monkeypatch: pytest.MonkeyPatch, ports: str, covered: bool) -> None:
+    rule = f"dotfiles-media-remote [Enabled=True Action=Allow Profile=Private Direction=Inbound LocalPort={ports}]"
+    monkeypatch.setattr(_cli, "_ps", lambda _script: (rule + "\r\n", 0))
+
+    text, has_rule = _cli._doctor_firewall(29999)
+
+    assert has_rule is covered and rule in text
+    assert ("ポート29999を許可するFW規則なし" in text) is not covered
+
+
 def test_assets_index_html_references_all_keys():
     # test-copy-contract: 手書きHTMLのdata-keyが、別モジュールのWindows送出側が受理する全操作名へ接続することを保つ。
     for name in _keys.VK_CODES:

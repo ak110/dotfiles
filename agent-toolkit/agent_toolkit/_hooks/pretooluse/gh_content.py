@@ -23,6 +23,7 @@ from agent_toolkit._git.public_destination import default_repo, private_reposito
 from agent_toolkit._hooks.notice import NoticeText
 from agent_toolkit._hooks.notice_render import posted_content_not_checked
 from agent_toolkit._hooks.notice_text import GITHUB_COMMAND_NOT_READ, PRIVATE_TERMS_UNAVAILABLE
+from agent_toolkit._hooks.pretooluse.file_reads import read_regular_file
 
 _ACTIONS = {
     "issue": {"create", "edit", "comment", "close", "reopen"},
@@ -72,7 +73,14 @@ class _Unread(NamedTuple):
     location: str
 
 
-type _Part = Content | _Unread
+class _File(NamedTuple):
+    location: str
+    path: Path
+    name: str
+    payload: bool
+
+
+type _Part = Content | _Unread | _File
 
 
 class _Substitution(NamedTuple):
@@ -108,7 +116,7 @@ def _known(location: str, text: str, post: _Post) -> Iterator[_Part]:
 
 
 def _located(location: str, parts: Iterable[_Part]) -> Iterator[_Part]:
-    return (part if isinstance(part, Content) else _Unread(location) for part in parts)
+    return (part if isinstance(part, Content) else part._replace(location=location) for part in parts)
 
 
 def _absolute(value: str, position: CwdResolution) -> Path | None:
@@ -138,18 +146,29 @@ def _file_content(flag: str, value: str, post: _Post, *, payload: bool = False) 
             return
     if writes and not path.exists():
         return
-    try:
-        raw = path.read_bytes()
-    except OSError, ValueError:
-        yield _Unread(flag)
+    yield _File(flag, path, value, payload)
+
+
+def _read(parts: Iterable[_Part]) -> Iterator[Content | _Unread]:
+    for part in parts:
+        if isinstance(part, _File):
+            yield from _read_file(part)
+        else:
+            yield part
+
+
+def _read_file(file: _File) -> Iterator[Content | _Unread]:
+    raw = read_regular_file(file.path)
+    if raw is None:
+        yield _Unread(file.location)
         return
     encoding = "utf-16" if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else "utf-8"
     data = raw.decode(encoding, errors="replace")
-    if payload:
+    if file.payload:
         with contextlib.suppress(ValueError):
             data = json.dumps(json.loads(data), ensure_ascii=False)
     for number, line in enumerate(data.splitlines(), 1):
-        yield Content(f"{value}:{number}", line)
+        yield Content(f"{file.name}:{number}", line)
 
 
 def _options(args: tuple[str, ...], names: set[str]) -> Iterator[tuple[str, str]]:
@@ -176,7 +195,7 @@ def _api_content(post: _Post) -> Iterator[_Part]:
             elif field in _PROSE_FIELDS:
                 yield from _known(field, text, post)
             else:
-                yield from (part for part in _known(field, text, post) if isinstance(part, Content))
+                yield from (part for part in _read(_known(field, text, post)) if isinstance(part, Content))
 
 
 def _value_flags(positionals: list[str]) -> set[str]:
@@ -195,35 +214,57 @@ def _value_flags(positionals: list[str]) -> set[str]:
             "--template",
             "-t",
             "--cache",
+            "--preview",
+            "-p",
         }
-    flags = _TEXT_FLAGS | _FILE_FLAGS | {"--target", "--template", "--milestone", "--project"}
+    flags = _TEXT_FLAGS | _FILE_FLAGS
     if positionals[0] == "release":
-        return flags | {"-n", "-t"}
+        return flags | {"-n", "-t", "--target", "--discussion-category", "--notes-start-tag", "--tag"}
     if positionals[0] == "gist":
         return _GIST_FLAGS | _GIST_FILE_FLAGS | {"--remove", "-r"}
-    if positionals[0] in {"repo", "label"}:
-        return {
-            "--description",
-            "-d",
-            "--homepage",
-            "-h",
-            "--color",
-            "-c",
-            "--name",
-            "-n",
+    if positionals[0] == "label":
+        return {"--description", "-d", "--color", "-c", "--name", "-n"}
+    if positionals[0] == "repo":
+        common = {"--description", "-d", "--homepage", "-h"}
+        if positionals[1:2] == ["edit"]:
+            return common | {
+                "--add-topic",
+                "--remove-topic",
+                "--default-branch",
+                "--squash-merge-commit-message",
+                "--visibility",
+            }
+        return common | {
+            "--gitignore",
+            "-g",
+            "--license",
+            "-l",
+            "--remote",
+            "-r",
             "--source",
             "-s",
             "--team",
-            "--clone",
+            "-t",
+            "--template",
+            "-p",
         }
+    flags |= {"--attach", "-b", "-t"}
     if positionals[1:2] in (["review"], ["merge"], ["comment"]):
-        return flags | {"-b", "-t", "-A", "--author-email", "--match-head-commit"}
+        return flags | {"-A", "--author-email", "--match-head-commit"}
     if positionals[1:2] in (["close"], ["reopen"]):
-        return flags | {"-c", "--comment", "--reason", "-r"}
-    return flags | {"-b", "-t", "--base", "--head", "--label", "--assignee", "--reviewer", "-H", "-B", "-l", "-a", "-r"}
+        return flags | {"-c", "--comment", "--reason", "-r", "--duplicate-of"}
+    flags |= {"--milestone", "-m", "--type", "--parent", "--base", "-B"}
+    if positionals[1:2] == ["edit"]:
+        return flags | {
+            f"--{action}-{field}"
+            for action in ("add", "remove")
+            for field in ("label", "assignee", "project", "reviewer", "blocked-by", "blocking", "sub-issue")
+        }
+    flags |= {"--template", "-T", "--project", "-p", "--recover", "--blocked-by", "--blocking"}
+    return flags | {"--head", "--label", "--assignee", "--reviewer", "-H", "-l", "-a", "-r"}
 
 
-def _arguments(tokens: tuple[str, ...]) -> tuple[tuple[str, ...], str | None]:
+def _arguments(tokens: tuple[str, ...]) -> tuple[tuple[str, ...], str | None] | None:
     positionals = []
     repo = None
     it = iter(tokens)
@@ -241,6 +282,8 @@ def _arguments(tokens: tuple[str, ...]) -> tuple[tuple[str, ...], str | None]:
             repo = token[2:]
         elif not sep and name in _value_flags(positionals):
             next(it, None)
+        elif token in {"--help", "-h"}:
+            return None
     return tuple(positionals), repo
 
 
@@ -324,7 +367,7 @@ def _unread_arguments(args: tuple[str, ...], post: _Post, *, found: bool) -> Ite
 
 
 def _is_post(args: tuple[str, ...], post: _Post) -> bool:
-    if not args or "--help" in args:
+    if not args:
         return False
     if args[0] != "api":
         return (
@@ -342,7 +385,7 @@ def _is_post(args: tuple[str, ...], post: _Post) -> bool:
 
 
 def _may_mutate(query: str, post: _Post) -> bool:
-    parts = list(_file_content("query", query[1:], post) if query.startswith("@") else _known("query", query, post))
+    parts = list(_read(_file_content("query", query[1:], post) if query.startswith("@") else _known("query", query, post)))
     text = "\n".join(_UNREAD_VALUE.sub("", part.text) for part in parts if isinstance(part, Content)).lstrip()
     unread = any(isinstance(part, _Unread) for part in parts)
     return "mutation" in text or unread and not re.match(r"query\b|\{", text)
@@ -493,7 +536,10 @@ def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[st
     hidden: list[re.Pattern[str]] = []
     posted = False
     for post in (_powershell_posts if powershell else _bash_posts)(command, cwd):
-        args, explicit_repo = _arguments(post.tokens[1:])
+        parsed = _arguments(post.tokens[1:])
+        if parsed is None:
+            continue
+        args, explicit_repo = parsed
         args = (*args[:1], *(_ALIASES.get(word, word) for word in args[1:2]), *args[2:])
         if post.tokens[0] == _SPREAD or not _is_post(args, post):
             if (pattern := _hidden_action(args, post)) is not None:
@@ -503,7 +549,7 @@ def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[st
         terms = saved_private_terms()
         if not terms:
             return "", PRIVATE_TERMS_UNAVAILABLE
-        parts = list(_contents(args, post))
+        parts = list(_read(_contents(args, post)))
         parts.extend(_unread_arguments(args, post, found=bool(parts)))
         unread = list(dict.fromkeys(part.location for part in parts if isinstance(part, _Unread)))
         matches = find_matches([part for part in parts if isinstance(part, Content)], terms)

@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
+    _open_detail_more_if_needed,
     _release_save_when_waiting,
     _set_entry_state,
     _wait_and_close_operation_notice,
@@ -63,9 +64,7 @@ async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness
                 })""",
             )
             assert edges[0] == pytest.approx(edges[1], abs=1)
-            more = detail.locator("#detail-more")
-            if width == 390:
-                await more.locator("summary").click()
+            await _open_detail_more_if_needed(page, "#user-comment-button")
             await detail.get_by_role("button", name="ユーザーコメント", exact=True).click()
             comment = detail.get_by_role("textbox", name="ユーザーコメント")
             save = detail.get_by_role("button", name="コメントを保存")
@@ -100,6 +99,7 @@ async def test_user_comment_ui_empty_save_removes_section(browser_harness: _Brow
     await page.locator('.entry-select[data-key="awi.md"]').click()
     await detail.wait_for(state="visible")
     await playwright.async_api.expect(detail).to_contain_text("削除対象のコメント")
+    await _open_detail_more_if_needed(page, "#user-comment-button")
     await detail.get_by_role("button", name="ユーザーコメント", exact=True).click()
     comment_input = detail.locator("#user-comment-input")
     await playwright.async_api.expect(comment_input).to_have_value("削除対象のコメント")
@@ -116,6 +116,7 @@ async def test_user_comment_ui_empty_save_removes_section(browser_harness: _Brow
     await page.locator('.entry-select[data-key="awi.md"]').click()
     await detail.wait_for(state="visible")
     await playwright.async_api.expect(detail).not_to_contain_text("削除対象のコメント")
+    await _open_detail_more_if_needed(page, "#user-comment-button")
     await detail.get_by_role("button", name="ユーザーコメント", exact=True).click()
     await playwright.async_api.expect(comment_input).to_have_value("")
     await detail.get_by_role("button", name="コメントを保存").click()
@@ -137,11 +138,13 @@ async def test_user_comment_ui_appends_replaces_and_recovers_from_external_updat
 
     await page.locator('.entry-select[data-key="empty.md"]').click()
     await playwright.async_api.expect(detail).to_be_visible()
+    await _open_detail_more_if_needed(page, "#user-comment-button")
     await playwright.async_api.expect(detail.locator("#user-comment-button")).to_be_visible()
     await page.keyboard.press("Escape")
     await playwright.async_api.expect(detail).to_be_hidden()
 
     await page.locator('.entry-select[data-key="awi.md"]').click()
+    await _open_detail_more_if_needed(page, "#user-comment-button")
     comment_button = detail.get_by_role("button", name="ユーザーコメント", exact=True)
     await playwright.async_api.expect(comment_button).to_be_visible()
     await comment_button.click()
@@ -240,6 +243,7 @@ async def test_user_comment_ui_keeps_input_when_sse_moves_entry_to_processing(
     await _wait_connected(page)
     detail = page.locator("#detail-dialog")
     await page.locator('.entry-select[data-key="awi.md"]').click()
+    await _open_detail_more_if_needed(page, "#user-comment-button")
     await detail.get_by_role("button", name="ユーザーコメント", exact=True).click()
     comment_input = detail.locator("#user-comment-input")
     await comment_input.fill("processing移動後も保持する入力")

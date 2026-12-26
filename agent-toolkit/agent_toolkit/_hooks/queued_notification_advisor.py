@@ -1,5 +1,5 @@
 """委譲先での実行可否: 同じキューが現れるため除外しない。
-Codexにはこのキューがない。 pyfltr: allow-comment(実行時に参照)
+CodexとAntigravityにはこのキューがない。 pyfltr: allow-comment(実行時に参照)
 """
 
 import json
@@ -11,6 +11,7 @@ lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks import background_tasks as _background_tasks
 lazy from agent_toolkit._hooks import transcript_scan as _transcript_scan
 lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_ID_RE, _TASK_NOTIFICATION_RE, _TOOL_USE_ID_RE
+lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice_render import queued_task_results
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 
@@ -59,6 +60,8 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if resolved is None:
         return "approve", ""
     session_id, payload = resolved
+    if is_codex_payload(payload) or is_antigravity_payload(payload):
+        return "approve", ""
     transcript_path = payload.get("transcript_path")
     if not isinstance(transcript_path, str) or not transcript_path:
         return "approve", ""

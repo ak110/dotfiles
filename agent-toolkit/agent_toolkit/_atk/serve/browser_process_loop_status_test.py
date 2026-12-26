@@ -173,9 +173,18 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await expect(report).to_contain_text("17時の見込み")
         await expect(report.get_by_role("link", name=filename)).to_be_visible()
         await expect(report).to_contain_text("画面の改善")
+        other = "20261212-192036-002.md"
+        second["text"] = f"## 次のリリース\n- {filename} 画面の改善\n## 進行中の変更\n{other}の続き"
+        second["next_release"]["dotfiles"].append({"filename": other, "title": "`atk serve`の修正"})
+        history.write_text(json.dumps([second, first]), encoding="utf-8")
+        await page.clock.fast_forward(11_000)
+        await expect(report.get_by_role("link", name=other)).to_have_count(2)
+        await expect(report.get_by_role("link", name=filename)).to_have_count(1)
+        await expect(report.locator("h3 + ul > li")).to_have_text(f"{other} atk serveの修正")
+        await expect(report.locator("h3 + ul code")).to_have_text("atk serve")
         for width in (1280, 360, 320):
             await page.set_viewport_size({"width": width, "height": 800})
-            await expect(report.locator("h2")).to_be_in_viewport()
+            await expect(report.locator("h2").first).to_be_in_viewport()
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"process-loop-overview-{width}.png")

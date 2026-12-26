@@ -7,12 +7,21 @@ const DETAIL_ACTION_IDS = [
   'edit-button', 'user-comment-button', 'delete-button',
   'save-entry-button', 'save-answer-button', 'save-user-comment-button',
   'confirm-report-button',
-  'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button', 'priority-button', 'destination-button',
-  'confirm-adopt-button', 'confirm-reject-button'
+  'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button',
+  'confirm-adopt-button', 'confirm-reject-button', 'settings-button'
 ];
 let busyButton;
 
 export const savedDestination = entry => entry?.target_repo_id || entry?.target_repo || '';
+
+export const AWI_SETTINGS = {
+  target_repo: {saved: savedDestination, chosen: () => byId('destination-select').value},
+  priority: {saved: entry => entry?.priority || 'normal', chosen: () => byId('priority-select').value},
+  confirm_plan: {saved: entry => entry?.confirm_plan === true, chosen: () => byId('confirm-plan-input').checked}
+};
+
+export const changedSettings = () => Object.fromEntries(Object.entries(AWI_SETTINGS)
+  .filter(([, {saved, chosen}]) => chosen() !== saved(wiState.currentEntry)).map(([key, {chosen}]) => [key, chosen()]));
 
 export function syncDetailMutationAvailability() {
   const pending = pendingDetailButton();
@@ -31,8 +40,7 @@ export function syncDetailMutationAvailability() {
     const button = byId(id);
     const userCommentUnavailable = id === 'save-user-comment-button' && wiState.currentEntry?.user_comment_editable !== true;
     const confirmUnavailable = id === 'confirm-report-button' && reportAwaitingReply(wiState.currentEntry);
-    const unchanged = id === 'priority-button' && byId('priority-select').value === (wiState.currentEntry?.priority || 'normal') ||
-      id === 'destination-button' && byId('destination-select').value === savedDestination(wiState.currentEntry);
+    const unchanged = id === 'settings-button' && Object.keys(changedSettings()).length === 0;
     button.disabled = !button.hidden && (wiState.waitingMovePending || wiState.detailRefreshRequired || userCommentUnavailable ||
       confirmUnavailable || unchanged);
   }

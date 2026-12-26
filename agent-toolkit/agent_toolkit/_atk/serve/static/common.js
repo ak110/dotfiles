@@ -503,19 +503,6 @@ export function recentlyObserved(at) {
   return Number.isFinite(at) && Date.now() - at < QUIET_FAILURE_MS;
 }
 
-export async function readWithRetries(read, {manual = false, retryable = () => true} = {}) {
-  for (const delay of manual ? [] : [1500, 3000]) {
-    try {
-      const result = await read();
-      if (!result?.error) return result;
-    } catch (error) {
-      if (!retryable(error)) throw error;
-    }
-    await pause(delay);
-  }
-  return read();
-}
-
 export function createReadRecovery(signal, attempt) {
   let timer;
   let pending = false;

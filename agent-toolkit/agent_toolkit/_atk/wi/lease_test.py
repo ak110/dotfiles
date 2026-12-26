@@ -31,7 +31,7 @@ def _owner(**changes: object) -> lease.Owner:
 
 def _legacy(**changes: object) -> lease.Lease:
     base = lease.Lease(
-        "a" * 32, "here", "lane", delegated=False, process_loop=False, acquired=_NOW, expires=_NOW + lease.LEGACY_TTL
+        "a" * 32, "here", "lane", delegated=False, process_loop=False, acquired=_NOW, expires=_NOW + datetime.timedelta(hours=6)
     )
     return dataclasses.replace(base, **changes)
 
@@ -247,7 +247,7 @@ def test_ended_conversation_is_released_with_trace_and_pushed(tmp_path: pathlib.
 
     remote, host_a, _ = _clones(tmp_path, _ended())
     result = lease.reconcile(host_a, now=_NOW, observer=_local_observer())
-    assert calculate_readiness(host_a, None, now=_NOW).actionable_count == 1
+    assert calculate_readiness(host_a, None, now=_NOW).ready == (_NAME,)
     assert result is not None and result.released == ((_NAME, "着手した会話のプロセスが終了した"),)
     data, body = _remote_state(remote)
     assert data["state"] == "inbox" and lease.KEY not in data

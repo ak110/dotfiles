@@ -48,6 +48,7 @@ def run(listing: claude_common.PluginListing | None) -> bool:
         return False
     disable = ["plugin", "disable", PLUGIN, "--scope=user"]
     if _command(disable, next_action="導入を取り消し、次のupdate-dotfilesで導入し直す"):
+        post_apply_cache.mark_external_refreshed(MARKETPLACE)
         return True
     _command(
         ["plugin", "uninstall", PLUGIN, "--scope=user"],

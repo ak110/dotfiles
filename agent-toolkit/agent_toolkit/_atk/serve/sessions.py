@@ -10,14 +10,12 @@ import typing
 import zlib
 
 from agent_toolkit._atk import public_model_prices, session_record_format
-from agent_toolkit._atk.serve import read_thread, session_parents, session_watch
+from agent_toolkit._atk.serve import read_thread, session_watch
 from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve.sessions_events import (
     deliver_record,
     deliver_refresh,
-    start_local_watch,
     start_local_watch_async,
-    stop_local_watch,
     stop_local_watch_async,
     subscribe,
     unsubscribe,
@@ -55,7 +53,7 @@ from agent_toolkit._atk.serve.sessions_remote import (
     is_safe_remote_record_path,
 )
 from agent_toolkit._atk.ssh.remote import read_failure_status
-from agent_toolkit._common import display_time, session_cost_records, session_cost_slim
+from agent_toolkit._common import display_time, session_cost_records, session_cost_slim, session_parents
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.async_operations import run_sync_operation
@@ -364,12 +362,9 @@ __all__ = [
     "read_local_cost",
     "read_local_detail",
     "session_cost_records",
-    "session_parents",
     "session_record_format",
     "session_watch",
-    "start_local_watch",
     "start_local_watch_async",
-    "stop_local_watch",
     "stop_local_watch_async",
     "subscribe",
     "unsubscribe",

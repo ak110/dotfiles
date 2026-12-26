@@ -6,31 +6,6 @@ import pytest
 from agent_toolkit._agents_server import backends, record_paths
 
 
-@pytest.mark.parametrize(
-    ("identifier", "accepted"),
-    [
-        ("11111111-2222-4333-8444-555555555555", True),
-        ("a3aa408fdf18a760f", True),
-        ("agent-a3aa408fdf18a760f", True),
-        ("a", True),
-        ("agent-ABCDEF0123456789ABCDEF0123456789ABCDEF", True),
-        ("/root/reader_review", True),
-        ("/root/reviewer/reader_review_r2", True),
-        ("/root/reviewer/group_a/reader_review_r2", True),
-        ("reader-fit-review", False),
-        ("読者別探索", False),
-        ("", False),
-        ("/root/", False),
-        ("/root/reviewer//reader_review", False),
-        ("/root/reviewer/reader_review/", False),
-        (None, False),
-        (123, False),
-    ],
-)
-def test_launch_identifier_formats(identifier: object, accepted: bool) -> None:
-    assert record_paths.is_launch_identifier(identifier) is accepted
-
-
 def test_claude_subagent_record_is_found_by_its_agent_id(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     claude_home = tmp_path / "claude"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))

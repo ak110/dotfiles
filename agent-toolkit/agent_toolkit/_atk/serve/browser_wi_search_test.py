@@ -28,7 +28,10 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_screen_requests_consumed,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_browser_wi_support import (
+    _entry_path,
+    _open_detail_more_if_needed,
+)
 
 pytestmark = [
     pytest.mark.browser,
@@ -191,6 +194,7 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     await awi_row.click()
     detail = page.locator("#detail-dialog")
 
+    await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()
     delete_dialog = page.get_by_role("dialog", name="削除の確認")
     await delete_dialog.wait_for(state="visible")
@@ -467,7 +471,7 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
     await page.get_by_label("state", exact=True).select_option("adopted")
     await page.get_by_label("期間", exact=True).select_option("8w")
-    await page.locator("#screen-wi").get_by_label("target_repo", exact=True).select_option("adopted/repo")
+    await page.locator("#target-filter").select_option("adopted/repo")
     await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{old_name}"]')).to_be_visible()
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     await playwright.async_api.expect(page.get_by_label("ワークアイテムを検索", exact=True)).to_have_value("")
@@ -485,7 +489,7 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await page.get_by_role("button", name="今すぐ同期", exact=True).click()
     await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_hidden()
     await _open_filters(page)
-    target_filter = page.locator("#screen-wi").get_by_label("target_repo", exact=True)
+    target_filter = page.locator("#target-filter")
     await playwright.async_api.expect(target_filter).to_have_value("adopted/repo")
     await playwright.async_api.expect(page.get_by_label("期間", exact=True)).to_have_value("8w")
     await page.get_by_label("ワークアイテムを検索", exact=True).fill("")
@@ -800,6 +804,7 @@ async def test_detail_focus_falls_back_after_answer_filter_and_delete(
     awi_row = page.locator('#entry-list .entry-select[data-kind="awi"]').filter(has_text="awi.md")
     await awi_row.click()
     detail = page.locator("#detail-dialog")
+    await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()
     delete_dialog = page.get_by_role("dialog", name="削除の確認")
     await delete_dialog.get_by_role("button", name="削除する").click()

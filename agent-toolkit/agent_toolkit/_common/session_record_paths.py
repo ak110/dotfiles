@@ -64,23 +64,6 @@ RECORD_ENGINES: frozenset[str] = frozenset({"claude", "codex", "agy", "opencode"
 _SESSION_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 
 
-_CODEX_AGENT_PATH = re.compile(r"/root(?:/[A-Za-z0-9_.-]+)+")
-
-
-def is_launch_identifier(value: object) -> bool:
-    """任意の名前（`label`など）、`/root`で始まらないパス、空の区間を含むパスは、起動結果と取り違えないよう拒否する。
-    pyfltr: allow-comment(判断の理由)
-    """
-    if not isinstance(value, str):
-        return False
-    if re.fullmatch(r"(?:agent-)?[0-9a-fA-F]+|ses_[0-9A-Za-z]+", value) or _CODEX_AGENT_PATH.fullmatch(value):
-        return True
-    try:
-        return str(uuid.UUID(value)) == value.lower()
-    except ValueError:
-        return False
-
-
 @dataclasses.dataclass(frozen=True)
 class SessionRecord:
     engine: str

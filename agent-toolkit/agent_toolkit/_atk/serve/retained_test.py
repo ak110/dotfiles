@@ -82,8 +82,6 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
         for _ in range(2):
             for path in (
                 "usage",
-                "usage/payg-hosts",
-                "usage/payg-budget",
                 "agents/hosts",
                 "process-loop/reports",
                 "process-loop/repositories",
@@ -94,7 +92,6 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
             for host in context.remote_hosts:
                 for path in ("settings", "agents/list"):
                     assert (await client.get(f"/api/{path}?host={host}")).status_code == 200
-                assert (await client.post("/api/usage/remote", json={"host": host, "force": False})).status_code == 200
         assert calls == before
     finally:
         await app.shutdown()

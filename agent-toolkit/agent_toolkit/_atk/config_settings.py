@@ -69,21 +69,17 @@ def config_file_path() -> pathlib.Path:
     return config_dir() / CONFIG_FILENAME
 
 
-def process_loop_configuration_path() -> pathlib.Path:
-    return config_file_path()
-
-
 def load_config() -> dict[str, str]:
     path = config_file_path()
     if not path.exists():
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError, OSError:
+        if not isinstance(data, dict):
+            return {}
+        return local_setting_strings(_revealed_secrets(_with_current_names(data)))
+    except OSError, ValueError:
         return {}
-    if not isinstance(data, dict):
-        return {}
-    return local_setting_strings(_revealed_secrets(_with_current_names(data)))
 
 
 def check_renamed(key: str) -> None:
@@ -186,6 +182,8 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
             except TypeError, ValueError:
                 del data[key]
         for key, value in data.items():
+            if key in MODEL_DEFAULTS:
+                continue
             if not isinstance(value, str):
                 raise ValueError(Check.MISTAKE.explain(f"{key}は文字列で指定してください"))
             if key == "repositories":
@@ -199,7 +197,11 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
     except (OSError, ValueError) as error:
         raise _next_action.ActionableError(
             f"共有設定ファイル{path}を読めない: {error}",
-            next_action=for_error(error, hint=f"設定の保存先は{path}"),
+            next_action=for_error(
+                error,
+                known=f"{path}の、理由に示した値を直す" if isinstance(error, ValueError) else None,
+                hint=f"設定の保存先は{path}",
+            ),
         ) from error
     return data
 
@@ -250,11 +252,7 @@ def config_env_name(key: str) -> str:
 
 
 def config_environment_variable_names() -> tuple[str, ...]:
-    return tuple(
-        config_env_name(key)
-        for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS)
-        if key not in (*env_values.GEMINI_KEYS, "ops_sources", "private_terms")
-    )
+    return tuple(config_env_name(key) for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS) if key not in SAVED_ONLY_KEYS)
 
 
 def payg_budget_row(key: str, *, local: Mapping[str, str]) -> str | None:
@@ -316,7 +314,10 @@ def resolve_configured_repositories(
                 continue
             location = config_repositories.locate(pathlib.Path(item["path"]))
             if location is None:
-                raise ValueError(Check.MISTAKE.explain(f"登録先のGit作業ツリーを解決できない: {item['path']}"))
+                raise _next_action.ActionableError(
+                    Check.MISTAKE.explain(f"登録先のGit作業ツリーを解決できない: {item['path']}"),
+                    next_action="リポジトリの登録のpathを、実在するGitの作業ツリーへ直す",
+                )
             branches = config_repositories.branch_settings(item)
             if branches is None:
                 result.append(ConfiguredRepository(repo_id, location.worktree, location.common_dir))
@@ -382,7 +383,10 @@ def _merged_repositories(
                 short_names[repo_id] = name
     merged = config_repositories.merge(shared_entries, local_entries, short_names)
     if require_complete is not None and require_complete in local_entries and require_complete not in merged:
-        raise ValueError(Check.MISTAKE.explain(f"{require_complete} の端末登録に対応する共有登録がありません"))
+        raise _next_action.ActionableError(
+            Check.MISTAKE.explain(f"{require_complete} の端末登録に対応する共有登録がありません"),
+            next_action="このリポジトリを登録し直す",
+        )
     return merged
 
 

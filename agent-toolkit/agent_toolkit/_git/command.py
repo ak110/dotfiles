@@ -25,6 +25,7 @@ import time
 import typing
 from collections.abc import Generator, Mapping, Sequence
 
+from agent_toolkit._common.git_options import GLOBAL_OPTIONS_WITH_VALUE
 from agent_toolkit._git.environment import repository_environment
 lazy import agent_toolkit._git.ssh as ssh
 lazy from agent_toolkit._common import network_failures, network_retry, process_tree
@@ -73,9 +74,6 @@ _LOCAL_QUERY_SUBCOMMANDS = frozenset(
         "version",
     }
 )
-_GLOBAL_OPTIONS_WITH_VALUE = frozenset(
-    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"}
-)
 
 _CWD_ATTRIBUTE = "git_cwd"
 
@@ -119,7 +117,7 @@ def default_timeout(args: Sequence[str]) -> float:
 def _command_index(args: Sequence[str]) -> int | None:
     words = iter(enumerate(args))
     for index, word in words:
-        if word in _GLOBAL_OPTIONS_WITH_VALUE:
+        if word in GLOBAL_OPTIONS_WITH_VALUE:
             next(words, None)
         elif not word.startswith("-"):
             return index
@@ -438,16 +436,21 @@ def run_quiet(
     result = run(args, cwd, check=False, capture_output=True, text=True)
     if result.returncode == 0:
         return
-    if forward_error_output and result.stdout:
-        print(result.stdout, file=sys.stderr, end="")
-    if forward_error_output and result.stderr:
-        print(result.stderr, file=sys.stderr, end="")
-    raise subprocess.CalledProcessError(
+    error = subprocess.CalledProcessError(
         result.returncode,
         command_line(args),
         output=result.stdout,
         stderr=result.stderr,
     )
+    if forward_error_output:
+        forward_output(error)
+    raise error
+
+
+def forward_output(error: subprocess.CalledProcessError) -> None:
+    for text in (error.output, error.stderr):
+        if text:
+            print(text, file=sys.stderr, end="")
 
 
 def output(args: list[str], cwd: str | pathlib.Path) -> str:
@@ -473,13 +476,3 @@ def optional_output(args: Sequence[str], cwd: _Cwd, *, timeout: float) -> str | 
     if result.returncode != 0:
         return None
     return result.stdout.strip()
-
-
-def lines(args: Sequence[str], cwd: _Cwd = None) -> list[str] | None:
-    try:
-        result = run(args, cwd, capture_output=True, text=True)
-    except OSError, subprocess.SubprocessError:
-        return None
-    if result.returncode != 0:
-        return None
-    return result.stdout.splitlines()

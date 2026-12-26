@@ -185,3 +185,33 @@ def test_copy_updates_the_file_a_link_points_to(tmp_path: pathlib.Path) -> None:
     assert clonedir.clone(source, destination, mirror=True) == 0
     assert (destination / "file").is_symlink()
     assert outside.read_text(encoding="utf-8") == "new"
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_excludes_ignore_names_of_parent_directories(tmp_path: pathlib.Path, mirror: bool) -> None:
+    source = _write(tmp_path / "build/source", {"keep": "1", "build/skip": "2"})
+    destination = _write(tmp_path / "build/destination", {"old": "3", "build/old": "4"})
+
+    assert clonedir.clone(source, destination, excludes=["build"], mirror=mirror) == 0
+
+    assert _tree(destination) == {"keep": "1", "build/old": "4"} | ({} if mirror else {"old": "3"})
+
+
+@pytest.mark.parametrize("pattern", ["*/skip/*", "/skip/", "skip/*", "{source}/skip"])
+def test_excludes_match_top_level_entries(tmp_path: pathlib.Path, pattern: str) -> None:
+    source = _write(tmp_path / "source", {"keep": "1", "skip/file": "2"})
+
+    pattern = pattern.format(source=source.resolve().as_posix())
+    assert clonedir.clone(source, tmp_path / "destination", excludes=[pattern]) == 0
+
+    assert _tree(tmp_path / "destination") == {"keep": "1"}
+
+
+def test_mirror_keeps_entries_excluded_by_absolute_destination_path(tmp_path: pathlib.Path) -> None:
+    source = _write(tmp_path / "source", {"file": "1"})
+    destination = _write(tmp_path / "destination", {"keep/file": "2", "old": "3"})
+
+    excludes = [f"{destination.resolve().as_posix()}/keep"]
+    assert clonedir.clone(source, destination, excludes=excludes, mirror=True) == 0
+
+    assert _tree(destination) == {"file": "1", "keep/file": "2"}

@@ -7,7 +7,10 @@ from agent_toolkit._atk.wi import add_drafts, branches, lease
 from scripts.verification_scan_rules import scan_files
 
 _FIELD_USES = {
-    "alert_keys": ("alerts.existing_alert_keys", "同じ警告を重ねて起票しないために記録する"),
+    "alert_keys": (
+        "alerts.existing_alert_keysとreview_audit",
+        "同じ警告を重ねて起票せず、修正済みのバージョンを待つアラートを知らせ続けないために記録する",
+    ),
     "choices": ("uwiの回答形式処理", "問いで選べる答えを依頼ごとに指定する"),
     "priority": ("listing_candidatesとprocess-loopのキューの再判定", "急ぐAWIを先に、軽微なAWIを後に割り当てる"),
     "cooldown_until": ("readiness", "その項目の着手を待つ期限を指定する"),
@@ -57,8 +60,8 @@ _FIELD_USES = {
     "proposal_id": ("addの重複検査", "同じ提案の再投入を防ぐ識別子を指定する"),
     "question_type": ("uwiの回答形式処理", "問いの回答方式を決める"),
     "queue_schedule": ("readinessの旧スケジュール読取", "旧形式の再開期限を維持する。手入力しない"),
-    "repair_kind": ("readinessの修復対象選定", "処理を再開するための是正種別を識別する"),
-    "repair_target": ("readinessの修復対象選定", "修復UWIが対応する元項目を識別する"),
+    "repair_kind": ("add_validationとentry_editの拒否", "撤去した修復UWIの記録を、保存済みのまま残す。手入力しない"),
+    "repair_target": ("add_validationとentry_editの拒否", "撤去した修復UWIの記録を、保存済みのまま残す。手入力しない"),
     "run_skill_report": ("add_reportsとuwi_body", "報告用UWIと判断を求めるUWIを区別する"),
     "run_skill_run_id": ("add_reports", "報告を起動した実行に関連付ける。手入力しない"),
     "scope": ("add_reports", "問いと結果を対象作業へ対応付ける"),

@@ -80,7 +80,7 @@ class _World:
             self.violations.append(_CANCELED_OUT.violated("検証の間に取り消した変更が入った"))
         self.develop = target
 
-    def queue(self, _tree: pathlib.Path, _branch: str) -> lane_merge_queue.Queue:
+    def queue(self, _tree: pathlib.Path, branch: str) -> lane_merge_queue.Queue:
         modelcheck.step("develop", write=False, label="queue:develop")
         base = self.develop
         modelcheck.step("wis", write=False, label="queue:wis")
@@ -98,7 +98,7 @@ class _World:
             for name, wi in _CHANGES.items()
             if self.wis[wi] == "inbox"
         ]
-        return {"base": base, "entries": rows, "unfit": [], "waiting": []}
+        return {"target_branch": branch, "base": base, "entries": rows, "unfit": [], "waiting": []}
 
     def verify(self, tree: pathlib.Path, _argv: list[str], candidate: str, **_options: Any) -> None:
         if tree.name == "bad":

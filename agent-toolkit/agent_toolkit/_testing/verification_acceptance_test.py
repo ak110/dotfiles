@@ -4,6 +4,7 @@ import contextlib
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
@@ -19,7 +20,7 @@ import watchdog.observers
 
 from agent_toolkit._atk.lane_test import prepare_lane_verification
 from agent_toolkit._common import atomic_file, process_tree
-from agent_toolkit._testing import git_repository, late_descendant, verification_acceptance_support
+from agent_toolkit._testing import git_repository, isolation, late_descendant, verification_acceptance_support
 
 _DRIVER = pathlib.Path(verification_acceptance_support.__file__)
 _PLUGIN = _DRIVER.parents[2]
@@ -285,27 +286,69 @@ def _holder(
                 _release(holder)
 
 
-@pytest.mark.timeout(240)
-def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_path: pathlib.Path) -> None:
-    environment = {**_environment(tmp_path), "PYFLTR_EXECUTION_SLOTS": "2", "SHORT_RELEASE": str(tmp_path / "short.release")}
+@contextlib.contextmanager
+def _both_slots(root: pathlib.Path, environment: dict[str, str]) -> Generator[list[subprocess.Popen[str]]]:
+    with contextlib.ExitStack() as stack:
+        holders = {label: stack.enter_context(_holder(root, label, environment, root)) for label in ("first", "second")}
+        for label, holder in holders.items():
+            _wait(root / f"{label}.ready", holder)
+        yield list(holders.values())
+
+
+@pytest.fixture(scope="module", name="held_slots")
+def _held_slots(tmp_path_factory: pytest.TempPathFactory) -> Generator[pathlib.Path]:
+    root = tmp_path_factory.mktemp("held-slots")
+    with isolation.isolated_development_state(root):
+        environment = {**_environment(root), "PYFLTR_EXECUTION_SLOTS": "2"}
+    with _both_slots(root, environment) as holders:
+        yield root
+        assert all(holder.poll() is None for holder in holders)
+
+
+def _few_environment(root: pathlib.Path) -> dict[str, str]:
+    environment = {**_environment(root), "PYFLTR_EXECUTION_SLOTS": "2", "PYTHONDONTWRITEBYTECODE": "1"}
     for name in [name for name in environment if name == "PYTEST_ADDOPTS" or name.startswith("PYTEST_XDIST_")]:
         del environment[name]
-    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    return environment
+
+
+_PYTEST = ["-m", "pytest", "-q", "-p", "no:cacheprovider"]
+_RUN_PYTEST = ["-m", "agent_toolkit._atk.run_command", "--", sys.executable, "-m", "pytest", "-q"]
+
+
+@pytest.mark.parametrize(
+    ("label", "argv", "code", "summary"),
+    [
+        ("node", [*_PYTEST, "sample_test.py::test_sample"], 0, "1 passed"),
+        ("files", [*_PYTEST, "other_test.py", "third_test.py"], 0, "2 passed"),
+        ("failing", [*_PYTEST, "sample_test.py::test_failing"], 1, "1 failed"),
+        ("run-command", [*_RUN_PYTEST, "sample_test.py::test_sample"], 0, None),
+        ("run-command-no-plugin", [*_RUN_PYTEST, "-p", "no:cacheprovider", "sample_test.py::test_sample"], 0, None),
+    ],
+)
+def test_few_selected_tests_run_while_long_verifications_hold_both_slots(
+    tmp_path: pathlib.Path, held_slots: pathlib.Path, label: str, argv: list[str], code: int, summary: str | None
+) -> None:
+    project = _few_tests_project(tmp_path / "project")
+    with _process(_driver("entry", tmp_path, label, *argv), _few_environment(held_slots), project) as few:
+        stdout, stderr = few.communicate(timeout=40)
+        assert few.returncode == code, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
+        assert (summary is None or summary in stdout) and not (tmp_path / f"{label}.waiting").exists()
+
+
+@pytest.mark.timeout(120)
+def test_short_slot_serializes_few_tests_while_long_verifications_wait(tmp_path: pathlib.Path) -> None:
+    environment = {**_few_environment(tmp_path), "SHORT_RELEASE": str(tmp_path / "short.release")}
     project = _few_tests_project(tmp_path / "project")
     long_project = tmp_path / "long-project"
     long_project.mkdir()
     (long_project / "pyproject.toml").write_text(_LONG_PYPROJECT, encoding="utf-8")
     (long_project / "sample_test.py").write_text("def test_sample():\n    pass\n", encoding="utf-8")
-    pytest_command = ["-m", "pytest", "-q", "-p", "no:cacheprovider"]
     with contextlib.ExitStack() as stack:
-        holders = []
-        for label in ("first", "second"):
-            holder = stack.enter_context(_holder(tmp_path, label, environment, project))
-            holders.append(holder)
-            _wait(tmp_path / f"{label}.ready", holder)
+        holders = stack.enter_context(_both_slots(tmp_path, environment))
         long_runs = {
             label: stack.enter_context(
-                _process(_driver("entry", tmp_path, label, *pytest_command, *arguments), environment, long_project)
+                _process(_driver("entry", tmp_path, label, *_PYTEST, *arguments), environment, long_project)
             )
             for label, arguments in {
                 "directory": ["."],
@@ -315,26 +358,12 @@ def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_pat
         }
         for label, process in long_runs.items():
             _wait(tmp_path / f"{label}.waiting", process)
-        run_command = ["-m", "agent_toolkit._atk.run_command", "--", sys.executable, "-m", "pytest", "-q"]
-        for label, argv, code, summary in (
-            ("node", [*pytest_command, "sample_test.py::test_sample"], 0, "1 passed"),
-            ("files", [*pytest_command, "other_test.py", "third_test.py"], 0, "2 passed"),
-            ("failing", [*pytest_command, "sample_test.py::test_failing"], 1, "1 failed"),
-            ("run-command", [*run_command, "sample_test.py::test_sample"], 0, None),
-            ("run-command-no-plugin", [*run_command, "-p", "no:cacheprovider", "sample_test.py::test_sample"], 0, None),
-        ):
-            few = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), environment, project))
-            stdout, stderr = few.communicate(timeout=40)
-            assert few.returncode == code, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
-            assert (summary is None or summary in stdout) and not (tmp_path / f"{label}.waiting").exists()
         blocking = stack.enter_context(
-            _process(
-                _driver("entry", tmp_path, "blocking", *pytest_command, "sample_test.py::test_blocking"), environment, project
-            )
+            _process(_driver("entry", tmp_path, "blocking", *_PYTEST, "sample_test.py::test_blocking"), environment, project)
         )
         _wait(tmp_path / "short.started", blocking)
         queued = stack.enter_context(
-            _process(_driver("entry", tmp_path, "queued", *pytest_command, "other_test.py"), environment, project)
+            _process(_driver("entry", tmp_path, "queued", *_PYTEST, "other_test.py"), environment, project)
         )
         _wait(tmp_path / "queued.waiting", queued)
         (tmp_path / "short.release").touch()
@@ -396,17 +425,9 @@ def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pa
         _release(third)
 
 
-@contextlib.contextmanager
-def _short_static_environment(
-    tmp_path: pathlib.Path,
-) -> Generator[
-    tuple[
-        dict[str, str], dict[str, str], pathlib.Path, list[str], list[str], list[str], list[str], list[str], Callable[[], None]
-    ]
-]:
-    environment = {**_environment(tmp_path), "PYFLTR_EXECUTION_SLOTS": "2", "RUFF_CACHE_DIR": str(tmp_path / "ruff-cache")}
-    environment.pop("PYTEST_ADDOPTS", None)
-    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+@pytest.fixture(scope="module", name="static_template")
+def _static_template(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
+    tmp_path = tmp_path_factory.mktemp("short-static")
     project = tmp_path / "project"
     project.mkdir()
     (project / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
@@ -422,7 +443,28 @@ def _short_static_environment(
         f"path={json.dumps(sys.executable)}\nargs=['-c','pass']\ntargets=['*.py']\n",
         encoding="utf-8",
     )
-    git_repository.init_repository(project, commit_message="検証対象")
+    with isolation.isolated_development_state(tmp_path):
+        git_repository.init_repository(project, commit_message="検証対象")
+    return project
+
+
+@dataclass(frozen=True)
+class _StaticChecks:
+    environment: dict[str, str]
+    verification_env: dict[str, str]
+    project: pathlib.Path
+    check: list[str]
+    short: list[str]
+    verify: list[str]
+    verification: list[str]
+    run_command: list[str]
+
+
+def _short_static_environment(tmp_path: pathlib.Path, static_template: pathlib.Path, root: pathlib.Path) -> _StaticChecks:
+    environment = {**_environment(root), "PYFLTR_EXECUTION_SLOTS": "2", "RUFF_CACHE_DIR": str(tmp_path / "ruff-cache")}
+    environment.pop("PYTEST_ADDOPTS", None)
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    project = shutil.copytree(static_template, tmp_path / "project")
     executable = str(pathlib.Path(sys.executable).with_name("pyfltr.exe" if os.name == "nt" else "pyfltr"))
     check = ["run", "--no-fix", "--no-clear", "--output-format=jsonl", "--no-cache", "--no-always-targets"]
     short = [*check, "--commands=ruff-check", "--short-static=ruff-check"]
@@ -430,65 +472,54 @@ def _short_static_environment(
     verification = [*verify[:2], "verification", "--", *short]
     verification_env = {**environment, "UV_PROJECT": str(_PLUGIN.parent), "UV_NO_SYNC": "true"}
     run_command = ["-m", "agent_toolkit._atk.run_command", "--", executable]
-    holders: list[subprocess.Popen[str]] = []
+    return _StaticChecks(environment, verification_env, project, check, short, verify, verification, run_command)
 
-    def release_holders() -> None:
-        while holders:
-            _release(holders.pop())
 
-    with contextlib.ExitStack() as stack:
-        for label in ("first", "second"):
-            holder = stack.enter_context(_holder(tmp_path, label, environment, project))
-            _wait(tmp_path / f"{label}.ready", holder)
-            holders.append(holder)
-        try:
-            yield environment, verification_env, project, check, short, verify, verification, run_command, release_holders
-        finally:
-            release_holders()
+@pytest.fixture(name="checks")
+def _checks(tmp_path: pathlib.Path, static_template: pathlib.Path, held_slots: pathlib.Path) -> _StaticChecks:
+    return _short_static_environment(tmp_path, static_template, held_slots)
 
 
 @pytest.mark.timeout(150)
-def test_short_static_waiting_checks_wait_until_both_slots_release(tmp_path: pathlib.Path) -> None:
-    with (
-        _short_static_environment(tmp_path) as (
-            environment,
-            verification_env,
-            project,
-            check,
-            short,
-            _verify,
-            verification,
-            run_command,
-            release_holders,
-        ),
-        contextlib.ExitStack() as stack,
-    ):
+def test_short_static_waiting_checks_wait_until_both_slots_release(
+    tmp_path: pathlib.Path, static_template: pathlib.Path
+) -> None:
+    checks = _short_static_environment(tmp_path, static_template, tmp_path)
+    with contextlib.ExitStack() as stack:
+        holders = stack.enter_context(_both_slots(tmp_path, checks.environment))
         observe_subprocess = verification_acceptance_support.pyfltr_subprocess_wait_observer(tmp_path)
         commands = {
-            "verification-directory": ([*verification, "."], observe_subprocess(verification_env, "verification-directory")),
-            "directory": (["-m", "pyfltr", *short, "."], environment),
+            "verification-directory": (
+                [*checks.verification, "."],
+                observe_subprocess(checks.verification_env, "verification-directory"),
+            ),
+            "directory": (["-m", "pyfltr", *checks.short, "."], checks.environment),
             "full-probe": (
                 [
                     "-m",
                     "pyfltr",
-                    *check,
+                    *checks.check,
                     "--commands=ruff-check,full-probe",
                     "--short-static=ruff-check,full-probe",
                     "sample.py",
                 ],
-                environment,
+                checks.environment,
             ),
-            "run-command-directory": ([*run_command, *short, "."], observe_subprocess(environment, "run-command-directory")),
+            "run-command-directory": (
+                [*checks.run_command, *checks.short, "."],
+                observe_subprocess(checks.environment, "run-command-directory"),
+            ),
         }
         waiting = {
             label: stack.enter_context(
-                _observed_process(_driver("entry", tmp_path, label, *argv), env, project, tmp_path, label)
+                _observed_process(_driver("entry", tmp_path, label, *argv), env, checks.project, tmp_path, label)
             )
             for label, (argv, env) in commands.items()
         }
         for label, probe in waiting.items():
             _wait(tmp_path / f"{label}.waiting", probe.process, observed=probe)
-        release_holders()
+        for holder in holders:
+            _release(holder)
         for label, probe in waiting.items():
             returncode = probe.process.wait(timeout=60)
             stdout, stderr = probe.output()
@@ -501,58 +532,30 @@ def test_short_static_waiting_checks_wait_until_both_slots_release(tmp_path: pat
 
 
 @pytest.mark.timeout(150)
-def test_short_static_direct_pyfltr_checks_run_while_slots_are_held(tmp_path: pathlib.Path) -> None:
-    with (
-        _short_static_environment(tmp_path) as (
-            environment,
-            _verification_env,
-            project,
-            check,
-            short,
-            _verify,
-            _verification,
-            _run_command,
-            _release_holders,
-        ),
-        contextlib.ExitStack() as stack,
+def test_short_static_direct_pyfltr_checks_run_while_slots_are_held(tmp_path: pathlib.Path, checks: _StaticChecks) -> None:
+    for label, argv in (
+        ("direct", ["-m", "pyfltr", *checks.short, "sample.py"]),
+        ("format", ["-m", "pyfltr", *checks.check, "--commands=ruff-format", "--short-static=ruff-format", "sample.py"]),
+        ("custom-file", ["-m", "pyfltr", *checks.check, "--commands=file-probe", "--short-static=file-probe", "sample.py"]),
     ):
-        for label, argv, code in (
-            ("direct", ["-m", "pyfltr", *short, "sample.py"], 0),
-            ("direct-failing", ["-m", "pyfltr", *short, "unused.py"], 1),
-            ("format", ["-m", "pyfltr", *check, "--commands=ruff-format", "--short-static=ruff-format", "sample.py"], 0),
-            ("custom-file", ["-m", "pyfltr", *check, "--commands=file-probe", "--short-static=file-probe", "sample.py"], 0),
-        ):
-            process = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), environment, project))
+        with _process(_driver("entry", tmp_path, label, *argv), checks.environment, checks.project) as process:
             stdout, stderr = process.communicate(timeout=40)
-            assert process.returncode == code, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
+            assert process.returncode == 0, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
             assert not (tmp_path / f"{label}.waiting").exists()
 
 
 @pytest.mark.timeout(150)
-def test_short_static_atk_checks_run_while_slots_are_held(tmp_path: pathlib.Path) -> None:
-    with (
-        _short_static_environment(tmp_path) as (
-            environment,
-            verification_env,
-            project,
-            _check,
-            short,
-            _verify,
-            verification,
-            run_command,
-            _release_holders,
-        ),
-        contextlib.ExitStack() as stack,
-    ):
+def test_short_static_atk_checks_run_while_slots_are_held(tmp_path: pathlib.Path, checks: _StaticChecks) -> None:
+    with contextlib.ExitStack() as stack:
         direct_diagnostics = []
         for label, argv, code in (
-            ("direct-failing", ["-m", "pyfltr", *short, "unused.py"], 1),
-            ("verification", [*verification, "-j", "1", "sample.py"], 0),
-            ("verification-failing", [*verification, "--jobs=1", "unused.py"], 1),
-            ("run-command-failing", [*run_command, *short, "unused.py"], 1),
+            ("direct-failing", ["-m", "pyfltr", *checks.short, "unused.py"], 1),
+            ("verification", [*checks.verification, "-j", "1", "sample.py"], 0),
+            ("verification-failing", [*checks.verification, "--jobs=1", "unused.py"], 1),
+            ("run-command-failing", [*checks.run_command, *checks.short, "unused.py"], 1),
         ):
-            env = verification_env if label.startswith("verification") else environment
-            process = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), env, project))
+            env = checks.verification_env if label.startswith("verification") else checks.environment
+            process = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), env, checks.project))
             stdout, stderr = process.communicate(timeout=40)
             assert process.returncode == code, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
             assert not (tmp_path / f"{label}.waiting").exists()
@@ -566,23 +569,12 @@ def test_short_static_atk_checks_run_while_slots_are_held(tmp_path: pathlib.Path
 
 
 @pytest.mark.timeout(150)
-def test_short_static_verify_command_runs_and_reuses_while_slots_are_held(tmp_path: pathlib.Path) -> None:
-    with (
-        _short_static_environment(tmp_path) as (
-            environment,
-            _verification_env,
-            project,
-            _check,
-            _short,
-            verify,
-            _verification,
-            _run_command,
-            _release_holders,
-        ),
-        contextlib.ExitStack() as stack,
-    ):
+def test_short_static_verify_command_runs_and_reuses_while_slots_are_held(
+    tmp_path: pathlib.Path, checks: _StaticChecks
+) -> None:
+    with contextlib.ExitStack() as stack:
         focused = stack.enter_context(
-            _process(_driver("entry", tmp_path, "verify", *verify, "sample.py"), environment, project)
+            _process(_driver("entry", tmp_path, "verify", *checks.verify, "sample.py"), checks.environment, checks.project)
         )
         stdout, stderr = focused.communicate(timeout=40)
         assert focused.returncode == 0, f"{stdout}\n{stderr}"
@@ -590,11 +582,13 @@ def test_short_static_verify_command_runs_and_reuses_while_slots_are_held(tmp_pa
         record_path = pathlib.Path(json.loads(stdout)["record_path"])
         record = json.loads(record_path.read_text(encoding="utf-8"))
         assert record["child_exit_code"] == 0 and record["pyfltr_run"]["schema"] == "pyfltr-run-v1"
-        reuse = [*verify[:4], "--reuse", str(record_path), *verify[4:], "sample.py"]
+        reuse = [*checks.verify[:4], "--reuse", str(record_path), *checks.verify[4:], "sample.py"]
         for dirty in (False, True):
             if dirty:
-                (project / "sample.py").write_text("VALUE = 2\n", encoding="utf-8")
-            repeated = stack.enter_context(_process(_driver("entry", tmp_path, "repeat", *reuse), environment, project))
+                (checks.project / "sample.py").write_text("VALUE = 2\n", encoding="utf-8")
+            repeated = stack.enter_context(
+                _process(_driver("entry", tmp_path, "repeat", *reuse), checks.environment, checks.project)
+            )
             out, err = repeated.communicate(timeout=40)
             assert repeated.returncode == 0, f"{out}\n{err}"
             if dirty:

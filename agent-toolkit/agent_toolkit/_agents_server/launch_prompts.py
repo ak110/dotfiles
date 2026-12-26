@@ -7,6 +7,7 @@ import pathlib
 import re
 import shlex
 import sys
+from collections.abc import Iterator
 
 from agent_toolkit._agents_server import session_errors
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries, ContextPrefix, Source
@@ -130,6 +131,27 @@ def _body(level: int, title: str, *, within: tuple[int, int] | None = None) -> s
 
 def _role_body(title: str) -> str:
     return _body(3, title, within=_section(2, ROLES_HEADING))
+
+
+def user_rules(config: pathlib.Path, *, include_claude: bool = False) -> Iterator[tuple[pathlib.Path, str]]:
+    rules = config / "rules"
+    paths = sorted(rules.rglob("*.md"))
+    if include_claude:
+        paths.insert(0, config / "CLAUDE.md")
+    for path in paths:
+        if not path.is_file() or path.is_relative_to(rules / "agent-toolkit"):
+            continue
+        try:
+            body = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as error:
+            logging.getLogger(__name__).warning(
+                "ユーザー規範を読めません: %s: %s\n"
+                "次の操作: 対象ファイルの読取権限とUTF-8を復旧する。復旧後の追送時に規範を再取得する。",
+                path,
+                error,
+            )
+            continue
+        yield path, body
 
 
 def result_contract() -> str:

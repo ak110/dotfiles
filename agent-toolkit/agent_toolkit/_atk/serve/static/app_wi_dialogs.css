@@ -29,8 +29,7 @@ dialog.wi-reference-dialog[data-depth] {
 .detail-dialog .ui-dialog-header h2 > * { font-weight: normal; }
 .detail-dialog:has(.user-comment-panel:not([hidden])) .detail-footer { display: none; }
 .detail-more { min-inline-size: 0; }
-.detail-more > summary { display: none; }
-.detail-more[data-answering="true"] > summary { display: block; }
+.detail-more[open] { flex-basis: 100%; }
 .detail-footer { align-items: center; }
 .detail-footer-answer { flex: 1 0 100%; }
 @media (width > 48rem) {
@@ -88,10 +87,6 @@ dialog[data-dropping] .ui-dialog-body {
   overscroll-behavior: contain;
 }
 .detail-dialog::backdrop { overflow: hidden; }
-@media (width <= 700px) {
-  .detail-more > summary { display: block; }
-  .detail-more[open] { flex-basis: 100%; }
-}
 @keyframes spin {
   to {
     transform: rotate(360deg);

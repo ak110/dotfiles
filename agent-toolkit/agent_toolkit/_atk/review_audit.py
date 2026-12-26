@@ -16,16 +16,21 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common import json_command as _json_command
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk.wi import constants as _wi_constants
+lazy from agent_toolkit._atk.wi import entries as _wi_entries
+lazy from agent_toolkit._atk.wi import formatters as _wi_formatters
 lazy from agent_toolkit._atk.wi.repo import resolve_repo_id
 
 _REPOSITORY_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _IDENTIFIER_RE = re.compile(r"^(?:dependabot:)?[1-9][0-9]*$")
 _REVISION_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 DEPENDABOT_PREFIX = "dependabot:"
+_WAITING_KEY_PREFIX = "github-dependabot:"
 _DEPENDABOT_DISABLED_MESSAGE = "Dependabot alerts are disabled for this repository."
 _GH_TIMEOUT = 30.0
 _PULL_REQUESTS_QUERY = (
@@ -47,12 +52,17 @@ _THREADS_QUERY = (
 )
 
 
-_GRAPHQL_NEXT_ACTION = recover_from_failure(
-    component="GraphQLの照会",
-    evidence="エラー本文",
-    first_step="`gh auth status`で認証を確かめる",
-    retry="認証や接続を回復してから照会を再実行する",
-)
+def _query_next_action(component: str) -> str:
+    return recover_from_failure(
+        component=component,
+        evidence="エラー本文",
+        first_step="`gh auth status`で認証を確かめる",
+        retry="認証や接続を回復してから照会を再実行する",
+    )
+
+
+_GRAPHQL_NEXT_ACTION = _query_next_action("GraphQLの照会")
+_DEPENDABOT_NEXT_ACTION = _query_next_action("DependabotのREST APIの照会")
 
 
 def _graphql_error(reason: str) -> _next_action.ActionableError:
@@ -217,7 +227,7 @@ def _error_body(stdout: str) -> dict:
 
 
 def _dependabot_error(reason: str) -> _next_action.ActionableError:
-    return _next_action.ActionableError(reason, next_action=_GRAPHQL_NEXT_ACTION)
+    return _next_action.ActionableError(reason, next_action=_DEPENDABOT_NEXT_ACTION)
 
 
 class _NotFound(Exception):
@@ -271,6 +281,16 @@ class DependabotPending(TypedDict):
     revision: NotRequired[str]
 
 
+def _waiting_alert_keys(repository: str) -> set[str]:
+    notes = _private_notes.default_private_notes()
+    if not notes.is_dir():
+        return set()
+    entries = _wi_entries.iter_entries(
+        notes, _wi_constants.WI_ACTIVE_STATES, f"github.com/{repository}", _wi_constants.WI_TYPE_AWI, indexed=True
+    )
+    return {key for _, _, text, _, _ in entries for key in _wi_formatters.parse_alert_keys(text)}
+
+
 def dependabot_pending(repository: str) -> DependabotPending:
     _validate_repository(repository)
     try:
@@ -301,6 +321,7 @@ def dependabot_pending(repository: str) -> DependabotPending:
     alerts: list[_Alert] = []
     if unjudged:
         presence: dict[str, bool] = {}
+        waiting = _waiting_alert_keys(repository)
         for item in sorted(unjudged, key=lambda alert: alert["number"]):
             dependency = _mapping(item.get("dependency"))
             manifest_path = dependency.get("manifest_path")
@@ -310,13 +331,20 @@ def dependabot_pending(repository: str) -> DependabotPending:
                 presence[manifest_path] = _manifest_exists(repository, manifest_path, revision)
             package = _mapping(dependency.get("package"))
             patched = _mapping(_mapping(item.get("security_vulnerability")).get("first_patched_version"))
+            first_patched_version = _optional_str(patched.get("identifier"))
+            if (
+                first_patched_version is None
+                and presence[manifest_path]
+                and f"{_WAITING_KEY_PREFIX}{item['number']}" in waiting
+            ):
+                continue
             alerts.append(
                 {
                     "number": item["number"],
                     "manifest_path": manifest_path,
                     "package": _optional_str(package.get("name")),
                     "ecosystem": _optional_str(package.get("ecosystem")),
-                    "first_patched_version": _optional_str(patched.get("identifier")),
+                    "first_patched_version": first_patched_version,
                     "category": "manifest_present" if presence[manifest_path] else "inaccurate",
                 }
             )

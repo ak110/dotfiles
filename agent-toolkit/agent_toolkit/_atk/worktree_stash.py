@@ -32,32 +32,27 @@ def _git_output(args: list[str], cwd: pathlib.Path) -> str | None:
     return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else None
 
 
-def _common_dir(cwd: pathlib.Path) -> pathlib.Path | None:
+def _resolve_common_dir(cwd: pathlib.Path) -> tuple[pathlib.Path | None, str]:
     result = _run_git(["rev-parse", "--git-common-dir"], cwd)
-    if result.returncode != 0 or not result.stdout.strip():
-        _outcome.report_failure(
-            f"Git共通ディレクトリを解決できない: {result.stderr.strip()}",
-            next_action="Gitの作業ツリーで実行し直す",
-        )
-        return None
-    value = pathlib.Path(result.stdout.strip())
-    return value.resolve() if value.is_absolute() else (cwd / value).resolve()
+    value = result.stdout.strip()
+    return ((cwd / value).resolve() if result.returncode == 0 and value else None), result.stderr.strip()
+
+
+def _common_dir(cwd: pathlib.Path) -> pathlib.Path | None:
+    found, reason = _resolve_common_dir(cwd)
+    if found is None:
+        _outcome.report_failure(f"Git共通ディレクトリを解決できない: {reason}", next_action="Gitの作業ツリーで実行し直す")
+    return found
 
 
 def _is_queue_repository(worktree: pathlib.Path, private_notes: pathlib.Path | None) -> bool:
     if private_notes is None or not private_notes.exists():
         return False
-    common_dirs: list[pathlib.Path] = []
-    for repository in (worktree, private_notes):
-        try:
-            result = _run_git(["rev-parse", "--git-common-dir"], repository)
-            if result.returncode != 0 or not result.stdout.strip():
-                return False
-            value = pathlib.Path(result.stdout.strip())
-            common_dirs.append(value.resolve() if value.is_absolute() else (repository / value).resolve())
-        except OSError, RuntimeError:
-            return False
-    return common_dirs[0] == common_dirs[1]
+    try:
+        found, notes = (_resolve_common_dir(repository)[0] for repository in (worktree, private_notes))
+    except OSError, RuntimeError:
+        return False
+    return found is not None and found == notes
 
 
 def _ref_exists(ref: str, cwd: pathlib.Path) -> bool | None:
@@ -95,7 +90,9 @@ def _update_refs(commands: tuple[str, ...], cwd: pathlib.Path) -> str | None:
 
 def _reason(error: BaseException) -> str:
     detail = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
-    return detail.decode("utf-8", errors="replace").strip() if detail else str(error) or type(error).__name__
+    if isinstance(detail, bytes):
+        detail = detail.decode("utf-8", errors="replace")
+    return detail.strip() if detail else str(error) or type(error).__name__
 
 
 def _remaining(paths: list[str]) -> str:
@@ -136,9 +133,11 @@ def _worktree_ref(label: str, cwd: pathlib.Path) -> str | None:
 
 
 def _untrack_intent_to_add(worktree: pathlib.Path) -> None:
-    added = _git_output(["diff", "--no-relative", "--name-only", "--diff-filter=A", "-z"], worktree)
-    if added is not None:
-        _run_git(["reset", "--quiet", "--", *(f":(top,literal){path}" for path in added.split("\0") if path)], worktree)
+    # `_git_output`は前後の空白を落とすため、空白で始まるファイル名を壊す。 pyfltr: allow-comment(判断の理由)
+    added = _run_git(["diff", "--no-relative", "--name-only", "--diff-filter=A", "-z"], worktree)
+    if added.returncode == 0 and added.stdout:
+        paths = [f":(top,literal){path}" for path in added.stdout.split("\0") if path]
+        _run_git(["reset", "--quiet", "--", *paths], worktree)
 
 
 def save(

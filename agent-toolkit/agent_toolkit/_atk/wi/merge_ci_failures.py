@@ -53,7 +53,9 @@ def describe(
             continue
         try:
             failed_jobs.extend(
-                job for job in jobs_of(location, run, timeout) if commit_ci.conclusion_state(job.get("conclusion")) in _FAILED
+                job
+                for job in jobs_of(location, run, timeout)
+                if not job.get("allowFailure") and commit_ci.conclusion_state(job.get("conclusion")) in _FAILED
             )
         except RunListError, OSError, subprocess.SubprocessError:
             continue

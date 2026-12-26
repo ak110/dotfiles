@@ -94,7 +94,10 @@ def test_missing_trailer_is_suspected_only_with_an_unlabeled_commit(
     decision = lane_treatments.decide([_WI], chosen, {_WI: facts}, [_OID])
     assert (decision.unlabeled is not None) is suspected
     if decision.unlabeled is not None:
-        assert _WI in decision.unlabeled and _OID[:12] in decision.unlabeled and "--leave" in decision.unlabeled
+        assert (
+            _WI in decision.unlabeled and _OID[:12] in decision.unlabeled and ("--leave" in decision.unlabeled) is (row is None)
+        )
+        assert ("--force" in decision.unlabeled) is (row is not None)
 
 
 def test_choice_for_unassigned_wi_is_rejected() -> None:

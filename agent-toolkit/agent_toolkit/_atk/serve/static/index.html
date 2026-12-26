@@ -208,21 +208,15 @@
             </div>
           </section>
         </template>
-        <details id="destination-setting" hidden>
-          <summary class="ui-summary">target_repoを変更</summary>
-          <div class="ui-actions" data-together>
-            <select id="destination-select" aria-label="変更先のtarget_repo" data-view-only></select>
-            <button id="destination-button" class="button-secondary" type="button" aria-label="target_repoを変更">変更</button>
-          </div>
-        </details>
         <section id="edit-panel" class="edit-panel ui-stack ui-divided" data-density="compact" hidden>
-          <h3>ファイル全体を編集</h3>
+          <div class="ui-field">
           <div class="ui-split">
-            <label for="edit-content">ファイル全体（メタデータを含む）</label>
+            <label for="edit-content">全文</label>
             <button id="edit-attachment-button" class="button-secondary" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-paperclip"></use></svg>ファイルを選ぶ</button>
           </div>
           <textarea id="edit-content" class="edit-content" aria-describedby="edit-content-error" required></textarea>
           <p id="edit-content-error" class="inline-error" hidden></p>
+          </div>
           <button id="reload-edit-button" class="button-secondary reload-edit" type="button" hidden>最新の内容を読み込む</button>
           <div id="edit-attachments" class="attachment-field ui-stack" data-density="compact">
             <ul id="edit-attachment-list" class="attachment-list ui-list ui-stack" data-density="compact" aria-label="添付" hidden></ul>
@@ -231,19 +225,25 @@
           <p id="edit-attachment-error" class="inline-error attachment-error" role="alert" hidden></p>
         </section>
         <section id="user-comment-panel" class="user-comment-panel ui-stack ui-divided" data-density="compact" hidden>
+          <div class="ui-field">
           <label for="user-comment-input">ユーザーコメント</label>
           <p id="user-comment-input-hint" class="field-hint">空にして保存すると、ユーザーコメント節を削除する。</p>
           <textarea id="user-comment-input" aria-describedby="user-comment-input-hint user-comment-input-error"></textarea>
           <p id="user-comment-input-error" class="inline-error" hidden></p>
+          </div>
           <div class="user-comment-actions ui-actions" data-align="end">
             <button id="cancel-detail-comment-button" class="button-secondary" type="button">キャンセル</button>
             <button id="save-user-comment-button" class="button-primary" type="button" hidden>コメントを保存</button>
           </div>
         </section>
         <section id="decision-panel" class="decision-panel ui-stack ui-divided" data-density="compact" hidden>
+          <div class="ui-stack" data-density="tight">
           <h3 id="decision-heading">採用</h3>
-          <label for="decision-note">メモ（任意）</label>
-          <textarea id="decision-note"></textarea>
+          <div class="ui-field">
+            <label for="decision-note">メモ（任意）</label>
+            <textarea id="decision-note"></textarea>
+          </div>
+          </div>
         </section>
       </div>
       <footer id="detail-footer" class="dialog-footer ui-dialog-footer detail-footer">
@@ -278,22 +278,34 @@
         </section>
         <details id="detail-more" class="detail-more" data-start>
           <summary class="ui-summary">その他の操作</summary>
-          <div class="detail-more-actions ui-actions">
-            <button id="user-comment-button" class="button-secondary" type="button" hidden>ユーザーコメント</button>
-            <button id="hold-button" class="button-secondary" type="button" hidden>保留</button>
-            <button id="unhold-button" class="button-secondary" type="button" hidden>保留を解除</button>
-            <button id="return-to-inbox-button" class="button-secondary" type="button" hidden>inboxへ戻す</button>
-            <button id="reject-button" class="button-secondary" type="button" hidden>却下</button>
-            <div id="priority-setting" class="ui-actions" data-together hidden>
-              <label for="priority-select">priority</label>
-              <select id="priority-select" data-view-only>
-                <option value="high">high</option>
-                <option value="normal">normal</option>
-                <option value="low">low</option>
-              </select>
-              <button id="priority-button" class="button-secondary" type="button" aria-label="priorityを変更">変更</button>
+          <div class="ui-stack" data-density="compact">
+            <div class="detail-more-actions ui-actions">
+              <button id="user-comment-button" class="button-secondary" type="button" hidden>ユーザーコメント</button>
+              <button id="hold-button" class="button-secondary" type="button" hidden>保留</button>
+              <button id="unhold-button" class="button-secondary" type="button" hidden>保留を解除</button>
+              <button id="return-to-inbox-button" class="button-secondary" type="button" hidden>inboxへ戻す</button>
+              <button id="reject-button" class="button-secondary" type="button" hidden>却下</button>
+              <button id="delete-button" class="button-danger" type="button" data-end><svg class="app-icon" aria-hidden="true"><use href="#icon-trash"></use></svg>削除</button>
             </div>
-            <button id="delete-button" class="button-danger" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-trash"></use></svg>削除</button>
+            <div id="awi-settings" class="ui-actions" data-density="loose" hidden>
+              <div class="ui-actions" data-together>
+                <label for="destination-select">target_repo</label>
+                <select id="destination-select" data-view-only></select>
+              </div>
+              <div class="ui-actions" data-together>
+                <label for="priority-select">priority</label>
+                <select id="priority-select" data-view-only>
+                  <option value="high">high</option>
+                  <option value="normal">normal</option>
+                  <option value="low">low</option>
+                </select>
+              </div>
+              <label class="display-option" for="confirm-plan-input">
+                <input id="confirm-plan-input" type="checkbox" data-view-only>
+                方針を確認してから進める
+              </label>
+              <button id="settings-button" class="button-secondary" type="button">変更</button>
+            </div>
           </div>
         </details>
         <div class="detail-footer-end ui-actions" data-end>
@@ -560,8 +572,8 @@
       <section hidden id="process-loop-intervene" role="tabpanel" aria-labelledby="process-loop-intervene-button" class="process-loop-panel process-loop-intervene ui-panel ui-bleed ui-stack" data-plain>
         <form id="process-loop-intervene-form" class="ui-stack" data-density="compact" novalidate>
           <div id="process-loop-intervene-fields" class="ui-stack" data-density="compact">
-            <label for="process-loop-intervene-text">依頼文</label>
-            <textarea id="process-loop-intervene-text" name="text" rows="4" maxlength="8000" required></textarea>
+            <div class="ui-field"><label for="process-loop-intervene-text">依頼文</label>
+            <textarea id="process-loop-intervene-text" name="text" rows="4" maxlength="8000" required></textarea></div>
             <p id="process-loop-tell-stopped" class="secondary-text" role="status" hidden>伝言は、次に起動したスーパーバイザーが届けます。</p>
             <p id="process-loop-tell-destination" class="visually-hidden" hidden></p>
             <p id="process-loop-intervene-result" class="ui-notice" role="status" hidden></p>

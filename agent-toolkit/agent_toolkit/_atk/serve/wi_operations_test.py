@@ -426,13 +426,13 @@ def test_undecided_awi_is_added_from_the_web_and_moved_to_a_chosen_repository(tm
     before = operations.detail("inbox", name)["content"]
     changed = before.replace("type: awi\n", "type: awi\ntarget_commit: 0123\n")
     assert operations.edit("inbox", name, changed, before)
-    assert operations.set_destination("inbox", name, "github.com/example/other", changed)
+    assert operations.change_settings("inbox", name, {"target_repo": "github.com/example/other"}, changed)
     after = operations.detail("inbox", name)
     assert after["target_repo"] == "github.com/example/other"
     assert "色を直して。並び順も。" in after["content"]
     assert "target_commit" not in after["content"]
     with pytest.raises(RuntimeError, match="他プロセス"):
-        operations.set_destination("inbox", name, "github.com/example/late", changed)
+        operations.change_settings("inbox", name, {"target_repo": "github.com/example/late"}, changed)
 
 
 def test_priority_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> None:
@@ -449,10 +449,10 @@ def test_priority_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> No
     git_repository.commit_all(tmp_path, "queue")
     operations = wi_operations.Operations(tmp_path)
 
-    assert operations.set_priority("inbox", minor.name, "low", original)
+    assert operations.change_settings("inbox", minor.name, {"priority": "low"}, original)
     marked = minor.read_text(encoding="utf-8")
     with pytest.raises(RuntimeError, match="他プロセス"):
-        operations.set_priority("inbox", minor.name, "normal", original)
+        operations.change_settings("inbox", minor.name, {"priority": "normal"}, original)
     assert minor.read_text(encoding="utf-8") == marked
 
     rows, _warnings = operations.entries_with_warnings({"status": "active"})
@@ -464,12 +464,35 @@ def test_priority_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> No
     assert [row["filename"] for row in selected] == [minor.name]
     assert operations.detail("inbox", minor.name)["priority"] == "low"
 
-    assert operations.set_priority("inbox", minor.name, "normal", marked)
+    assert operations.change_settings("inbox", minor.name, {"priority": "normal"}, marked)
     assert "priority" not in operations.detail("inbox", minor.name)
     selected_after, _warnings = operations.entries_with_warnings({"status": "active", "priority": "low"})
     assert selected_after == []
     assert normal.read_bytes() == normal_before
     assert minor.read_text(encoding="utf-8") == original
+
+
+def test_confirm_plan_is_toggled_only_on_the_content_the_user_saw(tmp_path: pathlib.Path) -> None:
+    git_repository.init_repository(tmp_path)
+    path = write_awi(tmp_path, "plan.md")
+    git_repository.commit_all(tmp_path, "queue")
+    operations = wi_operations.Operations(tmp_path)
+    original = path.read_text(encoding="utf-8")
+
+    assert operations.change_settings("inbox", path.name, {"confirm_plan": True}, original)
+    marked = operations.detail("inbox", path.name)
+    assert marked["confirm_plan"] is True
+    with pytest.raises(RuntimeError, match="他プロセス"):
+        operations.change_settings("inbox", path.name, {"confirm_plan": False}, original)
+    with pytest.raises(web_input.WebInputError):
+        operations.change_settings("processing", path.name, {"confirm_plan": False}, marked["content"])
+    assert path.read_text(encoding="utf-8") == marked["content"]
+
+    assert operations.change_settings("inbox", path.name, {"priority": "low"}, marked["content"])
+    both = operations.detail("inbox", path.name)["content"]
+    assert "\nconfirm_plan: true\n" in both
+    assert operations.change_settings("inbox", path.name, {"confirm_plan": False, "priority": "normal"}, both)
+    assert path.read_text(encoding="utf-8") == original
 
 
 def test_index_marks_dependent_low_awi_as_startable_together(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

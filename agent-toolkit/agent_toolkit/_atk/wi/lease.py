@@ -23,7 +23,6 @@ from agent_toolkit._atk.wi.layout import iter_entry_paths
 from agent_toolkit._atk.wi.layout import unique_dated_entry_path as unique_dated_entry_path
 from agent_toolkit._atk.wi.lease_owner import KEY as KEY
 from agent_toolkit._atk.wi.lease_owner import LEGACY_KEY as LEGACY_KEY
-from agent_toolkit._atk.wi.lease_owner import LEGACY_TTL as LEGACY_TTL
 from agent_toolkit._atk.wi.lease_owner import Context as Context
 from agent_toolkit._atk.wi.lease_owner import Holder as Holder
 from agent_toolkit._atk.wi.lease_owner import Kind as Kind

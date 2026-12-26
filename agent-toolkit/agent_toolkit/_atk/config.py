@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import pathlib
 import sys
@@ -46,7 +47,6 @@ from agent_toolkit._atk.config_settings import (
     config_environment_variable_names,
     mutable_setting_default,
     parse_remote_hosts,
-    process_loop_configuration_path,
     repository_branch_settings,
     resolve_configured_repositories,
     serve_default_port,
@@ -71,7 +71,7 @@ from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import auth_store, config_accounts, config_local_migration, git_sync
 lazy from agent_toolkit._atk.loop_state import service as _loop_service
-lazy from agent_toolkit._atk.wi import background_sync
+lazy from agent_toolkit._atk.wi import background_sync, sync
 
 __all__ = [
     "CONNECTION_KINDS",
@@ -94,7 +94,6 @@ __all__ = [
     "legacy_account_settings",
     "limit_policy",
     "payg_budget_status",
-    "process_loop_configuration_path",
     "repository_branch_settings",
     "resolve_configured_repositories",
     "resolve_for_current_account",
@@ -109,19 +108,17 @@ _ACCOUNT_REPAIR = "対象のキーとアカウントの指定を直して再実�
 
 def save_mutable_settings(updates: dict[str, str]) -> bool:
     key = _config_settings.PROCESS_LOOP_SERVICE_SETTING
-    if key in updates:
-        _config_settings.validate_mutable_setting(key, updates[key])
-        with _loop_service.saving(_config_settings.normalize_setting(key, updates[key])) as restore:
-            try:
-                changed = _save_mutable_settings(updates)
-            except BaseException as error:
-                _loop_service.undo(restore, error)
-                raise
-    elif updates.get(auth_store.SETTING) == "true":
-        with auth_store.enabling():
+    with auth_store.enabling() if updates.get(auth_store.SETTING) == "true" else contextlib.nullcontext():
+        if key in updates:
+            _config_settings.validate_mutable_setting(key, updates[key])
+            with _loop_service.saving(_config_settings.normalize_setting(key, updates[key])) as restore:
+                try:
+                    changed = _save_mutable_settings(updates)
+                except BaseException as error:
+                    _loop_service.undo(restore, error)
+                    raise
+        else:
             changed = _save_mutable_settings(updates)
-    else:
-        changed = _save_mutable_settings(updates)
     if claude_code_mode.SETTING in updates:
         claude_code_mode.sync_user_settings()
     return changed
@@ -350,7 +347,7 @@ def _report_shared_fetch(shared_path: pathlib.Path) -> None:
     notes = shared_path.parent
     if not git_sync.has_remote(notes):
         return
-    observed = display_time.format_display_time(background_sync.last_fetch_time(notes), unknown="未取得")
+    observed = display_time.format_display_time(sync.last_pull_time(notes), unknown="未取得")
     print(f"共有設定の最終取得: {observed}", file=sys.stderr)
     background_sync.warn_if_unhealthy(notes)
 

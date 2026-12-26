@@ -66,6 +66,76 @@ ACTION_GAPS_SCRIPT = """root => [...root.querySelectorAll('.ui-actions:not(.ui-a
     };
   })"""
 
+# ラベルと欄、欄とその下の補足・エラーの文、見出しと中身のように縦に積む一組と、横に並ぶラベルと欄の間隔が、
+# 隣の組までの間隔より狭くない所を返す。
+# 見出しのすぐ下に続く組（見出しがその組を含む）、中身がまだない見出しは見ない。 pyfltr: allow-comment(判断の理由)
+GROUP_GAPS_SCRIPT = """() => {
+  const HEADS = 'label, legend, h2, h3, h4, h5, dt';
+  const REGION = 'form, section, search, nav, dialog, main';
+  const TITLES = 'legend, h1, h2, h3, h4, h5';
+  const WHOLE = 'button, select, summary, table, pre, .status-chip';
+  const box = item => item.getBoundingClientRect();
+  const shown = item => item.checkVisibility({visibilityProperty: true}) && !item.closest('.visually-hidden, svg')
+    && box(item).width > 1 && box(item).height > 1;
+  const visibleItem = item => shown(item) && !item.parentElement.closest(WHOLE)
+    && (item.matches(`input, textarea, img, ${WHOLE}`)
+      || [...item.childNodes].some(node => node.nodeType === 3 && node.data.trim()));
+  const nameOf = item => (item.id ? `#${item.id} ` : '')
+    + (item.textContent.trim().replace(/\\s+/g, ' ').slice(0, 24) || item.tagName);
+  const precedes = (first, second) => !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+    && !first.contains(second);
+  const sameColumn = (first, second) => box(first).left < box(second).right && box(second).left < box(first).right;
+  const sameRow = (first, second) => box(first).top < box(second).bottom && box(second).top < box(first).bottom;
+  const found = [];
+  const compare = (part, owner, neighbor, inner, outer) => {
+    if (inner >= outer - 0.5) {
+      found.push(`${nameOf(part)}: 組の中（${nameOf(owner)}）${inner.toFixed(1)}px、`
+        + `隣の組（${nameOf(neighbor)}）${outer.toFixed(1)}px`);
+    }
+  };
+  for (const root of document.querySelectorAll('.screen:not([hidden]) main, .login-panel, dialog[open]')) {
+    const items = [...root.querySelectorAll('*')]
+      .filter(item => item.closest('dialog, main') === root.closest('dialog, main') && visibleItem(item));
+    for (const head of items.filter(item => item.matches(HEADS) && !item.control?.closest('label'))) {
+      const body = head.matches('label') ? head.control : items.find(item => precedes(head, item));
+      if (head.matches('label') && body && shown(body) && sameRow(head, body) && box(body).left >= box(head).right - 1) {
+        const left = items.filter(item => item.matches('input, select, textarea') && precedes(item, head))
+          .filter(item => item.closest(REGION) === head.closest(REGION))
+          .filter(item => sameRow(item, head) && box(item).right <= box(head).left + 1)
+          .reduce((nearest, item) => !nearest || box(item).right > box(nearest).right ? item : nearest, null);
+        if (left) compare(head, body, left, box(body).left - box(head).right, box(head).left - box(left).right);
+      }
+      if (!body || !shown(body) || body.matches(TITLES) || box(body).top < box(head).bottom - 1) continue;
+      const notes = (body.getAttribute('aria-describedby') || '').split(/\\s+/);
+      const next = head.matches('label')
+        && items.find(item => notes.includes(item.id) && precedes(head, item) && precedes(item, body)) || body;
+      const text = head.closest('.markdown-body');
+      const above = items
+        .filter(item => !text || text.contains(item))
+        .filter(item => precedes(item, head) && box(item).bottom <= box(head).top + 1 && sameColumn(item, head))
+        .reduce((nearest, item) => !nearest || box(item).bottom > box(nearest).bottom ? item : nearest, null);
+      if (above && !above.matches(TITLES) && !(above.matches('summary') && above.parentElement.contains(head))) {
+        compare(head, next, above, box(next).top - box(head).bottom, box(head).top - box(above).bottom);
+      }
+    }
+    for (const control of items.filter(item => item.matches('input, select, textarea'))) {
+      for (const id of (control.getAttribute('aria-describedby') || '').split(/\\s+/).filter(Boolean)) {
+        const note = document.getElementById(id);
+        if (!note || !shown(note) || box(note).top < box(control).bottom - 1) continue;
+        const below = items
+          .filter(item => item.matches(`${HEADS}, input, select, textarea`) && precedes(note, item))
+          .filter(item => box(item).top >= box(note).bottom - 1 && sameColumn(item, note))
+          .reduce((nearest, item) => !nearest || box(item).top < box(nearest).top ? item : nearest, null);
+        const joined = items
+          .filter(item => precedes(item, note) && box(item).bottom <= box(note).top + 1 && sameColumn(item, note))
+          .reduce((nearest, item) => box(item).bottom > box(nearest).bottom ? item : nearest, control);
+        if (below) compare(note, joined, below, box(note).top - box(joined).bottom, box(below).top - box(note).bottom);
+      }
+    }
+  }
+  return found;
+}"""
+
 
 def _css_violations(name: str, text: str) -> list[tuple[str, ...]]:
     found: list[tuple[str, ...]] = []

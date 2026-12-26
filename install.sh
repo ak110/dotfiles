@@ -28,8 +28,8 @@ command -v git >/dev/null 2>&1 || missing+=(git)
 command -v uv >/dev/null 2>&1 || missing+=(uv)
 if [ ${#missing[@]} -gt 0 ]; then
     echo "Error: 前提条件が未インストールです: ${missing[*]}" >&2
-    echo "README の「前提条件(要インストール)」セクションを参照してインストールしてください:" >&2
-    echo "  https://github.com/ak110/dotfiles#前提条件要インストール" >&2
+    echo "README の「前提条件」セクションを参照してインストールしてください:" >&2
+    echo "  https://github.com/ak110/dotfiles#前提条件" >&2
     exit 1
 fi
 
@@ -64,6 +64,8 @@ backup_existing_dotfiles() {
     local backup_dir
     backup_dir="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
     local count=0
+    local managed
+    managed=$(chezmoi managed --source="$source_dir")
 
     while IFS= read -r target; do
         local src="$HOME/$target"
@@ -73,7 +75,7 @@ backup_existing_dotfiles() {
         mkdir -p "$dest_dir"
         cp -a "$src" "$dest_dir/"
         count=$((count + 1))
-    done < <(chezmoi managed --source="$source_dir")
+    done <<<"$managed"
 
     if [ "$count" -gt 0 ]; then
         echo "Backed up $count existing files to: $backup_dir"

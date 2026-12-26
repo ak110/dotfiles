@@ -5,6 +5,7 @@ import datetime
 import json
 import pathlib
 import re
+import subprocess
 from typing import Any
 
 from agent_toolkit._atk import publisher
@@ -160,7 +161,7 @@ def advance(
         row["retry"] = now + 60
         try:
             _advance_one(directory, repo, ops, supervisor_id, stamp, row, now)
-        except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
+        except (KeyError, TypeError, ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
             row["status"] = f"未処理（{type(error).__name__}: {_brief(str(error))}、担当の記録を確認）"
         atomic_write(path, json.dumps(rows, ensure_ascii=False))
         return
@@ -318,7 +319,7 @@ def _finish(repo: pathlib.Path, base: pathlib.Path, row: dict[str, Any], status:
             row["done"] = True
             row["status"] = decision
             return
-    except KeyError, TypeError, ValueError, OSError, RuntimeError:
+    except KeyError, TypeError, ValueError, OSError, RuntimeError, subprocess.SubprocessError:
         if not row["resume"].startswith("候補または結果の記録不備"):
             row["resume"] = f"候補または結果の記録不備を確認。{row['resume']}"
     saved = row.get("evidence", {})

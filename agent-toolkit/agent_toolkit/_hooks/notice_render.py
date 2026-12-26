@@ -175,10 +175,10 @@ def trailing_tool_boundary(*, path: str) -> NoticeText:
     )
 
 
-def powershell_line_endings(*, tool_name: str, field: str, path: str) -> NoticeText:
+def powershell_missing_bom(*, path: str) -> NoticeText:
     return NoticeText(
-        templates.ASSEMBLY["POWERSHELL_LINE_ENDINGS_BODY"].format(tool_name=tool_name, field=field, name=path),
-        templates.ASSEMBLY["POWERSHELL_LINE_ENDINGS_FIX"],
+        templates.ASSEMBLY["POWERSHELL_MISSING_BOM_BODY"].format(name=path),
+        templates.ASSEMBLY["POWERSHELL_MISSING_BOM_FIX"],
     )
 
 
