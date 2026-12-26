@@ -198,7 +198,7 @@ def _publication(context: Context) -> CommandResult:
     report.reasons += [f"{name}の未公開の変更を照会できない" for name in unknown]
     failed = bool(report.reasons)
     published = _published_refs()
-    refs = {name: published[name] for name, _ in ahead_refs if not publication_workers.covers(publishers, published[name][0])}
+    refs = {name: published[name] for name, _ in ahead_refs if not publication_workers.covering(publishers, published[name][0])}
     unpublished = [f"{name} {ahead}件" for name, ahead in ahead_refs if name in refs]
     if unpublished:
         report.reasons.append(f"未公開の変更があるのに公開の担当がいない: {'、'.join(unpublished)}")
