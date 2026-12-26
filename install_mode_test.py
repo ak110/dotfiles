@@ -115,13 +115,12 @@ def test_windows_install_continues_after_winget_adds_chezmoi(linked, tmp_path):
     stubs.mkdir()
     (home / "dotfiles").mkdir(parents=True)
     links = home / "AppData/Local/Microsoft/WinGet/Links"
-    chezmoi = '#!/bin/sh\\nprintf "%s\\\\n" "$1" >> "$HOME/chezmoi-calls"\\n'
     destination = links if linked else home / "elsewhere"
     scripts = {
         "git": "#!/bin/sh\n",
         "uv": "#!/bin/sh\necho full\n",
-        "winget": f"#!/bin/sh\nmkdir -p '{destination}'\nprintf '{chezmoi}' > '{destination}/chezmoi'\n"
-        f"chmod 755 '{destination}/chezmoi'\n",
+        "winget": f"#!/bin/sh\nmkdir -p '{destination}'\ncp -p '{stubs}/chezmoi.source' '{destination}/chezmoi'\n",
+        "chezmoi.source": '#!/bin/sh\necho "$1" >> "$HOME/chezmoi-calls"\n',
     }
     for name, body in scripts.items():
         (stubs / name).write_text(body)
