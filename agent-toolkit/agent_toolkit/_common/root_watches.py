@@ -115,6 +115,9 @@ class RootWatches:
                 changed |= is_root
                 try:
                     self._watches[key] = observer.schedule(handler, str(path), recursive=is_root, **options)
+                except FileNotFoundError:
+                    # 消えた直後に作り直された場所も、次の周回で選び直して監視する。 pyfltr: allow-comment(判断の理由)
+                    continue
                 except OSError as error:
                     failed.add(key)
                     if path.is_dir():

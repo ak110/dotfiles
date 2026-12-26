@@ -1,5 +1,6 @@
 import pathlib
 import queue
+import typing
 
 import pytest
 import watchdog.events
@@ -44,5 +45,37 @@ def test_other_directories_beside_the_root_change_nothing(tmp_path: pathlib.Path
         before = set(observer.emitters)
         watches.handle(watchdog.events.DirCreatedEvent(str(tmp_path / "beside")))
         assert observer.emitters == before and not changes
+    finally:
+        assert not watches.stop()
+
+
+@pytest.mark.real_observer
+def test_a_parent_made_again_while_it_is_being_watched_is_watched(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "parent" / "root"
+    changes: queue.Queue[str] = queue.Queue()
+    watches = root_watches.RootWatches({root: watchdog.events.FileSystemEventHandler()}, lambda: changes.put("changed"))
+    observer = watch_observer.start_observer(watches.attach, on_fallback=lambda error: pytest.fail(str(error)))
+    schedule = observer.schedule
+    replaced: list[str] = []
+
+    def replacing(handler: watchdog.events.FileSystemEventHandler, path: str, **options: typing.Any) -> typing.Any:
+        if path != str(root.parent) or replaced:
+            return schedule(handler, path, **options)
+        replaced.append(path)
+        root.parent.rmdir()
+        try:
+            return schedule(handler, path, **options)
+        finally:
+            root.parent.mkdir()
+
+    monkeypatch.setitem(vars(observer), "schedule", replacing)
+    try:
+        root.parent.mkdir()
+        watches.recheck()
+        assert replaced
+        root.mkdir()
+        assert changes.get() == "changed"
     finally:
         assert not watches.stop()
