@@ -46,6 +46,7 @@ function Get-ManagedPythonEntry([string] $Source) {
 try {
     if (-not (Test-Path -LiteralPath $UvPath)) {
         Write-UpdateError 'uvの導入: Ctrl+Cで中断できます。'
+        Remove-Item Env:UV_UNMANAGED_INSTALL -ErrorAction SilentlyContinue
         $env:UV_INSTALL_DIR = Split-Path -Parent $UvPath
         $env:UV_NO_MODIFY_PATH = '1'
         $installer = 'Invoke-RestMethod -Uri https://astral.sh/uv/install.ps1 -TimeoutSec 120 | Invoke-Expression'
