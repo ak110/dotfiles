@@ -164,14 +164,27 @@ def test_updater_scan_understands_windows_command_lines(
 
 
 @pytest.mark.real_host
-@pytest.mark.parametrize("options", [[], ["--attr-source", "HEAD"], ["--attr-source=HEAD"]])
-def test_running_git_keeps_lock_with_any_global_option(tmp_path: pathlib.Path, options: list[str]) -> None:
-    repo = git_repository.init_repository(tmp_path, files={"a": "本文"}, commit_message="初版")
+@pytest.mark.parametrize(
+    ("start", "options"),
+    [
+        (".", []),
+        (".", ["--attr-source", "HEAD"]),
+        (".", ["--attr-source=HEAD"]),
+        ("..", ["-C", "repo"]),
+        ("sub", ["-C", ".."]),
+        ("..", ["-C", "repo", "-C", "sub"]),
+        ("..", ["-C", "repo", "--git-dir=.git"]),
+        ("..", ["-C", "repo", "--git-dir", ".git"]),
+    ],
+)
+def test_running_git_keeps_lock_with_any_global_option(tmp_path: pathlib.Path, start: str, options: list[str]) -> None:
+    repo = tmp_path / "repo"
+    git_repository.init_repository(repo, files={"a": "本文", "sub/b": "本文"}, commit_message="初版")
     lock = repo / ".git/index.lock"
     lock.touch()
     context = stale_lock.command_context(lock, repo)
     with subprocess.Popen(
-        ["git", *options, "cat-file", "--batch"], cwd=repo, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        ["git", *options, "cat-file", "--batch"], cwd=repo / start, stdin=subprocess.PIPE, stdout=subprocess.PIPE
     ) as running:
         assert running.stdin is not None and running.stdout is not None
         running.stdin.write(b"HEAD\n")
@@ -197,4 +210,4 @@ def test_git_scan_understands_windows_command_line(monkeypatch: pytest.MonkeyPat
     scan = stale_lock.scan_git_processes(stale_lock.Target(tmp_path.resolve()), probe_cwd=tmp_path)
 
     assert [(item.pid, item.name) for item in scan.processes] == [(4321, "git.exe")]
-    assert queries == [["-C", "C:\\repo", "-C", "C:\\repo", "-c", "a=b", "rev-parse", "--absolute-git-dir"]]
+    assert queries == [["-C", "C:\\repo", "-c", "a=b", "rev-parse", "--absolute-git-dir"]]
