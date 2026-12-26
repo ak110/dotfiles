@@ -36,7 +36,7 @@ def _lane_worktree(lane: str, near: pathlib.Path | None) -> str:
         and isinstance(record.get("lane"), str)
         and not lane_records.recovered(record)
     ]
-    found = [record for record in records if lane in {record["lane"], lane_records.display_lane(record)}]
+    found = [record for record in records if lane_records.is_named(record, lane)]
     if len(found) > 1 and near is not None:
         places = {str(near), *map(str, near.parents)}
         found = [record for record in found if {str(record.get("repo")), record["worktree"]} & places] or found

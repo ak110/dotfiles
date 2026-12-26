@@ -403,6 +403,10 @@ def display_lane(record: dict[str, typing.Any]) -> str:
     return record.get("display_lane") or record["lane"]
 
 
+def is_named(record: typing.Mapping[str, object], name: str) -> bool:
+    return name in (record.get("lane"), record.get("display_lane"))
+
+
 def fixed_worktree(repo: pathlib.Path, lane: str, scope: str | None = None) -> pathlib.Path:
 
     return main_worktree(repo).joinpath(*worktree_exclude.WORKTREE_PARENT.parts, resource_name(lane, scope))
