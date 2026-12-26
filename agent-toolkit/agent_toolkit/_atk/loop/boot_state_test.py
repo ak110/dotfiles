@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import status_resources
-from agent_toolkit._atk.loop import boot_state, children, runner, supervisor_records
+from agent_toolkit._atk.loop import boot_state, children, release_items, runner, snapshot, supervisor_records
 from agent_toolkit._atk.wi import provisional
 from agent_toolkit._common import agents_db, private_notes, state_paths
 from agent_toolkit._testing.lane_support import hold_leases
@@ -77,6 +77,27 @@ def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: t
     assert "> developへ送信済み" in pending
     assert f"{publications / 'long' / 'pending.md'}（122行。扱う時に開く）" in pending and "途中の経過" not in pending
     assert "> develop公開 pub9" in pending and "> 末尾: 残: sthenoの反映" in pending
+
+
+def test_boot_summary_skips_what_it_does_not_show(
+    case: tuple[pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory, notes = case
+    shown = snapshot.format_text(snapshot.collect(directory, notes, now=_NOW)).splitlines()
+
+    def unexpected(*_args: Any, **_kwargs: Any) -> None:
+        pytest.fail("要約に出ない項目を集計した")
+
+    monkeypatch.setattr(release_items, "collect", unexpected)
+    monkeypatch.setattr(snapshot, "_collect_lanes", unexpected)
+    lines = _parts(boot_state.text(directory, notes, "sup-session-1", now=_NOW))["処理量とキュー"].splitlines()
+
+    assert len(lines) >= 5
+    assert [line.removeprefix("- ") for line in lines] == [
+        line
+        for line in shown
+        if line.startswith(("処理量(", "キュー: ", "公開担当の", "資源: ", "- github.com/")) or "以上放置された" in line
+    ]
 
 
 def test_uncollected_results_of_an_ended_launcher_are_marked_for_adoption(

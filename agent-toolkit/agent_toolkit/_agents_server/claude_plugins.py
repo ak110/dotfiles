@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import hashlib
 import json
 import logging
@@ -772,6 +773,7 @@ class ClaudePluginReloader:
         installed = await run_file_operation(self._inventory)
         source = self._select_source(installed)
         staged: Path | None = None
+        requested = False
         fingerprint: str | None = None
         try:
             if self._mirror is not None:
@@ -781,11 +783,16 @@ class ClaudePluginReloader:
                 staged = await run_file_operation(self._stage, source)
                 await run_file_operation(self._switch, staged)
             expected = await run_file_operation(self._expected_plugins)
+            requested = True
             response = await client._query._send_control_request({"subtype": "reload_plugins"})
             self._validate_response(response, expected)
         except BaseException:
             if self._mirror is not None:
                 await run_file_operation(self._restore)
+            # 要求を送った後は、応答がなくても、CLIのフックの起動先がこの世代へ替わっていることがある。
+            # pyfltr: allow-comment(判断の理由)
+            if staged is not None and not requested:
+                await run_file_operation(functools.partial(shutil.rmtree, staged, ignore_errors=True))
             raise
         if staged is not None:
             self.resource_root = staged

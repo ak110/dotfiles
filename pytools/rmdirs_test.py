@@ -50,3 +50,24 @@ def test_help_describes_what_is_matched(monkeypatch: pytest.MonkeyPatch, capsys:
     text = capsys.readouterr().out
     assert "--verbose" not in text
     assert "replace" not in text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="シンボリックリンクの作成に権限が要る")
+def test_links_to_directories_are_left(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / "target"
+    (target / "cache_a").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    (target / "cache_link").symlink_to(tmp_path / "outside", target_is_directory=True)
+
+    assert _run_main(monkeypatch, "^cache_", str(target)) == 0
+    assert [path.name for path in target.iterdir()] == ["cache_link"]
+    assert (tmp_path / "outside").is_dir()
+
+
+def test_missing_target_is_reported(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "missing"
+
+    assert _run_main(monkeypatch, "^cache_", str(missing)) == 1
+    assert str(missing) in capsys.readouterr().err

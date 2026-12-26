@@ -14,7 +14,7 @@ from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop import cli, lane_presence, queue_progress, repository_counts, runner, snapshot
 from agent_toolkit._atk.loop_state import publication_scope, service
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.wi import assignments
+from agent_toolkit._atk.wi import assignments, listing_candidates
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE, entry_path
@@ -128,8 +128,16 @@ def test_every_command_counts_the_same_divisions_and_lanes(
     assert queue_progress.state_counts(listed) == counts
     _write_awi_file(place, _name(20))
     _change(place, _name(20), REPO, "github.com/example/other")
+    calls: list[object] = []
+    configured = listing_candidates.configured_repo_snapshot
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(args)
+        return configured(*args, **kwargs)
+
+    monkeypatch.setattr(listing_candidates, "configured_repo_snapshot", counted)
     rows = repository_counts.repositories(operations.private_notes, operations.scan_entries, now)
-    assert rows is not None and len(rows) == 1
+    assert rows is not None and len(rows) == 1 and len(calls) == 1
     shown = rows[0]
     assert (shown["name"], shown["repo"], shown["branch"], shown["summary"]) == (REPO, REPO, None, expected)
     assert shown["counts"] == counts

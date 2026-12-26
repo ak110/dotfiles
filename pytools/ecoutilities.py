@@ -287,7 +287,7 @@ def _download_data(
         else:
             for c in '?:*"><|':
                 rel = rel.replace(c, "_")
-            rel = rel.replace("/", os.sep)
+            rel = rel.lstrip("/\\").replace("/", os.sep)
         download_path = Path(site.download_folder_path) / rel
         if not download_path.exists():
             download_path.parent.mkdir(parents=True, exist_ok=True)

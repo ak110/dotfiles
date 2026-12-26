@@ -6,6 +6,7 @@ import re
 import shutil
 import sys
 
+from pytools._internal import common
 from pytools._internal.cli import enable_completion
 
 
@@ -21,6 +22,13 @@ def main() -> None:
     enable_completion(parser)
     args = parser.parse_args()
 
+    if not args.target.is_dir():
+        print(
+            f"対象ディレクトリが存在しません: {args.target}。存在するディレクトリを指定して再実行してください。",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     flags = 0
     if args.ignore_case:
         flags |= re.IGNORECASE
@@ -28,7 +36,7 @@ def main() -> None:
 
     failures = 0
     for path in args.target.rglob("*"):
-        if not path.is_dir():
+        if common.is_link_like(path) or not path.is_dir():
             continue
         try:
             if args.fullpath:

@@ -199,3 +199,13 @@ def test_family_reads_the_rest_of_a_damaged_child(tmp_path: Path, mode: str) -> 
     assert not unresolved
     assert [len(item.records) for item in collected] == [len(entries), 1]
     assert [[gap.line for gap in item.gaps] for item in collected] == [[], [2]]
+
+
+@pytest.mark.parametrize(("engine", "runtime"), [("agy", "agy"), ("opencode", "opencode")])
+def test_input_row_is_attributed_to_its_engine(tmp_path: Path, engine: str, runtime: str) -> None:
+    entry = {"type": "agent_toolkit_input", "engine": engine, "prompt": ""}
+    path = tmp_path / "record.jsonl"
+    write_jsonl(path, [entry])
+
+    assert session_record_data._detect_runtime([entry]) == runtime
+    assert _scan_record_metadata(path).runtime == runtime

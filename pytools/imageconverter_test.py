@@ -508,3 +508,15 @@ def test_output_type_without_value_is_a_usage_error(tmp_path: pathlib.Path, monk
         imageconverter.main()
     assert exc.value.code == 2
     assert source.exists()
+
+
+@pytest.mark.parametrize(("size", "expected"), [((4096, 1), (2048, 1)), ((1, 4096), (1, 1536))])
+def test_extremely_thin_image_is_converted(tmp_path: pathlib.Path, size: tuple[int, int], expected: tuple[int, int]) -> None:
+    _make_png(tmp_path / "thin.png", size=size)
+
+    result = imageconverter.convert_directory(tmp_path)
+
+    assert not result.events
+    assert result.success_count == 1
+    with PIL.Image.open(tmp_path / "thin.jpg") as image:
+        assert image.size == expected

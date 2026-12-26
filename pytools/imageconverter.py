@@ -294,7 +294,7 @@ def _convert_one(
             img = normalized
             if img.width >= max_width or img.height >= max_height:
                 r = min(max_width / img.width, max_height / img.height)
-                size = int(img.width * r), int(img.height * r)
+                size = max(1, int(img.width * r)), max(1, int(img.height * r))
                 img = images.enter_context(img.resize(size, resample=PIL.Image.Resampling.LANCZOS))
 
             with PIL.Image.fromarray(np.asarray(img)) as img2:

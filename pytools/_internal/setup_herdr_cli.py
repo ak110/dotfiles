@@ -162,7 +162,6 @@ def _run(client: httpx.Client | None, env_overrides: dict[str, str] | None) -> p
         return post_apply_outcome.PostApplyOutcome(
             changed=False,
             notices=(_deferred_notice(inside_session=update_deferred),),
-            deferred=True,
         )
     return post_apply_outcome.PostApplyOutcome(changed=True)
 

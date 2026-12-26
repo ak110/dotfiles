@@ -7,6 +7,7 @@ from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._git import command as _git_command
 
 
 def argument_type_error(reason: str, next_action: str) -> argparse.ArgumentTypeError:
@@ -46,6 +47,10 @@ def report_rejected(args: argparse.Namespace, error: ValueError | _atk_git_sync.
 
 def report_git_failure(error: subprocess.CalledProcessError, private_notes: pathlib.Path) -> None:
     if _atk_git_sync.is_reported(error):
+        return
+    if isinstance(error, _atk_git_sync.ClaimRefusedError):
+        _git_command.forward_output(error)
+        _outcome.report_failure(error.reason, next_action=error.next_action)
         return
     _outcome.report_failure(
         f"Git操作に失敗した: {error}",

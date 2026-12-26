@@ -333,17 +333,13 @@ def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[
     if not has_remote(private_notes):
         return None
     try:
-        run_git(["push"], private_notes)
+        run_git(["push"], private_notes, forward_error_output=False)
     except subprocess.CalledProcessError as error:
         if not _atk_git_sync.push_refused(error):
+            _git_command.forward_output(error)
             raise
         _withdraw_claim(private_notes, before, originals)
-        _outcome.report_failure(
-            "着手のプッシュをリモートが拒否したため、今回の着手を取り消した",
-            next_action="同じ操作を再実行する。別の担当が先に着手していれば、その項目は選び直す",
-        )
-        _atk_git_sync.mark_reported(error)
-        raise
+        raise _atk_git_sync.ClaimRefusedError(error.returncode, error.cmd, error.output, error.stderr) from error
     return 0
 
 

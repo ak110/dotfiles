@@ -36,6 +36,18 @@ class GitSyncError(RuntimeError):
         self.next_action = next_action
 
 
+class ClaimRefusedError(subprocess.CalledProcessError):
+    """再試行する呼び出し側があるため、送出する側は報告せず、最後に受けた側が報告する。
+    pyfltr: allow-comment(判断の理由)
+    """
+
+    reason = "着手のプッシュをリモートが拒否したため、今回の着手を取り消した"
+    next_action = "同じ操作を再実行する。別の担当が先に着手していれば、その項目は選び直す"
+
+    def __str__(self) -> str:
+        return self.reason
+
+
 def git_timeout_reason(error: subprocess.TimeoutExpired) -> str:
     command = " ".join(error.cmd) if isinstance(error.cmd, list | tuple) else str(error.cmd)
     return (

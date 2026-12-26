@@ -34,9 +34,14 @@ def _load_excludes(path: pathlib.Path | None) -> list[str]:
     return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def _is_excluded(path: pathlib.Path, excludes: list[str]) -> bool:
-    text = path.as_posix()
-    return any(fnmatch.fnmatch(text, pattern) or pattern in text for pattern in excludes)
+def _is_excluded(path: pathlib.Path, root: pathlib.Path, excludes: list[str]) -> bool:
+    relative = path.relative_to(root).as_posix()
+    anchored = f"/{relative}"
+    prefix = root.as_posix()
+    excludes = [pattern.removeprefix(prefix) if pattern.startswith(f"{prefix}/") else pattern for pattern in excludes]
+    return any(
+        fnmatch.fnmatch(relative, pattern) or fnmatch.fnmatch(anchored, pattern) or pattern in anchored for pattern in excludes
+    )
 
 
 def clone(
@@ -63,8 +68,8 @@ def clone(
     failures = file_ops.Failures()
     directories: list[pathlib.Path] = []
     files: list[pathlib.Path] = []
-    for sub in file_ops.scan(src, failures, recursive=not top_only, ignore=lambda path: _is_excluded(path, excludes)):
-        if _is_excluded(sub, excludes):
+    for sub in file_ops.scan(src, failures, recursive=not top_only, ignore=lambda path: _is_excluded(path, src, excludes)):
+        if _is_excluded(sub, src, excludes):
             continue
         with failures.keep_going(sub):
             if file_ops.is_dir(sub):
@@ -131,7 +136,7 @@ def clone(
     kept: set[pathlib.Path] = set()
     for sub in reversed(file_ops.scan(dst, failures, recursive=not top_only)):
         before = failures.count
-        excluded = _is_excluded(sub, excludes)
+        excluded = _is_excluded(sub, dst, excludes)
         with failures.keep_going(sub):
             source = src / sub.relative_to(dst)
             if not excluded and not conflicted(sub) and file_ops.is_missing(source):
