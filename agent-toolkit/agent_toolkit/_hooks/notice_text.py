@@ -274,9 +274,9 @@ ASSEMBLY: dict[str, str] = {
     "HOOK_RECORD_FAILURE_RETRY": "二重実行を防ぐため元の操作は再発行せず、記録だけを回復する",
     "TRAILING_TOOL_BOUNDARY_BODY": "warn: `{name}`の末尾にツール境界タグ`</content>`と`</invoke>`が混入している。",
     "TRAILING_TOOL_BOUNDARY_FIX": "末尾のツール境界タグを削除してください。",
-    "POWERSHELL_MISSING_BOM_BODY": "`Write.content`にASCII以外の文字があり、先頭にBOMがない。"
-    "Windows PowerShell 5.1では文字化けするおそれがある。対象: {name}",
-    "POWERSHELL_MISSING_BOM_FIX": "Windows PowerShell 5.1で実行する場合は、BOM付きUTF-8で書き込んでください。",
+    "POWERSHELL_MISSING_BOM_BODY": "`Write.content`に`ASCII`以外の文字があり、先頭にBOMがない。"
+    "`Windows PowerShell 5.1`では文字化けするおそれがある。対象: {name}",
+    "POWERSHELL_MISSING_BOM_FIX": "`Windows PowerShell 5.1`で実行する場合は、`BOM付きUTF-8`で書き込んでください。",
     "UNQUOTED_HEREDOC_BLOCK": "本文のバッククォートが展開されるため、ファイルの作成や連結した処理を含め、"
     "呼び出し全体を実行しなかった。",
     "UNQUOTED_HEREDOC_TOPIC": "区切り語を引用しないヒアドキュメントの本文にコマンド置換がある。`bash`はこの本文を展開し、置換"
