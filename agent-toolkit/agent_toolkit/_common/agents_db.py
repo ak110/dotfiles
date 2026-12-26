@@ -13,7 +13,7 @@ import sqlite3
 import time
 import uuid
 from collections.abc import Generator, Iterable, Mapping
-from typing import Any, TypedDict
+from typing import Any
 
 from agent_toolkit._common import agents_replies
 from agent_toolkit._common.agents_db_reads import (
@@ -52,6 +52,7 @@ from agent_toolkit._common.agents_db_reads import (
     read,
     receivable,
     records_conversations,
+    requested_away,
     result_waiting,
     rows,
     rows_by_owner,
@@ -326,7 +327,8 @@ def post(
         if steward_after is not None and selected["state"] == "done":
             connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (steward_after, agent_id))
         if plugin_root is not None and selected["state"] == "done":
-            connection.execute("UPDATE agents SET plugin_root=? WHERE id=?", (plugin_root, agent_id))
+            _place(connection, agent_id, {"plugin_root": plugin_root})
+            _return_to(connection, agent_id, {"plugin_root": plugin_root})
         return insert_message(
             connection, agent_id, kind, body, turn_seq=json.loads(selected["row"])["turn_seq"], dedup_key=dedup_key
         )
@@ -385,10 +387,12 @@ def take_over(
         parents = [agent(connection, parent) for parent in {row["parent_id"] for row in taken} - {None}]
         if any(parent is not None and working(connection, parent) for parent in parents):
             return None
-        connection.executemany(
-            "UPDATE agents SET owner_root=?, owner_writer=?, launcher=?, parent_id=? WHERE id=?",
-            [(owner_root, owner_writer, launcher, parent_id, row["id"]) for row in taken],
-        )
+        owner = {"owner_root": owner_root, "owner_writer": owner_writer, "launcher": launcher, "parent_id": parent_id}
+        away = requested_away(connection, launchers, agent_id, successor=parent_id)
+        for row in taken:
+            _place(connection, row["id"], owner)
+        for returning in {*away, *(row["id"] for row in taken)}:
+            _return_to(connection, returning, owner)
     return [row["id"] for row in taken]
 
 
@@ -505,20 +509,24 @@ def _report_undelivered(connection: sqlite3.Connection, message_id: int, respons
     return True
 
 
-class Placement(TypedDict):
-    before: dict[str, str | None]
-    after: dict[str, str | None]
-
-
 _OWNER = ("owner_root", "owner_writer", "launcher", "parent_id")
 
 
-def hand_over(connection: sqlite3.Connection, selected: sqlite3.Row, after: dict[str, str | None]) -> Placement:
+def hand_over(connection: sqlite3.Connection, selected: sqlite3.Row, after: dict[str, str | None]) -> dict[str, str | None]:
     """交代の受付で替えた列と元の値を依頼に残し、始まらなかった時に`_take_back_place`が同じ列を戻す。
     pyfltr: allow-comment(連動先)
     """
     _place(connection, selected["id"], after)
-    return {"before": {name: selected[name] for name in (*after, "cwd")}, "after": after}
+    return {name: selected[name] for name in (*after, "cwd")}
+
+
+def _return_to(connection: sqlite3.Connection, agent_id: str, columns: Mapping[str, str | None]) -> None:
+    """交代の受付の後に別の操作が替えた列は、交代が始まらなくても、その値に保つ。 pyfltr: allow-comment(判断の理由)"""
+    for request in open_requests(connection, agent_id):
+        body = json.loads(request["body"])
+        if request["kind"] == "replace" and (place := body.get("place")) is not None:
+            text = json.dumps({**body, "place": {**place, **columns}}, ensure_ascii=False)
+            connection.execute("UPDATE messages SET body=? WHERE id=?", (text, request["id"]))
 
 
 def _place(connection: sqlite3.Connection, agent_id: str, columns: Mapping[str, str | None]) -> None:
@@ -533,17 +541,11 @@ def _take_back_place(connection: sqlite3.Connection, request: sqlite3.Row) -> di
         # 前のバージョンが受け付けた依頼は、元の値を持たない。 pyfltr: allow-comment(判断の理由)
         _place(connection, request["agent_id"], columns)
         return None
-    before, after = place["before"], place["after"]
     current = agent(connection, request["agent_id"])
     assert current is not None
-    # 受付の後に別の会話が担当を引き取っていれば、終わった会話へ戻さない。 pyfltr: allow-comment(判断の理由)
-    returns = all(current[name] == after[name] for name in _OWNER)
-    columns |= {"cwd": before["cwd"]}
-    columns |= {name: before[name] for name in _OWNER if returns}
-    columns |= {"plugin_root": before["plugin_root"]} if current["plugin_root"] == after["plugin_root"] else {}
-    _place(connection, request["agent_id"], columns)
-    owner = {name: after[name] for name in _OWNER}
-    return owner if returns and any(before[name] != after[name] for name in _OWNER) else None
+    _place(connection, request["agent_id"], columns | place)
+    owner = {name: current[name] for name in _OWNER}
+    return owner if any(place[name] != owner[name] for name in _OWNER) else None
 
 
 def _report_failed_opening(

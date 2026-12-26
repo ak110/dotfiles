@@ -239,6 +239,27 @@ def test_a_refused_replacement_keeps_an_owner_that_took_over_meanwhile(tmp_path:
         assert agents_db.awaited_agents("next", "next.json", None, tmp_path, parent=None) == ["a2-one"]
 
 
+@pytest.mark.parametrize("named", [False, True])
+def test_a_refused_replacement_stays_with_a_requester_that_took_over_its_predecessor(
+    tmp_path: pathlib.Path, named: bool
+) -> None:
+    requester = {name: _OTHER[name] for name in ("owner_root", "owner_writer", "launcher", "parent_id")}
+    with agents_db.connect(tmp_path) as connection:
+        message_id = _handed_over(connection, "request")
+        agents_db.take_over(connection, ["launcher"], "a2-one" if named else None, **requester)
+        agents_db.answer(connection, message_id, {"error": {"message": "始められない"}})
+        assert _placed(connection) == {**requester, "plugin_root": "/plugin", "cwd": "/work"}
+        assert agents_db.awaited_agents("other", "other.json", None, tmp_path, parent="a2-parent") == ["a2-one"]
+
+
+def test_a_refused_replacement_keeps_the_version_a_later_message_needs(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        message_id = _handed_over(connection, "request")
+        agents_db.post(connection, "a2-one", "send", {"prompt": "続けて"}, plugin_root=_OTHER["plugin_root"])
+        agents_db.answer(connection, message_id, {"error": {"message": "始められない"}})
+        assert _placed(connection)["plugin_root"] == _OTHER["plugin_root"]
+
+
 def test_a_replacement_requested_by_an_older_version_is_still_refused(tmp_path: pathlib.Path) -> None:
     with agents_db.connect(tmp_path) as connection:
         message_id = _handed_over(connection, "request")
