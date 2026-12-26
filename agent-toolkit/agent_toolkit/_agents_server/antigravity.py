@@ -192,7 +192,7 @@ class AntigravityManager(CliTurnManager):
     def event_session_id(payload: dict[str, Any]) -> str | None:
         return payload["params"]["sessionId"] if payload.get("method") == "session/ready" else None
 
-    async def process_event(self, session: SessionState, payload: dict[str, Any]) -> bool:
+    async def process_event(self, session: SessionState, payload: dict[str, Any], *, stderr: str = "") -> bool:
         if payload.get("method") == "session/update":
             await self._update(session, payload.get("params"))
         elif isinstance(body := payload.get("result"), dict):
@@ -205,7 +205,10 @@ class AntigravityManager(CliTurnManager):
             usage = body.get("usage")
             if session.context_tokens is None and isinstance(usage, dict):
                 context_usage.record_context_usage(session, usage.get("totalTokens"), session.context_window)
-            finalize_turn(session, result_values(session, body))
+            result = result_values(session, body)
+            if stderr and (error := result["error"]) is not None:
+                error["stderr"] = stderr
+            finalize_turn(session, result)
             await _record_third_party_limit(session)
             hold_for_children(session)
             await self._notify_waiters()

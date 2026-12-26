@@ -153,7 +153,8 @@ class OpenCodeManager(CliTurnManager):
         value = payload.get("sessionID")
         return value if isinstance(value, str) and value else None
 
-    async def process_event(self, session: SessionState, payload: dict[str, Any]) -> bool:
+    async def process_event(self, session: SessionState, payload: dict[str, Any], *, stderr: str = "") -> bool:
+        del stderr
         kind = payload.get("type")
         part = payload.get("part")
         part = part if isinstance(part, dict) else {}
@@ -167,6 +168,8 @@ class OpenCodeManager(CliTurnManager):
             text = part.get("text")
             if kind == "text":
                 turn.add_text(part)
+                if turn.steps and turn.steps[-1].summary:
+                    session.cli_prompt_digest = None
                 session.agent_message = turn.message
             if isinstance(text, str) and text and part.get("synthetic") is not True:
                 session.set_progress(text)
@@ -184,7 +187,7 @@ class OpenCodeManager(CliTurnManager):
             if isinstance(tokens, dict):
                 total = context_usage.valid_number(tokens.get("total"))
                 context_usage.record_context_usage(session, total, None)
-        if turn.compacting or (turn.steps and turn.steps[-1].summary):
+        if turn.compacting:
             session.cli_prompt_digest = None
         session.agent_message = turn.message
         return False

@@ -46,7 +46,7 @@ from agent_toolkit._common import (
     runtime_environment,
     stream_lines,
 )
-from agent_toolkit._common.diagnostic_redaction import DiagnosticTail, diagnostic_excerpt
+from agent_toolkit._common.diagnostic_redaction import RETAINED_BYTES, DiagnosticTail, diagnostic_excerpt
 from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.cli-turn")
@@ -103,7 +103,7 @@ class CliTurnManager:
     def event_session_id(payload: dict[str, Any]) -> str | None:
         raise NotImplementedError
 
-    async def process_event(self, session: SessionState, payload: dict[str, Any]) -> bool:
+    async def process_event(self, session: SessionState, payload: dict[str, Any], *, stderr: str = "") -> bool:
         raise NotImplementedError
 
     async def events(
@@ -475,6 +475,7 @@ class CliTurnManager:
                         initialized.set_result(session)
                 events = self.events(process, cwd, prompt, model, effort, conversation_id, launch_kind)
                 resources.push_async_callback(events.aclose)
+                acp_result = None
                 async for payload in events:
                     if connection and (identifier := self.event_session_id(payload)):
                         await run_file_operation(connection.bind, identifier)
@@ -527,11 +528,21 @@ class CliTurnManager:
                                 },
                             )
                             input_recorded = True
+                        if self.PROMPT_STDIN:
+                            await self.process_event(session, payload)
                         event = {"timestamp": local_now(), **payload} if self.INTERACTIVE_STDIO else payload
                         await run_file_operation(self._append_event, session.session_id, event)
-                        finalized = await self.process_event(session, payload) or finalized
-                stderr_text = await stderr_task
+                        if self.INTERACTIVE_STDIO:
+                            if isinstance(payload.get("result"), dict):
+                                acp_result = payload
+                            else:
+                                await self.process_event(session, payload)
                 await process.wait()
+                if not stderr_task.done() and not (await asyncio.wait([stderr_task], timeout=1))[0]:
+                    await process_tree.close_pipes(process)
+                stderr_text = await stderr_task
+                if acp_result is not None and session is not None:
+                    finalized = await self.process_event(session, acp_result, stderr=stderr_text)
                 if session is None:
                     raise self._not_created(f"{self.NAME} ended before the init event: stderr={stderr_text}")
                 self.finish_process(session, process.returncode, stderr_text, finalized)
@@ -721,12 +732,16 @@ async def _read_stderr(process: asyncio.subprocess.Process, key: str | None) -> 
             tail.feed(chunk)
     except OSError as error:
         _LOG.warning("標準エラーを最後まで読めません: %s", error)
-    text = tail.excerpt().text.strip()
+    excerpt = await asyncio.to_thread(tail.excerpt)
+    if excerpt.source_bytes > RETAINED_BYTES:
+        return "標準エラーが8MiBを超えたため秘匿に必要な文脈を保てません。CLIのログ出力を減らして再実行してください。"
+    text = excerpt.text.strip()
     return text.replace(key, "[REDACTED]") if key else text
 
 
 async def _stop_reader(task: asyncio.Task[str]) -> None:
-    task.cancel()
+    if not task.done() and not (await asyncio.wait([task], timeout=_STOP_TIMEOUT))[0]:
+        task.cancel()
     await asyncio.gather(task, return_exceptions=True)
 
 

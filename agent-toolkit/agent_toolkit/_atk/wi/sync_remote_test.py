@@ -4,6 +4,7 @@ import subprocess
 
 import pytest
 
+from agent_toolkit._atk import config_shared_migration
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._common.next_action import ActionableError
@@ -147,6 +148,15 @@ class TestExplicitUpstreamIntegration:
         if failed:
             git_repository.run_git(local, "remote", "set-url", "origin", str(remote))
         background_sync.prepare_read(local, skip=False, force=True)
+        assert (local / "queue.md").read_text(encoding="utf-8") == "updated\n"
+        assert _wi_sync.pulled_recently(local)
+        background_sync.prepare_read(local, skip=True, force=False)
+        assert "未同期の内容" not in capsys.readouterr().err
+
+    def test_shared_config_pull_refreshes_wi(self, tmp_path, capsys):
+        _, local, _ = self._make_remote_and_clones(tmp_path)
+        with _wi_sync.repo_lock(local):
+            assert config_shared_migration._sync(local, local / "config.json")
         assert (local / "queue.md").read_text(encoding="utf-8") == "updated\n"
         assert _wi_sync.pulled_recently(local)
         background_sync.prepare_read(local, skip=True, force=False)
