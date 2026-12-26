@@ -25,8 +25,12 @@ _GIT_GREP_SHORT_FLAGS = frozenset("EFGPivwahnHIlLczonqrsuVpWN")
 def _bundled_search_value_option(token: str, *, command: str) -> tuple[str, str] | None:
     if not token.startswith("-") or token.startswith("--"):
         return None
-    valued = "efABCm" if command == "git" else "efmABCdgGtMTrjE" if command == "rg" else "efmABCDd"
-    flags = _GIT_GREP_SHORT_FLAGS if command == "git" else frozenset("EFGPivwxabhnHIlLczonqrsRsuUZVSN0p")
+    if command == "git":
+        valued, flags = "efABCm", _GIT_GREP_SHORT_FLAGS
+    elif command == "rg":
+        valued, flags = "efmABCdgGtMTrjE", "zsFivxUPSawL.ubhnN0opqHIclV"
+    else:
+        valued, flags = "efmABCDd", "EFGPiwxzsvVbnHhoqaIrRLlcTZU0123456789"
     for position, char in enumerate(token[1:], 1):
         if char in valued:
             return "-" + char, token[position + 1 :]
