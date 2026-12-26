@@ -860,6 +860,18 @@ def test_state_root_stays_in_isolated_platform_directory(
     assert update_dotfiles_job.state_root(platform) == base / "agent-toolkit/update-jobs"
 
 
+@pytest.mark.parametrize("value", ["", None])
+def test_state_root_defaults_to_the_home_directory(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    monkeypatch.setattr(pathlib.Path, "home", lambda: tmp_path)
+    if value is None:
+        monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    else:
+        monkeypatch.setenv("XDG_STATE_HOME", value)
+    assert update_dotfiles_job.state_root("linux") == tmp_path / ".local/state/agent-toolkit/update-jobs"
+
+
 @_POSIX
 def test_fallback_does_not_claim_reclaimed_group_after_root_exit(
     monkeypatch: pytest.MonkeyPatch,

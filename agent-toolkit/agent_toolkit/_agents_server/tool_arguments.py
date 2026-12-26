@@ -39,6 +39,10 @@ class Argument:
 
 
 _INPUT_NAMES = "`atk run-script delegation-prompt -- --kind inputs <役割名>`"
+_NAMED_VALUE_FORM = (
+    "入力ごとに`名前=値`の形で繰り返し渡す。例: `--param round=2`。"
+    "同じ名前を繰り返すと配列になる。値は文字列で届くため、オブジェクトはJSONで書く。"
+)
 
 _START_VISIBLE = (
     Argument(
@@ -65,8 +69,7 @@ _START_VISIBLE = (
     Argument(
         "params",
         dict[str, Any] | None,
-        f"役割が決めた名前付きの入力。入力の名前は{_INPUT_NAMES}で確かめる。"
-        "値は文字列のほか、数値・真偽値・配列・オブジェクトも渡せる（文字列以外はJSONの文字列にして届ける）。"
+        f"役割が決めた名前付きの入力。入力の名前は{_INPUT_NAMES}で確かめる。{_NAMED_VALUE_FORM}"
         "役割が決めていない名前もそのまま届き、応答の`warnings`で知らせる。"
         "`引き継ぎ記録先`は省く（サーバーが用意し、応答の`handoff_record_path`で返す）。",
         flags=("--param",),
@@ -216,8 +219,7 @@ SEND = (
     Argument(
         "params",
         dict[str, Any] | None,
-        '定型の指示の名前付きの入力。例: `{"round": 2}`。値は文字列のほか、数値・真偽値・配列も渡せる。'
-        f"入力の名前は{_INPUT_NAMES}で確かめる。",
+        f"定型の指示の名前付きの入力。{_NAMED_VALUE_FORM}入力の名前は{_INPUT_NAMES}で確かめる。",
         flags=("--param",),
         metavar="NAME=VALUE",
     ),

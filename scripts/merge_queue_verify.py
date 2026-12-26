@@ -140,7 +140,7 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int
     base = git.output(["merge-base", candidate, "origin/develop"], root)
     if precheck:
         return UNKNOWN if _lacks_release(candidate) else PASSED
-    changed = git.output(["diff", "--name-only", "--no-renames", base, candidate], root).splitlines()
+    changed = git.output(["diff", "--name-only", "--no-renames", "-z", base, candidate], root).split("\0")[:-1]
     needs_ci = bool(ci_candidate.required_reasons(changed))
     if needs_ci and not _ci_usable(candidate) and _lacks_release(candidate):
         return REBUILD

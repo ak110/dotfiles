@@ -166,7 +166,7 @@ def _run_agy(executable: Path) -> bool:
                 "HOME": str(staging),
                 "USERPROFILE": str(staging),
                 "DISABLE_TELEMETRY": "1",
-                "NPM_CONFIG_USERCONFIG": os.environ.get("NPM_CONFIG_USERCONFIG", str(Path.home() / ".npmrc")),
+                "NPM_CONFIG_USERCONFIG": os.environ.get("NPM_CONFIG_USERCONFIG") or str(Path.home() / ".npmrc"),
             },
         )
         source = staging / _AGY_SKILL

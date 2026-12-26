@@ -203,15 +203,23 @@ def test_note_file_read_error_precedes_environment_changes(
     assert message.count("同じ--note-file付きコマンドを再実行してください") == 1
 
 
-@pytest.mark.parametrize("subcommand", ("adopt", "reject", "rm"))
-def test_note_file_rejects_relative_path_before_environment_changes(
-    tmp_path: pathlib.Path,
-    subcommand: str,
+@pytest.mark.parametrize(
+    ("subcommand", "option", "other"),
+    [
+        *((subcommand, "--note-file", "--reply-file") for subcommand in ("adopt", "reject", "rm")),
+        *((subcommand, "--reply-file", "--note-file") for subcommand in ("adopt", "reject")),
+    ],
+)
+def test_body_file_rejects_relative_path_before_environment_changes(
+    tmp_path: pathlib.Path, subcommand: str, option: str, other: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", subcommand, "entry.md", "--note-file=note.txt"], home=tmp_path)
+        atk.main(["wi", subcommand, "entry.md", f"{option}=note.txt"], home=tmp_path)
 
     assert exc_info.value.code == 2
+    reason, _, next_action = capsys.readouterr().err.partition("絶対パスではない")
+    assert option in reason.splitlines()[-1] and option in next_action
+    assert other not in reason.splitlines()[-1] + next_action
     assert not (tmp_path / "private-notes").exists()
 
 

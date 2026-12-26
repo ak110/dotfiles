@@ -501,9 +501,14 @@ def test_required_only_skips_push_when_no_condition_matches(tmp_path: pathlib.Pa
     assert calls == [] and _branches(origin) == ""
 
 
-def test_required_only_waits_for_ci_when_a_condition_matches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("name", ["setup.ps1", "設定.ps1", ".github/設定.yaml"])
+def test_required_only_waits_for_ci_when_a_condition_matches(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     repository, origin, base = _candidate(tmp_path, monkeypatch)
-    (repository / "setup.ps1").write_text("Write-Output 1\n", encoding="utf-8")
+    run_git(repository, "config", "core.quotePath", "true")
+    (repository / name).parent.mkdir(exist_ok=True)
+    (repository / name).write_text("変更\n", encoding="utf-8")
     commit_all(repository, "Windowsの経路")
     calls = _fake_ci(monkeypatch, origin, [0])
     assert ci_candidate.main([base, "--required-only"]) == 0
