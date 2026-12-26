@@ -91,7 +91,16 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
      合格したブランチは入り、次のブランチは進んだ`develop`の上で試す。
      落ちたブランチを戻す。
    - 0本: 本書「関係するブランチがない失敗」へ進む。
-4. 1本だけの候補が続けて3本落ちたら、変更でなく`develop`か環境に問題がある疑いがある。
+4. CIの不合格では、作り直した候補を`atk lane land`へ渡す直前に、落ちたrunの落ちたジョブをもう一度読む。
+   `atk lane land`は最初の失敗を見つけた時点で返るため、その後に別のジョブも失敗していることがある。
+
+   ```sh
+   gh run view <run ID> --json jobs --jq '.jobs[]|select(.conclusion=="failure" or .conclusion=="timed_out")|[.databaseId,.name]|@tsv'
+   ```
+
+   増えたジョブがあれば手順1〜3で原因を判定し、そのブランチも候補から外して作り直す。
+   まだ動いているジョブの終わりは待たない。
+5. 1本だけの候補が続けて3本落ちたら、変更でなく`develop`か環境に問題がある疑いがある。
    3本目は戻さず、`atk agents notify`で3本の失敗を知らせて終える。
 
 ### 関係するブランチがない失敗
