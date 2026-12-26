@@ -23,6 +23,7 @@ from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import prevention
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi_body as _uwi_body
@@ -382,6 +383,8 @@ def _cmd_edit(
         if message is not None or tmp_path is not None:
             reject_incomplete_policy(original, edited)
             metadata, body = _frontmatter.parse_frontmatter(edited) or ({}, edited)
+            if not is_uwi:
+                prevention.warn(path.name, metadata, body)
             _add_validation.warn_unfilled_placeholders(
                 body,
                 metadata,
@@ -625,6 +628,8 @@ def cmd_append(
             check=Check.DATA,
         )
         sys.exit(1)
+    if entry_type == WI_TYPE_AWI:
+        prevention.warn(path.name, *(_frontmatter.parse_frontmatter(finalized_content["content"]) or ({}, "")))
     if dry_run:
         print(f"追記原稿: {pathlib.Path(args.body_file).expanduser().resolve()}")
         if archived:
