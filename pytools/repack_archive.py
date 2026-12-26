@@ -5,7 +5,6 @@ import contextlib
 import fnmatch
 import functools
 import logging
-import os
 import pathlib
 import re
 import shutil
@@ -16,7 +15,7 @@ lazy import concurrent.futures
 lazy import multiprocessing
 
 import pydantic
-from agent_toolkit._common import private_directory
+from agent_toolkit._common import atomic_file, private_directory
 lazy import natsort
 lazy import pytilpack.pathlib
 lazy import pytilpack.zipfile
@@ -462,13 +461,14 @@ def _process_target(
 
     source_for_extract = bk_entry
     entry_failures: list[EntryFailure] = []
-    work_dir: pathlib.Path | None = None
+    workspace: pathlib.Path | None = None
     try:
         if dry_run:
             work_dir = parent / f"{stem}.__dry_run__"
             logger.info("[dry-run] mkworkdir: %s", work_dir)
         else:
-            work_dir = private_directory.make_temporary(parent, _WORKDIR_PREFIX)
+            workspace = private_directory.make_temporary(parent, _WORKDIR_PREFIX)
+            work_dir = workspace / "files"
 
         if dry_run:
             label = "render pdf" if is_pdf else "extract" if is_archive else "copy filtered"
@@ -494,24 +494,20 @@ def _process_target(
             _flatten_single_root(work_dir)
 
         zip_path = parent / f"{stem}.zip"
-        tmp_zip = parent / f"{stem}.zip.tmp"
         if dry_run:
             logger.info("[dry-run] write zip: %s", zip_path)
         else:
+            tmp_zip = work_dir.with_name("output.zip")
             _write_uncompressed_zip(work_dir, tmp_zip)
-            os.replace(tmp_zip, zip_path)
+            atomic_file.replace_file(tmp_zip, zip_path)
             logger.info("created: %s", zip_path)
     except BaseException:
-        if not dry_run:
-            if work_dir is not None:
-                shutil.rmtree(work_dir, ignore_errors=True)
-            (parent / f"{stem}.zip.tmp").unlink(missing_ok=True)
-            if bk_entry.exists() and not target.exists():
-                shutil.move(str(bk_entry), str(target))
+        if not dry_run and bk_entry.exists() and not target.exists():
+            shutil.move(str(bk_entry), str(target))
         raise
-
-    if not dry_run and work_dir is not None:
-        shutil.rmtree(work_dir, ignore_errors=True)
+    finally:
+        if workspace is not None:
+            shutil.rmtree(workspace, ignore_errors=True)
 
     return entry_failures
 
