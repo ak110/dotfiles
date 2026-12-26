@@ -40,6 +40,7 @@ lazy from agent_toolkit._agents_server import agents_wait, runner_client, sessio
 _WATCH_INTERVAL_SECONDS = 2.0
 _COLUMN_GAP = 2
 _MIN_DESCRIPTION_WIDTH = 20
+_MIN_NAME_WIDTH = 16
 _ELLIPSIS = "…"
 _CLEAR_SCREEN = "\x1b[H\x1b[2J"
 
@@ -261,12 +262,30 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
     return 0
 
 
-def _human_list(viewer: session_views.Viewer, *, include_terminated: bool, now: datetime.datetime) -> str:
+def _human_list(
+    viewer: session_views.Viewer, *, include_terminated: bool, now: datetime.datetime, height: int | None = None
+) -> str:
     groups, omitted = session_views.groups(viewer, human=True, include_terminated=include_terminated)
-    tree = _human_tree(groups, columns=shutil.get_terminal_size().columns, now=now)
-    if not omitted:
-        return tree
-    return f"{tree}\n解放が古い委譲先{omitted}件を省いた。{session_listing.RELEASED_OMITTED_NEXT_ACTION}"
+    columns = shutil.get_terminal_size().columns
+    note = _released_note(groups, omitted)
+    if height is not None and (excess := len(session_listing.tree_rows(groups)) + _line_count(note, columns) - height) > 0:
+        excess += _line_count(_released_note(groups, omitted + excess), columns) - _line_count(note, columns)
+        groups, dropped = session_listing.drop_oldest_released(groups, excess)
+        note = _released_note(groups, omitted + dropped)
+    tree = _human_tree(groups, columns=columns, now=now)
+    return f"{tree}\n{note}" if note else tree
+
+
+def _released_note(groups: session_listing.Groups, omitted: int) -> str:
+    if omitted:
+        return f"解放が古い委譲先{omitted}件を省いた。{session_listing.RELEASED_OMITTED_NEXT_ACTION}"
+    if any("released" in row for _, sessions in groups for row in sessions):
+        return "解放済みの委譲先は、`atk agents send-message`で同じ会話を継続できる"
+    return ""
+
+
+def _line_count(text: str, columns: int) -> int:
+    return -(-_display_width(text) // max(columns, 1))
 
 
 def _watch_list(viewer: session_views.Viewer, *, include_terminated: bool) -> int:
@@ -275,9 +294,11 @@ def _watch_list(viewer: session_views.Viewer, *, include_terminated: bool) -> in
         while True:
             now = datetime.datetime.now(datetime.UTC)
             header = f"{_WATCH_INTERVAL_SECONDS:g}秒ごとに更新: {command}  {now.astimezone():%H:%M:%S}  Ctrl-Cで終了"
-            sys.stdout.write(
-                f"{_CLEAR_SCREEN}{header}\n\n{_human_list(viewer, include_terminated=include_terminated, now=now)}\n"
-            )
+            size = shutil.get_terminal_size()
+            blank_line = cursor_line = 1
+            height = size.lines - _line_count(header, size.columns) - blank_line - cursor_line
+            body = _human_list(viewer, include_terminated=include_terminated, now=now, height=height)
+            sys.stdout.write(f"{_CLEAR_SCREEN}{header}\n\n{body}\n")
             sys.stdout.flush()
             time.sleep(_WATCH_INTERVAL_SECONDS)
     except KeyboardInterrupt:
@@ -301,7 +322,7 @@ def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.d
     shared = available - right_width - 2 * _COLUMN_GAP
     name_width = min(
         max(_display_width(name) for name in names.values()),
-        max(shared - _MIN_DESCRIPTION_WIDTH, shared // 3, 0),
+        max(shared - _MIN_DESCRIPTION_WIDTH, min(shared, _MIN_NAME_WIDTH), 0),
     )
     lines: list[str] = []
     for row in rows:

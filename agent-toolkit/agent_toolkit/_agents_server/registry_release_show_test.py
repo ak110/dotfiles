@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 from typing import Any
 
@@ -61,7 +62,7 @@ def test_show_and_list_report_a_released_session_that_can_continue(capsys: pytes
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list", "--include-terminated"])
     listed = capsys.readouterr().out
-    assert RELEASED in listed and session_listing.RELEASED_ACTION[:8] in listed
+    assert RELEASED in listed and listed.count(session_listing.RELEASED_ACTION) == 2
 
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list"])
@@ -142,6 +143,32 @@ def test_a_released_session_without_resume_information_stays_unknown(capsys: pyt
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list", "--include-terminated"])
     assert RELEASED not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("session_environment")
+@pytest.mark.parametrize("columns", [80, 160])
+def test_watch_omits_the_oldest_released_sessions_to_fit_the_screen(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], columns: int
+) -> None:
+    sessions = [f"0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d{index:04x}" for index in range(session_listing.RELEASED_LIMIT)]
+    for session_id in sessions:
+        _publish_released(session_id=session_id)
+    lines = 11
+    monkeypatch.setattr(commands.shutil, "get_terminal_size", lambda *_args, **_kwargs: os.terminal_size((columns, lines)))
+    monkeypatch.setattr(commands.sys.stdout, "isatty", lambda: True)
+
+    def stop(_seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(commands.time, "sleep", stop)
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list", "--watch", "--include-terminated"])
+    frame = capsys.readouterr().out.split(commands._CLEAR_SCREEN)[1].removesuffix("\n")
+    shown = [session_id for session_id in sessions if session_id in frame]
+    assert shown and shown == sessions[-len(shown) :], "解放が新しいものを残す"
+    assert f"解放が古い委譲先{len(sessions) - len(shown)}件を省いた" in frame
+    assert sum(max(commands._line_count(line, columns), 1) for line in frame.split("\n")) == lines
+    assert all("lane-01" in line for line in frame.split("\n") if any(item in line for item in shown))
 
 
 @pytest.mark.usefixtures("session_environment")
