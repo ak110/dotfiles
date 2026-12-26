@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 from agent_toolkit._agents_server import service_types, state
@@ -11,7 +12,7 @@ class _StateCodec(DataclassCodec):
         super().__init__({"resume": state.SessionResumeState})
 
     def _field_names(self, cls: type) -> tuple[str, ...]:
-        return tuple(name for name in super()._field_names(cls) if name not in ("last_action", "context_deliveries"))
+        return tuple(name for name in super()._field_names(cls) if name != "last_action")
 
     def encode(self, value: Any) -> service_types.Encoded:
         if type(value) is frozenset:
@@ -21,4 +22,17 @@ class _StateCodec(DataclassCodec):
     def decode(self, value: Any) -> Any:
         if isinstance(value, dict) and value.get("kind") == "frozenset":
             return frozenset(self.decode(item) for item in value["items"])
+        if isinstance(value, dict) and value.get("kind") == "dataclass" and "context_deliveries" in value["fields"]:
+            fields = value["fields"].copy()
+            saved = fields.pop("context_deliveries")
+            resume = super().decode({**value, "fields": fields})
+            try:
+                records = super().decode(saved)
+            except AttributeError, KeyError, TypeError, ValueError, RecursionError:
+                return resume
+            if isinstance(records, tuple) and all(
+                isinstance(pair, tuple) and len(pair) == 2 and all(isinstance(part, str) for part in pair) for pair in records
+            ):
+                return dataclasses.replace(resume, context_deliveries=records)
+            return resume
         return super().decode(value)
