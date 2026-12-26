@@ -16,6 +16,7 @@ from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.display_time import format_display_time_with_offset
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
@@ -205,7 +206,7 @@ def list_tables(wi: str | None = None) -> int:
         if _bundle_kinds.EXEC_REVIEW.matches(path.name) and stem in path.name and path.is_file()
     ]
     for updated, path in sorted(tables, reverse=True):
-        print(f"{path}\t{datetime.datetime.fromtimestamp(updated).astimezone().isoformat()}")
+        print(f"{path}\t{format_display_time_with_offset(datetime.datetime.fromtimestamp(int(updated)).astimezone())}")
     if not tables:
         print(f"{'' if wi is None else f'{wi}の'}表はない。新しい表を置くディレクトリ: {roots[0]}")
     return 0

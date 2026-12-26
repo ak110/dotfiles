@@ -9,6 +9,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
@@ -244,10 +245,10 @@ async def test_unknown_counts_are_not_shown_before_the_first_list(browser_harnes
     await expect(page.locator("#pagination")).to_be_visible()
     await expect(status).to_have_text("")
     await expect(page.get_by_text("0件")).to_have_count(0)
-    failed = await page.locator("#next-page-button").bounding_box()
+    failed = await measured_box(page.locator("#next-page-button"))
     await page.unroute("**/api/entries?*")
     await page.reload()
     await expect(status).to_have_text(re.compile(r"^ページ 1 / 1（全[1-9][0-9]*件）$"))
-    loaded = await page.locator("#next-page-button").bounding_box()
+    loaded = await measured_box(page.locator("#next-page-button"))
     assert failed is not None and loaded is not None
     assert failed["height"] == loaded["height"]
