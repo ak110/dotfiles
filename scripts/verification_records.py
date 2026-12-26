@@ -15,7 +15,7 @@ from check_rejection import Check
 _RECORDS_DIR = "dotfiles-verification-records"
 _IMPACT_FILE = "impact.json"
 _REVIEW_STATIC_FILE = "review-static.json"
-_REVIEW_STATIC_UNFINISHED_FILE = "review-static-unfinished.json"
+_REVIEW_STATIC_UNFINISHED_DIR = "review-static-unfinished"
 _MAX_RECORDS = 64
 _RETENTION_SECONDS = 14 * 24 * 3600
 
@@ -106,31 +106,28 @@ def record_review_static_success(
     records = [item for item in _read_records(path) if not (item.get("head") == head and item.get("base") == base)]
     records.append({"head": head, "base": base, "recorded_at": timestamp})
     _write_records(path, records, now=timestamp)
-    _set_review_static_unfinished(directory, head, unfinished=False)
+    (directory / _REVIEW_STATIC_UNFINISHED_DIR / head).unlink(missing_ok=True)
     return path
 
 
-def _set_review_static_unfinished(directory: pathlib.Path, head: str, *, unfinished: bool) -> None:
-    path = directory / _REVIEW_STATIC_UNFINISHED_FILE
-    saved = _read_records(path)
-    records = [item for item in saved if item.get("head") != head]
-    if unfinished:
-        records.append({"head": head, "recorded_at": time.time()})
-    if records != saved:
-        _write_records(path, records)
-
-
 def start_review_static(repo_root: pathlib.Path) -> None:
-    """途中で止められた検査も成功とみなされないよう、始める時に記録し、成功した時に消す。 pyfltr: allow-comment(判断の理由)"""
-    if (directory := records_dir(repo_root)) is not None:
-        _set_review_static_unfinished(directory, _git(repo_root, "rev-parse", "HEAD").stdout.strip(), unfinished=True)
+    """途中で止められた検査も成功とみなされないよう、始める時に記録し、成功した時に消す。
+    並行するレーンが互いの記録を消さないよう、先端ごとに別のファイルへ書く。 pyfltr: allow-comment(判断の理由)
+    """
+    if (directory := records_dir(repo_root)) is None:
+        return
+    unfinished = directory / _REVIEW_STATIC_UNFINISHED_DIR
+    unfinished.mkdir(parents=True, exist_ok=True)
+    for path in unfinished.iterdir():
+        with contextlib.suppress(OSError):
+            if path.stat().st_mtime < time.time() - _RETENTION_SECONDS:
+                path.unlink()
+    (unfinished / _git(repo_root, "rev-parse", "HEAD").stdout.strip()).touch()
 
 
 def review_static_unfinished(repo_root: pathlib.Path, head: str) -> bool:
     directory = records_dir(repo_root)
-    return directory is not None and any(
-        item.get("head") == head for item in _read_records(directory / _REVIEW_STATIC_UNFINISHED_FILE)
-    )
+    return directory is not None and (directory / _REVIEW_STATIC_UNFINISHED_DIR / head).exists()
 
 
 def matching_review_static_bases(repo_root: pathlib.Path, head: str) -> list[str]:
