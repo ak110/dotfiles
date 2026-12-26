@@ -176,19 +176,19 @@ def _observe(
 ) -> Observation:
     sessions: dict[str, dict[str, object]] = {}
     failures: list[str] = []
-    only_waiting: set[object] = set()
     cutoff = status_reader.heartbeat_cutoff()
+    owners: set[tuple[str, str, str]] = set()
     for root_session_id in shared_layout.list_root_session_ids(state_root):
-        snapshot = status_reader.load_root(root_session_id, state_root, cutoff=cutoff, agents=())
+        snapshot = status_reader.load_root(root_session_id, state_root, cutoff=cutoff, agent_rows=())
         sessions.update(snapshot.sessions)
         failures.extend(snapshot.failures)
-        owners = {
-            (str(value["owner_status_file"]), str(value["host_session_id"]))
+        owners.update(
+            (root_session_id, str(value["owner_status_file"]), str(value["host_session_id"]))
             for value in snapshot.sessions.values()
             if isinstance(value.get("owner_status_file"), str) and isinstance(value.get("host_session_id"), str)
-        }
-        owners |= agents_db.owners(root_session_id, state_root)
-        only_waiting.update(host for owner, host in owners if _wait_running(root_session_id, owner, state_root))
+        )
+    owners |= agents_db.owners(state_root)
+    only_waiting: set[object] = {host for root, owner, host in owners if _wait_running(root, owner, state_root)}
     for key, refusal in refusals.items():
         if refusal["claimed_at"] is None:
             if _wait_running(refusal["root"], refusal["writer"], state_root):
