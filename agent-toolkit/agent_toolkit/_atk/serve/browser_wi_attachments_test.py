@@ -293,8 +293,20 @@ async def test_edit_conflict_keeps_attachments_and_can_be_retried(browser_harnes
         await _wait_connected(page)
         harness.current_state.publish()
     else:
+        await page.set_viewport_size({"width": 320, "height": 640})
         await dialog.get_by_role("button", name="保存", exact=True).click()
     await _expect(dialog.locator("#detail-alert")).to_contain_text("「最新の内容を読み込む」で本文を最新へ置き換え")
+    if not notified:
+        alert = dialog.locator("#detail-alert")
+        assert (await alert.inner_text()).count(_NAME) == 1
+        await _expect(content).to_be_focused()
+        for key, target in [("Tab", dialog.locator("#reload-edit-button")), ("Shift+Tab", content)]:
+            await page.keyboard.press(key)
+            await _expect(target).to_be_focused()
+            notice, focused = await measured_box(alert), await measured_box(target)
+            assert notice and focused
+            assert notice["y"] + notice["height"] < focused["y"], (notice, focused)
+            await _expect(target).to_be_in_viewport()
     await _expect(content).to_have_value(mine)
     await _expect(_rows(dialog)).to_have_text(["old.txt", image])
     assert path.read_text(encoding="utf-8") == latest

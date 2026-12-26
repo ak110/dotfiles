@@ -114,6 +114,9 @@ function mutationFailureRecovery(key, error, reopen = DETAIL_CONFLICT_RECOVERY) 
   if (!recoveryRequired) return '';
   wiState.detailRefreshRequired = true;
   syncDetailMutationAvailability();
+  if (!byId('edit-panel').hidden && error.payload?.code === 'edit_conflict') {
+    return (/[。.]$/.test(error.wiReason) ? '' : '。') + EDIT_CONFLICT_RECOVERY;
+  }
   return ` ${key}は外部で更新されました。${byId('edit-panel').hidden ? reopen : EDIT_CONFLICT_RECOVERY}`;
 }
 
