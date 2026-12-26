@@ -194,10 +194,12 @@ def test_waiting_conditions_and_recorded_event_are_read_without_changing_the_dec
     decide("future", "--review-at", "2090-01-01T00:00:00+09:00")
     decide("unset")
 
-    def listed():
-        return {row["id"]: row for row in command("list", "--undecided")}
+    def listed(scope="--undecided"):
+        return {row["id"]: row for row in command("list", scope)}
 
-    assert {row: item["reconsideration_state"] for row, item in listed().items()} == {
+    assert listed().keys() == {"past", "unset"}
+
+    assert {row: item["reconsideration_state"] for row, item in listed("--open").items()} == {
         "event": "pending",
         "past": "ready",
         "future": "pending",
@@ -216,7 +218,8 @@ def test_waiting_conditions_and_recorded_event_are_read_without_changing_the_dec
     assert event["decision"]["status"] == "waiting" and event["decision"]["wi"] is None
     assert event["decision"]["reconsideration"] == first
     decide("event", "--review-event", "mr:project/43")
-    assert listed()["event"]["reconsideration_state"] == "pending"
+    assert "event" not in listed()
+    assert listed("--open")["event"]["reconsideration_state"] == "pending"
 
 
 @pytest.mark.parametrize(
@@ -349,3 +352,14 @@ def test_unsorted_improvements_are_listed_and_decided_together(tmp_path, monkeyp
     ids = [argument for row in rows for argument in ("--id", row["id"])]
     assert improvement_intake.main(["decide", *ids, "--status", "discarded", "--reason", "既に直っている"]) == 0
     assert intake_status.unsorted_count() == 0
+    assert (
+        improvement_intake.main(
+            ["decide", *ids, "--status", "waiting", "--reason", "後日", "--review-at", "2090-01-01T00:00:00Z"]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert improvement_intake.main(["list", "--undecided"]) == 0
+    output = capsys.readouterr()
+    assert json.loads(output.out) == []
+    assert "2件" in output.err and "--open" in output.err

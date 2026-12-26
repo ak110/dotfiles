@@ -44,7 +44,14 @@ READ_TARGET_REPO_OPTIONS = ("--target-repo", "--repo", "--repository")
 
 
 def add_all_states_arg(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--all", action="store_true", dest="all_states", help="--state=allと同じ（--stateが優先）。")
+    parser.add_argument(
+        "--all",
+        "--all-states",
+        "--all-status",
+        action="store_true",
+        dest="all_states",
+        help="--state=allと同じ（--stateが優先）。",
+    )
 
 
 def add_target_repo_arg(

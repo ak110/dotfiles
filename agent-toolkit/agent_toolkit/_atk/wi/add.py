@@ -16,6 +16,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.wi import prevention
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import waits as _waits
@@ -476,6 +477,8 @@ def add_entries_locked(
                 atomic_write(path, content)
         if entry_type != WI_TYPE_AWI and question_type != QUESTION_TYPE_REPORT:
             _uwi.warn_question_quality(filename, body)
+        if entry_type == WI_TYPE_AWI:
+            prevention.warn(filename, frontmatter_data, logical_body, starting=initial_state == WI_STATE_PROCESSING)
         generated.append((filename, content))
         counter += 1
     return generated

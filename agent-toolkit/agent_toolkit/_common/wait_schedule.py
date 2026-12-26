@@ -13,7 +13,7 @@ from agent_toolkit._common import host_homes as _host_homes
 # けられない。 pyfltr: allow-comment(外部制約)
 _WAIT_TIMEOUT_FOR_5M_TTL = 270.0
 _WAIT_TIMEOUT_FOR_1H_TTL = 1740.0
-# Claude Codeを確認できないホスト向けの上限。
+# Claude CodeとAntigravity以外のホスト向けの上限。
 # Codexは1回のツール呼び出しへ300秒の上限を課し、これを超える待機は`timed out awaiting tools/call after 300s`で失敗する
 # ため、この上限より短い値とする。 pyfltr: allow-comment(外部制約)
 _WAIT_TIMEOUT_FOR_UNKNOWN_HOST = 270.0
@@ -119,6 +119,8 @@ def background_tasks_disabled() -> bool:
 
 
 def get_cli_wait_timeout(request_bucket: str) -> float:
+    if os.environ.get("ANTIGRAVITY_CONVERSATION_ID") and not os.environ.get("CODEX_THREAD_ID"):
+        return _WAIT_TIMEOUT_FOR_1H_TTL
     timeout = _WAIT_TIMEOUT_FOR_1H_TTL if get_prompt_cache_ttl(request_bucket) == "1h" else _WAIT_TIMEOUT_FOR_5M_TTL
     if "CLAUDECODE" not in os.environ:
         timeout = min(timeout, _WAIT_TIMEOUT_FOR_UNKNOWN_HOST)

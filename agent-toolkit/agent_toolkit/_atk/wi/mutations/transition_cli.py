@@ -17,8 +17,8 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.wi import prevention, unattended_returns
 from agent_toolkit._atk.wi import show as _wi_show
-from agent_toolkit._atk.wi import unattended_returns
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     WI_NEXT_STEP_KEY,
@@ -152,12 +152,17 @@ def _bulk_transition(
 
 
 def _report_user_fields(private_notes: pathlib.Path, filenames: list[str], *, starting: bool = False) -> None:
-    if not is_agent_environment():
+    agent = is_agent_environment()
+    if not agent and not starting:
         return
     for filename in filenames:
         path = _wi_entries.entry_path(private_notes, filename)
         text = path.read_text(encoding="utf-8")
         parsed = _frontmatter.parse_frontmatter(text)
+        if starting and parsed is not None:
+            prevention.warn(filename, *parsed, starting=True)
+        if not agent:
+            continue
         kind = normalized_wi_type(parsed[0].get("type")) if parsed is not None else None
         field = _wi_show.user_field_location(text, kind)
         if field is not None:
@@ -168,7 +173,7 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str], *, st
                 continue
             command = shlex.join(["atk", "wi", "show", filename, "--section", section])
             print(f"記入欄: {filename} ## {section} あり 開始行: {line}（保存本文上の1始まり） 読取: {command}")
-    if filenames and starting:
+    if agent and filenames and starting:
         print(f"受領時の操作: {user_utterance.CORRECTION_GUIDANCE}")
 
 

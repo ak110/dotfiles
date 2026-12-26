@@ -90,7 +90,9 @@ def test_codex_is_used_before_a_likely_global_reset_even_while_ordinary_work_rem
     for idle in (True, False):
         [found] = surplus.find("sup", idle=idle)
         assert (found.engine, found.running, found.needed, found.short) == ("codex", 0, surplus.TARGET, True)
-    assert "残り73%" in found.line and "全体リセットが起きる見込みが82%" in found.line
+    for line in (found.line, surplus.status_lines("sup")[-1]):
+        assert "残り73%" in line and "リセット権の配布" in line and "82%" in line
+        assert "枠が戻る確率の上限" in line and "要るのは4人" in line
     assert "4人以上になるまで" in found.line and "--subscription-only codex" in found.line
 
 
