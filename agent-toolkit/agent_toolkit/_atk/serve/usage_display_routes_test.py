@@ -8,6 +8,8 @@ import pathlib
 import shutil
 import subprocess
 import threading
+import time
+import types
 
 import pytest
 import quart
@@ -141,6 +143,42 @@ async def test_rate_read_is_cached_and_does_not_hold_usage_read(usage_client, mo
     assert await response.get_json() == {"rate": rate}
     assert await (await usage_client.get("/api/usage/exchange-rate")).get_json() == {"rate": rate}
     assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_rate_survives_failed_refresh_and_is_retried_without_waiting_for_next_interval(
+    usage_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = {"jpy_per_usd": 150.0, "reference_date": "2026-12-24"}
+    latest = {"jpy_per_usd": 151.0, "reference_date": "2026-12-25"}
+    answers = iter([None, first, None, None, latest])
+    elapsed = 0.0
+    shown = []
+    waits = []
+
+    async def advance(waiter, delay):
+        nonlocal elapsed
+        waiter.close()
+        elapsed += delay
+        waits.append(delay)
+        display = await (await usage_client.get("/api/usage")).get_json()
+        shown.append(display.get("payg_snapshot", {}).get("rate"))
+        if shown[-1] == latest:
+            raise asyncio.CancelledError
+        raise TimeoutError
+
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: next(answers))
+    monkeypatch.setattr(usage_routes, "time", types.SimpleNamespace(time=time.time, monotonic=lambda: elapsed))
+    loop = types.SimpleNamespace(wait_for=advance, get_running_loop=asyncio.get_running_loop)
+    monkeypatch.setattr(retained, "asyncio", loop)
+    store = retained.for_app(usage_client.app)
+    sample = store.samples["rate", ""] = retained.Sample()
+    with pytest.raises(asyncio.CancelledError):
+        await store._observe("rate", "", sample)
+
+    assert shown == [None, first, first, first, latest]
+    assert waits[1] == 1800
+    assert all(delay <= 30 for index, delay in enumerate(waits[:4]) if index != 1)
 
 
 @pytest.mark.asyncio

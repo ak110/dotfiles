@@ -14,6 +14,8 @@ from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import payg_budget, process_tree, usage_observation, usage_settings
 
+_RATE_INTERVAL_SEC = 1800
+
 
 class _Peer(TypedDict):
     host: str
@@ -81,8 +83,7 @@ class _LocalUsage(config_usage.UsageDisplay):
 
 
 class _Rate(TypedDict):
-    rate: dict[str, str | float] | None
-    expires: float
+    rate: dict[str, str | float]
 
 
 def _payg_budgets() -> dict[str, _Budget]:
@@ -252,13 +253,15 @@ def register_usage_routes(app: quart.Quart) -> None:
 
     async def refresh_rate(_host: str) -> _Rate:
         rate = await read_thread.run(usage_exchange.fetch_daily_rate)
-        return {"rate": rate, "expires": time.monotonic() + (1800 if rate else 300)}
+        if rate is None:
+            raise OSError("為替レートを取得できません")
+        return {"rate": rate}
 
     store.register("usage", refresh_remote_usage, interval, lambda: _payg_remote_hosts() or ())
     store.register("local-usage", refresh_local, interval)
     store.register("antigravity", refresh_antigravity, interval)
     store.register("budget", refresh_budget, interval)
-    store.register("rate", refresh_rate, 1800)
+    store.register("rate", refresh_rate, _RATE_INTERVAL_SEC)
 
     def cached_remote(host: str) -> _RemoteUsage:
         sample = store.get("usage", host)
@@ -326,10 +329,8 @@ def register_usage_routes(app: quart.Quart) -> None:
         week_start = week.timestamp()
         if snapshot.get("budget_observed_at") and all(at < week_start for at in snapshot["budget_observed_at"].values()):
             snapshot.pop("budgets", None)
-        rate = store.get("rate").value or {}
-        ttl = rate.get("expires", 0) - time.monotonic()
-        if rate.get("rate") and ttl > 0:
-            snapshot.update(rate=rate["rate"], rate_ttl=ttl)
+        if rate := store.get("rate").value:
+            snapshot.update(rate=rate["rate"], rate_ttl=_RATE_INTERVAL_SEC)
         if snapshot:
             display["payg_snapshot"] = snapshot
         return json_no_store(display)
@@ -347,7 +348,7 @@ def register_usage_routes(app: quart.Quart) -> None:
         cached = store.get("rate").value or {}
         response = json_no_store({"rate": cached.get("rate")})
         if cached.get("rate"):
-            response.headers["X-Atk-Rate-Ttl"] = str(max(0.0, cached["expires"] - time.monotonic()))
+            response.headers["X-Atk-Rate-Ttl"] = str(_RATE_INTERVAL_SEC)
         return response
 
     @app.post("/api/usage/antigravity")
