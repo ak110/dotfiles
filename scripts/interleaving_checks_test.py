@@ -106,7 +106,7 @@ def test_candidate_ci_and_audit_run_the_selected_ranges() -> None:
     assert job["if"] == "inputs.interleavings != ''"
     step = job["steps"][-1]
     assert step["env"]["NAMES"] == "${{ inputs.interleavings }}"
-    assert 'interleaving_checks.py run "${names[@]}"' in step["run"]
+    assert 'interleaving_checks.py run --jobs "$(nproc)" "${names[@]}"' in step["run"]
 
     jobs = _workflow("audit.yaml")["jobs"]
     full = jobs["interleaving-full"]
@@ -220,6 +220,32 @@ def test_a_waiting_check_starts_between_the_sections_of_a_full_run(
     assert checks.main(["run", "--full", "process-loop-supervisor"]) == 0
     waiter.join()
     assert order[:3] == [_HEAVY[0], "待っていた検査", _HEAVY[1]]
+
+
+def test_parallel_run_overlaps_and_keeps_each_output_together(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.setattr(short_pytest, "exhaustive_lock_dir", lambda: tmp_path / "locks")
+    together = threading.Barrier(2, timeout=30)
+
+    def run(argv: list[str], *, env: dict[str, str], **_kwargs: object) -> SimpleNamespace:
+        together.wait()
+        broken = "AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS" in env
+        return SimpleNamespace(returncode=int(broken), stdout=f"反例1 {argv[-1]}\n反例2" if broken else "合格")
+
+    monkeypatch.setattr(checks.subprocess, "run", run)
+    assert checks.main(["run", "--jobs", "2", "runner-agent", "operation-approval"]) == 1
+    output = capsys.readouterr().out
+    [test] = [test for check in checks.CHECKS if check.name == "operation-approval" for test in check.candidate[0].tests]
+    assert f"総当たり試験の出力: operation-approval\n反例1 {test}\n反例2\n総当たり試験の終了: operation-approval" in output
+    assert "総当たり試験の出力: runner-agent\n合格\n総当たり試験の終了: runner-agent" in output
+    assert "operation-approval-interleavings/SKILL.md" in output and "runner-agent-interleavings/SKILL.md" not in output
+
+
+@pytest.mark.parametrize("arguments", [["--jobs", "0"], ["--full", "--jobs", "2"]])
+def test_run_rejects_unusable_jobs(arguments: list[str]) -> None:
+    with pytest.raises(SystemExit):
+        checks.main(["run", *arguments, "git-sync"])
 
 
 def test_file_option_limits_the_run_and_rejects_an_unknown_name(monkeypatch: pytest.MonkeyPatch) -> None:

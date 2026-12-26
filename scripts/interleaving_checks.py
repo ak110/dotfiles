@@ -6,12 +6,14 @@
 """
 
 import argparse
+import concurrent.futures
 import dataclasses
 import json
 import os
 import pathlib
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -268,11 +270,14 @@ def _select_since(base: str) -> list[str]:
 _NO_TESTS = 5
 
 
-def _pytest(arguments: list[str], environment: dict[str, str], *, collect: bool = False) -> subprocess.CompletedProcess[str]:
+def _argv(arguments: list[str], *, collect: bool = False) -> list[str]:
     base = ["--collect-only", "-q"] if collect else ["-s"]
-    argv = [sys.executable, "-m", "pytest", *base, "-n0", "-p", "no:cacheprovider", *arguments]
+    return [sys.executable, "-m", "pytest", *base, "-n0", "-p", "no:cacheprovider", *arguments]
+
+
+def _pytest(arguments: list[str], environment: dict[str, str], *, collect: bool = False) -> subprocess.CompletedProcess[str]:
     stdout = subprocess.PIPE if collect else None
-    return subprocess.run(argv, cwd=ROOT, env=environment, check=False, stdout=stdout, text=True)
+    return subprocess.run(_argv(arguments, collect=collect), cwd=ROOT, env=environment, check=False, stdout=stdout, text=True)
 
 
 def _run_sections(tests: list[str], environment: dict[str, str], size: int) -> bool:
@@ -293,8 +298,43 @@ def _run_sections(tests: list[str], environment: dict[str, str], size: int) -> b
     return passed
 
 
-def _run(names: list[str], *, full: bool, file: str | None = None) -> int:
+def _run_parallel(started: list[tuple[str, list[str], dict[str, str]]], jobs: int) -> list[str]:
+    from agent_toolkit._common import short_pytest  # noqa: PLC0415
+
+    printing = threading.Lock()
+
+    def execute(name: str, tests: list[str], environment: dict[str, str]) -> bool:
+        with printing:
+            print(f"総当たり試験の開始: {name} {' '.join(tests)}", flush=True)
+        begun = time.monotonic()
+        completed = subprocess.run(
+            _argv(tests),
+            cwd=ROOT,
+            env={**environment, "PYTHONIOENCODING": "utf-8"},
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        with printing:
+            print(f"総当たり試験の出力: {name}", completed.stdout, sep="\n")
+            print(f"総当たり試験の終了: {name}、終了コード{completed.returncode}、{time.monotonic() - begun:.0f}秒", flush=True)
+        return completed.returncode == 0
+
+    # 総当たり試験の枠は1つしかない。親が持つと、子のpytestは枠を待たずに並んで動く。 pyfltr: allow-comment(外部制約)
+    with (
+        short_pytest.hold(label="interleaving-checks", directory=short_pytest.exhaustive_lock_dir()),
+        concurrent.futures.ThreadPoolExecutor(jobs) as pool,
+    ):
+        passed = pool.map(lambda job: execute(*job), started)
+        return [name for (name, _, _), ok in zip(started, passed, strict=True) if not ok]
+
+
+def _run(names: list[str], *, full: bool, file: str | None = None, jobs: int = 1) -> int:
     failed = []
+    parallel = []
     for check in CHECKS:
         if check.name not in names:
             continue
@@ -302,14 +342,19 @@ def _run(names: list[str], *, full: bool, file: str | None = None) -> int:
             tests = [test for test in run.tests if file is None or test.partition("::")[0].endswith(file)]
             if not tests:
                 continue
-            print(f"総当たり試験: {check.name} {' '.join(tests)}", flush=True)
             environment = {**os.environ, **dict([run.variable] if run.variable else [])}
+            if jobs > 1:
+                parallel.append((check.name, tests, environment))
+                continue
+            print(f"総当たり試験: {check.name} {' '.join(tests)}", flush=True)
             if isinstance(run, SectionedRun):
                 passed = _run_sections(tests, environment, run.heavy_per_section)
             else:
                 passed = _pytest(tests, environment).returncode == 0
             if not passed:
                 failed.append(check.name)
+    if parallel:
+        failed = _run_parallel(parallel, jobs)
     if failed:
         skills = "、".join(f".claude/skills/{name}-interleavings/SKILL.md" for name in dict.fromkeys(failed))
         print(
@@ -330,6 +375,9 @@ def main(argv: list[str] | None = None) -> int:
     running.add_argument("names", nargs="+", choices=[check.name for check in CHECKS])
     running.add_argument("--full", action="store_true", help="候補のCIの範囲でなく、全範囲を動かす。")
     running.add_argument("--file", help="一覧の試験のうち、この名前で終わるファイルだけを動かす。")
+    running.add_argument(
+        "--jobs", type=int, default=1, help="同時に動かす試験の数。候補のCIが使い、出力は試験ごとにまとめて出す（既定は1）。"
+    )
     args = parser.parse_args(argv)
     if args.command == "select":
         print(" ".join(_select_since(args.base)))
@@ -345,7 +393,9 @@ def main(argv: list[str] | None = None) -> int:
         }
         if args.file is not None and not any(name.endswith(args.file) for name in files):
             parser.error(f"{args.file}で終わる試験のファイルがない。次のどれかを指定する: {' '.join(sorted(files))}")
-        return _run(args.names, full=args.full, file=args.file)
+        if args.jobs < 1 or (args.full and args.jobs > 1):
+            parser.error("--jobsには1以上を指定する。--fullは枠を区切りごとに放すため、1つずつ動かす")
+        return _run(args.names, full=args.full, file=args.file, jobs=args.jobs)
     return 0
 
 

@@ -234,10 +234,7 @@ def test_runtime_stop_then_function_hook(tmp_path: pathlib.Path, host_environ: C
     receipt = {
         "id": "c" * 32,
         "ok": True,
-        "reason": (
-            "変更反映を予約した。まだ反映完了ではない。現在のターンを終えて反映結果を待て。"
-            "agents_serverの再接続は実行中の子ターンを中断し、既存の復旧で同じセッションを再開する。"
-        ),
+        "reason": ("変更反映を予約した。まだ反映完了ではない。現在のターンを終えて反映結果を待て。"),
     }
     stop_result = runtime_review_stop(tmp_path, {**receipt, "applyBy": time.time() * 1000 + 30_000}, "machine")
     evidence = {"receipt": receipt, "prompt": _MACHINE_PROMPT, "answer": "…", "output": stop_result}

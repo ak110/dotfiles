@@ -288,6 +288,7 @@ def register_usage_routes(app: quart.Quart) -> None:
 
     @app.get("/api/usage")
     async def usage_view() -> quart.Response:
+        await store.hold_hidden_screen()
         local = store.get("local-usage")
         display: dict[str, Any] = dict(local.value or await read_thread.run(_display_data))
         display["refreshing"] = refreshing

@@ -390,7 +390,7 @@ async def test_status_changes_keep_the_tabs_in_place_and_show_the_whole_text(
             assert (stopped["tabs"]["left"], stopped["tabs"]["top"]) == (normal["tabs"]["left"], normal["tabs"]["top"]), width
             if count > 1:
                 assert stopped["appTop"] == normal["appTop"], (width, stopped, normal)
-            waiting = await show("lane-04", drain=drain)
+            waiting = await show("残りの担当 3件・理由 5件", drain=drain)
             assert len(waiting["items"]) == 1, waiting
             _assert_status_is_compact(waiting)
         await page.unroute_all(behavior="wait")

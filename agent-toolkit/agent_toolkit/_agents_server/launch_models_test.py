@@ -3,10 +3,18 @@ import time
 
 import pytest
 
-from agent_toolkit._agents_server import engine_availability, launch_models, manager
-from agent_toolkit._atk import codex_connection, config_resolution, config_settings, config_stage_models, payg_launch
+from agent_toolkit._agents_server import engine_availability, gemini, launch_models, manager
+from agent_toolkit._atk import (
+    codex_connection,
+    config_resolution,
+    config_settings,
+    config_stage_models,
+    payg_launch,
+    usage_control,
+    usage_materials,
+)
 from agent_toolkit._common import codex_models, model_catalog, stop_reasons, usage_settings
-from agent_toolkit._testing.agents_server_support import FakeBackend, UnavailableStartBackend, _install_backend
+from agent_toolkit._testing.agents_server_support import FakeBackend, UnavailableStartBackend, _complete, _install_backend
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 
@@ -168,8 +176,6 @@ def test_gemini_catalog_scoped_to_key_and_separate_from_subscription(monkeypatch
 
 @pytest.mark.asyncio
 async def test_rejected_claude_uses_next_default_before_other_product(monkeypatch, tmp_path):
-    from agent_toolkit._testing.agents_server_support import _complete
-
     class Backend(FakeBackend):
         async def start(self, *args, **kwargs):
             session = await super().start(*args, **kwargs)
@@ -231,3 +237,34 @@ async def test_effort_error_at_start_does_not_exclude_model(tmp_path):
         result = await owner.start("agy:gemini-3.8-flash/medium,claude:sonnet/medium", "調査", str(tmp_path))
         assert result["engine"] == "claude"
         assert not stop_reasons.rejected_models(model_catalog.scope("agy"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["start", "conversation"])
+async def test_model_rejected_on_credits_is_avoided_only_on_credits(tmp_path, monkeypatch, when):
+    class Backend(FakeBackend):
+        async def start(self, *args, **kwargs):
+            session = await super().start(*args, **kwargs)
+            connection = gemini.start_order(session.model)[0]
+            session.gemini_connection = connection if connection != "subscription" else None
+            if connection == "credits":
+                if when == "start":
+                    self.sessions.pop(session.session_id)
+                    raise ValueError("unknown model: gemini-4-neon")
+                _complete(session, message="", error={"message": "unknown model: gemini-4-neon"})
+            return session
+
+    config_settings.save_config({**config_settings.load_config(), "gemini_credits_api_key": "dummy-credits"})
+    usage_materials.synchronize(usage_control.local_store())
+    monkeypatch.setattr(config_resolution, "agy_payg_ready", lambda _model: False)
+    candidates = "agy:gemini-4-neon/medium,claude:sonnet/medium"
+    async with manager.AgentsServerManager() as owner:
+        agy = Backend(owner.sessions, "agy")
+        _install_backend(owner, "agy", agy)
+        _install_backend(owner, "claude", FakeBackend(owner.sessions, "claude"))
+        for _ in range(2):
+            assert (await owner.start(candidates, "調査", str(tmp_path)))["engine"] == "claude"
+        assert len(agy.start_calls) == 1, "クレジットで断られたモデルを、次の起動でも選んだ"
+        usage_materials.observe_gemini_rejection("dummy-credits")
+        result = await owner.start(candidates, "調査", str(tmp_path))
+        assert (result["engine"], result["model"]) == ("agy", "gemini-4-neon"), "サブスクの枠でもモデルが外れた"
