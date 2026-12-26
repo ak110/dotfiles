@@ -82,7 +82,9 @@ def _write_files(output: Path, paths: list[Path]) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="CIの分割のJUnitから試験の所要の記録を生成する")
     parser.add_argument("junit", nargs="+", type=Path, help="同じ成功runの、対象のジョブの全分割のJUnit XML")
-    parser.add_argument("--output", type=Path, help="1秒以上の試験ごとの記録の保存先。toolkitとブラウザーE2Eだけを入力にする")
+    parser.add_argument(
+        "--output", type=Path, help="1秒以上の試験ごとの記録の保存先。toolkitとブラウザーE2Eと性能の比較だけを入力にする"
+    )
     parser.add_argument("--files-output", type=Path, help="分割に使う試験ファイルごとの記録の保存先。Windowsも入力にする")
     args = parser.parse_args()
     if (args.output is None) == (args.files_output is None):
@@ -91,8 +93,10 @@ def main() -> int:
         jobs = shard_jobs(args.junit)
         if args.files_output is not None:
             return _write_files(args.files_output, args.junit)
-        if jobs != {"pytest-toolkit", "browser-e2e"}:
-            raise ValueError(Check.MISTAKE.explain("--outputにはtoolkitとブラウザーE2Eの全分割を指定してください"))
+        if jobs != {"pytest-toolkit", "browser-e2e", "perf-controls"}:
+            raise ValueError(
+                Check.MISTAKE.explain("--outputにはtoolkitとブラウザーE2Eの全分割と、性能の比較のJUnitを指定してください")
+            )
         durations = read_durations(args.junit)
         recorded = {nodeid: value for nodeid, value in durations.items() if value >= 1.0}
     except ValueError as error:

@@ -80,11 +80,12 @@
 - `test_file_seconds.json`: 試験ファイルごとの所要。
   CIの分割（toolkit、直下、ブラウザーE2E、Windows）が、試験ファイルを配るために使う。
 - `test_durations.json`: 1秒以上の試験ごとの所要。
-  手元で少数の試験を指定した実行が、共有枠を待たずに動かせる短さかの判定（`.claude/skills/develop-dotfiles/references/verification-execution.md`「短い検証を共有枠の外で進める」）だけに使う。
+  手元で少数の試験を指定した実行が、共有枠を待たずに動かせる短さかの判定（`.claude/skills/develop-dotfiles/references/verification-execution.md`「短い検証を共有枠の外で進める」）に使う。
+  ワーカーが並んで動く実行で、長い試験を先に始める並べ替えにも使う。
 
 CIの所要を調べるか縮める作業の始めに、その担当が、直近の成功runから作り直す。
 記録にない試験は0.5秒とみなして配るため、記録が古いと、最も長い分割が平均より1〜4割長くなる（2026年12月26日の計測）。
-全件を実行した同じ成功run（統合候補のプッシュなど）から、名前が`pytest-*-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
+全件を実行した同じ成功run（統合候補のプッシュなど）から、名前が`pytest-*-junit-*`・`browser-e2e-junit-*`・`perf-work-linux`の記録をすべて`gh run download`で取得する。
 分割の偏りは`test_file_seconds.json`だけで直るが、2つの記録の時点をそろえるため、本書「pytest分割の計測例」で両方を作り直してコミットする。
 最長の分割と平均の比を更新前後で比べ、試験集合が同じコミットの収集集合と一致し分割間で重ならないことを確かめる。
 
@@ -93,6 +94,6 @@ CIの所要を調べるか縮める作業の始めに、その担当が、直近
 ```bash
 uv run --no-project python scripts/update_test_durations.py pytest-*-junit-*/*.xml browser-e2e-junit-*/*.xml \
   --files-output agent-toolkit/agent_toolkit/_testing/test_file_seconds.json
-uv run --no-project python scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2e-junit-*/*.xml \
+uv run --no-project python scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2e-junit-*/*.xml perf-work-linux/*.xml \
   --output agent-toolkit/agent_toolkit/_testing/test_durations.json
 ```

@@ -18,7 +18,12 @@ def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
             encoding="utf-8",
         )
         paths.append(path)
-    return paths
+    path = tmp_path / "perf-controls-junit-1-of-1.xml"
+    path.write_text(
+        '<testsuite><testcase classname="agent-toolkit.agent_toolkit.perf_test" name="test_time" time="35.0"/></testsuite>',
+        encoding="utf-8",
+    )
+    return [*paths, path]
 
 
 @pytest.mark.parametrize("browser_reports", [1, 2, 3])
@@ -37,6 +42,7 @@ def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pyt
         "pkg/sample_test.py::Class::test_value[6]": 1.3,
         "pkg/sample_test.py::Class::test_value[7]": 1.4,
         "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[8]": 2.0,
+        "agent-toolkit/agent_toolkit/perf_test.py::test_time": 35.0,
     }
     if browser_reports >= 2:
         expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[9]"] = 4.0
@@ -124,7 +130,7 @@ def test_invalid_inputs_rejected(
 def test_file_record_separates_windows_and_requires_every_shard(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    paths = _inputs(tmp_path)
+    paths = _inputs(tmp_path)[:-1]
     for index, duration in ((1, 7.0), (2, 0.5)):
         path = tmp_path / f"pytest-windows-junit-{index}-of-2.xml"
         path.write_text(

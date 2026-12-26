@@ -288,6 +288,31 @@ def test_test_shards_partition_files_across_runs(tmp_path: pathlib.Path, mode: s
             path.unlink()
 
 
+def test_recorded_long_tests_start_first_on_separate_workers(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "probe_test.py").write_text(
+        "import os, pathlib, pytest\n@pytest.mark.parametrize('index', range(12))\ndef test_probe(index):\n"
+        "    with pathlib.Path(__file__).with_name(os.environ['PYTEST_XDIST_WORKER'] + '.ran').open('a') as stream:\n"
+        "        stream.write(f'{index}\\n')\n",
+        encoding="utf-8",
+    )
+    durations = {
+        "probe_test.py::test_probe[4]": 70.0,
+        "probe_test.py::test_probe[5]": 30.0,
+        "probe_test.py::test_probe[3]": 1.0,
+    }
+    (tmp_path / "durations.json").write_text(json.dumps(durations), encoding="utf-8")
+    (tmp_path / "recorded.py").write_text(
+        "import pathlib\nfrom agent_toolkit._common import short_pytest\n"
+        "short_pytest._DURATIONS = pathlib.Path(__file__).with_name('durations.json')\n",
+        encoding="utf-8",
+    )
+    result = _run_child_pytest(tmp_path, "-p", "recorded", "-p", "xdist.plugin", "-n", "2", "--dist=worksteal")
+    assert result.returncode == 0, result.stdout + result.stderr
+    ran = [[int(line) for line in path.read_text().split()] for path in tmp_path.glob("*.ran")]
+    assert sorted(indexes[0] for indexes in ran) == [4, 5]
+    assert sorted(index for indexes in ran for index in indexes) == list(range(12))
+
+
 def test_shard_weights_ignore_files_the_marker_deselects() -> None:
     seconds = {"browser_test.py": 100.0, "a_test.py": 4.0, "b_test.py": 3.0}
     assigned = file_shards.assign(seconds, seconds, 2, frozenset({"browser_test.py"}))

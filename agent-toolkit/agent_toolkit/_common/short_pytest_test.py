@@ -18,7 +18,7 @@ def _project(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib
     (tmp_path / "package").mkdir()
     monkeypatch.setattr(
         short_pytest,
-        "_recorded_durations",
+        "recorded_durations",
         lambda: {"slow_test.py::test_slow[1]": 20.0, "slow_test.py::test_slow[2]": 15.0, "a_test.py::test_sample": 10.0},
     )
     return tmp_path

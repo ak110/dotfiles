@@ -83,7 +83,7 @@ def takes_slots_by_section(argv: collections.abc.Sequence[str]) -> bool:
 
 
 @functools.cache
-def _recorded_durations() -> dict[str, float]:
+def recorded_durations() -> dict[str, float]:
     return json_file.read_object(_DURATIONS) or {}
 
 
@@ -91,7 +91,7 @@ def _recorded_seconds(nodeid: str, *, whole_file: bool) -> float:
     prefixes = (nodeid + "::",) if whole_file else (nodeid + "::", nodeid + "[")
     return sum(
         float(value)
-        for key, value in _recorded_durations().items()
+        for key, value in recorded_durations().items()
         if isinstance(value, (int, float)) and (key == nodeid or key.startswith(prefixes))
     )
 
