@@ -292,6 +292,33 @@ def test_stale_exhausted_observation_after_failed_refresh_is_judged_without_refe
     assert calls == [True]
 
 
+@pytest.mark.parametrize(("usage_exhausted", "fetches"), [(True, 1), (False, 0)])
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_recorded_third_party_limit_does_not_repeat_the_fetch(
+    monkeypatch: pytest.MonkeyPatch, usage_exhausted: bool, fetches: int
+) -> None:
+    isolation.allow_usage_refresh(monkeypatch)
+    now = time.time()
+    recorded = now - usage_observation.FRESH_SECONDS - 100
+    used = 100.0 if usage_exhausted else 18.0
+    _observe_agy(used, now + 3600, observed_at=recorded)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(antigravity_cli.time, "time", lambda: recorded)
+        antigravity_cli.record_third_party_limit("claude-opus-5-5", _THIRD_PARTY_NOTICE, now + 86400)
+    calls: list[bool] = []
+
+    def fetch() -> list[usage_observation.QuotaWindow]:
+        calls.append(True)
+        _observe_agy(used, now + 3600, observed_at=now)
+        return []
+
+    monkeypatch.setattr(antigravity_usage, "refresh_antigravity", fetch)
+    for _ in range(3):
+        assert antigravity_usage.antigravity_exhausted_until("claude-sonnet-5-5", now=now) == pytest.approx(now + 86400)
+        assert antigravity_usage.antigravity_exhausted_until("gemini-4-neon", now=now) is None
+    assert len(calls) == fetches
+
+
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_each_agy_family_window_is_updated_only_by_its_own_observation() -> None:
     def window(window_id: str, group: str, used: float, resets_at: float, observed_at: float) -> usage_observation.QuotaWindow:

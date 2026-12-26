@@ -5,12 +5,13 @@ with_uv_output() (
     local directory="${XDG_STATE_HOME:-$HOME/.local/state}/agent-toolkit"
     local rules="${BASH_SOURCE[0]%/*}/uv_output_patterns.txt" sensitive actionable routine
     local -a patterns
-    if ! { IFS= read -r sensitive && IFS= read -r actionable && mapfile -t patterns; } <"$rules"; then
-        printf '明細を分類できません: %s。更新ファイルを確認してください。\n' "$rules" >&2
-        routine=''
-    else
+    # `if ! { …; } <ファイル`は、ファイルを開けない時に条件が反転しない。 pyfltr: allow-comment(外部制約)
+    if { IFS= read -r sensitive && IFS= read -r actionable && mapfile -t patterns; } <"$rules"; then
         local IFS='|'
         routine="^(${patterns[*]})$"
+    else
+        printf '明細を分類できません: %s。更新ファイルを確認してください。\n' "$rules" >&2
+        routine=''
     fi
     local saved='' hidden='' summary='' cause='' continuation=0 private_key=0
     local interrupted=0 code=0 line plain sgr=$'\e''\[[0-9;:]*m'

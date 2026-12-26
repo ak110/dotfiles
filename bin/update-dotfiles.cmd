@@ -14,7 +14,6 @@ call set "UPDATE_DOTFILES_EXIT=%%ERRORLEVEL%%"
 rem 更新の間に止めた常駐を終わり方によらず再開する。Ctrl+Cでバッチを打ち切る回は本体とbootstrapの終了時の再開が補う。
 dir /b /a-d "%LOCALAPPDATA%\dotfiles\update-stopped\*" >nul 2>nul && powershell -NoLogo -NoProfile -EP Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"
 if defined UPDATE_DOTFILES_BOOTSTRAP_REPORT if exist "%UPDATE_DOTFILES_BOOTSTRAP_REPORT%" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -ReportOnly
-for %%A in (%*) do if "%%~A"=="--prune" set "PRUNE_REQUESTED=1"
 for %%A in (%*) do for %%H in (-h --help) do if "%%~A"=="%%H" set "PRUNE_REQUESTED=0"
 rem 引数とパス内の!を保つため、uv実行と引数走査の後で遅延展開を有効にする。
 setlocal EnableDelayedExpansion

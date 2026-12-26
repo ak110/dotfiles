@@ -68,7 +68,7 @@ def main(payload_text: str) -> int:
 
 _PS1_REQUIRED_DIRECTIVES: tuple[tuple[re.Pattern[str], str], ...] = (
     (
-        re.compile(r"^Set-StrictMode\s+-Version\s+Latest\b", re.MULTILINE),
+        re.compile(r"^Set-StrictMode\s+-Version\s+Latest\b", re.MULTILINE | re.ASCII),
         "Set-StrictMode -Version Latest",
     ),
     (
@@ -233,7 +233,7 @@ def _collect_word_hits(tool_name: str, fields: list[tuple[str, str]], names: fro
         for name in sorted(names):
             if name in seen:
                 continue
-            if re.search(rf"\b{re.escape(name)}\b", value):
+            if re.search(rf"\b{re.escape(name)}\b", value, re.ASCII):
                 hits.append(f"'{name}' in {tool_name}.{field}")
                 seen.add(name)
     return hits

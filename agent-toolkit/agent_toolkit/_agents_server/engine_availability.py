@@ -84,7 +84,7 @@ def model_rejection(error: Mapping[str, Any]) -> Literal["modelRejected"] | None
             r"models?[/ :]+[\w.\[\]-]+ (?:is )?(?:not found|not supported|does not exist)|"
             r"not_found_error.{0,80}model:\s*[\w-]+)",
             message,
-            re.I,
+            re.I | re.ASCII,
         ):
             return ENGINE_MODEL_REJECTED_REASON
     return None

@@ -419,7 +419,8 @@ def test_bootstrap_does_not_reinstall_resolvable_exact_python(
     assert result.stdout.strip() == str(last_path)
     operations = calls.read_text(encoding="utf-8-sig").splitlines()
     assert operations[-1] == "python find --no-cache 3.15"
-    assert "python list cpython-3.15 --only-installed --managed-python --output-format json" in operations
+    for source in ("--only-downloads", "--only-installed"):
+        assert f"python list cpython-3.15 {source} --managed-python --no-cache --output-format json" in operations
     assert not any(operation.startswith("python find") and "3.15.2" in operation for operation in operations)
     assert ("python install cpython-3.15.2" in operations) == (probe != "ready")
     if probe == "ready":

@@ -47,7 +47,7 @@ lazy from agent_toolkit._hooks.notice_text import TASK_COMPLETION_RESUMED, UNDER
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 
 _SKILL_COMMAND_PATTERN = re.compile(r"\A(?:agent-toolkit:)?([A-Za-z0-9][A-Za-z0-9_-]*)\b")
-_HARNESS_MESSAGE_RE = re.compile(r"^\s*(?:\[SYSTEM NOTIFICATION - NOT USER INPUT\]\s*)?<task-notification\b")
+_HARNESS_MESSAGE_RE = re.compile(r"^\s*(?:\[SYSTEM NOTIFICATION - NOT USER INPUT\]\s*)?<task-notification\b", re.ASCII)
 _USER_PROMPT_SOURCE_KEY = "source"
 _USER_PROMPT_SOURCE_USER = "user"
 _llm_notice = _notice_formatter("user_prompt_submit")

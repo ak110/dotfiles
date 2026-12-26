@@ -6,7 +6,10 @@
 # - 引数はすべて委譲先へ完全透過する
 set -euo pipefail
 
-remote_url="$(git remote get-url origin)"
+remote_url="$(git remote get-url origin)" || {
+    echo "open-repo: git remote get-url origin が失敗しました。次の操作: git remote -vでoriginの登録を確認し、必要なURLをgit remote add originで登録して再実行してください。" >&2
+    exit 1
+}
 
 # ホスト部分を抽出する
 case "$remote_url" in
@@ -29,6 +32,7 @@ https://*/*)
     ;;
 esac
 
+host="$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<<"$host")"
 case "$host" in
 github.com)
     exec gh browse "$@"

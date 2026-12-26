@@ -92,3 +92,46 @@ function powercfg { $global:LASTEXITCODE = 0; '0x00000000'; '0x00000000' }
     assert f"書き込み {1 if fails else 2} 件" in result.stdout
     assert ("書き込み失敗 (dev2): denied" in result.stdout) == fails
     assert f"のデバイス数 = {2 if fails else 3}" in result.stdout
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("current", ["", "0x00000000", "0x00000000\n0x00000000"])
+def test_usb_suspend_is_set_unless_both_values_are_zero(tmp_path: Path, current: str) -> None:
+    stubs = """
+function powercfg { $global:LASTEXITCODE = 0; if ($args[0] -eq '/query') { $env:CURRENT } else { "$($args[0]) called" } }
+Disable-UsbSelectiveSuspend
+"""
+    result = _run_functions(tmp_path / "power.ps1", stubs, {"CURRENT": current})
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert ("/setacvalueindex called" in result.stdout) is ("\n" not in current)
+
+
+@pytest.mark.windows
+def test_elevation_keeps_a_script_path_with_spaces_as_one_argument(tmp_path: Path) -> None:
+    script = tmp_path / "with space" / "power.ps1"
+    script.parent.mkdir()
+    stubs = """
+function Start-Process { param($FilePath, $Verb, $ArgumentList) Write-Output ($ArgumentList -join ' ') }
+Invoke-SelfElevate
+"""
+    result = _run_functions(script, stubs, {})
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert f'-File "{script}" -AutoElevated' in result.stdout
+
+
+def _run_functions(script: Path, body: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    assert _POWERSHELL is not None
+    source = Path(__file__).with_name("optimize-power-settings.ps1").read_text(encoding="utf-8-sig")
+    prefix, found, _ = source.partition("if (-not (Test-IsAdministrator)) {")
+    assert found
+    script.write_bytes((prefix + body).encode("utf-8-sig"))
+    return subprocess.run(
+        [_POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, **env},
+        check=False,
+        timeout=30,
+    )

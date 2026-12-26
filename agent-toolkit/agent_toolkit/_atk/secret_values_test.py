@@ -439,6 +439,8 @@ def test_ordinary_text_with_secret_like_names_is_not_a_secret(text):
         f"secret_values.py:12:API_TOKEN={_IRREGULAR}",
         f"https://user:{_IRREGULAR}@example.com/repo.git",
         f"https://{_IRREGULAR}@example.com/repo",
+        f"取得先はhttps://user:{_IRREGULAR}@example.com/repo.git",
+        f"認証はBearer {_IRREGULAR}を使う",
         f"https://api.example.com/v1/items?access_token={_IRREGULAR}",
         _private_key("RSA PRIVATE KEY", _BODY),
         *_FORMATS.values(),

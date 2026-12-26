@@ -63,7 +63,7 @@ def _tree(repo: pathlib.Path, head: str) -> str:
 
 
 def _claude_version(repo: pathlib.Path) -> str:
-    version = re.match(r"(\d+\.\d+\.\d+)\b", _output(repo, "claude", "--version").strip())
+    version = re.match(r"(\d+\.\d+\.\d+)\b", _output(repo, "claude", "--version").strip(), re.ASCII)
     if version is None:
         raise ValueError("PATH上のClaude Codeのバージョンを確認できない")
     return version[1]

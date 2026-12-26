@@ -135,7 +135,7 @@ def timeout_cwd(error: subprocess.TimeoutExpired) -> str | None:
 def _timeout_error(
     args: Sequence[str], seconds: float, cwd: _Cwd, *, stdout: str | bytes | None = None, stderr: str | bytes | None = None
 ) -> subprocess.TimeoutExpired:
-    error = subprocess.TimeoutExpired(command_line(args), seconds, output=stdout, stderr=stderr)
+    error = process_tree.CommandTimeoutError(command_line(args), seconds, output=stdout, stderr=stderr)
     setattr(error, _CWD_ATTRIBUTE, str(pathlib.Path.cwd() if cwd is None else cwd))
     return error
 

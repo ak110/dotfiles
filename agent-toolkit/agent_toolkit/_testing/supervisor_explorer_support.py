@@ -64,7 +64,7 @@ def _conversations(node: Node) -> Iterator[str]:
         if session.status is not None and session_id not in {st.orchestrator, st.audit_session} | unresolved:
             paused = session.role == "orchestrator" and st.failure_pause_until is not None
             if not paused:
-                yield OWNED.violated(f"誰も持たない{session.role}の会話が残った")
+                yield OWNED.violated(f"誰も持たない会話が残った（役割: {session.role}）")
     if any(item.get("session") in world.sessions.keys() - unresolved for item in st.pending if "unconfirmed" not in item):
         yield OWN_END_NOT_ITEM.violated("オーケストレーターか監査役の終了を担当の項目にした")
     ended = {entry["row"]["session_id"] for entry in world.entries if entry["seq"] <= st.ingested}

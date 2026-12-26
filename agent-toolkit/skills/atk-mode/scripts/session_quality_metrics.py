@@ -187,7 +187,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                 "environment": {"runtime": item.runtime},
                 "review_tables": active_tables if len(active_tables) == 1 else [],
             }
-            versions = set(re.findall(r"\b[0-9a-f]{40}\b", command))
+            versions = set(re.findall(r"\b[0-9a-f]{40}\b", command, re.ASCII))
             common["version"] = next(iter(versions)) if len(versions) == 1 else None
             if (
                 "show-run" in command
