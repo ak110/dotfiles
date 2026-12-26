@@ -115,6 +115,8 @@ class ManagerResume(responses.ManagerResponses):
             kind = (
                 session.claude_connection
                 if session.engine == "claude"
+                else session.gemini_connection or "subscription"
+                if session.engine == "agy"
                 else codex_connection.recorded_explicit_kind(session.codex_model_provider, session.codex_subscription_provider)
             )
             limit.require_match(session.engine, kind)

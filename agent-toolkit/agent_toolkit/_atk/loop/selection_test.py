@@ -9,8 +9,8 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_records, output_file, place
-from agent_toolkit._atk.loop import cli, lane_presence, periodic, runner, selection, snapshot
-from agent_toolkit._atk.loop_state import publication_scope
+from agent_toolkit._atk.loop import cli, lane_presence, periodic, runner, selection, snapshot, surplus
+from agent_toolkit._atk.loop_state import drain, publication_scope
 from agent_toolkit._atk.wi import assignments, constants, lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._common import session_launchers, session_registry
@@ -763,6 +763,44 @@ def test_status_reports_the_same_next_assignment_as_the_table(
     else:
         assert found == [{"kind": "next_assignment", "target": "github.com/example/foo", "wis": [added], "place": place}]
         assert f"## 次の割り当て: github.com/example/fooの1件、{place}\n" in table
+
+
+@pytest.mark.parametrize(
+    ("running", "blocked", "shown", "reported"),
+    [
+        (surplus.TARGET - 1, None, True, True),
+        (surplus.TARGET, None, True, False),
+        (0, "assignment", False, False),
+        (0, "draining", False, False),
+    ],
+)
+def test_surplus_quota_asks_for_improvement_work_only_when_nothing_else_is_assignable(
+    running: int,
+    blocked: str | None,
+    shown: bool,
+    reported: bool,
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setattr(surplus, "find", lambda _supervisor: [surplus.Surplus("claude", 86, time.time() + 86400, running)])
+    if blocked == "assignment":
+        _write_awi_file(notes, _name(1))
+    git_repository.init_repository(notes, initial_branch="main")
+    git_repository.commit_all(notes, "queue")
+    if blocked == "draining":
+        monkeypatch.setattr(drain, "read", lambda _directory: drain.Drain(time.time()))
+
+    table = run("candidates")
+    assert ("約86%の見込み" in table) == shown
+
+    with pytest.raises(SystemExit):
+        atk.main(["status", "--json"], home=tmp_path)
+    found = [row for row in json.loads(capsys.readouterr().out)["attention"] if row["kind"] == "surplus_idle"]
+    assert [row["engine"] for row in found] == (["claude"] if reported else [])
 
 
 def test_a_wi_entrusted_to_another_place_returns_at_the_next_check_and_stays(

@@ -16,6 +16,7 @@ description: >
 
 1. **稼働ホストと実状態の確認**: `atk wi process-loop status`と`snapshot`で稼働ホスト・会話ID・待機理由・`audit/last.md`を確かめる。
    別ホスト稼働時はその稼働ホスト上の`atk agents list`・`atk agents logs`・`atk config usage`を読む。
+   利用枠や仕事の状況は、`agent-toolkit:process-loop/SKILL.md`「制約」に従い、全部の場所の分を答える。
 2. **要望の実行と伝言**: オーケストレーターが稼働中であれば二重操作を避けるため`atk wi process-loop tell`で方針や優先指示を送り、次の反応や状態変化まで確かめる。
    新規起票は`atk wi add`、停止は「止め方の選び方」で選ぶコマンドで行う。
 3. **停止時の直接引き取り**: オーケストレーターや担当セッションが停止・利用枠切れで稼働していないことを`atk agents list`等で確認でき二重操作が起きない場面では、ユーザーの介入依頼を承認源として既存レーンの引き継ぎや緊急対応を直接完遂する。
