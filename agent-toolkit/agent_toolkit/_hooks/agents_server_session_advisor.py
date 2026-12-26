@@ -20,6 +20,7 @@ lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks import agents_server_observations as _observations
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_ID_RE, _TASK_NOTIFICATION_RE, _TOOL_USE_ID_RE
+lazy from agent_toolkit._hooks.background_tasks_entries import describe_pending_background_entries
 lazy from agent_toolkit._hooks.background_tasks_launches import collect_background_task_id_tool_use_ids
 lazy from agent_toolkit._hooks.background_tasks_notifications import queued_task_notification_contents
 lazy from agent_toolkit._hooks.delivered_repost_gate import turn_prompt
@@ -202,7 +203,13 @@ def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[list[str], d
     if _continuation_owned(payload):
         declared = _declared_waiting_target_ids(payload.get("last_assistant_message"))
         pending = [item for item in pending if item not in declared]
+    if entries and pending:
+        entries = [entry for entry in entries if entry.get("sessionId", session_id) == session_id]
     wait_ids = _wait_ids(entries) if entries and pending else set()
+    if entries and wait_ids:
+        launched, completed, _ = describe_pending_background_entries(entries, kinds=("bash",))
+        if wait_ids & (launched - completed):
+            pending = []
     notified = read_state(session_id).get(_REPLY_NOTICES)
     notified = notified if isinstance(notified, dict) else {}
     awaiting = {

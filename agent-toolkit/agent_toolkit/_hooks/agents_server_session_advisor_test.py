@@ -431,3 +431,35 @@ def test_runner_agent_received_by_another_conversation_is_not_pending(
         if left == "running":
             agents_db.update(connection, _CHILD, state="active")
         assert receivers() == ["after"]
+
+
+@pytest.mark.parametrize("finish", ["notification", "attachment", "stop"])
+def test_background_wait_covers_the_gap_before_lock_acquisition(finish: str) -> None:
+    agent_rows.start(_CHILD, _OWNER)
+    payload = {"session_id": _OWNER}
+    call = {
+        "type": "tool_use",
+        "name": "Bash",
+        "id": "call",
+        "input": {"command": "atk agents wait", "run_in_background": True},
+    }
+    entries: list[dict] = [{"type": "assistant", "message": {"content": [call]}}]
+    assert advisor.stop_advice(payload, entries)[0] == [_CHILD]
+    result = {"type": "tool_result", "tool_use_id": "call"}
+    entries.append({"type": "user", "message": {"content": [result]}, "toolUseResult": {"backgroundTaskId": "job"}})
+    assert advisor.stop_advice({"session_id": "other"}, [{**e, "sessionId": _OWNER} for e in entries])[0] == [_CHILD]
+    assert advisor.stop_advice(payload, entries)[2] is None
+    notice = "<task-notification><task-id>job</task-id></task-notification>"
+    if finish == "stop":
+        entries.append(
+            {
+                "type": "user",
+                "message": {"content": [{"type": "tool_result", "tool_use_id": "stop"}]},
+                "toolUseResult": {"task_id": "job", "message": "Successfully stopped task job"},
+            }
+        )
+    elif finish == "attachment":
+        entries.append({"type": "attachment", "attachment": {"commandMode": "task-notification", "prompt": notice}})
+    else:
+        entries.append({"type": "user", "message": {"content": notice}})
+    assert advisor.stop_advice(payload, entries)[0] == [_CHILD]
