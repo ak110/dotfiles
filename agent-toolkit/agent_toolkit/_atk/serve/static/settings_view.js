@@ -11,7 +11,7 @@ import {confirmPasskeys, createPasskeyCard} from "./settings_passkeys.js";
 import {confirmPublisher, createRepositorySection} from "./settings_repositories.js";
 
 
-const resetSettings = new Set(["usage_reset_permissions", "account_settings"]);
+const repairTable = "account_settings";
 const GROUPS = [
   ["connections", "接続・資格情報", "connections.md#接続の使い分け"],
   ["usage", "利用枠", "usage-models.md#利用枠"],
@@ -65,7 +65,7 @@ function groupId(key) {
   if (key.endsWith("_models")) return "models";
   return key.startsWith("weekly_") || key === "session_review_auto_start" || key.startsWith("glatasks_") ? "automation" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
-    /usage|reset|_payg_account$|_payg_weekly_budget_usd$/.test(key) ? "usage" :
+    key === repairTable || /usage|reset|_payg_account$|_payg_weekly_budget_usd$/.test(key) ? "usage" :
     /provider|_env(?:_file)?$|^protected_|^gemini_(credits|payg)_api_key$/.test(key) ? "connections" : "other";
 }
 
@@ -363,6 +363,8 @@ export function createSettingsView({content, navigation, actions}) {
 
   function budgetItem(key, hosts, field) {
     const items = hosts.map(host => data(host).settings[key]);
+    const failed = items.find(item => item.error);
+    if (failed && field === "effective") return failed;
     const amount = item => item[field] === "unlimited" ? Infinity : Number(item[field]);
     const shared = field === "saved" || !items.some(overridden) ? items.find(item => item.account_row.saved) : undefined;
     return shared ?? items.reduce((least, item) => amount(item) < amount(least) ? item : least);
@@ -373,13 +375,17 @@ export function createSettingsView({content, navigation, actions}) {
     const hosts = budgetHosts(key, row.host);
     row.expected = item?.saved;
     row.peers = hosts;
+    row.repair = key === repairTable || /_payg_(account|weekly_budget_usd)$/.test(key);
+    row.editingError = row.repair && item?.error && !overridden(item) && hosts.length === 1 && !item.read_only ? item.error : null;
     return hosts.length > 1 ? {...item, saved: budgetItem(key, hosts, "saved").saved} : item;
   }
+
+  const settingError = item => item.source === "一時指定" ? item.error + "「一時指定」で修正してください。" : item.error;
 
   function budgetNotes(row, key) {
     const items = row.peers.map(host => [host, data(host).settings[key]]);
     return items.filter(([, item]) => overridden(item) || item.error).map(([host, item]) =>
-      item.error ? `${hostLabel(host)}: ${item.error}` : `${hostLabel(host)}の実効値: ${valueLabel(item.effective)}（${publicSource(item.source)}）`);
+      item.error ? `${hostLabel(host)}: ${settingError(item)}` : `${hostLabel(host)}の実効値: ${valueLabel(item.effective)}（${publicSource(item.source)}）`);
   }
 
   function settingRowValues(key, item) {
@@ -397,10 +403,10 @@ export function createSettingsView({content, navigation, actions}) {
     } else if (item.invalid_local) {
       value.append(element("span", "この端末のconfig.jsonに無効な値があります。端末の設定ファイルを修正してください。", "settings-host-error"));
     } else if (item.read_only) {
-      value.append(element("span", valueLabel(item.effective)));
+      value.append(element("span", item.error ? "不明" : valueLabel(item.effective)));
       if (!item.stage) notes.push(...valueNotes(row, key, item));
     } else {
-      const multiline = item.stage || item.environment || item.multiline || item.array || (!item.choices && (item.saved?.length ?? 0) > 48);
+      const multiline = key === repairTable || item.stage || item.environment || item.multiline || item.array || (!item.choices && (item.saved?.length ?? 0) > 48);
       const input = control(item.choices, multiline);
       input.addEventListener("focus", () => input.scrollIntoView({block: "nearest"}));
       if (item.secret) {
@@ -410,7 +416,7 @@ export function createSettingsView({content, navigation, actions}) {
       if (key === "serve_port") input.inputMode = "numeric";
       row.element.querySelector("label").htmlFor = input.id;
       const format = isProtectionSetting(key) ? row.item.details.firstElementChild : null;
-      input.setAttribute("aria-describedby", [row.item.description.id, format?.id, row.result.id].filter(Boolean).join(" "));
+      input.setAttribute("aria-describedby", [row.item.description.id, format?.id, row.repair && row.note.id, row.result.id].filter(Boolean).join(" "));
       value.append(input);
       if (item.stage) {
         const picker = control([]);
@@ -474,11 +480,12 @@ export function createSettingsView({content, navigation, actions}) {
     } else if (item.saved != null && item.saved !== item.effective || overridden(item)) {
       notes.push(`実効値: ${valueLabel(item.effective)}（${publicSource(item.source)}）`);
     }
-    if (item.error) notes.push(item.error);
+    if (item.error) notes.push(settingError(item));
     return notes;
   }
 
   function showNote(row, notes) {
+    if (row.editingError) row.otherNotes = notes.filter(note => note && note !== row.editingError).join(" ");
     row.note.textContent = notes.filter(Boolean).join(" ");
     row.note.hidden = !row.note.textContent;
   }
@@ -497,6 +504,7 @@ export function createSettingsView({content, navigation, actions}) {
     const {wrapper} = createSettingsHostRow(host, label);
     const row = createRow(record, host, wrapper);
     row.result.id = `settings-row-result-${nextFieldId()}`;
+    row.note.id = `${row.result.id}-note`;
     row.element.append(row.result, row.note);
     row.payload = () => {
       const [input] = row.inputs;
@@ -517,6 +525,7 @@ export function createSettingsView({content, navigation, actions}) {
       });
     }
     const others = state.names.filter(name => name && ready(name) && data(name).settings?.[key] && !sharedWith(key, name));
+    if (key === repairTable) return state.names.map(name => [name, hostLabel(name)]);
     return [["", "共通"], ...others.map(name => [name, `${name}（共有外）`])];
   }
 
@@ -561,7 +570,7 @@ export function createSettingsView({content, navigation, actions}) {
       const item = hosts.length > 1 ? budgetItem(key, hosts, "effective") : data(host).settings[key];
       if (!item) continue;
       const running = host ? undefined : data("").listen?.[key];
-      let text = (item.stage && item.saved) || (item.stage?.candidates ?? valueLabel(item.effective));
+      let text = item.error ? "不明" : (item.stage && item.saved) || (item.stage?.candidates ?? valueLabel(item.effective));
       if (running && String(running[0]) !== item.effective) text = `${running[0]}（次回起動: ${text}）`;
       parts.push([label, text, text === valueLabel(item.default)]);
     }
@@ -672,7 +681,9 @@ export function createSettingsView({content, navigation, actions}) {
     const local = data("").settings[key];
     const record = ensureSettingRecord(key, local);
     updateDetails(record, key, local);
-    const wanted = hostsFor(key);
+    const wanted = hostsFor(key).filter(([host]) => key !== repairTable || data(host)?.settings?.[key]?.error ||
+      record.block.open && record.hostRows.has(host));
+    if (key === repairTable) record.block.hidden = !wanted.length;
     const keep = new Set(wanted.map(([host]) => host));
     const drafts = [];
     const offered = [];
@@ -712,7 +723,8 @@ export function createSettingsView({content, navigation, actions}) {
     restoreFocus();
     showSharedPeerNotes(record, key, local);
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
-    record.current.textContent = summaryValue(key);
+    record.current.textContent = key === repairTable ?
+      (wanted.some(([host]) => data(host)?.settings?.[key]?.error) ? "読めません" : "") : summaryValue(key);
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
   }
 
@@ -910,7 +922,8 @@ export function createSettingsView({content, navigation, actions}) {
     const keys = Object.keys(local.settings);
     const payg = keys.filter(key => /_payg_(account|weekly_budget_usd)$/.test(key)).sort();
     for (const key of [...payg, ...keys.filter(key => !payg.includes(key))]) {
-      if (local.settings[key].account_setting || resetSettings.has(key) || key === "repositories") continue;
+      if (local.settings[key].account_setting || key === "usage_reset_permissions" || key === "repositories") continue;
+      if (key === repairTable && !items.has(key) && !state.names.some(host => data(host)?.settings?.[key]?.error)) continue;
       reconcileSetting(key);
     }
     reconcileAccounts();

@@ -294,6 +294,11 @@ function showEmptyClear() {
   button.hidden = !emptyClearable || !byId('wi-filter-options').hidden && document.activeElement !== button;
 }
 
+export function emptyListTarget() {
+  return ['empty-clear-button', 'clear-filters-button', 'empty-all-states-button', 'empty-all-periods-button', 'empty-create-button']
+    .map(byId).find(button => !button.hidden) || byId('search-input');
+}
+
 function renderEmptyState() {
   const empty = byId('empty-state');
   const message = byId('empty-state-message');
@@ -339,8 +344,13 @@ function renderListWarnings(lines) {
 
 export function renderEntries(warnings = [], announce = false) {
   const list = byId('entry-list');
+  const emptyClear = byId('empty-clear-button');
+  const emptyClearWasFocused = document.activeElement === emptyClear;
+  renderEmptyState();
   wiState.entryStateDisplays.clear();
-  renderList(list, wiState.entries, entryKey, renderEntry, {whenEmpty: () => byId('search-input')});
+  renderList(list, wiState.entries, entryKey, renderEntry, {
+    whenEmpty: wiState.entries.length ? () => byId('search-input') : emptyListTarget
+  });
   refreshCooldownDisplays();
   renderPagination();
   renderEffectiveConditions();
@@ -348,9 +358,6 @@ export function renderEntries(warnings = [], announce = false) {
     'WI', SERVE_HOST, item.path || `${WI_ROOT} / ${item.state}/${item.filename}`,
     withNextAction(`一覧から除外したファイル: ${item.reason}`, item.next_action)
   )));
-  const emptyClear = byId('empty-clear-button');
-  const emptyClearWasFocused = document.activeElement === emptyClear;
-  renderEmptyState();
   if (emptyClearWasFocused && emptyClear.hidden) byId('search-input').focus();
   if (announce) {
     byId('result-status').textContent = wiState.entries.length ? `${wiState.entries.length}件を表示` : '一致する項目はありません';

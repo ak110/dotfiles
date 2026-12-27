@@ -449,10 +449,48 @@ def test_hosts_migrating_the_same_repository_keep_one_value(hosts, capsys):
     assert json.loads(hosts.local("b")["repositories"]) == {repo: {"process_loop": False}}
 
 
-def test_repository_without_notes_remote_is_committed_to_notes(tmp_path, monkeypatch):
-    notes = git.init_repository(tmp_path / "notes", files={".gitkeep": ""})
-    git.commit_all(notes, "initialize")
+@pytest.fixture(name="local_notes")
+def _local_notes(tmp_path, monkeypatch) -> pathlib.Path:
+    notes = git.init_repository(tmp_path / "notes", files={".gitkeep": ""}, commit_message="initialize")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    return notes
+
+
+def test_default_without_shared_file(tmp_path, local_notes, capsys):
+    key = "session_review_auto_start"
+    head = git.git_output(local_notes, "rev-parse", "HEAD")
+    for argument in ("true", "--clear"):
+        assert _main(tmp_path, "config", "set", key, argument) == 0
+        assert capsys.readouterr().out.startswith("成功: ")
+        assert _main(tmp_path, "config", "get", key) == 0
+        assert capsys.readouterr().out == "true\n"
+    assert not (local_notes / config_settings.SHARED_SETTINGS_FILENAME).exists()
+    assert git.git_output(local_notes, "rev-parse", "HEAD") == head
+
+
+def test_same_value_preserves_unknown_shared_keys(tmp_path, local_notes):
+    key = "session_review_auto_start"
+    path = local_notes / config_settings.SHARED_SETTINGS_FILENAME
+    saved = {key: "false", "future_setting": "kept"}
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    assert _main(tmp_path, "config", "set", key, "false") == 2
+    assert json.loads(path.read_text(encoding="utf-8")) == saved
+    git.commit_all(local_notes, "newer settings")
+    head = git.git_output(local_notes, "rev-parse", "HEAD")
+    assert _main(tmp_path, "config", "set", key, "false") == 0
+    assert git.git_output(local_notes, "rev-parse", "HEAD") == head
+    assert not git.git_output(local_notes, "status", "--porcelain")
+
+
+def test_changed_value_requires_local_commit(tmp_path, local_notes, monkeypatch, capsys):
+    monkeypatch.setattr(config_shared_migration, "commit_values", lambda *args, **kwargs: None)
+    assert _main(tmp_path, "config", "set", "session_review_auto_start", "false") == 2
+    assert "コミット" in capsys.readouterr().err
+    assert not (local_notes / config_settings.SHARED_SETTINGS_FILENAME).exists()
+
+
+def test_repository_without_notes_remote_is_committed_to_notes(tmp_path, monkeypatch, local_notes):
+    notes = local_notes
     monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.READY)
     repo = "example.test/team/offline"
     assert _main(tmp_path, "config", "repos", "add", repo, "--edit", "allow") == 0

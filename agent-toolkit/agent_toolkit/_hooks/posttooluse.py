@@ -1,8 +1,10 @@
 import json
+import pathlib
 import re
 import time
 
 from agent_toolkit._hooks.notice import (
+    _WARN_TAG,
     begin_delivery,
     emit_response,
     new_notices,
@@ -43,10 +45,12 @@ lazy from agent_toolkit._hooks.context_boundary import boundary_notice
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice_render import (
     example_scope,
+    powershell_missing_bom,
     review_receipt_materials,
     wi_filename_lookup,
 )
 lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER, SECRET_VALUES_REDACTED, SUBAGENT_MONITOR_LAUNCHED
+lazy from agent_toolkit._hooks.pretooluse.file_reads import read_regular_text
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 
 _HOOK_ID = "posttooluse"
@@ -362,6 +366,13 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
                 for content_notice in content_notices(answer, _HOOK_ID, subject=subject):
                     if content_notice not in notices:
                         notices.append(content_notice)
+    elif tool_name == "Write" and event_name == "PostToolUse":
+        name = tool_input.get("file_path")
+        if isinstance(name, str) and name.lower().endswith((".ps1", ".ps1.tmpl")):
+            path = pathlib.Path(cwd, name)
+            saved = read_regular_text(path)
+            if saved is not None and not saved.isascii() and not saved.startswith("\ufeff"):
+                notices.append(_llm_notice(powershell_missing_bom(path=name), tag=_WARN_TAG, subject=str(path)))
     elif tool_name == "Skill" and event_name == "PostToolUse":
         skill = tool_input.get("skill")
         if not payload.get("agent_id") and isinstance(skill, str):

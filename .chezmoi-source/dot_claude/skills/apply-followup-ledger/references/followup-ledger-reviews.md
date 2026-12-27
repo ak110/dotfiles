@@ -235,7 +235,7 @@
 - 検索の目安: 製品コード、CLI、CI、手順書で `sha256`、`fingerprint`、`git rev-parse` を探し、その値が後続の何を守るかたどる
 - 当てはまる条件: コード・CLI・フック・CI・手順書・テンプレートが、ハッシュ値・指紋・OIDを生成して比較・保存・表示する。
   Gitの操作そのものに要る参照、外部契約が求める署名・検証、依存のロックファイルの値は対象外
-- 適用方法: 該当箇所ごとに具体的に防ぐ害と、値を比べずに現物を読む・既存の識別子やバージョンを使う案を比べ（`agent-basics:quality-principles/references/subtraction.md`）、害を示せない一致確認・記録・表示を撤去する
+- 適用方法: 該当箇所ごとに具体的に防ぐ害と、値を比べずに現物を読む・既存の識別子やバージョンを使う案を比べ（`agent-basics:quality-principles/SKILL.md`「追加と変更の範囲」）、害を示せない一致確認・記録・表示を撤去する
 - 参照先: `github.com/ak110/dotfiles`の`agent-toolkit/agent_toolkit/_atk/wi/add_quoted_draft_test.py`（原要求の検収JSONと冒頭の再確認を撤去した後の保存処理）
 - 適用済みの見分け方: 残したハッシュ・指紋・OIDの一致確認ごとに、防ぐ害と値で比べない案で代えられない理由を説明できる
 
@@ -314,7 +314,7 @@
 - 検索の目安: サーバーのツール登録と利用ガイドで `tools/list`、`@mcp.tool`、`registerTool` を探す
 - 当てはまる条件: MCPサーバーを提供する
 - 適用方法: 公開一覧の全ページと案内を操作の実装に照らし、代表的な作業を隔離環境で試し、変更する場合は同じ環境・権限・有効な機能で一覧全体の量と作業結果を比べる
-- 参照先: `agent-basics/skills/design-standards/references/runtime-services.md`「MCPサーバーの設計指針」の「応答・大規模群・評価」
+- 参照先: `agent-basics/skills/design-standards/references/runtime-services.md`「MCPサーバーの設計指針」の冒頭
 - 適用済みの見分け方: 一覧と案内が呼び出せる範囲に合い、短縮した場合も誤選択や入力の失敗が増えず、完遂率が下がっていない
 
 ## 画面の間隔を共通コンポーネントに持たせ、検収で群の内外と状態を比べる
