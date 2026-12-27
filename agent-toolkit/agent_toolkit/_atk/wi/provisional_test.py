@@ -173,3 +173,11 @@ def test_timeout_does_not_let_an_older_checkout_replace_the_matched_policies(
     monkeypatch.setattr(git_command, "_launch", stalled)
     with pytest.raises(subprocess.TimeoutExpired):
         provisional.current(notes, "")
+
+
+def test_notes_without_a_commit_have_no_policies_and_a_broken_head_is_reported(tmp_path: pathlib.Path) -> None:
+    git_command.run(["init", "-q", "-b", "main", str(tmp_path)], check=True)
+    assert not provisional.active(tmp_path)
+    (tmp_path / ".git" / "HEAD").write_text("broken", encoding="utf-8")
+    with pytest.raises(subprocess.CalledProcessError):
+        provisional.active(tmp_path)
