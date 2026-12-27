@@ -2,6 +2,7 @@ import base64
 import json
 import pathlib
 import time
+import types
 import typing
 
 import pytest
@@ -121,3 +122,36 @@ async def test_search_returns_unread_records_before_the_caller_gives_up(
         found = list(matched)
     assert found == paths[:1] and retry and retry == paths[-len(retry) :]
     assert now - started < sessions_models.OPERATION_TIMEOUT_SEC["search"]
+
+
+@pytest.mark.asyncio
+async def test_remote_search_returns_the_rest_before_the_screen_gives_up(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 0.0
+    paths = [f"/{index:03}-{'x' * 200}.jsonl" for index in range(100)]
+    entries = [sessions.SessionSummary("claude", "peer", None, "m", path, path, None, None, None) for path in paths]
+    searched: list[str] = []
+
+    async def listing(_context: sessions.SessionsContext) -> tuple[list[sessions.SessionSummary], list[dict[str, str]]]:
+        return entries, []
+
+    async def call(_context: sessions.SessionsContext, _host: str, _op: str, args: dict[str, str]) -> dict[str, typing.Any]:
+        nonlocal now
+        now += sessions_models.SEARCH_SCAN_SEC / 4
+        batch = json.loads(base64.b64decode(args["paths"]))
+        searched.extend(batch)
+        return {"paths": batch, "retry_paths": []}
+
+    monkeypatch.setattr(sessions, "time", types.SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(sessions, "list_sessions", listing)
+    monkeypatch.setattr(sessions, "_remote_call", call)
+    context = _context(tmp_path, remote_hosts=["peer"])
+    retry: sessions.SearchTargets = {"peer": paths}
+    found: list[str] = []
+    while retry:
+        began = now
+        result, unavailable, retry = await sessions.search_sessions(context, "query", retry)
+        assert result and not unavailable and now - began < 45
+        found += [entry.path for entry in result]
+    assert found == searched == paths

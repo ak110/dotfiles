@@ -39,6 +39,7 @@ from agent_toolkit._atk.serve.sessions_models import (
     REMOTE_LIST_LATE_REUSE_SEC,
     REMOTE_LIST_SAVE_SEC,
     REMOTE_LIST_WAIT_SEC,
+    SEARCH_BATCH_START_SEC,
     SEARCH_SCAN_SEC,
     STDERR_EXCERPT_MAX_CHARS,
     HostSessions,
@@ -275,7 +276,11 @@ async def search_sessions(
             requested = None if targets is None else targets[host]
             batches = [None] if requested is None else list(_search_path_batches(requested))
             retry_paths = []
+            started = time.monotonic()
             for batch in batches:
+                if batch is not None and time.monotonic() - started >= SEARCH_BATCH_START_SEC:
+                    retry_paths.extend(batch)
+                    continue
                 args = {"query": encoded_query}
                 if batch is not None:
                     args["paths"] = base64.b64encode(json.dumps(batch, ensure_ascii=False).encode()).decode("ascii")

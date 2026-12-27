@@ -99,6 +99,12 @@ SEARCH_SCAN_SEC = 20.0
 _NO_FALLBACK_ON_RPC_TIMEOUT = frozenset({"list", "search"})
 
 
+SEARCH_BATCH_START_SEC = 10.0
+"""読み残しを分けて頼む検索で、次の組を始めてよい秒数。最後の組が`search`の上限まで掛かっても、画面の打ち切り
+（`static/read_status.js`の45秒）より先に、そこまでの結果と残りの一覧を返す。 pyfltr: allow-comment(連動先)
+"""
+
+
 REMOTE_LIST_WAIT_SEC = 3.0
 """前回の一覧がある時に、別の端末の一覧を待つ秒数。再起動の直後は、記録の多い端末の走査が40秒を超える（2026-12-27に41.6秒）。
 平常時は約2秒で返る。 pyfltr: allow-comment(判断の理由)
