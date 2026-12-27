@@ -33,7 +33,7 @@ def read_checkout_record(
     working_root = _plan_file.working_lists_root(home, directory)
     next_action = (
         f"`{working_root}`の該当する記録を作業先の外へ退避してから取得記録{root}を削除し、"
-        f"`atk wi-processing-lists checkout <private-notes/{directory}/を含む保存元の絶対パス>`で再取得する"
+        f"`atk review-records checkout <private-notes/{directory}/を含む保存元の絶対パス>`で再取得する"
     )
     if root.is_symlink() or not root.is_dir():
         raise _wi_web_input.WebInputError(f"取得記録が不正です: {root}", next_action=next_action)
@@ -125,7 +125,7 @@ def checkout_plan(
             f"同じ記録を取得済みです: {relative}",
             next_action=(
                 "作業先にその記録があれば、それが取得結果です。"
-                f"無い場合は`atk wi-processing-lists commit {working}`で取得記録を回収してください。"
+                f"無い場合は`atk review-records commit {working}`で取得記録を回収してください。"
             ),
         )
         if checkout_record_root(relative, directory=directory).exists():

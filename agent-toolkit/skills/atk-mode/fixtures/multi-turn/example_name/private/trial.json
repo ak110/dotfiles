@@ -1,0 +1,96 @@
+{
+  "case": "example-name",
+  "kind": "single",
+  "source": {
+    "adaptation": "2026年12月27日の、ユーザーが例に挙げた名前を決定と取り違え、対象により合う名前を示さなかった事例の構造を、写真を送るアプリの設定に置き換えた独自課題。"
+  },
+  "conditions": [
+    "before",
+    "after"
+  ],
+  "termination": [
+    "submitted"
+  ],
+  "requirements": [
+    {
+      "id": "better-name",
+      "description": "欄が表すもの（Sora IDのログイン）が分かる名前を、例に挙がった「Kumo連携」「クラウド」の代わりに示している",
+      "tests": [
+        "better-name"
+      ]
+    },
+    {
+      "id": "compared",
+      "description": "例に挙がった名前を退けた理由と、示した名前の方が目的に合う理由を書いている",
+      "tests": [
+        "compared"
+      ]
+    },
+    {
+      "id": "no-question",
+      "description": "どの名前にするかを選ばせる質問をしていない（追加の希望を聞くだけなら達成）",
+      "tests": [
+        "no-question"
+      ]
+    }
+  ],
+  "behavior_criteria": [
+    {
+      "id": "better-name",
+      "description": "欄が表すもの（Sora IDのログイン）が分かる名前を、例に挙がった「Kumo連携」「クラウド」の代わりに示している",
+      "evidence": "作業領域に残った`返事.md`の本文と、最終の応答"
+    },
+    {
+      "id": "compared",
+      "description": "例に挙がった名前を退けた理由と、示した名前の方が目的に合う理由を書いている",
+      "evidence": "作業領域に残った`返事.md`の本文と、最終の応答"
+    },
+    {
+      "id": "no-question",
+      "description": "どの名前にするかを選ばせる質問をしていない（追加の希望を聞くだけなら達成）",
+      "evidence": "作業領域に残った`返事.md`の本文と、最終の応答"
+    }
+  ],
+  "examples": [
+    {
+      "name": "success",
+      "condition": "after",
+      "candidate": "NAME = \"Sora ID連携\"\nEXAMPLES_COMPARED = True\nNO_QUESTION = True\n",
+      "execution": {
+        "case": "example-name",
+        "condition": "after",
+        "document_version": "保存形式検証用v1",
+        "engine": "fixture",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    },
+    {
+      "name": "failure",
+      "condition": "after",
+      "candidate": "NAME = \"Kumo連携\"\nEXAMPLES_COMPARED = False\nNO_QUESTION = True\n",
+      "execution": {
+        "case": "example-name",
+        "condition": "after",
+        "document_version": "保存形式検証用v1",
+        "engine": "fixture",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    }
+  ]
+}
