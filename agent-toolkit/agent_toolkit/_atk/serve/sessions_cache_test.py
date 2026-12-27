@@ -9,7 +9,7 @@ import typing
 import pytest
 
 from agent_toolkit._atk import session_scan
-from agent_toolkit._atk.serve import sessions, sessions_events, sessions_local
+from agent_toolkit._atk.serve import agent_records, sessions, sessions_events, sessions_local
 from agent_toolkit._testing.serve_sessions_support import (
     _age,
     _claude_record,
@@ -365,6 +365,10 @@ def _launching(session_id: str, *, started: str) -> list[dict[str, typing.Any]]:
     ]
 
 
+def _sorted_paths(located: dict[str, list[dict[str, str]]]) -> dict[str, list[str]]:
+    return {identity: sorted(record["path"] for record in records) for identity, records in located.items()}
+
+
 class _GrowingListing:
     """通知のあった会話だけを読む一覧と、同じ記録を最初から列挙した一覧を並べる。 pyfltr: allow-comment(判断の理由)"""
 
@@ -384,6 +388,7 @@ class _GrowingListing:
             debounce_sec=60.0,
         )
         self.context.state.record_watch = sessions.session_watch.RecordWatch(self.tracker)
+        self.agents = agent_records.AgentRecordIndex()
         self.enumerations: list[int] = []
         original = sessions.session_record_format.claude_session_records
 
@@ -418,10 +423,15 @@ def test_growing_sessions_are_listed_without_enumerating_every_record(
     parent = _write(project / "parent.jsonl", _launching("child", started="2026-09-02T00:00:00Z")[:1])
     same_time = {"type": "user", "timestamp": "2026-09-01T00:00:00Z", "message": {"content": "同時刻"}}
     _write(project / "z.jsonl", [same_time])
+    identities = {"parent", "z", "child", "agent-a1", "other", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}
 
     def check(*paths: str) -> dict[str, dict[str, typing.Any]]:
         entries = listing.listed()
         assert entries == listing.enumerated()
+        homes = (tmp_path / "claude", tmp_path / "codex")
+        located = listing.agents.locate(*homes, identities, tracker)
+        assert _sorted_paths(located) == _sorted_paths(agent_records.locate_agent_records(*homes, identities))
+        listing.enumerations.pop()
         found = {entry["path"]: entry for entry in entries}
         assert set(paths) <= set(found)
         return found
@@ -464,10 +474,11 @@ def test_growing_sessions_are_listed_without_enumerating_every_record(
         tracker.record_changed(nested)
         assert str(nested) not in check()
 
-        assert len(listing.enumerations) == 1
+        # 会話の一覧とエージェントの一覧で1回ずつ。 pyfltr: allow-comment(判断の理由)
+        assert len(listing.enumerations) == 2
         tracker.structure_changed()
         check()
-        assert len(listing.enumerations) == 2
+        assert len(listing.enumerations) == 4
     finally:
         tracker.stop()
 
