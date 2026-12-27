@@ -87,7 +87,7 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
   if (reads.has(host)) {
     if (retry) render();
     const current = reads.get(host);
-    return fresh || retry ? current.then(() => loadHost(host, {fresh, retry, prompt})) : current;
+    return fresh || retry ? current.then(() => loadHost(host, {fresh, retry, background, prompt})) : current;
   }
   const entry = entries.get(host);
   if (!entry) return Promise.resolve();
@@ -407,7 +407,7 @@ function restoreSettingsFromUrl() {
 
 async function refreshSettings() {
   if (document.hidden) return;
-  await Promise.all(names.map(name => loadHost(name, {background: true})));
+  await Promise.all(names.map(name => loadHost(name, {background: true, fresh: true})));
 }
 
 function init() {
