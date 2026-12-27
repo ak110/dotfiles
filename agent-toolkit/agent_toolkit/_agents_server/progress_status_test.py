@@ -560,6 +560,18 @@ def test_overrun_without_a_live_lane_shows_the_legacy_registration(
     assert "wis" not in record
 
 
+def test_overrun_tells_a_repeating_lane_from_a_working_one() -> None:
+    report = progress_status.Report(freshness={"checked_at": "2026-12-28T10:21:00+00:00"})
+    lanes = [
+        {"lane": "lane-01", "state": "active", "repeated_output": "repeating"},
+        {"lane": "lane-02", "state": "active", "repeated_output": "resumed"},
+        {"lane": "lane-03", "state": "active"},
+    ]
+    report.issue("time_overrun", "repo", wi="wi.md", elapsed_seconds=2, median_seconds=1, lanes=lanes)
+    text = progress_status.format_text(report)
+    assert "lane-01（同じ行を繰り返し中）, lane-02（同じ行の繰り返しから再開）, lane-03）" in text
+
+
 def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib.Path) -> None:
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     try:

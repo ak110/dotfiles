@@ -11,7 +11,7 @@ from agent_toolkit._agents_server import backends, codex, codex_auto_reset, code
 from agent_toolkit._atk import config, usage_refresh
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import legacy_registry, limit_policies
 from agent_toolkit._testing.codex_backend_support import _completed_turn
 from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client, set_connections
 
@@ -259,6 +259,34 @@ async def test_turn_stopped_without_stock_returns_the_limit(tmp_path, monkeypatc
         assert "usageLimit" in session.error
         assert _count(client, "account/rateLimitResetCredit/consume") == 0
         assert _count(client, "turn/start") == 1
+
+
+@pytest.mark.parametrize("credits", [0, 1])
+@pytest.mark.asyncio
+async def test_limit_without_wait_is_not_published_while_a_child_is_running(tmp_path, monkeypatch, credits) -> None:
+    _settings(True)
+    async with harness.environment(tmp_path, monkeypatch) as (owner, backend, clients):
+        _record(10.0)
+        session = await backend.start("作業", str(tmp_path))
+        [client] = clients
+        client.weekly_usage, client.reset_credits = 100, credits
+        session.record_child_activity("child-thread")
+        client.emit("turn/completed", _limit_failure(session))
+        await harness.until(backend, lambda: session.turn_completed and (session.awaiting_auto_resume or session.terminal))
+        assert isinstance(session.hold, turn_state.BackgroundWait) and session.live_child_session_ids == {"child-thread"}
+        assert _count(client, "account/rateLimitResetCredit/consume") == 0
+
+        _record(100.0)
+        legacy_registry.publish(
+            "child-thread", state=legacy_registry.PublicationState.RESULT_COMPLETED, engine="codex", cwd=str(tmp_path)
+        )
+        await owner._process_auto_resume()
+        assert _count(client, "turn/start") == 2
+        assert _count(client, "account/rateLimitResetCredit/consume") == credits
+        if not credits:
+            client.emit("turn/completed", _limit_failure(session))
+            await harness.until(backend, lambda: session.result_available)
+            assert session.status == "failed" and session.error["codexErrorInfo"] == "usageLimitExceeded"
 
 
 class _ExhaustedProviderClient(ProviderClient):

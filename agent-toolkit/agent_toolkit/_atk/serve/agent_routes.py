@@ -21,9 +21,6 @@ def _attach_record(
     candidates = [record for record in records.get(record_id(row), []) if not engine or engine == record["engine"]]
     if (record := single_record(row, records)) is not None:
         row["record"] = {**record, "host": host}
-    elif engine and engine not in {"claude", "codex"}:
-        row["record_error"] = "このエンジンの記録はセッション画面で扱いません。"
-        row["record_unsupported"] = True
     elif candidates:
         row["record_error"] = "同じIDの記録が複数あり、特定できません。"
 
