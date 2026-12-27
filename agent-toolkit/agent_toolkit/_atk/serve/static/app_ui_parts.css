@@ -418,6 +418,13 @@
     color: var(--color-text);
     background: var(--color-surface);
   }
+  @media (width <= 24rem) {
+    .ui-toast {
+      max-inline-size: calc(100% - 2 * var(--space-2));
+      margin-inline: var(--space-2);
+      padding-inline: var(--space-3);
+    }
+  }
   /* 消した後も場所だけを残している間。 pyfltr: allow-comment(判断の理由) */
   .ui-toast[data-vacated] { visibility: hidden; }
   .ui-toast[data-tone="error"] { color: var(--color-on-danger); background: var(--color-danger-fill); }

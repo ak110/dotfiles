@@ -92,15 +92,11 @@ def saved_commit_failure_message(root: pathlib.Path, operation: str) -> str:
     )
 
 
-def git_failure_next_action(root: pathlib.Path) -> str:
+def git_failure_next_action(root: pathlib.Path, host: str) -> str:
     """CLI向けの原因分類（`git_sync`）は受信側をエージェントとする案内のため転用せず、保存先で実行できる確認と、画面から
     行える再試行を示す。 pyfltr: allow-comment(判断の理由)
     """
-    return (
-        f"WIを保存しているホストで`{_git_status_command(root.resolve())}`を実行して保存リポジトリの状態を確認し、"
-        "原因を解消してからWI画面の「今すぐ同期」で再試行する。"
-        "解決できない場合は、表示内容・対象・確認結果をdotfilesの作者へ報告する"
-    )
+    return f"{host}で`{_git_status_command(root.resolve())}`を実行して原因を直し、WI画面の「今すぐ同期」を押す"
 
 
 class _NoticePath(typing.TypedDict, total=False):

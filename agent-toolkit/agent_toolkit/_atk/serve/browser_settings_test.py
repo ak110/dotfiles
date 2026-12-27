@@ -14,6 +14,7 @@ from agent_toolkit._atk import (
     config,
     config_screen,
     config_settings,
+    config_stage_models,
     config_usage,
     usage_refresh,
 )
@@ -132,11 +133,18 @@ async def test_refused_value_shows_its_reason_when_saved_with_enter(screen_harne
     await expect(field).to_be_focused()
 
 
+class _RewordedMissingCandidates(config_stage_models.MissingCandidatesError):
+    def __init__(self, reason: str, *, next_action: str) -> None:
+        super().__init__(reason.replace("候補がありません", "モデルも要ります"), next_action=next_action)
+
+
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("width", [1280, 390])
 async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int) -> None:
     monkeypatch.setattr(model_catalog, "cached", lambda engine: {"fixture": ["high"]} if engine == "agy" else None)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "claude:sonnet/low")
+    if width == 390:
+        monkeypatch.setattr(config_stage_models, "MissingCandidatesError", _RewordedMissingCandidates)
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": width, "height": 844})
@@ -170,6 +178,8 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
             await expect(execute.get_by_role("alert")).to_have_count(0)
             await expect(execute.locator(".settings-draft-state")).to_be_visible()
             assert not config_screen.saved_setting_value("execute_models")
+            await field.fill("codex:luna")
+            await expect(alert).to_contain_text("claudeの候補がありません")
             await field.fill(candidate)
             await expect(alert).to_contain_text(missing)
     value = "claude:haiku,codex:luna"
