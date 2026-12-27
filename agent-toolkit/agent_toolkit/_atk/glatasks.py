@@ -65,11 +65,31 @@ def load_auth() -> dict[str, Any] | None:
     return json_file.read_object(auth_file_path())
 
 
-def save_auth(data: dict[str, Any], *, expected: dict[str, Any] | None = None) -> pathlib.Path:
+def _auth_generation(path: pathlib.Path) -> str:
+    try:
+        return path.with_suffix(".generation").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+
+
+def _invalidate_pending_oauth(path: pathlib.Path) -> None:
+    atomic_write(path.with_suffix(".generation"), secrets.token_hex(16))
+
+
+def save_auth(
+    data: dict[str, Any],
+    *,
+    expected: dict[str, Any] | None = None,
+    generation: str | None = None,
+) -> pathlib.Path:
     path = auth_file_path()
     with config_settings.local_config_lock(path):
-        if expected is not None and load_auth() != expected:
-            raise GlatasksError("トークンの更新中にGLATasksの連携情報が変わったため、処理を中止しました")
+        if (expected is not None and load_auth() != expected) or (
+            generation is not None and _auth_generation(path) != generation
+        ):
+            raise GlatasksError("GLATasksの連携情報が変わったため、処理を中止しました")
+        if expected is None:
+            _invalidate_pending_oauth(path)
         atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
         if os.name != "nt":
             with contextlib.suppress(OSError):
@@ -80,6 +100,7 @@ def save_auth(data: dict[str, Any], *, expected: dict[str, Any] | None = None) -
 def clear_auth() -> bool:
     path = auth_file_path()
     with config_settings.local_config_lock(path):
+        _invalidate_pending_oauth(path)
         try:
             path.unlink()
         except FileNotFoundError:
@@ -142,6 +163,9 @@ def start_oauth(
     client: httpx.Client | None = None,
 ) -> tuple[str, dict[str, Any]]:
     base = validate_http_url(base_url, label="GLATasksのURL")
+    path = auth_file_path()
+    with config_settings.local_config_lock(path):
+        generation = _auth_generation(path)
     own_client = client is None
     http = httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) if client is None else client
     try:
@@ -185,6 +209,7 @@ def start_oauth(
     )
     authorize_url = f"{endpoints['authorization_endpoint']}?{params}"
     pending = {
+        "generation": generation,
         "url": base,
         "client_id": client_id,
         "redirect_uri": redirect_uri,
@@ -241,7 +266,7 @@ def finish_oauth(
         "refresh_token": token_data.get("refresh_token") or "",
         "expires_at": expires_at,
     }
-    save_auth(record)
+    save_auth(record, generation=pending["generation"])
     return record
 
 

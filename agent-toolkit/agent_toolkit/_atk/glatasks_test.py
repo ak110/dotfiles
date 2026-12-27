@@ -123,6 +123,66 @@ def test_oauth_start_finish_and_list_update_tasks(tmp_path: pathlib.Path, monkey
     assert deleted_sessions == ["sess-1"] * 6
 
 
+@pytest.mark.parametrize("change", ["disconnect", "reconnect", "refresh"])
+def test_reconnect_checks_previous_connection(change: str) -> None:
+    base = "https://tasks.example.com"
+    original = {"url": base, "client_id": "previous", "access_token": "old"}
+    glatasks.save_auth(original)
+    replacement = {**original, "client_id": "another", "access_token": "new"}
+
+    def exchange(_request: httpx.Request) -> httpx.Response:
+        if change == "disconnect":
+            assert glatasks.clear_auth()
+        elif change == "reconnect":
+            glatasks.save_auth(replacement)
+        else:
+            glatasks.save_auth({**original, "access_token": "renewed"}, expected=original)
+        return httpx.Response(200, json={"access_token": "exchanged"})
+
+    transport = _mock_transport(
+        {
+            ("POST", f"{base}/oauth/register"): httpx.Response(201, json={"client_id": "pending"}),
+            ("POST", f"{base}/oauth/token"): exchange,
+        }
+    )
+    with httpx.Client(transport=transport) as client:
+        _, pending = glatasks.start_oauth(base, "http://localhost/callback", client=client)
+        if change == "refresh":
+            saved = glatasks.finish_oauth(pending, "code", client=client)
+            assert saved["access_token"] == "exchanged" and glatasks.load_auth() == saved
+        else:
+            with pytest.raises(glatasks.GlatasksError):
+                glatasks.finish_oauth(pending, "code", client=client)
+            assert glatasks.load_auth() == (None if change == "disconnect" else replacement)
+
+
+def test_disconnect_invalidates_other_pending_oauth_from_unconnected_state() -> None:
+    base = "https://tasks.example.com"
+    redirect = "http://localhost/callback"
+    clients = iter(["first", "second", "fresh"])
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/oauth/register":
+            return httpx.Response(201, json={"client_id": next(clients)})
+        if request.url.path == "/oauth/token":
+            if b"client_id=first" in request.content:
+                glatasks.finish_oauth(second, "code2", client=client)
+                assert glatasks.clear_auth()
+            return httpx.Response(200, json={"access_token": "exchanged"})
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        assert glatasks.load_auth() is None
+        _, first = glatasks.start_oauth(base, redirect, client=client)
+        _, second = glatasks.start_oauth(base, redirect, client=client)
+        with pytest.raises(glatasks.GlatasksError):
+            glatasks.finish_oauth(first, "code1", client=client)
+        assert not glatasks.auth_file_path().exists()
+        _, fresh = glatasks.start_oauth(base, redirect, client=client)
+        saved = glatasks.finish_oauth(fresh, "code3", client=client)
+        assert saved["client_id"] == "fresh" and glatasks.load_auth() == saved
+
+
 def test_discover_oauth_rejects_non_http_metadata_and_handles_invalid_json(tmp_path: pathlib.Path) -> None:
     base = "https://tasks.example.com"
     transport = _mock_transport(
