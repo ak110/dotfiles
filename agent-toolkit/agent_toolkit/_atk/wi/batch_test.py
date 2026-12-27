@@ -5,7 +5,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
-from agent_toolkit._atk.wi import add_drafts, batch, frontmatter
+from agent_toolkit._atk.wi import add_drafts, batch, cli_input, frontmatter
 from agent_toolkit._atk.wi import show as show_module
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -164,6 +164,42 @@ def test_parse_collects_entries_and_ignores_structural_headings() -> None:
     assert [entry.original_name for entry in entries] == ["a.md", "b.md"]
     assert entries[0].raw_text == "---\ntarget_repo: github.com/example/foo\ntype: awi\nstate: inbox\n---\n\n本文\n"
     assert entries[1].raw_text.endswith("\n\n本文2\n")
+
+
+def test_batch_editor_keeps_the_last_repository_in_the_saved_body(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    monkeypatch.setenv("EDITOR", "editor")
+    drafts = []
+    body = "次の移行先も対象にする\n## target_repo: github.com/example/second"
+
+    def edit(_editor: str, path: pathlib.Path, *, next_action: str) -> bool:
+        drafts.append(path)
+        path.write_text(_entry_text("a.md", body=body), encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(cli_input, "run_editor", edit)
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "add", "--batch"], home=tmp_path, now=_FIXED_DT)
+
+    assert result.value.code == 0
+    assert not drafts[0].exists()
+    assert (notes / "2024/01/a.md").read_text(encoding="utf-8").endswith(body + "\n")
+
+
+@pytest.mark.parametrize("attached", [False, True])
+def test_batch_separates_the_next_group_from_the_authored_tail(attached: bool) -> None:
+    body = "本文\n## target_repo: github.com/example/second"
+    first = _entry_text("a.md", body=body)
+    if attached:
+        first = first.replace("[inbox]", "[inbox] attachments=1")
+        first += "#### 添付一覧（showが付けた本文外の情報）\n添付: a.png (/a.png)\n\n"
+    second = _entry_text("b.md", body="本文2\n# awi")
+    a, b = batch.parse_show_batch(first + "# awi\n## target_repo: github.com/example/foo\n" + second)
+    assert a.raw_text == _entry_text("a.md", body=body).split("\n", 1)[1].rstrip() + "\n"
+    assert b.raw_text.endswith("本文2\n# awi\n")
 
 
 def test_parse_ignores_answered_label_of_uwi() -> None:

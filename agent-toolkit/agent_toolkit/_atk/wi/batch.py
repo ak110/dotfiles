@@ -158,11 +158,15 @@ def parse_show_batch(text: str, directory: pathlib.Path | None = None) -> list[B
     entries: list[BatchEntry] = []
     for position, start in enumerate(boundaries):
         end = boundaries[position + 1] if position + 1 < len(boundaries) else len(lines)
+        if end < len(lines) and _REPO_HEADING_RE.fullmatch(lines[end - 1]):
+            end -= 1
+            if _TYPE_HEADING_RE.fullmatch(lines[end - 1]):
+                end -= 1
         heading = _ENTRY_HEADING_RE.fullmatch(lines[start])
         assert heading is not None
         entry_lines = lines[start + 1 : end]
         entry_lines[0] = entry_lines[0].removeprefix("\ufeff")
-        while entry_lines and _is_structural_line(entry_lines[-1]):
+        while entry_lines and not entry_lines[-1]:
             entry_lines.pop()
         count = int(heading.group("attachments") or 0)
         if heading.group("attachments") is not None:
@@ -182,7 +186,7 @@ def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> l
                 f"エントリ見出しの` {_show_attachments.COUNT_KEY}=<件数>`と本文の後の添付一覧の行を一緒に削除して再実行する"
             ),
         )
-    while remaining and _is_structural_line(remaining[-1]):
+    while remaining and not remaining[-1]:
         remaining.pop()
     return remaining
 
