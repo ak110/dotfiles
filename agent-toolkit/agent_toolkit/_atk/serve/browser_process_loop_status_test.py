@@ -370,6 +370,13 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
         await table.get_by_role("row").last.scroll_into_view_if_needed()
         await expect(header).not_to_be_in_viewport()
         await expect(page.get_by_role("tab", name="リポジトリ")).to_be_in_viewport(ratio=1)
+        await table.get_by_role("row", name="repo-17").get_by_role("rowheader").select_text()
+        selected = await page.evaluate("getSelection().toString()")
+        assert "repo-17" in selected
+        rows = [_repository("alpha", (5, 1, 47)), *rows[1:]]
+        store.request("loop-repositories")
+        await expect(first.get_by_role("cell").first).to_have_text("5")
+        assert await page.evaluate("getSelection().toString()") == selected
         rows = None
         store.request("loop-repositories")
         await expect(page.locator("#process-loop-repositories-state")).to_contain_text("前回取得した内容です")

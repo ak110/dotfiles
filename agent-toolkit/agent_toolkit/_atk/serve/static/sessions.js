@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, identifierElement, keepEqualNodes, readFailure, showKeptLoading} from "./common.js";
+import {bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, holdWhilePressed, identifierElement, keepEqualNodes, readFailure, showKeptLoading} from "./common.js";
 import {
   BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, placeNodes, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
@@ -25,7 +25,9 @@ let fullTextRequest = null;
 let fullTextStatus = "";
 let searchInterrupted = false;
 const expandedKeys = new Set();
+const rowPlacers = new WeakMap();
 let listEl = null;
+let heldByPress = null;
 let warningsEl = null;
 let filterEl = null;
 
@@ -91,6 +93,7 @@ function showSessionList({focus = false} = {}) {
 }
 
 function renderSessions() {
+  if (heldByPress(renderSessions)) return;
   const rows = treeRows();
   const focused = listEl.contains(document.activeElement) ? document.activeElement : null;
   const focusedKey = focused?.closest("[data-key]")?.dataset.key;
@@ -187,28 +190,30 @@ function renderSessions() {
       toggle.setAttribute("aria-hidden", "true");
       row.append(toggle);
     }
-    let separated = false;
     let placed = false;
-    const place = () => {
+    const place = title => {
+      const separated = title.classList.contains("pane-item-head");
+      if (separated && compact) title.dataset.joined = "";
+      else delete title.dataset.joined;
       const action = document.createElement("span");
       action.className = "pane-item-title session-open-action";
       action.textContent = "セッションを開く";
       if (separated) item.setAttribute("aria-label", `${action.textContent}: ${labelText}`);
       else item.removeAttribute("aria-label");
-      const [name] = equalNodes(row.querySelectorAll(":scope > .session-cwd, .session-item > .session-cwd"), [cwd]);
+      const [name] = equalNodes(row.querySelectorAll(":scope > .session-cwd, .session-item > .session-cwd"), [title]);
       keepEqualNodes(item, [separated ? action : name, ...rest]);
       placeNodes(row, [...(separated ? [name] : []), item, toggle]);
       placed = true;
     };
+    rowPlacers.set(row, place);
     if (labelText) {
       decorateWiReferences(cwd, {beforeLink: () => {
-        separated = true;
         cwd.classList.add("pane-item-head");
-        if (compact) cwd.dataset.joined = "";
-        if (placed) place();
+        // 前の描画の題名が残っている行も、最後の描画の内容で並べる。 pyfltr: allow-comment(外部制約)
+        if (placed) rowPlacers.get(row)(cwd);
       }});
     }
-    place();
+    place(cwd);
     return row;
   });
   document.getElementById("sessions-empty").hidden = !listLoaded || rows.length !== 0;
@@ -546,6 +551,7 @@ function selectedRecordFromUrl() {
 
 async function init() {
   listEl = document.getElementById("sessions");
+  heldByPress = holdWhilePressed(listEl);
   warningsEl = document.getElementById("warnings");
   detail.init();
   filterEl = document.getElementById("sessions-filter");

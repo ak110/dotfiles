@@ -201,13 +201,13 @@ export function createSettingsView({content, navigation, actions}) {
         glatasksCard.disconnectButton.hidden = !info.connected;
       } else if (info.connected && info.url_matches) {
         glatasksCard.summaryValue.textContent = "連携済み";
-        glatasksCard.statusText.textContent = `連携済み（${info.auth_url}）`;
+        setText(glatasksCard.statusText, `連携済み（${info.auth_url}）`);
         glatasksCard.connectDisabled = false;
         glatasksCard.connectButton.textContent = "再連携する";
         glatasksCard.disconnectButton.hidden = false;
       } else if (info.connected) {
         glatasksCard.summaryValue.textContent = "要再連携";
-        glatasksCard.statusText.textContent = `別のURL（${info.auth_url}）で連携済みです。現在のURLで再連携してください。`;
+        setText(glatasksCard.statusText, `別のURL（${info.auth_url}）で連携済みです。現在のURLで再連携してください。`);
         glatasksCard.connectDisabled = false;
         glatasksCard.connectButton.textContent = "GLATasksと連携";
         glatasksCard.disconnectButton.hidden = false;
@@ -486,7 +486,7 @@ export function createSettingsView({content, navigation, actions}) {
 
   function showNote(row, notes) {
     if (row.editingError) row.otherNotes = notes.filter(note => note && note !== row.editingError).join(" ");
-    row.note.textContent = notes.filter(Boolean).join(" ");
+    setText(row.note, notes.filter(Boolean).join(" "));
     row.note.hidden = !row.note.textContent;
   }
 
@@ -635,7 +635,7 @@ export function createSettingsView({content, navigation, actions}) {
   function showDefaultValue(record, key, item) {
     const baseline = record.defaultValue;
     baseline.hidden = Boolean(isProtectionSetting(key) || item.stage || item.secret || item.default == null || item.default === "");
-    baseline.textContent = baseline.hidden ? "" : `既定値: ${valueLabel(item.default)}`;
+    setText(baseline, baseline.hidden ? "" : `既定値: ${valueLabel(item.default)}`);
   }
 
   function protectedNames() {

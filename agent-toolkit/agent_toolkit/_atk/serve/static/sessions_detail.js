@@ -1,5 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {BASE_PATH, attachScrollEdges, beginOperation, equalNodes, isSelected, placeNodes, timedFetch, formatUsd} from "./common.js";
+import {BASE_PATH, attachScrollEdges, beginOperation, equalNodes, isSelected, placeNodes, setText, timedFetch, formatUsd} from "./common.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {placeSessionEvent, renderSessionEvent} from "./session_event.js";
@@ -158,7 +158,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   function renderCost(detail) {
     const cost = waitingForList ? null : detailCost(detail);
     const text = costText(cost, Boolean(detail.cost_pending || (waitingForList && detail.cost)));
-    detailUsageEl.textContent = cost ? `${text}（${cost.own ? "この記録" : "子孫を含む"}）` : text;
+    setText(detailUsageEl, cost ? `${text}（${cost.own ? "この記録" : "子孫を含む"}）` : text);
     detailUsageEl.title = cost ? "API料金で換算した推定費用" : "";
   }
 
@@ -368,8 +368,8 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
 
   function setOrigin(host, startedAt) {
-    document.getElementById("session-origin").textContent =
-      [host, startedAt ? `開始 ${formatTime(startedAt)}` : ""].filter(Boolean).join(" · ");
+    setText(document.getElementById("session-origin"),
+      [host, startedAt ? `開始 ${formatTime(startedAt)}` : ""].filter(Boolean).join(" · "));
   }
 
   function initialListReady() {
@@ -380,10 +380,10 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   function renderHeading(detail) {
     const engineLabel = ENGINE_LABELS[detail.engine] || detail.engine;
     const entry = getSessions().find(item => isSelected(selected, item));
-    detailTitleEl.textContent = detail.session_name || entry?.label || engineLabel;
+    setText(detailTitleEl, detail.session_name || entry?.label || engineLabel);
     setOrigin(detail.host, detail.started_at);
-    document.getElementById("session-context").textContent =
-      [detail.session_name || entry?.label ? engineLabel : "", detail.cwd || entry?.cwd].filter(Boolean).join(" · ");
+    setText(document.getElementById("session-context"),
+      [detail.session_name || entry?.label ? engineLabel : "", detail.cwd || entry?.cwd].filter(Boolean).join(" · "));
     renderCost(detail);
   }
 
@@ -398,7 +398,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
 
     const usage = usageText(detail.usage);
-    recordFacts.textContent = usage ? `${detail.omitted_bytes ? "表示範囲の" : ""}トークン ${usage}` : "";
+    setText(recordFacts, usage ? `${detail.omitted_bytes ? "表示範囲の" : ""}トークン ${usage}` : "");
 
     if (Array.isArray(detail.subagents) && detail.subagents.length > 0) {
       lead.push(renderSubagents(detail, preserved?.subagentsOpen));
@@ -537,7 +537,8 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       loadDeferredCost();
       return;
     }
-    const added = detail.events.length > currentDetail.events.length;
+    // 先頭が省略される記録では、追記で先頭が外れ、件数が増えないことがある。 pyfltr: allow-comment(外部制約)
+    const added = detail.events.length > currentDetail.events.length || detail.omitted_bytes > currentDetail.omitted_bytes;
     const readingTail = isReadingTail();
     if (detail.cost_pending && currentDetail.cost && currentDetail.path === detail.path && currentDetail.host === detail.host) {
       detail.cost = currentDetail.cost;
