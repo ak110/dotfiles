@@ -16,7 +16,7 @@ import ci_skipped_tests
 import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import ci_query_failures, commit_ci, lane_records, wait_ci_records
+from agent_toolkit._atk import ci_query_failures, commit_ci, lane_records, wait_ci_failed_tests, wait_ci_records
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
@@ -76,10 +76,116 @@ def _repository() -> str:
     return json.loads(_run("gh", "repo", "view", "--json", "nameWithOwner"))["nameWithOwner"]
 
 
-def _own_branch(prefix: str) -> str:
+def _worktree_key() -> str:
     """リポジトリは公開されているため、ホスト名とパスはハッシュにする。 pyfltr: allow-comment(判断の理由)"""
     identity = f"{socket.gethostname()}\0{_run('git', 'rev-parse', '--show-toplevel')}"
-    return f"{prefix}{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:12]}"
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
+
+
+def _own_branch(prefix: str) -> str:
+    return f"{prefix}{_worktree_key()}"
+
+
+def _last_failure_path() -> pathlib.Path:
+    return state_dir() / "ci-candidate" / f"last-failure-{_worktree_key()}.json"
+
+
+def _clear_last_failure() -> None:
+    _last_failure_path().unlink(missing_ok=True)
+
+
+def _fetch_run_jobs(repository: str, run_id: int) -> dict[str, typing.Any]:
+    return json.loads(_run("gh", "run", "view", str(run_id), "--repo", repository, "--json", "databaseId,url,jobs"))
+
+
+def _recorded_shown_job_ids(candidate: str, jobs: list[dict[str, typing.Any]]) -> list[int]:
+    logs_dir = state_dir() / "ci-candidate" / f"{candidate}.json.logs"
+    shown: set[int] = set()
+    if logs_dir.is_dir():
+        for log_file in logs_dir.glob("job-*.log"):
+            digits = log_file.stem.removeprefix("job-")
+            if digits.isdigit():
+                shown.add(int(digits))
+    if not shown:
+        for job in jobs:
+            job_id = job.get("databaseId")
+            if job.get("conclusion") in {"failure", "timed_out"} and isinstance(job_id, int):
+                shown.add(job_id)
+    return sorted(shown)
+
+
+def _record_last_failure(repository: str, prefix: str, candidate: str) -> None:
+    try:
+        runs = _runs(repository, prefix, candidate)
+        if not runs:
+            return
+        run_id = runs[0]["databaseId"]
+        run = _fetch_run_jobs(repository, run_id)
+    except OSError, ValueError, KeyError, subprocess.SubprocessError:
+        return
+    jobs = run.get("jobs") or []
+    payload = {
+        "candidate": candidate,
+        "run_id": run_id,
+        "url": run.get("url") or runs[0].get("url", ""),
+        "shown_job_ids": _recorded_shown_job_ids(candidate, jobs),
+    }
+    path = _last_failure_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def _check_previous_failures(repository: str, candidate: str) -> int:
+    path = _last_failure_path()
+    if not path.is_file():
+        return 0
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        prev_candidate = record["candidate"]
+        run_id = int(record["run_id"])
+    except OSError, ValueError, KeyError, TypeError:
+        return 0
+    if prev_candidate == candidate:
+        return 0
+    try:
+        run = _fetch_run_jobs(repository, run_id)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(
+            f"ci-candidate: 前のCI（run {run_id}）の追加失敗を照会できなかったため確認を省略: {_error_detail(error)}",
+            flush=True,
+        )
+        return 0
+    shown = {int(job_id) for job_id in record.get("shown_job_ids", ()) if isinstance(job_id, int)}
+    unseen = [
+        job
+        for job in (run.get("jobs") or [])
+        if job.get("conclusion") in {"failure", "timed_out"}
+        and isinstance(job.get("databaseId"), int)
+        and job["databaseId"] not in shown
+    ]
+    if not unseen:
+        return 0
+    logs_dir = state_dir() / "ci-candidate" / f"{prev_candidate}.json.logs"
+    with wait_ci_failed_tests.enabled(repository, lambda: logs_dir):
+        details = wait_ci_failed_tests.describe_failures([(job, "job") for job in unseen], "github")
+    url = run.get("url") or record.get("url", "")
+    print(
+        f"ci-candidate: 前の候補 {prev_candidate} のCI（{url}）で、前回の終了後に次のジョブが落ちていたため、新しいCIを始めなかった。",
+        flush=True,
+    )
+    for job in unseen:
+        job_id = job["databaseId"]
+        print(f"- ジョブ: {job.get('name', job_id)}（{job.get('conclusion')}）", flush=True)
+        for line in details.lines.get(job_id, ()):
+            print(line, flush=True)
+        shown.add(job_id)
+    record["shown_job_ids"] = sorted(shown)
+    path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    print(
+        "次の操作: 上の失敗を確認・修正したうえで、もう一度同じ提出を実行する（確認済みのため次は新しいCIへ進む）。",
+        flush=True,
+    )
+    return wait_ci.EXIT_CI_FAILED
 
 
 def _runs(repository: str, prefix: str, sha: str) -> list[dict[str, typing.Any]]:
@@ -256,6 +362,7 @@ def _scope(prefix: str) -> str:
 def _passed(candidate: str, url: str, prefix: str) -> int:
     print(f"ci-candidate: 候補 {candidate} は{_scope(prefix)}に成功した: {url}")
     verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
+    _clear_last_failure()
     return 0
 
 
@@ -411,6 +518,7 @@ def verify(
     required_only: bool = False,
     share: bool = True,
     local_check: bool = True,
+    check_previous_failures: bool = True,
 ) -> int:
     candidate = _run("git", "rev-parse", "HEAD")
     if (
@@ -444,7 +552,10 @@ def verify(
         if (url := _succeeded(repository, prefix, candidate)) is not None:
             print(f"ci-candidate: 候補 {candidate} は{_scope(prefix)}に成功済み: {url}")
             verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
+            _clear_last_failure()
             return 0
+        if check_previous_failures and (code := _check_previous_failures(repository, candidate)):
+            return code
         if local_check and (code := _check_locally(candidate)):
             return code
         # 呼び出し元（`lane_merge_queue.py`の`_VERIFY_SECONDS`）の上限を超えないよう、待った分を差し引く。
@@ -518,9 +629,12 @@ def verify(
     if code == wait_ci.EXIT_SUCCESS:
         print(f"ci-candidate: 候補 {candidate} は{_scope(prefix)}に成功した。")
         verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
+        _clear_last_failure()
     elif code == wait_ci.EXIT_NO_RUNS:
         print(f"ci-candidate: 候補 {candidate} のCIは登録されなかった（終了{code}）。同じ引数で再実行し、プッシュし直す。")
     else:
+        if check_previous_failures and code in {wait_ci.EXIT_CI_FAILED, wait_ci.EXIT_NEW_FAILURE}:
+            _record_last_failure(repository, prefix, candidate)
         print(f"ci-candidate: 候補 {candidate} はCIに成功しなかった（終了{code}）。失敗を直したコミットで再実行する。")
     if branch == own:
         try:
