@@ -661,7 +661,7 @@ async def test_reading_toolbar_separates_groups_with_wider_gaps(screen_harness: 
                 await toolbar.get_by_label("記録内検索").fill(query)
                 gaps = await measure(toolbar, _READING_GAPS_SCRIPT)
                 assert gaps, query
-                assert set(gaps) == ({8, 24} if width == 1280 else {8}), (query, gaps)
+                assert set(gaps) == ({8, 24} if width == 1280 else {8, 12}), (query, gaps)
 
 
 @pytest.mark.asyncio(loop_scope="session")
