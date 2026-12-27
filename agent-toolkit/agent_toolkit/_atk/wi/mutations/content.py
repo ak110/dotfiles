@@ -47,6 +47,7 @@ from agent_toolkit._atk.wi.mutations.entry_edit import (
     _require_interactive_awi_metadata,
     _require_unchanged_draft_retry_fingerprint,
     _validate_merge_settings,
+    append_key_next_action,
     reject_incomplete_policy,
     result_heading_offset,
 )
@@ -512,7 +513,7 @@ def _prepare_awi_append(original: str, message: str, filename: str) -> tuple[str
     if extra := updates.keys() - _constants.WI_MERGE_KEYS:
         raise WebInputError(
             Check.MISTAKE.explain(f"AWIの追記にはマージの指定以外のキーを書けません: {'・'.join(sorted(map(str, extra)))}"),
-            next_action="frontmatterにはmerge_branch、merge_ci_workflow、merge_local_verificationだけを残して再実行する",
+            next_action=append_key_next_action(set(map(str, extra))),
         )
     if _add_validation.body_is_effectively_empty(body):
         raise WebInputError(
