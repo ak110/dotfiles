@@ -722,9 +722,11 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     await page.route("**/api/sessions/list", listing)
     await page.route("**/api/sessions/search", search)
     await page.goto(screen_harness.base_url + "/sessions")
+    expect = playwright.async_api.expect
+    # 表へ戻した時の読み直しは、最初の一覧と本文を出し終えてから受け付ける。 pyfltr: allow-comment(判断の理由)
+    await expect(page.locator("#detail .event").first).to_be_visible()
     await page.clock.install()
     await page.locator("#sessions-filter").fill("not-in-fixture-metadata")
-    expect = playwright.async_api.expect
     status = page.locator("#sessions-search-status")
     await expect(status).to_contain_text("検索できない記録")
     nav = page.get_by_role("navigation", name="画面")
@@ -732,7 +734,8 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     await expect(status).to_have_text("検索を中断しました。")
     changed = True
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-    await expect(page.locator("#warnings")).to_contain_text("一覧の更新を確認")
+    # 隠れた画面の読み取りは1つずつ送るため、応答が遅いと、ほかの画面の分の後まで届かない。 pyfltr: allow-comment(判断の理由)
+    await expect(page.locator("#warnings")).to_contain_text("一覧の更新を確認", timeout=20_000)
     await nav.get_by_role("link", name="セッション").click()
     await expect(status).to_have_text("検索を中断しました。")
     await expect(page.get_by_role("button", name="検索を再開")).to_be_visible()
@@ -794,12 +797,13 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
         assert await measure(notice, "(el) => el.scrollWidth <= el.clientWidth")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=Path(directory) / f"093627-session-list-{failure}-{width}.png")
-        await page.clock.run_for(3_500)
         if failure == "temporary":
+            await _step_read_retry(page, lambda: attempts, count=3)
             await expect(page.locator('.session-item[data-path="/records/recovered-list.jsonl"]')).to_be_visible()
             await expect(notice).to_be_hidden()
             assert attempts == 3
         else:
+            await page.clock.run_for(3_500)
             assert attempts == 1
 
 
