@@ -443,20 +443,40 @@ def test_refused_claim_separates_staged_and_worktree_edits(
 @pytest.mark.parametrize("targets", [(_TARGET,), _ALL])
 def test_refused_claim_keeps_unparsable_edit_for_recovery(
     places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     waited: list[float],
     targets: tuple[str, ...],
 ) -> None:
     remote, notes, _peer = places
     target = entry_path(notes, _TARGET)
+    monkeypatch.setattr(git_sync, "is_human_terminal", lambda: True)
+    if targets == _ALL:
+        write_awi(notes, _OTHER)
+        git_repository.commit_all(notes, "2件目")
+        git_repository.run_git(notes, "push", "--quiet")
     hook = remote / "hooks" / "pre-receive"
+    names = [_TARGET, _OTHER] if targets == _ALL else [_TARGET]
+    paths = shlex.join(entry_path(notes, name).as_posix() for name in names)
     hook.write_text(
         "#!/bin/sh\nset -e\ntest ! -f first || exit 0\ntouch first\n"
-        f"sed -i '2i foo: [' {shlex.quote(target.as_posix())}\necho draft >> {shlex.quote(target.as_posix())}\nexit 1\n",
+        f"for file in {paths}; do\n"
+        'sed -i \'2i foo: [\' "$file"\necho draft >> "$file"\ndone\nexit 1\n',
         encoding="utf-8",
         newline="\n",
     )
     hook.chmod(0o755)
     code = _start(notes, *targets)
+    err = capsys.readouterr().err
+    assert all(name in err for name in names)
+    assert err.count("atk wi detach") == 1 and "-deleted.md" not in err
+    if targets == _ALL:
+        assert err.count("一括操作の候補を取得") == err.count("一括操作の対象を再確認") == 1
+    with pytest.raises(SystemExit) as shown:
+        atk.main(["wi", "show", _TARGET], home=notes.parent)
+    assert shown.value.code == 0
+    warning = capsys.readouterr().err
+    assert "conflict-" in warning and "別の場所" not in warning and "-deleted.md" not in warning
     with pytest.raises(SystemExit) as committed:
         atk.main(["wi", "commit"], home=notes.parent)
     assert committed.value.code == 0

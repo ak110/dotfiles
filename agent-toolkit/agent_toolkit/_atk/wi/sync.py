@@ -194,7 +194,11 @@ def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | Non
 
 
 def pull_remote(
-    private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None, fetch_timeout: float | None = None
+    private_notes: pathlib.Path,
+    *,
+    before_update: Callable[[], None] | None = None,
+    fetch_timeout: float | None = None,
+    progress: str | None = None,
 ) -> None:
     assert_repo_lock_held(private_notes)
     _atk_git_sync.pull(
@@ -202,6 +206,7 @@ def pull_remote(
         run_git=run_git,
         before_update=before_update,
         fetch_timeout=fetch_timeout,
+        progress=progress,
     )
 
 
@@ -365,12 +370,16 @@ def _withdraw_claim(private_notes: pathlib.Path, before: str, claims: Claims) ->
             continue
         atomic_write(path, _restore_claim_content(private_notes, name, original, current, copies))
     if copies or staged:
-        actions = [conflict_copy.next_action(name) for name in sorted(copies)]
+        targets = []
+        actions = []
+        if copies:
+            targets.append("写しを添付したWI: " + "、".join(sorted(copies)))
+            actions.append(conflict_copy.next_action(next(iter(copies)) if len(copies) == 1 else "<WI名>"))
         if staged:
+            targets.append("ステージに変更があるWI: " + "、".join(sorted(relative[name].name for name in staged)))
             actions.append(f"`git -C {private_notes} diff --cached`でステージした変更を確認し、残す内容を本文へ反映する")
         raise ClaimEditConflict(
-            "送信の拒否で状態の変更を取り消した。送信中の編集を確認する必要がある: "
-            + "、".join(sorted(copies | {relative[name].name for name in staged})),
+            "送信の拒否で状態の変更を取り消した。送信中の編集を確認する。" + "。".join(targets),
             next_action="。".join(actions) + "。その後、必要な操作をやり直す",
         )
 
