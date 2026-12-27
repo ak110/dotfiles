@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
+import json
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
@@ -96,7 +98,9 @@ class RunnerManager(AgentsServerManager):
         if session.claude_api_resume_pending and (self.opening or unstarted_switch.applies(session)):
             return
         collected = False
-        for child in [key for key in session.live_child_session_ids if agents_db.is_agent_id(key)]:
+        silent = []
+        waits = resume_waits.is_background_completion_wait(session)
+        for child in [key for key in session.live_child_session_ids if waits and agents_db.is_agent_id(key)]:
             with agents_db.snapshot(self._connection):
                 row = agents_db.agent(self._connection, child)
                 working = row is not None and agents_db.working(self._connection, row)
@@ -109,41 +113,55 @@ class RunnerManager(AgentsServerManager):
             else:
                 session.discard_child_completions((child,))
                 collected = True
+                if row is not None and json.loads(row["row"])["status"] == "interrupted":
+                    silent.append(child)
         pending = session.pending_result
-        if (
-            collected
-            and pending is not None
-            and not has_pending_auto_resume_targets(session)
-            and not session.terminal_child_session_ids
-            and not result_contract.is_session_wait_statement(session, pending.get("agent_message"))
-        ):
-            self._publish_pending_result(session)
-            return
+        if collected and pending is not None:
+            message = pending.get("agent_message")
+            waiting = result_contract.is_session_wait_statement(session, message)
+            others = has_pending_auto_resume_targets(session) or bool(session.terminal_child_session_ids)
+            if not others and not waiting:
+                self._publish_pending_result(session)
+                return
+            # ほかの会話が中断した子は結果を残さない。待つ担当へ伝え終えるまで、終わった子として追跡に残す。
+            # 担当が自分で止めた子を、残りの子を待つ間に知らせないよう、待つ相手に挙げた子に限る。
+            # pyfltr: allow-comment(判断の理由)
+            target = result_contract.wait_statement_target(message) or ""
+            for child in silent:
+                if waiting and (not others or child in target):
+                    session.record_child_completion(child)
         await super()._advance_pending_result(session)
 
     @override
-    def _pending_child_notices(self, session: SessionState) -> set[str]:
-        if session.live_tasks or resume_waits.cli_turn_may_continue(session):
+    def _children_to_deliver(self, session: SessionState) -> set[str]:
+        if any(task.waits_for_children for task in session.live_tasks.values()) or resume_waits.cli_turn_may_continue(session):
             return set()
-        return {
-            report["agent_id"]
-            for report in agents_db.pending_reports(
-                self._connection, session.live_child_session_ids | session.terminal_child_session_ids
-            )
-            if report["kind"] == "notice"
-        }
+        overdue = datetime.datetime.now().astimezone() - datetime.timedelta(seconds=resume_waits.CHILD_RESULT_GRACE_SECONDS)
+        early = set()
+        for child in session.live_child_session_ids | session.terminal_child_session_ids:
+            reports = agents_db.pending_reports(self._connection, [child])
+            ended = [report["created_at"] for report in reports]
+            if child in session.terminal_child_session_ids and not reports:
+                row = agents_db.agent(self._connection, child)
+                ended = [] if row is None else [row["updated_at"]]
+            if any(report["kind"] == "notice" for report in reports) or (
+                child in session.terminal_child_session_ids
+                and any(datetime.datetime.fromisoformat(moment) <= overdue for moment in ended)
+            ):
+                early.add(child)
+        return early
 
     @override
     async def _resume_children(
-        self, session: SessionState, identifiers: list[str], unobserved: set[str], notices: set[str]
+        self, session: SessionState, identifiers: list[str], unobserved: set[str], early: set[str]
     ) -> None:
         children = sorted(
             child
-            for child in notices.union(identifiers)
+            for child in early.union(identifiers)
             if agents_db.is_agent_id(child) and shared_layout.valid_session_id(child)
         )
         if not children:
-            await super()._resume_children(session, identifiers, unobserved, notices)
+            await super()._resume_children(session, identifiers, unobserved, early)
             return
         assert self._root_session_id is not None
         pending = session.pending_result
@@ -163,8 +181,10 @@ class RunnerManager(AgentsServerManager):
                 )
                 summary = wait_summary.render(rows, notices_reference=reference, for_resume=True)
                 other = sorted(set(identifiers).difference(row["session_id"] for row in rows))
-                if summary and other:
-                    summary += f"別に結果を確認するセッション・スレッド: {', '.join(other)}\n"
+                if silent := [child for child in other if agents_db.is_agent_id(child)]:
+                    summary += f"渡す結果のない終わった子（中断されたか、結果を受け取り済み）: {', '.join(silent)}\n"
+                if summary and (threads := [child for child in other if child not in silent]):
+                    summary += f"別に結果を確認するセッション・スレッド: {', '.join(threads)}\n"
                 return batch, summary
 
             batch, summary = await run_file_operation(prepare)
@@ -176,7 +196,7 @@ class RunnerManager(AgentsServerManager):
                 return
             # 通知を見つけてから本文を読むまでに子が終わったら、次の巡回で終了も反映してから送る。
             # pyfltr: allow-comment(判断の理由)
-            for child in notices.difference(identifiers):
+            for child in early.difference(identifiers):
                 row = agents_db.agent(self._connection, child)
                 if row is not None and not agents_db.working(self._connection, row):
                     return

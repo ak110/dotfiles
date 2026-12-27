@@ -419,7 +419,8 @@ function init() {
   setHosts(INITIAL_HOSTS);
   for (const host of names) if (host) void loadHost(host);
   return loadHost("", {preload: true}).then(() => {
-    if (entries.get("").state === "ready") void loadHost("", {background: true});
+    // 先読みの間に知らせが届いていれば、待っている読み直しが最新の値を取る。 pyfltr: allow-comment(判断の理由)
+    if (entries.get("").state === "ready" && !follows.has("")) void loadHost("", {background: true});
   });
 }
 

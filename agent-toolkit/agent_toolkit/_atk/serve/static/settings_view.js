@@ -1,9 +1,9 @@
-import {keepEqualNodes, setBusy, setText, valueLabel} from "./common.js";
+import {keepEqualNodes, placeNodes, setBusy, setText, valueLabel} from "./common.js";
 import {draftInField, forgetDraft, moveDraft, restoreValues} from "./drafts.js";
 import {resultElement, writeResult} from "./operation.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
-  arrayText, button, closeItem, closeRowDrafts, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, onItemClose, place,
+  SECTION_HEAD, arrayText, button, closeItem, closeRowDrafts, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, onItemClose,
   offerRowDraft, readFailing, rowDirty, rowOffersDraft, rowSavable, setHostCaption, setValue, showSavedChange,
 } from "./settings_parts.js";
 import {firstControl, holdFocus, itemsWith, recordItems} from "./focus_keeper.js";
@@ -126,13 +126,12 @@ export function createSettingsView({content, navigation, actions}) {
       const target = element("section", "", "settings-group ui-panel");
       target.dataset.plain = "";
       target.id = `settings-group-${id}`;
-      target.dataset.size = "rows";
       target.dataset.settingsGroup = id;
-      const header = element("header", "", "settings-section-heading");
-      const heading = element("h3", title, "section-heading ui-panel-title");
+      const header = element("header", "", "settings-section-heading ui-split");
+      const heading = element("h3", title, "section-heading");
       heading.id = `settings-group-${id}-heading`;
       target.setAttribute("aria-labelledby", heading.id);
-      const link = element("a", "", "settings-guide ui-corner");
+      const link = element("a", "", "settings-guide button-icon");
       link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg>';
       Object.assign(link, {href: GUIDE + url, target: "_blank", rel: "noopener noreferrer"});
       link.setAttribute("aria-label", `${title}のガイド`);
@@ -550,7 +549,7 @@ export function createSettingsView({content, navigation, actions}) {
         record.hostRows.delete(host);
       }
     }
-    for (const [index, [host, ...names]] of wanted.entries()) {
+    for (const [host, ...names] of wanted) {
       const label = names.join("・");
       let row = record.hostRows.get(host);
       if (!row) {
@@ -559,8 +558,8 @@ export function createSettingsView({content, navigation, actions}) {
         fillSettingRow(row, key);
       } else refreshRowValues(row, key);
       setHostCaption(row.element.querySelector("label"), names);
-      place(record.rows, row.element, index);
     }
+    placeNodes(record.rows, wanted.map(([host]) => record.hostRows.get(host).element));
     for (const [host, {inputs: [input], draftKey}] of drafts) {
       const row = record.hostRows.get(budgetHosts(key, host)[0]);
       if (!row?.inputs.length || rowDirty(row)) continue;
@@ -615,7 +614,8 @@ export function createSettingsView({content, navigation, actions}) {
         record.block.dataset.setting = key;
         record.block.dataset.search = record.searchText;
         record.description.textContent = item.description;
-        record.group = element("div", "", "account-settings ui-subsection");
+        record.group = element("div", "", "account-settings ui-stack ui-divided");
+        record.group.dataset.density = "compact";
         record.group.append(element("h4", name, "section-heading"), record.block);
         section.append(record.group);
         accounts.set(id, record);
@@ -633,6 +633,7 @@ export function createSettingsView({content, navigation, actions}) {
       }
       setPeerNotes(record, peerNotes);
       const values = [];
+      const rows = new Map();
       for (const [host, item] of hosts) {
         if (shared.has(host) && host !== first) continue;
         const names = shared.has(host) && shared.size > 1 ? [...shared].map(hostLabel) : [hostLabel(host)];
@@ -655,14 +656,10 @@ export function createSettingsView({content, navigation, actions}) {
         reconcileInputs(row, {raw: saved, fields: [saved], label: item.value});
         const prefix = host === first && peerNotes.length ? `${hostLabel(host)}の` : "";
         showNote(row, [`${prefix}実効値: ${accountEffective(item)}`]);
-        place(record.rows, row.element, values.length - 1);
+        rows.set(host, row.element);
       }
-      for (const [host, row] of record.hostRows) {
-        if (!hosts.has(host) || shared.has(host) && host !== first) {
-          row.element.remove();
-          record.hostRows.delete(host);
-        }
-      }
+      for (const host of [...record.hostRows.keys()]) if (!rows.has(host)) record.hostRows.delete(host);
+      placeNodes(record.rows, [...rows.values()]);
       restoreRowFocus();
       setText(record.current, hostSummary(values));
     }
@@ -673,7 +670,7 @@ export function createSettingsView({content, navigation, actions}) {
     sections, repositories, data, ready, getState: () => state, newRecord, reconcileInputs, actions,
   });
   const {renderTemporary} = createOverrideSections({
-    sections, temporaries, data, ready, newRecord, reconcileInputs, actions,
+    temporaries, data, ready, newRecord, reconcileInputs, actions,
   });
 
   const passkeyCard = createPasskeyCard({getState: () => state, data, actions});
@@ -730,17 +727,14 @@ export function createSettingsView({content, navigation, actions}) {
       const heading = group.querySelector(".settings-section-heading");
       if (heading.nextElementSibling !== banner) heading.after(banner);
     } else if (banner.parentNode !== content) content.prepend(banner);
-    for (const [host, line] of stale) {
-      line.remove();
-      failureLines.delete(host);
-    }
-    failures.forEach((host, index) => {
+    for (const [host] of stale) failureLines.delete(host);
+    placeNodes(banner, failures.map(host => {
       const entry = state.entries.get(host);
       const line = failureLine(host);
       line.firstChild.textContent = `${hostLabel(host)}: ${entry.reason}`;
       setBusy(line.lastChild, Boolean(entry.pressed));
-      if (banner.children[index] !== line) banner.insertBefore(line, banner.children[index] ?? null);
-    });
+      return line;
+    }));
     restoreFocus();
   }
 
@@ -787,21 +781,13 @@ export function createSettingsView({content, navigation, actions}) {
     renderWarnings();
     renderPaths();
     for (const host of state.names) renderTemporary(host);
-    let previous = null;
-    for (const host of state.names) {
-      const block = temporaries.get(host)?.block;
-      if (!block) continue;
-      if (previous && previous.nextElementSibling !== block) previous.after(block);
-      previous = block;
-    }
     const section = sections.get("temporary");
     const restoreFocus = holdFocus(section, {
       items: itemsWith("data-temporary-host"), fallback: (_item, near) => [...near(), firstControl(section)],
     });
-    for (const [host, {block}] of temporaries) if (!state.names.includes(host)) {
-      block.remove();
-      temporaries.delete(host);
-    }
+    for (const host of [...temporaries.keys()]) if (!state.names.includes(host)) temporaries.delete(host);
+    placeNodes(section, [...section.querySelectorAll(SECTION_HEAD),
+      ...state.names.flatMap(host => temporaries.get(host)?.block ?? [])]);
     restoreFocus();
     actions.changed();
   }

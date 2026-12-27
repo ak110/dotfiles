@@ -105,10 +105,17 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
     queue = await serve_sessions.subscribe(screen_harness.sessions_context.state)
     record.write_text("".join(json.dumps(message) + "\n" for message in messages), encoding="utf-8")
     await _wait_record_notification(screen_harness, queue, record)
-    page = screen_harness.page
-    for width in [320, 1280]:
-        async with _at_viewport(page, width, 900):
+    browser = screen_harness.page.context.browser
+    assert browser is not None
+    for width in [320, 390, 1280]:
+        # スマホでは、リンクのボタンの幅が増えて名前が縮み、スクロールバーは幅を取らない。 pyfltr: allow-comment(判断の理由)
+        phone = width < 1280
+        viewport: playwright.async_api.ViewportSize = {"width": width, "height": 900}
+        async with await browser.new_context(viewport=viewport, is_mobile=phone, has_touch=phone) as context:
+            page = await context.new_page()
             await page.goto(screen_harness.base_url + "/sessions")
+            # 英数字の幅が広いフォントしかない環境でも、名前の末尾が切れないことを確かめる。 pyfltr: allow-comment(判断の理由)
+            await page.add_style_tag(content=':root { --font-family-base: "Liberation Mono", "DejaVu Sans Mono", monospace; }')
             await page.locator('#sessions .session-item[data-engine="claude"]').click()
             await _show_all_events(page)
             labels = page.locator("#detail > details.kind-tool_call:not([open]) .event-name")
@@ -153,7 +160,8 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
                     suffixStart.setEnd(text, index + 1);
                     const bounds = label.getBoundingClientRect();
                     const firstLetter = suffixStart.getBoundingClientRect();
-                    return firstLetter.left >= bounds.left && firstLetter.right <= bounds.right + 1;
+                    // 名前が縮むと、先頭に1文字分の「…」が入る。 pyfltr: allow-comment(判断の理由)
+                    return firstLetter.left - firstLetter.width >= bounds.left - 1 && firstLetter.right <= bounds.right + 1;
                 }""",
                     len(prefix),
                 )
@@ -722,9 +730,11 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     await page.route("**/api/sessions/list", listing)
     await page.route("**/api/sessions/search", search)
     await page.goto(screen_harness.base_url + "/sessions")
+    expect = playwright.async_api.expect
+    # 表へ戻した時の読み直しは、最初の一覧と本文を出し終えてから受け付ける。 pyfltr: allow-comment(判断の理由)
+    await expect(page.locator("#detail .event").first).to_be_visible()
     await page.clock.install()
     await page.locator("#sessions-filter").fill("not-in-fixture-metadata")
-    expect = playwright.async_api.expect
     status = page.locator("#sessions-search-status")
     await expect(status).to_contain_text("検索できない記録")
     nav = page.get_by_role("navigation", name="画面")
@@ -732,7 +742,8 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     await expect(status).to_have_text("検索を中断しました。")
     changed = True
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-    await expect(page.locator("#warnings")).to_contain_text("一覧の更新を確認")
+    # 隠れた画面の読み取りは1つずつ送るため、応答が遅いと、ほかの画面の分の後まで届かない。 pyfltr: allow-comment(判断の理由)
+    await expect(page.locator("#warnings")).to_contain_text("一覧の更新を確認", timeout=20_000)
     await nav.get_by_role("link", name="セッション").click()
     await expect(status).to_have_text("検索を中断しました。")
     await expect(page.get_by_role("button", name="検索を再開")).to_be_visible()
@@ -794,12 +805,13 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
         assert await measure(notice, "(el) => el.scrollWidth <= el.clientWidth")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=Path(directory) / f"093627-session-list-{failure}-{width}.png")
-        await page.clock.run_for(3_500)
         if failure == "temporary":
+            await _step_read_retry(page, lambda: attempts, count=3)
             await expect(page.locator('.session-item[data-path="/records/recovered-list.jsonl"]')).to_be_visible()
             await expect(notice).to_be_hidden()
             assert attempts == 3
         else:
+            await page.clock.run_for(3_500)
             assert attempts == 1
 
 

@@ -105,7 +105,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
 
   function attachmentRow(item) {
     const row = document.createElement('li');
-    row.className = 'attachment-row ui-tile';
+    row.className = 'attachment-row list-row ui-table-row ui-cluster';
     if (item.url) {
       const image = document.createElement('img');
       image.className = 'attachment-preview';

@@ -5,19 +5,21 @@ import textwrap
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._atk.loop import children
+from agent_toolkit._atk.loop import children, failure_kinds
 from agent_toolkit._atk.wi import add, add_drafts, frontmatter, layout, uwi_body, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import operation_approvals, plugin_manifest
+from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+
+_CAUSE_CHARS = 300
 
 
 def _repository() -> str:
     return plugin_manifest.required_text(children.PLUGIN_ROOT, "repository")
 
 
-def _action_lines(context: Mapping[str, Any] | None) -> str:
-    ctx = context or {}
+def _action_lines(first_step: str, ctx: Mapping[str, Any]) -> str:
     raw_auth = ctx.get("auth")
     auth: Mapping[str, Any] = raw_auth if isinstance(raw_auth, Mapping) else {}
     auth_kind = auth.get("kind") or "none"
@@ -32,7 +34,7 @@ def _action_lines(context: Mapping[str, Any] | None) -> str:
             "認証の失敗以外の理由も残っています。"
         )
     else:
-        lines.append("原因を特定できていません。`atk wi process-loop logs`に認証の失敗が出ていれば再ログインが必要です。")
+        lines.append(first_step)
     update = ctx.get("update") if isinstance(ctx.get("update"), Mapping) else None
     if update is not None:
         status = update.get("status")
@@ -74,20 +76,21 @@ def open_question(
             proposal=proposal,
         )
         return _store(notes, proposal, message)
-    action = _action_lines(context)
+    ctx = context or {}
+    kind = failure_kinds.KINDS[ctx["kind"]]
+    cause, first_step = kind.explain(str(ctx.get("cause") or "不明"))
+    cause = diagnostic_excerpt(cause, collapse_whitespace=True, prefix_chars=_CAUSE_CHARS)
     question = uwi_thread.QuestionInput(
-        question="この障害について、復旧後の担当に伝えたいことはありますか？",
+        question=f"{kind.impact}伝えたい状況はありますか？",
         choices=(
             uwi_thread.Choice("はい", "復旧後の担当が確認できるよう、秘密情報を含めずに状況を補足してください。"),
             uwi_thread.Choice("いいえ", "追加の対応は不要と伝えます。"),
         ),
-        reason="このホストでご覧になった状況はログだけでは分かりません。",
-        verification=f"{host}で `atk wi process-loop logs` を実行すると直近の失敗を確認できます。",
-        body=(
-            f"{action}\n回答を待たずに自動で再試行し、復旧すると処理を再開します。\n"
-            "伝えることがなければ回答は不要です。復旧時に未回答の質問を閉じます。"
+        reason="ログに残らない状況を知るためです。回答は不要で、自動の再試行で復旧すれば閉じます。",
+        verification=(
+            f"失敗の理由: `{cause.strip().replace('`', "'")}`\n\n最初の操作（{host}で）: {_action_lines(first_step, ctx)}"
         ),
-        title=f"{host}で{title}",
+        title=title,
     )
     return _store(notes, proposal, uwi_thread.question_message(question, frontmatter={"proposal_id": proposal}))
 

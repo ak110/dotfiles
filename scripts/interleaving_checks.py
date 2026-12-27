@@ -59,6 +59,8 @@ CHECKS = (
         targets=(
             f"{_ATK}/git_sync.py",
             f"{_ATK}/git_sync_lock.py",
+            f"{_ATK}/sync_record.py",
+            f"{_ATK}/sync_record_test.py",
             f"{_ATK}/notes_merge.py",
             f"{_ATK}/notes_merge_test.py",
             f"{_ATK}/config_shared_merge.py",
@@ -171,6 +173,7 @@ CHECKS = (
         targets=(
             f"{_ATK}/loop/audit_requests.py",
             f"{_ATK}/loop_state/drain.py",
+            f"{_ATK}/loop/failure_kinds.py",
             f"{_ATK}/loop/glatasks_request.py",
             f"{_ATK}/loop/neglect.py",
             f"{_ATK}/loop/periodic.py",
@@ -233,6 +236,7 @@ CHECKS = (
             f"{_SERVER}/wait_output.py",
             "agent-toolkit/agent_toolkit/_common/session_registry.py",
             f"{_SERVER}/runner_interleaving_test.py",
+            "agent-toolkit/agent_toolkit/_testing/runner_world_support.py",
         ),
         candidate=(
             Run(

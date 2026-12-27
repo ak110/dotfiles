@@ -53,6 +53,7 @@ class FakeOps(LaunchStops):
         self.replaced: list[str | None] = []
         self.conversations: dict[str, str] = {}
         self.notified: list[str] = []
+        self.causes: list[str] = []
         self.crash_after: str | None = None
         self.counter = 0
         self.lanes: set[str] | None = set()
@@ -167,6 +168,7 @@ class FakeOps(LaunchStops):
 
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str:
         self.notified.append(title)
+        self.causes.append(str((context or {}).get("cause")))
         return f"question-{len(self.notified)}.md"
 
     def close_failure(self, proposal: str, name: str | None) -> bool:

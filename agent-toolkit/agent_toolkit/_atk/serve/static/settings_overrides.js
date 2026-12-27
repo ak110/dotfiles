@@ -8,7 +8,7 @@ import {button, control, createRow, createSettingsHostRow, element, hostLabel, n
 const RESERVE_KEY = "claude_weekly_reserve";
 const isoTime = value => value ? new Date(value).toISOString() : null;
 
-export function createOverrideSections({sections, temporaries, data, ready, newRecord, reconcileInputs, actions}) {
+export function createOverrideSections({temporaries, data, ready, newRecord, reconcileInputs, actions}) {
   const valuesOf = host => data(host).temporary.values;
   const editable = (host, key) => {
     const item = data(host).settings[key];
@@ -303,7 +303,6 @@ export function createOverrideSections({sections, temporaries, data, ready, newR
     const size = Object.keys(values).length;
     record.current.textContent = size ? `${size}件` : "なし";
     record.clear.classList.toggle("settings-reserved", !size);
-    if (!record.block.isConnected) sections.get("temporary").append(record.block);
     restoreRowFocus();
     restoreFocus();
   }

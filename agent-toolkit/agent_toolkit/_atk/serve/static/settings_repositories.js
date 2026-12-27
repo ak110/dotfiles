@@ -1,9 +1,9 @@
-import {orderedRepositories, repositoryShortName, saveRepositoryOrder} from "./common.js";
+import {orderedRepositories, placeNodes, repositoryShortName, saveRepositoryOrder} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {bindFormDraft} from "./drafts.js";
 import {firstControl, holdFocus, recordItems} from "./focus_keeper.js";
 import {createOperation, resultElement, showResult, writeResult} from "./operation.js";
-import {button, changesRepositoryField, control, createRow, element, focusedField, hostLabel, joinList, onItemClose, place, rowDirty, setValue, nextFieldId, returnResult, showResultIn} from "./settings_parts.js";
+import {SECTION_HEAD, button, changesRepositoryField, control, createRow, element, focusedField, hostLabel, joinList, onItemClose, rowDirty, setValue, nextFieldId, returnResult, showResultIn} from "./settings_parts.js";
 
 // 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。 pyfltr: allow-comment(判断の理由)
 const REPOSITORY_SHARED = [
@@ -240,7 +240,6 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       }
     }
     const ordered = repositoryNames();
-    const first = group.querySelector(":scope > [data-host-failures]") ? 2 : 1;
     for (const [position, repo] of ordered.entries()) {
       const attributes = local[repo];
       let record = repositories.get(repo);
@@ -253,7 +252,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       record.down.disabled = position === ordered.length - 1;
       const values = repositoryValues(attributes);
       reconcileInputs(record.sharedRow, {raw: JSON.stringify(values), fields: values, label: ""});
-      for (const [index, host] of getState().names.entries()) {
+      for (const host of getState().names) {
         let row = record.hostRows.get(host);
         const attributesHere = data(host)?.repositories?.[repo];
         if (!row) {
@@ -263,14 +262,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         } else if (!row.inputs.length || !ready(host)) fillRepositoryHostRow(row, repo);
         else reconcileInputs(row, {raw: JSON.stringify(repositoryHostValues(attributesHere)),
           fields: repositoryHostValues(attributesHere), label: ""});
-        place(record.hostBody, row.element, index + 1);
       }
-      for (const [host, row] of record.hostRows) {
-        if (!getState().names.includes(host)) {
-          row.element.remove();
-          record.hostRows.delete(host);
-        }
-      }
+      for (const host of [...record.hostRows.keys()]) if (!getState().names.includes(host)) record.hostRows.delete(host);
+      placeNodes(record.hostBody, [record.hostBody.querySelector("legend"),
+        ...getState().names.map(host => record.hostRows.get(host).element)]);
       const shortName = attributes.short_name ?? "";
       const displayName = repositoryShortName(repo, shortName);
       record.label.textContent = displayName;
@@ -283,9 +278,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       record.migrationNotes.replaceChildren(...notes.map(notice => element("li", `共有設定への移行: ${notice.detail}`)));
       record.migrationNotes.hidden = notes.length === 0;
     }
-    const blocks = ordered.map(repo => repositories.get(repo).block);
+    // 一覧から消えても、送信中のリポジトリは結果を出すまで後ろに残す。 pyfltr: allow-comment(判断の理由)
+    const blocks = [...new Set([...ordered, ...repositories.keys()])].map(repo => repositories.get(repo).block);
     blocks.splice(removedAt, 0, removed);
-    for (const [position, block] of [...blocks, addRepositoryEditor()].entries()) place(group, block, first + position);
+    placeNodes(group, [...group.querySelectorAll(SECTION_HEAD), ...blocks, addRepositoryEditor()]);
     restoreFocus();
   }
 
