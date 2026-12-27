@@ -19,7 +19,7 @@
 - 2か所以上で動く時、公開担当の場所は、別の場所で同じ期間を`period --summary`で集計したJSONを`--remote`に渡し、合計で判定する。
   受け取れない場所は`--exclude <場所> <理由>`とし、1件あたりの値は不明とする。
   ほかの場所には、その場所の枠が尽きる見込みの時だけ届くので、枠の使い方だけを見る。
-- 外す条件が成立した指示は`atk wi process-loop tell --release <ID> --note <理由>`で外す。
+- ユーザーの指示による先行適用は、解除の条件が成り立ったら、理由（取り消しか、反映済みか）を`--note`に書いてAWIを閉じて外す。
   続けて守る要件は、手順に反映しただけでは外さず、プロジェクトがユーザーの決定を残す文書（dotfilesでは`docs/development/concepts*.md`）に要件が残ってから外す。
   古い段取りは`judgment lane-reason`の`--part <名前>`でその部分だけを直すか消す。
   終えたら`atk wi process-loop periodic-done efficiency`（つないだWIがあれば`--wi <WI>`付き）を実行する。

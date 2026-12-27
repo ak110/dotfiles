@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import datetime
 import math
 import os
 import pathlib
@@ -22,48 +21,28 @@ from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 
 USAGE_ERROR = 2
+_FORMER_FLAGS = ("--said-at", "--keep", "--until", "--replace")
 
 
 def build_tell_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "text",
-        nargs="?",
-        metavar="TEXT",
-        help="ユーザーの指示の欄。単発は逐語。継続指示の仲介は置き換えも含めて「要約」と明記し、本文だけで判断できるようにする。送り手の依頼は--noteへ入れる。注記だけの伝言では省く",
-    )
+    parser.add_argument("text", nargs="*", help=argparse.SUPPRESS)
+    for flag in _FORMER_FLAGS:
+        parser.add_argument(flag, nargs="?", const="", help=argparse.SUPPRESS)
     parser.add_argument(
         "--note",
         metavar="TEXT",
         help="送り手の注記・依頼（条文の引用・記録の所在などの事実と、送り手自身の依頼・判断）。"
         "ユーザーの指示として扱われず、採否をオーケストレーターが決める提案として1回だけ届く。"
-        "TEXTを省くと注記だけの伝言になり、ユーザーに尋ねずに送れる",
-    )
-    parser.add_argument(
-        "--said-at",
-        metavar="TIME",
-        help="ユーザーの発話か合意の時刻（ISO 8601。例: 2026-12-07T11:19。時差の無い値は手元の時刻）",
-    )
-    parser.add_argument(
-        "--keep",
-        action="store_true",
-        help="解除まで続けて守る指示にする。動いている全部の場所と後から動かし始めた場所へ届き、交代の後の全ての後任へ渡る",
-    )
-    parser.add_argument(
-        "--until",
-        metavar="TEXT",
-        help="--keepの指示を外す条件（反映を待つAWI、期限など）。契約の指示に並ぶ。エージェントは--keepに必ず付ける",
+        "ユーザーの指示は、atk wi addでAWIに登録する",
     )
     parser.add_argument(
         "--to",
         metavar="[USER@]HOST",
-        help="届ける場所。statusが示す場所の名前を渡す（応答しない場所がSSHの別名で出ている時は、実際の<ユーザー>@<ホスト名>を渡す）。--keepに付けると、その場所のスーパーバイザーだけへ届ける。"
-        "--releaseと--replaceには渡さない（対象が届いた場所へ届く）",
+        help="届ける場所。statusが示す場所の名前を渡す（応答しない場所がSSHの別名で出ている時は、実際の<ユーザー>@<ホスト名>を渡す）。"
+        "--releaseには渡さない（対象が届いた場所へ届く）",
     )
     target = parser.add_mutually_exclusive_group()
-    target.add_argument(
-        "--release", metavar="ID", help="送った伝言をIDで取り消す（TEXTは渡さず、エージェントは理由を--noteに書く）"
-    )
-    target.add_argument("--replace", metavar="ID", help="送った伝言をIDで指し、TEXTの新しい伝言で置き換える")
+    target.add_argument("--release", metavar="ID", help="送った伝言をIDで取り消す（エージェントは理由を--noteに書く）")
     target.add_argument(
         "--status", metavar="ID", help="伝言の配達の印を、private-notesを取得して示す（併せて渡せるのは--waitだけ）"
     )
@@ -73,11 +52,9 @@ def build_tell_parser(parser: argparse.ArgumentParser) -> None:
         metavar="SECONDS",
         help="--statusと一緒に渡し、入口からSECONDS秒以内に終えた照会で配達の印か取り下げを確かめる。"
         "1行目の語と終了コードで結果を分ける: 結果: 配達の印あり（0）、結果: 上限まで未配達（3）、"
-        "結果: 取り下げ（4。配達の印が付く前に取り消したか置き換えた。待たずに終わる）、"
+        "結果: 取り下げ（4。配達の印が付く前に取り消した。待たずに終わる）、"
         "結果: 取り消し済み（0。取り消しの知らせで、対象がどこにも届いていない。待たずに終わる）、"
-        "結果: 確認不能（5。同期に失敗したか、共有側の履歴を確かめられないか、上限までに照会を終えられなかった）。"
-        "全部の場所へ届く伝言（--toの無い--keepと、その取り消し・置き換え）でも、最初の1か所の印で終わる。"
-        "残りの場所は、動いている場所をstatusで確かめてから--status <ID>で照会し直す",
+        "結果: 確認不能（5。同期に失敗したか、共有側の履歴を確かめられないか、上限までに照会を終えられなかった）",
     )
 
 
@@ -91,60 +68,21 @@ def _wait_seconds(value: str) -> float:
     return seconds
 
 
-def _said_at(value: str) -> float:
-    stamp = datetime.datetime.fromisoformat(value)
-    return (stamp if stamp.tzinfo is not None else stamp.astimezone()).timestamp()
-
-
-def tell_record(
-    text: str | None,
-    *,
-    note: str | None = None,
-    said_at: str | None = None,
-    keep: bool = False,
-    until: str | None = None,
-    release: str | None = None,
-    replace: str | None = None,
-    to: str | None = None,
-) -> message_box.Message | str:
+def tell_record(note: str | None, *, release: str | None = None, to: str | None = None) -> message_box.Message | str:
     record: message_box.Message = {"at": time.time()}
-    if to is not None:
-        record["to"] = to
-    text = (text or "").strip()
     note = (note or "").strip()
-    until = (until or "").strip()
-    if to is not None and (release is not None or replace is not None):
-        return "--toは--release・--replaceと併せて渡さない（取り消しと置き換えは、対象が届いた場所へ届く）"
+    if to is not None and release is not None:
+        return "--toは--releaseと併せて渡さない（取り消しは、対象が届いた場所へ届く）"
     if to is not None and not re.fullmatch(r"[^\s@]+(@[^\s@]+)?", to):
         return f"宛先を読めない: {to}（--toに<ホスト>か<ユーザー>@<ホスト>を渡す）"
-    if release is not None:
-        if text or said_at or keep or until:
-            return "取り消しには--note以外の指定を渡さない"
-        record["release"] = release
-        if note:
-            record["note"] = note
-        return record
-    if not text and not note:
-        return "伝える本文が空"
-    if not text and (keep or said_at or replace):
-        return "注記だけの伝言には--keep・--said-at・--replaceを渡さない"
-    if until and not keep:
-        return "--untilは--keepと一緒に渡す"
-    if text:
-        record["text"] = text
+    if not note and release is None:
+        return "伝える注記が空"
+    if to is not None:
+        record["to"] = to
     if note:
         record["note"] = note
-    if said_at:
-        try:
-            record["said_at"] = _said_at(said_at)
-        except ValueError:
-            return f"時刻を読めない: {said_at}（--said-atにISO 8601の時刻、例: 2026-12-07T11:19を渡す）"
-    if keep:
-        record["keep"] = True
-    if until:
-        record["until"] = until
-    if replace is not None:
-        record["replaces"] = replace
+    if release is not None:
+        record["release"] = release
     return record
 
 
@@ -156,14 +94,18 @@ _STATUS_HINT = "atk wi process-loop tell --status {ident}で配達の印を確�
 
 
 def _is_note_to_another_place(args: argparse.Namespace) -> bool:
-    return (
-        args.to is not None
-        and not place.addressed(args.to, place.current())
-        and not (args.text or args.said_at or args.keep or args.until or args.replace)
-    )
+    return args.to is not None and not place.addressed(args.to, place.current())
 
 
 def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
+    if args.text or any(getattr(args, flag[2:].replace("-", "_")) is not None for flag in _FORMER_FLAGS):
+        outcome.report_failure(
+            "tellではユーザーの指示を送れない（送れるのは--noteの注記だけ）",
+            next_action="指示をファイルに書き、atk wi add --body-file <ファイル>でAWIに登録する（--body-file -で標準入力も読める）。"
+            "数分でオーケストレーターが読み、続けて守る指示かどうかも決める。atk serveの画面からも登録できる",
+            check=Check.MISTAKE,
+        )
+        return USAGE_ERROR
     delegated = delegated_session.is_delegated(os.environ) and args.status is None
     if delegated and state_file.current(runner.root(), orchestrator_identity.own_session()) is None:
         outcome.report_failure(
@@ -186,7 +128,7 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
         )
         return USAGE_ERROR
     if args.status is not None:
-        if args.text or args.note or args.said_at or args.keep or args.until or args.to:
+        if args.note or args.to:
             outcome.report_failure(
                 "配達の照会には--wait以外の指定を渡さない",
                 next_action="--status <ID>だけか、--status <ID> --wait <秒数>で渡す",
@@ -207,50 +149,31 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
             check=Check.MISTAKE,
         )
         return USAGE_ERROR
-    if args.keep and not (args.until or "").strip() and is_agent_environment():
-        outcome.report_failure(
-            "続けて守る指示に外す条件が無い",
-            next_action="--untilに、規範への反映を待つAWIや期限など、外してよくなる条件を書いて実行し直す",
-            check=Check.MISTAKE,
-        )
-        return USAGE_ERROR
-    record = tell_record(
-        args.text,
-        note=args.note,
-        said_at=args.said_at,
-        keep=args.keep,
-        until=args.until,
-        release=args.release,
-        replace=args.replace,
-        to=args.to,
-    )
+    record = tell_record(args.note, release=args.release, to=args.to)
     if isinstance(record, str):
         outcome.report_failure(
             record,
-            next_action="伝えるユーザーの指示を本文に、送り手が決めた事実を--noteに渡す（取り消しは--releaseと--noteだけ）",
+            next_action="送り手の注記・依頼を--noteに渡す（取り消しは--releaseと--noteだけ）",
             check=Check.MISTAKE,
         )
         return USAGE_ERROR
     if peer_note:
         record["note"] = f"オーケストレーター（{place.current()}）の連絡・依頼: {record['note']}"
     private_notes = wi_sync.ensure_environment(home)
-    target = args.release or args.replace
-    directory = runner.root()
-    kept = (state_file.read(directory) or {}).get("kept")
-    known = [str(row.get("id")) for row in kept if isinstance(row, dict)] if isinstance(kept, list) else []
+    target = args.release
     try:
-        posted = message_box.post(private_notes, record, target=target, known=known)
+        posted = message_box.post(private_notes, record, target=target)
     except ValueError as error:
         outcome.report_failure(
             str(error),
-            next_action=for_error(error, known="tellが示したIDと、契約の「有効なユーザーの指示」の節のIDを確かめる"),
+            next_action=for_error(error, known="tellが示したIDを確かめる"),
             check=Check.MISTAKE,
         )
         return USAGE_ERROR
     ident = message_box.ident_of(posted.stem, record)
     accepted = f"伝言{target}の取り消し{ident}を受け付けた" if args.release else f"伝言{ident}を受け付けた"
     elsewhere = args.to is not None and not place.addressed(args.to, place.current())
-    running = "が稼働中" if state_file.is_running(directory) else "は止まっている"
+    running = "が稼働中" if state_file.is_running(runner.root()) else "は止まっている"
     local = "" if elsewhere else f"（このホストのスーパーバイザー{running}）"
     hint = _STATUS_HINT.format(ident=ident)
     if posted.outcome is message_box.Outcome.SETTLED:
@@ -295,12 +218,9 @@ def _report_destination(target: str, ident: str) -> None:
 
 def _receivers(record: message_box.Message) -> str:
     if message_box.target_of(record) is not None:
-        undelivered = "対象を届けない" if "release" in record else "対象の代わりに届ける"
-        return f"対象を受け取ったスーパーバイザーが届ける（まだ受け取っていない場所では、{undelivered}）"
+        return "対象を受け取ったスーパーバイザーが届ける（まだ受け取っていなければ、対象を届けない）"
     if "to" in record:
         return f"{record['to']}のスーパーバイザーだけが届ける"
-    if record.get("keep"):
-        return "動いている全部の場所と、後から動かし始めた場所のスーパーバイザーが届ける"
     return "動いているスーパーバイザーのどれか1つが届ける"
 
 
@@ -332,11 +252,6 @@ def _status_lines(ident: str, seen: message_box.Observation) -> list[str]:
             lines.append(f"状態: 配達の印あり（{who}、{at}）。そのセッションのオーケストレーターのターンの区切りで届く")
         else:
             lines.append(f"状態: 取り下げ（{who}、{at}）。配達されない")
-    if seen.everywhere and seen.outcome is message_box.Outcome.DELIVERED:
-        lines.append(
-            "届く場所: 動いている全部の場所へ届く伝言で、上に無い場所には後から届く。"
-            "動いている場所をatk wi process-loop statusで確かめ、上に無ければ照会し直す"
-        )
     if seen.followers:
         lines.append(f"取り消し・置き換え: {'、'.join(seen.followers)}")
     return lines

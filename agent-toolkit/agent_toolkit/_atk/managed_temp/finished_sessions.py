@@ -191,7 +191,7 @@ def _record_texts(state_root: pathlib.Path) -> list[str]:
     paths_ = [
         *(state_root / "lanes").glob("*/*.json"),
         *(state_root / "lanes").glob("*/reports/*.json"),
-        *(supervisor / name for name in ("contract.md", "state.json")),
+        supervisor / "state.json",
         *(supervisor / "handoffs").glob("*.md"),
     ]
     texts: list[str] = []

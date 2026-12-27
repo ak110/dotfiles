@@ -20,13 +20,9 @@ def test_audit_arguments_pass_the_start_checks_of_the_audit_role(tmp_path: pathl
     supervisor = sv.Supervisor(tmp_path / "supervisor", FakeOps(tmp_path))
     arguments = supervisor._audit_arguments()  # noqa: SLF001
     assert agents_server_tools.start_mode("start", arguments) == "task"
-    launch_requests.validate_start_inputs(
-        "task", subagent_md_path=arguments["role"], extra_params=arguments["params"], whole_contract_path="/contract.md"
-    )
+    launch_requests.validate_start_inputs("task", subagent_md_path=arguments["role"], extra_params=arguments["params"])
     launch_requests.validate_start_label(arguments["label"])
-    model_type, prompt, _kind, _handoff = launch_requests.task_document_request(
-        arguments["role"], arguments["params"], whole_contract_path=arguments["whole_contract_path"]
-    )
+    model_type, prompt, _kind, _handoff = launch_requests.task_document_request(arguments["role"], arguments["params"])
     assert model_type == "review", "監査役は工程別設定のreviewの候補で起動する"
     assert model_type == supervisor_audit.AUDIT_MODEL_TYPE, "従量課金の可否も監査役の工程で判定する"
     assert "process-loop-audit.subagent.md" in prompt

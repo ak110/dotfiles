@@ -65,7 +65,7 @@ class FakeOps(LaunchStops):
         self.results: dict[str, supervisor_records.CommandResult | supervisor_records.CommandState] = {}
         self.unresumable: set[str] = set()
         self.released: set[str] = set()
-        self.contracts: list[str] = []
+        self.prompts: list[str] = []
         self.turn_started: dict[str, str] = {}
         self.remains = supervisor_records.Remains(0)
         self.disabled: list[list[str]] = []
@@ -87,7 +87,7 @@ class FakeOps(LaunchStops):
         self.replaced.append(replaces)
         self.launches.append(key)
         self.arguments.append(dict(arguments))
-        self.contracts.append(pathlib.Path(arguments["whole_contract_path"]).read_text(encoding="utf-8"))
+        self.prompts.append(str(arguments.get("prompt", "")))
         if self.server_start is not None and (served := self.server_start(key, arguments)) is not None:
             if served.state == "started" and served.session_id:
                 self.started.append(key)

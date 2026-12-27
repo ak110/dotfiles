@@ -146,8 +146,6 @@
   }
   /* 長い文書の本文。見出しの帯との間と末尾に余白を取る。 pyfltr: allow-comment(判断の理由) */
   .ui-document { padding-block: var(--space-2) var(--space-6); }
-  /* 帯の下に続く区画。上下に同じ余白を取る。 pyfltr: allow-comment(判断の理由) */
-  .ui-section { padding-block: var(--space-3); }
   /* 画面の見出しの下に続く状況の帯。行を詰めて積み、本文との境に罫線を引く。 pyfltr: allow-comment(判断の理由) */
   .ui-band {
     padding-block: var(--space-1) var(--space-2);

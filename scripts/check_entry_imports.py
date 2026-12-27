@@ -511,7 +511,7 @@ _DEFERRED_PROBES = {
     "yaml": "import yaml\nyaml.safe_load(yaml.safe_dump({'a': 1}))",
 }
 _NEVER_DEFERRED = {
-    "httpx": ("agent_toolkit._atk.glatasks",),
+    "httpx": ("agent_toolkit._atk.glatasks", "agent_toolkit._atk.mail_graph", "agent_toolkit._atk.serve.mail_sync"),
 }
 
 
