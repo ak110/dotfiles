@@ -10,12 +10,20 @@ import time
 import typing
 from typing import Any
 
+import psutil
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane
 from agent_toolkit._atk import worktree_usage as _lane_activity
-from agent_toolkit._common import session_layout, session_registry, session_release, state_paths
+from agent_toolkit._common import (
+    process_identity,
+    session_activity,
+    session_layout,
+    session_registry,
+    session_release,
+    state_paths,
+)
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
 from agent_toolkit._testing import git_repository, legacy_registry
@@ -638,7 +646,7 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
     original_activity = lane._session_activity  # noqa: SLF001
     checks = 0
 
-    def independent_usage(path: pathlib.Path) -> str | None:
+    def independent_usage(path: pathlib.Path, *_args: object) -> str | None:
         nonlocal checks
         checks += 1
         assert checks == 1, "所有側の解放完了後も独立した使用を反復照会した"
@@ -728,3 +736,35 @@ def test_readable_registration_of_another_worktree_is_excluded_from_decision(
     assert not _lane_activity.running_sessions(pathlib.Path(record["worktree"]))
     code, result, stderr = _invoke(capsys, "delete")
     assert code == 0 and not result["retained"], stderr
+
+
+@pytest.mark.cpu_limit(3.0, reason="作業ツリーで動く実プロセスを、自分の会話のものとほかのものに見分ける。")
+def test_own_conversation_is_not_counted_as_activity_but_others_are(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, record = _create(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    monkeypatch.chdir(worktree)
+    host = session_activity.HostProcess("claude", process_identity.ProcessIdentity.capture(psutil.Process()))
+    monkeypatch.setattr(session_activity, "host_process", lambda: None)
+    own = frozenset({"caller"})
+    assert "外部プロセスが使用中" in (_lane_activity.worktree_activity(worktree) or "")
+    assert _lane_activity.worktree_activity(worktree, own=own) is None
+
+    with subprocess.Popen([sys.executable, "-c", "input()"], cwd=worktree, stdin=subprocess.PIPE) as other:
+        assert f"pid={other.pid}" in (_lane_activity.worktree_activity(worktree, own=own) or "")
+        monkeypatch.setattr(session_activity, "host_process", lambda: host)
+        assert _lane_activity.worktree_activity(worktree, own=own) is None, "会話のCLIの下のプロセスは自分のもの"
+        other.communicate(b"\n")
+
+    for session_id in ("caller", "another"):
+        legacy_registry.publish(
+            session_id,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
+            cwd=str(worktree),
+            launch_kind="delegate",
+            launch_info=session_registry.LaunchInfo(label="exec-lane", prompt="依頼"),
+            launcher_session_id=None,
+        )
+        activity = _lane_activity.worktree_activity(worktree, own=own)
+        assert (activity is None) if session_id == "caller" else ("another" in (activity or ""))

@@ -533,6 +533,18 @@ def test_an_ownership_mistake_does_not_hide_the_others(flow: _Flow, monkeypatch:
         assert f"--leave {lane.second}" not in err and f"{lane.second}: 割当にあるが" not in err, err
 
 
+def _follow(lane: _Lane, monkeypatch: pytest.MonkeyPatch, err: str) -> None:
+    """断りが示すコマンドを、レーンの作業ツリーの中で、示された順に実行する。 pyfltr: allow-comment(判断の理由)"""
+    commands = re.findall(r"(?m)^ +((?:atk|git) .*)$|`(atk lane create [^`]*)`", err)
+    assert commands, err
+    monkeypatch.chdir(lane.tree)
+    for command, *arguments in (shlex.split(listed or inline) for listed, inline in commands):
+        if command == "atk":
+            lane.flow.ok(*arguments)
+        else:
+            git_repository.run_git(lane.tree, *arguments)
+
+
 @pytest.mark.usefixtures("own_process_tree")
 @pytest.mark.cpu_limit(8.0, reason="実Gitのレーンで一度渡した後、断りが示すコマンドを順に実行する。")
 @pytest.mark.parametrize("pushes", _BOTH, ids=["branch", "direct"])
@@ -552,13 +564,94 @@ def test_the_shown_commands_assign_a_returned_wi_again_without_releasing_the_oth
     code, _, err = _submitted(lane, monkeypatch, *keep, pushes=pushes)
     assert code == 2 and "渡すWIがない" not in err, err
 
-    monkeypatch.chdir(lane.tree)
-    for command, *arguments in map(shlex.split, re.findall(r"(?m)^  ((?:atk|git) .*)$", err)):
-        if command == "atk":
-            flow.ok(*arguments)
-        else:
-            git_repository.run_git(lane.tree, *arguments)
+    _follow(lane, monkeypatch, err)
 
     assert git_repository.git_output(lane.tree, "rev-parse", "HEAD") == head
     code, _, err = _submitted(lane, monkeypatch, *keep, pushes=pushes)
     assert code == 0 and f"{lane.second}: 採用" in err and f"{lane.uwi}: 続ける" in err, err
+
+
+def _states(lane: _Lane, *names: str) -> list[str]:
+    texts = (entries.entry_path(lane.flow.notes, name).read_text(encoding="utf-8") for name in names)
+    return [str((frontmatter.parse_frontmatter(text) or ({}, ""))[0]["state"]) for text in texts]
+
+
+def _returned_to_another_lane(lane: _Lane, monkeypatch: pytest.MonkeyPatch, *, landed: bool) -> dict[str, object]:
+    """手放したWIを、同じ会話の別のレーンが処理中にする。 pyfltr: allow-comment(判断の理由)"""
+    flow = lane.flow
+    monkeypatch.setattr(lane_push, "_send", lambda *_args: None)
+    monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
+    options = ("--return", "{second}", "--continue", "{uwi}")
+    code, _, err = _submitted(lane, monkeypatch, *options, pushes=lane.pushes, check_only=False)
+    assert code == 0, err
+    if lane.pushes and landed:
+        git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", str(lane.record["branch"]))
+        flow.ok("wi", "adopt", lane.first, "--target-repo", str(flow.repo))
+    monkeypatch.setattr(lane_records, "lane_limit", lambda *_args, **_kwargs: 2)
+    other = _create_lane(flow, "lane-02", lane.second)
+    assert _states(lane, lane.second) == ["processing"]
+    return other
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(10.0, reason="実Gitの2つのレーンで、断りが示すコマンドを順に実行する。")
+@pytest.mark.parametrize(
+    ("pushes", "landed"), [(False, True), (True, True), (True, False)], ids=["direct", "branch", "branch-waiting"]
+)
+@pytest.mark.parametrize("elsewhere", [False, True], ids=["new-wi", "owned-elsewhere"])
+def test_the_shown_commands_leave_the_wis_of_another_lane_alone(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, pushes: bool, landed: bool, elsewhere: bool
+) -> None:
+    lane = _Lane(flow, pushes=pushes)
+    other = _returned_to_another_lane(lane, monkeypatch, landed=landed)
+    third = _add_awi(flow, "third")
+    if elsewhere:
+        lane.edit(lane.uwi, owner={"id": "0" * 32, "host": "elsewhere", "session": "another-session"})
+    else:
+        lane.commit("third", f"feat: 着手していないWI\n\nWI: {third}")
+    head = git_repository.git_output(lane.tree, "rev-parse", "HEAD")
+    before = pathlib.Path(str(other["record_path"])).read_text(encoding="utf-8")
+    first = _states(lane, lane.first)
+    options = () if elsewhere else ("--continue", "{uwi}")
+    code, _, err = _submitted(lane, monkeypatch, *options, pushes=pushes)
+    assert code == 2 and lane.second not in err, err
+
+    _follow(lane, monkeypatch, err)
+
+    assert _states(lane, lane.second, lane.uwi) == ["processing", "processing"]
+    assert _states(lane, lane.first) == first
+    assert pathlib.Path(str(other["record_path"])).read_text(encoding="utf-8") == before
+    assert git_repository.git_output(lane.tree, "rev-parse", "HEAD") == head
+    saved = json.loads(pathlib.Path(lane.record["record_path"]).read_text(encoding="utf-8"))["wis"]
+    assert saved == sorted([lane.first] if elsewhere else [lane.first, lane.uwi, third])
+    code, _, err = _submitted(lane, monkeypatch, *options, pushes=pushes)
+    if elsewhere and pushes and landed:
+        assert "渡す変更も、終えるWIもない" in err, err
+    elif landed:
+        assert code == 0, err
+    else:
+        assert "割当" not in err and "着手していない" not in err, err
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(8.0, reason="実Gitのレーンで、別の会話が持つWIを割当から外すコマンドを、作業ツリーの中で実行する。")
+@pytest.mark.parametrize("pushes", _BOTH, ids=["branch", "direct"])
+@pytest.mark.parametrize("unlabeled", [False, True], ids=["owned", "unlabeled"])
+def test_a_wi_of_a_local_conversation_leaves_by_the_shown_command(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, pushes: bool, unlabeled: bool
+) -> None:
+    lane = _Lane(flow, pushes=pushes)
+    lane.edit(lane.second, owner={"id": "0" * 32, "session": "another-session"})
+    if unlabeled:
+        _unlabeled(lane)
+    code, _, err = _submitted(lane, monkeypatch, *(() if unlabeled else ("--leave", "{uwi}")), pushes=pushes)
+    assert code == 2 and "--force --reason" in err, err
+    problems = err.partition("失敗: ")[2]
+    assert problems.count(lane.second) == 1, "外すWIは、所有の誤りだけに出る"
+    assert problems.count("--continue") == (1 if unlabeled else 0), err
+
+    _follow(lane, monkeypatch, err)
+
+    assert _states(lane, lane.second) == ["processing"]
+    code, _, err = _submitted(lane, monkeypatch, "--continue", "{uwi}", pushes=pushes)
+    assert code == 0, err

@@ -65,6 +65,19 @@ def _waits_in_queue(text: str, branch: str | None) -> bool:
     return branch is not None and (frontmatter.parse_frontmatter(text) or ({}, ""))[0].get("merge_branch") == branch
 
 
+def active(record: dict[str, typing.Any]) -> set[str]:
+    """このレーンが今も担当するWIを返す。
+    処置を終えたWIと、渡して取り込みを待つWIは、別のレーンか会話が処理していることがある。 pyfltr: allow-comment(判断の理由)
+    """
+    pending = set(_lane_records.allocation(record)["remaining_wis"])
+    handed = handed_off(record)
+    names = [(name, name) for name in sorted(pending & handed.keys())]
+    if not names:
+        return pending
+    found, _ = entries.read_named_entries(private_notes.default_private_notes(), names, target_repo=None)
+    return pending - {path.name for path, _, text, _, _ in found if _waits_in_queue(text, handed[path.name])}
+
+
 def _plan(notes: pathlib.Path, names: list[str], callers: frozenset[str], handed: collections.abc.Mapping[str, str]) -> Claims:
     with _wi_sync.repo_lock(notes):
         _wi_sync.pull(notes)
@@ -78,11 +91,11 @@ def _snapshot(
     handed: collections.abc.Mapping[str, str] = types.MappingProxyType({}),
 ) -> Claims:
     found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
-    foreign = _lane_records.foreign_holders(names, callers)
+    queued = {path.name for path, _, text, _, _ in found if _waits_in_queue(text, handed.get(path.name))}
+    foreign = _lane_records.foreign_holders([name for name in names if name not in queued], callers)
     available = {path.name: text for path, _, text, _, _ in found if path.name not in foreign}
     lane_merge_groups.require_complete(notes, available)
     states = {path.name: state for path, _repo, _text, state, _kind in found}
-    queued = {path.name for path, _, text, _, _ in found if _waits_in_queue(text, handed.get(path.name))}
     inbox = {name for name in names if states.get(name) == WI_STATE_INBOX}
     waits = readiness.calculate_readiness(notes, None, branch_settings=branches.registry()).blocked_reasons if inbox else {}
     started, not_started = [], []

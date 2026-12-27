@@ -518,6 +518,20 @@ def _foreign_leases(
     }
 
 
+def held_elsewhere(common: str, base_branch: str, path: pathlib.Path, wis: typing.Iterable[str]) -> dict[str, str]:
+    """同じ統合先の別のレーンが未処置のまま持つWIと、そのレーンを返す。
+    同じ会話が作ったレーンのWIは、所有だけでは見分けられない。 pyfltr: allow-comment(判断の理由)
+    """
+    names = set(wis)
+    return {
+        name: str(record.get("lane"))
+        for entry in list_resources()["records"]
+        for record in (entry["record"],)
+        if entry["record_path"] != str(path) and record.get("common_dir") == common and record.get("base_branch") == base_branch
+        for name in names & set(allocation(record)["remaining_wis"])
+    }
+
+
 def delegate_sessions(wis: typing.Iterable[str]) -> list[str]:
     leases = _lease.current_leases(private_notes.default_private_notes(), list(wis))
     return sorted(

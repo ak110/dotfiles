@@ -41,7 +41,7 @@ def _settled(
     capsys: pytest.CaptureFixture[str],
     lane_template: LaneTemplate[_Settled],
 ) -> _Settled:
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     monkeypatch.setenv(lane_records.SESSION_ENV, "lane-test-session")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
 

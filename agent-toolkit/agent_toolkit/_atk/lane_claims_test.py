@@ -374,3 +374,43 @@ def test_lane_does_not_retry_over_an_edit_staged_during_push(
     assert _states(notes, _FIRST) == ["inbox"]
     assert git_repository.git_output(notes, "show", f":{relative}").endswith("draft")
     assert target.read_text(encoding="utf-8").endswith("draft\nfinal\n")
+
+
+@pytest.mark.parametrize("session", ["parent", "integrator"], ids=["same-conversation", "another-conversation"])
+@pytest.mark.parametrize("queued", [True, False], ids=["waiting-in-queue", "returned-by-queue"])
+def test_a_wi_handed_to_the_queue_is_not_returned_by_reassignment(
+    notes: pathlib.Path,
+    repo: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    session: str,
+    queued: bool,
+) -> None:
+    for name in (_FIRST, _SECOND, _THIRD):
+        write_awi(notes, name)
+    git_repository.commit_all(notes, "WI")
+    code, created, stderr = _create(capsys, repo, _FIRST, _SECOND)
+    assert code == 0, stderr
+    path = pathlib.Path(created["record_path"])
+    handoff = {"merge_branch": "handoff/lane", "head": "0" * 40, "finished": [_FIRST], "unfinished": [_SECOND]}
+    path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"handoff": handoff}), encoding="utf-8")
+    entry = entry_path(notes, _FIRST)
+    text = entry.read_text(encoding="utf-8")
+    if queued:
+        text = text.replace("type: awi\n", "type: awi\nmerge_branch: handoff/lane\n", 1)
+    entry.write_text(text.replace("session: parent", f"session: {session}"), encoding="utf-8")
+    git_repository.commit_all(notes, "取り込み担当が処理する")
+    if session == "integrator":
+        monkeypatch.setattr(lease, "held", lambda _session, _notes: {})
+
+    if queued:
+        code, kept, stderr = _create(capsys, repo, _FIRST, _SECOND, _THIRD)
+        assert code == 0 and "dropped_wis" not in kept, stderr
+    elif session == "integrator":
+        code, _, stderr = _create(capsys, repo, _FIRST, _SECOND, _THIRD)
+        assert code == 2 and "別の会話が所有して処理中" in stderr
+        return
+    code, narrowed, stderr = _create(capsys, repo, _SECOND)
+    assert code == 0, stderr
+    assert (_FIRST in narrowed.get("returned_wis", [])) is not queued
+    assert _states(notes, _FIRST, _SECOND) == ["processing" if queued else "inbox", "processing"]

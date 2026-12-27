@@ -114,7 +114,11 @@ def _chosen(row: Row, facts: Facts) -> tuple[Row, str | None]:
 
 
 def decide(
-    names: Iterable[str], chosen: Mapping[str, Row], facts: Mapping[str, Facts], unlabeled: Sequence[str] = ()
+    names: Iterable[str],
+    chosen: Mapping[str, Row],
+    facts: Mapping[str, Facts],
+    unlabeled: Sequence[str] = (),
+    leaving: Collection[str] = (),
 ) -> Decision:
     rows: list[Row] = []
     problems = [
@@ -137,7 +141,8 @@ def decide(
     unlabeled_wis = [
         row["name"]
         for row in rows
-        if not facts[row["name"]].commits
+        if row["name"] not in leaving
+        and not facts[row["name"]].commits
         and row["treatment"] in {"adopt", "continue", "return", "untouched"}
         and "commit" not in row
         and not (row.get("chosen") and row["treatment"] in {"continue", "untouched"})

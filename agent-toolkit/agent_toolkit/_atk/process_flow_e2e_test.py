@@ -73,7 +73,7 @@ def _stored(record: dict[str, Any]) -> dict[str, Any]:
 
 @pytest.mark.cpu_limit(3.0, reason="部分統合・残りの統合・回収を公開CLIで通す。")
 def test_partial_integration_keeps_the_lane_until_the_rest_is_integrated(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     first, second = (_add_awi(flow, name) for name in ("first", "second"))
     record = _create_lane(flow, "lane-01", first, second)
     head = _implement(flow, record, first)

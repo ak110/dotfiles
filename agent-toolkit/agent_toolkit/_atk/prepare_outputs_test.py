@@ -14,7 +14,7 @@ from agent_toolkit._testing.lane_support import _create_in, _invoke, partially_i
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
 
 
 @pytest.mark.usefixtures("idle_lane")

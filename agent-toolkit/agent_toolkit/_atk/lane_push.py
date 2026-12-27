@@ -235,6 +235,7 @@ def _judge(
         if _same_request(previous, request, head) and allocation["lane_wis"] == previous.get(
             "wis", sorted({*previous["finished"], *previous["unfinished"]})
         ):
+            lane_judgment.require_owned(record, callers)
             lane_judgment.require_continuable(record, previous.get("chosen", []), callers)
             return _Judged(handed=previous)
         if not lane_records.is_ancestor(tree, previous["head"], request.base):

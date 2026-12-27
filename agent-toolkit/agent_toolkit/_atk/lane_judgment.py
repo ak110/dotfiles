@@ -156,6 +156,19 @@ def require(problems: Sequence[ValueError]) -> None:
     )
 
 
+def _kept(record: dict[str, typing.Any], callers: frozenset[str]) -> list[str]:
+    """割り当て直す時に並べるWI。このレーンが手放したWIは、別のレーンか会話が処理していることがある。
+    pyfltr: allow-comment(判断の理由)
+    """
+    names = lane_records.allocation(record)["lane_wis"]
+    path = pathlib.Path(record["record_path"])
+    away = _foreign(record, callers).keys() | lane_records.held_elsewhere(
+        record["common_dir"], record["base_branch"], path, names
+    )
+    treatments = record.get("treatments", {})
+    return [name for name in names if name not in away and treatments.get(name) != "return"]
+
+
 def _create_command(record: Mapping[str, typing.Any], names: Iterable[str]) -> str:
     wis = [argument for name in dict.fromkeys(names) for argument in ("--wi", name)]
     placed = ["--repo", record["repo"], "--base-branch", record["base_branch"], "--lane", record["lane"]]
@@ -178,21 +191,19 @@ def _reassign_steps(record: dict[str, typing.Any], tree: pathlib.Path, names: Se
 
 
 def _foreign(record: dict[str, typing.Any], callers: frozenset[str]) -> dict[str, str]:
-    return lane_records.foreign_holders(lane_records.allocation(record)["lane_wis"], callers)
+    return lane_records.foreign_holders(lane_claims.active(record), callers)
 
 
 def _not_owned(
     record: dict[str, typing.Any], callers: frozenset[str], foreign: Mapping[str, str], commits: Iterable[str] = ()
 ) -> ValueError:
-    kept = [name for name in lane_records.allocation(record)["lane_wis"] if name not in foreign]
-    steps = _reassign_steps(record, pathlib.Path(record["worktree"]), kept) if kept else []
+    kept = _kept(record, callers)
+    command = _create_command(record, kept)
+    if lane_records.foreign_leases_for_wis(foreign, callers):
+        command += " " + shlex.join(["--force", "--reason", "別の会話が処理中のWIを割当から外す"])
     fix = (
-        f"レーンの作業ツリーで{'、'.join(f'`{step}`' for step in steps)}{'を順に' if len(steps) > 1 else 'を'}実行し、割当から外す"
-        if kept
-        else "割当に残るWIがないため、その会話が終わるのを待つか、このレーンの提出をやめる"
+        f"`{command}`で割当から外す" if kept else "割当に残るWIがないため、その会話が終わるのを待つか、このレーンの提出をやめる"
     )
-    if kept and lane_records.foreign_leases(record, callers):
-        fix += "（同じホストの会話が持つWIは、作業ツリーに稼働がないことを確かめて`--force`を足す）"
     if held := sorted(set(commits) & foreign.keys()):
         fix += f"。{'、'.join(held)}のコミットは、除いて再レビューする"
     return ActionableError(
@@ -253,19 +264,6 @@ def _unlabeled(decided: _Decided) -> Iterable[str]:
         yield unlabeled
 
 
-def _other_lane(subject: Subject, name: str) -> str | None:
-    """同じ会話が作った別のレーンのWIは、所有だけでは見分けられない。 pyfltr: allow-comment(判断の理由)"""
-    for entry in lane_records.list_resources()["records"]:
-        other = entry["record"]
-        if (
-            other.get("lane") != subject.record["lane"]
-            and all(other.get(key) == subject.record[key] for key in ("common_dir", "base_branch"))
-            and name in lane_records.allocation(dict(other))["remaining_wis"]
-        ):
-            return str(other["lane"])
-    return None
-
-
 def _idle_commits(decided: _Decided) -> Iterable[str]:
     subject = decided.subject
     if decided.landed:
@@ -287,13 +285,17 @@ def _idle_commits(decided: _Decided) -> Iterable[str]:
         listed = "、".join(wi.describe() for wi in idle)
         subject.warnings.append(f"着手していないWIのコミットが取り込み範囲にある: {listed}（--forceにより続行した）")
         return
+    record = subject.record
     holders = lane_records.foreign_holders([wi.name for wi in idle], subject.callers)
+    lanes = lane_records.held_elsewhere(
+        record["common_dir"], record["base_branch"], pathlib.Path(record["record_path"]), [wi.name for wi in idle]
+    )
     startable = []
     for wi in idle:
         text = lane_integration_steps.local_wi_text(wi.name) or ""
         handed = (frontmatter.parse_frontmatter(text) or ({}, ""))[0].get("merge_branch")
         other = f"別の会話が処理中（{holders[wi.name]}）" if wi.name in holders else None
-        if other is None and (lane := _other_lane(subject, wi.name)) is not None:
+        if other is None and (lane := lanes.get(wi.name)) is not None:
             other = f"別のレーン（{lane}）が処理中"
         if other is None and handed:
             other = f"取り込みを待つ変更（{handed}）"
@@ -310,12 +312,11 @@ def _idle_commits(decided: _Decided) -> Iterable[str]:
 
 
 def _start_again(subject: Subject, wis: Sequence[lane_publication.TrailerWi], names: Sequence[str]) -> str:
-    foreign = _foreign(subject.record, subject.callers)
     steps = []
     if stopped := [wi.name for wi in wis if wi.state != WI_STATE_PROCESSING]:
         steps.append(shlex.join(["atk", "wi", "start-processing", *stopped]))
     if any(wi.name not in names for wi in wis):
-        kept = [name for name in names if name not in foreign]
+        kept = _kept(subject.record, subject.callers)
         steps += _reassign_steps(subject.record, subject.tree, [*kept, *(wi.name for wi in wis)])
     held = "（holdのWIの着手にはユーザーの指示が要る）" if any(wi.state == WI_STATE_HOLD for wi in wis) else ""
     return (
@@ -346,7 +347,7 @@ def _not_carried(decided: _Decided) -> Iterable[str]:
             yield (
                 f"{name}: UWIのコミットはブランチで渡せない。コミットの`WI:`の行を、このUWIから一緒に渡す通常のAWIへ替え、"
                 f"`--adopt {name}`を足す（UWIはブランチと別に閉じる）。"
-                f"割当にAWIがなければ、変更のAWIを起票し、`{_create_command(subject.record, subject.names)} --wi <AWI>`で足す"
+                f"割当にAWIがなければ、変更のAWIを起票し、`{_create_command(subject.record, _kept(subject.record, subject.callers))} --wi <AWI>`で足す"
             )
     traced = lane_settlement.wi_commits(subject.tree, subject.range_base, subject.head, subject.published)
     if outside := sorted(traced.keys() - {*subject.names, *subject.handed, *decided.reported}):
@@ -358,6 +359,8 @@ def _not_carried(decided: _Decided) -> Iterable[str]:
 
 
 def _released_silently(decided: _Decided) -> Iterable[str]:
+    if decided.decision.unlabeled is not None and not decided.subject.force:
+        return
     # 手放すと決めた場合と、足された割当を担当がまだ知らない場合を見分けられない。 pyfltr: allow-comment(判断の理由)
     for row in decided.judgment.rows:
         name = row["name"]
@@ -579,7 +582,7 @@ def _decide(subject: Subject, landed: bool, judgment: Judgment, foreign: Collect
     # pyfltr: allow-comment(判断の理由)
     lane_treatments.resolve(chosen, tree, head, subject.target_head, no_merge=landed or subject.route is Route.BRANCH)
     names = [name for name in names if name not in subject.handed or name in chosen or facts[name].commits]
-    decision = lane_treatments.decide(names, chosen, facts, orphans)
+    decision = lane_treatments.decide(names, chosen, facts, orphans, foreign)
     judgment.rows = decision.rows
     judgment.described = [lane_treatments.describe(row, facts[row["name"]]) for row in decision.rows]
     if subject.check_only:

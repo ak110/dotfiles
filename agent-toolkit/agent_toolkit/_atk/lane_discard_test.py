@@ -21,7 +21,7 @@ def _no_delegate_leftovers(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
 
 
 def _wi(lane: str) -> str:
@@ -111,7 +111,7 @@ def test_discard_keeps_in_use_and_shared_resources(tmp_path, monkeypatch, capsys
     worktree = pathlib.Path(record["worktree"])
     (worktree / "unfinished.txt").write_text("成果", encoding="utf-8")
     activity = "使用中の担当" if guard == "in-use" else None
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: activity)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: activity)
     if guard == "upstream":
         git_repository.run_git(repo, "config", f"branch.{record['branch']}.remote", ".")
         git_repository.run_git(repo, "config", f"branch.{record['branch']}.merge", "refs/heads/main")
@@ -215,7 +215,7 @@ def test_discard_keeps_resource_whose_use_starts_before_removal(tmp_path, monkey
     _leave_content(repo, worktree, "dirty")
     observed: list[pathlib.Path] = []
 
-    def start_use_after_first_check(path: pathlib.Path) -> str | None:
+    def start_use_after_first_check(path: pathlib.Path, *_args: object) -> str | None:
         observed.append(path)
         return None if len(observed) == 1 else "利用を始めた担当"
 
@@ -272,7 +272,7 @@ def test_two_users_keep_the_resource_until_both_end(tmp_path, monkeypatch, capsy
     settle(record)
     active = set(users)
     monkeypatch.setattr(
-        worktree_usage, "process_activity", lambda _worktree: "、".join(f"{user}が利用中" for user in sorted(active)) or None
+        worktree_usage, "process_activity", lambda *_args: "、".join(f"{user}が利用中" for user in sorted(active)) or None
     )
     extra = ("--lane", "lane-01", "--discard") if discard else ()
 

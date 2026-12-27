@@ -62,7 +62,7 @@ def _setup_two_wi_lane(
     monkeypatch.setenv(lane.SESSION_ENV, "owner-session")
     monkeypatch.setattr(lane_records, "lane_limit", lambda *_args, **_kwargs: 4)
     monkeypatch.setattr(worktree_usage, "released_delegate_leftovers", lambda _worktree: [])
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     repo = _repo(tmp_path, with_origin=with_origin)
     code, created, stderr = _create_lane(capsys, repo, "--wi", _WI_A, "--wi", _WI_B)
     assert code == 0, stderr

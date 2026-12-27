@@ -27,7 +27,7 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
 
 
 @pytest.mark.parametrize("operation", ["delete", "exit"])

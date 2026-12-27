@@ -155,12 +155,8 @@ def _held_by_other_allocation(common: str, worktree: pathlib.Path, lane: str) ->
 def _require_unshared_wis(common: str, base_branch: str, path: pathlib.Path, wis: list[str]) -> None:
     """同じ統合先の他の割当が未処置のまま持つWIを、別の割当へ重ねて割り当てない。 pyfltr: allow-comment(判断の理由)"""
     shared: dict[str, list[str]] = {}
-    for entry in _lane_records.list_resources()["records"]:
-        record = entry["record"]
-        if entry["record_path"] == str(path) or record.get("common_dir") != common or record.get("base_branch") != base_branch:
-            continue
-        if overlap := set(_lane_records.allocation(record)["remaining_wis"]) & set(wis):
-            shared[str(record.get("lane"))] = sorted(overlap)
+    for name, lane in sorted(_lane_records.held_elsewhere(common, base_branch, path, wis).items()):
+        shared.setdefault(lane, []).append(name)
     if shared:
         held = "; ".join(f"{lane}: {', '.join(names)}" for lane, names in sorted(shared.items()))
         raise ValueError(
@@ -333,17 +329,20 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             _require_same_subscription(existing, subscription_only)
             _lane_records.drop_selection_file(existing)
             previous_wis = list(existing.get("wis", []))
+            active = _lane_claims.active(existing)
             if set(args.wi) != set(previous_wis):
                 _require_no_unfinished_integration(existing)
             bypass_warnings: list[str] = []
             if _is_wi_shrink(existing, args):
-                wis_only = _validate_wi_shrink(existing, args, callers, force=force, reason=reason, warnings=bypass_warnings)
+                wis_only = _validate_wi_shrink(
+                    existing, args, callers, active, force=force, reason=reason, warnings=bypass_warnings
+                )
             elif force:
                 raise ValueError(
                     Check.MISTAKE.explain("--forceは、同一ホストの他の会話が所有するWIを割当から外す--wiの縮小でのみ指定できる")
                 )
             else:
-                _lane_records.require_writable(existing, callers)
+                _lane_records.require_writable({**existing, "wis": sorted(active)}, callers)
                 wis_only = _adds_wis_only(existing, args)
             existing["wis"] = sorted(set(args.wi))
             existing.pop(_lane_records.RETURNED_KEY, None)
@@ -379,7 +378,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 saved["handoff"] = existing["handoff"]
                 changed.add("handoff")
                 _lane_records.save(path, saved)
-            removed = set(previous_wis) - set(current["lane_wis"])
+            # 担当を終えたWIを戻すと、別のレーンが処理中のWIを、ほかの場所が二重に着手する。 pyfltr: allow-comment(判断の理由)
+            removed = active - set(current["lane_wis"])
             if wis_only:
                 result = dict(saved, record_path=str(path), reused=True, **claims.result())
                 result["returned_wis"] = _lane_claims.release(removed, callers)
@@ -669,6 +669,7 @@ def _validate_wi_shrink(
     existing: dict[str, typing.Any],
     args: argparse.Namespace,
     callers: frozenset[str],
+    active: set[str],
     *,
     force: bool,
     reason: str | None,
@@ -676,22 +677,22 @@ def _validate_wi_shrink(
 ) -> bool:
     """WI縮小の可否を検証し、ブランチを動かさずにwisだけを更新してよいかを返す。
 
-    外すWIのすべてが他会話の所有中の場合だけブランチ非移動の縮小（True）とし、
+    外すWIのうち、このレーンが今も担当するもの（`active`）のすべてが他会話の所有中の場合だけブランチ非移動の縮小（True）とし、
     通常WIを含む縮小は既存の再利用経路（False）へ渡す。 pyfltr: allow-comment(判断の理由)
     """
-    if remaining_foreign := _lane_records.foreign_leases_for_wis(args.wi, callers, local_only=False):
+    if remaining_foreign := _lane_records.foreign_leases_for_wis(active & set(args.wi), callers, local_only=False):
         raise ValueError(
             Check.OWNER.explain(
                 f"縮小後の割当に、別の会話が所有するWIが残る: {', '.join(remaining_foreign)}。そのWIを--wiから外して再実行する"
             )
         )
-    removed = sorted(set(existing.get("wis", [])) - set(args.wi))
-    if len(_lane_records.foreign_leases_for_wis(removed, callers, local_only=False)) != len(removed):
+    removed = sorted(active - set(args.wi))
+    if not removed or len(_lane_records.foreign_leases_for_wis(removed, callers, local_only=False)) != len(removed):
         if force:
             raise ValueError(
                 Check.MISTAKE.explain("--forceは、同一ホストの他の会話が所有するWIを割当から外す--wiの縮小でのみ指定できる")
             )
-        _lane_records.require_writable(existing, callers)
+        _lane_records.require_writable({**existing, "wis": sorted(active)}, callers)
         return False
     if local_foreign := _lane_records.foreign_leases_for_wis(removed, callers, local_only=True):
         if not force:
@@ -702,7 +703,7 @@ def _validate_wi_shrink(
                 )
             )
         worktree = pathlib.Path(existing["worktree"])
-        if worktree.is_dir() and (activity := _lane_activity.worktree_activity(worktree, wait_release=False)):
+        if worktree.is_dir() and (activity := _lane_activity.worktree_activity(worktree, wait_release=False, own=callers)):
             raise ValueError(
                 Check.OWNER.explain(
                     f"作業ツリーが稼働中のため、同一ホストの他の会話が所有するWIを外せない: {activity}。"
