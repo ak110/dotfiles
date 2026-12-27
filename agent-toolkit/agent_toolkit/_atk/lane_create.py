@@ -375,6 +375,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 saved["wis"] = existing["wis"]
                 _lane_records.save(path, saved)
                 current = _lane_records.allocation(existing)
+            if _take_back(existing, claims):
+                saved["handoff"] = existing["handoff"]
+                changed.add("handoff")
+                _lane_records.save(path, saved)
             removed = set(previous_wis) - set(current["lane_wis"])
             if wis_only:
                 result = dict(saved, record_path=str(path), reused=True, **claims.result())
@@ -548,6 +552,19 @@ def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> b
     if taken:
         record["wis"] = [name for name in record["wis"] if name not in taken]
     return bool(taken)
+
+
+def _take_back(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> bool:
+    """前の受け渡しで手放し、着手し直したWIを受け渡しから外し、外したかを返す（保存は呼び出し側が行う）。
+    pyfltr: allow-comment(判断の理由)
+    """
+    handoff = record.get("handoff") or {}
+    waiting = {name for name, _reason in (*claims.not_started, *claims.taken)}
+    left = [name for name in handoff.get("unfinished", []) if name in waiting or name not in record["wis"]]
+    if left == handoff.get("unfinished", []):
+        return False
+    record["handoff"] = handoff | {"unfinished": left}
+    return True
 
 
 def _reuse(

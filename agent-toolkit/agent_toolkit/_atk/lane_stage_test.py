@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._atk import config_settings, lane_cleanup, lane_records, lane_retirement, lane_stage
+from agent_toolkit._atk import config_settings, lane_cleanup, lane_records, lane_stage
 from agent_toolkit._atk.lane_stage import Stage
 from agent_toolkit._atk.loop import boot_state, lane_presence
 from agent_toolkit._common import private_notes
@@ -94,17 +94,3 @@ def test_every_view_shows_the_stage_of_the_lane(
     assert usage.states == ((lane_presence.RECOVERY if delivered else lane_presence.STOPPED),)
     _, idle = lane_presence.classify(stopped, {_FIRST, _SECOND})
     assert bool(idle) is not delivered
-
-
-@pytest.mark.parametrize(("state", "expected"), [("inbox", Stage.SUBMITTED), ("processing", Stage.WORKING)])
-def test_lane_works_again_after_it_reclaims_a_released_wi(
-    lane: tuple[pathlib.Path, pathlib.Path], state: str, expected: Stage
-) -> None:
-    path, notes = lane
-    write_awi(notes, _FIRST)
-    write_awi(notes, _SECOND, state=state)
-    handoff = _HANDOFF | {"finished": [_FIRST], "unfinished": [_SECOND]}
-    record = json.loads(path.read_text(encoding="utf-8")) | {"wis": [_FIRST, _SECOND], "handoff": handoff}
-
-    assert lane_stage.stage(record) is expected
-    assert lane_retirement.handed_off(record, _HEAD) is (expected is Stage.SUBMITTED)

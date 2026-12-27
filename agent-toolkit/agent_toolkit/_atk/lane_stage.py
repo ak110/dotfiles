@@ -9,7 +9,6 @@ import enum
 from typing import Any
 
 from agent_toolkit._atk.wi import assignments, entries
-from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 from agent_toolkit._common import private_notes
 lazy from agent_toolkit._atk import lane_merge_queue
 
@@ -47,19 +46,13 @@ def suspendable(record: dict[str, Any]) -> bool:
 
 
 def handed_over(record: dict[str, Any]) -> bool:
-    """残りのWIの全部を最後の受け渡しで手放したか。手放したWIに着手し直したレーンは、作業を続けている。
-    pyfltr: allow-comment(判断の理由)
+    """残りのWIの全部を最後の受け渡しで手放したか。
+    手放したWIにこのレーンが着手し直すと、`atk lane create`が受け渡しの`unfinished`から外す。
+    WIの状態では、ほかの場所の着手と区別できない。 pyfltr: allow-comment(判断の理由)
     """
     handoff = _part(record, "handoff")
-    unfinished = handoff.get("unfinished", [])
     remaining = set(assignments.allocation(dict(record))["remaining_wis"])
-    if not handoff or not remaining <= {*handoff.get("finished", ()), *unfinished}:
-        return False
-    names = [(name, name) for name in unfinished if name in remaining]
-    if not names:
-        return True
-    found, _ = entries.read_named_entries(private_notes.default_private_notes(), names, target_repo=None)
-    return all(state != WI_STATE_PROCESSING for _path, _repo, _text, state, _kind in found)
+    return bool(handoff) and remaining <= {*handoff.get("finished", ()), *handoff.get("unfinished", ())}
 
 
 def returned_entries(record: dict[str, Any]) -> list[entries.EntryRecord]:
