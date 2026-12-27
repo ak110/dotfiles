@@ -11,6 +11,11 @@ on:
     # 毎日 06:00 UTC（JST 15:00）に実行する。
     - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      interleaving_full_only:
+        description: "総当たり試験の全範囲（interleaving-full）だけを動かす"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,6 +33,7 @@ env:
 
 jobs:
   audit:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.interleaving_full_only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 4
     container:
@@ -94,6 +100,7 @@ jobs:
   removal-registry:
     # 撤去表の期限は日付で結果が変わるため、プッシュ・PR毎のCIとコミットフックでは判定せず、この定期ジョブで判定する。
     # 期限の14日前から失敗させ、通知を受けた開発者が期限前に表から外せるようにする（規則はpytools/_internal/removal_registry.py）。
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.interleaving_full_only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     container:
@@ -120,6 +127,7 @@ jobs:
     # 各検査が今も誤りを検出できるかを確かめる。変異ごとに探索を回すためプッシュ毎のCIには載せない。
     # 上限は、変異65件のこのジョブの実測（691秒、2026年12月26日）から、develop-dotfiles「テストとCIの所要基準」の式で算出した。
     # 所要は変異の件数とともに延びるため、変異を足した時は、このジョブの所要から算出し直す。
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.interleaving_full_only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     container:
@@ -206,6 +214,7 @@ jobs:
   rust-audit:
     # cargo-auditは、mise.lockがバージョンとチェックサムを固定した配布バイナリを、mise-actionが導入してキャッシュする。
     # Rustはpyfltrイメージに含まれないため、ci-rust-lintと同じく、ホストのランナーでmiseのRustを使う。
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.interleaving_full_only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Rustの検出はCode Scanningへ送らず、ジョブの失敗とログに残すため書き込み権限は要らない。

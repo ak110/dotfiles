@@ -36,10 +36,13 @@ description: >
 ## 実行
 
 ```bash
-uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
+uv run --frozen python scripts/interleaving_checks.py run runner-agent
 ```
 
-`--full`を外すと、候補のCIと同じ短い範囲になり、届く位置と止める位置を5か所おきに間引く（依頼のない場面と、追送の取りやめの届く位置は間引かない）。
+上のコマンドは候補のCIと同じ短い範囲になり、届く位置と止める位置を5か所おきに間引く（依頼のない場面と、追送の取りやめの届く位置は間引かない）。
+候補のCIの`interleaving`（短い範囲）に合格すれば提出でき、全範囲の終わりは提出の条件にしない。
+全範囲を動かす場所の既定はGitHubのAudit（毎日のAuditの`interleaving-full`）とする。
+取り込む前に全範囲の結果が要る時は、一時ブランチをプッシュして`gh workflow run audit.yaml --ref <ブランチ> -f interleaving_full_only=true`で`interleaving-full`だけを動かす。
 1つの場面だけを直接起動する時は、環境変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`に`short`（短い範囲）か`all`（全範囲）を渡す。
 変数がなければ、このファイルだけの起動は収集0件の終了5になる。
 短い範囲の所要は約3分と推定する（全範囲の1組あたりのCPU時間0.14秒から求めた）。
@@ -114,7 +117,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file runner_
 
 ## 追従
 
-書き込みの順序か、セッション記録と比べる判定を変えたら、上の全範囲を実行する。
-対象のファイル（`scripts/interleaving_checks.py`の`targets`）を変えた候補のCIは短い範囲だけを、毎日のAuditは全範囲を動かす。
+書き込みの順序か、セッション記録と比べる判定を変えたら、上の短い範囲（または変えた処理に当たる少数の場面）を手元で動かし、候補のCIの`interleaving`の合格で提出する。
+全範囲（`scripts/interleaving_checks.py`の`audit`）は毎日のAuditが動かし、取り込む前に結果が要る時だけ一時ブランチでAuditの`interleaving-full`だけを動かす。
 反例は、「届く位置」と「止める位置」をコードの書き込みの順に置き換えて読む。
 書き込みを足した時は`agents_db.transaction`を通し、依頼の種類を足した時は場面を加える。

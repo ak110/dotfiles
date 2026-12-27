@@ -43,16 +43,17 @@ agents_serverの操作は結果を選べる代用（`World`）にし、工程の
 
 ## 実行
 
-dotfilesの作業ツリーのルートで実行する。
-モデルに選択肢か状態を足した時は、先に`short`を実行して所要と点検の回数を見て、全範囲が終わる見込みを確かめる。
-増え方が大きければ、調べる組を減らせるかを比べてから全範囲を実行する。
+dotfilesの作業ツリーのルートで、候補のCIと同じ短い範囲（`short`）を実行する。
+モデルに選択肢か状態を足した時は、`short`の所要と点検の回数を見て、全範囲が終わる見込みを確かめる。
+増え方が大きければ、調べる組を減らせるかを比べてからAuditの全範囲で確かめる。
 
 ```bash
-uv run --frozen python scripts/interleaving_checks.py run --full process-loop-supervisor
+uv run --frozen python scripts/interleaving_checks.py run process-loop-supervisor
 ```
 
-- 全範囲の所要は約16〜39分である（ホストの負荷で変わる）。
-  毎日のAuditも全範囲を動かす。
+- 候補のCIの`interleaving`（短い範囲）に合格すれば提出でき、全範囲の終わりは提出の条件にしない。
+- 全範囲の所要は約16〜39分であり（ホストの負荷で変わる）、動かす場所の既定はGitHubのAuditとする（毎日のAuditの`interleaving-full`）。
+  取り込む前に全範囲の結果が要る時は、一時ブランチをプッシュして`gh workflow run audit.yaml --ref <ブランチ> -f interleaving_full_only=true`で`interleaving-full`だけを動かす。
 - 変数がないとき（通常の試験と候補のCI）は、全体の範囲から`short`を実行し、`wide`・`deep`・`failures`を`skip`にする。
   初期値を固定した試験は、毎回実行する。
 - 出力は、範囲、到達した状態と点検の数、所要、外部の操作の結果の分布である。

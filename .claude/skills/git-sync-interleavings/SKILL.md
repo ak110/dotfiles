@@ -56,15 +56,19 @@ uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/w
 `atk serve`の定期の同期は、先端を照会し、変化があれば同じワーカーを始めるだけなので列挙しない。
 
 ```bash
-cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run --full git-sync --file git_sync_interleaving_test.py
+cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run git-sync --file git_sync_interleaving_test.py
 ```
 
+- 上のコマンドは候補のCIと同じ短い範囲を動かす。
+  候補のCIの`interleaving`に合格すれば提出でき、全範囲の終わりは提出の条件にしない。
+- 全範囲を動かす場所の既定はGitHubのAuditとする（毎日のAuditの`interleaving-full`）。
+  取り込む前に全範囲の結果が要る時は、一時ブランチをプッシュして`gh workflow run audit.yaml --ref <ブランチ> -f interleaving_full_only=true`で`interleaving-full`だけを動かす。
 - 反例を早く出すには、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first uv run --frozen pytest -s -n0 -p no:cacheprovider '<試験ファイル>::<試験名>[<シナリオ>]'`で1シナリオだけを直接起動する。
   `first`では、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける（登録したら、反例と扱いを本書に書く）。
   変数がなければ、通常のテスト（`make test`、CIのpytest）はこの総当たり試験を省いて進み、このファイルだけの起動は収集0件の終了5になる。
   対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
-- 全シナリオで約50分かかるため、通常のテストから外している。
+- 全シナリオは約50分かかるため、通常のテストと手元の提出前検証から外している。
   総当たり試験はホスト全体で1つずつ動くため、プロセスを分けて同時に起動しても速くならない。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、終了状態の分布である。
   失敗した時は、破れた性質と害、最初の反例（主体ごとの手順の列）を示す。
@@ -146,7 +150,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 3回以上の取得、3つ以上のスーパーバイザー、印のプッシュの通信失敗、スーパーバイザーの状態保存の前の停止は列挙しない。
 
 ```bash
-cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run --full git-sync --file message_box_interleaving_test.py
+cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run git-sync --file message_box_interleaving_test.py
 ```
 
 送り手の照会（`tell --status`）は列挙しない。

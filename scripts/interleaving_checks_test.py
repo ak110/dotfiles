@@ -117,6 +117,20 @@ def test_candidate_ci_and_audit_run_the_selected_ranges() -> None:
         assert jobs[name]["steps"][0]["with"]["ref"] == "${{ github.event_name == 'schedule' && 'develop' || github.ref }}"
 
 
+def test_audit_workflow_dispatch_can_run_only_interleaving_full() -> None:
+    audit = _workflow("audit.yaml")
+    dispatch_inputs = audit[True]["workflow_dispatch"]["inputs"]
+    assert dispatch_inputs["interleaving_full_only"]["type"] == "boolean"
+    assert dispatch_inputs["interleaving_full_only"]["default"] is False
+    expected_if = "${{ github.event_name != 'workflow_dispatch' || inputs.interleaving_full_only != true }}"
+    jobs = audit["jobs"]
+    for name, job in jobs.items():
+        if name in ("interleaving-names", "interleaving-full"):
+            assert "if" not in job
+        else:
+            assert job.get("if") == expected_if, name
+
+
 def test_audit_names_are_the_checks_that_do_not_fit_in_the_candidate(capsys: pytest.CaptureFixture[str]) -> None:
     assert checks.main(["audit-names"]) == 0
     assert json.loads(capsys.readouterr().out) == [check.name for check in checks.CHECKS if check.audit]

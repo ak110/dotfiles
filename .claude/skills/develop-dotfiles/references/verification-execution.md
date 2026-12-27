@@ -107,16 +107,18 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   すべて起こりうる時の扱いと、性質を変えてよい条件は、`agent-basics:formal-verification/SKILL.md`「作成の手順」4と「追従の手順」4に従う。
 - 試験ごとの対象ファイルと、CIが動かす範囲は、`scripts/interleaving_checks.py`の`CHECKS`にある。
   共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`targets`へ加える。
-- 対象の順序・ロック・保存の仕方を変えたら、`実行レビュー`の前に、該当するスキルの試験を手元で動かす。
+- 対象の順序・ロック・保存の仕方を変えたら、`実行レビュー`の前に、該当するスキルの短い範囲（`uv run --frozen python scripts/interleaving_checks.py run <試験の名前>`）か、変えた処理に当たる少数の場面を手元で動かす。
   当たる試験の名前は`python3 scripts/interleaving_checks.py select <統合先のコミット>`が、コミット済みの変更から出す。
   試験の側の追従は、`agent-basics:formal-verification/SKILL.md`「追従の手順」に従う。
   文面や型だけの変更と、統合先を取り込んだだけの時は、試験も変異も手元で動かさなくてよい。
-- 対象を変えた候補では、CIの`interleaving`が当たる試験を必ず動かす。
-  候補のCIに収まらない全範囲（`CHECKS`の`audit`）は、毎日のAuditの`interleaving-full`が`develop`のコードで動かす。
+- 対象を変えた候補では、CIの`interleaving`（短い範囲）が当たる試験を必ず動かす。
+  候補のCIの`interleaving`に合格すれば提出でき、全範囲（`--full`）の終わりを提出の条件にしない。
+- 全範囲（`CHECKS`の`audit`）を動かす場所の既定はGitHubのAuditとする（毎日のAuditの`interleaving-full`が`develop`のコードで動かす）。
+  取り込む前に全範囲の結果が要る時は、手元で`--full`を回さず、一時ブランチをプッシュして`gh workflow run audit.yaml --ref <ブランチ> -f interleaving_full_only=true`で`interleaving-full`だけを動かし、結果を確かめる。
 - 試験をCIかAuditが動かすため、`verifies`・`verified-digest`も、本文の最終同期コミットなどの同期の記録も、どこにも書かない。
   全部のレーンが書き換える行は、並行するレーンの取り込みを競合で止めるためである。
   この扱いは`agent-basics:formal-verification/SKILL.md`が定める記録の手順に優先し、追従の基点には、試験のファイルを最後に変えたコミットを使う。
-- 全範囲を手元で動かす時は、`uv run --frozen python scripts/interleaving_checks.py run --full <試験の名前>`を使う。
+- 監査や切り分けでどうしても手元から全範囲を動かす時だけ、`uv run --frozen python scripts/interleaving_checks.py run --full <試験の名前>`を使う。
   長い試験を10分ほどの区切りで起動し直すため、同じ枠を待つ別の担当の試験が、全範囲の終わりを待たずに始められる。
   区切りの大きさは`CHECKS`の`heavy_per_section`で決める。
 - 環境変数で動かす重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）が試験全体の打ち切りを外し、CPU上限を列挙の量に合わせる。
