@@ -122,7 +122,7 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
    「Entra ID連携」カードに出るURLを、Entra IDのアプリの「Web」のリダイレクトURIに登録する
 2. アプリに、委任の許可（`Mail.Read`・`Mail.Send`・`offline_access`）と証明書を付ける
 3. 証明書とパスフレーズのない秘密鍵を1つに入れたPEMファイルを、選んだ端末に置く。
-   その場所を`entra_certificate_file`に、IDを`entra_tenant_id`と`entra_client_id`に保存する
+   その場所とアプリのIDを、「Entra ID連携」カードに出る3項目に保存する
 4. 「Entra ID連携」カードの「ログイン」を押す
 
 宛先は自分だけにする。
