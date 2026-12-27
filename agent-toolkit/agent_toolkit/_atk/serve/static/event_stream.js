@@ -1,6 +1,6 @@
 import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, SERVE_HOST, STALL_MS} from "./common.js";
 import {connectionsReady, sendWhenConnected} from "./connection_recovery.js";
-import {pause, recoveryDelay, setUpdateError} from "./read_status.js";
+import {recoveryDelay, setUpdateError} from "./read_status.js";
 
 const DEFAULT_STALL_MS = 45000;
 
@@ -14,7 +14,7 @@ const EVENT_NAMES = [
 
 const handlersOf = new Map();
 const subscribed = new Set();
-const pressed = new Map();
+let answered = Promise.withResolvers();
 // `common.js`の値は、この読み込みの時点ではまだ使えないため、最初の購読で決める。 pyfltr: allow-comment(外部制約)
 let url;
 let limit;
@@ -70,7 +70,7 @@ function deliver(name, event) {
   if (notice === "subscribed") {
     subscribed.add(kind);
     setUpdateError(kind, "sse");
-    pressed.get(kind)?.finish();
+    answered.resolve();
   }
   if (notice === "failed") {
     subscribed.delete(kind);
@@ -80,19 +80,14 @@ function deliver(name, event) {
 }
 
 function showFailure(kind, message, check) {
-  setUpdateError(kind, "sse", message, () => retryPressed(kind), {settle: true, check});
-  pressed.get(kind)?.fail();
+  setUpdateError(kind, "sse", message, retryPressed, {settle: true, check});
+  answered.resolve();
 }
 
-// 1回目の失敗はすぐ返ることがあり、押した反応が見えないため、読み取りと同じく次のやり直しまでを1つの操作とする。
-// 答えが届かないまま接続を持つタブが止まっても、また押せるように、無通信の上限で終える。 pyfltr: allow-comment(判断の理由)
-async function retryPressed(kind) {
-  const {promise, resolve} = Promise.withResolvers();
-  let failed = false;
-  pressed.set(kind, {finish: resolve, fail: () => { if (failed) resolve(); failed = true; }});
+function retryPressed() {
+  answered = Promise.withResolvers();
   restart();
-  await Promise.race([promise, pause(limit)]);
-  pressed.delete(kind);
+  return answered.promise;
 }
 
 function showDisconnect() {
@@ -172,10 +167,8 @@ function close() {
   retryTimer = undefined;
   failures = 0;
   subscribed.clear();
-  for (const kind of KINDS) {
-    setUpdateError(kind, "sse");
-    pressed.get(kind)?.finish();
-  }
+  for (const kind of KINDS) setUpdateError(kind, "sse");
+  answered.resolve();
   clearInterval(timer);
   timer = null;
   source?.close();

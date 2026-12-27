@@ -1,7 +1,7 @@
 import asyncio
 import json
+import re
 import typing
-import urllib.parse
 
 import playwright.async_api
 import pytest
@@ -17,10 +17,11 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_shell_support import _SCREEN_LISTS, _open_screen, _request_count
+from agent_toolkit._testing.serve_browser_shell_support import _open_screen, _request_count
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _observe_screen_requests,
+    _pause_clock,
     _wait_connected,
     _wait_screen_requests_consumed,
 )
@@ -215,7 +216,7 @@ async def test_pressed_retry_shows_progress_until_the_result(
     await expect(retry).to_have_attribute("aria-busy", "true")
     await expect(status.get_by_role("status")).to_contain_text("再取得しています。")
     allowed.set()
-    await expect(retry).not_to_have_attribute("aria-busy", "true")
+    await expect(retry).not_to_have_attribute("aria-busy", "true", timeout=15_000)
     await expect(status).to_contain_text("サーバーの中で更新情報を取得できません。")
     await expect(retry).to_be_focused()
     assert await page.evaluate("window.rewritten") == 0
@@ -246,53 +247,72 @@ async def test_pressed_retry_shows_progress_while_disconnected(
     await expect(status).to_contain_text("動いているか確かめてください。")
     await retry.click()
     await expect(retry).to_have_attribute("aria-busy", "true")
-    await expect(retry).not_to_have_attribute("aria-busy", "true")
+    await expect(retry).not_to_have_attribute("aria-busy", "true", timeout=15_000)
     await expect(status).to_be_visible()
     await page.unroute("**/api/updates")
-    await retry.click()
-    await expect(status).to_be_hidden()
+    await expect(status).to_be_hidden(timeout=15_000)
+
+
+async def _wait_ready_again(page: playwright.async_api.Page, retry: playwright.async_api.Locator) -> int:
+    elapsed = 0
+    while await retry.get_attribute("aria-busy"):
+        await page.clock.run_for(100)
+        elapsed += 100
+        await asyncio.sleep(0.02)
+    return elapsed
 
 
 @routed_responses
-@pytest.mark.cpu_limit(1.5, reason="一覧の失敗から再取得と回復までを、実サーバーとブラウザーで確かめる。")
-@pytest.mark.parametrize("screen", tuple(_SCREEN_LISTS))
+@pytest.mark.cpu_limit(2.0, reason="失敗と無応答の後の再取得と回復を、実サーバーとブラウザーで続けて確かめる。")
+@pytest.mark.parametrize("screen", ["wi", "usage", "process-loop"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_pressed_retry_shows_progress_of_a_failed_list(screen_harness: _ScreenHarness, screen: str) -> None:
+async def test_pressed_retry_is_visible_and_pressable_again(screen_harness: _ScreenHarness, screen: str) -> None:
     expect = playwright.async_api.expect
     page = screen_harness.page
-    answer, requested = asyncio.Event(), asyncio.Event()
-    answer.set()
-    broken = True
+    answering, arrived, release = "failure", asyncio.Event(), asyncio.Event()
 
     async def respond(route: playwright.async_api.Route) -> None:
-        requested.set()
-        await answer.wait()
-        if broken:
-            await route.fulfill(status=503, json={"error": "一時失敗"})
-        else:
+        answer = answering
+        arrived.set()
+        if answer == "nothing":
+            await release.wait()
+        if answer == "content":
             await route.continue_()
+        else:
+            await route.fulfill(status=503, json={"error": "一時失敗"})
 
-    await page.route(lambda url: urllib.parse.urlsplit(url).path == _SCREEN_LISTS[screen], respond)
+    await page.route(re.compile(r"/api/(entries|usage|process-loop)"), respond)
+    await _pause_clock(page)
     try:
         await page.goto(screen_harness.base_url + ("/" if screen == "wi" else f"/{screen}"))
         status = page.locator("#update-status")
         retry = status.get_by_role("button", name="再取得")
-        await expect(retry).to_be_visible()
+        while not await retry.is_visible():
+            await page.clock.run_for(100)
+            await asyncio.sleep(0.02)
         message = await status.locator("[data-update-message]").inner_text()
 
-        answer.clear()
-        requested.clear()
-        await retry.focus()
         await retry.press("Enter")
+        await page.clock.run_for(900)
         await expect(retry).to_have_attribute("aria-busy", "true")
         await expect(status).to_contain_text(message)
-        await requested.wait()
-        answer.set()
-        await expect(retry).not_to_have_attribute("aria-busy", "true")
+        assert await _wait_ready_again(page, retry) <= 9_200
         await expect(retry).to_be_focused()
 
-        broken = False
+        answering = "nothing"
+        arrived.clear()
         await retry.press("Enter")
-        await expect(status).to_be_hidden()
+        assert await _wait_ready_again(page, retry) <= 10_100
+        await expect(status).to_be_visible()
+        while not arrived.is_set():
+            await page.clock.run_for(100)
+            await asyncio.sleep(0.02)
+
+        # 答えない要求を残したまま、押し直しだけで回復することを見る。 pyfltr: allow-comment(判断の理由)
+        answering = "content"
+        await retry.press("Enter")
+        while await status.is_visible():
+            await page.clock.run_for(100)
+            await asyncio.sleep(0.02)
     finally:
-        answer.set()
+        release.set()

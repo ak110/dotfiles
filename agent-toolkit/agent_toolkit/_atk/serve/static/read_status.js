@@ -1,5 +1,5 @@
 import {NOTICE_DELAY_MS, SERVE_HOST, setBusy} from "./common.js";
-import {sendWhenConnected} from "./connection_recovery.js";
+import {resendUnansweredReads, sendWhenConnected} from "./connection_recovery.js";
 import {keepResponse, keptResponse} from "./kept_reads.js";
 import {focusScreenContent} from "./shell.js";
 import {transportLost} from "./transport_recovery.js";
@@ -29,7 +29,7 @@ export function readFailure(status, kind) {
   return "restricted";
 }
 
-const updateRetriesInProgress = new Map();
+const retriesShown = new Map();
 
 export function hostCheck(host) {
   return `${host}の電源とSSHの接続を確かめてください。`;
@@ -67,17 +67,20 @@ export function requireAnswer(response) {
   return response;
 }
 
-export async function runUpdateRetry(screen, retrieve) {
-  updateRetriesInProgress.set(screen, (updateRetriesInProgress.get(screen) ?? 0) + 1);
+// 失敗は数十ミリ秒で返ることがあり、そのまま戻すと、押せたのかが見えない。答えが届かない時や、失敗が知らせる時間に達して
+// いない時は数十秒かかり、その間も押し直せないと、サーバーが戻ってもすぐ試せない。 pyfltr: allow-comment(判断の理由)
+const RETRY_SHOWN_MIN_MS = 1000;
+const RETRY_SHOWN_MAX_MS = 10_000;
+
+async function runRetries(screen, retries) {
+  const shown = {};
+  retriesShown.set(screen, shown);
   renderUpdateStatus();
-  try {
-    await retrieve();
-  } finally {
-    const remaining = updateRetriesInProgress.get(screen) - 1;
-    if (remaining) updateRetriesInProgress.set(screen, remaining);
-    else updateRetriesInProgress.delete(screen);
-    renderUpdateStatus();
-  }
+  const finished = Promise.allSettled(retries.map(async retry => retry()));
+  await Promise.race([pause(RETRY_SHOWN_MAX_MS), Promise.all([pause(RETRY_SHOWN_MIN_MS), finished])]);
+  if (retriesShown.get(screen) !== shown) return;
+  retriesShown.delete(screen);
+  renderUpdateStatus();
 }
 
 // 端末が通信を止めるため、画面が隠れている間は数えない。 pyfltr: allow-comment(外部制約)
@@ -104,11 +107,12 @@ document.addEventListener("visibilitychange", () => {
 function renderUpdateStatus() {
   if (!updateStatus) return;
   const screen = document.body.dataset.screen;
-  const retrying = updateRetriesInProgress.has(screen);
   const now = Date.now();
   const errors = [...(updateErrors.get(screen) ?? [])];
   const noticed = new Map(errors.filter(([, item]) => item.noticeAt <= now));
   const failures = [...noticed.values()];
+  if (!failures.length) retriesShown.delete(screen);
+  const retrying = retriesShown.has(screen);
   clearTimeout(noticeTimer);
   if (failures.length < errors.length) {
     const next = Math.min(...errors.map(([, item]) => item.noticeAt).filter(at => at > now));
@@ -154,9 +158,12 @@ function renderUpdateStatus() {
   button.onclick = () => {
     if (retrying) return;
     rememberRetryFocus();
-    restartReads(screen);
-    const retries = new Map([...noticed].map(([key, item]) => [item.retry, key]));
-    void runUpdateRetry(screen, () => Promise.allSettled([...retries].map(([retry, key]) => retryUntilAnswered(screen, key, retry))));
+    for (const history of readFailures.values()) if (history.screen === screen) history.count = 0;
+    // 処理中を示す上限まで待っても答えない要求は、サーバーが戻っても届かないことがあるため、送り直す。
+    // pyfltr: allow-comment(判断の理由)
+    resendUnansweredReads(screen, RETRY_SHOWN_MAX_MS);
+    retryReadsNow(screen);
+    void runRetries(screen, [...new Set(failures.map(item => item.retry))]);
   };
 }
 
@@ -167,20 +174,6 @@ if (updateStatus) {
 
 export function recoveryDelay(failures) {
   return Math.min(30_000, 1500 * 2 ** Math.min(5, failures - 1));
-}
-
-// 押した読み取りの間に届いた更新は、続けて別の読み直しを始める。その終わりまで待つと、失敗が分かった後も処理中が続く。
-// pyfltr: allow-comment(判断の理由)
-const awaitedAnswers = new Map();
-
-async function retryUntilAnswered(screen, key, retry) {
-  const {promise, resolve} = Promise.withResolvers();
-  awaitedAnswers.set(JSON.stringify([screen, key]), resolve);
-  await Promise.race([promise, retry()]);
-}
-
-function answerRetry(screen, key) {
-  awaitedAnswers.get(JSON.stringify([screen, key]))?.();
 }
 
 const displayedRetries = new Map();
@@ -218,7 +211,6 @@ export function retryDisplayedRead(screen, key, retry, manual = retry, duringRet
 
 export function setDisplayedReadError(screen, key, message, retry, {shown, manual = retry, duringRetry, check} = {}) {
   setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual, duringRetry), {shown, check});
-  answerRetry(screen, key);
 }
 
 export function setUpdateError(screen, key, message, retry, {shown, check, settle = false} = {}) {
@@ -230,7 +222,6 @@ export function setUpdateError(screen, key, message, retry, {shown, check, settl
   } else {
     stopDisplayedRetry(screen, key);
     errors.delete(key);
-    answerRetry(screen, key);
   }
   renderUpdateStatus();
 }
@@ -259,14 +250,6 @@ export function retryReadsNow(screen) {
   for (const history of readFailures.values()) {
     if (history.screen === screen) retryReadNow(history);
   }
-}
-
-// 失敗が続いて延びた間隔のままでは、押した後の処理中の表示が長く残るため、試す回数と間隔を最初に戻す。
-// pyfltr: allow-comment(判断の理由)
-function restartReads(screen) {
-  for (const read of reads.values()) if (read.screen === screen) read.attempt = 1;
-  for (const history of readFailures.values()) if (history.screen === screen) history.count = 0;
-  retryReadsNow(screen);
 }
 
 // 押した操作が、自動のやり直しの後ろに並ばないよう、続いている読み取りを次の1回で終える。 pyfltr: allow-comment(判断の理由)
@@ -329,7 +312,7 @@ async function sendRead(screen, url, {signal, headers, ...options} = {}, timeout
       await response.clone().arrayBuffer().catch(() => resumed.throwIfAborted());
       if (response.ok) keepResponse(url, response.clone(), requestedAt);
       return response;
-    }, signal);
+    }, signal, screen);
   } finally {
     endTurn();
   }
@@ -360,7 +343,7 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
       let failure;
       // やめた読み取りの失敗を、後の別の中断の続きとして数えない。 pyfltr: allow-comment(判断の理由)
       if (prompt || readFailures.get(key)?.next < Date.now() - NOTICE_DELAY_MS) readFailures.delete(key);
-      for (read.attempt = 1; ; read.attempt += 1) {
+      for (let attempt = 1; ; attempt += 1) {
         const history = readFailures.get(key);
         const wait = (history?.next ?? 0) - Date.now();
         if (wait > 0) {
@@ -390,7 +373,7 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
         if (readFailures.size >= 256 && !latest) readFailures.delete(readFailures.keys().next().value);
         readFailures.set(key, {screen, count, since, next: now < noticeAt ? Math.min(next, noticeAt) : next});
         // ユーザーの操作への応答（`prompt`）は、短いやり直しだけで失敗を知らせる。 pyfltr: allow-comment(判断の理由)
-        if (read.hurried || read.attempt > 1 && (prompt || (!document.hidden && now >= noticeAt))) break;
+        if (read.hurried || attempt > 1 && (prompt || (!document.hidden && now >= noticeAt))) break;
         void failure.response?.text().catch(() => {});
       }
       if (failure.response) return failure.response;

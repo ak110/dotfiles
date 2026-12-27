@@ -22,12 +22,12 @@ export async function connectionsReady() {
   } while (awaited !== ready);
 }
 
-export async function sendWhenConnected(send, signal) {
+export async function sendWhenConnected(send, signal, screen) {
   for (let resent = false; ; resent = true) {
     await connectionsReady();
     signal?.throwIfAborted();
     const resumed = new AbortController();
-    const read = {resumed, resent};
+    const read = {resumed, resent, screen, sentAt: Date.now()};
     unanswered.add(read);
     try {
       return await send(resumed.signal);
@@ -56,6 +56,10 @@ function releaseConnections(transfer = []) {
   resendReads();
   if (ENCRYPTED_TRANSPORT) navigator.serviceWorker?.controller?.postMessage({type: "pytilpack-transport-release-reads"}, transfer);
   document.dispatchEvent(new CustomEvent("atk-connections-lost"));
+}
+
+export function resendUnansweredReads(screen, sinceMs) {
+  for (const read of unanswered) if (read.screen === screen && Date.now() - read.sentAt >= sinceMs) read.resumed.abort();
 }
 
 function resendReads({once = false} = {}) {
