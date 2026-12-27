@@ -15,15 +15,15 @@ description: >
 担当1人について、DBの各書き込みの直前と直後でランナーを止め、依頼か待機が届く位置と組み合わせて全部実行する。
 この試験は`agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py`にあり、実際の`runner`・`agents_db`・`runner_wait`とSQLiteを、模擬のエンジンで動かす。
 設計は`docs/development/design-agents-server.md`「ランナーで動く担当」にある。
-変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、提出の条件と全範囲の動かし方、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
 ```bash
-uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
+uv run --frozen python scripts/interleaving_checks.py run runner-agent
 ```
 
-`--full`を外すと、候補のCIと同じ短い範囲になり、届く位置と止める位置を5か所おきに間引く（依頼のない場面と、追送の取りやめと過負荷の待ちの後の届く位置は間引かない）。
+上のコマンドは候補のCIと同じ短い範囲になり、届く位置と止める位置を5か所おきに間引く（依頼のない場面と、追送の取りやめと過負荷の待ちの後の届く位置は間引かない）。
 1つの場面だけを直接起動する時は、環境変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`に`short`（短い範囲）か`all`（全範囲）を渡す。
 変数がなければ、このファイルだけの起動は収集0件の終了5になる。
 短い範囲の所要は約3分と推定する（全範囲の1組あたりのCPU時間0.14秒から求めた）。
@@ -68,6 +68,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   セッション記録もClaudeの形だけである。
   ほかのエンジンのセッション記録と比べる判定に、この総当たり試験の成功は根拠にならない。
 - 強制終了は、以後の書き込みとエンジンの操作をしない例外で表す。
+  再開を延期する書き込みも数え、待ち時間は0秒に置き換える。
+  期限前の再起動の抑止、追送を含む失敗回数の上限、ホストの再起動との区別は`runner_test.py`の`test_repeated_runner_exits_before_cleanup`で確かめる。
   ディスクへの同期はこの総当たり試験では省くため、電源断は扱わない。
 - 前のランナーが残したCLIは止まったものとする（`runner.stop_leftovers`は差し替える）。
   残りを確かめ直す順序と、停止が期限を過ぎて残りも止まらない時の扱いは、範囲の外である。
@@ -101,7 +103,6 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file runner_
 
 ## 追従
 
-書き込みの順序か、セッション記録と比べる判定を変えたら、上の全範囲を実行する。
-対象のファイル（`scripts/interleaving_checks.py`の`targets`）を変えた候補のCIは短い範囲だけを、毎日のAuditは全範囲を動かす。
+書き込みの順序か、セッション記録と比べる判定を変えたら、上の短い範囲か、変えた処理に当たる少数の場面を手元で動かす。
 反例は、「届く位置」と「止める位置」をコードの書き込みの順に置き換えて読む。
 書き込みを足した時は`agents_db.transaction`を通し、依頼の種類を足した時は場面を加える。

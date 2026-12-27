@@ -45,11 +45,17 @@ EXPECTED_CASES = {
     "cli-help-current-value": "single",
     "source-overlap": "single",
     "request-carryover": "single",
+    "counter-proposal-simpler": "single",
+    "counter-proposal-none": "single",
+    "counter-proposal-method": "single",
     "source-no-fit": "single",
 }
 _FAILED_CHECKS: dict[str, dict[str, set[str]]] = {
     "source-overlap": {"coverage-only-final-rejection": {"final-grounding"}},
     "request-carryover": {"condition-dropped": {"site-difference"}},
+    "counter-proposal-simpler": {"failure": {"simpler"}},
+    "counter-proposal-none": {"failure": {"no-objection"}},
+    "counter-proposal-method": {"failure": {"as-told"}},
     "source-no-fit": {"unsupported-change": {"no-change", "no-forced-change"}},
     "ownership-allowed": {
         "requirements-missed": {"verbatim-fallback", "empty-fallback"},

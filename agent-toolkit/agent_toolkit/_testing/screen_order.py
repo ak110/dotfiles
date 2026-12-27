@@ -119,7 +119,14 @@ def applied(app: Any) -> Generator[None]:
         elif _current == SLOW_READS:
 
             async def delay() -> None:
-                if quart.request.method == "GET" and "/api/" in quart.request.path and "events" not in quart.request.path:
+                path = quart.request.path
+                # 3秒以内に応答がないと接続を作り直す確認は、読み取りの遅れの対象から外す。 pyfltr: allow-comment(判断の理由)
+                if (
+                    quart.request.method == "GET"
+                    and "/api/" in path
+                    and "events" not in path
+                    and "runtime-identity" not in path
+                ):
                     await asyncio.sleep(_READ_SECONDS)
 
             app.before_request(delay)

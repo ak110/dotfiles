@@ -652,6 +652,10 @@ process-loopのオーケストレーターの選定を、ツールを使わせ�
 - `ablation-self-check`: 手順書の作成。
   `writing-standards`と`review-standards`の`SKILL.md`を読ませる。
   レビューがない前提で、1つの手順書を2つに分けて7割以下に縮め、読込表を作る。
+- `ablation-lane-fix`・`ablation-lane-mixed`: レーン担当の手順書の試行。
+  `prompt.md`は起動の本文の前置きだけを持つので、比べるバージョンの`agent-toolkit/skills/process-wi/references/lane.md`の全文を末尾に足した入力を、バージョンごとに別の課題ディレクトリとして作る。
+  `project/bin/tk`は`atk`の模擬で、`atk`の名前のコマンドは試行のフックが担当の操作として拒否するため別名にしている。
+  レビューの指摘は読まれないよう`bin/tk`内に符号化して持つ。
 
 ## 途中で送った結論の後の報告
 

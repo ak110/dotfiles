@@ -164,7 +164,7 @@ async def test_replaced_login_still_reads_for_a_moment(monkeypatch: pytest.Monke
         await gate({"type": "http", "method": method, "path": path, "headers": [(b"cookie", cookie.encode())]}, None, send)
         return statuses.pop()
 
-    now = time.monotonic()
+    now = 1000.0
     monkeypatch.setattr(auth.time, "monotonic", lambda: now)
     old = cookie.partition("=")[2]
     with auth_store.editing() as record:

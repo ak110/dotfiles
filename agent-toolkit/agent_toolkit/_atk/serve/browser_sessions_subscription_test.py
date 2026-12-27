@@ -60,6 +60,8 @@ async def test_initial_resync_preserves_earlier_selection_and_scroll(screen_harn
         await second_started.wait()
         await page.locator("#sessions .session-item").last.click()
         await page.locator("#detail .event").first.wait_for(state="visible")
+        # 費用が後から届くと行が折り返し、読んでいる位置を保つために送り位置も変わる。 pyfltr: allow-comment(判断の理由)
+        await playwright.async_api.expect(page.locator("#detail-usage")).not_to_contain_text("算出中")
         selected_url = page.url
 
         await page.add_style_tag(content="#detail .event { min-height: 1000px; }")

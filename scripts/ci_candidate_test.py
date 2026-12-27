@@ -723,3 +723,233 @@ def test_candidate_must_contain_the_released_branch(
 def test_required_only_needs_the_integration_target(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _candidate(tmp_path, monkeypatch)
     assert ci_candidate.main(["--required-only"]) == ci_candidate.wait_ci.EXIT_USAGE
+
+
+def _mock_first_failed_run(monkeypatch: pytest.MonkeyPatch, first_sha: str, run_id: int, calls: list[list[str]]) -> None:
+    monkeypatch.setattr(
+        ci_candidate,
+        "_runs",
+        lambda _repo, _prefix, sha: (
+            [
+                {
+                    "databaseId": run_id,
+                    "attempt": 1,
+                    "status": "completed",
+                    "conclusion": "failure",
+                    "url": f"https://example/runs/{run_id}",
+                }
+            ]
+            if sha == first_sha and calls
+            else []
+        ),
+    )
+
+
+def test_resubmit_reports_later_failed_jobs_before_push_and_allows_retry_after_ack(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository, origin, first_sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_CI_FAILED, 0])
+    run_id = 9001
+    _mock_first_failed_run(monkeypatch, first_sha, run_id, calls)
+    job_states = iter(
+        [
+            {
+                "databaseId": run_id,
+                "url": f"https://example/runs/{run_id}",
+                "jobs": [
+                    {"databaseId": 101, "name": "interleaving", "conclusion": "failure"},
+                    {"databaseId": 102, "name": "browser-e2e (1/3)", "conclusion": None, "status": "in_progress"},
+                ],
+            },
+            {
+                "databaseId": run_id,
+                "url": f"https://example/runs/{run_id}",
+                "jobs": [
+                    {"databaseId": 101, "name": "interleaving", "conclusion": "failure"},
+                    {"databaseId": 102, "name": "browser-e2e (1/3)", "conclusion": "failure"},
+                    {"databaseId": 103, "name": "pytest (2/2)", "conclusion": None, "status": "in_progress"},
+                ],
+            },
+            {
+                "databaseId": run_id,
+                "url": f"https://example/runs/{run_id}",
+                "jobs": [
+                    {"databaseId": 101, "name": "interleaving", "conclusion": "failure"},
+                    {"databaseId": 102, "name": "browser-e2e (1/3)", "conclusion": "failure"},
+                ],
+            },
+        ]
+    )
+    monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda _repo, _run_id: next(job_states))
+    monkeypatch.setattr(
+        ci_candidate.wait_ci_failed_tests,
+        "fetch_with_gh",
+        lambda _cmd, _timeout: b"FAILED tests/browser_shared_operations_test.py::test_example - assert False\n",
+    )
+
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
+    assert ci_candidate._last_failure_path().is_file()
+
+    (repository / "file").write_text("1つ目だけ修正\n", encoding="utf-8")
+    commit_all(repository, "1つ目だけ修正")
+    calls.clear()
+    capsys.readouterr()
+
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
+    out = capsys.readouterr().out
+    assert "browser-e2e (1/3)" in out
+    assert "tests/browser_shared_operations_test.py::test_example" in out
+    assert calls == [] and _branches(origin) == ""
+
+    (repository / "file").write_text("2つ目も修正\n", encoding="utf-8")
+    commit_all(repository, "2つ目も修正")
+    assert ci_candidate.main([]) == 0
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
+    assert not ci_candidate._last_failure_path().is_file()
+
+
+def test_resubmit_proceeds_immediately_when_only_first_job_failed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, origin, first_sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_CI_FAILED, 0])
+    run_id = 9002
+    _mock_first_failed_run(monkeypatch, first_sha, run_id, calls)
+    run_data = {
+        "databaseId": run_id,
+        "url": f"https://example/runs/{run_id}",
+        "jobs": [
+            {"databaseId": 201, "name": "pytest (1/2)", "conclusion": "failure"},
+            {"databaseId": 202, "name": "pytest (2/2)", "conclusion": "success"},
+        ],
+    }
+    monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda _repo, _run_id: run_data)
+
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
+    (repository / "file").write_text("修正済み\n", encoding="utf-8")
+    commit_all(repository, "修正済み")
+    calls.clear()
+    assert ci_candidate.main([]) == 0
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
+
+
+def test_merge_queue_mode_skips_previous_failure_check(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repository, origin, first_sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [0])
+    path = ci_candidate._last_failure_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"candidate": "0" * 40, "run_id": 9999, "shown_job_ids": []}), encoding="utf-8")
+    monkeypatch.setattr(
+        ci_candidate,
+        "_fetch_run_jobs",
+        lambda _repo, _run_id: (_ for _ in ()).throw(AssertionError("should not be called")),
+    )
+    assert (
+        ci_candidate.verify(None, prefix="ci-candidate/", timeout=10.0, local_check=False, check_previous_failures=False) == 0
+    )
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
+
+
+def test_new_lane_branch_ignores_previous_lane_failure_record(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repository, origin, first_sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_CI_FAILED, 0])
+    run_id = 9003
+    _mock_first_failed_run(monkeypatch, first_sha, run_id, calls)
+    job_states = iter(
+        [
+            {
+                "databaseId": run_id,
+                "url": f"https://example/runs/{run_id}",
+                "jobs": [
+                    {"databaseId": 301, "name": "interleaving", "conclusion": "failure"},
+                    {"databaseId": 302, "name": "browser-e2e (1/3)", "conclusion": None, "status": "in_progress"},
+                ],
+            },
+            {
+                "databaseId": run_id,
+                "url": f"https://example/runs/{run_id}",
+                "jobs": [
+                    {"databaseId": 301, "name": "interleaving", "conclusion": "failure"},
+                    {"databaseId": 302, "name": "browser-e2e (1/3)", "conclusion": "failure"},
+                ],
+            },
+        ]
+    )
+    monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda _repo, _run_id: next(job_states))
+
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
+    assert ci_candidate._last_failure_path().is_file()
+
+    run_git(repository, "checkout", "-b", "process-wi-develop-lane-new")
+    (repository / "file").write_text("別レーンの変更\n", encoding="utf-8")
+    commit_all(repository, "別レーンの変更")
+    calls.clear()
+    assert ci_candidate.main([]) == 0
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
+
+
+def test_resubmit_after_timeout_reports_later_failed_jobs_and_proceeds_if_none(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository, origin, first_sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_TIMEOUT, 0])
+    run_id = 9004
+    _mock_first_failed_run(monkeypatch, first_sha, run_id, calls)
+    job_states = iter(
+        [
+            {
+                "databaseId": run_id,
+                "url": f"https://example/runs/{run_id}",
+                "jobs": [{"databaseId": 401, "name": "pytest (2/2)", "conclusion": "failure"}],
+            },
+            {
+                "databaseId": run_id,
+                "url": f"https://example/runs/{run_id}",
+                "jobs": [{"databaseId": 401, "name": "pytest (2/2)", "conclusion": "failure"}],
+            },
+        ]
+    )
+    monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda _repo, _run_id: next(job_states))
+    monkeypatch.setattr(
+        ci_candidate.wait_ci_failed_tests,
+        "fetch_with_gh",
+        lambda _cmd, _timeout: b"FAILED tests/timeout_follow_up_test.py::test_late - assert False\n",
+    )
+
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    assert ci_candidate._last_failure_path().is_file()
+
+    (repository / "file").write_text("時間切れ後の別コミット\n", encoding="utf-8")
+    commit_all(repository, "時間切れ後の別コミット")
+    capsys.readouterr()
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
+    out = capsys.readouterr().out
+    assert "pytest (2/2)" in out
+    assert "tests/timeout_follow_up_test.py::test_late" in out
+
+    assert ci_candidate.main([]) == 0
+    assert not ci_candidate._last_failure_path().is_file()
+
+
+def test_resubmit_after_timeout_with_no_failed_jobs_proceeds_immediately(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, origin, first_sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_TIMEOUT, 0])
+    run_id = 9005
+    _mock_first_failed_run(monkeypatch, first_sha, run_id, calls)
+    monkeypatch.setattr(
+        ci_candidate,
+        "_fetch_run_jobs",
+        lambda _repo, _run_id: {
+            "databaseId": run_id,
+            "url": f"https://example/runs/{run_id}",
+            "jobs": [{"databaseId": 501, "name": "pytest (1/2)", "conclusion": "success"}],
+        },
+    )
+
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    (repository / "file").write_text("失敗なし後の別コミット\n", encoding="utf-8")
+    commit_all(repository, "失敗なし後の別コミット")
+    assert ci_candidate.main([]) == 0

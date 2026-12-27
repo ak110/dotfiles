@@ -276,6 +276,7 @@ class ServeRuntime:
         self.warmup_task: asyncio.Task[None] | None = None
         self.sync_task: asyncio.Task[bool] | None = None
         self.background_task: asyncio.Task[None] | None = None
+        self.stall_task: asyncio.Task[None] | None = None
         self.remote_stop_task: asyncio.Task[None] | None = None
         self.sync_requested = asyncio.Event()
 
@@ -391,6 +392,7 @@ def register_lifecycle(
             serve_plans.start_remote_watchers(plans)
             serve_sessions.start_remote_clients(sessions)
             runtime.background_task = asyncio.create_task(runtime.background_sync_loop())
+            runtime.stall_task = asyncio.create_task(_timings.record_stalls(runtime.timing_log))
 
             runtime.warmup_task = asyncio.create_task(runtime.warm_index(retained.for_app(app).after_foremost))
             runtime.remote_stop_task = asyncio.create_task(stop_remote_connections_on_shutdown())
@@ -441,6 +443,10 @@ def register_lifecycle(
             runtime.background_task.cancel()
             background.append(runtime.background_task)
             runtime.background_task = None
+        if runtime.stall_task is not None:
+            runtime.stall_task.cancel()
+            background.append(runtime.stall_task)
+            runtime.stall_task = None
         if runtime.warmup_task is not None:
             runtime.warmup_task.cancel()
             background.append(runtime.warmup_task)

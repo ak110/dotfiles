@@ -74,8 +74,8 @@ description: >
   dotfilesは`release-dotfiles`の条件でリリースPR検収まで、smprはプッシュとCI成功までとする。
 - リリースワークフロー対象では、手動`process-wi`・`process-loop`・公開認可済み協調モードの担当が要否とパッチ・マイナーを自律決定して確認やUWIを省き、破壊的影響の大きいメジャーだけをユーザー明示時に限定する。
   ワークフロー有無が変わったら属性表を更新する。
-- GLATasksの本番配備は`operate-ak110-projects/references/release-operations.md`の既存Deploy先に限り恒常認可で行い、CI成功・安全確認・healthcheckと報告を保つ。
-  障害拡大を防ぐため別ホスト・別サービス・独立した破壊的操作には広げない。
+- 個人プロジェクト（「前提」の表にない`aws-www`などの作者のリポジトリも含む）は、本番環境への反映と運用（確認と失敗時の復旧を含む）までエージェントが担当する。
+  配備先と手順は`operate-ak110-projects/references/release-operations.md`「本番の配備先」にあり、CI成功・安全確認・応答の確認と報告を保つ。
 
 ### 要否の判定と実施
 

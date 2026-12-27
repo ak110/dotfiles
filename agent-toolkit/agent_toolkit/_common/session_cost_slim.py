@@ -213,6 +213,7 @@ class SlimRecordStore:
         self._lock = threading.Lock()
         self._memory: collections.OrderedDict[str, _Slim] = collections.OrderedDict()
         self._memory_entries = 0
+        self.located: dict[str, tuple[pathlib.Path, _family._Runtime]] = {}
 
     def prune(self) -> None:
         if self._directory is None:
