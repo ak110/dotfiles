@@ -12,6 +12,7 @@ import pytest
 
 from agent_toolkit._agents_server import (
     agent_operations,
+    resume_waits,
     runner,
     runner_client,
     runner_manager,
@@ -36,7 +37,17 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import agent_calls
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.runner_support import HAIKU, Engine, Place, add_child, conversation, ended, start_explore, until
+from agent_toolkit._testing.runner_support import (
+    HAIKU,
+    Engine,
+    Place,
+    add_child,
+    conversation,
+    end_child,
+    ended,
+    start_explore,
+    until,
+)
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -588,6 +599,33 @@ async def test_result_after_a_failed_agent_is_continued_is_delivered(
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
     assert code == 0 and "続けて" in place.prompts[-1] and f"依頼{len(place.prompts)}件" in out, out
+
+
+@pytest.mark.asyncio
+async def test_a_turn_ending_as_the_agent_restarts_still_waits_for_its_child(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, _message_id: True)
+    held: list[bool] = []
+    resume = Engine.resume
+
+    async def end_at_once(self: Engine, *args: Any, **options: Any) -> state.SessionState:
+        session = await resume(self, *args, **options)
+        held.append(resume_waits.holds_turn_result(session))
+        return session
+
+    monkeypatch.setattr(Engine, "resume", end_at_once)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        place.crashes = True
+        await ended(agent_id)
+        add_child("a2-child", agent_id, status="running", label="調査")
+        place.crashes = False
+        place.ensure()
+        await until(lambda: held)
+        assert held[0], "再開したターンの終わりで、動いている子を数えない"
+        end_child("a2-child", "結果")
+        place.release.set()
 
 
 @pytest.mark.asyncio

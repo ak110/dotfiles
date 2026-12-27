@@ -347,10 +347,7 @@ class CodexNotificationsMixin:
                 # にある。
                 # 担当の周回（`_process_auto_resume`）が孫の終了を観測し、同じセッションを再開する。
                 # pyfltr: allow-comment(判断の理由)
-                resume_waits.begin_auto_resume_wait(
-                    session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
-                )
-                session.status = "running"
+                resume_waits.hold_turn_for_children(session)
             elif not resume_waits.is_overload_failure(session):
                 self._record_credit_shortage(session, session.error)
             session.compaction_started_at_ms.clear()

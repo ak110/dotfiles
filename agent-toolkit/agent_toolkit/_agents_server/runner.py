@@ -298,8 +298,7 @@ class Runner(RequestHandler):
         self._accept()
         if self.session is None and self.manager.sessions and (self.conv_id is None or self._opening()):
             self.conv_id = next(iter(self.manager.sessions))
-        if self.session is not None and self.session.child_reader is None:
-            self.manager.track_children(self.session)
+        self._track_children()
         await self.manager._process_auto_resume()
         self.save()
         if any(not task.done() for task in self._all_tasks()):
