@@ -63,7 +63,7 @@ class CodexRepliesMixin:
             return await self._send_message_locked(session, prompt)
 
     async def _send_message_locked(self: CodexManager, session: SessionState, prompt: str) -> codex_types.SendResult:
-        resume_waits.require_unchanged_hold(session)
+        resume_waits.claim_hold(session)
         if session.turn_start_ambiguous and not session.turn_id:
             return {"delivery": "reply_ambiguous", "previous_result": {}, **_reply_status(session)}
         if (

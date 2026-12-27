@@ -106,6 +106,7 @@ class SessionState:
     live_tasks: dict[str, contracts.LiveTask] = dataclasses.field(default_factory=dict)
     live_child_session_ids: set[str] = dataclasses.field(default_factory=set)
     terminal_child_session_ids: set[str] = dataclasses.field(default_factory=set)
+    carried_child_session_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
     observed_child_start_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
     claude_child_completion_tokens: dict[str, str] = dataclasses.field(default_factory=dict)
     claude_child_resume_retry_turn: int | None = None

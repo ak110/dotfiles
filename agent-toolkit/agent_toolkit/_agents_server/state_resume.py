@@ -310,10 +310,9 @@ def initialize_turn(session: SessionState, *, reset_progress: bool = True, prese
         session.codex_terminal_subagent_thread_ids.clear()
         session.agents_wait_background_outputs.clear()
         session.child_tool_uses.clear()
-    if session.auto_resume is not None:
-        children = session.auto_resume.children
-        session.live_child_session_ids |= children
-        session.discard_child_completions(children & session.terminal_child_session_ids)
+    session.live_child_session_ids |= session.carried_child_session_ids
+    session.discard_child_completions(session.carried_child_session_ids & session.terminal_child_session_ids)
+    session.carried_child_session_ids.clear()
     session.codex_self_message_observed = False
     session.pending_tool_uses.clear()
     session.last_action = ""

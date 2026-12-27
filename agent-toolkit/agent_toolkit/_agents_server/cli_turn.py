@@ -243,7 +243,7 @@ class CliTurnManager:
         validate_prompt(prompt)
         async with session.turn_control_lock:
             held = None
-            resume_waits.require_unchanged_hold(session)
+            resume_waits.claim_hold(session)
             if repair_result_contract:
                 if not session.result_contract_recovery_pending or not session.result_contract_recovery_consumed:
                     raise RuntimeError("返却形式の回復を予約した保留結果がありません")

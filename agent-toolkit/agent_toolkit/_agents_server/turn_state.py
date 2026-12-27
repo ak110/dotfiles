@@ -93,7 +93,6 @@ class InterruptedWait:
 class AutoResume:
     turn_seq: int
     result: dict[str, Any] | None
-    children: frozenset[str] = frozenset()
     task: asyncio.Task[Any] | None = None
     cancelled: bool = False
 

@@ -148,9 +148,7 @@ class ManagerResume(responses.ManagerResponses):
         """自動再開は、理由によらずここだけで始める。別に始めると、途中の中断が終了済みと答え、担当が後から動く。
         pyfltr: allow-comment(判断の理由)
         """
-        resume = session.auto_resume = turn_state.AutoResume(
-            session.turn_seq, session.pending_result, resume_waits.undelivered_children(session)
-        )
+        resume = session.auto_resume = turn_state.AutoResume(session.turn_seq, session.pending_result)
         with resume_waits.AUTO_RESUME.set(resume):
             resume.task = asyncio.create_task(send())
         try:
@@ -502,6 +500,7 @@ class ManagerResume(responses.ManagerResponses):
         async with session.turn_control_lock:
             if session.interrupt_requested or not resume_waits.waits_only_for_children(session):
                 return False
+            resume_waits.claim_hold(session)
             text = resume_waits.stopped_wait_notice(session, reason)
             prompt = _continuation(text, await self._unread_followups(session))
             held = resume_waits.HeldTurn.of(session)
@@ -529,6 +528,7 @@ class ManagerResume(responses.ManagerResponses):
         async with session.turn_control_lock:
             if session.interrupt_requested or not session.awaiting_auto_resume or session.pending_result is None:
                 return
+            resume_waits.claim_hold(session)
             pending = session.pending_result
             held = resume_waits.HeldTurn.of(session)
             prompt = None

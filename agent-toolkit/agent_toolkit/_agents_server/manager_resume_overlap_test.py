@@ -39,7 +39,7 @@ class _Engine(FakeBackend):
     @override
     async def send_message(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
         async with session.turn_control_lock:
-            resume_waits.require_unchanged_hold(session)
+            resume_waits.claim_hold(session)
             if session.pending_result is not None and not resume_waits.is_observation_preserving_reply(session):
                 resume_waits.finalize_pending_result(session, touch=False)
             self.opening.set()

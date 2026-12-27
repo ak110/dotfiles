@@ -29,7 +29,7 @@ from agent_toolkit._testing.agents_server_support import (
     StreamEvent,
     SystemMessage,
 )
-from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager
+from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _overloaded_turn
 from agent_toolkit._testing.runner_support import add_child
 
 _LINE = "ユーザーへのお知らせは不要。"
@@ -40,7 +40,7 @@ def _install_agy(
     monkeypatch: pytest.MonkeyPatch,
     *,
     loops: int,
-    answer: str = "",
+    answers: tuple[str, ...] = (),
     opening: str = "待機中: task-1\n",
 ) -> pathlib.Path:
     """`loops`回目のターンまで、止められるまで同じ行を書き続ける。 pyfltr: allow-comment(判断の理由)"""
@@ -58,8 +58,8 @@ def _install_agy(
                 update("agent_message_chunk", content={{"type": "text", "text": {opening!r}}})
                 while True:
                     update("agent_message_chunk", content={{"type": "text", "text": {(_LINE + chr(10) * 2) * 5!r}}})
-            if {answer!r} and turn == {loops + 1}:
-                response = {answer!r}
+            if turn - {loops} <= {len(answers)}:
+                response = {answers!r}[turn - {loops + 1}]
 """
     fake.write_text(source.replace(marker, marker + branch.lstrip("\n")), encoding="utf-8")
     return prompts
@@ -90,7 +90,9 @@ async def test_a_reply_that_repeats_one_line_is_stopped_and_the_conversation_con
 async def test_a_repeating_parent_continues_with_the_results_of_its_children(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, received: bool
 ) -> None:
-    prompts = _install_agy(tmp_path, monkeypatch, loops=1, answer="" if received else "待機中: a2-child", opening="調べた。\n")
+    prompts = _install_agy(
+        tmp_path, monkeypatch, loops=1, answers=() if received else ("待機中: a2-child",), opening="調べた。\n"
+    )
     add_child("a2-parent", None, status="running", label="親")
     add_child("a2-child", "a2-parent", status="completed", label="調査", received=received)
     with agents_db.connect() as connection:
@@ -103,6 +105,31 @@ async def test_a_repeating_parent_continues_with_the_results_of_its_children(
             assert (session.status, session.turn_seq) == ("completed", 2 if received else 3)
         assert not agents_db.pending_reports(connection, ["a2-child"])
     assert received or wait_summary.body_block("a2-child", "結果") in (prompts / "3").read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prompt", [None, "追加の依頼"])
+async def test_a_result_in_the_wrong_form_is_repaired_before_the_child_result_arrives_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prompt: str | None
+) -> None:
+    prompts = _install_agy(tmp_path, monkeypatch, loops=0, answers=("調べた。", "待機中: a2-child"))
+    add_child("a2-parent", None, status="running", label="親")
+    add_child("a2-child", "a2-parent", status="completed", label="調査")
+    with agents_db.connect() as connection:
+        agent = agents_db.agent(connection, "a2-parent")
+        assert agent is not None
+        async with runner_manager.RunnerManager(agent, connection) as manager:
+            session = await manager._backend("agy").start("調べる作業", str(tmp_path))
+            while not session.result_contract_recovery_pending:
+                await asyncio.sleep(0.01)
+            session.record_child_completion("a2-child")
+            if prompt is not None:
+                await manager.send_message(session.session_id, prompt, timeout=30)
+            await _run(manager, session)
+            assert (session.status, session.turn_seq) == ("completed", 3)
+        assert not agents_db.pending_reports(connection, ["a2-child"])
+    bodies = [(prompts / str(turn)).read_text(encoding="utf-8") for turn in (2, 3)]
+    assert [body.count(wait_summary.body_block("a2-child", "結果")) for body in bodies] == [0, 1]
 
 
 @pytest.mark.asyncio
@@ -128,7 +155,7 @@ async def test_a_long_reply_that_contains_the_same_lines_is_not_stopped(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     answer = "\n".join(["状態: completed", *["| 0 | 0 |"] * 150, *["ok", "| 0 | 0 |"] * 2000, *["ok"] * 150])
-    _install_agy(tmp_path, monkeypatch, loops=0, answer=answer)
+    _install_agy(tmp_path, monkeypatch, loops=0, answers=(answer,))
     async with server_manager.AgentsServerManager() as manager:
         session = await manager._backend("agy").start("表を書く作業", str(tmp_path))
         await _run(manager, session)
@@ -231,26 +258,32 @@ async def test_a_followup_sent_to_a_repeating_claude_reaches_the_only_reopened_c
 
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend", "codex_stable_plugin_roots")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("held", ["repeated", "children"])
+@pytest.mark.parametrize("held", ["repeated", "children", "overload"])
+@pytest.mark.parametrize("refused", [True, False])
 async def test_codex_takes_over_the_hold_placed_while_a_followup_is_refused(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, held: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, held: str, refused: bool
 ) -> None:
     client = SteerRaceClient()
     async with _InspectableAppServerManager() as manager:
         monkeypatch.setattr(manager, "_ensure_client", AsyncMock(return_value=client))
         session = await manager.start("調査", str(tmp_path))
-        sending = asyncio.create_task(manager.send_message(session, "追加の依頼"))
-        await client.steer_called.wait()
-        finished = _completed_turn(session)
-        if held == "children":
-            session.record_child_activity("child")
-        else:
+        session.availability_checked = True
+        session.record_child_activity("a2-running")
+        session.record_child_activity("a2-ended")
+        followup = manager.send_message(session, "追加の依頼")
+        sending = asyncio.create_task(followup) if refused else None
+        if refused:
+            await client.steer_called.wait()
+        finished = _overloaded_turn(session) if held == "overload" else _completed_turn(session)
+        if held == "repeated":
             session.repeated_lines.stopping = True
             finished["params"]["turn"]["status"] = "interrupted"
         await manager.handle_notification(finished)
         assert session.awaiting_auto_resume
-        assert ((await sending)["delivery"], session.turn_seq, session.hold) == ("reply_started", 2, None)
-        assert session.live_child_session_ids == ({"child"} if held == "children" else set())
+        session.live_child_session_ids.discard("a2-ended")
+        session.record_child_completion("a2-ended")
+        assert ((await (sending or followup))["delivery"], session.turn_seq, session.hold) == ("reply_started", 2, None)
+        assert session.live_child_session_ids == {"a2-running", "a2-ended"} and not session.terminal_child_session_ids
 
 
 @pytest.mark.usefixtures("codex_stable_plugin_roots")
