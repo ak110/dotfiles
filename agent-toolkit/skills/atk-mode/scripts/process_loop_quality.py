@@ -6,9 +6,14 @@ import json
 import pathlib
 import subprocess
 import sys
+from collections import Counter
 
 from agent_toolkit._atk import review_quality_sources
 from agent_toolkit._common import atomic_file, review_quality, session_review
+
+
+def _format_counts(counts: dict[str, int]) -> str:
+    return "・".join(f"{key} {count}件" for key, count in sorted(counts.items()) if count > 0)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -28,6 +33,7 @@ def main(argv: list[str] | None = None) -> int:
             "  observations: 観測した区間と、資料ごとの確認範囲・欠測。採用件数は自動で数えるのでadoptedは書かない。\n"
             "  decisions: 判定のidごとの結果。候補のIDをevidenceに入れる。\n"
             "    不備と確かめたものはaxesにincomplete-wiを入れ、wiに元のAWIのファイル名を書く。\n"
+            "    確かめていない候補は判定を省いてよく、未確認の件数と対象外とした件数を自動で観測のgapsへ残す。\n"
             "    1つの候補に同じ評価区分の別々の指摘がある時は、判定を分け、partsに{候補のID: 候補の中の位置}を書く。\n"
             "    前回の未確定分（pending）を再判定する時は、idを変えずにatを新しい判定時刻にする。"
         ),
@@ -74,12 +80,26 @@ def main(argv: list[str] | None = None) -> int:
             if not data.observations:
                 raise ValueError("件数が0件でも観測した区間と追跡範囲を記録する")
             present = {evidence for row in data.decisions for evidence in row.evidence}
-            if missing := {item["id"] for item in prepared["candidates"]} - present:
-                raise ValueError(f"判定・未確定の記録が無い候補: {len(missing)}件")
-            if prepared["gaps"] and not set(prepared["gaps"]).issubset(
-                {gap for observation in data.observations for gap in observation.gaps}
-            ):
-                raise ValueError("準備で見つかった観測の欠落を観測記録に残す")
+            auto_gaps: list[str] = []
+            existing_gaps = {gap for observation in data.observations for gap in observation.gaps}
+            for gap in prepared.get("gaps") or ():
+                if gap not in existing_gaps and gap not in auto_gaps:
+                    auto_gaps.append(gap)
+            unreviewed = [item for item in prepared["candidates"] if item["id"] not in present]
+            if unreviewed:
+                by_kind = Counter(str(item.get("kind") or "unknown") for item in unreviewed)
+                note = f"未確認の候補: {len(unreviewed)}件（{_format_counts(dict(by_kind))}）"
+                if note not in existing_gaps:
+                    auto_gaps.append(note)
+            filtered_out = {k: int(v) for k, v in (prepared.get("filtered_out") or {}).items() if int(v) > 0}
+            if filtered_out:
+                note = f"対象外とした候補: {sum(filtered_out.values())}件（{_format_counts(filtered_out)}）"
+                if note not in existing_gaps:
+                    auto_gaps.append(note)
+            if auto_gaps:
+                first = data.observations[0]
+                updated_first = first.model_copy(update={"gaps": (*first.gaps, *auto_gaps)})
+                data = data.model_copy(update={"observations": (updated_first, *data.observations[1:])})
             review_quality.current_decisions([data])
             if args.output.name != review_quality_sources.ATTACHMENT:
                 raise ValueError(f"報告への添付名を {review_quality_sources.ATTACHMENT} にする")
@@ -94,7 +114,10 @@ def main(argv: list[str] | None = None) -> int:
             if since.tzinfo is None or until.tzinfo is None or since >= until:
                 raise ValueError("タイムゾーン付きの開始時刻と、それより後の終了時刻を指定する")
             cohort = review_quality_sources.adoptions(args.notes, since, until)
-            summary = review_quality.summarize(saved, since, until, cohort=cohort)
+            filtered_saved, filtered_unknowns = review_quality_sources.filter_saved_batches(
+                args.notes, saved, since=since, until=until
+            )
+            summary = review_quality.summarize(filtered_saved, since, until, cohort=cohort, filtered_unknowns=filtered_unknowns)
             print(json.dumps(summary, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"失敗: {error}", file=sys.stderr)
