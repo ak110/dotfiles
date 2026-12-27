@@ -4,7 +4,7 @@ import copy
 import dataclasses
 import uuid
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,9 +20,6 @@ _RESUME_FIELDS = frozenset(
         "model",
         "modelProvider",
         "cwd",
-        "approvalPolicy",
-        "approvalsReviewer",
-        "sandbox",
         "config",
         "baseInstructions",
         "developerInstructions",
@@ -41,19 +38,10 @@ class _Thread(BaseModel):
     model_provider: str | None = Field(default=None, alias="modelProvider")
 
 
-class _SandboxPolicy(BaseModel):
-    model_config = ConfigDict(extra="allow", strict=True)
-
-    type: str | None = None
-
-
 class _ThreadResult(BaseModel):
     model_config = ConfigDict(extra="allow", strict=True)
 
     thread: _Thread
-    approval_policy: object = Field(alias="approvalPolicy")
-    approvals_reviewer: object = Field(default=None, alias="approvalsReviewer")
-    sandbox: _SandboxPolicy
 
 
 class _ThreadStatus(BaseModel):
@@ -77,19 +65,19 @@ class _TurnSummary(BaseModel):
     status: str | None = None
 
 
-type PendingThreadMethod = Literal["thread/start", "thread/resume"]
-type SandboxMode = Literal["read-only", "workspace-write", "danger-full-access"]
-_SANDBOX_MODES: dict[str, SandboxMode] = {
-    "readOnly": "read-only",
-    "workspaceWrite": "workspace-write",
-    "dangerFullAccess": "danger-full-access",
-}
+THREAD_METHODS = frozenset({"thread/start", "thread/resume", "thread/fork"})
 
 
-@dataclasses.dataclass(frozen=True)
-class PendingThreadRequest:
-    method: PendingThreadMethod
-    params: dict[str, object]
+def recovery_fields(params: Mapping[str, object]) -> dict[str, object]:
+    # 権限は会話中に変わるため、Codexが復元した設定を起動時の値で上書きしない。 pyfltr: allow-comment(判断の理由)
+    result = copy.deepcopy(dict(params))
+    for key in ("approvalPolicy", "approvalsReviewer", "sandbox", "sandboxPolicy", "permissions"):
+        result.pop(key, None)
+    config = result.get("config")
+    if isinstance(config, dict):
+        for key in ("approval_policy", "approvals_reviewer", "sandbox_mode", "default_permissions"):
+            config.pop(key, None)
+    return result
 
 
 @dataclasses.dataclass(frozen=True)
@@ -99,38 +87,10 @@ class ResumeStartup:
     fields: dict[str, object] = dataclasses.field(default_factory=dict)
 
     def to_params(self) -> dict[str, object]:
-        result = copy.deepcopy(self.fields)
+        result = recovery_fields(self.fields)
         result["threadId"] = self.thread_id
         result["cwd"] = self.cwd
         return result
-
-
-@dataclasses.dataclass(frozen=True)
-class ThreadPolicy:
-    approval_policy: object
-    approvals_reviewer: object
-    sandbox_policy: dict[str, object]
-
-    def sandbox_mode(self) -> SandboxMode | None:
-        raw = self.sandbox_policy.get("type")
-        return _SANDBOX_MODES.get(raw) if isinstance(raw, str) else None
-
-    def to_resume_params(self) -> dict[str, object]:
-        result: dict[str, object] = {
-            "approvalPolicy": copy.deepcopy(self.approval_policy),
-            "approvalsReviewer": copy.deepcopy(self.approvals_reviewer),
-        }
-        sandbox = self.sandbox_mode()
-        if sandbox is not None:
-            result["sandbox"] = sandbox
-        return result
-
-    def to_turn_params(self) -> dict[str, object]:
-        return {
-            "approvalPolicy": copy.deepcopy(self.approval_policy),
-            "approvalsReviewer": copy.deepcopy(self.approvals_reviewer),
-            "sandboxPolicy": copy.deepcopy(self.sandbox_policy),
-        }
 
 
 @dataclasses.dataclass(frozen=True)
@@ -172,10 +132,9 @@ type ConversationState = UnselectedConversation | SelectedConversation | Running
 class ConversationRecovery:
     _conversation: ConversationState = dataclasses.field(default_factory=UnselectedConversation, init=False)
     initialize: dict[str, object] | None = None
-    _pending: dict[str | int, PendingThreadRequest] = dataclasses.field(default_factory=dict)
+    _pending: dict[str | int, dict[str, object]] = dataclasses.field(default_factory=dict)
     _startup: ResumeStartup | None = None
     _turn: dict[str, object] = dataclasses.field(default_factory=dict)
-    _policy: ThreadPolicy | None = None
 
     @property
     def conversation(self) -> ConversationState:
@@ -206,14 +165,13 @@ class ConversationRecovery:
         # Codexは会話とは別にタイトル生成などの一時的なスレッドを作るため、それらと同じcwdの別会話を
         # 再開の対象と取り違えないよう、実際の開始・再開の応答のIDで会話を選ぶ。 pyfltr: allow-comment(判断の理由)
         if (
-            method in {"thread/start", "thread/resume"}
+            method in THREAD_METHODS
             and not params.get("ephemeral")
             and (method == "thread/resume" or params.get("threadSource") in {None, "user"})
             and isinstance(identifier, (str, int))
             and not isinstance(identifier, bool)
         ):
-            pending_method: PendingThreadMethod = "thread/start" if method == "thread/start" else "thread/resume"
-            self._pending[identifier] = PendingThreadRequest(pending_method, copy.deepcopy(params))
+            self._pending[identifier] = copy.deepcopy(params)
         if params.get("threadId") != self.thread_id or self.thread_id is None:
             return
         if method == "turn/start":
@@ -238,16 +196,12 @@ class ConversationRecovery:
         if request is not None and "result" in message:
             result = _ThreadResult.model_validate(message["result"])
             self._conversation = SelectedConversation(result.thread.id, result.thread.cwd)
-            fields: dict[str, object] = {key: value for key, value in request.params.items() if key in _RESUME_FIELDS}
+            fields: dict[str, object] = {key: value for key, value in request.items() if key in _RESUME_FIELDS}
             for key, value in result.thread.model_dump(by_alias=True).items():
                 if key in {"model", "modelProvider"} and value is not None:
                     fields[key] = value
             self._startup = ResumeStartup(result.thread.id, result.thread.cwd, fields)
-            self._policy = ThreadPolicy(
-                approval_policy=copy.deepcopy(result.approval_policy),
-                approvals_reviewer=copy.deepcopy(result.approvals_reviewer),
-                sandbox_policy=copy.deepcopy(result.sandbox.model_dump(by_alias=True)),
-            )
+            self._turn.clear()
         params = message.get("params")
         if not isinstance(params, dict) or params.get("threadId") != self.thread_id or self.thread_id is None:
             return
@@ -264,10 +218,7 @@ class ConversationRecovery:
     def resume_parameters(self) -> dict[str, object]:
         if self.thread_id is None or self._startup is None:
             raise RuntimeError("Codexの会話IDを取得していないため、自動再開できない")
-        result = self._startup.to_params()
-        if self._policy is not None:
-            result.update(self._policy.to_resume_params())
-        return result
+        return self._startup.to_params()
 
     def continuation_parameters(
         self, thread: Mapping[str, object], turns: Sequence[Mapping[str, object]]
@@ -286,12 +237,11 @@ class ConversationRecovery:
         if latest_turn.status in {"completed", "failed"}:
             self._conversation = CompletedTurn(selected.thread_id, selected.cwd, selected.turn_id)
             return None
-        result = copy.deepcopy(self._turn)
+        result = recovery_fields(self._turn)
         result.update(
             threadId=self.thread_id,
             cwd=self.cwd,
             clientUserMessageId=str(uuid.uuid4()),
             input=[{"type": "text", "text": _CONTINUATION}],
-            **(self._policy.to_turn_params() if self._policy is not None else {}),
         )
         return result

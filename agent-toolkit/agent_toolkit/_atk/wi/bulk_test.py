@@ -72,7 +72,7 @@ def _patch_storage(
     on_pull: Callable[[], None] | None = None,
 ) -> None:
 
-    def fake_pull(private_notes: pathlib.Path) -> None:
+    def fake_pull(private_notes: pathlib.Path, *, progress: str) -> None:
         _wi_sync.assert_repo_lock_held(private_notes)
         if on_pull is not None:
             on_pull()

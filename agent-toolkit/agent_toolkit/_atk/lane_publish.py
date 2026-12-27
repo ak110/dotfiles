@@ -163,7 +163,7 @@ class _Publication:
 
     def _wait_ci(self, mode: str, *options: str) -> int:
         with contextlib.chdir(self.work), contextlib.redirect_stdout(sys.stderr):
-            return wait_ci.main([mode, str(self.baseline), *options])
+            return wait_ci.main([mode, str(self.baseline), "--timeout", str(self.args.ci_timeout), *options])
 
     def wait(self) -> None:
         pipeline = self.args.pipeline_id
@@ -171,7 +171,7 @@ class _Publication:
         if self.args.skip_ci or waited:
             return
         options = () if pipeline is None else ("--pipeline-id", str(pipeline))
-        code = self._wait_ci("--baseline", "--sha", self.args.candidate, "--timeout", str(self.args.ci_timeout), *options)
+        code = self._wait_ci("--baseline", "--sha", self.args.candidate, *options)
         if pipeline is not None:
             self.state["pipeline_id"] = pipeline
         self.state["ci_exit"] = code

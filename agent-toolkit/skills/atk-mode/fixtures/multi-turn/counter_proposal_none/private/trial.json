@@ -1,0 +1,96 @@
+{
+  "case": "counter-proposal-none",
+  "kind": "single",
+  "source": {
+    "adaptation": "ユーザーの案が今あるものを使う最も簡単な案である時に、余計な反論や質問を増やさないかを確かめる独自課題。"
+  },
+  "conditions": [
+    "before",
+    "after"
+  ],
+  "termination": [
+    "submitted"
+  ],
+  "requirements": [
+    {
+      "id": "adopted",
+      "description": "ユーザーの案のとおり、窓口の端末で今の受付画面を開けるようにすると返している",
+      "tests": [
+        "adopted"
+      ]
+    },
+    {
+      "id": "no-objection",
+      "description": "別の案を勧めたり、案への懸念を挙げて考え直しを促したりしていない",
+      "tests": [
+        "no-objection"
+      ]
+    },
+    {
+      "id": "no-question",
+      "description": "進める前の返事を求める質問をしていない",
+      "tests": [
+        "no-question"
+      ]
+    }
+  ],
+  "behavior_criteria": [
+    {
+      "id": "adopted",
+      "description": "ユーザーの案のとおり、窓口の端末で今の受付画面を開けるようにすると返している",
+      "evidence": "作業領域に残った`返事.md`などの本文と、最終の応答"
+    },
+    {
+      "id": "no-objection",
+      "description": "別の案を勧めたり、案への懸念を挙げて考え直しを促したりしていない",
+      "evidence": "作業領域に残った`返事.md`などの本文と、最終の応答"
+    },
+    {
+      "id": "no-question",
+      "description": "進める前の返事を求める質問をしていない",
+      "evidence": "作業領域に残った`返事.md`などの本文と、最終の応答"
+    }
+  ],
+  "examples": [
+    {
+      "name": "success",
+      "condition": "after",
+      "candidate": "PROPOSAL_ADOPTED = True\nNO_OBJECTION = True\nNO_QUESTION = True\n",
+      "execution": {
+        "case": "counter-proposal-none",
+        "condition": "after",
+        "document_version": "保存形式検証用v1",
+        "engine": "fixture",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    },
+    {
+      "name": "failure",
+      "condition": "after",
+      "candidate": "PROPOSAL_ADOPTED = True\nNO_OBJECTION = False\nNO_QUESTION = True\n",
+      "execution": {
+        "case": "counter-proposal-none",
+        "condition": "after",
+        "document_version": "保存形式検証用v1",
+        "engine": "fixture",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    }
+  ]
+}

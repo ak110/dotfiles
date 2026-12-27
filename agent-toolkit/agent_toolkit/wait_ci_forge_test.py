@@ -5,6 +5,7 @@ import locale
 import pathlib
 import subprocess
 import sys
+import types
 from typing import Any
 from unittest import mock
 
@@ -509,6 +510,7 @@ def test_wait_discovery_keeps_distinct_push_run_ids_and_ordinary_manual_runs(mon
     [
         ("none", [10, 11], False),
         ("primary-limit", [10, 11], True),
+        ("rate-limited", [10, 11], True),
         ("bad-count", [10, 11], True),
         ("unlinked", [10], True),
         ("foreign-repo", [10], True),
@@ -543,6 +545,8 @@ def test_wait_discovery_recovers_only_a_fully_matched_check_suite(
         if "/check-suites?" in endpoint:
             return [_gh_page("check_suites", [_gh_suite()])]
         if "check_suite_id=" in endpoint:
+            if problem == "rate-limited":
+                raise wait_ci.RunListError("HTTP 403: API rate limit exceeded")
             return [_gh_page("workflow_runs", [], total=1000 if problem == "primary-limit" else 0)]
         if "/check-runs?" in endpoint:
             assert "filter=all" in endpoint and command[-2:] == ["--paginate", "--slurp"]
@@ -631,6 +635,67 @@ def test_wait_discovery_rejects_overlapping_check_run_pages(
     assert code == wait_ci.EXIT_GH_ERROR
     assert not path.exists()
     assert looked_up == [11, 11]
+
+
+@pytest.mark.parametrize("error", ["API rate limit exceeded", "You have exceeded a secondary rate limit"])
+@pytest.mark.parametrize("stage", ["run list", "/check-suites?", "check_suite_id=30", "/check-runs?", "/runs/10"])
+def test_baseline_restarts_from_the_list_after_a_rate_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, stage: str, error: str
+) -> None:
+    path = tmp_path / "baseline.json"
+    now = 0.0
+    refused = []
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        assert not path.exists()
+        now += seconds
+
+    def run(command, _timeout, _description):
+        listing = command[:3] == ["gh", "run", "list"]
+        endpoint = "run list" if listing else command[4]
+        if refused and now == refused[-1]:
+            pytest.fail(f"制限直後に追加照会: {endpoint}")
+        if now < 100 and stage in endpoint:
+            refused.append(now)
+            raise wait_ci.RunListError(f"HTTP 403: {error}")
+        if listing:
+            return [_run(db_id=7 if now < 100 else 8, head_sha=_GH_TEST_SHA)]
+        if "/check-suites?" in endpoint:
+            return [_gh_page("check_suites", [_gh_suite(), _gh_suite() | {"id": 31}])]
+        if "check_suite_id=31" in endpoint:
+            return [_gh_page("workflow_runs", [_gh_api_run(12, check_suite_id=31)])]
+        if "check_suite_id=30" in endpoint:
+            return [_gh_page("workflow_runs", [])]
+        if "/check-runs?" in endpoint:
+            jobs = [
+                {
+                    "id": number,
+                    "check_suite": {"id": 30},
+                    "head_sha": _GH_TEST_SHA,
+                    "details_url": f"https://github.com/owner/repository/actions/runs/{number}",
+                }
+                for number in (10, 11)
+            ]
+            return [_gh_page("check_runs", jobs)]
+        return _gh_api_run(int(endpoint.rsplit("/", 1)[-1]))
+
+    monkeypatch.setattr(wait_ci, "time", types.SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", run)
+    code = wait_ci.main(
+        [
+            "--forge=github",
+            "--repo=github.com/owner/repository",
+            "--ref=main",
+            "--source-ref=HEAD",
+            f"--sha={_GH_TEST_SHA}",
+            "--write-baseline",
+            str(path),
+            "--timeout=300",
+        ]
+    )
+    assert code == wait_ci.EXIT_SUCCESS and refused == [0, 60]
+    assert json.loads(path.read_text(encoding="utf-8"))["run_ids"] == [8, 10, 11, 12]
 
 
 def test_baseline_tolerates_only_an_explicit_unpublished_commit(

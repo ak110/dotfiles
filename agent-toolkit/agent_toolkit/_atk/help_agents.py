@@ -46,7 +46,9 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
         "summary": "委譲先の終了結果または通知を待つ",
         "description": (
             "委譲先の終了結果または通知を待ち、回収できた分を表示する。\n"
-            "担当のIDを渡すと、待機開始時に自分が待てる担当かを確認する。ほかの担当の終了や通知も同じように返す。\n"
+            "担当のIDを渡すと、この会話で待てるかを各IDについて確認する。待機中はほかの担当の終了や通知も返す。\n"
+            "受け取り済みのIDには、記録に残る受取時刻と本文の場所を示す。指定した全員が受け取り済みならそこで終わり、"
+            "待てる担当も指定した場合は待機を続ける。どちらにも当たらないIDがあれば待機せずに断る。\n"
             "満員で起動を断られた後は、担当を始められる空きも待つ。"
             "空くと、statusがvacancyの行を表示して終わる。\n"
             "process-loopのオーケストレーターが実行すると、待たずに終わる（結果と空きは伝言で届く）。\n\n"
@@ -58,7 +60,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
             "ホスト別の起動方法は\n"
             "agent-toolkit:delegate/references/wait.md「待機区間の構成」を参照。\n\n"
             "対象のsession_idと終了statusを確認する。"
-            "終了行がない、またはstatusがrunningなら未回収。\n"
+            "already_receivedは前の結果の案内で、新しい依頼は動いていない。runningは未回収。\n"
             "終了コード3ならrunning行のnext_actionに従い、同じコマンドで待機を続ける。\n"
             "利用上限で保留中の担当は、running行のnext_actionに従い、解除を待つか別の候補へ引き継ぐかを選ぶ。"
             "保留中でない担当は開始からの経過を見込みと比べ、見込みを超えていれば成果物の側（コミット、CIのrun、出力ファイル）を観測してから再実行する。\n"
@@ -73,7 +75,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
             "案内した結果は待ち行列から除かれるため追加の回収は不要。\n"
             "出力を失った場合はwait-journal/journal.jsonlの末尾のrowにあるagent_message_pathを読む。"
         ),
-        "epilog": "実行例:\n\n  atk agents wait\n  atk agents wait --root-session-id <起動応答のroot_session_id>",
+        "epilog": "実行例:\n\n  atk agents wait\n  atk agents wait <ID1> <ID2>\n  atk agents wait --root-session-id <起動応答のroot_session_id>",
     },
     "atk agents effort": {
         "summary": "自身または直接の子のeffortを1段上げ下げする",

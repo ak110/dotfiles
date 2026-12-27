@@ -409,7 +409,9 @@ def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None
     )
 
 
-def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str, *, reruns: bool = False) -> sqlite3.Row | None:
+def begin_run(
+    connection: sqlite3.Connection, agent_id: str, run_id: str, *, reruns: bool = False, crash_retry_at: float | None = None
+) -> sqlite3.Row | None:
     with transaction(connection):
         selected = connection.execute(
             "SELECT agents.*, (SELECT MAX(id) FROM messages WHERE agent_id=agents.id) AS newest_message FROM agents WHERE id=?",
@@ -419,7 +421,19 @@ def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str, *, rer
             return None
         if reruns and any(request["kind"] == "replace" for request in open_requests(connection, agent_id)):
             return None
-        connection.execute("UPDATE agents SET run_id=?, retry_at=NULL, updated_at=? WHERE id=?", (run_id, now(), agent_id))
+        if crash_retry_at is not None and not any(
+            request["kind"] in STOPS or request["kind"] == "replace" and request["taken_by"] is None
+            for request in open_requests(connection, agent_id)
+        ):
+            connection.execute(
+                "UPDATE agents SET fail_count=fail_count+1, retry_at=?, updated_at=? WHERE id=?",
+                (crash_retry_at, now(), agent_id),
+            )
+            return None
+        connection.execute(
+            "UPDATE agents SET run_id=?, retry_at=NULL, engine_pid=NULL, engine_start=NULL, updated_at=? WHERE id=?",
+            (run_id, now(), agent_id),
+        )
         return selected
 
 

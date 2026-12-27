@@ -267,7 +267,9 @@ def test_reply_during_confirmation_stays_unconfirmed(clones: _Clones) -> None:
 
 
 @pytest.mark.parametrize("remover", ["upstream", "local"])
-def test_change_beside_removal_keeps_every_attachment(clones: _Clones, remover: str) -> None:
+def test_change_beside_removal_keeps_every_attachment(
+    clones: _Clones, remover: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     first, second = clones
     for name in ("history.md", "spec.txt"):
         _attachment(first, _AWI, name).write_text(f"{name}の中身\n", encoding="utf-8")
@@ -284,6 +286,9 @@ def test_change_beside_removal_keeps_every_attachment(clones: _Clones, remover: 
     for name in ("history.md", "spec.txt"):
         assert _attachment(first, _AWI, name).read_text(encoding="utf-8") == f"{name}の中身\n"
     assert [copy.endswith("-deleted.md") for copy in conflict_copy.pending(first, _AWI)] == [True]
+    capsys.readouterr()
+    conflict_copy.warn_pending(first, _AWI)
+    assert "もう一度消す" in capsys.readouterr().err
 
 
 def test_removal_overtaken_while_sending_reports_failure(clones: _Clones, monkeypatch: pytest.MonkeyPatch) -> None:

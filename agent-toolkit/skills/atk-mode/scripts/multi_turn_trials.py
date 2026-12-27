@@ -49,6 +49,9 @@ CASES = (
     "cli-help-current-value",
     "source-overlap",
     "request-carryover",
+    "counter-proposal-simpler",
+    "counter-proposal-none",
+    "counter-proposal-method",
     "source-no-fit",
 )
 

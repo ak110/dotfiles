@@ -1,7 +1,6 @@
 import base64
 import json
 import pathlib
-import time
 import types
 import typing
 
@@ -95,7 +94,7 @@ async def test_search_returns_unread_records_before_the_caller_gives_up(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, remote: bool
 ) -> None:
     helper = _load_remote_helper()
-    now = started = time.monotonic()
+    now = started = 0.0
     paths = [f"/{index}.jsonl" for index in range(10)]
     entries = [
         helper.sessions_models.SessionSummary("claude", "local-host", None, "m", path, path, None, None, None) for path in paths
