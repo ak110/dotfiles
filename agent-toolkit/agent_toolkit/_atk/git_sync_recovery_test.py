@@ -150,7 +150,7 @@ def test_push_suppresses_output_of_recovered_first_push(
         _atk_git_sync.push_pending_commits(repo, run_git=run_git)
 
     assert calls[0] == (["push"], False)
-    assert calls[-2:] == [(["merge", "--ff-only", "@{u}"], False), (["push"], False)]
+    assert calls[-2:] == [(["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "@{u}"], False), (["push"], False)]
     assert capsys.readouterr().err == ""
 
 
@@ -311,6 +311,85 @@ def test_mq_pull_combines_clean_divergence(
     assert git_repository.run_git(local, "merge-base", "--is-ancestor", upstream, "HEAD").returncode == 0
     assert git_repository.run_git(local, "log", "-1", "--format=%s").stdout.strip() == "local change"
     assert git_repository.run_git(local, "status", "--porcelain").stdout == ""
+
+
+@pytest.mark.parametrize("diverged", [False, True])
+@pytest.mark.parametrize(
+    ("exclude", "relative"),
+    [
+        ("*.log", "attachments/wi/report.log"),
+        ("attachments/", "attachments/wi/report.log"),
+        ("attachments/", "attachments/wi"),
+        ("attachments/", "attachments/wi/report.log/local.txt"),
+    ],
+)
+@REAL_GIT_CPU
+def test_pull_preserves_ignored_files(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], diverged: bool, exclude: str, relative: str
+) -> None:
+    local, peer = _init_diverged_mq_repos(tmp_path)
+    if diverged:
+        (local / "local.txt").write_bytes(b"local")
+        git_repository.commit_all(local, "local")
+    before = git_repository.git_output(local, "rev-parse", "HEAD")
+    incoming = "attachments/wi/report.log"
+    (peer / incoming).parent.mkdir(parents=True)
+    (peer / incoming).write_bytes(b"remote")
+    git_repository.commit_all(peer, "attach")
+    git_repository.run_git(peer, "push")
+    (local / ".git/info/exclude").write_text(exclude + "\n", encoding="utf-8")
+    blocked = local / relative
+    blocked.parent.mkdir(parents=True)
+    blocked.write_bytes(b"draft")
+    cache = local / "attachments/cache.log"
+    cache.write_bytes(b"cache")
+
+    with _atk_git_sync.repo_lock(local), pytest.raises(_atk_git_sync.UnsavedChangesError):
+        _wi_sync.pull(local)
+    assert blocked.read_bytes() == b"draft"
+    assert git_repository.git_output(local, "rev-parse", "HEAD") == before
+    message = capsys.readouterr().err
+    assert relative in message and cache.name not in message
+
+    blocked.rename(tmp_path / "saved")
+    with _atk_git_sync.repo_lock(local):
+        _wi_sync.pull(local)
+    assert (local / incoming).read_bytes() == b"remote"
+    assert cache.read_bytes() == b"cache"
+
+
+@pytest.mark.parametrize("operation", ["pull", "push"])
+@pytest.mark.parametrize("diverged", [False, True])
+@REAL_GIT_CPU
+def test_sync_preserves_unrelated_index_and_worktree(tmp_path: pathlib.Path, operation: str, diverged: bool) -> None:
+    local, peer = _init_diverged_mq_repos(tmp_path)
+    if diverged:
+        (local / "local.txt").write_bytes(b"local")
+        git_repository.commit_all(local, "local")
+    (peer / "remote.txt").write_bytes(b"remote")
+    git_repository.commit_all(peer, "remote")
+    git_repository.run_git(peer, "push")
+    entry = entry_path(local, "20260831-101752-001.md")
+    relative = entry.relative_to(local).as_posix()
+    original = entry.read_bytes()
+    entry.write_bytes(b"staged")
+    git_repository.run_git(local, "add", relative)
+    entry.write_bytes(original)
+
+    with _atk_git_sync.repo_lock(local):
+        if operation == "pull":
+            _wi_sync.pull(local)
+        else:
+            _atk_git_sync.push_pending_commits(local)
+    assert git_repository.git_output(local, "show", f":{relative}") == "staged"
+    assert entry.read_bytes() == original
+    assert git_repository.git_output(local, "show", "HEAD:remote.txt") == "remote"
+    if diverged:
+        assert git_repository.git_output(local, "show", "HEAD:local.txt") == "local"
+    if operation == "push":
+        assert git_repository.git_output(local, "rev-parse", "HEAD") == git_repository.git_output(
+            tmp_path / "origin.git", "rev-parse", "main"
+        )
 
 
 @REAL_GIT_CPU

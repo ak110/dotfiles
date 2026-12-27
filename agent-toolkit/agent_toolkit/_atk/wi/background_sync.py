@@ -210,8 +210,8 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path, lock: filelock.BaseF
         _report(status, "pending", last_fetch=last_fetch)
     except git_sync.RebaseInProgressError as error:
         _report(status, "recovery-required", last_fetch=last_fetch, reason=str(error))
-    except git_sync.UnsavedChangesError:
-        reason = git_sync_diagnostics.UNSAVED_CHANGES_REASON
+    except git_sync.UnsavedChangesError as error:
+        reason = f"{git_sync_diagnostics.UNSAVED_CHANGES_REASON}: {'、'.join(error.paths)}"
         _report(status, "recovery-required", last_fetch=last_fetch, reason=reason)
     except subprocess.CalledProcessError as error:
         _record_git_failure(status, error, last_fetch)
@@ -308,7 +308,7 @@ def warn_if_unhealthy(notes: pathlib.Path) -> bool:
     problem = "手動回復が必要" if status["state"] == "recovery-required" else "通信または同期に失敗"
     if git_sync.is_rebase_in_progress(notes):
         next_action = git_sync_diagnostics.rebase_next_action(notes)
-    elif status.get("reason") == git_sync_diagnostics.UNSAVED_CHANGES_REASON:
+    elif str(status.get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON):
         next_action = git_sync_diagnostics.unsaved_changes_next_action(notes, retry=False)
     else:
         next_action = f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください"

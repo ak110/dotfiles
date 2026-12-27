@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import pathlib
 import shlex
 import subprocess
@@ -59,18 +58,23 @@ def is_reported(error: subprocess.SubprocessError) -> bool:
 UNSAVED_CHANGES_REASON = "共有先で変わったファイルに未保存の変更があるため、取り込めない"
 
 
-def unsaved_overlap(private_notes: pathlib.Path, *, result_runner: GitResultRunner) -> list[str]:
+def unsaved_overlap(private_notes: pathlib.Path, target: str, *, result_runner: GitResultRunner) -> list[str]:
     """Gitの診断の文は表示の言語で変わるため、文では判定しない。 pyfltr: allow-comment(外部制約)"""
-    incoming = result_runner(["diff", "--name-only", "--no-renames", "-z", "HEAD...@{u}"], private_notes)
-    unsaved = result_runner(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"], private_notes)
+    incoming = result_runner(["diff", "--name-only", "--no-renames", "-z", "HEAD", target, "--"], private_notes)
+    unsaved = result_runner(
+        ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignored"], private_notes
+    )
     if incoming.returncode != 0 or unsaved.returncode != 0:
         return []
-    changed = {name for name in incoming.stdout.split("\0") if name}
-    return [row[3:] for row in unsaved.stdout.split("\0") if row[3:] in changed]
+    changed = {pathlib.PurePath(name) for name in incoming.stdout.split("\0") if name}
+    parents = {parent for path in changed for parent in path.parents}
+    local = (pathlib.PurePath(row[3:]) for row in unsaved.stdout.split("\0") if row)
+    return [path.as_posix() for path in local if path in changed or path in parents or changed.intersection(path.parents)]
 
 
 def unsaved_changes_details(
     private_notes: pathlib.Path,
+    paths: list[str],
     *,
     result_runner: GitResultRunner,
 ) -> str:
@@ -86,8 +90,7 @@ def unsaved_changes_details(
     reason_lines = [
         f"{UNSAVED_CHANGES_REASON}: {private_notes}（未取り込みと未プッシュのコミット: {count_text}）",
     ]
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        reason_lines += (f"- {name}" for name in unsaved_overlap(private_notes, result_runner=result_runner))
+    reason_lines += (f"- {name}" for name in paths)
     return "\n".join(reason_lines)
 
 
@@ -101,14 +104,16 @@ def _recovery_command(private_notes: pathlib.Path, *args: str) -> str:
 
 def unsaved_changes_next_action(private_notes: pathlib.Path, *, retry: bool = True) -> str:
     return (
-        f"{_recovery_command(private_notes, 'status')}で未保存の変更を確かめ、残さない変更を取り除く。"
-        "続けて`atk wi commit`で、残す変更の保存と、取り込みと送信をする" + ("。その後、元の操作を再実行する" if retry else "")
+        f"{_recovery_command(private_notes, 'status')}で未保存の変更を確認してください。"
+        "重なったファイルがGitの無視対象なら、private-notesの外へ移してください。"
+        "残す変更をまとめて保存・同期するには`atk wi commit`を実行してください。"
+        + ("その後、元の操作を再実行してください。" if retry else "")
     )
 
 
-def report_unsaved_changes(private_notes: pathlib.Path, *, result_runner: GitResultRunner) -> None:
+def report_unsaved_changes(private_notes: pathlib.Path, paths: list[str], *, result_runner: GitResultRunner) -> None:
     _outcome.report_failure(
-        unsaved_changes_details(private_notes, result_runner=result_runner),
+        unsaved_changes_details(private_notes, paths, result_runner=result_runner),
         next_action=unsaved_changes_next_action(private_notes),
         check=Check.DATA,
     )

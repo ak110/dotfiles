@@ -138,6 +138,9 @@ WIはprivate-notesのGitで同期する。
 git -C "$(atk config get private_notes)" status --short
 ```
 
+Gitが無視する手元のファイルと共有先の更新が重なると、同期が止まる。
+通常の`git status`には出ないため、同期の診断に出たファイルをprivate-notesの外へ移してから、`atk wi pull`で受け取る。
+
 ### 同期していない環境へ移す
 
 1. 移す元で`atk wi show --all`の出力を保存する
