@@ -14,6 +14,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import git_sync, git_sync_lock, publisher, sync_record
 from agent_toolkit._atk.wi import background_sync, sync
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU, reject_pushes
@@ -458,3 +459,21 @@ def test_worker_failure_for_a_delivered_commit_does_not_report_a_later_local_com
         sync.synchronize(notes)
         _commit(notes, "later.md")
     assert sync_record.read(notes)["state"] == "pending"
+
+
+def test_interrupted_save_that_cannot_be_restored_is_recorded_until_a_sync_succeeds(
+    clones: tuple[pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _remote, notes = clones
+
+    def refuse(_notes: pathlib.Path) -> None:
+        raise ActionableError("中断した保存を戻せない", next_action="内容を確かめる")
+
+    with monkeypatch.context() as context:
+        context.setattr(background_sync.restore, "save_interrupted", refuse)
+        assert background_sync.run(notes) is False
+    record = sync_record.read(notes)
+    assert (record["state"], record["reason"]) == ("recovery-required", "中断した保存を戻せない")
+
+    sync.synchronize(notes)
+    assert sync_record.read(notes)["state"] == "synced"
