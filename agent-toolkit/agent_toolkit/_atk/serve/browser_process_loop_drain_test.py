@@ -263,6 +263,29 @@ async def test_confirmed_place_that_stopped_is_not_replaced_by_another(
         assert cli.calls == [] and drain.read(runner.root()) is None
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_closing_after_the_loop_stopped_hands_focus_to_the_screen(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    expect = playwright.async_api.expect
+    app = _app(tmp_path)
+    async with _serve(app, browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-intervene-button").click()
+        button = page.locator("#process-loop-drain-button")
+        await expect(button).to_be_visible()
+        await button.press("Enter")
+        await expect(page.locator("#process-loop-drain-dialog")).to_be_visible()
+        (runner.root() / "runner.json").unlink()
+        retained.for_app(typing.cast(typing.Any, app)).request("loop-status")
+        await expect(page.locator("#process-loop-drain")).to_be_hidden()
+        await page.keyboard.press("Escape")
+        await expect(page.locator("#process-loop-drain-dialog")).to_be_hidden()
+        await expect(page.locator("#process-loop-app")).to_be_focused()
+
+
 @pytest.mark.cpu_limit(2.0, reason="場所の数と理由の数を変え、2つの幅で状況の欄を描く")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_reasons_leave_the_status_as_low_as_a_single_reason(

@@ -4,6 +4,7 @@ import {
 import {
   byId, entryKey, wiState
 } from "./wi_state.js";
+import {focusScreenContent} from "./shell.js";
 import {linkWiReferences} from "./wi_reference.js";
 import {settleAnswer} from "./write_request.js";
 
@@ -385,7 +386,10 @@ export function closeDialog(dialog, {restoreFocus = true, read = false} = {}) {
   releaseDialogFailures(dialog.id.replace(/-dialog$/, ''), read);
   const origin = wiState.dialogOrigins.get(dialog.id);
   wiState.dialogOrigins.delete(dialog.id);
-  if (wasOpen && restoreFocus && origin && typeof origin.focus === 'function') origin.focus();
+  if (!wasOpen || !restoreFocus || !origin) return;
+  if (origin.checkVisibility()) origin.focus();
+  else if (document.body.dataset.screen === 'wi') byId('search-input').focus();
+  else focusScreenContent(document.body.dataset.screen);
 }
 
 export function focusBelowAlert(input, alert) {
