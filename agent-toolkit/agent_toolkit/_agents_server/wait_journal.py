@@ -47,6 +47,7 @@ def _fold(key: str) -> str:
 
 class Entry(TypedDict):
     seq: int
+    at: NotRequired[object]
     recipient: NotRequired[object]
     keys: list[object]
     row: dict[str, Any]
@@ -105,6 +106,28 @@ def read(path: pathlib.Path) -> Snapshot:
 
 def entries(path: pathlib.Path) -> list[Entry]:
     return read(path).entries
+
+
+def last_results(path: pathlib.Path, recipient: str | None, requested: set[str]) -> dict[str, dict[str, Any]]:
+    results = {}
+    for entry in entries(path):
+        row = entry["row"]
+        session_id = row.get("session_id")
+        if (
+            entry.get("recipient") == recipient
+            and isinstance(session_id, str)
+            and session_id in requested
+            and isinstance(at := entry.get("at"), str)
+            and any(isinstance(key, str) and key.startswith(f"end:{session_id}:") for key in entry["keys"])
+        ):
+            results[session_id] = {
+                "session_id": session_id,
+                "status": "already_received",
+                "received_at": at,
+                "agent_message_path": row.get("agent_message_path"),
+                "next_action": "前の結果は受け取り済み。新しい依頼は動いていない。",
+            }
+    return results
 
 
 @contextlib.contextmanager

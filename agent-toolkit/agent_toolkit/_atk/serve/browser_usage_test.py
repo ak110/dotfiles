@@ -487,11 +487,71 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
 
 
 @routed_responses
+@pytest.mark.parametrize("automatic_started", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_usage_retry_reads_the_result_of_an_accepted_refresh(
+    screen_harness: _ScreenHarness, automatic_started: bool
+) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
+    await _pause_clock(page)
+    await page.goto(screen_harness.base_url + "/usage")
+    refresh = page.locator("#usage-refresh")
+    await expect(refresh).to_be_enabled()
+    posts = 0
+    failures = 0
+    release = asyncio.Event()
+
+    async def accept(route: playwright.async_api.Route) -> None:
+        nonlocal posts
+        posts += 1
+        await route.fulfill(json={"windows": [], "refreshing": True, "metadata": {"codex": {"reset_available_count": 1}}})
+
+    async def read(route: playwright.async_api.Route) -> None:
+        nonlocal failures
+        if not posts:
+            await route.continue_()
+        elif await retry_pressed(page):
+            await route.fulfill(json={"windows": [], "refreshing": False, "metadata": {"codex": {"reset_available_count": 2}}})
+        else:
+            failures += 1
+            if failures == 3:
+                await release.wait()
+            await route.fulfill(status=503, json={"error": "一時失敗"})
+
+    await page.route("**/api/usage/refresh", accept)
+    await page.route("**/api/usage", read)
+    await refresh.press("Enter")
+    stock = page.locator("#usage-codex-recovery + dl")
+    await expect(stock).to_contain_text("1回")
+    await expect(refresh).to_be_disabled()
+    await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
+    await _step_read_retry(page, lambda: failures)
+    banner = page.locator("#update-status")
+    retry = banner.get_by_role("button", name="再取得")
+    await expect(retry).to_be_focused()
+    await watch_retry_presses(page)
+    try:
+        if automatic_started:
+            await _step_read_retry(page, lambda: failures, count=3)
+        await retry.press("Enter")
+    finally:
+        release.set()
+    await expect(stock).to_contain_text("2回")
+    await expect(banner).to_be_hidden()
+    await expect(refresh).to_be_enabled()
+    await expect(refresh).to_be_focused()
+    assert posts == 1
+
+
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_usage_failure_moves_the_focus_to_the_only_retry_and_back(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
+    await page.set_viewport_size({"width": 320, "height": 200})
     await page.goto(screen_harness.base_url + "/usage")
     refresh = page.locator("#usage-refresh")
     await expect(refresh).to_be_enabled()
@@ -515,10 +575,12 @@ async def test_usage_failure_moves_the_focus_to_the_only_retry_and_back(screen_h
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
     retry = banner.get_by_role("button", name="再取得")
     await expect(retry).to_be_focused()
+    await expect(retry).to_be_in_viewport(ratio=1)
     await watch_retry_presses(page)
     await retry.press("Enter")
     await expect(banner).to_be_hidden()
     await expect(refresh).to_be_focused()
+    await expect(refresh).to_be_in_viewport(ratio=1)
 
 
 @pytest.mark.cpu_limit(

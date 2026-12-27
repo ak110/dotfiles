@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+import types
 from typing import Any
 
 import pytest
@@ -164,6 +165,33 @@ def test_publication_returns_once_and_resumes_without_repeating(site: _Site) -> 
     code, result, err = site.publish()
     assert code == 0 and result["pushed"], err
     assert len(site.pushes) == 1
+
+
+def test_publication_waits_for_a_complete_baseline(site: _Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    baseline = site.flow.tmp / "publication.ci-baseline.json"
+    now = 0.0
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        assert not site.pushes and not baseline.exists()
+        now += seconds
+
+    def gh(command: list[str], timeout: float, description: str, **kwargs: Any) -> Any:
+        if not site.pushes:
+            if command[:3] == ["gh", "run", "list"]:
+                return [{"databaseId": i, "event": "push"} for i in ([7] if now < 300 else [7, 8])]
+            if now < 300:
+                raise RunListError("gh: You have exceeded a secondary rate limit. (HTTP 403)")
+        return site.gh(command, timeout, description, **kwargs)
+
+    monkeypatch.setattr(wait_ci, "time", types.SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", gh)
+    code, result, err = site.publish("--ci-timeout", "90")
+    assert (code, result["stopped_at"], now) == (1, "baseline", 90), err
+    assert not baseline.exists() and site.published() == site.base and not site.pushes
+    code, result, err = site.publish("--ci-timeout", "900")
+    assert code == 0 and site.published() == site.candidate and len(site.pushes) == 1, err
+    assert json.loads(baseline.read_text(encoding="utf-8"))["run_ids"] == [7, 8]
 
 
 @pytest.mark.cpu_limit(6.0, reason="実Gitで取り込んだ候補を、送信前に止まる条件ごとに公開し、解消後に続ける。")
