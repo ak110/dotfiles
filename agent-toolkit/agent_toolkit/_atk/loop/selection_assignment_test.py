@@ -293,7 +293,7 @@ def test_quota_before_a_global_reset_is_used_while_ordinary_wis_remain(
         monkeypatch.setattr(drain, "read", lambda _directory: drain.Drain(time.time()))
 
     table = run("candidates")
-    assert ("6人以上になるまで" in table) != draining
+    assert ("6人になるまで" in table) != draining
     if not draining:
         assert _wis(_next(table)) == [_name(1)], "通常のWIの割り当ては変えない"
     with pytest.raises(SystemExit):

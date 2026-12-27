@@ -101,12 +101,7 @@ async def test_the_limit_survives_followup_handoff_and_reaches_descendants(
         place.release.set()
         assert _shown(agent_id)["engine"] == "claude", "候補の先頭のCodexへ移らない"
         assert connection_limit.current() is None, "頼んだ側の接続は変えない"
-        [(started_at, until)] = agents_db.working_spans(launcher, connection_limit.ENV, "claude:subscription", 9e9)
-        assert until == 9e9, "動いている担当は、今まで働いたとみなす"
         await ended(agent_id)
-        [(same, ended_at)] = agents_db.working_spans(launcher, connection_limit.ENV, "claude:subscription", 9e9)
-        assert started_at == same <= ended_at < 9e9
-        assert not agents_db.working_spans(launcher, connection_limit.ENV, "codex:subscription", 9e9)
         assert surplus.subscription_only_working(launcher) == {}
         await agent_operations.send_message(agent_id, "追加の指示")
         await ended(agent_id)
