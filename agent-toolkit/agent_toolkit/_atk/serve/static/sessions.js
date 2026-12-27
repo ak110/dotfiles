@@ -92,7 +92,10 @@ function showSessionList({focus = false} = {}) {
 
 function renderSessions() {
   const rows = treeRows();
-  const focusedKey = listEl.contains(document.activeElement) && document.activeElement.closest("[data-key]")?.dataset.key;
+  const focused = listEl.contains(document.activeElement) ? document.activeElement : null;
+  const focusedKey = focused?.closest("[data-key]")?.dataset.key;
+  const bounds = focused?.getBoundingClientRect();
+  const wasVisible = bounds && bounds.bottom > filterEl.getBoundingClientRect().bottom && bounds.top < innerHeight;
   if (focusedKey && rows.length > visibleLimit) {
     visibleLimit = Math.max(visibleLimit, rows.findIndex(({entry}) => sessionKey(entry) === focusedKey) + 1);
   }
@@ -214,6 +217,7 @@ function renderSessions() {
     : "一致するセッションはありません。";
   empty.querySelector("button").hidden = !queryText;
   document.getElementById("sessions-sentinel").hidden = rows.length <= visibleLimit;
+  if (wasVisible && listEl.contains(document.activeElement)) document.activeElement.scrollIntoView({block: "nearest"});
 }
 
 function coalesced(run, operation = null) {
