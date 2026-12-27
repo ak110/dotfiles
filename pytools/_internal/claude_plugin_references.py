@@ -118,6 +118,10 @@ def direct_references(processes: tuple[ReferencingProcess, ...], directory: path
     ]
 
 
+def first_retired_at(directory: pathlib.Path) -> float:
+    return (directory / _RETIRED_HOLDERS).stat().st_mtime
+
+
 def mark_current(directory: pathlib.Path) -> None:
     with cache_lock(directory.parent):
         (directory / _RETIRED_HOLDERS).unlink(missing_ok=True)

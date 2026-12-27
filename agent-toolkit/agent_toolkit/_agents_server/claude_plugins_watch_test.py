@@ -448,3 +448,87 @@ async def test_marketplace_timestamp_only_update_does_not_reload(tmp_path: Path,
         _marketplaces(marketplaces, "2026-12-09T07:19:00.000Z", other=added)
         await reloader.wait_for_change()
         assert reloader.dirty, "マーケットプレイスの追加では今と同じく再読み込みする"
+
+
+class _Marketplace:
+    def __init__(self, tmp_path: Path, inventory: SimpleNamespace) -> None:
+        self.root = tmp_path / "marketplace"
+        self.catalogue = self.root / ".claude-plugin/marketplace.json"
+        self.catalogue.parent.mkdir(parents=True)
+        self._inventory = inventory
+        self._copies = tmp_path / "config/plugins/cache/mine/agent-toolkit/1.0.0"
+        known = tmp_path / "config/plugins/known_marketplaces.json"
+        known.parent.mkdir(parents=True)
+        registered = {"mine": {"source": {"source": "directory", "path": str(self.root)}}}
+        known.write_text(json.dumps(registered), encoding="utf-8")
+        self.options = _options(tmp_path, _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0"))
+        self.options["env"] = {"CLAUDE_CONFIG_DIR": str(tmp_path / "config")}
+
+    def publish(self, version: str) -> Path:
+        release = _plugin(self.root / f"releases/{version}/agent-toolkit", version)
+        source = f"./{release.relative_to(self.root).as_posix()}"
+        catalogue = {"name": "mine", "plugins": [{"name": "agent-toolkit", "source": source}]}
+        self.catalogue.write_text(json.dumps(catalogue), encoding="utf-8")
+        self._inventory.items = [_installed(self._copies, readFromFolder=str(release))]
+        return release
+
+    def mirrored_version(self) -> str:
+        manifest = Path(self.options["plugins"][0]["path"]) / ".claude-plugin/plugin.json"
+        return json.loads(manifest.read_text(encoding="utf-8"))["version"]
+
+
+@pytest.mark.parametrize("vanished_at", ["_select_source", "_stage"])
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("manual_observer")
+async def test_release_removed_while_starting_is_replaced_by_the_new_one(
+    tmp_path: Path, inventory: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, vanished_at: str
+) -> None:
+    marketplace = _Marketplace(tmp_path, inventory)
+    first = marketplace.publish("1.0.0")
+    original = getattr(claude_plugins.ClaudePluginReloader, vanished_at)
+
+    def update_before(self: claude_plugins.ClaudePluginReloader, argument: Any) -> Path:
+        if first.exists():
+            marketplace.publish("2.0.0")
+            first.parent.rename(first.parent.with_name(".trash-1.0.0"))
+        return original(self, argument)
+
+    monkeypatch.setattr(claude_plugins.ClaudePluginReloader, vanished_at, update_before)
+    async with claude_plugins.ClaudePluginReloader(marketplace.options, asyncio.get_running_loop()):
+        assert marketplace.mirrored_version() == "2.0.0"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("manual_observer")
+async def test_missing_release_without_an_update_still_fails(tmp_path: Path, inventory: SimpleNamespace) -> None:
+    marketplace = _Marketplace(tmp_path, inventory)
+    release = marketplace.publish("1.0.0")
+    release.rename(release.with_name("gone"))
+    with pytest.raises(claude_plugins.PluginReloadError, match="導入先が存在しない"):
+        async with claude_plugins.ClaudePluginReloader(marketplace.options, asyncio.get_running_loop()):
+            pytest.fail("導入先がないまま始めた")
+    assert len(inventory.commands) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("manual_observer")
+async def test_update_before_the_watch_starts_is_reloaded(
+    tmp_path: Path, inventory: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marketplace = _Marketplace(tmp_path, inventory)
+    marketplace.publish("1.0.0")
+    acquire = claude_plugins._shared_watch.acquire
+
+    def update_before(*args: Any) -> None:
+        marketplace.publish("2.0.0")
+        acquire(*args)
+
+    monkeypatch.setattr(claude_plugins._shared_watch, "acquire", update_before)
+    async with claude_plugins.ClaudePluginReloader(marketplace.options, asyncio.get_running_loop()) as reloader:
+        assert reloader.dirty
+        await asyncio.wait_for(reloader.wait_for_change(), timeout=30)
+        mirror = Path(marketplace.options["plugins"][0]["path"])
+        request = AsyncMock(return_value=_response(mirror, "2.0.0"))
+        await reloader.reload(SimpleNamespace(_query=SimpleNamespace(_send_control_request=request)))
+        assert marketplace.mirrored_version() == "2.0.0"
+        assert not reloader.dirty

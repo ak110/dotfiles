@@ -372,9 +372,12 @@ def test_hook_wrapper_uses_current_claude_install_when_same_version_is_unavailab
     wrapper = home / ".local/bin/atk-hook"
     wrapper.parent.mkdir(parents=True)
     shutil.copyfile(Path(__file__).resolve().parents[2] / "agent-toolkit/scripts/atk-hook", wrapper)
-    current = home / ".claude/plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3"
+    releases = home / "dotfiles/.local-plugin-marketplace/releases"
+    current = releases / "current/agent-toolkit"
     _write_claude_plugin_root(current, "1.2.3")
-    installed = [{"id": "agent-toolkit@ak110-dotfiles", "scope": "user", "enabled": True, "installPath": str(current)}]
+    for incomplete in (".trash-old-1-1", ".staging-1"):
+        _write_claude_plugin_root(releases / incomplete / "agent-toolkit", "1.2.2")
+    installed = [{"id": "agent-toolkit@ak110-dotfiles", "scope": "user", "enabled": True, "readFromFolder": str(current)}]
     pinned = home / ".codex/plugins/cache/ak110-dotfiles/agent-toolkit/1.2.2"
     calls: list[list[str]] = []
     monkeypatch.setenv("HOME", str(home))

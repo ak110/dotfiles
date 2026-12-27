@@ -3,11 +3,14 @@
 導入時刻には各キャッシュの`.claude-plugin/plugin.json`のmtimeを用いる。
 ディレクトリ自体のmtimeは`uv run`が`.venv`などを作成するたびに更新され、導入時刻を表さないためである。
 `directory`型のマーケットプレイスのプラグインは、Claude Codeが配布元のフォルダーから読むため、キャッシュを全て消す。
+ただし、更新をまたいで残る旧バージョンの`agents_server`と担当は、登録中のキャッシュを複製元にし、Claude Codeの
+プロセスにもキャッシュのパスにも現れない。そのため、最初に見てから`_UNREAD_KEEP_SECONDS`が過ぎるまで残す。
 pyfltr: allow-comment(外部制約)
 """
 
 import contextlib
 import logging
+import time
 import uuid
 from pathlib import Path
 
@@ -27,6 +30,7 @@ _TAG = "plugin cache"
 _INSTALLED_PLUGINS_PATH = claude_common.INSTALLED_PLUGINS_PATH
 _MARKETPLACE = "ak110-dotfiles"
 _WRITE_ATTEMPTS = 3
+_UNREAD_KEEP_SECONDS = 7 * 86400
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
@@ -112,6 +116,11 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                         ),
                         extra=log_format.LOG_ONLY,
                     )
+                    continue
+                if (
+                    marketplace == unread
+                    and time.time() - claude_plugin_references.first_retired_at(version_dir) < _UNREAD_KEEP_SECONDS
+                ):
                     continue
                 if cache_resolved not in common.safe_resolve(version_dir).parents:
                     continue

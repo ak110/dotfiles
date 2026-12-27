@@ -118,8 +118,9 @@ def _install_plugins(
             raise RuntimeError("マーケットプレイスを登録できないため、管理対象のプラグインを更新できない")
 
         plugins = listed.plugins if listed is not None else _list_installed()
+        cli_problem = None
         if _needs_newer_cli(plugins, target_versions):
-            setup_claude_cli.update()
+            cli_problem = setup_claude_cli.install_latest()
             plugins = _list_installed()
         changed, failed_installs = _sync_plugins(target_versions, deprecated_names, plugins, expected)
         if changed:
@@ -129,7 +130,7 @@ def _install_plugins(
         recommendations = compute_recommended_commands(plugins, enabled_map)
     finally:
         claude_plugin_settings.restore_disabled_plugins(disabled_ids)
-    _verify_target_plugins(plugins, target_versions, failed_installs, expected)
+    _verify_target_plugins(plugins, target_versions, failed_installs, expected, cli_problem)
     return external_changed or changed or disabled_count > 0, recommendations, disable_failed_count
 
 
@@ -377,8 +378,13 @@ def _install_plugin(name: str) -> bool:
 
 
 def _verify_target_plugins(
-    plugins: list[object], target_versions: dict[str, str], failed_installs: list[str], expected_enabled: dict[str, bool]
+    plugins: list[object],
+    target_versions: dict[str, str],
+    failed_installs: list[str],
+    expected_enabled: dict[str, bool],
+    cli_problem: setup_claude_cli.Problem | None,
 ) -> None:
+    old_cli = _needs_newer_cli(plugins, target_versions)
     installed = _installed_versions(plugins)
     enabled = claude_plugin_settings.read_enabled_plugins()
     missing: list[str] = []
@@ -388,7 +394,7 @@ def _verify_target_plugins(
         if name not in installed:
             missing.append(name)
         elif target and installed[name] != target:
-            mismatched.append(f"{name} ({installed[name]} != {target})")
+            mismatched.append(f"{name} (今: {installed[name] or '不明'}、期待: {target})")
         elif name not in failed_installs:
             plugin_id = f"{name}@{claude_common.MARKETPLACE_NAME}"
 
@@ -397,20 +403,26 @@ def _verify_target_plugins(
                 if enabled.get(plugin_id) is not expected:
                     setting_mismatches.append(f"{plugin_id} (期待値: {str(expected).lower()})")
     failures: list[str] = []
+    next_action = "表示された原因を解消して`update-dotfiles`を再実行する"
+    if old_cli:
+        problem = cli_problem or setup_claude_cli.Problem(
+            "`claude update`の後も古いまま", "`claude install latest`を実行してから`update-dotfiles`を再実行する"
+        )
+        failures.append(f"Claude Codeが古いため、プラグインの更新を確かめられない（{problem.reason}）")
+        next_action = problem.next_action
     if failed_installs:
         failures.append(f"CLI失敗: {', '.join(f'{name} (install)' for name in failed_installs)}")
     if missing:
         failures.append(f"未インストール: {', '.join(missing)}")
-    if mismatched:
-        failures.append(f"バージョン不一致: {', '.join(mismatched)}")
-        if _needs_newer_cli(plugins, target_versions):
-            failures.append("Claude Codeが古く、読み込むバージョンを答えない。`claude update`で更新する")
+    if mismatched and not old_cli:
+        failures.append(f"プラグインのバージョンが違う: {', '.join(mismatched)}")
+        next_action = (
+            f"`claude plugin marketplace update {claude_common.MARKETPLACE_NAME}`を実行してから`update-dotfiles`を再実行する"
+        )
     if setting_mismatches:
         failures.append(f"enabledPlugins の設定不一致: {', '.join(setting_mismatches)}")
-        raise claude_plugin_settings.PluginSettingsError(
-            " / ".join(failures), "~/.claude/settings.json の enabledPlugins で対象プラグインの設定を確認する。"
-        )
+        if not old_cli:
+            next_action = "~/.claude/settings.json の enabledPlugins で対象プラグインの設定を確認する"
     if failures:
-        message = " / ".join(failures)
-        raise RuntimeError(f"Claude Codeプラグインのインストール後の状態検証に失敗しました: {message}")
+        raise claude_plugin_settings.PluginSettingsError(" / ".join(failures), next_action)
     logger.info(log_format.format_status("plugins", "インストール後の導入状態と設定を確認しました"))

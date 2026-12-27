@@ -168,6 +168,7 @@ _WatchKey = tuple[Path, bool]
 
 
 PLUGIN_PREPARATION_TIMEOUT = 120.0
+_PREPARE_ATTEMPTS = 3
 
 
 class PluginReloadError(RuntimeError):
@@ -418,6 +419,7 @@ class ClaudePluginReloader:
         self.updated = False
         self.prepare_stage: str = "init"
         self._prepared = False
+        self._outdated = False
         self.unreclaimed: list[process_tree.ReclaimError] = []
 
     @property
@@ -451,6 +453,8 @@ class ClaudePluginReloader:
         self._prepared = True
         if self._watch_keys is None:
             self._changed.clear()
+        elif self._outdated:
+            self.mark_changed()
 
     def _prepare(self) -> None:
         self.prepare_stage = "inspect_options"
@@ -468,15 +472,41 @@ class ClaudePluginReloader:
                 version = manifest.get("version")
                 self._follow_installation = isinstance(version, str) and self._source.name == version
 
-        self.prepare_stage = "plugin_list"
+        # 一覧を読んでから複製するまでに更新が進むと、古い配布物は消える。監視を始めるまでの更新は、通知も届かない。
+        # どちらも、読み込み元の登録が変わったことで見分ける。 pyfltr: allow-comment(判断の理由)
+        registration = self._registration()
+        remaining = _PREPARE_ATTEMPTS
+        while True:
+            remaining -= 1
+            self.prepare_stage = "plugin_list"
+            try:
+                installed = self._inventory()
+            except _InventoryUnavailable as error:
+                # 保持複製の導入元（`self._source`）は既に消えている場合があり、複製元にできない。
+                # pyfltr: allow-comment(判断の理由)
+                self._follow_installation = False
+                self._disable_watch(error)
+                return
+            try:
+                source = self._adopt(installed, explicit_root)
+                break
+            except OSError, PluginReloadError:
+                previous, registration = registration, self._registration()
+                if not remaining or registration == previous:
+                    raise
+        self.prepare_stage = "watch"
+        self._set_watch_paths(installed, source)
         try:
-            installed = self._inventory()
-        except _InventoryUnavailable as error:
-            # 保持複製の導入元（`self._source`）は既に消えている場合があり、複製元にできない。
-            # pyfltr: allow-comment(判断の理由)
-            self._follow_installation = False
+            keys = self._watch_targets()
+            _shared_watch.acquire(self, keys)
+        except OSError as error:
             self._disable_watch(error)
-            return
+        else:
+            self._watch_keys = keys
+            self._outdated = self._registration() != registration
+        self.prepare_stage = "done"
+
+    def _adopt(self, installed: list[_InstalledPlugin | _WatchPlugin], explicit_root: Path | None) -> Path | None:
         if self._source is not None and self._source != explicit_root and not self._follow_installation:
             roots = self._installed_roots(installed)
             if len(roots) == 1:
@@ -487,7 +517,8 @@ class ClaudePluginReloader:
                 )
         source = self._select_source(installed)
         if self._follow_installation:
-            self._area = managed_temp.create_output_temp("claude-plugin-input")
+            if self._area is None:
+                self._area = managed_temp.create_output_temp("claude-plugin-input")
             self._mirror = self._area / "agent-toolkit"
             assert source is not None
             self.prepare_stage = "fingerprint"
@@ -501,16 +532,20 @@ class ClaudePluginReloader:
             plugins = [dict(item) for item in self.options["plugins"]]
             plugins[self._toolkit_index]["path"] = str(self._mirror)
             self.options["plugins"] = plugins
-        self.prepare_stage = "watch"
-        self._set_watch_paths(installed, source)
-        try:
-            keys = self._watch_targets()
-            _shared_watch.acquire(self, keys)
-        except OSError as error:
-            self._disable_watch(error)
-        else:
-            self._watch_keys = keys
-        self.prepare_stage = "done"
+        return source
+
+    def _plugins_directory(self) -> Path:
+        return host_homes.claude_config_dir({**os.environ, **self.options.get("env", {})}) / "plugins"
+
+    def _registration(self) -> dict[Path, bytes | None]:
+        plugins = self._plugins_directory()
+        contents: dict[Path, bytes | None] = {}
+        for path in (plugins / "installed_plugins.json", *_directory_catalogues(plugins / _MARKETPLACES_FILE)):
+            try:
+                contents[path] = path.read_bytes()
+            except OSError:
+                contents[path] = None
+        return contents
 
     async def wait_for_change(self) -> None:
         await self._changed.wait()
@@ -759,14 +794,13 @@ class ClaudePluginReloader:
         }
         if source is not None:
             self._roots.add(source)
-        env = {**os.environ, **self.options.get("env", {})}
-        config = host_homes.claude_config_dir(env)
-        self._files = {config / "plugins" / name for name in ("installed_plugins.json", _MARKETPLACES_FILE)}
-        self._files |= _directory_catalogues(config / "plugins" / _MARKETPLACES_FILE)
-        _marketplace_digests.remember(config / "plugins" / _MARKETPLACES_FILE)
+        plugins = self._plugins_directory()
+        self._files = {plugins / name for name in ("installed_plugins.json", _MARKETPLACES_FILE)}
+        self._files |= _directory_catalogues(plugins / _MARKETPLACES_FILE)
+        _marketplace_digests.remember(plugins / _MARKETPLACES_FILE)
         sources = self.options.get("setting_sources")
         if sources is None or "user" in sources:
-            self._files.add(config / "settings.json")
+            self._files.add(plugins.parent / "settings.json")
         cwd = Path(self.options["cwd"]).resolve()
         for directory in (cwd, *cwd.parents):
             for scope, name in (("project", "settings.json"), ("local", "settings.local.json")):

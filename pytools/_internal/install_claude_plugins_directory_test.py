@@ -1,4 +1,5 @@
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -13,6 +14,8 @@ from pytools._internal import (
     install_claude_plugins,
     local_plugin_release,
     prune_claude_plugin_cache,
+    setup_claude_cli,
+    setup_cli_common,
     warmup_agents_server,
 )
 
@@ -121,6 +124,9 @@ def _copies(claude: _FakeClaude) -> list[pathlib.Path]:
 def test_switching_the_source_updates_without_copies(claude: _FakeClaude) -> None:
     assert install_claude_plugins.run().failure is None
     assert _copies(claude)
+    assert not prune_claude_plugin_cache.run().changed
+    for record in (claude.plugins / "cache").rglob(".dotfiles-retired-holders.json"):
+        os.utime(record, (0, 0))
     assert prune_claude_plugin_cache.run().changed
     assert not _copies(claude)
     root = common.find_dotfiles_root()
@@ -156,29 +162,66 @@ def test_failed_install_is_reported_and_completed_by_the_next_run(claude: _FakeC
     ]
 
 
-@pytest.mark.parametrize("answers_after_update", [True, False])
+_REINSTALL = "`claude install latest`を実行してから`update-dotfiles`を再実行する"
+
+
+@pytest.mark.parametrize(
+    ("result", "reason", "next_action"),
+    [
+        ("updated", None, None),
+        ("still-old", "`claude update`の後も古いまま", _REINSTALL),
+        ("failed", "導入または更新に失敗: stderr: ENOSPC", "原因を解消して`update-dotfiles`を再実行する"),
+        ("running", "導入を次回へ延期: 起動中", "Claude Codeを終了して`update-dotfiles`を再実行する"),
+    ],
+)
 def test_old_cli_is_updated_before_the_version_is_checked(
-    claude: _FakeClaude, monkeypatch: pytest.MonkeyPatch, answers_after_update: bool
+    claude: _FakeClaude,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    result: str,
+    reason: str | None,
+    next_action: str | None,
 ) -> None:
     assert install_claude_plugins.run().failure is None
     claude.answers_folder_version = False
     root = common.find_dotfiles_root()
     assert root is not None
     _publish(root, "1.0.0.2")
-    updates: list[None] = []
+    launcher = tmp_path / "bin/claude"
+    launcher.parent.mkdir()
+    launcher.touch()
+    monkeypatch.setattr(setup_claude_cli, "_launcher_path", lambda: launcher)
+    monkeypatch.setattr(setup_cli_common, "find_windows_cli_processes", lambda *_args, **_kwargs: result == "running")
+    monkeypatch.setattr(setup_cli_common, "describe_processes", lambda *_args: "起動中")
+    monkeypatch.setattr(setup_cli_common, "prepend_path", lambda _path: None)
+    monkeypatch.setattr(setup_cli_common, "warn_about_npm_launchers", lambda *_args: None)
+    commands: list[str] = []
 
-    def update() -> None:
-        updates.append(None)
-        claude.answers_folder_version = answers_after_update
+    def update(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(command[1])
+        claude.answers_folder_version = result == "updated"
+        return subprocess.CompletedProcess(command, int(result == "failed"), "", "ENOSPC" if result == "failed" else "")
 
-    monkeypatch.setattr(install_claude_plugins.setup_claude_cli, "update", update)
+    monkeypatch.setattr(common, "run_subprocess", update)
 
-    failure = install_claude_plugins.run().failure
+    outcome = install_claude_plugins.run()
 
-    assert len(updates) == 1
-    if answers_after_update:
-        assert failure is None
-    else:
-        assert failure is not None
-        assert "1.0.0.1 != 1.0.0.2" in failure
-        assert "claude update" in failure
+    assert commands.count("update") == (result != "running")
+    expected = None if reason is None else f"Claude Codeが古いため、プラグインの更新を確かめられない（{reason}）"
+    assert (outcome.failure, outcome.next_action) == (expected, next_action)
+
+
+def test_version_mismatch_shows_both_versions_and_one_command(claude: _FakeClaude, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert install_claude_plugins.run().failure is None
+    names = {f"{name}@ak110-dotfiles" for name in _NAMES}
+    listed = [{"id": name, "scope": "user", "version": "1", "folderVersion": "1.0.0.0"} for name in sorted(names)]
+    monkeypatch.setattr(install_claude_plugins, "_list_installed", lambda: listed)
+    monkeypatch.setattr(claude_common, "list_plugins", lambda: None)
+
+    outcome = install_claude_plugins.run()
+
+    versions = "今: 1.0.0.0、期待: 1.0.0.1"
+    assert outcome.failure == f"プラグインのバージョンが違う: agent-basics ({versions}), agent-toolkit ({versions})"
+    assert outcome.next_action == (
+        "`claude plugin marketplace update ak110-dotfiles`を実行してから`update-dotfiles`を再実行する"
+    )

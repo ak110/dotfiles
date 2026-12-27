@@ -207,7 +207,8 @@ def _restore_from_release(root: Path, published: Path) -> Path | None:
     """公開中か保持中の同じバージョンの配布物を、欠落したCodexキャッシュへ原子的に復旧する。"""
     if not _expected_codex_root(root):
         return None
-    releases = published.parents[1].glob(f"*/{published.name}")
+    # `.`で始まる名前は、作りかけか消しかけの配布物である。
+    releases = published.parents[1].glob(f"[!.]*/{published.name}")
     source = next((release for release in releases if _usable_root(release, version=root.name)), None)
     if source is None:
         return None

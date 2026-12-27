@@ -59,6 +59,12 @@ def _make_version(
     return version_dir
 
 
+def _age_records(plugin_dir: Path) -> None:
+    long_ago = time.time() - 8 * _DAY
+    for record in plugin_dir.glob("*/.dotfiles-retired-holders.json"):
+        os.utime(record, (long_ago, long_ago))
+
+
 def _fill_recent_versions(plugins_root: Path, marketplace: str = "mkt") -> None:
     _make_version(plugins_root, marketplace, "tool", "10", 0.2)
     _make_version(plugins_root, marketplace, "tool", "11", 0.1)
@@ -77,7 +83,7 @@ def test_keeps_current_and_three_most_recent_installs(plugins_root: Path) -> Non
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="実行名をシンボリックリンクで与える常駐プロセスはLinuxで起動する")
-def test_unread_copies_of_directory_marketplace_go_after_running_claude_exits(
+def test_unread_copies_of_directory_marketplace_go_days_after_running_claude_exits(
     plugins_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(claude_marketplace, "is_directory_type_registered", lambda: True)
@@ -92,6 +98,9 @@ def test_unread_copies_of_directory_marketplace_go_after_running_claude_exits(
         assert all(copy.is_dir() for copy in copies)
         residents.stop(running)
         residents.start("claude")
+        assert not prune_claude_plugin_cache.run().changed
+        assert all(copy.is_dir() for copy in copies)
+        _age_records(copies[0].parent)
         assert prune_claude_plugin_cache.run().changed
         assert not copies[0].parent.exists()
         assert not prune_claude_plugin_cache.run().changed
