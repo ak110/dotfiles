@@ -121,6 +121,12 @@ async function setup() {
 
   if (ENCRYPTED_TRANSPORT) {
     registration = await navigator.serviceWorker.ready;
+    navigator.serviceWorker.addEventListener('controllerchange', async () => {
+      const current = await navigator.serviceWorker.ready;
+      if (current === registration) return;
+      registration = current;
+      replaceOldWorker(current);
+    });
   } else {
     const current = await navigator.serviceWorker.getRegistration();
     if (isTransportWorker(current?.active)) {

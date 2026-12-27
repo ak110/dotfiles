@@ -11,8 +11,8 @@ const waitingLabel = "利用上限の解除待ち";
 const retryLabel = "API再試行";
 const LIST_FAILURE = "エージェント一覧を取得できません。";
 
-async function fetchJson(url, signal, preload = false) {
-  const response = await recoverRead("agents", BASE_PATH + url, {signal, ...(preload ? {headers: {"X-Atk-Preload": "1"}} : {})});
+async function fetchJson(url, signal, {preload = false, prompt = false} = {}) {
+  const response = await recoverRead("agents", BASE_PATH + url, {signal, prompt, ...(preload ? {headers: {"X-Atk-Preload": "1"}} : {})});
   if (!response.ok) {
     const kind = response.headers.get("X-Atk-Read-Failure");
     const body = kind ? await response.json().catch(() => null) : null;
@@ -322,7 +322,9 @@ function watchHost(content, host, heading, signal) {
     if (pending || signal.aborted) return;
     pending = true;
     try {
-      const payload = await fetchJson(url, signal, host === null && !failed && lastSuccess === undefined);
+      const payload = await fetchJson(url, signal, {
+        preload: host === null && !failed && lastSuccess === undefined, prompt: host !== null,
+      });
       if (signal.aborted) return;
       if (payload.pending) return;
       if (payload.error) throw new Error(payload.error);

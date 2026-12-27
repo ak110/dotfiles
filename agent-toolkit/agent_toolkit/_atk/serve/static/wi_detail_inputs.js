@@ -131,7 +131,7 @@ export async function reloadEditFromLatest() {
   const replaced = byId('edit-content').value;
   let latest;
   try {
-    latest = (await api(`/api/entries/${encodeURIComponent(entry.filename)}`)).entry;
+    latest = (await api(`/api/entries/${encodeURIComponent(entry.filename)}`, {prompt: true})).entry;
   } catch (error) {
     if (current()) reportFailure(detailFailureMessage(error, '最新の内容を読み込めませんでした。 '), {key: failureKey(entry.filename, 'reload-edit'), inputMode: 'edit'});
     return;

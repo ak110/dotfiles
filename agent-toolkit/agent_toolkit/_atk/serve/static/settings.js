@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, resyncWhenVisible, sendRead, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
 import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
@@ -50,7 +50,7 @@ async function request(host, {selection, preload = false, wait = false, retry = 
     throw new Error("設定を取得できません。");
   };
   const url = BASE_PATH + "/api/settings" + query;
-  const response = await sendRead("settings", url, {
+  const response = await recoverRead("settings", url, {
     headers: preload ? {"X-Atk-Preload": "1"} : {},
   }, wait ? 115_000 : 45_000).then(requireAnswer).catch(unanswered);
   const data = await response.json().catch(() => response.ok ? unanswered() : {error: `サーバーが処理できませんでした（HTTP ${response.status}）。`});
@@ -95,7 +95,7 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
   let again = false;
   const read = (async () => {
     try {
-      const data = host ? await readRemote(host, retry) : await readLocal(background, preload);
+      const data = host ? await readRemote(host, retry) : await request("", {preload});
       if (!entries.has(host)) return;
       if (!data) {
         const current = entries.get(host);
@@ -154,18 +154,6 @@ async function reloadSaved(hosts, payload, result) {
     entries.set(host, {...entry, data: withSaved(entry.data, payload, result.public_value)});
   }
   render();
-}
-
-async function readLocal(background, preload) {
-  try {
-    return await request("", {preload});
-  } catch (error) {
-    if (background || readFailure(error.status) !== "temporary") throw error;
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    const data = await request("");
-    recoveries++;
-    return data;
-  }
 }
 
 function enqueue(host, job) {

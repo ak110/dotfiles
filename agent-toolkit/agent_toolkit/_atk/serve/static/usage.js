@@ -1,4 +1,4 @@
-import {contentShown, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, runUpdateRetry, sendRead} from "./common.js";
+import {contentShown, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, recoverRead, runUpdateRetry} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {keptResponse} from "./kept_reads.js";
 import {holdFocus} from "./focus_keeper.js";
@@ -294,7 +294,7 @@ async function request(path, body, kept) {
   const url = BASE_PATH + path;
   const response = await (kept ? keptResponse(url) : body ? fetch(url, {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000),
-  }) : sendRead("usage", url, {}, 90_000));
+  }) : recoverRead("usage", url, {}, 90_000));
   const result = await response.json();
   if (!response.ok) throw new Error([result.error, result.next_action].filter(Boolean).join(" "));
   return result;

@@ -313,7 +313,6 @@ let initialLoadStarted = false;
 let resolveFirstSubscription = () => {};
 const firstSubscription = new Promise(resolve => { resolveFirstSubscription = resolve; });
 
-let syncFailures = 0;
 function subscribeEvents() {
   return connectEvents('/api/events', {
     subscribed: () => {
@@ -339,11 +338,9 @@ function subscribeEvents() {
     },
     'web-push': () => { void recheckPush(); },
     'sync-error': () => {
-      syncFailures += 1;
-      if (syncFailures >= 2) setUpdateError('wi', 'sync', 'WIを同期できません。', synchronizeAndLoad);
+      setUpdateError('wi', 'sync', 'WIを同期できません。', synchronizeAndLoad, {settle: true});
     },
     'sync-ok': () => {
-      syncFailures = 0;
       setUpdateError('wi', 'sync');
     },
   });
