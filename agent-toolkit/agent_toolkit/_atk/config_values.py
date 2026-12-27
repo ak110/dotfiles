@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import math
+import pathlib
 import re
 import socket
 from collections.abc import Mapping
@@ -247,6 +248,12 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
     elif key == "glatasks_list_name":
         if "\n" in value or "\r" in value:
             raise ValueError(Check.MISTAKE.explain("改行を含まないリスト名、または空欄を指定する"))
+    elif key in ("mail_tenant_id", "mail_client_id"):
+        if not re.fullmatch(r"[A-Za-z0-9.-]*", value):
+            raise ValueError(Check.MISTAKE.explain("Entra IDの画面に出るIDを1つ、または空欄を指定する"))
+    elif key == "mail_certificate_file":
+        if value and (not value.isprintable() or not pathlib.Path(value).expanduser().is_absolute()):
+            raise ValueError(Check.MISTAKE.explain("絶対パスか~/で始まるファイルのパス、または空欄を指定する"))
     elif key == "ops_sources":
         parse_ops_sources(value)
     elif key == "private_terms":

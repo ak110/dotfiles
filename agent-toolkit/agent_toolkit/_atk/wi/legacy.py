@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.wi.constants import WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter, write_entry_text
 from agent_toolkit._atk.wi.layout import entry_path
@@ -131,7 +132,10 @@ def migrate_legacy_layout(
         for source, destination, migrated in planned:
             destination.parent.mkdir(parents=True, exist_ok=True)
             write_entry_text(destination, migrated)
-            source.unlink()
+            wi_save.remove(source)
+        for legacy_dir in legacy_dirs:
+            for marker in legacy_dir.rglob(".gitkeep"):
+                wi_save.remove(marker)
         for legacy_dir in legacy_dirs:
             shutil.rmtree(legacy_dir)
         count = len(planned)

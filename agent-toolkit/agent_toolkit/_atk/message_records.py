@@ -40,7 +40,6 @@ class View:
     messages: dict[str, dict[str, Any]]
     marks: dict[str, list[Mark]]
     owner: str = ""
-    held: Collection[str] = ()
     draining: bool = False
 
     def record(self, ident: str) -> dict[str, Any] | None:
@@ -62,16 +61,12 @@ class View:
             found.append(stem_of(target))
         return found
 
-    def broadcast(self, stem: str) -> bool:
-        records = [self.messages.get(name) for name in self._chain(stem)]
-        return any(raw is None or raw.get("keep") for raw in records)
-
     def reached_before(self, stem: str) -> bool:
         return any(name not in self.messages or self._reached(name) for name in self._chain(stem)[1:])
 
     def _reached(self, stem: str) -> bool:
-        marks = self.marks.get(stem, [])
-        return any(mark.kind == DELIVERED for mark in (marks if self.broadcast(stem) else marks[:1]))
+        first = self.first(stem)
+        return first is not None and first.kind == DELIVERED
 
     def successor(self, stem: str) -> str | None:
         found: str | None = None
@@ -110,11 +105,11 @@ class View:
         return result
 
     def delivers(self, stem: str) -> bool:
-        mark = self.own(stem) if self.broadcast(stem) else self.settled(stem)
+        mark = self.settled(stem)
         return mark is not None and mark.kind == DELIVERED and mark.owner == self.owner
 
     def received(self, ident: str) -> bool:
-        return ident in self.held or (self.record(ident) is not None and self.delivers(stem_of(ident)))
+        return self.record(ident) is not None and self.delivers(stem_of(ident))
 
     def ancestors(self, stem: str) -> list[str]:
         targets = [target_of(self.messages.get(name) or {}) for name in self._chain(stem)]
@@ -125,8 +120,6 @@ class View:
         if self.own(stem) is not None or (destination is not None and not place.addressed(destination, here)):
             return None
         kind = WITHDRAWN if stem in self.targeted else DELIVERED
-        if self.broadcast(stem):
-            return kind
         if self.first(stem) is not None:
             return DELIVERED if self.delivers(stem) else None
         settled = self.settled(stem)
@@ -143,19 +136,16 @@ class View:
         deliver: list[str] = []
         judged: list[str] = []
         for stem in sorted(self.messages):
-            broadcast = self.broadcast(stem)
-            own = self.own(stem)
-            mark = own if broadcast else own or self.first(stem)
+            mark = self.own(stem) or self.first(stem)
             if mark is None or (mark.at is not None and mark.at < cutoff):
                 continue
-            key = f"{_KEPT_KEY}{stem}" if broadcast and mark.user is not None else stem
-            if key not in done and self.delivers(stem):
+            if stem not in done and f"{_FORMER_KEPT_KEY}{stem}" not in done and self.delivers(stem):
                 deliver.append(stem)
-            judged.append(key)
+            judged.append(stem)
         return Judgment(deliver, judged)
 
 
-_KEPT_KEY = "kept-"
+_FORMER_KEPT_KEY = "kept-"
 
 
 def target_of(raw: Mapping[str, Any]) -> str | None:
@@ -181,20 +171,4 @@ def read_messages(private_notes: pathlib.Path) -> dict[str, dict[str, Any]]:
         except OSError, ValueError:
             raw = None
         found[path.stem] = raw if isinstance(raw, dict) else {}
-    return found
-
-
-def kept_instructions(private_notes: pathlib.Path, here: place.Place | None = None) -> list[dict[str, Any]]:
-    here = here or place.current()
-    view = View(read_messages(private_notes), {})
-    found = []
-    for stem, raw in view.messages.items():
-        destination = view.destination(stem)
-        if not raw.get("text") or stem in view.targeted or not view.broadcast(stem):
-            continue
-        if destination is not None and not place.addressed(destination, here):
-            continue
-        chain = [view.messages.get(name) or {} for name in [stem, *map(stem_of, view.ancestors(stem))]]
-        until = next((row["until"] for row in chain if row.get("until")), None)
-        found.append({"id": ident_of(stem, raw), "text": raw["text"], "note": raw.get("note"), "until": until})
     return found

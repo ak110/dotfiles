@@ -61,7 +61,7 @@ def test_append_to_listed_record_notifies_only_the_record(tmp_path: pathlib.Path
     collector = _Collector()
     tracker = _tracker(tmp_path, collector)
     path = _write(tmp_path / "claude" / "projects" / "p" / "s.jsonl", [{"type": "user", "message": {"content": "a"}}])
-    tracker.prime(str(path), True)
+    tracker.begin_listing()(str(path), True)
 
     tracker.record_changed(path)
     tracker.record_changed(path)
@@ -74,7 +74,7 @@ def test_first_user_message_in_excluded_record_requests_list_refresh(tmp_path: p
     collector = _Collector()
     tracker = _tracker(tmp_path, collector)
     path = _write(tmp_path / "codex" / "sessions" / "2026" / "09" / "26" / "rollout-x.jsonl", [{"type": "session_meta"}])
-    tracker.prime(str(path), False)
+    tracker.begin_listing()(str(path), False)
 
     tracker.record_changed(path)
     assert collector.wait(lambda: bool(collector.flushes))
@@ -105,8 +105,9 @@ def test_removal_requests_refresh_only_for_records_that_may_be_listed(tmp_path: 
     tracker = _tracker(tmp_path, collector)
     excluded = tmp_path / "claude" / "projects" / "p" / "e.jsonl"
     listed = tmp_path / "claude" / "projects" / "p" / "l.jsonl"
-    tracker.prime(str(excluded), False)
-    tracker.prime(str(listed), True)
+    prime = tracker.begin_listing()
+    prime(str(excluded), False)
+    prime(str(listed), True)
 
     tracker.record_removed(excluded)
 
@@ -146,7 +147,7 @@ def test_record_watch_detects_records_under_roots_created_after_start(tmp_path: 
         )
         assert collector.wait(lambda: collector.refreshed)
         collector.flushes.clear()
-        tracker.prime(str(path), True)
+        tracker.begin_listing()(str(path), True)
 
         _write(path, [{"type": "assistant", "message": {"content": "b"}}], append=True)
 
@@ -165,7 +166,8 @@ def test_record_watch_refreshes_list_when_events_are_lost(tmp_path: pathlib.Path
     watch.start()
     try:
         tracker.take_list_changes()
-        watch.handle(watchdog.events.EventsLostEvent(str(root), is_directory=True))
+        assert watch._watches is not None  # noqa: SLF001
+        watch._watches.handle(watchdog.events.EventsLostEvent(str(root), is_directory=True))
         assert tracker.take_list_changes()[0]
         assert collector.wait(lambda: collector.refreshed)
     finally:
@@ -199,16 +201,12 @@ def test_record_watch_keeps_shared_ancestor_while_another_root_is_missing(tmp_pa
     watch.start()
     try:
         (tmp_path / "claude").mkdir()
-        assert collector.wait(lambda: collector.refreshed)
-        collector.flushes.clear()
         (tmp_path / "claude" / "projects").mkdir()
         assert collector.wait(lambda: collector.refreshed)
         tracker.flush()
         collector.flushes.clear()
 
         (tmp_path / "codex").mkdir()
-        assert collector.wait(lambda: collector.refreshed)
-        collector.flushes.clear()
         (tmp_path / "codex" / "sessions").mkdir()
         assert collector.wait(lambda: collector.refreshed)
         collector.flushes.clear()
@@ -219,11 +217,42 @@ def test_record_watch_keeps_shared_ancestor_while_another_root_is_missing(tmp_pa
         )
         assert collector.wait(lambda: collector.refreshed)
         collector.flushes.clear()
-        tracker.prime(str(path), True)
+        tracker.begin_listing()(str(path), True)
 
         _write(path, [{"type": "response_item", "payload": {"role": "assistant", "content": []}}], append=True)
 
         assert collector.wait(lambda: ("codex", str(path)) in collector.records)
+    finally:
+        watch.stop()
+
+
+def test_record_watch_retries_a_failed_registration_on_the_next_check(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "sessions"
+    collector = _Collector()
+    tracker = session_watch.RecordChangeTracker([(root, "codex")], collector, debounce_sec=0.01)
+    observer = api.BaseObserver(polling.PollingEmitter, timeout=30)
+    monkeypatch.setattr("watchdog.observers.Observer", lambda: observer)
+    watch = session_watch.RecordWatch(tracker)
+    watch.start()
+    try:
+        watches = watch._watches  # noqa: SLF001
+        assert watches is not None
+        root.mkdir()
+
+        def unavailable(*_args: typing.Any, **_kwargs: typing.Any) -> None:
+            raise PermissionError(str(root))
+
+        with monkeypatch.context() as patch:
+            patch.setattr(observer, "schedule", unavailable)
+            watches.handle(DirCreatedEvent(str(root)))
+            assert not watches.watched() and root in watches.failures()
+        tracker.take_list_changes()
+        watches.handle(watchdog.events.EventsLostEvent(str(tmp_path), is_directory=True))
+        assert watches.watched() == [root] and not watches.failures()
+        assert tracker.take_list_changes()[0]
+        assert collector.wait(lambda: collector.refreshed)
     finally:
         watch.stop()
 
@@ -233,6 +262,7 @@ def test_record_watch_orders_delivery_and_stop(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop_first: bool
 ) -> None:
     root = tmp_path / "projects"
+    root.mkdir()
     tracker = session_watch.RecordChangeTracker([(root, "claude")], _Collector())
     observer = api.BaseObserver(polling.PollingEmitter, timeout=30)
     watch = session_watch.RecordWatch(tracker)
@@ -242,13 +272,13 @@ def test_record_watch_orders_delivery_and_stop(
     stopping = threading.Event()
     stopped = threading.Event()
     activity: list[str | BaseException] = []
-    handle, schedule, unschedule, stop = watch.handle, observer.schedule, observer.unschedule, observer.stop
+    schedule, unschedule, stop = observer.schedule, observer.unschedule, observer.stop
 
     def pause() -> None:
         delivered.set()
         assert release.wait()
 
-    def handle_event(event: DirCreatedEvent) -> None:
+    def handle_event(event: watchdog.events.DirMovedEvent) -> None:
         try:
             if stop_first:
                 pause()
@@ -280,17 +310,22 @@ def test_record_watch_orders_delivery_and_stop(
         except (RuntimeError, OSError) as error:
             activity.append(error)
 
-    monkeypatch.setattr(watch, "handle", handle_event)
-    monkeypatch.setattr(observer, "schedule", schedule_watch)
-    monkeypatch.setattr(observer, "unschedule", unschedule_watch)
-    monkeypatch.setattr(observer, "stop", stop_observer)
     watch.start()
     worker = threading.Thread(target=stop_watch, daemon=True)
     try:
-        assert len(observer.emitters) == 1
-        ancestor = next(iter(observer.emitters)).watch
-        root.mkdir()
-        observer.event_queue.put((DirCreatedEvent(str(root)), ancestor))
+        watches = watch._watches  # noqa: SLF001
+        assert watches is not None
+        handle = watches.handle
+        monkeypatch.setattr(watches, "handle", handle_event)
+        monkeypatch.setattr(observer, "schedule", schedule_watch)
+        monkeypatch.setattr(observer, "unschedule", unschedule_watch)
+        monkeypatch.setattr(observer, "stop", stop_observer)
+        ancestor = next(emitter.watch for emitter in observer.emitters if emitter.watch.path == str(tmp_path))
+        root.rename(tmp_path / "old")
+        incoming = tmp_path / "incoming"
+        incoming.mkdir()
+        incoming.rename(root)
+        observer.event_queue.put((watchdog.events.DirMovedEvent(str(incoming), str(root)), ancestor))
         assert delivered.wait()
         worker.start()
         assert stopping.wait()
@@ -304,7 +339,7 @@ def test_record_watch_orders_delivery_and_stop(
             worker.join()
     assert not worker.is_alive()
 
-    assert activity == (["stop"] if stop_first else ["schedule", "unschedule", "stop"])
+    assert activity == (["stop"] if stop_first else ["unschedule", "schedule", "stop"])
     assert not observer.is_alive()
     assert not observer.emitters
     assert not watch._watches  # noqa: SLF001
@@ -365,8 +400,9 @@ def test_list_changes_separate_appends_from_changes_to_the_listed_set(tmp_path: 
     tracker = _tracker(tmp_path, _Collector())
     listed = _write(tmp_path / "claude" / "projects" / "p" / "l.jsonl", [{"type": "user", "message": {"content": "a"}}])
     excluded = _write(tmp_path / "claude" / "projects" / "p" / "e.jsonl", [{"type": "mode"}])
-    tracker.prime(str(listed), True)
-    tracker.prime(str(excluded), False)
+    prime = tracker.begin_listing()
+    prime(str(listed), True)
+    prime(str(excluded), False)
     assert tracker.take_list_changes() == (True, frozenset())
     assert tracker.take_list_changes() == (False, frozenset())
 
@@ -381,6 +417,12 @@ def test_list_changes_separate_appends_from_changes_to_the_listed_set(tmp_path: 
     tracker.record_removed(listed)
     assert tracker.take_list_changes()[0]
 
+    prime = tracker.begin_listing()
+    generation = tracker.paths_generation()
     tracker.structure_changed()
-    assert tracker.take_list_changes()[0]
+    assert tracker.take_list_changes() == (True, frozenset())
+    assert tracker.paths_generation() > generation
+    prime(str(listed), True)
+    tracker.record_changed(listed)
+    assert tracker.take_list_changes() == (True, frozenset())
     tracker.stop()

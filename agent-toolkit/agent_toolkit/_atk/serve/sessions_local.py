@@ -97,6 +97,7 @@ def _scan_local_sessions(context: SessionsContext, tracker: session_watch.Record
     scanned_at = time.monotonic()
     stop = context.state.stop_requested
     index = context.state.record_index
+    prime = tracker.begin_listing() if tracker is not None else None
     index.begin_scan()
     collected: list[tuple[SessionSummary, bool | None, str | None]] = []
     for path in session_record_format.claude_session_records(context.claude_home):
@@ -108,11 +109,10 @@ def _scan_local_sessions(context: SessionsContext, tracker: session_watch.Record
     for path in session_record_format.codex_session_records(context.codex_home):
         _atk_serve_remote.raise_if_stopping(stop)
         collected.append(_local_entry(index, path, "codex", session_record_format.codex_session_id(path), context.hostname))
-    watch = context.state.record_watch
-    if watch is not None:
+    if prime is not None:
         for entry, has_user, _ in collected:
             if has_user is not None:
-                watch.tracker.prime(entry.path, has_user)
+                prime(entry.path, has_user)
 
     kept = [(entry, parent_thread_id) for entry, has_user, parent_thread_id in collected if has_user is not False]
     links = session_parents.resolve_parent_paths(

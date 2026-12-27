@@ -83,12 +83,15 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
   let saved = [];
   let others = [];
   let removed = [];
+  let conflicts = [];
+  let conflictClear = false;
+  let reviewed = false;
   let restoring = null;
   let acceptingNow = true;
   let edited = () => {};
 
   function showError(message) {
-    errorElement.textContent = message;
+    if (errorElement.textContent !== message) errorElement.textContent = message;
     errorElement.hidden = !message;
     if (message) errorElement.scrollIntoView({block: 'nearest', behavior: 'instant'});
   }
@@ -149,10 +152,47 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     return {own: all.filter(item => !names || names.has(item.name)), rest: all.filter(item => names && !names.has(item.name))};
   }
 
-  function mergeSaved(entry, {latestBody = false} = {}) {
+  const clearing = () => owned && !content.value.trim() && !pending.length;
+  const hashes = items => Object.fromEntries(items.map(({name, sha256}) => [name, sha256 ?? null]));
+
+  function draft() {
+    const expected = hashes(clearing() ? [...saved, ...removed] : removed);
+    for (const name of conflicts) expected[name] = null;
+    return {
+      files: pending.map(({name, size, before, after}) => ({name, size, before, after})),
+      removed: removed.map(item => item.name),
+      hashes: expected
+    };
+  }
+
+  function conflictMessage() {
+    if (!conflicts.length) return '';
+    return `${conflicts.join('、')}が元と同じか確認できず、添付を残しました。` +
+      (clearing() ? '回答を取り消すには「外す」を押してください。' : '最新の添付を外すには「外す」を押してください。') +
+      (reviewed ? '残す場合はもう一度送信してください。' : '');
+  }
+
+  function syncAnswerConflict() {
+    if (!owned || !conflicts.length || conflictClear === clearing()) return;
+    conflictClear = clearing();
+    reviewed = false;
+    showError(conflictMessage());
+  }
+
+  content.addEventListener('input', syncAnswerConflict);
+
+  function mergeSaved(entry, {latestBody = false, previous = draft()} = {}) {
     const {own, rest} = split(entry);
     const latest = [...own, ...rest];
-    const wasRemoved = item => removed.some(other => other.name === item.name && other.size === item.size);
+    const expected = previous.hashes ?? {};
+    const clear = clearing();
+    const names = new Set(previous.removed);
+    const matches = item => item.sha256 && expected[item.name] === item.sha256;
+    const wasRemoved = item => names.has(item.name) && matches(item);
+    conflicts = own.filter(item => (names.has(item.name) || clear || expected[item.name] === null) && !matches(item))
+      .map(item => item.name);
+    conflictClear = clear;
+    reviewed = false;
     others = rest;
     saved = own.filter(item => !wasRemoved(item)).map(item => ({
       ...item, url: item.image ? attachmentUrl(entry.filename, item.name) : ''
@@ -212,12 +252,14 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       pending = pending.filter(other => other !== item);
     } else {
       saved = saved.filter(other => other !== item);
+      conflicts = conflicts.filter(name => name !== item.name);
       removed.push(item);
     }
     removeReference(item);
+    syncAnswerConflict();
     markEdited(content);
     edited();
-    showError('');
+    showError(conflictMessage());
     render();
     const buttons = list.querySelectorAll('button');
     (buttons[Math.min(index, buttons.length - 1)] ?? button).focus();
@@ -273,7 +315,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       edited();
       render();
     }
-    showError(errors.join('\n'));
+    showError(errors.join('\n') || conflictMessage());
   }
 
   content.addEventListener('paste', event => {
@@ -323,42 +365,47 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       for (const item of pending) if (item.url) URL.revokeObjectURL(item.url);
       pending = [];
       removed = [];
+      conflicts = [];
       restoring = null;
       this.load(entry);
     },
     load(entry) {
       mergeSaved(entry, {latestBody: true});
-      showError('');
       render();
+      showError(conflictMessage());
     },
-    restore(entry, {files = [], removed: names = []}, stored) {
-      removed = split(entry).own.filter(item => names.includes(item.name));
+    restore(entry, previous, stored) {
+      const {files = []} = previous;
       const items = files.map(item => ({...item, storedName: item.name, file: null, url: ''}));
       pending = items;
       restoring = items.length ? {items, lost: loadStored(items, stored)} : null;
-      mergeSaved(entry);
-      showError('');
+      mergeSaved(entry, {previous});
       render();
+      showError(conflictMessage());
       if (items.length) markEdited(content);
     },
     onEdit(callback) { edited = callback; },
-    draft: () => ({
-      files: pending.map(({name, size, before, after}) => ({name, size, before, after})), removed: removed.map(item => item.name)
-    }),
+    draft,
     async files() {
       await restoring?.lost;
       return pending.map(({name, file}) => ({name, file}));
+    },
+    reviewAnswer(clear) {
+      if (!conflicts.length || reviewed && !clear) return false;
+      reviewed = !clear;
+      showError(conflictMessage());
+      return true;
     },
     restoreReferences() {
       insertMissingReferences([...saved, ...pending]);
     },
     refresh(entry) {
-      const key = items => JSON.stringify(items.map(item => [item.name, item.size]).sort());
+      const key = items => JSON.stringify(items.map(item => [item.name, item.sha256]).sort());
       const {own, rest} = split(entry);
       if (key([...saved, ...removed]) === key(own) && key(others) === key(rest)) return false;
       mergeSaved(entry);
-      showError('');
       render();
+      showError(conflictMessage());
       return true;
     },
     setAccepting(accepting) {
@@ -372,11 +419,12 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     async payload({clear = false} = {}) {
       const lost = await restoring?.lost ?? [];
       if (lost.length) throw new Error(lostMessage(lost));
+      if (owned && conflicts.length && (clear || !reviewed)) throw new Error(conflictMessage());
       const dropped = clear ? [...saved, ...removed] : removed;
       const attachments = await Promise.all(pending.map(async item => ({name: item.name, data: await readBase64(item)})));
       return {
         ...(attachments.length ? {attachments} : {}),
-        ...(dropped.length ? {removed_attachments: dropped.map(item => item.name)} : {})
+        ...(dropped.length ? {removed_attachments: hashes(dropped)} : {})
       };
     },
     showError

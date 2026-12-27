@@ -74,7 +74,7 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
         _old(directory / "handoffs" / f"{first}.md", old),
         _old(directory / "events" / "2.md", fresh),
         _old(loop / "publications" / "publish-x" / "work-contract.md", fresh),
-        _old(directory / "contract.md", old),
+        _old(directory / "state.json", old),
         _old(directory / "audit" / "last.md", old),
         _old(directory / "audit" / "history" / "20261208-000000.md", fresh),
         _old(directory / "periodic.json", old, "{}"),
