@@ -244,6 +244,7 @@ async def test_failed_retries_keep_the_reading_position_in_the_last_content(brow
         await _wait_async_condition(page, KEPT, ["/api/shell", "/api/plans/file"])
         answered = False
         await _reload(page)
+        await _expect(page.locator("#preview p")).to_have_count(200)
         reading = page.locator("#plans-app main")
         await reading.evaluate("element => { element.scrollTop = 1500; }")
         failure = page.locator("#update-status")
