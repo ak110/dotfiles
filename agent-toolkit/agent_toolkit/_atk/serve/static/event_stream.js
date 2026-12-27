@@ -70,7 +70,7 @@ export function connectEvents(path, handlers) {
     void sendWhenConnected(resumed => fetch(BASE_PATH + "/static/common.js", {
       method: "HEAD", cache: "no-store", signal: AbortSignal.any([AbortSignal.timeout(limit), resumed]),
     })).catch(() => {});
-    if (screen && failures >= 2) setUpdateError(screen, "sse", "更新情報を取得できません。", restart);
+    if (screen) setUpdateError(screen, "sse", "更新情報を取得できません。", restart, {settle: true});
   }
 
   function disconnected() {

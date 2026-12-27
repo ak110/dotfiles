@@ -227,7 +227,8 @@ async def test_transient_usage_failures_stay_quiet_while_values_are_recent(scree
     await expect(content).not_to_contain_text("取得できません")
     await expect(page.locator("#update-status")).to_be_hidden()
 
-    await page.clock.run_for(1_500_000)
+    # `run_for`は要求の時間切れも進めるため、応答が届く前に打ち切られる。 pyfltr: allow-comment(外部制約)
+    await page.clock.fast_forward(1_500_000)
     await expect(page.locator("#update-status")).to_contain_text("利用枠を取得できません。")
     await expect(content).to_contain_text("peerの利用枠を取得できません。SSH先が時間内に応答しませんでした。")
 

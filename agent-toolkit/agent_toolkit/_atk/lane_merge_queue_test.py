@@ -1,8 +1,11 @@
+import builtins
 import datetime
 import json
+import os
 import pathlib
 import re
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -503,6 +506,36 @@ def test_other_waits_still_hold_a_branch_with_an_inside_dependency(queue: _Queue
     assert [item["branch"] for item in listed["waiting"]] == [branch]
     assert [item["branch"] for item in listed["entries"]] == ready
     assert lane_merge_queue.waiting_branches("github.com/test/repo", "main") == ready
+
+
+def test_watching_an_unchanged_queue_reads_no_wi(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    unrelated = _add_awi(queue.flow, "unrelated")
+    _, branch, _ = queue.add("first", {"a": "1"})
+    paths = {path.name: path for path in queue.flow.notes.rglob("*.md")}
+    for path in paths.values():
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+    read: list[str] = []
+    monkeypatch.setattr(builtins, "open", _recording(builtins.open, read))
+    monkeypatch.setattr(pathlib.Path, "read_text", _recording(pathlib.Path.read_text, read))
+
+    assert lane_merge_queue.waiting_branches("github.com/test/repo", "main") == [branch]
+    assert unrelated in read
+    read.clear()
+    assert lane_merge_queue.waiting_branches("github.com/test/repo", "main") == [branch]
+    assert not read
+
+    text = paths[unrelated].read_text(encoding="utf-8")
+    paths[unrelated].write_text(text.replace("---\n", "---\nmerge_branch: handoff/late\n", 1), encoding="utf-8")
+    assert lane_merge_queue.waiting_branches("github.com/test/repo", "main") == sorted([branch, "handoff/late"])
+
+
+def _recording(function: Callable[..., Any], read: list[str]) -> Callable[..., Any]:
+    def record(path: Any, *args: Any, **kwargs: Any) -> Any:
+        if str(path).endswith(".md"):
+            read.append(pathlib.Path(path).name)
+        return function(path, *args, **kwargs)
+
+    return record
 
 
 def test_repository_without_the_setting_refuses_to_land(queue: _Queue) -> None:

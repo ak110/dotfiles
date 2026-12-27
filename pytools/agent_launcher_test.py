@@ -7,8 +7,9 @@ from collections.abc import Callable
 from typing import NoReturn
 
 import pytest
+from agent_toolkit._common import startup_features
 
-from pytools import agent_launcher
+from pytools import agent_launcher, codex_launcher
 from pytools._internal import agent_launcher_arguments
 
 type Entrypoint = Callable[..., NoReturn]
@@ -221,6 +222,26 @@ def test_codex_entrypoint_uses_latest_visible_model_and_same_startup_context(
         )
 
     assert commands == [[runtime, "-m", f"gpt-6.12-{family}", *arguments]]
+
+
+@pytest.mark.parametrize("option", ["--worktree", "--cloud"])
+def test_codex_options_refused_with_a_remote_server_start_without_the_relay(
+    option: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(codex_launcher, "run_interactive", lambda *_args, **_options: pytest.fail("中継を使わない"))
+    commands: list[list[str]] = []
+    runtime = tmp_path / "codex.exe"
+    with pytest.raises(SystemExit, match="0"):
+        agent_launcher.main_sol(
+            ["-m", "explicit", option, "依頼"],
+            os_name="nt",
+            home=tmp_path,
+            resolve=lambda *_: runtime,
+            run=_capture_command(commands),
+            isatty=lambda _: True,
+        )
+    startup = [] if option == "--cloud" else startup_features.codex_arguments()
+    assert commands == [[str(runtime), *startup, "-m", "explicit", option, "依頼"]]
 
 
 @pytest.mark.parametrize(

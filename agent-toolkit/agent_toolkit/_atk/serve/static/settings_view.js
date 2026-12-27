@@ -884,7 +884,7 @@ export function createSettingsView({content, navigation, actions}) {
       const entry = state.entries.get(host);
       const line = failureLine(host);
       line.firstChild.textContent = `${hostLabel(host)}: ${entry.reason}`;
-      setBusy(line.lastChild, Boolean(entry.retrying));
+      setBusy(line.lastChild, Boolean(entry.pressed));
       if (banner.children[index] !== line) banner.insertBefore(line, banner.children[index] ?? null);
     });
     restoreFocus();

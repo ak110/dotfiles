@@ -177,6 +177,10 @@ class OverloadingBackend(FakeBackend):
         return session
 
     async def send_message(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
+        if session.pending_result is not None:
+            resume_waits.finalize_pending_result(
+                session, touch=False, keep_resume_chain=resume_waits.AUTO_RESUME.get() is not None
+            )
         result = await super().send_message(session, prompt)
         self.pending.append(asyncio.create_task(self._finish_turn(session, initial=False)))
         return result

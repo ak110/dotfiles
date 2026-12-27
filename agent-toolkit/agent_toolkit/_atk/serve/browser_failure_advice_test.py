@@ -35,6 +35,11 @@ _READS = {
     "usage": "/api/usage",
 }
 _API = re.compile(r"/api/")
+_LISTED_AFTER_SUBSCRIBE = {
+    "": '.entry-select[data-key="awi.md"]',
+    "sessions": "#sessions .session-item",
+    "wi-processing-lists": "#files a",
+}
 _expect = playwright.async_api.expect
 
 
@@ -69,6 +74,8 @@ async def test_failure_advice_matches_what_the_screen_shows(screen_harness: _Scr
     await page.unroute(_API, fail)
     await _run_until(page, status, hidden=True)
     await page.wait_for_function("path => window.__screenRequests.completed[path] > 0", arg=_READS[path])
+    if listed := _LISTED_AFTER_SUBSCRIBE.get(path):
+        await _expect(page.locator(listed).first).to_be_visible()
 
     await page.route(_API, fail)
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")

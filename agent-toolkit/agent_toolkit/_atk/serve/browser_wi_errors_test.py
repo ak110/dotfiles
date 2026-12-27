@@ -158,8 +158,6 @@ async def test_background_sync_failure_recovers_the_list_in_browser(browser_harn
     await entry.wait_for(state="visible")
     harness.current_state.publish("sync-error")
     status = page.locator("#update-status")
-    await playwright.async_api.expect(status).to_be_hidden()
-    harness.current_state.publish("sync-error")
     await playwright.async_api.expect(status).to_contain_text("WIを同期できません。")
     await playwright.async_api.expect(status).to_be_visible()
     await playwright.async_api.expect(entry).to_be_visible()
@@ -240,7 +238,7 @@ async def test_git_sync_recovers_open_wi_without_manual_refresh(
                 await playwright.async_api.expect(page.locator("#detail-content")).to_contain_text("同期前の本文")
                 page_ready.set()
                 await playwright.async_api.expect(page.locator("#update-status")).to_contain_text("WIを同期できません。")
-                assert len(failures) == 2
+                assert failures
                 assert git_repository.git_output(tmp_path, "rev-parse", "HEAD") != changed
                 link_restored.set()
                 await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()

@@ -5,23 +5,7 @@ description: >
   ランナーで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB、担当のプロセス、依頼の処理と返答、本文の受け渡しと子の終了、追送の配送、会話の交代と記録の照合、結果の受け取りの書き込み順や照合を変える時と、
   対象ファイルの変更を検査せずに取り込んだ後に、追送・交代・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
-  次のどのファイルを変える時も対象（`agent-toolkit/agent_toolkit/`からの相対パス）:
-  `_agents_server/conversation_inputs.py`、
-  `_agents_server/opening_guard.py`、
-  `_agents_server/runner.py`、
-  `_agents_server/runner_answers.py`、
-  `_agents_server/runner_manager.py`、
-  `_agents_server/runner_requests.py`、
-  `_agents_server/runner_wait.py`、
-  `_agents_server/state.py`、
-  `_agents_server/unread_sends.py`、
-  `_agents_server/wait_output.py`、
-  `_common/agents_db.py`、
-  `_common/agents_db_reads.py`、
-  `_common/agents_db_storage.py`、
-  `_common/agents_replacement.py`、
-  `_common/agents_replies.py`、
-  `_common/session_registry.py`。
+  `scripts/interleaving_checks.py select`か`レビュー前チェック`の出力が`runner-agent`を示した時も起動する。
 ---
 
 # ランナーで動く担当の、強制終了と依頼の重なりの総当たり試験
@@ -39,24 +23,27 @@ description: >
 uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 ```
 
-`--full`を外すと、候補のCIと同じ短い範囲になり、届く位置と止める位置を5か所おきに間引く（依頼のない場面と、追送の取りやめの届く位置は間引かない）。
+`--full`を外すと、候補のCIと同じ短い範囲になり、届く位置と止める位置を5か所おきに間引く（依頼のない場面と、追送の取りやめと過負荷の待ちの後の届く位置は間引かない）。
 1つの場面だけを直接起動する時は、環境変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`に`short`（短い範囲）か`all`（全範囲）を渡す。
 変数がなければ、このファイルだけの起動は収集0件の終了5になる。
 短い範囲の所要は約3分と推定する（全範囲の1組あたりのCPU時間0.14秒から求めた）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
-全範囲は30,456組である。
+「過負荷の待ちの後」の3個を足す前の全範囲は30,456組である。
 「停止が期限を過ぎる追送」と「追送の取りやめ」を足す前の26,954組は、2026年12月24日に、負荷平均20〜30の12コアのホストで優先度を最も低くして140分、CPU時間は63分だった。
 負荷のないホストの所要は測っておらず、CPU時間に近い1時間余りと推定する。
 
 ## 範囲と前提
 
-- 場面は次の20個である。
+- 場面は次の23個である。
   - 最初の依頼だけの1個。
   - 追送の取りやめの2個: 届いた後の1つ目と2つ目の書き込みの位置で、送った側が取りやめる。
   - 追送の5個: すぐ読まれる、実行中に渡せないエンジンで預かる、受け取った後しばらく読まれない、読まれずに残って次のターンが始まりかける、受け取った後しばらく読まれず、エンジンの停止が毎回期限を過ぎる。
   - 交代の1個。
   - process-loopの交代の5個: 追送と同時、追送を受け取った後、受け取った追送をまだ読まない間、後任も最初のターンの途中で替える、後任がターンを終えてから替える。
   - 止める依頼の3個: 中断、中断と同時の破棄（`kill`の`stop`）、破棄。
+  - 過負荷の待ちの後の3個（`-overloaded`）: 自動再開が排他を取る前か、ターンを始めている間に、追送、中断、中断と同時の破棄が重なる。
+    ほかの理由の自動再開も`manager_resume._auto_resume`だけで始まり、中断と追送との重なりは`manager_resume_overlap_test.py`が確かめる（強制終了との重なりは範囲の外である）。
+    追送の場面では、強制終了のある組に限り、終わったターンの結果が別に届かないことを許す（受け取った追送を渡す前に止まると、次のターンの結果だけが届くため）。
   - 待機の3個: 最後まで進む、出力の直前に止まる、出力の直後に止まる。
 
   process-loopの交代の後ろの4個は、交代が追送か1回目の交代の後に届くため、最初に届く位置を、全範囲でも5か所おき、短い範囲では20か所おきにする。

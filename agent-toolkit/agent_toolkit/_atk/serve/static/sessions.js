@@ -290,9 +290,7 @@ function showListWarnings(warnings) {
     const attempts = (remoteFailures.get(host) ?? 0) + 1;
     remoteFailures.set(host, attempts);
     delay = Math.min(delay, 1500 * 2 ** Math.min(5, attempts - 1));
-    if (attempts >= 2) {
-      setUpdateError("sessions", `host:${host}`, `${host}のセッション一覧を取得できません。`, loadList);
-    }
+    setUpdateError("sessions", `host:${host}`, `${host}のセッション一覧を取得できません。`, loadList, {settle: true});
   }
   remoteRetry = setTimeout(() => void loadList(), delay);
 }
@@ -506,7 +504,7 @@ async function applySessionFilter() {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({query: queryText, ...(targets ? {retry: targets} : {})}),
-        signal: request.signal,
+        signal: request.signal, prompt: true,
       });
       if (fullTextRequest !== request) return false;
       if (!response.ok) {

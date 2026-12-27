@@ -434,4 +434,5 @@ def _estimate_family(
         state_root=state_dir,
         broken_lines=broken,
         record_loader=slim.loader,
+        located=slim.located,
     )

@@ -42,6 +42,13 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 START_AVAILABILITY_TIMEOUT = state.START_AVAILABILITY_TIMEOUT
 
 
+def _drop_reserved_resume(session: SessionState) -> None:
+    """残すと、止めた後に次のターンを始める。 pyfltr: allow-comment(判断の理由)"""
+    if session.effort_resume_turn is not None:
+        session.cancel_pending_effort_resume()
+        session.touch()
+
+
 class AgentsServerManager(manager_send.ManagerSend):
     _close_task: asyncio.Task[None] | None = None
 
@@ -52,7 +59,7 @@ class AgentsServerManager(manager_send.ManagerSend):
         await self.close()
 
     async def _process_auto_resume(self) -> None:
-        await effort_control.resume_changed(self.sessions, self._send_with_resources)
+        await effort_control.resume_changed(self.sessions, self._send_auto)
         for session in [session for session in self.sessions.values() if session.awaiting_auto_resume]:
             await self._advance_child_session_wait(session)
 
@@ -86,6 +93,9 @@ class AgentsServerManager(manager_send.ManagerSend):
         if pending is not None:
             operations.add(pending.task)
             pending.prompt.close()
+        if session is not None and session.auto_resume is not None and session.auto_resume.task is not None:
+            session.auto_resume.cancelled = True
+            operations.add(session.auto_resume.task)
         for task in operations:
             task.cancel()
         try:
@@ -96,11 +106,13 @@ class AgentsServerManager(manager_send.ManagerSend):
                     owned = SessionState(session_id, pending.state.cwd, engine=pending.state.engine)
                 if owned is not None:
                     owned.interrupt_requested = True
+                    _drop_reserved_resume(owned)
                     await self._release_force_target(owned)
                 if operations:
                     await asyncio.gather(*operations, return_exceptions=True)
                 session = self.sessions.get(session_id)
-                if session is not None and session is not owned:
+                # 取り消せずに終わった始め直しが、新しいエンジンを残していることがある。 pyfltr: allow-comment(判断の理由)
+                if session is not None and (session is not owned or operations):
                     await self._release_force_target(session)
                 finished = not operations and session is not None and session.status == "completed" and session.turn_completed
                 if requested and session is not None and not finished:
@@ -181,7 +193,8 @@ class AgentsServerManager(manager_send.ManagerSend):
         else:
             started_terminal = session.terminal
             requested_before_call = session.interrupt_requested
-        if started_terminal:
+        _drop_reserved_resume(session)
+        if started_terminal and session.unstarted_auto_resume is None and not session.turn_control_lock.locked():
             return await self._kill_result_response_async(session, kill_requested=False)
 
         requested = requested_before_call
@@ -197,6 +210,10 @@ class AgentsServerManager(manager_send.ManagerSend):
                 next_action=KILL_NOT_DELIVERED_NEXT_ACTION,
             ) from exc
         try:
+            _drop_reserved_resume(session)
+            if (resume := session.unstarted_auto_resume) is not None:
+                resume.cancel()
+                requested = True
             if session.terminal:
                 requested = requested or requested_before_call or session.interrupt_requested
             elif session.interrupt_requested:

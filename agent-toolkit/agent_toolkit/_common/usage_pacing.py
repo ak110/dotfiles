@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any, TypedDict
 
-from agent_toolkit._common import usage_forecast, usage_observation
+from agent_toolkit._common import antigravity_cli, usage_forecast, usage_observation
 
 
 def _same(first: float | None, second: float | None) -> bool:
@@ -94,11 +94,12 @@ def estimate(rows: Sequence[Mapping[str, Any]], now: float) -> Pace:
     }
 
 
-def by_account(now: float) -> dict[tuple[str, str], Pace]:
+def by_quota(now: float) -> dict[tuple[str, str, str | None], Pace]:
     groups = defaultdict(list)
     for row in usage_observation.pacing_history(now):
         if row["scope"] == "all":
-            groups[row["engine"], row["account"]].append(row)
+            family = antigravity_cli.quota_family(row["window_id"]) if row["engine"] == "agy" else None
+            groups[row["engine"], row["account"], family].append(row)
     return {
         key: estimate([row for row in rows if row.get("contract") == rows[-1].get("contract")], now)
         for key, rows in groups.items()

@@ -8,6 +8,7 @@ from typing import Any
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._common import session_review, session_review_storage
 from agent_toolkit._common.next_action import for_error
+from agent_toolkit._common.session_family import _session_id
 from session_conversation import compact_assistant_reports
 from session_evidence_delivery import post_delivery_events
 from session_evidence_extract import (
@@ -31,6 +32,7 @@ lazy from session_evidence_candidates import (
     _candidate_events,
     _candidate_evidence_events,
     _delegate_notice_events,
+    _processed_wi_filenames,
     _wi_candidate_events,
     _write_candidate_evidence_files,
 )
@@ -130,13 +132,14 @@ def _bundle_events(
         _hook_notice_candidate_events(incremental),
         main_record_id=main_record.record_id,
         adhoc_processing=_adhoc_processing_events(incremental),
-        wi_events=_wi_candidate_events(
-            incremental, main_record.record_id.split(":", 1)[1] if main_record.runtime == "opencode" else main_record.path.stem
-        ),
+        wi_events=_wi_candidate_events(incremental, _session_id(main_record)),
         delegate_notices=_delegate_notice_events(incremental),
         post_delivery=[event for event in post_delivery if _in_scope(event, scope)],
     )
 
+    touched_wis = sorted(_processed_wi_filenames(incremental))
+    if touched_wis:
+        candidates = [*candidates, {"kind": "touched-wis", "wis": touched_wis}]
     candidate_evidence = _write_candidate_evidence_files(
         resolved, _candidate_evidence_events(collected, candidates, timeline, warnings, hook_notices)
     )

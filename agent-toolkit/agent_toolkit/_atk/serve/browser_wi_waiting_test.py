@@ -361,6 +361,38 @@ async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harne
 
 
 @routed_responses
+@pytest.mark.lasting_failures
+@pytest.mark.parametrize("operation", ["sync", "search", "usage"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_operation_failure_does_not_wait_for_the_retried_read(browser_harness: _BrowserHarness, operation: str) -> None:
+    harness, page = browser_harness, browser_harness.page
+    expect = playwright.async_api.expect
+    reads = 0
+
+    async def fail(route: playwright.async_api.Route) -> None:
+        nonlocal reads
+        reads += route.request.method == "GET"
+        await route.fulfill(status=503, json={"error": "一時的な失敗"})
+
+    await page.goto(f"{harness.base_url}/{'usage' if operation == 'usage' else ''}")
+    await _wait_connected(page)
+    for url in ("**/api/entries?*", "**/api/sync", "**/api/usage", "**/api/usage/refresh"):
+        await page.route(url, fail)
+    await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage', host: ''}}))")
+    harness.current_state.publish()
+    await _wait_read_retry(lambda: reads)
+    if operation == "sync":
+        await page.get_by_role("button", name="今すぐ同期", exact=True).click()
+        await expect(page.get_by_role("alert").filter(has_text="Git同期に失敗しました")).to_be_visible()
+    elif operation == "search":
+        await page.locator("#search-input").fill("探す語")
+        await expect(page.locator("#update-status")).to_contain_text("WI一覧を取得できません")
+    else:
+        await page.locator("#usage-refresh").click()
+        await expect(page.locator("#update-status")).to_contain_text("利用枠を取得できません")
+
+
+@routed_responses
 @pytest.mark.parametrize("ending", ["failed", "closed"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_list_failure_recovers_after_an_unfinished_move(browser_harness: _BrowserHarness, ending: str) -> None:

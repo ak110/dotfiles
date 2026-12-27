@@ -63,7 +63,9 @@ class TestDistributionPath:
             },
         )
         assert result.returncode == 0, result.stderr
-        assert "Set-StrictMode" in result.stdout
+        output = json.loads(result.stdout)["hookSpecificOutput"]
+        assert output.keys() == {"hookEventName", "additionalContext"}
+        assert "Set-StrictMode" in output["additionalContext"]
         assert "Traceback" not in result.stderr
 
     def test_plain_write_passes(self):

@@ -89,13 +89,13 @@ async def test_pressed_item_opens_while_other_reads_are_slow(
                 await _expect(page.locator("body")).to_have_attribute("data-screen", "process-loop")
             await page.evaluate(
                 """async ([shown, opening]) => {
-                    const {sendRead} = await import("/static/common.js");
+                    const {recoverRead} = await import("/static/common.js");
                     if (opening) {
-                        void sendRead(shown, "/api/runtime-identity?slow=opening", {urgency: {urgent: true}}).catch(() => {});
+                        void recoverRead(shown, "/api/runtime-identity?slow=opening", {urgent: true}).catch(() => {});
                     }
                     for (const [screen, count] of [["usage", 3], [shown, 6]]) {
                         for (let i = 0; i < count; i++) {
-                            void sendRead(screen, `/api/runtime-identity?slow=${screen}-${i}`).catch(() => {});
+                            void recoverRead(screen, `/api/runtime-identity?slow=${screen}-${i}`).catch(() => {});
                         }
                     }
                 }""",
@@ -109,4 +109,42 @@ async def test_pressed_item_opens_while_other_reads_are_slow(
             await _expect(page.locator("#detail-dialog")).to_be_visible()
             assert len(held) == 2
         finally:
+            release.set()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_shown_screen_read_goes_before_hidden_reads_that_waited_longer(browser, tmp_path, monkeypatch) -> None:
+    app = _app(tmp_path, monkeypatch)
+    release = asyncio.Event()
+    hidden_release = asyncio.Event()
+    received: list[str] = []
+
+    @app.before_request
+    async def hold() -> None:
+        if name := quart.request.args.get("slow"):
+            received.append(name)
+            await (hidden_release if name == "usage-0" else release).wait()
+
+    async with _serve(app, browser) as (_, page, port):
+        try:
+            await page.goto(f"http://127.0.0.1:{port}/")
+            await _expect(page.get_by_text("表示する項目")).to_be_visible()
+            for count, names in enumerate((["usage-0"], ["wi-0"], ["usage-1", "usage-2", "wi-1"]), 1):
+                await page.evaluate(
+                    """async names => {
+                        const {recoverRead} = await import("/static/common.js");
+                        for (const name of names) {
+                            void recoverRead(name.split("-")[0], `/api/runtime-identity?slow=${name}`).catch(() => {});
+                        }
+                    }""",
+                    names,
+                )
+                while len(received) < min(count, 2):
+                    await asyncio.sleep(0.05)
+            hidden_release.set()
+            while len(received) < 3:
+                await asyncio.sleep(0.05)
+            assert received[2] == "wi-1"
+        finally:
+            hidden_release.set()
             release.set()
