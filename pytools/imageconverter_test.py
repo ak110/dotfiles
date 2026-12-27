@@ -7,8 +7,10 @@ import types
 import typing
 import unittest.mock
 import warnings
+import zlib
 
 import PIL.Image
+import PIL.ImageCms
 import PIL.ImageFile
 import pytest
 import wand.exceptions
@@ -353,7 +355,7 @@ _TARGET_MODES = ("L", "LA", "RGB", "RGBA")
 
 _LOSSY_COLOR_TOLERANCE = 8
 
-_UNIFORM_LUMINANCE = {"1": 1, "I;16": 76, "F": 76.0}
+_UNIFORM_LUMINANCE = {"1": 1, "I": 76, "F": 76.0}
 
 _EXPECTED_SAVED_MODES = {
     "RGB": {"jpeg": "RGB", "png": "RGB"},
@@ -363,7 +365,7 @@ _EXPECTED_SAVED_MODES = {
     "P": {"jpeg": "RGB", "png": "RGB"},
     "CMYK": {"jpeg": "RGB", "png": "RGB"},
     "1": {"jpeg": "L", "png": "L"},
-    "I;16": {"jpeg": "L", "png": "L"},
+    "I": {"jpeg": "L", "png": "L"},
     "F": {"jpeg": "L", "png": "L"},
 }
 """WebPはPillowが保存時にRGBまたはRGBAへ変換するため、保存後のモードが`_TARGET_MODES`へ収まることだけを契約とし、本対応
@@ -374,7 +376,7 @@ _EXPECTED_SAVED_MODES = {
 def _source_path(root: pathlib.Path, mode: str) -> pathlib.Path:
     if mode == "CMYK":
         return root / "source.jpg"
-    if mode == "F":
+    if mode in {"I", "F"}:
         return root / "source.tiff"
     return root / "source.png"
 
@@ -409,7 +411,7 @@ def test_conversion_keeps_color_and_saves_within_target_modes(
     _make_source_image(path, source_mode)
     with PIL.Image.open(path) as source:
         assert source.mode == source_mode
-        expected_color = _rgb_pixel(source)
+        expected_color = (76, 76, 76) if source_mode in {"I", "F"} else _rgb_pixel(source)
 
     summary = imageconverter.convert_paths([path], output_type=output_type, remove_failed=False)
 
@@ -425,8 +427,187 @@ def test_conversion_keeps_color_and_saves_within_target_modes(
     _assert_color_preserved(actual_color, expected_color, 0 if output_type == "png" else _LOSSY_COLOR_TOLERANCE)
 
 
-@pytest.mark.parametrize("output_type", ["png", "webp"])
-def test_palette_transparency_is_saved_as_rgba(
+@pytest.mark.parametrize("mode", ["I", "F"])
+def test_unknown_luminance_range_keeps_original(tmp_path: pathlib.Path, mode: str) -> None:
+    path = tmp_path / "source.tiff"
+    PIL.Image.new(mode, (16, 16), 2000).save(path)
+    original = path.read_bytes()
+
+    summary = imageconverter.convert_paths([path])
+
+    assert summary.success_count == 0
+    assert path.read_bytes() == original
+    assert not path.with_suffix(".jpg").exists()
+
+
+@pytest.mark.parametrize("output_type", ["jpeg", "png", "webp"])
+@pytest.mark.parametrize("mode", ["I;16", "I;16B"])
+def test_full_luminance_range(tmp_path: pathlib.Path, mode: str, output_type: imageconverter.OutputType) -> None:
+    path = tmp_path / ("source.png" if mode == "I;16" else "source.tiff")
+    image = PIL.Image.new(mode, (64, 16))
+    for x, value in enumerate((0, 2000, 32768, 65535)):
+        image.paste(PIL.Image.new(mode, (16, 16), value), (16 * x, 0))
+    image.save(path)
+    with PIL.Image.open(path) as original:
+        assert [original.getpixel((16 * x + 8, 8)) for x in range(4)] == [0, 2000, 32768, 65535]
+
+    summary = imageconverter.convert_paths([path], output_type=output_type)
+
+    assert not summary.events
+    [saved] = tmp_path.iterdir()
+    with PIL.Image.open(saved) as result:
+        if output_type != "webp":
+            assert result.mode == "L"
+        for x, level in enumerate((0, 8, 128, 255)):
+            assert result.getpixel((16 * x + 8, 8)) == pytest.approx(
+                (level,) * 3 if output_type == "webp" else level, abs=0 if output_type == "png" else 3
+            )
+
+
+@pytest.mark.parametrize("output_type", ["jpeg", "png", "webp"])
+@pytest.mark.parametrize("mode", ["RGBA", "LA"])
+def test_transparency_on_white_only_for_jpeg(tmp_path: pathlib.Path, mode: str, output_type: imageconverter.OutputType) -> None:
+    path = tmp_path / "source.png"
+    image = PIL.Image.new(mode, (48, 16))
+    for x, alpha in enumerate((0, 128, 255)):
+        image.paste((0,) * (len(mode) - 1) + (alpha,), (16 * x, 0, 16 * x + 16, 16))
+    image.save(path)
+
+    summary = imageconverter.convert_paths([path], output_type=output_type)
+
+    assert not summary.events
+    [saved] = tmp_path.iterdir()
+    with PIL.Image.open(saved) as result, result.convert("RGBA") as rgba:
+        for x, alpha in enumerate((0, 128, 255)):
+            expected = (255 - alpha,) * 3 + (255,) if output_type == "jpeg" else (0, 0, 0, alpha)
+            assert rgba.getpixel((16 * x + 8, 8)) == pytest.approx(expected, abs=1)
+
+
+def _keyed_png(depth: int, color_type: int, key: bytes, row: bytes) -> bytes:
+    def chunk(name: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+    header = struct.pack(">IIBBBBB", 32, 16, depth, color_type, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"tRNS", key)
+        + chunk(b"IDAT", zlib.compress((b"\x00" + row) * 16))
+        + chunk(b"IEND", b"")
+    )
+
+
+@pytest.mark.parametrize("output_type", ["jpeg", "png", "webp"])
+@pytest.mark.parametrize(("depth", "packed"), [(1, 0xFF), (2, 0x55), (4, 0x11), (8, 0x01)])
+def test_gray_png_transparency_key(
+    tmp_path: pathlib.Path, output_type: imageconverter.OutputType, depth: int, packed: int
+) -> None:
+    source = tmp_path / "gray.png"
+    row = bytes([packed]) * (2 * depth)
+    source.write_bytes(_keyed_png(depth, 0, b"\x00\x01", row + bytes(len(row))))
+
+    summary = imageconverter.convert_paths([source], output_type=output_type)
+
+    assert summary.success_count == 1
+    [saved] = tmp_path.iterdir()
+    with PIL.Image.open(saved) as result, result.convert("RGBA") as rgba:
+        if output_type == "jpeg":
+            assert rgba.getpixel((8, 8)) == (255, 255, 255, 255)
+        else:
+            assert rgba.getchannel("A").getpixel((8, 8)) == 0
+        assert rgba.getpixel((24, 8)) == pytest.approx((0, 0, 0, 255), abs=2)
+
+
+@pytest.mark.parametrize("output_type", ["jpeg", "png", "webp"])
+@pytest.mark.parametrize("key", [128, 2000])
+def test_rgb_png_with_indistinguishable_key_keeps_original(
+    tmp_path: pathlib.Path, output_type: imageconverter.OutputType, key: int
+) -> None:
+    source = tmp_path / "color.png"
+    transparent = struct.pack(">H", key) * 3
+    opaque = struct.pack(">H", key + 1) * 3
+    original = _keyed_png(16, 2, transparent, transparent * 16 + opaque * 16)
+    source.write_bytes(original)
+
+    summary = imageconverter.convert_paths([source], output_type=output_type)
+
+    assert summary.success_count == 0
+    assert [severity for _, severity, _ in summary.events] == ["error"]
+    assert list(tmp_path.iterdir()) == [source]
+    assert source.read_bytes() == original
+
+
+def test_transparent_key_is_matched_before_reducing_luminance(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "source.png"
+    image = PIL.Image.new("I;16", (2, 1), 2000)
+    image.putpixel((1, 0), 2001)
+    image.save(path, transparency=2000)
+
+    summary = imageconverter.convert_paths([path], output_type="png")
+
+    assert not summary.events
+    with PIL.Image.open(path) as result:
+        assert result.getpixel((0, 0)) == (8, 0)
+        assert result.getpixel((1, 0)) == (8, 255)
+
+
+def _display_p3_profile() -> bytes:
+    profile = bytearray(PIL.ImageCms.ImageCmsProfile(PIL.ImageCms.createProfile("sRGB")).tobytes())
+    for tag, xyz in (
+        (b"rXYZ", (0.515102, 0.241182, -0.001049)),
+        (b"gXYZ", (0.291965, 0.692236, 0.041881)),
+        (b"bXYZ", (0.157153, 0.066581, 0.784378)),
+    ):
+        offset = struct.unpack_from(">I", profile, profile.index(tag) + 4)[0]
+        struct.pack_into(">iii", profile, offset + 8, *(round(value * 65536) for value in xyz))
+    return bytes(profile)
+
+
+@pytest.mark.parametrize("output_type", ["jpeg", "png", "webp"])
+@pytest.mark.parametrize("source", ["source.jpg", "source.png", "alpha.png"])
+def test_profile_is_applied_before_metadata_removal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str, output_type: imageconverter.OutputType
+) -> None:
+    monkeypatch.setattr(imageconverter, "_require_wand", lambda: None)
+    monkeypatch.setattr(imageconverter, "_repack_png", lambda _source, output: _make_png(output))
+    path = tmp_path / source
+    image = PIL.Image.new("RGB", (64, 32), (201, 60, 50))
+    image.paste((60, 180, 70), (32, 0, 64, 32))
+    if source == "alpha.png":
+        image.putalpha(255)
+        image.paste((0, 0, 0, 128), (0, 0, 64, 8))
+    image.save(path, quality=100, icc_profile=_display_p3_profile())
+
+    summary = imageconverter.convert_paths([path], output_type=output_type, repack_png=source.endswith(".png"))
+
+    assert not summary.events
+    [saved] = tmp_path.iterdir()
+    with PIL.Image.open(saved) as result:
+        assert "icc_profile" not in result.info
+        with result.convert("RGB") as rgb:
+            assert rgb.getpixel((16, 16)) == pytest.approx((219, 41, 39), abs=_LOSSY_COLOR_TOLERANCE)
+            assert rgb.getpixel((48, 16)) == pytest.approx((0, 183, 49), abs=_LOSSY_COLOR_TOLERANCE)
+        if source == "alpha.png" and output_type != "jpeg":
+            assert result.getchannel("A").getpixel((16, 4)) == 128
+
+
+@pytest.mark.parametrize("incomplete", [True, False])
+def test_invalid_profile_keeps_original(tmp_path: pathlib.Path, incomplete: bool) -> None:
+    path = tmp_path / "source.jpg"
+    PIL.Image.new("RGB", (16, 16)).save(path, icc_profile=b"invalid")
+    if incomplete:
+        path.write_bytes(path.read_bytes().replace(b"ICC_PROFILE\x00\x01\x01", b"ICC_PROFILE\x00\x01\x02"))
+    original = path.read_bytes()
+
+    summary = imageconverter.convert_paths([path])
+
+    assert summary.success_count == 0
+    assert path.read_bytes() == original
+    assert [severity for _, severity, _ in summary.events] == ["error"]
+
+
+@pytest.mark.parametrize("output_type", ["jpeg", "png", "webp"])
+def test_palette_transparency_is_preserved_or_composited(
     tmp_path: pathlib.Path,
     output_type: imageconverter.OutputType,
 ) -> None:
@@ -443,12 +624,15 @@ def test_palette_transparency_is_saved_as_rgba(
     summary = imageconverter.convert_paths([path], output_type=output_type, remove_failed=False)
 
     assert not summary.events
-    saved_path = path.with_suffix(".png" if output_type == "png" else ".webp")
+    [saved_path] = tmp_path.iterdir()
     with PIL.Image.open(saved_path) as saved:
-        assert saved.mode == "RGBA"
-        transparent_pixel = saved.getpixel((15, 0))
-        assert isinstance(transparent_pixel, tuple)
-        assert transparent_pixel[3] == 0
+        if output_type == "jpeg":
+            assert saved.getpixel((15, 0)) == pytest.approx((255, 255, 255), abs=_LOSSY_COLOR_TOLERANCE)
+        else:
+            assert saved.mode == "RGBA"
+            transparent_pixel = saved.getpixel((15, 0))
+            assert isinstance(transparent_pixel, tuple)
+            assert transparent_pixel[3] == 0
         actual_color = _rgb_pixel(saved)
     _assert_color_preserved(actual_color, expected_color, 0 if output_type == "png" else _LOSSY_COLOR_TOLERANCE)
 

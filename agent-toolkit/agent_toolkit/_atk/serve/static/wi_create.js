@@ -217,21 +217,23 @@ const IGNORED_SINGLE_FIELD_LABELS = {
   confirm_plan: '方針を確認してから進める',
 };
 
-function createResultMessage(isBatch, result) {
-  const filenames = Array.isArray(result.filenames) ? result.filenames : [];
+function createResultMessage(isBatch, result, filenames, skipped) {
   const warnings = Array.isArray(result.warnings) ? result.warnings : [];
   const renamed = Object.entries(result.mapping || {}).filter(([original, saved]) => original !== saved);
   const autoBatch = !isBatch && result.batch === true;
   const ignored = Array.isArray(result.ignored_fields) ? result.ignored_fields : [];
   const summary = isBatch || autoBatch
-    ? (autoBatch ? 'show形式の本文のため一括登録として取り込みました。' : '') +
-      `${filenames.length}件を取り込みました。` +
+    ? (autoBatch ? 'show形式のため一括登録: ' : '') +
+      `取り込み${filenames.length}件。` +
+      (skipped.length ? `${skipped.length}件スキップ（同名の既存項目と保存内容が一致）: ${skipped.join('、')}。` : '') +
       (renamed.length ? `改名: ${renamed.map(([original, saved]) => `${original} -> ${saved}`).join('、')}` : '') +
       (ignored.length
         ? ` 使わなかった入力欄: ${ignored.map(name => IGNORED_SINGLE_FIELD_LABELS[name] || name).join('、')}`
         : '')
     : (filenames[0] ? `${filenames[0]}を追加しました。` : '項目を追加しました。') + maskedNotice(result);
-  return warnings.length ? diagnostic('WI', SERVE_HOST, `${WI_ROOT} / 項目登録`, `${summary} 警告: ${warnings.join('、')}`) : summary;
+  return warnings.length
+    ? `${summary} 警告: ${warnings.join('、')} ${diagnostic('WI', SERVE_HOST, `${WI_ROOT} / 項目登録`, '')}`
+    : summary;
 }
 
 let unansweredCreation = null;
@@ -314,7 +316,7 @@ export async function createEntry(event) {
     await (clearFilters({timing: operation.timing}));
     const filenames = Array.isArray(result.filenames) ? result.filenames : [];
     const skipped = Array.isArray(result.skipped) ? result.skipped : [];
-    deliverOperationMessage(createResultMessage(isBatch, result), false, [...filenames, ...Object.values(result.mapping || {}), ...skipped]);
+    deliverOperationMessage(createResultMessage(isBatch, result, filenames, skipped), false, [...filenames, ...skipped]);
   } catch (error) {
     const place = byId('create-dialog').open ? 'near' : 'both';
     if (error.payload?.code === 'sync_incomplete') {

@@ -717,24 +717,31 @@ def test_bashrc_clears_only_the_previous_shared_mypy_cache(tmp_path: pathlib.Pat
         assert result.stdout == expected
 
 
-def test_prompt_shows_exit_code_of_last_command(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("with_mise", [False, True])
+def test_prompt_shows_exit_code_of_last_command(tmp_path: pathlib.Path, with_mise: bool) -> None:
+    if with_mise:
+        mise = tmp_path / "mise"
+        mise.write_text(
+            """#!/bin/sh
+[ "$1" = activate ] || exit 1
+cat <<'EOF'
+_mise_hook_prompt_command() { return $?; }
+PROMPT_COMMAND="_mise_hook_prompt_command;$PROMPT_COMMAND"
+EOF
+""",
+            encoding="utf-8",
+        )
+        mise.chmod(0o755)
     result = subprocess.run(
-        [
-            "/bin/bash",
-            "--noprofile",
-            "--norc",
-            "-i",
-            "-c",
-            '. "$1"\n(exit 3) | true\neval "$PROMPT_COMMAND"',
-            "bash",
-            str(BASHRC),
-        ],
+        ["/bin/bash", "--noprofile", "--rcfile", str(BASHRC), "-i"],
+        input="(exit 3) | true\ntrue | false\ntrue | true\nexit\n",
         capture_output=True,
-        text=True,
-        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "TERM": "dumb"},
-        check=False,
+        encoding="utf-8",
+        cwd=tmp_path,
+        env={"HOME": str(tmp_path), "PATH": f"{tmp_path}:/usr/bin:/bin", "TERM": "dumb"},
+        check=True,
     )
-    assert "Exit code: 3 0" in result.stdout
+    assert re.findall(r"Exit code: ([\d ]+)", result.stdout) == ["3 0", "0 1"]
 
 
 @pytest.mark.parametrize("existing", ["kept", "kept ", "kept;", "kept; ", "kept &", "kept\n"])

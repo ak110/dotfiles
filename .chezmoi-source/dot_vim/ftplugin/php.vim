@@ -3,22 +3,18 @@ if exists('b:did_ftplugin')
 endif
 let b:did_ftplugin = 1
 
-set fileencodings=utf-8,euc-jp
-set fileformats=unix,dos
-set cindent
-
-set expandtab
-set tabstop=4
+setlocal cindent expandtab tabstop=4
+let b:undo_ftplugin = 'setlocal cindent< expandtab< tabstop< | silent! nunmap <buffer> ,l'
 
 " } を押したら自動インデント
 "imap } }<Esc>=%
 
 " lint
-nmap ,l :call PHPLint()<CR>
+nmap <buffer> ,l :call <SID>Lint()<CR>
 
 " PHPLint
 " @author halt feits <halt.feits at gmail.com>
-function PHPLint()
+function! s:Lint()
     let result = system( &ft . ' -l ' . bufname(""))
     echo result
 endfunction

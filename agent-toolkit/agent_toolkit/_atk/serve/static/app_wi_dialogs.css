@@ -48,7 +48,7 @@ dialog.detail-dialog:has(> .update-status:not([hidden])) { --question-room: clam
   .detail-footer-answer > [role="group"] { order: -2; }
   .detail-footer-answer > .answer-attachment-list { order: -1; }
 }
-.answer-row > textarea {
+:is(.answer-row, .user-comment-panel, .decision-panel) textarea {
   display: block;
   min-block-size: auto;
   max-block-size: 30svh;

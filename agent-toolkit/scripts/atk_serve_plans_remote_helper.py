@@ -137,7 +137,7 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
     SSHの切断後は書き込みがSIGPIPEを起こすため、生存確認に使う pyfltr: allow-comment(外部制約)
     """
     import watchdog.events
-    from agent_toolkit._common import watch_observer
+    from agent_toolkit._common import root_watches, watch_observer
 
     watched_types = (
         watchdog.events.FileCreatedEvent,
@@ -147,11 +147,11 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
     )
 
     specs = _root_specs()
-    root_status: dict[str, dict[str, str]] = {}
     # `agent_toolkit/_atk/serve/plans/remote.py`の`_handle_snapshot`は一覧を置き換えるため、走査中の変更は後に送る。
     # pyfltr: allow-comment(連動先)
-    held: list[dict[str, typing.Any]] | None = []
+    held: list[dict[str, typing.Any]] | None = None
     held_lock = threading.Lock()
+    snapshot_lock = threading.Lock()
 
     def publish(payload: dict[str, typing.Any]) -> None:
         with held_lock:
@@ -228,39 +228,44 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
                 stop_event.set()
                 return
 
-    observer = watch_observer.new_observer()
-    scheduled = False
-    for spec in specs:
-        if not spec.path.is_dir():
-            continue
-        try:
-            observer.schedule(Handler(spec), str(spec.path), recursive=True)
-            scheduled = True
-        except OSError as error:
-            root_status[spec.source_id] = viewer_files.root_status(f"ルートの監視に失敗しました: {error}")
-    if scheduled:
-        try:
-            observer.start()
-        except OSError as error:
+    def send_snapshot() -> None:
+        nonlocal held
+        with snapshot_lock:
+            with held_lock:
+                held = held if held is not None else []
+            entries, root_info, root_status = _scan_snapshot()
+            failures = dict(watches.failures())
+            if start_error is not None:
+                failures = {spec.path: start_error for spec in specs if spec.path.is_dir()} | failures
             for spec in specs:
-                if spec.path.is_dir():
+                if (error := failures.get(spec.path)) is not None:
                     root_status[spec.source_id] = viewer_files.root_status(f"ルートの監視に失敗しました: {error}")
+            _emit(
+                {
+                    "type": "snapshot",
+                    "entries": entries,
+                    "host_info": _host_info(),
+                    "root_info": root_info,
+                    "root_status": root_status,
+                }
+            )
+            with held_lock:
+                for payload in held or ():
+                    _emit(payload)
+                held = None
 
-    entries, root_info, scanned_status = _scan_snapshot()
-    scanned_status.update(root_status)
-    _emit(
-        {
-            "type": "snapshot",
-            "entries": entries,
-            "host_info": _host_info(),
-            "root_info": root_info,
-            "root_status": scanned_status,
-        }
-    )
-    with held_lock:
-        for payload in held:
-            _emit(payload)
-        held = None
+    # 後からできた保存先は、監視を付ける前に置かれた記録もあるため、一覧の全件を送り直す。 pyfltr: allow-comment(判断の理由)
+    watches = root_watches.RootWatches({spec.path: Handler(spec) for spec in specs if spec.warning is None}, send_snapshot)
+    observer = watch_observer.new_observer()
+    start_error: OSError | None = None
+    try:
+        watches.attach(observer)
+        observer.start()
+    except OSError as error:
+        start_error = error
+    else:
+        watches.recheck()
+    send_snapshot()
 
     ping_thread = threading.Thread(target=ping_loop, daemon=True)
     ping_thread.start()

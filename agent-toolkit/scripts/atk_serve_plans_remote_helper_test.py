@@ -4,6 +4,7 @@ import io
 import json
 import os
 import pathlib
+import queue
 import subprocess
 import sys
 import threading
@@ -179,10 +180,13 @@ def test_read_error_type_is_shared_by_rpc_and_single_command(monkeypatch, tmp_pa
 class _Observer:
     def __init__(self) -> None:
         self.handlers: dict[str, typing.Any] = {}
+        self.parents: dict[str, typing.Any] = {}
 
-    def schedule(self, handler: typing.Any, path: str, *, recursive: bool) -> None:
-        assert recursive
-        self.handlers[path] = handler
+    def schedule(self, handler: typing.Any, path: str, *, recursive: bool, **_options: typing.Any) -> None:
+        (self.handlers if recursive else self.parents)[path] = handler
+
+    def unschedule(self, _watch: typing.Any) -> None:
+        pass
 
     def start(self) -> None:
         pass
@@ -211,7 +215,7 @@ def test_moved_file_leaves_no_old_path(
     emitted.clear()
     handler = next(handler for path, handler in observer.handlers.items() if pathlib.Path(path) == root)
     (root / destination).write_text("本文\n", encoding="utf-8")
-    handler.on_any_event(watchdog.events.FileMovedEvent(str(root / source), str(root / destination)))
+    handler.dispatch(watchdog.events.FileMovedEvent(str(root / source), str(root / destination)))
     assert [(payload["type"], payload["path"]) for payload in emitted] == expected
 
 
@@ -241,7 +245,7 @@ def test_change_during_the_first_scan_is_sent_after_the_snapshot(
         result = scan()
         old.rename(new)
         handler = next(handler for path, handler in observer.handlers.items() if pathlib.Path(path) == root)
-        handler.on_any_event(watchdog.events.FileMovedEvent(str(old), str(new)))
+        handler.dispatch(watchdog.events.FileMovedEvent(str(old), str(new)))
         return result
 
     monkeypatch.setattr(helper, "_scan_snapshot", renamed_after_scan)
@@ -253,3 +257,69 @@ def test_change_during_the_first_scan_is_sent_after_the_snapshot(
         ("deleted", "old.md"),
         ("upsert", "new.md"),
     ]
+
+
+def test_change_during_a_later_scan_is_sent_after_the_snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    _, root = _isolate(monkeypatch, tmp_path)
+    late = root.with_name("wi-processing-lists")
+    observer = _Observer()
+    emitted: list[dict[str, typing.Any]] = []
+    monkeypatch.setattr(watch_observer, "new_observer", lambda: observer)
+    monkeypatch.setattr(helper, "_emit", emitted.append)
+    stop = threading.Event()
+    helper._start_observer(stop)
+    stop.set()
+    emitted.clear()
+    scan = helper._scan_snapshot
+
+    def written_after_scan():
+        result = scan()
+        (late / "new.md").write_text("本文\n", encoding="utf-8")
+        observer.handlers[str(late)].dispatch(watchdog.events.FileCreatedEvent(str(late / "new.md")))
+        return result
+
+    monkeypatch.setattr(helper, "_scan_snapshot", written_after_scan)
+    late.mkdir()
+    observer.parents[str(late.parent)].dispatch(watchdog.events.DirCreatedEvent(str(late)))
+    assert [(payload["type"], payload.get("path")) for payload in emitted] == [("snapshot", None), ("upsert", "new.md")]
+
+
+@pytest.mark.real_observer
+def test_records_in_a_root_made_after_the_connection_are_listed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    _, plans_root = _isolate(monkeypatch, tmp_path)
+    late = plans_root.with_name("wi-processing-lists")
+    emitted: queue.Queue[dict[str, typing.Any]] = queue.Queue()
+    monkeypatch.setattr(helper, "_emit", emitted.put)
+    listed: set[str] = set()
+
+    def listed_until(expected: set[str]) -> None:
+        while listed != expected:
+            payload = emitted.get()
+            if payload["type"] == "snapshot":
+                listed.clear()
+                listed.update(entry["path"] for entry in payload["entries"])
+            elif payload["type"] == "upsert":
+                listed.add(payload["path"])
+            elif payload["type"] == "deleted":
+                listed.discard(payload["path"])
+
+    def write(name: str) -> None:
+        late.mkdir()
+        (late / name).write_text("本文\n", encoding="utf-8")
+
+    stop = threading.Event()
+    observer = helper._start_observer(stop)
+    try:
+        assert emitted.get()["entries"] == []
+        write("a.md")
+        listed_until({"a.md"})
+        late.rename(tmp_path / "moved")
+        listed_until(set())
+        write("b.md")
+        listed_until({"b.md"})
+    finally:
+        stop.set()
+        observer.stop()
+        observer.join()
