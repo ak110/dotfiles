@@ -128,17 +128,15 @@ PATH=/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 ## ほかの端末と同期する
 
-WIはprivate-notesのGitで同期する。
-すぐ受け取るには`atk wi pull`、すぐ送るには`atk wi commit`を実行する。
-`atk wi commit`は、WIのほかレビューの記録・設定・添付など、private-notesの未コミットの変更をまとめて送る。
-先に見る時は次を実行する。
+`atk wi pull`で受け取り、`atk wi commit`でprivate-notesの未コミットの変更（WI・レビュー記録・設定・添付など）をまとめて送る。
+送る前の確認には次を使う。
 
 ```bash
 git -C "$(atk config get private_notes)" status --short
 ```
 
-Gitが無視する手元のファイルと共有先の更新が重なると、同期が止まる。
-通常の`git status`には出ないため、同期の診断に出たファイルをprivate-notesの外へ移してから、`atk wi pull`で受け取る。
+この一覧に出ないGitの無視対象と共有先の更新が重なると、同期が止まる。
+診断に出た無視対象をprivate-notesの外へ移す。
 
 ### 同期していない環境へ移す
 
