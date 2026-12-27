@@ -197,7 +197,10 @@ async def test_updated_worker_replaces_old_one_while_page_stays_open(
 ) -> None:
     async with _worker_app(notification_browser, tmp_path, monkeypatch) as (_context, page, base, _publish):
         await _open_with_worker(page, base + "/")
-        await page.reload()
+        # Chromiumは、切り替えのために止める途中の古いワーカーに要求が届くと、古いワーカーを起動し直して切り替えを先送りする。
+        # atkの画面は開いた直後に先読みの要求を続けて出すため、要求を出さないページで確かめる。
+        # pyfltr: allow-comment(外部制約)
+        await page.goto(base + "/wi-push-worker.js")
         assert await page.evaluate("Boolean(navigator.serviceWorker.controller)")
         updated = tmp_path / "updated_worker.js"
         updated.write_bytes(web_push.WORKER_SCRIPT.read_bytes() + b"\nself.updatedForTest = true;\n")
