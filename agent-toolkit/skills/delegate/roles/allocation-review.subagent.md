@@ -35,8 +35,9 @@ skills: []
    候補にできる接続が1つも残らないか、判断に要る観測（`codex_global_resets`は含まない）が欠けている時は、両ファイルを消して`続行できない区分: inaccessible_input`と`続行できない理由: <欠落項目>`を返す。
 2. `submission`の`decision`の値だけを書き換える（直前の判断が入っている。`reason`は空なので必ず書き、`read`は変えない）。
    - 「配分の基準」に従い、枠の残量、従量課金の週予算、`active_wis`の締切、`demand`、`pacing`から、工程別の`candidates`の順を決める。
+     順を決める前に、`agent-toolkit:delegate/references/model-reputation.md`でモデルごとの向き不向きを確かめる。
      候補は`materials`の`candidate_choices`から写す。
-   - 上限に届いた作業を待たせるか、別の接続か別の候補で続けるかは、解除までの時間、従量課金の週予算とほかの枠の残り、引き継ぎで失う文脈、急ぎの度合いから、`limits`の`wait`と`continue_with`で製品ごとに決める。
+   - 上限に届いた作業を待たせるか、別の接続か別の候補で続けるかは、解除までの時間、従量課金の週予算とほかの枠の残り、引き継ぎで失うコンテキスト、急ぎの度合いから、`limits`の`wait`と`continue_with`で製品ごとに決める。
    - 見直しは材料が変わると始まるため、`next_review_at`は、締切など決まった時刻に見直したい時だけ書く。
 3. Codexのリセット権の自動使用を許可したアカウントでは、`pacing`・仕事量・`codex_global_resets`から、上限で使うか温存（`reset_hold`を`true`）するかを選び、理由を`reason`へ書く。
    許可したアカウントがなければ、この判断を省く。

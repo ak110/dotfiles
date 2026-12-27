@@ -55,7 +55,7 @@ def usage_limit_hold(engine: object, limit_type: object, resets_at: object) -> s
 
 USAGE_LIMIT_WAIT = "同じセッションで解除を待つなら、`atk agents wait`を再実行する"
 USAGE_LIMIT_HANDOFF = (
-    "解除までの時間、従量課金とほかの枠の残り、引き継ぎで失う文脈、急ぎの度合いから別の候補で続ける方がよければ、"
+    "解除までの時間、従量課金とほかの枠の残り、引き継ぎで失うコンテキスト、急ぎの度合いから別の候補で続ける方がよければ、"
     "同じ作業を二重に動かさないよう`atk agents kill`で止めてから`atk agents start --handoff-from`で引き継ぐ。"
     + HANDOFF_MODEL_INPUTS
 )

@@ -348,21 +348,9 @@ export function renderEntries(warnings = [], announce = false) {
   const emptyClearWasFocused = document.activeElement === emptyClear;
   renderEmptyState();
   wiState.entryStateDisplays.clear();
-  const lowCount = wiState.entries.filter(entry => entry.priority === 'low').length;
-  const firstLow = wiState.entries.findIndex(entry => entry.priority === 'low');
-  const rows = lowCount ? [
-    ...wiState.entries.slice(0, firstLow), {lowHeading: true}, ...wiState.entries.slice(firstLow)
-  ] : wiState.entries;
-  renderList(list, rows, row => row.lowHeading ? 'low-heading' : entryKey(row), row => {
-    if (!row.lowHeading) return renderEntry(row);
-    const heading = document.createElement('div');
-    heading.className = 'ui-table-row';
-    heading.setAttribute('role', 'row');
-    const cell = appendCell(heading, 'secondary-text');
-    cell.setAttribute('role', 'cell');
-    cell.textContent = `priority: low（このページ ${lowCount}件）`;
-    return heading;
-  }, {whenEmpty: rows.length ? () => byId('search-input') : emptyListTarget});
+  renderList(list, wiState.entries, entryKey, renderEntry, {
+    whenEmpty: wiState.entries.length ? () => byId('search-input') : emptyListTarget
+  });
   refreshCooldownDisplays();
   renderPagination();
   renderEffectiveConditions();

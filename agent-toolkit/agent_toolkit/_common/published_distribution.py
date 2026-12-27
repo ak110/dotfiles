@@ -13,7 +13,7 @@ import pathlib
 import subprocess
 from typing import NoReturn
 
-from agent_toolkit._common import json_file, plugin_environment
+from agent_toolkit._common import json_file, plugin_environment, plugin_root_leases
 from agent_toolkit._common.service_code_identity import code_digest
 
 LOCAL_MARKETPLACE = ".local-plugin-marketplace"
@@ -89,6 +89,15 @@ def published_root(running: pathlib.Path) -> pathlib.Path | None:
     except OSError, ValueError, KeyError, TypeError, StopIteration:
         return None
     return candidate if all(path.is_file() for path in _launch_files(candidate)) else None
+
+
+def newer_than_copy(running: pathlib.Path) -> pathlib.Path | None:
+    marker = json_file.read_object(running.parent / plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER) or {}
+    source = marker.get("source")
+    if not isinstance(source, str) or not is_released(pathlib.Path(source)):
+        return None
+    published = published_root(pathlib.Path(source))
+    return None if published == pathlib.Path(source) else published
 
 
 def serving_root(launched: pathlib.Path) -> pathlib.Path:

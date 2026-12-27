@@ -315,16 +315,21 @@ def test_changed_entry_is_not_landed(queue: _Queue, change: str) -> None:
     assert queue.tip() == queue.base
 
 
-def test_comment_during_verification_stops_the_push(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("change", ["comment", "wait"])
+def test_change_during_verification_stops_the_push(queue: _Queue, monkeypatch: pytest.MonkeyPatch, change: str) -> None:
     wi, branch, head = queue.add("first", {"a": "1"})
     queue.merge(head)
     verify = lane_merge_queue.verify
 
-    def commented(*args: Any, **options: Any) -> None:
+    def changed(*args: Any, **options: Any) -> None:
         verify(*args, **options)
+        if change == "wait":
+            wait = ("--cooldown-until", "2099-01-01T00:00:00+09:00", "--cooldown-reason", "返事を待つ")
+            queue.flow.ok("wi", "edit", wi, "--target-repo=github.com/test/repo", *wait)
+            return
         _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nやめて\n", pull=False)
 
-    monkeypatch.setattr(lane_merge_queue, "verify", commented)
+    monkeypatch.setattr(lane_merge_queue, "verify", changed)
     assert queue.land(branch)[0] == 2
     assert queue.tip() == queue.base
 

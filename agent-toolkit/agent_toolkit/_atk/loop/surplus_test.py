@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import dataclasses
 import datetime
 import time
 from typing import Any
@@ -86,14 +85,15 @@ def _codex(
 
 
 def test_codex_is_used_before_a_likely_global_reset_even_while_ordinary_work_remains(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(plan_selection, "host_lane_cap", lambda: 6)
     _codex(monkeypatch)
     for idle in (True, False):
         [found] = surplus.find("sup", idle=idle)
-        assert (found.engine, found.running, found.needed, found.short) == ("codex", 0, surplus.TARGET, True)
+        assert (found.engine, found.running, found.needed, found.short) == ("codex", 0, 6, True)
     for line in (found.line, surplus.status_lines("sup")[-1]):
         assert "残り73%" in line and "リセット権の配布" in line and "82%" in line
-        assert "枠が戻る確率の上限" in line and "要るのは4人" in line
-    assert "4人以上になるまで" in found.line and "--subscription-only codex" in found.line
+        assert "枠が戻る確率の上限" in line and "要るのは6人" in line
+    assert "6人になるまで" in found.line and "--subscription-only codex" in found.line
 
 
 @pytest.mark.parametrize(
@@ -112,25 +112,3 @@ def test_an_ordinary_surplus_is_not_used_while_ordinary_work_remains(monkeypatch
     _codex(monkeypatch, probability=0.1, percent=1)
     assert [item.global_reset for item in surplus.find("sup")] == [None]
     assert not surplus.find("sup", idle=False)
-
-
-@pytest.mark.parametrize(("used_per_hour", "needed"), [(1.0, 4), (0.5, 7), (0.1, 8)], ids=["fast", "slow", "over_the_limit"])
-def test_needed_agents_follow_how_fast_one_agent_used_the_quota(
-    used_per_hour: float, needed: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(plan_selection, "host_lane_cap", lambda: 8)
-    now = time.time()
-    worked = [(now - 12 * 3600, now - 2 * 3600)]
-    monkeypatch.setattr(surplus.agents_db, "working_spans", lambda *_args: worked)
-    window = usage_observation.QuotaWindow(
-        "codex", "fixture", "codex:primary", 0, now + _WEEK * 0.9, now, duration_seconds=_WEEK, contract="pro"
-    )
-    usage_observation.observe(
-        [
-            dataclasses.replace(window, observed_at=now - hours * 3600, used_percent=percent)
-            for hours, percent in ((13, 5), (11, 5 + used_per_hour * 5), (3, 5 + used_per_hour * 10), (1, 27))
-        ]
-    )
-    _codex(monkeypatch)
-    [found] = surplus.find("sup")
-    assert found.needed == needed, "担当が働いていない間に増えた使用率は、速さに数えない"

@@ -316,6 +316,7 @@ async def test_close_waits_for_the_connection_given_up_by_the_caller_timeout(mon
     original = asyncio.create_subprocess_exec
     grace = ssh_mux._STOP_GRACE
     elapsed = 0.0
+    deadline_set = threading.Event()
 
     async def start(*args: typing.Any, **kwargs: typing.Any) -> asyncio.subprocess.Process:
         nonlocal elapsed
@@ -328,11 +329,18 @@ async def test_close_waits_for_the_connection_given_up_by_the_caller_timeout(mon
 
         monkeypatch.setattr(process, "terminate", terminate_with_full_grace)
         processes.append(process)
+        # 呼び出し側が期限を決める前に進めると、期限も進んで時間切れにならない。 pyfltr: allow-comment(判断の理由)
+        await asyncio.to_thread(deadline_set.wait)
         elapsed = 600.0
         return process
 
+    def monotonic() -> float:
+        now = time.monotonic() + elapsed
+        deadline_set.set()
+        return now
+
     monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
-    monkeypatch.setattr(ssh_mux, "time", types.SimpleNamespace(monotonic=lambda: time.monotonic() + elapsed))
+    monkeypatch.setattr(ssh_mux, "time", types.SimpleNamespace(monotonic=monotonic))
     monkeypatch.setattr(ssh_mux, "_STOP_GRACE", 0.05)
     silent = _Launches([sys.executable, "-I", "-c", "import time; time.sleep(30)"])
     transport = ssh_mux.MuxTransport(asyncio.get_running_loop(), idle_timeout=600, commands=silent)
