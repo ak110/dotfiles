@@ -233,7 +233,7 @@ async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
     error_region = page.locator("#operation-notice")
     error_message = page.locator("#operation-notice-message")
     close_button = page.get_by_role("button", name="操作通知を閉じる")
-    sync_context = f"［WI / browser-test / {browser_harness.root} / Git同期］"
+    sync_context = f"［WI / browser-test / {browser_harness.root}］"
 
     async def fail_first_list_request(route: playwright.async_api.Route) -> None:
         await route.fulfill(
@@ -244,7 +244,7 @@ async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
 
     await page.route("**/api/sync", fail_first_list_request)
     await page.locator("#refresh-button").click()
-    await playwright.async_api.expect(error_message).to_contain_text(f"{sync_context}一覧取得失敗")
+    await playwright.async_api.expect(error_message).to_contain_text(f"Git同期に失敗しました。一覧取得失敗 {sync_context}")
     await playwright.async_api.expect(error_region).to_be_visible()
     await page.unroute("**/api/sync", fail_first_list_request)
     await close_button.focus()
@@ -262,7 +262,7 @@ async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
 
     await page.route("**/api/sync", fail_second_list_request)
     await page.locator("#refresh-button").click()
-    await playwright.async_api.expect(error_message).to_contain_text(f"{sync_context}後続のエラー")
+    await playwright.async_api.expect(error_message).to_contain_text(f"Git同期に失敗しました。後続のエラー {sync_context}")
     await playwright.async_api.expect(error_region).to_be_visible()
 
     metrics = await measure(

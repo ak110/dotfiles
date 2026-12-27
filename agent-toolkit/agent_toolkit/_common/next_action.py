@@ -37,6 +37,8 @@ def with_next_action(reason: str, next_action: str) -> str:
 
 
 class ActionableError(ValueError):
+    code: str | None = None
+
     def __init__(self, reason: str, *, next_action: str) -> None:
 
         next_action_line(next_action)

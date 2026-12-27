@@ -104,12 +104,28 @@ async def test_manual_sync_git_failure_shows_check_and_retry_actions(
 
     message = page.get_by_role("alert").filter(has_text="Git同期に失敗しました")
     await playwright.async_api.expect(message).to_be_visible()
-    await playwright.async_api.expect(message).to_contain_text("Git同期に失敗しました。")
-    await playwright.async_api.expect(message).to_contain_text("次の操作: ")
-    await playwright.async_api.expect(message).to_contain_text(str(harness.root.resolve()))
-    await playwright.async_api.expect(message).to_contain_text("status`を実行して保存リポジトリの状態を確認し")
-    await playwright.async_api.expect(message).to_contain_text("「今すぐ同期」で再試行する")
+    await playwright.async_api.expect(message).to_have_text(
+        f"Git同期に失敗しました。次の操作: browser-testで`git -C {harness.root.resolve()} status`を実行して原因を直し、"
+        "WI画面の「今すぐ同期」を押す"
+    )
     await playwright.async_api.expect(page.locator('.entry-select[data-key="awi.md"]')).to_be_visible()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_sync_failure_is_recognized_whatever_its_text(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+
+    async def fail(route: playwright.async_api.Route) -> None:
+        await route.fulfill(status=500, json={"error": "保存先とやり取りできません", "code": "git_sync_failed"})
+
+    await page.route("**/api/sync", fail)
+    await page.goto(browser_harness.base_url + "/")
+    await page.locator('.entry-select[data-key="awi.md"]').wait_for(state="visible")
+    await page.get_by_role("button", name="今すぐ同期", exact=True).click()
+    message = page.get_by_role("alert").filter(has_text="保存先とやり取りできません")
+    await playwright.async_api.expect(message).to_be_visible()
+    await playwright.async_api.expect(message).not_to_contain_text("Git同期に失敗しました。")
 
 
 @pytest.mark.asyncio(loop_scope="session")
