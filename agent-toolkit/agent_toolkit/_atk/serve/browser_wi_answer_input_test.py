@@ -12,8 +12,13 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
-from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft, append_agent_post
+from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
+from agent_toolkit._testing.serve_browser_wi_support import (
+    _entry_path,
+    _hold_asking,
+    _restore_draft,
+    append_agent_post,
+)
 
 pytestmark = [pytest.mark.browser]
 
@@ -240,6 +245,7 @@ async def test_unsaved_attachment_survives_closing_and_lost_response_is_not_post
 ) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write(harness.root)
+    await page.clock.install()
     detail = await _open(harness)
     await detail.locator("#answer-attachment-input").set_input_files({"name": "a.txt", "mimeType": "", "buffer": b"a"})
     await detail.locator("#detail-close-button").click()
@@ -248,16 +254,13 @@ async def test_unsaved_attachment_survives_closing_and_lost_response_is_not_post
     await _restore_draft(detail)
     await _expect(detail.locator("#answer-attachment-list .attachment-name")).to_have_text(["a.txt"])
 
-    async def lose(route: playwright.async_api.Route) -> None:
-        await route.fetch()
-        await route.abort()
-
-    await page.route("**/api/entries/answer", lose)
+    sent = await lose_answers(page, "**/api/entries/answer", SEND_ATTEMPTS)
+    await _hold_asking(page)
     await detail.locator("#answer-input").press("Control+Enter")
-    await _expect(detail.locator("#detail-alert")).to_contain_text("同じ入力のまま「送信」")
-    await page.unroute("**/api/entries/answer", lose)
+    await wait_out_resends(page, detail.locator("#detail-alert"), "同じ入力のまま「送信」")
     await detail.locator("#answer-input").press("Control+Enter")
-    await _expect(detail.locator("#detail-announcement")).to_contain_text("入力は保存済みです")
+    await _expect(detail.locator("#detail-announcement")).to_contain_text("回答しました")
+    assert len(sent) == SEND_ATTEMPTS + 1 and len(set(sent)) == 1
     await _expect(detail.locator("#detail-alert")).to_be_hidden()
     await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
     assert _bodies(path) == ["attachment:a.txt"]
@@ -318,15 +321,7 @@ async def test_hidden_secret_is_shown_after_answering(browser_harness: _BrowserH
         {"name": "server.log", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"}
     )
 
-    async def lose(route: playwright.async_api.Route) -> None:
-        await route.fetch()
-        await route.abort()
-
-    if lost:
-        await page.route("**/api/entries/answer", lose)
-        await detail.locator("#answer-input").press("Control+Enter")
-        await _expect(detail.locator("#detail-alert")).to_contain_text("同じ入力のまま「送信」")
-        await page.unroute("**/api/entries/answer", lose)
+    await lose_answers(page, "**/api/entries/answer", int(lost))
     await detail.locator("#answer-input").press("Control+Enter")
     await _expect(detail.locator("#detail-status")).to_have_text("秘匿値を伏せて保存した添付: server.log")
     await _expect(detail.locator("#detail-status")).to_be_in_viewport()

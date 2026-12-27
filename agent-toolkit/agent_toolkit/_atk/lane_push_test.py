@@ -185,11 +185,11 @@ def test_the_review_table_is_saved_for_the_worker_who_continues_a_returned_branc
     saved = list(flow.notes.glob(f"plans/*/*/{table.name}"))
     if failing:
         assert saved == [] and table.read_bytes() == b"review\n"
-        assert "atk wi-processing-lists commit" in err
+        assert "atk review-records commit" in err
         return
     flow.assert_notes_synced()
     assert not table.exists() and [path.read_bytes() for path in saved] == [b"review\n"]
-    flow.ok("wi-processing-lists", "checkout", str(saved[0]))
+    flow.ok("review-records", "checkout", str(saved[0]))
     assert table.read_bytes() == b"review\n"
 
 

@@ -9,7 +9,7 @@ import typing
 import pytest
 
 from agent_toolkit._atk import session_scan
-from agent_toolkit._atk.serve import sessions, sessions_events, sessions_local
+from agent_toolkit._atk.serve import agent_records, sessions, sessions_events, sessions_local
 from agent_toolkit._testing.serve_sessions_support import (
     _age,
     _claude_record,
@@ -347,6 +347,177 @@ async def test_listed_set_change_returns_previous_list_and_refreshes_after_backg
         assert [entry.path for entry in remaining] == [str(record)]
     finally:
         await sessions.unsubscribe(context.state, queue)
+        tracker.stop()
+
+
+def _launching(session_id: str, *, started: str) -> list[dict[str, typing.Any]]:
+    return [
+        {"type": "user", "timestamp": started, "message": {"content": "親"}},
+        {
+            "type": "assistant",
+            "message": {"content": [{"type": "tool_use", "id": "start", "name": "mcp__agents_server__start", "input": {}}]},
+        },
+        {
+            "type": "user",
+            "toolUseResult": {"session_id": session_id},
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "start", "content": "起動"}]},
+        },
+    ]
+
+
+def _sorted_paths(located: dict[str, list[dict[str, str]]]) -> dict[str, list[str]]:
+    return {identity: sorted(record["path"] for record in records) for identity, records in located.items()}
+
+
+class _GrowingListing:
+    """通知のあった会話だけを読む一覧と、同じ記録を最初から列挙した一覧を並べる。 pyfltr: allow-comment(判断の理由)"""
+
+    def __init__(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, remote: bool) -> None:
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+        self._helper = _load_remote_helper() if remote else None
+        self._tmp_path = tmp_path
+        self.context = _context(tmp_path)
+        self.tracker = sessions.session_watch.RecordChangeTracker(
+            [
+                (tmp_path / "claude" / "projects", "claude"),
+                (tmp_path / "codex" / "sessions", "codex"),
+                (tmp_path / "codex" / "archived_sessions", "codex"),
+            ],
+            lambda _refresh, _records: None,
+            debounce_sec=60.0,
+        )
+        self.context.state.record_watch = sessions.session_watch.RecordWatch(self.tracker)
+        self.agents = agent_records.AgentRecordIndex()
+        self.enumerations: list[int] = []
+        original = sessions.session_record_format.claude_session_records
+
+        def counting(claude_home: pathlib.Path) -> typing.Any:
+            self.enumerations.append(1)
+            return original(claude_home)
+
+        monkeypatch.setattr(sessions.session_record_format, "claude_session_records", counting)
+
+    def listed(self) -> list[dict[str, typing.Any]]:
+        if self._helper is not None:
+            return self._helper._list_payload(self.tracker, self.context.state.record_index)["entries"]
+        return [entry.to_json() for entry in sessions_local._scan_local_sessions(self.context, self.tracker)]
+
+    def enumerated(self) -> list[dict[str, typing.Any]]:
+        if self._helper is not None:
+            entries = self._helper._list_payload()["entries"]
+        else:
+            entries = [entry.to_json() for entry in sessions.list_local_sessions(_context(self._tmp_path))]
+        self.enumerations.pop()
+        return entries
+
+
+@pytest.mark.parametrize("remote", [False, True], ids=["local", "remote"])
+def test_growing_sessions_are_listed_without_enumerating_every_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, remote: bool
+) -> None:
+    listing = _GrowingListing(tmp_path, monkeypatch, remote=remote)
+    tracker = listing.tracker
+    project = tmp_path / "claude" / "projects" / "repo"
+    codex = _codex_record(tmp_path)
+    parent = _write(project / "parent.jsonl", _launching("child", started="2026-09-02T00:00:00Z")[:1])
+    same_time = {"type": "user", "timestamp": "2026-09-01T00:00:00Z", "message": {"content": "同時刻"}}
+    _write(project / "z.jsonl", [same_time])
+    identities = {"parent", "z", "child", "agent-a1", "other", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}
+
+    def check(*paths: str) -> dict[str, dict[str, typing.Any]]:
+        entries = listing.listed()
+        assert entries == listing.enumerated()
+        homes = (tmp_path / "claude", tmp_path / "codex")
+        located = listing.agents.locate(*homes, identities, tracker)
+        assert _sorted_paths(located) == _sorted_paths(agent_records.locate_agent_records(*homes, identities))
+        listing.enumerations.pop()
+        found = {entry["path"]: entry for entry in entries}
+        assert set(paths) <= set(found)
+        return found
+
+    try:
+        check(str(codex), str(parent))
+
+        child = _write(project / "child.jsonl", [same_time])
+        tracker.record_changed(child)
+        assert check(str(child))[str(child)].get("parent_path") is None
+
+        _write(parent, _launching("child", started="2026-09-02T00:00:00Z"))
+        tracker.record_changed(parent)
+        assert check()[str(child)]["parent_path"] == str(parent)
+
+        subagent = _write(child.with_suffix("") / "subagents" / "agent-a1.jsonl", [same_time])
+        tracker.record_changed(subagent)
+        assert str(subagent) not in check()
+        meta = subagent.with_suffix(".meta.json")
+        meta.write_text(json.dumps({"spawnDepth": 1}), encoding="utf-8")
+        tracker.record_changed(meta)
+        assert check()[str(subagent)]["parent_path"] == str(child)
+
+        saved = child.read_bytes()
+        child.unlink()
+        tracker.record_removed(child)
+        assert not {str(child), str(subagent)} & check().keys()
+        child.write_bytes(saved)
+        tracker.record_changed(child)
+        check(str(child), str(subagent))
+
+        archived = tmp_path / "codex" / "archived_sessions" / codex.name
+        archived.parent.mkdir()
+        codex.rename(archived)
+        tracker.record_changed(archived)
+        assert str(codex) not in check(str(archived))
+        tracker.record_removed(codex)
+        check(str(archived))
+        nested = _write(project / "child" / "tool-results" / "other.jsonl", [same_time])
+        tracker.record_changed(nested)
+        assert str(nested) not in check()
+
+        # 会話の一覧とエージェントの一覧で1回ずつ。 pyfltr: allow-comment(判断の理由)
+        assert len(listing.enumerations) == 2
+        tracker.structure_changed()
+        check()
+        assert len(listing.enumerations) == 4
+    finally:
+        tracker.stop()
+
+
+def test_changes_during_or_before_an_interrupted_scan_are_not_lost(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listing = _GrowingListing(tmp_path, monkeypatch, remote=False)
+    tracker, index = listing.tracker, listing.context.state.record_index
+    record = _claude_record(tmp_path)
+    late = tmp_path / "claude" / "projects" / "late" / "late.jsonl"
+    original = index.summary
+    interrupt = False
+
+    def summary(path: pathlib.Path, engine: str) -> typing.Any:
+        result = original(path, engine)
+        if interrupt:
+            raise OSError("読み取りの途中の失敗")
+        if not late.exists():
+            _write(late, [{"type": "user", "timestamp": "2026-09-03T00:00:00Z", "message": {"content": "途中"}}])
+            tracker.record_changed(late)
+        return result
+
+    try:
+        assert [entry["path"] for entry in listing.listed()] == [str(record)]
+        monkeypatch.setattr(index, "summary", summary)
+        tracker.record_changed(record)
+        assert [entry["path"] for entry in listing.listed()] == [str(record)]
+        assert [entry["path"] for entry in listing.listed()] == [str(late), str(record)]
+        assert len(listing.enumerations) == 1
+
+        added = _claude_record(tmp_path, project="added")
+        tracker.record_changed(added)
+        interrupt = True
+        with pytest.raises(OSError, match="途中の失敗"):
+            listing.listed()
+        interrupt = False
+        assert {entry["path"] for entry in listing.listed()} == {str(record), str(late), str(added)}
+    finally:
         tracker.stop()
 
 

@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     configured_model,
     connection_plan,
     engine_types,
+    repeated_output,
     resume_waits,
     session_errors,
     session_identity,
@@ -93,7 +94,7 @@ async def _apply_api_retry(session: SessionState, data: dict[str, Any], started_
         and limit is not None
         and limit.is_wait_target
         and session.usage_retry_since is not None
-        and await run_file_operation(resume_waits.usage_recovered, limit.limit_type, session.usage_retry_since)
+        and (await run_file_operation(resume_waits.usage_recovery, limit.limit_type, session.usage_retry_since)).recovered
     ):
         resume_waits.resume_on_usage_recovery(session, limit)
 
@@ -132,7 +133,10 @@ class ClaudeStream(ClaudeTurns):
             if not initialized.done():
                 initialized.set_exception(error)
         else:
-            self._record_failure(session, error, diagnostic=diagnostic)
+            if isinstance(error, repeated_output.RepeatedOutputError):
+                repeated_output.end_turn(session)
+            else:
+                self._record_failure(session, error, diagnostic=diagnostic)
             if not initialized.done():
                 initialized.set_result(session)
             await self._notify_waiters()
@@ -566,7 +570,19 @@ class ClaudeStream(ClaudeTurns):
                     resume_waits.clear_usage_limit_wait(session)
                 session.observe_model_output()
                 session.record_turn_started()
+                if getattr(message, "parent_tool_use_id", None) is None:
+                    session.repeated_lines.next_message()
                 await self._notify_waiters()
+            elif isinstance(event, dict) and event.get("type") == "content_block_delta":
+                delta = event.get("delta")
+                if (
+                    getattr(message, "parent_tool_use_id", None) is None
+                    and isinstance(delta, dict)
+                    and delta.get("type") == "text_delta"
+                    and session.repeated_lines.feed(str(delta.get("text") or ""))
+                    and not session.interrupt_requested
+                ):
+                    raise repeated_output.RepeatedOutputError
             elif isinstance(event, dict) and event.get("type") == "message_stop":
                 usage_observer.request(session)
         elif name == "UserMessage":

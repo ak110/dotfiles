@@ -191,7 +191,7 @@ def load_shared_settings(path: pathlib.Path, *, defer_accounts: bool = False) ->
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError(Check.MISTAKE.explain("共有する設定キーだけをJSONオブジェクトで指定してください"))
-        data = {key: value for key, value in data.items() if key in SHARED_FILE_KEYS}
+        data = {key: value for key, value in _with_current_names(data).items() if key in SHARED_FILE_KEYS}
         for key in MODEL_DEFAULTS.keys() & data.keys():
             try:
                 validate_mutable_setting(key, data[key], stored=True)

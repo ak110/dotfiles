@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 import uuid
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import intake_status, periodic
+from agent_toolkit._atk.loop import intake_status, periodic, scheduled_release
+from agent_toolkit._atk.loop.failure_kinds import SEND, VACANCY
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import (
     clock,
@@ -33,7 +35,6 @@ from agent_toolkit._atk.wi import process_loop_release, provisional
 from agent_toolkit._common import context_policy
 from agent_toolkit._common.atomic_file import atomic_write
 
-SEND = "send"
 _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
 
 
@@ -60,6 +61,37 @@ def _urgent(item: PendingItem) -> bool:
 
 def _can_wait(item: PendingItem, now: float) -> bool:
     return now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS and not _urgent(item)
+
+
+def _cutoff_line(cutoff: float, slot: float) -> str:
+    prefix = (
+        f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。"
+        "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」に従い、"
+    )
+    try:
+        auto, manual = scheduled_release.cutoff_repositories()
+    except OSError, ValueError, RuntimeError:
+        auto, manual = [], []
+    if auto and manual:
+        return (
+            f"{prefix}自動便の対象（{'、'.join(auto)}）は重ねて起動せず、"
+            f"自分で判断するリポジトリ（{'、'.join(manual)}）はそれぞれ未リリース分とCI成功を確かめて"
+            "リリースするか見送りかを決め、リポジトリごとの結果か見送りの理由を記録へ残す。"
+        )
+    if manual:
+        return (
+            f"{prefix}自分で判断するリポジトリ（{'、'.join(manual)}）はそれぞれ未リリース分とCI成功を確かめて"
+            "リリースするか見送りかを決め、リポジトリごとの結果か見送りの理由を記録へ残す。"
+        )
+    if auto:
+        return (
+            f"{prefix}自動便の対象（{'、'.join(auto)}）は重ねて起動せず、記録から未処理の原因を確認する。"
+            "ほかにこのホストで判断するリポジトリは無い。"
+        )
+    return (
+        f"{prefix}自動便の対象リポジトリは重ねて起動せず、自分で判断するリポジトリはそれぞれ未リリース分とCI成功を確かめて"
+        "リリースするか見送りかを決め、リポジトリごとの結果か見送りの理由を記録へ残す。"
+    )
 
 
 class Wakes(Inbox):
@@ -93,17 +125,18 @@ class Wakes(Inbox):
         return bool(stamps) and now - min(stamps) >= DELIVERY_DEADLINE_SECONDS
 
     def _settle_wakes(self, now: float) -> None:
+        failed = False
         for ident, attempt in list(self.state.wake_attempts.items()):
             try:
                 delivery = self.ops.deliver(attempt["session"], ident, attempt["text"])
             except OSError as error:
-                self._failure_continues(
-                    now, SEND, "オーケストレーターへの送信", type(error).__name__, str(error), show_reason=False
-                )
+                failed = True
+                self._failure_continues(now, SEND, type(error).__name__, str(error))
                 continue
-            self._failure_ended(SEND)
             if delivery != Delivery.WAITING:
                 self._settle_wake(ident, attempt, delivery, now)
+        if not failed:
+            self._failure_ended(SEND)
 
     def _settle_wake(self, ident: str, attempt: WakeAttempt, delivery: Delivery, now: float) -> None:
         st = self.state
@@ -174,10 +207,7 @@ class Wakes(Inbox):
         if cutoff_due:
             cutoff_due = publication_scope.release_due_here()
         if cutoff_due:
-            lines.append(
-                f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。"
-                "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」で、自動便は重ねない。"
-            )
+            lines.append(_cutoff_line(cutoff, slot))
         due = self._due_jobs(now)
         sent_periodic: dict[str, float | None] = {}
         if due and (lines or loud or any(item.standalone for item in due)):
@@ -241,10 +271,15 @@ class Wakes(Inbox):
         if now - self._vacancy_checked_at < VACANCY_SECONDS or any("vacancy" in item for item in self.state.pending):
             return
         self._vacancy_checked_at = now
-        with self.ops.vacancy() as vacant:
-            if vacant:
-                self.state.pending.append({"id": f"vacancy-{int(now)}", "vacancy": True, "queued_at": now})
-                self._save()
+        try:
+            with self.ops.vacancy() as vacant:
+                if vacant:
+                    self.state.pending.append({"id": f"vacancy-{int(now)}", "vacancy": True, "queued_at": now})
+                    self._save()
+        except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+            self._failure_continues(now, VACANCY, type(error).__name__, str(error))
+        else:
+            self._failure_ended(VACANCY)
 
     def _accept_wake(self, attempt: WakeAttempt) -> None:
         st = self.state

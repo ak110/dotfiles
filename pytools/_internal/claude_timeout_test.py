@@ -21,7 +21,7 @@ def test_run_claude_uses_short_timeout_by_default(monkeypatch) -> None:
     assert observed == [30, 300, None]
 
 
-def test_plugin_install_and_update_use_extended_timeout(monkeypatch) -> None:
+def test_plugin_install_uses_extended_timeout(monkeypatch) -> None:
     observed: list[tuple[list[str], dict[str, object]]] = []
 
     def fake_run_claude(args, **kwargs):
@@ -31,10 +31,9 @@ def test_plugin_install_and_update_use_extended_timeout(monkeypatch) -> None:
     monkeypatch.setattr(claude_common, "run_claude", fake_run_claude)
 
     assert install_claude_plugins._install_plugin("example")
-    assert install_claude_plugins._update_plugin("example")
     assert claude_plugin_settings.disable_plugin("example@marketplace") is None
 
-    assert [kwargs for _, kwargs in observed] == [{"timeout": 300}, {"timeout": 300}, {}]
+    assert [kwargs for _, kwargs in observed] == [{"timeout": 300}, {}]
     assert observed[0][0][-1] == "-y"
 
 

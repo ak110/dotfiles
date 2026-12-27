@@ -41,7 +41,7 @@ function updateAdvice(screen, noticed) {
   const errors = outside.size ? outside : noticed;
   const keys = [...errors.keys()];
   if (keys.includes("place")) return errors.get("place").check ?? "";
-  const host = keys.every(key => key.startsWith("host:")) && keys[0]?.slice("host:".length);
+  const host = keys.every(key => key.startsWith("host:")) && keys.map(key => key.slice("host:".length)).join("・");
   const [check, ...others] = new Set([...errors.values()].map(item => item.check));
   const next = transportLost ? "書きかけがあれば控えてから、画面を読み直してください。" : check && !others.length ? check : host ? hostCheck(host) :
     keys.every(key => key === "sync") ? "「再取得」を押して、表示される原因を確かめてください。" :
@@ -99,7 +99,7 @@ document.addEventListener("visibilitychange", () => {
     retryReadNow(history);
   }
   for (const entry of [...displayedRetries.values()]) {
-    entry.count = 0;
+    entry.counts.clear();
     void entry.run();
   }
 });
@@ -184,9 +184,12 @@ export function stopDisplayedRetry(screen, key) {
   displayedRetries.delete(id);
 }
 
-export function retryDisplayedRead(screen, key, retry, manual = retry, duringRetry) {
+// `parts`は、1回の読み取りで読む複数の対象のうち失敗したもの。やり直しは1つにまとめ、回数は対象ごとに数える。
+// pyfltr: allow-comment(判断の理由)
+export function retryDisplayedRead(screen, key, retry, manual = retry, duringRetry, parts = [key]) {
   const id = JSON.stringify([screen, key]);
-  const count = (displayedRetries.get(id)?.count ?? 0) + 1;
+  const previous = displayedRetries.get(id)?.counts;
+  const counts = new Map(parts.map(part => [part, (previous?.get(part) ?? 0) + 1]));
   stopDisplayedRetry(screen, key);
   async function perform(retrieve) {
     clearTimeout(entry.timer);
@@ -203,26 +206,27 @@ export function retryDisplayedRead(screen, key, retry, manual = retry, duringRet
     if (displayedRetries.get(id) !== entry) return undefined;
     return entry.pending ??= perform(retrieve);
   }
-  const delay = recoveryDelay(count);
-  const entry = {count, pending: null, run: () => run(), timer: setTimeout(run, delay)};
+  const delay = recoveryDelay(Math.min(...counts.values()));
+  const entry = {counts, pending: null, run: () => run(), timer: setTimeout(run, delay)};
   displayedRetries.set(id, entry);
   return () => entry.pending && duringRetry ? duringRetry() : run(manual);
 }
 
-export function setDisplayedReadError(screen, key, message, retry, {shown, manual = retry, duringRetry, check} = {}) {
-  setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual, duringRetry), {shown, check});
+export function setDisplayedReadError(screen, key, message, retry, {manual = retry, duringRetry, parts = [{key, message}], ...notice} = {}) {
+  const retryRead = retryDisplayedRead(screen, key, retry, manual, duringRetry, parts.map(part => part.key));
+  setUpdateError(screen, key, message, retryRead, {...notice, parts});
 }
 
-export function setUpdateError(screen, key, message, retry, {shown, check, settle = false} = {}) {
+export function setUpdateError(screen, key, message, retry, {shown, check, settle = false, parts = message ? [{key, message}] : []} = {}) {
   if (!updateErrors.has(screen)) updateErrors.set(screen, new Map());
   const errors = updateErrors.get(screen);
-  if (message) {
-    const noticeAt = settle ? errors.get(key)?.noticeAt ?? Date.now() + NOTICE_DELAY_MS : 0;
-    errors.set(key, {message, retry, shown, check, noticeAt, located: key === "place" || key.startsWith("host:")});
-  } else {
-    stopDisplayedRetry(screen, key);
-    errors.delete(key);
+  for (const [id, item] of errors) if (item.read === key && !parts.some(part => part.key === id)) errors.delete(id);
+  for (const part of parts) {
+    const noticeAt = settle ? errors.get(part.key)?.noticeAt ?? Date.now() + NOTICE_DELAY_MS : 0;
+    const located = part.key === "place" || part.key.startsWith("host:");
+    errors.set(part.key, {read: key, message: part.message, retry, shown, check, noticeAt, located});
   }
+  if (!parts.length) stopDisplayedRetry(screen, key);
   renderUpdateStatus();
 }
 
@@ -325,10 +329,10 @@ async function takeReadTurn(screen, urgency, signal) {
 async function sendRead(screen, url, {signal, headers, urgency = {}, ...options} = {}, timeoutMs = 45_000) {
   const endTurn = await takeReadTurn(screen, urgency, signal);
   try {
-    return await sendWhenConnected(async resumed => {
+    return await sendWhenConnected(async (resumed, transportHeaders) => {
       const requestedAt = Date.now();
       const response = await fetch(url, {
-        ...options, headers: {...headers, ...screenHeaders(screen)},
+        ...options, headers: {...headers, ...screenHeaders(screen), ...transportHeaders},
         signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), resumed, ...(signal ? [signal] : [])]),
       });
       await response.clone().arrayBuffer().catch(() => resumed.throwIfAborted());

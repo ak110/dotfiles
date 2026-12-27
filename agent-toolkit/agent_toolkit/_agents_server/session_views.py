@@ -98,6 +98,7 @@ def public_session(
         "seconds_since_activity",
         "api_error",
         "quota_failure",
+        "repeated_output",
         "released",
     )
     if not compact:
@@ -106,7 +107,9 @@ def public_session(
         fields += ("model_type", "launch_kind", "prompt", "progress", "agent_message", "turn_start", "turn_id_known")
         fields += ("result_held",)
     result = {key: session[key] for key in fields if key in session}
-    if compact and session.get("status") == "running" and result_contract.wait_statement_target(session.get("last_action")):
+    if session.get("repeated_output") == "repeating":
+        result["display_status"] = "repeating"
+    elif compact and session.get("status") == "running" and result_contract.wait_statement_target(session.get("last_action")):
         result["display_status"] = "waiting"
     elif idle := session_listing.idle_status(session):
         result["display_status"] = idle

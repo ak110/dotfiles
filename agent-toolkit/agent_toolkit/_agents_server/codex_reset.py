@@ -11,7 +11,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState, local_now
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import codex_reserve, codex_usage_limit, usage_observation
+from agent_toolkit._common import codex_reserve, codex_usage_limit, codex_weekly, quota_recovery, usage_observation
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -23,16 +23,9 @@ AUTO_RESET_DEADLINE = 5 * codex_auto_reset.RPC_TIMEOUT
 EARLY_RECOVERY_RECHECK_SECONDS = usage_observation.FRESH_SECONDS
 
 
-def _recovered_without_reset(raw: dict[str, Any], weekly_id: str, observed_at: float) -> bool:
-    by_id = raw.get("rateLimitsByLimitId")
-    bucket = by_id.get("codex") if isinstance(by_id, dict) else raw.get("rateLimits")
-    return (
-        isinstance(bucket, dict)
-        and raw.get("ordinaryUsageAllowed") is not False
-        and raw.get("spendControlReached") is not True
-        and bucket.get("spendControlReached") is not True
-        and codex_providers.recovered_subscription_windows(bucket, weekly_id, observed_at)
-    )
+def _reread_recovery(raw: dict[str, Any], observed_at: float) -> quota_recovery.Verdict:
+    observation = codex_weekly.quota_observation(raw, observed_at)
+    return quota_recovery.judge(quota_recovery.Refusal("codex"), observation, quota_recovery.Rules(), now=observed_at)
 
 
 class CodexResetMixin:
@@ -55,6 +48,9 @@ class CodexResetMixin:
         auto_reset = auto_reset and codex_auto_reset.resettable(limit)
         if session.interrupt_requested or not (wait or auto_reset):
             return False
+        if not wait and resume_waits.has_pending_auto_resume_targets(session):
+            # リセットで枠が回復しなければ失敗を公開するため、子が終わるまで試さない。 pyfltr: allow-comment(判断の理由)
+            return False
         delay = AUTO_RESET_DEADLINE if auto_reset else limit.delay_seconds(time.time())
         hold = turn_state.UsageLimitWait(
             {"status": session.status, "agent_message": session.agent_message, "error": error},
@@ -76,6 +72,25 @@ class CodexResetMixin:
             task = asyncio.create_task(self._auto_reset_after_limit(session, hold, limit, wait=wait))
             self._background_tasks.add(task)
             task.add_done_callback(self._background_tasks.discard)
+        return True
+
+    def _hold_refused_turn(
+        self: CodexManager, session: SessionState, limit: codex_usage_limit.UsageLimitState | None, *, auto_reset: bool
+    ) -> bool:
+        """子を待つより先に見る。先に子の結果を渡すと、また断られるターンに結果を渡してしまう。
+        pyfltr: allow-comment(判断の理由)
+        """
+        if self._hold_usage_limit_failure(session, limit, auto_reset=auto_reset):
+            return True
+        if (
+            not resume_waits.is_overload_failure(session)
+            or not (session.availability_checked or session.turn_seq > 1)
+            or not resume_waits.begin_overload_resume_wait(
+                session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
+            )
+        ):
+            return False
+        session.status = "running"
         return True
 
     async def ended_by_connection(self: CodexManager, session: SessionState) -> bool:
@@ -201,7 +216,7 @@ class CodexResetMixin:
         except (OSError, ValueError) as error:
             _LOG.warning("Codexの上限待ちで取り直した利用枠を記録できない: %s", error)
         await codex_providers.publish_quota_binding(client, binding)
-        if not _recovered_without_reset(limits.result, binding.weekly_id, binding.completed.observed_at):
+        if not _reread_recovery(limits.result, binding.completed.observed_at).recovered:
             return
         async with session.turn_control_lock:
             if session.hold is not hold or session.interrupt_requested:

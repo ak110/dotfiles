@@ -293,16 +293,16 @@ async def test_usage_limit_with_ended_children_keeps_partial_response(
         session.agent_message = "編集を完了し、検証が残っている"
         session.live_child_session_ids.add("child-thread")
         await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
-        assert resume_waits.is_background_completion_wait(session)
+        assert resume_waits.is_background_completion_wait(session) == (limit_type != "five_hour")
         legacy_registry.publish(
             "child-thread", state=legacy_registry.PublicationState.RESULT_COMPLETED, engine="codex", cwd=str(tmp_path)
         )
         await root._process_auto_resume()
         turns = [method for method, _ in client.requests].count("turn/start")
         if limit_type == "five_hour":
-            assert turns == 2
-            await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
-            assert session.usage_limit_resume_at is not None
+            assert turns == 1 and session.usage_limit_resume_at is not None and session.pending_result is not None
+            assert session.pending_result["agent_message"] == "編集を完了し、検証が残っている"
+            assert session.live_child_session_ids == {"child-thread"}
             return
         result = await manager_conversation.wait(root)
         assert result["status"] == "failed" and result["error"]["codexErrorInfo"] == "usageLimitExceeded"

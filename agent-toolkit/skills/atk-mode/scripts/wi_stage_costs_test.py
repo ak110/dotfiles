@@ -4,6 +4,7 @@ import contextlib
 import datetime
 import json
 import pathlib
+import shutil
 import sqlite3
 from typing import Any
 
@@ -850,6 +851,7 @@ def test_table_parallel_lanes_match_serial_with_missing_records(
         assert session_id not in sources.lanes
         return read(session_id, sources)
 
+    shutil.rmtree(homes["state"] / "session-review")
     monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
     monkeypatch.setattr(records, "read_usage", read_other)
     assert main(args) == 0

@@ -1,4 +1,5 @@
 import {SERVE_HOST} from "./common.js";
+import {resultElement, writeResult} from "./operation.js";
 import {createDraftOffer, focusRestored, hasRestorableValues, leaveField, restoreValues, storeValues} from "./drafts.js";
 
 export function hostLabel(name) {
@@ -19,6 +20,8 @@ export function button(text, action, className = "") {
   return result;
 }
 
+export const SECTION_HEAD = ":scope > :is(.settings-section-heading, [data-host-failures])";
+
 let fieldCount = 0;
 export function nextFieldId() {
   return ++fieldCount;
@@ -34,10 +37,6 @@ export function control(choices, multiline, labels = {}) {
 
 export function readFailing(entry) {
   return Boolean(entry && (entry.state === "error" || entry.retrying));
-}
-
-export function place(parent, node, index) {
-  if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] ?? null);
 }
 
 export function setValue(input, value) {
@@ -91,13 +90,14 @@ export function withSaved(data, payload, publicValue) {
 }
 
 export function joinList(text) {
-  return text.split(",").map(part => part.trim()).filter(Boolean).join(",");
+  return text.split(/[,\n]/).map(part => part.trim()).filter(Boolean).join(",");
 }
 
 export function createRowSummary(title) {
   const summary = element("summary");
   const label = element("strong", title, "settings-row-label");
-  const current = element("span", "", "settings-current-values ui-disclosure-row-line");
+  const current = element("span", "", "settings-current-values");
+  current.dataset.line = "";
   const unsaved = element("span", "", "settings-draft-state");
   unsaved.setAttribute("role", "img");
   unsaved.setAttribute("aria-label", "未保存");
@@ -128,12 +128,11 @@ export function createRow(item, host, rowElement) {
   const row = {
     item, host, inputs: [], pending: null, saved: undefined, offered: false, latest: "",
     element: rowElement, draftKey: `setting:${host}:${item.key}`, secret: false,
-    result: element("p", "", "settings-row-result"),
+    result: resultElement("settings-row-result"),
     note: element("p", "", "settings-row-note secondary-text"),
   };
   row.element.dataset.host = host;
   row.result.dataset.rowResult = "";
-  row.result.setAttribute("role", "status");
   row.note.hidden = true;
   return row;
 }
@@ -178,9 +177,8 @@ export function offerRowDraft(row) {
 }
 
 export function showSavedChange(row) {
-  row.result.setAttribute("role", "status");
   const latest = row.latest ? `（最新: ${row.latest}）` : "";
-  row.result.textContent = `保存値が変わりました${latest}。保存すると入力した値で上書きします。`;
+  writeResult(row.result, `保存値が変わりました${latest}。保存すると入力した値で上書きします。`);
 }
 
 function restoreRowDrafts(item) {
@@ -209,7 +207,7 @@ export function closeRowDrafts(item) {
   for (const row of item.collect()) {
     if (row.pending || !rowDirty(row) || !leaveField(row.draftKey, row.inputs)) continue;
     row.candidateError = null;
-    row.result.textContent = "";
+    writeResult(row.result, "");
     offerRowDraft(row);
   }
   if (!item.collect().some(rowOffersDraft)) item.draftOffer?.hide();

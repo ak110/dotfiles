@@ -26,13 +26,13 @@ def build_parser(parser) -> None:
         required=False,
         show_help_when_missing=True,
     )
-    checkout_parser = _atk_help.add_command(sub, "checkout", **_atk_help.HELP["atk wi-processing-lists checkout"])
+    checkout_parser = _atk_help.add_command(sub, "checkout", **_atk_help.HELP["atk review-records checkout"])
     checkout_parser.add_argument(
         "plan_file",
         metavar="PLAN_FILE",
         help="保存先からの相対パス、または保存先配下の絶対パス",
     )
-    commit_parser = _atk_help.add_command(sub, "commit", **_atk_help.HELP["atk wi-processing-lists commit"])
+    commit_parser = _atk_help.add_command(sub, "commit", **_atk_help.HELP["atk review-records commit"])
     commit_parser.add_argument(
         "plan_file",
         metavar="PLAN_FILE",
@@ -46,7 +46,7 @@ def build_parser(parser) -> None:
         action="store_true",
         help="対象限定コミットを作成し、プッシュは行わない",
     )
-    _atk_help.add_command(sub, "list", **_atk_help.HELP["atk wi-processing-lists list"])
+    _atk_help.add_command(sub, "list", **_atk_help.HELP["atk review-records list"])
 
 
 def _is_working_record(path: pathlib.Path) -> bool:
@@ -101,7 +101,7 @@ def dispatch(args, private_notes: pathlib.Path, home: pathlib.Path) -> int:
         return 0
     raise _wi_web_input.WebInputError(
         f"レビューの記録の未知のサブコマンド: {args.plans_subcommand}",
-        next_action="`atk wi-processing-lists --help`で受理するサブコマンドを確認する",
+        next_action="`atk review-records --help`で受理するサブコマンドを確認する",
     )
 
 

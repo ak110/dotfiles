@@ -53,9 +53,9 @@ def test_parallel_warmup_keeps_root_order_and_worker_log_capture(monkeypatch, tm
         "load_config_strict",
         lambda: {"repositories": json.dumps({"github.com/ak110/dotfiles": {"path": str(tmp_path), "edit": "allow"}})},
     )
-    monkeypatch.setattr(warmup.claude_common, "CLAUDE_HOME", tmp_path)
-    marketplace = tmp_path / "plugins" / "cache" / warmup.claude_common.MARKETPLACE_NAME / "agent-toolkit"
-    scripts = [marketplace / name / "agent_toolkit" / "agents_server_mcp.py" for name in ("first", "second")]
+    monkeypatch.setattr(warmup.install_codex_plugins, "CODEX_HOME", tmp_path)
+    codex_cache = tmp_path / "plugins" / "cache" / warmup.claude_common.MARKETPLACE_NAME / "agent-toolkit"
+    scripts = [codex_cache / name / "agent_toolkit" / "agents_server_mcp.py" for name in ("first", "second")]
     for script in scripts:
         script.parent.mkdir(parents=True)
         script.touch()

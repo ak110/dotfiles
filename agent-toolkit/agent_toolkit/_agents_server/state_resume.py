@@ -11,6 +11,7 @@ from agent_toolkit._agents_server import result_types, turn_state
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries, ContextPrefix
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.logging_config import redact_diagnostic_values
+from agent_toolkit._agents_server.repeated_output import RepeatedLines
 from agent_toolkit._agents_server.result_projection import nonempty_error, with_result_next_action
 from agent_toolkit._common import session_registry, startup_features
 
@@ -283,6 +284,8 @@ NEW_INSTRUCTION: contextvars.ContextVar[tuple[str, int] | None] = contextvars.Co
 def initialize_turn(session: SessionState, *, reset_progress: bool = True, preserve_waits: bool = False) -> None:
     if NEW_INSTRUCTION.get() == (session.session_id, session.turn_seq):
         session.result_contract_recovery_consumed = False
+        session.repeated_output_resumed = False
+    session.repeated_lines = RepeatedLines()
     session.turn_id = ""
     session.status = "running"
     session.plan = []
@@ -301,12 +304,12 @@ def initialize_turn(session: SessionState, *, reset_progress: bool = True, prese
     session.interrupt_requested = False
     session.record_turn_running()
     if not preserve_waits:
-        session.live_child_session_ids.clear()
-        session.discard_child_completions(session.terminal_child_session_ids)
-        session.claude_child_completion_tokens.clear()
         session.codex_terminal_subagent_thread_ids.clear()
         session.agents_wait_background_outputs.clear()
         session.child_tool_uses.clear()
+    session.live_child_session_ids |= session.carried_child_session_ids
+    session.discard_child_completions(session.carried_child_session_ids & session.terminal_child_session_ids)
+    session.carried_child_session_ids.clear()
     session.codex_self_message_observed = False
     session.pending_tool_uses.clear()
     session.last_action = ""

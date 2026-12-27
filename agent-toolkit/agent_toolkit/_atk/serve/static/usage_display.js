@@ -109,7 +109,7 @@ export function element(tag, text, className) {
 }
 
 export function meterRow(className = "") {
-  const row = element("article", "", `metric-row ui-row ui-stack ${className}`.trim());
+  const row = element("article", "", `metric-row ui-table-row ui-stack ${className}`.trim());
   row.dataset.density = "tight";
   return row;
 }

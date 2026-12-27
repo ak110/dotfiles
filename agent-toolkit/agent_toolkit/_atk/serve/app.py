@@ -13,8 +13,8 @@ from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.serve import (
     agent_routes,
     auth,
+    entra_routes,
     glatasks_routes,
-    mail_routes,
     process_loop_drain,
     process_loop_glatasks,
     process_loop_status,
@@ -24,6 +24,7 @@ from agent_toolkit._atk.serve import (
     settings_routes,
     usage_routes,
     web_push,
+    write_replay,
 )
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import runtime as _runtime
@@ -137,14 +138,15 @@ def create_app(
     process_loop_glatasks.register(app, sessions)
     settings_routes.register_settings_routes(app, config)
     glatasks_routes.register(app)
-    mail_routes.register(app, runtime.operations, state.stop_requested)
+    entra_routes.register(app, runtime.operations, state.stop_requested)
     usage_routes.register_usage_routes(app)
     web_push.register(
         app,
         runtime.operations.notification_entries,
         lambda: state.publish("web-push"),
     )
-    parts = request_parts.RequestParts(app.asgi_app, lambda: _wi_routes.upload_body_limit(app.config["MAX_CONTENT_LENGTH"]))
+    writes = write_replay.WriteReplay(app.asgi_app)
+    parts = request_parts.RequestParts(writes, lambda: _wi_routes.upload_body_limit(app.config["MAX_CONTENT_LENGTH"]))
     gate = auth.Gate(parts, plans.hostname)
     auth.register(app, gate)
     app.asgi_app = auth.SiteGuard(gate)  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
@@ -156,7 +158,7 @@ def create_app(
         app.asgi_app = _runtime.respond_before_encryption(app.asgi_app, state.shutdown_requested)  # type: ignore[method-assign]
     transport = pytilpack.quart.EncryptedTransport(
         app,
-        exclude_paths=[versions.IDENTITY_PATH, glatasks_routes.CALLBACK_PATH, mail_routes.CALLBACK_PATH],
+        exclude_paths=[versions.IDENTITY_PATH, glatasks_routes.CALLBACK_PATH, entra_routes.CALLBACK_PATH],
         service_worker_script_file=web_push.WORKER_SCRIPT if config.encrypted_transport else None,
         uninstall=not config.encrypted_transport,
     )

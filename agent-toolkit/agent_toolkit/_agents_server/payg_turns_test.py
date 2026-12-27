@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     resume_waits,
     shared_roots,
     state,
+    turn_state,
 )
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
@@ -378,7 +379,9 @@ async def _follow_up(
     channel = claude._CommandChannel()
     backend.sessions[session.session_id] = session
     backend._channels[session.session_id] = channel
-    sending = asyncio.create_task(backend.send_message(session, "続行", child_delivery=child_delivery))
+    resume = None if child_delivery is None else turn_state.AutoResume(session.turn_seq, session.pending_result)
+    with resume_waits.AUTO_RESUME.set(resume):
+        sending = asyncio.create_task(backend.send_message(session, "続行", child_delivery=child_delivery))
     await backend._handle_command(client, session, await channel.get(), None)
     return (await sending)["delivery"]
 
@@ -428,6 +431,7 @@ async def test_claude_follow_up_returned_to_wait_stays_reserved_until_the_held_r
         ("not_sent", "reply_failed", "failed", "launch_failed"),
         ("unconfirmed", "reply_ambiguous", "failed", "failed"),
         ("revoked", "reply_failed", "running", "launch_failed"),
+        ("cli-turn", "reply_failed", "running", "launch_failed"),
     ],
 )
 async def test_claude_child_completion_delivery_closes_the_reservation(
@@ -439,6 +443,8 @@ async def test_claude_child_completion_delivery_closes_the_reservation(
     assert held is not None
     child = ChildCompletionDelivery(held, dict.fromkeys(("child",), session.claude_child_completion_tokens.get("child")))
     child.revoked = outcome == "revoked"
+    if outcome == "cli-turn":
+        session.cli_turn_state = "running"
     ended: list[str] = []
     original = charged.end
 
@@ -454,8 +460,28 @@ async def test_claude_child_completion_delivery_closes_the_reservation(
     async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
         assert await _follow_up(backend, FakeClaudeClient([[]]), session, child) == delivery
     assert session.status == status
+    assert outcome != "cli-turn" or session.awaiting_auto_resume and session.terminal_child_session_ids == {"child"}
     assert ended == [phase]
     assert _reserved(charged) == 0
+
+
+@pytest.mark.asyncio
+async def test_claude_early_child_result_reserves_while_another_child_runs(tmp_path, monkeypatch, charged) -> None:
+    session = _claude_session(tmp_path, held=True)
+    session.record_child_activity("long-child")
+    held = resume_waits.HeldTurn.capture(session)
+    assert held is not None
+    child = ChildCompletionDelivery(held, dict.fromkeys(("child",), session.claude_child_completion_tokens.get("child")))
+
+    async def write(_client, _body):
+        return "sent", None
+
+    monkeypatch.setattr(claude_turns, "query_child_completion", write)
+    async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
+        assert await _follow_up(backend, FakeClaudeClient([[]]), session, child) == "reply_started"
+        assert _reserved(charged) == 10
+        assert (session.live_child_session_ids, session.terminal_child_session_ids) == ({"long-child"}, set())
+        backend._finalize_turn(session, {"status": "completed", "agent_message": "完了", "error": None})
 
 
 @pytest.mark.asyncio

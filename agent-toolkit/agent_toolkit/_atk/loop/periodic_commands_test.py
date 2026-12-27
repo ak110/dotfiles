@@ -14,12 +14,12 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._atk import config_settings, config_usage_view, git_sync_lock
+from agent_toolkit._atk import config_settings, config_usage_view, git_sync_lock, sync_record
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
 from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot, throughput
 from agent_toolkit._atk.loop_state import state_file
-from agent_toolkit._atk.wi import entry_index, listing_candidates, sync
+from agent_toolkit._atk.wi import entry_index, listing_candidates
 from agent_toolkit._common import inherited_venv, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _write_awi_file
@@ -553,11 +553,9 @@ def test_contended_queue_reads_the_committed_candidates_then_syncs(
     outputs: list[subprocess.CompletedProcess[str]] = []
     monkeypatch.setattr(children, "atk", read_status)
     queue.queue["unassigned"]["回答済みUWI"].update(count=1)
-    received = sync.sync_path(context.notes).with_suffix(".received")
     received_at = 1_700_000_000.0
     with repo_lock(context.notes):
-        sync.record_pull(context.notes)
-        os.utime(received, (received_at, received_at))
+        sync_record.write(context.notes, "synced", fetched_at=received_at)
         local = _write_awi_file(context.notes, scratch, target_repo=REPO)
         git_repository.run_git(context.notes, "fetch")
         assert git_repository.git_output(context.notes, "rev-parse", "FETCH_HEAD") == published
