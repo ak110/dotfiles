@@ -132,7 +132,7 @@ def register_error_handlers(app: quart.Quart) -> None:
             ), 500
         status = 503 if quart.request.method == "GET" else 500
         current_state: serve_state.ServeState = app.config["SERVE_STATE"]
-        next_action = _wi_operations.git_failure_next_action(current_state.root)
+        next_action = _wi_operations.git_failure_next_action(current_state.root, app.config["PLANS_CONTEXT"].hostname)
         return quart.jsonify(error="Git同期に失敗しました", next_action=next_action, code="git_sync_failed"), status
 
 

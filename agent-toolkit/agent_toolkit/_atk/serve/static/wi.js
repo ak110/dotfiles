@@ -9,7 +9,7 @@ import {
 } from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {
-  api, closeOperationNotice, keepOperationNoticeSpace, resolveFailure, runPending, setGlobalError, showCopyFailure
+  api, closeOperationNotice, detailFailureMessage, keepOperationNoticeSpace, resolveFailure, runPending, setGlobalError, showCopyFailure
 } from "./wi_feedback.js";
 import {
   byId, wiState
@@ -61,7 +61,12 @@ async function synchronizeAndLoad() {
       const listed = isCurrentUserListOperation(operation) ? loadEntries({announce: true, timing}) : null;
       void loadTargetRepos({timing});
       void loadBranchRegistry({timing});
-      if (syncFailure && isCurrentUserListOperation(operation)) setGlobalError(`${syncFailure.outcomeUnknown || syncFailure.payload?.code === 'git_sync_failed' ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`, 'sync');
+      if (syncFailure && isCurrentUserListOperation(operation)) {
+        // この失敗の文は、`git_failure_next_action`が端末と保存先を操作の中に入れる。 pyfltr: allow-comment(連動先)
+        const located = syncFailure.payload?.code === 'git_sync_failed';
+        setGlobalError(located ? syncFailure.wiReason :
+          detailFailureMessage(syncFailure, syncFailure.outcomeUnknown ? '' : 'Git同期に失敗しました。'), 'sync', {located});
+      }
       await listed;
     }));
   } finally {

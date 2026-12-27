@@ -103,11 +103,10 @@ async def test_manual_sync_git_failure_shows_check_and_retry_actions(
 
     message = page.get_by_role("alert").filter(has_text="Git同期に失敗しました")
     await playwright.async_api.expect(message).to_be_visible()
-    await playwright.async_api.expect(message).to_contain_text("Git同期に失敗しました。")
-    await playwright.async_api.expect(message).to_contain_text("次の操作: ")
-    await playwright.async_api.expect(message).to_contain_text(str(harness.root.resolve()))
-    await playwright.async_api.expect(message).to_contain_text("status`を実行して保存リポジトリの状態を確認し")
-    await playwright.async_api.expect(message).to_contain_text("「今すぐ同期」で再試行する")
+    await playwright.async_api.expect(message).to_have_text(
+        f"Git同期に失敗しました。次の操作: browser-testで`git -C {harness.root.resolve()} status`を実行して原因を直し、"
+        "WI画面の「今すぐ同期」を押す"
+    )
     await playwright.async_api.expect(page.locator('.entry-select[data-key="awi.md"]')).to_be_visible()
 
 
