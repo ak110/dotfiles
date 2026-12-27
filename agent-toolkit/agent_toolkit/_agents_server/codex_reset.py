@@ -78,6 +78,25 @@ class CodexResetMixin:
             task.add_done_callback(self._background_tasks.discard)
         return True
 
+    def _hold_refused_turn(
+        self: CodexManager, session: SessionState, limit: codex_usage_limit.UsageLimitState | None, *, auto_reset: bool
+    ) -> bool:
+        """子を待つより先に見る。先に子の結果を渡すと、また断られるターンに結果を渡してしまう。
+        pyfltr: allow-comment(判断の理由)
+        """
+        if self._hold_usage_limit_failure(session, limit, auto_reset=auto_reset):
+            return True
+        if (
+            not resume_waits.is_overload_failure(session)
+            or not (session.availability_checked or session.turn_seq > 1)
+            or not resume_waits.begin_overload_resume_wait(
+                session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
+            )
+        ):
+            return False
+        session.status = "running"
+        return True
+
     async def ended_by_connection(self: CodexManager, session: SessionState) -> bool:
         """続きを送ると、保留した途中の応答が消え、同じ失敗だけが残る。 pyfltr: allow-comment(判断の理由)"""
         result = session.pending_result
