@@ -2,6 +2,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._testing.serve_browser_harness_support import _browser_harness_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import _at_viewport, _browser_fixture, _BrowserHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _open_detail_more_if_needed
@@ -65,8 +66,6 @@ async def test_failure_is_noticed_on_a_low_screen(browser_harness: _BrowserHarne
             if operation == "edit":
                 await page.keyboard.press("Control+Home")
                 await page.keyboard.type("x")
-                covered = await page.locator("#edit-content").evaluate(
-                    "(input, alert) => alert.getBoundingClientRect().bottom - input.getBoundingClientRect().top",
-                    await alert.element_handle(),
-                )
-                assert covered <= 0
+                notice, field = await measured_box(alert), await measured_box(page.locator("#edit-content"))
+                assert notice is not None and field is not None
+                assert notice["y"] + notice["height"] <= field["y"]
