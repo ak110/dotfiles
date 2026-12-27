@@ -466,7 +466,7 @@
     .ui-actions[data-narrow="dense"] > button { min-block-size: 2.25rem; padding-inline: var(--space-2); }
   }
 
-  /* アイコンの操作が多い群は、狭い幅で文字のボタンの余白を詰めて1段に収める。 pyfltr: allow-comment(判断の理由) */
+  /* 操作の多い群は、最も狭い幅で文字のボタンの余白を詰めて1段に収める。 pyfltr: allow-comment(判断の理由) */
   @media (width <= 24rem) {
     .ui-actions[data-narrow="tight"] > button:not(.button-icon) { min-inline-size: var(--control-height); padding-inline: var(--space-1); }
   }
