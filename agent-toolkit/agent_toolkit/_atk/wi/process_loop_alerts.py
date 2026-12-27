@@ -101,6 +101,8 @@ def _check_repository(
         return 0
     branches: tuple[str | None, ...] = (None,) if settings is None else settings.branches
     submitted = 0
+    import_failed = False
+    import_result = ""
     failures: list[str] = []
     try:
         for branch in branches:
@@ -116,24 +118,20 @@ def _check_repository(
                 branches=() if settings is None else settings.branches,
             )
             submitted += result.submitted
-    except Exception:
+        if _resolve_forge(repo_id, forge) == "github":
+            imported = _github_submission.check_and_submit(private_notes, repo_id, now=now)
+            import_failed = imported.failed
+            if grouped and not imported.enabled:
+                import_result = " Issue・PR取込=無効"
+            if imported.enabled and not imported.failed:
+                _outcome.report_success(f"GitHubのIssueとPRの取込: 対象={repo_id} WI投入={imported.submitted}件")
+    finally:
+        scope = repo_id if settings is None else f"{repo_id}（ブランチ: {', '.join(settings.branches)}）"
+        message = f"CI失敗監視: 対象={scope} AWI投入={submitted}件{import_result}"
         if failures:
-            _outcome.report_warning(f"対象={repo_id} {'；'.join(failures)}", next_action=next_action)
-        raise
-    import_failed = False
-    import_result = ""
-    if _resolve_forge(repo_id, forge) == "github":
-        imported = _github_submission.check_and_submit(private_notes, repo_id, now=now)
-        import_failed = imported.failed
-        if grouped and not imported.enabled:
-            import_result = " Issue・PR取込=無効"
-        if imported.enabled and not imported.failed:
-            _outcome.report_success(f"GitHubのIssueとPRの取込: 対象={repo_id} WI投入={imported.submitted}件")
-    scope = repo_id if settings is None else f"{repo_id}（ブランチ: {', '.join(settings.branches)}）"
-    message = f"CI失敗監視: 対象={scope} AWI投入={submitted}件{import_result}"
+            details = "；".join(" ".join(failure.splitlines()) for failure in failures)
+            _outcome.report_failure(f"{message} 取得不能={len(failures)}種別: {details}", next_action=next_action)
     if failures:
-        details = "；".join(" ".join(failure.splitlines()) for failure in failures)
-        _outcome.report_failure(f"{message} 取得不能={len(failures)}種別: {details}", next_action=next_action)
         return 1
     _outcome.report_success(message)
     return 1 if import_failed else 0
