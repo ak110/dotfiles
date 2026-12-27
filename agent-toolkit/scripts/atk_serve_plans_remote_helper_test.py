@@ -399,6 +399,6 @@ async def test_attachments_sent_by_an_older_helper_stay_out_of_the_list(tmp_path
     empty = plans.RootSpec(source_id="empty", path=tmp_path / "empty", portable_path="empty")
     receiver = plans.create_context(roots=(empty,), hostname="receiver", remote_hosts=["ssh-host"])
     watcher = plans_remote.RemoteWatcher("ssh-host", receiver.state)
-    for name in ("p.md", "p.exec-review.tsv", "p.bugs.md", "q.exec-review.tsv"):
+    for name in ("p.md", "p.exec-review.tsv", "p.bugs.md", "q.exec-review.tsv", "r.exec-review.tsv", "r.md"):
         await watcher._handle_event({"type": "upsert", "path": name, "name": name, "mtime_epoch": 1.0, "ctime_epoch": 1.0})
-    assert sorted(entry.path for entry in await plans.all_entries(receiver)) == ["p.md", "q.exec-review.tsv"]
+    assert sorted(entry.path for entry in await plans.all_entries(receiver)) == ["p.md", "q.exec-review.tsv", "r.md"]
