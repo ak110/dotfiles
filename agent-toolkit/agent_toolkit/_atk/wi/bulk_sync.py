@@ -4,7 +4,7 @@ import pathlib
 import typing
 from collections.abc import Callable
 
-from agent_toolkit._atk import git_sync
+from agent_toolkit._atk import git_sync, wi_save
 from agent_toolkit._atk.wi import attachments, restore
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
@@ -80,7 +80,7 @@ def remove_candidates(
     removed.extend(attachments.paths_for_removal(private_notes, removed))
     for path in removed:
         if path not in restoration.paths:
-            path.unlink()
+            wi_save.remove(path)
     count = len(candidates)
     item_word = "entry" if count == 1 else "entries"
     note_suffix = f" (理由: {note})" if note else ""

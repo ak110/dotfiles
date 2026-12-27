@@ -59,7 +59,7 @@ class FailureStreaks:
         shown: FailureDisplay = {"stale_after": stale_after, "label": label, "show_reason": show_reason, "hint": hint}
         if auth is not None:
             shown["auth"] = dict(auth)
-        if streak is None or streak.get("reason") != reason or not alive(streak, now):
+        if streak is None or (key != "step" and streak.get("reason") != reason) or not alive(streak, now):
             if streak is not None:
                 self._failure_ended(key)
             streak = streaks[key] = {"reason": reason, "since": now, "notified": False, "last": now, **shown}
@@ -67,7 +67,7 @@ class FailureStreaks:
         else:
             changed = any(streak.get(name) != value for name, value in shown.items())
             if changed or now - float(streak.get("last", streak["since"])) >= SAVE_INTERVAL_SECONDS:
-                streak.update(last=now, **shown)
+                streak.update(last=now, reason=reason, **shown)
                 self._save()
         since = float(streak["since"])
         if streak.get("notified") or now - since < FAILURE_NOTICE_SECONDS:
@@ -82,8 +82,8 @@ class FailureStreaks:
             streak["logged"] = True
             print(
                 "ERROR process-loop: "
-                f"{label}が{clock(since)}から{minutes}分、同じ理由（{reason}）で失敗し続けている。{hint}。"
-                f"最後の失敗: {detail or reason}",
+                f"{label}が{clock(since)}から{minutes}分失敗し続けている。{hint}。"
+                f"最後の失敗: {reason}" + (f": {detail}" if detail else ""),
                 flush=True,
             )
         if notify:
@@ -124,7 +124,7 @@ class FailureStreaks:
                         self._save()
             title = f"process-loopの{label}が{minutes}分失敗し続けている" + (f"（{reason}）" if show_reason else "")
             ident = f"failure-{key}-{int(since * 1000)}"
-            if "proposal" in streak or self._without_turn() or key in {"launch", "launch_query", "stops"}:
+            if "proposal" in streak or self._without_turn() or key in {"launch", "launch_query", "stops", "step"}:
                 if "proposal" not in streak:
                     streak.update(proposal=f"{self.state.supervisor_id}/{ident}", title=title)
                     self._save()
@@ -142,27 +142,30 @@ class FailureStreaks:
             streak["notified"] = True
         self._save()
 
-    def _failure_ended(self, key: str) -> None:
+    def _failure_ended(self, key: str) -> str | None:
         streak = self.state.failure_streaks.pop(key, None)
         if streak is None:
-            return
+            return None
         if "proposal" in streak:
             self.state.recovered_failures[streak["proposal"]] = streak.get("uwi")
         self._save()
+        return streak.get("proposal")
 
     def _reconcile_failure_questions(self, now: float) -> None:
         for key, streak in list(self.state.failure_streaks.items()):
             if "proposal" in streak and not alive(streak, now):
                 self._failure_ended(key)
-        for proposal, name in list(self.state.recovered_failures.items()):
-            try:
-                self.ops.close_failure(proposal, name)
-            except (Exception, SystemExit) as error:  # noqa: BLE001
-                print(
-                    "WARNING process-loop: "
-                    f"復旧した操作のUWIを終了できない。次の点検で再試行する: {redact_secrets(str(error))}",
-                    flush=True,
-                )
-                continue
-            del self.state.recovered_failures[proposal]
-            self._save()
+        for proposal in list(self.state.recovered_failures):
+            self._close_recovered_failure(proposal)
+
+    def _close_recovered_failure(self, proposal: str) -> None:
+        try:
+            self.ops.close_failure(proposal, self.state.recovered_failures[proposal])
+        except (Exception, SystemExit) as error:  # noqa: BLE001
+            print(
+                f"WARNING process-loop: 復旧した操作のUWIを終了できない。次の点検で再試行する: {redact_secrets(str(error))}",
+                flush=True,
+            )
+            return
+        del self.state.recovered_failures[proposal]
+        self._save()

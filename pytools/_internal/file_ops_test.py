@@ -57,6 +57,17 @@ def test_hard_link_of_the_same_name_is_not_lost(tmp_path: pathlib.Path) -> None:
         file_ops.move(source, target)
 
 
+def test_move_rejects_distinct_names_of_one_file(tmp_path: pathlib.Path) -> None:
+    source, target = tmp_path / "foo", tmp_path / "Foo"
+    source.touch()
+    if target.exists():
+        pytest.skip("大小文字の異なる2項目を作れない")
+    target.hardlink_to(source)
+    with pytest.raises(FileExistsError):
+        file_ops.move(source, target)
+    assert {path.name for path in tmp_path.iterdir()} == {"foo", "Foo"}
+
+
 def test_unreadable_directory_is_reported(tmp_path: pathlib.Path) -> None:
     failures = file_ops.Failures()
     assert not file_ops.scan(tmp_path / "missing", failures)

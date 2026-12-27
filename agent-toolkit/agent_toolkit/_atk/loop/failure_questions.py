@@ -32,10 +32,7 @@ def _action_lines(context: Mapping[str, Any] | None) -> str:
             "認証の失敗以外の理由も残っています。"
         )
     else:
-        lines.append(
-            "原因を特定できていません。自動で再試行を続けます。"
-            "`atk wi process-loop logs`に認証の失敗が出ていれば再ログインが必要です。"
-        )
+        lines.append("原因を特定できていません。`atk wi process-loop logs`に認証の失敗が出ていれば再ログインが必要です。")
     update = ctx.get("update") if isinstance(ctx.get("update"), Mapping) else None
     if update is not None:
         status = update.get("status")

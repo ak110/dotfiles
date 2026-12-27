@@ -368,11 +368,7 @@ def dispatch(
         return _glatasks_cli.dispatch(args)
     if sub == "wait":
         return _wait.cmd_wait(args, _private_notes.default_private_notes(home))
-    private_notes = (
-        _private_notes.default_private_notes(home)
-        if sub == "add" or (sub == "edit" and args.dry_run)
-        else _wi_sync.ensure_environment(home)
-    )
+    private_notes = _private_notes.default_private_notes(home)
 
     def prepare_storage() -> pathlib.Path:
         nonlocal private_notes
@@ -425,6 +421,8 @@ def dispatch(
         and bool(getattr(args, "filenames", None) or getattr(args, "filename", None))
     ) and not getattr(args, "dry_run", False)
     try:
+        if sub != "add" and not (sub == "edit" and args.dry_run):
+            prepare_storage()
         with _wi_sync.local_save(local_save), _wi_cli_input.editor_drafts(), git_sync_diagnostics.combine_sync_warnings():
             exit_code = commands[sub]() or 0
     except (ValueError, _atk_git_sync.RebaseInProgressError) as error:

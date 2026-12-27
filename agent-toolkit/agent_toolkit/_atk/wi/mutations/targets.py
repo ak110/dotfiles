@@ -30,7 +30,6 @@ from agent_toolkit._atk.wi.repo import (
     resolve_repo_id,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
@@ -309,10 +308,6 @@ def resolve_active_targets(
     state_names = states or (WI_STATE_PROCESSING, WI_STATE_INBOX, WI_STATE_HOLD)
     del processing_dir
     return _resolve_state_targets(filenames, inbox_dir.parent, state_names, missing_is_conflict=missing_is_conflict)
-
-
-def atomic_write_text(path: pathlib.Path, content: str) -> None:
-    atomic_write(path, _frontmatter.normalize_newlines(content))
 
 
 def _git_head(private_notes: pathlib.Path) -> str:

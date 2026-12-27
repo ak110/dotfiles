@@ -116,7 +116,7 @@ def main() -> None:
                 new_name = dst_stem + src_path.suffix
                 dst_path = src_path.parent / new_name
                 change = f"{src_path.stem} -> {dst_stem}"
-            if src_path == dst_path:
+            if str(src_path) == str(dst_path):
                 continue
             if not new_name or new_name.endswith(("/", os.sep)):
                 failures.add(src_path, _EMPTY_NAME)

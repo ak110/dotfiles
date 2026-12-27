@@ -110,7 +110,9 @@ def write_entry_text(path: pathlib.Path, content: str) -> None:
     """テキストモードは指定がなければプラットフォームの改行へ変換するため、Windowsで保存した本文がCRLFとなり、bytesで読
     み直す処理がfrontmatterを解析できなくなる。 pyfltr: allow-comment(外部制約)
     """
-    path.write_bytes(normalize_newlines(content).encode("utf-8"))
+    from agent_toolkit._atk import wi_save  # noqa: PLC0415
+
+    wi_save.write(path, normalize_newlines(content))
 
 
 def awaiting_observation(kind: str | None, state: str, metadata: dict[str, typing.Any]) -> bool:

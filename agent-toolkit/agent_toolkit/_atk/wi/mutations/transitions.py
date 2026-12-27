@@ -9,6 +9,7 @@ import time
 import typing
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -36,7 +37,6 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.entries import CommitMetadata
 from agent_toolkit._atk.wi.mutations import transition_preflight as _preflight
 from agent_toolkit._atk.wi.mutations.targets import (
-    atomic_write_text,
     changed_components,
     commit_values_by_path,
 )
@@ -100,7 +100,7 @@ def _update_transition_metadata(
         if updated != text:
             updates[path] = updated
     for path, updated in updates.items():
-        atomic_write_text(path, updated)
+        _frontmatter.write_entry_text(path, updated)
 
 
 def _unchecked(private_notes: pathlib.Path, path: pathlib.Path) -> str | None:
@@ -143,7 +143,7 @@ def _apply_transition(
     }.get(action)
     if destination_name is None:
         for path in paths:
-            path.unlink()
+            wi_save.remove(path)
         return {}
     if action == "adopt" and not actor_is_agent:
         _reject_report_with_pending_reply(paths)
@@ -212,7 +212,7 @@ def _apply_transition(
             data.pop(_lease.LEGACY_KEY, None)
             data[_lease.KEY] = lease.to_frontmatter()
         updated = _frontmatter.serialize_frontmatter(data, body)
-        atomic_write_text(path, updated)
+        _frontmatter.write_entry_text(path, updated)
         if exclusive:
             claims[path] = _wi_sync.Claim(
                 originals.get(path, content), index[path], _frontmatter.normalize_newlines(updated).encode()
@@ -443,7 +443,7 @@ def transition_entries(
                 unassigned=unassigned,
             )
         for path in attachment_paths:
-            path.unlink()
+            wi_save.remove(path)
         message = _transition_commit_message("unassign" if unassigned else action, len(paths), note)
         changed = restoration.changes((*paths, *attachment_paths))
         for attached in closing_attachments.values():

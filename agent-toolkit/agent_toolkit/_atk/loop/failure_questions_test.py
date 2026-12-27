@@ -60,6 +60,7 @@ def test_recovery_after_lost_save_response(
         assert "原因を特定できていません" in body
         assert "再ログインが必要です" in body
     assert "回答を待たずに自動で再試行" in body
+    assert body.count("再試行") == 1
     assert "利用制限" not in body and "伝えたいことはありますか" in body
     loop._failure_ended("launch")
     loop = supervisor.Supervisor(host.directory, ops, box=host.notes)

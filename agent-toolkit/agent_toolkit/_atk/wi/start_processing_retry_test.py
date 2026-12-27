@@ -13,9 +13,8 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.loop_state import drain
-from agent_toolkit._atk.wi import sync
+from agent_toolkit._atk.wi import frontmatter, sync
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
-from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU, reject_pushes
@@ -348,7 +347,7 @@ def test_edits_after_transition_before_commit_survive_refusal(
         git_repository.run_git(notes, "push", "--quiet")
     reject_pushes(remote, "cannot lock ref 'refs/heads/main'")
     paths = [entry_path(notes, name) for name in ((_TARGET, _OTHER) if targets == _ALL else targets)]
-    write = transitions.atomic_write_text
+    write = frontmatter.write_entry_text
     edited = False
 
     def edit_after_write(path: pathlib.Path, content: str) -> None:
@@ -359,7 +358,7 @@ def test_edits_after_transition_before_commit_survive_refusal(
             for target in paths:
                 target.write_bytes(target.read_bytes() + b"before-commit\n")
 
-    monkeypatch.setattr(transitions, "atomic_write_text", edit_after_write)
+    monkeypatch.setattr(frontmatter, "write_entry_text", edit_after_write)
     assert _start(notes, *targets) == 0
     assert waited == [2.0]
     for target in paths:

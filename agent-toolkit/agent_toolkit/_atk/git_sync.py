@@ -119,16 +119,6 @@ def push_was_deferred(private_notes: pathlib.Path) -> bool:
     return private_notes.resolve() in _SYNC_ATTEMPT.push_deferred
 
 
-def _git_path(private_notes: pathlib.Path, name: str, *, result_runner: _GitResultRunner) -> pathlib.Path | None:
-    result = result_runner(["rev-parse", "--git-path", name], private_notes)
-    if result.returncode != 0 or not result.stdout.strip():
-        return None
-    path = pathlib.Path(result.stdout.strip())
-    if not path.is_absolute():
-        path = private_notes / path
-    return path
-
-
 def is_rebase_in_progress(
     private_notes: pathlib.Path,
     *,
@@ -136,14 +126,11 @@ def is_rebase_in_progress(
 ) -> bool:
     if not (private_notes / ".git").exists():
         return False
-    for name in ("rebase-merge", "rebase-apply"):
-        try:
-            path = _git_path(private_notes, name, result_runner=result_runner)
-        except OSError, subprocess.SubprocessError:
-            path = None
-        if path is not None and path.exists():
-            return True
-    return False
+    try:
+        result = result_runner(["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"], private_notes)
+    except OSError, subprocess.SubprocessError:
+        return False
+    return result.returncode == 0 and any((private_notes / path).exists() for path in result.stdout.splitlines() if path)
 
 
 def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
@@ -601,6 +588,11 @@ def _usable_pathspecs(
     return usable
 
 
+def index_update_refused(error: subprocess.CalledProcessError) -> bool:
+    command = error.cmd
+    return 0 < error.returncode <= 255 and isinstance(command, list) and command[:2] in (["git", "add"], ["git", "commit"])
+
+
 def commit_and_push(
     private_notes: pathlib.Path,
     message: str,
@@ -628,8 +620,28 @@ def commit_and_push(
         for path in paths
         if path not in stage_paths and _target_has_staged_changes(private_notes, [path], result_runner=result_runner)
     ]
+    journal = _lock.journal_for(private_notes)
+    if journal is not None:
+        journal.before_add()
+
+    @contextlib.contextmanager
+    def update_index() -> Generator[None]:
+        if journal is None or not journal.changes:
+            yield
+            return
+        try:
+            with _git_command.index_update_scope(journal.update_index):
+                yield
+        except subprocess.CalledProcessError as error:
+            # 通常の拒否なら全件を残して「atk wi commit」で再試行し、強制終了なら次の操作で復旧する。
+            # pyfltr: allow-comment(判断の理由)
+            if index_update_refused(error):
+                journal.finish()
+            raise
+
     if stage_paths:
-        run_git(["add", "--all", "--", *stage_paths], private_notes)
+        with update_index():
+            run_git(["add", "--all", "--", *stage_paths], private_notes)
     stage_paths += removed
     if not stage_paths:
         if not skip_push:
@@ -641,11 +653,12 @@ def commit_and_push(
             return push_fn(private_notes)
         return 0
     try:
-        run_git(
-            ["commit", "-m", message, "--", *stage_paths],
-            private_notes,
-            forward_error_output=not diagnose_commit_identity,
-        )
+        with update_index():
+            run_git(
+                ["commit", "-m", message, "--", *stage_paths],
+                private_notes,
+                forward_error_output=not diagnose_commit_identity,
+            )
     except subprocess.CalledProcessError as error:
         if not diagnose_commit_identity:
             raise
@@ -656,6 +669,8 @@ def commit_and_push(
             raise CommitIdentityError(error.returncode, error.cmd) from None
         _forward_error_output(error)
         raise
+    if journal is not None:
+        journal.finish()
     if skip_push:
         return 0
     with undisplaced(paths):
