@@ -273,7 +273,6 @@ async function takeReadTurn(screen, urgency, signal) {
     await turnChanged.promise;
     signal?.throwIfAborted();
   }
-  if (goesFirst()) return () => {};
   const turn = {screen};
   readsInTurn.add(turn);
   return () => {

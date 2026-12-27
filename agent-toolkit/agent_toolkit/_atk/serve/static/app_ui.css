@@ -517,5 +517,9 @@
   @media (height <= 30rem) {
     dialog.ui-dialog[open] { display: block; overflow-y: auto; scrollbar-gutter: stable; scroll-padding-block: var(--space-2); }
     dialog.ui-dialog .ui-dialog-body { overflow-y: visible; }
+    /* 書く位置へ送る時に、上端に留めた通知の下へ出す。 pyfltr: allow-comment(判断の理由) */
+    dialog.ui-dialog[open]:has(.ui-dialog-body > .ui-notice[data-pinned]:not([data-pinned="end"], [hidden])) {
+      scroll-padding-block-start: calc(30svh + var(--space-2));
+    }
   }
 }

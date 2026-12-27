@@ -65,9 +65,11 @@ async def test_shown_screen_loads_while_every_hidden_screen_waits_for_slow_answe
             release.set()
 
 
-@pytest.mark.parametrize("switched", [True, False])
+@pytest.mark.parametrize(("switched", "opening"), [(True, False), (False, False), (True, True)])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_pressed_item_opens_while_other_reads_are_slow(browser, tmp_path, monkeypatch, switched: bool) -> None:
+async def test_pressed_item_opens_while_other_reads_are_slow(
+    browser, tmp_path, monkeypatch, switched: bool, opening: bool
+) -> None:
     app = _app(tmp_path, monkeypatch)
     release = asyncio.Event()
     held: list[str] = []
@@ -86,15 +88,18 @@ async def test_pressed_item_opens_while_other_reads_are_slow(browser, tmp_path, 
                 await page.locator('.app-nav a[href$="/process-loop"]:visible').click()
                 await _expect(page.locator("body")).to_have_attribute("data-screen", "process-loop")
             await page.evaluate(
-                """async shown => {
+                """async ([shown, opening]) => {
                     const {sendRead} = await import("/static/common.js");
+                    if (opening) {
+                        void sendRead(shown, "/api/runtime-identity?slow=opening", {urgency: {urgent: true}}).catch(() => {});
+                    }
                     for (const [screen, count] of [["usage", 3], [shown, 6]]) {
                         for (let i = 0; i < count; i++) {
                             void sendRead(screen, `/api/runtime-identity?slow=${screen}-${i}`).catch(() => {});
                         }
                     }
                 }""",
-                "process-loop" if switched else "wi",
+                ["process-loop" if switched else "wi", opening],
             )
             while len(held) < 2:
                 await asyncio.sleep(0.05)

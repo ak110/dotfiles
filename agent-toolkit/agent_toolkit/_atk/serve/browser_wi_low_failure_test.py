@@ -21,6 +21,9 @@ async def _press(page: playwright.async_api.Page, operation: str) -> None:
         await detail.locator("#save-answer-button").click()
         return
     await _open_detail_more_if_needed(page, f"#{operation}-button")
+    if operation == "settings":
+        await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text("編集対象の本文")
+        await detail.locator("#priority-select").select_option("low")
     await detail.locator(f"#{operation}-button").click()
     if operation == "user-comment":
         await detail.locator("#user-comment-input").fill("書いた文")
@@ -49,7 +52,7 @@ async def test_failure_is_noticed_on_a_low_screen(browser_harness: _BrowserHarne
     await page.route("**/api/entries**", refuse)
     await page.route("**/api/entries/**", refuse)
     async with _at_viewport(page, width, height):
-        for operation in ("user-comment", "edit", "adopt", "reject", "hold", "answer", "create"):
+        for operation in ("user-comment", "edit", "adopt", "reject", "hold", "settings", "answer", "create"):
             opened = "" if operation == "create" else "?filename=question.md" if operation == "answer" else "?filename=awi.md"
             await page.goto(f"{browser_harness.base_url}/{opened}")
             await _press(page, operation)
@@ -59,3 +62,11 @@ async def test_failure_is_noticed_on_a_low_screen(browser_harness: _BrowserHarne
             if operation == "user-comment":
                 await expect(page.locator("#user-comment-input")).to_be_focused()
                 await expect(page.locator("#save-user-comment-button")).to_be_in_viewport(ratio=0.95)
+            if operation == "edit":
+                await page.keyboard.press("Control+Home")
+                await page.keyboard.type("x")
+                covered = await page.locator("#edit-content").evaluate(
+                    "(input, alert) => alert.getBoundingClientRect().bottom - input.getBoundingClientRect().top",
+                    await alert.element_handle(),
+                )
+                assert covered <= 0

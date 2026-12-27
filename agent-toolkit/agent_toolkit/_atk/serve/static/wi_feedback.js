@@ -355,6 +355,7 @@ export function deliverOperationMessage(message, isError = false, filenames = []
     if (dialog) setTextMessage(`${dialog}-status`, '');
     if (dialog && (failure.staleMessage ?? message) !== message) setTextMessage(`${dialog}-alert`, '');
     reportFailure(dialog ? message : withLocation(message), {filenames, ...failure});
+    if (dialog) revealAlert(byId(`${dialog}-alert`));
   } else if (dialog) {
     setTextMessage(`${dialog}-alert`, '');
     setTextMessage(`${dialog}-status`, message, {filenames});
@@ -402,12 +403,24 @@ export function revealActions(input) {
   input.closest('section').scrollIntoView({block: 'nearest', behavior: 'instant'});
 }
 
+// 低い画面ではダイアログ全体をスクロールする（`app_ui.css`）。 pyfltr: allow-comment(連動先)
+function scrollAreaOf(element) {
+  const body = element.closest('.dialog-body');
+  return body && getComputedStyle(body).overflowY === 'visible' ? body.closest('dialog') : body;
+}
+
+// 通知は本文の中でだけ上端に留まるため、下の操作の段まで送っていると、通知も画面の外に出ている。 pyfltr: allow-comment(判断の理由)
+function revealAlert(alert) {
+  const area = scrollAreaOf(alert);
+  if (area && !alert.hidden) area.scrollTop -= Math.max(0, area.getBoundingClientRect().top - alert.getBoundingClientRect().top);
+}
+
 function revealBelowAlert(input, alert) {
-  const body = input.closest('.dialog-body');
-  if (!body || alert.hidden) return;
-  const gap = parseFloat(getComputedStyle(body).rowGap);
+  const area = scrollAreaOf(input);
+  if (!area || alert.hidden) return;
+  const gap = parseFloat(getComputedStyle(input.closest('.dialog-body')).rowGap);
   const covered = alert.getBoundingClientRect().bottom + gap - input.getBoundingClientRect().top;
-  if (covered > 0) body.scrollTop -= covered;
+  if (covered > 0) area.scrollTop -= covered;
 }
 
 byId('detail-dialog-body').addEventListener('focusin', ({target}) => {
