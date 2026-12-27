@@ -601,7 +601,11 @@ def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
         "[tool.pyfltr.custom-commands.quick]\n"
         'type = "linter"\nfast = true\nshort-static = true\ntargets = ["sample.py"]\n'
         f"path = {json.dumps(sys.executable)}\n"
-        f"args = {json.dumps(['-c', 'print("quick")'])}\n",
+        f"args = {json.dumps(['-c', 'print("quick")'])}\n"
+        "[tool.pyfltr.custom-commands.slow-quick]\n"
+        'type = "linter"\nfast = true\nshort-static = true\ntargets = ["sample.py"]\n'
+        f"path = {json.dumps(sys.executable)}\n"
+        f"args = {json.dumps(['-c', 'import time; time.sleep(2.5); print("slow-quick")'])}\n",
         encoding="utf-8",
     )
     pyfltr_bin = str(pathlib.Path(sys.executable).parent / "pyfltr")
@@ -615,8 +619,10 @@ def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
         "    while not stop.exists():\n"
         "        time.sleep(0.05)\n"
     )
+    bystander_code = "from pyfltr.command import execution_slot\nwith execution_slot.hold(label='bystander'):\n    pass\n"
     stop_file = tmp_path / "stop"
     holders: list[subprocess.Popen[bytes]] = []
+    bystander: subprocess.Popen[bytes] | None = None
     env = {**os.environ, "PYFLTR_CACHE_DIR": str(cache_dir)}
     try:
         for index in range(run_command.execution_slot.slot_count()):
@@ -627,20 +633,45 @@ def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
                 time.sleep(0.05)
             assert ready.exists()
 
-        quick_obs, quick_code, quick_fail = run_command.execute(
-            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=quick", "sample.py"],
+        bystander = subprocess.Popen([sys.executable, "-c", bystander_code], env=env)
+        lock_dir = cache_dir / "locks"
+        deadline = time.monotonic() + 10
+        while not (lock_dir.is_dir() and list(lock_dir.glob("execution.wait-*"))) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert list(lock_dir.glob("execution.wait-*"))
+
+        for extra_env in (None, {delegated_session.SLOT_PRIORITY_ENV: "1"}):
+            quick_obs, quick_code, quick_fail = run_command.execute(
+                [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=quick", "sample.py"],
+                repo,
+                10,
+                verification=True,
+                extra_env=extra_env,
+                slot_wait_timeout=2,
+            )
+            assert quick_code == 0 and quick_fail is None and not quick_obs["slot_wait_timed_out"]
+
+        slow_ok_obs, slow_ok_code, slow_ok_fail = run_command.execute(
+            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=slow-quick", "sample.py"],
             repo,
             10,
             verification=True,
-            slot_wait_timeout=2,
+            slot_wait_timeout=1.0,
         )
-        assert quick_code == 0 and quick_fail is None and not quick_obs["slot_wait_timed_out"]
+        assert slow_ok_code == 0 and slow_ok_fail is None and not slow_ok_obs["slot_wait_timed_out"]
+
+        slow_to_obs, slow_to_code, _ = run_command.execute(
+            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=slow-quick", "sample.py"],
+            repo,
+            1.0,
+            verification=True,
+        )
+        assert slow_to_code == 124 and slow_to_obs["timed_out"] is True
 
         seen_priority_wait = False
 
         def watch_waiters() -> None:
             nonlocal seen_priority_wait
-            lock_dir = cache_dir / "locks"
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline and not seen_priority_wait:
                 if lock_dir.is_dir() and any("-m-priority-" in p.name for p in lock_dir.glob("execution.wait-*")):
@@ -663,6 +694,10 @@ def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
         assert heavy_obs["slot_wait_timed_out"] is True
         assert seen_priority_wait is True
 
+        bystander.terminate()
+        bystander.wait(timeout=5)
+        bystander = None
+
         def release_later() -> None:
             time.sleep(3.5)
             stop_file.touch()
@@ -679,5 +714,8 @@ def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
         assert resumed_code == 0 and resumed_fail is None and not resumed_obs["timed_out"]
     finally:
         stop_file.touch()
+        if bystander is not None:
+            bystander.terminate()
+            bystander.wait(timeout=5)
         for proc in holders:
             proc.wait(timeout=5)
