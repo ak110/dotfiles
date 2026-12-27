@@ -336,11 +336,9 @@ def test_a_passed_release_cutoff_wakes_the_orchestrator(
 
     assert code == 0 and "スーパーバイザーを止める" in out
     assert len(agents.sent) == 1 and "リリースの便" in agents.sent[0][1] and "締切" in agents.sent[0][1]
-    pointer = (
-        "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」に従い、"
-        "自動便の対象リポジトリは重ねて起動せず、自動便の対象でない巡回対象リポジトリはそれぞれ未リリース分とCI成功を確かめてリリースするか見送る理由を決める。"
-    )
-    assert pointer in agents.sent[0][1]
+    assert "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」" in agents.sent[0][1]
+    assert "自動便の対象" in agents.sent[0][1]
+    assert "記録" in agents.sent[0][1]
 
 
 def test_an_unfinished_stop_request_does_not_stop_the_next_run(
