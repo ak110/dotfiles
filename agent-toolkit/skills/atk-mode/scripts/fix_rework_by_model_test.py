@@ -56,9 +56,9 @@ def test_counts_rework_only_between_min_age_and_window(history: pathlib.Path) ->
     result = _collect(history)
     models = {entry["model"]: entry for entry in result["models"]}
 
-    assert models["GPT-6.2 Sol"]["reworked_commits"] == 0
-    assert models["Claude Opus 5.5"] == {
-        "model": "Claude Opus 5.5",
+    assert models["gpt-6.2-sol"]["reworked_commits"] == 0
+    assert models["claude-opus-5.5"] == {
+        "model": "claude-opus-5.5",
         "commits": 1,
         "median_added_lines": 2,
         "reworked_commits": 1,
@@ -72,20 +72,23 @@ def test_excludes_commits_without_full_window_and_other_paths(history: pathlib.P
     models = {entry["model"]: entry for entry in result["models"]}
 
     assert result["excluded_unobserved_commits"] == 2
-    assert models["GPT-6.2 Sol"]["commits"] == 1
-    assert models["Fixer Model"]["commits"] == 2
+    assert models["gpt-6.2-sol"]["commits"] == 1
+    assert models["fixer-model"]["commits"] == 2
     assert result["commits"] == 5
 
 
 @pytest.mark.parametrize(
     ("trailers", "expected"),
     [
-        ("GPT-6.2 Sol / High <noreply@openai.com>", "GPT-6.2 Sol"),
-        ("Claude Opus 5.5 <noreply@anthropic.com>;Other <x@example.com>", "Claude Opus 5.5"),
+        ("GPT-6.2 Sol / High <noreply@openai.com>", "gpt-6.2-sol"),
+        ("gpt-6.2-sol / medium <noreply@openai.com>", "gpt-6.2-sol"),
+        ("GPT-6.3 Sol", "gpt-6.3-sol"),
+        ("Claude Opus 5.5 <noreply@anthropic.com>;Other <x@example.com>", "claude-opus-5.5"),
+        ("claude-opus-5-5 / xhigh", "claude-opus-5.5"),
         ("", fix_rework_by_model.NO_TRAILER),
     ],
 )
-def test_model_name_uses_first_trailer_name(trailers: str, expected: str) -> None:
+def test_model_name_ignores_the_spelling_of_the_first_trailer(trailers: str, expected: str) -> None:
     assert fix_rework_by_model.model_name(trailers) == expected
 
 

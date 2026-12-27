@@ -8,8 +8,10 @@ import json
 import pathlib
 import re
 import socket
+from collections.abc import Mapping
 from typing import Any
 
+from agent_toolkit._agents_server import peer_sessions
 from agent_toolkit._agents_server.result_contract import (
     _VALID_CLASSIFICATIONS,
     has_completed_line,
@@ -24,10 +26,11 @@ from agent_toolkit._common import (
     task_documents,
 )
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
-from agent_toolkit._common.message_format import delegation_delivery_body
+from agent_toolkit._common.message_format import delegation_delivery_body, without_request_marker
 from agent_toolkit._common.record_rows import RowHistory, decode_row, is_codex_event, is_codex_item, is_sidechain, rows
 from agent_toolkit._common.runtime_identity import observed_model
 from agent_toolkit._common.session_family import _codex_text_blocks, _text_blocks
+from agent_toolkit._common.session_registry_records import parse_resume_info
 from session_evidence_stats import _parse_cli_timestamp
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -38,6 +41,8 @@ AUTO_FORMAT_PREFIX = "直前の返却は返却形式の契約に適合しない�
 AUTO_RECHECK_PREFIX = "直前の不足申告の前提を一度再確認する。"
 AUTO_RECOVERY_MARKER = "担当内で補える作業を完遂した上で所定の返却形式を返せ。"
 CHILD_RESUME_PREFIX = "あなたが起動した子は終了した。"
+PROCESS_RESUME_PREFIX = "この担当を動かすプロセスが途中で止まったため、同じ会話を続きから再開した。"
+SUPERVISOR_PREFIX = "[スーパーバイザーから "
 INFRA_RESUME_PATTERN = re.compile(
     # `turn`と書いた文面は2026年12月25日まで送っていた。 pyfltr: allow-comment(外部制約)
     r"\A(?:直前の(?:ターン|turn)は(?:モデルの過負荷|\S+の利用上限|Claudeの接続の失敗)|"
@@ -68,6 +73,7 @@ UNCOUNTED_KINDS = (
     "answer",
     "new_work_or_inquiry",
     "infra_resume",
+    "supervisor_message",
     "duplicate_for_same_return",
 )
 
@@ -150,10 +156,11 @@ def _paired_reason(line: str, following: str) -> bool:
 
 
 def delivered_text(body: str) -> str:
+    body = without_request_marker(body)
     head, opening, notice = body.rpartition(_CONTRACT_UPDATE_OPENING)
     if opening and notice.rstrip().endswith("</atk-auto>") and "<atk-auto" not in notice:
-        return head
-    return body
+        body = head
+    return without_request_marker(body)
 
 
 def _owner_input_after_incomplete(body: str) -> str:
@@ -169,7 +176,11 @@ def classify_input(body: str, previous: str | None, delegation: Delegation, *, o
     if state == "wait" or body.startswith(CHILD_RESUME_PREFIX):
         return "after_wait"
     body = delivered_text(body)
-    recorded = delegation.followups.count(body)
+    if body.startswith(PROCESS_RESUME_PREFIX):
+        return "infra_resume"
+    if body.startswith(SUPERVISOR_PREFIX):
+        return "supervisor_message"
+    recorded = sum(followup.strip() == body for followup in delegation.followups)
     if 0 < recorded < occurrences:
         return "unidentified"
     if recorded:
@@ -286,12 +297,17 @@ def _claude_turns(path: pathlib.Path, turn_seq: int) -> list[Turn] | None:
     return turns
 
 
-def launched_at(session_id: str) -> tuple[session_registry.ResumeInfo | None, datetime.datetime | None]:
-    try:
-        resolution = session_registry.resolve_conversation(session_id)
-    except OSError, ValueError:
-        return None, None
-    info = resolution.resume_info or resolution.handoff_info
+def launched_at(
+    session_id: str, runner_records: Mapping[str, dict[str, Any]]
+) -> tuple[session_registry.ResumeInfo | None, datetime.datetime | None]:
+    if (record := runner_records.get(session_id)) is not None:
+        info = parse_resume_info(record)
+    else:
+        try:
+            resolution = session_registry.resolve_conversation(session_id)
+        except OSError, ValueError:
+            return None, None
+        info = resolution.resume_info or resolution.handoff_info
     if info is None or info.launch_info.created_at is None:
         return info, None
     try:
@@ -442,7 +458,7 @@ def main(argv: list[str] | None = None) -> int:
             "（0件や形式だけの不適合と読まない）。"
             "unidentifiedは出所か目的を判別できない入力。uncountedは継続に数えない入力で、after_wait=待機の後、"
             "declared_stage=役割の定型の工程継続、answer=判断・入力・認可・外部の待ちを求めた返却への回答、"
-            "new_work_or_inquiry=完了の後の新しい依頼や照会と、未完了の後の照会、infra_resume=障害の後の自動の再開、"
+            "new_work_or_inquiry=完了の後の新しい依頼や照会と、未完了の後の照会、infra_resume=障害の後の自動の再開、supervisor_message=process-loopのスーパーバイザーからの伝言、"
             "duplicate_for_same_return=同じ返却への2回目以降の継続。継続は直前の返却、継続なしの未完了は最終の返却のターンに帰属させる。"
             "modelとeffortは記録の観測値（Codexはturn_context、Claudeはassistant行）だけを使い、無ければnullの欠測とする。"
         ),
@@ -463,9 +479,17 @@ def main(argv: list[str] | None = None) -> int:
     excluded: collections.Counter[str] = collections.Counter()
     delegations: list[Delegation] = []
     registered = undated = 0
+    runner_records = peer_sessions.launch_records()
     registered_ids = {path.stem for path in session_registry.registry_directory().glob("*.json")}
-    for session_id in sorted(registered_ids | registry_index.runner_conversations().keys()):
-        info, launched = launched_at(session_id)
+    conversations = registry_index.runner_conversations()
+    # 起動に失敗してやり直した会話は記録がなく、同じ担当の記録のある会話が代表する。 pyfltr: allow-comment(判断の理由)
+    abandoned = {
+        session_id
+        for session_id, agent in conversations.items()
+        if session_id not in runner_records and not runner_records.keys().isdisjoint(agent.conversations)
+    }
+    for session_id in sorted((registered_ids | conversations.keys()) - abandoned):
+        info, launched = launched_at(session_id, runner_records)
         if launched is None:
             undated += 1
             continue
