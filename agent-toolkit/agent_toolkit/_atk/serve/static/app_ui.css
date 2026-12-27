@@ -319,6 +319,11 @@
   .ui-notice[data-tone="error"] { color: var(--color-danger); background: var(--color-danger-quiet); }
   .ui-notice[data-tone="warning"] { color: var(--color-warning); background: var(--color-warning-quiet); }
   .ui-notice[data-tone="success"] { color: var(--color-success); background: var(--color-success-quiet); }
+  /* 操作の結果を、枠を出さずに欄の下やボタンの横へ出す文。色の意味はui-noticeと同じ。 pyfltr: allow-comment(判断の理由) */
+  .ui-result { color: var(--color-secondary-text); }
+  .ui-result[data-tone="error"] { color: var(--color-danger); }
+  .ui-result[data-tone="warning"] { color: var(--color-warning); }
+  .ui-result[data-tone="success"] { color: var(--color-success); }
   .ui-notice-text { white-space: pre-wrap; }
   .ui-notice-text + .ui-notice-text {
     display: block;

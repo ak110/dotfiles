@@ -15,10 +15,6 @@ RESTARTED = {
 }
 
 
-class RestartedError(Exception):
-    pass
-
-
 class RequestParts:
     def __init__(self, inner: typing.Any, body_limit: typing.Callable[[], int | None]) -> None:
         self._inner = inner
@@ -40,7 +36,7 @@ class RequestParts:
         parts = _PARTS_VALUE.fullmatch(value)
         body = self._bodies.get(parts[1].decode()) if parts else None
         if parts is None or body is None or len(body) != int(parts[2]):
-            await _respond(send, 409, RESTARTED)
+            await respond(send, 409, RESTARTED)
             return
         self._keep(parts[1].decode())
         while (message := await receive()).get("more_body", False):
@@ -68,18 +64,18 @@ class RequestParts:
                 return
             part += message.get("body", b"")
             if limit is not None and offset + len(part) > limit:
-                await _respond(send, 413, {"error": "送る内容が大きすぎます。添付を減らしてください。"})
+                await respond(send, 413, {"error": "送る内容が大きすぎます。添付を減らしてください。"})
                 return
             if not message.get("more_body", False):
                 break
         body = self._bodies.get(upload, bytearray())
         if offset > len(body):
-            await _respond(send, 409, RESTARTED)
+            await respond(send, 409, RESTARTED)
             return
         body += part[len(body) - offset :]
         self._bodies[upload] = body
         self._keep(upload)
-        await _respond(send, 200, {"received": len(body)})
+        await respond(send, 200, {"received": len(body)})
 
     def _keep(self, upload: str) -> None:
         if (timer := self._expiries.get(upload)) is not None:
@@ -90,8 +86,14 @@ class RequestParts:
         del self._bodies[upload], self._expiries[upload]
 
 
-async def _respond(send: typing.Any, status: int, payload: dict[str, typing.Any]) -> None:
+def route_path(scope: dict[str, typing.Any]) -> str:
+    root = scope.get("root_path") or ""
+    path: str = scope["path"]
+    return path[len(root) :] if root and path.startswith(root + "/") else path
+
+
+async def respond(send: typing.Any, status: int, payload: dict[str, typing.Any], *headers: tuple[bytes, bytes]) -> None:
     body = json.dumps(payload, ensure_ascii=False).encode()
-    headers = [(b"content-type", b"application/json; charset=utf-8"), (b"content-length", str(len(body)).encode())]
-    await send({"type": "http.response.start", "status": status, "headers": headers})
+    fixed = [(b"content-type", b"application/json; charset=utf-8"), (b"content-length", str(len(body)).encode())]
+    await send({"type": "http.response.start", "status": status, "headers": [*fixed, *headers]})
     await send({"type": "http.response.body", "body": body, "more_body": False})

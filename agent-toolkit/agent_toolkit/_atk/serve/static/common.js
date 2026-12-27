@@ -12,6 +12,8 @@ const bootstrap = readBootstrap();
 export const BASE_PATH = typeof bootstrap.base_path === "string" ? bootstrap.base_path : "";
 export const INITIAL_HOSTS = bootstrap.remote_hosts ?? [];
 export const SERVE_HOST = bootstrap.host_name || location.hostname;
+export const RESENDING = `${SERVE_HOST}から応答がないため、自動で送り直しています。二重に実行されることはありません。`;
+export const PRESS_AGAIN = "もう一度押すと、結果を確かめられます。二重に実行されることはありません。";
 export const WI_ROOT = bootstrap.wi_root || "WI保存元";
 export const STALL_MS = bootstrap.stall_ms;
 export const NOTICE_DELAY_MS = bootstrap.notice_delay_ms ?? 30_000;

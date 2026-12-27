@@ -30,7 +30,7 @@ _ALLOWED = (
     ),
     (
         "agent-toolkit/agent_toolkit/_atk/serve/static/settings_overrides.js",
-        "new Date(until.value).toISOString()",
+        "new Date(value).toISOString()",
         "ブラウザーから別の時間帯のホストへ一時設定の期限を渡すAPI引数",
     ),
     (
@@ -101,7 +101,7 @@ def test_display_time_goes_through_the_formatter() -> None:
     "line",
     [
         '"time": datetime.datetime.now(datetime.UTC).isoformat()',
-        "until: until.value ? new Date(until.value).toISOString() : null",
+        "until: until.value ? new Date(value).toISOString() : null",
         "stamp = datetime.now(timezone.utc).strftime('%Y%m%d')",
         "stamp = now.astimezone(datetime.UTC).strftime('%Y%m%d')",
         'message = f"再開予定: {resets_at.isoformat()}"',

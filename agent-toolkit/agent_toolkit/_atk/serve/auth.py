@@ -17,7 +17,7 @@ import quart
 
 from agent_toolkit._atk import auth_store
 from agent_toolkit._atk import service_versions as versions
-from agent_toolkit._atk.serve import assets, retained
+from agent_toolkit._atk.serve import assets, request_parts, retained
 from agent_toolkit._atk.serve.shell_routes import json_no_store, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.next_action import ActionableError, for_error
@@ -157,7 +157,7 @@ class Gate:
         if record is None or not (token := _session_token(scope, record)):
             return None
         session = auth_store.find_session(record, token)
-        if session is None and (scope.get("method") in ("GET", "HEAD") or _route_path(scope) == _TIMINGS_PATH):
+        if session is None and (scope.get("method") in ("GET", "HEAD") or request_parts.route_path(scope) == _TIMINGS_PATH):
             session = self._replacement(record, token)
         return (record, token, session) if session is not None else None
 
@@ -169,7 +169,7 @@ class Gate:
         return found is not None and found[2]["digest"] == auth_store.token_digest(found[1])
 
     def _allowed(self, scope: dict[str, typing.Any]) -> bool:
-        return not self.enabled() or _route_path(scope) in _PUBLIC_PATHS or self._session(scope) is not None
+        return not self.enabled() or request_parts.route_path(scope) in _PUBLIC_PATHS or self._session(scope) is not None
 
     async def __call__(self, scope: dict[str, typing.Any], receive: typing.Any, send: typing.Any) -> None:
         if scope.get("type") == "websocket" and not self._allowed(scope):
@@ -215,7 +215,7 @@ class Gate:
         headers = _headers(scope)
         mode = headers.get(b"sec-fetch-mode")
         navigation = mode == b"navigate" if mode is not None else b"text/html" in headers.get(b"accept", b"")
-        if navigation and scope["method"] == "GET" and not _route_path(scope).startswith(("/api/", "/static/")):
+        if navigation and scope["method"] == "GET" and not request_parts.route_path(scope).startswith(("/api/", "/static/")):
             body = await asyncio.to_thread(_login_page, scope, self.hostname)
             content_type = b"text/html; charset=utf-8"
         else:
@@ -233,12 +233,6 @@ async def _respond(send: typing.Any, status: int, content_type: bytes, body: str
         }
     )
     await send({"type": "http.response.body", "body": body.encode("utf-8"), "more_body": False})
-
-
-def _route_path(scope: dict[str, typing.Any]) -> str:
-    root = scope.get("root_path") or ""
-    path: str = scope["path"]
-    return path[len(root) :] if root and path.startswith(root + "/") else path
 
 
 def _login_page(scope: dict[str, typing.Any], hostname: str) -> str:
