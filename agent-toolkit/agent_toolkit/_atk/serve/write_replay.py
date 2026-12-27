@@ -20,9 +20,11 @@ class WriteReplay:
 
     async def __call__(self, scope: dict[str, typing.Any], receive: typing.Any, send: typing.Any) -> None:
         headers = {name.lower(): value for name, value in scope.get("headers", ())}
-        if scope["type"] == "http" and scope["method"] == "GET" and scope["path"].startswith(_ASK_PATH):
-            await self._tell(scope["path"].removeprefix(_ASK_PATH).encode(), send)
-            return
+        if scope["type"] == "http" and scope["method"] == "GET":
+            path = request_parts.route_path(scope)
+            if path.startswith(_ASK_PATH):
+                await self._tell(path.removeprefix(_ASK_PATH).encode(), send)
+                return
         write = headers.get(_ID_HEADER)
         if scope["type"] != "http" or write is None:
             await self._inner(scope, receive, send)

@@ -599,6 +599,66 @@ async def test_unanswered_operation_shows_its_result_when_an_update_arrives(
 
 
 @routed_responses
+@pytest.mark.parametrize("browser_harness", ["/atk"], indirect=True)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_unanswered_operation_shows_its_result_under_a_published_prefix(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _path, sent = await _submit_unanswered(harness, "hold", handled=True)
+    await _wait_for_asked_answer(harness, page.locator("#operation-notice-message"), "保留しました")
+    assert len(sent) == SEND_ATTEMPTS
+
+
+@routed_responses
+@pytest.mark.parametrize("closes", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_unanswered_delete_shows_its_result_when_its_own_change_arrives(
+    browser_harness: _BrowserHarness, closes: bool, request: pytest.FixtureRequest
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    await harness.current_state.start_async(asyncio.get_running_loop())
+    request.addfinalizer(harness.current_state.stop)
+    path = _write(harness, "target.md", _AGENT_AWI)
+    await page.clock.install()
+    await page.goto(harness.base_url + "/?filename=target.md")
+    await _expect(page.locator("#detail-dialog")).to_be_visible()
+    await _wait_connected(page)
+    sent = await lose_answers(page, "**/api/entries/remove", SEND_ATTEMPTS)
+    await _open_detail_more_if_needed(page, "#delete-button")
+    await page.locator("#delete-button").click()
+    await page.locator("#delete-submit-button").click()
+    await _expect(page.locator("#delete-status")).to_contain_text("自動で送り直しています")
+    if closes:
+        await page.locator("#delete-close-button").click()
+        await page.locator("#detail-close-button").click()
+    notice = page.locator("#operation-notice-message")
+    async with asyncio.timeout(20):
+        while "削除しました" not in (await notice.text_content() or ""):
+            await page.clock.run_for(1_000)
+            await asyncio.sleep(0.2)
+    await _expect(notice).not_to_contain_text("確かめられません")
+    await _expect(notice).not_to_contain_text("表示できません")
+    await _expect(page.locator("#detail-dialog")).to_be_hidden()
+    assert len(sent) == SEND_ATTEMPTS and not path.exists()
+
+
+@routed_responses
+@pytest.mark.parametrize(("action", "state"), [("adopt", "adopted"), ("reject", "rejected")])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_press_after_a_lost_record_tells_the_reached_state(
+    browser_harness: _BrowserHarness, action: str, state: str
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path, sent = await _submit_unanswered(harness, action, handled=False)
+    path.write_text(_state_text(_AGENT_AWI, state), encoding="utf-8")
+    alert = page.locator("#detail-alert")
+    await _wait_for_asked_answer(harness, alert, "今の内容を確かめ")
+    await page.locator(f"#confirm-{action}-button").click()
+    await _expect(page.locator("#detail-status")).to_contain_text(f"もう{state}へ移っています")
+    await _expect(alert).to_be_hidden()
+    assert len(sent) == SEND_ATTEMPTS
+
+
+@routed_responses
 @pytest.mark.parametrize("operation", ["hold", "adopt", "save"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_operation_without_a_record_is_not_run_when_an_update_arrives(

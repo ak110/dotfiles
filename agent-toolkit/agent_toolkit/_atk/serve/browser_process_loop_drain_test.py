@@ -21,7 +21,12 @@ from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_va
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve  # noqa: F401
-from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, routed_responses, server_started_long_ago
+from agent_toolkit._testing.serve_browser_transport import (
+    SEND_ATTEMPTS,
+    lose_answers,
+    routed_responses,
+    server_started_long_ago,
+)
 
 pytestmark = [pytest.mark.browser]
 
@@ -159,9 +164,11 @@ async def test_drain_is_confirmed_shown_and_resumed(
         await expect(result).to_contain_text("確かめられません")
         await expect(result).not_to_contain_text("自動で送り直しています")
         await page.unroute("**/api/process-loop/drain", lose)
+        sent = await lose_answers(page, "**/api/process-loop/drain", SEND_ATTEMPTS)
         await button.click()
         await submit.click()
-        await expect(dialog).to_be_hidden()
+        await expect(dialog).to_be_hidden(timeout=20_000)
+        assert len(sent) == SEND_ATTEMPTS
         await expect(section).to_be_visible()
         await expect(page.locator("#process-loop-drain-result")).to_contain_text("終了待ちにしました")
         status = page.locator("#process-loop-status")

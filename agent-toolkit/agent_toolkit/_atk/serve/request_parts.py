@@ -86,6 +86,12 @@ class RequestParts:
         del self._bodies[upload], self._expiries[upload]
 
 
+def route_path(scope: dict[str, typing.Any]) -> str:
+    root = scope.get("root_path") or ""
+    path: str = scope["path"]
+    return path[len(root) :] if root and path.startswith(root + "/") else path
+
+
 async def respond(send: typing.Any, status: int, payload: dict[str, typing.Any], *headers: tuple[bytes, bytes]) -> None:
     body = json.dumps(payload, ensure_ascii=False).encode()
     fixed = [(b"content-type", b"application/json; charset=utf-8"), (b"content-length", str(len(body)).encode())]

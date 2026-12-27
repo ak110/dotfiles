@@ -74,6 +74,7 @@ def _write_entries(root: Path) -> None:
 
 @pytest_asyncio.fixture(loop_scope="session", name="browser_harness")
 async def _browser_harness_fixture(
+    request: pytest.FixtureRequest,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     browser: playwright.async_api.Browser,
@@ -98,14 +99,15 @@ async def _browser_harness_fixture(
     current_state = serve_state.ServeState(tmp_path)
     operations = _BrowserOperations(tmp_path)
     app = _browser_app(tmp_path, tmp_path / "plans", current_state=current_state, operations=operations)
-    async with _serve(app, browser) as (context, page, port):
+    base_path = getattr(request, "param", "")
+    async with _serve(app, browser, base_path) as (context, page, port):
         yield _BrowserHarness(
             page=page,
             context=context,
             root=tmp_path,
             current_state=current_state,
             operations=operations,
-            base_url=f"http://127.0.0.1:{port}",
+            base_url=f"http://127.0.0.1:{port}{base_path}",
         )
 
 

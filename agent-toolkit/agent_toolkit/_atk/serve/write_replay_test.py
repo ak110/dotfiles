@@ -72,7 +72,7 @@ async def test_answers_are_kept_by_age_and_not_by_count() -> None:
     assert await _write(app, b"first", age=b"0") == (200, {"count": 1})
 
 
-async def _ask(app: write_replay.WriteReplay, ident: bytes) -> tuple[int, bytes, typing.Any]:
+async def _ask(app: write_replay.WriteReplay, ident: bytes, prefix: str = "") -> tuple[int, bytes, typing.Any]:
     sent: list[dict[str, typing.Any]] = []
 
     async def receive() -> dict[str, typing.Any]:
@@ -81,7 +81,8 @@ async def _ask(app: write_replay.WriteReplay, ident: bytes) -> tuple[int, bytes,
     async def send(message: dict[str, typing.Any]) -> None:
         sent.append(message)
 
-    await app({"type": "http", "method": "GET", "path": f"/api/write-answers/{ident.decode()}", "headers": []}, receive, send)
+    path = f"{prefix}/api/write-answers/{ident.decode()}"
+    await app({"type": "http", "method": "GET", "root_path": prefix, "path": path, "headers": []}, receive, send)
     return sent[0]["status"], dict(sent[0]["headers"])[b"X-Atk-Write-Answer"], json.loads(sent[1]["body"])
 
 
@@ -104,4 +105,16 @@ async def test_asking_never_runs_a_write_and_waits_for_a_running_one() -> None:
     assert await write == (200, {"count": 1})
     assert await _ask(app, b"one") == (200, b"kept", {"count": 1})
     assert await _write(app, b"one", age=b"0") == (200, {"count": 1})
+    assert len(inner.bodies) == 1
+
+
+@pytest.mark.parametrize("prefix", ["", "/atk"])
+@pytest.mark.asyncio
+async def test_answer_is_told_under_a_published_prefix(prefix: str) -> None:
+    inner = _Counter()
+    inner.finish.set()
+    app = write_replay.WriteReplay(inner)
+    await _write(app, b"one")
+    assert await _ask(app, b"one", prefix) == (200, b"kept", {"count": 1})
+    assert (await _ask(app, b"none", prefix))[:2] == (404, b"none")
     assert len(inner.bodies) == 1

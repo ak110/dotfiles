@@ -144,7 +144,7 @@ function finishDetailMutation(sent, message, timing = {}) {
 // pyfltr: allow-comment(判断の理由)
 export async function settleUnansweredMutation() {
   const waiting = wiState.unansweredMutation;
-  const usable = () => wiState.unansweredMutation === waiting && !pendingDetailButton() && isCurrentMutationDetail(waiting.sent);
+  const usable = () => wiState.unansweredMutation === waiting && !pendingDetailButton();
   if (!waiting || waiting.asking || !usable()) return null;
   waiting.asking = true;
   const answer = await askWrite(waiting.write).catch(() => undefined);
@@ -156,9 +156,12 @@ export async function settleUnansweredMutation() {
   }
   if (answer === null) wiState.unansweredMutation = null;
   return () => {
+    // 詳細を閉じた後の知らせは、書きかけの戻し方も示しているため、そのまま残す。 pyfltr: allow-comment(判断の理由)
     if (pendingDetailButton() || !isCurrentMutationDetail(waiting.sent)) return;
     const message = unansweredText(waiting.attempted, '今の内容を確かめ、反映されていなければもう一度操作してください。');
-    deliverOperationMessage(message, true, [], {key: waiting.key, target: waiting.sent.filename, pageMessage: message});
+    deliverOperationMessage(message, true, [], {
+      key: waiting.key, target: waiting.sent.filename, pageMessage: message, unanswered: true
+    });
   };
 }
 
@@ -168,13 +171,13 @@ async function submitDetailMutation({operation, button, sent, attempted, request
     try {
       await runDetailMutation(operation, button, request, message, {onSuccess, sent, answer, input});
     } catch (error) {
-      if (error.write && operation !== 'delete' && isCurrentMutationDetail(sent)) {
+      if (error.write) {
         wiState.unansweredMutation = {
           sent, attempted, write: error.write, key: failureKey(sent.filename, operation), settle: attempt
         };
       }
       await failed(error);
-      if (error.reloadDeferred) await reloadOpenDetailFromExternalChange();
+      if (error.reloadDeferred || error.write && !isCurrentMutationDetail(sent)) await reloadOpenDetailFromExternalChange();
     } finally {
       syncDetailMutationAvailability();
     }
@@ -198,7 +201,7 @@ async function runDetailMutation(pendingKey, button, request, successMessage, {o
   const {filename, visit} = sent;
   if (!answer) wiState.detailMutations.set(filename, {button, operation: pendingKey});
   resolveFailure(failureKey(filename, pendingKey));
-  wiState.unansweredMutation = null;
+  if (wiState.unansweredMutation?.sent.filename === filename) wiState.unansweredMutation = null;
   operation.timing.answer = answer;
   operation.timing.onResend = () => showResending(sent);
   syncDetailMutationAvailability();
@@ -235,7 +238,7 @@ async function runDetailMutation(pendingKey, button, request, successMessage, {o
       operation.end('sync-incomplete');
       return;
     }
-    if (error.write && pendingKey !== 'delete') error.reloadDeferred = takeDeferredReload();
+    if (error.write) error.reloadDeferred = takeDeferredReload();
     else if (takeDeferredReload()) {
       await (reloadOpenDetailFromExternalChange({timing: operation.timing}));
     }
@@ -248,7 +251,7 @@ async function runDetailMutation(pendingKey, button, request, successMessage, {o
   const reloadDeferred = takeDeferredReload();
   const message = typeof successMessage === 'function' ? successMessage(result) : successMessage;
   // 答えを尋ねている間は入力を止めない。後から書いた入力は、結果を示しても閉じずに残す。 pyfltr: allow-comment(判断の理由)
-  if (answer && isCurrentMutationDetail(sent) && detailInputs() !== input) {
+  if (answer && pendingKey !== 'delete' && isCurrentMutationDetail(sent) && detailInputs() !== input) {
     deliverOperationMessage(message);
     void loadEntriesAfterChange({showLoading: false, timing: operation.timing});
     operation.end('ok');
@@ -634,7 +637,7 @@ export async function deleteEntry(event) {
     message: `${key}を削除しました。`,
     failed: async error => {
       const failed = `${key}を削除できませんでした。`;
-      const unanswered = unansweredText(`${key}を削除できた`, '一覧に残っているか確かめてください。');
+      const unanswered = unansweredText(`${key}を削除できた`, PRESS_AGAIN);
       const failure = failureInDetail({sent, operation: 'delete', failed, unanswered}, error);
       if (!failure) return;
       const prefix = `${failed} `;

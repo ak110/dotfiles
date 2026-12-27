@@ -8,7 +8,7 @@ import {
 } from "./wi_detail_inputs.js";
 import {answerableEntry, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
-  api, clearDialogMessages, closeDialog, deliverOperationMessage, detailFailureMessage, openDetailDialog,
+  api, clearDialogMessages, closeDialog, deliverOperationMessage, detailFailureMessage, dropFailures, openDetailDialog,
   renderDialogMessages, resolveFailure, setGlobalError, setTextMessage
 } from "./wi_feedback.js";
 import {loadEntries, renderListLoading} from "./wi_list.js";
@@ -345,7 +345,8 @@ export async function explainUnavailableAction() {
   const {filename} = wiState.currentEntry;
   const {visit} = detailRead;
   await reloadOpenDetailFromExternalChange();
-  if (!detailRead.isCurrent(visit) || !byId('detail-dialog').open || !byId('detail-alert').hidden) return;
+  if (!detailRead.isCurrent(visit) || !byId('detail-dialog').open || wiState.detailRefreshRequired) return;
+  dropFailures(failure => failure.unanswered && failure.key.endsWith(`:${filename}`));
   deliverOperationMessage(`${filename}は、もう${stateLabel(wiState.currentEntry.state)}へ移っています。最新の内容を確かめてください。`);
 }
 
