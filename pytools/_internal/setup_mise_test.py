@@ -1,3 +1,4 @@
+import os
 import subprocess
 import typing
 from pathlib import Path
@@ -385,3 +386,137 @@ def test_official_installer_download_retries_transient_failure(
         assert setup_mise_binary.ensure_mise_installed(client) is True
     assert requests == ["https://mise.run"] * 2
     assert [command[0] for command in commands] == ["sh"]
+
+
+class TestFastUnixMiseUpdate:
+    _NOW = 1_800_000_000.0
+    _INDEX = f"v2026.12.20\t{int(_NOW) - 3600}\nv2026.12.19\t{int(_NOW) - 90000}\nv2026.12.18\t{int(_NOW) - 180000}\n"
+
+    def _client(self, *, index_text: str | None = None, installer_status: int = 200) -> httpx.Client:
+        text = self._INDEX if index_text is None else index_text
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if str(request.url) == setup_mise_binary._MISE_RELEASES_INDEX_URL:
+                return httpx.Response(200, text=text)
+            if str(request.url) == setup_mise_binary._MISE_INSTALLER_URL:
+                return httpx.Response(installer_status, content=b"#!/bin/sh\n")
+            return httpx.Response(404)
+
+        return httpx.Client(transport=httpx.MockTransport(handler))
+
+    def test_skips_when_already_at_mature_release(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mise_stub: _MiseSubprocessStub
+    ) -> None:
+        monkeypatch.setattr(setup_mise_common, "is_windows", lambda: False)
+        monkeypatch.setattr(setup_mise_binary.time, "time", lambda: self._NOW)
+        mise_bin = tmp_path / "mise"
+        mise_bin.write_bytes(b"old-binary")
+        mise_stub.handlers[("--version",)] = _version_response("2026.12.19")
+
+        with self._client() as client:
+            assert setup_mise_binary.ensure_mise_up_to_date(mise_bin, client=client) is False
+
+        assert not mise_stub.calls_for("self-update")
+        assert not [r for r in mise_stub.records if r["cmd"][0] == "sh"]
+        assert mise_bin.read_bytes() == b"old-binary"
+
+    @pytest.mark.parametrize(("require_latest", "expected_version"), [(False, "2026.12.19"), (True, "2026.12.20")])
+    def test_updates_atomically_via_official_installer_and_updates_plugins(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mise_stub: _MiseSubprocessStub,
+        require_latest: bool,
+        expected_version: str,
+    ) -> None:
+        monkeypatch.setattr(setup_mise_common, "is_windows", lambda: False)
+        monkeypatch.setattr(setup_mise_binary.time, "time", lambda: self._NOW)
+        mise_bin = tmp_path / "mise"
+        mise_bin.write_bytes(b"old-binary")
+        installer_envs: list[dict[str, str]] = []
+
+        orig_run = setup_mise_common.common.run_subprocess
+
+        def run_sub(cmd: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[str] | None:
+            if cmd[0] == "sh":
+                env = dict(kwargs.get("env_overrides") or {})
+                installer_envs.append(env)
+                Path(env["MISE_INSTALL_PATH"]).write_bytes(f"new-{env['MISE_VERSION']}".encode())
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            if cmd[1:] == ["--version"]:
+                if Path(cmd[0]) == mise_bin:
+                    return _version_response("2026.12.18")
+                return _version_response(expected_version)
+            return orig_run(cmd, **kwargs)
+
+        monkeypatch.setattr(setup_mise_binary.common, "run_subprocess", run_sub)
+        monkeypatch.setattr(setup_mise_common.common, "run_subprocess", run_sub)
+
+        with self._client() as client:
+            changed = setup_mise_binary.ensure_mise_up_to_date(mise_bin, require_latest=require_latest, client=client)
+
+        assert changed is True
+        assert len(installer_envs) == 1
+        assert installer_envs[0]["MISE_VERSION"] == expected_version
+        assert installer_envs[0]["MISE_INSTALL_HELP"] == "0"
+        assert Path(installer_envs[0]["MISE_INSTALL_PATH"]).parent == tmp_path
+        assert not Path(installer_envs[0]["MISE_INSTALL_PATH"]).exists()
+        assert mise_bin.read_bytes() == f"new-{expected_version}".encode()
+        assert mise_stub.calls_for("plugins", "update", "-y")
+        assert not mise_stub.calls_for("self-update")
+
+    @pytest.mark.parametrize("failure_mode", ["installer_nonzero", "staged_version_fail"])
+    def test_preserves_existing_binary_on_failure(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mise_stub: _MiseSubprocessStub,
+        caplog: pytest.LogCaptureFixture,
+        failure_mode: str,
+    ) -> None:
+        monkeypatch.setattr(setup_mise_common, "is_windows", lambda: False)
+        monkeypatch.setattr(setup_mise_binary.time, "time", lambda: self._NOW)
+        mise_bin = tmp_path / "mise"
+        mise_bin.write_bytes(b"original-binary")
+        staging_paths: list[Path] = []
+
+        orig_run = setup_mise_common.common.run_subprocess
+
+        def run_sub(cmd: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[str] | None:
+            if cmd[0] == "sh":
+                staging = Path((kwargs.get("env_overrides") or {})["MISE_INSTALL_PATH"])
+                staging_paths.append(staging)
+                if failure_mode == "installer_nonzero":
+                    return subprocess.CompletedProcess(cmd, 1, "", "checksum mismatch")
+                staging.write_bytes(b"corrupt")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            if cmd[1:] == ["--version"]:
+                if Path(cmd[0]) == mise_bin:
+                    return _version_response("2026.12.18")
+                return subprocess.CompletedProcess(cmd, 1, "", "exec format error")
+            return orig_run(cmd, **kwargs)
+
+        monkeypatch.setattr(setup_mise_binary.common, "run_subprocess", run_sub)
+        monkeypatch.setattr(setup_mise_common.common, "run_subprocess", run_sub)
+
+        with caplog.at_level("WARNING"), self._client() as client:
+            assert setup_mise_binary.ensure_mise_up_to_date(mise_bin, client=client) is False
+
+        assert mise_bin.read_bytes() == b"original-binary"
+        assert staging_paths and not staging_paths[0].exists()
+        assert any(record.levelname == "WARNING" for record in caplog.records)
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIXシンボリックリンクの分岐を検証する")
+    def test_symlink_falls_back_to_self_update(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mise_stub: _MiseSubprocessStub
+    ) -> None:
+        monkeypatch.setattr(setup_mise_common, "is_windows", lambda: False)
+        target = tmp_path / "real-mise"
+        target.write_bytes(b"real")
+        link = tmp_path / "mise"
+        link.symlink_to(target)
+        mise_stub.handlers[("--version",)] = _version_response("2026.12.18")
+
+        setup_mise_binary.ensure_mise_up_to_date(link)
+
+        assert mise_stub.calls_for("self-update", "-y")
