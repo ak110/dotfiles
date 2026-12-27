@@ -239,7 +239,6 @@ def test_direct_response_language_warning_is_japanese() -> None:
     payload = {
         "tool_name": "AskUserQuestion",
         "tool_input": {"questions": [{"question": "Which option should we choose?", "header": "確認", "options": []}]},
-        "session_id": "language-block",
     }
     result = _run(payload)
     reason = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]

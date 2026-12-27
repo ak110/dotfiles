@@ -27,7 +27,9 @@ description: >
    - エージェントの作業の決まり（何を直し、何を尋ね、どう進めるか）は、過去の発話や決定が食い違う時や、読み方が分かれる時も、原則とQCDで決める。
      どれが今の決まりかは尋ねない。
    - 備え（控え・警告など）を足す案は`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で見送るなら尋ねない。
-3. ユーザーが反対しうるのは次の時である（自律モードで質問UWIを保存する前は`agent-toolkit:draft-wi/references/draft-uwi.md`「自律モードの質問を保存する前に」を通す）。
+3. ユーザーが反対しうるのは次の時である。
+   UWIの保存・投稿前は`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」を通す。
+   対話の確認ツールを呼ぶ前は`agent-toolkit:confirm-with-user/references/presentation.md`「送信前レビュー（対話の確認ツール）」を通す。
    - `方針確認`: 対話では`agent-toolkit:intake-request/SKILL.md`「依頼の種類と確認」が求める新規目的ごとに1回行う。
      自律モードでは、`方針確認`の対象のAWI（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で方針が未合意の時と、GLATasksの取り込みでAWIを作る前に行う。
      技術判断もエージェントが一案に決めて示し、選択を求めず追加提案を受ける。

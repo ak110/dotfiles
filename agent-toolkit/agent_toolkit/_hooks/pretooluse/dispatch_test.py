@@ -248,7 +248,16 @@ def test_host_decision_controls_actual_local_model_save(tmp_path, monkeypatch, c
     assert (capsys.readouterr().out.splitlines()[-1] == setting) is writes
 
 
+def _allow_ask_user(session_id: str) -> None:
+    session_state.update_state(
+        session_id,
+        lambda state: {**state, "ask_user_review_unavailable_reason": "テストのため送信前レビューを省略"},
+    )
+
+
 def _question_decision(tmp_path: pathlib.Path, question: dict, **payload: str) -> str:
+    if payload.get("tool_name") in (None, "AskUserQuestion"):
+        _allow_ask_user("question-check")
     result = _run(
         {"tool_name": "AskUserQuestion", "session_id": "question-check", "tool_input": {"questions": [question]}, **payload},
         env_overrides=_plan_file_state_env(tmp_path),
@@ -338,6 +347,8 @@ def test_clear_policy_correction_permits_wi_and_commit(
             }
         )
         asked = {"tool_name": tool, "tool_use_id": "first", "tool_input": {"questions": [item]}}
+        if tool == "AskUserQuestion":
+            _allow_ask_user(session)
         delivery = invoke("pretooluse", "PreToolUse", **asked)
         assert delivery.get("hookSpecificOutput", {}).get("permissionDecision") != "deny", delivery
         if tool == "request_user_input_async":
@@ -368,6 +379,8 @@ def test_clear_policy_correction_permits_wi_and_commit(
     ],
 )
 def test_quality_wording_passes_without_first_rejection(tool: str, text: str, capsys: pytest.CaptureFixture[str]) -> None:
+    if tool == "AskUserQuestion":
+        _allow_ask_user("quality-wording")
     inputs = (
         {"questions": [{"question": f"確認区分: 選好: 対象範囲\n{text}"}]}
         if tool == "AskUserQuestion"

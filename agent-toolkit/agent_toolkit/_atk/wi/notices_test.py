@@ -38,7 +38,15 @@ def _add(directory: pathlib.Path, body: str, *args: str, repo: str = _REPO, at: 
     directory.mkdir(exist_ok=True)
     source = directory / "body.md"
     source.write_text(body, encoding="utf-8")
-    command = ["wi", "add", "--type=uwi", "--question-type=report", "--source=test", f"--target-repo={repo}"]
+    command = [
+        "wi",
+        "add",
+        "--type=uwi",
+        "--question-type=report",
+        "--source=test",
+        f"--target-repo={repo}",
+        "--review-unavailable-reason=テストのため送信前レビューを省略",
+    ]
     with pytest.raises(SystemExit) as stopped:
         atk.main([*command, *args, f"--body-file={source}"], home=directory, now=at)
     return int(stopped.value.code or 0)

@@ -37,7 +37,7 @@
 | 一括置換後レビュー | 差分全体の検収 | bulk-replace-review |
 | 読者別探索 | 読者別の探索、読者別の確認 | reader-fit-review |
 | 再レビュー | 再検収、レビューの再判定（機械が読む`再判定せよ`は残す） | review-standards |
-| 質問の事前判定 | 事前判定 | draft-uwi |
+| 送信前レビュー | 質問の事前判定、事前判定 | draft-uwi |
 | 総当たり試験 | `網羅検査` | develop-dotfiles、formal-verification |
 | 主要な流れ | `重要経路` | lock-golden-paths |
 | 残る箇所 | `残る経路`（過去のレビューの返却には残る） | exec-review |
