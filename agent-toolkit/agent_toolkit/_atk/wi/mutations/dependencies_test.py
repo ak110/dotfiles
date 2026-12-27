@@ -203,7 +203,7 @@ def test_unreadable_entry_is_named_while_other_dependencies_are_updated(
 ) -> None:
     notes = _setup_notes(tmp_path)
     broken, first, other = (f"20261001-000000-00{number}.md" for number in range(3))
-    _write_dependencies(notes, broken, f"depends_on: [{first}")
+    path = _write_dependencies(notes, broken, f"depends_on: [{first}")
     for name in (first, other):
         _write_convert_awi(notes, name)
     _disable_convert_git(monkeypatch)
@@ -212,7 +212,7 @@ def test_unreadable_entry_is_named_while_other_dependencies_are_updated(
 
     assert details["depends_on"] == [first]
     warning = capsys.readouterr().err
-    assert broken in warning and f"`atk wi show {broken}`" in warning
+    assert f"更新した: {broken}" in warning and f"`{path}`" in warning and "`atk wi commit`" in warning
 
 
 def test_cooldown_return_rejects_uwi_without_frontmatter_changes(

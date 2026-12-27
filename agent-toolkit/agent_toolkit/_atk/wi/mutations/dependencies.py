@@ -24,16 +24,10 @@ from agent_toolkit._atk.wi.repo import (
     resolve_repo_id,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
 
 _BROKEN_DEPENDENCIES_NEXT_ACTION = "`atk wi set-dependencies {name} --depends-on <依存先>`で依存を指定し直す"
-_BROKEN_ENTRY_NEXT_ACTION = recover_from_failure(
-    component="WIの依存関係",
-    evidence="保存されたWIのファイル",
-    first_step="`atk wi show {name}`で保存内容を確認する",
-    retry="元の内容を保持し、破損を修復してから再試行する",
-)
+_BROKEN_ENTRY_NEXT_ACTION = "`{path}`のfrontmatterを直接直し、`atk wi commit`で保存する"
 
 
 def _listed_dependencies(data: dict[str, object]) -> tuple[str, ...] | None:
@@ -78,7 +72,7 @@ def set_entry_dependencies(
         if parsed is None:
             raise WebInputError(
                 Check.MISTAKE.explain(f"frontmatterが破損しているため依存を更新できません: {path.name}"),
-                next_action=_BROKEN_ENTRY_NEXT_ACTION.format(name=path.name),
+                next_action=_BROKEN_ENTRY_NEXT_ACTION.format(path=path),
             )
         data, body = parsed
         if _wi_entries.entry_type_of(path, text) != WI_TYPE_AWI:
@@ -90,7 +84,7 @@ def set_entry_dependencies(
         if not isinstance(raw_entry_repo, str):
             raise WebInputError(
                 Check.MISTAKE.explain(f"target_repoが不正です: {path.name}"),
-                next_action=_BROKEN_ENTRY_NEXT_ACTION.format(name=path.name),
+                next_action=_BROKEN_ENTRY_NEXT_ACTION.format(path=path),
             )
         entry_repo = resolve_repo_id(raw_entry_repo)
         if normalized_target_repo is not None and entry_repo != normalized_target_repo:
@@ -162,7 +156,7 @@ def _other_dependencies(private_notes: pathlib.Path, updated: str) -> dict[str, 
                 f"別のWIの{'frontmatter' if parsed is None else 'depends_on'}が壊れているため、"
                 f"循環の検査から外して更新した: {name}",
                 next_action=(_BROKEN_ENTRY_NEXT_ACTION if parsed is None else _BROKEN_DEPENDENCIES_NEXT_ACTION).format(
-                    name=name
+                    name=name, path=entry_path
                 ),
             )
             continue
