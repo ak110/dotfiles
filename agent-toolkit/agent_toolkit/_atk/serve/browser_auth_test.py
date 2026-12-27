@@ -175,18 +175,24 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
 
 @pytest.mark.cpu_limit(2.0, reason="登録から、ログインし直しの後の応答までを実サーバーとブラウザーで通す。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_signing_in_again_keeps_the_screen_while_a_read_is_on_its_way(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("method", "path", "body"), [("GET", "/api/repos", None), ("POST", "/api/timings", '{"records": []}')])
+async def test_signing_in_again_keeps_the_screen_while_a_request_is_on_its_way(
+    browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    path: str,
+    body: str | None,
 ) -> None:
     arrived, signed_in_again = asyncio.Event(), asyncio.Event()
     handle = auth.Gate.__call__
 
     async def delayed(gate: auth.Gate, scope: dict[str, typing.Any], receive: typing.Any, send: typing.Any) -> None:
-        if (b"x-on-its-way", b"1") in scope["headers"]:
+        if (b"x-on-its-way", b"1") in scope.get("headers", ()):
             arrived.set()
             await signed_in_again.wait()
         await handle(gate, scope, receive, send)
-        if scope["path"] == auth.LOGIN_PATH and arrived.is_set():
+        if scope.get("path") == auth.LOGIN_PATH and arrived.is_set():
             signed_in_again.set()
 
     monkeypatch.setattr(auth.Gate, "__call__", delayed)
@@ -200,13 +206,14 @@ async def test_signing_in_again_keeps_the_screen_while_a_read_is_on_its_way(
             for session in record["sessions"]:
                 session["authenticated_at"] -= 3600
         await page.evaluate(
-            "() => { window.reading = fetch('/api/repos', {headers: {'X-On-Its-Way': '1'}}).then(response => response.status); }"
+            "([path, init]) => { window.sent = fetch(path, init).then(response => response.ok); }",
+            [path, {"method": method, "body": body, "headers": {"Content-Type": "application/json", "X-On-Its-Way": "1"}}],
         )
         await arrived.wait()
         await card.get_by_role("button", name="端末を削除").click()
         await page.get_by_role("dialog").get_by_role("button", name="パスキーを削除").click()
         await signed_in_again.wait()
-        assert await page.evaluate("window.reading") == 200
+        assert await page.evaluate("window.sent") is True
         await playwright.async_api.expect(card.get_by_role("listitem").get_by_role("alert")).to_contain_text("最後のパスキー")
 
 

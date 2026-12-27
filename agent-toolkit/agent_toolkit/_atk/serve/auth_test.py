@@ -160,10 +160,8 @@ async def test_replaced_login_still_reads_for_a_moment(monkeypatch: pytest.Monke
     _enable()
     gate = auth.Gate(inner, "試験")
 
-    async def status(method: str) -> int:
-        await gate(
-            {"type": "http", "method": method, "path": "/api/repos", "headers": [(b"cookie", cookie.encode())]}, None, send
-        )
+    async def status(method: str, path: str = "/api/repos") -> int:
+        await gate({"type": "http", "method": method, "path": path, "headers": [(b"cookie", cookie.encode())]}, None, send)
         return statuses.pop()
 
     now = time.monotonic()
@@ -172,13 +170,38 @@ async def test_replaced_login_still_reads_for_a_moment(monkeypatch: pytest.Monke
     with auth_store.editing() as record:
         gate.replacing(record, old)
         token = auth_store.start_session(record, record["passkeys"][0]["id"], replaces=old)
-    assert (await status("GET"), await status("POST")) == (200, 401)
+    assert (await status("GET"), await status("POST"), await status("POST", "/api/timings")) == (200, 401, 200)
     now += 10
     assert await status("GET") == 401
     now -= 5
     assert await status("GET") == 200
     auth_store.end_session(token)
     assert await status("GET") == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signs_in_again", [False, True])
+async def test_slow_answer_never_brings_back_the_replaced_cookie(signs_in_again: bool) -> None:
+    cookie = _signed_in()
+    _enable()
+    with auth_store.editing() as record:
+        record["sessions"][0]["used_at"] -= 2 * 86400
+    answered: list[bytes] = []
+
+    async def inner(_scope: dict[str, typing.Any], _receive: object, send: typing.Any) -> None:
+        if signs_in_again:
+            old = cookie.partition("=")[2]
+            with auth_store.editing() as record:
+                gate.replacing(record, old)
+                auth_store.start_session(record, record["passkeys"][0]["id"], replaces=old)
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    async def send(message: dict[str, typing.Any]) -> None:
+        answered.extend(name for name, _value in message["headers"])
+
+    gate = auth.Gate(inner, "試験")
+    await gate({"type": "http", "method": "GET", "path": "/slow", "headers": [(b"cookie", cookie.encode())]}, None, send)
+    assert (b"set-cookie" in answered) is not signs_in_again
 
 
 @pytest.mark.asyncio

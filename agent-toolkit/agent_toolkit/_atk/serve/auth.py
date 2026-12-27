@@ -41,6 +41,8 @@ _ATTEMPT_SECONDS = 5 * 60
 _ATTEMPT_LIMIT = 256
 _RECENT_SECONDS = 5 * 60
 _REPLACED_SECONDS = 10
+# 画面が操作と関係なく送る記録で、利用者のデータを変えない。 pyfltr: allow-comment(判断の理由)
+_TIMINGS_PATH = "/api/timings"
 
 _CROSS_SITE = {"error": "別のサイトからは操作できません。atk serveの画面を直接開いて操作してください。"}
 _NO_EMBEDDING = (b"content-security-policy", b"frame-ancestors 'none'")
@@ -125,7 +127,7 @@ class Gate:
         self._replaced: dict[str, tuple[str, float]] = {}
 
     def replacing(self, record: auth_store.Record, token: str) -> None:
-        """ログインし直す前に送った読み取りは、Cookieを入れ替えた後に届くことがある。
+        """ログインし直す前に送った読み取りと所要の記録は、Cookieを入れ替えた後に届くことがある。
         断ると、画面が読み直され、操作の結果が消える。 pyfltr: allow-comment(判断の理由)
         """
         now = time.monotonic()
@@ -155,9 +157,16 @@ class Gate:
         if record is None or not (token := _session_token(scope, record)):
             return None
         session = auth_store.find_session(record, token)
-        if session is None and scope.get("method") in ("GET", "HEAD"):
+        if session is None and (scope.get("method") in ("GET", "HEAD") or _route_path(scope) == _TIMINGS_PATH):
             session = self._replacement(record, token)
         return (record, token, session) if session is not None else None
+
+    def _current(self, scope: dict[str, typing.Any]) -> bool:
+        """応答を待つ間にログインし直すと、延長のCookieが新しいCookieを古いものへ戻す。
+        pyfltr: allow-comment(判断の理由)
+        """
+        found = self._session(scope)
+        return found is not None and found[2]["digest"] == auth_store.token_digest(found[1])
 
     def _allowed(self, scope: dict[str, typing.Any]) -> bool:
         return not self.enabled() or _route_path(scope) in _PUBLIC_PATHS or self._session(scope) is not None
@@ -188,7 +197,11 @@ class Gate:
                 streaming = any(
                     name.lower() == b"content-type" and value.startswith(b"text/event-stream") for name, value in headers
                 )
-                if renewed is not None and not any(name.lower() == b"set-cookie" for name, _value in headers):
+                if (
+                    renewed is not None
+                    and not any(name.lower() == b"set-cookie" for name, _value in headers)
+                    and self._current(scope)
+                ):
                     headers.append((b"set-cookie", renewed.encode("latin-1")))
                 message = {**message, "headers": headers}
             elif streaming and not self._allowed(scope):
