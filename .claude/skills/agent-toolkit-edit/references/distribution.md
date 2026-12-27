@@ -36,7 +36,7 @@ Claude CodeとCodexはそこから導入し、新しく起動したagents_server
 
 1. 操作を止めたホストで、実行時のプラグインルートを確かめる。
    導入済みのバージョンを変えた後や保持値が無効なときは、古い保持値を捨て、同じホストの手順で解決し直す。
-   - Claude Code: `~/.claude/plugins/installed_plugins.json`の`installPath`を調べる（`~/.claude/plugins/data/`は展開先ではない）。
+   - Claude Code: `claude plugin list --json`の`readFromFolder`を調べ、なければ`installPath`を使う（`~/.claude/plugins/data/`は展開先ではない）。
    - Codex: `agent-toolkit/skills/host-codex/SKILL.md`「Codexのプラグインルート解決」「agent-basicsの資源解決」に従う。
      世代混在を防ぐため、委譲起動時に指定された配布物パスをそのまま使い最新導入先で置き換えない。
 2. 作業ツリーのファイルと稼働中のバージョンのファイルを比べてから、対応を決める。
@@ -67,7 +67,7 @@ Claude CodeとCodexはそこから導入し、新しく起動したagents_server
    配布物は1つのコミットの内容だけから作るため、未コミットの変更は反映されない（更新の結果に件数が出る）。
 2. 反映先で`update-dotfiles`を実行する（プッシュしたコミットを取り込み済みなら、`chezmoi apply`でもよい）。
    事後処理は次を行う。
-   - `pytools/_internal/install_claude_plugins.py`でClaude Code向けのagent-toolkitを導入・更新する。
+   - `pytools/_internal/install_claude_plugins.py`でClaude Code向けのagent-toolkitを導入する（導入済みなら、公開した配布物への切り替えだけで更新が済む）。
    - `setup_codex_links`で、Codex向けの`docs`へのリンクを作る。
    - `connect_personal_norms`で、個人の規範とスキルを各CLIへつなぐ。
    - Codexのマーケットプレイスを登録し、プラグインの導入と更新を終える。

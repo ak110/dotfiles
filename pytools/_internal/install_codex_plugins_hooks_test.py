@@ -313,7 +313,7 @@ def test_hook_wrapper_forwards_event_and_exit(plugin_env: Path, monkeypatch: pyt
 
 
 @pytest.mark.windows
-def test_hook_wrapper_restores_missing_pinned_root_from_same_claude_version(
+def test_hook_wrapper_restores_missing_pinned_root_from_release_of_same_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home = tmp_path / "home"
@@ -324,9 +324,20 @@ def test_hook_wrapper_restores_missing_pinned_root_from_same_claude_version(
     wrapper.parent.mkdir(parents=True)
     shutil.copyfile(Path(__file__).resolve().parents[2] / "agent-toolkit/scripts/atk-hook", wrapper)
     version = "1.2.2"
-    claude_root = home / ".claude/plugins/cache/ak110-dotfiles/agent-toolkit" / version
-    _write_claude_plugin_root(claude_root, version)
-    (claude_root / ".venv").mkdir()
+    releases = home / "dotfiles/.local-plugin-marketplace/releases"
+    held, current = releases / "held/agent-toolkit", releases / "current/agent-toolkit"
+    _write_claude_plugin_root(held, version)
+    _write_claude_plugin_root(current, "1.2.3")
+    (held / ".venv").mkdir()
+    installed = [
+        {
+            "id": "agent-toolkit@ak110-dotfiles",
+            "scope": "user",
+            "enabled": True,
+            "installPath": str(home / ".claude/plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3"),
+            "readFromFolder": str(current),
+        }
+    ]
     pinned = home / ".codex/plugins/cache/ak110-dotfiles/agent-toolkit" / version
     calls: list[list[str]] = []
     monkeypatch.setenv("HOME", str(home))
@@ -340,7 +351,9 @@ def test_hook_wrapper_restores_missing_pinned_root_from_same_claude_version(
 
     monkeypatch.setattr(os, "execv", execute)
     monkeypatch.setattr(subprocess, "call", lambda args: execute("", args))
-    monkeypatch.setattr(subprocess, "run", lambda *_args, **_kwargs: pytest.fail("同じバージョンClaudeキャッシュで復旧できる"))
+    monkeypatch.setattr(
+        subprocess, "run", lambda args, **_kwargs: subprocess.CompletedProcess(args, 0, json.dumps(installed), "")
+    )
 
     with pytest.raises(SystemExit, match="0"):
         raise SystemExit(runpy.run_path(str(wrapper))["main"]())

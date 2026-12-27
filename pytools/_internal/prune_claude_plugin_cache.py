@@ -2,6 +2,7 @@
 ャッシュを削除しない。
 導入時刻には各キャッシュの`.claude-plugin/plugin.json`のmtimeを用いる。
 ディレクトリ自体のmtimeは`uv run`が`.venv`などを作成するたびに更新され、導入時刻を表さないためである。
+`directory`型のマーケットプレイスのプラグインは、Claude Codeが配布元のフォルダーから読むため、キャッシュを全て消す。
 pyfltr: allow-comment(外部制約)
 """
 
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from pytools._internal import (
     claude_common,
+    claude_marketplace,
     claude_plugin_references,
     common,
     log_format,
@@ -48,6 +50,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     for leftover in removing_root.glob("*"):
         plugin_cache_versions.remove_detached(leftover)
 
+    unread = _MARKETPLACE if claude_marketplace.is_directory_type_registered() else None
     removed = 0
     held = 0
     failures: list[str] = []
@@ -65,7 +68,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 )
             )
             continue
-        if cache_resolved not in plugin_dir.parents:
+        if cache_resolved not in plugin_dir.parents or not plugin_dir.is_dir():
             continue
         with claude_plugin_references.cache_lock(plugin_dir):
             try:
@@ -78,20 +81,27 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     if common.safe_resolve(path.parent) == plugin_dir
                     and (current := common.safe_resolve(path)).parent == plugin_dir
                 }
-                if not installed:
+                if marketplace == unread:
+                    retired = _version_directories(plugin_dir)
+                elif not installed:
                     continue
-                for current in installed:
-                    claude_plugin_references.mark_current(current)
-                registered_under_any_name = {common.safe_resolve(path) for paths in refreshed.values() for path in paths}
-                retired = [
-                    entry for entry in _retired_versions(plugin_dir, installed) if entry[0] not in registered_under_any_name
-                ]
+                else:
+                    for current in installed:
+                        claude_plugin_references.mark_current(current)
+                    registered_under_any_name = {common.safe_resolve(path) for paths in refreshed.values() for path in paths}
+                    retired = [
+                        path
+                        for path, _successor_at in plugin_cache_versions.retired(
+                            _version_directories(plugin_dir), installed, ".claude-plugin/plugin.json"
+                        )
+                        if path not in registered_under_any_name
+                    ]
             except OSError as error:
                 failures.append(f"登録済み導入先の保持者記録を失効できないため {marketplace}/{name} を保持: {error}")
                 continue
             processes = claude_plugin_references.scan() if retired else ()
-            for version_dir, _successor_at in retired:
-                reasons = claude_plugin_references.holding_reasons(processes, version_dir, retired=True)
+            for version_dir in retired:
+                reasons = claude_plugin_references.holding_reasons(processes, version_dir)
                 if reasons:
                     held += 1
                     logger.info(
@@ -110,6 +120,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                     removed += 1
                 else:
                     held += 1
+            if marketplace == unread:
+                with contextlib.suppress(OSError):
+                    plugin_dir.rmdir()
     with contextlib.suppress(OSError):
         removing_root.rmdir()
     if held:
@@ -216,9 +229,8 @@ def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
     return result
 
 
-def _retired_versions(plugin_dir: Path, installed: set[Path]) -> list[tuple[Path, float]]:
+def _version_directories(plugin_dir: Path) -> list[Path]:
     try:
-        candidates = [child for child in plugin_dir.iterdir() if not common.is_link_like(child) and child.is_dir()]
+        return [child for child in plugin_dir.iterdir() if not common.is_link_like(child) and child.is_dir()]
     except FileNotFoundError:
         return []
-    return plugin_cache_versions.retired(candidates, installed, ".claude-plugin/plugin.json")

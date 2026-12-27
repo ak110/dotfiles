@@ -245,6 +245,23 @@ def _watch_path(value: Any) -> Path | None:
         return None
 
 
+def _loaded_location(entry: dict[str, Any]) -> Any:
+    """`directory`型のマーケットプレイスでは、`installPath`は読まれない写しを指し、写しがなくても値が残る。
+    pyfltr: allow-comment(外部制約)
+    """
+    return entry.get("readFromFolder") or entry.get("installPath")
+
+
+def _directory_catalogues(marketplaces: Path) -> set[Path]:
+    """`directory`型では、配布元の一覧の`source`の書き換えだけで読み込み元が変わり、CLIの登録は変わらない。
+    pyfltr: allow-comment(外部制約)
+    """
+    entries = (json_file.read_object(marketplaces) or {}).values()
+    sources = [entry.get("source") for entry in entries if isinstance(entry, dict)]
+    roots = [source.get("path") for source in sources if isinstance(source, dict) and source.get("source") == "directory"]
+    return {path / ".claude-plugin/marketplace.json" for root in roots if (path := _watch_path(root)) is not None}
+
+
 @dataclass(frozen=True)
 class _WatchPlugin:
     install_path: Path
@@ -641,7 +658,7 @@ class ClaudePluginReloader:
                 return None
             if not Path(project).is_absolute():
                 raise PluginReloadError("利用対象のprojectPathには絶対パスが必要。Claudeの導入状態を確認する")
-        return _InstalledPlugin.model_validate(entry)
+        return _InstalledPlugin.model_validate({**entry, "installPath": _loaded_location(entry)})
 
     @staticmethod
     def _watch_entry(entry: Any, cwd: Path, sources: list[str] | None) -> _WatchPlugin | None:
@@ -658,9 +675,9 @@ class ClaudePluginReloader:
         if scope != "user" and _watch_path(entry.get("projectPath")) != cwd:
             _LOG.debug("プラグイン監視の対象外: projectPathが対象と一致しない")
             return None
-        path = _watch_path(entry.get("installPath"))
+        path = _watch_path(_loaded_location(entry))
         if path is None:
-            _LOG.debug("プラグイン監視の対象外: 有効なinstallPathがない")
+            _LOG.debug("プラグイン監視の対象外: 有効な読み込み元がない")
             return None
         return _WatchPlugin(path)
 
@@ -745,6 +762,7 @@ class ClaudePluginReloader:
         env = {**os.environ, **self.options.get("env", {})}
         config = host_homes.claude_config_dir(env)
         self._files = {config / "plugins" / name for name in ("installed_plugins.json", _MARKETPLACES_FILE)}
+        self._files |= _directory_catalogues(config / "plugins" / _MARKETPLACES_FILE)
         _marketplace_digests.remember(config / "plugins" / _MARKETPLACES_FILE)
         sources = self.options.get("setting_sources")
         if sources is None or "user" in sources:

@@ -11,7 +11,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from pytools._internal import claude_plugin_references, common, log_format, prune_claude_plugin_cache
+from pytools._internal import claude_marketplace, claude_plugin_references, common, log_format, prune_claude_plugin_cache
 
 from ._test_helpers import ResidentProcesses
 
@@ -74,6 +74,29 @@ def test_keeps_current_and_three_most_recent_installs(plugins_root: Path) -> Non
 
     assert not old.exists()
     assert all(path.is_dir() for path in [current, *recent])
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="実行名をシンボリックリンクで与える常駐プロセスはLinuxで起動する")
+def test_unread_copies_of_directory_marketplace_go_after_running_claude_exits(
+    plugins_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(claude_marketplace, "is_directory_type_registered", lambda: True)
+    copies = [_make_version(plugins_root, "ak110-dotfiles", "tool", str(index), index) for index in range(3)]
+    other = _make_version(plugins_root, "github", "tool", "1", 1)
+    _write_installed(plugins_root, {"tool@ak110-dotfiles": [copies[0]], "tool@github": [other]})
+    monkeypatch.setattr(claude_plugin_references, "scan", _REAL_SCAN)
+
+    with ResidentProcesses(tmp_path, monkeypatch) as residents:
+        running = residents.start("claude")
+        assert not prune_claude_plugin_cache.run().changed
+        assert all(copy.is_dir() for copy in copies)
+        residents.stop(running)
+        residents.start("claude")
+        assert prune_claude_plugin_cache.run().changed
+        assert not copies[0].parent.exists()
+        assert not prune_claude_plugin_cache.run().changed
+
+    assert other.is_dir()
 
 
 def test_keeps_versions_registered_under_the_opposite_name(plugins_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:

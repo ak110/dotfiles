@@ -1,0 +1,184 @@
+import json
+import pathlib
+import shutil
+import subprocess
+
+import pytest
+
+from pytools._internal import (
+    claude_common,
+    claude_marketplace,
+    claude_plugin_references,
+    common,
+    install_claude_plugins,
+    local_plugin_release,
+    prune_claude_plugin_cache,
+    warmup_agents_server,
+)
+
+from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup
+
+_NAMES = ("agent-toolkit", "agent-basics")
+
+
+class _FakeClaude:
+    """Claude Code 2.1.358で観測した応答だけを再現する。
+
+    `install`は写しを作って登録し、`list`は登録時の`version`と、配布元の一覧から読んだ`folderVersion`を返す。
+    pyfltr: allow-comment(外部制約)
+    """
+
+    def __init__(self, home: pathlib.Path, root: pathlib.Path) -> None:
+        self.plugins = home / "plugins"
+        self.plugins.mkdir(parents=True)
+        self.settings = home / "settings.json"
+        self.settings.write_text("{}", encoding="utf-8")
+        self.registry = self.plugins / "installed_plugins.json"
+        self.market = root / local_plugin_release.LOCAL_MARKETPLACE
+        self.calls: list[str] = []
+        self.answers_folder_version = True
+        self.failing: set[str] = set()
+
+    def source(self, name: str) -> pathlib.Path:
+        return local_plugin_release.marketplace_plugin_root(self.market, name)
+
+    def _installed(self) -> dict[str, list[dict[str, str]]]:
+        return json.loads(self.registry.read_text(encoding="utf-8"))["plugins"] if self.registry.exists() else {}
+
+    def run(self, args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.calls.append(" ".join(args[:3]))
+        stdout, code = "", 0
+        if args[:3] == ["plugin", "marketplace", "list"]:
+            stdout = "[]"
+        elif args[:3] == ["plugin", "marketplace", "add"]:
+            entry = {"source": {"source": "directory", "path": args[3]}}
+            (self.plugins / "known_marketplaces.json").write_text(json.dumps({"ak110-dotfiles": entry}), encoding="utf-8")
+        elif args[:2] == ["plugin", "list"]:
+            stdout = json.dumps([self._listed(plugin_id, entries[0]) for plugin_id, entries in self._installed().items()])
+        elif args[:2] == ["plugin", "install"] and args[2] not in self.failing:
+            self._install(args[2])
+        else:
+            code = 1
+        return subprocess.CompletedProcess(args, code, stdout, "")
+
+    def _listed(self, plugin_id: str, entry: dict[str, str]) -> dict[str, object]:
+        folder = self.source(plugin_id.partition("@")[0])
+        listed: dict[str, object] = {"id": plugin_id, "enabled": True, **entry}
+        if self.answers_folder_version:
+            manifest = json.loads((folder / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+            listed |= {"readFromFolder": str(folder), "folderVersion": manifest["version"]}
+        return listed
+
+    def _install(self, plugin_id: str) -> None:
+        name = plugin_id.partition("@")[0]
+        version = json.loads((self.source(name) / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
+        copy = self.plugins / "cache/ak110-dotfiles" / name / version
+        shutil.copytree(self.source(name), copy)
+        installed = self._installed() | {plugin_id: [{"scope": "user", "version": version, "installPath": str(copy)}]}
+        self.registry.write_text(json.dumps({"version": 2, "plugins": installed}), encoding="utf-8")
+        enabled = json.loads(self.settings.read_text(encoding="utf-8")).get("enabledPlugins", {})
+        self.settings.write_text(json.dumps({"enabledPlugins": enabled | {plugin_id: True}}), encoding="utf-8")
+
+
+def _publish(root: pathlib.Path, version: str) -> None:
+    catalogue = {"name": "ak110-dotfiles", "plugins": [{"name": n, "version": version, "source": f"./{n}"} for n in _NAMES]}
+    codex = {"plugins": [{"name": n, "source": {"path": f"./{n}"}} for n in _NAMES]}
+    files = {
+        local_plugin_release.MARKETPLACE_SOURCE: json.dumps(catalogue),
+        local_plugin_release.MARKETPLACE_TARGET: json.dumps(codex),
+    }
+    for name in _NAMES:
+        files[pathlib.Path(name, ".claude-plugin/plugin.json")] = json.dumps({"name": name, "version": version})
+    for script in ("scripts/launch.py", "scripts/atk.cmd", "agent_toolkit/atk.py", "agent_toolkit/agents_server_mcp.py"):
+        files[pathlib.Path("agent-toolkit", script)] = version
+    local_plugin_release.publish(
+        root, {path: (content.encode(), 0o644) for path, content in files.items()}, source_commit=version
+    )
+
+
+@pytest.fixture(name="claude")
+def _claude(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> _FakeClaude:
+    root = tmp_path / "dotfiles"
+    (root / local_plugin_release.LOCAL_MARKETPLACE).mkdir(parents=True)
+    monkeypatch.setattr(claude_plugin_references, "scan", lambda: ())
+    _publish(root, "1.0.0.1")
+    fake = _FakeClaude(tmp_path / "claude", root)
+    monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
+    monkeypatch.setattr(common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name) if name != "codex" else None)
+    monkeypatch.setattr(claude_common, "INSTALLED_PLUGINS_PATH", fake.registry)
+    monkeypatch.setattr(claude_common, "SETTINGS_JSON_PATH", fake.settings)
+    monkeypatch.setattr(claude_common, "run_claude", fake.run)
+    monkeypatch.setattr(claude_marketplace, "_SETTINGS_JSON_PATH", fake.settings)
+    monkeypatch.setattr(claude_marketplace, "_KNOWN_MARKETPLACES_PATH", fake.plugins / "known_marketplaces.json")
+    monkeypatch.setattr(prune_claude_plugin_cache, "_INSTALLED_PLUGINS_PATH", fake.registry)
+    return fake
+
+
+def _copies(claude: _FakeClaude) -> list[pathlib.Path]:
+    return [path for path in (claude.plugins / "cache").rglob("*") if path.name == "plugin.json"]
+
+
+def test_switching_the_source_updates_without_copies(claude: _FakeClaude) -> None:
+    assert install_claude_plugins.run().failure is None
+    assert _copies(claude)
+    assert prune_claude_plugin_cache.run().changed
+    assert not _copies(claude)
+    root = common.find_dotfiles_root()
+    assert root is not None
+
+    for version in ("1.0.0.2", "1.0.0.3"):
+        _publish(root, version)
+        claude.calls.clear()
+
+        outcome = install_claude_plugins.run()
+
+        assert (outcome.failure, outcome.changed) == (None, False)
+        assert not [call for call in claude.calls if call.startswith(("plugin install", "plugin update"))]
+        assert not prune_claude_plugin_cache.run().changed
+        assert not _copies(claude)
+        checked = [path.read_text(encoding="utf-8") for path in warmup_agents_server._targets()]
+        assert checked == [version]
+
+
+def test_failed_install_is_reported_and_completed_by_the_next_run(claude: _FakeClaude) -> None:
+    claude.failing = {"agent-basics@ak110-dotfiles"}
+    failure = install_claude_plugins.run().failure
+    assert failure is not None
+    assert "agent-basics (install)" in failure
+    assert "agent-toolkit" not in failure
+    prune_claude_plugin_cache.run()
+
+    claude.failing = set()
+    claude.calls.clear()
+    assert install_claude_plugins.run().failure is None
+    assert [call for call in claude.calls if call.startswith("plugin install")] == [
+        "plugin install agent-basics@ak110-dotfiles"
+    ]
+
+
+@pytest.mark.parametrize("answers_after_update", [True, False])
+def test_old_cli_is_updated_before_the_version_is_checked(
+    claude: _FakeClaude, monkeypatch: pytest.MonkeyPatch, answers_after_update: bool
+) -> None:
+    assert install_claude_plugins.run().failure is None
+    claude.answers_folder_version = False
+    root = common.find_dotfiles_root()
+    assert root is not None
+    _publish(root, "1.0.0.2")
+    updates: list[None] = []
+
+    def update() -> None:
+        updates.append(None)
+        claude.answers_folder_version = answers_after_update
+
+    monkeypatch.setattr(install_claude_plugins.setup_claude_cli, "update", update)
+
+    failure = install_claude_plugins.run().failure
+
+    assert len(updates) == 1
+    if answers_after_update:
+        assert failure is None
+    else:
+        assert failure is not None
+        assert "1.0.0.1 != 1.0.0.2" in failure
+        assert "claude update" in failure

@@ -179,7 +179,12 @@ Codexのマニフェストは`hooks`と`./.mcp.codex.json`を持ち、ローカ�
 ## ローカル導入用マーケットプレイスの公開
 
 Claude Code 2.1.337は`directory`型マーケットプレイスのプラグインをキャッシュへ複製せず、sourceのディレクトリからフックとMCPを起動する。
-新しい会話は開始時にsourceを読み直す（`claude plugin update`は「read from its folder」と報告する）。
+新しい会話は開始時にsourceを読み直す。
+`claude plugin install`と`update`は読まれない写しも作るため、`update-dotfiles`は未導入の時だけ`install`を実行し、更新はsourceの切り替えで終える。
+導入時にできた写しと、以前の更新が残した写しは、`prune_claude_plugin_cache.py`が消す（2.1.358で、写しを消しても、起動済みの会話と新しい会話のスキルと再読み込みが動くことを確認）。
+読み込むバージョンは`claude plugin list --json`の`folderVersion`で確かめる（`version`と`installPath`は導入した時の写しの値のまま変わらない）。
+`folderVersion`を答えない古いClaude Codeは、先に更新してから確かめる。
+切り替えでは`installed_plugins.json`が変わらないため、動作中の担当は、配布元の一覧（`marketplace.json`）の書き換えを合図に再読み込みする。
 公開済みのディレクトリをその場で書き換えていた時期は、更新の途中で起動したフックが新旧のモジュールを同時に読み、`ImportError`で結果を返せなかった（AWI 20261128-171645-001）。
 マーケットプレイスを作業ツリー直下に登録していた11月28日以前は、fast-forwardが同じ競合を起こした。
 そのため公開後の配布物は書き換えず、公開ごとに別のディレクトリを作ってsourceを切り替える。
@@ -284,7 +289,7 @@ Claude Code 2.1.303の`claude plugin uninstall`とマーケットプレイスの
 非推奨のプラグインの除去は実体を消さず、データ領域も`--keep-data`で残すため延期の対象にしない。
 
 Claude Codeは、`.claude/settings.json`で有効にしたプラグインを、会話を始めた作業ツリーごとに`installed_plugins.json`へ登録し、作業ツリーを消しても登録を残す。
-登録にあるバージョンは回収しないため、`update-dotfiles`は、ディレクトリのなくなった`ak110-dotfiles`の登録を先に外す（2026-12-25のcirceでは、`agent-basics`の登録303件のうち299件が該当した）。
+登録が増え続けるため、`update-dotfiles`は、ディレクトリのなくなった`ak110-dotfiles`の登録を外す（2026-12-25のcirceでは、`agent-basics`の登録303件のうち299件が該当した）。
 作業ツリーを消す側で登録を外す案は、`git worktree remove`を直接使った時に登録が残るため採らない。
 
 旧バージョンは、名前を変えてから消す（Claude CodeとCodexで同じ`plugin_cache_versions.remove_version`を使う）。
