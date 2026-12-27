@@ -124,7 +124,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
     ) -> manager_types.Started:
-        launch_requests.validate_start_label(label)
         return await self._start_conversation(
             model_type,
             prompt,

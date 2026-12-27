@@ -8,8 +8,8 @@ import pytest
 
 from agent_toolkit._agents_server import agent_operations, lane_naming, result_projection, session_handoff
 from agent_toolkit._atk import lane_records
-from agent_toolkit._testing import git_repository, manager_conversation
-from agent_toolkit._testing.agents_server_support import _observed_input_params
+from agent_toolkit._testing import agent_calls, git_repository, manager_conversation
+from agent_toolkit._testing.agents_server_support import _manager_with_fake, _observed_input_params, _recording_candidates
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
 
@@ -89,6 +89,8 @@ async def test_public_start_names_lane_role_from_owner_record_even_with_explicit
     ("in_lane", "given", "expected"),
     [
         (True, "premr-security-review", "lane-02-premr-security-review"),
+        (True, "a" * 25, "lane-02-" + "a" * 25),
+        (True, "あ" * 32, "lane-02-" + "あ" * 32),
         (True, "lane-07-sec-review", "lane-02-sec-review"),
         (True, None, "lane-02-exec"),
         (True, "20261201-100000-001", "20261201-100000-001"),
@@ -96,6 +98,7 @@ async def test_public_start_names_lane_role_from_owner_record_even_with_explicit
     ],
 )
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
 async def test_public_delegate_in_lane_worktree_keeps_the_given_name_with_the_lane_number(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, in_lane: bool, given: str | None, expected: str
 ) -> None:
@@ -104,10 +107,14 @@ async def test_public_delegate_in_lane_worktree_keeps_the_given_name_with_the_la
         _register(worktree, "lane-20261201-100000-001", "lane-02")
     else:
         worktree.mkdir()
-    manager = TaskManager(start=AsyncMock(return_value={"session_id": "s", "status": "running", "label": "x"}))
-    manager_conversation.use(monkeypatch, manager)
-    await agent_operations.start(str(worktree), mode="delegate", prompt="実装する", model_type="execute", label=given)
-    assert manager.start.await_args.kwargs["label"] == expected
+    _recording_candidates(monkeypatch)
+    async with _manager_with_fake("codex") as (manager, _):
+        manager_conversation.use(monkeypatch, manager)
+        started = await agent_operations.start(
+            str(worktree), mode="delegate", prompt="実装する", model_type="execute", label=given
+        )
+        rows = (await agent_calls.listing())["sessions"]
+        assert [(row["session_id"], row["label"]) for row in rows] == [(started["session_id"], expected)]
 
 
 def test_named_lane_delegates_keep_their_name_and_guidance_across_handoff(tmp_path: pathlib.Path) -> None:
