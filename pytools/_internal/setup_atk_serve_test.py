@@ -720,7 +720,7 @@ class TestRunCodeGeneration:
         assert (str(old.generation) if answers else "取得不能") in outcome.failure
         assert outcome.next_action == setup_atk_serve._STALE_NEXT_ACTION
 
-    @pytest.mark.parametrize("states", [["active/0", "activating/0", "activating/1"], ["active/0", "failed/0"]])
+    @pytest.mark.parametrize("states", [["active/0", "activating/1", "activating/2"], ["active/0", "failed/0"]])
     def test_a_start_that_keeps_failing_is_reported_before_the_deadline(
         self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch, states: list[str]
     ) -> None:
@@ -738,6 +738,18 @@ class TestRunCodeGeneration:
 
         assert outcome.failure is not None and "atk-serve.serviceが起動しません" in outcome.failure
         assert outcome.next_action == setup_atk_serve._STALE_NEXT_ACTION
+
+    def test_one_crash_does_not_fail_a_start_that_then_succeeds(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        states = ["active/0", "activating/1", "active/1"]
+        monkeypatch.setattr(
+            common,
+            "run_subprocess",
+            lambda command, **_: subprocess.CompletedProcess(
+                command, 0, "ActiveState={}\nNRestarts={}\n".format(*states.pop(0).split("/")), ""
+            ),
+        )
+        crash = _WATCH_START("atk-serve.service", "test")
+        assert crash() is None and crash() is None
 
     def test_a_restart_without_a_readable_address_is_a_failure(
         self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch

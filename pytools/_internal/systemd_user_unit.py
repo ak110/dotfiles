@@ -209,7 +209,8 @@ def watch_start(service_name: str, log_tag: str) -> Callable[[], str | None]:
 
     def failure() -> str | None:
         state, restarts = _query_service(service_name, log_tag)
-        if restarts == before and state not in {"failed", "inactive"}:
+        # 1回だけ落ちて次に起動することがあるため、続けて落ちるまでは待つ。 pyfltr: allow-comment(判断の理由)
+        if state not in {"failed", "inactive"} and int(restarts or 0) - int(before or 0) < 2:
             return None
         return f"{service_name}が起動しません: ActiveState={state}, NRestarts={before} から {restarts}"
 
