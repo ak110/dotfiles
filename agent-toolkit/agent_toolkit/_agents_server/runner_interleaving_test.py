@@ -186,7 +186,7 @@ def _violations(world: World) -> list[str]:
             found.append(CHILD_RESULTS.violated(f"子の結果が渡らず、未受領でも残らない {sorted(lost)}"))
         # 渡した後、受領の印の前に止まると、続きのターンは本文を読んで終え、印のない結果だけが残る。
         # pyfltr: allow-comment(判断の理由)
-        unread -= world.children.keys() if world.kill_at is not None else set()
+        unread -= world.delivered_at_kill
         if world.operation in {"send-children", "receive-children", "send-children-ended"} and unread:
             found.append(CHILD_RESULTS.violated(f"子の結果を渡さずに担当が終わった {sorted(unread)}"))
         if max(world.children.values(), default=0) > (1 if world.kill_at is None else 2):

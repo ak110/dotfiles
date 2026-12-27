@@ -590,9 +590,10 @@ async def test_a_turn_failing_before_the_receipt_waits_to_retry(
 
 
 @pytest.mark.parametrize("result", ["結果", None])
+@pytest.mark.parametrize("failed_before", [False, True])
 @pytest.mark.asyncio
 async def test_a_followup_turn_ending_ahead_of_the_resume_keeps_the_undelivered_child(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, result: str | None
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, result: str | None, failed_before: bool
 ) -> None:
     async with (
         _waiting_parent(tmp_path, monkeypatch, ("a2-child",)) as (_connection, session, manager, sent),
@@ -611,6 +612,17 @@ async def test_a_followup_turn_ending_ahead_of_the_resume_keeps_the_undelivered_
             resume_waits.require_unchanged_hold(current)
             pytest.fail("先に届いた追送のターンへ、再開の本文を重ねて送った")
 
+        async def fail_after_the_turn_begins(current: state.SessionState, _prompt: str) -> dict[str, str]:
+            held = resume_waits.HeldTurn.of(current)
+            state.begin_reply(current, preserve_waits=True)
+            held.restore(current)
+            return {"delivery": "reply_failed"}
+
+        if failed_before:
+            sent.side_effect = fail_after_the_turn_begins
+            await manager._advance_child_session_wait(session)
+            assert session.awaiting_auto_resume
+            sent.reset_mock()
         sent.side_effect = lose_the_lock
         await manager._advance_child_session_wait(session)
         assert session.awaiting_auto_resume, "渡していない子が残るのに、待機の表明を最終結果にした"

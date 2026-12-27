@@ -109,6 +109,7 @@ class World:
     children: Counter[str] = dataclasses.field(default_factory=Counter)
     collected: bool = False
     late_ended: bool = False
+    delivered_at_kill: frozenset[str] = frozenset()
     rounds: int = 0
     held_rounds: int = 0
 
@@ -128,6 +129,7 @@ class World:
             self.hidden |= waiting_replacement_is_hidden()
         if self.boundary == self.kill_at:
             self.boundary += 1
+            self.delivered_at_kill = frozenset(self.children)
             self.dead = True
             raise Killed
         self.boundary += 1
