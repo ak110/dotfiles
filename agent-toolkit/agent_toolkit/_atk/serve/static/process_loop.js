@@ -35,7 +35,8 @@ let lastStatus = null;
 function statusPairs(rows) {
   return rows.map(([label, value, ordinary = false]) => {
     const pair = document.createElement("div");
-    if (ordinary) pair.className = "visually-hidden";
+    pair.className = ordinary ? "visually-hidden" : "ui-cluster";
+    pair.dataset.density = "compact";
     const term = document.createElement("dt");
     const description = document.createElement("dd");
     term.textContent = label;

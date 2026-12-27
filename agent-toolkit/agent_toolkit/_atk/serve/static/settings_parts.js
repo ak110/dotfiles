@@ -97,7 +97,8 @@ export function joinList(text) {
 export function createRowSummary(title) {
   const summary = element("summary");
   const label = element("strong", title, "settings-row-label");
-  const current = element("span", "", "settings-current-values ui-disclosure-row-line");
+  const current = element("span", "", "settings-current-values");
+  current.dataset.line = "";
   const unsaved = element("span", "", "settings-draft-state");
   unsaved.setAttribute("role", "img");
   unsaved.setAttribute("aria-label", "未保存");

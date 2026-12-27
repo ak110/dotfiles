@@ -81,8 +81,7 @@ function agentMetrics(agent, state, kind) {
     fields = [elapsed, usage];
   }
   const metrics = document.createElement("div");
-  metrics.className = "agent-metrics ui-cluster ui-indent";
-  metrics.dataset.indent = "narrow";
+  metrics.className = "agent-metrics ui-cluster";
   for (const [field, label, value] of fields) {
     const cell = document.createElement("span");
     cell.className = `agent-${field}`;
@@ -94,10 +93,10 @@ function agentMetrics(agent, state, kind) {
 
 function agentRow(agent) {
   const row = document.createElement("div");
-  row.className = "agent-row ui-row";
-  row.dataset.density = "tight";
+  row.className = "agent-row ui-table-row ui-indent ui-cluster";
+  row.dataset.density = "loose";
   const identity = document.createElement("div");
-  identity.className = "agent-identity ui-indent";
+  identity.className = "agent-identity";
   const target = agent.record ? document.createElement("a") : document.createElement("span");
   if (agent.record) {
     target.href = BASE_PATH + "/sessions?" + new URLSearchParams(agent.record);

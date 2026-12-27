@@ -125,13 +125,12 @@ export function createSettingsView({content, navigation, actions}) {
       const target = element("section", "", "settings-group ui-panel");
       target.dataset.plain = "";
       target.id = `settings-group-${id}`;
-      target.dataset.size = "rows";
       target.dataset.settingsGroup = id;
-      const header = element("header", "", "settings-section-heading");
-      const heading = element("h3", title, "section-heading ui-panel-title");
+      const header = element("header", "", "settings-section-heading ui-split");
+      const heading = element("h3", title, "section-heading");
       heading.id = `settings-group-${id}-heading`;
       target.setAttribute("aria-labelledby", heading.id);
-      const link = element("a", "", "settings-guide ui-corner");
+      const link = element("a", "", "settings-guide button-icon");
       link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg>';
       Object.assign(link, {href: GUIDE + url, target: "_blank", rel: "noopener noreferrer"});
       link.setAttribute("aria-label", `${title}のガイド`);
@@ -615,7 +614,8 @@ export function createSettingsView({content, navigation, actions}) {
         record.block.dataset.setting = key;
         record.block.dataset.search = record.searchText;
         record.description.textContent = item.description;
-        record.group = element("div", "", "account-settings ui-subsection");
+        record.group = element("div", "", "account-settings ui-stack ui-divided");
+        record.group.dataset.density = "compact";
         record.group.append(element("h4", name, "section-heading"), record.block);
         section.append(record.group);
         accounts.set(id, record);

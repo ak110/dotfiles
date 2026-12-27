@@ -1,3 +1,5 @@
+import pathlib
+
 import pytest
 
 from agent_toolkit._atk.serve import shell_routes
@@ -7,6 +9,31 @@ from agent_toolkit._testing import serve_layout_guard
 def test_static_assets_have_no_layout_outside_components() -> None:
     found = sorted(serve_layout_guard.violations().elements())
     assert not found, "部品の外に間隔・配置・styleの直接操作がある。部品を使うか部品を広げて解消する:\n" + "\n".join(found)
+
+
+def test_spacing_parts_are_shared_by_screens() -> None:
+    found = serve_layout_guard.single_use_parts()
+    assert not found, "1か所でしか使わない余白の部品がある。面と行の既存の型へ寄せる:\n" + "\n".join(found)
+
+
+@pytest.mark.parametrize(
+    ("css", "html", "expected"),
+    [
+        (".ui-one { padding: 1px; }", '<p class="ui-one"></p>', ["ui-one"]),
+        (".ui-one { padding: 1px; }", '<p class="ui-one"></p><p class="ui-one"></p>', []),
+        (".ui-one { color: red; }", '<p class="ui-one"></p>', []),
+        (".ui-dialog { padding: 1px; }", '<p class="ui-dialog"></p>', []),
+        (
+            '.ui-two[data-size="x"] { gap: 1px; }',
+            '<p class="ui-two" data-size="x"></p><p class="ui-two"></p>',
+            ["ui-two[data-size=x]"],
+        ),
+    ],
+)
+def test_guard_reports_spacing_parts_used_once(tmp_path: pathlib.Path, css: str, html: str, expected: list[str]) -> None:
+    (tmp_path / "app_ui.css").write_text(f"@layer components {{ {css} }}", encoding="utf-8")
+    (tmp_path / "index.html").write_text(html, encoding="utf-8")
+    assert serve_layout_guard.single_use_parts(tmp_path) == expected
 
 
 def test_static_assets_use_only_declared_layers() -> None:

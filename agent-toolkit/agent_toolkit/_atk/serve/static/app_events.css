@@ -2,23 +2,18 @@
 :root {
   --tab-indicator-width: 3px;
 }
-.event-log { --event-gutter: var(--space-3); --event-radius: var(--radius-small); }
-.event-log.ui-panel { padding: var(--space-3) calc(var(--event-gutter) + var(--space-3)); }
-@media (width <= 48rem) {
-  .event-log { --event-radius: 0; }
-}
-
-.event-log { padding-block: 0 var(--space-4); }
+/* 発話の面は、読む本文の余白の半分だけ文字の外へ広げ、外側に白い余白を残す。 pyfltr: allow-comment(判断の理由) */
+.event-log { --event-gutter: var(--space-row); }
 .event-log > :is(.detail-back, .subagents) { margin-block: 0 var(--space-2); }
 .event-log > .session-omitted { margin-block: var(--space-2); text-align: center; }
 
 .event {
   overflow: hidden;
   margin-inline: calc(-1 * var(--event-gutter));
-  border-radius: var(--event-radius);
+  border-radius: var(--radius-small);
   scroll-margin-block-start: var(--space-2);
 }
-.event-log.ui-panel > .empty-state { margin-inline: calc(-1 * var(--event-gutter)); line-height: var(--line-height-base); }
+.event-log.ui-panel > .empty-state { margin-inline: calc(-1 * var(--space-2)); line-height: var(--line-height-base); }
 .event.kind-user + .event.kind-user { margin-block-start: var(--space-2); }
 .event > summary {
   position: relative;
