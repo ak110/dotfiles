@@ -440,7 +440,7 @@ class Engine(FakeBackend):
         for _ in range(3):
             await asyncio.sleep(0)
         async with session.turn_control_lock:
-            resume_waits.require_unchanged_hold(session)
+            resume_waits.claim_hold(session)
             if session.pending_result is not None:
                 live = set(session.live_child_session_ids)
                 resume_waits.finalize_pending_result(session, touch=False)

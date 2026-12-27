@@ -179,7 +179,7 @@ def _with_own_next_action(result: dict[str, Any], state_root: pathlib.Path | Non
     if (
         (status := result.get("status")) == "failed"
         and not result_projection.child_completion_next_action(result)
-        and not result_projection.refusal_next_action(result)
+        and not result_projection.stopped_next_action(result)
     ):
         result = result_projection.append_result_next_action(
             result,
