@@ -57,3 +57,4 @@ OIDは完全形とする。
 - 既知の退行で候補を外した時: `{"outcome":"regression","candidate":"候補OID","wi":"AWI名","cause":"原因OID","fix":"未反映の修正OID"}`。
   修正がない時はfixをnullとし、unfixedに未修正と確認した根拠を書く。
   手前の安全な候補を公開した場合は同じJSONにsafe_candidate（手前のOID）、safe_ci_run（成功したCIのURL）、head（公開OID）を加える。
+- リリースブランチのCI失敗で候補を外した時: `{"outcome":"ci_failed","candidate":"候補OID","ci_run":"失敗したCIのURLまたはrun ID"}`。
