@@ -18,6 +18,7 @@ lazy from agent_toolkit._common.record_rows import (
     is_compact_summary,
     is_sidechain,
     recorded_before,
+    starts_turn,
 )
 lazy from agent_toolkit._common.wi_layout import entry_path
 lazy from agent_toolkit._hooks import agent_id, tool_input
@@ -89,7 +90,7 @@ def turn_prompt(entry: dict) -> str | None:
 
 
 def turn_boundary(entry: dict) -> bool:
-    if is_compact_summary(entry) or is_compact_boundary(entry):
+    if is_compact_summary(entry) or is_compact_boundary(entry) or starts_turn(entry):
         return True
     return (text := turn_prompt(entry)) is not None and (
         human_prompt(entry, text) is not None

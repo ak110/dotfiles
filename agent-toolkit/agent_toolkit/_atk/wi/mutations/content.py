@@ -6,7 +6,6 @@ import datetime
 import os
 import pathlib
 import re
-import subprocess
 import sys
 from collections.abc import Callable
 
@@ -47,7 +46,9 @@ from agent_toolkit._atk.wi.mutations.entry_edit import (
     _require_interactive_awi_metadata,
     _require_unchanged_draft_retry_fingerprint,
     _validate_merge_settings,
+    append_key_next_action,
     reject_incomplete_policy,
+    require_visible_user_comment,
     result_heading_offset,
 )
 from agent_toolkit._atk.wi.mutations.entry_edit import (
@@ -296,15 +297,14 @@ def _cmd_edit(
     if message is None and deadline is None:
         assert editor is not None
         tmp_path = _wi_cli_input.copy_to_tempfile(snapshot)
-        editor_result = subprocess.run([editor, str(tmp_path)], check=False)
-        if editor_result.returncode != 0:
-            _outcome.report_failure(
-                f"エディターが終了コード{editor_result.returncode}で終了したため編集を反映しない: {path.name}",
-                next_action=(
-                    "エディターの設定を確かめて再実行するか、"
-                    f"編集した本文のファイルを`atk wi edit {path.name} --body-file <ファイル>`で渡す"
-                ),
-            )
+        if not _wi_cli_input.run_editor(
+            editor,
+            tmp_path,
+            next_action=(
+                "エディターの設定を確かめて再実行するか、"
+                f"編集した本文のファイルを`atk wi edit {path.name} --body-file <ファイル>`で渡す"
+            ),
+        ):
             sys.exit(1)
         edited = tmp_path.read_text(encoding="utf-8")
     elif message is not None:
@@ -512,7 +512,7 @@ def _prepare_awi_append(original: str, message: str, filename: str) -> tuple[str
     if extra := updates.keys() - _constants.WI_MERGE_KEYS:
         raise WebInputError(
             Check.MISTAKE.explain(f"AWIの追記にはマージの指定以外のキーを書けません: {'・'.join(sorted(map(str, extra)))}"),
-            next_action="frontmatterにはmerge_branch、merge_ci_workflow、merge_local_verificationだけを残して再実行する",
+            next_action=append_key_next_action(set(map(str, extra))),
         )
     if _add_validation.body_is_effectively_empty(body):
         raise WebInputError(
@@ -603,6 +603,8 @@ def cmd_append(
             position = len(before)
             insertion = boundary + b"\n\n" + draft + (b"\n\n" if saved_user_comment else b"")
         content = before[:position] + insertion + before[position:] + saved_user_comment.encode("utf-8")
+        if saved_user_comment:
+            require_visible_user_comment(base, content.decode("utf-8"))
     finalized_content: dict[str, str] = {}
     try:
         append_entry_content(

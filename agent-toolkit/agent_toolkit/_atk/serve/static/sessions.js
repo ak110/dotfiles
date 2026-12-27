@@ -92,6 +92,13 @@ function showSessionList({focus = false} = {}) {
 
 function renderSessions() {
   const rows = treeRows();
+  const focused = listEl.contains(document.activeElement) ? document.activeElement : null;
+  const focusedKey = focused?.closest("[data-key]")?.dataset.key;
+  const bounds = focused?.getBoundingClientRect();
+  const wasVisible = bounds && bounds.bottom > filterEl.getBoundingClientRect().bottom && bounds.top < innerHeight;
+  if (focusedKey && rows.length > visibleLimit) {
+    visibleLimit = Math.max(visibleLimit, rows.findIndex(({entry}) => sessionKey(entry) === focusedKey) + 1);
+  }
   renderList(listEl, rows.slice(0, visibleLimit), ({entry}) => sessionKey(entry), ({entry, level, childCount}, existing) => {
     const key = sessionKey(entry);
     let row = existing;
@@ -210,6 +217,7 @@ function renderSessions() {
     : "一致するセッションはありません。";
   empty.querySelector("button").hidden = !queryText;
   document.getElementById("sessions-sentinel").hidden = rows.length <= visibleLimit;
+  if (wasVisible && listEl.contains(document.activeElement)) document.activeElement.scrollIntoView({block: "nearest"});
 }
 
 function coalesced(run, operation = null) {
@@ -435,10 +443,10 @@ const resyncFromServer = coalesced(async (timing) => {
   await (check ?? refreshSelectedDetail(timing));
 }, "external-reload");
 
-function cancelFullTextSearch() {
+function cancelFullTextSearch(keepMatches = false) {
   fullTextRequest?.abort();
   fullTextRequest = null;
-  fullTextMatches = null;
+  if (!keepMatches) fullTextMatches = null;
   fullTextStatus = "";
   searchInterrupted = false;
 }
@@ -462,11 +470,15 @@ function interruptSearch(input) {
 }
 
 async function applySessionFilter() {
-  cancelFullTextSearch();
+  const input = filterEl.value.trim().toLowerCase();
+  const sameQuery = input === queryText;
+  queryText = input;
+  const searchBody = queryText && !sessions.some(matchesMetadata);
+  const refresh = searchBody && sameQuery && fullTextMatches !== null;
+  cancelFullTextSearch(refresh);
   setUpdateError("sessions", "search");
-  queryText = filterEl.value.trim().toLowerCase();
-  visibleLimit = 100;
-  if (!queryText || sessions.some(matchesFilter)) {
+  if (!refresh) visibleLimit = 100;
+  if (!searchBody) {
     renderSessions();
     return;
   }
@@ -485,6 +497,7 @@ async function applySessionFilter() {
         body: JSON.stringify({query: queryText, ...(targets ? {retry: targets} : {})}),
         signal: request.signal,
       });
+      if (fullTextRequest !== request) return false;
       if (!response.ok) {
         if (readFailure(response.status) === "temporary") throw new Error();
         fullTextStatus = "セッションを検索できません。";
@@ -493,11 +506,12 @@ async function applySessionFilter() {
         if (fullTextRequest !== request) return false;
         for (const match of payload.matches) matches.add(JSON.stringify(match));
         for (const host of payload.unavailable ?? []) unavailable.add(host);
-        fullTextMatches = matches;
         fullTextStatus = unavailable.size || (payload.incomplete && !payload.retry) ?
           "検索できない記録があります。" : "";
         targets = payload.retry;
-        if (targets && Object.keys(targets).length) {
+        const retry = targets && Object.keys(targets).length;
+        fullTextMatches = refresh && retry ? new Set([...fullTextMatches, ...matches]) : matches;
+        if (retry) {
           if (failures) setUpdateError("sessions", "search", "一部のセッションを検索できません。", run);
           renderSessions();
           return true;

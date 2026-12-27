@@ -5,7 +5,7 @@ import re
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, cast
+from typing import Any, Literal, NamedTuple
 
 from agent_toolkit._common import agents_server_tools as _agents_server_tool_names
 from agent_toolkit._common import file_times, json_file, launch_tree, record_rows
@@ -521,22 +521,6 @@ def _resolve_claude_transcript(session_id: str) -> Path:
     return first
 
 
-def _session_path(
-    session_id: str,
-    codex_home: str | None = None,
-    session_resolver: Callable[[str], tuple[Path, _Runtime] | None] | None = None,
-) -> tuple[Path, _Runtime] | None:
-    if session_resolver is not None:
-        return session_resolver(session_id)
-    found = _record_paths.find_session_record(session_id, codex_home=Path(codex_home) if codex_home else None)
-    if found is None or found.engine not in _record_paths.RECORD_ENGINES:
-        return None
-    first, *others = found.paths
-    if found.engine == "codex" and others:
-        return None
-    return first, cast(_Runtime, found.engine)
-
-
 def _subagent_records(
     source: _CollectedRecord,
     unresolved: list[_UnresolvedRecord],
@@ -591,11 +575,11 @@ def _subagent_records(
 def _collect_records(
     transcript_path: str,
     main_records: list[_Record],
-    codex_home: str | None = None,
     boundary: datetime.datetime | None = None,
     *,
     main_only: bool = False,
-    session_resolver: Callable[[str], tuple[Path, _Runtime] | None] | None = None,
+    session_resolver: Callable[[str], tuple[Path, _Runtime] | None],
+    requested_records: set[str] | None = None,
     modified_since: datetime.datetime | None = None,
     main_recoveries: tuple[_RecordRecovery, ...] = (),
     record_loader: Callable[[str], _RecordLoad] = _load_records_checked,
@@ -626,7 +610,7 @@ def _collect_records(
             main_recoveries,
         )
     ]
-    if main_only:
+    if main_only or requested_records is not None and requested_records <= {"main", main_id, str(main_path)}:
         return collected, []
     tree = launch_tree.current(state_root)
     seen_paths = {main_path.resolve()}
@@ -655,7 +639,7 @@ def _collect_records(
                 )
             )
 
-        resolved_session = _session_path(session_id, codex_home, session_resolver)
+        resolved_session = session_resolver(session_id)
         if resolved_session is None:
             missing("record-location-unresolved")
             return

@@ -39,9 +39,6 @@ MAX_LIST_ENTRIES = 2000
 LOCAL_LIST_REUSE_SEC = 60.0
 
 
-MAX_RECORD_BYTES = 64 * 1024 * 1024
-
-
 DETAIL_RECORD_BYTES = 4 * 1024 * 1024
 DETAIL_CACHE_ENTRIES = 8
 
@@ -90,10 +87,22 @@ OPERATION_TIMEOUT_SEC = {
 }
 
 
+SEARCH_SCAN_SEC = 20.0
+"""1回の検索で記録を読む秒数。`OPERATION_TIMEOUT_SEC`の`search`より短くし、読み残しの一覧が接続元の打ち切りより先に届くようにする。
+同じ長さにすると、記録の多い端末では接続元が先に打ち切り、毎回最初から読み直して終わらない。 pyfltr: allow-comment(判断の理由)
+"""
+
+
 # 全件を走査する操作は、RPCの期限を超えても単発SSHへ切り替えない。
 # 単発SSHは同じ走査を索引のないプロセスで最初からやり直すためRPCより先に終わらず、
 # 打ち切られずに走査を続ける常駐ヘルパーとCPUを奪い合う。 pyfltr: allow-comment(判断の理由)
 _NO_FALLBACK_ON_RPC_TIMEOUT = frozenset({"list", "search"})
+
+
+SEARCH_BATCH_START_SEC = 10.0
+"""読み残しを分けて頼む検索で、次の組を始めてよい秒数。最後の組が`search`の上限まで掛かっても、画面の打ち切り
+（`static/read_status.js`の45秒）より先に、そこまでの結果と残りの一覧を返す。 pyfltr: allow-comment(連動先)
+"""
 
 
 REMOTE_LIST_WAIT_SEC = 3.0
@@ -157,19 +166,10 @@ class SessionSummary:
 
 
 def record_matches(path: pathlib.Path, engine: str, query: str, *, deadline: float) -> bool:
-    if path.stat().st_size > MAX_RECORD_BYTES:
-        raise ValueError("記録が大きすぎます")
     with path.open("rb") as stream:
-        remaining = MAX_RECORD_BYTES
-        while remaining:
+        for raw in stream:
             if time.monotonic() >= deadline:
                 raise TimeoutError("記録の検索が上限時間に達しました")
-            raw = stream.readline(remaining + 1)
-            if not raw:
-                return False
-            remaining -= len(raw)
-            if remaining < 0:
-                break
             records, _ = session_record_format.parse_records(raw)
             for event in session_record_format.record_events(
                 engine, records, subagent=session_record_format.is_subagent_record(path)
@@ -177,8 +177,6 @@ def record_matches(path: pathlib.Path, engine: str, query: str, *, deadline: flo
                 body = event.text or (json.dumps(event.detail, ensure_ascii=False, indent=2) if event.detail else "")
                 if query in (event.name or "").casefold() or query in body.casefold():
                     return True
-        if remaining < 0 or stream.read(1):
-            raise ValueError("記録が大きすぎます")
     return False
 
 

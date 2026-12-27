@@ -165,12 +165,8 @@ def _sweep(worktree: pathlib.Path, protection_prefix: str, notices_path: pathlib
 
 def sweep(*, cwd: pathlib.Path | None = None, now: datetime.datetime | None = None) -> int:
     worktree = (cwd or pathlib.Path.cwd()).resolve()
-    if worktree_stash._is_queue_repository(worktree, private_notes.default_private_notes()):
-        outcome.report_failure(
-            worktree_stash._QUEUE_REPOSITORY_ERROR,
-            next_action=worktree_stash._QUEUE_REPOSITORY_NEXT_ACTION,
-        )
-        return 2
+    if (refused := worktree_stash.refuse_queue_repository(worktree, private_notes.default_private_notes())) is not None:
+        return refused
     common_dir = worktree_stash._common_dir(worktree)
     if common_dir is None:
         return 1

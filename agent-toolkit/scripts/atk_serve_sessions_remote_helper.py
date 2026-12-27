@@ -180,7 +180,7 @@ def _search_payload(
     targets = set(selected) if selected is not None else None
     unavailable = False
     retry_paths = []
-    deadline = time.monotonic() + sessions_models.OPERATION_TIMEOUT_SEC["search"]
+    deadline = time.monotonic() + sessions_models.SEARCH_SCAN_SEC
     for entry in _list_payload(tracker, index)["entries"]:
         raw = entry.get("path")
         if not isinstance(raw, str) or not _is_safe_record_path(raw):

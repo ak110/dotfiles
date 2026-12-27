@@ -523,6 +523,12 @@ def launching(mode: str) -> bool:
     return False
 
 
+def last_launched_mode() -> str | None:
+    attempts = [read(path) for path in (directory() / "launches").glob("*.json")]
+    latest = max(attempts, key=lambda value: value.get("launched_at", 0), default={})
+    return latest.get("mode") if "launched_at" in latest else None
+
+
 def launch_notice(host: str) -> str | None:
     failures = []
     with locked():

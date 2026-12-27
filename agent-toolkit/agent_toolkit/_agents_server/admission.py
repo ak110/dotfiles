@@ -38,6 +38,11 @@ LOAD_TIMED_STARTS_CORE_SHARE = 0.5
 限りがないと、負荷が高いまま人数だけが増え続けた（2026年12月25日、12コアで9人から16人）。
 pyfltr: allow-comment(判断の理由)
 """
+LOAD_CLAIM_MARGIN = 0.1
+"""空きを知らせた会話の最初の1件に、断る線からの超過を許す割合。
+負荷は線の前後で揺れ、2026年12月26日のeuryale（線は18）では、知らせの17〜48秒後に18.0〜18.8で断ったことが7回あった。
+pyfltr: allow-comment(判断の理由)
+"""
 CLAIM_SECONDS = 60.0
 """一度に全員を起こすと、起きた親どうしが互いを作業中とみなし、全員がまた断られ続けうる。 pyfltr: allow-comment(判断の理由)"""
 _WORKING_STATUSES = frozenset({"starting", "running"})
@@ -129,15 +134,15 @@ def host_load() -> tuple[float, int] | None:
     return status_resources.load_pressure()
 
 
-def _load_block(working: int, state_root: pathlib.Path | None, now: float) -> Block | None:
+def _load_block(working: int, state_root: pathlib.Path | None, now: float, *, reserved: int, claimed: bool) -> Block | None:
     if working == 0 or (load := host_load()) is None:
         return None
     average, cores = load
     starts = agents_capacity.recent_starts(now - LOAD_INTERVAL_SECONDS, state_root)
     ramping = sum(now - started < LOAD_RAMP_SECONDS for started, _new_work in starts)
-    if average + ramping < LOAD_FACTOR * cores:
+    if average + ramping + reserved < LOAD_FACTOR * cores * (1 + LOAD_CLAIM_MARGIN if claimed else 1):
         return None
-    if working < cores * LOAD_TIMED_STARTS_CORE_SHARE and not any(new_work for _started, new_work in starts):
+    if working < cores * LOAD_TIMED_STARTS_CORE_SHARE and not reserved and not any(new_work for _started, new_work in starts):
         return None
     return Block(
         f"ホストの負荷が高い（1分の負荷平均{average:.1f}、直近1分の起動{ramping}件、論理CPU {cores}の{LOAD_FACTOR}倍以上、"
@@ -193,7 +198,7 @@ def _observe(
         if refusal["claimed_at"] is None:
             if _wait_running(refusal["root"], refusal["writer"], state_root):
                 only_waiting.add(key)
-        elif now - refusal["claimed_at"] < CLAIM_SECONDS:
+        elif _claimed(refusal, now):
             # 空きを知らせた会話は、待機の排他を放す前から作業中に戻ったとみなす。 pyfltr: allow-comment(判断の理由)
             only_waiting.discard(key)
     if excluding is not None:
@@ -211,6 +216,10 @@ def _observe(
     return Observation(tuple(working), tuple(failures))
 
 
+def _claimed(refusal: agents_capacity.Refusal | None, now: float) -> bool:
+    return refusal is not None and refusal["claimed_at"] is not None and now - refusal["claimed_at"] < CLAIM_SECONDS
+
+
 def _refusals(state_root: pathlib.Path | None) -> dict[str, agents_capacity.Refusal]:
     if not agents_db.exists(state_root):
         return {}
@@ -223,10 +232,16 @@ def _block(asker: str | None, *, new_work: bool, reserved: int, state_root: path
     if limit.value is None:
         return None
     now = time.time()
-    working = _observe(state_root, _refusals(state_root), now, asker).working
+    refusals = _refusals(state_root)
+    working = _observe(state_root, refusals, now, asker).working
     if working + reserved >= limit.value:
         return Block(f"作業中の担当が上限に達している（{working}件、{limit.source}）")
-    return _load_block(working, state_root, now) if new_work else None
+    if not new_work:
+        return None
+    # 仕上げの空きの知らせは、負荷を確かめずに出している。 pyfltr: allow-comment(判断の理由)
+    told = refusals.get(asker) if asker is not None else None
+    claimed = _claimed(told, now) and told is not None and told["new_work"]
+    return _load_block(working, state_root, now, reserved=reserved, claimed=claimed)
 
 
 @contextlib.contextmanager
@@ -297,9 +312,7 @@ def vacancy(key: str, state_root: pathlib.Path | None = None) -> Generator[bool]
             yield False
             return
         now = time.time()
-        reserved = sum(
-            other["claimed_at"] is not None and now - other["claimed_at"] < CLAIM_SECONDS for other in refusals.values()
-        )
+        reserved = sum(_claimed(other, now) for other in refusals.values())
         block = _block(key, new_work=found["new_work"], reserved=reserved, state_root=state_root)
         yield block is None
         if block is None:

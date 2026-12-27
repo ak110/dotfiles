@@ -25,7 +25,6 @@ lazy from agent_toolkit._atk.wi import assignments
 
 _PROOF = "atk-trial-owner"
 _PREPARE_TIMEOUT = 600
-_COMMANDS_FILE = "scripts/lane-commands.json"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -227,8 +226,8 @@ def _unprepared(repo: pathlib.Path, trial: registry.Trial) -> str | None:
             reasons.append("WorktreeCreateフックの設定がある")
     except (OSError, ValueError) as error:
         reasons.append(f"WorktreeCreateフックの設定を読めない（{error}）")
-    if (trial.path / _COMMANDS_FILE).is_file():
-        reasons.append(f"{_COMMANDS_FILE}がある")
+    if (trial.path / worktree_procedures.PROJECT_FILE).is_file():
+        reasons.append(f"{worktree_procedures.PROJECT_FILE}がある")
     return "、".join(reasons) or None
 
 

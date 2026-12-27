@@ -428,6 +428,8 @@ def dispatch(
             exit_code = commands[sub]() or 0
     except (ValueError, _atk_git_sync.RebaseInProgressError) as error:
         _cli_support.report_rejected(args, error)
+        if isinstance(error, _atk_git_sync.DisplacedError):
+            _background_sync.explicit_sync_finished(private_notes)
         _background_sync.warn_if_unhealthy(private_notes)
         return 1
     except subprocess.CalledProcessError as error:

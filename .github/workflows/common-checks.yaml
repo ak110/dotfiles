@@ -133,7 +133,7 @@ jobs:
           - 3/3
     container:
       image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init
+      options: --user root --init --tmpfs /opt/pytest-env:exec,size=3g
     defaults:
       run:
         shell: bash
@@ -143,6 +143,8 @@ jobs:
       UV_PYTHON: '3.15'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 直下の仮想環境をメモリーに置く
+        run: ln -s /opt/pytest-env .venv
       - name: ブラウザーE2Eの実行
         timeout-minutes: 16
         uses: ./.github/actions/ci-browser-e2e
@@ -235,7 +237,7 @@ jobs:
     timeout-minutes: 23
     container:
       image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init
+      options: --user root --init --tmpfs /opt/pytest-env:exec,size=3g
     defaults:
       run:
         shell: bash
@@ -246,6 +248,8 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 直下の仮想環境をメモリーに置く
+        run: ln -s /opt/pytest-env .venv
       - uses: ./.github/actions/prepare-python-check
         with:
           native: 'false'
@@ -299,7 +303,7 @@ jobs:
     timeout-minutes: 12
     container:
       image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init
+      options: --user root --init --tmpfs /opt/pytest-env:exec,size=3g
     defaults:
       run:
         shell: bash
@@ -309,6 +313,8 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 直下の仮想環境をメモリーに置く
+        run: ln -s /opt/pytest-env .venv
       - uses: ./.github/actions/prepare-python-check
         with:
           native: 'false'

@@ -59,6 +59,7 @@ lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import grep as _wi_grep
 lazy from agent_toolkit._atk.wi import show as _wi_show
+lazy from agent_toolkit._common import closed_output as _closed_output
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
 lazy from agent_toolkit._common import plugin_root_leases as _plugin_root_leases
 lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: E402
@@ -446,6 +447,7 @@ def mark_plugin_copy_use(package_root: pathlib.Path) -> None:
 
 def _run_cli() -> None:
     mark_plugin_copy_use(pathlib.Path(__file__).resolve().parents[1])
+    _closed_output.reopen_stdout_for_closed_reader()
     try:
         try:
             main()

@@ -3,7 +3,22 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk.wi import sections
+from agent_toolkit._common import markdown_headings
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
+
+
+def test_section_after_inline_backticks() -> None:
+    text = (
+        "```端末の表示```\n# 表題\n## 内容\n````text\n```例```\n## 引用\n````\n"
+        "~~~例`\n## 引用\n~~~\n## 処理結果\n- 採否: adopted\n- 対応commit: abc1234\n- メモ: 採用理由\n補足"
+    )
+    assert sections.title(text) == "表題"
+    assert sections.h2_section_items(text) == [
+        (title, "\n".join(lines)) for title, lines in markdown_headings.h2_section_bodies(text)
+    ]
+    assert sections.adopted_commits(text) == ("abc1234",)
+    assert sections.summary_record("entry.md", text, "adopted", "awi")["outcome"] == "採用理由"
 
 
 @pytest.mark.parametrize("selection", [["awi.md"], ["awi.md", "uwi.md"], ["--all"]])

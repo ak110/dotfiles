@@ -1,6 +1,7 @@
 import json
 import logging
 import shutil
+import subprocess
 from pathlib import Path
 from typing import cast
 
@@ -33,6 +34,8 @@ _PYTHON_RUNTIME_PLUGIN_CACHE_REQUIRED_FILES: tuple[str, ...] = ("scripts/launch.
 _PLUGIN_CACHE_DEVELOPMENT_ARTIFACTS: tuple[str, ...] = (".venv", ".mypy_cache", ".hypothesis", ".pytest_cache", ".ruff_cache")
 
 _STALE_SOURCE_ENVIRONMENT = Path("agent-toolkit/.venv")
+
+_PLUGIN_COPY_ATTEMPTS = 3
 
 _AUTO_DISABLED_PLUGIN_IDS: frozenset[str] = frozenset(
     {
@@ -68,14 +71,16 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         changed, recommendations, disable_failed_count, artifact_failed_count = _install_plugins(initial_enabled, listing)
     except claude_plugin_settings.PluginSettingsError as error:
         return post_apply_outcome.PostApplyOutcome(
+            changed=external_changed,
             failure=str(error),
             next_action=error.next_action,
         )
     except RuntimeError as error:
-        logger.warning(
-            log_format.format_status("plugins", f"導入または更新をスキップ: {error}。`update-dotfiles`を再実行する"),
+        return post_apply_outcome.PostApplyOutcome(
+            changed=external_changed,
+            failure=str(error),
+            next_action="表示された原因を解消して`update-dotfiles`を再実行する",
         )
-        return post_apply_outcome.PostApplyOutcome(changed=external_changed)
     failures: list[str] = []
     if disable_failed_count:
         failures.append(f"外部プラグイン {disable_failed_count} 件の自動無効化に失敗")
@@ -131,20 +136,13 @@ def _install_plugins(
     failed_operations: dict[str, str] = {}
     try:
         if not claude_marketplace.ensure_marketplace():
-            return external_changed, [], 0, 0
+            raise RuntimeError("マーケットプレイスを登録できないため、管理対象のプラグインを更新できない")
 
         raw_data: object = _read_installed_plugins_from_file()
         if raw_data is None:
             raw_data = _get_installed_plugins_raw()
             if raw_data is None:
-                logger.warning(
-                    log_format.format_status(
-                        "plugins",
-                        "インストール済みプラグイン一覧の取得に失敗したためスキップ。`update-dotfiles`を再実行する",
-                    ),
-                    extra=log_format.SHOW,
-                )
-                return external_changed, [], 0, 0
+                raise RuntimeError("インストール済みプラグイン一覧を取得できないため、管理対象のプラグインを更新できない")
         changed, recommendations, disable_failed, artifact_failed = _sync_plugins(
             dotfiles_root, target_versions, deprecated_names, raw_data, expected, failed_operations
         )
@@ -463,18 +461,10 @@ def _read_target_info(dotfiles_root: Path) -> tuple[dict[str, str], set[str]]:
     try:
         data = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
-        logger.warning(
-            log_format.format_status(
-                "plugins",
-                f"marketplace.json の読み込みに失敗: {e}。"
-                f"{manifest}の読み取り権限とJSONの書式を修正して`update-dotfiles`を再実行する",
-            ),
-            extra=log_format.SHOW,
-        )
-        return {}, set()
+        raise RuntimeError(f"marketplace.json の読み込みに失敗: {e}。{manifest}の読み取り権限とJSONの書式を確認する") from e
     plugins = data.get("plugins") if isinstance(data, dict) else None
     if not isinstance(plugins, list):
-        return {}, set()
+        raise RuntimeError(f"marketplace.json に`plugins`の一覧がない: {manifest}")
     targets: dict[str, str] = {}
     deprecated: set[str] = set()
     for entry in plugins:
@@ -541,7 +531,7 @@ def _change_plugin(name: str, operation: str, label: str, *options: str) -> bool
     plugin_dir = _plugin_cache_parent(name)
     command = ["plugin", operation, f"{name}@{claude_common.MARKETPLACE_NAME}", "--scope=user"]
     with claude_plugin_references.cache_lock(plugin_dir):
-        result = claude_common.run_claude([*command, *options], timeout=claude_common.PLUGIN_OPERATION_TIMEOUT)
+        result = _run_plugin_copy(name, [*command, *options])
         if result is None or result.returncode != 0:
             logger.warning(
                 log_format.format_status(
@@ -556,6 +546,25 @@ def _change_plugin(name: str, operation: str, label: str, *options: str) -> bool
             claude_plugin_references.mark_current(current)
         logger.info(log_format.format_status(name, f"{label}しました"))
         return True
+
+
+def _run_plugin_copy(name: str, args: list[str]) -> subprocess.CompletedProcess[str] | None:
+    """公開した配布物からは、更新中にもprocess-loopなどが起動する。
+    CPythonは`.pyc`を一時ファイルへ書いてから改名するため、CLIが一覧に入れた一時ファイルがコピーの前に消えて失敗する。
+    書き終えた`.pyc`は変わらないため、同じ操作のやり直しで成功する。 pyfltr: allow-comment(外部制約)
+    """
+    result = claude_common.run_claude(args, timeout=claude_common.PLUGIN_OPERATION_TIMEOUT)
+    for _ in range(_PLUGIN_COPY_ATTEMPTS - 1):
+        if result is None or result.returncode == 0 or "__pycache__" not in common.format_cli_error(result):
+            break
+        logger.info(
+            log_format.format_status(
+                name, f"配布物のバイトコードの書き込みと重なったため、コピーをやり直す: {common.format_cli_error(result)}"
+            ),
+            extra=log_format.LOG_ONLY,
+        )
+        result = claude_common.run_claude(args, timeout=claude_common.PLUGIN_OPERATION_TIMEOUT)
+    return result
 
 
 def _install_plugin(name: str) -> bool:

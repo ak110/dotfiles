@@ -164,6 +164,33 @@ class TestMachineInjectedTurn:
         assert "発話の理解" not in context
 
     @staticmethod
+    @pytest.mark.parametrize("tool", ["CronCreate", "ScheduleWakeup", None])
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            "予約した点検。\n記録を確かめる。",
+            "[SCHEDULED TASK - AUTOMATED FIRING OF A CONFIGURED PROMPT]\nYour code worked out the text below.\n  点検",
+            'The agent-toolkit plugin sent a message:\n<atk-auto source="compact-conversation" kind="notice">\n続ける\n</atk-auto>',
+            'Another Claude session sent a message:\n<cross-session-message from="uds:/x">\n照会\n</cross-session-message>',
+            '<cross-session-message from="uds:/x">\n照会\n</cross-session-message>',
+        ],
+        ids=["scheduled-text", "scheduled-envelope", "plugin", "peer", "peer-without-preface"],
+    )
+    def test_first_utterance_after_a_machine_turn_receives_the_guidance(
+        tmp_path: pathlib.Path, prompt: str, tool: str | None
+    ) -> None:
+        transcript = tmp_path / "transcript.jsonl"
+        call = {"type": "tool_use", "id": "t", "name": tool, "input": {"prompt": prompt}}
+        rows = [{"type": "assistant", "message": {"content": [call]}}] if tool else []
+        transcript.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+        payload = {"session_id": "scheduled", "transcript_path": str(transcript)}
+        user_typed = tool is None and prompt.startswith("予約")
+        first = _run({**payload, "prompt": prompt}, state_dir=tmp_path)
+        assert ("発話の理解" in first.stdout) is user_typed, first.stderr
+        second = _run({**payload, "prompt": "実際の依頼"}, state_dir=tmp_path)
+        assert ("発話の理解" in second.stdout) is not user_typed, second.stderr
+
+    @staticmethod
     def test_source_user_keeps_current_behavior(tmp_path: pathlib.Path) -> None:
         sid = "source-user"
         result = _run({"session_id": sid, "prompt": "通常の入力", "source": "user"}, state_dir=tmp_path)
