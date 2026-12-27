@@ -110,5 +110,5 @@ def test_has_user_comment(body: str, expected: bool) -> None:
 
 
 def test_comment_that_an_unclosed_block_would_hide_is_not_accepted() -> None:
-    with pytest.raises(user_comment.UserCommentError, match="閉じていない"):
+    with pytest.raises(user_comment.UserCommentError, match="閉じていません"):
         user_comment.update_user_comment("---\ntype: awi\n---\n\n```text\nログ\n", "要求")

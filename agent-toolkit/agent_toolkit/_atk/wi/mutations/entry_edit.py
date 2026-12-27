@@ -160,11 +160,7 @@ def _preserve_agent_user_comment(original: str, updated: str) -> str:
 
 
 def require_visible_user_comment(original: str, updated: str) -> None:
-    try:
-        kept = _user_comment.extract_user_comment(original) == _user_comment.extract_user_comment(updated)
-    except _user_comment.UserCommentError:
-        kept = False
-    if kept:
+    if _user_comment.keeps_user_comment(original, updated):
         return
     _outcome.report_failure(
         "原稿のコードブロックが閉じていないため、保存するとユーザーコメントが読めなくなる。何も保存していない",

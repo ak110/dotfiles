@@ -101,6 +101,13 @@ def extract_user_comment(text: str) -> str | None:
     return _normalize_comment(frontmatter.normalize_newlines("".join(lines[heading.map[1] :])))
 
 
+def keeps_user_comment(original: str, updated: str) -> bool:
+    try:
+        return extract_user_comment(original) == extract_user_comment(updated)
+    except UserCommentError:
+        return False
+
+
 def has_user_comment(text: str) -> bool:
     try:
         return bool(extract_user_comment(text))
@@ -184,10 +191,7 @@ def update_user_comment(text: str, comment: str) -> str:
         separator = "\n\n" if base else ""
         updated = f"{base}{separator}## {_COMMENT_HEADING}\n\n{normalized}\n"
         if not has_reserved_heading(updated):
-            raise UserCommentError(
-                "本文のコードブロックが閉じていないため、コメントを読める形で保存できません。"
-                "本文を編集して閉じてから、もう一度保存してください"
-            )
+            raise UserCommentError("本文のコードブロックが閉じていません。本文を編集して閉じてから、もう一度保存してください")
         return updated
 
     lines = _lines(body)
@@ -203,6 +207,7 @@ __all__ = [
     "extract_user_comment",
     "has_reserved_heading",
     "has_user_comment",
+    "keeps_user_comment",
     "quotes_user_comment",
     "same_user_comment",
     "split_before_user_comment",
