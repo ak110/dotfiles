@@ -2,7 +2,9 @@ import json
 import os
 import subprocess
 
-_CANDIDATE_REF_PREFIXES = ("refs/heads/ci-candidate/", "refs/heads/ci-lane/")
+_LANE_REF_PREFIX = "refs/heads/ci-lane/"
+_FULL_CANDIDATE_REF_PREFIX = "refs/heads/ci-candidate/"
+_CANDIDATE_REF_PREFIXES = (_FULL_CANDIDATE_REF_PREFIX, _LANE_REF_PREFIX)
 
 SHARED_FILES = frozenset(
     {
@@ -16,6 +18,9 @@ SHARED_FILES = frozenset(
         "rust-toolchain.toml",
     }
 )
+
+RUST_TEST_INPUTS = frozenset({"agent-toolkit/agent_toolkit/_common/agents_db_storage.py"})
+"""Rustの試験が`include_str!`で読む、`rust/`の外のファイル。 pyfltr: allow-comment(連動先)"""
 
 
 def _git_succeeds(*arguments: str) -> bool:
@@ -58,17 +63,23 @@ def is_shared(path: str) -> bool:
     )
 
 
+def _affects_rust(path: str) -> bool:
+    return is_shared(path) or path.startswith("rust/") or path in RUST_TEST_INPUTS
+
+
 def main() -> None:
     rust = browser = True
     event = os.environ["EVENT_NAME"]
     reason = "判定できない入力のため全体を実行する。"
     ref = os.environ["REF_NAME"] if event == "push" else ""
     integration = event == "push" and (
-        ref in {"refs/heads/master", "refs/heads/develop"} or ref.startswith(("refs/heads/release/", *_CANDIDATE_REF_PREFIXES))
+        ref in {"refs/heads/master", "refs/heads/develop"}
+        or ref.startswith(("refs/heads/release/", _FULL_CANDIDATE_REF_PREFIX))
     )
+    lane = ref.startswith(_LANE_REF_PREFIX)
     if integration:
         reason = "master・develop・リリース・統合候補のブランチへのプッシュは全体を実行する。"
-    elif event == "push" and (not os.environ["BEFORE_SHA"] or set(os.environ["BEFORE_SHA"]) == {"0"}):
+    elif event == "push" and not lane and (not os.environ["BEFORE_SHA"] or set(os.environ["BEFORE_SHA"]) == {"0"}):
         reason = "初回プッシュは全体を実行する。"
     elif event in {"push", "pull_request"}:
         try:
@@ -91,14 +102,13 @@ def main() -> None:
             print("変更パス: " + json.dumps(paths, ensure_ascii=True))
             if not paths:
                 raise ValueError("変更パスを取得できない")
-            rust = browser = False
+            rust, browser = any(map(_affects_rust, paths)), lane
             categories = set()
             for path in paths:
                 if is_shared(path):
-                    rust = browser = True
+                    browser = True
                     categories.add("共有・実行設定")
                 elif path.startswith("rust/"):
-                    rust = True
                     categories.add("Rust")
                 elif path.endswith((".md", ".md.tmpl")):
                     categories.add("文書")
@@ -106,7 +116,7 @@ def main() -> None:
                     browser = True
                     categories.add("Python・serve")
                 else:
-                    rust = browser = True
+                    rust, browser = rust or not lane, True
                     categories.add("未知のパス")
             reason = "変更領域: " + "、".join(sorted(categories))
         except (OSError, ValueError, subprocess.CalledProcessError) as error:

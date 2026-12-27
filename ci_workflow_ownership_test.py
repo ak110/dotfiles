@@ -2,6 +2,7 @@ import importlib
 import io
 import json
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -27,6 +28,7 @@ from _test_helpers import (
     _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがフィクスチャとして収集する。
 )
 
+_RUST_TEST_INPUT = "agent-toolkit/agent_toolkit/_common/agents_db_storage.py"
 _RELEASE_PULL_REQUEST_CONDITIONS = (
     "github.event_name == 'pull_request'",
     "github.event.pull_request.head.repo.full_name == github.repository",
@@ -218,6 +220,11 @@ def test_common_ci_owner_assigns_release_pr_to_release_push(
         ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "branch-history", (True, True)),
         ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "diverged", (True, True)),
         ("docs/development/note.md", "push", "ci-lane/0123456789ab", "branch-history", (True, True)),
+        ("docs/development/note.md", "push", "ci-lane/0123456789ab", "first", (False, True)),
+        ("future/input.bin", "push", "ci-lane/0123456789ab", "first", (False, True)),
+        ("mise.toml", "push", "ci-lane/0123456789ab", "first", (True, True)),
+        (_RUST_TEST_INPUT, "push", "ci-lane/0123456789ab", "first", (True, True)),
+        (_RUST_TEST_INPUT, "push", "feature", "normal", (True, True)),
         ("docs/development/note.md", "pull_request", "feature", "pr-base", (False, False)),
         ("docs/development/note.md", "pull_request", "feature", "missing-pr-base", (True, True)),
         ("docs/development/note.md", "push", "feature", "branch-history", (True, False)),
@@ -321,6 +328,16 @@ def test_ci_scope_runs_real_workflow_selection(
             {"path": changed_path, "mode": mode, "selection": values, "previous_owned_run": [True, True]}, ensure_ascii=True
         )
     )
+
+
+def test_ci_scope_knows_every_file_rust_reads_outside_its_directory() -> None:
+    included = {
+        os.path.relpath((source.parent / name).resolve(), REPO_ROOT).replace(os.sep, "/")
+        for source in (REPO_ROOT / "rust").glob("*/[st]*/**/*.rs")
+        for name in re.findall(r'include_(?:str|bytes)!\(\s*"([^"]+)"', source.read_text(encoding="utf-8"))
+    }
+    assert _RUST_TEST_INPUT in included
+    assert {name for name in included if not name.startswith("rust/")} == importlib.import_module("ci_scope").RUST_TEST_INPUTS
 
 
 def test_launcher_build_attests_and_uploads_the_same_file(workflow_data: dict[str, object]) -> None:
