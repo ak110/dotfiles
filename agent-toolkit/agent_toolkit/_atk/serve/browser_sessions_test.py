@@ -247,6 +247,18 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
                     assert await measure(calls.first.locator(".event-input-summary"), "node => node.clientWidth") >= 30
                     for row in await calls.all():
                         assert await measure(row.locator(".event-name"), "node => node.scrollWidth <= node.clientWidth")
+                    # 名前の文字の幅はフォントで変わるため、最小まで縮めた要約の隣に、名前が広がれる幅を残す。
+                    # pyfltr: allow-comment(判断の理由)
+                    spare = await measure(
+                        calls.last.locator(".event-name"),
+                        """node => {
+                          const summary = node.parentElement.querySelector(".event-input-summary");
+                          const least = parseFloat(getComputedStyle(summary).minInlineSize);
+                          return summary.getBoundingClientRect().right - least - node.getBoundingClientRect().left
+                            - node.querySelector("bdi").getBoundingClientRect().width;
+                        }""",
+                    )
+                    assert spare >= 10, spare
                 summary = calls.first.locator(":scope > summary")
                 await summary.press("Enter")
                 await playwright.async_api.expect(summary).to_be_focused()
