@@ -17,6 +17,7 @@ from agent_toolkit._atk import outcome, prepare_outputs
 from agent_toolkit._common import atomic_file, file_lock, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk import lane_stage
 
 
 def lanes_root(state_root: pathlib.Path | None = None) -> pathlib.Path:
@@ -246,7 +247,7 @@ def lane_wis() -> dict[str, frozenset[str]] | None:
                 map(str, allocation(dict(row["record"]))["remaining_wis"])
             )
             for row in registrations["records"]
-            if row["record"].get("ready") is True and not allocation(dict(row["record"]))["integrated"]
+            if row["record"].get("ready") is True and lane_stage.stage(row["record"]) not in lane_stage.INTEGRATED_STAGES
         }
-    except OSError, ValueError, AttributeError:
+    except OSError, ValueError, AttributeError, TypeError:
         return None

@@ -532,7 +532,7 @@ def _registered_pending_wis(record: dict[str, Any]) -> set[str]:
         if legacy.get("integrated") is True:
             return set()
     selection = lane_records.allocation(dict(record))
-    if lane_stage.stage(record) in {lane_stage.Stage.INTEGRATED, lane_stage.Stage.REMOVED}:
+    if lane_stage.stage(record) in lane_stage.INTEGRATED_STAGES:
         return set()
     if any(not isinstance(wi, str) or not wi_layout.DATED_NAME.fullmatch(wi) for wi in selection["lane_wis"]):
         raise ValueError("割当のWI名が正しくない")

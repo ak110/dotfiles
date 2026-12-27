@@ -678,7 +678,7 @@ def eligibility(
             checked.early_head = data.early_head
             return checked
         return data
-    if lane_stage.stage(record) in {lane_stage.Stage.INTEGRATED, lane_stage.Stage.REMOVED}:
+    if lane_stage.stage(record) in lane_stage.INTEGRATED_STAGES:
         data.discard_contents()
         return data
     if force:

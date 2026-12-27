@@ -9,6 +9,7 @@ import enum
 from typing import Any
 
 from agent_toolkit._atk.wi import assignments, entries
+from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 from agent_toolkit._common import private_notes
 lazy from agent_toolkit._atk import lane_merge_queue
 
@@ -22,6 +23,9 @@ class Stage(enum.StrEnum):
     INTEGRATED = "取り込み済み"
     SUSPENDED = "中断"
     REMOVED = "作業ツリーを回収済み"
+
+
+INTEGRATED_STAGES = frozenset({Stage.INTEGRATED, Stage.REMOVED})
 
 
 def _part(record: dict[str, Any], key: str) -> dict[str, Any]:
@@ -40,6 +44,22 @@ def finalized(record: dict[str, Any]) -> dict[str, Any] | None:
 def suspendable(record: dict[str, Any]) -> bool:
     current = assignments.allocation(dict(record))
     return finalized(record) is not None and 0 < len(current["remaining_wis"]) < len(current["lane_wis"])
+
+
+def handed_over(record: dict[str, Any]) -> bool:
+    """残りのWIの全部を最後の受け渡しで手放したか。手放したWIに着手し直したレーンは、作業を続けている。
+    pyfltr: allow-comment(判断の理由)
+    """
+    handoff = _part(record, "handoff")
+    unfinished = handoff.get("unfinished", [])
+    remaining = set(assignments.allocation(dict(record))["remaining_wis"])
+    if not handoff or not remaining <= {*handoff.get("finished", ()), *unfinished}:
+        return False
+    names = [(name, name) for name in unfinished if name in remaining]
+    if not names:
+        return True
+    found, _ = entries.read_named_entries(private_notes.default_private_notes(), names, target_repo=None)
+    return all(state != WI_STATE_PROCESSING for _path, _repo, _text, state, _kind in found)
 
 
 def returned_entries(record: dict[str, Any]) -> list[entries.EntryRecord]:
@@ -61,9 +81,7 @@ def stage(record: dict[str, Any]) -> Stage:
         return Stage.SUSPENDED
     if record.get("handoff_pending"):
         return Stage.SUBMITTING
-    remaining = set(current["remaining_wis"])
-    handoff = _part(record, "handoff")
-    if handoff and remaining <= {*handoff.get("finished", ()), *handoff.get("unfinished", ())}:
+    if handed_over(record):
         returned = {path.name for path, *_ in returned_entries(record)}
-        return Stage.RETURNED if returned & remaining else Stage.SUBMITTED
+        return Stage.RETURNED if returned & set(current["remaining_wis"]) else Stage.SUBMITTED
     return Stage.WORKING

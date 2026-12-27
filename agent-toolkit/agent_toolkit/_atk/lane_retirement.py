@@ -10,12 +10,7 @@ lazy from agent_toolkit._atk.managed_temp import trial_registry
 
 
 def handed_off(record: dict[str, typing.Any], head: str) -> bool:
-    handoff = record.get("handoff")
-    if not handoff or handoff["head"] != head:
-        return False
-    current = _lane_records.allocation(dict(record))
-    remaining = set(current["remaining_wis"])
-    return remaining <= {*handoff["finished"], *handoff["unfinished"]}
+    return lane_stage.handed_over(record) and record["handoff"]["head"] == head
 
 
 def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
