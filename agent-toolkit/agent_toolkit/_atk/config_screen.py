@@ -50,7 +50,7 @@ def _saved_public_value(key: str, local: dict[str, str], shared: dict[str, str],
 
 
 def _setting_sources() -> tuple[dict[str, str], pathlib.Path | None, dict[str, str], bool]:
-    local = _config_settings.local_setting_strings(_config_settings.load_config_strict())
+    local = _config_settings.editable_local_settings(_config_settings.load_config_strict())
     shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
     shared = _config_settings.load_shared_settings(shared_path, defer_accounts=True) if shared_path is not None else {}
     shared_sync = shared_path is not None and _config_settings.shared_storage_path() is not None
@@ -144,7 +144,7 @@ class SettingsSnapshot(TypedDict):
 
 def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
     local, shared_path, shared, shared_sync = _setting_sources()
-    state = usage_settings.read_settings()
+    state = config_usage_view.editable_state(usage_settings.read_settings())
     temporary, deadline_errors = config_usage_view.temporary_for_edit(state)
     temporary_until, reserve_until = usage_settings.temporary_deadlines(state)
     settings: dict[str, _Setting] = {}
@@ -160,6 +160,8 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             source = config_verify.mutable_source(key, local, shared, temporary)
             if source == "一時指定" and "until" in deadline_errors:
                 raise ValueError(deadline_errors["until"])
+            if isinstance(saved, _config_settings.InvalidText):
+                raise ValueError(saved)
             effective = resolve_mutable_setting(key, local=local, shared=shared, temporary=temporary)
         except ValueError as error:
             effective = None
@@ -363,6 +365,18 @@ def validate_update(payload: dict[str, Any]) -> None:
         raise _malformed("設定の操作が不正です")
 
 
+class SettingConflict(_next_action.ActionableError):
+    pass
+
+
+def check_expected(expected: object, latest: object) -> None:
+    if isinstance(expected, str) and latest is not None and latest != expected:
+        raise SettingConflict(
+            f"保存値が他で変更されました。最新の保存値: {latest or '未指定'}",
+            next_action="最新の値を確かめ、入力した値で上書きするならもう一度保存する",
+        )
+
+
 def update_settings(payload: dict[str, Any]) -> None:
     validate_update(payload)
     action = payload.get("action")
@@ -412,7 +426,18 @@ def update_settings(payload: dict[str, Any]) -> None:
     value = operation_text(payload, "value") or ""
     if action == "set":
         normalized = _config_settings.normalize_setting(key, value)
-        _config.save_mutable_settings({key: value})
+        if key == "account_settings":
+            expected = operation_text(payload, "expected", optional=True)
+            if expected is None:
+                expected = saved_setting_value(key)
+
+            def replace_table(current: str) -> str:
+                check_expected(expected, current)
+                return normalized
+
+            config_accounts.update_table(replace_table, repair=True)
+        else:
+            _config.save_mutable_settings({key: value})
         if payload.get("confirm_saved"):
             if saved_setting_value(key) != normalized:
                 raise _next_action.ActionableError(

@@ -254,7 +254,8 @@ function saveRows(rows) {
       let message, warning, result;
       let failed = false;
       try {
-        result = await send(row.host, {...payload, ...(payload.action === "set" ? {expected: row.expected} : {})});
+        const followPrevious = payload.action === "set" && payload.key !== "account_settings";
+        result = await send(row.host, followPrevious ? {...payload, expected: row.expected} : payload);
         warning = result.warning;
         if (payload.operation === "publisher") result = {...result, public_value: submitted[0]};
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
@@ -365,6 +366,11 @@ function updateUnsaved() {
     for (const row of rows) {
       if (row.candidateError) refreshCandidateError(row);
       else if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
+      if (row.editingError) {
+        const error = [row.otherNotes, !rowDirty(row) && row.editingError].filter(Boolean).join(" ");
+        if (row.note.textContent !== error) row.note.textContent = error;
+        row.note.hidden = !error;
+      }
     }
     if (savable && !rows.some(row => row.pending) && record.outcome.getAttribute("role") === "status") record.outcome.textContent = "";
     record.unsaved.hidden = !unsaved;

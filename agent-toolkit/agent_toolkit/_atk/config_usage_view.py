@@ -265,6 +265,13 @@ def validate_temporary(key: str | None, value: str | None, until: str | None, *,
             )
 
 
+def editable_state(state: dict[str, Any]) -> dict[str, Any]:
+    values = state.get("values")
+    if not isinstance(values, dict):
+        return state
+    return {**state, "values": {key: config_settings.editable_text(value) for key, value in values.items()}}
+
+
 def temporary_for_edit(state: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     errors = {}
     clean = dict(state)
@@ -298,7 +305,8 @@ def update_temporary(
     with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
         acquire_lock(lock)
         try:
-            state = read_settings()
+            original = read_settings()
+            state = editable_state(original) if settings_form else original
             values: dict[str, str] = {}
             errors: dict[str, str] = {}
             shared_until = release = None
@@ -331,7 +339,10 @@ def update_temporary(
             for name in ("values", "until", "reserve_account", usage_settings.CLAUDE_RESERVE_UNTIL):
                 state.pop(name, None)
             if values:
-                state.update(values=values, until=shared_until)
+                retained = {
+                    name: original["values"][name] for name in values if isinstance(values[name], config_settings.InvalidText)
+                }
+                state.update(values=values | retained, until=shared_until)
             if release is not None:
                 state.update({usage_settings.CLAUDE_RESERVE_UNTIL: release["until"], "reserve_account": release["account"]})
             atomic_write(path, json.dumps(state, ensure_ascii=False) + "\n")

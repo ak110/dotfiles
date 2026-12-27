@@ -33,7 +33,8 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
     showCount();
     replacement.append(summary);
     const body = element("div", "", "settings-row-body ui-disclosure-row-body");
-    for (const error of Object.values(errors)) body.append(element("p", error, "settings-host-error"));
+    const reserveError = errors.claude_weekly_reserve_until;
+    if (reserveError) body.append(element("p", reserveError, "settings-host-error"));
     const shownRelease = block?.querySelector(".settings-temporary-release")?.textContent;
     const released = Object.hasOwn(values, reserveKey);
     if (!errors.claude_weekly_reserve_until && (released || shownRelease)) {
@@ -103,7 +104,12 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
         caption.htmlFor = valueField.id;
         valueWrapper.replaceChildren(caption, valueField);
         const item = hostData.settings[keyField.value];
-        if (!errors.until && item.source === "一時指定" && item.error) valueWrapper.append(element("p", item.error, "settings-host-error"));
+        if (!errors.until && item.source === "一時指定" && item.error) {
+          const error = element("p", item.error, "settings-host-error");
+          error.id = `${valueField.id}-error`;
+          valueField.setAttribute("aria-describedby", error.id);
+          valueWrapper.append(error);
+        }
       };
       renderValue();
       keyField.addEventListener("change", () => {
@@ -119,11 +125,14 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
       setValue(until, until.value);
       const warning = element("p", "", "settings-row-note");
       warning.setAttribute("role", "status");
+      warning.id = `${until.id}-warning`;
+      until.setAttribute("aria-describedby", warning.id);
       const notice = block?.querySelector(".settings-temporary-form .settings-row-note")?.dataset.notice;
       if (notice) warning.dataset.notice = notice;
       const showWarning = () => {
         const except = Object.hasOwn(values, reserveKey) ? `（${reserveKey}を除く）` : "";
-        warning.textContent = errors.until && !until.value ? "untilに今より後の日時を指定するか、一時指定を解除してください。" :
+        warning.textContent = errors.until && !until.value ?
+          `${errors.until}今より後の日時を指定するか、一時指定を解除してください。` :
           hasShared() && until.value !== until.dataset.initialValue ?
           `このホストの一時指定すべて${except}の期限を${until.value ? "変更" : "解除"}します。` : "";
         if (warning.textContent) warning.dataset.notice = warning.textContent;

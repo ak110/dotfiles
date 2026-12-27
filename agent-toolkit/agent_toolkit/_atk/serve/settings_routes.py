@@ -29,18 +29,11 @@ from agent_toolkit._common import env_values, storage_locations, usage_settings
 from agent_toolkit._common.next_action import GENERIC_ACTION, for_error
 
 
-class _SettingConflict(Exception):
-    def __init__(self, latest: str) -> None:
-        super().__init__(f"保存値が他で変更されました。最新の保存値: {latest or '未指定'}")
-
-
 def _check_expected(payload: dict[str, typing.Any], expected: typing.Any, saved: typing.Callable[[str], typing.Any]) -> None:
     key = payload.get("key")
     if payload.get("action") not in ("set", "clear") or not isinstance(expected, str) or not isinstance(key, str):
         return
-    latest = saved(key)
-    if latest is not None and latest != expected:
-        raise _SettingConflict(str(latest))
+    config_screen.check_expected(expected, saved(key))
 
 
 def _read_failure_reason(error: Exception) -> str:
@@ -252,7 +245,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                 raise WebInputError("一時指定の対象外です", next_action="一覧から一時指定できる項目を選ぶ")
         elif payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
             raise WebInputError("アカウントの指定が必要です", next_action="設定画面の「利用枠」で対象のアカウントを選ぶ")
-        expected = payload.pop("expected", None)
+        expected = payload.get("expected") if payload.get("key") == "account_settings" else payload.pop("expected", None)
         warnings: list[str] = []
         try:
             host = await read_thread.run(_request_host)
@@ -270,10 +263,8 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                         contextlib.suppress(config_defaults.SettingOverriddenError),
                     ):
                         await asyncio.to_thread(config_screen.update_settings, payload)
-        except _SettingConflict as error:
-            response = json_no_store(
-                {"error": str(error), "next_action": "最新の値を確かめ、入力した値で上書きするならもう一度保存する"}
-            )
+        except config_screen.SettingConflict as error:
+            response = json_no_store({"error": str(error), "next_action": error.next_action})
             response.status_code = 409
             return response
         except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:

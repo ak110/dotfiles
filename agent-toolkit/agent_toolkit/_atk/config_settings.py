@@ -99,6 +99,24 @@ def _with_current_names(data: dict[str, Any]) -> dict[str, Any]:
     return renamed | {key: value for key, value in data.items() if key not in RENAMED_KEYS}
 
 
+class InvalidText(str):
+    pass
+
+
+def editable_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    # 数値をそのまま文字にすると正常な予算と区別できず、同額に直しても保存できない。 pyfltr: allow-comment(判断の理由)
+    return InvalidText("文字列ではありません: " + json.dumps(value, ensure_ascii=False, sort_keys=True))
+
+
+def editable_local_settings(data: Mapping[str, Any]) -> dict[str, str]:
+    local = local_setting_strings(data)
+    for key in (PAYG_BUDGET_KEYS | PAYG_ACCOUNT_KEYS | {"account_settings"}) & data.keys():
+        local[key] = editable_text(data[key])
+    return local
+
+
 def local_setting_strings(data: Mapping[str, Any]) -> dict[str, str]:
     return {key: value for key, value in data.items() if isinstance(value, str)}
 
@@ -184,10 +202,11 @@ def load_shared_settings(path: pathlib.Path, *, defer_accounts: bool = False) ->
         for key, value in data.items():
             if key in MODEL_DEFAULTS:
                 continue
+            if key == "account_settings" and defer_accounts:
+                data[key] = editable_text(value)
+                continue
             if not isinstance(value, str):
                 raise ValueError(Check.MISTAKE.explain(f"{key}は文字列で指定してください"))
-            if key == "account_settings" and defer_accounts:
-                continue
             if key == "repositories":
                 config_repositories.parse_shared(value)
             else:
@@ -262,6 +281,8 @@ def payg_budget_row(key: str, *, local: Mapping[str, str]) -> str | None:
     if engine is None:
         return None
     account_key = payg_budget.account_setting_key(engine)
+    if isinstance(local.get(account_key), InvalidText):
+        raise ValueError(local[account_key])
     name = payg_budget.parse_account(
         runtime_environment.environment().get(config_env_name(account_key), "") or local.get(account_key, "")
     )

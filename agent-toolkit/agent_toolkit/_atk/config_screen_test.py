@@ -1,4 +1,6 @@
+import io
 import json
+import sys
 
 import pytest
 
@@ -78,3 +80,85 @@ def test_invalid_reserve_deadline_keeps_the_other_temporary_values(tmp_path):
     assert "bad" in snapshot["temporary"]["errors"][usage_settings.CLAUDE_RESERVE_UNTIL]
     config_screen.update_settings({"action": "temporary-remove", "key": usage_settings.CLAUDE_RESERVE_KEY})
     assert usage_settings.temporary_settings() == {_KEY: "3"}
+
+
+@pytest.mark.parametrize("remote", [False, True])
+@pytest.mark.parametrize(
+    ("storage", "key", "broken", "replacement"),
+    [
+        ("local", _KEY, 100, "100"),
+        ("local", "account_settings", {}, "{}"),
+        ("local", "claude_payg_account", False, "team"),
+        ("temporary", _KEY, 100, "100"),
+        ("shared", "account_settings", {}, "{}"),
+    ],
+)
+def test_repair_non_string_setting(hosts, capsys, monkeypatch, remote, storage, key, broken, replacement):
+    if storage == "shared":
+        hosts.use("a")
+        path = hosts.notes["a"] / config_settings.SHARED_SETTINGS_FILENAME
+        path.write_text(json.dumps({key: broken}), encoding="utf-8")
+        git.commit_all(hosts.notes["a"], "invalid type")
+    elif storage == "temporary":
+        path = usage_settings.settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"values": {key: broken}}), encoding="utf-8")
+    else:
+        config_settings.save_config({key: broken})
+
+    def snapshot():
+        if remote:
+            assert _main(hosts.tmp_path, "config", "snapshot", "--read-only") == 0
+            return json.loads(capsys.readouterr().out)
+        return config_screen.settings_snapshot(hosts.tmp_path)
+
+    before = snapshot()
+    assert before["settings"]["serve_port"]["effective"]
+    item = before["settings"][key]
+    assert item["effective"] is None
+    assert "文字列" in item["error"]
+    if storage == "temporary":
+        assert "100" in before["temporary"]["values"][key]
+        update = {"action": "temporary", "key": key, "value": replacement}
+    else:
+        assert json.dumps(broken) in item["saved"]
+        update = {"action": "set", "key": key, "value": replacement, "expected": item["saved"]}
+    if remote:
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(update).encode())))
+        assert _main(hosts.tmp_path, "config", "update") == 0
+        capsys.readouterr()
+    else:
+        config_screen.update_settings(update)
+    assert snapshot()["settings"][key]["effective"] == replacement
+
+
+def test_table_repair_checks_the_synced_version_under_lock(hosts):
+    hosts.use("a")
+    key = "account_settings"
+    path = hosts.notes["a"] / config_settings.SHARED_SETTINGS_FILENAME
+    path.write_text(json.dumps({key: "{"}), encoding="utf-8")
+    git.commit_all(hosts.notes["a"], "broken table")
+    git.run_git(hosts.notes["a"], "push")
+    shown = config_screen.saved_setting_value(key)
+    config_screen.check_expected(shown, config_screen.saved_setting_value(key))
+    hosts.use("b")
+    config_screen.update_settings(
+        {"action": "set", "key": key, "value": json.dumps({"claude-payg:new": {_KEY: "17"}}), "expected": shown}
+    )
+    hosts.use("a", pull=False)
+    assert json.loads(path.read_text(encoding="utf-8"))[key] == shown
+    with pytest.raises(ValueError, match="保存値が他で変更"):
+        config_screen.update_settings({"action": "set", "key": key, "value": "{}", "expected": shown})
+    assert config_settings.account_row("claude-payg:new") == {_KEY: "17"}
+    hosts.use("b")
+    assert config_settings.account_row("claude-payg:new") == {_KEY: "17"}
+
+
+def test_repair_keeps_unrelated_invalid_temporary_value(tmp_path):
+    other = "codex_payg_weekly_budget_usd"
+    path = usage_settings.settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"values": {_KEY: 100, other: False}}), encoding="utf-8")
+    config_screen.update_settings({"action": "temporary-value", "key": _KEY, "value": "10"})
+    assert usage_settings.read_settings()["values"] == {_KEY: "10", other: False}
+    assert config_screen.settings_snapshot(tmp_path)["settings"][_KEY]["effective"] == "10"

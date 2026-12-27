@@ -780,3 +780,37 @@ async def test_refresh_after_a_hidden_failure_keeps_the_displayed_value(monkeypa
     assert sample.wake.is_set()
     data = await (await client.get("/api/settings?host=host&selection=1")).get_json()
     assert data["settings_state"] == "ready"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remote", [True, False])
+async def test_table_repair_checks_expected_at_destination(monkeypatch, remote):
+    key = "account_settings"
+    shown = "{"
+    settings_routes.config_settings.save_config({key: shown})
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
+    update = config_screen.update_settings
+
+    def save_after_another_writer(payload):
+        settings_routes.config_settings.save_config({key: "{}"})
+        update(payload)
+
+    def run(_host, operation, payload):
+        assert operation == "atk config update"
+        try:
+            save_after_another_writer(payload)
+        except ActionableError as error:
+            return subprocess.CompletedProcess(operation, 2, b"", f"失敗: {error.message}".encode())
+        return subprocess.CompletedProcess(operation, 0)
+
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host: ({"settings": {key: {"saved": shown}}}, run))
+    monkeypatch.setattr(config_screen, "update_settings", save_after_another_writer)
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    payload = {"action": "set", "key": key, "value": '{"codex:a":{"codex_auto_reset":"true"}}', "expected": shown}
+    endpoint = "/api/settings?host=host" if remote else "/api/settings"
+    response = await app.test_client().post(endpoint, json=payload)
+    assert response.status_code == (400 if remote else 409)
+    assert "保存値が他で変更" in (await response.get_json())["error"]
+    assert settings_routes.config_settings.load_config()[key] == "{}"
