@@ -91,6 +91,9 @@ def _claim_publishers() -> None:
             _report_failure(f"{repo}の公開担当を登録できないため、次の周期で再試行する: {error}")
 
 
+_RECORD_ERRORS = (AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError, subprocess.SubprocessError)
+
+
 def _report_failure(detail: str) -> None:
     print("ERROR process-loop:", redact_secrets(detail), flush=True)
 
@@ -559,8 +562,8 @@ class _Loop:
                             time.time(),
                             draining=drain.read(self.directory) is not None,
                         )
-                    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-                        _report_failure(f"定時便の確認を再試行する: {error}")
+                    except _RECORD_ERRORS as error:
+                        _report_failure(f"定時便の確認を再試行する: {type(error).__name__}: {error}")
                     try:
                         merge_queue_worker.advance(
                             self.directory,
@@ -569,8 +572,8 @@ class _Loop:
                             self.supervisor.add_note,
                             draining=drain.read(self.directory) is not None,
                         )
-                    except (OSError, ValueError) as error:
-                        _report_failure(f"マージキューの確認を再試行する: {error}")
+                    except _RECORD_ERRORS as error:
+                        _report_failure(f"マージキューの確認を再試行する: {type(error).__name__}: {error}")
                 if now - last_generation >= _GENERATION_SECONDS:
                     last_generation = now
                     try:

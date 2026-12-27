@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 from typing import Any
@@ -211,6 +212,40 @@ def test_unreadable_queue_is_reported_without_stopping(world: _World, monkeypatc
     for _ in range(20):
         world.advance()
     assert len(world.notes) == 1 and "読めないWI" in world.notes[0]
+
+
+@pytest.mark.parametrize(
+    ("broken", "field"),
+    [
+        ({"attempt": 0, "since": 1.0}, "launch"),
+        ({"attempt": 0, "since": 1.0, "launch": {"record": "/r"}}, "launch.arguments"),
+        ({"session": "old", "record": "/r", "started": 1.0, "failures": 5}, "attempt"),
+        ({"attempt": 0, "session": "old", "started": 1.0}, "record"),
+        (None, "attempt"),
+    ],
+)
+def test_unreadable_row_is_reported_once_and_the_other_repository_proceeds(
+    world: _World, monkeypatch: pytest.MonkeyPatch, broken: dict[str, Any] | None, field: str
+) -> None:
+    other = "github.com/test/other"
+    monkeypatch.setattr(worker.publication_scope, "repositories", lambda: {_REPO: {"path": "/a"}, other: {"path": "/b"}})
+    path = world.directory / "merge-queue.json"
+    path.write_text(json.dumps({_REPO: broken}), encoding="utf-8")
+    for _ in range(50):
+        world.advance()
+    assert [call.args[1]["cwd"] for call in world.ops.start.call_args_list] == ["/b"]
+    assert not world.ops.discard_ended.called
+    kept = json.loads(path.read_text(encoding="utf-8"))[_REPO]
+    assert kept.items() >= {**(broken or {}), "failures": kept["failures"]}.items()
+    assert len(world.notes) == 1 and _REPO in world.notes[0] and str(path) in world.notes[0] and field in world.notes[0]
+
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    rows[_REPO] = {**kept, "attempt": 3, "record": "/r", "session": "old", "started": world.now}
+    rows[_REPO].pop("since", None)
+    path.write_text(json.dumps(rows), encoding="utf-8")
+    world.end()
+    world.advance()
+    assert world.ops.start.call_args_list[1].args[1]["cwd"] == "/a", "欄を直せば、待たずに続ける"
 
 
 @pytest.mark.parametrize("state", ["tracked", "untracked", "unused"])

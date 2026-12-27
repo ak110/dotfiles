@@ -165,9 +165,25 @@ def test_merge_queue_records_expire_only_after_work_ends(tmp_path: pathlib.Path,
         _old(path / "progress.log", old)
         os.utime(path, (old, old))
     rows = {
-        "a": {"session": "worker", "record": str(active)},
-        "b": {"since": old, "launch": {"record": str(launching)}, "record": str(ended)},
+        "a": {"attempt": 0, "session": "worker", "record": str(active), "started": old},
+        "b": {"attempt": 1, "since": old, "launch": {"record": str(launching), "arguments": {}}, "record": str(ended)},
     }
     (directory / "merge-queue.json").write_text(json.dumps(rows), encoding="utf-8")
     retention.sweep(tmp_path, NOW, supervisor._kept_files(), None, pytest.fail)
     assert active.exists() and launching.exists() and not ended.exists()
+
+
+@pytest.mark.parametrize("text", ['{"a": {"attempt": 0, "since": 1.0}, "b": {"attempt": 1}}', '{"a": null}', "[]", "{"])
+def test_unreadable_merge_queue_row_keeps_records_and_does_not_delay_messages(
+    tmp_path: pathlib.Path, ops: FakeOps, text: str
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.add_note("n", "届ける伝言")
+    ops.status[orchestrator] = "completed"
+    now = NOW + 8 * DAY
+    record = supervisor.directory / "merge-queue-a-0"
+    _old(record / "progress.log", NOW)
+    os.utime(record, (NOW, NOW))
+    (supervisor.directory / "merge-queue.json").write_text(text, encoding="utf-8")
+    supervisor.step(now, "gen-1")
+    assert record.exists() and any("届ける伝言" in body for _, body in ops.sent)

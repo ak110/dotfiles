@@ -4,6 +4,7 @@ import contextlib
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import time
 import types
@@ -154,6 +155,18 @@ def test_worktree_changes_neither_restart_nor_change_the_distribution(
     assert target == distribution_files.release(dotfiles, "b")
     assert distributions == [published_distribution.generation(distribution_files.release(dotfiles, "a"))] * 3
     assert published_distribution.generation(distribution_files.release(dotfiles, "b")) != distributions[0]
+
+
+@pytest.mark.parametrize("error", [KeyError("launch"), TypeError("row"), subprocess.TimeoutExpired("git", 1)])
+def test_unexpected_record_does_not_end_the_loop(
+    dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    release, merge = Mock(side_effect=error), Mock(side_effect=error)
+    monkeypatch.setattr(runner.scheduled_release, "advance", release)
+    monkeypatch.setattr(runner.merge_queue_worker, "advance", merge)
+    actions = [lambda: None, lambda: distribution_files.publish(dotfiles, "b")]
+    target, _ = _run_loop(monkeypatch, tmp_path, distribution_files.release(dotfiles, "a"), actions, launched_code=False)
+    assert target == distribution_files.release(dotfiles, "b") and release.called and merge.called
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの起動し直しの経路")
