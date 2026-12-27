@@ -74,6 +74,10 @@ def _merge_texts(
     return checks
 
 
+def branch_prefix(record: Mapping[str, typing.Any]) -> str:
+    return f"handoff/{record['lane']}-"
+
+
 def prepare(
     finished: Sequence[str],
     returned: Sequence[str],
@@ -84,7 +88,7 @@ def prepare(
     result: str | None,
     notes: pathlib.Path,
 ) -> Draft:
-    branch = f"handoff/{record['lane']}-{head}"
+    branch = f"{branch_prefix(record)}{head}"
     ref = f"refs/heads/{branch}"
     report = (result or "").strip() or _summary(tree, base, head)
     texts = read_texts([*finished, *returned], notes)

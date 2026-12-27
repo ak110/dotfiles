@@ -655,3 +655,65 @@ def test_a_wi_of_a_local_conversation_leaves_by_the_shown_command(
     assert _states(lane, lane.second) == ["processing"]
     code, _, err = _submitted(lane, monkeypatch, "--continue", "{uwi}", pushes=pushes)
     assert code == 0, err
+
+
+def _queued_by_integrator(lane: _Lane, monkeypatch: pytest.MonkeyPatch, session: str | None) -> None:
+    """渡した変更が統合先に入り、取り込み担当が採否を終えていない状態にする。 pyfltr: allow-comment(判断の理由)"""
+    flow = lane.flow
+    monkeypatch.setattr(lane_push, "_send", lambda *_args: None)
+    monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
+    code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=True, check_only=False)
+    assert code == 0, err
+    flow.ok("wi", "start-processing", lane.first, "--target-repo", str(flow.repo))
+    if session is not None:
+        lane.edit(lane.first, owner={"id": "0" * 32, "session": session})
+    git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", str(lane.record["branch"]))
+    lane.commit("second", f"feat: 続き\n\nWI: {lane.second}")
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(8.0, reason="実Gitのレーンで一度渡し、取り込み担当が採否を終える前に続きを渡す。")
+@pytest.mark.parametrize("session", ["integrator", None], ids=["another-conversation", "same-conversation"])
+@pytest.mark.parametrize("options", [(), ("--leave",), ("--return",), ("--adopt",)], ids=["plain", "leave", "return", "adopt"])
+def test_a_landed_wi_is_left_to_the_integrator(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, session: str | None, options: tuple[str, ...]
+) -> None:
+    lane = _Lane(flow, pushes=True)
+    _queued_by_integrator(lane, monkeypatch, session)
+    before = entries.entry_path(flow.notes, lane.first).read_text(encoding="utf-8")
+    chosen = tuple(value for option in options for value in (option, "{first}"))
+    for check_only in (True, False):
+        code, _, err = _submitted(lane, monkeypatch, "--adopt", "{second}", *chosen, pushes=True, check_only=check_only)
+        if options:
+            assert code == 2 and "採否は取り込み担当が終える" in err and err.count(f"{lane.first}: ") == 1, err
+        else:
+            assert code == 0 and lane.first not in err, err
+        assert entries.entry_path(flow.notes, lane.first).read_text(encoding="utf-8") == before
+    if options:
+        return
+    assert "merge_branch: " in entries.entry_path(flow.notes, lane.second).read_text(encoding="utf-8")
+
+    git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", str(lane.record["branch"]))
+    third = _add_awi(flow, "third")
+    added = _create_lane(flow, "lane-01", lane.first, lane.second, lane.uwi, third)
+    assert not added["dropped_wis"]
+    lane.commit("third", f"feat: さらに続き\n\nWI: {third}")
+    # 記録に残る最後の受け渡しより前に渡したWIも、取り込み担当に任せる。 pyfltr: allow-comment(判断の理由)
+    code, _, err = _submitted(lane, monkeypatch, "--leave", "{uwi}", pushes=True)
+    assert code == 0 and lane.first not in err, err
+    code, _, err = _submitted(lane, monkeypatch, "--leave", "{uwi}", "--return", "{first}", pushes=True)
+    assert code == 2 and "採否は取り込み担当が終える" in err, err
+    assert entries.entry_path(flow.notes, lane.first).read_text(encoding="utf-8") == before
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで、手放したWIを別の会話が処理中にして提出する。")
+def test_the_holder_of_a_returned_wi_is_shown_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    lane = _Lane(flow, pushes=False)
+    code, _, err = _submitted(lane, monkeypatch, "--return", "{second}", "--continue", "{uwi}", pushes=False, check_only=False)
+    assert code == 0, err
+    flow.ok("wi", "start-processing", lane.second, "--target-repo", str(flow.repo))
+    lane.edit(lane.second, owner={"id": "0" * 32, "session": "another-session"})
+    lane.commit("again", f"feat: 手放したWI\n\nWI: {lane.second}")
+    code, _, err = _submitted(lane, monkeypatch, "--continue", "{uwi}", pushes=False)
+    assert code == 2 and f"{lane.second}: 別の会話（会話another-session、場所" in err and err.count(lane.second) == 1, err

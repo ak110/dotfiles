@@ -13,7 +13,7 @@ import subprocess
 import types
 import typing
 
-from agent_toolkit._atk import git_sync, lane_merge_groups, outcome
+from agent_toolkit._atk import git_sync, lane_handoff_draft, lane_merge_groups, outcome
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop_state import drain
@@ -48,34 +48,42 @@ class Claims:
 
 
 def handed_off(record: dict[str, typing.Any]) -> dict[str, str]:
-    """このレーンがブランチで渡したWIと、そのブランチを返す。
+    """このレーンがブランチで渡したか、渡したことがありうるWIと、そのブランチの名前の頭を返す。
 
     渡したWIは処置の記録を持たず、割当では未処置に見える。
-    着手すると、マージキューが、渡したブランチを取り込めなくなる。 pyfltr: allow-comment(判断の理由)
+    着手すると、マージキューが、渡したブランチを取り込めなくなる。
+    記録には最後の受け渡しだけが残るため、それより前に渡したWIは、その時の割当とブランチの名前の形で見分ける。
+    pyfltr: allow-comment(判断の理由)
     """
-    return {
-        name: handoff["merge_branch"]
-        for key in ("handoff", "handoff_pending")
-        if (handoff := record.get(key)) and handoff.get("merge_branch")
-        for name in handoff["finished"]
+    handoffs = [handoff for key in ("handoff", "handoff_pending") if (handoff := record.get(key))]
+    earlier = {name: lane_handoff_draft.branch_prefix(record) for handoff in handoffs for name in handoff.get("wis", ())}
+    return earlier | {
+        name: handoff["merge_branch"] for handoff in handoffs if handoff.get("merge_branch") for name in handoff["finished"]
     }
 
 
-def _waits_in_queue(text: str, branch: str | None) -> bool:
-    return branch is not None and (frontmatter.parse_frontmatter(text) or ({}, ""))[0].get("merge_branch") == branch
+def _queued_branch(text: str, prefix: str | None) -> str | None:
+    branch = (frontmatter.parse_frontmatter(text) or ({}, ""))[0].get("merge_branch")
+    return str(branch) if prefix is not None and branch and str(branch).startswith(prefix) else None
+
+
+def waiting(record: dict[str, typing.Any]) -> dict[str, str]:
+    """渡して取り込みを待つWIと、渡したブランチを返す。統合先に入っても、取り込み担当が採否を終えるまで含む。
+    pyfltr: allow-comment(判断の理由)
+    """
+    handed = handed_off(record)
+    names = [(name, name) for name in _lane_records.allocation(record)["remaining_wis"] if name in handed]
+    if not names:
+        return {}
+    found, _ = entries.read_named_entries(private_notes.default_private_notes(), names, target_repo=None)
+    return {path.name: branch for path, _, text, _, _ in found if (branch := _queued_branch(text, handed[path.name]))}
 
 
 def active(record: dict[str, typing.Any]) -> set[str]:
-    """このレーンが今も担当するWIを返す。
+    """このレーンが今も担当するWIを返す。所有・扱い・返却・割り当て直しの判定は、どれもこれで決める。
     処置を終えたWIと、渡して取り込みを待つWIは、別のレーンか会話が処理していることがある。 pyfltr: allow-comment(判断の理由)
     """
-    pending = set(_lane_records.allocation(record)["remaining_wis"])
-    handed = handed_off(record)
-    names = [(name, name) for name in sorted(pending & handed.keys())]
-    if not names:
-        return pending
-    found, _ = entries.read_named_entries(private_notes.default_private_notes(), names, target_repo=None)
-    return pending - {path.name for path, _, text, _, _ in found if _waits_in_queue(text, handed[path.name])}
+    return set(_lane_records.allocation(record)["remaining_wis"]) - waiting(record).keys()
 
 
 def _plan(notes: pathlib.Path, names: list[str], callers: frozenset[str], handed: collections.abc.Mapping[str, str]) -> Claims:
@@ -91,7 +99,7 @@ def _snapshot(
     handed: collections.abc.Mapping[str, str] = types.MappingProxyType({}),
 ) -> Claims:
     found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
-    queued = {path.name for path, _, text, _, _ in found if _waits_in_queue(text, handed.get(path.name))}
+    queued = {path.name for path, _, text, _, _ in found if _queued_branch(text, handed.get(path.name))}
     foreign = _lane_records.foreign_holders([name for name in names if name not in queued], callers)
     available = {path.name: text for path, _, text, _, _ in found if path.name not in foreign}
     lane_merge_groups.require_complete(notes, available)

@@ -332,11 +332,9 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             active = _lane_claims.active(existing)
             if set(args.wi) != set(previous_wis):
                 _require_no_unfinished_integration(existing)
-            bypass_warnings: list[str] = []
+            removed_foreign: list[str] = []
             if _is_wi_shrink(existing, args):
-                wis_only = _validate_wi_shrink(
-                    existing, args, callers, active, force=force, reason=reason, warnings=bypass_warnings
-                )
+                wis_only = _validate_wi_shrink(existing, args, callers, active, force=force, removed_foreign=removed_foreign)
             elif force:
                 raise ValueError(
                     Check.MISTAKE.explain("--forceは、同一ホストの他の会話が所有するWIを割当から外す--wiの縮小でのみ指定できる")
@@ -383,10 +381,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             if wis_only:
                 result = dict(saved, record_path=str(path), reused=True, **claims.result())
                 result["returned_wis"] = _lane_claims.release(removed, callers)
-                if bypass_warnings:
-                    result["bypass_warnings"] = bypass_warnings
+                if removed_foreign:
+                    result["removed_foreign_wis"] = removed_foreign
                     if reason:
-                        result["bypass_reason"] = reason
+                        result["removal_reason"] = reason
                 return result
             try:
                 result = _reuse(
@@ -672,8 +670,7 @@ def _validate_wi_shrink(
     active: set[str],
     *,
     force: bool,
-    reason: str | None,
-    warnings: list[str],
+    removed_foreign: list[str],
 ) -> bool:
     """WI縮小の可否を検証し、ブランチを動かさずにwisだけを更新してよいかを返す。
 
@@ -710,7 +707,7 @@ def _validate_wi_shrink(
                     "稼働の終了後に再実行する"
                 )
             )
-        warnings.append(f"同一ホストの別の会話が所有するWI（{', '.join(local_foreign)}）を--forceにより割当から外した")
+        removed_foreign.extend(local_foreign)
     worktree = pathlib.Path(existing["worktree"])
     integrating = lane_stage.stage(existing) is lane_stage.Stage.INTEGRATING
     return bool(existing.get("ready") and not existing.get("recovery") and worktree.is_dir() and not integrating)

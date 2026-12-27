@@ -451,7 +451,6 @@ def _judge(
             head=head,
             callers=callers,
             names=names,
-            settled=frozenset(allocation["lane_wis"]) - set(allocation["remaining_wis"]),
             chosen={name: row for name, row in request.chosen.items() if name not in closing},
             answers=request.answers,
             target_head=target_head,

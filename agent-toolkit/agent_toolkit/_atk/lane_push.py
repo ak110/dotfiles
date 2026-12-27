@@ -217,7 +217,6 @@ def _judge(
         head=head,
         callers=callers,
         names=allocation["lane_wis"],
-        settled=frozenset(allocation["lane_wis"]) - set(allocation["remaining_wis"]),
         chosen=request.chosen,
         answers=request.answers,
         target_head=request.base,
@@ -360,7 +359,7 @@ def _judge_next(subject: lane_judgment.Subject, previous: dict[str, typing.Any])
     judgment = lane_judgment.judge(
         dataclasses.replace(
             subject,
-            handed=frozenset(previous["finished"]),
+            previous_waits=True,
             range_base=previous["head"] if continues else subject.range_base,
             published=(subject.target_head,),
         )

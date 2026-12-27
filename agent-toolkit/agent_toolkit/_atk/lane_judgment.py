@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import functools
 import pathlib
 import shlex
 import sys
@@ -72,8 +73,7 @@ class Subject:
     published: tuple[str, ...] = ()
     interrupted: Sequence[lane_treatments.Row] = ()
     decided: Judgment | None = None
-    handed: frozenset[str] = frozenset()
-    settled: frozenset[str] = frozenset()
+    previous_waits: bool = False
     check_only: bool = False
     force: bool = False
     warnings: list[str] = dataclasses.field(default_factory=list)
@@ -81,6 +81,14 @@ class Subject:
     verification_configured: bool = True
     verification_missing: bool = False
     result: str | None = None
+
+    @functools.cached_property
+    def waiting(self) -> dict[str, str]:
+        return lane_claims.waiting(self.record)
+
+    @functools.cached_property
+    def active(self) -> set[str]:
+        return lane_claims.active(self.record)
 
     @property
     def landed(self) -> bool:
@@ -275,9 +283,12 @@ def _idle_commits(decided: _Decided) -> Iterable[str]:
             subject.tree, subject.range_base, subject.head, subject.published, planned=planned
         )
         if wi.settlement is None
-        and wi.name not in subject.handed
+        and wi.name not in subject.waiting
         and wi.name not in decided.reported
-        and (wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} or (wi.name in subject.settled and wi.state == WI_STATE_PROCESSING))
+        and (
+            wi.state in {WI_STATE_INBOX, WI_STATE_HOLD}
+            or (wi.name in subject.names and wi.name not in subject.active and wi.state == WI_STATE_PROCESSING)
+        )
     ]
     if not idle:
         return
@@ -294,7 +305,7 @@ def _idle_commits(decided: _Decided) -> Iterable[str]:
     for wi in idle:
         text = lane_integration_steps.local_wi_text(wi.name) or ""
         handed = (frontmatter.parse_frontmatter(text) or ({}, ""))[0].get("merge_branch")
-        other = f"別の会話が処理中（{holders[wi.name]}）" if wi.name in holders else None
+        other = f"別の会話{holders[wi.name].removeprefix(wi.name)}が処理中" if wi.name in holders else None
         if other is None and (lane := lanes.get(wi.name)) is not None:
             other = f"別のレーン（{lane}）が処理中"
         if other is None and handed:
@@ -350,7 +361,7 @@ def _not_carried(decided: _Decided) -> Iterable[str]:
                 f"割当にAWIがなければ、変更のAWIを起票し、`{_create_command(subject.record, _kept(subject.record, subject.callers))} --wi <AWI>`で足す"
             )
     traced = lane_settlement.wi_commits(subject.tree, subject.range_base, subject.head, subject.published)
-    if outside := sorted(traced.keys() - {*subject.names, *subject.handed, *decided.reported}):
+    if outside := sorted(traced.keys() - {*subject.names, *decided.reported}):
         yield (
             f"割当で扱わないWIのコミットがブランチにある: {'、'.join(outside)}。"
             f"別のレーンが渡した変更を意図して含めたなら、そのコミットが統合先（{subject.base_name}）に入るまで待つ。"
@@ -384,7 +395,7 @@ def _without_recipient(decided: _Decided) -> Iterable[str]:
     if lane_settlement.wi_commits(subject.tree, subject.range_base, subject.head, subject.published):
         return
     excluded = (f"^{commit}" for commit in (subject.range_base, *subject.published))
-    merges = ["--no-merges"] if subject.handed else []
+    merges = ["--no-merges"] if subject.previous_waits else []
     if lane_records.git(subject.tree, "rev-list", "-n1", *merges, subject.head, *excluded):
         yield "未公開のコミットがあるのに、渡すWIがない。コミットに`WI: <ファイル名>`の行を付けるか、コミットを除く"
 
@@ -531,7 +542,7 @@ def _continuable(subject: Subject, judgment: Judgment) -> None:
 
 def _something_to_do(subject: Subject, judgment: Judgment) -> None:
     done = judgment.finished or lane_treatments.of(judgment.rows, {"adopt", "reject", "return"})
-    if not subject.handed and not done:
+    if not subject.previous_waits and not done:
         raise ValueError(Check.MISTAKE.explain(f"渡す変更も、終えるWIもない。{lane_treatments.CHOICES}"))
 
 
@@ -573,15 +584,27 @@ def _decide(subject: Subject, landed: bool, judgment: Judgment, foreign: Collect
         no_merge=landed,
     )
     # 手放したWIは、割り当て直すまで、別のレーンが処理していることがある。 pyfltr: allow-comment(判断の理由)
-    names = [name for name in subject.names if name not in subject.settled or lane_treatments.is_finished(facts[name])]
+    names = [
+        name
+        for name in subject.names
+        if name in subject.active or name in subject.waiting or lane_treatments.is_finished(facts[name])
+    ]
+    # 渡したWIの採否は取り込み担当が終える。`inbox`にある間に足したコミットは、渡し直す扱いを決められる。
+    # pyfltr: allow-comment(判断の理由)
+    taken = {
+        name
+        for name in subject.waiting
+        if name in facts and (facts[name].state == WI_STATE_PROCESSING or not facts[name].commits)
+    }
+    names = [name for name in names if name not in taken or lane_treatments.is_finished(facts[name])]
     carried = lane_treatments.carried(
         row for row in subject.interrupted if row["name"] in names and lane_treatments.applies(row, facts[row["name"]])
     )
-    chosen = lane_treatments.combined(carried, subject.chosen)
+    given = {name: row for name, row in subject.chosen.items() if name not in taken}
+    chosen = lane_treatments.combined(carried, given)
     # ブランチはまだ統合先に入らないため、採用の根拠に示せるのは公開済みのコミットだけである。
     # pyfltr: allow-comment(判断の理由)
     lane_treatments.resolve(chosen, tree, head, subject.target_head, no_merge=landed or subject.route is Route.BRANCH)
-    names = [name for name in names if name not in subject.handed or name in chosen or facts[name].commits]
     decision = lane_treatments.decide(names, chosen, facts, orphans, foreign)
     judgment.rows = decision.rows
     judgment.described = [lane_treatments.describe(row, facts[row["name"]]) for row in decision.rows]
@@ -598,8 +621,14 @@ def _decide(subject: Subject, landed: bool, judgment: Judgment, foreign: Collect
         and (landed or not facts[row["name"]].commits)
     ]
     # 割当から外すWIへ扱いの指定も案内すると、外した後にその指定で断られる。 pyfltr: allow-comment(判断の理由)
-    decided = _Decided(subject, landed, judgment, facts, decision, set(foreign))
-    problems = [problem for problem in decision.problems if problem.partition(": ")[0] not in foreign]
+    decided = _Decided(subject, landed, judgment, facts, decision, {*foreign, *taken})
+    problems = [
+        f"{name}: 渡した変更（{subject.waiting[name]}）の取り込みを待っている。採否は取り込み担当が終えるため、"
+        + ("終わるまで続きのコミットを渡さずに待つ" if facts[name].commits else "扱いの指定を外す")
+        for name in sorted(taken)
+        if name in subject.chosen or facts[name].commits
+    ]
+    problems += [problem for problem in decision.problems if problem.partition(": ")[0] not in foreign]
     for check, only in _TREATMENT_CHECKS:
         if only is None or only.route is subject.route:
             problems.extend(check(decided))
@@ -622,7 +651,7 @@ def judge(subject: Subject) -> Judgment:
     except ValueError as error:
         judgment.problems.append(error)
         return judgment
-    foreign = {name: holder for name, holder in _foreign(subject.record, subject.callers).items() if name not in subject.handed}
+    foreign = _foreign(subject.record, subject.callers)
     if foreign:
         traced = lane_settlement.wi_commits(subject.tree, subject.range_base, subject.head, subject.published)
         judgment.problems.append(_not_owned(subject.record, subject.callers, foreign, traced))

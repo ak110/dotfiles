@@ -200,7 +200,10 @@ def test_local_host_foreign_lease_requires_force_and_idle_worktree_to_shrink(
     monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: None)
     code, shrunk, stderr = _create_lane(capsys, repo, "--wi", _WI_A, "--force", "--reason", "縮小理由")
     assert code == 0 and shrunk["reused"] is True, stderr
-    assert "縮小理由" in stderr
+    (line,) = [line for line in stderr.splitlines() if "割当から外した" in line]
+    assert line.startswith(f"情報: 別の会話が処理中のWIを割当から外した: {_WI_B}（会話other-local-session、")
+    assert line.endswith("。理由: 縮小理由")
+    assert "不具合" not in stderr and "起票" not in stderr
     assert git_repository.git_output(worktree, "rev-parse", "HEAD") == head
     assert json.loads(record_path.read_text(encoding="utf-8"))["wis"] == [_WI_A]
 
