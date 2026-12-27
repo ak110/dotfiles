@@ -1,6 +1,7 @@
 import logging
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from agent_toolkit._common import dotfiles_mode
@@ -42,43 +43,49 @@ def update(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOu
     return _install(client)
 
 
+@dataclass(frozen=True)
+class Problem:
+    reason: str
+    next_action: str
+    postponed: bool = False
+
+
 def _install(client: httpx.Client | None) -> post_apply_outcome.PostApplyOutcome:
+    problem = install_latest(client)
+    if problem is None:
+        return post_apply_outcome.PostApplyOutcome(changed=True)
+    logger.warning(
+        log_format.format_status("claude", f"{problem.reason}。{problem.next_action}"),
+        extra=log_format.SHOW if problem.postponed else None,
+    )
+    return post_apply_outcome.PostApplyOutcome()
+
+
+def install_latest(client: httpx.Client | None = None) -> Problem | None:
     launcher = _launcher_path()
     if running := setup_cli_common.find_windows_cli_processes("claude", native=(launcher,)):
-        logger.warning(
-            log_format.format_status(
-                "claude",
-                f"導入を次回へ延期: {setup_cli_common.describe_processes(running, 'Claude Code')}。"
-                "Claude Codeを終了して`update-dotfiles`を再実行する",
-            ),
-            extra=log_format.SHOW,
+        return Problem(
+            f"導入を次回へ延期: {setup_cli_common.describe_processes(running, 'Claude Code')}",
+            "Claude Codeを終了して`update-dotfiles`を再実行する",
+            postponed=True,
         )
-        return post_apply_outcome.PostApplyOutcome()
     if launcher.is_file():
         result = common.run_subprocess([str(launcher), "update"], timeout=_COMMAND_TIMEOUT, tag="claude")
     else:
         result = _install_native(client)
     if result is None or result.returncode != 0:
-        logger.warning(
-            log_format.format_status(
-                "claude",
-                f"導入または更新に失敗: {common.format_cli_error(result)}。`update-dotfiles`を再実行する",
-            ),
+        return Problem(
+            f"導入または更新に失敗: {common.format_cli_error(result)}", "原因を解消して`update-dotfiles`を再実行する"
         )
-        return post_apply_outcome.PostApplyOutcome()
     verification = common.run_subprocess([str(launcher), "--version"], timeout=30, tag="claude")
     if verification is None or verification.returncode != 0:
-        logger.warning(
-            log_format.format_status(
-                "claude",
-                f"公式のClaude Codeを実行できることを確認できない: {common.format_cli_error(verification)}。"
-                "`update-dotfiles`を再実行する",
-            ),
+        return Problem(
+            f"公式のClaude Codeを実行できることを確認できない: {common.format_cli_error(verification)}",
+            "原因を解消して`update-dotfiles`を再実行する",
         )
-        return post_apply_outcome.PostApplyOutcome()
     setup_cli_common.prepend_path(launcher.parent)
     setup_cli_common.warn_about_npm_launchers("claude", _PACKAGE, launcher, launcher.parent.parent)
-    return post_apply_outcome.PostApplyOutcome(changed=True)
+    return None
 
 
 def _install_native(client: httpx.Client | None) -> subprocess.CompletedProcess[str] | None:

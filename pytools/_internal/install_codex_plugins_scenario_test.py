@@ -115,7 +115,7 @@ def test_external_hook_uses_effective_scope_and_reports_failed_resolution(tmp_pa
             )
 
 
-def test_commit_time_auto_refresh_recovers_the_live_hook_from_claude_cache(tmp_path: Path) -> None:
+def test_commit_time_auto_refresh_recovers_the_live_hook_from_held_release(tmp_path: Path) -> None:
     version = "1.2.2"
     sync_script = """import json, pathlib
 root = pathlib.Path(__file__).parent
@@ -158,8 +158,21 @@ for child in tuple(cache.iterdir()):
     wrapper = home / ".local/bin/atk-hook"
     wrapper.parent.mkdir(parents=True)
     shutil.copyfile(Path(__file__).resolve().parents[2] / "agent-toolkit/scripts/atk-hook", wrapper)
-    claude_root = home / ".claude/plugins/cache/ak110-dotfiles/agent-toolkit" / version
-    _write_plugin(claude_root, version)
+    releases = repository / ".local-plugin-marketplace/releases"
+    _write_plugin(releases / "held/agent-toolkit", version)
+    _write_plugin(releases / "current/agent-toolkit", "1.2.3")
+    (releases / "current/agent-toolkit/skills").mkdir(exist_ok=True)
+    listing = [
+        {
+            "id": "agent-toolkit@ak110-dotfiles",
+            "scope": "user",
+            "enabled": True,
+            "readFromFolder": str(releases / "current/agent-toolkit"),
+        }
+    ]
+    claude = home / ".local/bin/claude"
+    claude.write_text(f"#!{sys.executable}\nprint({json.dumps(json.dumps(listing))})\n", encoding="utf-8")
+    claude.chmod(0o755)
     pinned = home / ".codex/plugins/cache/ak110-dotfiles/agent-toolkit" / version
     pinned.mkdir(parents=True)
     (pinned / "deleted-by-app-server").write_text("old session", encoding="utf-8")
@@ -177,6 +190,7 @@ for child in tuple(cache.iterdir()):
         "HOME": str(home),
         "CODEX_HOME": str(home / ".codex"),
         "PLUGIN_ROOT": str(pinned),
+        "PATH": os.pathsep.join([str(claude.parent), os.environ["PATH"]]),
         "HOOK_RESULT": str(result_path),
     }
 
