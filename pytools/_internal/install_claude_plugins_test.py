@@ -12,19 +12,17 @@ from ._test_helpers import (
     _FakeResult,
     command_matches,
     make_fresh_install_fake,
-    plugin_management_response,
 )
 from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup
 
 
-class TestExtractPluginVersionMap:
+class TestInstalledList:
     @pytest.fixture(autouse=True)
     def _setup(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
-        monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
         monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # 引数注入では到達不能（グローバル状態の差し替え）
         monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
-        monkeypatch.setattr(_install_claude_plugins, "_verify_target_plugins", lambda _targets, _failed, _disabled: None)
+        monkeypatch.setattr(_install_claude_plugins, "_verify_target_plugins", lambda *_args: None)
         monkeypatch.setattr(_install_claude_plugins, "_auto_disable_plugins", lambda _raw, _enabled: (0, 0))
         monkeypatch.setattr(_install_claude_plugins, "compute_recommended_commands", lambda _raw, _enabled: [])
         monkeypatch.setattr(
@@ -32,100 +30,6 @@ class TestExtractPluginVersionMap:
             "_read_target_info",
             lambda _root: ({"agent-toolkit": "0.2.0"}, set()),
         )
-
-    def test_user_scope_entry_is_installed(self, monkeypatch: pytest.MonkeyPatch):
-
-        def fake_run(cmd, **_kwargs):  # noqa: ANN001
-            if command_matches(cmd, ["claude", "plugin", "list"]):
-                return _FakeResult(
-                    returncode=0,
-                    stdout=json.dumps(
-                        [{"id": "agent-toolkit@ak110-dotfiles", "version": "0.2.0", "scope": "user"}],
-                        ensure_ascii=False,
-                    ),
-                )
-            if command_matches(cmd, ["claude", "plugin", "marketplace", "list"]):
-                return _FakeResult(
-                    returncode=0,
-                    stdout=json.dumps([{"name": _claude_common.MARKETPLACE_NAME}], ensure_ascii=False),
-                )
-            return _FakeResult(returncode=0)
-
-        monkeypatch.setattr(_common, "run_subprocess", fake_run)
-
-        changed = _install_claude_plugins.run().changed
-
-        assert changed is False
-
-    def test_project_scope_entry_is_ignored(self, monkeypatch: pytest.MonkeyPatch):
-        calls: list[list[str]] = []
-
-        def fake_run(cmd, **_kwargs):  # noqa: ANN001
-            calls.append(cmd)
-            if command_matches(cmd, ["claude", "plugin", "list"]):
-                return _FakeResult(
-                    returncode=0,
-                    stdout=json.dumps(
-                        [{"id": "agent-toolkit@ak110-dotfiles", "version": "0.2.0", "scope": "project"}],
-                        ensure_ascii=False,
-                    ),
-                )
-            return plugin_management_response(cmd, (("install",), ("uninstall",)))
-
-        monkeypatch.setattr(_common, "run_subprocess", fake_run)
-
-        changed = _install_claude_plugins.run().changed
-
-        assert changed is True
-        assert any("agent-toolkit@ak110-dotfiles" in c for c in calls if command_matches(c, ["claude", "plugin", "install"]))
-
-    def test_plugins_key_format_is_parsed(self, monkeypatch: pytest.MonkeyPatch):
-        calls: list[list[str]] = []
-
-        def fake_run(cmd, **_kwargs):  # noqa: ANN001
-            calls.append(cmd)
-            if command_matches(cmd, ["claude", "plugin", "list"]):
-                return _FakeResult(
-                    returncode=0,
-                    stdout=json.dumps(
-                        {"plugins": [{"name": "agent-toolkit", "version": "0.2.0", "scope": "user"}]},
-                        ensure_ascii=False,
-                    ),
-                )
-            if command_matches(cmd, ["claude", "plugin", "marketplace", "list"]):
-                return _FakeResult(
-                    returncode=0,
-                    stdout=json.dumps([{"name": _claude_common.MARKETPLACE_NAME}], ensure_ascii=False),
-                )
-            return _FakeResult(returncode=0)
-
-        monkeypatch.setattr(_common, "run_subprocess", fake_run)
-
-        changed = _install_claude_plugins.run().changed
-
-        assert changed is False
-        assert not any(command_matches(c, ["claude", "plugin", "install"]) for c in calls)
-
-    def test_version_missing_treated_as_outdated(self, monkeypatch: pytest.MonkeyPatch):
-        calls: list[list[str]] = []
-
-        def fake_run(cmd, **_kwargs):  # noqa: ANN001
-            calls.append(cmd)
-            if command_matches(cmd, ["claude", "plugin", "list"]):
-                return _FakeResult(
-                    returncode=0,
-                    stdout=json.dumps(
-                        [{"id": "agent-toolkit@ak110-dotfiles", "scope": "user"}],
-                        ensure_ascii=False,
-                    ),
-                )
-            return plugin_management_response(cmd, (("marketplace", "update"), ("update",)))
-
-        monkeypatch.setattr(_common, "run_subprocess", fake_run)
-
-        changed = _install_claude_plugins.run().changed
-        assert changed is True
-        assert any(command_matches(c, ["claude", "plugin", "update"]) for c in calls)
 
     def test_installed_plugins_are_read_after_marketplace_is_registered(self, monkeypatch: pytest.MonkeyPatch):
         registered = False
@@ -169,10 +73,9 @@ class TestReadTargetInfo:
         monkeypatch.setattr(_claude_common, "SETTINGS_JSON_PATH", settings)
         monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", settings)
         monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", installed.with_name("known_marketplaces.json"))
-        monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
         monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # 引数注入では到達不能（グローバル状態の差し替え）
         monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
-        monkeypatch.setattr(_install_claude_plugins, "_verify_target_plugins", lambda _targets, _failed, _disabled: None)
+        monkeypatch.setattr(_install_claude_plugins, "_verify_target_plugins", lambda *_args: None)
         monkeypatch.setattr(_install_claude_plugins, "_auto_disable_plugins", lambda _raw, _enabled: (0, 0))
         monkeypatch.setattr(_install_claude_plugins, "compute_recommended_commands", lambda _raw, _enabled: [])
         monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
@@ -195,7 +98,6 @@ class TestReadTargetInfo:
         if content is not None:
             (tmp_path / ".claude-plugin").mkdir()
             (tmp_path / ".claude-plugin/marketplace.json").write_text(content, encoding="utf-8")
-        monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
         monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
         monkeypatch.setattr(_common, "find_dotfiles_root", lambda: tmp_path)
         calls: list[list[str]] = []

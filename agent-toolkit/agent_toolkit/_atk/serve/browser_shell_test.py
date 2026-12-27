@@ -22,7 +22,9 @@ from agent_toolkit._testing.serve_browser_shell_support import (
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
+    _hold_event_subscription,
     _hold_route,
+    _observe_screen_requests,
     _wait_async_condition,
     _wait_connected,
     _wait_read_retry,
@@ -155,6 +157,7 @@ async def test_visibility_observation_rejects_a_disabled_update_path(
         await _resynchronize_visible(page, screen, timeout=1_000)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     screen_harness: _ScreenHarness,
@@ -162,7 +165,6 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     harness = screen_harness
     page = harness.page
     expect = playwright.async_api.expect
-    await _open_screen(harness, "wi")
     targets = (
         ("plans", "レビューの記録", "#preview :text-is('本文-初回')"),
         ("sessions", "セッション", "#detail .event-kind"),
@@ -171,8 +173,6 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
         ("settings", "設定", "#settings-content [data-setting]"),
         ("wi", "ワークアイテム", "#entry-list .entry-row"),
     )
-    for _, _, ready in targets:
-        await expect(page.locator(ready).first).to_be_attached(timeout=10_000)
     paths = {"/api/updates", *_SCREEN_LISTS.values()}
     paths.update(
         {
@@ -186,18 +186,31 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
             "/api/sync",
         }
     )
-    await page.wait_for_function("window.__screenRequests.pending === 0")
-    before = {path: _request_count(harness, path) for path in paths}
-    for _ in range(2):
-        for screen, label, ready in targets:
-            await page.locator("nav.app-nav").get_by_role("link", name=label).click()
-            await expect(page.locator(f"#screen-{screen}")).to_be_visible()
-            await expect(page.locator(ready).first).to_be_visible()
-    await page.go_back()
-    await expect(page.locator("#screen-settings")).to_be_visible()
-    await page.go_forward()
-    await expect(page.locator("#screen-wi")).to_be_visible()
-    assert {path: _request_count(harness, path) for path in paths} == before
+
+    def reads_latest_settings(request: playwright.async_api.Request) -> bool:
+        return request.url.endswith("/api/settings") and request.headers.get("x-atk-preload") != "1"
+
+    # 更新の知らせによる読み直しは、画面の切り替えと関係なく起きるため、知らせを届けずに数える。
+    # pyfltr: allow-comment(判断の理由)
+    async with _hold_event_subscription(page):
+        async with (
+            page.expect_request_finished(reads_latest_settings),
+            page.expect_request_finished(lambda request: "/api/entries?view=waiting" in request.url),
+        ):
+            await page.goto(harness.base_url + "/")
+        for _, _, ready in targets:
+            await expect(page.locator(ready).first).to_be_attached(timeout=10_000)
+        before = {path: _request_count(harness, path) for path in paths}
+        for _ in range(2):
+            for screen, label, ready in targets:
+                await page.locator("nav.app-nav").get_by_role("link", name=label).click()
+                await expect(page.locator(f"#screen-{screen}")).to_be_visible()
+                await expect(page.locator(ready).first).to_be_visible()
+        await page.go_back()
+        await expect(page.locator("#screen-settings")).to_be_visible()
+        await page.go_forward()
+        await expect(page.locator("#screen-wi")).to_be_visible()
+        assert {path: _request_count(harness, path) for path in paths} == before
 
 
 @routed_responses
@@ -209,21 +222,17 @@ async def test_switching_reuses_a_delayed_background_request(screen_harness: _Sc
     path = "/api/settings"
 
     preloads: list[bool] = []
-    latest_read = asyncio.Event()
 
     async def hold_settings(route: playwright.async_api.Route) -> None:
         preloads.append(route.request.headers.get("x-atk-preload") == "1")
         await _hold_route(route, started=started, release=release)
 
-    def finished(request: playwright.async_api.Request) -> None:
-        if urllib.parse.urlsplit(request.url).path == path and request.headers.get("x-atk-preload") != "1":
-            latest_read.set()
-
+    await _observe_screen_requests(page, path)
     await page.route(lambda url: urllib.parse.urlsplit(url).path == path, hold_settings)
-    page.on("requestfinished", finished)
     try:
         await page.goto(screen_harness.base_url + "/")
         await started.wait()
+        await page.wait_for_function("window.__screenRequests.subscribed.sessions > 0")
         navbar = page.get_by_role("navigation", name="画面")
         await navbar.get_by_role("link", name="設定").click()
         await expect(page.locator("#screen-settings")).to_be_visible()
@@ -233,8 +242,11 @@ async def test_switching_reuses_a_delayed_background_request(screen_harness: _Sc
     finally:
         release.set()
     await expect(page.locator("#settings-content [data-setting]").first).to_be_visible()
-    await latest_read.wait()
-    page.remove_listener("requestfinished", finished)
+    # 余分な読み直しは、直前の応答を画面が受け取った時に始まるため、続く読み取りがなくなるまで待つ。
+    # pyfltr: allow-comment(判断の理由)
+    await page.wait_for_function(
+        "path => window.__screenRequests.completed[path] >= 2 && window.__screenRequests.pending === 0", arg=path
+    )
     assert preloads == [True, False]
     assert _request_count(screen_harness, path) == 2
 

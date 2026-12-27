@@ -239,12 +239,11 @@ def test_supervisor_launch_failure_triggers_distribution_update(
     monkeypatch.setattr(ops, "open_failure", fake_open)
 
     loop = supervisor.Supervisor(host.directory, ops, box=host.notes)
-    loop._failure_continues(NOW, "launch", "起動", "failed", auth={"kind": "none", "engines": []})
+    loop._failure_continues(NOW, "launch", "failed", auth={"kind": "none", "engines": []})
     assert recover_calls == []
     loop._failure_continues(
         NOW + supervisor_records.FAILURE_NOTICE_SECONDS,
         "launch",
-        "起動",
         "failed",
         auth={"kind": "none", "engines": []},
     )
@@ -311,7 +310,7 @@ def test_a_failed_update_hands_over_the_redacted_output(hosts, tmp_path: pathlib
     monkeypatch.setattr(host.ops, "open_failure", open_failure)
     loop = supervisor.Supervisor(host.directory, host.ops, box=host.notes)
     for at in (NOW, NOW + supervisor_records.FAILURE_NOTICE_SECONDS):
-        loop._failure_continues(at, "launch", "起動", "failed", auth={"kind": "none", "engines": []})
+        loop._failure_continues(at, "launch", "failed", auth={"kind": "none", "engines": []})
     status = loop.state.distribution_update_status
     assert status is not None
     question = layout.entry_path(host.notes, opened[0]).read_text(encoding="utf-8")

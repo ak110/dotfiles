@@ -4,6 +4,7 @@ import datetime
 import functools
 import pathlib
 import threading
+import typing
 import urllib.parse
 
 import playwright.async_api
@@ -40,6 +41,31 @@ async def _wait_create_candidates(page: playwright.async_api.Page) -> None:
 async def _wait_for_detail_reload_deferred(page: playwright.async_api.Page) -> None:
     await page.evaluate("async () => { window.__detailRead = (await import('/static/wi_detail.js')).detailRead; }")
     await page.wait_for_function("window.__detailRead.pending", timeout=5000)
+
+
+async def _hold_asking(page: playwright.async_api.Page) -> None:
+    await page.evaluate(
+        """async () => {
+          const {wiState} = await import('/static/wi_state.js');
+          let waiting = null;
+          window.__asking = false;
+          Object.defineProperty(wiState, 'unansweredMutation', {
+            get: () => window.__asking ? waiting : null, set: value => { waiting = value; }
+          });
+        }"""
+    )
+
+
+async def _allow_asking(page: playwright.async_api.Page) -> None:
+    await page.evaluate("window.__asking = true")
+
+
+async def _wait_for_asked_answer(harness: _BrowserHarness, shown: playwright.async_api.Locator, text: str) -> None:
+    async with asyncio.timeout(20):
+        while text not in (await shown.text_content() or ""):
+            await harness.page.clock.run_for(5_000)
+            harness.current_state.publish()
+            await asyncio.sleep(0.3)
 
 
 def _state_text(content: str, state: str) -> str:
@@ -471,3 +497,80 @@ def append_agent_post(path: pathlib.Path, post: uwi_thread.Post) -> None:
     last = uwi_thread.last_user_post(text)
     updated, _inserted = uwi_thread.add_agent_post(text, post, read_post=last.id if last is not None else None)
     path.write_text(updated, encoding="utf-8")
+
+
+_LOST: dict[str, typing.Any] = {}
+
+
+class _Held:
+    def __init__(self, method: str, respond: dict[str, typing.Any] | None = None) -> None:
+        self.method = method
+        self.respond = respond
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def __call__(self, route: playwright.async_api.Route) -> None:
+        if route.request.method != self.method or self.started.is_set() and self.respond != _LOST:
+            await route.fallback()
+            return
+        response = None if self.respond is not None else await route.fetch()
+        self.started.set()
+        await self.release.wait()
+        if response is not None:
+            await route.fulfill(response=response)
+        elif self.respond:
+            await route.fulfill(**self.respond)
+        else:
+            await route.abort("connectionreset")
+
+
+_REPORT = _FREE_FORM_UWI.replace("question_type: free-form", "question_type: report")
+
+
+def _write(harness: _BrowserHarness, filename: str, content: str, state: str = "inbox") -> pathlib.Path:
+    path = _entry_path(harness.root, filename)
+    path.write_text(_state_text(content, state), encoding="utf-8")
+    return path
+
+
+async def _open(page: playwright.async_api.Page, filename: str) -> playwright.async_api.Locator:
+    await page.locator(f'.entry-select[data-key="{filename}"]').click()
+    detail = page.locator("#detail-dialog")
+    await playwright.async_api.expect(detail.locator("#detail-filename")).to_have_text(filename)
+    return detail
+
+
+async def _submit(page: playwright.async_api.Page, operation: str) -> str:
+    if operation == "priority":
+        await _open_detail_more_if_needed(page, "#priority-select")
+        await page.locator("#priority-select").select_option("high")
+        await page.locator("#settings-button").click()
+        return ""
+    if operation == "confirm":
+        await page.locator("#confirm-report-button").click()
+        return ""
+    case = _DETAIL_MUTATION_CASES[operation]
+    if case.mode_button is not None:
+        await _open_detail_more_if_needed(page, case.mode_button)
+        await page.locator(case.mode_button).click()
+    if case.field is not None:
+        await page.locator(case.field[0]).fill(case.field[1])
+    await _open_detail_more_if_needed(page, case.submit)
+    await page.locator(case.submit).click()
+    return case.field[1] if case.field is not None else ""
+
+
+_INPUTS = {
+    "edit": ("#edit-button", "#edit-content"),
+    "comment": ("#user-comment-button", "#user-comment-input"),
+    "note": ("#adopt-button", "#decision-note"),
+}
+
+
+async def _start_input(page: playwright.async_api.Page, name: str) -> playwright.async_api.Locator:
+    button, field = _INPUTS[name]
+    if not await page.locator(field).is_visible():
+        await _open_detail_more_if_needed(page, button)
+        await page.locator(button).click()
+    await page.locator(field).fill("書いている途中の文")
+    return page.locator(field)

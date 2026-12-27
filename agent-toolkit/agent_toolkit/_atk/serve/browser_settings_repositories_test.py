@@ -229,6 +229,7 @@ async def test_adding_a_missing_path_keeps_the_input_and_shows_what_to_enter(
         await repo.fill(missing)
         await repo.press("Enter")
         alert = adding.get_by_role("alert")
+        await expect(alert).to_contain_text("追加できませんでした: ")
         await expect(alert).to_contain_text("repoに指定したパスが存在しない")
         for element in (alert, repo):
             await expect(element).to_be_in_viewport(ratio=1)

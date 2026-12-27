@@ -29,7 +29,24 @@ _HANDOFF = "handoff.md"
 
 def read(directory: pathlib.Path) -> dict[str, dict[str, Any]]:
     path = directory / _FILE
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if not isinstance(rows, dict):
+        raise ValueError(f"{path}の形式が違う")
+    return {name: row if isinstance(row, dict) else {"original": row} for name, row in rows.items()}
+
+
+def _broken_fields(row: Mapping[str, Any]) -> list[str]:
+    number = (int, float)
+    fields: dict[str, type | tuple[type, ...]] = {"attempt": int}
+    if "session" in row:
+        fields |= {"session": str, "record": str, "started": number}
+    if "since" in row:
+        fields |= {"since": number, "launch": dict}
+    broken = [name for name, kind in fields.items() if not isinstance(row.get(name), kind)]
+    if "since" in row and isinstance(launch := row.get("launch"), dict):
+        parts = {"record": str, "arguments": dict}
+        broken += [f"launch.{name}" for name, kind in parts.items() if not isinstance(launch.get(name), kind)]
+    return broken
 
 
 def active(directory: pathlib.Path) -> list[str]:
@@ -38,11 +55,14 @@ def active(directory: pathlib.Path) -> list[str]:
 
 
 def open_records(directory: pathlib.Path) -> list[pathlib.Path]:
-    return [
-        pathlib.Path(row["launch"]["record"] if "since" in row else row["record"])
-        for row in read(directory).values()
-        if _in_progress(row)
-    ]
+    """読めない行の担当は動いているかもしれず、記録の場所も分からないため、全部を残す。 pyfltr: allow-comment(判断の理由)"""
+    try:
+        rows = read(directory).values()
+    except OSError, ValueError:
+        return list(directory.glob("merge-queue-*"))
+    if any(_broken_fields(row) for row in rows):
+        return list(directory.glob("merge-queue-*"))
+    return [pathlib.Path(row["launch"]["record"] if "since" in row else row["record"]) for row in rows if _in_progress(row)]
 
 
 def _in_progress(row: dict[str, Any]) -> bool:
@@ -67,8 +87,21 @@ def advance(
         rows[name] = row
         before = json.dumps(row)
         try:
-            _advance_one(directory, ops, repositories.get(name), name, row, now, notify, draining=draining or not owned)
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            if broken := _broken_fields(row):
+                # 読める間の失敗の回数を引き継ぐと、知らせる回数を既に過ぎていて知らせが出ない。
+                # pyfltr: allow-comment(判断の理由)
+                if "unreadable" not in row:
+                    row.update(unreadable=True, failures=0, retry=0)
+                if now >= row["retry"]:
+                    raise ValueError(
+                        f"{directory / _FILE}の{name}の行を読めない（欄がないか型が違う: {'、'.join(broken)}）。"
+                        "欄を直すか、担当が動いていないことを確かめて行を消す"
+                    )
+            else:
+                if row.pop("unreadable", False):
+                    row.update(failures=0, retry=0)
+                _advance_one(directory, ops, repositories.get(name), name, row, now, notify, draining=draining or not owned)
+        except (KeyError, TypeError, ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
             _failed(row, name, f"マージキューを確かめられない: {error}", now, notify)
         if json.dumps(row) != before:
             atomic_write(directory / _FILE, json.dumps(rows, ensure_ascii=False))

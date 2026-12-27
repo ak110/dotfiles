@@ -23,8 +23,13 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _serve,
     _wait_connected,
 )
-from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft, _wait_create_candidates
+from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
+from agent_toolkit._testing.serve_browser_wi_support import (
+    _entry_path,
+    _hold_asking,
+    _restore_draft,
+    _wait_create_candidates,
+)
 
 pytestmark = [pytest.mark.browser]
 
@@ -385,29 +390,24 @@ async def test_conflicting_attachment_survives_restoring_the_latest_body(
 async def test_retry_after_a_lost_response_reports_the_saved_input(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
     _write_target(harness.root)
+    await page.clock.install()
     dialog = await _open_edit(page, harness.base_url)
     await dialog.locator("#edit-attachment-input").set_input_files(
         {"name": "a.txt", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"}
     )
     await dialog.locator("#edit-content").fill(_BODY)
 
-    async def lose(route: playwright.async_api.Route) -> None:
-        if route.request.method == "PUT":
-            await route.fetch()
-            await route.abort()
-        else:
-            await route.continue_()
-
-    await page.route(f"**/api/entries/{_NAME}", lose)
+    sent = await lose_answers(page, f"**/api/entries/{_NAME}", SEND_ATTEMPTS)
+    await _hold_asking(page)
     save = dialog.get_by_role("button", name="保存", exact=True)
     await save.click()
-    await _expect(dialog.locator("#detail-alert")).to_contain_text("保存結果は未確認です")
-    await page.unroute(f"**/api/entries/{_NAME}", lose)
+    await wait_out_resends(page, dialog.locator("#detail-alert"), "保存結果は未確認です")
     await save.click()
     await _expect(dialog).to_be_hidden()
     await _expect(page.locator("#operation-notice-message")).to_contain_text(
-        "入力は保存済みです。秘匿値を伏せて保存した添付: a.txt"
+        "を保存しました。秘匿値を伏せて保存した添付: a.txt"
     )
+    assert len(sent) == SEND_ATTEMPTS + 1 and len(set(sent)) == 1
     assert _names(harness.root) == ["a.txt", "history.md", "old.txt"]
 
 

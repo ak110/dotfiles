@@ -239,7 +239,7 @@ def _remove_unused_releases(local: Path, current: Path) -> None:
     if not replaced:
         return
     processes = claude_plugin_references.scan()
-    unused = [path for path in replaced if not claude_plugin_references.holding_reasons(processes, path, retired=True)]
+    unused = [path for path in replaced if not claude_plugin_references.holding_reasons(processes, path)]
     for path in _without_copy_users(unused):
         _discard(path, releases)
 

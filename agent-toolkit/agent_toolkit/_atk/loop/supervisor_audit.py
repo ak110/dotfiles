@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk import launch_admission_port, place
 from agent_toolkit._atk.loop import audit_requests, periodic, scheduled_release, supervisor_payg
+from agent_toolkit._atk.loop.failure_kinds import AUDIT_QUERY
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
     AUDIT_HISTORY,
@@ -34,8 +35,6 @@ from agent_toolkit._common import claude_quota_guard, quota_failure, runtime_ins
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 
-AUDIT_QUERY = "audit_query"
-AUDIT_QUERY_LABEL = "監査役の起動照会"
 AUDIT_MODEL_TYPE = "review"
 
 _REPORT_FIELD = re.compile(r"(?![-|\s])([^:：（(]+)(?:（[^）]*）|\([^)]*\))?[:：]")
@@ -216,7 +215,7 @@ class Audits(FailureStreaks):
                 f"監査役の起動（{key}）を受け付けさせられない: {redact_secrets(str(error))}。次の点検で同じ起動を照会し直す",
                 flush=True,
             )
-            self._failure_continues(now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error), show_reason=False)
+            self._failure_continues(now, AUDIT_QUERY, type(error).__name__, str(error))
             return
         self._failure_ended(AUDIT_QUERY)
         st.audit_refused_full = launch.state == "full"

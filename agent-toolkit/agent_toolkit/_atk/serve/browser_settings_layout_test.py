@@ -6,7 +6,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_screen, config_settings, config_usage, usage_refresh
-from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes
+from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes, add_temporary
 from agent_toolkit._common import usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -16,7 +16,6 @@ from agent_toolkit._testing.serve_browser_layout_support import (
     assert_aligned,
     assert_unmoved,
     element_boxes,
-    measure,
     measure_all,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
@@ -29,6 +28,8 @@ from agent_toolkit._testing.serve_layout_guard import GROUP_GAPS_SCRIPT
 pytestmark = [pytest.mark.browser]
 
 _REPO = "github.com/example/layout"
+_CODEX_BUDGET = "codex_payg_weekly_budget_usd"
+_CLAUDE_BUDGET = "claude_payg_weekly_budget_usd"
 _GROUPS = {
     "connections": "接続・資格情報",
     "usage": "利用枠",
@@ -254,32 +255,21 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
             section = await _show_group(screen_harness.page, "temporary")
             row = '[data-temporary-host=""]'
             await _open_setting(section.locator(row))
-            await _open_setting(section.locator('[data-temporary-host="alpha"]'))
             clear = section.locator(row).get_by_text("一時指定を全解除", exact=True)
             await expect(clear).to_be_hidden()
             await expect(section.locator(row).get_by_role("button", name="一時指定を全解除")).to_have_count(0)
-            value, remove, until = [
-                await measure(part, "part => { const box = part.getBoundingClientRect(); return [box.top, box.bottom]; }")
-                for part in (
-                    section.locator(row).get_by_label("value", exact=True),
-                    section.locator(row).get_by_text("選択した1件を解除", exact=True),
-                    section.locator(row).get_by_label("until", exact=True),
-                )
-            ]
-            assert remove[0] - value[1] < until[0] - remove[1]
-            watched = section.locator(_WATCHED)
-            save = section.locator(f"{row} .settings-form-actions button[type=submit]")
-            before = await _relative_boxes(section, watched)
-            save_before = await _relative_boxes(section, save)
-            await _fill(section.locator(row).get_by_label("value", exact=True), "5")
+            await add_temporary(section.locator(row), _CODEX_BUDGET)
+            save = section.locator(row).get_by_role("button", name="一時指定を保存")
+            value = section.locator(row).get_by_label(_CODEX_BUDGET, exact=True)
+            await _fill(value, "5")
             await expect(save).to_be_enabled()
-            assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の入力（幅{width}）")
-            result = section.locator(f"{row} .settings-item-result")
+            watched = section.locator(f"{_WATCHED}, {row} .settings-form-actions button")
+            added = await _relative_boxes(section, watched)
+            result = section.locator(f"{row} .settings-form-actions .settings-item-result")
             await save.click()
             await expect(clear).to_be_visible()
             await expect(result).to_have_text("保存しました。")
-            assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の保存（幅{width}）")
-            assert_unmoved(save_before, await _relative_boxes(section, save), context=f"一時指定の保存ボタン（幅{width}）")
+            assert_unmoved(added, await _relative_boxes(section, watched), context=f"一時指定の保存（幅{width}）")
             answer_allowed = asyncio.Event()
 
             async def hold(route: playwright.async_api.Route, *, allowed: asyncio.Event = answer_allowed) -> None:
@@ -291,14 +281,13 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
             await clear.press("Enter")
             await section.page.locator("#confirm-dialog").get_by_role("button", name="全解除する").press("Enter")
             try:
-                await expect(result).to_have_text("解除中")
+                await expect(clear).to_have_attribute("aria-busy", "true")
             finally:
                 answer_allowed.set()
             await expect(clear).to_be_hidden()
-            await expect(result).to_have_text("解除しました。")
+            await expect(section.locator(row).get_by_text("解除しました。", exact=True)).to_be_visible()
+            await expect(value).to_have_count(0)
             await expect(section.locator(f"{row} > summary")).to_be_focused()
-            assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の全解除（幅{width}）")
-            assert_unmoved(save_before, await _relative_boxes(section, save), context=f"全解除の後の保存ボタン（幅{width}）")
             await section.page.unroute("**/api/settings", hold)
 
 
@@ -313,23 +302,20 @@ async def test_temporary_enter_updates_focused_row_without_moving_next_host(
     section = await _show_group(page, "temporary")
     row = section.locator('[data-temporary-host=""]')
     await _open_setting(row)
-    key = row.get_by_label("key", exact=True)
-    value = row.get_by_label("value", exact=True)
-    remove = row.get_by_role("button", name="選択した1件を解除")
+    value = row.get_by_label(_CLAUDE_BUDGET, exact=True)
     following = section.locator('[data-temporary-host="alpha"]')
     expect = playwright.async_api.expect
-    choice = "claude_payg_weekly_budget_usd"
-    await key.select_option(choice)
-    await expect(remove).to_be_hidden()
+    await expect(following).to_be_visible()
+    await add_temporary(row, _CLAUDE_BUDGET)
+    await expect(value).to_be_focused()
     before = await _relative_boxes(section, following)
+    count = row.locator("summary .settings-current-values")
     for amount in ("12", "29"):
         await value.fill(amount)
         await value.press("Enter")
-        await expect(key.locator("option:checked")).to_have_text(f"{choice}: {amount}")
-        count = row.locator("summary .settings-current-values")
-        await expect(count).to_be_visible()
+        await expect(row.get_by_text("保存しました。", exact=True)).to_be_visible()
+        assert config_usage.temporary_settings()[_CLAUDE_BUDGET] == amount
         await expect(count).to_have_text("2件")
-        await expect(remove).to_be_visible()
         await expect(value).to_be_focused()
         assert_unmoved(before, await _relative_boxes(section, following), context=f"Enterで保存（幅{width}）")
     await row.get_by_label("until", exact=True).fill("2099-01-01T12:00")
@@ -340,9 +326,11 @@ async def test_temporary_enter_updates_focused_row_without_moving_next_host(
     await expect(warning).to_be_hidden()
     await expect(value).to_be_focused()
     assert_unmoved(before, await _relative_boxes(section, following), context=f"期限を保存（幅{width}）")
-    await remove.click()
-    await expect(row.locator("summary")).to_contain_text("1件")
-    assert_unmoved(before, await _relative_boxes(section, following), context=f"選択した1件を解除（幅{width}）")
+    await row.get_by_role("button", name=f"{_CLAUDE_BUDGET}を解除").press("Enter")
+    await expect(count).to_have_text("1件")
+    await expect(value).to_have_count(0)
+    await expect(row.get_by_text(f"{_CLAUDE_BUDGET}を解除しました。", exact=True)).to_be_visible()
+    await expect(row.get_by_label(_CODEX_BUDGET, exact=True)).to_be_focused()
 
 
 @pytest.mark.parametrize(
@@ -373,43 +361,38 @@ async def test_temporary_edit_preserves_other_values_and_shared_deadline(
     row = section.locator('[data-temporary-host=""]')
     await _open_setting(row)
     expect = playwright.async_api.expect
-    key = row.get_by_label("key", exact=True)
-    value = row.get_by_label("value", exact=True)
+    picker = row.get_by_label("追加", exact=True)
+    value = row.get_by_label(choice, exact=True)
     until = row.get_by_label("until", exact=True)
     save = row.get_by_role("button", name="一時指定を保存")
-    remove = row.get_by_role("button", name="選択した1件を解除")
     warning = row.get_by_text("このホストの一時指定すべての期限を", exact=False)
-    await expect(key.locator('option[value="codex_fast_mode"]')).to_have_count(0)
+    await expect(row.get_by_label(_CODEX_BUDGET, exact=True)).to_have_value("5")
     available = {name for name in config_settings.MUTABLE_KEY_DEFAULTS if config_usage.allowed_temporary_key(name)}
-    assert set(await key.locator("option").evaluate_all("items => items.map(item => item.value)")) == available - {
-        "codex_fast_mode"
-    }
-    await key.select_option(choice)
-    await expect(remove).to_be_hidden()
+    options = await picker.locator("option").evaluate_all("items => items.map(item => item.value).filter(Boolean)")
+    assert set(options) == available - {"codex_fast_mode", _CODEX_BUDGET}
     first, second = config_settings.SETTING_CHOICES[choice][:2]
+    await add_temporary(row, choice)
     await value.select_option(first)
     await save.click()
     await expect(row.locator("summary")).to_contain_text("2件")
     assert config_usage.read_settings().get("until") == deadline
-    await key.select_option(choice)
     await expect(value).to_have_value(first)
     await value.select_option(second)
-    await expect(row.locator(".settings-item-result")).to_be_empty()
+    await expect(row.get_by_text("保存しました。", exact=True)).to_have_count(0)
     await expect(warning).to_have_count(0)
     await save.click()
-    await expect(key.locator(f'option[value="{choice}"]')).to_have_text(f"{choice}: {second}")
+    await expect(row.get_by_text("保存しました。", exact=True)).to_be_visible()
     assert config_usage.read_settings().get("until") == deadline
     await page.reload()
     await _show_group(page, "temporary")
     await _open_setting(row)
-    await key.select_option(choice)
     await expect(value).to_have_value(second)
-    await remove.click()
+    await row.get_by_role("button", name=f"{choice}を解除").click()
     await expect(row.locator("summary")).to_contain_text("1件")
-    await expect(value).to_have_value("5")
+    await expect(row.get_by_label(_CODEX_BUDGET, exact=True)).to_have_value("5")
     await expect(until).to_have_value("2099-01-01T00:00:23" if deadline else "")
     await expect(section.locator('[data-temporary-host="alpha"] summary')).to_contain_text("なし")
-    assert config_usage.temporary_settings() == {"codex_payg_weekly_budget_usd": "5"}
+    assert config_usage.temporary_settings() == {_CODEX_BUDGET: "5"}
     assert config_usage.read_settings().get("until") == deadline
     await until.fill("2099-03-01T12:00")
     await expect(warning).to_contain_text("変更")
@@ -443,25 +426,24 @@ async def test_claude_reserve_release_shows_its_own_deadline(
     section = await _show_group(page, "temporary")
     row = section.locator('[data-temporary-host=""]')
     await _open_setting(row)
-    note = row.get_by_text("claude_weekly_reserve: off（until: 2099-01-01T00:00:23+09:00）", exact=True)
+    note = row.get_by_text("off（until: 2099-01-01T00:00:23+09:00）", exact=True)
     until = row.get_by_label("until", exact=True)
     await expect(row.locator("summary")).to_contain_text("1件")
     await expect(note).to_be_visible()
     await expect(until).to_have_value("")
     following = section.locator('[data-temporary-host="alpha"]')
-    before = await _relative_boxes(section, following)
+    await expect(following).to_be_visible()
     await row.get_by_text("一時指定を全解除", exact=True).click()
     await section.page.locator("#confirm-dialog").get_by_role("button", name="全解除する").click()
     await expect(row.locator("summary")).to_contain_text("なし")
     await expect(note).to_be_hidden()
-    assert_unmoved(before, await _relative_boxes(section, following), context=f"取り置きの解除の全解除（幅{width}）")
     config_usage.update_temporary(*release)
     await page.reload()
     await _show_group(page, "temporary")
     await _open_setting(row)
     await expect(note).to_be_visible()
-    await row.get_by_label("key", exact=True).select_option("codex_payg_weekly_budget_usd")
-    await _fill(row.get_by_label("value", exact=True), "5")
+    await add_temporary(row, _CODEX_BUDGET)
+    await _fill(row.get_by_label(_CODEX_BUDGET, exact=True), "5")
     await until.fill("2098-03-01T12:00:05")
     await row.get_by_role("button", name="一時指定を保存").click()
     await expect(row.locator("summary")).to_contain_text("2件")
