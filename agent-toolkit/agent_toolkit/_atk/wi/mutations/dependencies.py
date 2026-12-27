@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 import sys
 import typing
 
@@ -26,6 +27,7 @@ from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
 
+_BROKEN_DEPENDENCIES_NEXT_ACTION = "`atk wi set-dependencies {name} --depends-on <依存先>`で依存を指定し直す"
 _BROKEN_ENTRY_NEXT_ACTION = recover_from_failure(
     component="WIの依存関係",
     evidence="保存されたWIのファイル",
@@ -34,14 +36,22 @@ _BROKEN_ENTRY_NEXT_ACTION = recover_from_failure(
 )
 
 
-def _entry_dependencies(path: pathlib.Path, data: dict[str, object]) -> tuple[str, ...]:
-    raw_dependencies = data.get("depends_on", [])
-    if not isinstance(raw_dependencies, list) or not all(isinstance(value, str) for value in raw_dependencies):
+def _listed_dependencies(data: dict[str, object]) -> tuple[str, ...] | None:
+    raw = data.get("depends_on", [])
+    return tuple(raw) if isinstance(raw, list) and all(isinstance(value, str) for value in raw) else None
+
+
+def _own_dependencies(path: pathlib.Path, data: dict[str, object]) -> tuple[str, ...]:
+    raw = data.get("depends_on")
+    if isinstance(raw, str) and re.fullmatch(r"[^\s,]+", raw):
+        return (raw,)
+    dependencies = _listed_dependencies(data)
+    if dependencies is None:
         raise WebInputError(
             Check.MISTAKE.explain(f"depends_onが不正です: {path.name}"),
-            next_action=f"`atk wi set-dependencies {path.name} --depends-on <依存先>`で依存を指定し直す",
+            next_action=_BROKEN_DEPENDENCIES_NEXT_ACTION.format(name=path.name),
         )
-    return tuple(raw_dependencies)
+    return dependencies
 
 
 def set_entry_dependencies(
@@ -94,7 +104,7 @@ def set_entry_dependencies(
             )
 
         if add_depends_on or remove_depends_on:
-            existing = [_wi_filenames.validate_filename(value, inbox_dir).name for value in _entry_dependencies(path, data)]
+            existing = [_wi_filenames.validate_filename(value, inbox_dir).name for value in _own_dependencies(path, data)]
             to_remove = {_wi_filenames.validate_filename(value, inbox_dir).name for value in remove_depends_on}
             merged = [value for value in existing if value not in to_remove]
             merged.extend(_wi_filenames.validate_filename(value, inbox_dir).name for value in add_depends_on)
@@ -144,14 +154,19 @@ def _other_dependencies(private_notes: pathlib.Path, updated: str) -> dict[str, 
             continue
         entry_text = entry_path.read_text(encoding="utf-8")
         parsed = _frontmatter.parse_frontmatter(entry_text)
-        if parsed is None or _wi_entries.entry_type_of(entry_path, entry_text) != WI_TYPE_AWI:
+        if parsed is not None and _wi_entries.entry_type_of(entry_path, entry_text) != WI_TYPE_AWI:
             continue
-        try:
-            graph[name] = {_wi_filenames.normalize_md_filename(value) for value in _entry_dependencies(entry_path, parsed[0])}
-        except WebInputError as error:
+        dependencies = None if parsed is None else _listed_dependencies(parsed[0])
+        if dependencies is None:
             _outcome.report_warning(
-                f"別のWIの依存を読めないため、循環の検査から外した（{name}）: {error}", next_action=error.next_action
+                f"別のWIの{'frontmatter' if parsed is None else 'depends_on'}が壊れているため、"
+                f"循環の検査から外して更新した: {name}",
+                next_action=(_BROKEN_ENTRY_NEXT_ACTION if parsed is None else _BROKEN_DEPENDENCIES_NEXT_ACTION).format(
+                    name=name
+                ),
             )
+            continue
+        graph[name] = {_wi_filenames.normalize_md_filename(value) for value in dependencies}
     return graph
 
 

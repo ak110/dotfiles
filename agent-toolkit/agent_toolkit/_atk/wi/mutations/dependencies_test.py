@@ -144,9 +144,15 @@ def _write_dependencies(notes: pathlib.Path, name: str, line: str) -> pathlib.Pa
     return path
 
 
-@pytest.mark.parametrize("dependencies", [["first.md"], []])
+@pytest.mark.parametrize(
+    ("option", "expected"), [(["--depends-on", "first.md"], ["first.md"]), (["--add", "first.md"], ["first.md"]), ([], [])]
+)
 def test_set_dependencies_replaces_its_own_broken_value(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], dependencies: list[str]
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    option: list[str],
+    expected: list[str],
 ) -> None:
     notes = _setup_notes(tmp_path)
     _write_convert_awi(notes, "first.md")
@@ -159,14 +165,14 @@ def test_set_dependencies_replaces_its_own_broken_value(
                 "wi",
                 "set-dependencies",
                 "broken.md",
-                *(["--depends-on", *dependencies] if dependencies else []),
+                *option,
                 "--target-repo=github.com/example/foo",
             ],
             home=tmp_path,
         )
 
     parsed = frontmatter_parser.parse_frontmatter(broken.read_text(encoding="utf-8"))
-    assert parsed is not None and parsed[0].get("depends_on", []) == dependencies
+    assert parsed is not None and parsed[0].get("depends_on", []) == expected
     assert "警告: " not in capsys.readouterr().err
 
 
@@ -190,6 +196,23 @@ def test_broken_entry_does_not_block_other_dependencies(
     if line == "depends_on: first.md":
         assert "broken.md" in warning and "`atk wi set-dependencies broken.md --depends-on" in warning
     assert broken.read_bytes() == before
+
+
+def test_unreadable_entry_is_named_while_other_dependencies_are_updated(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    broken, first, other = (f"20261001-000000-00{number}.md" for number in range(3))
+    _write_dependencies(notes, broken, f"depends_on: [{first}")
+    for name in (first, other):
+        _write_convert_awi(notes, name)
+    _disable_convert_git(monkeypatch)
+
+    details = mutation_dependencies.set_entry_dependencies(notes, filename=other, depends_on=(first,))
+
+    assert details["depends_on"] == [first]
+    warning = capsys.readouterr().err
+    assert broken in warning and f"`atk wi show {broken}`" in warning
 
 
 def test_cooldown_return_rejects_uwi_without_frontmatter_changes(
