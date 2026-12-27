@@ -114,7 +114,7 @@ def period_price(
     orchestrators: set[str],
     supervisor_ids: set[str],
     processed: list[dict[str, Any]],
-    unassigned: set[str],
+    unassigned: dict[str, str],
     merge_shares: dict[str, float],
     pruned: bool,
     has_wi_data: bool,
@@ -246,8 +246,8 @@ def period_price(
     unmeasured = incomplete.keys() - counted
     missing.update(incomplete[key] for key in unmeasured)
     adopted = {wi["name"] for wi in processed if wi["counted"] and since <= wi["at"] < until}
-    accepted = adopted - unassigned
-    uncertain = adopted & unassigned
+    uncertain = adopted & unassigned.keys()
+    accepted = adopted - uncertain
     known = sum(roles.values()) + sum(without_role.values())
     roles.update(_without_role(without_role, known))
     complete = bool(counted) and not missing and not pruned
@@ -259,6 +259,7 @@ def period_price(
         "pricing": model_pricing.PRICE_TABLE_ID,
         "adopted": len(accepted) if has_wi_data else None,
         "unassigned_adoptions": sorted(uncertain),
+        "unassigned_adoption_reasons": dict(collections.Counter(unassigned[name] for name in uncertain).most_common()),
         "adopted_wis": sorted(accepted),
         "pruned": pruned,
         "responses": len(counted) + len(unmeasured),
@@ -463,6 +464,9 @@ def cost_table(
         f"期間: {display_time.format_display_time(since.timestamp())}〜{display_time.format_display_time(until.timestamp())}",
         f"合計（API換算）: {known:.2f}ドル、採用: {'不明' if adopted is None else adopted}件",
     ]
+    if reasons := api_cost["unassigned_adoption_reasons"]:
+        details = "、".join(f"{reason} {count}件" for reason, count in reasons.items())
+        lines.append(f"うち、この場所のレーンに付かない採用: {sum(reasons.values())}件（{details}）")
     if not api_cost["known_usd_by_role"]:
         lines.append("このホストに、期間内のprocess-loopの記録がない。process-loopを動かしているホストで実行する")
     if api_cost["missing_sessions"] or api_cost["pruned"]:

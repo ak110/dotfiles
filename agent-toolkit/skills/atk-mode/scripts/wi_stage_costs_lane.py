@@ -32,7 +32,7 @@ from wi_stage_costs_records import (
 )
 
 _LANE_UNKNOWN = "レーン担当（区切り不明）"
-_LANE_REVIEW_FIX = "実行レビュー対応"
+_LANE_REVIEW_SPAN = "最初から最後のレビューまでの作業（指摘の修正、別のWIの実装、CI待ちなど）"
 _LANE_OTHER = "その他の委譲"
 _GAP_LIMIT_SECONDS = 600.0
 _RE_REVIEW = re.compile(
@@ -159,7 +159,7 @@ def _lane_phase(at: datetime.datetime | None, markers: list[tuple[datetime.datet
     if end is not None and at > end:
         return "取り込み"
     if reviews is not None and at >= reviews[0]:
-        return _LANE_REVIEW_FIX
+        return _LANE_REVIEW_SPAN
     if not plans:
         return "計画・実装・セルフレビュー"
     return "計画" if at <= plans[0] else "実装・セルフレビュー"

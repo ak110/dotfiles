@@ -43,7 +43,8 @@ def _options_and_positionals(arguments: Sequence[str]) -> tuple[set[str], list[s
 
 def is_interactive(arguments: Sequence[str]) -> bool:
     options, positionals = _options_and_positionals(arguments)
-    if options & (codex_arguments.HELP_OPTIONS | {"--remote", "--no-daemon"}):
+    # Codexは`--worktree`・`--cloud`と`--remote`の併用を拒む（0.180.0で確認）。 pyfltr: allow-comment(外部制約)
+    if options & (codex_arguments.HELP_OPTIONS | {"--remote", "--no-daemon", "--worktree", "--cloud"}):
         return False
     return (
         not positionals or positionals[0] not in codex_arguments.NONINTERACTIVE_COMMANDS | codex_arguments.MANAGEMENT_COMMANDS
@@ -52,7 +53,8 @@ def is_interactive(arguments: Sequence[str]) -> bool:
 
 def uses_startup_features(arguments: Sequence[str]) -> bool:
     options, positionals = _options_and_positionals(arguments)
-    if options & codex_arguments.HELP_OPTIONS:
+    # `--cloud`は`features`の上書きを拒む（0.180.0で確認）。 pyfltr: allow-comment(外部制約)
+    if options & (codex_arguments.HELP_OPTIONS | {"--cloud"}):
         return False
     if not positionals:
         return True
@@ -91,7 +93,7 @@ def _resume_arguments(arguments: Sequence[str], identifier: str, cwd: str) -> li
                 result.extend(pair)
             index += len(pair)
             continue
-        if token.startswith("-") and name not in {"--worktree", "--last", "--all"}:
+        if token.startswith("-") and name not in {"--last", "--all"}:
             result.append(token)
         index += 1
     return [*result, "--cd", cwd, "resume", identifier]

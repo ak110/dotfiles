@@ -364,3 +364,98 @@ def test_a_publisher_making_progress_is_counted_from_the_start(tmp_path: Path, r
         count += 1
         assert count < 300, "再開位置が進んだ後は、続けて起動する"
     assert not _rows(tmp_path)[0].get("stopped")
+
+
+def test_ci_failed_outcome_finishes_without_relaunching_and_stays_distinct_from_regression(tmp_path: Path, repo: Path) -> None:
+    candidate = _git(repo, "rev-parse", "HEAD")
+    cutoff = schedule._iso(schedule.process_loop_release.release_cutoff(_NOW)[0])
+    failed_ci = "https://github.com/ak110/dotfiles/actions/runs/52072821336"
+
+    def start(key: str, arguments: dict[str, dict[str, str]]) -> supervisor_records.Launch:
+        base = Path(arguments["params"]["引き継ぎ記録先"]).parent
+        (base / "candidate.json").write_text(
+            json.dumps({"cutoff": cutoff, "exit": 0, "candidate": candidate, "ci_run": "https://example.invalid/ci/1"}),
+            encoding="utf-8",
+        )
+        (base / "result.json").write_text(
+            json.dumps({"outcome": "ci_failed", "candidate": candidate, "ci_run": failed_ci}),
+            encoding="utf-8",
+        )
+        return supervisor_records.Launch("started", key)
+
+    ops = Mock(start=Mock(side_effect=start), info=lambda _session: supervisor_records.SessionInfo("completed"))
+    schedule.advance(tmp_path, ops, "owner", _NOW)
+    schedule.advance(tmp_path, ops, "owner", _NOW + 61)
+    schedule.advance(tmp_path, ops, "owner", _NOW + 300)
+
+    assert ops.start.call_count == 1
+    (row,) = _rows(tmp_path)
+    assert row["done"] is True
+    status = str(row["status"])
+    assert "CI失敗で候補除外" in status
+    assert "既知の退行" not in status
+    assert candidate in status and failed_ci in status
+
+
+def test_verdict_distinguishes_released_regression_and_ci_failed(tmp_path: Path, repo: Path) -> None:
+    cause = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "候補")
+    candidate = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "リリース")
+    head = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "update-ref", "refs/remotes/origin/master", head)
+    evidence = {"exit": 0, "cutoff": "cut", "candidate": candidate, "ci_run": "https://example.invalid/ci/1"}
+
+    released = schedule.verdict(repo, "cut", evidence, {"outcome": "released", "candidate": candidate, "head": head})
+    assert released is not None and released.startswith(f"公開済み {head}")
+
+    regression = schedule.verdict(
+        repo,
+        "cut",
+        evidence,
+        {
+            "outcome": "regression",
+            "candidate": candidate,
+            "wi": "20261227-000000-001.md",
+            "cause": cause,
+            "fix": None,
+            "unfixed": "未修正",
+        },
+    )
+    assert regression is not None and regression.startswith("既知の退行 ")
+
+    ci_failed = schedule.verdict(
+        repo, "cut", evidence, {"outcome": "ci_failed", "candidate": candidate, "ci_run": "52072821336"}
+    )
+    assert ci_failed is not None and ci_failed.startswith("CI失敗で候補除外")
+    assert candidate in ci_failed and "52072821336" in ci_failed and "既知の退行" not in ci_failed
+    assert schedule.verdict(repo, "cut", evidence, {"outcome": "ci_failed", "candidate": candidate, "ci_run": "  "}) is None
+    assert (
+        schedule.verdict(repo, "cut", evidence, {"outcome": "ci_failed", "candidate": cause, "ci_run": "52072821336"}) is None
+    )
+    del tmp_path
+
+
+def test_temporary_interruption_still_resumes_on_next_poll(tmp_path: Path, repo: Path) -> None:
+    candidate = _git(repo, "rev-parse", "HEAD")
+    cutoff = schedule._iso(schedule.process_loop_release.release_cutoff(_NOW)[0])
+
+    def start(key: str, arguments: dict[str, dict[str, str]]) -> supervisor_records.Launch:
+        base = Path(arguments["params"]["引き継ぎ記録先"]).parent
+        if key.endswith("-0"):
+            (base / "candidate.json").write_text(
+                json.dumps({"cutoff": cutoff, "exit": 0, "candidate": candidate, "ci_run": "https://example.invalid/ci/1"}),
+                encoding="utf-8",
+            )
+            (base / "progress.json").write_text(
+                json.dumps({"reason": "一時中断", "step": "工程4のCI確認"}),
+                encoding="utf-8",
+            )
+        return supervisor_records.Launch("started", key)
+
+    ops = Mock(start=Mock(side_effect=start), info=lambda _session: supervisor_records.SessionInfo("completed"))
+    schedule.advance(tmp_path, ops, "owner", _NOW)
+    schedule.advance(tmp_path, ops, "owner", _NOW + 61)
+    assert not _rows(tmp_path)[0].get("done")
+    schedule.advance(tmp_path, ops, "owner", _NOW + 61 + 121)
+    assert ops.start.call_count == 2

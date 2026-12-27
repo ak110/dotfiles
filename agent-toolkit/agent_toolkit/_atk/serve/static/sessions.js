@@ -1,6 +1,6 @@
-import {bindSearchScopeTooltip, contentShown, formatDisplayTime, identifierElement, readFailure, showKeptLoading} from "./common.js";
+import {bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, holdWhilePressed, identifierElement, keepEqualNodes, readFailure, showKeptLoading} from "./common.js";
 import {
-  BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
+  BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, placeNodes, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
 } from "./common.js";
 import {decorateWiReferences} from "./wi_reference.js";
@@ -25,7 +25,9 @@ let fullTextRequest = null;
 let fullTextStatus = "";
 let searchInterrupted = false;
 const expandedKeys = new Set();
+const rowPlacers = new WeakMap();
 let listEl = null;
+let heldByPress = null;
 let warningsEl = null;
 let filterEl = null;
 
@@ -91,6 +93,7 @@ function showSessionList({focus = false} = {}) {
 }
 
 function renderSessions() {
+  if (heldByPress(renderSessions)) return;
   const rows = treeRows();
   const focused = listEl.contains(document.activeElement) ? document.activeElement : null;
   const focusedKey = focused?.closest("[data-key]")?.dataset.key;
@@ -126,8 +129,6 @@ function renderSessions() {
     const cwd = document.createElement("div");
     cwd.className = "session-cwd pane-item-title";
     const labelText = entry.label;
-    row.querySelector(":scope > .session-cwd")?.remove();
-    item.removeAttribute("aria-label");
     const directory = (entry.cwd ?? "").split(/[\\/]+/).filter(Boolean).slice(-2).join("/");
     const time = formatDisplayTime(entry.started_at);
     cwd.textContent = labelText || directory || entry.cwd || "作業ディレクトリ不明";
@@ -153,13 +154,12 @@ function renderSessions() {
     } else host.textContent = hostName;
     const startedAt = identifierElement(time);
     meta.append(host, startedAt);
-    item.replaceChildren(cwd, meta);
-
+    const rest = [meta];
     if (entry.warning) {
       const warning = document.createElement("div");
       warning.className = "session-warning";
       warning.textContent = sessionDiagnostic(entry, entry.warning);
-      item.append(warning);
+      rest.push(warning);
     }
     let toggle = row.querySelector(".session-tree-toggle, .session-tree-leaf");
     if (childCount) {
@@ -190,19 +190,30 @@ function renderSessions() {
       toggle.setAttribute("aria-hidden", "true");
       row.append(toggle);
     }
-    if (item.parentNode !== row) row.insertBefore(item, toggle);
+    let placed = false;
+    const place = title => {
+      const separated = title.classList.contains("pane-item-head");
+      if (separated && compact) title.dataset.joined = "";
+      else delete title.dataset.joined;
+      const action = document.createElement("span");
+      action.className = "pane-item-title session-open-action";
+      action.textContent = "セッションを開く";
+      if (separated) item.setAttribute("aria-label", `${action.textContent}: ${labelText}`);
+      else item.removeAttribute("aria-label");
+      const [name] = equalNodes(row.querySelectorAll(":scope > .session-cwd, .session-item > .session-cwd"), [title]);
+      keepEqualNodes(item, [separated ? action : name, ...rest]);
+      placeNodes(row, [...(separated ? [name] : []), item, toggle]);
+      placed = true;
+    };
+    rowPlacers.set(row, place);
     if (labelText) {
       decorateWiReferences(cwd, {beforeLink: () => {
         cwd.classList.add("pane-item-head");
-        if (compact) cwd.dataset.joined = "";
-        item.before(cwd);
-        const action = document.createElement("span");
-        action.className = "pane-item-title session-open-action";
-        action.textContent = "セッションを開く";
-        item.prepend(action);
-        item.setAttribute("aria-label", `${action.textContent}: ${labelText}`);
+        // 前の描画の題名が残っている行も、最後の描画の内容で並べる。 pyfltr: allow-comment(外部制約)
+        if (placed) rowPlacers.get(row)(cwd);
       }});
     }
+    place(cwd);
     return row;
   });
   document.getElementById("sessions-empty").hidden = !listLoaded || rows.length !== 0;
@@ -279,9 +290,7 @@ function showListWarnings(warnings) {
     const attempts = (remoteFailures.get(host) ?? 0) + 1;
     remoteFailures.set(host, attempts);
     delay = Math.min(delay, 1500 * 2 ** Math.min(5, attempts - 1));
-    if (attempts >= 2) {
-      setUpdateError("sessions", `host:${host}`, `${host}のセッション一覧を取得できません。`, loadList);
-    }
+    setUpdateError("sessions", `host:${host}`, `${host}のセッション一覧を取得できません。`, loadList, {settle: true});
   }
   remoteRetry = setTimeout(() => void loadList(), delay);
 }
@@ -495,7 +504,7 @@ async function applySessionFilter() {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({query: queryText, ...(targets ? {retry: targets} : {})}),
-        signal: request.signal,
+        signal: request.signal, prompt: true,
       });
       if (fullTextRequest !== request) return false;
       if (!response.ok) {
@@ -540,6 +549,7 @@ function selectedRecordFromUrl() {
 
 async function init() {
   listEl = document.getElementById("sessions");
+  heldByPress = holdWhilePressed(listEl);
   warningsEl = document.getElementById("warnings");
   detail.init();
   filterEl = document.getElementById("sessions-filter");

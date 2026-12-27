@@ -66,6 +66,7 @@ SCRIPTS = {
         "connection_recovery.js",
         "current_read.js",
         "focus_keeper.js",
+        "transport_recovery.js",
         "write_request.js",
         "copy_button.js",
         "confirm_dialog.js",

@@ -108,7 +108,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 - 試験ごとの対象ファイルと、CIが動かす範囲は、`scripts/interleaving_checks.py`の`CHECKS`にある。
   共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`targets`へ加える。
 - 対象の順序・ロック・保存の仕方を変えたら、`実行レビュー`の前に、該当するスキルの試験を手元で動かす。
-  当たる試験の名前は`python3 scripts/interleaving_checks.py select <統合先のコミット>`が、コミット済みの変更から出す。
+  当たる試験の名前とスキルの場所は`レビュー前チェック`の出力の最後に出る（名前だけなら`python3 scripts/interleaving_checks.py select <統合先のコミット>`でも出る）。
   試験の側の追従は、`agent-basics:formal-verification/SKILL.md`「追従の手順」に従う。
   文面や型だけの変更と、統合先を取り込んだだけの時は、試験も変異も手元で動かさなくてよい。
 - 対象を変えた候補では、CIの`interleaving`が当たる試験を必ず動かす。

@@ -1,3 +1,4 @@
+import {mergeDocument, setText} from "./common.js";
 import {resetCopyButton} from "./copy_button.js";
 import {REFERENCE, attachmentUrl} from "./wi_attachments.js";
 import {detailRead} from "./wi_detail.js";
@@ -71,13 +72,14 @@ function showAnswerEditControl(content, entry) {
 }
 
 export function renderDetailView(entry, part) {
-  if (part === byId && byId('detail-filename').textContent !== entry.filename) resetCopyButton(byId('detail-copy'));
-  part('detail-filename').textContent = entry.filename;
+  const reopened = part('detail-filename').textContent !== entry.filename;
+  if (part === byId && reopened) resetCopyButton(byId('detail-copy'));
+  setText(part('detail-filename'), entry.filename);
   const status = part('detail-state');
   status.dataset.state = entry.state;
   status.textContent = entryStateText(entry);
   part('detail-view').hidden = false;
-  const content = part('detail-content');
+  const content = document.createElement('div');
   content.innerHTML = entry.body_html ?? entry.content_html ?? '';
   if (entry.source === 'process-loop' && entry.kind === 'uwi') {
     for (const item of content.querySelectorAll('li')) {
@@ -97,6 +99,8 @@ export function renderDetailView(entry, part) {
   renderAttachmentReferences(content, entry);
   linkWiReferences(content, entry);
   if (part === byId) showAnswerEditControl(content, entry);
+  if (reopened) part('detail-content').replaceChildren(...content.childNodes);
+  else mergeDocument(part('detail-content'), [...content.children]);
   renderMetadata(entry, part('detail-metadata'));
 }
 
@@ -224,6 +228,9 @@ function renderAnswerChoices(entry) {
   const container = byId('answer-choices');
   const choices = !choicesInUse(entry) ? [] : entry.question_type === 'yes-no' ? ['はい', 'いいえ'] :
     ['choice', 'post-approval'].includes(entry.question_type) && Array.isArray(entry.choices) ? entry.choices : [];
+  const key = JSON.stringify(choices);
+  if (container.dataset.choices === key) return;
+  container.dataset.choices = key;
   const restoreFocus = holdFocus(container, {fallback: () => byId('answer-input')});
   container.replaceChildren(...choices.map(value => {
     const button = document.createElement('button');

@@ -86,13 +86,6 @@ def require_uwi_entry(path: pathlib.Path, text: str) -> None:
 
 
 def _answer_noninteractive(private_notes: pathlib.Path, *, filename: str, answer: str) -> None:
-    if ANSWER_MARKER in answer:
-        _outcome.report_failure(
-            f"回答本文に回答欄マーカーを含められない: {filename}",
-            next_action="マーカーを除いた本文だけを渡す",
-            check=Check.MISTAKE,
-        )
-        sys.exit(1)
     try:
         changed = answer_uwi(private_notes, filename=filename, answer=answer)
     except FileNotFoundError:
@@ -123,6 +116,11 @@ def answer_uwi(
     edit_latest: bool = False,
     attachment_changes: attachments.Changes | None = None,
 ) -> bool:
+    if ANSWER_MARKER in answer:
+        raise WebInputError(
+            Check.MISTAKE.explain(f"回答本文に回答欄マーカーを含められない: {filename}"),
+            next_action="マーカーを除いた本文だけを渡す",
+        )
     if not answer.strip() and not allow_clear:
         raise WebInputError(Check.MISTAKE.explain("回答本文が空です"), next_action="回答を記入して再実行する")
     with storage.mutation(private_notes) as mutation, restore.restored(private_notes, [filename]) as restoration:
@@ -403,30 +401,34 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             print(f"--- {path.name} ---")
             print(path.read_text(encoding="utf-8"))
             snapshot = path.read_bytes()
-        thread = _wi_uwi_scan.is_thread_text(_frontmatter.decode_entry_text(snapshot))
-        tmp_path = _wi_cli_input.copy_to_tempfile(snapshot + f"\n{ANSWER_MARKER}\n".encode() if thread else snapshot)
+        original = _frontmatter.decode_entry_text(snapshot)
+        thread = _wi_uwi_scan.is_thread_text(original)
+        template = snapshot + f"\n{ANSWER_MARKER}\n".encode() if thread else snapshot
+        tmp_path = _wi_cli_input.copy_to_tempfile(template)
         if not _wi_cli_input.run_editor(
             editor, tmp_path, next_action="この回答は反映していない。エディターの設定を確認して再実行する"
         ):
             editor_failed = True
             break
         answered = tmp_path.read_bytes()
-        if answered == snapshot or (thread and answered.rstrip() == (snapshot + f"\n{ANSWER_MARKER}\n".encode()).rstrip()):
+        if answered == snapshot or (thread and answered.rstrip() == template.rstrip()):
             _wi_cli_input.discard_draft(tmp_path)
             continue
         edited_text = _frontmatter.decode_entry_text(answered)
-        if ANSWER_MARKER not in edited_text:
+        question, marker, _ = _frontmatter.decode_entry_text(template).rpartition(ANSWER_MARKER)
+        prefix = question + marker
+        if not marker or not edited_text.startswith(prefix):
             _outcome.report_warning(
-                f"回答欄マーカーが無いため反映しない: {path.name}",
-                next_action="残りの回答は続行します。回答欄マーカーを残したまま回答を書き直す場合は再実行してください",
+                f"回答欄マーカーまでの内容が元と異なるか、マーカーが無いため反映しない: {path.name}",
+                next_action="残りの回答は続行します。再実行して回答欄マーカーの後だけに回答を記入してください",
             )
             continue
         try:
             answer_uwi(
                 private_notes,
                 filename=path.name,
-                answer=edited_text.rsplit(ANSWER_MARKER, maxsplit=1)[1],
-                expected_content=_frontmatter.decode_entry_text(snapshot),
+                answer=edited_text[len(prefix) :],
+                expected_content=original,
             )
         except RuntimeError:
             _outcome.report_warning(

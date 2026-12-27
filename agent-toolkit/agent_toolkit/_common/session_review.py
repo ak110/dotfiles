@@ -39,6 +39,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.session_review_storage import BatchStatus as BatchStatus
 from agent_toolkit._common.session_review_storage import directory as directory
 from agent_toolkit._common.session_review_storage import read as read
+lazy from agent_toolkit._common import opencode_records
 
 REVIEW_SESSION_SCOPE = weekly_work.REVIEW_SESSION_SCOPE
 META_SCOPE = f"{REVIEW_SESSION_SCOPE} meta"
@@ -659,6 +660,25 @@ def _relocated_codex_record(record_id: str, original: pathlib.Path) -> pathlib.P
     return matches[0] if len(matches) == 1 else None
 
 
+def _read_records(record_id: str, path: pathlib.Path) -> list[session_family._Record] | None:
+    if not opencode_records.is_database(path):
+        return session_family._load_records_checked(str(path)).records
+    try:
+        collected, _ = opencode_records.collect_records(record_id.removeprefix("opencode:"), path, main_only=True)
+    except ValueError:
+        return None
+    return collected[0].records
+
+
+def _appended(record_id: str, entry: Mapping[str, Any]) -> bool:
+    path = pathlib.Path(entry["path"])
+    boundary = entry.get("observed_through_line", entry["through_line"])
+    if opencode_records.is_database(path):
+        records = _read_records(record_id, path)
+        return records is None or any(row.line > boundary for row in records)
+    return any(line.strip() for line in path.read_bytes().split(b"\n")[boundary:])
+
+
 def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = False) -> session_review_storage.Completion:
     partial = allow_partial_analysis and prepared.get("partial_analysis") is True
     if prepared.get("unconfirmed_scope") and not partial:
@@ -679,13 +699,13 @@ def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = Fals
         if not isinstance(boundary, int) or isinstance(boundary, bool) or boundary < entry["through_line"]:
             raise ValueError("準備済みスコープの観測行境界が不正")
         path = pathlib.Path(entry["path"])
-        loaded = session_family._load_records_checked(str(path))
-        if loaded.records is None and (relocated := _relocated_codex_record(record_id, path)) is not None:
+        records = _read_records(record_id, path)
+        if records is None and (relocated := _relocated_codex_record(record_id, path)) is not None:
             path = relocated
-            loaded = session_family._load_records_checked(str(path))
-        if loaded.records is None:
+            records = _read_records(record_id, path)
+        if records is None:
             raise ValueError(f"準備した元記録を再確認できない: {entry['path']}")
-        prefix = [row for row in loaded.records if row.line <= boundary]
+        prefix = [row for row in records if row.line <= boundary]
         if hashlib.sha256("\n".join(row.text for row in prefix).encode()).hexdigest() != entry["digest"]:
             raise ValueError(f"準備後に元記録の接頭辞が変化した: {path}")
         entry["path"] = str(path)
@@ -709,15 +729,7 @@ def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = Fals
                 )
         scope.update(host=host, session_id=session_id, review_batch=bool((target or old).get("review_batch")))
 
-        appended = any(
-            any(
-                line.strip()
-                for line in pathlib.Path(entry["path"])
-                .read_bytes()
-                .split(b"\n")[entry.get("observed_through_line", entry["through_line"]) :]
-            )
-            for entry in scope["records"].values()
-        )
+        appended = any(_appended(record_id, entry) for record_id, entry in scope["records"].items())
         state.complete(scope, prepared.get("generation"), appended=appended)
     return {"session_id": session_id, "pending_count": len(pending())}
 

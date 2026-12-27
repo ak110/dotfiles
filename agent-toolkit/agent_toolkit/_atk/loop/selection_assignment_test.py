@@ -5,7 +5,7 @@ import time
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_records, worktree_usage
 from agent_toolkit._atk.loop import periodic, runner, selection, surplus
 from agent_toolkit._atk.loop.selection_test import Run, _change, _judge, _line, _name, _next, _wis
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
@@ -451,3 +451,82 @@ def test_a_lane_under_submission_is_shown_when_only_surplus_work_remains(
         f"今足せる余り枠のレーン: {'lane-51（claude）' if limited else 'なし（始める時は新しいレーン）'}\n{improvement}"
         in table
     )
+
+
+@pytest.mark.parametrize("limit", [2, 3])
+@pytest.mark.parametrize(
+    ("idle", "creator", "joins"),
+    [
+        ("cooldown", "sup", True),
+        ("cooldown_and_adopted", "sup", True),
+        ("cooldown", "talk", False),
+        ("processing_elsewhere", "sup", False),
+        ("handed", "sup", False),
+    ],
+)
+def test_an_idle_lane_with_only_waiting_wis_takes_the_next_ones(
+    idle: str,
+    creator: str,
+    joins: bool,
+    limit: int,
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr(worktree_usage, "_external_process_paths", lambda **_kwargs: iter(()))
+    monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", limit)
+    repo = tmp_path / "repo"
+    (repo / "README.md").write_text("foo", encoding="utf-8")
+    git_repository.commit_all(repo, "first")
+    git_repository.init_repository(notes, initial_branch="main")
+    branch = git_repository.run_git(repo, "branch", "--show-current").stdout.strip()
+
+    def atk_output(*argv: str) -> str:
+        with pytest.raises(SystemExit) as result:
+            atk.main(list(argv), home=tmp_path)
+        captured = capsys.readouterr()
+        assert result.value.code == 0, captured.err
+        return captured.out
+
+    def create(session: str, lane: str, *wis: str) -> None:
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+        options = [value for wi in wis for value in ("--wi", wi)]
+        atk_output("lane", "create", "--repo", str(repo), "--base-branch", branch, "--lane", lane, *options)
+
+    target = ("--target-repo", "github.com/example/foo")
+    waiting, finished, busy, busier, added = map(_name, range(1, 6))
+    for name in (waiting, finished, busy, busier):
+        _write_awi_file(notes, name)
+    git_repository.commit_all(notes, "queue")
+    create(creator, "lane-01", waiting, finished)
+    create("sup", "lane-02", busy, busier)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", creator)
+    if idle == "processing_elsewhere":
+        atk_output("wi", "return-to-inbox", waiting, finished, *target)
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "talk")
+        atk_output("wi", "start-processing", waiting, *target)
+    else:
+        atk_output("wi", "return-to-inbox", waiting, finished, *target)
+        if idle == "cooldown_and_adopted":
+            atk_output("wi", "adopt", finished, "--note", "済み", *target)
+        mark = "merge_branch: handoff/x\n" if idle == "handed" else ""
+        for name in (waiting, *(() if idle == "cooldown_and_adopted" else (finished,))):
+            _change(notes, name, "type: awi\n", f'type: awi\n{mark}cooldown_until: "2099-01-01T00:00:00+09:00"\n')
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
+    _write_awi_file(notes, added)
+    git_repository.commit_all(notes, "added")
+
+    table = run("candidates")
+    argv = _next(table)
+    place = "lane-01へ足す" if joins else "lane-02へ足す"
+    assert f"## 次の割り当て: github.com/example/fooの1件、{place}\n" in table
+    found = [row for row in json.loads(atk_output("status", "--json"))["attention"] if row["kind"] == "next_assignment"]
+    assert [(row["wis"], row["place"]) for row in found] == [([added], place)]
+    atk_output(*argv)
+    lanes = {row["record"]["display_lane"]: row["record"]["wis"] for row in lane_records.list_resources()["records"]}
+    assert added in lanes["lane-01" if joins else "lane-02"]

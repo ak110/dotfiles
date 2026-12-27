@@ -242,11 +242,11 @@ class CliTurnManager:
         validate_prompt(prompt)
         async with session.turn_control_lock:
             held = None
+            resume_waits.require_unchanged_hold(session)
             if repair_result_contract:
                 if not session.result_contract_recovery_pending or not session.result_contract_recovery_consumed:
                     raise RuntimeError("返却形式の回復を予約した保留結果がありません")
             else:
-                resume_waits.require_unchanged_hold(session)
                 held = resume_waits.HeldTurn.capture(session)
                 if held is None and not session.terminal:
                     raise result_projection.resend_after_wait(f"the active {self.NAME} turn has not finished")

@@ -12,7 +12,7 @@ import wi_stage_costs_records as records
 from agent_toolkit._common import agents_db, usage_observation
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs import main
-from wi_stage_costs_lane import _lane_phase, _requested_round, review_reruns
+from wi_stage_costs_lane import _LANE_REVIEW_SPAN, _lane_phase, _requested_round, review_reruns
 from wi_stage_costs_period import weekly_quota_percent_used
 from wi_stage_costs_records import _is_read, _read_paths, _turn_inputs, role_of
 
@@ -268,7 +268,7 @@ def test_lane_splits_phases_and_maps_turns_to_starting_prompts(
     stages = {name: value["total_tokens"] for name, value in lane["stages"].items()}
     assert stages == {
         "計画": 101,
-        "実行レビュー対応": 51,
+        _LANE_REVIEW_SPAN: 51,
         "取り込み": 31,
         "実行レビュー": 11 + 21 + 5 + 8,
         "公開とCIの修正": 6,
@@ -450,12 +450,12 @@ def _at(hour: int) -> datetime.datetime:
     [
         (1, True, True, "計画"),
         (3, True, True, "実装・セルフレビュー"),
-        (5, True, True, "実行レビュー対応"),
+        (5, True, True, _LANE_REVIEW_SPAN),
         (8, True, True, "取り込み"),
         (3, True, False, "実装・セルフレビュー"),
         (8, True, False, "取り込み"),
         (3, False, True, "計画・実装・セルフレビュー"),
-        (5, False, True, "実行レビュー対応"),
+        (5, False, True, _LANE_REVIEW_SPAN),
         (7, False, True, "取り込み"),
         (3, False, False, "レーン担当（区切り不明）"),
     ],

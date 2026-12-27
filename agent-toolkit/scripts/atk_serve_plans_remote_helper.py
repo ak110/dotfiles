@@ -14,6 +14,7 @@ import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agent_toolkit._plan import (  # noqa: E402
+    bundle_kinds,
     creation_times,
     locations,
     viewer_files,
@@ -132,7 +133,7 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
     - {"type":"snapshot","entries":[{"path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}, ...],
     "host_info":{"root":..., "home":..., "os_type":..., "os_name":...}}
     - {"type":"upsert","path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}
-    - {"type":"deleted","path":...}
+    - {"type":"deleted","path":...}  ※一覧に出さない付属ファイルの変更も、画面の読み直しのためにこの形で送る。
     - {"type":"ping"}  ※30秒間隔。
     SSHの切断後は書き込みがSIGPIPEを起こすため、生存確認に使う pyfltr: allow-comment(外部制約)
     """
@@ -170,23 +171,25 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
                 return
             if event.is_directory:
                 return
-            src = pathlib.Path(str(event.src_path))
-            if isinstance(event, watchdog.events.FileMovedEvent):
-                dest = pathlib.Path(str(event.dest_path))
-                if self._is_target(src):
-                    self._emit_deleted(src)
-                if self._is_target(dest):
-                    self._emit_upsert(dest)
-                return
-            if not self._is_target(src):
-                return
-            if isinstance(event, watchdog.events.FileDeletedEvent):
-                self._emit_deleted(src)
-                return
-            self._emit_upsert(src)
+            for changed in (event.src_path, event.dest_path):
+                if changed and self._is_target(path := pathlib.Path(str(changed))):
+                    self._emit_current(path)
+                    # 本文の有無が変わると、変更の通知が来ない表の表示も変わる。 pyfltr: allow-comment(判断の理由)
+                    for table in self._review_tables_of(path):
+                        self._emit_current(table)
 
         def _is_target(self, path: pathlib.Path) -> bool:
             return viewer_files.is_target_path(path, self.spec.path, self.spec.source_id)
+
+        def _review_tables_of(self, path: pathlib.Path) -> list[pathlib.Path]:
+            if bundle_kinds.kind_of_name(path.name) is not bundle_kinds.MAIN:
+                return []
+            siblings = (
+                path.with_name(bundle_kinds.sibling_name(path.name, kind))
+                for kind in bundle_kinds.ALL_KINDS
+                if kind.review_table
+            )
+            return [table for table in siblings if table.is_file() and self._is_target(table)]
 
         def _emit_deleted(self, path: pathlib.Path) -> None:
             payload = {"type": "deleted", "path": path.relative_to(self.spec.path).as_posix()}
@@ -194,9 +197,15 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
                 payload["source_id"] = self.spec.source_id
             publish(payload)
 
-        def _emit_upsert(self, path: pathlib.Path) -> None:
+        def _emit_current(self, path: pathlib.Path) -> None:
+            if not viewer_files.is_listed_path(path, self.spec.path, self.spec.source_id):
+                self._emit_deleted(path)
+                return
             try:
                 st = path.stat()
+            except FileNotFoundError:
+                self._emit_deleted(path)
+                return
             except OSError as e:
                 sys.stderr.write(f"warn: stat failed for {path}: {e}\n")
                 return

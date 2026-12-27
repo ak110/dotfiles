@@ -8,13 +8,12 @@ import time
 
 import pytest
 
+from agent_toolkit._agents_server import expiry_sweep
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import agents_db, session_state
 from agent_toolkit._hooks import session_end_cleanup
-from agent_toolkit._testing import fork_runner as _fork_runner
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
-_SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "hook.py"
 _STALE_AGE_SECONDS = 15 * 24 * 60 * 60
 
 
@@ -22,26 +21,16 @@ _STALE_AGE_SECONDS = 15 * 24 * 60 * 60
 def _isolated_state_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "state"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START", "false")
+    # 独立したプロセスで動くことは`expiry_sweep_test.py`が確かめる。 pyfltr: allow-comment(連動先)
+    monkeypatch.setattr(
+        expiry_sweep.steward, "spawn", lambda _module, *arguments, **_options: expiry_sweep.sweep(*arguments or (None,))
+    )
 
 
-def _run(payload_text: str, state_dir: pathlib.Path) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    env.update(
-        {
-            "TMPDIR": str(state_dir),
-            "TEMP": str(state_dir),
-            "TMP": str(state_dir),
-            "XDG_STATE_HOME": str(state_dir / "state"),
-            "CLAUDE_CONFIG_DIR": str(state_dir / "claude-config"),
-        }
-    )
-    return _fork_runner.run_script(
-        _SCRIPT,
-        argv=("session_end_cleanup",),
-        input=payload_text,
-        env=env,
-    )
+def _run(payload_text: str) -> subprocess.CompletedProcess[str]:
+    return _run_hook_in_process("session_end_cleanup", payload_text)
 
 
 def _write_state(state_dir: pathlib.Path, session_id: str, *, age_seconds: float = 0.0) -> pathlib.Path:
@@ -78,7 +67,7 @@ def _session_end(session_id: str, reason: str | None = None) -> str:
 def test_state_is_preserved_when_session_can_resume(tmp_path: pathlib.Path, reason: str | None) -> None:
     target = _write_state(tmp_path, "target")
 
-    result = _run(_session_end("target", reason=reason), tmp_path)
+    result = _run(_session_end("target", reason=reason))
 
     assert result.returncode == 0
     assert not result.stdout
@@ -91,7 +80,7 @@ def test_state_is_deleted_when_conversation_is_cleared(tmp_path: pathlib.Path) -
     target_lock = _write_lock()
     other = _write_state(tmp_path, "other")
 
-    result = _run(_session_end("target", reason="clear"), tmp_path)
+    result = _run(_session_end("target", reason="clear"))
 
     assert result.returncode == 0
     assert not result.stdout
@@ -106,7 +95,7 @@ def test_stale_state_is_collected_but_its_lock_is_kept(tmp_path: pathlib.Path) -
     shared_lock = _write_lock(age_seconds=_STALE_AGE_SECONDS)
     fresh = _write_state(tmp_path, "fresh")
 
-    result = _run(_session_end("other", reason="logout"), tmp_path)
+    result = _run(_session_end("other", reason="logout"))
 
     assert result.returncode == 0
     assert not stale.exists()
@@ -126,7 +115,7 @@ def test_function_hook_requests_are_collected_without_breaking_resume(tmp_path: 
     _set_age(stale_marker, _STALE_AGE_SECONDS)
     _set_age(stale_request, _STALE_AGE_SECONDS)
 
-    result = _run(_session_end("target", reason="prompt_input_exit"), tmp_path)
+    result = _run(_session_end("target", reason="prompt_input_exit"))
 
     assert result.returncode == 0
     assert not result.stderr
@@ -135,7 +124,7 @@ def test_function_hook_requests_are_collected_without_breaking_resume(tmp_path: 
     assert own_marker.exists()
     assert own_request.exists()
 
-    cleared = _run(_session_end("target", reason="clear"), tmp_path)
+    cleared = _run(_session_end("target", reason="clear"))
     assert cleared.returncode == 0
     assert not own_marker.exists()
     assert not own_request.exists()
@@ -144,7 +133,7 @@ def test_function_hook_requests_are_collected_without_breaking_resume(tmp_path: 
 def test_shared_lock_is_preserved_without_any_state(tmp_path: pathlib.Path) -> None:
     shared_lock = _write_lock(age_seconds=_STALE_AGE_SECONDS)
 
-    result = _run(_session_end("other", reason="logout"), tmp_path)
+    result = _run(_session_end("other", reason="logout"))
 
     assert result.returncode == 0
     assert shared_lock.exists()
@@ -160,7 +149,7 @@ def _run_codex_session_end_without_output(tmp_path: pathlib.Path) -> None:
         }
     )
 
-    result = _run(payload, tmp_path)
+    result = _run(payload)
 
     assert result.returncode == 0
     assert not result.stdout
@@ -180,7 +169,7 @@ def test_codex_other_reason_keeps_own_expired_state(tmp_path: pathlib.Path) -> N
 def test_own_expired_state_is_deleted_when_conversation_is_cleared(tmp_path: pathlib.Path) -> None:
     own = _write_state(tmp_path, "target", age_seconds=_STALE_AGE_SECONDS)
 
-    result = _run(_session_end("target", reason="clear"), tmp_path)
+    result = _run(_session_end("target", reason="clear"))
 
     assert result.returncode == 0
     assert not result.stderr
@@ -188,7 +177,7 @@ def test_own_expired_state_is_deleted_when_conversation_is_cleared(tmp_path: pat
 
 
 def test_missing_state_is_success(tmp_path: pathlib.Path) -> None:
-    result = _run(_session_end("missing", reason="clear"), tmp_path)
+    result = _run(_session_end("missing", reason="clear"))
     assert result.returncode == 0
     assert not result.stdout
     assert not result.stderr
@@ -205,7 +194,7 @@ def test_missing_state_is_success(tmp_path: pathlib.Path) -> None:
 )
 def test_invalid_payload_is_ignored(tmp_path: pathlib.Path, payload_text: str) -> None:
     state = _write_state(tmp_path, "sid")
-    result = _run(payload_text, tmp_path)
+    result = _run(payload_text)
     assert result.returncode == 0
     assert not result.stdout
     assert not result.stderr
@@ -227,7 +216,7 @@ def test_expiry_sweep_runs_once_per_interval(tmp_path: pathlib.Path, monkeypatch
 def test_delete_failure_is_silent_and_fails_open(tmp_path: pathlib.Path) -> None:
     state_path = session_state.state_path("sid")
     state_path.mkdir(parents=True)
-    result = _run(_session_end("sid", reason="clear"), tmp_path)
+    result = _run(_session_end("sid", reason="clear"))
     assert result.returncode == 0
     assert not result.stdout
     assert not result.stderr
@@ -241,10 +230,10 @@ def test_maintenance_failure_has_no_model_output(monkeypatch, stage):
         raise OSError("保守の故障注入")
 
     if stage == "shared-sweep":
-        monkeypatch.setattr(session_end_cleanup.shared_sweep, "sweep_stale_shared_state", fail)
+        monkeypatch.setattr(expiry_sweep.shared_sweep, "sweep_stale_shared_state", fail)
     else:
         monkeypatch.setattr(session_end_cleanup, "sweep_function_hook_files", fail)
-    result = _run_hook_in_process("session_end_cleanup", {"hook_event_name": "SessionEnd", "session_id": "maintenance"})
+    result = _run(_session_end("maintenance", reason="clear"))
     assert result.returncode == 0
     assert not result.stdout and not result.stderr
 
@@ -257,7 +246,7 @@ def test_session_scoped_managed_temp_survives_session_end(
     target = managed_temp.resolve_session_temp("target")
     (target / "handoff.md").write_text("記録", encoding="utf-8")
 
-    result = _run(_session_end("target", reason=reason), tmp_path)
+    result = _run(_session_end("target", reason=reason))
 
     assert result.returncode == 0
     assert (target / "handoff.md").read_text(encoding="utf-8") == "記録"
