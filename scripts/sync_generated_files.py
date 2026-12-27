@@ -30,9 +30,6 @@ QUALITY_TARGETS = (
     ("agent-toolkit/skills/atk-mode/SKILL.md", "cautions", "原則を当てはめる時の注意", 2),
     ("agent-toolkit/skills/delegate/references/subagent.md", "environment", "任されたディレクトリの開発環境", 3),
     ("agent-toolkit/skills/atk-mode/SKILL.md", "environment", "任されたディレクトリの開発環境", 3),
-    ("agent-toolkit/skills/process-wi/references/lane.md", "verification-result", "検証結果の書き方", 3),
-    ("agent-toolkit/skills/process-wi/references/lane.md", "review-response", "採否と応答の記録", 3),
-    ("agent-toolkit/skills/process-wi/references/lane.md", "pre-check-when", "実装前確認が要る時", 3),
     ("agent-toolkit/skills/implement/SKILL.md", "pre-check-when", "実装前確認が要る時", 3),
 )
 QUALITY_SKILL = "agent-basics/skills/quality-principles/SKILL.md"
@@ -41,8 +38,6 @@ QUALITY_SOURCES = {
     "principles": QUALITY_SKILL,
     "cautions": QUALITY_SKILL,
     "environment": QUALITY_SKILL,
-    "verification-result": "agent-toolkit/skills/exec-review/SKILL.md",
-    "review-response": "agent-toolkit/skills/exec-review/references/fix.md",
     "pre-check-when": "agent-toolkit/skills/implement/references/pre-check.md",
 }
 GENERATORS = (

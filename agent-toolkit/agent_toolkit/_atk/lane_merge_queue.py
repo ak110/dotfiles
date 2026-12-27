@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import functools
 import os
 import pathlib
 import re
@@ -28,6 +29,7 @@ from agent_toolkit._atk.wi import (
     sync,
     user_comment,
 )
+from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
     WI_MERGE_KEYS,
@@ -37,6 +39,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_AWI,
     priority_of,
 )
+from agent_toolkit._atk.wi.formatters import parse_target_repo
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import delegated_session, display_time, inherited_venv, process_tree
 from agent_toolkit._common.next_action import ActionableError, for_error
@@ -133,25 +136,54 @@ def _read(repository: str, base_branch: str | None) -> dict[str, list[tuple[str,
     return groups
 
 
+@functools.cache
+def _watched_index(notes: pathlib.Path) -> entry_index.EntryIndex:
+    """スーパーバイザーがリポジトリごとに毎分確かめるため、索引をプロセスの間は持ち、変わったWIだけを読む。
+    全件の本文を毎回照合すると、何も起きていない間もCPUを使い続ける。 pyfltr: allow-comment(判断の理由)
+    """
+    return entry_index.EntryIndex(notes, cache_path=entry_index.default_cache_path(), save=False)
+
+
+def _read_watched(
+    repository: str, base_branch: str | None, index: entry_index.EntryIndex
+) -> dict[str, list[tuple[str, str, str]]]:
+    rows, warnings = index.scan(WI_ACTIVE_STATES)
+    if warnings:
+        return _read(repository, base_branch)
+    matcher = wi_filters.TargetRepoMatcher(repository)
+    registry = branches.registry()
+    groups: dict[str, list[tuple[str, str, str]]] = {}
+    for row in rows:
+        branch = str(row.metadata.get("merge_branch") or "").strip()
+        if not branch or row.kind != WI_TYPE_AWI:
+            continue
+        repo = parse_target_repo(row.text)
+        if matcher.matches(repo) and branches.effective(row.text, repo, registry) in {None, base_branch}:
+            groups.setdefault(branch, []).append((row.path.name, row.state, row.text))
+    return groups
+
+
 def waiting_branches(repository: str, base_branch: str | None) -> list[str]:
     """担当を起こすかを決めるため、通信せずにWIだけを読む。 pyfltr: allow-comment(判断の理由)"""
+    index = _watched_index(locations.private_notes_root())
     groups = {
         branch: rows
-        for branch, rows in _read(repository, base_branch).items()
+        for branch, rows in _read_watched(repository, base_branch, index).items()
         if all(state == WI_STATE_INBOX for _, state, _ in rows)
     }
     if not groups:
         return []
-    blocked = _waits(groups)
+    blocked = _waits(groups, index)
     return sorted(branch for branch, rows in groups.items() if not any(name in blocked for name, _, _ in rows))
 
 
-def _waits(groups: dict[str, list[tuple[str, str, str]]]) -> dict[str, str]:
+def _waits(groups: dict[str, list[tuple[str, str, str]]], index: entry_index.EntryIndex | None = None) -> dict[str, str]:
     """同じブランチで一緒に入る先行は、変更を入れるのを待つ理由ではない。 pyfltr: allow-comment(判断の理由)"""
     names = [name for rows in groups.values() for name, _, _ in rows]
     branch_names = [frozenset(name for name, _, _ in rows) for rows in groups.values()]
     notes = locations.private_notes_root()
-    index = entry_index.EntryIndex(notes, cache_path=entry_index.default_cache_path(), verify_content=True, save=False)
+    if index is None:
+        index = entry_index.EntryIndex(notes, cache_path=entry_index.default_cache_path(), verify_content=True, save=False)
     rows, warnings = index.scan(WI_STATES)
     if warnings:
         raise ValueError(f"読めないWIがあるため、待ちを確かめられない: {'、'.join(map(str, warnings))}")

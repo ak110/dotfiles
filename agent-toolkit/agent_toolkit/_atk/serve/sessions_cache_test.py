@@ -339,6 +339,12 @@ async def test_listed_set_change_returns_previous_list_and_refreshes_after_backg
         assert json.loads(await queue.get()) == {"type": "refresh"}
         refreshed = await asyncio.to_thread(sessions.list_local_sessions, context)
         assert sorted(entry.path for entry in refreshed) == sorted([str(record), str(added)])
+
+        tracker.record_changed(added)
+        added.unlink()
+        with context.state.local_scan_lock:
+            remaining = await asyncio.to_thread(sessions.list_local_sessions, context)
+        assert [entry.path for entry in remaining] == [str(record)]
     finally:
         await sessions.unsubscribe(context.state, queue)
         tracker.stop()
