@@ -28,7 +28,7 @@ import sys
 import time
 from collections.abc import Iterable, Mapping
 from contextlib import AbstractContextManager
-from typing import Any, TypeGuard
+from typing import Any, Literal, TypeGuard
 
 from filelock import FileLock, Timeout
 
@@ -209,19 +209,28 @@ class AgentsOperations:
 
     def stop(self, session_id: str) -> None:
         for command in ("kill", "stop"):
-            request: dict[str, object] = {"session_id": session_id}
-            if command == "kill":
-                request["timeout"] = children.KILL_WAIT_SECONDS
-            arguments = json.dumps(request)
-            try:
-                result = children.atk(
-                    ["agents", command, "--arguments", arguments], session_id=self.supervisor_id, timeout=children.KILL_SECONDS
-                )
-                ok, detail = children.outcome(result)
-            except (OSError, subprocess.SubprocessError) as error:
-                ok, detail = False, str(error)
-            if not ok:
-                _report_failure(f"セッション{session_id}を{command}できない（後任・次の監査は続ける）: {detail}")
+            self._close(command, session_id)
+
+    def discard_ended(self, session_id: str) -> None:
+        """追送で再開した担当は、中断せず例外にする。中断すると、配送済みの指示が失われる。 pyfltr: allow-comment(判断の理由)"""
+        self._close("stop", session_id)
+        if not self._inert(session_id):
+            raise OSError(f"終わった担当を破棄できたか確かめられない: {session_id}")
+
+    def _close(self, command: Literal["kill", "stop"], session_id: str) -> None:
+        request: dict[str, object] = {"session_id": session_id}
+        if command == "kill":
+            request["timeout"] = children.KILL_WAIT_SECONDS
+        arguments = json.dumps(request)
+        try:
+            result = children.atk(
+                ["agents", command, "--arguments", arguments], session_id=self.supervisor_id, timeout=children.KILL_SECONDS
+            )
+            ok, detail = children.outcome(result)
+        except (OSError, subprocess.SubprocessError) as error:
+            ok, detail = False, str(error)
+        if not ok:
+            _report_failure(f"セッション{session_id}を{command}できない（後任・次の監査は続ける）: {detail}")
 
     @staticmethod
     def _inert(session_id: str) -> bool:
@@ -270,6 +279,7 @@ class AgentsOperations:
             None if value.get("status") in supervisor_records.ACTIVE_STATUSES else _connection(session_id),
             supervisor_records.authentication_failed(value),
             supervisor_records.error_excerpt(value) if value.get("status") == "failed" else "",
+            value.get("result_available") is True,
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:

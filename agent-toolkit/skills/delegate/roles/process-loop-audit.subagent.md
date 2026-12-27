@@ -25,6 +25,10 @@ writes_worktree: false
 
 ## 点検と処置
 
+下に挙げる対象は例で、点検の範囲を限らない。
+進行を妨げる誤った判断、無駄、反映の遅れなども探し、ユーザーに指摘される前に直させる。
+オーケストレーターの説明をそのまま受け取らず、より良い手がないかを自分で調べる。
+
 1. この場所の`atk wi process-loop status`・`atk wi process-loop snapshot --json`・`atk wi process-loop logs`を読む。
    オーケストレーターの応答は、`atk agents logs <オーケストレーターのID> --responses --since <前回の監査の時刻>`で全文を読む（前回がなければ1時間前から）。
    応答だけでは分からない操作・結果・届いた伝言は、要る所だけを`--verbose --since <時刻> --until <時刻>`で開く。

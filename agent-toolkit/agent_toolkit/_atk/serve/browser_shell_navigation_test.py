@@ -37,6 +37,7 @@ async def test_navigation_switches_screens_in_declared_order(screen_harness: _Sc
 
     navigation = harness.page.locator(".screen:not([hidden]) nav.app-nav")
     await navigation.wait_for(state="visible")
+    await harness.page.evaluate("() => { window.__atkReloadMarker = 'kept'; }")
     assert await navigation.locator("a").all_inner_texts() == [
         "ワークアイテム",
         "レビューの記録",
@@ -51,6 +52,7 @@ async def test_navigation_switches_screens_in_declared_order(screen_harness: _Sc
     await navigation.get_by_role("link", name="レビューの記録").click()
     await harness.page.locator("#preview h1", has_text="初回").wait_for(state="visible")
     assert harness.page.url == harness.base_url + "/wi-processing-lists"
+    assert await harness.page.title() == "レビューの記録 - atk serve"
     assert (
         await harness.page.locator('.screen:not([hidden]) nav.app-nav a[aria-current="page"]').inner_text() == "レビューの記録"
     )
@@ -63,29 +65,9 @@ async def test_navigation_switches_screens_in_declared_order(screen_harness: _Sc
     await harness.page.locator("nav.app-nav").get_by_role("link", name="ワークアイテム").click()
     await harness.page.locator("#entry-list").wait_for(state="visible")
     assert harness.page.url == harness.base_url + "/"
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_navigation_does_not_reload_document(screen_harness: _ScreenHarness) -> None:
-    harness = screen_harness
-    page = harness.page
-    await page.goto(harness.base_url + "/")
-    await page.locator("#entry-list").wait_for(state="visible")
-    screen_urls = [harness.base_url + path for path in ("/", "/wi-processing-lists", "/sessions")]
-
-    await page.evaluate("() => { window.__atkReloadMarker = 'kept'; }")
-
-    await page.locator("nav.app-nav").get_by_role("link", name="レビューの記録").click()
-    await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
-    assert await page.title() == "レビューの記録 - atk serve"
-    assert await page.evaluate("() => window.__atkReloadMarker") == "kept"
-    assert await page.evaluate("() => location.pathname") == "/wi-processing-lists"
-
-    await page.locator("nav.app-nav").get_by_role("link", name="セッション").click()
-    await page.locator("#sessions .session-item").first.wait_for(state="visible")
-    assert await page.evaluate("() => window.__atkReloadMarker") == "kept"
-    assert await page.evaluate("() => location.pathname") == "/sessions"
-    assert [harness.requests.count(url) for url in screen_urls] == [1, 0, 0]
+    assert await harness.page.evaluate("() => window.__atkReloadMarker") == "kept"
+    opened = [harness.requests.count(harness.base_url + path) for path in ("/", "/wi-processing-lists", "/sessions")]
+    assert opened == [1, 0, 0]
 
 
 @routed_responses

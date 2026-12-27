@@ -21,7 +21,6 @@ from agent_toolkit._common import (
     connection_limit,
     display_time,
     runtime_environment,
-    usage_consumption,
     usage_forecast,
     usage_observation,
 )
@@ -41,8 +40,6 @@ pyfltr: allow-comment(判断の理由)
 UNREADABLE = (OSError, ValueError, RuntimeError, sqlite3.Error)
 _STAGE = "execute"
 _STALE_SECONDS = 1800.0
-_RATE_DAYS = 7
-_RATE_MIN_HOURS = 1.0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -74,9 +71,9 @@ class Surplus:
     @property
     def line(self) -> str:
         action = (
-            f"{self.needed}人以上になるまで、範囲の重ならない改善の仕事をこのターンで始める"
+            f"{self.needed}人になるまで、範囲の重ならない改善の仕事をこのターンで始める"
             if self.short
-            else "残りが減らないなら、範囲の重ならない改善の仕事を足す"
+            else "1人終わったらすぐ始められるよう、範囲の重ならない次の仕事を用意しておく"
             if self.global_reset is not None
             else "見込みが下がり続けるなら、範囲の重ならない改善の仕事を足す"
         )
@@ -150,9 +147,7 @@ def subscription_only_working(launcher: str) -> collections.Counter[str]:
     return collections.Counter(limit.engine for limit in limits if limit is not None and limit.kind == "subscription")
 
 
-def _before_global_reset(
-    windows: list[usage_observation.DisplayWindow], supervisor_id: str, now: float, running: int
-) -> Surplus | None:
+def _before_global_reset(windows: list[usage_observation.DisplayWindow], now: float, running: int) -> Surplus | None:
     """期間の平均の速さで求める見込みは使わない。始めに多く使った枠は、その後に使っていなくても、使い切る見込みになる。
     pyfltr: allow-comment(判断の理由)
     """
@@ -163,56 +158,16 @@ def _before_global_reset(
         return None
     if any(window["resets_at"] is None or not reset.by < window["resets_at"] for window in windows):
         return None
-    remaining = 100 - max(used)
-    rate = _percent_per_agent_hour("codex", windows, supervisor_id, now)
-    # 予測は時刻を示さず、期限は予測のたびに先へ延びる。残りに合わせて人数を減らし続けると使い切れない。
+    # 予測は時刻を示さず、24時間より早く来ることがある。残りと時間から求めた人数では使い残すため、常に上限まで並べる。
     # pyfltr: allow-comment(判断の理由)
-    needed = TARGET if rate is None else max(TARGET, math.ceil(remaining / ((reset.by - now) / 3600) / rate))
     return Surplus(
         "codex",
         math.floor(max(used)),
         reset.by,
         running,
-        min(needed, plan_selection.host_lane_cap()),
+        plan_selection.host_lane_cap(),
         reset.probability,
     )
-
-
-def _percent_per_agent_hour(
-    engine: str, windows: list[usage_observation.DisplayWindow], supervisor_id: str, now: float
-) -> float | None:
-    since = now - _RATE_DAYS * usage_forecast.DAY_SECONDS
-    subscription = connection_limit.ConnectionLimit(engine, "subscription").to_environment()
-    spans = [
-        (max(start, since), end)
-        for start, end in agents_db.working_spans(supervisor_id, connection_limit.ENV, subscription, now)
-        if end > since
-    ]
-    hours = sum(end - start for start, end in spans) / 3600
-    if hours < _RATE_MIN_HOURS:
-        return None
-    history = usage_observation.recent_history(engine, since)
-    percent = 0.0
-    for window in windows:
-        rows = sorted(
-            (
-                usage_consumption.Observation(row["observed_at"], row["window_id"], row["resets_at"], row["used_percent"])
-                for row in history
-                if row["used_percent"] is not None
-                and (row["account"], row["window_id"], row["scope"])
-                == (window["account"], window["window_id"], window["scope"])
-            ),
-            key=lambda row: row.observed_at,
-        )
-        percent = max(
-            percent,
-            sum(
-                increase.percent
-                for increase in usage_consumption.increases(rows)
-                if any(start <= increase.observed_at <= end for start, end in spans)
-            ),
-        )
-    return percent / hours or None
 
 
 def find(supervisor_id: str, now: float | None = None, *, idle: bool = True) -> list[Surplus]:
@@ -228,7 +183,7 @@ def find(supervisor_id: str, now: float | None = None, *, idle: bool = True) -> 
         own = [window for window in windows if window["engine"] == engine]
         if engine == "agy":
             own = [window for window in own if window["account"] == antigravity_cli.USAGE_ACCOUNT]
-        before_reset = _before_global_reset(own, supervisor_id, current, running[engine]) if engine == "codex" else None
+        before_reset = _before_global_reset(own, current, running[engine]) if engine == "codex" else None
         if before_reset is None and (not idle or (engine != "agy" and _forecast(own, current) is None)):
             continue
         if not own or not (models := _startable_models(engine)):

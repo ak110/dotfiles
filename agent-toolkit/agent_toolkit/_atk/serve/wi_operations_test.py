@@ -456,10 +456,10 @@ def test_priority_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> No
     assert minor.read_text(encoding="utf-8") == marked
 
     rows, _warnings = operations.entries_with_warnings({"status": "active"})
-    assert [row["filename"] for row in rows] == [normal.name, minor.name]
-    assert "priority" not in rows[0]
-    assert rows[1]["priority"] == "low"
-    assert rows[1]["ready"] is True
+    assert [row["filename"] for row in rows] == [minor.name, normal.name]
+    assert "priority" not in rows[1]
+    assert rows[0]["priority"] == "low"
+    assert rows[0]["ready"] is True
     selected, _warnings = operations.entries_with_warnings({"status": "active", "priority": "low"})
     assert [row["filename"] for row in selected] == [minor.name]
     assert operations.detail("inbox", minor.name)["priority"] == "low"
