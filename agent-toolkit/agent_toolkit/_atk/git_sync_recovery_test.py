@@ -1,9 +1,11 @@
+import concurrent.futures
 import datetime
 import os
 import pathlib
 import re
 import shlex
 import subprocess
+import threading
 
 import pytest
 
@@ -357,6 +359,69 @@ def test_pull_preserves_ignored_files(
         _wi_sync.pull(local)
     assert (local / incoming).read_bytes() == b"remote"
     assert cache.read_bytes() == b"cache"
+
+
+@REAL_GIT_CPU
+@pytest.mark.parametrize("operation", ["pull", "pull-pending", "periodic"])
+def test_sync_preserves_a_later_background_conflict(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], operation: str
+) -> None:
+    local, peer = _init_diverged_mq_repos(tmp_path)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(local))
+    if operation == "pull-pending":
+        (local / "local").write_bytes(b"local")
+        git_repository.commit_all(local, "local")
+    attachment = pathlib.Path("attachments/20260831-101752-001/report.log")
+    (local / ".git/info/exclude").write_text("attachments/\n", encoding="utf-8")
+    for repo, content in ((local, b"draft"), (peer, b"remote")):
+        (repo / attachment).parent.mkdir(parents=True)
+        (repo / attachment).write_bytes(content)
+    git_repository.commit_all(peer, "attach")
+    pulled = threading.Event()
+
+    def sync_after_pull() -> dict:
+        assert pulled.wait(timeout=30)
+        git_repository.run_git(peer, "push")
+        assert background_sync.run(local) is False
+        status = background_sync.read_status(local)
+        assert status["state"] == "recovery-required"
+        return status
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        worker = pool.submit(sync_after_pull)
+
+        def wait_for_conflict() -> None:
+            pulled.set()
+            worker.result(timeout=30)
+
+        if operation == "periodic":
+            differs = background_sync._differs_from_remote
+
+            def delay_result(notes: pathlib.Path) -> bool:
+                changed = differs(notes)
+                assert not changed
+                wait_for_conflict()
+                return changed
+
+            monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV)
+            monkeypatch.setattr(background_sync, "_differs_from_remote", delay_result)
+            assert background_sync.follow_upstream(local, threading.Event()) is False
+            background_sync.warn_if_unhealthy(local)
+        else:
+            finish = background_sync.explicit_sync_finished
+
+            def finish_after_worker(notes: pathlib.Path) -> None:
+                wait_for_conflict()
+                finish(notes)
+
+            monkeypatch.setattr(background_sync, "explicit_sync_finished", finish_after_worker)
+            with pytest.raises(SystemExit, match="0"):
+                atk.main(["wi", "pull"], home=tmp_path)
+    assert background_sync.read_status(local) == worker.result()
+    message = capsys.readouterr().err
+    assert "取り込みは完了した" not in message
+    assert attachment.as_posix() in message and "外へ移" in message
+    assert (local / attachment).read_bytes() == b"draft"
 
 
 @REAL_GIT_CPU

@@ -233,7 +233,7 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
     if force and not skip:
         with sync.repo_lock(notes):
             sync.pull_with_recent_reuse(notes, force_pull=True)
-            explicit_sync_finished(notes)
+            _record_current_sync(notes)
         warn_if_unhealthy(notes)
         return
     warn_if_unhealthy(notes)
@@ -362,14 +362,26 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
 
 
 def explicit_sync_finished(notes: pathlib.Path) -> None:
-    if not sync.has_remote(notes):
+    with sync.repo_lock(notes):
+        _record_current_sync(notes)
+
+
+def _record_current_sync(notes: pathlib.Path, *, periodic: bool = False) -> None:
+    """通信後に裏の同期が先に取り込みに失敗したら、その案内を残す。 pyfltr: allow-comment(判断の理由)"""
+    sync.assert_repo_lock_held(notes)
+    result = git.run(["rev-list", "--left-right", "--count", "HEAD...@{u}"], notes, capture_output=True, text=True)
+    if result.returncode:
+        return
+    ahead, behind = map(int, result.stdout.split())
+    if behind or (periodic and ahead):
         return
     _, status = _files(notes)
     status.parent.mkdir(parents=True, exist_ok=True)
-    ahead = git_sync.pending_commit_count(notes)
+    if periodic:
+        sync.record_pull(notes)
     if ahead == 0:
         _report(status, "synced", last_fetch=time.time())
-    elif isinstance(ahead, int):
+    else:
         previous = read_status(notes)
         if str(previous.get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON):
             _report(status, "pending", last_fetch=time.time())
@@ -420,7 +432,7 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
         return None
     if not _syncable(notes):
         return False
-    lock, status = _files(notes)
+    lock, _ = _files(notes)
     lock.parent.mkdir(parents=True, exist_ok=True)
     if _worker_running(lock):
         return None
@@ -430,9 +442,8 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
     except process_tree.ProcessCancelled:
         return None
     if not changed:
-        with contextlib.suppress(filelock.Timeout), filelock.FileLock(lock, timeout=0):
-            sync.record_pull(notes)
-            _report(status, "synced", last_fetch=time.time())
+        with contextlib.suppress(filelock.Timeout), filelock.FileLock(lock, timeout=0), sync.repo_lock(notes, timeout=0):
+            _record_current_sync(notes, periodic=True)
         return False
     worker = _start_worker(notes, "--periodic", *(["--archive"] if archive else []))
     while worker.poll() is None:
