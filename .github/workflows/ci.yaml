@@ -29,8 +29,11 @@ jobs:
     env:
       # 結果のまとめは、masterの必須チェックに要るrunだけで動かす。
       REQUIRED: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/') }}
+      # Windows・更新・導入のジョブを省くかは、scripts/ci_candidate.pyが変更から決め、ブランチの名前で伝える。
+      PLATFORM: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-lane/')) }}
     outputs:
       required: ${{ env.REQUIRED }}
+      platform: ${{ env.PLATFORM }}
       owns: ${{ steps.owner.outputs.owns }}
       # 共通の検証を再利用しても、候補の比較元が違う時に、比較元に依存するチェックだけをやり直すための比較元。
       lint_base: ${{ steps.owner.outputs.lint_base }}
@@ -85,7 +88,7 @@ jobs:
           echo "names=$names" >> "$GITHUB_OUTPUT"
       # 結果を再利用する側（scripts/ci_owner.py）は、このステップの成功と名前から、検査を省いていないrunと、飛ばしてよいジョブを知る。
       - name: '全部の検査を実行する。飛ばすjob:${{ steps.interleavings.outputs.names == '''' && '' interleaving'' || '''' }}${{ env.REQUIRED == ''false'' && '' required'' || '''' }}'
-        if: steps.owner.outputs.owns == 'true' && steps.scope.outputs.rust == 'true' && steps.scope.outputs.browser == 'true'
+        if: steps.owner.outputs.owns == 'true' && steps.scope.outputs.rust == 'true' && steps.scope.outputs.browser == 'true' && env.PLATFORM != 'false'
         shell: bash
         run: ':'
       - name: 配布物の要否を判定
@@ -108,6 +111,7 @@ jobs:
       compare_base: ${{ needs.common-ci-owner.outputs.compare_base }}
       interleavings: ${{ needs.common-ci-owner.outputs.interleavings }}
       required: ${{ needs.common-ci-owner.outputs.required }}
+      platform: ${{ needs.common-ci-owner.outputs.platform }}
   compare-base-lint:
     needs: common-ci-owner
     if: needs.common-ci-owner.outputs.lint_base != ''

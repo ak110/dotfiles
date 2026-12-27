@@ -11,6 +11,8 @@ import sys
 import time
 import typing
 
+import ci_scope
+import ci_skipped_tests
 import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
@@ -19,9 +21,14 @@ from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
 _PREFIX = "ci-candidate/"
+LANE_PREFIX = "ci-lane/"
+"""一部のジョブを省く候補のブランチ。`develop`の結果の再利用とマージキューの検証は、`_PREFIX`の成功だけを使う。
+省くジョブは`common-checks.yaml`の`platform`の条件が決める。 pyfltr: allow-comment(連動先)
+"""
 _RELEASED = "master"
 _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
+_WINDOWS_ONLY = re.compile(r'!= "(?:nt|win32)"|== "win32" else')
 _COMMAND_TIMEOUT = 60
 _POLL_SECONDS = 60
 _QUEUE_CANDIDATE = re.compile(r"Merge commit '[0-9a-f]{40}' into HEAD")
@@ -202,7 +209,7 @@ def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float) 
         if (run := _settled(repository, number, latest["attempt"], deadline)) is None:
             return _still_running(candidate, latest["url"])
         if run["conclusion"] == "success":
-            return _passed(candidate, run["url"])
+            return _passed(candidate, run["url"], prefix)
         if run["conclusion"] not in {"failure", "timed_out"}:
             return None
         attempt = run["attempt"] + 1
@@ -218,7 +225,7 @@ def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float) 
         return _still_running(candidate, latest["url"])
     marker.unlink(missing_ok=True)
     if run["conclusion"] == "success":
-        return _passed(candidate, run["url"])
+        return _passed(candidate, run["url"], prefix)
     if run["conclusion"] not in {"failure", "timed_out"}:
         return None
     failed = [job["name"] for job in run["jobs"] if job["conclusion"] in {"failure", "timed_out"}]
@@ -231,8 +238,12 @@ def _still_running(candidate: str, url: str) -> int:
     return wait_ci.EXIT_TIMEOUT
 
 
-def _passed(candidate: str, url: str) -> int:
-    print(f"ci-candidate: 候補 {candidate} はCI全体に成功した: {url}")
+def _scope(prefix: str) -> str:
+    return "CI（Windows・更新・導入のジョブを省く）" if prefix == LANE_PREFIX else "CI全体"
+
+
+def _passed(candidate: str, url: str, prefix: str) -> int:
+    print(f"ci-candidate: 候補 {candidate} は{_scope(prefix)}に成功した: {url}")
     verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
     return 0
 
@@ -277,6 +288,40 @@ def ci_only_reasons(paths: list[str]) -> list[str]:
         if hits:
             reasons.append(f"{label}（{', '.join(hits[:3])}{' ほか' if len(hits) > 3 else ''}）")
     return reasons
+
+
+def platform_reasons(root: pathlib.Path, paths: list[str]) -> list[str]:
+    """`common-checks.yaml`の`platform`で省くジョブが確かめるものを増やしたら、条件を足す。 pyfltr: allow-comment(連動先)"""
+    reasons = ci_only_reasons(paths)
+    rules: tuple[tuple[str, typing.Callable[[str], bool]], ...] = (
+        ("Rustと共有の設定", lambda path: path.startswith("rust/") or ci_scope.is_shared(path)),
+        (
+            "導入と適用の処理",
+            lambda path: (
+                path.startswith(("install.", "install_", "pytools/_internal/", "pytools/post_apply.py", "bin/", "libexec/"))
+                or path.endswith((".sh", ".tmpl"))
+            ),
+        ),
+        ("省くジョブだけが動かす試験", lambda path: _needs_platform_job(root, path)),
+    )
+    for label, matches in rules:
+        if hits := [path for path in paths if matches(path)]:
+            reasons.append(f"{label}（{', '.join(hits[:3])}{' ほか' if len(hits) > 3 else ''}）")
+    return reasons
+
+
+def _needs_platform_job(root: pathlib.Path, path: str) -> bool:
+    """書き方で見分けるため漏れがありうる。漏れた失敗は、全部を動かすマージキューの候補で見つかる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if path in ci_skipped_tests.EXCLUDED_FILES:
+        return True
+    if "_test" not in path.rsplit("/", 1)[-1] or not path.endswith(".py") or not (root / path).is_file():
+        return False
+    text = (root / path).read_text(encoding="utf-8")
+    return any(name in text for name in ("linux_vm", "installer_runners")) or (
+        "mark.windows" in text and _WINDOWS_ONLY.search(text) is not None
+    )
 
 
 def _remote_heads(pattern: str) -> dict[str, str]:
@@ -386,7 +431,7 @@ def verify(
     target = ["--repo", repository, "--forge", "github", "--ref", f"refs/heads/{branch}", "--source-ref", "HEAD"]
     if heads.get(branch) != candidate:
         if (url := _succeeded(repository, prefix, candidate)) is not None:
-            print(f"ci-candidate: 候補 {candidate} はCI全体に成功済み: {url}")
+            print(f"ci-candidate: 候補 {candidate} は{_scope(prefix)}に成功済み: {url}")
             verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
             return 0
         if local_check and (code := _check_locally(candidate)):
@@ -419,7 +464,7 @@ def verify(
         ref = f"refs/heads/{branch}"
         _run("git", "push", f"--force-with-lease={ref}:{previous}", "origin", f"{candidate}:{ref}")
         replaced = f"前の候補 {previous} を置き換えた。" if previous else ""
-        print(f"ci-candidate: 候補 {candidate} を {branch} へプッシュした。{replaced}CI全体を待つ。", flush=True)
+        print(f"ci-candidate: 候補 {candidate} を {branch} へプッシュした。{replaced}{_scope(prefix)}を待つ。", flush=True)
     wait = ["--baseline", str(baseline)] if baseline.is_file() else ["--wait-sha", candidate, *target]
     common = ["--timeout", str(timeout), "--poll-interval", str(_POLL_SECONDS), "--registration-grace", "180"]
     with wait_ci_records.EARLY_FAILURE_GUIDANCE.set(
@@ -450,7 +495,7 @@ def verify(
         print(f"ci-candidate: 別の作業ツリーの {branch} ではCIが登録されなかった。{own} へプッシュして確かめる。", flush=True)
         return verify(base, prefix=prefix, timeout=timeout, share=False, local_check=local_check)
     if code == wait_ci.EXIT_SUCCESS:
-        print(f"ci-candidate: 候補 {candidate} はCI全体に成功した。")
+        print(f"ci-candidate: 候補 {candidate} は{_scope(prefix)}に成功した。")
         verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
     elif code == wait_ci.EXIT_NO_RUNS:
         print(f"ci-candidate: 候補 {candidate} のCIは登録されなかった（終了{code}）。同じ引数で再実行し、プッシュし直す。")

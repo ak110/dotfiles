@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
             "変わった試験（browser・perf_controlsの印を含む）と常時対象の試験を実行する。"
             f"環境変数{rerun.PREVIOUS_RECORD_ENV}で前回の失敗した実行記録を受けた時は、条件を満たせば試験を"
             "前回の失敗とその後に変わった試験と常時対象に絞る。"
-            "HEADそのものが候補のCI全体に成功し、統合先を含み、未コミットの変更が無い時は、"
+            "HEADそのものが候補のCIに成功し、統合先を含み、未コミットの変更が無い時は、"
             "CIが実行しない印付きの試験の変更だけを確かめる。"
         ),
     )
@@ -239,7 +239,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     ).stdout
     paths = [str(path) for name in changes.split(b"\0") if name and (path := root / os.fsdecode(name)).is_file()]
     if ci_record is not None:
-        print(f"{label}: HEADは候補のCI全体に成功済みのため、CIが実行した検査を省く（成功記録: {ci_record}）", flush=True)
+        print(f"{label}: HEADは候補のCIに成功済みのため、CIが実行した検査を省く（成功記録: {ci_record}）", flush=True)
         return _run_tests_outside_ci(root, executable, paths, label=label)
     deleted = False
     previous = None

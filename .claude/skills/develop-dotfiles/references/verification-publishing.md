@@ -40,6 +40,7 @@ Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:tes
 
 Windows実機のテストにはテスト側へ`windows` マーカーを付ける。
 CIの領域選択を変えるときは、選ばずに成功とした結果と判定の失敗・出力の欠落を分け、必須チェック名と失敗の伝播を保つ（Pythonのpytest・lint、完全導入と更新の検証には領域の選択を当てない）。
+例外は`ci-lane/*`だけで、省く条件は本書「CIで持つ検証」にある。
 
 ## CI試験の初回結果を確認する
 
@@ -231,11 +232,15 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 フックは作業ツリーではなくGitが渡す各行の新旧OIDを使い、送信先ごとに次を確かめる。
 
 - `refs/heads/master`（非削除行）: 配布物に差分があるプラグインのバージョンが上がっていることを確かめ、比較基点が無いときは失敗にする。
-- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`・`tmp/*`以外のブランチ（一時ブランチ。再プッシュを含む）: 送るコミットに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
+- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`ci-lane/*`・`handoff/*`・`tmp/*`以外のブランチ（一時ブランチ。再プッシュを含む）: 送るコミットに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
   前の成功の後に変えた分だけを調べた実行は記録を作らないため、`--whole`を足して実行する。
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
-- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`・`tmp/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるコミット、ブランチ以外のrefは`--review-static`の成功記録を求める対象から外す。
-  `ci-candidate/*`は、`scripts/ci_candidate.py`がプッシュの前に同じ条件の成功記録があるかを確かめ、なければチェックを動かす（マージキューの検証`scripts/merge_queue_verify.py`から呼ぶ時は省く）。
+- 次は`--review-static`の成功記録を求める対象から外す。
+  - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`ci-lane/*`・`handoff/*`・`tmp/*`。
+  - ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるコミット、ブランチ以外のref。
+
+  `ci-candidate/*`と`ci-lane/*`は、`scripts/ci_candidate.py`がプッシュの前に同じ条件の成功記録があるかを確かめ、なければチェックを動かす。
+  `scripts/merge_queue_verify.py`から呼ぶ時は、この確認を省く。
   `handoff/*`は、`atk lane submit`がプッシュの前に`scripts/merge_queue_verify.py`で先端を確かめる。
   取り消しの手順が直接プッシュする`handoff/revert-*`は確かめる仕組みがないため、手順どおり先に`--review-static`を通す。
   `tmp/*`は、わざと落とす変更でCIの失敗の出方を確かめるなど、取り込まない確認にだけ使い、取り込む変更には使わない。
@@ -247,13 +252,15 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 | run | 動く検証 |
 | --- | --- |
 | 作業ブランチ・`ci-candidate/*`・リリースブランチへのプッシュ、作業ブランチから`master`へのPR | 共通の検証 |
-| 候補のCIに成功したコミットの`develop`へのプッシュ | 比較元が同じなら共通の検証は動かない。違えば`compare-base-lint`だけが動く |
+| `ci-lane/*`（`atk lane submit`が確かめるレーンの候補）へのプッシュ | 共通の検証から、`test-linux`、`update-dotfiles-upgrade (windows)`、`test-windows`で始まる4本、`skip-check`を除いたもの |
+| `ci-candidate/*`のCIに成功したコミットの`develop`へのプッシュ | 比較元が同じなら共通の検証は動かない。違えば`compare-base-lint`だけが動く |
 | リリースブランチをマージした`master`へのプッシュ | 共通の検証は動かない |
 | リリースの採番を`develop`へ戻しただけのプッシュ | 共通の検証は動かない（条件は`docs/development/design-release.md`「必須チェックとCIの実処理所有権」） |
 | 上の再利用の条件を満たさない`develop`・`master`へのプッシュ | 共通の検証 |
 | リリースPRの`pull_request` | 共通の検証は動かない（リリースブランチへのプッシュのrunが持つ） |
 
 `handoff/*`へのプッシュではCIが動かない。
+Windows・更新・導入・Rust・CIの定義など、省くジョブだけが確かめるものを変えたレーンは、`ci-candidate/*`で全部を動かす（条件は`scripts/ci_candidate.py`の`platform_reasons`）。
 共通の検証が動かないrunでは、`common-ci-owner`のログが示すrun（採番を戻したプッシュでは2つ）の全部の結果を、検証済みの根拠として読む。
 
 下の名前のうち、`plugin-version`以外は、CIでは前に`common-checks /`が付く。
@@ -283,4 +290,4 @@ Python 3.15のpytestは、直下を2分割した`pytest (3.15, 1/2)`・`(3.15, 2
 - `browser-e2e (1/3)`〜`(3/3)`: 実ブラウザーE2E（ローカルでは`make test-browser`）。
 
 通常ブランチのプッシュは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（Rustとフィクスチャ）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。
-共有設定、未知の変更、比較不能、初回プッシュ、`master`・`develop`・リリースブランチ・`ci-candidate/*`へのプッシュは両方を実行する。
+共有設定、未知の変更、比較不能、初回プッシュ、`master`・`develop`・リリースブランチ・`ci-candidate/*`・`ci-lane/*`へのプッシュは両方を実行する。
