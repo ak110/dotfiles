@@ -223,23 +223,27 @@ def is_surplus(record: dict[str, typing.Any]) -> bool:
     return record.get("subscription_only") is not None
 
 
-def surplus_lane_wis() -> frozenset[str]:
+def remaining_wis(*, surplus_only: bool = False) -> frozenset[str]:
+    """読める登録の全部（準備の途中を含む）で、まだ処置していないWI。 pyfltr: allow-comment(判断の理由)"""
     return frozenset(
         name
         for row in list_resources()["records"]
-        if is_surplus(row["record"])
+        if not surplus_only or is_surplus(row["record"])
         for name in allocation(dict(row["record"]))["remaining_wis"]
     )
 
 
 def lane_wis() -> dict[str, frozenset[str]] | None:
+    """準備を終えたレーンごとの、まだ処置していないWI。差し戻したWIは、別のレーンへ割り当てられるように含めない。
+    pyfltr: allow-comment(判断の理由)
+    """
     try:
         registrations = list_resources()
         if registrations["errors"]:
             return None
         return {
             f"{row['record_path']}:{row['record'].get('created_at', '')}": frozenset(
-                map(str, allocation(dict(row["record"]))["lane_wis"])
+                map(str, allocation(dict(row["record"]))["remaining_wis"])
             )
             for row in registrations["records"]
             if row["record"].get("ready") is True and not allocation(dict(row["record"]))["integrated"]

@@ -208,3 +208,48 @@ def test_missing_lane_keeps_submodule_commits(tmp_path, monkeypatch, capsys):
     git_repository.run_git(admin, "--work-tree=.", "push", "origin", "HEAD:refs/heads/kept")
     code, _, stderr = _invoke(capsys, *args)
     assert code == 0, stderr
+
+
+@pytest.mark.parametrize("failure", ["before-worktree", "after-worktree"])
+@pytest.mark.cpu_limit(3.0, reason="実Gitで中断したレーンの再開を失敗させ、番号の貸し出しと再開をやり直す。")
+def test_failed_resume_frees_the_slot_only_when_no_worktree_was_made(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str
+) -> None:
+    repo = _setup(tmp_path, monkeypatch)
+    allow_lanes(monkeypatch, 1)
+    target = ("create", "--integration-worktree", str(repo), "--lane")
+    resume = (*target, "lane-20261023-000000-001", "--wi", _WI_1, "--wi", _WI_2)
+    code, old, stderr = _invoke(capsys, *resume)
+    assert code == 0, stderr
+    _finalize(repo, old, _WI_1)
+    assert _invoke(capsys, "delete", "--suspend", "--lane", old["lane"])[0] == 0
+    path = pathlib.Path(old["record_path"])
+    blocker = tmp_path / "blocker"
+    if failure == "before-worktree":
+        git_repository.run_git(repo, "worktree", "add", str(blocker), old["branch"])
+    else:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        script = f"import pathlib, sys; sys.exit(not pathlib.Path({str(blocker)!r}).exists())"
+        record["commands"] = {"prepare": [sys.executable, "-c", script]}
+        lane_records.save(path, record)
+    suspended = json.loads(path.read_text(encoding="utf-8"))
+
+    code, _result, stderr = _invoke(capsys, *resume)
+
+    assert code == 2, stderr
+    failed = json.loads(path.read_text(encoding="utf-8"))
+    other = (*target, "lane-20261023-000000-003", "--wi", _WI_3)
+    if failure == "before-worktree":
+        assert failed == suspended
+        code, lent, stderr = _invoke(capsys, *other)
+        assert code == 0 and lent["display_lane"] == old["display_lane"], stderr
+        allow_lanes(monkeypatch, 2)
+        git_repository.run_git(repo, "worktree", "remove", str(blocker))
+    else:
+        assert failed["recovery"]["phase"] == "resuming" and pathlib.Path(failed["worktree"]).is_dir()
+        code, _result, stderr = _invoke(capsys, *other)
+        assert code == 2 and "空き番号が無い" in stderr
+        blocker.touch()
+    code, resumed, stderr = _invoke(capsys, *resume)
+    assert code == 0 and resumed["ready"] and "recovery" not in resumed, stderr
+    assert lane_records.worktrees(repo)[resumed["worktree"]] == old["branch"]
