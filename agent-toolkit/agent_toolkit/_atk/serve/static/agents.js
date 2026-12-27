@@ -44,7 +44,7 @@ function attentionReasons(agent, state, kind = displayKind(agent, state)) {
     ...(!state ? ["unknown"] : []),
     ...(["interrupted", "expired"].includes(state) ? [state] : []),
     ...(kind === "waiting" ? [waitingLabel] : kind === "retry" ? [retryLabel] : []),
-    ...(agent.record_error && !agent.record_unsupported ? ["記録を開けない"] : []),
+    ...(agent.record_error ? ["記録を開けない"] : []),
   ];
 }
 
