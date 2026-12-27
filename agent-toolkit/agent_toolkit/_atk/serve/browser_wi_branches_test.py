@@ -5,6 +5,9 @@ import re
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.serve.browser_kept_content_test import KEPT
+from agent_toolkit._atk.serve.browser_reload_order_test import _held
+from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _write_config
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
@@ -15,8 +18,11 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _observe_screen_requests,
+    _wait_async_condition,
+    _wait_connected,
     _wait_wi_initial_load,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
 __all__ = ["_isolate_platformdirs"]
@@ -128,6 +134,76 @@ async def test_switching_repository_after_restoring_uses_its_default_branch(
     await target.select_option(_PLAIN)
     await playwright.async_api.expect(branch).to_have_value("develop")
     await reopen(_PLAIN, "develop")
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_creation_keeps_destination_across_candidate_updates(
+    browser_harness: _BrowserHarness, tmp_path: pathlib.Path
+) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    target = page.locator("#create-target")
+    branch = page.locator("#create-branch")
+    dialog = page.get_by_role("dialog", name="新規追加")
+    submit = dialog.get_by_role("button", name="追加")
+
+    def configure(*branches: str) -> None:
+        repos: dict[str, dict[str, object]] = {_PLAIN: {"edit": "allow"}}
+        if branches:
+            repos[_REGISTERED] = {"edit": "allow", "branches": branches, "default_branch": "develop"}
+        _write_config(tmp_path, {"repositories": json.dumps(repos)})
+
+    configure("develop", "maint")
+    await page.goto(browser_harness.base_url + "/")
+    await _wait_connected(page)
+    await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    await _wait_async_condition(page, KEPT, ["/api/repos", "/api/branches"])
+    async with _held(page, "**/api/repos?*", "**/api/branches") as started:
+        await page.reload()
+        await started.wait()
+        await page.get_by_role("button", name="新規追加").click()
+        await target.select_option(_REGISTERED)
+        await branch.select_option("maint")
+        await dialog.get_by_label("本文").fill("候補更新後の登録")
+        await submit.click()
+        await expect(target).to_be_focused()
+        assert not browser_harness.operations.add_calls
+        configure("develop", "maint", "release")
+    await _wait_connected(page)
+    await expect(branch.locator("option[value=release]")).to_have_count(1)
+    await expect(branch).to_have_value("maint")
+    await dialog.press("Escape")
+    await page.get_by_role("button", name="新規追加").click()
+    await _restore_draft(dialog)
+    await expect(branch).to_have_value("maint")
+    refresh = "document.dispatchEvent(new Event('atk-repository-settings-change'))"
+    configure("develop", "release")
+    await page.evaluate(refresh)
+    await expect(branch.locator("option[value=maint]:enabled")).to_have_count(0)
+    await expect(branch).to_have_value("maint")
+    await submit.click()
+    await expect(branch).to_be_focused()
+    await branch.select_option("release")
+    configure()
+    await page.evaluate(refresh)
+    await expect(target.locator(f'option[value="{_REGISTERED}"]:enabled')).to_have_count(0)
+    await expect(target).to_have_value(_REGISTERED)
+    await submit.click()
+    await expect(target).to_be_focused()
+    assert not browser_harness.operations.add_calls
+    configure("develop", "release", "stable")
+    await page.evaluate(refresh)
+    await expect(target.locator(f'option[value="{_REGISTERED}"]:enabled')).to_have_count(1)
+    await expect(branch.locator("option[value=stable]")).to_have_count(1)
+    await submit.click()
+    created = page.locator("#entry-list .entry-row").filter(has_text="候補更新後の登録").locator(".entry-select")
+    filename = await created.get_attribute("data-key")
+    assert filename is not None
+    saved = frontmatter.parse_frontmatter(_entry_path(browser_harness.root, filename).read_text(encoding="utf-8"))
+    assert saved is not None
+    assert saved[0]["target_repo"] == _REGISTERED
+    assert saved[0]["target_branch"] == "release"
 
 
 @pytest.mark.asyncio(loop_scope="session")

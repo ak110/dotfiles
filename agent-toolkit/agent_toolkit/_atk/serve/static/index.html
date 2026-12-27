@@ -358,7 +358,8 @@
           </div>
           <div id="create-branch-fields" class="dialog-field ui-field" hidden>
             <label for="create-branch">ブランチ</label>
-            <select id="create-branch" name="target_branch"></select>
+            <select id="create-branch" name="target_branch" aria-describedby="create-branch-error"></select>
+            <p id="create-branch-error" class="inline-error" hidden></p>
           </div>
           <div id="awi-fields" class="dialog-field ui-field">
             <label class="display-option" for="create-confirm-plan">
