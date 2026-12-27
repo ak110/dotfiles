@@ -1,4 +1,4 @@
-import {BASE_PATH, setBusy, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, PRESS_AGAIN, RESENDING, setBusy, textWithIdentifiers} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 
 const section = document.getElementById("process-loop-glatasks");
@@ -33,7 +33,8 @@ button.addEventListener("click", async () => {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: "{}",
-  }), {action: "取り込みを始められ", check: "もう一度押すと、今の状態を確かめられます。渡し済みなら、重ねては始めません。"});
+    onResend: () => setResult(RESENDING, "warning"),
+  }), {action: "取り込みを始められ", check: PRESS_AGAIN});
   if (state === "done") setResult(`${payload.message}。`, "success");
   else setResult(message, "error");
   sending = false;

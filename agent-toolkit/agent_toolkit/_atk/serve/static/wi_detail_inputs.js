@@ -1,7 +1,7 @@
 import {markUnedited} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {REFERENCE, createAttachmentInput} from "./wi_attachments.js";
-import {EDIT_CONFLICT_RECOVERY, detailRead, failureKey, reloadOpenDetailFromExternalChange} from "./wi_detail.js";
+import {EDIT_CONFLICT_RECOVERY, detailRead, explainUnavailableAction, failureKey, reloadOpenDetailFromExternalChange} from "./wi_detail.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {answerableEntry, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
@@ -12,6 +12,7 @@ import {
   api, clearDetailInputFailure, detailFailureMessage, focusWithActions, reportFailure, revealActions, setFieldError, setTextMessage
 } from "./wi_feedback.js";
 import {MUTABLE_STATES, byId, entryKey, pendingDetailButton, wiState} from "./wi_state.js";
+import {isUnanswered} from "./write_request.js";
 
 export const editAttachments = createAttachmentInput({
   prefix: 'edit', dropZone: byId('detail-dialog'), refusal: () => byId('edit-panel').hidden ? null : ''
@@ -67,6 +68,12 @@ export function currentDetailMode() {
   return 'view';
 }
 
+export function detailInputs() {
+  return JSON.stringify([
+    currentDetailMode(), ...[...byId('detail-dialog').querySelectorAll('textarea, select')].map(field => field.value)
+  ]);
+}
+
 export function openInput() {
   const mode = currentDetailMode();
   if (mode === 'view') return '';
@@ -103,6 +110,7 @@ function restoreEditDraft(draft) {
   editDraft.fill(draft, entry);
   if (draft.base === entry.content) return;
   wiState.currentEntry = {...entry, content: draft.base};
+  if (isUnanswered(entry.filename)) return;
   wiState.detailRefreshRequired = true;
   setDetailMode('edit');
   setTextMessage('detail-alert', '外部で項目が更新されました。' + EDIT_CONFLICT_RECOVERY);
@@ -143,6 +151,7 @@ export async function reloadEditFromLatest() {
   wiState.currentEntry = latest;
   wiState.detailOriginKey = entryKey(latest);
   wiState.detailRefreshRequired = false;
+  wiState.detailUpdateHeld = false;
   byId('edit-content').value = latest.content;
   editAttachments.load(latest);
   setTextMessage('detail-alert', '');
@@ -175,26 +184,8 @@ export function offerAnswerDraft() {
   const entry = wiState.currentEntry;
   const draft = answerDraft.read();
   if (!draft) return;
-  const {post} = answerDraftTarget(entry);
-  if (answerDraftSaved(entry, draft, post)) {
-    answerDraft.forget();
-    if (answerDraftTarget(entry).post !== post) offerAnswerDraft();
-    return;
-  }
-  answerDraft.offer();
-}
-
-// 会話形式では、`base`になかった同じ文の自分の投稿があれば保存済みとみなす。
-// 応答を失った保存の後に入力を残すと、同じ文を2回投稿させるため。 pyfltr: allow-comment(判断の理由)
-export function answerSavedIn(entry, base = wiState.currentEntry) {
-  const answer = byId('answer-input').value.trim();
-  if (entry.thread !== true) return (entry.answer || '') === answer;
-  const posts = entry.posts ?? [];
-  const editing = wiState.editingPostId;
-  if (!answer) return editing !== '' && !posts.some(post => post.id === editing) && !answerAttachments.hasPending();
-  const known = new Set((base.posts ?? []).map(post => post.id).filter(id => id !== editing));
-  return posts.some(post => post.author === 'user' && post.kind === 'answer' && !known.has(post.id) &&
-    post.body.trim() === answer) && answerDraft.filesSavedIn(entry);
+  if (answerDraftSaved(entry, draft)) answerDraft.forget();
+  else answerDraft.offer();
 }
 
 export function enterAnswerEdit() {
@@ -224,7 +215,11 @@ export function enterUserComment() {
 }
 
 export function enterDecision(action) {
-  if (!wiState.currentEntry || wiState.detailRefreshRequired || !MUTABLE_STATES.has(wiState.currentEntry.state)) return;
+  if (!wiState.currentEntry || wiState.detailRefreshRequired) return;
+  if (!MUTABLE_STATES.has(wiState.currentEntry.state)) {
+    void explainUnavailableAction();
+    return;
+  }
   if (action === 'reject' && wiState.currentEntry.kind !== 'awi') return;
   byId('decision-note').value = '';
   setDetailMode(`decide-${action}`);
@@ -234,7 +229,7 @@ export function enterDecision(action) {
 
 function returnToView() {
   setDetailMode('view');
-  if (!wiState.detailRefreshRequired) return;
+  if (!wiState.detailRefreshRequired && !wiState.detailUpdateHeld) return;
   setTextMessage('detail-alert', '');
   void showLatestAfterCancel();
 }
@@ -243,6 +238,7 @@ async function showLatestAfterCancel() {
   const {filename} = wiState.currentEntry;
   await reloadOpenDetailFromExternalChange();
   if (!byId('detail-dialog').open || wiState.currentEntry?.filename !== filename || wiState.detailRefreshRequired) return;
+  if (wiState.dialogMessages.has('detail-status')) return;
   setTextMessage('detail-status', '編集中に外部で更新されたため、最新の内容を表示しました。');
 }
 
