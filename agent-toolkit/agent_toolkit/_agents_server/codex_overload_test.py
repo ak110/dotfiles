@@ -171,6 +171,7 @@ async def test_child_result_is_kept_until_a_turn_is_accepted_again(
             assert agents_db.pending_reports(connection, ["a2-child"])
             session.agent_message = "待機中: a2-child"
             await backend._handle_notification(_completed_turn(session))
+            assert (type(session.hold), session.overload_resume_count) == (turn_state.BackgroundWait, 0)
             await manager._process_auto_resume()
             assert not agents_db.pending_reports(connection, ["a2-child"])
     prompts = [str(params["input"]) for method, params in client.requests if method == "turn/start"]

@@ -318,6 +318,8 @@ class CodexNotificationsMixin:
             if not held_by_result_contract:
                 session.status = result["status"]
                 session.error = result["error"]
+            if not resume_waits.is_overload_failure(session):
+                resume_waits.clear_overload_resume(session)
             # Codexの中のスレッドと自分宛ての送信は、次のターンへ引き継がないため、先に処置する。
             # pyfltr: allow-comment(判断の理由)
             unfinished_inside = bool(session.codex_live_subagent_thread_ids) or (
@@ -351,7 +353,6 @@ class CodexNotificationsMixin:
                 )
                 session.status = "running"
             elif not resume_waits.is_overload_failure(session):
-                resume_waits.clear_overload_resume(session)
                 self._record_credit_shortage(session, session.error)
             session.compaction_started_at_ms.clear()
         elif method == "hook/completed":

@@ -55,6 +55,9 @@ class CodexResetMixin:
         auto_reset = auto_reset and codex_auto_reset.resettable(limit)
         if session.interrupt_requested or not (wait or auto_reset):
             return False
+        if not wait and resume_waits.has_pending_auto_resume_targets(session):
+            # リセットで枠が回復しなければ失敗を公開するため、子が終わるまで試さない。 pyfltr: allow-comment(判断の理由)
+            return False
         delay = AUTO_RESET_DEADLINE if auto_reset else limit.delay_seconds(time.time())
         hold = turn_state.UsageLimitWait(
             {"status": session.status, "agent_message": session.agent_message, "error": error},
