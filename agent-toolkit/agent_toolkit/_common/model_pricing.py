@@ -12,7 +12,7 @@ from typing import Literal, TypedDict
 
 lazy from agent_toolkit._common import effort
 
-PRICE_DATE = "2026-12-23"
+PRICE_DATE = "2026-12-27"
 OPENAI_SOURCE = "https://developers.openai.com/api/docs/pricing"
 CLAUDE_SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing"
 GEMINI_SOURCE = "https://aistudio.google.com/docs/pricing"
@@ -90,13 +90,16 @@ def _undated(name: str) -> str:
 
 
 def name_candidates(model: str) -> Iterator[str]:
-    """agyの記録は、モデル名の末尾に推論強度を付ける。 pyfltr: allow-comment(外部制約)"""
+    """agyの記録は、モデル名の末尾に推論強度を付け、その前に`-tiered`も付けることがある。 pyfltr: allow-comment(外部制約)"""
     yield model
     name = _undated(model)
     yield name
     base, _, suffix = name.rpartition("-")
     if base and suffix in effort.ORDER:
-        yield _undated(base)
+        name = _undated(base)
+        yield name
+    if name.startswith("gemini-") and name.endswith("-tiered"):
+        yield name.removesuffix("-tiered")
 
 
 def priced_name(model: str | None, prices: Mapping[str, ModelPrice]) -> str | None:
