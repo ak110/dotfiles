@@ -5,23 +5,7 @@ description: >
   ランナーで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB、担当のプロセス、依頼の処理と返答、本文の受け渡しと子の終了、追送の配送、会話の交代と記録の照合、結果の受け取りの書き込み順や照合を変える時と、
   対象ファイルの変更を検査せずに取り込んだ後に、追送・交代・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
-  次のどのファイルを変える時も対象（`agent-toolkit/agent_toolkit/`からの相対パス）:
-  `_agents_server/conversation_inputs.py`、
-  `_agents_server/opening_guard.py`、
-  `_agents_server/runner.py`、
-  `_agents_server/runner_answers.py`、
-  `_agents_server/runner_manager.py`、
-  `_agents_server/runner_requests.py`、
-  `_agents_server/runner_wait.py`、
-  `_agents_server/state.py`、
-  `_agents_server/unread_sends.py`、
-  `_agents_server/wait_output.py`、
-  `_common/agents_db.py`、
-  `_common/agents_db_reads.py`、
-  `_common/agents_db_storage.py`、
-  `_common/agents_replacement.py`、
-  `_common/agents_replies.py`、
-  `_common/session_registry.py`。
+  `scripts/interleaving_checks.py select`か`レビュー前チェック`の出力が`runner-agent`を示した時も起動する。
 ---
 
 # ランナーで動く担当の、強制終了と依頼の重なりの総当たり試験

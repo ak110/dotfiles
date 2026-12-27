@@ -268,6 +268,18 @@ def _select_since(base: str) -> list[str]:
         return [check.name for check in CHECKS]
 
 
+def skill_notice(base: str) -> str | None:
+    names = _select_since(base)
+    if not names:
+        return None
+    skills = "、".join(f"{name}（.claude/skills/{name}-interleavings/SKILL.md）" for name in names)
+    return (
+        f"変更に当たる総当たり試験: {skills}\n"
+        "次の操作: 順序・ロック・保存の仕方を変えたなら、実行レビューの前に、示したスキルを読んで試験を動かす"
+        "（文面や型だけの変更なら要らない）"
+    )
+
+
 _NO_TESTS = 5
 
 
