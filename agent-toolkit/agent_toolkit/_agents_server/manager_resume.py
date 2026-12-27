@@ -290,19 +290,7 @@ class ManagerResume(responses.ManagerResponses):
             return
 
         own_pending = session.pending_result
-        live_children = {child: session.claude_child_completion_tokens.get(child) for child in session.live_child_session_ids}
-
-        def still_tracking(child: str) -> bool:
-            return child in session.live_child_session_ids and (
-                session.engine != "claude" or session.claude_child_completion_tokens.get(child) == live_children[child]
-            )
-
-        resolutions = {
-            session_id: (
-                await run_file_operation(session_registry.resolve, session_id, load_payload=child_registry_reads.load_payload)
-            )
-            for session_id in live_children
-        }
+        unobserved = await self._observe_children(session)
         if session.pending_result is not own_pending:
             return
 
@@ -313,28 +301,13 @@ class ManagerResume(responses.ManagerResponses):
         ):
             self._publish_pending_result(session)
             return
-        terminal = {
-            child
-            for child, resolution in resolutions.items()
-            if resolution.phase in session_registry.END_PHASES and still_tracking(child)
-        }
-        unobserved = {
-            child
-            for child, resolution in resolutions.items()
-            if resolution.phase
-            in {session_registry.Phase.MISSING, session_registry.Phase.UNREADABLE, *session_registry.RELEASED_PHASES}
-            and still_tracking(child)
-        }
-        for session_id in terminal:
-            session.live_child_session_ids.discard(session_id)
-            session.record_child_completion(session_id)
 
         early = self._children_to_deliver(session)
         if (
             early
             or not has_pending_auto_resume_targets(session)
             and (
-                session.terminal_child_session_ids
+                session.children.ended
                 or session.codex_terminal_subagent_thread_ids
                 or session.codex_self_message_observed
                 and not session.codex_self_message_repair_consumed
@@ -344,7 +317,7 @@ class ManagerResume(responses.ManagerResponses):
                 return
             if session.pending_result is not own_pending:
                 return
-            identifiers = sorted(session.terminal_child_session_ids | session.codex_terminal_subagent_thread_ids)
+            identifiers = sorted(session.children.ended | session.codex_terminal_subagent_thread_ids)
             if isinstance(backend := self._backends.get(session.engine), codex.AppServerManager):
                 failed_by_connection = await backend.ended_by_connection(session)
                 if session.pending_result is not own_pending:
@@ -364,6 +337,37 @@ class ManagerResume(responses.ManagerResponses):
         if deadline is not None and asyncio.get_running_loop().time() >= deadline:
             self._publish_pending_result(session, unobserved_sessions=unobserved)
 
+    async def _observe_children(self, session: SessionState) -> set[str]:
+        live_children = {child: session.claude_child_completion_tokens.get(child) for child in session.live_child_session_ids}
+
+        def still_tracking(child: str) -> bool:
+            return child in session.live_child_session_ids and (
+                session.engine != "claude" or session.claude_child_completion_tokens.get(child) == live_children[child]
+            )
+
+        resolutions = {
+            session_id: (
+                await run_file_operation(session_registry.resolve, session_id, load_payload=child_registry_reads.load_payload)
+            )
+            for session_id in live_children
+        }
+        terminal = {
+            child
+            for child, resolution in resolutions.items()
+            if resolution.phase in session_registry.END_PHASES and still_tracking(child)
+        }
+        unobserved = {
+            child
+            for child, resolution in resolutions.items()
+            if resolution.phase
+            in {session_registry.Phase.MISSING, session_registry.Phase.UNREADABLE, *session_registry.RELEASED_PHASES}
+            and still_tracking(child)
+        }
+        for session_id in terminal:
+            session.live_child_session_ids.discard(session_id)
+            session.record_child_completion(session_id)
+        return unobserved
+
     def _children_to_deliver(self, session: SessionState) -> set[str]:
         return set()
 
@@ -380,7 +384,7 @@ class ManagerResume(responses.ManagerResponses):
             instruction = (
                 "届いた結果と通知で進められる作業を続けてください。残りの子と裏の処理は動き続けている。"
                 "進められる作業がなければ、残りを待ってください。"
-                if session.live_child_session_ids or session.live_tasks
+                if session.children.working or session.live_tasks
                 else "結果を確認し、残る工程を続けてください。"
             )
         elif identifiers:
@@ -407,13 +411,13 @@ class ManagerResume(responses.ManagerResponses):
         pending_result = session.pending_result
         assert pending_result is not None
         if (
-            (session.terminal_child_session_ids or summary)
+            (session.children.ended or summary)
             and isinstance(self._backends.get(session.engine), claude.ClaudeServerManager)
             and (held := resume_waits.HeldTurn.capture(session)) is not None
         ):
             attempt = ChildCompletionDelivery(
                 held,
-                {child: session.claude_child_completion_tokens.get(child) for child in session.terminal_child_session_ids},
+                {child: session.claude_child_completion_tokens.get(child) for child in session.children.ended},
             )
             with contextlib.suppress(resume_waits.HeldResultTakenError):
                 await self._auto_resume(

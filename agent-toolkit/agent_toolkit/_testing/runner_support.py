@@ -276,6 +276,10 @@ def end_child(agent_id: str, message: str | None, *, ended_at: str | None = None
         if row["status"] == "running":
             row["status"] = "completed" if message is not None else "interrupted"
         agents_db.answer(connection, agents_db.opening_request(connection, agent_id) or 0, {"session_id": agent_id})
+        if message is None:
+            stop = agents_db.post(connection, agent_id, "interrupt", {})
+            assert stop is not None
+            agents_db.answer(connection, stop, {"status": "interrupted"})
         result = None if message is None else {**row, "agent_message": message}
         agents_db.finish_turn(connection, agent_id, turn_seq=1, row=row, result=result)
         if ended_at is not None:

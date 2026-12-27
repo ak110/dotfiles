@@ -319,15 +319,14 @@ class CodexNotificationsMixin:
                 session.error = result["error"]
             if session.interrupt_requested:
                 session.clear_hold()
-                unobserved = (
-                    session.live_child_session_ids | session.terminal_child_session_ids | session.codex_live_subagent_thread_ids
-                )
+                children = session.read_children()
+                unobserved = {*children.working, *children.ended, *session.codex_live_subagent_thread_ids}
                 resume_waits.record_unobserved_sessions(session, unobserved, touch=False)
             elif changed is not None:
                 session.clear_hold()
             elif held_by_result_contract:
                 pass
-            elif resume_waits.has_pending_auto_resume_targets(session) or (
+            elif resume_waits.holds_turn_result(session) or (
                 session.codex_self_message_observed and not session.codex_self_message_repair_consumed
             ):
                 # 未観測の孫セッションが残るターンは、待機表明を完了報告として公開せずに結果を保留する。
@@ -682,8 +681,8 @@ class CodexNotificationsMixin:
         identifier = session.session_id
         if (
             not session.result_available
-            or session.live_child_session_ids
-            or session.terminal_child_session_ids
+            or session.children.working
+            or session.children.ended
             or session.codex_live_subagent_thread_ids
             or (isinstance(session.error, dict) and session.error.get(resume_waits.UNOBSERVED_SESSIONS_KEY))
             or identifier in self._archive_tasks

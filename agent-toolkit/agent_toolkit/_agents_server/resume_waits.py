@@ -148,7 +148,7 @@ def has_pending_auto_resume_targets(session: SessionState) -> bool:
     """自動再開が追跡する子セッション、Codexの子スレッド、ClaudeタスクまたはCLIの次のターンが残るかを返す。
 
     Claude・CodexのバックエンドとMCP層は、開始、解除、再開の全条件で本述語だけを使う。
-    追跡集合（`live_tasks`・`live_child_session_ids`）だけでは、Stopフックの実行中などターンの最終応答から
+    追跡集合（`live_tasks`・`children`）だけでは、Stopフックの実行中などターンの最終応答から
     `ResultMessage`までの間にバックグラウンドタスクが終わった場合を判別できない。その完了通知で集合は空になるが、
     CLIは`ResultMessage`の後に完了通知の再開ターンを開始する。このためCLIのターン状態の報告も判定へ加える。
     一方、シェルのバックグラウンドタスクが動いている間もCLIは`idle`を報告するため、追跡集合も残す。
@@ -157,8 +157,13 @@ def has_pending_auto_resume_targets(session: SessionState) -> bool:
     pyfltr: allow-comment(判断の理由)
     """
     return bool(
-        session.live_tasks or session.live_child_session_ids or session.codex_live_subagent_thread_ids
+        session.live_tasks or session.children.working or session.codex_live_subagent_thread_ids
     ) or cli_turn_may_continue(session)
+
+
+def holds_turn_result(session: SessionState, message: object = None) -> bool:
+    """`message`は、まだ会話へ写していないターンの応答。 pyfltr: allow-comment(連動先)"""
+    return bool(session.read_children(message).ended) or has_pending_auto_resume_targets(session)
 
 
 def is_background_completion_wait(session: SessionState) -> bool:
@@ -172,7 +177,7 @@ def waits_only_for_children(session: SessionState) -> bool:
     """
     return (
         is_background_completion_wait(session)
-        and bool(session.live_tasks or session.live_child_session_ids)
+        and bool(session.live_tasks or session.children.working)
         and all(task.waits_for_children for task in session.live_tasks.values())
         and not cli_turn_may_continue(session)
         and session.cli_idle_followups == len(session.followup_prompts)
@@ -198,7 +203,7 @@ def auto_resume_wait_deadline(session: SessionState) -> float | None:
     """子セッション・Codexの子スレッド・Claude背景エージェントの寿命にはBashの上限を適用できない。
     pyfltr: allow-comment(判断の理由)
     """
-    if session.live_child_session_ids or session.codex_live_subagent_thread_ids:
+    if session.children.working or session.codex_live_subagent_thread_ids:
         session.set_background_deadline(None)
         return None
     if any(task.task_type != "local_bash" for task in session.live_tasks.values()):
@@ -225,7 +230,7 @@ def leaves_only_background_shells(session: SessionState) -> bool:
         and not cli_turn_may_continue(session)
         and bool(session.live_tasks)
         and all(task.task_type == "local_bash" and not task.waits_for_children for task in session.live_tasks.values())
-        and not (session.live_child_session_ids or session.terminal_child_session_ids)
+        and not (session.children.working or session.children.ended)
         and result_contract.declares_completion(session, result.get("agent_message"))
     )
 
@@ -239,7 +244,7 @@ def is_final_response_with_unobserved_children(session: SessionState) -> bool:
         and isinstance(message := result.get("agent_message"), str)
         and message.strip()
         and result_contract.wait_statement_target(message) is None
-        and (session.live_child_session_ids or session.terminal_child_session_ids)
+        and (session.children.working or session.children.ended)
         and not session.live_tasks
         and not session.codex_live_subagent_thread_ids
         and not session.codex_terminal_subagent_thread_ids
@@ -284,9 +289,9 @@ def finalize_pending_result(
         stopped = _task_lines(session)
     else:
         unfinished_tasks, stopped = set(session.live_tasks), set[str]()
-    unobserved = set(session.live_child_session_ids) | set(session.codex_live_subagent_thread_ids) | set(unobserved_sessions)
+    unobserved = set(session.children.working) | set(session.codex_live_subagent_thread_ids) | set(unobserved_sessions)
     if final_response:
-        unobserved.update(session.terminal_child_session_ids)
+        unobserved.update(session.children.ended)
         session.discard_child_completions(session.terminal_child_session_ids)
     session.clear_hold()
     if not keep_resume_chain:
@@ -630,7 +635,7 @@ def _record_usage_limit_error(
 
 def begin_auto_resume_wait(session: SessionState, result: dict[str, Any]) -> float | None:
     deadline = asyncio.get_running_loop().time() + AUTO_RESUME_DEADLINE_SECONDS
-    session.hold_result(turn_state.BackgroundWait(result, deadline))
+    session.hold_result(turn_state.BackgroundWait(result, deadline, children_only=not session.live_tasks))
     return auto_resume_wait_deadline(session)
 
 

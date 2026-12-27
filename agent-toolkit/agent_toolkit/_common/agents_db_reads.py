@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 import sqlite3
@@ -43,6 +44,24 @@ _FAILED_OPENING = (
 
 `closed`には破棄した担当も入る。破棄した側は終わりを知っているため、未読の結果が残っていても知らせない。
 起動の失敗だけで閉じた担当は、終わったターンがないため`result`を持たない。続けて失敗して終わった担当は、破棄されて初めて閉じる。
+pyfltr: allow-comment(判断の理由)
+"""
+_SILENT = (
+    "SELECT * FROM (SELECT id, updated_at, json_extract(row, '$.turn_seq') AS turn, json_extract(row, '$.finalized_at') AS ended,"
+    " 'announced:silent:' || id || ':' || json_extract(row, '$.turn_seq') || ':' || ifnull(json_extract(row, '$.finalized_at'), '') AS mark"
+    " FROM agents WHERE parent_id=? AND state IN ('done','closed')"
+    " AND EXISTS(SELECT 1 FROM messages WHERE agent_id=agents.id AND kind IN ('interrupt','close'))"
+    " AND EXISTS(SELECT 1 FROM messages WHERE agent_id=agents.id AND kind IN ('start','replace','send'))) AS stopped"
+    " WHERE NOT EXISTS(SELECT 1 FROM settings WHERE key=mark)"
+    " AND NOT EXISTS(SELECT 1 FROM messages WHERE agent_id=stopped.id AND kind='result' AND turn_seq=turn"
+    " AND json_extract(body, '$.finalized_at') IS ended)"
+)
+"""止められて結果を残さずに終わり、まだ伝えていない担当。
+
+止めるのと同時に完了したターンや、会話が始まる前に止められた起動も、結果は止めた側だけに返るため、状態は見ない。
+会話を引き取っただけの担当は、終わったターンの結果の行を持たないので除く。
+止めた側だけが終わりを知るため、親が待っていれば伝える。印は終わりごとに分け、動き直して再び止められた時は改めて伝える。
+`settings`に置くと、表の形を変えずに済み、印を知らないバージョンのプロセスも同じDBを使える。
 pyfltr: allow-comment(判断の理由)
 """
 _LEFT = f"(agents.state<>'closed' OR {_FAILED_OPENING})"
@@ -153,6 +172,47 @@ def owned(
 
 def children(connection: sqlite3.Connection, parent_id: str, *, unsettled: bool = False) -> list[sqlite3.Row]:
     return _places(connection, "parent_id=?", (parent_id,), source=_UNSETTLED if unsettled else _LISTED)
+
+
+@dataclasses.dataclass(frozen=True)
+class Children:
+    working: frozenset[str] = frozenset()
+    reported: frozenset[str] = frozenset()
+    noticed: frozenset[str] = frozenset()
+    since: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    silent: Mapping[str, str] = dataclasses.field(default_factory=dict)
+
+    @property
+    def ended(self) -> frozenset[str]:
+        return self.reported.union(self.silent)
+
+
+def child_view(connection: sqlite3.Connection, parent_id: str, *, sent: Collection[int] = ()) -> Children:
+    """同じ時点の値がそろうよう、`snapshot`の中で呼ぶ。 pyfltr: allow-comment(連動先)"""
+    working_ids, noticed = set(), set()
+    since: dict[str, str] = {}
+    for child in children(connection, parent_id, unsettled=True):
+        reports = [
+            report
+            for report in connection.execute(
+                "SELECT id, kind, created_at FROM messages"
+                " WHERE agent_id=? AND consumed_at IS NULL AND kind IN ('result','notice') ORDER BY id",
+                (child["id"],),
+            )
+            if report["id"] not in sent
+        ]
+        if any(report["kind"] == "notice" for report in reports):
+            noticed.add(child["id"])
+        if working(connection, child):
+            working_ids.add(child["id"])
+        elif reports:
+            since[child["id"]] = reports[0]["created_at"]
+    reported, silent = frozenset(since), {}
+    for child in connection.execute(_SILENT, (parent_id,)):
+        if child["id"] not in working_ids:
+            silent[child["id"]] = child["mark"]
+            since.setdefault(child["id"], child["updated_at"])
+    return Children(frozenset(working_ids), reported, frozenset(noticed), since, silent)
 
 
 def unsettled(connection: sqlite3.Connection, parent_id: str | None = None) -> list[sqlite3.Row]:

@@ -53,6 +53,7 @@ class TurnPhase(enum.Enum):
 class BackgroundWait:
     result: dict[str, Any]
     deadline: float | None
+    children_only: bool = False
 
 
 @dataclasses.dataclass(frozen=True)

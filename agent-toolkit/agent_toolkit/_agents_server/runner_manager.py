@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import datetime
-import json
+import functools
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
@@ -15,6 +16,7 @@ from agent_toolkit._agents_server import (
     resume_waits,
     runner_wait,
     shared_layout,
+    turn_state,
     unstarted_switch,
     wait_output,
     wait_summary,
@@ -35,6 +37,13 @@ _ABSENT_VALUES = (
 )
 
 
+@dataclasses.dataclass(frozen=True)
+class _Sent:
+    turn_seq: int
+    reports: frozenset[int]
+    marks: frozenset[str]
+
+
 class RunnerManager(AgentsServerManager):
     def __init__(self, agent: sqlite3.Row, connection: sqlite3.Connection) -> None:
         super().__init__(
@@ -51,6 +60,7 @@ class RunnerManager(AgentsServerManager):
         作業する担当へ伝わらない。 pyfltr: allow-comment(判断の理由)
         """
         self._absent_logged = False
+        self._sent: _Sent | None = None
         self.opening = False
         self.unread: Callable[[SessionState], Awaitable[tuple[str, ...] | None]] | None = None
 
@@ -97,59 +107,79 @@ class RunnerManager(AgentsServerManager):
     async def _advance_pending_result(self, session: SessionState) -> None:
         if session.claude_api_resume_pending and (self.opening or unstarted_switch.applies(session)):
             return
-        collected = False
-        silent = []
-        waits = resume_waits.is_background_completion_wait(session)
-        for child in [key for key in session.live_child_session_ids if waits and agents_db.is_agent_id(key)]:
-            with agents_db.snapshot(self._connection):
-                row = agents_db.agent(self._connection, child)
-                working = row is not None and agents_db.working(self._connection, row)
-                reported = bool(agents_db.pending_reports(self._connection, [child]))
-            if working:
-                continue
-            session.live_child_session_ids.discard(child)
-            if reported:
-                session.record_child_completion(child)
-            else:
-                session.discard_child_completions((child,))
-                collected = True
-                if row is not None and json.loads(row["row"])["status"] == "interrupted":
-                    silent.append(child)
-        pending = session.pending_result
-        if collected and pending is not None:
-            message = pending.get("agent_message")
-            waiting = result_contract.is_session_wait_statement(session, message)
-            others = has_pending_auto_resume_targets(session) or bool(session.terminal_child_session_ids)
-            if not others and not waiting:
+        if resume_waits.is_background_completion_wait(session):
+            self.track_children(session)
+            if self._nothing_awaited(session):
                 self._publish_pending_result(session)
                 return
-            # ほかの会話が中断した子は結果を残さない。待つ担当へ伝え終えるまで、終わった子として追跡に残す。
-            # 担当が自分で止めた子を、残りの子を待つ間に知らせないよう、待つ相手に挙げた子に限る。
-            # pyfltr: allow-comment(判断の理由)
-            target = result_contract.wait_statement_target(message) or ""
-            for child in silent:
-                if waiting and (not others or child in target):
-                    session.record_child_completion(child)
         await super()._advance_pending_result(session)
+
+    def track_children(self, session: SessionState) -> None:
+        session.child_reader = functools.partial(self._read_children, session)
+        session.read_children()
+
+    def _read_children(self, session: SessionState, message: object) -> agents_db.Children:
+        """結果のない終わりは、担当が待つ相手に挙げた子に限って数え、自分で止めた子では起こさない。
+        ほかに待つものがなければ、このターンの間に終わった子も数え、担当が待ち続けないようにする。
+        渡した結果のターンが受領の印より先に終わりうるため、次のターンでは、渡したものを印を待たずに除く。
+        残すと、そのターンの過負荷や利用上限の失敗を子を待つ保留にし、解除を待つ自動再開をしない。
+        pyfltr: allow-comment(判断の理由)
+        """
+        sent = self._sent if self._sent is not None and self._sent.turn_seq != session.turn_seq else None
+        with agents_db.snapshot(self._connection):
+            found = agents_db.child_view(self._connection, self._agent_id, sent=() if sent is None else sent.reports)
+        if sent is not None:
+            found = dataclasses.replace(
+                found, silent={child: mark for child, mark in found.silent.items() if mark not in sent.marks}
+            )
+        if not found.silent:
+            return found
+        if not result_contract.is_session_wait_statement(session, message):
+            return dataclasses.replace(found, silent={})
+        targets = " ".join(result_contract.wait_statement_targets(message))
+        others = found.working or found.reported or session.live_tasks or session.codex_live_subagent_thread_ids
+        only_children = not others and (not isinstance(session.hold, turn_state.BackgroundWait) or session.hold.children_only)
+        begun = datetime.datetime.fromisoformat(session.started_at)
+        return dataclasses.replace(
+            found,
+            silent={
+                child: mark
+                for child, mark in found.silent.items()
+                if child in targets
+                or child in found.reported
+                or only_children
+                and datetime.datetime.fromisoformat(found.since[child]) >= begun
+            },
+        )
+
+    def _nothing_awaited(self, session: SessionState) -> bool:
+        """裏の処理も待っていた保留は、その終わりでCLIが次のターンを始めうるため、ここでは確定しない。
+        pyfltr: allow-comment(判断の理由)
+        """
+        hold = session.hold
+        return (
+            isinstance(hold, turn_state.BackgroundWait)
+            and hold.children_only
+            and not session.children.ended
+            and not has_pending_auto_resume_targets(session)
+            and not session.codex_terminal_subagent_thread_ids
+            and not (session.codex_self_message_observed and not session.codex_self_message_repair_consumed)
+            and not result_contract.is_session_wait_statement(session, hold.result.get("agent_message"))
+        )
+
+    @override
+    async def _observe_children(self, session: SessionState) -> set[str]:
+        return set()
 
     @override
     def _children_to_deliver(self, session: SessionState) -> set[str]:
         if any(task.waits_for_children for task in session.live_tasks.values()) or resume_waits.cli_turn_may_continue(session):
             return set()
         overdue = datetime.datetime.now().astimezone() - datetime.timedelta(seconds=resume_waits.CHILD_RESULT_GRACE_SECONDS)
-        early = set()
-        for child in session.live_child_session_ids | session.terminal_child_session_ids:
-            reports = agents_db.pending_reports(self._connection, [child])
-            ended = [report["created_at"] for report in reports]
-            if child in session.terminal_child_session_ids and not reports:
-                row = agents_db.agent(self._connection, child)
-                ended = [] if row is None else [row["updated_at"]]
-            if any(report["kind"] == "notice" for report in reports) or (
-                child in session.terminal_child_session_ids
-                and any(datetime.datetime.fromisoformat(moment) <= overdue for moment in ended)
-            ):
-                early.add(child)
-        return early
+        children = session.children
+        return {child for child in children.ended if datetime.datetime.fromisoformat(children.since[child]) <= overdue}.union(
+            children.noticed
+        )
 
     @override
     async def _resume_children(
@@ -165,6 +195,7 @@ class RunnerManager(AgentsServerManager):
             return
         assert self._root_session_id is not None
         pending = session.pending_result
+        threads = [child for child in identifiers if not agents_db.is_agent_id(child)]
         with contextlib.ExitStack() as locks, contextlib.ExitStack() as files:
             route = agents_wait.resume_route(self._root_session_id, session.session_id, files)
 
@@ -179,13 +210,7 @@ class RunnerManager(AgentsServerManager):
                 reference, _ = wait_summary.prepare_notices_reference(
                     rows, lambda body: route.body_writer.write("notices", body)
                 )
-                summary = wait_summary.render(rows, notices_reference=reference, for_resume=True)
-                other = sorted(set(identifiers).difference(row["session_id"] for row in rows))
-                if silent := [child for child in other if agents_db.is_agent_id(child)]:
-                    summary += f"渡す結果のない終わった子（中断されたか、結果を受け取り済み）: {', '.join(silent)}\n"
-                if summary and (threads := [child for child in other if child not in silent]):
-                    summary += f"別に結果を確認するセッション・スレッド: {', '.join(threads)}\n"
-                return batch, summary
+                return batch, wait_summary.render(rows, notices_reference=reference, for_resume=True)
 
             batch, summary = await run_file_operation(prepare)
             if session.pending_result is not pending or session.interrupt_requested:
@@ -194,16 +219,26 @@ class RunnerManager(AgentsServerManager):
                 if summary:
                     await self._deliver_child_results(session, identifiers, unobserved, summary)
                 return
-            # 通知を見つけてから本文を読むまでに子が終わったら、次の巡回で終了も反映してから送る。
-            # pyfltr: allow-comment(判断の理由)
-            for child in early.difference(identifiers):
-                row = agents_db.agent(self._connection, child)
-                if row is not None and not agents_db.working(self._connection, row):
-                    return
-            if not summary and not identifiers:
+            # 終わった子の一覧と伝えた印は、送る直前のこの1回の読み取りだけから決める。
+            # 本文を作る間に終わった子は、次の巡回で終了も反映してから送る。 pyfltr: allow-comment(判断の理由)
+            current = session.read_children()
+            if not early.difference(identifiers) <= current.working:
                 return
-            if await self._deliver_child_results(session, identifiers, unobserved, summary):
-                files.pop_all()
-                if batch.consumed:
-                    agents_db.consume(self._connection, batch.consumed)
-                    await run_file_operation(route.record_runner_rows, batch.items())
+            silent = {child: current.silent[child] for child in children if child in current.silent}
+            if silent:
+                summary += f"止められ、最後のターンの結果を残さずに終わった子: {', '.join(silent)}\n"
+            shown = {row["session_id"] for row in batch.rows}
+            if not summary and not threads:
+                return
+            if summary and threads:
+                summary += f"別に結果を確認するセッション・スレッド: {', '.join(threads)}\n"
+            told = [child for child in identifiers if child in threads or child in silent or child in shown]
+            self._sent = _Sent(session.turn_seq, frozenset(batch.consumed), frozenset(silent.values()))
+            try:
+                if await self._deliver_child_results(session, told, unobserved, summary):
+                    files.pop_all()
+                    if batch.consumed or silent:
+                        agents_db.consume(self._connection, batch.consumed, told=silent.values())
+                        await run_file_operation(route.record_runner_rows, batch.items())
+            finally:
+                self._sent = None

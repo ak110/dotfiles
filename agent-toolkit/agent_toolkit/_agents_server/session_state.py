@@ -4,7 +4,7 @@ import asyncio
 import dataclasses
 import pathlib
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import api_credits, manager_types, result_types, state_publication, turn_state
@@ -12,7 +12,7 @@ from agent_toolkit._agents_server import state as contracts
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.result_projection import action_detail, nonempty_error, progress_excerpt
 from agent_toolkit._atk import claude_connection_plan
-from agent_toolkit._common import claude_usage_limit, payg_spending, session_registry, startup_features
+from agent_toolkit._common import agents_db, claude_usage_limit, payg_spending, session_registry, startup_features
 
 
 @dataclasses.dataclass(frozen=True)
@@ -108,6 +108,8 @@ class SessionState:
     observed_child_start_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
     claude_child_completion_tokens: dict[str, str] = dataclasses.field(default_factory=dict)
     claude_child_resume_retry_turn: int | None = None
+    child_reader: Callable[[object], agents_db.Children] | None = dataclasses.field(default=None, repr=False, compare=False)
+    _children: agents_db.Children = dataclasses.field(default_factory=agents_db.Children, repr=False, compare=False)
 
     agents_wait_background_outputs: set[str] = dataclasses.field(default_factory=set)
     agents_wait_tool_uses: set[str] = dataclasses.field(default_factory=set, repr=False)
@@ -157,6 +159,19 @@ class SessionState:
 
     def hold_result(self, hold: turn_state.ResultHold) -> None:
         self.hold = hold
+
+    @property
+    def children(self) -> agents_db.Children:
+        if self.child_reader is None:
+            return agents_db.Children(frozenset(self.live_child_session_ids), frozenset(self.terminal_child_session_ids))
+        return self._children
+
+    def read_children(self, message: object = None) -> agents_db.Children:
+        if self.child_reader is not None:
+            if message is None:
+                message = self.agent_message if self.pending_result is None else self.pending_result.get("agent_message")
+            self._children = self.child_reader(message)
+        return self.children
 
     def record_child_activity(self, child: str) -> None:
         self.observed_child_start_ids.add(child)
@@ -302,8 +317,8 @@ class SessionState:
             or self.agent_message
             or self.followup_prompts
             or self.live_tasks
-            or self.live_child_session_ids
-            or self.terminal_child_session_ids
+            or self.children.working
+            or self.children.ended
             or self.pending_tool_uses
             or self.codex_subagent_thread_ids
         )

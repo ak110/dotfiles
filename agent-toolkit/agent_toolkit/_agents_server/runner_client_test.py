@@ -408,7 +408,7 @@ async def test_agent_waiting_for_its_child_continues_and_returns_only_the_last_r
     async def observe_parent(self: runner.Runner) -> bool:
         done = await step(self)
         session = self.session
-        if session is not None and "a2-child" in session.live_child_session_ids:
+        if session is not None and "a2-child" in session.read_children().working:
             tracked.set()
             if session.awaiting_auto_resume:
                 waiting.set()

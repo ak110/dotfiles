@@ -121,11 +121,7 @@ class ClaudeTurns(ClaudeRuntime):
 
     async def _consume_result_message(self, session: SessionState, message: Any) -> None:
         if is_model_less_task_notification(message):
-            if (
-                resume_waits.is_background_completion_wait(session)
-                and not session.terminal_child_session_ids
-                and not resume_waits.has_pending_auto_resume_targets(session)
-            ):
+            if resume_waits.is_background_completion_wait(session) and not resume_waits.holds_turn_result(session):
                 await self._finalize_pending_result(session)
             return
         await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
@@ -179,7 +175,7 @@ class ClaudeTurns(ClaudeRuntime):
         # 交代の返却は同じ会話の再開を前提にしないため、裏の処理が残っていても公開する。担当のランナーは、
         # CLIを止めてから結果を委譲元へ渡すので、前任と後任は同時に動かない。 pyfltr: allow-comment(判断の理由)
         handed_over = result["status"] == "completed" and result_projection.has_context_handoff(result["agent_message"])
-        if resume_waits.has_pending_auto_resume_targets(session) and not handed_over:
+        if resume_waits.holds_turn_result(session, result["agent_message"]) and not handed_over:
             self._log_turn_state_fallback(session)
             resume_waits.begin_auto_resume_wait(session, cast(dict[str, Any], result))
             session.touch()

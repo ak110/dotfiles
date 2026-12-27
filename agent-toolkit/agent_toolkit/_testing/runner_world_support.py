@@ -37,7 +37,7 @@ AGENT = "a2-model"
 UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
 TAKEN_BACK = ("send-taken-back", "send-taken-back-late")
 OVERLOADED = ("send-overloaded", "interrupt-overloaded", "stop-overloaded")
-CHILDREN = ("send-children", "interrupt-children")
+CHILDREN = ("send-children", "interrupt-children", "receive-children")
 EARLY, LATE = "a2-early", "a2-late"
 WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
 TOKENS = ("依頼その1", "依頼その2", "依頼その3", "依頼その4")
@@ -73,7 +73,7 @@ NEXT_RUNNER = Property(
 
 CHILD_RESULTS = Property(
     "子の結果を1回だけ渡す",
-    "先に終わった子の結果は、残りの子を待つ間に担当へ渡り、残りの子の結果は終わった後に渡る。渡す前に追送・中断・強制終了が重なっても、渡るか、未受領で残る。2回渡すのは、強制終了がある時と、送達が不明のままターンが進んだ時だけである（後者は、この試験では起きない）",
+    "先に終わった子の結果は、残りの子を待つ間に担当へ渡り、残りの子の結果は終わった後に渡る。担当の裏の待機が先に受け取った子は、再開の本文に挙がらない。渡す前に追送・中断・強制終了が重なっても、渡るか、未受領で残る。2回渡すのは、強制終了がある時と、送達が不明のままターンが進んだ時だけである（後者は、この試験では起きない）",
     "担当が終わった子の結果を受け取らずに止まるか、同じ結果へ2回処置する",
 )
 
@@ -107,6 +107,7 @@ class World:
     overlapped: int = 0
     shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
     children: Counter[str] = dataclasses.field(default_factory=Counter)
+    collected: bool = False
     rounds: int = 0
     held_rounds: int = 0
 
@@ -161,6 +162,9 @@ class World:
         if self.operation in WAITS:
             self.wait(self.operation)
             return
+        if self.operation == "receive-children":
+            self.collect_early()
+            return
         kind, body = {
             "send-held": ("send", {"prompt": TOKENS[1]}),
             "send-unread": ("send", {"prompt": TOKENS[1]}),
@@ -196,6 +200,14 @@ class World:
             return targets
         return []
 
+    def collect_early(self) -> None:
+        with writes_uncounted(), pytest.MonkeyPatch.context() as patch:
+            patch.setattr(wait_output, "print_rows", lambda _rows: None)
+            if runner_wait.collect([EARLY], lambda _agent, result, _notices: result, lambda _items: None):
+                self.collected = True
+                self.children[EARLY] += 1
+                end_child(LATE, f"{LATE}の結果")
+
     def deliver(self, prompt: str) -> None:
         self.alive()
         if runner._CONTINUE in prompt:
@@ -208,6 +220,8 @@ class World:
 
     def receive_children(self, prompt: str) -> None:
         received = [child for child in (EARLY, LATE) if f"{child}の結果" in prompt]
+        if self.collected and EARLY in prompt:
+            self.wrong.append(CHILD_RESULTS.violated("裏の待機が受け取った子を、再開の本文に挙げた"))
         self.children.update(received)
         if EARLY in received and self.children[EARLY] == 1:
             with writes_uncounted():
@@ -442,9 +456,7 @@ class Engine(FakeBackend):
         async with session.turn_control_lock:
             resume_waits.require_unchanged_hold(session)
             if session.pending_result is not None:
-                live = set(session.live_child_session_ids)
                 resume_waits.finalize_pending_result(session, touch=False)
-                session.live_child_session_ids |= live
             for _ in range(3):
                 await asyncio.sleep(0)
             return await self._send(session, prompt)
