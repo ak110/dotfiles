@@ -135,7 +135,7 @@ async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarn
     harness = screen_harness
     page = harness.page
 
-    await page.route("**/api/plans/events", lambda route: route.abort())
+    await page.route("**/api/updates", lambda route: route.abort())
     body_delivered = asyncio.Event()
     release_body = asyncio.Event()
     if delay_auto_opened_body:
@@ -146,7 +146,7 @@ async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarn
             await route.fulfill(response=response)
             body_delivered.set()
 
-        await page.route("**/api/plans/file?*", delay_body, times=1)
+        await page.route("**/api/review-records/file?*", delay_body, times=1)
     await page.goto(harness.base_url + "/plans")
     item = page.locator("#files .file", has_text="plan.md")
     await item.wait_for(state="visible")
@@ -177,7 +177,7 @@ async def test_deleted_plan_status_remains_visible_while_choosing_next_on_mobile
     next_plan = harness.root / "next-plan.md"
     next_plan.write_text("# 次の計画\n", encoding="utf-8")
     await page.set_viewport_size({"width": 320, "height": 720})
-    await page.route("**/api/plans/events", lambda route: route.abort())
+    await page.route("**/api/updates", lambda route: route.abort())
     await page.goto(harness.base_url + "/plans")
     first = page.locator('#files .file[href*="path=plan.md"]')
     await first.wait_for(state="visible")
@@ -216,7 +216,7 @@ async def test_mobile_plan_keeps_list_visible_after_return_during_fetch(screen_h
     started = asyncio.Event()
     release = asyncio.Event()
     route_handler = functools.partial(_hold_route, started=started, release=release)
-    pattern = "**/api/plans/files" if pending == "list" else "**/api/plans/file?*"
+    pattern = "**/api/review-records/files" if pending == "list" else "**/api/review-records/file?*"
     await page.route(pattern, route_handler)
     try:
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md", wait_until="domcontentloaded")
@@ -336,7 +336,7 @@ class TestPlanOperationTimings:
             query = urllib.parse.parse_qs(url.query)
             if (
                 response.ok
-                and url.path == "/api/plans/file"
+                and url.path == "/api/review-records/file"
                 and query.get("host") == ["browser-test"]
                 and query.get("path") == [harness.plan_path.name]
             ):
@@ -384,7 +384,7 @@ class TestPlanOperationTimings:
         await page.goto(harness.base_url + "/plans")
 
         await harness.notify_file_update(_valid_diagram_markdown("選択前"))
-        await wait_for_operation("external-reload", "sse", {"/api/plans/files"}, set())
+        await wait_for_operation("external-reload", "sse", {"/api/review-records/files"}, set())
         await page.locator("#files .file", has_text=harness.plan_path.name).click()
         await page.locator("#preview .diagram-mermaid svg", has_text="選択前").wait_for(state="visible")
         opened_request_ids = await body_request_ids("選択前")
@@ -393,9 +393,12 @@ class TestPlanOperationTimings:
         await page.locator("#preview h1", has_text="通知後").wait_for()
         await page.locator("#preview .diagram-mermaid svg", has_text="通知後").wait_for(state="visible")
         await wait_for_operation(
-            "external-reload", "sse", {"/api/plans/files", "/api/plans/file"}, await body_request_ids("通知後")
+            "external-reload",
+            "sse",
+            {"/api/review-records/files", "/api/review-records/file"},
+            await body_request_ids("通知後"),
         )
-        await wait_for_operation("open-file", "click", {"/api/plans/file"}, opened_request_ids)
+        await wait_for_operation("open-file", "click", {"/api/review-records/file"}, opened_request_ids)
 
 
 @pytest.mark.timeout(20)
@@ -493,7 +496,7 @@ async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harne
     await page.route("https://cdn.jsdelivr.net/**", lambda route: route.abort())
     failing = _CountedRoute(lambda route: route.fulfill(status=503, body="同じ取得失敗"))
     if failure == "body":
-        await page.route("**/api/plans/file?*", failing)
+        await page.route("**/api/review-records/file?*", failing)
     elif failure == "clipboard":
         harness.plan_path.write_text("# 初回\n\nコピーの失敗の検証\n", encoding="utf-8")
         await page.add_init_script(
@@ -538,8 +541,8 @@ async def test_late_subscription_resync_does_not_delay_body_failure(screen_harne
         await route.fulfill(status=503, body="同じ取得失敗")
 
     started, release = asyncio.Event(), asyncio.Event()
-    await page.route("**/api/plans/file?*", fail_body)
-    await page.route("**/api/plans/events", functools.partial(_hold_route, started=started, release=release))
+    await page.route("**/api/review-records/file?*", fail_body)
+    await page.route("**/api/updates", functools.partial(_hold_route, started=started, release=release))
     await page.goto(screen_harness.base_url + "/plans")
     await requested.wait()
     release.set()
@@ -561,7 +564,7 @@ async def test_late_subscription_resync_does_not_delay_body_failure(screen_harne
 async def test_plan_collection_failures_show_operation(screen_harness: _ScreenHarness, failure: str) -> None:
     harness = screen_harness
     page = harness.page
-    route = "**/api/plans/files" if failure == "list" else "**/api/plans/search?*"
+    route = "**/api/review-records/files" if failure == "list" else "**/api/review-records/search?*"
     failing = _CountedRoute(lambda request: request.fulfill(status=503, body="取得失敗"))
     await page.route(route, failing)
     await page.goto(harness.base_url + "/plans")
@@ -672,7 +675,7 @@ async def test_plan_text_recovers_without_a_missing_notice(screen_harness: _Scre
     page = screen_harness.page
     preview = page.locator("#preview")
     expect = playwright.async_api.expect
-    async with _hold_event_subscription(page, "/api/plans/events"):
+    async with _hold_event_subscription(page):
         if warm:
             await page.goto(screen_harness.base_url + "/plans")
             await expect(preview).to_contain_text("本文-初回")
@@ -692,7 +695,7 @@ async def test_plan_text_recovers_without_a_missing_notice(screen_harness: _Scre
                 await release.wait()
                 await route.continue_()
 
-        await page.route("**/api/plans/file?*", temporary_error)
+        await page.route("**/api/review-records/file?*", temporary_error)
         try:
             if warm:
                 await page.evaluate("window.dispatchEvent(new Event('focus'))")
@@ -734,7 +737,7 @@ async def test_search_does_not_show_empty_while_retrying(screen_harness: _Screen
         else:
             await route.continue_()
 
-    await page.route("**/api/plans/search?*", temporary_error)
+    await page.route("**/api/review-records/search?*", temporary_error)
     await page.goto(screen_harness.base_url + "/plans")
     try:
         await page.locator("#plans-filter").fill("本文-初回")
@@ -763,7 +766,7 @@ async def test_search_recovers_after_notifying_without_another_input(screen_harn
         else:
             await route.continue_()
 
-    await page.route("**/api/plans/search?*", fail_twice)
+    await page.route("**/api/review-records/search?*", fail_twice)
     await page.goto(screen_harness.base_url + "/plans")
     await _pause_clock(page)
     await page.locator("#plans-filter").fill("本文-初回")
@@ -807,8 +810,8 @@ async def test_partial_search_keeps_success_and_retries_only_failed_host(screen_
             await release.wait()
             await route.fulfill(json={"entries": remotes[1:], "failures": {}})
 
-    await page.route("**/api/plans/files", list_files)
-    await page.route("**/api/plans/search?*", search)
+    await page.route("**/api/review-records/files", list_files)
+    await page.route("**/api/review-records/search?*", search)
     await page.goto(screen_harness.base_url + "/plans")
     await page.locator("#files .file").first.wait_for()
     await page.locator("#plans-filter").fill("本文-初回")
@@ -834,8 +837,8 @@ async def test_permission_denied_does_not_offer_retry(screen_harness: _ScreenHar
         calls += 1
         await route.fulfill(status=403)
 
-    await page.route("**/api/plans/file?*", forbidden)
-    async with _hold_event_subscription(page, "/api/plans/events"):
+    await page.route("**/api/review-records/file?*", forbidden)
+    async with _hold_event_subscription(page):
         await page.goto(screen_harness.base_url + "/plans")
         await playwright.async_api.expect(page.locator("#plans-selection-status")).to_contain_text("読む権限がありません")
         await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
@@ -861,7 +864,7 @@ async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarn
         else:
             await route.fulfill(json=[])
 
-    await page.route("**/api/plans/search?*", search)
+    await page.route("**/api/review-records/search?*", search)
     await page.goto(screen_harness.base_url + "/plans")
     await _pause_clock(page)
     query = page.locator("#plans-filter")
@@ -901,7 +904,7 @@ async def test_preview_retries_only_the_temporary_remote_failure(screen_harness:
         else:
             await route.continue_()
 
-    pattern = "**/api/plans/file?*"
+    pattern = "**/api/review-records/file?*"
     await page.route(pattern, read_plan)
     try:
         preview = page.locator("#preview")
@@ -941,8 +944,8 @@ async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness:
             new_calls += 1
             await route.continue_()
 
-    await page.route("**/api/plans/events", hold_events)
-    await page.route("**/api/plans/file?*", fail_old)
+    await page.route("**/api/updates", hold_events)
+    await page.route("**/api/review-records/file?*", fail_old)
     await _pause_clock(page)
     try:
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")

@@ -41,11 +41,10 @@ const planPreview = createPlanPreview({
 
 function updateHostState(host, status) {
   if (status === "disconnected" && hostStatus[host] !== status) {
-    setUpdateError("plans", `host:${host}`, `${host}のレビューの記録を取得できません。`, () => {
-      void timedFetch("plans", BASE_PATH + "/api/plans/retry-host?" + new URLSearchParams({host}), {
+    setUpdateError("plans", `host:${host}`, `${host}のレビューの記録を取得できません。`, () =>
+      timedFetch("plans", BASE_PATH + "/api/review-records/retry-host?" + new URLSearchParams({host}), {
         method: "POST", signal: AbortSignal.timeout(10_000),
-      }).catch(() => {});
-    }, {settle: true});
+      }).catch(() => {}), {settle: true});
   } else if (status === "connected") {
     setUpdateError("plans", `host:${host}`);
   }
@@ -225,10 +224,10 @@ const filesRead = createCurrentRead({
   screen: "plans", key: "list", message: "レビューの記録を取得できません。", target: "files", kept: true,
   keptLoading: () => [document.getElementById("plans-filter").parentElement, "レビューの記録を読み込み中"],
   read: async (_target, {signal, options, kept}) => {
-    if (kept) return (await timedFetch("plans", BASE_PATH + "/api/plans/files", {kept})).json();
+    if (kept) return (await timedFetch("plans", BASE_PATH + "/api/review-records/files", {kept})).json();
     await subscribed;
     try {
-      const response = await timedFetch("plans", BASE_PATH + "/api/plans/files", {fresh: true, signal}, options.timing);
+      const response = await timedFetch("plans", BASE_PATH + "/api/review-records/files", {fresh: true, signal}, options.timing);
       if (!response.ok) throw responseFailure(response);
       return await response.json();
     } finally {
@@ -277,7 +276,7 @@ function scheduleFullTextSearch() {
       for (const host of targets) params.append("host", host);
       let response;
       for (let attempt = 0; ; attempt++) {
-        response = await timedFetch("plans", BASE_PATH + "/api/plans/search?" + params, {signal, prompt: true});
+        response = await timedFetch("plans", BASE_PATH + "/api/review-records/search?" + params, {signal, prompt: true});
         if (response.status !== 409 || attempt >= SEARCH_SUPERSEDED_RETRIES) break;
         await new Promise(resolve => setTimeout(resolve, SEARCH_SUPERSEDED_RETRY_MS));
         signal.throwIfAborted();
@@ -330,7 +329,7 @@ function createStateRead(key, show, fallback) {
   return createCurrentRead({
     screen: "plans", key, message: "レビューの記録の取得元を更新できません。", target: key,
     read: async (_target, {signal}) => {
-      const read = path => timedFetch("plans", BASE_PATH + "/api/plans/" + path, {fresh: true, signal});
+      const read = path => timedFetch("plans", BASE_PATH + "/api/review-records/" + path, {fresh: true, signal});
       let response = await read(key);
       if (response.status === 404 && fallback) response = await read(fallback);
       if (readFailure(response.status) === "temporary") throw responseFailure(response);
@@ -406,7 +405,7 @@ const firstSubscription = new Promise(resolve => { resolveFirstSubscription = re
 let subscribed = Promise.resolve();
 
 function subscribeEvents() {
-  connectEvents("/api/plans/events", {
+  connectEvents("plans", {
     subscribed: () => {
       if (!initialLoadStarted) {
         resolveFirstSubscription();
@@ -421,7 +420,7 @@ function subscribeEvents() {
   });
 }
 
-// 同じ接続先への同時接続は6本までで、3本を更新通知が使う。3件を同時に取得すると、一覧と本文が接続の空きを待つ。
+// 同じ接続先への同時接続は6本までで、更新通知も1本を使う。3件を同時に取得すると、ほかの読み取りに残る接続が減る。
 // pyfltr: allow-comment(外部制約)
 async function refreshSourceStates() {
   await hostStatusRead.refresh();

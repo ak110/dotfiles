@@ -32,6 +32,12 @@ SSE_HEARTBEAT_SEC = 15.0
 SSE_STALL_SEC = SSE_HEARTBEAT_SEC * 3
 
 
+SUBSCRIBE_RETRY_SEC = 1.5
+
+
+SUBSCRIBE_RETRY_MAX_SEC = 30.0
+
+
 READ_NOTICE_SEC = 30.0
 """画面が自動でやり直している失敗を、この時間続いた時だけ知らせる。
 `update-dotfiles`による再起動は最長17秒で、画面は停止の22.5秒後のやり直しで直る（2026年12月26日〜27日のeuryale）。

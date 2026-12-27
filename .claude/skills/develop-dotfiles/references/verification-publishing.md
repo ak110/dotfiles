@@ -24,7 +24,7 @@
    型は同じバージョンの`plugin-authoring`を起動した会話が作るので、既存の会話がなければ、認可と利用枠の内で新しく起動する。
    できなければ暫定の結果と理由を返す。
    成功記録を再利用する時は、その行のバージョンが今の`claude --version`と同じことも確かめる。
-3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate --short-static=claude-plugin-validate <ファイル...>`を実行する。
+3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate <ファイル...>`を実行する。
    ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す。
 
 `plugin-version`は、リリースのCIと`scripts/release_dotfiles.py prepare`が確かめるので、手元では実行しない。

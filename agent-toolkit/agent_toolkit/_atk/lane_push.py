@@ -657,7 +657,7 @@ def _archive_review(pending: dict[str, typing.Any]) -> None:
             f"変更は渡したが、レビュー指摘管理表を保存できなかった: {error}",
             next_action=for_error(
                 error,
-                hint="作業先に残る表は`atk wi-processing-lists list`で確かめ、"
-                "`atk wi-processing-lists commit <表の絶対パス>`で保存してください",
+                hint="作業先に残る表は`atk review-records list`で確かめ、"
+                "`atk review-records commit <表の絶対パス>`で保存してください",
             ),
         )

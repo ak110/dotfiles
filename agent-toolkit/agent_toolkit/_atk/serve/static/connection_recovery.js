@@ -5,6 +5,8 @@ import {BASE_PATH, ENCRYPTED_TRANSPORT, holdTimings} from "./common.js";
 const CONNECTION_LIMIT = 6;
 const CHECK_TIMEOUT_MS = 3000;
 const MAX_CHECKS = 2;
+const REQUEST_ID_HEADER = "x-pytilpack-transport-request-id";
+const RELEASE_READ_MESSAGE = "pytilpack-transport-release-read";
 // 短く離れて戻るたびに送り直すと、応答に数十秒かかる読み取りが終わらないため、1つの読み取りで1回だけにする。
 // pyfltr: allow-comment(判断の理由)
 const RESEND_AFTER_HIDDEN_MS = 10_000;
@@ -12,6 +14,7 @@ const RESEND_AFTER_HIDDEN_MS = 10_000;
 let ready = Promise.resolve();
 let returns = 0;
 let hiddenAt = Infinity;
+let checking = null;
 const unanswered = new Set();
 
 export async function connectionsReady() {
@@ -22,15 +25,17 @@ export async function connectionsReady() {
   } while (awaited !== ready);
 }
 
-export async function sendWhenConnected(send, signal) {
+export async function sendWhenConnected(send, signal, screen) {
   for (let resent = false; ; resent = true) {
     await connectionsReady();
     signal?.throwIfAborted();
     const resumed = new AbortController();
-    const read = {resumed, resent};
+    const requestId = ENCRYPTED_TRANSPORT ? crypto.randomUUID() : null;
+    const transportHeaders = requestId ? {[REQUEST_ID_HEADER]: requestId} : {};
+    const read = {resumed, resent, requestId, screen, sentAt: Date.now()};
     unanswered.add(read);
     try {
-      return await send(resumed.signal);
+      return await send(resumed.signal, transportHeaders);
     } catch (error) {
       if (!resumed.signal.aborted) throw error;
     } finally {
@@ -41,14 +46,14 @@ export async function sendWhenConnected(send, signal) {
 
 // 使い回しを待つ接続は画面から閉じられない。枠の数だけ同時に送り、応答しない接続を時間切れで閉じさせる。
 // pyfltr: allow-comment(外部制約)
-async function connectionsAnswer() {
-  const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
+async function connectionsAnswer(checkSignal) {
+  const signal = AbortSignal.any([AbortSignal.timeout(CHECK_TIMEOUT_MS), checkSignal]);
   let answered = true;
   await Promise.all(Array.from({length: CONNECTION_LIMIT}, () =>
     fetch(`${BASE_PATH}/api/runtime-identity`, {cache: "no-store", signal})
       .then(response => response.arrayBuffer())
       .catch(() => { answered = false; })));
-  return answered;
+  return checkSignal.aborted || answered;
 }
 
 // ブラウザーは、画面が要求を打ち切ってもService Workerへ伝えないため、別に知らせる。 pyfltr: allow-comment(外部制約)
@@ -58,9 +63,22 @@ function releaseConnections(transfer = []) {
   document.dispatchEvent(new CustomEvent("atk-connections-lost"));
 }
 
+// 暗号化した通信では、画面の側だけで打ち切ると、答えない要求がService Workerの接続の枠に残り、押すたびに増える。
+// pyfltr: allow-comment(外部制約)
+export function resendUnansweredReads(screen, sinceMs) {
+  const stale = [...unanswered].filter(read => read.screen === screen && Date.now() - read.sentAt >= sinceMs);
+  if (ENCRYPTED_TRANSPORT && stale.length) releaseConnections();
+  else for (const read of stale) read.resumed.abort();
+}
+
 function resendReads({once = false} = {}) {
-  for (const {resumed, resent} of unanswered) {
-    if (!once || !resent) resumed.abort();
+  for (const {resumed, resent, requestId} of unanswered) {
+    if (!once || !resent) {
+      resumed.abort();
+      if (requestId) {
+        navigator.serviceWorker?.controller?.postMessage({type: RELEASE_READ_MESSAGE, requestId});
+      }
+    }
   }
 }
 
@@ -88,9 +106,16 @@ export async function holdConnections(until) {
 async function recover() {
   returns += 1;
   const current = returns;
-  for (let count = 0; count < MAX_CHECKS; count += 1) {
-    if (await connectionsAnswer() || current !== returns) return;
-    releaseConnections();
+  checking?.abort();
+  const controller = new AbortController();
+  checking = controller;
+  try {
+    for (let count = 0; count < MAX_CHECKS; count += 1) {
+      if (await connectionsAnswer(controller.signal) || current !== returns) return;
+      releaseConnections();
+    }
+  } finally {
+    if (checking === controller) checking = null;
   }
 }
 
@@ -98,6 +123,7 @@ async function recover() {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") {
     hiddenAt = Date.now();
+    checking?.abort();
     return;
   }
   resendReads({once: !(Date.now() - hiddenAt >= RESEND_AFTER_HIDDEN_MS)});

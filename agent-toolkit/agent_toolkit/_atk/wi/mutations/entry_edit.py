@@ -427,7 +427,7 @@ def normalize_thread_edit(
                 "frontmatterだけを編集する。補足は回答欄（`atk wi answer`）から送る。エージェントは`atk wi reply`で投稿する"
             ),
         ) from error
-    own_question = _require_first_post_editable(stored, stored_data)
+    own_question, title_only = _require_first_post_editable(stored, stored_data)
     if _uwi_thread.is_thread(edited_body):
         try:
             edited = _uwi_thread.parse(edited_body)
@@ -439,11 +439,17 @@ def normalize_thread_edit(
             ) from error
         if edited == stored:
             return stored_body
-        title, first = _edited_first_post(stored, edited, own_question=own_question)
-    elif own_question:
+        title, first = _edited_first_post(stored, edited, own_question=own_question, title_only=title_only)
+    elif own_question or title_only:
         raise WebInputError(
-            Check.MISTAKE.explain("自分で作った質問は投稿の区切りの行を残して直す"),
-            next_action="投稿の区切りの行（`<!-- atk-uwi-` で始まる行）を保存済みのまま残し、表題と1件目の本文だけを直す",
+            Check.MISTAKE.explain(
+                "投稿が付いた報告の表題は投稿の区切りの行を残して直す"
+                if title_only
+                else "自分で作った質問は投稿の区切りの行を残して直す"
+            ),
+            next_action="投稿の区切りの行（`<!-- atk-uwi-` で始まる行）を保存済みのまま残し、表題だけを直す"
+            if title_only
+            else "投稿の区切りの行（`<!-- atk-uwi-` で始まる行）を保存済みのまま残し、表題と1件目の本文だけを直す",
         )
     else:
         replaced = _uwi_thread.new_report_thread(edited_body)
@@ -461,13 +467,13 @@ def normalize_thread_edit(
     return dataclasses.replace(stored, title=title, posts=(first, *stored.posts[1:])).render()
 
 
-def _require_first_post_editable(stored: _uwi_thread.Thread, stored_data: Mapping[str, object]) -> bool:
+def _require_first_post_editable(stored: _uwi_thread.Thread, stored_data: Mapping[str, object]) -> tuple[bool, bool]:
     if stored.own_question_editable():
-        return True
+        return True, False
     question_type = stored_data.get("question_type")
     document = _uwi_thread.first_post_document(stored)
-    if len(stored.posts) == 1 and _uwi_body.is_report_entry(document, question_type=question_type, metadata=stored_data):
-        return False
+    if _uwi_body.is_report_entry(document, question_type=question_type, metadata=stored_data):
+        return False, len(stored.posts) > 1
     if stored.posts[0].author == _uwi_thread.AUTHOR_USER:
         raise WebInputError(
             Check.DATA.explain("自分で作った質問は、エージェントの投稿の後は書き換えられない"),
@@ -480,9 +486,16 @@ def _require_first_post_editable(stored: _uwi_thread.Thread, stored_data: Mappin
 
 
 def _edited_first_post(
-    stored: _uwi_thread.Thread, edited: _uwi_thread.Thread, *, own_question: bool
+    stored: _uwi_thread.Thread, edited: _uwi_thread.Thread, *, own_question: bool, title_only: bool = False
 ) -> tuple[str, _uwi_thread.Post]:
     first, new_first = stored.posts[0], edited.posts[0]
+    if title_only:
+        if edited.posts != stored.posts or edited.tail.strip() != stored.tail.strip():
+            raise WebInputError(
+                Check.DATA.explain("投稿が付いた報告で書き換えられるのは表題だけ"),
+                next_action="投稿の区切りの行とすべての投稿を保存済みのままにして表題だけを直して保存し直す",
+            )
+        return edited.title, first
     editable = {"body": "", "question": None} if own_question else {"body": ""}
     if (
         [post.id for post in edited.posts] != [post.id for post in stored.posts]

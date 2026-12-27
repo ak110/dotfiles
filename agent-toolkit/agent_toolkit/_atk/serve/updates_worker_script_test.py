@@ -18,11 +18,11 @@ globalThis.fetch = () => new Promise((resolve, reject) => {
 });
 globalThis.EventSource = class {
   constructor() { this.open = true; sources.push(this); }
-  addEventListener() {}
+  addEventListener(name, listener) { (this.listeners ??= {})[name] = listener; }
   close() { this.open = false; }
 };
 globalThis.self = {
-  location: {href: "http://127.0.0.1/static/events_worker.js"},
+  location: {href: "http://127.0.0.1/static/updates_worker.js"},
   addEventListener: (_name, listener) => { connect = listener; },
 };
 function openTab() {
@@ -30,13 +30,13 @@ function openTab() {
   const received = [];
   const port = {
     addEventListener: (name, listener) => { listeners[name] = listener; },
-    postMessage: ([name]) => received.push(name),
+    postMessage: ([name, data]) => received.push(data ? `${name}:${data}` : name),
     start() {},
     close() {},
   };
   connect({ports: [port]});
   const send = (...data) => listeners.message({data});
-  send("subscribe", "/api/events", 45000, true);
+  send("subscribe", ["wi.subscribed", "wi.failed"], 45000, true);
   return {received, close: () => send("close"), vanish: () => listeners.close()};
 }
 const live = () => ({sources: sources.filter(source => source.open).length, timers: timers.size});
@@ -46,7 +46,7 @@ const live = () => ({sources: sources.filter(source => source.open).length, time
 def _run(scenario: str) -> dict[str, typing.Any]:
     return run_node(
         _HARNESS
-        + assets.SCRIPTS["events_worker.js"]
+        + assets.SCRIPTS["updates_worker.js"]
         + "\n(async () => {\n"
         + scenario
         + "\n})().then(result => process.stdout.write(JSON.stringify(result)));\n"
@@ -84,3 +84,28 @@ def test_a_tab_closed_during_the_check_leaves_nothing(ending: str, answer: str) 
         """
     )
     assert result == {"received": [], "sources": 0, "timers": 0}
+
+
+def test_a_late_tab_learns_only_the_registered_kinds() -> None:
+    result = _run(
+        """
+        const send = name => sources[0].listeners[name]({data: ""});
+        openTab();
+        probes[0].succeed();
+        await settle();
+        const before = openTab();
+        await settle();
+        send("wi.subscribed");
+        const registered = openTab();
+        await settle();
+        send("wi.failed");
+        const failed = openTab();
+        await settle();
+        return {before: before.received, registered: registered.received, failed: failed.received};
+        """
+    )
+    assert result == {
+        "before": ["wi.subscribed", "wi.failed"],
+        "registered": ["available:wi", "wi.failed"],
+        "failed": [],
+    }

@@ -13,8 +13,8 @@ from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.serve import (
     agent_routes,
     auth,
+    entra_routes,
     glatasks_routes,
-    mail_routes,
     process_loop_drain,
     process_loop_glatasks,
     process_loop_status,
@@ -129,6 +129,7 @@ def create_app(
     _wi_routes.register_wi_routes(app, runtime, plans)
     _shell_routes.register_plan_routes(app, plans)
     _shell_routes.register_session_routes(app, sessions, plans)
+    _shell_routes.register_update_routes(app, plans, sessions)
     agent_routes.register_agent_routes(app, sessions, agent_listing)
     process_loop_transcript.register(app, sessions, runtime.operations.private_notes)
     process_loop_status.register(app, runtime.operations, sessions)
@@ -136,7 +137,7 @@ def create_app(
     process_loop_glatasks.register(app, sessions)
     settings_routes.register_settings_routes(app, config)
     glatasks_routes.register(app)
-    mail_routes.register(app, runtime.operations, state.stop_requested)
+    entra_routes.register(app, runtime.operations, state.stop_requested)
     usage_routes.register_usage_routes(app)
     web_push.register(
         app,
@@ -155,7 +156,7 @@ def create_app(
         app.asgi_app = _runtime.respond_before_encryption(app.asgi_app, state.shutdown_requested)  # type: ignore[method-assign]
     transport = pytilpack.quart.EncryptedTransport(
         app,
-        exclude_paths=[versions.IDENTITY_PATH, glatasks_routes.CALLBACK_PATH, mail_routes.CALLBACK_PATH],
+        exclude_paths=[versions.IDENTITY_PATH, glatasks_routes.CALLBACK_PATH, entra_routes.CALLBACK_PATH],
         service_worker_script_file=web_push.WORKER_SCRIPT if config.encrypted_transport else None,
         uninstall=not config.encrypted_transport,
     )

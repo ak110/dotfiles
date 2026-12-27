@@ -81,11 +81,11 @@ async def test_session_operations_record_open_and_notified_reload(screen_harness
     )
     await _observe_screen_requests(page)
     items = page.locator("#sessions .session-item")
-    async with _hold_event_subscription(page, "/api/sessions/events"):
+    async with _hold_event_subscription(page):
         await page.goto(screen_harness.base_url + "/sessions")
         await playwright.async_api.expect(items).to_have_count(2)
         await page.locator("#detail .event").first.wait_for(state="visible")
-    await _wait_screen_requests_consumed(page, ("/api/sessions/events",))
+    await _wait_screen_requests_consumed(page, ("sessions",))
     _append_jsonl(
         tmp_path / "claude" / "projects" / "-home-aki-timed" / "timed.jsonl",
         [{"type": "user", "timestamp": "2026-09-04T00:00:00Z", "cwd": "/home/aki/timed", "message": {"content": "a"}}],
@@ -124,7 +124,7 @@ async def test_session_list_refreshes_are_not_issued_concurrently(screen_harness
         window.EventSource = class extends OriginalEventSource {
           constructor(...args) {
             super(...args);
-            this.addEventListener("message", event => {
+            this.addEventListener("sessions.message", event => {
               if (JSON.parse(event.data).type === "refresh") window.testSessionRefreshCount++;
             });
           }
@@ -460,7 +460,7 @@ async def test_selected_session_survives_a_list_without_it(
     screen_harness: _ScreenHarness, tmp_path: Path, archived: bool
 ) -> None:
     page = screen_harness.page
-    await page.route("**/api/sessions/events*", lambda route: route.abort())
+    await page.route("**/api/updates", lambda route: route.abort())
     active = await _open_codex_session(page, screen_harness.base_url)
     detail_requests: list[str] = []
     page.on("request", lambda request: detail_requests.append(request.url) if "/api/sessions/detail?" in request.url else None)
@@ -491,6 +491,61 @@ async def test_selected_session_survives_a_list_without_it(
     assert len(detail_requests) == 1, detail_requests
 
 
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_session_list_failure_tells_whether_content_is_shown_and_retries(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    failing = True
+    requested = 0
+    held: asyncio.Event | None = None
+    entered = asyncio.Event()
+
+    async def listing(route: playwright.async_api.Route) -> None:
+        nonlocal requested
+        requested += 1
+        fails = failing
+        if held is not None:
+            entered.set()
+            await held.wait()
+        if fails:
+            await route.fulfill(status=403, json={"error": "模擬の拒否"})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/sessions/list", listing)
+    async with _hold_event_subscription(page):
+        await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
+        expect = playwright.async_api.expect
+        banner = page.locator("#update-status")
+        items = page.locator("#sessions .session-item")
+        await expect(banner).to_contain_text("セッション一覧を取得できません。")
+        await expect(banner).to_contain_text("まだ表示できていない内容があります。")
+        await expect(page.locator("#sessions-list-loading")).to_be_hidden()
+        await expect(items).to_have_count(0)
+
+        # 先に応答を止めてから回復させる。逆の順では、自動の読み直しが成功して、押す前にボタンが消える。
+        # pyfltr: allow-comment(判断の理由)
+        held = asyncio.Event()
+        before = requested
+        failing = False
+        try:
+            await banner.get_by_role("button", name="再取得").click()
+            await entered.wait()
+            await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            assert requested == before + 1
+        finally:
+            held.set()
+        await expect(items).to_have_count(2)
+        await expect(banner).to_be_hidden()
+        while requested < before + 2:
+            await asyncio.sleep(0.01)
+
+        failing = True
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await expect(banner).to_contain_text("表示は最新でないことがあります。")
+        await expect(items).to_have_count(2)
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_connection_failure_uses_shared_status_and_recovers(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -499,7 +554,7 @@ async def test_session_connection_failure_uses_shared_status_and_recovers(screen
         window.EventSource = class extends NativeSource {
           constructor(url) {
             super(url);
-            if (url.endsWith("/api/sessions/events")) window.sessionSource = this;
+            if (url.endsWith("/api/updates")) window.sessionSource = this;
           }
         };
     """)
@@ -513,6 +568,11 @@ async def test_session_connection_failure_uses_shared_status_and_recovers(screen
     await playwright.async_api.expect(banner).to_be_hidden()
     await page.wait_for_function("window.sessionSource.readyState === EventSource.OPEN")
     await playwright.async_api.expect(banner).to_be_hidden()
+    _append_jsonl(
+        screen_harness.root.parent / "claude" / "projects" / "-home-aki-reconnected" / "reconnected.jsonl",
+        [{"type": "user", "timestamp": "2026-09-05T00:00:00Z", "message": {"content": "つなぎ直した後の追加"}}],
+    )
+    await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(3)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -576,7 +636,7 @@ async def test_focused_session_control_survives_append(screen_harness: _ScreenHa
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_retry_reports_terminal_failure(screen_harness: _ScreenHarness, terminal: int, warm: bool) -> None:
     page = screen_harness.page
-    async with _hold_event_subscription(page, "/api/sessions/events"):
+    async with _hold_event_subscription(page):
         await page.goto(screen_harness.base_url + "/sessions")
         item = page.locator("#sessions .session-item").first
         if warm:

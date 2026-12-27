@@ -71,7 +71,7 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
    `git fetch origin`や`ls-remote origin`のようにoriginを名指しする取得は、識別用のURLへ向かって失敗する。
    `url.<base>.insteadOf`は`git remote get-url`の結果も書き換えて識別子を変える害があるため使わない。
    ブランチの登録（`atk config repos add --branches`）は`ls-remote origin`失敗を招くため隔離試行では行わず、ブランチなしの投入で検証する。
-6. `atk wi add`・`atk wi adopt`・`atk wi-processing-lists commit`など、裏で同期する操作の成功は`<S>/private-notes`への保存だけを示し、裏の同期の完了を待たない。
+6. `atk wi add`・`atk wi adopt`・`atk review-records commit`など、裏で同期する操作の成功は`<S>/private-notes`への保存だけを示し、裏の同期の完了を待たない。
    送り先への到達を確かめる時は、履歴を読む前に`<sandbox> run <S> notes-sync atk wi commit`で同期し、終了コード0を確かめる。
    WIは`git -C <S>/notes-remote.git`の`log`と`show <commit>:<年>/<月>/<WI名>`で送り先の本文を読む。
    ローカル保存、照会時点の未到達、到達または失敗（終了コードと診断、待機上限と最後の照会結果）を分けて記録する。
@@ -225,11 +225,11 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
    ```
 
    内容を比べるため、表のコピーを`<S>/work/table-original.tsv`に置く。
-2. `<sandbox> run <S> table-list atk wi-processing-lists list`の出力に、`<表>`と更新時刻の行がある。
-3. `<sandbox> run <S> table-commit atk wi-processing-lists commit <表>`を実行する。
+2. `<sandbox> run <S> table-list atk review-records list`の出力に、`<表>`と更新時刻の行がある。
+3. `<sandbox> run <S> table-commit atk review-records commit <表>`を実行する。
    `成功:`の行に保存先`ci/ci-0123456.exec-review.tsv`が出る。
    作業先の表は回収される。
-4. `<sandbox> run <S> table-checkout atk wi-processing-lists checkout ci/ci-0123456.exec-review.tsv`を実行する。
+4. `<sandbox> run <S> table-checkout atk review-records checkout ci/ci-0123456.exec-review.tsv`を実行する。
    `成功:`の行に取得先の絶対パスが出る。
    `<sandbox> run <S> table-diff diff -- <S>/work/table-original.tsv <取得先>`は出力なしで終了コード0になる。
 5. 「操作」の手順6で同期する。

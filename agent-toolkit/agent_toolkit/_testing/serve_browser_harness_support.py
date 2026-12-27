@@ -152,27 +152,26 @@ class _ScreenHarness:
     async def open_with_subscription(self, path: str, *, late: bool) -> None:
         page = self.page
         screen = path.split("?")[0]
-        events = f"/api{screen}/events"
         await _pause_clock(page)
         await _observe_screen_requests(page)
         started, release = asyncio.Event(), asyncio.Event()
         if not late:
             release.set()
         delayed = functools.partial(_hold_route, started=started, release=release)
-        await page.route(f"**{events}*", delayed)
+        await page.route("**/api/updates", delayed)
         try:
             await page.goto(self.base_url + path)
             await started.wait()
             if late:
                 # 購読待ちの300msを過ぎると購読時の再同期が失敗時の再試行と重なる。pyfltr: allow-comment(判断の理由)
                 await page.clock.run_for(250)
-                detail = "/api/plans/file?" if screen == "/plans" else "/api/sessions/detail?"
+                detail = "/api/review-records/file?" if screen == "/plans" else "/api/sessions/detail?"
                 assert not any(detail in url for url in self.requests)
             release.set()
-            await _wait_screen_requests_consumed(page, (events,))
+            await _wait_screen_requests_consumed(page, (screen.removeprefix("/"),))
         finally:
             release.set()
-            await page.unroute(f"**{events}*", delayed)
+            await page.unroute("**/api/updates", delayed)
 
     async def notify_file_update(self, markdown: str) -> None:
         while not self.plans_state.subscribers:

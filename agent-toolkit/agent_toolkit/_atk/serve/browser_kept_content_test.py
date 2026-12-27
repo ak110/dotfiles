@@ -28,7 +28,7 @@ KEPT = """async paths => {
 }"""
 _CONTENTS = {
     "": ("#entry-list [data-key]", "/api/entries"),
-    "plans": ("#files [data-key]", "/api/plans/files"),
+    "plans": ("#files [data-key]", "/api/review-records/files"),
     "process-loop": ("#process-loop-report-state", "/api/process-loop/reports"),
     "agents": ("#agents-hosts .empty-state", "/api/agents/list"),
     "sessions": ("#sessions [data-key]", "/api/sessions/list"),
@@ -208,7 +208,7 @@ async def test_opened_detail_shows_its_last_content_before_any_answer(browser, t
         await page.set_viewport_size({"width": 390, "height": 844})
         try:
             for screen, item, content, path in (
-                ("plans", "#files [data-key]", "#preview h1", "/api/plans/file"),
+                ("plans", "#files [data-key]", "#preview h1", "/api/review-records/file"),
                 ("sessions", "#sessions [data-key]", "#detail .event", "/api/sessions/detail"),
             ):
                 await page.goto(f"http://127.0.0.1:{port}/{screen}")
@@ -257,6 +257,7 @@ async def test_returning_reads_the_screen_again_without_waiting_for_the_interval
 
 
 @routed_responses
+@pytest.mark.cpu_limit(1.5, reason="再取得の失敗と回復を続けて、読み位置が残ることを実サーバーとブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_failed_retries_keep_the_reading_position_in_the_last_content(browser, tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
@@ -270,10 +271,10 @@ async def test_failed_retries_keep_the_reading_position_in_the_last_content(brow
             await route.fulfill(status=503, json={"error": "失敗"})
 
     async with _serve(app, browser) as (_, page, port):
-        await page.route("**/api/plans/file?*", preview)
+        await page.route("**/api/review-records/file?*", preview)
         await page.goto(f"http://127.0.0.1:{port}/plans")
         await page.locator("#files [data-key]").first.click()
-        await _wait_async_condition(page, KEPT, ["/api/shell", "/api/plans/file"])
+        await _wait_async_condition(page, KEPT, ["/api/shell", "/api/review-records/file"])
         answered = False
         await _reload(page)
         await _expect(page.locator("#preview p")).to_have_count(200)
@@ -283,9 +284,10 @@ async def test_failed_retries_keep_the_reading_position_in_the_last_content(brow
         assert await measure(reading, "element => element.scrollTop") == 1500
         failure = page.locator("#update-status")
         await _expect(failure).to_contain_text("表示は最新でないことがあります")
-        async with page.expect_response("**/api/plans/file?*") as retried:
+        async with page.expect_response("**/api/review-records/file?*") as retried:
             await page.get_by_role("button", name="再取得").click()
         assert (await retried.value).status == 503
+        await _expect(page.get_by_role("button", name="再取得")).not_to_have_attribute("aria-busy", "true", timeout=15_000)
         await _expect(failure).to_contain_text("表示は最新でないことがあります")
         answered = True
         await page.get_by_role("button", name="再取得").click()
