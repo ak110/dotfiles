@@ -131,9 +131,11 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
     )
 
     rules_dir = fake_home / ".claude" / "rules"
-    assert (rules_dir / "myprojects-common.md").exists(), (
-        f"myprojects-common.md が chezmoi でデプロイされていない（install.shの出力: {stdout_log} / {stderr_log}）"
+    assert (rules_dir / "agent-toolkit-personal" / "myprojects-common.md").exists(), (
+        f"個人の規範がClaude Codeへつながっていない（install.shの出力: {stdout_log} / {stderr_log}）"
     )
+    assert "# myprojects-common.md" in (fake_home / ".codex" / "AGENTS.md").read_text(encoding="utf-8")
+    assert (fake_home / ".claude" / "skills" / "operate-ak110-projects" / "SKILL.md").exists()
     assert not (rules_dir / "agent-toolkit").exists(), "廃止した常時規範の配布先が作られた"
 
     installed = _tool_versions(fake_home)

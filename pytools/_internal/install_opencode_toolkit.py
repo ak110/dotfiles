@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from pytools._internal import common, log_format, post_apply_outcome, setup_opencode_cli
+from pytools._internal import common, connect_personal_norms, log_format, post_apply_outcome, setup_opencode_cli
 
 logger = logging.getLogger(__name__)
 
@@ -120,13 +120,15 @@ def sync(root: Path, destination: Path) -> bool:
     instructions = original.get("instructions", [])
     if not isinstance(instructions, list) or not all(isinstance(item, str) for item in instructions):
         raise ValueError(f"OpenCode設定のinstructionsが文字列配列でない: {config}")
-    updated = {**original, "instructions": [*instructions, rules.as_posix()]}
-    config_changed = rules.as_posix() not in instructions
+    missing = [
+        item for item in (rules.as_posix(), f"~/{connect_personal_norms.RULES.as_posix()}/*.md") if item not in instructions
+    ]
+    updated = {**original, "instructions": [*instructions, *missing]}
 
     changed = False
     for path, data in expected.items():
         changed = _write(path, data) or changed
-    if config_changed:
+    if missing:
         if not common.write_settings_hybrid(config, original, updated, tag="OpenCode toolkit", source=source):
             raise OSError(f"OpenCode設定の書き込みに失敗: {config}")
         changed = True

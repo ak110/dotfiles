@@ -73,7 +73,7 @@ def test_version_lint_selects_nested_scripts_and_installers() -> None:
     [
         ("docs", True),
         (".claude/skills/a", True),
-        (".chezmoi-source/dot_claude/rules", True),
+        (".chezmoi-source/dot_config/agent-toolkit/rules", True),
         (".chezmoi-source/dot_gemini", True),
         ("pytools", False),
     ],

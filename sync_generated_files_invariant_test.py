@@ -23,7 +23,6 @@ def test_sync_targets_cover_agent_toolkit_skills() -> None:
     skills = [path for path in tracked if len(path.parts) in _SKILLS_DEPTHS]
     assert skills
     others = (
-        pathlib.Path(".chezmoi-source/dot_claude/rules/myprojects-common.md"),
         pathlib.Path("agent-toolkit/delegation_contract_invariant_test.py"),
         pathlib.Path("agent-toolkit/task_documents_invariant_test.py"),
         pathlib.Path("agent-toolkit/hooks/rules_context_registration_invariant_test.py"),

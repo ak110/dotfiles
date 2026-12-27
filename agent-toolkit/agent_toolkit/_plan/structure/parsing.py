@@ -195,8 +195,8 @@ AGENT_DOC_TARGET_PATTERNS: tuple[re.Pattern[str], ...] = (
     # chezmoi配布元のテンプレート（`<name>.md.tmpl`）も配布先ではエージェント向け文書として読み込まれるため、
     # `.tmpl`終了を受理する。原本側だけが対象から外れると、テンプレートによる規範の改訂を判定できなくなる。
     # pyfltr: allow-comment(判断の理由)
-    re.compile(r"(^|/)\.chezmoi-source/dot_claude/rules/.+\.md(\.tmpl)?$"),
-    re.compile(r"(^|/)\.chezmoi-source/dot_claude/skills/.+\.md(\.tmpl)?$"),
+    re.compile(r"(^|/)\.chezmoi-source/dot_config/agent-toolkit/rules/.+\.md(\.tmpl)?$"),
+    re.compile(r"(^|/)\.chezmoi-source/dot_agents/skills/.+\.md(\.tmpl)?$"),
     re.compile(r"(^|/)\.chezmoi-source/dot_gemini/(.+/)?skills/.+\.md(\.tmpl)?$"),
     # ユーザーのプロジェクトが直接持つエージェント向け文書。
     # 配布元固有パスだけを対象にすると、プラグインとして配布された先のプロジェクトで改訂を判定できなくなる。

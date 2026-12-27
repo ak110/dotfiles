@@ -43,7 +43,6 @@ QUALITY_SOURCES = {
 GENERATORS = (
     "scripts/sync_codex_plugin_manifests.py",
     "scripts/gen_completions.py",
-    "scripts/sync_codex_agents.py",
     "scripts/sync_antigravity_plugin.py",
 )
 
