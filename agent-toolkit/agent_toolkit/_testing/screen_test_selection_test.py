@@ -8,15 +8,15 @@ from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
 
 def test_collect_named_browser_case(tmp_path: pathlib.Path) -> None:
     module = pathlib.Path(__file__).parents[1] / "_atk" / "serve" / "browser_wi_attachments_test.py"
-    name = "test_download_saves_the_attachment_and_keeps_the_detail"
+    name = "test_attaching_while_sending_shows_the_reason"
     result = _run_child_pytest(
-        tmp_path, "--collect-only", "-q", "-m", "browser", "--screen-orders=all", f"{module}::{name}[True]"
+        tmp_path, "--collect-only", "-q", "-m", "browser", "--screen-orders=all", f"{module}::{name}[drop]"
     )
     assert result.returncode == pytest.ExitCode.OK, result.stdout + result.stderr
     assert sorted(line.split("::")[-1] for line in result.stdout.splitlines() if "::" in line) == [
-        f"{name}[True]",
-        f"{name}[slow-reads-True]",
-        f"{name}[update-first-True]",
+        f"{name}[drop]",
+        f"{name}[slow-reads-drop]",
+        f"{name}[update-first-drop]",
     ]
 
 
