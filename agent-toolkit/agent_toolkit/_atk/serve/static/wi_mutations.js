@@ -252,7 +252,7 @@ export async function saveEntry() {
       timing => draft.send(() => api(path, {method: 'PUT', body: JSON.stringify(payload), timing})),
     result => `${key}を保存しました。${maskedNotice(result)}`, null, matchesSaved, savedText));
   } catch (error) {
-    if (error.payload?.code === 'edit_conflict' || changesAttachments && error.status === 400) {
+    if (['edit_conflict', 'attachment_conflict'].includes(error.payload?.code) || changesAttachments && error.status === 400) {
       const entry = await readCurrentMutationEntry(sent);
       if (entry && matchesSaved(entry)) {
         await finishDetailMutation(sent, savedText(entry));
@@ -298,6 +298,7 @@ export async function saveAnswer() {
   const editing = wiState.editingPostId;
   const clearable = thread ? editing !== '' && !answerAttachments.hasPending() : base.answered;
   const clearing = clearable && !byId('answer-input').value.trim();
+  if (thread && answerAttachments.reviewAnswer(clearing)) return;
   if (thread && !clearing) answerAttachments.restoreReferences();
   const answer = byId('answer-input').value;
   setFieldError(byId('answer-input'), byId('answer-input-error'), answer.trim() || clearable ? '' : `${word}を入力してください。`);
@@ -346,14 +347,17 @@ export async function saveAnswer() {
         answer.trim() ? `${key}へ${word}しました。` : `${key}の${word}を削除しました。`,
     showSent, matchesSaved));
   } catch (error) {
-    if (error.payload?.code === 'edit_conflict') {
+    if (['edit_conflict', 'attachment_conflict'].includes(error.payload?.code)) {
       const entry = await readCurrentMutationEntry(sent);
       if (entry && matchesSaved(entry)) {
         showSent(`${key}の入力は保存済みです。`, {entry});
         return;
       }
       if (entry && thread) {
-        displayArrivedEntry(entry, {unsent: {key: failureKey(key, 'answer')}});
+        if (error.payload.code === 'attachment_conflict' && entry.content === base.content) {
+          displayArrivedEntry(entry);
+          if (!answerAttachments.reviewAnswer(clearing)) answerAttachments.showError(error.wiReason);
+        } else displayArrivedEntry(entry, {unsent: {key: failureKey(key, 'answer')}});
         byId('answer-input').focus({preventScroll: true});
         return;
       }

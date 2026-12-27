@@ -96,6 +96,10 @@ def register_error_handlers(app: quart.Quart) -> None:
         message = f"WIの保存リポジトリが{error}。次の操作: {error.next_action}"
         return quart.jsonify(error=message, code="rebase_in_progress"), 409
 
+    @app.errorhandler(attachments.AttachmentConflict)
+    async def attachment_conflict(error: attachments.AttachmentConflict) -> tuple[quart.Response, int]:
+        return quart.jsonify(error=str(error), code="attachment_conflict"), 409
+
     @app.errorhandler(RuntimeError)
     async def edit_conflict(error: RuntimeError) -> tuple[quart.Response, int]:
         if str(error) != _wi_operations.EDIT_CONFLICT_MESSAGE:

@@ -313,7 +313,7 @@ def test_total_limit_guides_to_the_remaining_capacity(tmp_path: pathlib.Path) ->
     with pytest.raises(WebInputError, match="全WIの合計") as raised:
         attachments._add(tmp_path, _NAME, _sources(tmp_path, [1]))  # noqa: SLF001
     assert "残りの容量に収まる" in raised.value.next_action
-    replaced = attachments.Changes(added=[("new.txt", b"x")], removed=["existing.bin"])
+    replaced = attachments.Changes(added=[("new.txt", b"x")], removed={"existing.bin": None})
     with replaced.applied(tmp_path, _NAME):
         pass
     assert [path.name for path in attachments.paths(tmp_path, _NAME)] == ["new.txt"]

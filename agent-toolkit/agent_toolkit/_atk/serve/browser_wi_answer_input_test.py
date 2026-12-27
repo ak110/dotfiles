@@ -169,6 +169,51 @@ async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _
     assert _names(harness.root) == ["agent.txt"]
 
 
+@pytest.mark.parametrize("action", ["edit", "clear", "restore", "refresh"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_replaced_answer_attachment_requires_a_new_choice(browser_harness: _BrowserHarness, action: str) -> None:
+    harness, page = browser_harness, browser_harness.page
+    original = "本文 attachment:mine.txt attachment:other.txt"
+    path = _write(harness.root, original)
+    folder = harness.root / "attachments" / _NAME.removesuffix(".md")
+    (folder / "other.txt").write_bytes(b"other")
+    detail = await _open(harness)
+    answer = detail.locator("#answer-input")
+    edit = detail.get_by_role("button", name="この回答を編集")
+    await edit.click()
+    remove = detail.get_by_role("button", name="mine.txtを外す")
+    if action in {"edit", "clear"}:
+        await remove.click()
+        await detail.get_by_role("button", name="other.txtを外す").click()
+    text = "訂正" if action == "edit" else ""
+    await answer.fill(text)
+    await _expect(answer).to_have_attribute("data-draft-kept", "")
+    (folder / "mine.txt").write_bytes(b"replaced")
+    if action == "restore":
+        await page.reload()
+        await edit.click()
+        await _restore_draft(detail)
+    elif action == "refresh":
+        await page.evaluate("async () => (await import('./static/wi.js')).reloadFromExternalChange()")
+    else:
+        await answer.press("Control+Enter")
+    error = detail.locator("#answer-attachment-error")
+    await _expect(error).to_contain_text("mine.txt")
+    await _expect(remove).to_be_visible()
+    await _expect(answer).to_have_value(text)
+    if not text:
+        await answer.press("Control+Enter")
+        await _expect(error).to_contain_text("取り消すには")
+    assert _bodies(path) == [original]
+    assert (folder / "mine.txt").read_bytes() == b"replaced" and (folder / "other.txt").read_bytes() == b"other"
+    await _screenshot(page, f"conflict-{action}")
+    await remove.press("Enter")
+    await answer.press("Control+Enter")
+    await page.get_by_role("status").filter(has_text="回答しました" if text else "回答を削除しました").wait_for(state="visible")
+    assert _bodies(path) == ([text] if text else [])
+    assert _names(harness.root) == ["agent.txt"]
+
+
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unsaved_attachment_survives_closing_and_lost_response_is_not_posted_twice(

@@ -2,13 +2,14 @@ import argparse
 import contextlib
 import dataclasses
 import datetime
+import hashlib
 import os
 import pathlib
 import re
 import stat
 import sys
 import zlib
-from collections.abc import Generator, Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator, Mapping
 
 from agent_toolkit._atk import outcome, secret_values, wi_save
 from agent_toolkit._atk.wi import entries, sync
@@ -179,13 +180,6 @@ def read_attachment(private_notes: pathlib.Path, filename: str, name: str) -> tu
     return data, raster_type(data)
 
 
-def previewable(private_notes: pathlib.Path, filename: str, name: str) -> bool:
-    try:
-        return read_attachment(private_notes, filename, name)[1] is not None
-    except FileNotFoundError, ValueError:
-        return False
-
-
 def _contains_secret(data: bytes, catalog: secret_values.Catalog) -> bool:
     """文字でないデータにだけ使う。 pyfltr: allow-comment(判断の理由)"""
     # 秘匿値の名前はASCIIなので、NULのないデータはUTF-16・32の秘匿値を含まない。
@@ -250,10 +244,14 @@ def _rejected(reason: str, *, next_action: str, check: Check = Check.MISTAKE) ->
     return WebInputError(check.explain(reason), next_action=next_action)
 
 
+class AttachmentConflict(RuntimeError):
+    pass
+
+
 @dataclasses.dataclass
 class Changes:
     added: Iterable[tuple[str, bytes]] = ()
-    removed: Iterable[str] = ()
+    removed: Mapping[str, str | None] = dataclasses.field(default_factory=dict)
     reports: bool = True
     paths: list[pathlib.Path] = dataclasses.field(default_factory=list, init=False)
     masked: list[str] = dataclasses.field(default_factory=list, init=False)
@@ -263,11 +261,15 @@ class Changes:
         folder = _directory(private_notes, filename)
         existing = {item.name: item for item in paths(private_notes, filename)}
         removed = [_removable(existing, name) for name in self.removed]
+        originals = {path: path.read_bytes() for path in removed}
+        for path, original in originals.items():
+            expected = self.removed[path.name]
+            if expected is not None and hashlib.sha256(original).hexdigest() != expected:
+                raise AttachmentConflict(f"編集中に添付が変わりました: {path.name}")
         kept = [item for item in existing.values() if item not in removed]
         stored = _stored(folder.parent) - sum(path.stat().st_size for path in removed)
         pending, self.masked = _checked_additions(folder, kept, self.added, stored=stored)
         self.paths = list(dict.fromkeys([*pending, *removed]))
-        originals = {path: path.read_bytes() for path in removed}
         try:
             for path in removed:
                 if path not in pending:
@@ -380,7 +382,7 @@ def _add(
             f"中身の違う同名の添付がある: {'、'.join(replaced)}",
             next_action="新しい中身に差し替える時は`--replace`を付けて再実行する。両方を残す時は別の名前にして添付し直す",
         )
-    changes = Changes(added=added, removed=replaced)
+    changes = Changes(added=added, removed=dict.fromkeys(replaced))
     with changes.applied(private_notes, filename):
         pass
     return changes.paths
