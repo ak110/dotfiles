@@ -192,16 +192,16 @@ export function retryDisplayedRead(screen, key, retry, manual = retry, duringRet
   return () => entry.pending ? duringRetry?.() : run(manual);
 }
 
-export function setDisplayedReadError(screen, key, message, retry, {shown, manual = retry, duringRetry, check} = {}) {
-  setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual, duringRetry), {shown, check});
+export function setDisplayedReadError(screen, key, message, retry, {shown, manual = retry, duringRetry, ...notice} = {}) {
+  setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual, duringRetry), {shown, ...notice});
 }
 
-export function setUpdateError(screen, key, message, retry, {shown, check, settle = false} = {}) {
+export function setUpdateError(screen, key, message, retry, {shown, check, settle = false, located = key === "place" || key.startsWith("host:")} = {}) {
   if (!updateErrors.has(screen)) updateErrors.set(screen, new Map());
   const errors = updateErrors.get(screen);
   if (message) {
     const noticeAt = settle ? errors.get(key)?.noticeAt ?? Date.now() + NOTICE_DELAY_MS : 0;
-    errors.set(key, {message, retry, shown, check, noticeAt, located: key === "place" || key.startsWith("host:")});
+    errors.set(key, {message, retry, shown, check, noticeAt, located});
   } else {
     stopDisplayedRetry(screen, key);
     errors.delete(key);

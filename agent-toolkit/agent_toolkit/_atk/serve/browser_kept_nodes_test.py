@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -441,3 +442,44 @@ async def test_plan_updates_below_a_diagram_keep_the_reading_position(screen_har
         await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         after = await measured_box(reading)
         assert before is not None and after is not None and abs(after["y"] - before["y"]) <= 1
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_usage_sections_that_stay_are_not_moved(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    now = int(time.time())
+    failing = ["peer"]
+    window = {
+        "engine": "claude",
+        "window_id": "weekly_all",
+        "scope": "all",
+        "used_percent": 40,
+        "resets_at": now + 259_200,
+        "observed_at": now,
+        "duration_seconds": 604_800,
+    }
+
+    async def usage(route: playwright.async_api.Route) -> None:
+        remote = {host: {"error": "模擬の中断"} for host in failing}
+        await route.fulfill(json={"windows": [window], "payg_remote_hosts": failing, "remote_usage": remote})
+
+    await page.route("**/api/usage", usage)
+    await page.clock.set_fixed_time(now)
+    await page.goto(screen_harness.base_url + "/usage")
+    notice = page.get_by_text("peerの利用枠を取得できません。模擬の中断")
+    await _expect(notice).to_be_visible()
+    await page.evaluate("""() => {
+        window.moved = 0;
+        const stays = document.getElementById("usage-claude").closest("section");
+        new MutationObserver(records => {
+          for (const {addedNodes, removedNodes} of records) {
+            if ([...addedNodes, ...removedNodes].includes(stays)) window.moved += 1;
+          }
+        }).observe(document.getElementById("usage-content"), {childList: true});
+    }""")
+    for hosts in ([], ["peer"]):
+        failing[:] = hosts
+        await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
+        await _expect(notice).to_have_count(len(hosts))
+    assert await page.evaluate("window.moved") == 0

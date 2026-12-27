@@ -19,6 +19,8 @@ export function button(text, action, className = "") {
   return result;
 }
 
+export const SECTION_HEAD = ":scope > :is(.settings-section-heading, [data-host-failures])";
+
 let fieldCount = 0;
 export function nextFieldId() {
   return ++fieldCount;
@@ -34,10 +36,6 @@ export function control(choices, multiline, labels = {}) {
 
 export function readFailing(entry) {
   return Boolean(entry && (entry.state === "error" || entry.retrying));
-}
-
-export function place(parent, node, index) {
-  if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] ?? null);
 }
 
 export function setValue(input, value) {

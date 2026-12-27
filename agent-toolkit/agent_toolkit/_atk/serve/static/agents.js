@@ -1,7 +1,7 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, contentShown, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, placeNodes, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, showKeptLoading, stopDisplayedRetry} from "./common.js";
+import {SERVE_HOST, contentShown, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, placeNodes, recoverRead, retryDisplayedRead, retryReadsNow, stopDisplayedRetry} from "./common.js";
+import {createCurrentRead} from "./current_read.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
-import {keptResponse} from "./kept_reads.js";
 import {registerScreen} from "./shell.js";
 import {writeRequest} from "./write_request.js";
 
@@ -11,8 +11,8 @@ const waitingLabel = "利用上限の解除待ち";
 const retryLabel = "API再試行";
 const LIST_FAILURE = "エージェント一覧を取得できません。";
 
-async function fetchJson(url, signal, {preload = false, prompt = false} = {}) {
-  const response = await recoverRead("agents", BASE_PATH + url, {signal, prompt, ...(preload ? {headers: {"X-Atk-Preload": "1"}} : {})});
+async function fetchJson(url, {signal, kept, preload = false, prompt = false}) {
+  const response = await recoverRead("agents", BASE_PATH + url, {signal, kept, prompt, ...(preload ? {headers: {"X-Atk-Preload": "1"}} : {})});
   if (!response.ok) {
     const kind = response.headers.get("X-Atk-Read-Failure");
     const body = kind ? await response.json().catch(() => null) : null;
@@ -278,16 +278,11 @@ function updateElapsed(row, agent) {
   fillMetric(cell, "elapsed", elapsedLabel(displayKind(agent, statusOf(agent))), value);
 }
 
-function watchHost(content, host, heading, signal) {
-  const key = host === null ? "list" : `host:${host}`;
-  let pending = false;
-  let timer;
-  let failed = false;
-  let lastSuccess;
-  const failure = document.createElement("div");
-  failure.className = "agent-host-failure ui-notice";
-  failure.dataset.tone = "warning";
-  failure.hidden = true;
+function createHostFailure(content, heading) {
+  const area = document.createElement("div");
+  area.className = "agent-host-failure ui-notice";
+  area.dataset.tone = "warning";
+  area.hidden = true;
   const line = document.createElement("div");
   line.className = "ui-split";
   const message = agentText("agent-host-failure-text", "");
@@ -297,94 +292,85 @@ function watchHost(content, host, heading, signal) {
   button.className = "button-secondary";
   button.textContent = "再取得";
   line.append(message, button);
-  failure.append(line);
-  content.before(failure);
-  let keptMark;
-  const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
-  function clearLoading() {
-    if (keptMark) keptMark.remove();
-    else if (lastSuccess === undefined) content.replaceChildren();
-  }
-  async function showKept() {
-    try {
-      const {roots} = await (await keptResponse(BASE_PATH + url)).json();
-      if (lastSuccess !== undefined || signal.aborted || !roots) return;
-      if (host === null) contentShown("agents", {kept: true});
-      renderRoots(content, roots, heading);
-      keptMark = showKeptLoading(heading, "エージェント一覧を取得中");
-    } catch {
-      // 前回の内容がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
-    }
-  }
-  async function refresh() {
-    clearTimeout(timer);
-    if (pending || signal.aborted) return;
-    pending = true;
-    try {
-      const payload = await fetchJson(url, signal, {
-        preload: host === null && !failed && lastSuccess === undefined, prompt: host !== null,
-      });
-      if (signal.aborted) return;
-      if (payload.pending) return;
-      if (payload.error) throw new Error(payload.error);
-      lastSuccess = Date.now();
-      keptMark?.remove();
-      if (host === null) contentShown("agents");
-      renderRoots(content, payload.roots, heading);
-      failed = false;
-      if (failure.contains(document.activeElement)) heading.focus({preventScroll: true});
-      failure.hidden = true;
-      message.textContent = "";
-      recordUpdateSuccess("agents", key);
-    } catch (error) {
-      await keptShown;
-      if (signal.aborted) return;
-      failed = true;
-      if (host === null) {
-        clearLoading();
-        setDisplayedReadError("agents", key, LIST_FAILURE, refresh, {shown: lastSuccess !== undefined || keptMark !== undefined});
-        return;
-      }
-      const temporary = readFailure(error?.status, error?.kind) === "temporary";
-      if (temporary && !error?.kind) {
-        if (failure.contains(document.activeElement)) heading.focus({preventScroll: true});
-        failure.hidden = true;
-        message.textContent = "";
-        retryDisplayedRead("agents", key, refresh);
-        return;
-      }
-      clearLoading();
-      const summary = lastSuccess === undefined && !keptMark ? "一覧を取得できません。" : "一覧を更新できません。";
-      const text = `${summary} ${error.message}` + (temporary ? ` ${hostCheck(host)}` : "");
+  area.append(line);
+  content.before(area);
+  return {
+    button,
+    show(text) {
       if (message.textContent !== text) message.textContent = text;
-      failure.hidden = false;
-      if (temporary) retryDisplayedRead("agents", key, refresh);
-      else stopDisplayedRetry("agents", key);
-    } finally {
-      pending = false;
-      if (!failed && !signal.aborted) {
+      area.hidden = false;
+    },
+    hide() {
+      if (area.contains(document.activeElement)) heading.focus({preventScroll: true});
+      area.hidden = true;
+      message.textContent = "";
+    },
+  };
+}
+
+function watchHost(content, host, heading, signal) {
+  const key = `host:${host}`;
+  const failure = host === null ? null : createHostFailure(content, heading);
+  let shown = false;
+  let timer;
+  const refresh = () => read.refresh();
+  function clearLoading() {
+    if (!shown) content.replaceChildren();
+  }
+  // ほかのホストの表示は続くため、共通の帯ではなく、このホストの枠に理由を出す。 pyfltr: allow-comment(判断の理由)
+  function showFailure(error, {failure: kind}) {
+    const temporary = kind === "temporary";
+    if (temporary) retryDisplayedRead("agents", key, refresh);
+    else stopDisplayedRetry("agents", key);
+    if (temporary && !error.kind) {
+      failure.hide();
+      return;
+    }
+    clearLoading();
+    failure.show(`${shown ? "一覧を更新できません。" : "一覧を取得できません。"} ${error.message}` +
+      (temporary ? ` ${hostCheck(host)}` : ""));
+  }
+  const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
+  const read = createCurrentRead({
+    screen: "agents", target: host, kept: true, keptLoading: () => [heading, "エージェント一覧を取得中"],
+    read: async (_target, {signal: reading, first, kept}) => {
+      if (!kept) clearTimeout(timer);
+      const payload = await fetchJson(url, {signal: reading, kept, preload: host === null && first, prompt: host !== null});
+      if (payload.error) throw new Error(payload.error);
+      return payload;
+    },
+    show: (payload, {kept}) => {
+      if (!kept) {
         const foreground = document.body.dataset.screen === "agents" && !document.hidden;
         timer = setTimeout(refresh, foreground ? 2000 : 30_000);
+        stopDisplayedRetry("agents", key);
+        failure?.hide();
       }
-    }
-  }
+      if (payload.pending) return;
+      if (host === null) contentShown("agents", {kept});
+      renderRoots(content, payload.roots, heading);
+      shown = true;
+    },
+    ...(host === null ? {key: "list", message: LIST_FAILURE, beforeNotice: clearLoading} : {refuse: showFailure}),
+  });
   function showLatest() {
     retryReadsNow("agents");
     void refresh();
   }
-  button.addEventListener("click", async () => {
-    if (button.getAttribute("aria-busy")) return;
-    setBusy(button, true);
-    try {
-      await writeRequest(`${BASE_PATH}/api/agents/refresh?${new URLSearchParams({host})}`, {method: "POST"});
-    } catch {
-      // 届かない時は、続く読み直しが理由を示す。 pyfltr: allow-comment(判断の理由)
-    } finally {
-      setBusy(button, false);
-      if (!signal.aborted) showLatest();
-    }
-  });
-  if (host !== null) {
+  if (failure) {
+    const {button} = failure;
+    button.addEventListener("click", async () => {
+      if (button.getAttribute("aria-busy")) return;
+      setBusy(button, true);
+      try {
+        await writeRequest(`${BASE_PATH}/api/agents/refresh?${new URLSearchParams({host})}`, {method: "POST"});
+      } catch {
+        // 届かない時は、続く読み直しが理由を示す。 pyfltr: allow-comment(判断の理由)
+      } finally {
+        setBusy(button, false);
+        if (!signal.aborted) showLatest();
+      }
+    });
     document.addEventListener("atk-observation", ({detail}) => {
       if (detail.kind === "resync" || (detail.kind === "agents-list" && detail.host === host)) showLatest();
     }, {signal});
@@ -398,8 +384,8 @@ function watchHost(content, host, heading, signal) {
   signal.addEventListener("abort", () => {
     clearTimeout(timer);
     stopDisplayedRetry("agents", key);
+    read.leave();
   });
-  const keptShown = showKept();
   void refresh();
 }
 
@@ -427,56 +413,44 @@ function addHost(hostname, listeningSignal) {
   };
 }
 
-let listening;
-let keptHosts;
+let listening = null;
 document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind !== "hosts" || !listening) return;
   listening.abort();
   const restoreFocus = holdFocus(hosts, {fallback: () => hosts.querySelector(".agent-host-heading")});
   hosts.replaceChildren();
-  delete hosts.dataset.initialized;
-  void init();
+  init();
   restoreFocus();
 });
 
-async function showKeptHosts(signal) {
-  const shown = new Map();
-  try {
-    const names = remoteHosts(await (await keptResponse(BASE_PATH + "/api/agents/hosts")).json());
-    if (!signal.aborted) for (const hostname of names) shown.set(hostname, addHost(hostname, signal));
-    // 控えたホストごとに印が出る。 pyfltr: allow-comment(判断の理由)
-    if (shown.size) hosts.querySelector(":scope > .loading-state")?.remove();
-  } catch {
-    // 前回の一覧がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
-  }
-  return shown;
+function watchHosts(signal) {
+  const removers = new Map();
+  const loading = loadingState("ホスト一覧を取得中");
+  hosts.append(loading);
+  const read = createCurrentRead({
+    screen: "agents", key: "hosts", message: LIST_FAILURE, target: null, kept: true,
+    read: (_target, {signal: reading, kept}) => fetchJson("/api/agents/hosts", {signal: reading, kept}),
+    show: (data, {kept}) => {
+      const names = remoteHosts(data);
+      // 控えたホストごとに印が出る。 pyfltr: allow-comment(判断の理由)
+      if (!kept || names.length) loading.remove();
+      for (const [hostname, remove] of removers) {
+        if (names.includes(hostname)) continue;
+        remove();
+        removers.delete(hostname);
+      }
+      for (const hostname of names) if (!removers.has(hostname)) removers.set(hostname, addHost(hostname, signal));
+    },
+    beforeNotice: () => loading.remove(),
+  });
+  signal.addEventListener("abort", read.leave);
+  void read.refresh();
 }
 
-async function init() {
-  if (hosts.dataset.initialized) return;
-  hosts.dataset.initialized = "true";
-  if (!listening || listening.signal.aborted) {
-    listening = new AbortController();
-    addHost(null, listening.signal);
-    hosts.append(loadingState("ホスト一覧を取得中"));
-    keptHosts = showKeptHosts(listening.signal);
-  }
-  const signal = listening.signal;
-  try {
-    const data = await fetchJson("/api/agents/hosts", signal);
-    const shown = await keptHosts;
-    if (signal.aborted) return;
-    recordUpdateSuccess("agents", "hosts");
-    const names = remoteHosts(data);
-    for (const [hostname, remove] of shown) if (!names.includes(hostname)) remove();
-    for (const hostname of names) if (!shown.has(hostname)) addHost(hostname, signal);
-  } catch {
-    const shown = await keptHosts;
-    if (signal.aborted) return;
-    setDisplayedReadError("agents", "hosts", LIST_FAILURE, init, {shown: shown.size > 0});
-    delete hosts.dataset.initialized;
-  } finally {
-    if (!signal.aborted) hosts.querySelector(":scope > .loading-state")?.remove();
-  }
+function init() {
+  listening = new AbortController();
+  addHost(null, listening.signal);
+  watchHosts(listening.signal);
 }
+
 registerScreen("agents", {init});
