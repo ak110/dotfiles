@@ -9,6 +9,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
@@ -255,13 +256,13 @@ async def test_input_keeps_its_place_while_the_shown_state_follows_an_update(
         Math.round(field.getBoundingClientRect().top), body.scrollTop > 0];
     }"""
     await field.evaluate("field => { field.focus(); field.setSelectionRange(3, 5); }")
-    before = await field.evaluate(place)
+    before = await measure(field, place)
     path.write_text(_state_text(path.read_text(encoding="utf-8"), "hold"), encoding="utf-8")
     harness.current_state.publish()
     await _expect(detail.locator("#detail-state")).to_have_text("hold")
     await _expect(detail.locator("#detail-state")).to_have_attribute("data-state", "hold")
     await _expect(detail.locator("#detail-alert")).to_contain_text("外部で項目が更新されました")
-    assert await field.evaluate(place) == before
+    assert await measure(field, place) == before
 
 
 @routed_responses
