@@ -304,7 +304,7 @@ def _resources(report: Report, now: float) -> None:
 
 def _unfinished_sweep(report: Report, now: float) -> None:
     if (record := expiry_sweep.overdue(now)) is not None:
-        since = display_time.local_iso(datetime.datetime.fromtimestamp(record.unfinished_since, datetime.UTC).isoformat())
+        since = display_time.format_display_time(record.unfinished_since)
         report.issue(
             "expiry_sweep_unfinished",
             since=since,
