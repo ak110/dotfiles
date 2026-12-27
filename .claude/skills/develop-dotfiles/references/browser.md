@@ -30,6 +30,7 @@
   間隔・整列は`static/app_ui*.css`のコンポーネント（`ui-stack`・`ui-actions`・`ui-split`・`ui-notice`・`ui-dialog`など）と余白のトークン（`--space-*`）に持たせ、画面別のCSS、IDセレクター、JSの`style`操作で間隔と配置を書かない。
   ボタンは役割（主な操作・補助・取り消せない操作・閉じる）で選び、役割とコンポーネントの対応は`static/app.css`の`.button-primary`の直前のコメントにある。
   ほかのコンポーネントの使い方は`static/app_ui.css`・`static/app_ui_parts.css`の定義直前のコメント、層の順序は`static/app.css`の先頭、処理中の表し方は`static/common.js`の`setBusy`にある。
+  操作の結果の出し方は`static/operation.js`にある。
   使うコンポーネントはこれらのコメントで探し、合うものがなければ画面の側で補わずコンポーネントを足すか広げる。
   自動チェック（`assets_layout_guard_test.py`）はコンポーネントの外の間隔、IDセレクターでの配置、`style`の直接操作を全件で数え、例外を許す一覧を持たないため、1件でもあれば失敗する。
   面と行の余白は、区画・読む本文・一覧の行・値の表の行の4つの型から選ぶ。

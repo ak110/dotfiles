@@ -195,7 +195,11 @@ def stopped_wait_notice(session: SessionState, reason: str) -> str:
 
 
 def is_observation_preserving_reply(session: SessionState) -> bool:
-    return isinstance(session.hold, turn_state.BackgroundWait | turn_state.ResultContractWait)
+    return isinstance(session.hold, turn_state.BackgroundWait | turn_state.ResultContractWait | turn_state.RepeatedOutputWait)
+
+
+def reopens_engine(session: SessionState) -> bool:
+    return isinstance(session.hold, turn_state.UsageLimitWait | turn_state.ClaudeConnectionWait | turn_state.RepeatedOutputWait)
 
 
 def auto_resume_wait_deadline(session: SessionState) -> float | None:
@@ -255,8 +259,10 @@ class HeldResultTakenError(RuntimeError):
     pass
 
 
-def require_unchanged_hold(session: SessionState) -> None:
+def claim_hold(session: SessionState) -> None:
     """送信が排他を取った後に呼ぶ。待つ間に、中断か先に届いた追送が会話を進めていることがある。
+    結果を渡していない子は、終わった子も次のターンへ引き継ぎ、そのターンの終わりに渡す。
+    子を待つ保留からの自動再開は、終わった子の結果を自分で渡すため、動いている子だけを引き継ぐ。
     pyfltr: allow-comment(判断の理由)
     """
     resume = turn_state.AUTO_RESUME.get()
@@ -264,6 +270,11 @@ def require_unchanged_hold(session: SessionState) -> None:
         resume.cancelled or session.turn_seq != resume.turn_seq or session.pending_result is not resume.result
     ):
         raise HeldResultTakenError(session.session_id)
+    session.carried_child_session_ids.clear()
+    if session.hold is not None:
+        session.carried_child_session_ids |= session.live_child_session_ids
+        if resume is None or not is_background_completion_wait(session):
+            session.carried_child_session_ids |= session.terminal_child_session_ids
 
 
 def finalize_pending_result(

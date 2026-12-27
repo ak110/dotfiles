@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     launch_requests,
     manager_types,
     opening_guard,
+    repeated_output,
     responses,
     result_contract,
     resume_waits,
@@ -132,8 +133,7 @@ class ManagerResume(responses.ManagerResponses):
             session.cwd,
         )
         body = prefix.apply(prompt)
-        switches = isinstance(session.hold, turn_state.UsageLimitWait | turn_state.ClaudeConnectionWait)
-        if child_delivery is None and switches and isinstance(backend, claude.ClaudeServerManager):
+        if child_delivery is None and resume_waits.reopens_engine(session) and isinstance(backend, claude.ClaudeServerManager):
             unread = functools.partial(self._unread_followups, session)
             result = await backend.send_message(session, body, unread=unread)
         elif child_delivery is None:
@@ -269,6 +269,9 @@ class ManagerResume(responses.ManagerResponses):
             return
         if session.claude_api_resume_pending:
             await self._resume_claude_wait(session, resume_waits.CONNECTION_FAILURE_NOTICE)
+            return
+        if isinstance(session.hold, turn_state.RepeatedOutputWait):
+            await self._resume_after_repeated_output(session)
             return
         if session.overload_resume_at is not None:
             if asyncio.get_running_loop().time() >= session.overload_resume_at:
@@ -502,6 +505,7 @@ class ManagerResume(responses.ManagerResponses):
         async with session.turn_control_lock:
             if session.interrupt_requested or not resume_waits.waits_only_for_children(session):
                 return False
+            resume_waits.claim_hold(session)
             text = resume_waits.stopped_wait_notice(session, reason)
             prompt = _continuation(text, await self._unread_followups(session))
             held = resume_waits.HeldTurn.of(session)
@@ -529,6 +533,7 @@ class ManagerResume(responses.ManagerResponses):
         async with session.turn_control_lock:
             if session.interrupt_requested or not session.awaiting_auto_resume or session.pending_result is None:
                 return
+            resume_waits.claim_hold(session)
             pending = session.pending_result
             held = resume_waits.HeldTurn.of(session)
             prompt = None
@@ -695,6 +700,15 @@ class ManagerResume(responses.ManagerResponses):
         )
         if await self._send_auto_resume(session, prompt, pending_result, clear_overload_resume):
             session.api_error = None
+
+    async def _resume_after_repeated_output(self, session: SessionState) -> None:
+        if session.engine == "claude":
+            await self._resume_claude_wait(session, repeated_output.RESUME_NOTICE)
+            return
+        pending_result = session.pending_result
+        assert pending_result is not None
+        prompt = _continuation(repeated_output.RESUME_NOTICE, await self._unread_followups(session))
+        await self._send_auto_resume(session, prompt, pending_result, SessionState.clear_hold)
 
     async def _resume_after_usage_limit(self, session: SessionState) -> None:
         """再び拒否された場合はバックエンドが同じ待機へ戻すため、回数と総時間では打ち切らない。

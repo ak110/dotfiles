@@ -60,75 +60,69 @@ class CodexRepliesMixin:
     async def send_message(self: CodexManager, session: SessionState, prompt: str) -> codex_types.SendResult:
         validate_prompt(prompt)
         async with self._input_turn_control(session):
-            resume_waits.require_unchanged_hold(session)
-            if session.turn_start_ambiguous and not session.turn_id:
-                return {"delivery": "reply_ambiguous", "previous_result": {}, **_reply_status(session)}
-            if (
-                session.awaiting_auto_resume
-                and not resume_waits.is_observation_preserving_reply(session)
-                and session.pending_result is not None
-            ):
-                resume_waits.finalize_pending_result(
-                    session, touch=False, keep_resume_chain=turn_state.AUTO_RESUME.get() is not None
-                )
-            if session.awaiting_auto_resume and session.pending_result is not None:
-                delivery, status, _ = await self._start_reply_locked(session, prompt)
-                return {"delivery": delivery, "previous_result": {}, **status}
-            if session.terminal:
-                previous_result = self._capture_result(session)
-                previous_turn = session.turn_seq
-                delivery, status, error = await self._start_reply_locked(session, prompt)
-                if error is not None and delivery not in {"reply_failed", "reply_ambiguous"}:
-                    raise error from None
-                result: codex_types.ReplyResult = {
-                    "delivery": delivery,
-                    "previous_result": previous_result if session.turn_seq != previous_turn else {},
-                    **status,
-                }
-                return result
-            if session.interrupt_requested:
-                raise result_projection.resend_after_wait("the active Codex turn is being interrupted")
-            if not session.turn_id:
-                raise result_projection.resend_after_wait("the active Codex turn has no turn_id")
-            client = self._owned_client(session)
-            if client is None:
-                raise delivery_class.mark(
-                    AppServerError("Codex App Server client is unavailable for steering"), delivery_class.RESENDABLE
-                )
-            expected_turn_id = session.turn_id
-            try:
-                response = await client.request(
-                    "turn/steer",
-                    {
-                        "threadId": session.session_id,
-                        "expectedTurnId": expected_turn_id,
-                        "input": [{"type": "text", "text": prompt}],
-                    },
-                )
-            except JsonRpcResponseError as exc:
-                outcome = await self._wait_after_steer_rejection(session, expected_turn_id, client)
-                if outcome == "completed":
-                    previous_result = self._capture_result(session)
-                    previous_turn = session.turn_seq
-                    delivery, status, error = await self._start_reply_locked(session, prompt)
-                    if error is not None and delivery not in {"reply_failed", "reply_ambiguous"}:
-                        raise error from None
-                    return {
-                        "delivery": delivery,
-                        "previous_result": previous_result if session.turn_seq != previous_turn else {},
-                        **status,
-                    }
-                raise exc from None
-            response_turn_id = _response_turn_id(response)
-            if response_turn_id != expected_turn_id:
-                raise AppServerError(
-                    f"turn/steer returned an unexpected turn.id: expected {expected_turn_id}, got {response_turn_id or 'none'}"
-                )
-            session.touch()
-            return {
-                "delivery": "steered",
-                **_reply_status(session),
+            return await self._send_message_locked(session, prompt)
+
+    async def _send_message_locked(self: CodexManager, session: SessionState, prompt: str) -> codex_types.SendResult:
+        resume_waits.claim_hold(session)
+        if session.turn_start_ambiguous and not session.turn_id:
+            return {"delivery": "reply_ambiguous", "previous_result": {}, **_reply_status(session)}
+        if (
+            session.awaiting_auto_resume
+            and not resume_waits.is_observation_preserving_reply(session)
+            and session.pending_result is not None
+        ):
+            resume_waits.finalize_pending_result(
+                session, touch=False, keep_resume_chain=turn_state.AUTO_RESUME.get() is not None
+            )
+        if session.awaiting_auto_resume and session.pending_result is not None:
+            delivery, status, _ = await self._start_reply_locked(session, prompt)
+            return {"delivery": delivery, "previous_result": {}, **status}
+        if session.terminal:
+            previous_result = self._capture_result(session)
+            previous_turn = session.turn_seq
+            delivery, status, error = await self._start_reply_locked(session, prompt)
+            if error is not None and delivery not in {"reply_failed", "reply_ambiguous"}:
+                raise error from None
+            result: codex_types.ReplyResult = {
+                "delivery": delivery,
+                "previous_result": previous_result if session.turn_seq != previous_turn else {},
+                **status,
             }
+            return result
+        if session.interrupt_requested:
+            raise result_projection.resend_after_wait("the active Codex turn is being interrupted")
+        if not session.turn_id:
+            raise result_projection.resend_after_wait("the active Codex turn has no turn_id")
+        client = self._owned_client(session)
+        if client is None:
+            raise delivery_class.mark(
+                AppServerError("Codex App Server client is unavailable for steering"), delivery_class.RESENDABLE
+            )
+        expected_turn_id = session.turn_id
+        try:
+            response = await client.request(
+                "turn/steer",
+                {
+                    "threadId": session.session_id,
+                    "expectedTurnId": expected_turn_id,
+                    "input": [{"type": "text", "text": prompt}],
+                },
+            )
+        except JsonRpcResponseError as exc:
+            outcome = await self._wait_after_steer_rejection(session, expected_turn_id, client)
+            if outcome == "completed":
+                return await self._send_message_locked(session, prompt)
+            raise exc from None
+        response_turn_id = _response_turn_id(response)
+        if response_turn_id != expected_turn_id:
+            raise AppServerError(
+                f"turn/steer returned an unexpected turn.id: expected {expected_turn_id}, got {response_turn_id or 'none'}"
+            )
+        session.touch()
+        return {
+            "delivery": "steered",
+            **_reply_status(session),
+        }
 
     @contextlib.asynccontextmanager
     async def _input_turn_control(self: CodexManager, session: SessionState) -> AsyncGenerator[None]:
@@ -402,6 +396,7 @@ class CodexRepliesMixin:
                 or getattr(client, "reader_failure", None) is not None
                 or session.turn_id != expected_turn_id
                 or session.result_available
+                or session.awaiting_auto_resume
             )
 
         try:
@@ -415,7 +410,7 @@ class CodexRepliesMixin:
             return "turn_changed"
         if timed_out:
             return "timeout"
-        if session.result_available:
+        if session.result_available or session.awaiting_auto_resume:
             return "completed"
         return "timeout"
 

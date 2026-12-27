@@ -41,6 +41,7 @@ Markdownには`textlint,colloquial-check`とダッシュチェックを含め、
 ### 表記の一括置換
 
 言葉や名前を多くの箇所で変える時は、先に一致箇所を全部見て、残りを機械で置き換える。
+名前を変える時は、探す語（別名を含む）と残す名前を、先に`agent-basics:writing-standards/references/naming.md`「名前より先に決めること」で決める。
 起動形は本書「文章チェックの一括実行」と同じに選ぶ。
 
 1. `git status --porcelain=v1`で、他の変更が入っていないことを確かめる。

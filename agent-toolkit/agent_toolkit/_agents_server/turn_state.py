@@ -82,6 +82,11 @@ class ResultContractWait:
 
 
 @dataclasses.dataclass(frozen=True)
+class RepeatedOutputWait:
+    result: dict[str, Any]
+
+
+@dataclasses.dataclass(frozen=True)
 class InterruptedWait:
     result: dict[str, Any]
 
@@ -102,4 +107,12 @@ class AutoResume:
 AUTO_RESUME: contextvars.ContextVar[AutoResume | None] = contextvars.ContextVar("auto_resume", default=None)
 
 
-type ResultHold = BackgroundWait | OverloadWait | UsageLimitWait | ClaudeConnectionWait | ResultContractWait | InterruptedWait
+type ResultHold = (
+    BackgroundWait
+    | OverloadWait
+    | UsageLimitWait
+    | ClaudeConnectionWait
+    | ResultContractWait
+    | RepeatedOutputWait
+    | InterruptedWait
+)

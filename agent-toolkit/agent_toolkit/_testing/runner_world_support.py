@@ -465,7 +465,7 @@ class Engine(FakeBackend):
         for _ in range(3):
             await asyncio.sleep(0)
         async with session.turn_control_lock:
-            resume_waits.require_unchanged_hold(session)
+            resume_waits.claim_hold(session)
             overlapped = await self._overlaps_resume(session)
             if session.pending_result is not None:
                 resume_waits.finalize_pending_result(session, touch=False)

@@ -814,3 +814,23 @@ async def test_table_repair_checks_expected_at_destination(monkeypatch, remote):
     assert response.status_code == (400 if remote else 409)
     assert "保存値が他で変更" in (await response.get_json())["error"]
     assert settings_routes.config_settings.load_config()[key] == "{}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["temporary", "temporary-value"])
+@pytest.mark.parametrize("latest", ["7", None])
+async def test_temporary_save_is_refused_when_the_shown_value_was_changed_elsewhere(monkeypatch, action, latest):
+    key = "codex_payg_weekly_budget_usd"
+    usage = config_screen.config_usage
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ())
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    client = app.test_client()
+    usage.update_temporary(key, latest, None)
+    payload = {"action": action, "key": key, "value": "5"}
+    response = await client.post("/api/settings", json={**payload, "expected": "5"})
+    assert response.status_code == 409
+    assert usage.temporary_settings() == ({key: latest} if latest else {})
+    assert (await client.post("/api/settings", json=payload)).status_code == 200
+    assert usage.temporary_settings() == {key: "5"}

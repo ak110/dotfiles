@@ -108,6 +108,16 @@ def without_last_result_section(body: str) -> str:
     return body
 
 
+def _note_line(note: str) -> str:
+    return "- メモ: " + "\n".join(f"  {line}" if line else line for line in note.splitlines()).removeprefix("  ")
+
+
+def has_note(content: str, note: str) -> bool:
+    line = _note_line(note)
+    # 採用のメモの前に、対応の要約などが付くことがある。 pyfltr: allow-comment(外部制約)
+    return any(f"\n{shown}\n" in f"{content}\n" for shown in (line, "  " + line.removeprefix("- メモ: ")))
+
+
 def stamp_result(
     path: pathlib.Path,
     *,
@@ -131,7 +141,7 @@ def stamp_result(
             )
         )
     if note:
-        lines.append("- メモ: " + "\n".join(f"  {line}" if line else line for line in note.splitlines()).removeprefix("  "))
+        lines.append(_note_line(note))
     if answer_note:
         lines.append(f"- {answer_note}" if note else f"- メモ: {answer_note}")
     write_entry_text(path, append_result_lines(body, lines))

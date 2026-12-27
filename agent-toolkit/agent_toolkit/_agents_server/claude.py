@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import functools
 import logging
 import pathlib
@@ -22,6 +21,7 @@ from agent_toolkit._agents_server import (
     engine_types,
     launch_requests,
     launch_requests_preflight,
+    repeated_output,
     result_projection,
     resume_waits,
     session_errors,
@@ -625,14 +625,21 @@ class ClaudeServerManager(ClaudeStream):
                 # 待ちの点検も同じ会話を始め直すため、始め直しが終わってから今の状態で届け方を決める。
                 # 始め直す間の中断は、終了済みと答えずに排他を待つ。 pyfltr: allow-comment(判断の理由)
                 async with session.turn_control_lock:
-                    resume_waits.require_unchanged_hold(session)
+                    resume_waits.claim_hold(session)
                     delivered = await self._restart_for_reply(session, prompt, child_delivery, unread)
                 if delivered is not None:
                     return delivered
-                with contextlib.suppress(_ChannelReplaced):
+                try:
                     if child_delivery is None:
                         return await self._send_message_owned(session, prompt)
                     return await self._send_message_owned(session, prompt, child_delivery=child_delivery)
+                except _ChannelReplaced:
+                    pass
+                except SessionOwnerGoneError:
+                    # 受け付けを待つ間に、CLIを止める保留が置かれた。会話は1つの経路だけで開き直す。
+                    # pyfltr: allow-comment(判断の理由)
+                    if child_delivery is not None or not resume_waits.reopens_engine(session):
+                        raise
 
     def is_running(self, session: SessionState) -> bool:
         return session.session_id in self._channels
@@ -644,11 +651,7 @@ class ClaudeServerManager(ClaudeStream):
         child_delivery: ChildCompletionDelivery | None,
         unread: UnreadFollowups | None,
     ) -> engine_types.ReplyResult | None:
-        held = (
-            resume_waits.HeldTurn.of(session)
-            if isinstance(session.hold, turn_state.UsageLimitWait | turn_state.ClaudeConnectionWait)
-            else None
-        )
+        held = resume_waits.HeldTurn.of(session) if resume_waits.reopens_engine(session) else None
         if not self.is_running(session) and held is None:
             return None
         switching = session.claude_api_resume_pending
@@ -656,12 +659,19 @@ class ClaudeServerManager(ClaudeStream):
         waits_for_children = resume_waits.waits_only_for_children(session)
         if held is None and not (session.terminal or held_without_pending or waits_for_children):
             return None
-        change = None if switching else await self.connection_change(session)
+        repeated = isinstance(session.hold, turn_state.RepeatedOutputWait)
+        change = None if switching or repeated else await self.connection_change(session)
         if waits_for_children and not resume_waits.waits_only_for_children(session):
             return None
         role = session.claude_role or engine_types.claude_session_role(session.model_type)
         used = connection_plan.used(session)
-        if change is None and used is not None and used.kind == "credits" and connection_limit.current() is None:
+        if (
+            change is None
+            and not repeated
+            and used is not None
+            and used.kind == "credits"
+            and connection_limit.current() is None
+        ):
             following = await run_file_operation(connection_plan.connection_for_turn, session, used)
             if following.kind != used.kind:
                 change = _EMPTY_CREDITS
@@ -675,7 +685,7 @@ class ClaudeServerManager(ClaudeStream):
             )
         ):
             return None
-        notice = resume_waits.CONNECTION_FAILURE_NOTICE if switching else ""
+        notice = resume_waits.CONNECTION_FAILURE_NOTICE if switching else repeated_output.RESUME_NOTICE if repeated else ""
         if change is not None:
             notice = resume_waits.stopped_wait_notice(session, change)
         if held is not None and unread is not None:
@@ -732,7 +742,7 @@ class ClaudeServerManager(ClaudeStream):
         future: asyncio.Future[tuple[str, dict[str, Any] | None]] | None = None
         try:
             async with session.turn_control_lock:
-                resume_waits.require_unchanged_hold(session)
+                resume_waits.claim_hold(session)
                 if not session.terminal and session.interrupt_requested:
                     raise result_projection.resend_after_wait("the active Claude turn is being interrupted")
                 if self._channels.get(session.session_id, channel) is not channel:
@@ -760,7 +770,7 @@ class ClaudeServerManager(ClaudeStream):
         self, session: SessionState, prompt: str, child_delivery: ChildCompletionDelivery | None
     ) -> None:
         async with session.turn_control_lock:
-            resume_waits.require_unchanged_hold(session)
+            resume_waits.claim_hold(session)
             await self._resume_next_turn(session, prompt, child_delivery=child_delivery)
 
     async def set_effort(self, session: SessionState, value: str) -> None:

@@ -13,6 +13,8 @@ import pytest
 
 from agent_toolkit._agents_server import (
     claude,
+    codex_auto_reset,
+    codex_reset,
     resume_waits,
     runner_manager,
     runner_wait,
@@ -589,6 +591,39 @@ async def test_a_turn_failing_before_the_receipt_waits_to_retry(
         assert not session.read_children().ended
 
 
+@pytest.mark.parametrize(("delivered", "hold"), [(True, turn_state.UsageLimitWait), (False, turn_state.BackgroundWait)])
+@pytest.mark.asyncio
+async def test_a_limit_only_tried_for_reset_waits_for_undelivered_children_first(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, delivered: bool, hold: type
+) -> None:
+    async with (
+        _waiting_parent(tmp_path, monkeypatch, ("a2-child",)) as (connection, session, manager, sent),
+        _InspectableAppServerManager({session.session_id: session}) as backend,
+    ):
+        limit = codex_usage_limit.UsageLimitState(int(time.time()) + 600, "weekly")
+        monkeypatch.setattr(codex_usage_limit, "from_thread", lambda _thread: limit)
+        monkeypatch.setattr(codex_reset, "should_wait", lambda *_args: False)
+        monkeypatch.setattr(codex_auto_reset, "enabled", lambda: True)
+        monkeypatch.setattr(codex_auto_reset, "resettable", lambda _limit: True)
+        monkeypatch.setattr(backend, "_auto_reset_after_limit", AsyncMock())
+        end_child("a2-child", "結果")
+        manager.track_children(session)
+
+        async def fail_at_once(current: state.SessionState, _prompt: str) -> dict[str, str]:
+            state.begin_reply(current)
+            current.turn_id = "turn"
+            await backend.handle_notification(_overloaded_turn(current, "usageLimitExceeded"))
+            return {"delivery": "reply_started"}
+
+        if delivered:
+            sent.side_effect = fail_at_once
+            await manager._advance_child_session_wait(session)
+        else:
+            await fail_at_once(session, "追送")
+        assert isinstance(session.hold, hold)
+        assert bool(agents_db.pending_reports(connection, ["a2-child"])) is not delivered
+
+
 @pytest.mark.parametrize("result", ["結果", None])
 @pytest.mark.parametrize("failed_before", [False, True])
 @pytest.mark.asyncio
@@ -609,7 +644,7 @@ async def test_a_followup_turn_ending_ahead_of_the_resume_keeps_the_undelivered_
 
         async def lose_the_lock(current: state.SessionState, _prompt: str) -> dict[str, str]:
             await asyncio.create_task(followup(), context=outside)
-            resume_waits.require_unchanged_hold(current)
+            resume_waits.claim_hold(current)
             pytest.fail("先に届いた追送のターンへ、再開の本文を重ねて送った")
 
         async def fail_after_the_turn_begins(current: state.SessionState, _prompt: str) -> dict[str, str]:

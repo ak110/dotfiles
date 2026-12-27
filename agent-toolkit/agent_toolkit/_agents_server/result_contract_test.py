@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import (
     manager_types,
     opencode,
     result_contract,
+    resume_waits,
     state,
 )
 from agent_toolkit._common import session_registry, task_documents
@@ -336,6 +337,7 @@ async def test_manager_recovers_once_and_preserves_delivery_failure(
     async def reply(current: state.SessionState, prompt: str) -> dict[str, str]:
         assert current is session and "診断:" in prompt
         assert "状態: completed" in prompt and "続行できない区分:" in prompt
+        resume_waits.claim_hold(current)
         state.begin_reply(current, preserve_waits=True)
         return {"delivery": "reply_started"}
 
@@ -346,6 +348,9 @@ async def test_manager_recovers_once_and_preserves_delivery_failure(
         await owner._advance_child_session_wait(session)  # noqa: SLF001
         assert session.result_contract_recovery_consumed
         assert sender.await_count == 1
+        if not delivery_failure:
+            children["live_child_session_ids"] = {"child-running", "child-completed"}
+            children["terminal_child_session_ids"] = set()
         assert {name: getattr(session, name) for name in children} == children
         if delivery_failure:
             assert session.agent_message == message and session.status == "completed"
