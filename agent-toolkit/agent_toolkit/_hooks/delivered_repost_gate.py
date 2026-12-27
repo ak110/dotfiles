@@ -92,9 +92,6 @@ def turn_prompt(entry: dict) -> str | None:
 def turn_boundary(entry: dict) -> bool:
     if is_compact_summary(entry) or is_compact_boundary(entry) or starts_turn(entry):
         return True
-    attachment = entry.get("attachment")
-    if isinstance(attachment, dict) and attachment.get("type") == "queued_command" and attachment.get("origin") is not None:
-        return True
     return (text := turn_prompt(entry)) is not None and (
         human_prompt(entry, text) is not None
         or starts_with_auto_element(text)

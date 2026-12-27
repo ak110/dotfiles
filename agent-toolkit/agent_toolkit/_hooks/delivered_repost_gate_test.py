@@ -252,6 +252,7 @@ def test_pretooluse_notifies_once_per_conversation(
         assert body not in context
 
 
+_QUEUED_PEER = {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "照会", "origin": {"kind": "peer"}}}
 _KEPT = [{**_SEND, "uuid": "send"}, {**_result(error=True), "uuid": "result"}]
 
 
@@ -269,6 +270,7 @@ _KEPT = [{**_SEND, "uuid": "send"}, {**_result(error=True), "uuid": "result"}]
         ([_SEND, _result(error=True), _result("unrelated"), _SEND], _text("Now …"), {}, False),
         ([_SEND, _result(error=True), _SEND, _result()], _text("Now …"), {}, True),
         ([_SEND, _result(error=True), _HUMAN], _text("Now …"), {}, True),
+        ([_SEND, _result(error=True), _QUEUED_PEER], _text("Now …"), {}, False),
         ([_SEND, _result(error=True), _TASK_NOTIFICATION], _text("Now …"), {}, True),
         ([_SEND, _result(error=True), *_COMPACT], _text("Now …"), {}, True),
         (
@@ -318,7 +320,6 @@ _PEER = {
     "turnOrigin": "peer",
     "message": {"content": "Another Claude session sent a message:\n照会"},
 }
-_QUEUED_PEER = {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "照会", "origin": {"kind": "peer"}}}
 
 
 @pytest.mark.parametrize(
@@ -330,7 +331,6 @@ _QUEUED_PEER = {"type": "attachment", "attachment": {"type": "queued_command", "
         ([_TURN_END, _SCHEDULED], [], False),
         ([_TURN_END, _PLUGIN], [], False),
         ([_TURN_END, _PEER], [], False),
-        ([_QUEUED_PEER], [], False),
         ([_HUMAN], [], False),
         ([_TASK_NOTIFICATION], [], False),
         ([*_COMPACT], [], False),
@@ -343,7 +343,6 @@ _QUEUED_PEER = {"type": "attachment", "attachment": {"type": "queued_command", "
         "scheduled",
         "plugin-message",
         "peer-message",
-        "queued-peer-message",
         "human",
         "task-notification",
         "compaction",
