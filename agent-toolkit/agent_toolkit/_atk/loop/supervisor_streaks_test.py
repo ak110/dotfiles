@@ -9,6 +9,7 @@ import pytest
 from agent_toolkit._atk import operations
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_inbox, supervisor_records, supervisor_streaks
+from agent_toolkit._atk.loop.failure_kinds import KINDS
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 
 LIMIT = supervisor_records.FAILURE_NOTICE_SECONDS
@@ -63,9 +64,7 @@ def test_audit_query_failing_for_the_same_reason_notifies_once_and_again_after_r
     capsys.readouterr()
 
     supervisor.step(first + LIMIT, "gen-1")
-    assert _messages(supervisor, ops) == ["process-loopの監査役の起動照会が30分失敗し続けている"], (
-        "例外の型名などの内部の識別子を題名に出さない"
-    )
+    assert _messages(supervisor, ops) == [KINDS["audit_query"].title(30)], "例外の型名などの内部の識別子を題名に出さない"
     assert "失敗し続けている" in capsys.readouterr().out, "ジャーナルにも残す"
     for offset in (30, 600, 3 * LIMIT):
         supervisor.step(first + LIMIT + offset, "gen-1")
@@ -171,38 +170,32 @@ def test_failures_of_other_operations_are_not_notified_while_one_is_notified(
     supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
     ops = supervisor.ops
     assert isinstance(ops, FakeOps)
-    operations = (("info", "オーケストレーターの状態の照会"), ("send", "オーケストレーターへの送信"))
     for at in (NOW, NOW + LIMIT, NOW + LIMIT + 60):
-        for key, label in operations:
-            supervisor._failure_continues(at, key, label, "FileNotFoundError")
-    assert len(_messages(supervisor, ops)) == 1 and "状態の照会" in _messages(supervisor, ops)[0]
+        for key in ("info", "send"):
+            supervisor._failure_continues(at, key, "FileNotFoundError")
+    assert len(_messages(supervisor, ops)) == 1 and "オーケストレーターの照会" in _messages(supervisor, ops)[0]
     assert capsys.readouterr().out.count("失敗し続けている") == 2, "ジャーナルには両方を1回ずつ書く"
 
     supervisor._failure_ended("info")
-    supervisor._failure_continues(NOW + LIMIT + 120, "send", "オーケストレーターへの送信", "FileNotFoundError")
+    supervisor._failure_continues(NOW + LIMIT + 120, "send", "FileNotFoundError")
     assert len(_messages(supervisor, ops)) == 2 and "オーケストレーターへの送信" in _messages(supervisor, ops)[1], (
         "通知済みの失敗が止んでも続けば通知する"
     )
     assert "失敗し続けている" not in capsys.readouterr().out, "ジャーナルには書き直さない"
 
 
-def test_a_failure_that_stopped_without_a_success_neither_suppresses_others_nor_lingers(tmp_path: pathlib.Path) -> None:
+def test_a_failure_that_is_no_longer_tried_does_not_suppress_others(tmp_path: pathlib.Path) -> None:
     supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
     ops = supervisor.ops
     assert isinstance(ops, FakeOps)
     for at in (NOW, NOW + LIMIT):
-        supervisor._failure_continues(at, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)
-    assert _messages(supervisor, ops) == ["process-loopのオーケストレーターへの送信が30分失敗し続けている"]
+        supervisor._failure_continues(at, "send", "send_failed")
+    assert _messages(supervisor, ops) == [KINDS["send"].title(30)]
 
-    later = NOW + LIMIT + supervisor_streaks.FAILURE_STALE_SECONDS + 1
+    later = NOW + LIMIT + KINDS["send"].stale_after + 1
     for at in (later, later + LIMIT):
-        supervisor._failure_continues(at, "launch", "オーケストレーターの起動", "agy: agy CLI failed")
-    assert (
-        len(_messages(supervisor, ops)) == 2
-        and _messages(supervisor, ops)[1]
-        == "process-loopのオーケストレーターの起動が30分失敗し続けている（agy: agy CLI failed）"
-    )
-    assert not supervisor_streaks.alive(supervisor.state.failure_streaks["send"], later + LIMIT), "画面にも出さない"
+        supervisor._failure_continues(at, "launch", "agy: agy CLI failed")
+    assert _messages(supervisor, ops)[1:] == [KINDS["launch"].title(30)], "試していない失敗は、ほかの失敗の知らせを抑えない"
 
 
 def test_a_continuing_failure_is_saved_only_at_the_save_interval(tmp_path: pathlib.Path) -> None:
@@ -210,7 +203,7 @@ def test_a_continuing_failure_is_saved_only_at_the_save_interval(tmp_path: pathl
     saves = []
     supervisor._save = lambda: saves.append(supervisor.state.failure_streaks["send"]["last"])  # type: ignore[method-assign]
     for offset in range(0, 600, 30):
-        supervisor._failure_continues(NOW + offset, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)
+        supervisor._failure_continues(NOW + offset, "send", "send_failed")
     assert saves == [NOW + offset for offset in range(0, 600, supervisor_streaks.SAVE_INTERVAL_SECONDS)]
 
 
@@ -242,7 +235,7 @@ def test_failures_written_to_the_journal_are_found_by_the_service_check(
         assert len(candidates(3600)) == expected
 
     for at in (NOW, NOW + LIMIT):
-        supervisor._failure_continues(at, "probe", "点検の試験", "OSError")  # noqa: SLF001
+        supervisor._failure_continues(at, "info", "OSError")  # noqa: SLF001
     (streak,) = candidates(3600)
     assert "失敗し続けている" in streak
 

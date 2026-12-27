@@ -50,7 +50,7 @@ def test_refused_launch_query_keeps_the_attempt_and_notifies_once(tmp_path: path
         assert supervisor.step(at, "gen-1") == "continue"
         at += 30
     assert supervisor.state.launch_attempt == 0 and not supervisor.state.failures
-    assert len(ops.notified) == 1 and "起動照会" in ops.notified[0]
+    assert len(ops.notified) == 1 and "起動の結果の照会" in ops.notified[0]
     assert supervisor.retries_at_check_interval()
 
     ops.refused = False

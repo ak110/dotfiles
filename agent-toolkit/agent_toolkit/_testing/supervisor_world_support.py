@@ -98,6 +98,8 @@ class World(LaunchStops):
         self.refused_full: set[str] = set()
         self.asked_refused = False
         self.disabled = False
+        self.vacancy_failing_since: float | None = None
+        self.closed_unrecovered = False
 
     def owed_items(self) -> set[str]:
         return {
@@ -302,6 +304,8 @@ class World(LaunchStops):
         return proposal
 
     def close_failure(self, proposal: str, name: str | None) -> bool:
+        since = self.vacancy_failing_since
+        self.closed_unrecovered |= since is not None and proposal.endswith(f"/failure-vacancy-{int(since * 1000)}")
         if self._pick("resolve", "closed", "failed") == "failed":
             raise OSError(proposal)
         return True
@@ -353,7 +357,10 @@ class World(LaunchStops):
 
     def vacancy(self) -> contextlib.AbstractContextManager[bool]:
         if self._pick("vacancy", "none", "failed") == "failed":
+            if self.vacancy_failing_since is None:
+                self.vacancy_failing_since = self.now
             raise OSError("担当のDBを読めない")
+        self.vacancy_failing_since = None
         return contextlib.nullcontext(False)
 
     def publishing_place(self) -> bool:

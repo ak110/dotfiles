@@ -173,7 +173,7 @@ def test_an_undelivered_audit_note_does_not_hide_a_launch_failure(tmp_path: path
     assert not ops.notified and "audit_query" in supervisor.state.failure_streaks
     ops.status[orchestrator] = "failed"
     _run(supervisor, at, 2 * _HOUR)
-    assert any("オーケストレーターの起動" in title for title in ops.notified)
+    assert any("オーケストレーターの起動に失敗" in title for title in ops.notified)
 
 
 def test_an_unreadable_setting_for_the_vacancy_does_not_block_messages(
@@ -187,6 +187,111 @@ def test_an_unreadable_setting_for_the_vacancy_does_not_block_messages(
         supervisor.step(NOW + 60 * (index + 1), "gen-1")
         assert f"worker-{index}" in ops.sent[-1][1]
     assert len(ops.notified) == 1 and "空き" in ops.notified[0]
+
+
+@pytest.mark.parametrize("minutes", [45, 90])
+def test_a_vacancy_question_stays_open_while_a_long_turn_defers_the_check(
+    tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch, minutes: int
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    with monkeypatch.context() as patch:
+        patch.setattr(ops, "vacancy", _raise(lambda: ActionableError("設定を読めない", next_action="設定を直す")))
+        at = NOW + 60
+        for status, length in (("completed", 40), ("running", minutes), ("completed", 40)):
+            ops.status[orchestrator] = status
+            at = _run(supervisor, at, length * 60)
+        assert len(ops.notified) == 1 and not ops.closed
+        ops.status[orchestrator] = "running"
+        at = _run(supervisor, at, 60)
+    at = _run(supervisor, at, minutes * 60)
+    assert not ops.closed, "直ったかは、次に確かめるまで分からない"
+    ops.status[orchestrator] = "completed"
+    _run(supervisor, at, 300)
+    assert ops.closed == ["question-1.md"] and len(ops.notified) == 1
+
+
+def test_a_vacancy_question_does_not_hide_a_failure_that_stops_the_loop(
+    tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    monkeypatch.setattr(ops, "vacancy", _raise(lambda: OSError("設定を読めない")))
+    ops.status[orchestrator] = "completed"
+    at = _run(supervisor, NOW + 60, 2000)
+    assert len(ops.notified) == 1
+    monkeypatch.setattr(ops, "info", lambda _session: sv.SessionInfo(sv.UNREACHABLE))
+    _run(supervisor, at, supervisor_records.FAILURE_NOTICE_SECONDS)
+    assert len(ops.notified) == 2 and "オーケストレーターの照会" in ops.notified[1]
+
+
+def test_a_withdrawal_question_stays_open_while_only_the_query_fails(
+    tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ops.launch_results["orchestrator:0"] = "pending"
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    with monkeypatch.context() as patch:
+        patch.setattr(ops, "withdraw", _raise(lambda: OSError("担当のDBへ書き込めない")))
+        at = _run(supervisor, NOW, _HOUR)
+        assert len(ops.notified) == 1
+        patch.setattr(ops, "start", _raise(lambda: OSError("担当のDBを読めない")))
+        at = _run(supervisor, at, 3 * _HOUR)
+        assert not ops.closed
+    _run(supervisor, at, 300)
+    assert "question-1.md" in ops.closed and not supervisor.state.recovered_failures
+    assert not {"launch_query", "launch_withdraw"} & supervisor.state.failure_streaks.keys()
+
+
+def test_replacing_the_orchestrator_closes_the_questions_about_the_old_one(tmp_path: pathlib.Path, ops: _Ops) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    for key in ("info", "send"):
+        for at in (NOW, NOW + supervisor_records.FAILURE_NOTICE_SECONDS):
+            supervisor._failure_continues(at, key, "OSError", "担当のDBを読めない")
+        supervisor.state.failure_streaks[key]["notified"] = False
+    opened = [f"question-{index + 1}.md" for index in range(len(ops.notified))]
+    supervisor.state.pending_handoff = {"predecessor": str(supervisor.state.orchestrator), "reason": "交代", "note": ""}
+    supervisor.step(NOW + 2 * _HOUR, "gen-1")
+    assert opened and sorted(map(str, ops.closed)) == opened and not supervisor.state.failure_streaks
+
+
+def test_a_resumed_predecessor_closes_the_questions_about_the_replacement(tmp_path: pathlib.Path, ops: _Ops) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    for at in (NOW, NOW + supervisor_records.FAILURE_NOTICE_SECONDS):
+        supervisor._failure_continues(at, "launch", "通信できない")
+    supervisor.state.pending_handoff = {"predecessor": orchestrator, "reason": "利用上限", "note": "", "kind": sv.HANDOFF_USAGE}
+    supervisor.step(NOW + 2 * _HOUR, "gen-1")
+    assert supervisor.state.pending_handoff is None and supervisor.state.orchestrator == orchestrator
+    assert ops.closed == ["question-1.md"]
+
+
+def test_an_idle_check_is_not_a_proof_that_the_state_can_be_written(
+    tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    monkeypatch.setattr(sv, "atomic_write", _raise(lambda: OSError(errno.ENOSPC, "No space left on device")))
+    monkeypatch.setattr(supervisor, "_step", lambda _now, _distribution: "continue")
+    supervisor._outage_continues(NOW + 60, OSError("書けない"))
+    _run(supervisor, NOW + 120, 2 * _HOUR)
+    assert len(ops.notified) == 1 and "No space left" in ops.causes[0] and not ops.closed
+
+
+@pytest.mark.parametrize("key", ["send", "state"])
+def test_a_question_is_saved_again_with_the_same_text(
+    tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    asked: list[tuple[str, str, Any]] = []
+
+    def refuse(proposal: str, title: str, *, context: Any = None) -> str:
+        asked.append((proposal, title, dict(context)))
+        raise OSError("保存した後のコミットに失敗した")
+
+    monkeypatch.setattr(ops, "open_failure", refuse)
+    for index in range(4):
+        at = NOW + index * supervisor_records.FAILURE_NOTICE_SECONDS
+        if key == "state":
+            supervisor._outage_continues(at, OSError(f"理由{index}"))
+        else:
+            supervisor._failure_continues(at, key, "OSError", f"理由{index}")
+    assert len(asked) == 3 and asked[0] == asked[1] == asked[2]
 
 
 def test_an_item_of_another_version_does_not_block_the_rest(tmp_path: pathlib.Path, ops: _Ops) -> None:

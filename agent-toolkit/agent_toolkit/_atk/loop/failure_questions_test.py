@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk.loop import failure_questions, supervisor, supervisor_records
+from agent_toolkit._atk.loop import failure_kinds, failure_questions, supervisor, supervisor_records
 from agent_toolkit._atk.loop.message_box_test import NOW, _hosts, _poll_every_step  # noqa: F401
 from agent_toolkit._atk.wi import layout, uwi_scan
 from agent_toolkit._common import quota_failure
@@ -43,7 +43,7 @@ def test_recovery_after_lost_save_response(
     )
     loop = supervisor.Supervisor(host.directory, ops, box=host.notes)
     for delta in (0, supervisor_records.FAILURE_NOTICE_SECONDS, supervisor_records.FAILURE_NOTICE_SECONDS + 60):
-        loop._failure_continues(NOW + delta, "launch", "起動", "failed", auth=auth)
+        loop._failure_continues(NOW + delta, "launch", "failed", auth=auth)
         loop = supervisor.Supervisor(host.directory, ops, box=host.notes)
     assert len(stored) == 2 and stored[0] == stored[1]
     assert loop.state.failure_streaks["launch"]["uwi"] == stored[0]
@@ -57,11 +57,10 @@ def test_recovery_after_lost_save_response(
     assert ("codexへ再ログインしてください" in body) is expect_relogin
     assert ("認証の失敗以外の理由も残っています" in body) is expect_other
     if not expect_relogin:
-        assert "原因を特定できていません" in body
-        assert "再ログインが必要です" in body
-    assert "回答を待たずに自動で再試行" in body
-    assert body.count("再試行") == 1
-    assert "利用制限" not in body and "伝えたいことはありますか" in body
+        assert "認証の失敗なら、再ログインしてください" in body
+    assert "失敗の理由: `failed`" in body
+    assert body.count("再試行") == 1 and "回答は不要" in body
+    assert "利用制限" not in body
     loop._failure_ended("launch")
     loop = supervisor.Supervisor(host.directory, ops, box=host.notes)
     loop.step(NOW + supervisor_records.FAILURE_NOTICE_SECONDS + 90, "test")
@@ -133,6 +132,33 @@ def test_launch_and_stops_auth_classification() -> None:
     assert supervisor_records.stops_failure_auth(st_none) == {"kind": "none", "engines": []}
 
 
+@pytest.mark.parametrize("key", sorted(failure_kinds.KINDS))
+def test_question_tells_the_impact_cause_and_first_operation_in_order(hosts, key: str) -> None:
+    (host,) = hosts("local")
+    kind = failure_kinds.KINDS[key]
+    context = {"kind": key, "cause": "`/tmp/state.json`へ書けない\n空き容量がない"}
+    name = failure_questions.open_question(host.notes, f"sup/{key}", kind.title(30), context=context)
+    text = layout.entry_path(host.notes, name).read_text(encoding="utf-8")
+    parts = [
+        f"# {kind.label}に失敗し続けている",
+        kind.impact,
+        "回答は不要",
+        "失敗の理由: `",
+        "空き容量がない`",
+        kind.action,
+    ]
+    positions = [text.index(part) for part in parts]
+    assert positions == sorted(positions)
+    assert text.count("process-loop logs") <= 1
+    assert ("再ログイン" in text) is (key == "launch")
+
+
+def test_titles_show_the_failure_within_the_list_column() -> None:
+    heads = [f"{kind.label}に失敗" for kind in failure_kinds.KINDS.values()]
+    assert len(set(heads)) == len(heads)
+    assert max(map(len, heads)) <= 22, "一覧の題名の欄は、全角で約24字まで見える"
+
+
 def test_stops_failure_uwi_uses_auth_classification(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
     (host,) = hosts("local")
     ops = host.ops
@@ -149,7 +175,7 @@ def test_stops_failure_uwi_uses_auth_classification(hosts, monkeypatch: pytest.M
     loop.state.auth_stops = [[NOW - 20, "claude"], [NOW - 10, "claude"], [NOW, "claude"]]
     auth = supervisor_records.stops_failure_auth(loop.state)
     for delta in (0, supervisor_records.FAILURE_NOTICE_SECONDS):
-        loop._failure_continues(NOW + delta, "stops", "オーケストレーター", "起動しても止まる", auth=auth)
+        loop._failure_continues(NOW + delta, "stops", "起動しても止まる", auth=auth)
     assert len(stored) == 1
     body = layout.entry_path(host.notes, stored[0]).read_text(encoding="utf-8")
     assert "claudeへ再ログインしてください" in body
@@ -160,8 +186,8 @@ def test_running_orchestrator_receives_note_instead_of_question(hosts) -> None:
     (host,) = hosts("local")
     loop = host.start()
     for delta in (0, supervisor_records.FAILURE_NOTICE_SECONDS, supervisor_records.FAILURE_NOTICE_SECONDS + 30):
-        loop._failure_continues(NOW + delta, "audit_query", "監査の照会", "接続できません")
+        loop._failure_continues(NOW + delta, "audit_query", "接続できません")
     assert not host.ops.notified
     assert not list(layout.iter_entry_paths(host.notes))
     message = host.deliver(NOW + supervisor_records.FAILURE_NOTICE_SECONDS + 60)
-    assert message and message.count("監査の照会が30分失敗し続けている") == 1
+    assert message and message.count("監査役の起動の照会に失敗し続けている") == 1

@@ -6,6 +6,7 @@ import uuid
 from typing import TYPE_CHECKING
 
 from agent_toolkit._atk.loop import intake_status, periodic
+from agent_toolkit._atk.loop.failure_kinds import SEND, VACANCY
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import (
     clock,
@@ -34,8 +35,6 @@ from agent_toolkit._atk.wi import process_loop_release, provisional
 from agent_toolkit._common import context_policy
 from agent_toolkit._common.atomic_file import atomic_write
 
-SEND = "send"
-VACANCY = "vacancy"
 _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
 
 
@@ -95,17 +94,18 @@ class Wakes(Inbox):
         return bool(stamps) and now - min(stamps) >= DELIVERY_DEADLINE_SECONDS
 
     def _settle_wakes(self, now: float) -> None:
+        failed = False
         for ident, attempt in list(self.state.wake_attempts.items()):
             try:
                 delivery = self.ops.deliver(attempt["session"], ident, attempt["text"])
             except OSError as error:
-                self._failure_continues(
-                    now, SEND, "オーケストレーターへの送信", type(error).__name__, str(error), show_reason=False
-                )
+                failed = True
+                self._failure_continues(now, SEND, type(error).__name__, str(error))
                 continue
-            self._failure_ended(SEND)
             if delivery != Delivery.WAITING:
                 self._settle_wake(ident, attempt, delivery, now)
+        if not failed:
+            self._failure_ended(SEND)
 
     def _settle_wake(self, ident: str, attempt: WakeAttempt, delivery: Delivery, now: float) -> None:
         st = self.state
@@ -249,15 +249,7 @@ class Wakes(Inbox):
                     self.state.pending.append({"id": f"vacancy-{int(now)}", "vacancy": True, "queued_at": now})
                     self._save()
         except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
-            self._failure_continues(
-                now,
-                VACANCY,
-                "担当を始められる空きの確認",
-                type(error).__name__,
-                str(error),
-                show_reason=False,
-                hint="agent-toolkitの設定ファイルと担当のDBを読めるかを確かめる",
-            )
+            self._failure_continues(now, VACANCY, type(error).__name__, str(error))
         else:
             self._failure_ended(VACANCY)
 
