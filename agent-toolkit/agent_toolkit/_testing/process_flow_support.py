@@ -224,8 +224,8 @@ def _ready(flow: _Flow) -> set[str]:
 def _finalization_stopped(monkeypatch: pytest.MonkeyPatch, wi: str) -> Generator[None]:
     build = lane_treatments.commands
 
-    def failing(row: lane_treatments.Row, directory: pathlib.Path, note: str) -> list[list[str]]:
-        return [[sys.executable, "-c", "raise SystemExit(3)"]] if row["name"] == wi else build(row, directory, note)
+    def failing(row: lane_treatments.Row, directory: pathlib.Path, note: str, lane: str) -> list[list[str]]:
+        return [[sys.executable, "-c", "raise SystemExit(3)"]] if row["name"] == wi else build(row, directory, note, lane)
 
     with monkeypatch.context() as patch:
         patch.setattr(lane_treatments, "commands", failing)

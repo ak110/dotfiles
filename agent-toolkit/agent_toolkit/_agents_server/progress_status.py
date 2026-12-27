@@ -17,6 +17,7 @@ import yaml
 
 from agent_toolkit._agents_server import (
     admission,
+    expiry_sweep,
     progress_evidence,
     progress_evidence_lifecycle,
     progress_findings,
@@ -299,6 +300,21 @@ def _resources(report: Report, now: float) -> None:
             report.issue("verification_saturated", slots=slots, occupied=occupied, waiting=waiting, wait_seconds=int(age))
     else:
         report.unknown("verification", "pyfltrの共有検証枠を確認できない")
+
+
+def _unfinished_sweep(report: Report, now: float) -> None:
+    if (record := expiry_sweep.overdue(now)) is not None:
+        since = display_time.format_display_time(record.unfinished_since)
+        report.issue(
+            "expiry_sweep_unfinished",
+            since=since,
+            error=record.error or None,
+            description=(
+                f"{since}から終わっていない（"
+                + (f"最後の失敗: {record.error}" if record.error else "最後の実行は途中で止まった")
+                + "）。原因は`agents-server.log`と`agents-runner/expiry_sweep.log`で調べる"
+            ),
+        )
 
 
 def _released_leftovers(report: Report) -> None:
@@ -659,6 +675,7 @@ def collect(
             row for row in report.unconfirmed if "target" not in row or row["target"] in (allowed | {target})
         ]
     _released_leftovers(report)
+    _unfinished_sweep(report, now)
     _resources(report, now)
     return report
 
@@ -677,6 +694,7 @@ _LABELS = {
     "cpu_saturated": "CPUの負荷が高い",
     "verification_saturated": "検証枠が飽和",
     "released_delegate_leftover": "解放後も残る委譲先のCLI",
+    "expiry_sweep_unfinished": "期限を過ぎた記録の回収が",
     "processing_long": "着手から長い処理中（続けるか戻すかを判断する）",
     "processing_unknown": "所有者の生死を判定できない処理中（続けるか戻すかを判断する）",
     "recheck_repeated": "再確認の待ち直しが続く（待ち続けるか取り下げるかを判断する）",

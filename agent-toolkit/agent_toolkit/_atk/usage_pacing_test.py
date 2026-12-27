@@ -3,7 +3,7 @@ import time
 import pytest
 
 from agent_toolkit._atk import usage_control
-from agent_toolkit._common import usage_observation, usage_pacing
+from agent_toolkit._common import antigravity_cli, usage_observation, usage_pacing
 from agent_toolkit._testing.config_support import _isolate_platformdirs
 
 __all__ = ["_isolate_platformdirs"]
@@ -112,3 +112,33 @@ def test_short_window_over_the_limit_counts_as_exhausted(limited):
         now,
     )
     assert pace["S"] == 4
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("notified", [False, True], ids=["使用量で到達", "通知で到達"])
+def test_each_antigravity_model_family_keeps_its_own_pace(reverse, notified):
+    now = time.time()
+    reset = now + 180000
+
+    def window(window_id, used, resets_at, observed_at):
+        seconds = 604800 if window_id.endswith("weekly") else 18000
+        return usage_observation.QuotaWindow(
+            "agy", antigravity_cli.USAGE_ACCOUNT, window_id, used, resets_at, observed_at, duration_seconds=seconds
+        )
+
+    rows = [
+        window("gemini-weekly", 36, reset, now - 18000),
+        window("3p-weekly", 90, reset, now - 18000),
+        window("gemini-weekly", 40, reset, now - 300),
+        window("3p-weekly", 100, reset, now - 300),
+        window("gemini-5h", 50, now, now - 300),
+        window(antigravity_cli.THIRD_PARTY_LIMIT_WINDOW if notified else "3p-5h", 100, now, now - 300),
+    ]
+    usage_observation.observe(sorted(rows[::-1] if reverse else rows, key=lambda row: row.observed_at))
+    claimed = usage_control.claim()
+    pacing = {row["family"]: row for row in claimed["snapshot"]["pacing"]}
+    assert pacing.keys() == {"gemini", "3p"} and "family" in claimed["field_notes"]["pacing"]
+    assert (pacing["gemini"]["W"], pacing["gemini"]["S"], pacing["gemini"]["weekly_exhausted_at"]) == (60, None, None)
+    assert (pacing["3p"]["W"], pacing["3p"]["S"]) == (0, 10)
+    assert pacing["3p"]["weekly_exhausted_at"] == pytest.approx(now - 300)
+    assert {row["family"]: row["W"] for row in usage_control.projection()["pacing"]} == {"gemini": 60, "3p": 0}

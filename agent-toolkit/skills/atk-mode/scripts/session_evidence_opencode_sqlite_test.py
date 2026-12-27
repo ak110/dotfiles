@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from agent_toolkit import atk
+from agent_toolkit._common import session_review
 
 
 def _invoke(arguments: list[str]) -> int:
@@ -211,6 +212,61 @@ def test_prepare_opencode_sqlite_family_and_queries(
     details = [json.loads(line) for line in detail.splitlines()]
     assert any(row.get("opencode_source", {}).get("id") == "prt-msg-02-000" for row in details)
     assert database.read_bytes() == before
+
+
+def test_completing_an_opencode_review_checks_the_saved_conversation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    database = tmp_path / "opencode.db"
+    _database(database)
+
+    def execute(statement: str) -> None:
+        with contextlib.closing(sqlite3.connect(database)) as connection:
+            connection.execute(statement)
+            connection.commit()
+
+    def pend() -> None:
+        with session_review.locked():
+            session_review.TargetGeneration("opencode", "ses_main").register(
+                {
+                    "generation": "generation",
+                    "key": "opencode-ses_main",
+                    "host": "opencode",
+                    "session_id": "ses_main",
+                }
+            )
+
+    def prepare(name: str) -> Path:
+        work = tmp_path / name
+        work.mkdir()
+        arguments = ["--opencode-session-id", "ses_main", "--opencode-db", str(database), "--work-dir", str(work)]
+        assert _invoke(["session-review-prepare", "--", *arguments]) == 0
+        saved = work / "prepare.json"
+        saved.write_text(capsys.readouterr().out, encoding="utf-8")
+        return saved
+
+    def complete(saved: Path) -> tuple[int, str]:
+        code = _invoke(["session-review-state", "--", "complete", "--prepared", str(saved)])
+        return code, capsys.readouterr().err
+
+    def waiting() -> bool:
+        return session_review.TargetGeneration("opencode", "ses_main").pending is not None
+
+    execute("DELETE FROM session WHERE id = 'ses_empty'")
+    pend()
+    assert complete(prepare("unchanged")) == (0, "") and not waiting()
+
+    pend()
+    continued = prepare("continued")
+    with contextlib.closing(sqlite3.connect(database)) as connection:
+        _message(connection, "ses_main", "msg-05", "user", 10000, [{"type": "text", "text": "続きの依頼"}])
+        connection.commit()
+    assert complete(continued) == (0, "") and waiting()
+
+    changed = prepare("changed")
+    execute("UPDATE part SET data = replace(data, '初期要求', '別の要求') WHERE session_id = 'ses_main'")
+    code, error = complete(changed)
+    assert code == 2 and "接頭辞が変化した" in error and waiting()
 
 
 def test_main_detail_does_not_fetch_child_sessions(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

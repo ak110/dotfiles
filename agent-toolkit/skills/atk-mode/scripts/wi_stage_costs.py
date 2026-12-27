@@ -44,10 +44,12 @@ from wi_stage_costs_records import (
     _TOKEN_KEYS,
     _WI_NAME,
     Adoptions,
+    Settled,
     _add,
     _cached,
     _children,
     _created_key,
+    _integration_key,
     _iso,
     _non_cache,
     _RecordSources,
@@ -56,12 +58,18 @@ from wi_stage_costs_records import (
     _Turn,
     _Usage,
     lane_chain,
+    lanes_of,
     load_records,
     load_registry,
 )
 
 _ORCHESTRATOR_STAGE = "オーケストレーター"
 _LAUNCHER_OTHER = "オーケストレーター配下のその他"
+_ELSEWHERE = "この場所に会話の記録がないレーン（別の場所など）"
+_UNREAD = "この場所のレーンだが、渡した担当を特定できない（出力切れなど）"
+_NAMED = "その他（レーンの記録はなく、この場所のレーンの会話に一覧の表示などで名前が出る）"
+_NO_LANE = "その他（レーンの記録がない）"
+_OUTSIDE_PERIOD = "期間の外に取り込んだレーン"
 _MODES = {"supervisor": "llm-orchestrator", "scheduler": "scheduler", "root": "previous-orchestrator"}
 _PROCESSED_AT = re.compile(r"^- 処理日時: (\S+)$", re.MULTILINE)
 _ATTRIBUTION_BEFORE = datetime.timedelta(hours=3)
@@ -114,19 +122,49 @@ def lane_instances(
     for item in sessions.values():
         if item.role == _LANE_ROLE and (wanted is None or group_key(item) == wanted):
             groups[group_key(item)].append(item)
+    settled: dict[str, list[str]] = collections.defaultdict(list)
+    for name, record in (adoptions or {}).items():
+        for lane in record.lanes:
+            settled[lane].append(name)
     instances: list[dict[str, Any]] = []
     for key, items in sorted(groups.items()):
         current: list[str] = []
-        for item in sorted(items, key=_created_key):
+        items.sort(key=_created_key)
+        for item in items:
+            _cached(cache, item.session_id, homes).settle_handoffs(adoptions or {})
+        lane = pathlib.PurePath(key).stem
+        _recover_integrations(lane, items, {name: (adoptions or {})[name] for name in settled[lane]}, cache)
+        for item in items:
             current.append(item.session_id)
-            usage = _cached(cache, item.session_id, homes)
-            usage.settle_handoffs(adoptions or {})
-            if events := usage.integrations:
+            if events := cache[item.session_id].integrations:
                 instances.append({"registration": key, "sessions": current, "integrations": events})
                 current = []
         if current:
             instances.append({"registration": key, "sessions": current, "integrations": []})
     return instances
+
+
+def _recover_integrations(lane: str, items: list[_Session], settled: Adoptions, cache: dict[str, _Usage]) -> None:
+    """会話の`atk lane submit`の出力が切れていて読めない取り込みを、WIに残る記録から補う。
+
+    取り込みは、処置の時より前に始まり、そのWIに触れた最後の担当に付ける。
+    同じWIのレーンは別の場所でも作り直されるため、触れた担当がなければ付けない。 pyfltr: allow-comment(判断の理由)
+    """
+    known = {name for item in items for event in cache[item.session_id].integrations for name in event["wis"]}
+    missing: dict[str, dict[str, Settled]] = collections.defaultdict(dict)
+    for name, record in settled.items():
+        if name not in known:
+            handed = record.branch is not None and record.branch.startswith(f"handoff/{lane}-")
+            missing[record.branch if handed and record.branch else name][name] = record
+    for source, found in missing.items():
+        at = max(record.at for record in found.values())
+        for item in reversed(items):
+            usage = cache[item.session_id]
+            if _created_key(item)[0] <= at and not usage.mentions.isdisjoint(found):
+                event = {"at": at, "lane": lane, "source": source, "wis": sorted(found)}
+                usage.integrations.append(event if source in found else {**event, "handed": sorted(found)})
+                usage.integrations.sort(key=_integration_key)
+                break
 
 
 def processed_wis(
@@ -137,7 +175,7 @@ def processed_wis(
 ) -> list[dict[str, Any]]:
     """採用か不採用にした作業項目。束ねた代表は、費用を取り込みへ分けるために残し、`counted`で採用の件数から外す。
 
-    `adoptions`には、期間によらず、渡したブランチを持つ採用を入れる。
+    `adoptions`には、期間によらず、渡したブランチを持つ採用と、レーンの識別子が残る処置を入れる。
     期間より前の取り込みも、同じ登録を使うレーンの1回分を分ける区切りになるためである。
     pyfltr: allow-comment(判断の理由)
     """
@@ -155,10 +193,13 @@ def processed_wis(
         at = display_time.parse_or_utc(stamps[-1]) if stamps else None
         if state is None or state[1] not in {"adopted", "rejected"} or at is None:
             continue
-        if adoptions is not None and state[1] == "adopted" and "\nmerge_branch:" in text:
-            handed = wi_frontmatter.parse_frontmatter(text)
-            if handed is not None and wi_frontmatter.has_merge_branch(handed[0]):
-                adoptions[path.name] = (handed[0]["merge_branch"], at)
+        lanes: frozenset[str] = frozenset()
+        if adoptions is not None:
+            header = wi_frontmatter.parse_frontmatter(text) if "\nmerge_branch:" in text and state[1] == "adopted" else None
+            handed = header[0]["merge_branch"] if header and wi_frontmatter.has_merge_branch(header[0]) else None
+            lanes = lanes_of(handed, text)
+            if handed or lanes:
+                adoptions[path.name] = Settled(handed, at, lanes)
         if since - _ATTRIBUTION_BEFORE <= at <= until + _ATTRIBUTION_BEFORE:
             repo = re.search(r"^target_repo: (\S+)$", text, re.MULTILINE)
             parsed = wi_frontmatter.parse_frontmatter(text)
@@ -175,12 +216,46 @@ def processed_wis(
                     "repo": repo[1] if repo else None,
                     "branch": branch,
                     "merge": branch is not None,
+                    "lanes": lanes,
                 }
             )
     counted = wi_frontmatter.counted_adoptions(adopted, bundle_origins.read(wi_dir, adopted))
     for wi in found:
         wi["counted"] = wi["name"] in counted
     return found
+
+
+def _mentioned(instance: dict[str, Any], sessions: dict[str, _Session], cache: dict[str, _Usage]) -> set[str]:
+    names: set[str] = set()
+    for session_id in instance["sessions"]:
+        item = sessions.get(session_id)
+        for prompt in item.prompts if item else []:
+            names.update(_WI_NAME.findall(prompt))
+        names.update(cache[session_id].mentions)
+    return names
+
+
+def unassigned_reasons(
+    left: list[dict[str, Any]],
+    instances: list[dict[str, Any]],
+    sessions: dict[str, _Session],
+    cache: dict[str, _Usage],
+) -> dict[str, str]:
+    """どのレーンにも付かないWIの理由。`instances`には、期間によらず、この場所の全てのレーンを渡す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    here = {pathlib.PurePath(instance["registration"]).stem for instance in instances}
+    mentioned = {name for instance in instances for name in _mentioned(instance, sessions, cache)}
+    return {
+        wi["name"]: _ELSEWHERE
+        if wi["lanes"] and wi["lanes"].isdisjoint(here)
+        else _UNREAD
+        if wi["lanes"]
+        else _NAMED
+        if wi["name"] in mentioned
+        else _NO_LANE
+        for wi in left
+    }
 
 
 def assign_wis(
@@ -203,15 +278,7 @@ def assign_wis(
             for name in event["wis"]:
                 if name not in owner or owner[name][0] < at:
                     owner[name] = (at, index)
-    mentioned = []
-    for instance in instances:
-        names: set[str] = set()
-        for session_id in instance["sessions"]:
-            item = sessions.get(session_id)
-            for prompt in item.prompts if item else []:
-                names.update(_WI_NAME.findall(prompt))
-            names.update(cache[session_id].mentions)
-        mentioned.append(names)
+    mentioned = [_mentioned(instance, sessions, cache) for instance in instances]
     left = []
     for wi in wis:
         if wi["name"] in owner:
@@ -492,6 +559,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
     ]
     price_instances = [instance.copy() for instance in instances]
     price_unassigned = assign_wis(price_instances, processed, sessions, cache)
+    reasons = unassigned_reasons(price_unassigned, price_instances, sessions, cache)
     api_cost_result = period_price(
         sessions,
         homes,
@@ -500,7 +568,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         {sid for sid, _ in orchestrator_rows},
         {sid for sid in (supervisor.get("supervisor_id"), scheduler.get("scheduler_id")) if sid},
         processed,
-        {wi["name"] for wi in price_unassigned},
+        reasons,
         merge_shares(price_instances, processed),
         pruned,
         args.wi_dir is not None and args.wi_dir.is_dir(),
@@ -581,7 +649,13 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         "lane_instances": len(instances),
         "lanes_without_integration_in_period": len(instances) - len(population),
         "processed_wis_unassigned": [
-            {"name": wi["name"], "state": wi["state"], "at": _iso(wi["at"]), "repo": wi["repo"]}
+            {
+                "name": wi["name"],
+                "state": wi["state"],
+                "at": _iso(wi["at"]),
+                "repo": wi["repo"],
+                "reason": reasons.get(wi["name"], _OUTSIDE_PERIOD),
+            }
             for wi in unassigned
             if period[0] <= wi["at"] <= period[1]
         ],

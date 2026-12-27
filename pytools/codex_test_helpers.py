@@ -20,6 +20,11 @@ _ROOT = pathlib.Path(os.environ["CODEX_PEER_ROOT"])
 _MODE = os.environ["CODEX_PEER_MODE"]
 _PID_FILE = _ROOT / "app-server-daemon" / "daemon.pid"
 _HELPER_WAIT_SECONDS = 15
+# Codex 0.180.0が、`--remote`と併用した時に出す文言。 pyfltr: allow-comment(外部制約)
+_REMOTE_REFUSALS = {
+    "--worktree": "`--worktree` is only supported for local sessions",
+    "--cloud": "--cloud cannot use a remote app-server endpoint or workload identity",
+}
 
 
 def _read(path: pathlib.Path) -> dict[str, Any]:
@@ -277,6 +282,10 @@ def _proxy() -> None:
 
 
 def _actor(arguments: list[str]) -> int:
+    for option, message in _REMOTE_REFUSALS.items():
+        if option in arguments:
+            print(f"Error: {message}", file=sys.stderr)
+            return 1
     endpoint = arguments[arguments.index("--remote") + 1]
     token_name = arguments[arguments.index("--remote-auth-token-env") + 1]
     url = urlsplit(endpoint)
@@ -284,9 +293,6 @@ def _actor(arguments: list[str]) -> int:
     cwd = arguments[arguments.index("--cd") + 1]
     effort = arguments[arguments.index("--config") + 1].split("=", 1)[1].strip('"')
     resumed = "resume" in arguments
-    if "--worktree" in arguments and not resumed:
-        cwd = str(pathlib.Path(cwd) / "derived-worktree")
-        pathlib.Path(cwd).mkdir(parents=True, exist_ok=True)
     _write(_ROOT / "actors" / f"{os.getpid()}.json", arguments)
     with socket.create_connection((url.hostname, url.port), timeout=_HELPER_WAIT_SECONDS) as unauthorized:
         rejected = WSConnection(ConnectionType.CLIENT)
@@ -476,7 +482,7 @@ def main() -> int:
     command = arguments
     while command[:1] == ["--disable"]:
         command = command[2:]
-    if command[:1] == ["exec"]:
+    if command[:1] == ["exec"] or "--remote" not in command:
         print(json.dumps({"passthrough": arguments}), flush=True)
         return 7
     try:

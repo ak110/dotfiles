@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._common import message_format
+from agent_toolkit._common.session_family import _session_id
 from session_conversation_arrivals import ARRIVAL_KIND, runtime_arrival, task_notification_events, wait_arrival_events
 from session_conversation_arrivals import completion_arrival as _completion_arrival
 from session_evidence_extract import (
@@ -129,9 +130,7 @@ def _query_user_events(
         else []
     )
     events: list[dict[str, Any]] = []
-    session_id = _codex_record_thread_id(item) or (
-        item.record_id.split(":", 1)[1] if item.runtime == "opencode" else item.path.stem
-    )
+    session_id = _codex_record_thread_id(item) or _session_id(item)
     for event in users:
         if event["kind"] != "user" or (pattern is not None and pattern.search(event["text"]) is None):
             continue

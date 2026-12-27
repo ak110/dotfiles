@@ -69,6 +69,7 @@ _API: dict[str, Any] = {
     "adopted": 2,
     "adopted_wis": ["a.md", "b.md"],
     "unassigned_adoptions": [],
+    "unassigned_adoption_reasons": {},
     "missing_sessions": [],
     "pruned": False,
     "orchestrator_wakes": {},
