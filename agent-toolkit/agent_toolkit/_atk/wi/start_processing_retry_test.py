@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+import shlex
 import subprocess
 import time
 import types
@@ -186,6 +187,51 @@ def test_remote_refusal_is_reported_only_after_the_last_attempt(
         assert code == 1 and err.count("失敗:") == 1 and "今回の状態の変更を取り消した" in err and "同じ操作を再実行する" in err
         assert _shared(remote)["state"] == "inbox"
     _assert_nothing_left(notes)
+
+
+@pytest.mark.parametrize("refused", [False, True])
+@pytest.mark.parametrize("targets", [(_TARGET,), _ALL])
+def test_edits_during_push_survive_claim_withdrawal(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    waited: list[float],
+    targets: tuple[str, ...],
+    refused: bool,
+) -> None:
+    remote, notes, _peer = places
+    write_awi(notes, _OTHER)
+    git_repository.commit_all(notes, "2件目")
+    git_repository.run_git(notes, "push", "--quiet")
+    paths = [entry_path(notes, name) for name in (_TARGET, _OTHER)]
+    for path in paths:
+        path.write_bytes(path.read_bytes() + b"before\n")
+    hook = remote / "hooks" / "pre-receive"
+    hook.write_text(
+        "#!/bin/sh\nset -e\n"
+        "test ! -f first || exit 0\n"
+        'read old new ref\necho "$new" > first\n'
+        + f"sed -i 's/^before$/edited/;s/^  host:.*/  host: changed/' {shlex.quote(paths[1].as_posix())}\n"
+        + "".join(f'echo "during-{path.name}" >> {shlex.quote(path.as_posix())}\n' for path in paths)
+        + ("exit 1\n" if refused else ""),
+        encoding="utf-8",
+        newline="\n",
+    )
+    hook.chmod(0o755)
+
+    assert _start(notes, *targets) == 0
+
+    assert waited == ([2.0] if refused else [])
+    for path in paths:
+        parsed = parse_frontmatter(path.read_text(encoding="utf-8"))
+        assert parsed is not None
+        data, body = parsed
+        previous = "before" if path.name == _TARGET else "edited"
+        assert body == f"\n本文\n{previous}\nduring-{path.name}\n"
+        started = not refused if targets == _ALL else path.name == _TARGET
+        assert data["state"] == ("processing" if started else "inbox")
+        assert ("owner" in data) == started
+    git_repository.run_git(notes, "push", "--quiet")
+    first = (remote / "first").read_text(encoding="utf-8").strip()
+    assert (first in git_repository.git_output(remote, "rev-list", "main").splitlines()) is not refused
 
 
 def test_bulk_start_stops_when_draining_begins_before_the_next_attempt(
