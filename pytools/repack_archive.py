@@ -177,8 +177,6 @@ def main(args: argparse.Namespace | None = None) -> None:
 
     _preflight_check(targets, compiled=compiled, backup_dir=args.backup_dir)
     parallel = args.jobs > 1 and len(targets) > 1 and not args.dry_run
-    if parallel:
-        _check_parallel_paths(targets, compiled, args.backup_dir)
     run_target = functools.partial(
         _run_target,
         config=config,
@@ -311,7 +309,8 @@ def _compile_rules(config: RepackConfig, base_dir: pathlib.Path) -> _CompiledRul
 def _preflight_check(targets: list[pathlib.Path], *, compiled: _CompiledRules, backup_dir: pathlib.Path | None) -> None:
     target_set = set(targets)
     seen_outputs: dict[pathlib.Path, pathlib.Path] = {}
-    seen_stems: dict[pathlib.Path, pathlib.Path] = {}
+    exclusive: dict[pathlib.Path, pathlib.Path] = {}
+    ancestors: dict[pathlib.Path, pathlib.Path] = {}
     for target in targets:
         if not target.exists():
             raise FileNotFoundError(
@@ -334,58 +333,32 @@ def _preflight_check(targets: list[pathlib.Path], *, compiled: _CompiledRules, b
             )
         seen_outputs[output_path] = target
 
-        stem_path = target.parent / stem
-        prior_stem = seen_stems.get(stem_path)
-        if prior_stem is not None and prior_stem != target:
-            raise ValueError(
-                f"作業ディレクトリ用の stem が衝突します: {prior_stem} と {target}。"
-                f"入力を別のディレクトリへ分けるか、rename_rulesで別の名前を指定してください。"
-            )
-        seen_stems[stem_path] = target
-
         bk_root = _backup_root(target, backup_dir)
         bk_entry = bk_root / target.name
-        if bk_entry.exists():
+        if bk_entry.exists() or bk_entry.is_symlink():
             raise FileExistsError(
                 f"バックアップ先が既に存在します: {bk_entry}。"
                 f"既存バックアップを退避するか、-bで衝突しない別のバックアップディレクトリを指定してください。"
             )
 
-
-def _backup_root(target: pathlib.Path, override: pathlib.Path | None) -> pathlib.Path:
-    return target.parent / _BACKUP_DIR_NAME if override is None else override
-
-
-def _check_parallel_paths(targets: list[pathlib.Path], compiled: _CompiledRules, backup_dir: pathlib.Path | None) -> None:
-    exclusive: dict[pathlib.Path, pathlib.Path] = {}
-    ancestors: dict[pathlib.Path, pathlib.Path] = {}
-    for target in targets:
-        stem = _output_stem(target, rename_rules=compiled.rename_rules)
-        temporary_zip = target.parent / f"{stem}.zip.tmp"
-        if temporary_zip.exists() or temporary_zip.is_symlink():
-            raise FileExistsError(
-                f"並列処理で使う一時ZIPが既に存在します: {temporary_zip}。"
-                "既存ファイルを確認してから別の場所へ退避し、再実行してください。"
-            )
-        claimed = {
-            target,
-            (target.parent / f"{stem}.zip").resolve(),
-            temporary_zip.resolve(),
-            (_backup_root(target, backup_dir) / target.name).resolve(),
-        }
+        claimed = {target, output_path.resolve(), bk_entry.resolve()}
         for path in claimed:
             other = exclusive.get(path) or ancestors.get(path)
             if other is None:
                 other = next((exclusive[parent] for parent in path.parents if parent in exclusive), None)
             if other is not None:
                 raise ValueError(
-                    f"並列処理の対象パスが重なります: {other} と {target} ({path})。"
+                    f"処理の対象パスが重なります: {other} と {target} ({path})。"
                     "入力を分けるか、出力名やバックアップ先を変更してください。"
                 )
         for path in claimed:
             exclusive[path] = target
             for parent in path.parents:
                 ancestors[parent] = target
+
+
+def _backup_root(target: pathlib.Path, override: pathlib.Path | None) -> pathlib.Path:
+    return target.parent / _BACKUP_DIR_NAME if override is None else override
 
 
 def _output_stem(target: pathlib.Path, *, rename_rules: list[rename.RenameRule] | None = None) -> str:
