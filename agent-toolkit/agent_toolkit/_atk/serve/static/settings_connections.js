@@ -23,31 +23,31 @@ function describeGlatasks(info) {
 }
 
 function describeMail(info) {
-  if (info.connected) {
-    const {last} = info;
-    return {
-      summary: last?.error ? "送受信に失敗" : "ログイン中",
-      text: last?.error ? `${info.address}の送受信に失敗しました（${formatDisplayTime(last.at * 1000)}）。自動でやり直します。\n${last.error}` :
-        `${info.address}で送受信しています${last ? `（前回: ${formatDisplayTime(last.at * 1000)}）` : ""}。`,
-      label: "ログインし直す", removable: true,
-    };
-  }
   // Entra IDは、localhost以外のHTTPのURLを登録させない。 pyfltr: allow-comment(外部制約)
   const registrable = location.protocol === "https:" || location.hostname === "localhost";
   const link = registrable ? "" : localhostUrl();
-  const redirect = registrable ? `アプリに登録する戻り先のURL: ${info.redirect_uri}` :
-    `今のURLはアプリの戻り先に登録できません。ログインするには、${link ? "次のURL" : "localhostかHTTPSのURL"}で開き直してください。`;
+  const reopen = registrable ? "" :
+    `\n今のURLはアプリの戻り先に登録できません。ログイン${info.saved ? "し直す" : "する"}には、${link ? "次のURL" : "localhostかHTTPSのURL"}で開き直してください。`;
   const common = {link, unset: !registrable || !info.configured, removable: info.saved};
+  if (info.connected) {
+    const {last} = info;
+    return {
+      ...common, summary: last?.error ? "送受信に失敗" : "ログイン中", label: "ログインし直す",
+      text: (last?.error ? `${info.address}の送受信に失敗しました（${formatDisplayTime(last.at * 1000)}）。自動でやり直します。\n${last.error}` :
+        `${info.address}で送受信しています${last ? `（前回: ${formatDisplayTime(last.at * 1000)}）` : ""}。`) + reopen,
+    };
+  }
+  const redirect = reopen || `\nアプリに登録する戻り先のURL: ${info.redirect_uri}`;
   if (!info.configured) {
-    return {...common, summary: "未設定", text: `未設定（${MAIL_KEYS.join("・")}を保存してください）\n${redirect}`, label: "ログイン"};
+    return {...common, summary: "未設定", text: `未設定（${MAIL_KEYS.join("・")}を保存してください）${redirect}`, label: "ログイン"};
   }
   if (info.saved) {
     return {
       ...common, summary: "要再ログイン", label: "ログインし直す",
-      text: `ログインの期限が切れたか、IDの設定が変わりました。ログインし直してください。\n${redirect}`,
+      text: `ログインの期限が切れたか、IDの設定が変わりました。ログインし直してください。${redirect}`,
     };
   }
-  return {...common, summary: "未ログイン", text: `未ログイン\n${redirect}`, label: "ログイン"};
+  return {...common, summary: "未ログイン", text: `未ログイン${redirect}`, label: "ログイン"};
 }
 
 const CONNECTIONS = [

@@ -38,6 +38,15 @@ async def test_mail_card_shows_what_to_do_in_each_state(screen_harness: _ScreenH
     login = card.get_by_role("button", name="ログイン", exact=True)
     await _expect(shown).not_to_contain_text(redirect)
     await _expect(login).to_be_disabled()
+    ready = {"configured": True, "connected": True, "saved": True, "address": "me@example.com", "last": None}
+    unset = dict(status)
+    status.update(ready)
+    await page.evaluate("() => window.dispatchEvent(new Event('focus'))")
+    await _expect(current).to_have_text("ログイン中")
+    await _expect(shown.get_by_role("link", name="http://localhost")).to_be_visible()
+    await _expect(card.get_by_role("button", name="ログインし直す")).to_be_disabled()
+    status.clear()
+    status.update(unset)
     await shown.get_by_role("link", name="http://localhost").click()
     await _expect(current).to_have_text("未設定")
     if not await shown.is_visible():
