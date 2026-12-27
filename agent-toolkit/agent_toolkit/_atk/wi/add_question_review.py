@@ -383,6 +383,7 @@ def review_question(
     notice: str | None = None,
     body: str = "",
     is_reply: bool = False,
+    closing: bool = False,
     thread_text: str | None = None,
     override_record: object = None,
 ) -> dict[str, str] | None:
@@ -392,7 +393,7 @@ def review_question(
         return None
     if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and is_understanding_post(body):
         return None
-    if is_reply and not asking_again and is_first_understanding_for_turn(thread_text, body):
+    if is_reply and not asking_again and not closing and is_first_understanding_for_turn(thread_text, body):
         return None
     if is_reply and not asking_again and is_choice_only_proceed_reply(thread_text, body):
         return None

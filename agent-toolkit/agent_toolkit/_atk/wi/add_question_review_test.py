@@ -349,6 +349,41 @@ def test_understanding_post_exception_allows_once_per_user_turn_and_rejects_plai
     assert add_question_review.is_first_understanding_for_turn(thread.render(), understanding)
 
 
+@pytest.mark.parametrize("action", ["adopt", "reject"])
+def test_closing_reply_requires_review_even_with_understanding_heading(tmp_path, monkeypatch, action):
+    from agent_toolkit._atk.wi import uwi_thread
+    from agent_toolkit._atk.wi.mutations import transitions
+
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    monkeypatch.setenv("CODEX_CI", "1")
+    uwi_path = notes / "2024/01/20240101-000000-010.md"
+    uwi_path.parent.mkdir(parents=True, exist_ok=True)
+    thread = uwi_thread.new_report_thread("# 報告: 原因の調査", now=_FIXED_DT)
+    thread = thread.with_posts((*thread.posts, uwi_thread.user_post("なぜ起きたの？", now=_FIXED_DT)))
+    text = frontmatter.serialize_frontmatter(
+        {"target_repo": "github.com/example/repo", "type": "uwi", "state": "processing", "question_type": "report"},
+        thread.render(),
+    )
+    uwi_path.write_text(text, encoding="utf-8")
+    last_post = uwi_thread.last_user_post(text)
+    assert last_post is not None
+    dispositions = json.dumps({uwi_path.name: {"artifact": "調査結果を返答", "post": last_post.id}})
+    body = "## 発話の理解\n\n原因は設定の誤りで、直しました。結論は3件です。"
+
+    with pytest.raises(Exception, match="question_review"):
+        transitions.transition_entries(
+            notes,
+            action=action,
+            filenames=[uwi_path.name],
+            now=_FIXED_DT,
+            actor_is_agent=True,
+            skip_push=True,
+            answer_dispositions=dispositions,
+            closing_reply=body,
+        )
+
+
 def test_report_title_can_be_edited_after_follow_up_posts_without_altering_bodies():
     from agent_toolkit._atk.wi import uwi_thread
     from agent_toolkit._atk.wi.mutations import entry_edit
