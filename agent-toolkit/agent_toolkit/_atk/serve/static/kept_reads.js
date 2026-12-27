@@ -34,11 +34,13 @@ function keyOf(url) {
   return key.href;
 }
 
+// 保存領域が応答しない時も、サーバーの応答の表示とログアウトの後の読み直しへ進む。 pyfltr: allow-comment(判断の理由)
+function answered(storage) {
+  return Promise.race([storage, new Promise(resolve => { setTimeout(resolve, STORAGE_WAIT_MS); })]);
+}
+
 export async function keptResponse(url) {
-  // 保存領域が応答しない時も、サーバーの応答を出せるように、待つ時間を限る。 pyfltr: allow-comment(判断の理由)
-  const response = await Promise.race([
-    caches.match(keyOf(url), {cacheName: cacheName()}), new Promise(resolve => { setTimeout(resolve, STORAGE_WAIT_MS); }),
-  ]);
+  const response = await answered(caches.match(keyOf(url), {cacheName: cacheName()}));
   if (!response || Date.now() - Number(response.headers.get(KEPT_AT)) >= KEEP_MS) throw new Error("前回の内容はありません。");
   return response;
 }
@@ -97,7 +99,7 @@ forgetting?.addEventListener("message", ({data}) => { if (data === cacheName()) 
 async function drop() {
   stopKeeping();
   (await keeper().catch(() => null))?.postMessage({type: "atk-forget"});
-  await globalThis.caches?.delete(cacheName()).catch(() => {});
+  await answered(globalThis.caches?.delete(cacheName()).catch(() => {}));
 }
 
 export async function forgetKept() {

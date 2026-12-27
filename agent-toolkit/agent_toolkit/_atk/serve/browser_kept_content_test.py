@@ -97,11 +97,14 @@ async def test_page_opens_while_the_kept_storage_does_not_answer(browser, tmp_pa
         (worker,) = context.service_workers
         stop = """const wait = setTimeout;
             globalThis.setTimeout = (run, ms, ...values) => wait(run, ms === 2000 ? 0 : ms, ...values);
-            CacheStorage.prototype.match = () => new Promise(() => {});"""
+            for (const name of ["match", "delete"]) CacheStorage.prototype[name] = () => new Promise(() => {});"""
         await worker.evaluate(f"() => {{ {stop} }}")
         await page.add_init_script(stop)
         await _reload(page)
         await _expect(page.get_by_text("表示する項目")).to_be_visible()
+        await page.evaluate("""async () => {
+            await (await import("/static/kept_reads.js")).forgetKept();
+        }""")
 
 
 @pytest.mark.asyncio(loop_scope="session")
