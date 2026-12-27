@@ -29,7 +29,7 @@ _PUBLIC_SKILLS: dict[Path, frozenset[str]] = {
             "review-session",
         }
     ),
-    _REPO_ROOT / ".chezmoi-source" / "dot_claude" / "skills": frozenset(
+    _REPO_ROOT / ".chezmoi-source" / "dot_agents" / "skills": frozenset(
         {
             "apply-followup-ledger",
         }

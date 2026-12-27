@@ -200,7 +200,9 @@ SCANS: dict[str, dict[str, Scan]] = {
     },
     "custom_linters_invariant_test.py": {
         "source": Scan(
-            ("agent-toolkit", ".chezmoi-source/dot_claude", ".claude/skills"), ("*.md", "*_test.py"), mode="tracked"
+            ("agent-toolkit", ".chezmoi-source/dot_agents", ".chezmoi-source/dot_claude", ".claude/skills"),
+            ("*.md", "*_test.py"),
+            mode="tracked",
         ),
         "root": Scan(names=("AGENTS.md",), recursive=False, mode="tracked"),
     },

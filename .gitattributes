@@ -9,7 +9,6 @@
 *.ps1.tmpl text eol=crlf
 
 # 全体が生成される配布物・補完。生成元は検査し、部分生成の人手保守ファイルは除外しない。
-/.chezmoi-source/dot_codex/AGENTS.md linguist-generated
 /.agents/plugins/marketplace.json linguist-generated
 /agent-*/.codex-plugin/plugin.json linguist-generated
 /agent-*/plugin.json linguist-generated

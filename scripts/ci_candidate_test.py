@@ -660,7 +660,7 @@ def test_required_reasons_match_each_condition(paths: list[str] | str, expected:
         [f"src/m{index}.md" for index in range(199)],
         ["scripts/ci_notes.md", "docs/github.md"],
         ["share/settings.posix.json", "bin/atk"],
-        [".chezmoi-source/dot_claude/rules/run_notes.md", ".chezmoi-source/dot_config/update.toml"],
+        [".chezmoi-source/dot_config/agent-toolkit/rules/run_notes.md", ".chezmoi-source/dot_config/update.toml"],
     ],
 )
 def test_required_reasons_are_empty_outside_the_conditions(paths: list[str]) -> None:

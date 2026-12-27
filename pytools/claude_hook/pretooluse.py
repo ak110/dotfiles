@@ -160,7 +160,7 @@ def _read_marketplace(root: pathlib.Path) -> dict[str, Any]:
 
 def _build_dotfiles_specific_names(dotfiles_root: pathlib.Path) -> tuple[frozenset[str], frozenset[str]]:
     specific: set[str] = set()
-    specific |= _list_subdirs(dotfiles_root / ".chezmoi-source" / "dot_claude" / "skills")
+    specific |= _list_subdirs(dotfiles_root / ".chezmoi-source" / "dot_agents" / "skills")
     specific |= _list_subdirs(dotfiles_root / ".claude" / "skills")
     specific |= _list_pyproject_scripts(dotfiles_root / "pyproject.toml")
     specific |= _list_pytools_modules(dotfiles_root / "pytools")
