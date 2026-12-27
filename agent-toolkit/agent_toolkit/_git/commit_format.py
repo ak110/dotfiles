@@ -133,6 +133,21 @@ def candidate_violations(worktree: pathlib.Path, candidate: str, *published: str
     return diagnostic_lines(_format_violations(listed.split(), git, cwd=worktree, env=env))
 
 
+def require_candidate_format(
+    worktree: pathlib.Path, candidate: str, base_name: str, *published: str, remote: str = "origin"
+) -> None:
+    try:
+        found = candidate_violations(worktree, candidate, *published, remote=remote)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise ValueError(f"渡すコミットの書式を検査できない: {error}。公開先の取得済みの基点を確かめる") from error
+    if found:
+        raise ValueError(
+            f"渡すコミットの本文の書式に誤りがある（基点: {base_name}）:\n"
+            + "\n".join(found)
+            + "\n先端なら`git commit --amend`、ほかは`git rebase -i <最も古い該当コミット>^`の`reword`で本文を直す"
+        )
+
+
 def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destination_branch: str) -> dict[str, str]:
     env, git = _candidate_git(worktree)
     try:
@@ -144,11 +159,10 @@ def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destina
         if not tracking.startswith("refs/remotes/"):
             return {"status": "unverified", "reason": "公開先のリモート追跡refを確定できない"}
         base = git("rev-parse", "--verify", f"{tracking}^{{commit}}").strip()
-        found = candidate_violations(worktree, candidate, base, remote=remote)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        raise ValueError(f"公開候補のコミット書式を検査できない: {error}。公開先の取得済みの基点を確かめる") from error
-    if found:
-        raise ValueError(f"公開候補の未公開コミットの書式に誤りがある（基点: {tracking} {base}）:\n" + "\n".join(found))
+        raise ValueError(f"渡すコミットの書式を検査できない: {error}。公開先の取得済みの基点を確かめる") from error
+    base_name = f"{tracking.removeprefix('refs/remotes/')}の{base[:10]}"
+    require_candidate_format(worktree, candidate, base_name, base, remote=remote)
     return {"status": "passed", "tracking_ref": tracking, "base": base, "candidate": candidate}
 
 

@@ -131,6 +131,7 @@ CHECKS = (
             f"{_ATK}/lane_retirement.py",
             f"{_ATK}/lane_submit.py",
             f"{_ATK}/lane_integration.py",
+            f"{_ATK}/lane_judgment.py",
             f"{_ATK}/lane_publication.py",
             f"{_ATK}/lane_settlement.py",
             f"{_ATK}/wi/partial_record.py",

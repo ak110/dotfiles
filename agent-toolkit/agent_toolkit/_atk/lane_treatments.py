@@ -117,7 +117,9 @@ def decide(
     names: Iterable[str], chosen: Mapping[str, Row], facts: Mapping[str, Facts], unlabeled: Sequence[str] = ()
 ) -> Decision:
     rows: list[Row] = []
-    problems = [f"{name}: 割当に無いWIには扱いを指定できない" for name in sorted(set(chosen) - set(names))]
+    problems = [
+        f"{name}: 割当に無いWIか、このレーンで処置を終えたWIには扱いを指定できない" for name in sorted(set(chosen) - set(names))
+    ]
     for name in names:
         given = chosen.get(name)
         if given is not None and given["treatment"] != "automatic":
@@ -170,6 +172,19 @@ def carried(rows: Iterable[Row]) -> dict[str, Row]:
         for row in rows
         if row.get("chosen") or "note" in row
     }
+
+
+def is_finished(facts: Facts) -> bool:
+    return facts.state in _FINISHED
+
+
+def applies(row: Row, facts: Facts) -> bool:
+    """止まっている間に終わったか戻ったWIの指定は、引き継ぐと、担当が外せない指定で断り続ける。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if (finished := _FINISHED.get(facts.state or "")) is not None:
+        return row["treatment"] == finished
+    return row["treatment"] != "return" or facts.state == WI_STATE_PROCESSING
 
 
 def combined(saved: Mapping[str, Row], given: Mapping[str, Row]) -> dict[str, Row]:

@@ -115,31 +115,35 @@ def _wait_for_shared_lock(lock: pathlib.Path) -> None:
         time.sleep(min(_PACKED_REFS_POLL_SECONDS, remaining))
 
 
-def assert_integration_tree(
-    record: dict[str, typing.Any], target: pathlib.Path, branch: str, *, target_state: bool = True
-) -> pathlib.Path:
+def assert_lane_tree(record: dict[str, typing.Any]) -> pathlib.Path:
     worktree = pathlib.Path(record["worktree"])
-    if not record.get("ready") or _lane_records.common(target) != record["common_dir"]:
-        raise ValueError(Check.DATA.explain("準備状態または統合先のGit共通ディレクトリが所有記録と異なる"))
-    for tree, expected in ((worktree, record["branch"]), (target, branch)):
-        registered = _lane_records.worktrees(tree)
-        actual = registered.get(str(tree))
-        if tree == target and actual != expected:
-            candidates = sorted(path for path, checked_out in registered.items() if checked_out == expected)
-            raise ValueError(
-                Check.DATA.explain(
-                    f"worktreeとブランチの登録が所有記録と異なる: {tree}（期待: {expected}、現在: {actual or 'なし'}、"
-                    f"候補: {candidates}）"
-                )
+    if not record.get("ready"):
+        raise ValueError(Check.DATA.explain("レーンの準備が終わっていない。`atk lane create`を同じ引数で再実行する"))
+    branch = record["branch"]
+    if _lane_records.common(worktree) != record["common_dir"] or (
+        _lane_records.worktrees(worktree).get(str(worktree)) != branch
+    ):
+        raise ValueError(Check.DATA.explain(f"worktreeとブランチの登録が所有記録と異なる: {worktree}"))
+    assert_quiescent_tree(worktree, branch)
+    return worktree
+
+
+def assert_target_tree(record: dict[str, typing.Any], target: pathlib.Path, branch: str, *, target_state: bool = True) -> None:
+    if _lane_records.common(target) != record["common_dir"]:
+        raise ValueError(Check.DATA.explain("統合先のGit共通ディレクトリが所有記録と異なる"))
+    registered = _lane_records.worktrees(target)
+    if (actual := registered.get(str(target))) != branch:
+        candidates = sorted(path for path, checked_out in registered.items() if checked_out == branch)
+        raise ValueError(
+            Check.DATA.explain(
+                f"worktreeとブランチの登録が所有記録と異なる: {target}（期待: {branch}、現在: {actual or 'なし'}、"
+                f"候補: {candidates}）"
             )
-        if actual != expected or _lane_records.common(tree) != record["common_dir"]:
-            raise ValueError(Check.DATA.explain(f"worktreeとブランチの登録が所有記録と異なる: {tree}"))
-        if tree == target and not target_state:
-            continue
-        assert_quiescent_tree(tree, expected, untracked=tree != target)
+        )
+    if target_state:
+        assert_quiescent_tree(target, branch, untracked=False)
     for name in ("packed-refs.lock", "reftable/tables.list.lock"):
         _wait_for_shared_lock(pathlib.Path(record["common_dir"]) / name)
-    return worktree
 
 
 def assert_quiescent_tree(tree: pathlib.Path, branch: str, *, untracked: bool = True) -> None:

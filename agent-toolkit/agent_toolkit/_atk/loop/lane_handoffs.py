@@ -8,7 +8,7 @@ from agent_toolkit._atk.wi import entry_index
 from agent_toolkit._common import display_time
 
 _BRANCH = re.compile(r"handoff/(?P<lane>.+)-[0-9a-f]{40}(?:[0-9a-f]{24})?")
-"""ブランチの名前は`agent-toolkit/agent_toolkit/_atk/lane_push.py`の`push`が付ける。 pyfltr: allow-comment(連動先)"""
+"""ブランチの名前は`agent-toolkit/agent_toolkit/_atk/lane_handoff_draft.py`の`prepare`が付ける。 pyfltr: allow-comment(連動先)"""
 
 
 class Entered(NamedTuple):
