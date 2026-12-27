@@ -122,6 +122,32 @@ async def _step_read_retry(page: playwright.async_api.Page, attempts: Callable[[
         await asyncio.sleep(0.02)
 
 
+class _AnsweredClock:
+    """止めた時計を、画面の読み取りの応答を実時間で待ちながら進める。画面を開く前に作る。
+
+    時計だけを進めると、応答が実時間で遅れた時に、届く前に進める回数を使い切る。 pyfltr: allow-comment(判断の理由)
+    """
+
+    def __init__(self, page: playwright.async_api.Page) -> None:
+        self._page = page
+        self._unanswered: set[playwright.async_api.Request] = set()
+        page.on("request", self._sent)
+        page.on("requestfinished", self._ended)
+        page.on("requestfailed", self._ended)
+
+    def _sent(self, request: playwright.async_api.Request) -> None:
+        if request.method == "GET" and "/api/" in request.url and "/events" not in request.url:
+            self._unanswered.add(request)
+
+    def _ended(self, request: playwright.async_api.Request) -> None:
+        self._unanswered.discard(request)
+
+    async def run_for(self, milliseconds: int) -> None:
+        await self._page.clock.run_for(milliseconds)
+        while self._unanswered:
+            await asyncio.sleep(0.01)
+
+
 async def _observe_screen_requests(page: playwright.async_api.Page, *paths: str) -> None:
     await page.add_init_script(
         f"window.__observedPaths = {json.dumps(paths)};\n"

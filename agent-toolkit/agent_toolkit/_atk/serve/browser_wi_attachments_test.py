@@ -443,7 +443,9 @@ async def test_changed_attachments_can_be_saved_again_on_the_screen(browser_harn
 
     await dialog.get_by_role("button", name="old.txtを外す", exact=True).click()
     (folder / "old.txt").unlink()
-    await save.click()
+    # 保存を始めるまで1回目の案内が残り、2回目の案内と文が同じになる。 pyfltr: allow-comment(判断の理由)
+    async with page.expect_response(lambda response: response.request.method == "PUT"):
+        await save.click()
     await _expect(alert).to_contain_text("もう一度「保存」を押して")
     await _expect(_rows(dialog)).to_have_text(["new.txt", "new-2.txt"])
     await save.click()

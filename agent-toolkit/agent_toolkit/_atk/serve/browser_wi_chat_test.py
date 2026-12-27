@@ -197,7 +197,7 @@ async def test_draft_survives_updates_and_is_sent_after_reading_new_post(
     assert _own(path) == ["日付順", "書きかけ", "続きの返信"]
 
 
-@pytest.mark.parametrize("published", [True, False], ids=["while-writing", "on-save"])
+@pytest.mark.parametrize("published", [True, pytest.param(False, marks=stale_screen)], ids=["while-writing", "on-save"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_interrupted_edit_becomes_a_new_post(browser_harness: _BrowserHarness, published: bool) -> None:
     harness, page = browser_harness, browser_harness.page
@@ -224,6 +224,7 @@ async def test_interrupted_edit_becomes_a_new_post(browser_harness: _BrowserHarn
     await _expect(detail).to_be_hidden()
 
 
+@stale_screen
 @pytest.mark.asyncio(loop_scope="session")
 async def test_retraction_after_a_new_post_says_it_is_no_longer_possible(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness

@@ -15,6 +15,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _AnsweredClock,
     _browser_fixture,
     _observe_screen_requests,
     press_usage_refresh,
@@ -43,11 +44,11 @@ _LISTED_AFTER_SUBSCRIBE = {
 _expect = playwright.async_api.expect
 
 
-async def _run_until(page: playwright.async_api.Page, status: playwright.async_api.Locator, *, hidden: bool) -> None:
+async def _run_until(clock: _AnsweredClock, status: playwright.async_api.Locator, *, hidden: bool) -> None:
     for _ in range(120):
         if await status.is_hidden() == hidden:
             return
-        await page.clock.run_for(1000)
+        await clock.run_for(1000)
     raise AssertionError(f"取得失敗の帯が{'消えない' if hidden else '出ない'}")
 
 
@@ -62,24 +63,25 @@ async def test_failure_advice_matches_what_the_screen_shows(screen_harness: _Scr
         await route.abort()
 
     await page.clock.install()
+    clock = _AnsweredClock(page)
     await page.route(_API, fail)
     await _observe_screen_requests(page, *_READS.values())
     await page.goto(f"{screen_harness.base_url}/{path}")
-    await _run_until(page, status, hidden=False)
+    await _run_until(clock, status, hidden=False)
     await _expect(status).to_contain_text(f"{_EMPTY}自動でやり直しています。続く時は、")
     await _expect(status).not_to_contain_text(_STALE)
     if directory := os.environ.get("ADVICE_EVIDENCE"):
         await page.screenshot(path=pathlib.Path(directory) / f"first-{path or 'wi'}.png")
 
     await page.unroute(_API, fail)
-    await _run_until(page, status, hidden=True)
+    await _run_until(clock, status, hidden=True)
     await page.wait_for_function("path => window.__screenRequests.completed[path] > 0", arg=_READS[path])
     if listed := _LISTED_AFTER_SUBSCRIBE.get(path):
         await _expect(page.locator(listed).first).to_be_visible()
 
     await page.route(_API, fail)
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-    await _run_until(page, status, hidden=False)
+    await _run_until(clock, status, hidden=False)
     await _expect(status).to_contain_text(f"{_STALE}自動でやり直しています。続く時は、")
     await _expect(status).not_to_contain_text(_EMPTY)
     if directory:
