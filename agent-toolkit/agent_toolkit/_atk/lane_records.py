@@ -537,6 +537,12 @@ def processing_wis(record: dict[str, typing.Any]) -> list[str]:
     return sorted(_lease.current_leases(private_notes.default_private_notes(), allocation(record)["lane_wis"]))
 
 
+ASSIGNED_BY = "assigned_by"
+"""最後にWIを足した会話。処理中のWIがなくなると着手の記録からは持ち主が分からないため、割当に残す。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
 def lane_wi_ownership(
     record: dict[str, typing.Any], callers: frozenset[str]
 ) -> tuple[typing.Literal["owned", "unleased", "foreign"], list[str]]:
