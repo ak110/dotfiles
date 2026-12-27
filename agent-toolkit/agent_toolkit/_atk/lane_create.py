@@ -617,9 +617,10 @@ _PLACEMENT_KEYS = frozenset({"display_lane", "worktree", "hook_name", "ready", "
 def _placed_without_worktree(record: dict[str, typing.Any], original: dict[str, typing.Any]) -> bool:
     """中断したレーンへ番号を割り当てた後、作業ツリーができる前に失敗したか。
     作業ツリーが残る失敗では、番号を戻すと、残った作業ツリーがブランチを使い続けて次の再開も失敗する。
+    作業ツリーを失っただけのレーンは元の登録が番号を持つため、戻すと、その間に番号を取った別のレーンと重なる。
     pyfltr: allow-comment(判断の理由)
     """
-    if record.get("recovery", {}).get("phase") != "resuming" or original.get("recovery", {}).get("phase") == "resuming":
+    if record.get("recovery", {}).get("phase") != "resuming" or not _lane_records.recovered(original):
         return False
     try:
         state = _lane_records.resource_state(record)

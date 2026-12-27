@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_create, lane_records
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _invoke, allow_lanes, hold_leases
 
@@ -253,3 +253,34 @@ def test_failed_resume_frees_the_slot_only_when_no_worktree_was_made(
     code, resumed, stderr = _invoke(capsys, *resume)
     assert code == 0 and resumed["ready"] and "recovery" not in resumed, stderr
     assert lane_records.worktrees(repo)[resumed["worktree"]] == old["branch"]
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitで作業ツリーを失ったレーンの再開中に、空いた番号を別のレーンが取る。")
+def test_failed_resume_of_a_lost_worktree_never_takes_back_a_slot_in_use(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _setup(tmp_path, monkeypatch)
+    allow_lanes(monkeypatch, 2)
+    target = ("create", "--integration-worktree", str(repo), "--lane")
+    assert _invoke(capsys, *target, "lane-20261023-000000-001", "--wi", _WI_1)[0] == 0
+    lost = (*target, "lane-20261023-000000-002", "--wi", _WI_2)
+    code, old, stderr = _invoke(capsys, *lost)
+    assert code == 0 and old["display_lane"] == "lane-02", stderr
+    git_repository.run_git(repo, "worktree", "remove", old["worktree"])
+    assert _invoke(capsys, "delete", "--lane", "lane-20261023-000000-001", "--discard")[0] == 0
+    prepare = lane_create.prepare
+    taken = []
+
+    def fail_after_another_lane(record: dict, path: pathlib.Path) -> None:
+        monkeypatch.setattr(lane_create, "prepare", prepare)
+        taken.append(_invoke(capsys, *target, "lane-20261023-000000-003", "--wi", _WI_3))
+        raise ValueError(f"作業ツリーを作る前の失敗: {record['lane']}")
+
+    monkeypatch.setattr(lane_create, "prepare", fail_after_another_lane)
+    assert _invoke(capsys, *lost)[0] == 2
+    [(code, other, stderr)] = taken
+    assert code == 0 and other["worktree"] == old["worktree"], stderr
+    failed = json.loads(pathlib.Path(old["record_path"]).read_text(encoding="utf-8"))
+    assert failed["worktree"] != other["worktree"]
+    code, resumed, stderr = _invoke(capsys, *lost)
+    assert code == 0 and resumed["worktree"] == failed["worktree"], stderr
