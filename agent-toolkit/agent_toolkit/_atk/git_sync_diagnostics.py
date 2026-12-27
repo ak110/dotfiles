@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import pathlib
 import shlex
 import subprocess
@@ -8,7 +9,6 @@ from typing import Protocol
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import network_failures
-from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
@@ -26,14 +26,6 @@ class RebaseInProgressError(RuntimeError):
     def __init__(self, reason: str, private_notes: pathlib.Path) -> None:
         super().__init__(reason)
         self.next_action = rebase_next_action(private_notes)
-
-
-class GitSyncError(RuntimeError):
-    def __init__(self, reason: str, *, next_action: str) -> None:
-        _next_action.next_action_line(next_action)
-        super().__init__(reason)
-        self.reason = reason
-        self.next_action = next_action
 
 
 class ClaimRefusedError(subprocess.CalledProcessError):
@@ -64,7 +56,20 @@ def is_reported(error: subprocess.SubprocessError) -> bool:
     return bool(getattr(error, _REPORTED_ATTRIBUTE, False))
 
 
-def divergence_details(
+UNSAVED_CHANGES_REASON = "共有先で変わったファイルに未保存の変更があるため、取り込めない"
+
+
+def unsaved_overlap(private_notes: pathlib.Path, *, result_runner: GitResultRunner) -> list[str]:
+    """Gitの診断の文は表示の言語で変わるため、文では判定しない。 pyfltr: allow-comment(外部制約)"""
+    incoming = result_runner(["diff", "--name-only", "--no-renames", "-z", "HEAD...@{u}"], private_notes)
+    unsaved = result_runner(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"], private_notes)
+    if incoming.returncode != 0 or unsaved.returncode != 0:
+        return []
+    changed = {name for name in incoming.stdout.split("\0") if name}
+    return [row[3:] for row in unsaved.stdout.split("\0") if row[3:] in changed]
+
+
+def unsaved_changes_details(
     private_notes: pathlib.Path,
     *,
     result_runner: GitResultRunner,
@@ -79,16 +84,10 @@ def divergence_details(
     except OSError, subprocess.SubprocessError:
         pass
     reason_lines = [
-        f"Git履歴が分岐している（{count_text}）: {private_notes}。"
-        "ローカルの未プッシュのコミットを残した間に、別のクローンからupstreamが更新された状態である",
+        f"{UNSAVED_CHANGES_REASON}: {private_notes}（未取り込みと未プッシュのコミット: {count_text}）",
     ]
-    try:
-        differences = result_runner(["diff", "--name-status", "HEAD", "@{u}"], private_notes)
-        if differences.returncode == 0 and differences.stdout.strip():
-            reason_lines.append("内容差のあるファイル:")
-            reason_lines.append(differences.stdout.rstrip())
-    except OSError, subprocess.SubprocessError:
-        pass
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        reason_lines += (f"- {name}" for name in unsaved_overlap(private_notes, result_runner=result_runner))
     return "\n".join(reason_lines)
 
 
@@ -100,20 +99,17 @@ def _recovery_command(private_notes: pathlib.Path, *args: str) -> str:
     return f"`{shlex.join(['git', '-C', str(private_notes), *args])}`"
 
 
-def push_deferred_next_action(private_notes: pathlib.Path) -> str:
+def unsaved_changes_next_action(private_notes: pathlib.Path, *, retry: bool = True) -> str:
     return (
-        f"{_recovery_command(private_notes, 'status')}で未保存の変更を確認し、残さない変更を取り除いてください。"
-        "残る変更も保存して取り込み、プッシュするために`atk wi commit`を実行してください。"
+        f"{_recovery_command(private_notes, 'status')}で未保存の変更を確かめ、残さない変更を取り除く。"
+        "続けて`atk wi commit`で、残す変更の保存と、取り込みと送信をする" + ("。その後、元の操作を再実行する" if retry else "")
     )
 
 
-def report_divergence(private_notes: pathlib.Path, *, result_runner: GitResultRunner) -> None:
+def report_unsaved_changes(private_notes: pathlib.Path, *, result_runner: GitResultRunner) -> None:
     _outcome.report_failure(
-        divergence_details(private_notes, result_runner=result_runner),
-        next_action=(
-            f"{_recovery_command(private_notes, 'status')}で未保存の変更を確認し、"
-            "残す変更は`atk wi commit`で保存して送り、残さない変更は取り除いてから元の操作を再実行してください。"
-        ),
+        unsaved_changes_details(private_notes, result_runner=result_runner),
+        next_action=unsaved_changes_next_action(private_notes),
         check=Check.DATA,
     )
 

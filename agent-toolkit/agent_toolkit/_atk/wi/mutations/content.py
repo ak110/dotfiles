@@ -47,6 +47,7 @@ from agent_toolkit._atk.wi.mutations.entry_edit import (
     _require_unchanged_draft_retry_fingerprint,
     _validate_merge_settings,
     reject_incomplete_policy,
+    require_visible_user_comment,
     result_heading_offset,
 )
 from agent_toolkit._atk.wi.mutations.entry_edit import (
@@ -601,6 +602,8 @@ def cmd_append(
             position = len(before)
             insertion = boundary + b"\n\n" + draft + (b"\n\n" if saved_user_comment else b"")
         content = before[:position] + insertion + before[position:] + saved_user_comment.encode("utf-8")
+        if saved_user_comment:
+            require_visible_user_comment(base, content.decode("utf-8"))
     finalized_content: dict[str, str] = {}
     try:
         append_entry_content(

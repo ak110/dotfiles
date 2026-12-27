@@ -522,7 +522,13 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
         # ユーザーコメントは本文の最後の節でなければ読めない。 pyfltr: allow-comment(外部制約)
         before, comment = user_comment.split_before_user_comment(body)
         updated = {**rework.returned(data, now), WI_PRIORITY_KEY: "high"}
-        return updated, f"{before.rstrip()}\n\n{section}{comment and f'\n{comment}'}"
+        returned = f"{before.rstrip()}\n\n{section}{comment and f'\n{comment}'}"
+        if comment and not user_comment.keeps_user_comment(body, returned):
+            raise ActionableError(
+                "戻す理由のコードブロックが閉じていないため、保存するとユーザーコメントが読めなくなる。何も変えていない",
+                next_action="開始の行（```か~~~）だけがあるコードブロックを理由の中で閉じて再実行する",
+            )
+        return updated, returned
 
     with sync.local_save(False):
         _edit(found[branch], f"chore: {len(found[branch])}件をマージキューから担当へ戻す", update, branch=branch)

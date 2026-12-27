@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 14
     container:
       image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init
+      options: --user root --init --tmpfs /opt/pytest-env:exec,size=3g
     defaults:
       run:
         shell: bash
@@ -41,6 +41,8 @@ jobs:
           config_dir="$(mktemp -d)"
           trap 'rm -r -- "$config_dir"' EXIT
           env --unset=UV_FROZEN XDG_CONFIG_HOME="$config_dir" uv lock --check
+      - name: 直下の仮想環境をメモリーに置く
+        run: ln -s /opt/pytest-env .venv
       - uses: ./.github/actions/prepare-python-check
         with:
           cache-mise: 'true'

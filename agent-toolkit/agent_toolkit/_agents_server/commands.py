@@ -25,7 +25,7 @@ from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._atk import outcome, session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._common import agents_db, closed_output, effort_requests
+from agent_toolkit._common import agents_db, effort_requests
 from agent_toolkit._common.next_action import (
     ActionableError,
     for_error,
@@ -468,10 +468,9 @@ def _show_conversation(
                     if complete:
                         records, broken = session_record_format.parse_records(complete, history=history)
                         for item in logs_export.text_items(engine, records, path, view):
-                            with closed_output.as_broken_pipe():
-                                if shown is not None and not printed:
-                                    print(f"{logs_export.replaced_line(shown, session_id)}\n")
-                                print(f"{item}\n", flush=True)
+                            if shown is not None and not printed:
+                                print(f"{logs_export.replaced_line(shown, session_id)}\n")
+                            print(f"{item}\n", flush=True)
                             printed = True
                         if broken:
                             report(f"解析できない行: {broken}", next_action=logs_export.BROKEN_LINES_NEXT_ACTION)

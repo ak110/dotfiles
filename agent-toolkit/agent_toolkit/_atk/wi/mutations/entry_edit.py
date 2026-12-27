@@ -154,7 +154,20 @@ def _preserve_agent_user_comment(original: str, updated: str) -> str:
         sys.exit(1)
     if not saved_user_comment:
         return updated
-    return updated.rstrip("\r\n") + "\n\n" + saved_user_comment
+    joined = updated.rstrip("\r\n") + "\n\n" + saved_user_comment
+    require_visible_user_comment(original, joined)
+    return joined
+
+
+def require_visible_user_comment(original: str, updated: str) -> None:
+    if _user_comment.keeps_user_comment(original, updated):
+        return
+    _outcome.report_failure(
+        "原稿のコードブロックが閉じていないため、保存するとユーザーコメントが読めなくなる。何も保存していない",
+        next_action="開始の行（```か~~~）だけがあるコードブロックを原稿の中で閉じて再実行する",
+        check=Check.DATA,
+    )
+    sys.exit(1)
 
 
 def _read_expected_user_comment(path: str) -> str:

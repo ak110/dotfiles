@@ -12,11 +12,13 @@ from collections.abc import Callable, Generator, Iterable, Mapping
 import filelock
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
+from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.git_sync import record_pull as record_pull
 from agent_toolkit._atk.git_sync import sync_path as sync_path
 from agent_toolkit._atk.wi import legacy as _atk_wi_legacy
 from agent_toolkit._common import private_notes as _private_notes
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import locations as _plan_locations
@@ -259,9 +261,9 @@ def commit_and_push(
 
 def ensure_guarded_update_clean(private_notes: pathlib.Path) -> None:
     if has_remote(private_notes) and _atk_git_sync.is_worktree_dirty(private_notes):
-        raise _atk_git_sync.GitSyncError(
+        raise ActionableError(
             Check.DATA.explain("private-notesに未保存の変更があるため変更を開始できません"),
-            next_action="`git status`で既存の変更を確かめて保存した後に同じ操作を実行する",
+            next_action=_diagnostics.unsaved_changes_next_action(private_notes),
         )
 
 

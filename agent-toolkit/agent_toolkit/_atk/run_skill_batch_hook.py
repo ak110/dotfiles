@@ -77,12 +77,20 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
         return notice
     if not hosted:
         return notice
-    if weekly is not None:
+    batch_due = (
+        batch_enabled
+        and session_review.auto_start_due(now=now)
+        and (
+            any(
+                not target.get("review_batch") and not run_skill_batch_records.waiting_for_rollout(target) for target in pending
+            )
+            or run_skill_batch_failures.lines_due(now=now)
+        )
+    )
+    # 片方を始められない状態が続いても、もう片方が進むように交互に選ぶ。 pyfltr: allow-comment(判断の理由)
+    if weekly is not None and not (batch_due and session_review.last_launched_mode() in weekly_schedule.WORKS):
         mode = weekly
-    elif session_review.auto_start_due(now=now) and (
-        any(not target.get("review_batch") and not run_skill_batch_records.waiting_for_rollout(target) for target in pending)
-        or run_skill_batch_failures.lines_due(now=now)
-    ):
+    elif batch_due:
         mode = "batch"
     else:
         return notice
@@ -104,6 +112,7 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
                 "event": event,
                 "mode": mode,
                 "status": "starting",
+                "launched_at": now,
                 "log_path": str(log_path),
                 "owner": owner.payload() if owner else None,
             }
