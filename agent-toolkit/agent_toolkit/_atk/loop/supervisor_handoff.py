@@ -349,8 +349,7 @@ class Handoffs(Wakes):
         self._failure_continues(
             now,
             LAUNCH,
-            reason,
-            launch.detail if reason == launch.state else "",
+            launch.detail if reason == launch.state and launch.detail else reason,
             auth=supervisor_records.launch_failure_auth(launch, skipped),
         )
         if self._record_failure(now):

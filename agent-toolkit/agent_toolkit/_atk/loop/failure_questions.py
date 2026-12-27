@@ -34,7 +34,7 @@ def _action_lines(kind: failure_kinds.Kind, ctx: Mapping[str, Any]) -> str:
             "認証の失敗以外の理由も残っています。"
         )
     else:
-        lines.append(kind.action)
+        lines.append(kind.first_step())
     update = ctx.get("update") if isinstance(ctx.get("update"), Mapping) else None
     if update is not None:
         status = update.get("status")

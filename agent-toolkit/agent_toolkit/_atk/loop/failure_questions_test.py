@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit._atk.loop import failure_kinds, failure_questions, supervisor, supervisor_records
 from agent_toolkit._atk.loop.message_box_test import NOW, _hosts, _poll_every_step  # noqa: F401
 from agent_toolkit._atk.wi import layout, uwi_scan
-from agent_toolkit._common import quota_failure
+from agent_toolkit._common import agents_db, quota_failure
 
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation")]
 
@@ -145,12 +145,35 @@ def test_question_tells_the_impact_cause_and_first_operation_in_order(hosts, key
         "回答は不要",
         "失敗の理由: `",
         "空き容量がない`",
-        kind.action,
+        kind.first_step(),
     ]
     positions = [text.index(part) for part in parts]
     assert positions == sorted(positions)
     assert text.count("process-loop logs") <= 1
     assert ("再ログイン" in text) is (key == "launch")
+
+
+@pytest.mark.parametrize(
+    ("reason", "detail", "expected"),
+    [
+        ("OSError", "書けない", "OSError: 書けない"),
+        (
+            '終了1: b.py", line 18, in configure\n    connection.execute()\n    ~~~^^^\nsqlite3.DatabaseError: file is not a database',
+            "",
+            "sqlite3.DatabaseError: file is not a database",
+        ),
+        ("終了1: 失敗: 照会できない\n次の操作: やり直す", "", "終了1: 失敗: 照会できない\n次の操作: やり直す"),
+    ],
+)
+def test_cause_keeps_only_the_last_exception_line(reason: str, detail: str, expected: str) -> None:
+    assert failure_kinds.cause(reason, detail) == expected
+
+
+def test_a_database_failure_names_the_database_and_what_to_check() -> None:
+    for key in ("launch_query", "launch_withdraw", "info", "send", "vacancy", "audit_query"):
+        step = failure_kinds.KINDS[key].first_step()
+        assert str(agents_db.database_path()) in step and ".log" not in step
+        assert all(word in step for word in ("空き容量", "権限", "破損"))
 
 
 def test_titles_show_the_failure_within_the_list_column() -> None:

@@ -1,4 +1,5 @@
 import dataclasses
+import re
 import socket
 
 from agent_toolkit._atk.loop.supervisor_records import (
@@ -8,6 +9,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     LAUNCH_TIMEOUT_SECONDS,
 )
 from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
+from agent_toolkit._common import agents_db
 
 LAUNCH = "launch"
 LAUNCH_QUERY = "launch_query"
@@ -23,19 +25,26 @@ STEP = "step"
 STATE = "state"
 
 _READ_THE_LOG = f"`{LOGS_COMMAND}`（前景で起動した時は起動元の端末）で"
-_CHECK_THE_AGENTS = (
-    "失敗の理由がディスクの空きや権限なら、それを直してください。"
-    "ほかの理由なら、状態ディレクトリの`agents-runner/runner.log`を確かめてください。"
-)
+_CHECK_THE_DATABASE = "ディスクの空き容量と、担当のDBの権限・破損を確かめてください（`{database}`）。"
+_EXCEPTION_LINE = re.compile(r"^[\w.]*(?:Error|Exception|Expired)\b.*$", re.MULTILINE)
+
+
+def cause(reason: str, detail: str = "") -> str:
+    """子のコマンドの出力はトレースバックを含みうるため、最後の例外の行だけを残す。 pyfltr: allow-comment(判断の理由)"""
+    text = f"{reason}: {detail}" if detail else reason
+    return (_EXCEPTION_LINE.findall(text) or [text])[-1]
 
 
 @dataclasses.dataclass(frozen=True)
 class Kind:
     label: str
     impact: str
-    action: str = _CHECK_THE_AGENTS
+    action: str = _CHECK_THE_DATABASE
     halts: bool = True
     stale_after: float = FAILURE_NOTICE_SECONDS + LAUNCH_TIMEOUT_SECONDS
+
+    def first_step(self) -> str:
+        return self.action.format(database=agents_db.database_path())
 
     def title(self, minutes: int) -> str:
         """一覧の題名の欄（幅393px）で切れても、種類と失敗が見える順に並べる。 pyfltr: allow-comment(判断の理由)"""
@@ -70,7 +79,7 @@ KINDS = {
     VACANCY: Kind(
         "担当の空きの確認",
         "WIの処理は続いていますが、担当の空きが出ても、次の着手が遅れることがあります。",
-        "失敗の理由に出ている、agent-toolkitの設定ファイルか担当のDBを直してください。",
+        f"失敗の理由に設定ファイルが出ていれば、それを直してください。出ていなければ、{_CHECK_THE_DATABASE}",
         halts=False,
     ),
     AUDIT_QUERY: Kind("監査役の起動の照会", "WIの処理は続いていますが、監査役による定期の点検ができていません。", halts=False),

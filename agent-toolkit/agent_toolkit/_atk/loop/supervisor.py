@@ -279,7 +279,7 @@ class Supervisor(Commands, Drains):
         info = self._orchestrator_info()
         if info.status == UNREACHABLE:
             repeated = INFO in st.failure_streaks
-            self._failure_continues(now, INFO, UNREACHABLE, info.error)
+            self._failure_continues(now, INFO, info.error or UNREACHABLE)
             return "stop" if repeated and self._take_stop() else "continue"
         self._failure_ended(INFO)
         if info.status in supervisor_records.ACTIVE_STATUSES:
