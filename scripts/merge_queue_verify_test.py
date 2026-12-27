@@ -227,9 +227,11 @@ def test_local_checks_do_not_wait_for_the_shared_slot() -> None:
     checks = verify._local_checks(root, "base")
     assert not [argv for argv in checks if any(pathlib.PurePath(part).name.startswith("pyfltr") for part in argv)]
     tests = [arguments for argv in checks if (arguments := short_pytest.pytest_arguments(argv)) is not None]
-    assert {"retired_terms_invariant_test.py", "agent-toolkit/browser_measurement_invariant_test.py"} <= {
-        part for arguments in tests for part in arguments
-    }
+    assert {
+        "retired_terms_invariant_test.py",
+        "agent-toolkit/browser_measurement_invariant_test.py",
+        "guide_size_invariant_test.py",
+    } <= {part for arguments in tests for part in arguments}
     assert all(short_pytest.arguments_are_short(arguments, root) for arguments in tests)
     validated = next(argv for argv in checks if "scripts/validate-claude-plugins.sh" in argv)
     assert "agent-toolkit/.claude-plugin/plugin.json" in validated and ".claude-plugin/marketplace.json" in validated

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import json
 import os
 import pathlib
@@ -358,13 +359,26 @@ def saved_log(repo: pathlib.Path, request: str | None, *, run: CommandRunner = _
     return redact_secrets(completed.stdout.strip()) or f"{unidentified}: 出力がない"
 
 
-def _last_update_unfinished() -> bool:
+def _last_update() -> dict[str, Any]:
     """`update-dotfiles`は、誰が実行した回でも、開始と結果を`sync-report.json`（`pytools/_internal/sync_report.py`）に残す。
     配布物のバージョンの照合は、後続の工程の失敗（プラグインの導入など）を示さないため、この記録で補う。
     開始のままの記録は、途中で止められた回を示す。 pyfltr: allow-comment(判断の理由)
     """
-    report = json_file.read_object(state_paths.state_dir() / "sync-report.json") or {}
-    return report.get("status") in {"running", "failed"}
+    return json_file.read_object(state_paths.state_dir() / "sync-report.json") or {}
+
+
+def _last_update_unfinished() -> bool:
+    return _last_update().get("status") in {"running", "failed"}
+
+
+def last_success_started() -> datetime.datetime | None:
+    report = _last_update()
+    if report.get("status") != "succeeded":
+        return None
+    try:
+        return datetime.datetime.fromisoformat(str(report.get("started_at"))).astimezone()
+    except ValueError:
+        return None
 
 
 def apply_update(

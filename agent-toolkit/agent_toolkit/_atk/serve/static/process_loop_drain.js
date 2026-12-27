@@ -1,4 +1,4 @@
-import {BASE_PATH, PRESS_AGAIN, loadingState, setBusy, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, PRESS_AGAIN, loadingState, renderList, setBusy, textWithIdentifiers} from "./common.js";
 import {createOperation, writeResult} from "./operation.js";
 import {askWrite, settleAnswer, writeRequest} from "./write_request.js";
 import {decorateWiReferences} from "./wi_reference.js";
@@ -58,17 +58,13 @@ function show() {
 // 全部の行を作り直す案は、理由が減るたびにキーボードの位置を失うため採らない。 pyfltr: allow-comment(判断の理由)
 function showReasons(texts) {
   waiting.hidden = !texts.length;
-  for (const item of [...reasons.children]) if (!texts.includes(item.dataset.reason)) item.remove();
-  texts.forEach((text, index) => {
-    const next = reasons.children[index];
-    if (next?.dataset.reason === text) return;
+  renderList(reasons, texts, text => text, (text, shown) => {
+    if (shown) return shown;
     const item = document.createElement("li");
-    item.dataset.reason = text;
     item.append(...textWithIdentifiers(text));
-    reasons.insertBefore(item, next ?? null);
     decorateWiReferences(item);
+    return item;
   });
-  while (reasons.children.length > texts.length) reasons.lastElementChild.remove();
 }
 
 const operation = createOperation(result, {
