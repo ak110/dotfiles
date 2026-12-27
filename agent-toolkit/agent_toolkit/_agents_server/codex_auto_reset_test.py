@@ -28,12 +28,13 @@ class _Account:
         self.resets_at = 1900000000
         self.redeemed: set[str] = set()
         self.consumed = 0
+        self.weekly_position = "secondary"
 
     def limits(self) -> dict[str, Any]:
         return {
             "rateLimits": {
                 "limitId": "codex",
-                "secondary": {"usedPercent": self.used, "windowDurationMins": 10080, "resetsAt": self.resets_at},
+                self.weekly_position: {"usedPercent": self.used, "windowDurationMins": 10080, "resetsAt": self.resets_at},
             },
             "rateLimitResetCredits": {"availableCount": self.credits},
         }
@@ -73,10 +74,35 @@ def _terminal(account: _Account, *, after_first_read: asyncio.Barrier | None = N
     return request
 
 
+@pytest.mark.parametrize("length", [{"windowDurationMins": None}, {}], ids=["null", "missing"])
 @pytest.mark.asyncio
-async def test_reset_consumes_once_and_confirms_recovery() -> None:
+async def test_reset_followed_by_a_window_of_unknown_length_is_not_confirmed(length) -> None:
     account = _Account()
-    result = await codex_auto_reset.reset_if_exhausted(_terminal(account))
+    account.weekly_position = "primary"
+    terminal = _terminal(account)
+
+    async def request(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        response = await terminal(method, params)
+        if method == "account/rateLimits/read":
+            response["rateLimits"]["secondary"] = {"usedPercent": 0, "resetsAt": 1900000000} | length
+        return response
+
+    result = await codex_auto_reset.reset_if_exhausted(request)
+    assert (result.recovered, result.outcome, account.consumed) == (False, "reset", 1)
+
+
+@pytest.mark.parametrize("after", ["secondary", "primary"])
+@pytest.mark.asyncio
+async def test_reset_consumes_once_and_confirms_recovery(after) -> None:
+    account = _Account()
+    terminal = _terminal(account)
+
+    async def request(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if account.consumed:
+            account.weekly_position = after
+        return await terminal(method, params)
+
+    result = await codex_auto_reset.reset_if_exhausted(request)
     assert result == codex_auto_reset.Result(True, "reset")
     assert (account.consumed, account.credits) == (1, 0)
 

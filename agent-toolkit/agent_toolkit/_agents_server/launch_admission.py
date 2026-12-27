@@ -24,7 +24,6 @@ from agent_toolkit._atk import (
     antigravity_usage,
     candidate_exclusions,
     claude_connection,
-    claude_connection_plan,
     codex_connection,
     payg_launch,
 )
@@ -60,10 +59,6 @@ CLAUDE_PACE_NEXT_ACTION = (
 
 
 CODEX_REFRESH_SECONDS = 60.0
-RECOVERY_FRESH_SECONDS = claude_connection_plan.CHECK_SECONDS / 2
-"""点検の間隔と同じにすると、前の点検で取った観測をまだ新しいとみなし、1回おきにしか取り直さない。
-pyfltr: allow-comment(判断の理由)
-"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -113,12 +108,12 @@ def _refresh_claude_quota(role: str) -> bool:
 
 
 def claude_usage_recovered(limit_type: str | None, since: float, model_type: str) -> bool:
-    if resume_waits.usage_recovered(limit_type, since):
+    verdict = resume_waits.usage_recovery(limit_type, since)
+    if verdict.recovered:
         return True
-    observed_at = resume_waits.usage_observed_at(limit_type)
-    if observed_at is not None and time.time() - observed_at <= RECOVERY_FRESH_SECONDS:
+    if verdict.check_at is not None and time.time() < verdict.check_at:
         return False
-    return _refresh_claude_quota(_claude_role(model_type)) and resume_waits.usage_recovered(limit_type, since)
+    return _refresh_claude_quota(_claude_role(model_type)) and resume_waits.usage_recovery(limit_type, since).recovered
 
 
 def refresh_codex() -> bool:
@@ -350,18 +345,15 @@ def quota_recorded(excluded: Mapping[ModelCandidate, str], candidates: list[Mode
 
 
 def _recovered(stop: stop_reasons.ConnectionStop, now: float) -> bool:
-    """観測に出ない拒否（残高や、観測にない枠など）は、枠が空いて見えても続く。
-    観測だけで回復とみなすと、取り直すたびに断られる起動を繰り返すため、30分は空ける。
+    """枠の空きだけで回復とみなすと、観測に出ない拒否の間、取り直すたびに断られる起動を繰り返すため、30分は空ける。
     pyfltr: allow-comment(判断の理由)
     """
     if stop.waits or stop.connection != stop_reasons.SUBSCRIPTION or not stop.usage_limited:
         return False
     try:
-        if not candidate_exclusions.observed_recovery(stop.engine, stop.model, stop.recorded_at, now):
-            return False
-        return now - stop.recorded_at >= stop_reasons.RETENTION_SECONDS or candidate_exclusions.limit_observed(
-            stop.engine, stop.model, stop.recorded_at
-        )
+        return candidate_exclusions.observed_recovery(
+            stop.engine, stop.model, stop.recorded_at, now, unseen_limit_seconds=stop_reasons.RETENTION_SECONDS
+        ).recovered
     except OSError, ValueError:
         return False
 
