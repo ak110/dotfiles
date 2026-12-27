@@ -212,8 +212,12 @@ def test_repository_environment_does_not_taint_independent_commit(monkeypatch: p
         ("windows-backslash", None),
     ],
 )
-def test_commit_in_temporary_clone_with_local_origin(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, layout: str, expected: str | None
+def test_start_notice_and_operations_agree_in_a_temporary_clone_with_local_origin(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    layout: str,
+    expected: str | None,
 ) -> None:
     area = managed_temp.temp_root_path() / f"sandbox-{tmp_path.name}"
     bare_root = tmp_path if layout == "bare-outside" else area
@@ -236,12 +240,17 @@ def test_commit_in_temporary_clone_with_local_origin(
         "cwd": str(tmp_path),
         "tool_input": {"command": f"git -C {shlex.quote(str(clone))} commit --quiet --allow-empty -m init"},
     }
-    result = _run_hook_in_process("pretooluse", payload)
-    if expected:
-        assert expected in denial_reason(result)
-    else:
-        assert result.returncode == 0 and not result.stderr
-        assert json.loads(result.stdout or "{}").get("hookSpecificOutput", {}).get("permissionDecision") != "deny"
+    start = {"hook_event_name": "SessionStart", "source": "startup", "cwd": str(clone)}
+    assert rules_context.main(json.dumps(start)) == 0
+    output = capsys.readouterr().out
+    assert ("直接編集しないでください" in output) is (expected is not None)
+    for request in (payload, _payload(clone, "Write")):
+        result = _run_hook_in_process("pretooluse", request)
+        if expected:
+            assert expected in denial_reason(result)
+        else:
+            assert result.returncode == 0 and not result.stderr
+            assert json.loads(result.stdout or "{}").get("hookSpecificOutput", {}).get("permissionDecision") != "deny"
 
 
 def test_exempt_worktree_does_not_exempt_external_repository_storage(
