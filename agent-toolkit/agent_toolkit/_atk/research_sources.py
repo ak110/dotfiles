@@ -3,13 +3,14 @@
 取得した投稿・記事・変更履歴の本文は標準出力でモデルへ渡すだけにし、本モジュールが書く状態ファイルには
 情報源ごとの読んだ位置（投稿ID、バージョン番号、日時）とアカウントIDの対応を残す。
 読んだ位置は回の結果のUWIを保存した後に確定し（`commit_positions`）、実際に読めた情報源だけを進める。
-件数の上限で読み残した区間は、X APIでは情報源ごとの未読区間として残し、次回は新しい分より先に読む。
+途中のページで読めなくなった購読の残りは、アカウントごとの未読区間として残し、次回は新しい分より先に読む。
 変更履歴とモデルが調べる情報源は、モデルが`mark_read`で読めたと記録した分だけ進める。
 取得できたのに、読了も読めなかった理由も記録していない情報源（`unread_sources`）が残る間は、
 `atk wi add`が回の結果のUWIを保存しない。保存の後で回を未完了にすると、再実行で同じ報告が重複するためである。
 
-X APIは従量課金であり、利用開始の設定と認証がそろうまで呼ばない。1回の件数には上限を置く。
-資格情報は読み取り専用のBearer Token（app-only認証）だけを使い、値は出力・状態・ログへ出さない。
+X APIは従量課金であり、利用開始の設定と認証がそろうまで呼ばない。
+購読アカウントの新着と前回の未読区間は続きのページまで読み終え、検索は関連順の上位だけを読んで未読を持ち越さない。
+支出の上限はX側の設定に任せ、資格情報は読み取り専用のBearer Token（app-only認証）だけを使い、値は出力・状態・ログへ出さない。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -32,7 +33,6 @@ from agent_toolkit._atk import (
     config_repositories,
     config_settings,
     research_subscriptions,
-    weekly_schedule,
 )
 from agent_toolkit._atk.research_feed import _X_EPOCH_MS as _X_EPOCH_MS
 from agent_toolkit._atk.research_feed import INITIAL_DAYS as INITIAL_DAYS
@@ -40,8 +40,9 @@ from agent_toolkit._atk.research_feed import MODEL_SOURCES as MODEL_SOURCES
 from agent_toolkit._atk.research_feed import RELEASE_EXCERPT_CHARS as RELEASE_EXCERPT_CHARS
 from agent_toolkit._atk.research_feed import RESULT_UWI as RESULT_UWI
 from agent_toolkit._atk.research_feed import X_API_BASE as X_API_BASE
-from agent_toolkit._atk.research_feed import X_MIN_RESULTS as X_MIN_RESULTS
+from agent_toolkit._atk.research_feed import X_SEARCH_MAX_RESULTS as X_SEARCH_MAX_RESULTS
 from agent_toolkit._atk.research_feed import X_SEARCH_WINDOW as X_SEARCH_WINDOW
+from agent_toolkit._atk.research_feed import X_TIMELINE_PAGE_SIZE as X_TIMELINE_PAGE_SIZE
 from agent_toolkit._atk.research_feed import X_TOKEN_VARIABLE as X_TOKEN_VARIABLE
 from agent_toolkit._atk.research_feed import Collection as Collection
 from agent_toolkit._atk.research_feed import Fetch as Fetch
@@ -59,7 +60,7 @@ from agent_toolkit._atk.research_feed import _SourceItem as _SourceItem
 from agent_toolkit._atk.research_feed import _summary as _summary
 from agent_toolkit._atk.research_feed import _x_lower as _x_lower
 from agent_toolkit._atk.research_feed import _x_page as _x_page
-from agent_toolkit._atk.research_feed import _x_source_limit as _x_source_limit
+from agent_toolkit._atk.research_feed import _x_post_id as _x_post_id
 from agent_toolkit._atk.research_feed import _x_time as _x_time
 from agent_toolkit._atk.research_feed import api_time_text
 from agent_toolkit._atk.research_feed import read_x as read_x
@@ -79,13 +80,13 @@ _USER_AGENT = "agent-toolkit-weekly-research"
 CLAUDE_CODE_REPOSITORY = "anthropics/claude-code"
 CLAUDE_CODE_CHANGELOG = f"https://raw.githubusercontent.com/{CLAUDE_CODE_REPOSITORY}/main/CHANGELOG.md"
 GITHUB_RELEASES = {
+    "antigravity": "google-antigravity/antigravity-cli",
     "claude-agent-sdk": "anthropics/claude-agent-sdk-python",
     "codex": "openai/codex",
     "opencode": "anomalyco/opencode",
     "mcp-spec": "modelcontextprotocol/modelcontextprotocol",
     "mcp-python-sdk": "modelcontextprotocol/python-sdk",
 }
-ANTIGRAVITY_CHANGELOG = "https://antigravity.google/docs/changelog?tab=cli"
 
 
 def _directory() -> pathlib.Path:
@@ -398,26 +399,6 @@ def subscription_evidence(
         return subscriptions, subscription_candidates(_reference_texts(notes, registered), subscriptions.get("accounts", ()))
 
 
-def select_x_sources(
-    slot: str, accounts: tuple[str, ...], queries: tuple[str, ...], budget: XBudget
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    timeline, search = X_MIN_RESULTS["timeline"], X_MIN_RESULTS["search"]
-    max_accounts = min(len(accounts), budget.max_users)
-    reserved_queries = min(len(queries), budget.max_posts // (2 * search)) if max_accounts else 0
-    account_count = min(max_accounts, (budget.max_posts - search * reserved_queries) // timeline)
-    query_count = min(len(queries), (budget.max_posts - timeline * account_count) // search)
-    _work, date = weekly_schedule.parse_slot_id(slot)
-    week = date.toordinal() // 7
-
-    def weekly_slice(values: tuple[str, ...], count: int) -> tuple[str, ...]:
-        if count >= len(values):
-            return values
-        start = (week * count) % len(values)
-        return (values + values)[start : start + count]
-
-    return weekly_slice(accounts, account_count), weekly_slice(queries, query_count)
-
-
 def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | None = None) -> Collection:
     registered = repositories()
     subscriptions, candidates = subscription_evidence(registered)
@@ -437,10 +418,7 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
         except (OSError, ValueError, SourceError) as error:
             results.append(SourceResult(f"changelog:{name}", "failed", redact_secrets(str(error))))
     enabled = config.resolve_mutable_setting("weekly_research_x_api") == "true"
-    budget = XBudget(
-        max_posts=config_settings.X_MAX_POSTS,
-        max_users=config_settings.X_MAX_USERS,
-    )
+    budget = XBudget()
     accounts, queries = subscriptions.get("accounts", ()), subscriptions.get("queries", ())
     token = None
     x_failure = None
@@ -454,26 +432,17 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
         results.extend(SourceResult(source, "failed", x_failure) for source in sources)
         user_ids: dict[str, str] = {}
     else:
-        selected_accounts, selected_queries = (accounts, queries)
-        if enabled and token is not None:
-            selected_accounts, selected_queries = select_x_sources(slot, accounts, queries, budget)
         x_results, user_ids = read_x(
             x_fetch,
             state,
-            accounts=selected_accounts,
-            queries=selected_queries,
+            accounts=accounts,
+            queries=queries,
             budget=budget,
             now=now,
             enabled=enabled,
             token=token,
         )
         results.extend(x_results)
-        results.extend(
-            SourceResult(f"x:{kind}:{value}", "skipped", "取得上限に合わせた輪番の対象外")
-            for kind, all_values, selected in (("account", accounts, selected_accounts), ("search", queries, selected_queries))
-            for value in all_values
-            if value not in selected
-        )
     read = [result for result in results if result.status == "read"]
     model_sources = {
         **MODEL_SOURCES,
@@ -483,7 +452,6 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
     initial = (now - datetime.timedelta(days=INITIAL_DAYS)).astimezone().isoformat()
     baselines = {
         **dict.fromkeys((f"changelog:{name}" for name in GITHUB_RELEASES), initial),
-        "web:antigravity": initial,
         **{result.source: result.baseline for result in read if result.baseline},
     }
     pending: _Pending = {
@@ -517,7 +485,6 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
                 "source": source,
                 "what": what,
                 "since": positions.get(source, initial),
-                **({"url": ANTIGRAVITY_CHANGELOG} if source == "web:antigravity" else {}),
             }
             for source, what in model_sources.items()
         ],

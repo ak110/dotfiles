@@ -63,7 +63,8 @@ process-loopが動いていれば、[止めて再開する](process-loop.md#止�
 
 ### サンドボックスの中で`atk`が動かない
 
-`workspace-write`では、Codexが求める承認に応じると、`atk`がサンドボックスの外で動く。
+Codex 0.180.0以降、承認の審査役を指定していない`workspace-write`の会話は、条件を満たすと自動の審査が既定になり、ユーザーが応じる操作はない。
+審査役を手動に指定した`workspace-write`の会話では、Codexが求める承認に応じると、`atk`がサンドボックスの外で動く。
 承認を求めない設定（`approval_policy = "never"`）でも、担当への委譲だけは使える。
 ほかの`atk`も使うなら、承認を求める設定に変える。
 `danger-full-access`でも動くが、Codexの全部のコマンドが制限なしになる。

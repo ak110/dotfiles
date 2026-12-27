@@ -34,8 +34,6 @@ from agent_toolkit._atk.config_keys import SHARED_FILE_KEYS as SHARED_FILE_KEYS
 from agent_toolkit._atk.config_keys import SHARED_SETTING_KEYS as SHARED_SETTING_KEYS
 from agent_toolkit._atk.config_keys import SPLIT_SETTING_KEYS as SPLIT_SETTING_KEYS
 from agent_toolkit._atk.config_keys import STAGE_MODEL_GUIDANCE as STAGE_MODEL_GUIDANCE
-from agent_toolkit._atk.config_keys import X_MAX_POSTS as X_MAX_POSTS
-from agent_toolkit._atk.config_keys import X_MAX_USERS as X_MAX_USERS
 from agent_toolkit._atk.config_keys import serve_default_port as serve_default_port
 from agent_toolkit._atk.config_values import ConcurrencySetting as ConcurrencySetting
 from agent_toolkit._atk.config_values import OpsSource as OpsSource
