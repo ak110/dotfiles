@@ -51,7 +51,9 @@ description: >
 - 初回の`実行レビュー`の前に、未コミットの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`の`レビュー前チェック`を実行し、成功記録をレビューへ渡す。
   このチェックは、別のチェックや別のHEADの成功では代えられず、依頼文が`全体検証`をCIに任せていても省けない。
   レビュー指摘を直した後は、同じコマンドが、前の成功の後に変えたファイルのlintと変わった試験だけを調べる。
-  直しに関係する試験だけを足して`再レビュー`を頼み、統合先を取り込んだだけなら実行しない（リポジトリ全体の型チェックと横断テストは、`atk lane submit`がプッシュの前に`scripts/merge_queue_verify.py`で候補を確かめる時に動く）。
+  直しに関係する試験だけを足して`再レビュー`を頼み、統合先を取り込んだだけなら実行しない。
+  `atk lane submit`がCIの前に動かすのは、`scripts/merge_queue_verify.py`の`_CROSS_FILE_TESTS`が挙げる横断テストだけで、型チェックは含まない。
+  直しが壊しうるほかの横断テストと型チェックは、自分で指定して動かす。
   Pythonか役割文書などを変えた候補は、CIの成功も待つ（条件は`scripts/ci_candidate.py`の`required_reasons`と`platform_reasons`にある）。
   プッシュの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで`--whole`を足して全部を実行し直す。
 - 公開担当は、プッシュの前に`公開前チェック`を実行する。
