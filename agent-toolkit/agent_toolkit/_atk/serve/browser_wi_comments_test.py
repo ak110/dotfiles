@@ -28,6 +28,33 @@ pytestmark = [
 ]
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_comment_and_decision_fields_grow_to_fit_six_lines(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    detail = page.locator("#detail-dialog")
+    expect = playwright.async_api.expect
+    await page.goto(browser_harness.base_url + "/?filename=awi.md")
+    for action in ("user-comment", "adopt", "reject"):
+        await _open_detail_more_if_needed(page, f"#{action}-button")
+        await detail.locator(f"#{action}-button").click()
+        field = detail.get_by_role("textbox")
+        await expect(field).to_be_focused()
+        await field.fill("一\n二\n三\n四\n五\n六")
+        for width, height in ((1280, 800), (320, 640)):
+            async with _at_viewport(page, width, height):
+                visible, content = await measure(field, "e => [e.clientHeight, e.scrollHeight]")
+                assert visible == content
+        if action == "user-comment":
+            await field.fill("コメント\n" * 50)
+            await field.press("Tab")
+            await expect(detail.get_by_role("button", name="キャンセル")).to_be_focused()
+            await page.keyboard.press("Tab")
+            save = detail.get_by_role("button", name="コメントを保存")
+            await expect(save).to_be_focused()
+            await expect(save).to_be_in_viewport()
+        await detail.get_by_role("button", name="キャンセル").click()
+
+
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness: _BrowserHarness) -> None:

@@ -31,7 +31,7 @@ def main() -> None:
 def _load_excludes(path: pathlib.Path | None) -> list[str]:
     if path is None:
         return []
-    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
 
 
 def _is_excluded(path: pathlib.Path, root: pathlib.Path, excludes: list[str]) -> bool:
@@ -65,11 +65,16 @@ def clone(
             f"転送元が転送先の中にあるため、--mirrorでは転送元も削除されます: {src} と {dst}。"
             "転送元を含まない転送先を指定してください。"
         )
+    nested_destination = src in dst.parents
+
+    def exclude_source(path: pathlib.Path) -> bool:
+        return (nested_destination and path.is_relative_to(dst)) or _is_excluded(path, src, excludes)
+
     failures = file_ops.Failures()
     directories: list[pathlib.Path] = []
     files: list[pathlib.Path] = []
-    for sub in file_ops.scan(src, failures, recursive=not top_only, ignore=lambda path: _is_excluded(path, src, excludes)):
-        if _is_excluded(sub, src, excludes):
+    for sub in file_ops.scan(src, failures, recursive=not top_only, ignore=exclude_source):
+        if exclude_source(sub):
             continue
         with failures.keep_going(sub):
             if file_ops.is_dir(sub):

@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 import pathlib
@@ -10,7 +11,7 @@ from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import runtime
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
-from agent_toolkit._atk.wi import uwi_thread
+from agent_toolkit._atk.wi import show, uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -109,6 +110,51 @@ async def test_batch_input_error_shows_reason_and_fix_action(browser_harness: _B
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_show_import_reports_missing_attachments_and_saved_items(
+    browser_harness: _BrowserHarness, tmp_path_factory: pytest.TempPathFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path_factory.mktemp("source")
+    original = "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n# 添付のある項目\n\nattachment:a.png\n"
+    attached = {"attached.md": ("a.png", "b.png"), "another.md": ("a.png",)}
+    for filename, names in attached.items():
+        _entry_path(source, filename).write_text(original, encoding="utf-8")
+        folder = source / "attachments" / pathlib.Path(filename).stem
+        folder.mkdir(parents=True)
+        for name in names:
+            (folder / name).write_bytes(b"image")
+    saved = _entry_path(browser_harness.root, "awi.md")
+    _entry_path(source, saved.name).write_bytes(saved.read_bytes())
+    args = argparse.Namespace(filenames=[*attached, saved.name], type=["all"], source=None, target_repo=None, skip_pull=True)
+    capsys.readouterr()
+    show.cmd_show(args, source)
+    exported = capsys.readouterr().out
+
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    notice = page.locator("#operation-notice-message")
+    expect = playwright.async_api.expect
+    for kind in ("batch", "awi"):
+        await page.get_by_role("button", name="新規追加").click()
+        await page.locator("#create-kind").select_option(kind)
+        await page.locator("#create-content").fill(exported)
+        await page.locator("#create-submit-button").click()
+        await expect(notice).to_contain_text("同名の既存項目と保存内容が一致")
+        await expect(notice.get_by_role("link", name=saved.name)).to_be_visible()
+        if kind == "batch":
+            await expect(notice).to_contain_text("未取り込みの添付")
+            for filename, names in attached.items():
+                await expect(notice).to_contain_text(f"{filename}（{len(names)}件）")
+                await expect(notice.get_by_role("link", name=filename, exact=True)).to_have_count(1)
+            assert (await notice.inner_text()).count("atk wi attach") == 1
+            await page.locator("#operation-notice-close-button").click()
+        else:
+            await expect(notice).to_contain_text("取り込み0件。3件スキップ")
+            await expect(notice).not_to_contain_text("取り込みました")
+            await expect(notice).not_to_contain_text("atk wi attach")
+        assert _entry_path(browser_harness.root, "attached.md").read_text(encoding="utf-8") == original
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
     browser_harness: _BrowserHarness,
 ) -> None:
@@ -133,7 +179,7 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
     batch_request = await batch_request_info.value
     assert batch_request.post_data_json == {"text": batch_text}
     await create_dialog.wait_for(state="hidden")
-    await page.get_by_role("status").filter(has_text="1件を取り込みました").wait_for(state="visible")
+    await page.get_by_role("status").filter(has_text="取り込み1件").wait_for(state="visible")
     await page.locator('.entry-select[data-key="imported.md"]').wait_for(state="visible")
     assert (_entry_path(harness.root, "imported.md")).read_text(encoding="utf-8") == (
         "---\nstate: inbox\ntarget_repo: batch/repo\ntype: awi\n---\n\n一括取り込みの本文\n"
@@ -207,11 +253,11 @@ async def test_create_dialog_auto_switches_show_format_to_batch(browser_harness:
     assert isinstance(request_body, dict)
     assert request_body["raw_text"] == show_text
     await create_dialog.wait_for(state="hidden")
-    notice = page.get_by_role("status").filter(has_text="一括登録として取り込みました")
+    notice = page.get_by_role("status").filter(has_text="show形式のため一括登録")
     await notice.wait_for(state="visible")
 
     await playwright.async_api.expect(page.locator("#operation-notice-message")).to_have_text(
-        re.compile(r"1件を取り込みました。.*使わなかった入力欄: 対象リポジトリ、回答形式$")
+        re.compile(r"取り込み1件。.*使わなかった入力欄: 対象リポジトリ、回答形式$")
     )
     await page.locator('.entry-select[data-key="auto-imported.md"]').wait_for(state="visible")
     assert harness.operations.batch_calls[-1] == show_text

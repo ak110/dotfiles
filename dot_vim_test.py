@@ -76,6 +76,40 @@ def test_filetype_plugin_indentation(tmp_path: pathlib.Path, extension: str) -> 
     assert (tmp_path / "options").read_text(encoding="utf-8").splitlines() == [expandtab, "4", "1"]
 
 
+@pytest.mark.parametrize("extension", ["c", "cpp", "cs", "java", "php", "rb"])
+def test_filetype_settings_stay_in_their_buffer(tmp_path: pathlib.Path, extension: str) -> None:
+    shutil.copytree(SOURCE / "dot_vim", tmp_path / ".vim")
+    note = tmp_path / "note.txt"
+    note.write_bytes("設定の一覧\n".encode("cp932"))
+    (tmp_path / "check.vim").write_text(
+        f"""
+let detection = [&fileencodings, &fileformats]
+edit sample.{extension}
+call assert_equal(detection, [&fileencodings, &fileformats])
+call assert_equal({int(extension in ("php", "rb"))}, !empty(maparg(',l', 'n')))
+let language = &filetype
+set filetype=text
+call assert_equal([1, 8, 0], [&expandtab, &tabstop, &cindent])
+call assert_equal('', maparg(',l', 'n'))
+let &filetype = language
+edit script.sh
+call assert_equal([1, 8, 0], [&expandtab, &tabstop, &cindent])
+call assert_equal('', maparg(',l', 'n'))
+edit note.txt
+call assert_equal('設定の一覧', getline(1))
+call append('$', '追記')
+write
+call writefile(v:errors, 'errors')
+qall!
+""",
+        encoding="utf-8",
+    )
+    result = _vim(tmp_path, str(SOURCE / "dot_vimrc"), "-V1", "--cmd", "let $HOME = getcwd()", "-S", "check.vim")
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "errors").read_text(encoding="utf-8")
+    assert note.read_bytes().decode("cp932") == "設定の一覧\n追記\n"
+
+
 @pytest.mark.parametrize(("sudo_exit", "modified"), [(0, "0"), (1, "1")])
 def test_failed_sudo_write_keeps_buffer_modified(tmp_path: pathlib.Path, sudo_exit: int, modified: str) -> None:
     stub = tmp_path / "bin/sudo"
