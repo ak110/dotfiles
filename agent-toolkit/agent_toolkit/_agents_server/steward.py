@@ -72,8 +72,9 @@ def spawn(
     plugin_root: pathlib.Path | None = None,
     withheld: Mapping[str, str] | None = None,
     environment: Mapping[str, str] | None = None,
+    extra_environment: Mapping[str, str] | None = None,
 ) -> windows_job.IndependentProcess:
-    extra = {agents_db.WITHHELD_ENV: json.dumps(withheld)} if withheld else {}
+    extra = {**(extra_environment or {}), **({agents_db.WITHHELD_ENV: json.dumps(withheld)} if withheld else {})}
     root = plugin_root if plugin_root is not None and (plugin_root / "agent_toolkit").is_dir() else _OWN_ROOT
     environment = {**(_environment() if environment is None else environment), **extra}
     command = module_launch.command(

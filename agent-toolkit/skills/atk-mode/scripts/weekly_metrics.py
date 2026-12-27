@@ -10,8 +10,8 @@ import statistics
 from typing import Any
 
 from agent_toolkit._atk import session_record_format as records
-from agent_toolkit._atk.wi import filters, frontmatter, layout, uwi_thread
-from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY, PROCESS_WI_GOAL_BODY
+from agent_toolkit._atk.wi import filters, frontmatter, layout, sections, uwi_thread
+from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY, PROCESS_WI_GOAL_BODY, WI_ACTIVE_STATES
 from agent_toolkit._common import (
     background_priority,
     file_times,
@@ -32,16 +32,24 @@ DESCRIPTION = """週次meta用に、前週と対象週を同じ私用ホスト�
 入力日時で数える。自動挿入、非対話起動、引数なしの操作、再開時の転載を除く。
 どちらかの期間にセッション記録がないホストは両期間から外す。仕事の環境は含めない。
 会話に全状態のUWIのユーザー投稿を投稿日時で足し、全リポジトリの採用AWI数で割る。
-採用AWI・ユーザー起点・中央値に、implementが複数のAWIを束ねた代表（元のAWIを数える）と、公開後の確認のAWI（observesを持つAWI）は数えない。
+採用AWI・ユーザー起点・所要時間に、implementが複数のAWIを束ねた代表（元のAWIを数える）と、公開後の確認のAWI（observesを持つAWI）は数えない。
 前週より前のGit記録ですでに採用済みのWIは採用日時がなくても除ける。
 採用はadopted_at、なければ処理結果の処理日時。ユーザー起点（source未設定、human、
 add-awi-by-user、implement、intervene、glatasks、process-user-comments、または
-ユーザー発言の引用節あり）は、WI名の登録日時（集計機の現地時刻）から採用までの中央値も出す。
+ユーザー発言の引用節あり）は、WI名の登録日時（集計機の現地時刻）から採用までの平均も出す。
+所要時間からは、depends_onのUWIで質問してからユーザーが答えるまでの時間を除く（会話の中の質問への回答待ちは、
+記録がWIと結び付かないため含む）。
+所要時間が24時間を超えた要望は、対象週に採用したものと、対象週の終わりに未終了だったものを全件並べる。
+未終了のものの状態・延期・先行は、集計した時点の値である。
 """
 
+type Span = tuple[datetime.datetime, datetime.datetime]
 type Bounds = tuple[datetime.datetime, datetime.datetime, datetime.datetime]
 _PRODUCTS = ("claude", "codex")
 _WEEKS = ("前週", "対象週")
+_MEAN = "採用までの平均（時間、ユーザーの応答待ちを除く）"
+_LONG = "24時間を超えた要望"
+_LONG_HOURS = 24
 _HUMAN = {None, "human", "add-awi-by-user", "implement", "intervene", "glatasks", "process-user-comments"}
 
 
@@ -155,6 +163,43 @@ def previously_adopted(root: pathlib.Path, before: datetime.datetime) -> set[str
     return {line.partition(":")[2] for line in snapshot.stdout.decode("utf-8").splitlines()}
 
 
+def answer_waits(body: str, end: datetime.datetime) -> list[Span]:
+    if not uwi_thread.is_thread(body):
+        return []
+    waits: list[Span] = []
+    asked = None
+    for post in uwi_thread.parse(body).posts:
+        at = filters.parse_closed_timestamp(post.at)
+        if post.kind == uwi_thread.KIND_QUESTION:
+            asked = asked or at
+        elif post.is_user and asked is not None:
+            waits.append((asked, at))
+            asked = None
+    return waits if asked is None else [*waits, (asked, end)]
+
+
+def elapsed_hours(created: datetime.datetime, finished: datetime.datetime, waits: list[Span]) -> float:
+    total = finished - created
+    counted = created
+    for start, stop in sorted(waits):
+        start, stop = max(start, counted), min(stop, finished)
+        if start < stop:
+            total -= stop - start
+            counted = stop
+    return total.total_seconds() / 3600
+
+
+def user_originated(metadata: dict[str, Any], body: str) -> bool:
+    return filters.normalized_source(metadata.get("source")) in _HUMAN or any(
+        has_body and title.startswith((QUOTATION_HEADING, FORMER_QUOTATION_HEADING))
+        for title, has_body in markdown_headings.h2_sections(body)
+    )
+
+
+def registered_at(name: str) -> datetime.datetime:
+    return datetime.datetime.strptime(name[:15], "%Y%m%d-%H%M%S").astimezone()
+
+
 def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
     posts = [0, 0]
     adopted = [0, 0]
@@ -164,6 +209,10 @@ def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
     earlier = None
     found = False
     entries: dict[str, tuple[pathlib.Path, str, dict[str, Any], str]] = {}
+    unfinished: dict[str, tuple[dict[str, Any], str]] = {}
+    awis: dict[str, dict[str, Any]] = {}
+    waits: dict[str, list[Span]] = {}
+    long: list[dict[str, Any]] = []
     for path in layout.iter_entry_paths(root, on_error=errors.append):
         found = True
         text = path.read_text(encoding="utf-8")
@@ -179,10 +228,23 @@ def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
                         index = week(filters.parse_closed_timestamp(post.at), bounds)
                         if index is not None:
                             posts[index] += 1
+            waits[path.name] = answer_waits(body, bounds[2])
             continue
-        if kind != "awi" or metadata.get("state", path.parent.name) != "adopted":
+        if kind != "awi":
             continue
-        entries[path.name] = (path, text, metadata, body)
+        state = metadata["state"] = metadata.get("state", path.parent.name)
+        awis[path.name] = metadata
+        if state == "adopted":
+            entries[path.name] = (path, text, metadata, body)
+        if state in WI_ACTIVE_STATES or ((closed := filters.closed_timestamp(text, state, "awi")) and closed >= bounds[2]):
+            unfinished[path.name] = (metadata, body)
+    if errors or not found:
+        raise ValueError("WIの保存先を読めないか空")
+
+    def elapsed(name: str, finished: datetime.datetime) -> float:
+        related = [span for dependency in awis[name].get("depends_on") or () for span in waits.get(dependency, ())]
+        return elapsed_hours(registered_at(name), finished, related)
+
     headers = {name: entry[2] for name, entry in entries.items()}
     counted = frontmatter.counted_adoptions(headers, headers)
     for name, (path, text, metadata, body) in entries.items():
@@ -199,36 +261,55 @@ def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
         if index is None:
             continue
         adopted[index] += 1
-        if filters.normalized_source(metadata.get("source")) not in _HUMAN and not any(
-            has_body and title.startswith((QUOTATION_HEADING, FORMER_QUOTATION_HEADING))
-            for title, has_body in markdown_headings.h2_sections(body)
-        ):
+        if not user_originated(metadata, body):
             continue
         try:
-            created = datetime.datetime.strptime(path.name[:15], "%Y%m%d-%H%M%S").astimezone()
-            if created > at:
+            if registered_at(name) > at:
                 raise ValueError
         except ValueError:
-            invalid[index].append(path.name)
-        else:
-            hours[index].append((at - created).total_seconds() / 3600)
-    if errors or not found:
-        raise ValueError("WIの保存先を読めないか空")
-    return [
+            invalid[index].append(name)
+            continue
+        hours[index].append(taken := elapsed(name, at))
+        if index == 1 and taken > _LONG_HOURS:
+            long.append({"WI": name, "題名": sections.title(body), "所要（時間）": round(taken, 1), "状態": "採用"})
+    for name in frontmatter.counted_adoptions({name: awis[name] for name in unfinished}, awis):
+        metadata, body = unfinished[name]
+        try:
+            created = registered_at(name)
+        except ValueError:
+            continue
+        if created >= bounds[2] or not user_originated(metadata, body) or (taken := elapsed(name, bounds[2])) <= _LONG_HOURS:
+            continue
+        waiting = [other for other in metadata.get("depends_on") or () if awis.get(other, {}).get("state") in WI_ACTIVE_STATES]
+        long.append(
+            {
+                "WI": name,
+                "題名": sections.title(body),
+                "所要（時間）": round(taken, 1),
+                "状態": f"対象週の終わりに未終了（いまは{metadata['state']}）",
+                "延期": f"{metadata['cooldown_until']}まで。{metadata.get('cooldown_reason', '理由の記録なし')}"
+                if "cooldown_until" in metadata
+                else "なし",
+                "待っている先行": waiting,
+            }
+        )
+    items: list[dict[str, Any]] = [
         {
             "UWIユーザー投稿": posts[i],
             "採用AWI": adopted[i],
             "ユーザー起点": len(values) + len(invalid[i]),
-            "採用までの中央値（時間）": (
+            _MEAN: (
                 "算出不可: 登録日時が不正 " + ", ".join(invalid[i])
                 if invalid[i]
-                else statistics.median(values)
+                else round(statistics.fmean(values), 1)
                 if values
                 else "該当なし"
             ),
         }
         for i, values in enumerate(hours)
     ]
+    items[1][_LONG] = sorted(long, key=lambda row: -row["所要（時間）"])
+    return items
 
 
 def main() -> None:
@@ -287,7 +368,7 @@ def main() -> None:
     except (OSError, ValueError, argparse.ArgumentTypeError) as exc:
         reason = str(exc) if type(exc) is ValueError else type(exc).__name__
         missing = f"算出不可: WI資料不足（{reason}）"
-        items = [{"採用までの中央値（時間）": missing, "採用1件あたりの発話数": missing} for _ in _WEEKS]
+        items = [{_MEAN: missing, "採用1件あたりの発話数": missing} for _ in _WEEKS]
     for i, label in enumerate(_WEEKS):
         row = items[i]
         row["会話"] = {host: pair[i] for host, pair in hosts.items()}

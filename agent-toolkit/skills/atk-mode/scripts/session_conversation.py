@@ -386,6 +386,7 @@ def digest_document(
     detail_command: str,
     max_bytes: int,
     partial: bool = False,
+    exceed_when_minimal: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     if main_record is None:
         main_record = next((str(event["record"]) for event in events if event.get("record")), None)
@@ -504,7 +505,7 @@ def digest_document(
         total -= len(lines[index].encode("utf-8")) - len(shorter.encode("utf-8"))
         lines[index] = shorter
         elided += 1
-    if total > budget:
+    if total > budget and not exceed_when_minimal:
         needed = total + len(note.encode("utf-8"))
         raise ValueError(
             f"会話の要約が上限{max_bytes}バイトを超えた（省略を尽くしても{needed}バイト）。"

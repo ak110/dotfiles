@@ -5,6 +5,7 @@ import pathlib
 import filelock
 import pytest
 import session_review_state
+from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._common import display_time, session_registry, session_review, session_review_analysis
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -245,3 +246,177 @@ def test_finish_requires_a_prepared_quality_report_to_be_persisted(tmp_path, mon
     committed = True
     assert session_review_state.main(["finish"]) == 0
     assert writer.load().analysis_succeeded
+
+
+def test_prepare_analysis_uwi_window_advances_only_on_completed_batch(tmp_path, monkeypatch):
+    notes = tmp_path / "notes"
+    uwi_path = notes / "2026" / "12" / "20261227-100000-001.md"
+    uwi_path.parent.mkdir(parents=True)
+    choice = (uwi_thread.Choice("進める"),)
+
+    def write_uwi(posts: tuple[uwi_thread.Post, ...]) -> None:
+        thread = uwi_thread.Thread(title="確認", posts=posts)
+        uwi_path.write_text(
+            "---\ntype: uwi\nstate: adopted\ntarget_repo: github.com/example/repo\nsubmitter_session: sess-a\n---\n"
+            + thread.render(),
+            encoding="utf-8",
+        )
+
+    base_posts = (
+        uwi_thread.Post(id="p1", author="agent", kind="question", at="2026-12-27T09:00:00+09:00", question="Q", choices=choice),
+        uwi_thread.Post(id="p2", author="user", kind="answer", at="2026-12-27T09:10:00+09:00", body="A1"),
+        uwi_thread.Post(id="p3", author="user", kind="answer", at="2026-12-27T09:20:00+09:00", body="A2"),
+    )
+    write_uwi(base_posts)
+
+    runs = session_review.directory() / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    first = session_review.BatchWriter(runs / "run-1.json")
+    first.create(
+        {
+            "run_id": "run-1",
+            "targets": [],
+            "prepared": [],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T10:00:00+09:00",
+        }
+    )
+    first.resolve()
+
+    second = session_review.BatchWriter(runs / "run-2.json")
+    second.create(
+        {
+            "run_id": "run-2",
+            "targets": [],
+            "prepared": [{}],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T11:00:00+09:00",
+        }
+    )
+    monkeypatch.setenv(session_review.BATCH_ENV, str(second.path))
+    assert session_review_state.main(["prepare-analysis"]) == 0
+    assert "20261227-100000-001.md" in session_review.batch_analysis_path(second.path).read_text(encoding="utf-8")
+    second.analyze()
+
+    third = session_review.BatchWriter(runs / "run-3.json")
+    third.create(
+        {
+            "run_id": "run-3",
+            "targets": [],
+            "prepared": [],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T12:00:00+09:00",
+        }
+    )
+    monkeypatch.setenv(session_review.BATCH_ENV, str(third.path))
+    assert session_review_state.main(["prepare-analysis"]) == 0
+    assert "20261227-100000-001.md" not in session_review.batch_analysis_path(third.path).read_text(encoding="utf-8")
+
+    write_uwi(
+        (
+            *base_posts,
+            uwi_thread.Post(id="p4", author="user", kind="answer", at="2026-12-27T12:30:00+09:00", body="A3"),
+        )
+    )
+    fourth = session_review.BatchWriter(runs / "run-4.json")
+    fourth.create(
+        {
+            "run_id": "run-4",
+            "targets": [],
+            "prepared": [],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T13:00:00+09:00",
+        }
+    )
+    monkeypatch.setenv(session_review.BATCH_ENV, str(fourth.path))
+    assert session_review_state.main(["prepare-analysis"]) == 0
+    assert "20261227-100000-001.md" in session_review.batch_analysis_path(fourth.path).read_text(encoding="utf-8")
+
+
+def test_prepare_analysis_includes_uwi_when_second_session_arrives_in_later_batch(tmp_path, monkeypatch):
+    notes = tmp_path / "notes"
+    uwi_path = notes / "2026" / "12" / "20261227-100000-009.md"
+    uwi_path.parent.mkdir(parents=True)
+    choice = (uwi_thread.Choice("進める"),)
+    thread = uwi_thread.Thread(
+        title="遅延セッション確認",
+        posts=(
+            uwi_thread.Post(
+                id="p1", author="agent", kind="question", at="2026-12-27T09:50:00+09:00", question="Q", choices=choice
+            ),
+            uwi_thread.Post(id="p2", author="user", kind="answer", at="2026-12-27T10:00:00+09:00", body="進める"),
+            uwi_thread.Post(id="p3", author="agent", kind="closing", at="2026-12-27T10:05:00+09:00", body="完了"),
+        ),
+    )
+    uwi_path.write_text(
+        "---\ntype: uwi\nstate: adopted\ntarget_repo: github.com/example/repo\nsubmitter_session: sess-a\n---\n"
+        + thread.render(),
+        encoding="utf-8",
+    )
+
+    runs = session_review.directory() / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    b1 = session_review.BatchWriter(runs / "b1.json")
+    b1.create(
+        {
+            "run_id": "b1",
+            "targets": [],
+            "prepared": [{"session_id": "sess-a", "touched_wis": []}],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T10:30:00+09:00",
+        }
+    )
+    monkeypatch.setenv(session_review.BATCH_ENV, str(b1.path))
+    assert session_review_state.main(["prepare-analysis"]) == 0
+    assert "20261227-100000-009.md" not in session_review.batch_analysis_path(b1.path).read_text(encoding="utf-8")
+    b1.analyze()
+
+    b2 = session_review.BatchWriter(runs / "b2.json")
+    b2.create(
+        {
+            "run_id": "b2",
+            "targets": [],
+            "prepared": [{"session_id": "sess-b", "touched_wis": ["20261227-100000-009.md"]}],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T16:30:00+09:00",
+        }
+    )
+    b2.resolve()
+
+    b2_retry = session_review.BatchWriter(runs / "b2-retry.json")
+    b2_retry.create(
+        {
+            "run_id": "b2-retry",
+            "targets": [],
+            "prepared": [{"session_id": "sess-b", "touched_wis": ["20261227-100000-009.md"]}],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T17:00:00+09:00",
+        }
+    )
+    monkeypatch.setenv(session_review.BATCH_ENV, str(b2_retry.path))
+    assert session_review_state.main(["prepare-analysis"]) == 0
+    assert "20261227-100000-009.md" in session_review.batch_analysis_path(b2_retry.path).read_text(encoding="utf-8")
+    b2_retry.analyze()
+
+    b3 = session_review.BatchWriter(runs / "b3.json")
+    b3_bundle = tmp_path / "b3-work" / "bundle"
+    b3_bundle.mkdir(parents=True)
+    (b3_bundle / "candidates.jsonl").write_text(json.dumps({"wi_file": "20261227-100000-009.md"}) + "\n", encoding="utf-8")
+    b3.create(
+        {
+            "run_id": "b3",
+            "targets": [],
+            "prepared": [
+                {
+                    "session_id": "sess-a",
+                    "touched_wis": [],
+                    "candidates_path": str(tmp_path / "b3-work" / "candidates.md"),
+                }
+            ],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T22:30:00+09:00",
+        }
+    )
+    monkeypatch.setenv(session_review.BATCH_ENV, str(b3.path))
+    assert session_review_state.main(["prepare-analysis"]) == 0
+    assert "20261227-100000-009.md" not in session_review.batch_analysis_path(b3.path).read_text(encoding="utf-8")

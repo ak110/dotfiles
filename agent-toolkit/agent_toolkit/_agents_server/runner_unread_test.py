@@ -4,6 +4,7 @@ import asyncio
 import json
 import pathlib
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
 import psutil
 import pytest
@@ -11,8 +12,16 @@ import pytest
 from agent_toolkit._agents_server import agent_operations, claude, runner, runner_manager
 from agent_toolkit._agents_server.runner_test import _AGENT, _create
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
+from agent_toolkit._agents_server.session_state import SessionState
+from agent_toolkit._agents_server.state_resume import ResumePrompt
 from agent_toolkit._common import agents_db, agents_replies, delivery_class, message_format, session_record_paths
-from agent_toolkit._testing.agents_server_support import AssistantMessage, FakeClaudeClient, ResultMessage, SystemMessage
+from agent_toolkit._testing.agents_server_support import (
+    AssistantMessage,
+    FakeBackend,
+    FakeClaudeClient,
+    ResultMessage,
+    SystemMessage,
+)
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import Engine, Place, conversation, ended, start_explore, until
@@ -148,6 +157,54 @@ async def test_crashed_agent_continues_with_the_unread_send(
     assert runner._CONTINUE in place.prompts[-1] and place.prompts[-1].count("追加の指示") == 1
     (sent,) = _sends(agent_id)
     assert sent["consumed_at"] is not None and _reports(agent_id, "notice") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("delivery", "mark", "text"),
+    [("reply_failed", "not_delivered", "配送できなかった"), ("reply_ambiguous", "unconfirmed", "配送できたか確かめられない")],
+)
+@pytest.mark.usefixtures("record")
+async def test_unread_send_lost_while_reopening_a_crashed_agent_is_reported(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    delivery: Any,
+    mark: str,
+    text: str,
+) -> None:
+    async def fail(self: Engine, session_id: str, prompt: ResumePrompt, *args: Any, **options: Any) -> SessionState:
+        prompt.record_delivery(delivery)
+        session = await FakeBackend.resume(self, session_id, Mock(deliver=AsyncMock()), *args, **options)
+        session.status = "failed"
+        session.error = {"requestNotSent": True} if delivery == "reply_failed" else {"message": "応答が途切れた"}
+        session.record_turn_completed()
+        session.touch()
+        return session
+
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        assert (await agent_operations.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
+        with agents_db.connect() as connection:
+            connection.execute("UPDATE messages SET dedup_key='key' WHERE id=?", (_sends(agent_id)[0]["id"],))
+        await _crash(place, agent_id)
+        with monkeypatch.context() as patch:
+            patch.setattr(Engine, "resume", fail)
+            place.ensure()
+            await until(lambda: _sends(agent_id)[0]["consumed_at"] is not None)
+            await ended(agent_id)
+        (sent,) = _sends(agent_id)
+        assert agents_replies.sent_mark(sent) == mark
+        (notice,) = _reports(agent_id, "notice")
+        assert text in notice["body"] and "追加の指示" in notice["body"]
+        with agents_db.connect() as connection:
+            again = agents_db.post(connection, agent_id, "send", {"prompt": "追加の指示"}, dedup_key="key")
+        assert (again != sent["id"]) is (mark == "not_delivered")
+        place.release.set()
+        place.ensure()
+        await ended(agent_id)
+    assert sum("追加の指示" in prompt for prompt in place.prompts) == (2 if mark == "not_delivered" else 1)
 
 
 async def _crash(place: Place, agent_id: str) -> None:

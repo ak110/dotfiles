@@ -21,7 +21,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.loop import lane_presence
-from agent_toolkit._atk.wi import background_sync, lease, listing, listing_candidates, sync
+from agent_toolkit._atk.wi import assignments, background_sync, lease, listing, listing_candidates, sync
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._atk.wi.listing import RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
@@ -489,7 +489,7 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
         lambda _session: work_holder.Answer(work_holder.State.ENDED, None, session_registry.Phase.MISSING),
     )
     monkeypatch.setattr(lease, "observer", lambda: observer)
-    monkeypatch.setattr(listing, "_lane_wis", frozenset)
+    monkeypatch.setattr(assignments, "remaining_wis", lambda **_: frozenset())
     observed = progress_findings.ScopeEvidence(set(), set(), set(), (), ((), ()))
     report = progress_status.Report()
     progress_status._repository(
@@ -731,7 +731,7 @@ def test_processing_held_at_another_place_changes_neither_the_limit_nor_the_atte
             lambda _session: work_holder.Answer(work_holder.State.CONTINUES, None, session_registry.Phase.RUNNING),
         ),
     )
-    monkeypatch.setattr(listing, "_lane_wis", frozenset)
+    monkeypatch.setattr(assignments, "remaining_wis", lambda **_: frozenset())
     monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": [], "errors": []})
     completed = now - datetime.timedelta(days=1)
     adopted = tuple(

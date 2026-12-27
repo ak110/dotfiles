@@ -5,7 +5,7 @@ import contextlib
 import functools
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from typing import Any, cast
 
 from agent_toolkit._agents_server import (
@@ -154,6 +154,31 @@ class ManagerResume(responses.ManagerResponses):
         session.context_deliveries.record(prefix)
         return result
 
+    async def _auto_resume[T](self, session: SessionState, send: Callable[[], Coroutine[Any, Any, T]]) -> T:
+        """自動再開は、理由によらずここだけで始める。別に始めると、途中の中断が終了済みと答え、担当が後から動く。
+        pyfltr: allow-comment(判断の理由)
+        """
+        resume = session.auto_resume = turn_state.AutoResume(session.turn_seq, session.pending_result)
+        with resume_waits.AUTO_RESUME.set(resume):
+            resume.task = asyncio.create_task(send())
+        try:
+            return await resume.task
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if resume.cancelled and task is not None and not task.cancelling():
+                raise resume_waits.HeldResultTakenError(session.session_id) from None
+            raise
+        finally:
+            session.auto_resume = None
+            if session.result_available:
+                session.touch()
+            if resume.cancelled:
+                self._schedule_archive(session)
+            await self._notify_waiters()
+
+    async def _send_auto(self, session: SessionState, prompt: str, **options: Any) -> manager_types.BackendReply:
+        return await self._auto_resume(session, functools.partial(self._send_with_resources, session, prompt, **options))
+
     async def _advance_child_session_wait(self, session: SessionState) -> None:
         if not session.awaiting_auto_resume or session.pending_result is None:
             return
@@ -209,7 +234,7 @@ class ManagerResume(responses.ManagerResponses):
             reason = session.result_contract_recovery_reason or "返却形式を検査できません"
             session.result_contract_recovery_consumed = True
             try:
-                delivery = await self._send_with_resources(
+                delivery = await self._send_auto(
                     session,
                     wrap_delivery_body(
                         (
@@ -230,6 +255,9 @@ class ManagerResume(responses.ManagerResponses):
                 )
                 if delivery.get("delivery") == "reply_failed":
                     raise RuntimeError("返却形式の回復入力を配送できませんでした")
+            except resume_waits.HeldResultTakenError:
+                if owns_recovery():
+                    session.result_contract_recovery_consumed = False
             except asyncio.CancelledError:
                 if owns_recovery():
                     session.result_contract_recovery_consumed = False
@@ -396,14 +424,18 @@ class ManagerResume(responses.ManagerResponses):
                 held,
                 {child: session.claude_child_completion_tokens.get(child) for child in session.terminal_child_session_ids},
             )
-            await self._advance_claude_child_completion(session, prompt, attempt)
+            with contextlib.suppress(resume_waits.HeldResultTakenError):
+                await self._auto_resume(
+                    session, functools.partial(self._advance_claude_child_completion, session, prompt, attempt)
+                )
             return attempt.delivered
         owns_hold = _hold_ownership(session)
         delivered = False
         try:
-            with resume_waits.AUTO_RESUME_RESULT.set(pending_result):
-                delivery = await self._send_with_resources(session, prompt)
+            delivery = await self._send_auto(session, prompt)
             delivered = delivery.get("delivery") != "reply_failed"
+        except resume_waits.HeldResultTakenError:
+            return False
         except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
             if not owns_hold():
                 _LOG.warning("auto_resume_superseded session_id=%s error=%s", session.session_id, exc)
@@ -431,6 +463,9 @@ class ManagerResume(responses.ManagerResponses):
 
     def _publish_pending_result(self, session: SessionState, *, unobserved_sessions: set[str] | None = None) -> None:
         finalize_pending_result(session, unobserved_sessions=unobserved_sessions or ())
+        self._schedule_archive(session)
+
+    def _schedule_archive(self, session: SessionState) -> None:
         if session.engine == "codex":
             backend = self._backend("codex")
             if isinstance(backend, codex.AppServerManager):
@@ -461,8 +496,14 @@ class ManagerResume(responses.ManagerResponses):
             return False
         self._waiting_checks[session.session_id] = now + resume_waits.WAITING_CHECK_SECONDS
         backend = cast(claude.ClaudeServerManager, self._backend(session.engine))
-        if (reason := await backend.connection_change(session)) is None:
+        if (reason := await backend.connection_change(session)) is None or not resume_waits.waits_only_for_children(session):
             return False
+        try:
+            return await self._auto_resume(session, functools.partial(self._change_claude_connection, session, backend, reason))
+        except resume_waits.HeldResultTakenError:
+            return True
+
+    async def _change_claude_connection(self, session: SessionState, backend: claude.ClaudeServerManager, reason: str) -> bool:
         async with session.turn_control_lock:
             if session.interrupt_requested or not resume_waits.waits_only_for_children(session):
                 return False
@@ -482,10 +523,14 @@ class ManagerResume(responses.ManagerResponses):
                     return False
             else:
                 return True
-        await self._resume_claude_wait(session, text)
+        await self._reopen_claude(session, text)
         return True
 
     async def _resume_claude_wait(self, session: SessionState, text: str) -> None:
+        with contextlib.suppress(resume_waits.HeldResultTakenError):
+            await self._auto_resume(session, functools.partial(self._reopen_claude, session, text))
+
+    async def _reopen_claude(self, session: SessionState, text: str) -> None:
         async with session.turn_control_lock:
             if session.interrupt_requested or not session.awaiting_auto_resume or session.pending_result is None:
                 return
@@ -613,20 +658,25 @@ class ManagerResume(responses.ManagerResponses):
         pending_result: dict[str, Any],
         clear_wait: Callable[[SessionState], None],
     ) -> bool:
-        finalize_pending_result(session, touch=False, keep_resume_chain=True)
+        if session.pending_result is not pending_result:
+            return False
         turn_seq = session.turn_seq
         try:
-            delivery = await self._send_with_resources(session, prompt)
+            delivery = await self._send_auto(session, prompt)
             if delivery.get("delivery") == "reply_failed":
                 failure = delivery.get("error")
                 reason = failure.get("beforeSendReason") if isinstance(failure, dict) else None
                 raise RuntimeError("再開の入力を配送できなかった" + (f": {reason}" if reason else ""))
+        except resume_waits.HeldResultTakenError:
+            return False
         except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
             # ターンが進んでいれば、バックエンドが公開した失敗か、先に届いた追送のターンなので、上書きしない。
             # pyfltr: allow-comment(判断の理由)
             if session.turn_seq != turn_seq:
                 _LOG.warning("auto_resume_superseded session_id=%s error=%s", session.session_id, exc)
                 return False
+            if session.pending_result is pending_result:
+                finalize_pending_result(session, touch=False, keep_resume_chain=True)
             clear_wait(session)
             session.status = pending_result["status"]
             session.agent_message = pending_result["agent_message"]

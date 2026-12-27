@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import sys
+import time
 import types
 
 import filelock
@@ -48,6 +49,10 @@ def observed_week(monkeypatch):
         weekly_schedule, "latest_scheduled_slot", lambda now: weekly_schedule.slot_start(weekly_schedule.latest_slot(now))
     )
     monkeypatch.setattr(weekly_account, "confirm_current_account", lambda: True)
+    swept = state_paths.state_dir() / "sweeps" / "session-end.json"
+    swept.parent.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    swept.write_text(json.dumps({"started": now, "finished": True, "unfinished_since": now, "error": ""}), encoding="utf-8")
 
 
 @pytest.fixture

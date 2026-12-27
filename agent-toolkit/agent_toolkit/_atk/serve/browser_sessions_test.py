@@ -22,6 +22,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import _show_all_even
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    _hold_event_subscription,
     _hold_route,
     _isolate_screen_server,
     _pause_clock,
@@ -746,7 +747,6 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await _pause_clock(page)
-    await page.route("**/api/sessions/events", lambda route: route.fulfill(content_type="text/event-stream", body=""))
     host = "test-offline-peer"
     attempts = 0
 
@@ -777,7 +777,7 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
 
     pattern = "**/api/sessions/list"
     await page.route(pattern, listing)
-    try:
+    async with _hold_event_subscription(page, "/api/sessions/events"):
         await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
         expect = playwright.async_api.expect
         await _step_read_retry(page, lambda: attempts, count=1)
@@ -801,8 +801,6 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
             assert attempts == 3
         else:
             assert attempts == 1
-    finally:
-        await page.unroute(pattern, listing)
 
 
 @routed_responses

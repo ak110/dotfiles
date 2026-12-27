@@ -121,7 +121,7 @@ def test_capacity_counts_the_increase_from_the_start_of_the_short_window() -> No
     usage_observation.observe([_weekly(stamp, used) for stamp, used in weekly])
     usage_observation.observe([replace(_short(reset - 60, 100), resets_at=reset)])
 
-    ((_, pace),) = usage_pacing.by_account(_NOW).items()
+    ((_, pace),) = usage_pacing.by_quota(_NOW).items()
     assert pace["S"] == 6
 
 

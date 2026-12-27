@@ -61,9 +61,8 @@ async function synchronizeAndLoad() {
       const listed = isCurrentUserListOperation(operation) ? loadEntries({announce: true, timing}) : null;
       void loadTargetRepos({timing});
       void loadBranchRegistry({timing});
+      if (syncFailure && isCurrentUserListOperation(operation)) setGlobalError(`${syncFailure.outcomeUnknown || syncFailure.message.includes('Git同期に失敗しました') ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`, 'sync');
       await listed;
-      if (!isCurrentUserListOperation(operation)) return;
-      if (syncFailure) setGlobalError(`${syncFailure.outcomeUnknown || syncFailure.message.includes('Git同期に失敗しました') ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`, 'sync');
     }));
   } finally {
     endUserListOperation(operation);
@@ -310,7 +309,6 @@ let initialLoadStarted = false;
 let resolveFirstSubscription = () => {};
 const firstSubscription = new Promise(resolve => { resolveFirstSubscription = resolve; });
 
-let syncFailures = 0;
 function subscribeEvents() {
   return connectEvents('/api/events', {
     subscribed: () => {
@@ -322,6 +320,8 @@ function subscribeEvents() {
         return;
       }
       void recheckPush();
+      // 切れている間の`sync-ok`は届かない。続く失敗は、次の同期が知らせる。 pyfltr: allow-comment(判断の理由)
+      setUpdateError('wi', 'sync');
       void initialization.then(async () => {
         await reloadFromExternalChange('reconnect');
         byId('connection-status').dataset.connected = 'true';
@@ -336,11 +336,9 @@ function subscribeEvents() {
     },
     'web-push': () => { void recheckPush(); },
     'sync-error': () => {
-      syncFailures += 1;
-      if (syncFailures >= 2) setUpdateError('wi', 'sync', 'WIを同期できません。', synchronizeAndLoad);
+      setUpdateError('wi', 'sync', 'WIを同期できません。', synchronizeAndLoad, {settle: true});
     },
     'sync-ok': () => {
-      syncFailures = 0;
       setUpdateError('wi', 'sync');
     },
   });

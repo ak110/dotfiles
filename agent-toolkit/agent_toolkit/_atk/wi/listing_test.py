@@ -8,6 +8,7 @@ from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as _config
+from agent_toolkit._atk.wi import assignments
 from agent_toolkit._atk.wi import frontmatter as _wi_frontmatter
 from agent_toolkit._atk.wi import lease as _wi_lease
 from agent_toolkit._atk.wi import listing as _wi_listing
@@ -413,7 +414,7 @@ def test_owner_view_names_the_kind_from_local_lanes_only_and_shows_ended_owners(
         lambda _session: work_holder.Answer(work_holder.State.CONTINUES, None, session_registry.Phase.RUNNING),
         alive=lambda _identity: False,
     )
-    monkeypatch.setattr(_wi_listing, "_lane_wis", lambda: frozenset({"owned.md"} if lane else ()))
+    monkeypatch.setattr(assignments, "remaining_wis", lambda: frozenset({"owned.md"} if lane else ()))
     view = _wi_listing.OwnerView(now)
     monkeypatch.setattr(view, "observer", lambda: observer)
 

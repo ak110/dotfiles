@@ -7,6 +7,8 @@ from typing import Any
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.serve import runtime as serve_runtime
+
 plain = False
 routed_responses = pytest.mark.plain_transport(
     "ブラウザーの要求をrouteで差し替えて、応答の遅れや失敗を作る。暗号化すると要求が1つの宛先への暗号文になり、差し替えが一致しない"
@@ -20,6 +22,8 @@ def applied(node: pytest.Item) -> Generator[None]:
         raise ValueError("plain_transportには、暗号化なしで動かす理由を1つ書く")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(sys.modules[__name__], "plain", marker is not None)
+        if node.get_closest_marker("lasting_failures") is None:
+            patch.setattr(serve_runtime, "READ_NOTICE_SEC", 0.0)
         if marker is None:
             for owner in (playwright.async_api.Page, playwright.async_api.BrowserContext):
                 patch.setattr(owner, "route", _external_route(owner.route))

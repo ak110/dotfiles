@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import bisect
 import dataclasses
 import html
 import json
@@ -89,7 +90,7 @@ PATTERNS = (
     ),
 )
 
-_NUMBER = re.compile(r"[+-]?[0-9][0-9.,:_-]*")
+_NUMBER = re.compile(r"[+-]?[0-9][0-9.,:_-]*(?:[eE][+-]?[0-9]+)?")
 _WORDS = re.compile(r"[A-Za-z]{1,19}(?:[ ._-][A-Za-z]{1,19})*")
 _EMAIL = re.compile(r"[^@\s:/]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _REFERENCE = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?")
@@ -356,12 +357,166 @@ def _written_credentials(text: str) -> set[str]:
     return {value for value in diagnostic_redaction.credential_values(text) if _irregular(value)}
 
 
-def redact_for_storage(text: str, catalog: Catalog) -> str:
+_JSON_TOKEN = re.compile(r'(?P<str>"(?:\\.|[^"\\])*")|(?P<num>-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)')
+_JSON_ESCAPE = re.compile(r"\\(?:u[0-9A-Fa-f]{4}|.)")
+
+
+def _redact_plain_for_storage(text: str, catalog: Catalog) -> str:
     text = redact(text, catalog)
     while found := _written_credentials(text):
         for value in sorted(found, key=len, reverse=True):
             text = text.replace(value, marker(CREDENTIAL_NAME))
     return text
+
+
+def _is_valid_json(text: str) -> bool:
+    body = text.removeprefix("\ufeff")
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(parsed, (dict, list))
+
+
+def _json_escape_marker(name: str) -> str:
+    return json.dumps(marker(name), ensure_ascii=False)[1:-1]
+
+
+def _is_json_key(text: str, end: int) -> bool:
+    length = len(text)
+    while end < length and text[end] in " \t\r\n":
+        end += 1
+    return end < length and text[end] == ":"
+
+
+def _align_json_string_spans(body: str, spans: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
+    if "\\" not in body:
+        return spans
+    escapes = [(m.start(), m.end()) for m in _JSON_ESCAPE.finditer(body)]
+    if not escapes:
+        return spans
+    ends = [end for _, end in escapes]
+    aligned: list[tuple[int, int, str]] = []
+    for start, end, replacement in spans:
+        i = bisect.bisect_right(ends, start)
+        if i < len(escapes) and escapes[i][0] < start < escapes[i][1]:
+            start = escapes[i][0]
+        j = bisect.bisect_right(ends, end)
+        if j < len(escapes) and escapes[j][0] < end < escapes[j][1]:
+            end = escapes[j][1]
+        aligned.append((start, end, replacement))
+    return aligned
+
+
+def _collect_literal_spans(
+    body: str, offset: int, catalog: Catalog, extra: tuple[str, ...], *, is_string: bool
+) -> list[tuple[int, int, str]]:
+    spans: list[tuple[int, int, str]] = []
+    for name, value in catalog.values:
+        rep = _json_escape_marker(name) if is_string else marker(name)
+        for form in _written_forms(value):
+            pos = 0
+            while (found := body.find(form, pos)) != -1:
+                spans.append((offset + found, offset + found + len(form), rep))
+                pos = found + len(form)
+    cred_rep = _json_escape_marker(CREDENTIAL_NAME) if is_string else marker(CREDENTIAL_NAME)
+    for value in extra:
+        pos = 0
+        while (found := body.find(value, pos)) != -1:
+            spans.append((offset + found, offset + found + len(value), cred_rep))
+            pos = found + len(value)
+    return spans
+
+
+def _apply_merged_spans(token: str, token_start: int, spans: list[tuple[int, int, str]], *, is_string: bool) -> str:
+    if not spans:
+        return token
+    body = token[1:-1] if is_string else token
+    body_start = token_start + 1 if is_string else token_start
+    relative = [(start - body_start, end - body_start, replacement) for start, end, replacement in spans]
+    aligned = _align_json_string_spans(body, relative) if is_string else relative
+    aligned.sort(key=lambda item: (item[0], -item[1]))
+    merged: list[tuple[int, int, str]] = []
+    for start, end, replacement in aligned:
+        if merged and start < merged[-1][1]:
+            prev_start, prev_end, prev_rep = merged[-1]
+            merged[-1] = (prev_start, max(prev_end, end), prev_rep)
+        else:
+            merged.append((start, end, replacement))
+    parts: list[str] = []
+    pos = 0
+    for start, end, replacement in merged:
+        parts.append(body[pos:start])
+        parts.append(replacement)
+        pos = end
+    parts.append(body[pos:])
+    replaced = "".join(parts)
+    if replaced == body:
+        return token
+    return f'"{replaced}"' if is_string else json.dumps(replaced, ensure_ascii=False)
+
+
+def _redact_json_preserving_syntax(text: str, catalog: Catalog) -> str:
+    tokens = list(_JSON_TOKEN.finditer(text))
+    ends = [tok.end() for tok in tokens]
+    is_key = [tok.lastgroup == "str" and _is_json_key(text, tok.end()) for tok in tokens]
+    overrides: dict[int, str] = {}
+    inner_spans: dict[int, list[tuple[int, int, str]]] = {}
+
+    patterns: tuple[tuple[str, str, int], ...] = (
+        (PRIVATE_KEY_NAME, _PRIVATE_KEY, 0),
+        *((name, source, MINIMUM_LENGTH) for name, source in catalog.patterns()),
+    )
+    for name, source, min_len in patterns:
+        quoted = json.dumps(marker(name), ensure_ascii=False)
+        escaped = _json_escape_marker(name)
+        for match in re.finditer(source, text, flags=re.ASCII):
+            if len(match[0]) < min_len:
+                continue
+            idx = bisect.bisect_right(ends, match.start())
+            overlapping: list[int] = []
+            while idx < len(tokens) and tokens[idx].start() < match.end():
+                overlapping.append(idx)
+                idx += 1
+            if not overlapping:
+                continue
+            if len(overlapping) == 1:
+                only = overlapping[0]
+                tok = tokens[only]
+                if tok.lastgroup == "str" and tok.start() + 1 <= match.start() and match.end() <= tok.end() - 1:
+                    inner_spans.setdefault(only, []).append((match.start(), match.end(), escaped))
+                else:
+                    overrides.setdefault(only, quoted)
+                continue
+            # 複数トークンにまたがる一致では、重なる全ての値トークンを伏せてJSONの組を保つ。
+            # pyfltr: allow-comment(判断の理由)
+            targets = [i for i in overlapping if not is_key[i]] or overlapping
+            for target in targets:
+                overrides.setdefault(target, quoted)
+
+    extra = tuple(sorted(_written_credentials(redact(text, catalog)), key=len, reverse=True))
+    parts: list[str] = []
+    pos = 0
+    for idx, tok in enumerate(tokens):
+        parts.append(text[pos : tok.start()])
+        if idx in overrides:
+            parts.append(overrides[idx])
+        else:
+            is_string = tok.lastgroup == "str"
+            body = tok[0][1:-1] if is_string else tok[0]
+            offset = tok.start() + 1 if is_string else tok.start()
+            spans = [*inner_spans.get(idx, ()), *_collect_literal_spans(body, offset, catalog, extra, is_string=is_string)]
+            parts.append(_apply_merged_spans(tok[0], tok.start(), spans, is_string=is_string))
+        pos = tok.end()
+    parts.append(text[pos:])
+    return "".join(parts)
+
+
+def redact_for_storage(text: str, catalog: Catalog) -> str:
+    masked = _redact_plain_for_storage(text, catalog)
+    if masked == text or not _is_valid_json(text) or _is_valid_json(masked):
+        return masked
+    return _redact_json_preserving_syntax(text, catalog)
 
 
 def redact_tree(value: Any, catalog: Catalog) -> Any:

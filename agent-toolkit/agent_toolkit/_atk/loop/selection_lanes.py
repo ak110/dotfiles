@@ -38,10 +38,11 @@ def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> di
             if record.get("ready") is not True:
                 continue
             owner, wis = lane_records.lane_wi_ownership(record, frozenset({supervisor_id}))
+            own = owner == "owned" or (owner == "unleased" and supervisor_id in record.get(lane_records.ASSIGNED_BY, ()))
             state = lane_records.allocation(dict(record))
             submitting = assignments.submitting_since(path)
             lane = assignment.Lane(str(path), frozenset(wis) & set(state["remaining_wis"]), submitting)
-            if owner != "owned" or state["integrated"] or lane.room <= 0 or _only_merges(lane.remaining):
+            if not own or state["integrated"] or lane.room <= 0 or _only_merges(lane.remaining):
                 continue
             if submitting is None:
                 lane_create.require_addable(record, lane_records.caller_sessions() | {supervisor_id})

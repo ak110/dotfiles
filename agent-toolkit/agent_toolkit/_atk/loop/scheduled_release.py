@@ -73,6 +73,8 @@ def verdict(repo: pathlib.Path, cutoff: str, evidence: dict[str, Any], result: d
         and _ancestor(repo, candidate, result["head"])
     ):
         return f"公開済み {result['head']}。{detail}"
+    if result.get("outcome") == "ci_failed" and isinstance(failed_ci := result.get("ci_run"), str) and failed_ci.strip():
+        return f"CI失敗で候補除外（失敗CI {failed_ci.strip()}）。{detail}"
     if result.get("outcome") == "regression" and result.get("wi") and _ancestor(repo, result["cause"], candidate):
         fix = result.get("fix")
         if (fix and not _ancestor(repo, fix, candidate)) or (fix is None and result.get("unfixed")):

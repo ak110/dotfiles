@@ -76,7 +76,7 @@ from agent_toolkit._atk.wi.listing_candidates import validate_candidate_branch
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_local_worktree, resolve_repo_id
 from agent_toolkit._atk.wi.sections import summary_record
-from agent_toolkit._common import display_time, json_file, wi_archive
+from agent_toolkit._common import display_time, wi_archive
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -121,7 +121,7 @@ class OwnerView:
 
     def lane_wis(self) -> frozenset[str]:
         if self._lane_wis is None:
-            self._lane_wis = _lane_wis()
+            self._lane_wis = assignments.remaining_wis()
         return self._lane_wis
 
     def describe(self, name: str, metadata: Mapping[str, object]) -> OwnerDescription | None:
@@ -142,15 +142,6 @@ class OwnerView:
             "acquired": holder.acquired.astimezone().isoformat(timespec="seconds"),
             "elapsed_seconds": max(int((self.now - holder.acquired).total_seconds()), 0),
         }
-
-
-def _lane_wis() -> frozenset[str]:
-    found: set[str] = set()
-    with contextlib.suppress(OSError):
-        for path in assignments.lanes_root().glob("*/*.json"):
-            wis = (json_file.read_object(path) or {}).get("wis")
-            found.update(name for name in wis or () if isinstance(name, str))
-    return frozenset(found)
 
 
 def format_elapsed(seconds: int) -> str:
