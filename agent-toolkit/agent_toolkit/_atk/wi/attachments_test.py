@@ -476,8 +476,14 @@ def test_json_attachment_hides_context_and_multi_token_expressions(
             r'{"s":"pin=abcd\"defghi"}',
             ("pin=abcd",),
         ),
+        (
+            (),
+            r"[0-9a-f]{16,}",
+            json.dumps({"s": "鍵deadbeef12345678deadbeef12345678"}),
+            ("deadbeef12345678",),
+        ),
     ],
-    ids=["value-contains-regex", "value-overlaps-regex", "regex-ends-at-escape"],
+    ids=["value-contains-regex", "value-overlaps-regex", "regex-ends-at-escape", "regex-starts-inside-unicode-escape"],
 )
 def test_json_attachment_merges_overlapping_spans_and_keeps_escapes_valid(
     tmp_path: pathlib.Path,

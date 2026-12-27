@@ -358,6 +358,7 @@ def _written_credentials(text: str) -> set[str]:
 
 
 _JSON_TOKEN = re.compile(r'(?P<str>"(?:\\.|[^"\\])*")|(?P<num>-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)')
+_JSON_ESCAPE = re.compile(r"\\(?:u[0-9A-Fa-f]{4}|.)")
 
 
 def _redact_plain_for_storage(text: str, catalog: Catalog) -> str:
@@ -388,21 +389,23 @@ def _is_json_key(text: str, end: int) -> bool:
     return end < length and text[end] == ":"
 
 
-def _trailing_backslashes(text: str, pos: int) -> int:
-    count = 0
-    idx = pos - 1
-    while idx >= 0 and text[idx] == "\\":
-        count += 1
-        idx -= 1
-    return count
-
-
-def _align_json_string_span(body: str, start: int, end: int) -> tuple[int, int]:
-    if start > 0 and _trailing_backslashes(body, start) % 2 == 1:
-        start -= 1
-    if end < len(body) and _trailing_backslashes(body, end) % 2 == 1:
-        end += 5 if body[end] == "u" and end + 5 <= len(body) else 1
-    return start, end
+def _align_json_string_spans(body: str, spans: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
+    if "\\" not in body:
+        return spans
+    escapes = [(m.start(), m.end()) for m in _JSON_ESCAPE.finditer(body)]
+    if not escapes:
+        return spans
+    ends = [end for _, end in escapes]
+    aligned: list[tuple[int, int, str]] = []
+    for start, end, replacement in spans:
+        i = bisect.bisect_right(ends, start)
+        if i < len(escapes) and escapes[i][0] < start < escapes[i][1]:
+            start = escapes[i][0]
+        j = bisect.bisect_right(ends, end)
+        if j < len(escapes) and escapes[j][0] < end < escapes[j][1]:
+            end = escapes[j][1]
+        aligned.append((start, end, replacement))
+    return aligned
 
 
 def _collect_literal_spans(
@@ -430,12 +433,8 @@ def _apply_merged_spans(token: str, token_start: int, spans: list[tuple[int, int
         return token
     body = token[1:-1] if is_string else token
     body_start = token_start + 1 if is_string else token_start
-    aligned: list[tuple[int, int, str]] = []
-    for start, end, replacement in spans:
-        rel_start, rel_end = start - body_start, end - body_start
-        if is_string:
-            rel_start, rel_end = _align_json_string_span(body, rel_start, rel_end)
-        aligned.append((rel_start, rel_end, replacement))
+    relative = [(start - body_start, end - body_start, replacement) for start, end, replacement in spans]
+    aligned = _align_json_string_spans(body, relative) if is_string else relative
     aligned.sort(key=lambda item: (item[0], -item[1]))
     merged: list[tuple[int, int, str]] = []
     for start, end, replacement in aligned:
