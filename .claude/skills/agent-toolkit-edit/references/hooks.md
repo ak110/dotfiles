@@ -46,8 +46,8 @@ XMLタグの境界と属性の書き方は`agent-basics:agent-hook-design/SKILL.
 ## 通知本文の整形
 
 フックの通知は共有のフォーマッターで作る。
-二重読込と文脈圧迫を防ぐため、フックは規範・資料の本文を配送せず起動スキル名と資料の所在だけを示す（Codexの出力省略対策でも本文は載せない）。
-本文の配送は会話の文脈を消費し、スキルと読込表による読込に加えて同じ本文が二重に届くためである。
+二重読込とコンテキスト圧迫を防ぐため、フックは規範・資料の本文を配送せず起動スキル名と資料の所在だけを示す（Codexの出力省略対策でも本文は載せない）。
+本文の配送は会話のコンテキストを消費し、スキルと読込表による読込に加えて同じ本文が二重に届くためである。
 
 生成関数の呼び出しは本書「通知本文の整形例」を参照する。
 
@@ -88,7 +88,7 @@ XMLタグの境界と属性の書き方は`agent-basics:agent-hook-design/SKILL.
 - `SessionStart`は`agents_server`の委譲先でも発火し、`SubagentStart`は`Agent`ツールのサブエージェントの起動時だけ発火する。
 - `agent-toolkit/agent_toolkit/_hooks/rules_context.py`は、`SessionStart`で委譲先を判別してメイン向けの案内を除く。
   `SubagentStart`では、委譲先が最初に`agent-toolkit/skills/delegate/references/subagent.md`を読む指示と`atk`の所在を足す。
-  起動時の文脈肥大化を防ぐため、両通知の内容は上記の読む指示・所在と必要な警告だけに限定する。
+  起動時のコンテキスト肥大化を防ぐため、両通知の内容は上記の読む指示・所在と必要な警告だけに限定する。
   委譲先の判別には環境変数`AGENT_TOOLKIT_DELEGATED_SESSION`と`AGENT_TOOLKIT_OWNER_SESSION`を使う。
 - `Stop`と`SubagentStop`の判別は`agent-basics:agent-hook-design/references/hook-implementation.md`「委譲先での発火」に従う。
 

@@ -66,7 +66,7 @@ class _Step:
 
 @dataclasses.dataclass
 class _Turn:
-    """OpenCode 1.19.6は、文脈の上限を超えると`error`を出した後に会話を圧縮して続ける。
+    """OpenCode 1.19.6は、コンテキストの上限を超えると`error`を出した後に会話を圧縮して続ける。
 
     圧縮の要約は、`error`の次のステップか、`compaction_continue`の印を持つ定型文の直前のステップとして届く。
     続けて完了した時も終了コードは1になる。 pyfltr: allow-comment(外部制約)

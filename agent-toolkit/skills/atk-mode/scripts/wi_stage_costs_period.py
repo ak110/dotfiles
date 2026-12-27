@@ -45,7 +45,7 @@ def _wake_of(usage: _Usage, at: datetime.datetime) -> tuple[int, str]:
 
 
 def _wake_costs(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """契機ごとのターン数・応答数・消費（費用の大きい順）。`mean_context_tokens`は1応答の文脈の平均。
+    """契機ごとのターン数・応答数・消費（費用の大きい順）。`mean_context_tokens`は1応答のコンテキストの平均。
     pyfltr: allow-comment(判断の理由)
     """
     ordered = sorted(rows.items(), key=lambda item: -item[1]["known_usd"])
@@ -467,7 +467,7 @@ def cost_table(
         lines.append(f"| {use} | {' | '.join(cells)} |")
     lines += [
         "",
-        "| オーケストレーターを起こした契機 | ターン | 応答 | 1応答の平均文脈 | ドル | 割合 |",
+        "| オーケストレーターを起こした契機 | ターン | 応答 | 1応答の平均コンテキスト | ドル | 割合 |",
         "| --- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for kind, row in api_cost["orchestrator_wakes"].items():

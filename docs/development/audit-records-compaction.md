@@ -18,7 +18,7 @@
   結果は`session.compact skipped: re-entry (the plugin's own code raised it; origin …)`と`source=compact`の要約要求である。
   同じプラグインの`command.run({command:"compact"})`は、そのプラグインのフックへ`trigger=manual`で届き、`core never ran`で終わった。
   実会話には`$.session.compact()`の直後の圧縮が原本参照になった例もあるが、再入除外を免れた条件は特定していない。
-- 再検証: 使い捨てのディレクトリに大きな文書を置き、上の起動方法で順に読ませて文脈を窓まで増やす。
+- 再検証: 使い捨てのディレクトリに大きな文書を置き、上の起動方法で順に読ませてコンテキストを窓まで増やす。
   デバッグログを`core never ran`、`source=compact`、`precompute`で検索し、メインの置き換えと子の要約要求を数える。
   対話会話はtmuxなどの擬似端末で起動する。
   予約から実行する手順は、同じ対話会話で`compact_conversation`を引数なしで1回呼ばせてターンを終える。
