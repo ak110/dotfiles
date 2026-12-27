@@ -26,6 +26,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _hold_route,
     _serve,
+    _UnansweredReads,
     _wait_async_condition,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
@@ -124,7 +125,9 @@ async def test_switching_to_the_screen_shows_prepared_content_without_waiting(
         await route.continue_()
 
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        reads = _UnansweredReads(page)
         await page.goto(f"http://127.0.0.1:{port}/")
+        await reads.wait_followed()
         events = page.locator("#process-loop-transcript > .event")
         await expect(events.last).to_contain_text(texts[-1])
         await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
@@ -398,6 +401,8 @@ async def test_failed_older_page_is_not_retried_for_the_next_host(
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
     async with _serve(app, browser) as (_context, page, port):
+        opened: list[str] = []
+        page.on("request", lambda request: opened.append(request.url) if "/transcript?" in request.url else None)
         await _open_log(page, port)
         events = page.locator("#process-loop-transcript .event")
         notice = page.locator("#update-status")
@@ -406,8 +411,10 @@ async def test_failed_older_page_is_not_retried_for_the_next_host(
             "**/api/process-loop/transcript?*before=*",
             lambda route: route.fulfill(status=400, json={"error": "古い発話を読めない"}),
         )
-        await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
+        async with page.expect_response("**/api/process-loop/transcript?*before=*"):
+            await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
         await expect(notice).to_contain_text("古い発話を読めない")
+        assert len([url for url in opened if "before=" not in url]) == 1, opened
         current["host"] = "host-b"
         store.request("loop-host")
         await page.clock.fast_forward(1_000)

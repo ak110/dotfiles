@@ -145,6 +145,8 @@
 .session-origin { display: none; }
 @media (width > 48rem) {
   .sessions-selection-status { display: none; }
+  /* 推定費用は記録より遅れて届き、値の並びが2行に折り返す。先に2行分を空け、下の検索欄を動かさない。 pyfltr: allow-comment(判断の理由) */
+  .session-detail-meta:not([hidden]) { min-block-size: 2lh; }
 }
 .sessions-screen .event-log { flex: none; }
 
