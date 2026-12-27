@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import base64
 import contextlib
-import hashlib
 import json
 import os
 import pathlib
@@ -13,12 +11,11 @@ from typing import Any
 
 import httpx
 
-from agent_toolkit._atk import config
+from agent_toolkit._atk import config, oauth
 from agent_toolkit._common import json_file, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 
 AUTH_FILENAME = "glatasks-auth.json"
-OAUTH_STATE_TTL_SECONDS = 600.0
 REQUEST_TIMEOUT_SECONDS = 30.0
 VALID_TASK_STATUSES = frozenset({"active", "running", "completed", "archived"})
 OPEN_TASK_STATUSES = ("active", "running")
@@ -98,13 +95,6 @@ def auth_status(configured_url: str | None = None) -> dict[str, Any]:
     }
 
 
-def _pkce_pair() -> tuple[str, str]:
-    verifier = secrets.token_urlsafe(48)
-    digest = hashlib.sha256(verifier.encode("ascii")).digest()
-    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
-    return verifier, challenge
-
-
 def discover_oauth(base_url: str, *, client: httpx.Client | None = None) -> dict[str, str]:
     base = validate_http_url(base_url, label="GLATasksのURL")
     defaults = {
@@ -167,7 +157,7 @@ def start_oauth(
         if own_client:
             http.close()
 
-    verifier, challenge = _pkce_pair()
+    verifier, challenge = oauth.pkce_pair()
     state = secrets.token_urlsafe(32)
     params = urllib.parse.urlencode(
         {

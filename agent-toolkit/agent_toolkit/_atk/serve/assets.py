@@ -113,6 +113,7 @@ SCRIPTS = {
         "usage_payg.js",
         "login.js",
         "passkey.js",
+        "settings_connections.js",
         "settings_passkeys.js",
     )
 }

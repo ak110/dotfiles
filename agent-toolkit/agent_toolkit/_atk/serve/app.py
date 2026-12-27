@@ -14,6 +14,7 @@ from agent_toolkit._atk.serve import (
     agent_routes,
     auth,
     glatasks_routes,
+    mail_routes,
     process_loop_drain,
     process_loop_glatasks,
     process_loop_status,
@@ -135,6 +136,7 @@ def create_app(
     process_loop_glatasks.register(app, sessions)
     settings_routes.register_settings_routes(app, config)
     glatasks_routes.register(app)
+    mail_routes.register(app, runtime.operations)
     usage_routes.register_usage_routes(app)
     web_push.register(
         app,
@@ -153,7 +155,7 @@ def create_app(
         app.asgi_app = _runtime.respond_before_encryption(app.asgi_app, state.shutdown_requested)  # type: ignore[method-assign]
     transport = pytilpack.quart.EncryptedTransport(
         app,
-        exclude_paths=[versions.IDENTITY_PATH, glatasks_routes.CALLBACK_PATH],
+        exclude_paths=[versions.IDENTITY_PATH, glatasks_routes.CALLBACK_PATH, mail_routes.CALLBACK_PATH],
         service_worker_script_file=web_push.WORKER_SCRIPT if config.encrypted_transport else None,
         uninstall=not config.encrypted_transport,
     )

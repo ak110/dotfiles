@@ -7,22 +7,20 @@ import typing
 
 import quart
 
-from agent_toolkit._atk import glatasks
+from agent_toolkit._atk import glatasks, oauth
 from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, safe_base_path
 
 CALLBACK_PATH = "/api/glatasks/oauth/callback"
 
 
-def _prune_pending(pending: dict[str, dict[str, typing.Any]], now: float) -> None:
-    expired = [
-        key for key, item in pending.items() if now - float(item.get("created_at", 0)) > glatasks.OAUTH_STATE_TTL_SECONDS
-    ]
+def prune_pending(pending: dict[str, dict[str, typing.Any]], now: float) -> None:
+    expired = [key for key, item in pending.items() if now - float(item.get("created_at", 0)) > oauth.STATE_TTL_SECONDS]
     for key in expired:
         pending.pop(key, None)
 
 
-def _callback_html(title: str, message: str, settings_url: str, *, ok: bool) -> str:
+def callback_html(title: str, message: str, settings_url: str, *, ok: bool) -> str:
     escaped_title = html.escape(title)
     escaped_message = html.escape(message)
     escaped_url = html.escape(settings_url, quote=True)
@@ -62,7 +60,7 @@ def register(app: quart.Quart) -> None:
             return {"error": str(error)}, 400
         except glatasks.GlatasksError as error:
             return {"error": str(error)}, 502
-        _prune_pending(pending_states, time.time())
+        prune_pending(pending_states, time.time())
         pending_states[str(pending["state"])] = pending
         return {"authorize_url": authorize_url}, 200
 
@@ -73,16 +71,16 @@ def register(app: quart.Quart) -> None:
         error = quart.request.args.get("error")
         if error:
             return no_store(
-                _callback_html("GLATasks連携の中止", f"認可が拒否または中断されました: {error}", settings_url, ok=False),
+                callback_html("GLATasks連携の中止", f"認可が拒否または中断されました: {error}", settings_url, ok=False),
                 "text/html; charset=utf-8",
             )
         state = quart.request.args.get("state", "")
         code = quart.request.args.get("code", "")
-        _prune_pending(pending_states, time.time())
+        prune_pending(pending_states, time.time())
         pending = pending_states.pop(state, None)
         if pending is None or not code:
             return no_store(
-                _callback_html(
+                callback_html(
                     "GLATasks連携エラー",
                     "認可の検証情報が見つからないか期限切れです。設定画面からやり直してください。",
                     settings_url,
@@ -94,11 +92,11 @@ def register(app: quart.Quart) -> None:
             await asyncio.to_thread(glatasks.finish_oauth, pending, code)
         except glatasks.GlatasksError as exc:
             return no_store(
-                _callback_html("GLATasks連携エラー", str(exc), settings_url, ok=False),
+                callback_html("GLATasks連携エラー", str(exc), settings_url, ok=False),
                 "text/html; charset=utf-8",
             )
         return no_store(
-            _callback_html("GLATasks連携完了", "GLATasksとの連携が完了しました。設定画面へ戻ります。", settings_url, ok=True),
+            callback_html("GLATasks連携完了", "GLATasksとの連携が完了しました。設定画面へ戻ります。", settings_url, ok=True),
             "text/html; charset=utf-8",
         )
 
