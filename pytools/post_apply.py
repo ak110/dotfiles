@@ -36,6 +36,7 @@ from pytools._internal import (
     cleanup_user_path,
     codex_plugin_manifests,
     common,
+    connect_personal_norms,
     external_web_guidance,
     install_claude_plugins,
     install_codex_plugins,
@@ -336,6 +337,7 @@ _ATK_SERVE = "atk serve の導入設定"
 _AGENTS_WARMUP = "agents_serverのuv環境ウォームアップ"
 _ATK_ACL = "agent-toolkit 状態ディレクトリのACL修復 (Windows)"
 _DOTFILES_PLUGINS = "dotfilesプラグインの反映"
+_PERSONAL_NORMS = "個人の規範とスキルの接続"
 _FOREIGN_TOOLS = "mise 管理ツールと重複する導入物の削除"
 
 # 先行工程は、同じ資源（設定ファイルの読み書き、プロセスとユーザーのPATH、npmとmiseの管理領域、プラグインキャッシュ、Claude
@@ -417,6 +419,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("SendTo ショートカット (Windows)", setup_sendto_shortcuts.run, platforms=_WINDOWS),
     _StepSpec("メディアリモコン自動起動 (Windows/media_remote)", setup_media_remote.run, platforms=_WINDOWS),
     _StepSpec(_DOTFILES_PLUGINS, apply_dotfiles_plugins.run, after_all_preceding=True),
+    _StepSpec(_PERSONAL_NORMS, connect_personal_norms.run, after=(_DOTFILES_PLUGINS,)),
     # 導入済みのツールの更新は、回線が遅い日にも上の工程が終わるよう、最後に期限付きで行う。
     # miseだけCodex CLIを待つのは、Codex CLIの更新がmiseの古い導入物を消して`mise reshim`を呼ぶためである。
     # pyfltr: allow-comment(判断の理由)

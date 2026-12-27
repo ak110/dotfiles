@@ -269,7 +269,7 @@ OpenCodeは、Antigravityと共通のプロセス所有・継続・停止・ロ�
 
 ## Codexへの配布
 
-- 単体インストーラー: 既存の`~/.codex/AGENTS.md`を保護するため、dotfiles導入だけが`~/.codex/AGENTS.md`（`myprojects-common.md`を`atk-auto`の境界付きで埋め込む）とリンクを配置する。
+- 単体インストーラー: 既存の`~/.codex/AGENTS.md`を保護するため、dotfiles導入だけが、`~/.codex/AGENTS.md`の標識で囲んだ区間（個人の規範）と`docs`へのリンクを書く。
   agent-toolkitの規範は最初に読むスキル`agent-toolkit:atk-mode`と手順書が持つため埋め込まない。
 - リンクの生成: chezmoiの`symlink_`はWindowsで特権不足により失敗するため、`chezmoi apply`後処理（`pytools.post_apply`）の専用ステップがリンクを作る（Windowsはディレクトリジャンクション）。
 - プロジェクト専用スキル: Codexはプロジェクト直下の`.claude/rules/`と`.claude/skills/`を自動では読まないため、`.agents/skills -> .claude/skills`のリンクで共有する。

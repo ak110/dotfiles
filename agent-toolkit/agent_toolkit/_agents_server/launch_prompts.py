@@ -19,6 +19,7 @@ from agent_toolkit._common import (
     plugin_environment,
     plugin_roots,
     runtime_environment,
+    storage_locations,
     task_documents,
 )
 
@@ -141,11 +142,13 @@ def _role_body(title: str) -> str:
 
 def user_rules(config: pathlib.Path, *, include_claude: bool = False) -> Iterator[tuple[pathlib.Path, str]]:
     rules = config / "rules"
+    # 全エンジン共通の置き場所は、各エンジンが自分の設定で読むため、リンク経由で渡すと二重になる。 pyfltr: allow-comment(判断の理由)
+    shared = (storage_locations.home() / ".config/agent-toolkit/rules").resolve()
     paths = sorted(rules.rglob("*.md"))
     if include_claude:
         paths.insert(0, config / "CLAUDE.md")
     for path in paths:
-        if not path.is_file() or path.is_relative_to(rules / "agent-toolkit"):
+        if not path.is_file() or path.is_relative_to(rules / "agent-toolkit") or path.resolve().is_relative_to(shared):
             continue
         try:
             body = path.read_text(encoding="utf-8")

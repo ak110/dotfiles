@@ -13,7 +13,6 @@ _TARGETS = (
     "scripts/check_update_dotfiles_diagnostics.py",
     "scripts/check_update_dotfiles_upgrade.py",
     "scripts/gen_completions.py",
-    "scripts/sync_codex_agents.py",
 )
 _PROBE = """
 import importlib.util, json, pathlib, sys
