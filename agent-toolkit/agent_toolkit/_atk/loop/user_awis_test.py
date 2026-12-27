@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any
+
+import pytest
+
+from agent_toolkit._atk import publisher
+from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_lines, supervisor_records, user_awis
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops  # noqa: F401
+from agent_toolkit._atk.loop_state import drain
+from agent_toolkit._atk.wi import frontmatter, user_comment
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.message_box_support import boxed, clone
+
+pytestmark = pytest.mark.cpu_limit(1.5, reason="実Gitのprivate-notesの複製とベアのリモートで、保存ごとに同期する")
+
+_REPO = "github.com/example/foo"
+_NAME = "20270115-080000-001.md"
+_POLICY = """
+### 先行適用
+
+- 対象: agent-toolkit
+- 根拠: ユーザーの発話「従量課金を控えて」
+- 指示: 従量課金の候補を後ろへ並べる
+- 解除: ユーザーが取り消した時
+"""
+
+
+class Notes:
+    def __init__(self, tmp_path: pathlib.Path) -> None:
+        self.root = clone(tmp_path, "writer")
+
+    def save(self, body: str, *, name: str = _NAME, **meta: Any) -> None:
+        self._write(
+            name, frontmatter.serialize_frontmatter({"target_repo": _REPO, "type": "awi", "state": "inbox"} | meta, body)
+        )
+
+    def comment(self, text: str) -> None:
+        path = self.root / _NAME[:4] / _NAME[4:6] / _NAME
+        self._write(_NAME, user_comment.update_user_comment(path.read_text(encoding="utf-8"), text))
+
+    def _write(self, name: str, text: str) -> None:
+        git_repository.run_git(self.root, "pull", "--quiet", "--rebase")
+        path = self.root / name[:4] / name[4:6] / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        git_repository.commit_all(self.root, name)
+        git_repository.run_git(self.root, "push", "--quiet")
+
+
+@pytest.fixture(name="notes")
+def _notes(tmp_path: pathlib.Path) -> Notes:
+    return Notes(tmp_path)
+
+
+@pytest.fixture(name="started")
+def _started(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, notes: Notes) -> sv.Supervisor:
+    notes.save("\n前からある依頼\n", name="20270101-000000-001.md")
+    return boxed(tmp_path, ops, monkeypatch)[0]
+
+
+def _woken(supervisor: sv.Supervisor, ops: FakeOps, at: float) -> str | None:
+    assert supervisor.state.orchestrator is not None
+    ops.status[supervisor.state.orchestrator] = "completed"
+    count = len(ops.sent)
+    supervisor.step(at, "gen-1")
+    return ops.sent[-1][1] if len(ops.sent) > count else None
+
+
+def test_an_awi_of_the_user_wakes_once_and_each_comment_wakes_again(started: sv.Supervisor, ops: FakeOps, notes: Notes) -> None:
+    assert _woken(started, ops, NOW + 10) is None, "前からあるAWIへ一斉に答えない"
+    notes.save("\nリリースは22時と3時も\n")
+    text = _woken(started, ops, NOW + 20)
+    assert text is not None and _NAME in text and "を登録した" in text
+    notes.save("\nリリースは22時と3時も\n\n## 処理結果\n\n担当の追記\n")
+    assert _woken(started, ops, NOW + 30) is None, "担当の追記では起こさない"
+    for offset, comment in enumerate(("急いで", "やはり明日で")):
+        notes.comment(comment)
+        text = _woken(started, ops, NOW + 40 + offset * 10)
+        assert text is not None and _NAME in text and "にコメントした" in text
+    assert _woken(started, ops, NOW + 90) is None
+
+
+@pytest.mark.parametrize(
+    ("meta", "wakes"),
+    [
+        ({"source": "intervene"}, True),
+        ({"source": "process-wi"}, False),
+        ({"type": "uwi"}, False),
+        ({"state": "hold"}, False),
+        ({"target_repo": None}, True),
+    ],
+    ids=["intervene", "agent", "uwi", "hold", "undecided-repository"],
+)
+def test_only_unread_awis_from_the_user_wake(
+    started: sv.Supervisor, ops: FakeOps, notes: Notes, meta: dict[str, Any], wakes: bool
+) -> None:
+    notes.save("\n依頼\n", **meta)
+    assert (_woken(started, ops, NOW + 10) is not None) is wakes
+
+
+@pytest.mark.parametrize("meta", [{"state": "processing"}, {"detailed": True}, {"state": "adopted"}], ids=str)
+def test_an_awi_someone_already_took_is_not_delivered(
+    started: sv.Supervisor, ops: FakeOps, notes: Notes, meta: dict[str, Any]
+) -> None:
+    notes.save("\n依頼\n")
+    started.step(NOW + 10, "gen-1")
+    assert [item.get("awi") for item in started.state.pending] == [_NAME]
+    notes.save("\n依頼\n", **meta)
+    assert started.box is not None
+    git_repository.run_git(started.box, "pull", "--quiet", "--rebase")
+    assert _woken(started, ops, NOW + 20) is None and not started.state.pending
+
+
+def test_an_awi_survives_while_a_sync_replaces_its_file(started: sv.Supervisor, ops: FakeOps, notes: Notes) -> None:
+    notes.save("\n依頼\n")
+    started.step(NOW + 10, "gen-1")
+    assert started.box is not None
+    (started.box / _NAME[:4] / _NAME[4:6] / _NAME).unlink()
+    assert _NAME in (_woken(started, ops, NOW + 20) or "")
+
+
+def test_former_kept_instructions_are_handed_over_once_unless_revoked(tmp_path: pathlib.Path) -> None:
+    kept = [{"id": ident, "text": ident, "at": NOW} for ident in ("msg-live", "msg-gone", "msg-old")]
+    pending = [{"id": "release-1", "release": "msg-gone"}, {"id": "msg-new", "text": "新", "replaces": "msg-old"}]
+    state_file = tmp_path / "state.json"
+    state_file.write_text(json.dumps({"supervisor_id": "s", "kept": kept, "pending": pending}), encoding="utf-8")
+    state = supervisor_records.load(tmp_path)
+    assert [item["id"] for item in state.pending] == ["release-1", "msg-new", "kept-msg-live"]
+    assert "先行適用を書く" in supervisor_lines.item_line(state.pending[-1])
+
+
+def test_only_the_publisher_of_the_repository_wakes(
+    started: sv.Supervisor, ops: FakeOps, notes: Notes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = publisher.here()
+    owner = publisher.Publisher("elsewhere", here.user, here.system)
+    monkeypatch.setattr(publisher, "get_publisher", lambda _repo: owner)
+    notes.save("\n依頼\n")
+    assert _woken(started, ops, NOW + 10) is None
+    owner = here
+    notes.save("\n別の依頼\n", name="20270115-080000-002.md")
+    text = _woken(started, ops, NOW + 20)
+    assert text is not None and "080000-002" in text and _NAME not in text
+
+
+def test_a_place_waiting_to_stop_leaves_the_awi_until_it_resumes(started: sv.Supervisor, ops: FakeOps, notes: Notes) -> None:
+    drain.request(started.directory, NOW, ())
+    ops.remains = sv.supervisor_records.Remains(1, ("担当",))
+    notes.save("\n依頼\n")
+    assert _NAME not in (_woken(started, ops, NOW + 10) or "")
+    drain.clear(started.directory)
+    assert _NAME in (_woken(started, ops, NOW + 20) or "")
+
+
+def test_instructions_of_the_user_wake_every_place_when_they_change(started: sv.Supervisor, ops: FakeOps, notes: Notes) -> None:
+    body = f"\n要望\n{_POLICY}"
+    notes.save(body.replace("ユーザーの発話", "担当の判断"), name="20270115-080000-003.md", source="process-wi")
+    assert _woken(started, ops, NOW + 10) is None, "担当が足した方針では起こさない"
+    notes.save(body, source="add-awi-by-user", detailed=True, state="processing")
+    notes.save(
+        "\n要望\n\n## ユーザー発言の逐語引用\n\n> 従量課金を控えて\n"
+        + _POLICY.replace("### 先行適用", "## 反映内容と反映先\n\n### 先行適用"),
+        source="add-awi-by-user",
+        detailed=True,
+    )
+    text = _woken(started, ops, NOW + 20)
+    assert text is not None and f"増えた: {_NAME}" in text and "従量課金の候補を後ろへ並べる" in text
+    notes.save("\n要望\n", source="add-awi-by-user", detailed=True, state="adopted")
+    text = _woken(started, ops, NOW + 30)
+    assert text is not None and f"外れた: {_NAME}" in text
+
+
+def test_a_lost_position_starts_from_the_present(started: sv.Supervisor, ops: FakeOps, notes: Notes) -> None:
+    assert started.box is not None
+    started.state.awis_seen = "0" * 40
+    notes.save("\n依頼\n")
+    assert _woken(started, ops, NOW + 10) is None
+    assert started.state.awis_seen == user_awis.head(clone(started.box.parents[1], "host"))

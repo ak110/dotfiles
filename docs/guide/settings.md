@@ -31,7 +31,7 @@ flowchart LR
 
 | 保存先 | 主なもの |
 | --- | --- |
-| 共有 | 工程別モデル、Code Mode、非公開の語、リポジトリの編集可否・検証OS・ブランチ、GLATasksのURLとリスト名、週次の自動起動 |
+| 共有 | 工程別モデル、Code Mode、非公開の語、リポジトリの編集可否・検証OS・ブランチ、GLATasksのURLとリスト名、メールでの回答に使うIDの設定、週次の自動起動 |
 | 端末ごと | APIキーと接続先、`remote_hosts`、`atk serve`の待受とパスキー、同時に動かす数、process-loopの常駐と対象、リポジトリのクローンの場所 |
 | 従量課金の週予算 | 従量課金アカウント名を付けた端末は同じ名前で共有し、付けていない端末は端末ごと（[接続と費用の「設定例」](connections.md#設定例)） |
 
@@ -100,7 +100,7 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 連携情報は端末ごとなので、その端末で連携する。
 
 1. `glatasks_url`にベースURL、`glatasks_list_name`にリスト名を保存する
-2. 「process-loop」画面の「介入・停止」タブで「GLATasks連携」を押す。
+2. 「process-loop」画面の「停止」タブで「GLATasks連携」を押す。
    未連携なら、連携する端末が`<ユーザー>@<ホスト>`で出る
 3. その端末の`atk serve`で「設定」を開き、「GLATasks OAuth連携」カードの「GLATasksと連携」を押し、GLATasksの画面で許可する
 
@@ -108,6 +108,32 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 
 やめる時は「連携を解除」を押し、URLかリスト名を空にする。
 取り込みの流れは[process-loopの「GLATasksから取り込む」](process-loop.md#glatasksから取り込む)にある。
+
+### メールでの回答
+
+ログインすると、答えを待つUWIがMicrosoft 365の自分宛てのメールで届き、約5分ごとに返信を取り込む。
+アプリは自分のメール全体を読めるようになり、送受信した本文はメールボックスに残る。
+
+設定とログインは、`atk serve`を動かし続ける端末を1台選び、その端末の設定画面で行う。
+2台でログインすると、同じUWIが2通届き、送った依頼も2件のAWIになる。
+
+1. `https://`か`http://localhost`で始まるURLで設定画面を開く。
+   手順4まで同じURLで進める。
+   「メールのログイン」カードに出るURLを、Entra IDのアプリの「Web」のリダイレクトURIに登録する
+2. アプリに、委任の許可（`Mail.Read`・`Mail.Send`・`offline_access`）と証明書を付ける
+3. 証明書とパスフレーズのない秘密鍵を1つに入れたPEMファイルを、選んだ端末に置く。
+   その場所を`mail_certificate_file`に、IDを`mail_tenant_id`と`mail_client_id`に保存する
+4. 「メールのログイン」カードの「ログイン」を押す
+
+宛先は自分だけにする。
+CCやBCCにほかの人がいると、知らせなしに無視する。
+
+- 答える: 届いたメールへ、選択肢の番号か文章で返信する。
+  件名の`[atk …]`は残す
+- 作業を頼む: 件名を`AWI: <題名>`にして、自分宛てに新しいメールを送る。
+  本文の1行目にリポジトリの名前だけを書くと対象が決まり、書かなければエージェントが選ぶ
+
+ログインの期限を過ぎると、カードでログインし直すまで届かない。
 
 ## 困った時
 

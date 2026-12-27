@@ -17,7 +17,6 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _serve,
 )
-from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
 pytestmark = [pytest.mark.browser]
 
@@ -28,7 +27,7 @@ def _steady_status(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(throughput, "read_history", lambda *_args, **_kwargs: throughput.History({}, {}))
 
 
-@pytest.mark.cpu_limit(1.0, reason="発話の記録を実ブラウザーで2幅に描き、介入の欄を開く")
+@pytest.mark.cpu_limit(1.0, reason="発話の記録を実ブラウザーで2幅に描き、停止のタブを開く")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_narrow_status_is_short_and_keeps_its_height_on_the_intervene_tab(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -52,7 +51,7 @@ async def test_narrow_status_is_short_and_keeps_its_height_on_the_intervene_tab(
         intervene = page.locator("#process-loop-intervene")
         await page.locator("#process-loop-intervene-button").click()
         assert (await _status_layout(page))["status"]["height"] == narrow["status"]["height"], (
-            "介入のタブを開くと状況欄の高さが変わった"
+            "停止のタブを開くと状況欄の高さが変わった"
         )
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-intervene-390x844.png")
@@ -64,30 +63,3 @@ async def test_narrow_status_is_short_and_keeps_its_height_on_the_intervene_tab(
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-status-1280x800.png")
         _assert_status_is_compact(wide)
         assert wide["status"]["height"] <= 0.25 * 800, wide
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_draft_stays_while_another_tab_is_read(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _write_orchestrators(tmp_path, monkeypatch, running=True)
-    _steady_status(monkeypatch)
-    expect = playwright.async_api.expect
-    async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        text = page.locator("#process-loop-intervene-text")
-        await page.get_by_role("tab", name="介入・停止").click()
-        await text.fill("レーン2を止めて")
-        await page.get_by_role("tab", name="ログ").click()
-        await expect(text).to_be_hidden()
-        await page.get_by_role("tab", name="介入・停止").click()
-        await expect(text).to_have_value("レーン2を止めて")
-        await page.reload()
-        await page.get_by_role("tab", name="介入・停止").click()
-        await expect(text).to_have_value("")
-        keep = page.locator("#process-loop-tell-keep")
-        await keep.check()
-        await _restore_draft(page.locator("#process-loop-intervene"))
-        await expect(text).to_have_value("レーン2を止めて")
-        await expect(text).to_be_focused()
-        await expect(keep).not_to_be_checked()

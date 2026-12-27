@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import pathlib
 import re
@@ -14,7 +13,7 @@ from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops  # noqa: F401
 from agent_toolkit._common import message_format, runtime_inserted, state_paths
 from agent_toolkit._common import private_notes as _private_notes
-from agent_toolkit._testing.message_box_support import boxed, clone
+from agent_toolkit._testing.message_box_support import boxed, clone, put_former
 
 pytestmark = pytest.mark.cpu_limit(
     1.5, reason="伝言ごとに実Gitのprivate-notesの複製とベアのリモートで取得・コミット・プッシュする"
@@ -61,10 +60,6 @@ def _messages(tmp_path: pathlib.Path) -> int:
     return len(message_box.read_messages(clone(tmp_path, "host")))
 
 
-def _contract(tmp_path: pathlib.Path) -> str:
-    return (tmp_path / "supervisor" / "contract.md").read_text(encoding="utf-8")
-
-
 def _deliver(supervisor: sv.Supervisor, ops: FakeOps, at: float) -> str:
     orchestrator = supervisor.state.orchestrator
     assert orchestrator is not None
@@ -90,44 +85,6 @@ def _rotate_three_times(supervisor: sv.Supervisor, ops: FakeOps, directory: path
     assert supervisor.state.generation == 4 and supervisor.state.orchestrator == first
 
 
-def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
-    supervisor, first = started()
-    code, out = tell("当面はdotfilesのWIだけを選ぶ", "--keep", "--said-at", "2026-12-07T11:19+09:00")
-    assert code == 0
-    kept = _id(out)
-    _, out = tell("lane-02を止めて")
-    once = _id(out)
-    text = _deliver(supervisor, ops, NOW + 10)
-    assert "当面はdotfilesのWIだけを選ぶ" in text and "続けて守る指示" in text
-    assert "lane-02を止めて" in text
-    assert "当面はdotfilesのWIだけを選ぶ" in _contract(tmp_path) and "lane-02を止めて" not in _contract(tmp_path)
-    said = datetime.datetime.fromisoformat("2026-12-07T11:19+09:00").timestamp()
-    assert f"{supervisor_lines.clock(said)}の発話" in _contract(tmp_path) and f"{supervisor_lines.clock(said)}の発話" in text  # noqa: SLF001
-
-    base = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS
-    _rotate_three_times(supervisor, ops, tmp_path / "supervisor", first, base)
-    assert len(ops.contracts) >= 4
-    assert all(f"[{kept}]" in contract and "当面はdotfilesのWIだけを選ぶ" in contract for contract in ops.contracts[-3:])
-    assert all(once not in contract for contract in ops.contracts)
-
-    code, _ = tell("--release", kept)
-    assert code == 0
-    text = _deliver(supervisor, ops, base + 720)
-    assert f"[{kept}]を取り消した" in text
-    assert kept not in _contract(tmp_path)
-    assert tell("--release", kept)[0] == tell_cli.USAGE_ERROR, "取り消し済みのIDは拒否する"
-
-
-def test_note_is_a_separate_heading_and_is_not_kept(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
-    supervisor, _ = started()
-    tell("レビューを先に終える", "--keep", "--note", "process-wi SKILLの手順5を参照")
-    text = _deliver(supervisor, ops, NOW + 10)
-    instruction = next(line for line in text.splitlines() if "ユーザーの指示（/intervene経由）" in line)
-    assert "process-wi SKILLの手順5" not in instruction
-    assert f"{supervisor_lines.NOTE_HEADING}: process-wi SKILLの手順5を参照" in text
-    assert "レビューを先に終える" in _contract(tmp_path) and "手順5" not in _contract(tmp_path)
-
-
 @pytest.mark.parametrize(
     ("note", "marker"),
     [
@@ -146,37 +103,22 @@ def test_a_note_only_message_arrives_under_the_note_heading_alone(
     text = _deliver(supervisor, ops, NOW + 10)
     assert f"[{ident}] {supervisor_lines.NOTE_HEADING}: {note}" in text
     assert "ユーザーの指示（/intervene経由" not in text
-    assert marker not in _contract(tmp_path), "注記は契約に残さない"
     ops.end("worker-a")
     assert ident not in _deliver(supervisor, ops, NOW + 20), "注記は1回だけ届く"
-
-
-@pytest.mark.parametrize(
-    "extra",
-    [("--keep",), ("--said-at", "2026-12-08T11:07"), ("--replace", "msg-0-x-0")],
-    ids=["keep", "said-at", "replace"],
-)
-def test_a_note_only_message_rejects_options_for_user_instructions(
-    tmp_path: pathlib.Path, tell, extra: tuple[str, ...]
-) -> None:
-    code, out = tell("--note", "記録の所在", *extra)
-    assert code == tell_cli.USAGE_ERROR and "注記だけの伝言には--keep・--said-at・--replaceを渡さない" in out
-    assert _messages(tmp_path) == 0, "拒否した時は何も書かない"
 
 
 def test_release_withdraws_undelivered_and_announces_delivered_messages(
     tmp_path: pathlib.Path, ops: FakeOps, tell, started
 ) -> None:
     supervisor, _ = started()
-    _, out = tell("lane-01を先に取り込む", "--keep")
+    _, out = tell("--note", "lane-01を先に取り込む")
     pending = _id(out)
     assert tell("--release", pending)[0] == 0
     ops.end("worker-a")
     text = _deliver(supervisor, ops, NOW + 10)
     assert "lane-01を先に取り込む" not in text and "取り消した" not in text, "未配達の伝言は配達せずに取り下げる"
-    assert "有効なユーザーの指示" not in _contract(tmp_path)
 
-    _, out = tell("lane-02を止めて")
+    _, out = tell("--note", "lane-02を止めて")
     once = _id(out)
     _deliver(supervisor, ops, NOW + 20)
     tell("--release", once)
@@ -185,7 +127,7 @@ def test_release_withdraws_undelivered_and_announces_delivered_messages(
     before = json.dumps(supervisor.state.pending)
     code, out = tell("--release", "msg-0-x-0")
     assert code == tell_cli.USAGE_ERROR and "伝言msg-0-x-0は存在しないIDのため、何も変えなかった" in out
-    code, out = tell("--replace", once, "別の文面")
+    code, out = tell("--release", once)
     assert code == tell_cli.USAGE_ERROR and f"{once}は取り消し済みのIDのため、何も変えなかった" in out
     supervisor.step(NOW + 40, "gen-1")
     assert json.dumps(supervisor.state.pending) == before
@@ -196,7 +138,7 @@ def test_agent_release_needs_reason_and_is_not_announced_as_user_withdrawal(
     tmp_path: pathlib.Path, ops: FakeOps, tell, started, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     supervisor, _ = started()
-    kept = _id(tell("更新は3時間に1回にする", "--keep")[1])
+    kept = _id(tell("--note", "更新は3時間に1回にする")[1])
     _deliver(supervisor, ops, NOW + 10)
     monkeypatch.setattr(tell_cli, "is_agent_environment", lambda: True)
     code, out = tell("--release", kept)
@@ -207,38 +149,13 @@ def test_agent_release_needs_reason_and_is_not_announced_as_user_withdrawal(
     text = _deliver(supervisor, ops, NOW + 20)
     assert f"[{kept}]を取り消した" in text and "手順へ反映したので残す指定だけを外す" in text
     assert "ユーザーが伝言" not in text and "担当への指示を保つ" in text
-    assert kept not in _contract(tmp_path)
-
-
-def test_removal_condition_is_required_from_agents_and_kept_until_release(
-    tmp_path: pathlib.Path, ops: FakeOps, tell, started, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    supervisor, _ = started()
-    monkeypatch.setattr(tell_cli, "is_agent_environment", lambda: True)
-    code, out = tell("更新は3時間に1回にする", "--keep")
-    assert code == tell_cli.USAGE_ERROR and "外す条件が無い" in out
-    assert tell("更新は3時間に1回にする", "--until", "手順の反映")[0] == tell_cli.USAGE_ERROR
-    assert _messages(tmp_path) == 0, "拒否した時は何も書かない"
-
-    kept = _id(tell("更新は3時間に1回にする", "--keep", "--until", "手順の反映")[1])
-    assert "外す条件: 手順の反映" in _deliver(supervisor, ops, NOW + 10)
-    replacement = _id(tell("更新は4時間に1回にする", "--replace", kept)[1])
-    _deliver(supervisor, ops, NOW + 20)
-    contract = _contract(tmp_path)
-    assert f"[{replacement}]" in contract and "外す条件: 手順の反映" in contract, "置き換えは外す条件を引き継ぐ"
-
-    undelivered = _id(tell("レビューを先に終える", "--keep", "--until", "12/20の期限")[1])
-    tell("レビューを後にする", "--replace", undelivered)
-    _deliver(supervisor, ops, NOW + 30)
-    contract = _contract(tmp_path)
-    assert "レビューを後にする\n  外す条件: 12/20の期限" in contract, "未配達の指示の置き換えも外す条件を引き継ぐ"
 
 
 def test_only_the_current_orchestrator_may_release_from_a_delegated_conversation(
     tmp_path: pathlib.Path, ops: FakeOps, tell, started, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     supervisor, orchestrator = started()
-    kept = _id(tell("指示A", "--keep")[1])
+    kept = _id(tell("--note", "指示A")[1])
     _deliver(supervisor, ops, NOW + 10)
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     monkeypatch.setattr(tell_cli, "is_agent_environment", lambda: True)
@@ -246,63 +163,23 @@ def test_only_the_current_orchestrator_may_release_from_a_delegated_conversation
     assert tell("--release", kept, "--note", "規範へ反映済み")[0] == tell_cli.USAGE_ERROR
 
     monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: orchestrator)
-    assert tell("指示B", "--keep", "--until", "期限")[0] == tell_cli.USAGE_ERROR, "オーケストレーターはユーザーの指示を足せない"
+    assert tell("--note", "依頼B")[0] == tell_cli.USAGE_ERROR, "自分の場所へは送れない"
     assert tell("--release", kept)[0] == tell_cli.USAGE_ERROR, "理由は省けない"
     assert tell("--release", kept, "--note", "規範へ反映済み")[0] == 0
     assert "規範へ反映済み" in _deliver(supervisor, ops, NOW + 20)
-    assert kept not in _contract(tmp_path)
-
-
-def test_replace_rewrites_only_the_replaced_kept_item(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
-    supervisor, _ = started()
-    _, out = tell("指示A", "--keep")
-    first = _id(out)
-    _, out = tell("指示B", "--keep")
-    second = _id(out)
-    _deliver(supervisor, ops, NOW + 10)
-    code, out = tell("指示A2", "--replace", first)
-    assert code == 0
-    replacement = _id(out)
-    assert replacement not in (first, second)
-    text = _deliver(supervisor, ops, NOW + 20)
-    assert f"[{replacement}]は[{first}]を置き換える" in text and "指示A2" in text
-    contract = _contract(tmp_path)
-    assert f"[{replacement}]" in contract and "指示A2" in contract and first not in contract
-    assert contract.index("指示A2") < contract.index("指示B"), "置き換えは同じ項目の位置で行い、他の項目は変えない"
-    assert f"[{second}]" in contract
 
 
 def test_delegated_conversations_cannot_tell_release_or_replace(
     tmp_path: pathlib.Path, ops: FakeOps, tell, monkeypatch: pytest.MonkeyPatch, started
 ) -> None:
     started()
-    _, out = tell("指示A")
+    _, out = tell("--note", "指示A")
     sent = _id(out)
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-    for argv in (("指示B", "--keep"), ("--release", sent), ("指示C", "--replace", sent)):
+    for argv in (("--note", "依頼B"), ("--release", sent)):
         code, out = tell(*argv)
         assert code == tell_cli.USAGE_ERROR and "委譲元へ伝え" in out
     assert _messages(tmp_path) == 1
-
-
-@pytest.mark.parametrize("depth", [1, 2])
-def test_releasing_an_undelivered_replacement_releases_the_replaced_kept_item(
-    tmp_path: pathlib.Path, ops: FakeOps, tell, depth: int, started
-) -> None:
-    supervisor, _ = started()
-    _, out = tell("指示A", "--keep")
-    original = _id(out)
-    _deliver(supervisor, ops, NOW + 10)
-    latest = original
-    for step in range(depth):
-        _, out = tell(f"指示A{step + 2}", "--replace", latest)
-        latest = _id(out)
-    assert tell("--release", latest)[0] == 0
-    text = _deliver(supervisor, ops, NOW + 20)
-    assert f"[{original}]を取り消した" in text
-    assert "指示A2" not in text
-    assert original not in _contract(tmp_path) and "指示A" not in _contract(tmp_path)
-    assert tell("--release", original)[0] == tell_cli.USAGE_ERROR
 
 
 def test_lane_reason_reaches_every_successor_until_cleared(
@@ -326,8 +203,8 @@ def test_lane_reason_reaches_every_successor_until_cleared(
 
     base = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS
     _rotate_three_times(supervisor, ops, directory, first, base)
-    assert len(ops.contracts) >= 4
-    for contract in ops.contracts[-3:]:
+    assert len(ops.prompts) >= 4
+    for contract in ops.prompts[-3:]:
         assert sv.LANE_REASON_HEADING in contract and "Codexの枠待ち" in contract
 
     judgment(first, "lane-reason", "--text", "起動はlane-02を先にする")
@@ -335,7 +212,7 @@ def test_lane_reason_reaches_every_successor_until_cleared(
     ops.status[first] = "completed"
     supervisor.step(base + 720, "gen-2")
     assert supervisor.state.generation == 5
-    contract = ops.contracts[-1]
+    contract = ops.prompts[-1]
     assert contract.count(sv.LANE_REASON_HEADING) == 1 and "起動はlane-02を先にする" in contract
     assert "Codexの枠待ち" not in contract
 
@@ -344,7 +221,7 @@ def test_lane_reason_reaches_every_successor_until_cleared(
     ops.status[first] = "completed"
     supervisor.step(base + 730, "gen-2")
     assert supervisor.state.generation == 6
-    assert sv.LANE_REASON_HEADING not in ops.contracts[-1]
+    assert sv.LANE_REASON_HEADING not in ops.prompts[-1]
 
 
 def test_a_part_of_the_lane_reason_is_replaced_without_touching_the_others(
@@ -393,7 +270,7 @@ def test_retired_directives_are_not_read_and_vanish_on_the_next_write(
     ops.status[first] = "failed"
     supervisor.step(NOW + 700, "gen-2")
     assert supervisor.state.generation == 2
-    assert "旧バージョンの判断" not in ops.contracts[-1] and "枠待ち" in ops.contracts[-1]
+    assert "旧バージョンの判断" not in ops.prompts[-1] and "枠待ち" in ops.prompts[-1]
 
 
 def _intake() -> list[dict[str, object]]:
@@ -503,13 +380,13 @@ def test_lane_reason_recovers_after_read_error(
     ops.status[first] = "failed"
     supervisor.step(NOW + 700, "gen-2")
     assert supervisor.state.generation == 2
-    assert "`judgment.json`を読めなかった" in ops.contracts[-1]
-    assert "別名へ移して" not in ops.contracts[-1]
-    assert "壊れていない" not in ops.contracts[-1]
+    assert "`judgment.json`を読めなかった" in ops.prompts[-1]
+    assert "別名へ移して" not in ops.prompts[-1]
+    assert "壊れていない" not in ops.prompts[-1]
     ops.status[first] = "failed"
     supervisor.step(NOW + 1400, "gen-2")
     assert supervisor.state.generation == 3
-    assert "公開は検収後" in ops.contracts[-1]
+    assert "公開は検収後" in ops.prompts[-1]
 
 
 def test_broken_lane_reason_record_is_kept_and_the_contract_asks_to_move_it_aside(
@@ -525,7 +402,7 @@ def test_broken_lane_reason_record_is_kept_and_the_contract_asks_to_move_it_asid
     ops.status[first] = "failed"
     supervisor.step(NOW + 700, "gen-2")
     assert supervisor.state.generation == 2
-    contract = ops.contracts[-1]
+    contract = ops.prompts[-1]
     assert "`judgment.json`の内容が壊れていて読めない" in contract
     assert f"`{path}`を同じディレクトリの別名へ移して" in contract
     assert path.read_text(encoding="utf-8") == "{broken"
@@ -540,7 +417,7 @@ def test_user_and_note_only_messages_carry_the_receipt_step_on_both_delivery_pat
     tmp_path: pathlib.Path, ops: FakeOps, tell, started, path: str
 ) -> None:
     supervisor, orchestrator = started()
-    tell("なんでこのタイミングでMR作ってるの？")
+    tell("--note", "なんでこのタイミングでMR作ってるの？")
     tell("--note", "時機外のMR。保留してbugfixで原因と再発防止まで進めて")
     ops.end("worker-a")
     if path == "turn_end":
@@ -563,15 +440,15 @@ def test_a_change_to_a_waiting_instruction_is_delivered(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
     supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
-    ident = f"msg-{message_box.post(notes, {'at': NOW, 'text': '本番のデータを整理する', 'keep': True}).stem}"
+    ident = put_former(notes, {"text": "本番のデータを整理する"})
     ops.status[orchestrator] = "completed"
     ops.replies = ["reserved"]
     supervisor.step(NOW + 100, "gen-1")
     assert ident in ops.wakes[-1][2]
-    request: message_box.Message = {"at": NOW, "release": ident, "note": "やめる"}
+    request = {"release": ident, "note": "やめる"}
     if change == "replaces":
-        request = {"at": NOW, "replaces": ident, "text": "消さない"}
-    message_box.post(notes, request, target=ident)
+        request = {"replaces": ident, "text": "消さない"}
+    put_former(notes, request, ident)
     supervisor.step(NOW + 200, "gen-1")
     ops.settle(supervisor_records.Delivery.ACCEPTED)
     for offset in range(3):
@@ -579,7 +456,6 @@ def test_a_change_to_a_waiting_instruction_is_delivered(
         supervisor.step(NOW + 300 + offset * 700, "gen-1")
     delivered = "".join(text for _, text in ops.sent[1:])
     assert ("やめる" if change == "release" else "消さない") in delivered
-    assert [row["text"] for row in supervisor.state.kept] == ([] if change == "release" else ["消さない"])
 
 
 @pytest.mark.parametrize("change", ["release", "replaces"])
@@ -589,29 +465,25 @@ def test_a_changed_instruction_never_returns_however_the_waiting_message_ends(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, change: str, original: str, via: str
 ) -> None:
     supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
-    oldest = f"msg-{message_box.post(notes, {'at': NOW, 'text': '最初の指示', 'keep': True}).stem}"
+    oldest = put_former(notes, {"text": "最初の指示"})
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 100, "gen-1")
-    assert [row["text"] for row in supervisor.state.kept] == ["最初の指示"]
-    ident = (
-        f"msg-{message_box.post(notes, {'at': NOW, 'replaces': oldest, 'text': '本番のデータを整理する'}, target=oldest).stem}"
-    )
+    ident = put_former(notes, {"replaces": oldest, "text": "本番のデータを整理する"}, oldest)
 
     ops.replies = ["reserved"]
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 200, "gen-1")
     assert ident in ops.wakes[-1][2]
     if via != "direct":
-        middle: message_box.Message = {"at": NOW, "replaces": ident, "text": "途中の指示"}
-        ident = f"msg-{message_box.post(notes, middle, target=ident).stem}"
+        ident = put_former(notes, {"replaces": ident, "text": "途中の指示"}, ident)
     if via == "unsent":
         ops.status[orchestrator] = "running"
         supervisor.step(NOW + 270, "gen-1")
         assert ident in {item["id"] for item in supervisor.state.pending}
-    request: message_box.Message = {"at": NOW, "release": ident, "note": "やめる"}
+    request = {"release": ident, "note": "やめる"}
     if change == "replaces":
-        request = {"at": NOW, "replaces": ident, "text": "消さない"}
-    message_box.post(notes, request, target=ident)
+        request = {"replaces": ident, "text": "消さない"}
+    put_former(notes, request, ident)
     for offset in range(4):
         if offset == 1:
             ops.settle(supervisor_records.Delivery(original))
@@ -621,29 +493,35 @@ def test_a_changed_instruction_never_returns_however_the_waiting_message_ends(
     assert sum("本番のデータを整理する" in text for _, _, text in ops.wakes) == 1
     assert "途中の指示" not in "".join(text for _, text in ops.sent)
     assert ("やめる" if change == "release" else "消さない") in "".join(text for _, text in ops.sent)
-    assert [row["text"] for row in supervisor.state.kept] == ([] if change == "release" else ["消さない"])
 
 
-def test_the_release_condition_survives_replacing_an_instruction_known_only_from_the_contract(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
-    target = "msg-1-legacy-1"
-    supervisor.state.kept = [{"id": target, "text": "古い指示", "at": NOW, "until": "条件X"}]
-    for offset, text in enumerate(["1回目", "2回目"]):
-        request: message_box.Message = {"at": NOW, "replaces": target, "text": text}
-        target = f"msg-{message_box.post(notes, request, target=target, known=[target]).stem}"
-        ops.status[orchestrator] = "completed"
-        supervisor.step(NOW + 100 + offset * 700, "gen-1")
-    assert [(row["text"], row.get("until")) for row in supervisor.state.kept] == [("2回目", "条件X")]
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("lane-01を先に取り込む",),
+        ("当面は止める", "--keep", "--until", "解除"),
+        ("--replace", "msg-1-x-1", "別の文面"),
+        ("--keep",),
+    ],
+    ids=["text", "keep", "replace", "flag-only"],
+)
+def test_an_instruction_of_the_user_is_pointed_to_the_awi(tmp_path: pathlib.Path, tell, argv: tuple[str, ...]) -> None:
+    code, out = tell(*argv)
+    assert code == tell_cli.USAGE_ERROR and "atk wi add --body-file" in out
+    assert _messages(tmp_path) == 0
 
 
-def test_a_replacement_saved_by_an_older_version_keeps_the_release_condition(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    supervisor, orchestrator, _ = boxed(tmp_path, ops, monkeypatch)
-    supervisor.state.kept = [{"id": "msg-a", "text": "古い指示", "at": NOW, "until": "条件X"}]
-    supervisor.state.pending.append({"id": "msg-b", "text": "新しい指示", "replaces": "msg-a", "keep": True})
-    ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + 100, "gen-1")
-    assert [(row["text"], row.get("until")) for row in supervisor.state.kept] == [("新しい指示", "条件X")]
+def test_a_kept_instruction_of_the_previous_version_is_handed_over_once(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    directory = tmp_path / "supervisor"
+    supervisor = sv.Supervisor(directory, ops)
+    supervisor.step(NOW, "gen-1")
+    saved = json.loads((directory / "state.json").read_text(encoding="utf-8"))
+    saved["kept"] = [{"id": "msg-1", "text": "従量課金を控える", "at": NOW, "until": "月末"}]
+    (directory / "state.json").write_text(json.dumps(saved), encoding="utf-8")
+    (directory / "contract.md").write_text("前のバージョンの契約", encoding="utf-8")
+    again = sv.Supervisor(directory, ops)
+    text = _deliver(again, ops, NOW + 10)
+    assert "従量課金を控える" in text and "外す条件: 月末" in text and "先行適用を書く" in text
+    assert not (directory / "contract.md").exists()
+    later = sv.Supervisor(directory, ops)
+    assert not later.state.pending

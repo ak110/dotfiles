@@ -160,6 +160,7 @@ class Wakes(Inbox):
             return "continue"
         if info.status != "running" or info.result_held:
             self._offer_vacancy(now)
+        self._drop_settled_awis()
         items = list(st.pending)
         # 起こすたびに会話全体を読み直すため、1件ずつ起こすより1回にまとめるほうが安い。
         # pyfltr: allow-comment(判断の理由)
@@ -252,7 +253,6 @@ class Wakes(Inbox):
         now = attempt["at"]
         delivered = set(attempt["items"])
         accepted = [item for item in st.pending if item["id"] in delivered]
-        self._apply_kept(accepted, now)
         for item in accepted:
             if item.get("periodic") == "queue":
                 st.delivered_queue["queue"] = item.get("queue_counts") or {}
