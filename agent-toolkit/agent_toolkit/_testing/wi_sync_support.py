@@ -9,7 +9,7 @@ from agent_toolkit._testing.git_sync_support import UPSTREAM
 
 @pytest.fixture(name="remote_sync")
 def _remote_sync(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_atk_git_sync, "_local_sharing", lambda _notes: UPSTREAM)
+    monkeypatch.setattr(_atk_git_sync, "sharing", lambda _notes: UPSTREAM)
 
 
 _LEGACY_AWI = "---\ntarget_repo: github.com/example/repo\n---\n\n本文\n"

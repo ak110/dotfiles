@@ -28,7 +28,7 @@ def _agent_output_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(name="remote_sync")
 def _remote_sync_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(git_sync, "_local_sharing", lambda _notes: UPSTREAM)
+    monkeypatch.setattr(git_sync, "sharing", lambda _notes: UPSTREAM)
 
 
 _PROC_RECEIVE = """\

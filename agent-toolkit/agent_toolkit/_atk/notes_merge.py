@@ -14,10 +14,11 @@ import functools
 import pathlib
 import re
 
-from agent_toolkit._atk import config_settings, config_shared_merge, detached_commit, outcome
+from agent_toolkit._atk import config_settings, config_shared_merge, detached_commit, git_sync_diagnostics, outcome
 from agent_toolkit._atk.detached_commit import Blob
 from agent_toolkit._atk.wi import archive_merge, conflict_copy, entry_merge, frontmatter
 from agent_toolkit._atk.wi.constants import HISTORY_NAME
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git
 
 type _Changes = dict[str, tuple[Blob | None, Blob | None]]
@@ -68,7 +69,13 @@ class Replayed:
 
 def replay(notes: pathlib.Path) -> Replayed:
     upstream, local = git.output(["rev-parse", "@{u}", "HEAD"], notes).splitlines()
-    base = git.output(["merge-base", upstream, local], notes)
+    base = git.query(["merge-base", upstream, local], notes, absent=(1,))
+    if base is None:
+        raise ActionableError(
+            f"private-notesの手元と共有先に、共通の履歴が無い（別の場所が先に最初の送信をした）: {notes}",
+            next_action=git_sync_diagnostics.unrelated_next_action(notes),
+        )
+    base = base.strip()
     commits = git.output(["rev-list", "--reverse", "--first-parent", f"{base}..{local}"], notes).splitlines()
     theirs = _changes(notes, base, upstream)
     settings_base = _migrated_settings(notes, commits[0])

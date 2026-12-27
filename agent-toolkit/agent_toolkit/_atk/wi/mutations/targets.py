@@ -253,7 +253,8 @@ def commit_entries(private_notes: pathlib.Path) -> CommitEntriesResult:
             if changed
             else _wi_sync.push_pending_commits(private_notes)
         )
-        _wi_sync.pull(private_notes)
+        if shared or not changed:
+            _wi_sync.pull(private_notes)
         return CommitEntriesResult(bool(changed), shared, pushed)
 
 

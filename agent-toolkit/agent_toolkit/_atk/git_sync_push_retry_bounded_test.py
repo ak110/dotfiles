@@ -161,7 +161,7 @@ class _Model:
 
 @pytest.fixture(name="model_environment")
 def _model_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(git_sync, "_local_sharing", lambda _path: UPSTREAM)
+    monkeypatch.setattr(git_sync, "sharing", lambda _path: UPSTREAM)
     monkeypatch.setattr(git_sync, "assert_repo_lock_held", lambda _path: None)
     monkeypatch.setattr(git_sync, "ensure_not_rebasing", lambda _path: None)
     monkeypatch.setattr(git_sync, "_recover_matching_tree_divergence", lambda _path, **_kwargs: False)

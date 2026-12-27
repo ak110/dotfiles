@@ -188,17 +188,24 @@ def detached_next_action(private_notes: pathlib.Path, branch: str) -> str:
 
 
 def untracked_next_action(private_notes: pathlib.Path, remote: str, branch: str) -> str:
-    return (
-        f"{_recovery_command(private_notes, 'fetch', remote)}で追跡先を取得し直す。共有先にブランチがまだ無ければ"
-        f"{_recovery_command(private_notes, 'push', '-u', remote, branch)}で作る。その後、元の`atk`操作を再実行してください。"
+    def command(*args: str) -> str:
+        return _recovery_command(private_notes, *args)
+
+    return "\n".join(
+        (
+            f"{command('fetch', remote)}の後、{command('branch', '-r')}に出た共有先のブランチに合わせて進める",
+            f"- 何も出ない（まだ誰も送信していない）: {command('push', '-u', remote, branch)}",
+            f"- {remote}/{branch}が出た: 元の`atk`操作を再実行する",
+            f"- 別の名前だけが出た（改名された）: {command('branch', f'--set-upstream-to={remote}/<branch>')}",
+            f"- 共有せず手元だけで使う: {command('branch', '--unset-upstream')}",
+        )
     )
 
 
-def unreachable_next_action(private_notes: pathlib.Path, remote: str) -> str:
+def unrelated_next_action(private_notes: pathlib.Path) -> str:
     return (
-        f"{_recovery_command(private_notes, 'fetch', remote)}が通るように、接続と認証を直してから、元の`atk`操作を"
-        "再実行してください。まだ一度も送信しておらず手元だけで使うなら、"
-        f"{_recovery_command(private_notes, 'branch', '--unset-upstream')}でも続けられます。"
+        f"{_recovery_command(private_notes, 'rebase', '--root', '--onto', '@{u}')}で、手元のコミットを共有先の履歴の上へ移してから、"
+        "元の`atk`操作を再実行してください。"
     )
 
 

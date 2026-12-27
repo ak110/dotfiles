@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+import shlex
 import subprocess
 from collections.abc import Callable
 from typing import Any
@@ -15,6 +16,7 @@ from agent_toolkit._common import process_tree
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU
+from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path, write_awi
 
 pytestmark = REAL_GIT_CPU
@@ -175,44 +177,74 @@ def _cloned_empty(root: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> _Pl
     return here
 
 
-def test_saves_continue_locally_until_the_first_push(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("first", ["add", "commit", "tell"])
+def test_only_the_first_save_in_a_clone_of_an_empty_repository_continues(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], first: str
 ) -> None:
     here = _cloned_empty(tmp_path, capsys)
-    write_awi(here.notes, _TARGET)
-    assert here.wi("commit")[0] == 0
-    contacted: list[list[str]] = []
-    _hook_git(monkeypatch, lambda command, _cwd: contacted.append(command) if "ls-remote" in command else None)
+    body = tmp_path / "body.md"
+    body.write_text(AGENT_AWI_BODY, encoding="utf-8")
+    if first == "commit":
+        write_awi(here.notes, _TARGET)
+    push = f"git -C {here.notes} push -u origin main"
 
-    for operation in (_START, _ADOPT, ("commit",)):
-        code, shown = here.wi(*operation)
-        assert code == 0 and "失敗: " not in shown, shown
-    assert "リモートと同期していない" in here.wi("pull")[1]
-    assert here.shared() == ""
+    code, shown = here.wi(
+        *{"add": ("add", "--source", "agent", "--body-file", str(body), _REPO), "commit": ("commit",), "tell": _TELL}[first]
+    )
+    assert code == 0 and "失敗: " not in shown and "push -u" in shown, shown
+    assert first == "tell" or push in shown
+    before = here.local()
 
-    contacted.clear()
-    assert background_sync.read_status(here.notes) == {}
-    assert "共有先を決められない" not in here.wi("list", _REPO)[1]
-    assert contacted == []
+    code, shown = here.wi(*_TELL)
+    assert code == 1 and push in shown
+    assert here.local() == before and here.shared() == ""
 
     git_repository.run_git(here.notes, "push", "--quiet", "-u", "origin", "main")
-    assert here.wi("commit")[0] == 0
-    git_repository.run_git(here.notes, "update-ref", "-d", "refs/remotes/origin/main")
     code, shown = here.wi(*_TELL)
-    assert code == 1 and "追跡先のref" in shown
+    assert code == 0 and here.shared() == here.local() != before, shown
 
 
-def test_mutation_stops_when_the_unsent_state_cannot_be_confirmed(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_saves_are_kept_when_another_place_pushed_first(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     here = _cloned_empty(tmp_path, capsys)
-    write_awi(here.notes, _TARGET)
-    git_repository.commit_all(here.notes, "inbox")
-    here.remote.rename(tmp_path / "unreachable.git")
+    peer = tmp_path / "peer"
+    git_repository.run_git(tmp_path, "clone", "--quiet", str(here.remote), str(peer))
+    for saved in range(3):
+        write_awi(here.notes, f"20261226-10000{saved}-001.md")
+        git_repository.commit_all(here.notes, f"手元{saved}")
+    write_awi(peer, "20261226-110000-001.md")
+    git_repository.commit_all(peer, "別の場所")
+    git_repository.run_git(peer, "push", "--quiet", "-u", "origin", "main")
+    git_repository.run_git(here.notes, "fetch", "--quiet", "origin")
+    before = here.local()
 
-    code, shown = here.wi(*_START)
+    code, shown = here.wi("pull")
+    assert code == 1 and "共通の履歴が無い" in shown
+    assert here.local() == before
+    command = shown.partition("次の操作: `")[2].partition("`")[0]
+    git_repository.run_git(here.notes, *shlex.split(command)[3:])
 
-    assert code == 1 and "共有先に聞けない" in shown and "--unset-upstream" in shown
+    code, shown = here.wi("commit")
+    assert code == 0, shown
+    assert here.shared() == here.local()
+    names = {path.name for path in (here.notes / "2026" / "12").iterdir()}
+    assert names == {"20261226-110000-001.md", *(f"20261226-10000{saved}-001.md" for saved in range(3))}
+
+
+def test_renamed_shared_branch_stops_the_mutation(place: Callable[[str], _Place]) -> None:
+    here = place("shared")
+    git_repository.run_git(here.remote, "branch", "-m", "main", "trunk")
+    git_repository.run_git(here.notes, "fetch", "--quiet", "--prune")
+    before = here.local()
+
+    for operation in (_START, _ADOPT, _TELL):
+        code, shown = here.wi(*operation)
+        assert code == 1 and "--set-upstream-to=origin/<branch>" in shown
+        assert here.local() == before
+    code, shown = here.wi("list", _REPO)
+    assert code == 0 and "注記: private-notesの共有先を決められない" in shown
+
+    git_repository.run_git(here.notes, "branch", "--set-upstream-to=origin/trunk")
+    assert here.wi("pull")[0] == 0
 
 
 def test_sharing_does_not_mix_two_states_of_head(place: Callable[[str], _Place], monkeypatch: pytest.MonkeyPatch) -> None:

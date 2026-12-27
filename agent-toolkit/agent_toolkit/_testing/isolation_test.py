@@ -723,7 +723,7 @@ def test_background_work_is_not_started_under_common_isolation(tmp_path: pathlib
         return record
 
     monkeypatch.setattr(subprocess.Popen, "__init__", recording_popen)
-    monkeypatch.setattr(background_sync.git_sync, "_local_sharing", recording("裏同期の判定"))
+    monkeypatch.setattr(background_sync.git_sync, "sharing", recording("裏同期の判定"))
     monkeypatch.setattr(auto_sweep, "_start_worker", recording("掃引の起動"))
     monkeypatch.setattr(codex_models, "with_app_server", recording_app_server)
     monkeypatch.setattr(claude_usage_refresh, "_claude_identity", recording_identity)

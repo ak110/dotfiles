@@ -137,7 +137,7 @@ class TestAddOrderEditorFirst:
         _patch_add_git(monkeypatch, myrepo, failing_prefix=["git", "merge"])
         scheduled: list[pathlib.Path] = []
         monkeypatch.setattr(background_sync, "schedule", scheduled.append)
-        monkeypatch.setattr(git_sync, "_local_sharing", lambda _notes: UPSTREAM)
+        monkeypatch.setattr(git_sync, "sharing", lambda _notes: UPSTREAM)
         _patch_add_editor(monkeypatch, "消失させたくない本文")
 
         with pytest.raises(SystemExit) as exc_info:

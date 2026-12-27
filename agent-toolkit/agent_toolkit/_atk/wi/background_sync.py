@@ -60,7 +60,7 @@ def _syncable(notes: pathlib.Path) -> bool:
 
 
 def run(notes: pathlib.Path, *, retry_transient: bool = False, wait_for_lock: bool = False) -> bool | None:
-    if git_sync.resolve_sharing(notes) is None:
+    if git_sync.sharing(notes) is None:
         return False
     lock, path = _files(notes)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -357,7 +357,10 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
             )
         else:
             outcome.report_info("private-notesは未送信です。通信が回復したら裏で同期します。")
-    if not skip and _syncable(notes):
+    target = git_sync.sharing(notes)
+    if isinstance(target, git_sync.SharingUndecidedError):
+        git_sync.report_unsent_save(notes)
+    elif not skip and target is not None:
         try:
             if wait_for_worker:
                 schedule(notes, wait_for_worker=True)

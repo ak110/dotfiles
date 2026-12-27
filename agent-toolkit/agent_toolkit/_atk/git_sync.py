@@ -101,13 +101,10 @@ _SYNC_ATTEMPT = _SyncAttempt()
 
 
 class SharingUndecidedError(_next_action.ActionableError):
-    def __init__(self, reason: str, *, next_action: str, untracked: Upstream | None = None) -> None:
-        super().__init__(reason, next_action=next_action)
-        self.untracked = untracked
+    pass
 
 
 _BRANCHES = "refs/heads/"
-_UNSENT_RECHECK_SECONDS = 30.0
 
 
 def sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | None:
@@ -115,52 +112,6 @@ def sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | N
 
     決められない時に「共有しない」と答えると、変更が共有先へ届かないまま成功になる。 pyfltr: allow-comment(判断の理由)
     """
-    decided = _local_sharing(private_notes)
-    if isinstance(decided, SharingUndecidedError) and decided.untracked and _unsent_record(private_notes).exists():
-        return None
-    return decided
-
-
-def resolve_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | None:
-    """追跡先のrefを消すとその履歴も消え、一度も送信していない状態と手元では見分けられないため、その時だけ共有先に聞く。
-    pyfltr: allow-comment(外部制約)
-    """
-    decided = _local_sharing(private_notes)
-    if decided is None:
-        return None
-    unsent = _unsent_record(private_notes)
-    if not isinstance(decided, SharingUndecidedError):
-        unsent.unlink(missing_ok=True)
-        return decided
-    if decided.untracked is None:
-        return decided
-    with contextlib.suppress(FileNotFoundError):
-        if 0 <= time.time() - unsent.stat().st_mtime < _UNSENT_RECHECK_SECONDS:
-            return None
-    remote, ref = decided.untracked.remote, decided.untracked.ref
-    try:
-        sent = _git_command.output(["ls-remote", "--refs", "--", remote, ref], private_notes)
-    except (OSError, subprocess.SubprocessError) as error:
-        if unsent.exists():
-            return None
-        return _undecided(
-            private_notes,
-            f"追跡先のrefが無く、共有先に聞けない: {error}",
-            next_action=_diagnostics.unreachable_next_action(private_notes, remote),
-        )
-    if sent:
-        unsent.unlink(missing_ok=True)
-        return decided
-    unsent.parent.mkdir(parents=True, exist_ok=True)
-    unsent.touch()
-    return None
-
-
-def _unsent_record(private_notes: pathlib.Path) -> pathlib.Path:
-    return sync_path(private_notes).with_suffix(".unsent")
-
-
-def _local_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | None:
     try:
         decided = _read_sharing(private_notes)
         if isinstance(decided, SharingUndecidedError) and not _git_command.output(["remote"], private_notes):
@@ -172,12 +123,8 @@ def _local_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedEr
         return _unreadable(private_notes, error)
 
 
-def _undecided(
-    private_notes: pathlib.Path, cause: str, *, next_action: str, untracked: Upstream | None = None
-) -> SharingUndecidedError:
-    return SharingUndecidedError(
-        f"private-notesの共有先を決められない（{cause}）: {private_notes}", next_action=next_action, untracked=untracked
-    )
+def _undecided(private_notes: pathlib.Path, cause: str, *, next_action: str) -> SharingUndecidedError:
+    return SharingUndecidedError(f"private-notesの共有先を決められない（{cause}）: {private_notes}", next_action=next_action)
 
 
 def _unreadable(private_notes: pathlib.Path, error: Exception) -> SharingUndecidedError:
@@ -219,26 +166,33 @@ def _read_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedErr
             "追跡先がリモートのブランチでない",
             next_action=_diagnostics.local_upstream_next_action(private_notes),
         )
-    target = Upstream(remote, ref, tracking)
     if tracking not in refs:
         return _undecided(
             private_notes,
             f"設定した追跡先のrefが無い: {tracking or ref}",
             next_action=_diagnostics.untracked_next_action(private_notes, remote, branch.removeprefix(_BRANCHES)),
-            untracked=target,
         )
-    return target
+    return Upstream(remote, ref, tracking)
 
 
 def sharing_target(private_notes: pathlib.Path) -> Upstream | None:
-    decided = resolve_sharing(private_notes)
+    decided = sharing(private_notes)
     if isinstance(decided, SharingUndecidedError):
         raise decided
     return decided
 
 
-def report_undecided(error: SharingUndecidedError) -> None:
-    _next_action.report(f"注記: {error.reason}。手元の内容で続ける。", next_action=error.next_action)
+def report_undecided(error: SharingUndecidedError, *, outcome: str = "手元の内容で続ける") -> None:
+    _next_action.report(f"注記: {error.reason}。{outcome}。", next_action=error.next_action)
+
+
+def report_unsent_save(private_notes: pathlib.Path) -> None:
+    """最初のコミットができると、設定した追跡先のrefがまだ無いことが分かる。 pyfltr: allow-comment(外部制約)"""
+    decided = sharing(private_notes)
+    if isinstance(decided, SharingUndecidedError):
+        report_undecided(decided, outcome="今回の変更は手元だけに保存した。次の変更の前に送信が要る")
+    else:
+        _report_missing_upstream(private_notes)
 
 
 @contextlib.contextmanager
@@ -754,6 +708,7 @@ def commit_and_push(
 ) -> int | None:
     assert_repo_lock_held(private_notes)
     ensure_not_rebasing(private_notes)
+    shared = sharing_target(private_notes) is not None
     paths = list(dict.fromkeys(rel_paths))
     push_fn = push_pending_fn or (lambda path: push_pending_commits(path, run_git=run_git, result_runner=result_runner))
     if not paths:
@@ -820,6 +775,9 @@ def commit_and_push(
     if journal is not None:
         journal.finish()
     if skip_push:
+        return 0
+    if not shared:
+        report_unsent_save(private_notes)
         return 0
     with undisplaced(paths):
         return push_fn(private_notes)

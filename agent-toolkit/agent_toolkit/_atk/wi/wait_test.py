@@ -159,7 +159,7 @@ def test_timeout_without_recent_fetch_is_not_reported_as_no_answer(
 
     status = {"state": state, "at": 0, "last_fetch": None if fetched_ago is None else 1e9 - fetched_ago, "reason": "接続を拒否"}
     monkeypatch.setattr(wait, "index_path", lambda _notes: index)
-    monkeypatch.setattr(wait.git_sync, "_local_sharing", lambda _notes: UPSTREAM)
+    monkeypatch.setattr(wait.git_sync, "sharing", lambda _notes: UPSTREAM)
     monkeypatch.setattr(wait.background_sync, "read_status", lambda _notes: status if state else {})
     monkeypatch.setattr(wait.background_sync, "schedule", lambda _notes: None)
     monkeypatch.setattr(wait.time, "monotonic", lambda: clock)
