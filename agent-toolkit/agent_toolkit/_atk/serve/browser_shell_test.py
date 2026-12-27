@@ -179,7 +179,7 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     paths = {path for pair in _SCREEN_STREAMS.values() for path in pair}
     paths.update(
         {
-            "/api/plans/file",
+            "/api/review-records/file",
             "/api/sessions/detail",
             "/api/agents/hosts",
             "/api/usage",
@@ -263,7 +263,7 @@ async def test_initial_screen_request_does_not_block_other_screen_prefetch(
     def record_requests(request: playwright.async_api.Request) -> None:
         if request.url.endswith("/api/sync"):
             sync_requested.set()
-        if request.url.endswith("/api/plans/files"):
+        if request.url.endswith("/api/review-records/files"):
             plans_requested.set()
 
     harness.page.on("request", record_requests)
@@ -354,7 +354,7 @@ async def test_visible_tab_and_bfcache_restore_resynchronize_screens(screen_harn
 @pytest.mark.parametrize(
     ("screen", "endpoint", "resolved"),
     [
-        ("plans", "**/api/plans/files", "#files .file"),
+        ("plans", "**/api/review-records/files", "#files .file"),
         ("sessions", "**/api/sessions/list", "#sessions .session-item"),
         ("wi", "**/api/entries?*", "#entry-list .entry-select"),
         ("settings", "**/api/settings*", "#settings-content [data-setting]"),
@@ -503,7 +503,7 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
     ("path", "read", "search"),
     [
         ("/", "/api/entries?", None),
-        ("/plans", "/api/plans/search?", "#plans-filter"),
+        ("/plans", "/api/review-records/search?", "#plans-filter"),
         ("/sessions", "/api/sessions/search", "#sessions-filter"),
     ],
 )

@@ -286,7 +286,7 @@ async def test_initial_plan_restore_preserves_earlier_selection(
     page = harness.page
     await _observe_screen_requests(page)
     (harness.root / "second.md").write_text("# 後の計画\n\n" + "本文\n\n" * 200, encoding="utf-8")
-    await page.route("**/api/plans/events", lambda route: route.abort())
+    await page.route("**/api/review-records/events", lambda route: route.abort())
     started = asyncio.Event()
     release = asyncio.Event()
     fulfilled = asyncio.Event()
@@ -302,7 +302,7 @@ async def test_initial_plan_restore_preserves_earlier_selection(
                 await route.fulfill(response=response)
         fulfilled.set()
 
-    endpoint = "**/api/plans/file?*path=plan.md*" if select_during_initial_fetch else "**/api/plans/files"
+    endpoint = "**/api/review-records/file?*path=plan.md*" if select_during_initial_fetch else "**/api/review-records/files"
     await page.route(endpoint, hold_initial_list, times=1)
     initial_path = "plan.md" if select_during_initial_fetch else "second.md"
     try:
@@ -367,7 +367,7 @@ async def test_later_file_selection_wins_when_first_response_arrives_last(
         await route.fulfill(response=response)
         first_fulfilled.set()
 
-    await harness.page.route("**/api/plans/file?*", delay_first_response)
+    await harness.page.route("**/api/review-records/file?*", delay_first_response)
     await first_item.click()
     await first_requested.wait()
     await second_item.click()
@@ -420,13 +420,13 @@ async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHa
         await route.fulfill(response=response)
         first_fulfilled.set()
 
-    await harness.page.route("**/api/plans/file?*", delay_first_response)
+    await harness.page.route("**/api/review-records/file?*", delay_first_response)
     await second_item.click()
     await first_requested.wait()
     second_path.write_text("# 再同期後\n\n更新後の内容\n", encoding="utf-8")
     stat = second_path.stat()
     os.utime(second_path, (stat.st_atime, stat.st_mtime + 1))
-    async with harness.page.expect_response("**/api/plans/files"):
+    async with harness.page.expect_response("**/api/review-records/files"):
         await harness.page.evaluate("() => window.dispatchEvent(new Event('focus'))")
     assert second_request_count == 1
     release_first.set()
@@ -458,8 +458,8 @@ async def test_root_warnings_distinguish_hosts_and_sources(multi_root_harness: _
         host: {source: {"status": "warning", "message": "同じ取得失敗"} for source in sources}
         for host, sources in roots.items()
     }
-    await page.route("**/api/plans/root-info", lambda route: route.fulfill(json=roots))
-    await page.route("**/api/plans/root-status", lambda route: route.fulfill(json=statuses))
+    await page.route("**/api/review-records/root-info", lambda route: route.fulfill(json=roots))
+    await page.route("**/api/review-records/root-status", lambda route: route.fulfill(json=statuses))
     await page.goto(harness.base_url + "/plans")
     warnings = page.locator("#root-warnings")
     await playwright.async_api.expect(warnings).to_contain_text("remote-host / ~/new")
@@ -509,11 +509,11 @@ async def test_change_during_a_list_read_is_shown_by_the_next_read(screen_harnes
         await release.wait()
         await route.fulfill(json=files)
 
-    await page.route("**/api/plans/files", list_files)
+    await page.route("**/api/review-records/files", list_files)
     resync = "window.dispatchEvent(new Event('focus'))"
     await page.evaluate(resync)
     await read.wait()
-    async with page.expect_response("**/api/plans/root-status"):
+    async with page.expect_response("**/api/review-records/root-status"):
         await page.evaluate(resync)
     release.set()
     await playwright.async_api.expect(page.locator("#files .file").filter(has_text="added-later.md")).to_have_count(1)
@@ -533,9 +533,9 @@ async def test_notice_during_the_first_read_keeps_the_displayed_plan(screen_harn
         await route.continue_()
 
     def is_body(response: playwright.async_api.Response) -> bool:
-        return urllib.parse.urlsplit(response.url).path == "/api/plans/file"
+        return urllib.parse.urlsplit(response.url).path == "/api/review-records/file"
 
-    await page.route("**/api/plans/file?*", hold_first)
+    await page.route("**/api/review-records/file?*", hold_first)
     await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
     await started.wait()
 
@@ -544,7 +544,7 @@ async def test_notice_during_the_first_read_keeps_the_displayed_plan(screen_harn
         await route.fulfill(json=[*files, {**files[0], "path": "added-later.md"}])
 
     # 一覧の表示と本文の読み直しの予約は、画面の同じ処理の中で続けて行われる。 pyfltr: allow-comment(判断の理由)
-    await page.route("**/api/plans/files", list_changed)
+    await page.route("**/api/review-records/files", list_changed)
     await serve_plans.schedule_broadcast(screen_harness.plans_state)
     await playwright.async_api.expect(page.locator("#files .file").filter(has_text="added-later.md")).to_have_count(1)
     await page.evaluate(
@@ -588,7 +588,7 @@ async def test_retry_after_a_failure_keeps_the_reading_position(screen_harness: 
                 else:
                     await route.fulfill(status=503, body="一時失敗")
 
-            await page.route("**/api/plans/file?*", fail)
+            await page.route("**/api/review-records/file?*", fail)
             await watch_retry_presses(page)
             await serve_plans.schedule_broadcast(screen_harness.plans_state)
             notice = page.locator("#update-status")
@@ -597,7 +597,7 @@ async def test_retry_after_a_failure_keeps_the_reading_position(screen_harness: 
             await expect(notice).to_be_hidden()
             await page.evaluate(_NEXT_FRAME)
             assert await page.evaluate(_READING_POSITION) == 1500
-            await page.unroute("**/api/plans/file?*", fail)
+            await page.unroute("**/api/review-records/file?*", fail)
 
 
 async def _hold(route: playwright.async_api.Route, started: asyncio.Event, release: asyncio.Event) -> None:
@@ -616,7 +616,7 @@ async def test_changed_plan_keeps_the_position_read_while_it_was_fetched(screen_
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
     await page.evaluate(f"{_READING_POSITION} = 1500")
     started, release = asyncio.Event(), asyncio.Event()
-    await page.route("**/api/plans/file?*", lambda route: _hold(route, started, release))
+    await page.route("**/api/review-records/file?*", lambda route: _hold(route, started, release))
 
     updated = screen_harness.root / "plan.md.new"
     updated.write_text("# 更新\n\n" + "段落\n\n" * 200, encoding="utf-8")
@@ -645,7 +645,7 @@ async def test_plan_unreadable_during_an_update_keeps_the_reading_position(
     await page.evaluate(f"{_READING_POSITION} = 1500")
 
     if interruption == "denied":
-        await page.route("**/api/plans/file?*", lambda route: route.fulfill(status=403), times=1)
+        await page.route("**/api/review-records/file?*", lambda route: route.fulfill(status=403), times=1)
         await serve_plans.schedule_broadcast(screen_harness.plans_state)
     else:
         await screen_harness.notify_file_update("" if interruption == "empty" else "# 更新\n\n段落\n")
@@ -709,7 +709,9 @@ async def test_slow_update_through_a_partial_plan_keeps_the_reading_position(
     for stage, paragraphs in (("partial", partial_paragraphs), ("complete", 200)):
         started, release = asyncio.Event(), asyncio.Event()
         if stage == slow:
-            await page.route("**/api/plans/file?*", functools.partial(_hold, started=started, release=release), times=1)
+            await page.route(
+                "**/api/review-records/file?*", functools.partial(_hold, started=started, release=release), times=1
+            )
         await screen_harness.notify_file_update("# 更新\n\n" + "段落\n\n" * paragraphs)
         if stage == slow:
             await started.wait()
@@ -758,7 +760,7 @@ async def test_late_diagram_keeps_the_reading_position(screen_harness: _ScreenHa
     await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
     await started.wait()
     if notice:
-        async with page.expect_response("**/api/plans/file?*"):
+        async with page.expect_response("**/api/review-records/file?*"):
             await serve_plans.schedule_broadcast(screen_harness.plans_state)
     await page.evaluate(f"{_READING_POSITION} = 2500")
     release.set()

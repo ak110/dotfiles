@@ -101,7 +101,7 @@ async def test_delayed_requests_do_not_change_the_visible_screen(
 
     async def exercise_search(succeeds: bool) -> None:
         delayed = _DelayedResponse(succeeds)
-        await page.route("**/api/plans/search?*", delayed)
+        await page.route("**/api/review-records/search?*", delayed)
         await page.goto(harness.base_url + "/plans")
         await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
         await page.locator("#plans-filter").fill("初回")
@@ -112,7 +112,7 @@ async def test_delayed_requests_do_not_change_the_visible_screen(
         await page.locator("#sessions .session-item").first.wait_for(state="visible")
         await delayed.finish(page)
         await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
-        await page.unroute("**/api/plans/search?*", delayed)
+        await page.unroute("**/api/review-records/search?*", delayed)
 
     for succeeds in (True, False):
         await exercise_detail(succeeds)
@@ -254,7 +254,7 @@ async def test_slow_work_item_filter_and_plan_preview_show_loading(
         await plan_release.wait()
         await route.continue_()
 
-    await page.route("**/api/plans/file?*", delay_plan)
+    await page.route("**/api/review-records/file?*", delay_plan)
     await page.goto(harness.base_url + "/plans")
     await page.locator("#plans-loading-indicator").wait_for(state="visible")
     plan_release.set()

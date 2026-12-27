@@ -5,7 +5,7 @@ import pytest
 from agent_toolkit._testing.serve_cli_support import _serve_connection
 
 
-@pytest.mark.parametrize("path", ["/api/events", "/api/plans/events", "/api/sessions/events"])
+@pytest.mark.parametrize("path", ["/api/events", "/api/review-records/events", "/api/sessions/events"])
 @pytest.mark.asyncio
 async def test_serve_stops_promptly_while_sse_client_is_connected(
     tmp_path: pathlib.Path,

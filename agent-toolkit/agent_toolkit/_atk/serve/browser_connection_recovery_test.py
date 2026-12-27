@@ -161,7 +161,7 @@ async def test_repeated_brief_absences_restart_a_slow_read_only_once(browser, tm
     async def record_initial() -> None:
         if quart.request.path == "/api/entries" and not initial_queries:
             initial_queries.append(quart.request.query_string.decode("utf-8", errors="replace"))
-        elif sse_tracking and quart.request.path in {"/api/events", "/api/plans/events", "/api/sessions/events"}:
+        elif sse_tracking and quart.request.path in {"/api/events", "/api/review-records/events", "/api/sessions/events"}:
             sse_connections[quart.request.path] = sse_connections.get(quart.request.path, 0) + 1
         elif slow_identity and quart.request.path == "/api/runtime-identity":
             await asyncio.sleep(0.5)

@@ -61,7 +61,9 @@ async def _held(page: playwright.async_api.Page, *patterns: str) -> AsyncGenerat
 async def test_review_records_appear_before_slow_source_states(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     files = page.locator("#files .file")
-    async with _held(page, "**/api/plans/host-status", "**/api/plans/root-info", "**/api/plans/root-status") as started:
+    async with _held(
+        page, "**/api/review-records/host-status", "**/api/review-records/root-info", "**/api/review-records/root-status"
+    ) as started:
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
         await started.wait()
         await _expect(files).to_have_count(1)
@@ -83,8 +85,8 @@ async def test_late_source_information_updates_the_displayed_records(screen_harn
         await release.wait()
         await route.fulfill(json=roots)
 
-    await page.route("**/api/plans/files", lambda route: route.fulfill(json=listed))
-    await page.route("**/api/plans/root-info", root_info)
+    await page.route("**/api/review-records/files", lambda route: route.fulfill(json=listed))
+    await page.route("**/api/review-records/root-info", root_info)
     try:
         await page.goto(screen_harness.base_url + "/plans")
         await _expect(page.locator("#files .file")).to_have_count(2)
@@ -111,8 +113,8 @@ async def test_late_source_warning_does_not_move_the_records(
         await route.fulfill(json=warned)
 
     await page.set_viewport_size({"width": width, "height": height})
-    await page.route("**/api/plans/files", lambda route: route.fulfill(json=listed))
-    await page.route("**/api/plans/root-status", root_status)
+    await page.route("**/api/review-records/files", lambda route: route.fulfill(json=listed))
+    await page.route("**/api/review-records/root-status", root_status)
     records = page.locator("#files .file")
     warning = page.locator("#root-warnings")
     try:
@@ -173,13 +175,13 @@ async def test_returning_to_the_records_reads_the_list_once(screen_harness: _Scr
     await _observe_screen_requests(page)
     await page.goto(screen_harness.base_url + "/plans")
     await _expect(page.locator("#preview h1")).to_have_text("初回")
-    await _wait_screen_requests_consumed(page, ("/api/plans/events",))
+    await _wait_screen_requests_consumed(page, ("/api/review-records/events",))
     names = iter(("first.md", "second.md", "third.md", "fourth.md"))
 
     async def list_files(route: playwright.async_api.Route) -> None:
         await route.fulfill(json=[{"host": "browser-test", "path": next(names), "ctime": "", "mtime": 0}])
 
-    await page.route("**/api/plans/files", list_files)
+    await page.route("**/api/review-records/files", list_files)
     for name in ("first.md", "second.md"):
         await page.evaluate(_RETURN_TO_TAB)
         await _expect(page.locator("#files .file .name")).to_have_text([name])

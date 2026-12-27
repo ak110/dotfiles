@@ -40,8 +40,8 @@ async def test_navigation_serves_all_screens(tmp_path: pathlib.Path) -> None:
 async def test_plan_and_session_apis_classify_input_errors(tmp_path: pathlib.Path) -> None:
     app = _three_screen_app(tmp_path)
     client = app.test_client()
-    assert (await client.get("/api/plans/file")).status_code == 400
-    assert (await client.get("/api/plans/file?path=a.md&host=unknown-host")).status_code == 400
+    assert (await client.get("/api/review-records/file")).status_code == 400
+    assert (await client.get("/api/review-records/file?path=a.md&host=unknown-host")).status_code == 400
     assert (await client.get("/api/sessions/detail")).status_code == 400
     assert (await client.get("/api/sessions/detail?engine=claude&path=../etc/passwd.jsonl")).status_code == 404
     assert (await client.get("/api/sessions/detail?engine=unknown&path=a.jsonl")).status_code == 404

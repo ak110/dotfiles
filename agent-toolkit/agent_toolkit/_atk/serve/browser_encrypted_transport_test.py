@@ -226,7 +226,7 @@ async def test_encrypted_screens_and_updates_hide_contents(
                 wi_entry_files.write_uwi(tmp_path, "20261211-000000-001.md", state="inbox")
                 app.config["SERVE_STATE"].publish()
                 await expect(page.locator('.entry-select[data-key="20261211-000000-001.md"]')).to_be_visible()
-                for screen, stream in (("/plans", "/api/plans/events"), ("/sessions", "/api/sessions/events")):
+                for screen, stream in (("/plans", "/api/review-records/events"), ("/sessions", "/api/sessions/events")):
                     await page.goto(base + screen)
                     await _wait_screen_requests_consumed(page, (stream,))
 
@@ -235,7 +235,7 @@ async def test_encrypted_screens_and_updates_hide_contents(
                 await _observe_screen_requests(shared)
                 await shared.add_init_script(_OBSERVE_SHARED_WORKER)
                 for screen, stream in (
-                    ("/plans", "/api/plans/events"),
+                    ("/plans", "/api/review-records/events"),
                     ("/sessions", "/api/sessions/events"),
                     ("/", "/api/events"),
                 ):

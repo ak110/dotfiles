@@ -26,7 +26,7 @@ export function connectEvents(path, handlers) {
   const touch = () => { lastSeen = Date.now(); };
   const broadcast = (name, data = "") => shared?.channel.postMessage([name, data]);
 
-  const screen = {"/api/events": "wi", "/api/plans/events": "plans", "/api/sessions/events": "sessions"}[path];
+  const screen = {"/api/events": "wi", "/api/review-records/events": "plans", "/api/sessions/events": "sessions"}[path];
 
   function reconnect() {
     if (!source && shared) {

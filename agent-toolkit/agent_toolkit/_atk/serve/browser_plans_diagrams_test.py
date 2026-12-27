@@ -119,7 +119,7 @@ async def test_delayed_svg_result_survives_same_html_resync(screen_harness: _Scr
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
     await page.wait_for_function("window.pendingSvgLoads.length > 0")
     await page.locator("#preview .svg-output").evaluate("image => { window.originalSvg = image; }")
-    async with page.expect_response("**/api/plans/file?*"):
+    async with page.expect_response("**/api/review-records/file?*"):
         await page.evaluate("window.dispatchEvent(new Event('focus'))")
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
     assert await page.locator("#preview .svg-output").evaluate("image => image === window.originalSvg")
@@ -249,7 +249,7 @@ async def test_mermaid_cdn_without_response_ends_loading_with_error(screen_harne
         const NativeEventSource = window.EventSource;
         window.EventSource = class extends NativeEventSource {
           constructor(url, options) {
-            if (new URL(url, location.href).pathname !== '/api/plans/events') {
+            if (new URL(url, location.href).pathname !== '/api/review-records/events') {
               super(url, options);
               return;
             }

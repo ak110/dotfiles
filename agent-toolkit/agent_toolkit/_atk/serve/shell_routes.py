@@ -319,13 +319,13 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
         body = render_index(context, base_path, "plans")
         return no_store(body, "text/html; charset=utf-8")
 
-    @app.get("/api/plans/host-status")
+    @app.get("/api/review-records/host-status")
     async def plans_host_status() -> quart.Response:
         async with context.state.lock:
             snapshot = dict(context.state.host_status)
         return json_no_store(snapshot)
 
-    @app.post("/api/plans/retry-host")
+    @app.post("/api/review-records/retry-host")
     async def plans_retry_host() -> quart.Response:
         host = quart.request.args.get("host", "")
         watcher = context.state.remote_watchers.get(host)
@@ -334,30 +334,30 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
         watcher.retry()
         return no_store("", "text/plain", status=204)
 
-    @app.get("/api/plans/host-info")
+    @app.get("/api/review-records/host-info")
     async def plans_host_info() -> quart.Response:
         async with context.state.lock:
             snapshot = dict(context.state.host_info)
         return json_no_store(snapshot)
 
-    @app.get("/api/plans/root-info")
+    @app.get("/api/review-records/root-info")
     async def plans_root_info() -> quart.Response:
         async with context.state.lock:
             snapshot = json.loads(json.dumps(context.state.root_info, ensure_ascii=False))
         return json_no_store(snapshot)
 
-    @app.get("/api/plans/root-status")
+    @app.get("/api/review-records/root-status")
     async def plans_root_status() -> quart.Response:
         async with context.state.lock:
             snapshot = json.loads(json.dumps(context.state.root_status, ensure_ascii=False))
         return json_no_store(snapshot)
 
-    @app.get("/api/plans/files")
+    @app.get("/api/review-records/files")
     async def plans_files() -> quart.Response:
         entries = await serve_plans.all_entries(context)
         return json_no_store([dataclasses.asdict(entry) for entry in entries])
 
-    @app.get("/api/plans/search")
+    @app.get("/api/review-records/search")
     async def plans_search() -> quart.Response:
         targets = tuple(dict.fromkeys(quart.request.args.getlist("host")))
         if any(host not in context.allowed_remote_hosts for host in targets):
@@ -371,7 +371,7 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
             return json_no_store({"entries": entries, "failures": failures})
         return json_no_store(entries)
 
-    @app.get("/api/plans/file")
+    @app.get("/api/review-records/file")
     async def plans_file() -> quart.Response:
         host, source_id, rel = await _plan_request_target(context)
         try:
@@ -380,7 +380,7 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
             return _plan_read_error_response(error)
         return no_store(body, "text/html; charset=utf-8")
 
-    @app.get("/api/plans/raw")
+    @app.get("/api/review-records/raw")
     async def plans_raw() -> quart.Response:
 
         host, source_id, rel = await _plan_request_target(context)
@@ -391,7 +391,7 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
         content_type = "text/plain; charset=utf-8" if serve_plans.is_review_table_path(rel) else "text/markdown; charset=utf-8"
         return no_store(text, content_type)
 
-    @app.get("/api/plans/events")
+    @app.get("/api/review-records/events")
     async def plans_events() -> quart.Response:
         return _subscription_stream(
             functools.partial(serve_plans.subscribe, context.state),

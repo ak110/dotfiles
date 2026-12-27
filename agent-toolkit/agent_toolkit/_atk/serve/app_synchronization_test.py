@@ -19,7 +19,7 @@ async def test_sse_heartbeat(tmp_path: pathlib.Path) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", ["/api/events", "/api/plans/events", "/api/sessions/events"])
+@pytest.mark.parametrize("path", ["/api/events", "/api/review-records/events", "/api/sessions/events"])
 async def test_event_stream_outlives_the_response_timeout(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:

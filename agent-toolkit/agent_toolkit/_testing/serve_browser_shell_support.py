@@ -26,7 +26,7 @@ _NAV_LINK_METRICS = """links => links.map(link => {
 
 _SCREEN_STREAMS = {
     "wi": ("/api/events", "/api/entries"),
-    "plans": ("/api/plans/events", "/api/plans/files"),
+    "plans": ("/api/review-records/events", "/api/review-records/files"),
     "sessions": ("/api/sessions/events", "/api/sessions/list"),
 }
 

@@ -1,4 +1,4 @@
-const paths = new Set(["/api/events", "/api/plans/events", "/api/sessions/events"]);
+const paths = new Set(["/api/events", "/api/review-records/events", "/api/sessions/events"]);
 const eventNames = ["open", "heartbeat", "subscribed", "message", "changed", "sync-error", "sync-ok", "web-push"];
 const streams = new Map();
 
