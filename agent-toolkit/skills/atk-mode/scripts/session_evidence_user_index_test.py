@@ -95,6 +95,7 @@ def test_scan_tracks_archiving(capsys, monkeypatch, operation):
     write_jsonl(
         path, [codex_item(_TIME, {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "候補"}]})]
     )
+    load = session_evidence_user_index._load_records_checked
     if operation == "restore":
         path.rename(moved)
         walk = type(path).walk
@@ -107,6 +108,7 @@ def test_scan_tracks_archiving(capsys, monkeypatch, operation):
         monkeypatch.setattr(type(path), "walk", restore)
         expected = path
     else:
+        os.utime(path, (0, 0))
         owner, method = (os, "access") if operation == "access" else (session_evidence_user_index, "_load_records_checked")
         original = getattr(owner, method)
 
@@ -121,3 +123,8 @@ def test_scan_tracks_archiving(capsys, monkeypatch, operation):
     rows = read_jsonl(capsys, raw=True)
     assert [e["record"] for e in rows if e["kind"] == "user"] == [str(expected)]
     assert all(e.get("record") != str(path) for e in rows if e["kind"] == "unresolved-record")
+    if operation == "read":
+        monkeypatch.setattr(session_evidence_user_index, "_load_records_checked", load)
+        moved.rename(path)
+        assert evidence.main(_ARGS) == 0
+        assert [e["record"] for e in read_jsonl(capsys, raw=True) if e["kind"] == "user"] == [str(path)]

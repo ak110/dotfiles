@@ -33,7 +33,7 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
             raise PermissionError("読取権限がない")
         return path.stat()
 
-    # 両方向の移動を拾うため、作業中の記録の列挙を保管側の列挙で挟む。 pyfltr: allow-comment(判断の理由)
+    # 両方向の移動を検出するため、作業中の記録を列挙する前後に保管先を調べる。 pyfltr: allow-comment(判断の理由)
     projects, sessions, archive = roots
     codex_home = sessions.parent
     for root in (projects, archive, sessions, archive):
@@ -52,7 +52,10 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
                     continue
                 listed[str(path) if root == projects else name] = (str(path), path, derived_index.identity(stat))
 
+    relocated: dict[str, list[dict[str, Any]]] = {}
+
     def derive(key: str, path: Path) -> list[dict[str, Any]] | None:
+        listed_key = key
         loaded = _load_records_checked(key)
         if loaded.records is None and not path.is_relative_to(projects) and not path.exists():
             moved = session_record_paths.moved_codex_record(path, codex_home)
@@ -95,14 +98,20 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
             )
         ):
             users = [event for event in users if "user_response" in event]
-        return [
+        events = [
             *users,
             *_unresolved_events([_UnresolvedRecord(key, 0, reason=gap.reason, failure_line=gap.line) for gap in loaded.gaps]),
         ]
+        if listed_key != key:
+            # 保管を解除して元の場所へ戻した時に、移動先の名前を索引から返さない。 pyfltr: allow-comment(判断の理由)
+            relocated[key] = events
+            return None
+        return events
 
     index = state_paths.state_dir() / "session-review" / "user-events.json"
     code = derived_index.code_version(__name__, script_root=Path(__file__).parent)
     values = derived_index.refreshed(index, code, listed.values(), derive, list, _decode)
+    values.update(relocated)
     tree = launch_tree.current()
     matches = []
     diagnostics = _unresolved_events(list(dict.fromkeys(missing)))
