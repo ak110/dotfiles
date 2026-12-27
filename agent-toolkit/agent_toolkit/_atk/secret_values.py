@@ -356,6 +356,9 @@ def _written_credentials(text: str) -> set[str]:
     return {value for value in diagnostic_redaction.credential_values(text) if _irregular(value)}
 
 
+_JSON_TOKEN = re.compile(r'(?P<str>"(?:\\.|[^"\\])*")|(?P<num>-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)')
+
+
 def _redact_plain_for_storage(text: str, catalog: Catalog) -> str:
     text = redact(text, catalog)
     while found := _written_credentials(text):
@@ -364,45 +367,73 @@ def _redact_plain_for_storage(text: str, catalog: Catalog) -> str:
     return text
 
 
-def _redact_json_value(value: Any, catalog: Catalog, *, parent_key: str = "") -> tuple[Any, bool]:
-    if isinstance(value, str):
-        masked = _redact_plain_for_storage(value, catalog)
-        if parent_key:
-            probe = f"{json.dumps(parent_key, ensure_ascii=False)}: {json.dumps(masked, ensure_ascii=False)}"
-            for found in sorted(_written_credentials(probe), key=len, reverse=True):
-                masked = masked.replace(found, marker(CREDENTIAL_NAME))
-        return masked, masked != value
-    if isinstance(value, dict):
-        changed = False
-        result: dict[str, Any] = {}
-        for key, item in value.items():
-            masked_key = _redact_plain_for_storage(key, catalog)
-            masked_item, item_changed = _redact_json_value(item, catalog, parent_key=key)
-            changed |= masked_key != key or item_changed
-            result[masked_key] = masked_item
-        return result, changed
-    if isinstance(value, list):
-        changed = False
-        items: list[Any] = []
-        for item in value:
-            masked_item, item_changed = _redact_json_value(item, catalog, parent_key=parent_key)
-            changed |= item_changed
-            items.append(masked_item)
-        return items, changed
-    return value, False
-
-
-def redact_for_storage(text: str, catalog: Catalog) -> str:
-    bom = "\ufeff" if text.startswith("\ufeff") else ""
-    body = text[len(bom) :]
+def _is_valid_json(text: str) -> bool:
+    body = text.removeprefix("\ufeff")
     try:
         parsed = json.loads(body)
     except ValueError:
-        parsed = None
-    if isinstance(parsed, (dict, list)):
-        masked, changed = _redact_json_value(parsed, catalog)
-        return bom + json.dumps(masked, ensure_ascii=False) if changed else text
-    return _redact_plain_for_storage(text, catalog)
+        return False
+    return isinstance(parsed, (dict, list))
+
+
+def _json_escape_marker(name: str) -> str:
+    return json.dumps(marker(name), ensure_ascii=False)[1:-1]
+
+
+def _redact_token(token: str, catalog: Catalog, extra: tuple[str, ...], *, is_string: bool) -> str:
+    body = token[1:-1] if is_string else token
+    replaced = re.sub(_PRIVATE_KEY, _json_escape_marker(PRIVATE_KEY_NAME) if is_string else marker(PRIVATE_KEY_NAME), body)
+    for name, value in catalog.values:
+        rep = _json_escape_marker(name) if is_string else marker(name)
+        for form in _written_forms(value):
+            replaced = replaced.replace(form, rep)
+    for name, source in catalog.patterns():
+        rep = _json_escape_marker(name) if is_string else marker(name)
+        replaced = re.sub(
+            source, lambda match, new=rep: new if len(match[0]) >= MINIMUM_LENGTH else match[0], replaced, flags=re.ASCII
+        )
+    cred_rep = _json_escape_marker(CREDENTIAL_NAME) if is_string else marker(CREDENTIAL_NAME)
+    for value in extra:
+        replaced = replaced.replace(value, cred_rep)
+    if replaced == body:
+        return token
+    return f'"{replaced}"' if is_string else json.dumps(replaced, ensure_ascii=False)
+
+
+def _redact_json_preserving_syntax(text: str, catalog: Catalog) -> str:
+    tokens = list(_JSON_TOKEN.finditer(text))
+    overrides: dict[tuple[int, int], str] = {}
+    for name, source in catalog.patterns():
+        quoted = json.dumps(marker(name), ensure_ascii=False)
+        for match in re.finditer(source, text, flags=re.ASCII):
+            if len(match[0]) < MINIMUM_LENGTH:
+                continue
+            overlapping = [tok for tok in tokens if tok.end() > match.start() and tok.start() < match.end()]
+            if len(overlapping) >= 2:
+                # 項目名と値にまたがる正規表現では、後ろの値トークンを伏せてJSONの組を保つ。
+                # pyfltr: allow-comment(判断の理由)
+                target = overlapping[-1]
+                overrides.setdefault((target.start(), target.end()), quoted)
+    extra = tuple(sorted(_written_credentials(redact(text, catalog)), key=len, reverse=True))
+    parts: list[str] = []
+    pos = 0
+    for tok in tokens:
+        parts.append(text[pos : tok.start()])
+        span = (tok.start(), tok.end())
+        if span in overrides:
+            parts.append(overrides[span])
+        else:
+            parts.append(_redact_token(tok[0], catalog, extra, is_string=tok.lastgroup == "str"))
+        pos = tok.end()
+    parts.append(text[pos:])
+    return "".join(parts)
+
+
+def redact_for_storage(text: str, catalog: Catalog) -> str:
+    masked = _redact_plain_for_storage(text, catalog)
+    if masked == text or not _is_valid_json(text) or _is_valid_json(masked):
+        return masked
+    return _redact_json_preserving_syntax(text, catalog)
 
 
 def redact_tree(value: Any, catalog: Catalog) -> Any:

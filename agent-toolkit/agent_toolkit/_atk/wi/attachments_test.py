@@ -372,3 +372,51 @@ def test_json_attachment_preserves_syntax_and_measurements_while_hiding_secrets(
     assert saved_data["token"] == measured
     assert saved_data["docker buildx history ls"] == measured
     assert saved_data["password"] == secret_values.marker(secret_values.CREDENTIAL_NAME)
+
+
+def test_json_attachment_preserves_formatting_special_values_and_all_secret_forms(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    irregular = "Zx9Qw7Er5Ty3Ui1Op0As8Df6Gh4"
+    quoted_pw = 'Zx9Qw7Er5Ty3\\"Ui1Op0As8Df6Gh4'
+    key1, key2 = "sk-ant-api03-" + "a1B2" * 6, "sk-ant-api03-" + "c3D4" * 6
+    catalog = secret_values.Catalog(
+        values=(("NUM_SECRET", "98765432109876543210"),),
+        expressions=(("PIN_PAIR", r'"pin": "[a-z0-9]{10,}"'), ("NUM_EXPR", r"55555555551234567890")),
+    )
+    monkeypatch.setattr(secret_values, "collect", lambda: catalog)
+
+    raw_text = (
+        "{\n"
+        f'  "api_key": "{irregular}",\n'
+        f'  "cmd": "login {irregular} done",\n'
+        f'  "password": "{quoted_pw}",\n'
+        '  "num_val": 98765432109876543210,\n'
+        '  "num_re": 55555555551234567890,\n'
+        '  "pin": "abc123456789",\n'
+        '  "surrogate": "\\ud83d",\n'
+        '  "huge": 1e400,\n'
+        '  "precise": 0.12345678901234567890123,\n'
+        f'  "{key1}": 1,\n'
+        f'  "{key2}": 2\n'
+        "}\n"
+    )
+    source = tmp_path / "full.json"
+    source.write_text(raw_text, encoding="utf-8")
+    (saved,) = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    saved_text = saved.read_text(encoding="utf-8")
+
+    parsed = json.loads(saved_text)
+    assert irregular not in saved_text
+    assert "Zx9Qw7Er5Ty3" not in saved_text
+    assert "98765432109876543210" not in saved_text
+    assert "55555555551234567890" not in saved_text
+    assert "abc123456789" not in saved_text
+    assert key1 not in saved_text and key2 not in saved_text
+    assert parsed["num_val"] == secret_values.marker("NUM_SECRET")
+    assert parsed["num_re"] == secret_values.marker("NUM_EXPR")
+    assert parsed["pin"] == secret_values.marker("PIN_PAIR")
+    assert '  "surrogate": "\\ud83d",\n' in saved_text
+    assert '  "huge": 1e400,\n' in saved_text
+    assert '  "precise": 0.12345678901234567890123,\n' in saved_text
+    assert ": 1,\n" in saved_text and ": 2\n" in saved_text
