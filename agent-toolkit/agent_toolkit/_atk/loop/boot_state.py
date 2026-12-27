@@ -9,7 +9,7 @@ import pathlib
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_records, lane_stage
 from agent_toolkit._atk.loop import children, intake_status, lane_timeline, snapshot
 from agent_toolkit._common import agents_db, display_time
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -85,6 +85,7 @@ def _lane_line(
 ) -> str:
     lane = str(record.get("lane") or "")
     try:
+        stage = str(lane_stage.stage(dict(record)))
         allocation = lane_records.allocation(dict(record))
         rest = allocation["remaining_wis"]
         wis = f"残り{len(rest)}件（{'、'.join(rest) or 'なし'}）、処置済み{len(allocation['lane_wis']) - len(rest)}件"
@@ -99,15 +100,14 @@ def _lane_line(
         if visible is not None and (missing := sorted(set(sessions) - visible)):
             ownership += f"。担当一覧にない{'、'.join(missing)}は`atk agents send-message`で同じセッションを続けられる"
     except Exception as error:  # noqa: BLE001  # 割当を読めない登録も、あることは示す
-        wis, ownership = f"読めない（{redact_secrets(str(error))}）", ""
+        stage, wis, ownership = "読めない", f"読めない（{redact_secrets(str(error))}）", ""
     reports = [entry for entry in lane_timeline.report_entries(path, lane) if entry[0] <= now]
     latest = f"{reports[-1][1]} {display_time.format_display_time(reports[-1][0])} {reports[-1][2]}" if reports else "なし"
-    phase = (record.get("integration") or {}).get("phase") or "未開始"
     target = f"{pathlib.Path(str(record.get('repo'))).name}:{record.get('base_branch')}"
     return (
         f"- {record.get('display_lane') or lane}（{lane}、{target}）\n"
         f"  - WI: {wis}{ownership}\n"
-        f"  - 最新の報告: {latest}。取り込みの段階: {phase}\n"
+        f"  - 最新の報告: {latest}。段階: {stage}\n"
         f"  - 作業ツリー: {record.get('worktree')}。登録: {path}"
     )
 

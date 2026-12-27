@@ -328,9 +328,9 @@ async def test_usage_limit_api_migration_and_cold_resume(
         await manager.send_message("api-session", "残作業を続ける")
         assert (await terminal(manager, "api-session"))["status"] == "completed"
         assert options_seen[-1].env["ANTHROPIC_AUTH_TOKEN"] == "rotated-secret"
-        manager.sessions["api-session"].retention_deadline = asyncio.get_running_loop().time() - 1
+        await manager_conversation.release(manager, "api-session")
         config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_AUTH_TOKEN=expiry-secret"})
-        await manager.send_message("api-session", "期限後の継続")
+        await manager.send_message("api-session", "手放した後の継続")
         assert (await terminal(manager, "api-session"))["status"] == "completed"
         assert options_seen[-1].env["ANTHROPIC_AUTH_TOKEN"] == "expiry-secret"
         fresh = await manager.start("claude:sonnet/high", "新規", str(tmp_path), launch_kind=launch_kind)

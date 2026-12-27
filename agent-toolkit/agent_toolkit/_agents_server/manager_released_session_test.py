@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import asyncio
-import dataclasses
 import pathlib
 
 import pytest
@@ -19,7 +17,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 @pytest.mark.asyncio
-async def test_stopped_result_remains_available_after_retention_deadline(
+async def test_stopped_result_remains_available(
     tmp_path: pathlib.Path,
 ) -> None:
     async with _manager_with_fake("codex") as (manager, _):
@@ -27,12 +25,6 @@ async def test_stopped_result_remains_available_after_retention_deadline(
         _complete(session, message="保持結果")
         manager.sessions[session.session_id] = session
         await manager_conversation.release(manager, session.session_id)
-        retained = manager.expired_sessions[session.session_id]
-        assert retained.retention_deadline == session.retention_deadline
-        manager.expired_sessions[session.session_id] = dataclasses.replace(
-            retained,
-            retention_deadline=asyncio.get_running_loop().time() - 1,
-        )
 
         response = await manager_conversation.wait(manager)
         assert response["status"] == "completed"

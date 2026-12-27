@@ -214,15 +214,10 @@ class CodexRepliesMixin:
         if archive := self._archive_tasks.get(session.session_id):
             await asyncio.shield(archive)
         session.reply_start_pending = True
-        prior_retention = session.retention_deadline
-        prior_turn = session.turn_seq
-        session.retention_deadline = None
         try:
             return await self._start_reply_accepted(session, prompt)
         finally:
             session.reply_start_pending = False
-            if session.turn_seq == prior_turn and session.terminal:
-                session.retention_deadline = prior_retention
             await self._notify_waiters()
 
     async def _start_reply_accepted(

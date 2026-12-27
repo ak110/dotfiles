@@ -212,8 +212,8 @@ class _World:
         self.happen(move.event)
         self.admit()
         self.advance()
-        self.admit()
         self.judge()
+        self.admit()
 
     def admit(self) -> None:
         for key, worker in self.state["workers"].items():
@@ -475,7 +475,7 @@ MUTANTS = Mutants(
         Mutant(
             "own-worker-blocks",
             "起動の直後に常駐が止まって記録できなかった自分の担当を、ほかの公開担当と数える。",
-            _FINISHES,
+            _CONTINUED,
             (Swap(schedule, "_busy", lambda real: lambda owner, repo, _key: real(owner, repo, "")),),
         ),
         Mutant(

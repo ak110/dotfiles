@@ -10,6 +10,7 @@ import pytest
 
 from agent_toolkit._agents_server import agent_operations, peer_sessions, service_state
 from agent_toolkit._common import agents_db
+from agent_toolkit._testing import runner_review_support
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import Place, conversation, ended, start_explore
 from agent_toolkit._testing.runner_support import _place as _place
@@ -84,5 +85,21 @@ def test_only_non_default_fields_are_saved() -> None:
     saved: Any = codec.encode(resume)
     assert set(saved["fields"]) == {"session_id", "cwd", "model", "effort", "engine", "started_at", "updated_at"}
     assert codec.decode(saved) == resume
-    changed = dataclasses.replace(resume, claude_blocks={"接続": {"until": 1.0}}, turn_seq=2, result_delivered=True)
+    changed = dataclasses.replace(resume, claude_blocks={"接続": {"until": 1.0}})
     assert codec.decode(codec.encode(changed)) == changed
+
+
+@pytest.mark.parametrize("saved_by", ["previous", "current"])
+def test_the_ended_turn_is_read_only_from_the_row(saved_by: str) -> None:
+    codec = service_state._StateCodec()
+    agent_id = runner_review_support.record_review("/work", "前の結果", "後の結果")
+    saved = json.loads(_row(agent_id)["resume"])
+    assert set(saved["fields"]).isdisjoint({"status", "turn_seq", "finalized_at", "result_delivered"})
+    if saved_by == "previous":
+        old = {"status": "running", "turn_seq": 1, "finalized_at": "2000-01-01", "retention_deadline": 1.0}
+        saved["fields"].update({name: codec.encode(value) for name, value in old.items()})
+        _save(agent_id, saved)
+    resume = peer_sessions.agent_resume(agent_id)
+    assert resume is not None
+    assert (resume.status, resume.turn_seq, resume.finalized_at) == ("completed", 2, "2099-01-01T00:00:00+00:00")
+    assert resume.result_delivered

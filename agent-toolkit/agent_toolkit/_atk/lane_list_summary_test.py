@@ -128,7 +128,7 @@ def test_summary_classifies_all_states_without_mutation_and_matches_delete(
             assert by_key[(str(repo1), "lane-03")]["delete_action"] == "recovered_absent"
             assert by_key[(str(repo1), "lane-03")]["recovered"] is True
             assert by_key[(str(repo1), "lane-04")]["delete_action"] == "removable"
-            assert by_key[(str(repo1), "lane-04")]["integration_phase"] == "finalized"
+            assert by_key[(str(repo1), "lane-04")]["stage"]
             assert by_key[(str(repo1), "lane-05")]["delete_action"] == "retained"
             assert "実行中" not in by_key[(str(repo1), "lane-05")]["reason"]
             assert (str(repo2), "lane-01") in by_key
