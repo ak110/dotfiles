@@ -227,7 +227,6 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
             "step": model_type,
             "prompt": "動く",
             "cwd": str(directory),
-            "whole_contract_path": str(directory / "contract.md"),
             "label": "orchestrator",
             "claude_quota_override": "試験",
         }
@@ -236,7 +235,6 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
             "step": model_type,
             "prompt": "動く",
             "cwd": str(directory),
-            "whole_contract_path": str(directory / "contract.md"),
             "label": "audit",
             "claude_quota_override": "試験",
             "role": "audit",

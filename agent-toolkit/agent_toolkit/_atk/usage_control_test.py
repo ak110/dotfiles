@@ -11,7 +11,6 @@ from agent_toolkit._atk import (
     codex_global_resets,
     config_stage_models,
     config_usage,
-    message_records,
     usage_control,
     usage_materials,
     usage_refresh,
@@ -24,6 +23,7 @@ from agent_toolkit._common import (
     usage_observation,
     usage_settings,
 )
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
@@ -606,30 +606,35 @@ def test_changed_work_starts_a_review_once(tmp_path, capsys):
     assert usage_control.review_due()
 
 
-def test_users_standing_instruction_reaches_every_review_until_released(tmp_path):
+def test_users_standing_instruction_reaches_every_review_until_the_awi_closes(tmp_path):
     _seed()
-    messages = private_notes.default_private_notes() / message_records.MESSAGES
-    messages.mkdir(parents=True)
+    notes = git_repository.init_repository(
+        private_notes.default_private_notes(), files={"README.md": ""}, commit_message="base"
+    )
 
-    def post(stem, **record):
-        (messages / f"{stem}.json").write_text(json.dumps({"at": 1.0} | record), encoding="utf-8")
+    def save(rule, *, basis="ユーザーの発話「控えて」", state="inbox"):
+        path = notes / "2026/12/20261227-000000-001.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            f"---\ntarget_repo: github.com/example/foo\ntype: awi\nstate: {state}\n---\n\n### 先行適用\n\n"
+            f"- 対象: process-loop\n- 根拠: {basis}\n- 指示: {rule}\n- 解除: 次の週枠のリセット\n",
+            encoding="utf-8",
+        )
+        git_repository.commit_all(notes, "WI")
 
     def told():
         return [(row["text"], row["until"]) for row in usage_control.claim()["user_instructions"]]
 
     submit(tmp_path, usage_control.claim())
-    post("1-other-1", text="1回限りの依頼")
-    post("2-other-1", text="別の場所への指示", keep=True, to="nobody@elsewhere")
+    save("従量課金を控える", basis="担当の判断")
     assert told() == [] and not usage_control.review_due()
-    post("3-other-1", text="従量課金を控える", keep=True, until="次の週枠のリセット")
-    assert usage_control.review_due()
-    submit(tmp_path, usage_control.claim())
-    assert not usage_control.review_due()
-    assert told() == [("従量課金を控える", "次の週枠のリセット")]
-    post("4-other-1", text="従量課金を使わない", replaces="msg-3-other-1")
-    assert told() == [("従量課金を使わない", "次の週枠のリセット")]
-    submit(tmp_path, usage_control.claim())
-    post("5-other-1", release="msg-4-other-1")
+    for rule in ("従量課金を控える", "従量課金を使わない"):
+        save(rule)
+        assert usage_control.review_due()
+        assert told() == [(rule, "次の週枠のリセット")]
+        submit(tmp_path, usage_control.claim())
+        assert not usage_control.review_due()
+    save("従量課金を使わない", state="adopted")
     assert usage_control.review_due()
     assert told() == []
 

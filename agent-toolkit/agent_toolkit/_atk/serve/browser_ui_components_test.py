@@ -138,7 +138,7 @@ async def test_irreversible_actions_require_the_danger_part(browser: playwright.
       <button class="button-danger">削除</button>
       <button class="button-danger-confirm">本文を置き換える</button>
       <button class="button-primary">確認した</button><button class="button-secondary">確認した</button>
-      <button role="tab">介入・停止</button>
+      <button role="tab">停止</button>
       <button class="subagent-item ui-bar">古い記録を削除する担当</button>
       <div id="answer-choices"><button class="button-secondary">削除する</button></div>
     """)

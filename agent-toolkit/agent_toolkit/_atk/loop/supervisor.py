@@ -28,7 +28,6 @@ from agent_toolkit._atk.loop.supervisor_commands import Commands
 from agent_toolkit._atk.loop.supervisor_drain import Drains
 from agent_toolkit._atk.loop.supervisor_handoff import (
     BOOT_PROMPT,
-    CONTRACT,
     DISTRIBUTION_LIMIT_SECONDS,
     DISTRIBUTION_MIN_AGE_SECONDS,
     DISTRIBUTION_QUIET_SECONDS,
@@ -50,7 +49,6 @@ from agent_toolkit._atk.loop.supervisor_records import (
     HANDOFF_REQUEST,
     HANDOFF_STALL_SECONDS,
     HANDOFF_USAGE,
-    KEPT_HEADING,
     LANE_REASON_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
     UNDELIVERED_LIMIT,
@@ -69,7 +67,6 @@ from agent_toolkit._common.stop_reasons import PAYG, SUBSCRIPTION, ConnectionSto
 
 __all__ = [
     "BOOT_PROMPT",
-    "CONTRACT",
     "DELIVERY_DEADLINE_SECONDS",
     "DISTRIBUTION_LIMIT_SECONDS",
     "DISTRIBUTION_MIN_AGE_SECONDS",
@@ -79,7 +76,6 @@ __all__ = [
     "FAILURE_WINDOW_SECONDS",
     "INFO",
     "INFO_LABEL",
-    "KEPT_HEADING",
     "LANE_REASON_HEADING",
     "LABEL",
     "LAUNCH",
@@ -153,6 +149,7 @@ class Supervisor(Commands, Drains):
         directory.mkdir(parents=True, exist_ok=True)
         (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
         self.state = load(directory)
+        (directory / "contract.md").unlink(missing_ok=True)
         if self.state.periodic_origin is None and self.state.orchestrators:
             self.state.periodic_origin = float(self.state.orchestrators[0].get("started_at") or 0) or None
         self._save()

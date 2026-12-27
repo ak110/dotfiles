@@ -542,7 +542,7 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
         outcome.report_success("段取りの記録を取り消した")
         return 0
     names = "、".join(name or "名前なし" for name in parts)
-    outcome.report_success(f"段取りの記録を更新した。交代の後の後任の契約に載る（記録にある部分: {names}）")
+    outcome.report_success(f"段取りの記録を更新した。後任の起動の依頼に載る（記録にある部分: {names}）")
     if "" in parts and len(parts) > 1:
         outcome.report_warning(
             "名前のない段取りが残り、部分ごとの記録と重なるおそれがある",

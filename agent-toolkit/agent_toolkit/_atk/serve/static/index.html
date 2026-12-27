@@ -528,7 +528,7 @@
         <button id="process-loop-repositories-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-repositories-panel" tabindex="-1">リポジトリ</button>
         <button id="process-loop-directives-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-directives" tabindex="-1">指示</button>
         <button id="process-loop-log-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-transcript" tabindex="-1">ログ</button>
-        <button id="process-loop-intervene-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-intervene" tabindex="-1">介入・停止</button>
+        <button id="process-loop-intervene-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-intervene" tabindex="-1">停止</button>
       </div>
       <dl id="process-loop-status-summary" class="process-loop-summary ui-meta" data-layout="row"></dl>
       <span id="process-loop-status-at" data-end hidden class="process-loop-status-at secondary-text"></span>
@@ -560,11 +560,10 @@
       </section>
       <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="process-loop-panel ui-stack">
         <p id="process-loop-directives-state" class="empty-state ui-panel ui-bleed" data-plain role="status"><span class="loading-state" role="progressbar" aria-label="指示を取得中"></span></p>
-        <p id="process-loop-directives-result" class="ui-notice" role="status" tabindex="-1" hidden></p>
         <div id="process-loop-directives-body" class="ui-stack" hidden>
           <section class="process-loop-directive-group ui-panel ui-bleed ui-stack" data-plain aria-labelledby="process-loop-kept-heading">
             <h3 id="process-loop-kept-heading" class="section-heading">解除まで続けて守る指示</h3>
-            <p id="process-loop-kept-empty" class="empty-state" hidden>登録されている指示はありません。</p>
+            <p id="process-loop-kept-empty" class="empty-state" hidden>続けて守る指示はありません。</p>
             <ul id="process-loop-kept-list" class="process-loop-directive-list ui-list ui-ruled"></ul>
           </section>
           <section class="process-loop-directive-group ui-panel ui-bleed ui-stack" data-plain aria-labelledby="process-loop-lane-reason-heading">
@@ -576,21 +575,12 @@
       </section>
       <article hidden id="process-loop-transcript" role="tabpanel" aria-labelledby="process-loop-log-button" class="markdown-body event-log ui-panel ui-bleed" data-plain aria-busy="true"></article>
       <section hidden id="process-loop-intervene" role="tabpanel" aria-labelledby="process-loop-intervene-button" class="process-loop-panel process-loop-intervene ui-panel ui-bleed ui-stack" data-plain>
-        <form id="process-loop-intervene-form" class="ui-stack" data-density="compact" novalidate>
-          <div id="process-loop-intervene-fields" class="ui-stack" data-density="compact">
-            <div class="ui-field"><label for="process-loop-intervene-text">依頼文</label>
-            <textarea id="process-loop-intervene-text" name="text" rows="4" maxlength="8000" required></textarea></div>
-            <p id="process-loop-tell-stopped" class="secondary-text" role="status" hidden>伝言は、次に起動したスーパーバイザーが届けます。</p>
-            <p id="process-loop-tell-destination" class="visually-hidden" hidden></p>
-            <p id="process-loop-intervene-result" class="ui-notice" role="status" hidden></p>
-            <div class="ui-split"><div class="process-loop-intervene-option ui-cluster" data-density="compact"><input id="process-loop-tell-keep" name="keep" type="checkbox"><label for="process-loop-tell-keep">解除まで続けて守る指示にする<span id="process-loop-tell-scope" hidden>（全部の場所へ送る）</span></label></div><button id="process-loop-tell-submit" class="button-primary" type="submit" aria-describedby="process-loop-tell-destination">伝言を送る</button></div>
-          </div>
-        </form>
-        <section id="process-loop-glatasks" class="ui-section ui-stack" data-density="compact" aria-label="GLATasksの取り込み" hidden>
+        <p id="process-loop-drain-unusable" class="empty-state" role="status"></p>
+        <section id="process-loop-glatasks" class="ui-stack" data-density="compact" aria-label="GLATasksの取り込み" hidden>
           <div class="ui-actions" data-align="end"><button id="process-loop-glatasks-button" class="button-secondary" type="button">GLATasks連携</button></div>
           <p id="process-loop-glatasks-result" class="ui-notice" role="status" hidden></p>
         </section>
-        <section id="process-loop-drain" class="ui-section ui-stack" aria-label="受け付けの停止と再開" hidden>
+        <section id="process-loop-drain" class="ui-stack" aria-label="受け付けの停止と再開" hidden>
           <div class="ui-stack" data-density="compact">
             <div class="ui-actions" data-align="end"><span id="process-loop-drain-place" class="visually-hidden"></span><button id="process-loop-drain-button" class="button-secondary" type="button"></button></div>
             <p id="process-loop-drain-result" class="ui-notice" role="status" hidden></p>

@@ -231,8 +231,8 @@ async def test_process_loop_tabs_do_not_push_the_status(screen_harness: _ScreenH
             fixed = page.locator("#process-loop-status, #process-loop-status-summary")
             before = await element_boxes(fixed)
             await page.locator("#process-loop-intervene-button").click()
-            await playwright.async_api.expect(page.locator("#process-loop-intervene-form")).to_be_visible()
-            assert_unmoved(before, await element_boxes(fixed), context=f"process-loopの介入のタブを開く（幅{width}）")
+            await playwright.async_api.expect(page.locator("#process-loop-intervene")).to_be_visible()
+            assert_unmoved(before, await element_boxes(fixed), context=f"process-loopの停止のタブを開く（幅{width}）")
 
 
 @contextlib.asynccontextmanager
@@ -423,10 +423,10 @@ async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness)
             await page.locator("#process-loop-transcript > *").first.wait_for(state="visible")
             texts = await element_boxes(page.locator(".process-loop-status-tools > :not([hidden])").first)
             await page.locator("#process-loop-intervene-button").click()
-            first = page.locator("#process-loop-intervene-form > :not([hidden])").first
+            first = page.locator("#process-loop-intervene > :not([hidden])").first
             framed = await first.evaluate("element => element.classList.contains('ui-notice')")
             box = next(iter((await element_boxes(first)).values()))
-            texts["介入のタブの最初の要素"] = {**box, "contentLeft": box["left"] if framed else box["contentLeft"]}
+            texts["停止のタブの最初の要素"] = {**box, "contentLeft": box["left"] if framed else box["contentLeft"]}
             assert_aligned(texts, context=f"process-loopの本文の左端（幅{width}）", check_width=False, edge="contentLeft")
 
             await page.goto(screen_harness.base_url + "/agents")

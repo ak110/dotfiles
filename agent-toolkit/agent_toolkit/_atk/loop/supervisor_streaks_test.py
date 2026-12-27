@@ -239,7 +239,7 @@ def test_failures_written_to_the_journal_are_found_by_the_service_check(
     for attempts, expected in ((1, 0), (3, 1)):
         for _ in range(attempts):
             supervisor._box_polled_at = None  # noqa: SLF001
-            supervisor._claim_messages(NOW)  # noqa: SLF001
+            supervisor._poll_box(NOW)  # noqa: SLF001
         assert len(candidates(3600)) == expected
 
     for at in (NOW, NOW + LIMIT):
