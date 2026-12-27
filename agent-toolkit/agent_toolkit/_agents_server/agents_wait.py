@@ -161,7 +161,7 @@ def wait_for_result(
     environment: Mapping[str, str] | None = None,
     state_root: pathlib.Path | None = None,
     root_session_id: str | None = None,
-    requested_id: str | None = None,
+    requested_ids: Iterable[str] = (),
     deadline: float | None = None,
     receipt: pathlib.Path | None = None,
 ) -> int:
@@ -198,25 +198,15 @@ def wait_for_result(
     if target_error is not None:
         message, code, next_action = target_error
         return fail(message, code, next_action=next_action)
-    if (
-        requested_id is not None
-        and requested_id not in origins
-        and requested_id not in route.runner_targets()
-        and all(entry["session_id"] != requested_id for entry in released_interruptions)
-    ):
-        message = f"この会話の待機対象に含まれない担当のID: {requested_id}"
-        if released_interruptions:
-            message += "; " + wait_summary.interrupted_targets_text(released_interruptions)
-        return fail(
-            message,
-            WaitExit.USAGE,
-            next_action="担当のIDを確かめるか、IDを省いて`atk agents wait`で全担当を待つ",
-        )
+    requested = set(requested_ids)
+    runner_ids = route.runner_targets() if requested or not origins else []
+    if requested and (code := route.check_requested(requested, origins, runner_ids, released_interruptions)) is not None:
+        return code
     ordered_ids = sorted(origins)
     own_sessions = wait_status.read_sessions(route.own_status_path)
     if (
         not ordered_ids
-        and not route.runner_targets()
+        and not runner_ids
         and (not route.own_status_path.exists() or own_sessions is not None)
         and not route.refused()
     ):
@@ -258,6 +248,16 @@ def wait_for_result(
             if contended_at is not None:
                 waited = time.monotonic() - contended_at
                 _LOG.info("wait_lock_wait_end result=acquired waited_seconds=%.3f %s", waited, route.diagnostic)
+            if requested:
+                origins, _transferred, target_error = route.origins(released_interruptions)
+                if target_error is not None:
+                    message, code, next_action = target_error
+                    return fail(message, code, next_action=next_action)
+                if (
+                    code := route.check_requested(requested, origins, route.runner_targets(), released_interruptions)
+                ) is not None:
+                    return code
+                ordered_ids = sorted(origins)
             wait_targets.retain_wait_targets(route.root_session_id, route.writer, ordered_ids, state_root)
             wakeup = resources.enter_context(route.observe(ordered_ids)) if deadline > started else None
             return route.wait(ordered_ids, released_interruptions, wakeup, started=started, deadline=deadline)
@@ -342,6 +342,42 @@ class _Route:
 
     def runner_targets(self) -> list[str]:
         return runner_wait.targets(self.root_session_id, self.writer, self.recipient, self.state_root, parent=self.runner_agent)
+
+    def check_requested(
+        self,
+        requested: set[str],
+        origins: Mapping[str, set[str]],
+        runner_ids: list[str],
+        interrupted: list[wait_summary.InterruptedTarget],
+    ) -> int | None:
+        missing = requested.difference(origins, runner_ids, (item["session_id"] for item in interrupted))
+        if not missing:
+            return None
+        roots = {self.root_session_id}
+        if self.recipient is not None:
+            roots.update(
+                grant.source_root
+                for grant in self.memo.children(self.recipient, self.state_root)
+                if grant.session_id in missing
+            )
+        receipts = {}
+        for root in roots:
+            receipts.update(
+                wait_journal.last_results(wait_journal.journal_path(root, self.state_root), self.recipient, missing)
+            )
+        if unknown := missing - receipts.keys():
+            message = f"この会話の待機対象に含まれない担当のID: {', '.join(sorted(unknown))}"
+            if interrupted:
+                message += "; " + wait_summary.interrupted_targets_text(interrupted)
+            return fail(
+                message,
+                WaitExit.USAGE,
+                next_action="担当のIDを確かめるか、IDを省いて`atk agents wait`で全担当を待つ",
+            )
+        for session_id in sorted(missing):
+            print(json.dumps(receipts[session_id], ensure_ascii=False, separators=(",", ":")), flush=True)
+        requested.difference_update(missing)
+        return None if requested else WaitExit.COLLECTED
 
     def awaiting_replies(self, ordered_ids: Iterable[str]) -> list[continuation_wait.ReplyNotice]:
         runner_agents = agents_db.receivable(

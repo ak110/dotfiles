@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import datetime
 import json
 import pathlib
 import time
@@ -141,13 +142,24 @@ async def test_undelivered_message_can_be_sent_again_with_the_same_delivery_id(
 
     async with conversation(tmp_path, monkeypatch):
         agent_id = await _ended_agent(caller, place)
+        code, out, _ = await _atk(capsys, "wait", agent_id)
+        assert code == 0
+        previous = json.loads(out)
         with monkeypatch.context() as unavailable:
             unavailable.setattr(Engine, "resume", refuse)
             code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて")
             await ended(agent_id)
         assert code == 1 and delivery_class.parse(err) == delivery_class.RESENDABLE
+        code, out, _ = await _atk(capsys, "wait", agent_id)
+        assert code == 0
+        receipt = json.loads(out)
+        assert receipt["status"] == "already_received" and "新しい依頼" in receipt["next_action"]
+        assert receipt["agent_message_path"] == previous["agent_message_path"] and "agent_message" not in receipt
+        assert datetime.datetime.fromisoformat(receipt["received_at"]).tzinfo is not None
         assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて"))[0] == 0
         await ended(agent_id)
+        code, out, _ = await _atk(capsys, "wait", agent_id)
+        assert code == 0 and "依頼2件" in json.loads(out)["agent_message"]
     assert len(place.prompts) == 2
 
 
@@ -226,7 +238,7 @@ async def test_wait_checks_the_id_without_filtering_other_results(
         first = await _ended_agent(caller, place)
         place.release.clear()
         second = (await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
-        code, out, err = await _atk(capsys, "wait", "unknown")
+        code, out, err = await _atk(capsys, "wait", first, "unknown")
         assert code == 2 and not out and "unknown" in err and "待機対象" in err
         code, out, _ = await _atk(capsys, "wait", second)
         assert code == 0 and json.loads(out)["session_id"] == first
@@ -234,6 +246,31 @@ async def test_wait_checks_the_id_without_filtering_other_results(
         await ended(second)
         code, out, _ = await _atk(capsys, "wait")
         assert code == 0 and json.loads(out)["session_id"] == second
+
+
+@pytest.mark.asyncio
+async def test_wait_reports_previous_receipts_separately_from_new_results(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        first = await _ended_agent(caller, place)
+        place.release.clear()
+        second = (await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        code, out, _ = await _atk(capsys, "wait", first, second)
+        assert code == 0 and json.loads(out)["session_id"] == first
+        place.release.set()
+        await ended(second)
+        code, out, _ = await _atk(capsys, "wait", first, second)
+        assert code == 0
+        prior, fresh = map(json.loads, out.splitlines())
+        assert (prior["session_id"], prior["status"]) == (first, "already_received")
+        assert (fresh["session_id"], fresh["status"]) == (second, "completed")
+        code, out, _ = await _atk(capsys, "wait", second)
+        assert code == 0 and json.loads(out)["agent_message_path"] == fresh["agent_message_path"]
 
 
 @pytest.mark.asyncio
