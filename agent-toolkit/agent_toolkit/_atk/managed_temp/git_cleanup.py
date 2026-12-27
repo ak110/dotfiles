@@ -41,6 +41,10 @@ def remove(worktree: pathlib.Path, gitdir: pathlib.Path, still_unused: Callable[
             recover_stale_lock=False,
         )
 
+    # git status は assume-unchanged や skip-worktree の編集を見落とす。 pyfltr: allow-comment(外部制約)
+    index = git("ls-files", "-v", "-z").stdout
+    if any(not entry.startswith("H ") for entry in index.split("\0") if entry):
+        return False
     if git(
         "--no-optional-locks",
         "-c",
