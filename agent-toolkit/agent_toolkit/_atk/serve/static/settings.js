@@ -1,4 +1,5 @@
 import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, RESENDING, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, retryReadsNow, setDisplayedReadError} from "./common.js";
+import {writeResult} from "./operation.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
 import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
@@ -27,17 +28,12 @@ function render() {
   view.render({names, entries});
 }
 
-const runningActions = new WeakMap();
-
-async function send(host, payload, operation = "保存", onResend = undefined) {
+function send(host, payload, operation, onResend) {
   const query = host ? "?" + new URLSearchParams({host}) : "";
-  const {state, payload: data, reason, message} = await settleAnswer(writeRequest(BASE_PATH + "/api/settings" + query, {
+  return settleAnswer(writeRequest(BASE_PATH + "/api/settings" + query, {
     timeoutMs: 400_000, onResend,
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
   }), {action: `${operation}でき`, check: `${operation === "保存" ? "入力は残っています。" : ""}もう一度${operation}してください。`});
-  if (state === "done") return data;
-  if (state === "unknown") throw Object.assign(new Error(message), {outcomeUnknown: true});
-  throw new Error(reason);
 }
 
 async function request(host, {selection, preload = false, wait = false, retry = false, prompt = false} = {}) {
@@ -197,27 +193,17 @@ function showSaving(record) {
   const pending = rows.filter(row => row.pending);
   if (!pending.length) return;
   const message = pending.some(rowSavable) ? "前の値を保存中" : "保存中";
-  if (record.outcome.firstElementChild?.classList.contains("inline-loading") && record.outcome.textContent === message) return;
-  record.outcome.setAttribute("role", "status");
-  record.outcome.replaceChildren(progressText(message));
-}
-
-function progressText(message) {
-  const progress = document.createElement("span");
-  progress.className = "inline-loading";
-  progress.textContent = message;
-  return progress;
+  writeResult(record.outcome, message, "progress");
 }
 
 const missingCandidates = /に(?:claudeとcodex|claude|codex)の候補がありません/;
 
-function showResult(row, message, failed, warning, single) {
+function showSaved(row, message, failed, warning, single) {
   returnResult(row.result);
   row.candidateError = failed && row.stageControls && missingCandidates.test(message)
     ? message : null;
   if (failed) {
-    row.result.setAttribute("role", "alert");
-    row.result.textContent = message;
+    writeResult(row.result, message, "error");
     if (isProtectionSetting(row.item.key) && document.activeElement === row.item.submit && row.inputs.length) {
       const [input] = row.inputs;
       input.focus({preventScroll: true});
@@ -238,21 +224,26 @@ function showResult(row, message, failed, warning, single) {
     }
     return;
   }
-  row.result.setAttribute("role", "status");
-  row.result.textContent = warning ? message + warning : "";
+  writeResult(row.result, warning ? message + warning : "", "warning");
   if (warning) {
     revealResult(row.result, row.item);
     const active = document.activeElement;
     if (row.item.block.contains(active) && active.matches("button")) active.scrollIntoView({block: "nearest"});
   }
   if (row.item.collect().some(other => other.pending)) return;
-  row.item.outcome.setAttribute("role", "status");
-  row.item.outcome.textContent = warning ? "" : message;
+  writeResult(row.item.outcome, warning ? "" : message, "success");
 }
 
 function revealResult(result, record) {
   const active = document.activeElement;
   if (active && record.block?.contains(active)) result.scrollIntoView({block: "nearest"});
+}
+
+function acceptSaved(row, submitted) {
+  row.inputs.forEach((input, index) => {
+    if (input.value === submitted[index]) input.value = input.dataset.initialValue;
+  });
+  storeRowDraft(row);
 }
 
 function saveRows(rows) {
@@ -262,25 +253,40 @@ function saveRows(rows) {
     const submitted = row.inputs.map(input => input.value);
     const save = {payload, values: submitted, changed: row.inputs.map((_input, index) => changesRepositoryField(row, index))};
     row.pending = save;
+    row.candidateError = null;
+    returnResult(row.result);
+    writeResult(row.result, "");
     void enqueue(row.host, async () => {
-      let message, warning, result;
-      let failed = false;
-      let unknown = false;
-      try {
-        const followPrevious = payload.action === "set" && payload.key !== "account_settings";
-        result = await send(row.host, followPrevious ? {...payload, expected: row.expected} : payload, "保存", () => {
-          if (row.pending === save) row.item.outcome.replaceChildren(progressText(RESENDING));
-        });
-        warning = result.warning;
+      const followUp = row.followUp?.(submitted);
+      if (followUp && !followUp.payload) {
+        if (row.pending !== save) return;
+        row.pending = null;
+        if (followUp.saved) acceptSaved(row, submitted);
+        showSaving(row.item);
+        if (followUp.saved) showSaved(row, "保存しました。", false);
+        else if (rows.length === 1) showSaved(row, followUp.reason, true, "", true);
+        updateUnsaved();
+        return;
+      }
+      const request = followUp?.payload ?? payload;
+      const followPrevious = !followUp && ["set", "temporary", "temporary-value"].includes(payload.action) && payload.key !== "account_settings";
+      const outcome = await send(row.host, followPrevious ? {...request, expected: row.expected} : request, "保存", () => {
+        if (row.pending === save) writeResult(row.item.outcome, RESENDING, "warning");
+      });
+      let failed = outcome.state !== "done";
+      const unknown = outcome.state === "unknown";
+      let result = failed ? undefined : outcome.payload;
+      const warning = result?.warning;
+      let message;
+      if (failed) {
+        const reason = unknown ? outcome.message : outcome.reason;
+        const names = rows.length > 1 ? row.changedNames?.() : "";
+        message = names ? `${names}${unknown ? ": " : "を保存できません。"}${reason}` : reason;
+      } else {
         if (payload.operation === "publisher") result = {...result, public_value: submitted[0]};
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
-      } catch (error) {
-        failed = true;
-        unknown = error.outcomeUnknown === true;
-        const names = rows.length > 1 ? row.changedNames?.() : "";
-        message = names ? `${names}${error.outcomeUnknown ? ": " : "を保存できません。"}${error.message}` : error.message;
       }
-      await reloadSaved(row.peers ?? [row.host], payload, result);
+      await reloadSaved(row.peers ?? [row.host], request, result);
       if (row.pending !== save) return;
       row.pending = null;
       // 読み直した保存済みの値が、送った値になっている。 pyfltr: allow-comment(判断の理由)
@@ -289,66 +295,23 @@ function saveRows(rows) {
         message = undefined;
       }
       message ??= "保存しました。";
-      if (!failed) {
-        row.inputs.forEach((input, index) => {
-          if (input.value === submitted[index]) input.value = input.dataset.initialValue;
-        });
-        storeRowDraft(row);
-      }
+      if (!failed) acceptSaved(row, submitted);
       showSaving(row.item);
-      showResult(row, message, failed, warning, rows.length === 1);
+      showSaved(row, message, failed, warning, rows.length === 1);
       updateUnsaved();
     });
   }
   updateUnsaved();
 }
 
-function showActions(output, {running, operation, failures}) {
-  const failure = [...failures.values()].join(" ");
-  output.setAttribute("role", failure ? "alert" : "status");
-  output.classList.toggle("settings-long-result", Boolean(failure));
-  output.replaceChildren(...[failure, running ? progressText(`${operation}中`) : ""].filter(Boolean).flatMap(part => [" ", part]).slice(1));
-}
-
-async function runAction(host, payload, output, operation = "保存") {
-  const field = focusedField(output.closest(".settings-add-repository"));
-  const pending = runningActions.get(output);
-  const actions = pending?.unsettled ? pending : {running: 0, unsettled: 0, failures: new Map()};
-  runningActions.set(output, actions);
-  const forgetFailures = () => payload.action === "temporary-clear" ? actions.failures.clear() : actions.failures.delete(payload.key);
-  forgetFailures();
-  actions.running++;
-  actions.unsettled++;
-  actions.operation = operation;
-  if (!actions.failures.size) returnResult(output);
-  showActions(output, actions);
-  return enqueue(host, async () => {
-    let result;
-    try {
-      result = await send(host, payload, operation, () => { output.textContent = RESENDING; });
-      if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
-      forgetFailures();
-    } catch (error) {
-      actions.failures.set(payload.key, payload.key ? `${payload.key}: ${error.message}` : error.message);
-    }
-    actions.running--;
-    showActions(output, actions);
-    if (!result && field) showResultIn(output, field);
-    if (result && !actions.running && !actions.failures.size) {
-      output.textContent = `${operation}しました。` + (result.warning ?? "");
-      output.classList.toggle("settings-long-result", Boolean(result.warning));
-    }
-    const form = output.closest(".settings-temporary-form");
-    if (form?.contains(document.activeElement) && output.classList.contains("settings-long-result")) {
-      output.parentElement.scrollIntoView({block: "nearest"});
-    }
-    try {
-      await reloadSaved([host], payload, result);
-    } finally {
-      actions.unsettled--;
-    }
-    return Boolean(result);
-  });
+function runAction(host, payload, operation, button, {verb = "保存", settled = () => false, ...texts} = {}) {
+  return operation.run(button, onResend => enqueue(host, async () => {
+    const outcome = await send(host, payload, verb, onResend);
+    const result = outcome.state === "done" ? outcome.payload : undefined;
+    if (result && !host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
+    await reloadSaved([host], payload, result);
+    return outcome.state === "unknown" && settled() ? {state: "done", payload: {}} : outcome;
+  }), {done: () => `${verb}しました。`, ...texts});
 }
 
 function filterSettings() {
@@ -373,8 +336,7 @@ function refreshCandidateError(row) {
     ? row.candidateError.replace(missingCandidates, `に${missing.join("と")}の候補がありません`)
     : "";
   if (row.result.textContent === message) return;
-  row.result.setAttribute("role", message ? "alert" : "status");
-  row.result.textContent = message;
+  writeResult(row.result, message, "error");
 }
 
 function updateUnsaved() {
@@ -386,15 +348,16 @@ function updateUnsaved() {
     showSaving(record);
     for (const row of rows) {
       if (row.candidateError) refreshCandidateError(row);
-      else if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
+      else if (!rowDirty(row) && row.result.getAttribute("role") === "alert") writeResult(row.result, "");
       if (row.editingError) {
         const error = [row.otherNotes, !rowDirty(row) && row.editingError].filter(Boolean).join(" ");
         if (row.note.textContent !== error) row.note.textContent = error;
         row.note.hidden = !error;
       }
     }
-    if (savable && !rows.some(row => row.pending) && record.outcome.getAttribute("role") === "status") record.outcome.textContent = "";
+    if (savable && !rows.some(row => row.pending) && record.outcome.getAttribute("role") === "status") writeResult(record.outcome, "");
     record.unsaved.hidden = !unsaved;
+    record.changed?.();
     syncDraftOffer(record);
   }
 }
@@ -416,10 +379,10 @@ document.getElementById("settings-search-clear").addEventListener("click", () =>
   search.focus();
 });
 content.addEventListener("input", ({target}) => {
-  const row = view.allRows().find(({inputs}) => inputs.includes(target));
+  const row = view.records().flatMap(record => record.collect()).find(({inputs}) => inputs.includes(target));
   if (row) {
     storeRowDraft(row);
-    if (row.result.textContent.startsWith("保存しました。")) row.result.textContent = "";
+    if (row.result.textContent.startsWith("保存しました。")) writeResult(row.result, "");
   }
   updateUnsaved();
 });

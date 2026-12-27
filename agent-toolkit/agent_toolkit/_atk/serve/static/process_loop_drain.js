@@ -1,4 +1,5 @@
-import {BASE_PATH, PRESS_AGAIN, RESENDING, loadingState, setBusy, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, PRESS_AGAIN, loadingState, setBusy, textWithIdentifiers} from "./common.js";
+import {createOperation, writeResult} from "./operation.js";
 import {askWrite, settleAnswer, writeRequest} from "./write_request.js";
 import {decorateWiReferences} from "./wi_reference.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
@@ -21,7 +22,6 @@ const closeButtons = ["process-loop-drain-close", "process-loop-drain-cancel"].m
 let place = null;
 let status = null;
 let confirmed = null;
-let sending = false;
 let unknown = "";
 let waitingWrite = null;
 
@@ -71,34 +71,23 @@ function showReasons(texts) {
   while (reasons.children.length > texts.length) reasons.lastElementChild.remove();
 }
 
-function setResult(message, tone) {
-  result.hidden = !message;
-  if (tone) result.dataset.tone = tone;
-  result.setAttribute("role", tone === "error" ? "alert" : "status");
-  result.replaceChildren(...textWithIdentifiers(message));
-  if (message && document.activeElement === button) result.scrollIntoView({block: "nearest"});
-}
+const operation = createOperation(result, {
+  changed(pressed) {
+    for (const element of [button, submit]) setBusy(element, pressed !== null);
+    for (const element of closeButtons) element.disabled = pressed !== null;
+  },
+});
 
-function setSending(busy) {
-  sending = busy;
-  setBusy(button, busy);
-  setBusy(submit, busy);
-  for (const element of closeButtons) element.disabled = busy;
-}
-
-async function send(host, operation, action, {showResending, finish}) {
-  if (sending) return;
+async function send(pressed, host, request, action, texts) {
   waitingWrite = null;
-  setSending(true);
-  const {state, message, error} = await settleAnswer(writeRequest(`${BASE_PATH}/api/process-loop/drain`, {
+  const outcome = await operation.run(pressed, onResend => settleAnswer(writeRequest(`${BASE_PATH}/api/process-loop/drain`, {
     method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({place: host, action: operation}),
-    onResend: showResending,
-  }), {action, check: PRESS_AGAIN});
-  setSending(false);
-  if (error?.write) waitingWrite = {write: error.write, action, finish};
-  finish({error: state === "done" ? "" : message, unknown: state === "unknown"});
+    body: JSON.stringify({place: host, action: request}),
+    onResend,
+  }), {action, check: PRESS_AGAIN}), texts);
+  unknown = outcome.state === "unknown" ? outcome.message : "";
+  if (outcome.error?.write) waitingWrite = {write: outcome.error.write, action, texts};
   changed();
   // 送り直しの間に届いた更新は、もう届かない。 pyfltr: allow-comment(判断の理由)
   void settleWaitingWrite();
@@ -107,27 +96,21 @@ async function send(host, operation, action, {showResending, finish}) {
 // 状態が変わるとボタンは逆の操作になり、押し直して結果を確かめられない。 pyfltr: allow-comment(判断の理由)
 async function settleWaitingWrite() {
   const waiting = waitingWrite;
-  if (!waiting || waiting.asking || sending) return;
+  if (!waiting || waiting.asking || operation.running) return;
   waiting.asking = true;
   const answer = await askWrite(waiting.write).catch(() => undefined);
   waiting.asking = false;
-  if (answer === undefined || waitingWrite !== waiting || sending) return;
+  if (answer === undefined || waitingWrite !== waiting || operation.running) return;
   waitingWrite = null;
   const check = "今の状態を確かめ、反映されていなければもう一度操作してください。";
-  const {state, message} = await settleAnswer(answer ?? Promise.reject(new Error("控えがありません。")), {action: waiting.action, check});
-  waiting.finish({error: state === "done" ? "" : message, unknown: state === "unknown"});
-}
-
-function setAlert(message, tone = "error") {
-  alertText.hidden = !message;
-  alertText.dataset.tone = tone;
-  alertText.setAttribute("role", tone === "error" ? "alert" : "status");
-  alertText.replaceChildren(...textWithIdentifiers(message));
+  const outcome = await settleAnswer(answer ?? Promise.reject(new Error("控えがありません。")), {action: waiting.action, check});
+  unknown = outcome.state === "unknown" ? outcome.message : "";
+  operation.finish(outcome, waiting.texts);
 }
 
 function closeConfirmation() {
   closeDialog(dialog);
-  if (unknown) setResult(unknown, "error");
+  if (unknown) operation.show(unknown, "error");
 }
 
 function changed() {
@@ -135,14 +118,11 @@ function changed() {
 }
 
 button.addEventListener("click", async () => {
-  if (sending) return;
-  setResult("");
+  if (operation.running) return;
+  operation.show("");
   if (status.drain) {
     const {label, host} = place;
-    await send(host, "resume", `${label}の受け付けを再開でき`, {
-      showResending: () => setResult(RESENDING, "warning"),
-      finish: ({error}) => error ? setResult(error, "error") : setResult(`${label}の受け付けを再開しました。`, "success"),
-    });
+    await send(button, host, "resume", `${label}の受け付けを再開でき`, {done: () => `${label}の受け付けを再開しました。`});
     return;
   }
   confirmed = place;
@@ -152,7 +132,7 @@ button.addEventListener("click", async () => {
   publisher.replaceChildren(...textWithIdentifiers(
     `この場所は${repos.length}件のリポジトリの公開担当です（${repos.join("、")}）。停止後はほかの場所の成果を取り込めません。設定の publisher で担当を変えられます。`
   ));
-  setAlert("");
+  writeResult(alertText, "");
   unknown = "";
   openDialog(dialog, button, closeButtons[0]);
   dialog.scrollTop = 0;
@@ -163,32 +143,27 @@ button.addEventListener("click", async () => {
 form.addEventListener("submit", async event => {
   event.preventDefault();
   const asked = confirmed;
-  if (sending) return;
-  setAlert("");
-  await send(asked.host, "drain", `${asked.label}を終了待ちにでき`, {
-    showResending: () => setAlert(RESENDING, "warning"),
-    finish: outcome => finishDrain(asked, outcome),
+  if (operation.running) return;
+  const shown = () => dialog.open && confirmed === asked;
+  await send(submit, asked.host, "drain", `${asked.label}を終了待ちにでき`, {
+    done() {
+      writeResult(alertText, "");
+      if (shown()) closeDialog(dialog);
+      return `${asked.label}を終了待ちにしました。動いている仕事が終わると止まります。`;
+    },
+    place: () => shown() ? alertText : result,
   });
 });
-
-function finishDrain(asked, {error, unknown: unsettled}) {
-  const shown = dialog.open && confirmed === asked;
-  setAlert(shown ? error : "");
-  unknown = unsettled ? error : "";
-  if (shown && error) return;
-  if (shown) closeDialog(dialog);
-  setResult(error || `${asked.label}を終了待ちにしました。動いている仕事が終わると止まります。`, error ? "error" : "success");
-}
 
 for (const element of closeButtons) element.addEventListener("click", closeConfirmation);
 dialog.addEventListener("cancel", event => {
   event.preventDefault();
-  if (!sending) closeConfirmation();
+  if (!operation.running) closeConfirmation();
 });
 
 document.addEventListener("atk-loop-place", ({detail}) => {
   const next = detail?.switching ? null : detail;
-  if (next && place && next.host !== place.host) setResult("");
+  if (next && place && next.host !== place.host) operation.show("");
   if (next || !detail?.switching) place = next;
   section.toggleAttribute("inert", Boolean(detail?.switching));
   show();

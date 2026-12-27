@@ -616,7 +616,7 @@ async def test_temporary_draft_reports_values_changed_elsewhere(screen_harness: 
     await screen_harness.prepare_values()
     row = page.locator('[data-temporary-host=""]')
     until = row.locator("input[type=datetime-local]")
-    value = row.locator(".settings-temporary-form input:not([type=datetime-local])").first
+    value = row.get_by_label(key, exact=True)
 
     async def show() -> None:
         await page.goto(screen_harness.base_url + "/settings?group=temporary")
@@ -636,16 +636,16 @@ async def test_temporary_draft_reports_values_changed_elsewhere(screen_harness: 
     await _restore_draft(row)
     await _expect(until if changed == "until" else value).to_have_value("2099-03-04T05:06:07" if changed == "until" else "7")
     if changed:
-        latest = "value: 20" if changed == "value" else "until: 2099-02-03 "
-        await _expect(_notice(row)).to_contain_text(f"保存値が変わりました（最新: {latest}")
-        await _expect(_notice(row)).to_contain_text("保存すると入力した値で上書きします。")
+        latest = "20" if changed == "value" else "2099-02-03 "
+        await _expect(row.locator(".settings-row-result:visible")).to_contain_text(f"保存値が変わりました（最新: {latest}")
+        await _expect(row.locator(".settings-row-result:visible")).to_contain_text("保存すると入力した値で上書きします。")
     else:
         await _expect(_notice(row)).to_have_count(0)
         await row.locator(":scope > summary").focus()
         config_usage.update_temporary(key, "20", before)
         await screen_harness.prepare_values()
         await page.evaluate("() => document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'resync'}}))")
-        await _expect(_notice(row)).to_contain_text("保存値が変わりました（最新: value: 20）")
+        await _expect(row.locator(".settings-row-result:visible")).to_contain_text("保存値が変わりました（最新: 20）")
         await _expect(value).to_have_value("7")
 
 

@@ -1,250 +1,310 @@
 import {formatCliTime} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
-import {createDraftOffer, draftInField, focusRestored, hasRestorableValues, leaveField, readDraft, restoreValues, storeValues} from "./drafts.js";
-import {holdFocus, itemsWith} from "./focus_keeper.js";
-import {button, control, createRowSummary, element, hostLabel, onItemClose, setValue} from "./settings_parts.js";
+import {draftKeys, forgetDraft} from "./drafts.js";
+import {holdFocus, recordItems} from "./focus_keeper.js";
+import {createOperation, resultElement, showResult, writeResult} from "./operation.js";
+import {button, control, createRow, createSettingsHostRow, element, hostLabel, nextFieldId, rowDirty} from "./settings_parts.js";
 
-export function createOverrideSections({sections, temporaries, data, ready, actions}) {
+const RESERVE_KEY = "claude_weekly_reserve";
+const isoTime = value => value ? new Date(value).toISOString() : null;
+
+export function createOverrideSections({sections, temporaries, data, ready, newRecord, reconcileInputs, actions}) {
+  const valuesOf = host => data(host).temporary.values;
+  const editable = (host, key) => {
+    const item = data(host).settings[key];
+    return Boolean(item?.temporary && !item.read_only);
+  };
+  const sharedKeys = host => Object.keys(valuesOf(host)).filter(key => key !== RESERVE_KEY);
+  const visibleRows = record => [...record.hostRows.values()].filter(row => !row.element.hidden);
+
+  function newRow(record, host, key, caption) {
+    const {wrapper, label, value} = createSettingsHostRow(host, caption);
+    const row = createRow(record, host, wrapper);
+    Object.assign(row, {key, draftKey: `temporary:${host}:${key}`, value});
+    row.result.id = `settings-row-result-${nextFieldId()}`;
+    row.note.id = `${row.result.id}-note`;
+    wrapper.append(row.result, row.note);
+    row.setInput = input => {
+      label.htmlFor = input.id;
+      input.setAttribute("aria-describedby", `${row.result.id} ${row.note.id}`);
+      value.append(input);
+      row.inputs = [input];
+    };
+    return row;
+  }
+
+  function newValueRow(record, host, key) {
+    const row = newRow(record, host, key, key);
+    row.element.dataset.temporaryKey = key;
+    if (editable(host, key)) {
+      const {choices, stage} = data(host).settings[key];
+      row.setInput(control(choices, Boolean(stage)));
+      row.payload = () => ({key, value: row.inputs[0].value, ...record.deadlineChange()});
+    } else {
+      row.text = element("span");
+      row.value.append(row.text);
+    }
+    const removed = resultElement("settings-row-result");
+    row.removal = createOperation(removed);
+    // SSH先への個別の解除は、サーバーがSSH先で変更できる設定だけを受け付ける。 pyfltr: allow-comment(外部制約)
+    if (!host || row.inputs.length) {
+      row.remove = button("", () => void remove(row));
+      row.value.append(row.remove);
+    }
+    row.element.append(removed);
+    record.hostRows.set(key, row);
+    record.adder.before(row.element);
+    return row;
+  }
+
+  function drop(row) {
+    const {item: record} = row;
+    forgetDraft(row.draftKey);
+    // 解除の結果は、消えた行の場所に出す。離れた場所では、見える位置へ送った時に、ほかの行の失敗が隠れる。
+    // pyfltr: allow-comment(判断の理由)
+    if (row.removing) {
+      writeResult(record.removed, "");
+      row.element.replaceWith(record.removed);
+    } else row.element.remove();
+    record.hostRows.delete(row.key);
+  }
+
+  async function remove(row) {
+    const {host, key, item: record} = row;
+    if (row.removal.running) return;
+    if (row.added && !row.pending) {
+      drop(row);
+      sync(record);
+      record.block.dispatchEvent(new Event("change", {bubbles: true}));
+      record.picker.focus();
+      return;
+    }
+    row.removing = true;
+    await actions.run(host, {action: "temporary-remove", key}, row.removal, row.remove, {
+      verb: "解除", settled: () => !Object.hasOwn(valuesOf(host), key),
+      done() {
+        // 追加の保存が断られた後に解除した行は、未保存の入力として残っている。 pyfltr: allow-comment(判断の理由)
+        if (record.hostRows.get(key) === row && !Object.hasOwn(valuesOf(host), key)) {
+          drop(row);
+          record.block.dispatchEvent(new Event("change", {bubbles: true}));
+        }
+        showResult(record.removed, `${key}を解除しました。`, "success");
+        return "";
+      },
+      failed(message) {
+        if (row.element.isConnected) row.removal.show(message, "error");
+        else showResult(record.removed, `${key}: ${message}`, "error");
+      },
+    });
+    row.removing = false;
+  }
+
+  async function removeAll(record, host, clear) {
+    const size = Object.keys(valuesOf(host)).length;
+    if (!size || record.clearing.running) return;
+    if (!await confirmAction({title: "全解除の確認", text: `${hostLabel(host)}の一時指定${size}件をすべて解除しますか？指定した値は残りません。`,
+      action: "全解除する", danger: true})) return;
+    const rows = [...record.hostRows.values()].filter(row => !row.added);
+    for (const row of rows) row.removing = true;
+    await actions.run(host, {action: "temporary-clear"}, record.clearing, clear, {
+      verb: "解除", settled: () => !Object.keys(valuesOf(host)).length,
+      done() {
+        showResult(record.removed, "解除しました。", "success");
+        return "";
+      },
+    });
+    for (const row of rows) row.removing = false;
+  }
+
+  function add(record, host, key) {
+    let row = record.hostRows.get(key);
+    if (!row) {
+      row = newValueRow(record, host, key);
+      row.added = true;
+      reconcile(row);
+    }
+    const [input] = row.inputs;
+    input.value = data(host).settings[key].effective ?? "";
+    if (input.matches("select") && input.selectedIndex < 0) input.selectedIndex = 0;
+    record.picker.value = "";
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+    sync(record);
+    input.focus();
+  }
+
+  function newUntilRow(record, host) {
+    const row = newRow(record, host, "until", "until");
+    const input = control();
+    input.type = "datetime-local";
+    input.step = "1";
+    row.setInput(input);
+    for (const kind of ["keydown", "input"]) input.addEventListener(kind, () => input.scrollIntoView({block: "nearest"}));
+    row.note.hidden = false;
+    row.note.setAttribute("role", "status");
+    record.deadlineChange = () => input.value === input.dataset.initialValue ? {action: "temporary-value"} :
+      {action: "temporary", until: isoTime(input.value)};
+    row.payload = () => ({action: "temporary"});
+    // 値と一緒に変えた期限は、期限のない値を残さないように値の保存へ載せる。ここでは、載せて保存できなかった分だけを送る。
+    // pyfltr: allow-comment(判断の理由)
+    row.followUp = ([submitted]) => {
+      if (input.dataset.initialValue === submitted) return {saved: true};
+      const {settings} = data(host);
+      const rank = key => Number(Boolean(settings[key]?.error)) * 2 + Number(Boolean(settings[key]?.stage));
+      const [key] = sharedKeys(host).filter(name => editable(host, name)).sort((left, right) => rank(left) - rank(right));
+      if (!key) return {reason: "期限は項目と一緒に保存します。「追加」で項目を選んでください。"};
+      return {payload: {action: "temporary", key, value: valuesOf(host)[key], expected: valuesOf(host)[key], until: isoTime(submitted)}};
+    };
+    return row;
+  }
+
+  function showUntilNote(record, host) {
+    const {note, inputs: [until]} = record.untilRow;
+    const error = data(host).temporary.errors?.until;
+    const except = Object.hasOwn(valuesOf(host), RESERVE_KEY) ? `（${RESERVE_KEY}を除く）` : "";
+    const text = error && !until.value ? `${error}今より後の日時を指定するか、一時指定を解除してください。` :
+      sharedKeys(host).length && until.value !== until.dataset.initialValue ?
+        `このホストの一時指定すべて${except}の期限を${until.value ? "変更" : "解除"}します。` : "";
+    if (note.textContent !== text) note.textContent = text;
+    if (text) note.dataset.notice = text;
+  }
+
+  function newTemporaryRecord(host) {
+    const record = newRecord(`temporary:${host}`, hostLabel(host), "");
+    record.block.dataset.temporaryHost = host;
+    record.summary.removeAttribute("aria-describedby");
+    record.description.remove();
+    record.form.classList.add("settings-temporary-form", "ui-stack");
+    record.submit.textContent = "一時指定を保存";
+    const adder = createSettingsHostRow(host, "追加");
+    record.adder = adder.wrapper;
+    record.picker = control([]);
+    record.picker.dataset.viewOnly = "";
+    adder.label.htmlFor = record.picker.id;
+    // 閉じた選択欄では、矢印キーを押すたびに`change`が起きる。選び終えたことはボタンで受ける。 pyfltr: allow-comment(外部制約)
+    record.addButton = button("追加する", () => {
+      if (record.picker.value) add(record, host, record.picker.value);
+    }, "button-secondary");
+    record.picker.addEventListener("change", () => showAddable(record));
+    adder.value.append(record.picker, record.addButton);
+    record.removed = resultElement("settings-row-result");
+    record.rows.append(record.removed, record.adder);
+    record.untilRow = newUntilRow(record, host);
+    // 語は`atk config temporary set`の引数にそろえる。 pyfltr: allow-comment(判断の理由)
+    const deadline = element("div", "", "settings-host-rows ui-field-grid");
+    deadline.append(record.untilRow.element);
+    record.footer.before(deadline);
+    const failure = resultElement("settings-row-result");
+    record.clearing = createOperation(failure);
+    record.clear = button("一時指定を全解除", () => void removeAll(record, host, record.clear), "button-danger");
+    const clearing = element("div", "", "ui-stack");
+    clearing.dataset.density = "compact";
+    const clearActions = element("div", "", "ui-actions");
+    clearActions.append(record.clear);
+    clearing.append(clearActions, failure);
+    record.form.append(clearing);
+    record.collect = () => [...record.hostRows.values(), record.untilRow];
+    record.form.addEventListener("input", ({target}) => {
+      if (target !== record.picker) writeResult(record.removed, "");
+      if (!record.clearing.running) writeResult(failure, "");
+      const row = record.collect().find(({inputs}) => inputs.includes(target));
+      if (row?.removal && !row.removal.running) row.removal.show("");
+    });
+    record.changed = () => showUntilNote(record, host);
+    record.block.addEventListener("change", () => sync(record));
+    temporaries.set(host, record);
+    for (const name of draftKeys(`temporary:${host}:`)) {
+      const key = name.slice(`temporary:${host}:`.length);
+      if (!editable(host, key) || Object.hasOwn(valuesOf(host), key)) continue;
+      const row = newValueRow(record, host, key);
+      row.added = true;
+      reconcile(row);
+      if (!row.offered && !rowDirty(row)) drop(row);
+    }
+    return record;
+  }
+
+  function reconcile(row) {
+    const {host, key} = row;
+    const {errors = {}, until, [`${RESERVE_KEY}_until`]: reserveUntil} = data(host).temporary;
+    const saved = valuesOf(host)[key];
+    row.expected = saved;
+    if (row.inputs.length) {
+      reconcileInputs(row, {raw: saved ?? null, fields: [saved ?? ""], label: saved ?? "なし"});
+      const item = data(host).settings[key];
+      row.editingError = !row.added && !errors.until && item.source === "一時指定" && item.error || null;
+      row.note.textContent = !rowDirty(row) && row.editingError || "";
+    } else {
+      const error = key === RESERVE_KEY ? errors[`${RESERVE_KEY}_until`] : "";
+      row.text.textContent = key === RESERVE_KEY && !error ? `${saved}（until: ${formatCliTime(reserveUntil ?? until)}）` : saved;
+      row.note.textContent = error || "";
+    }
+    row.note.hidden = !row.note.textContent;
+  }
+
+  function showAddable(record) {
+    record.addButton.setAttribute("aria-disabled", String(!record.picker.value));
+  }
+
+  function sync(record) {
+    const {host} = record.untilRow;
+    for (const row of [...record.hostRows.values()]) {
+      if (row.added && !record.block.open && !row.offered && !rowDirty(row)) {
+        drop(row);
+        continue;
+      }
+      row.element.hidden = Boolean(row.added && row.offered);
+      if (!row.remove || row.removal.running) continue;
+      const label = row.added ? "取消" : "解除";
+      row.remove.textContent = label;
+      row.remove.className = row.added ? "button-secondary" : "button-danger";
+      row.remove.setAttribute("aria-label", `${row.key}${row.added ? "の" : "を"}${label}`);
+    }
+    const shown = new Set(visibleRows(record).map(({key}) => key));
+    const available = Object.keys(data(host).settings).filter(key => editable(host, key) && !shown.has(key));
+    if (record.available !== available.join("\n")) {
+      record.available = available.join("\n");
+      const chosen = record.picker.value;
+      record.picker.replaceChildren(new Option("項目を選ぶ", ""), ...available.map(key => new Option(key, key)));
+      if (available.includes(chosen)) record.picker.value = chosen;
+    }
+    showAddable(record);
+    record.adder.hidden = !available.length;
+  }
+
   function renderTemporary(host) {
-    const group = sections.get("temporary");
-    let block = temporaries.get(host);
-    const hostData = data(host);
-    if (!hostData?.temporary || !ready(host)) {
-      block?.remove();
+    if (!data(host)?.temporary || !ready(host)) {
+      temporaries.get(host)?.block.remove();
       temporaries.delete(host);
       return;
     }
-    const signature = JSON.stringify([hostData.temporary, Object.entries(hostData.settings).map(([key, item]) =>
-      [key, item.temporary, item.read_only, item.effective, item.error])]);
-    const active = document.activeElement;
-    if (block && (block.dataset.signature === signature || (block.contains(active) && active.matches("input, select, textarea")))) return;
-    const replacement = element("details", "", "settings-row ui-disclosure-row");
-    replacement.dataset.temporaryHost = host;
-    replacement.dataset.signature = signature;
-    replacement.open = block?.open ?? false;
-    let {values} = hostData.temporary;
-    const {until: deadline, errors = {}} = hostData.temporary;
-    const reserveKey = "claude_weekly_reserve";
-    const {summary, current: count} = createRowSummary(hostLabel(host));
-    const showCount = () => {
-      const size = Object.keys(values).length;
-      count.textContent = size ? `${size}件` : "なし";
-    };
-    showCount();
-    replacement.append(summary);
-    const body = element("div", "", "settings-row-body ui-disclosure-row-body");
-    const reserveError = errors.claude_weekly_reserve_until;
-    if (reserveError) body.append(element("p", reserveError, "settings-host-error"));
-    const shownRelease = block?.querySelector(".settings-temporary-release")?.textContent;
-    const released = Object.hasOwn(values, reserveKey);
-    if (!errors.claude_weekly_reserve_until && (released || shownRelease)) {
-      const until = formatCliTime(hostData.temporary[`${reserveKey}_until`] ?? deadline);
-      const text = released ? `${reserveKey}: ${values[reserveKey]}（until: ${until}）` : shownRelease;
-      const release = element("p", text, "settings-row-note settings-temporary-release");
-      release.classList.toggle("settings-reserved", !released);
-      body.append(release);
-    }
-    const keys = Object.keys(hostData.settings).filter(key => {
-      const item = hostData.settings[key];
-      return item.temporary && !item.read_only;
+    const record = temporaries.get(host) ?? newTemporaryRecord(host);
+    const restoreFocus = holdFocus(record.block, {fallback: () => record.summary});
+    const restoreRowFocus = holdFocus(record.rows, {
+      items: recordItems(record.hostRows, row => row.element), fallback: (_item, near) => [...near(), record.picker],
     });
-    const output = block?.querySelector(".settings-item-result") ?? element("p", "", "settings-item-result");
-    if (!output.hasAttribute("role")) output.setAttribute("role", "status");
-    if (errors.claude_weekly_reserve_until && released) {
-      const actionsRow = element("div", "", "form-actions");
-      actionsRow.append(button("claude_weekly_reserveを解除", () => {
-        void actions.run(host, {action: "temporary-remove", key: reserveKey}, output, "解除");
-      }, "button-secondary"));
-      body.append(actionsRow);
+    const values = valuesOf(host);
+    for (const row of [...record.hostRows.values()]) {
+      const present = Object.hasOwn(values, row.key);
+      if (Boolean(row.inputs.length) !== editable(host, row.key)) drop(row);
+      else if (present) row.added = false;
+      else if (!row.pending && !row.added) {
+        if (row.removing || !rowDirty(row) && !row.offered) drop(row);
+        else row.added = true;
+      }
     }
-    if (keys.length) {
-      const form = element("form", "", "settings-temporary-form ui-stack");
-      form.addEventListener("input", () => {
-        if (output.getAttribute("role") === "status") output.textContent = "";
-      });
-      const keyField = control([]);
-      keyField.dataset.viewOnly = "";
-      const showKeys = () => {
-        const selected = keyField.value;
-        keyField.replaceChildren();
-        const current = element("optgroup");
-        current.label = errors.until ? "期限を読めない一時指定" : "有効な一時指定";
-        const available = element("optgroup");
-        available.label = "新規追加";
-        for (const key of keys) {
-          if (Object.hasOwn(values, key)) current.append(new Option(`${key}: ${values[key]}`, key));
-          else available.append(new Option(key, key));
-        }
-        if (current.children.length) keyField.append(current);
-        if (available.children.length) keyField.append(available);
-        if (selected) keyField.value = selected;
-      };
-      showKeys();
-      const remove = button("選択した1件を解除", () => {
-        const key = keyField.value;
-        if (Object.hasOwn(values, key)) void actions.run(host, {action: "temporary-remove", key}, output, "解除");
-      }, "button-secondary");
-      const keyWrapper = element("div", "", "settings-field ui-field ui-field-inline");
-      const keyLabel = element("label", "key");
-      keyLabel.htmlFor = keyField.id;
-      keyWrapper.append(keyLabel, keyField);
-      const valueWrapper = element("div", "", "settings-field ui-field ui-field-inline");
-      let valueField;
-      const valueError = element("p", "", "settings-host-error");
-      const showValueError = () => {
-        const item = data(host).settings[keyField.value];
-        const message = !errors.until && item.source === "一時指定" && valueField.value === valueField.dataset.initialValue && item.error;
-        valueError.textContent = message || "";
-        valueError.hidden = !message;
-        if (message) valueField.setAttribute("aria-describedby", valueError.id);
-        else valueField.removeAttribute("aria-describedby");
-      };
-      const showRemove = () => remove.classList.toggle("settings-reserved", !Object.hasOwn(values, keyField.value));
-      const valueControl = key => {
-        const setting = hostData.settings[key];
-        const input = control(setting.choices, false);
-        setValue(input, values[key] ?? setting.effective);
-        return input;
-      };
-      const renderValue = () => {
-        showRemove();
-        valueField = valueControl(keyField.value);
-        const caption = element("label", "value");
-        caption.htmlFor = valueField.id;
-        valueError.id = `${valueField.id}-error`;
-        valueWrapper.replaceChildren(caption, valueField, valueError);
-        showValueError();
-      };
-      renderValue();
-      keyField.addEventListener("change", () => {
-        renderValue();
-        store();
-      });
-      const untilWrapper = element("div", "", "settings-field ui-field ui-field-inline");
-      const until = control();
-      until.type = "datetime-local";
-      until.step = "1";
-      const hasShared = () => Object.keys(values).some(key => key !== reserveKey);
-      if (hasShared() && deadline && !errors.until) until.value = formatCliTime(deadline).slice(0, 19);
-      setValue(until, until.value);
-      const warning = element("p", "", "settings-row-note");
-      warning.setAttribute("role", "status");
-      warning.id = `${until.id}-warning`;
-      until.setAttribute("aria-describedby", warning.id);
-      const notice = block?.querySelector(".settings-temporary-form .settings-row-note")?.dataset.notice;
-      if (notice) warning.dataset.notice = notice;
-      const showWarning = () => {
-        showValueError();
-        const except = Object.hasOwn(values, reserveKey) ? `（${reserveKey}を除く）` : "";
-        warning.textContent = errors.until && !until.value ?
-          `${errors.until}今より後の日時を指定するか、一時指定を解除してください。` :
-          hasShared() && until.value !== until.dataset.initialValue ?
-          `このホストの一時指定すべて${except}の期限を${until.value ? "変更" : "解除"}します。` : "";
-        if (warning.textContent) warning.dataset.notice = warning.textContent;
-      };
-      showWarning();
-      until.addEventListener("input", showWarning);
-      for (const kind of ["keydown", "input"]) until.addEventListener(kind, () => until.scrollIntoView({block: "nearest"}));
-      // 語は`atk config temporary set`の引数にそろえる。 pyfltr: allow-comment(判断の理由)
-      const untilLabel = element("label", "until");
-      untilLabel.htmlFor = until.id;
-      untilWrapper.append(untilLabel, until);
-      const submit = element("button", "一時指定を保存", "button-primary");
-      submit.type = "submit";
-      const footer = element("div", "", "form-actions settings-form-actions");
-      footer.append(output, submit);
-      const clear = button("一時指定を全解除", async () => {
-        const size = Object.keys(values).length;
-        if (!size) return;
-        if (await confirmAction({title: "全解除の確認", text: `${hostLabel(host)}の一時指定${size}件をすべて解除しますか？指定した値は残りません。`,
-          action: "全解除する", danger: true})) void actions.run(host, {action: "temporary-clear"}, output, "解除");
-      }, "button-danger settings-form-start form-actions-start");
-      const showClear = () => clear.classList.toggle("settings-reserved", !Object.keys(values).length);
-      showClear();
-      const removal = element("div", "", "form-actions settings-form-actions");
-      removal.append(remove);
-      const target = element("div", "", "ui-stack");
-      target.dataset.density = "compact";
-      target.append(keyWrapper, valueWrapper, removal);
-      form.append(target, untilWrapper, warning, footer, clear);
-      const draftKey = `temporary:${host}`;
-      const dirty = () => [valueField, until].some(input => input.value !== input.dataset.initialValue);
-      const offer = createDraftOffer(keyWrapper, () => {
-        restoreDraft();
-        focusRestored([valueField, until]);
-      });
-      const store = () => {
-        if (offer.waiting) {
-          if (!dirty()) return;
-          offer.replaced();
-        }
-        storeValues(draftKey, [valueField, until], {
-          key: keyField.value, saved: [valueField, until].map(input => input.dataset.initialValue),
-        });
-        showWarning();
-        if (!dirty()) offer.replaced();
-      };
-      form.addEventListener("input", store);
-      const readable = () => {
-        const draft = readDraft(draftKey);
-        return draft && keys.includes(draft.base.key) ? draft : null;
-      };
-      const restoreDraft = () => {
-        const draft = readable();
-        if (!draft) {
-          offer.hide();
-          return;
-        }
-        keyField.value = draft.base.key;
-        renderValue();
-        const latest = [valueField, until].flatMap((input, index) =>
-          String(index) in draft.values && input.dataset.initialValue !== draft.base.saved[index] ?
-            [`${["value", "until"][index]}: ${(input === until ? input.dataset.initialValue.replace("T", " ") : input.dataset.initialValue) || "なし"}`] : []);
-        const changed = latest.length ? `保存値が変わりました（最新: ${latest.join("、")}）。保存すると入力した値で上書きします。` : "";
-        offer.restored(restoreValues(draftKey, [valueField, until]) ? changed : "");
-        showWarning();
-      };
-      const offerDraft = () => {
-        const draft = readable();
-        if (draft && hasRestorableValues(draftKey, [valueControl(draft.base.key), until])) offer.show();
-        else offer.hide();
-      };
-      if (draftInField(draftKey)) restoreDraft();
-      else offerDraft();
-      let saving = false;
-      onItemClose(replacement, () => {
-        if (saving || !leaveField(draftKey, [valueField, until])) return;
-        keyField.selectedIndex = 0;
-        renderValue();
-        offerDraft();
-        showWarning();
-      });
-      form.addEventListener("submit", async event => {
-        event.preventDefault();
-        const change = until.value === until.dataset.initialValue ? {action: "temporary-value"} :
-          {action: "temporary", until: until.value ? new Date(until.value).toISOString() : null};
-        const submitted = [valueField, until].map(input => [input, input.value]);
-        saving = true;
-        const saved = await actions.run(host, {...change, key: keyField.value, value: valueField.value}, output);
-        saving = false;
-        if (!saved || !form.isConnected) return;
-        delete replacement.dataset.signature;
-        values = data(host).temporary.values;
-        showCount();
-        showKeys();
-        showRemove();
-        showClear();
-        for (const [input, text] of submitted) input.dataset.initialValue = text;
-        store();
-      });
-      body.append(form);
-    } else body.append(output);
-    replacement.append(body);
-    const restoreFocus = holdFocus(group, {items: itemsWith("data-temporary-host"), fallback: () => summary});
-    if (block) block.replaceWith(replacement);
-    else group.append(replacement);
+    for (const key of Object.keys(values)) if (!record.hostRows.has(key)) newValueRow(record, host, key);
+    record.hostRows.forEach(reconcile);
+    const {until, errors = {}} = data(host).temporary;
+    // 欄の値は、秒が0の時に秒を省いた形になる。 pyfltr: allow-comment(外部制約)
+    const text = sharedKeys(host).length && until && !errors.until ? formatCliTime(until).slice(0, 19).replace(/(T..:..):00$/, "$1") : "";
+    reconcileInputs(record.untilRow, {raw: errors.until ?? text, fields: [text], label: text.replace("T", " ") || "なし"});
+    sync(record);
+    const size = Object.keys(values).length;
+    record.current.textContent = size ? `${size}件` : "なし";
+    record.clear.classList.toggle("settings-reserved", !size);
+    if (!record.block.isConnected) sections.get("temporary").append(record.block);
+    restoreRowFocus();
     restoreFocus();
-    temporaries.set(host, replacement);
   }
 
   return {renderTemporary};
