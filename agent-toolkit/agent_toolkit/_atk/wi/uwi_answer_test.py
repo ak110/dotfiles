@@ -7,11 +7,12 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi import cli_input, frontmatter, uwi_thread
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._common import operation_approvals
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._testing.wi_bodies import question_message
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 from agent_toolkit._testing.wi_uwi_support import _AGENT_ENVIRONMENT_VARIABLES
@@ -132,6 +133,63 @@ class TestUwiAnswerEditorFailure:
         assert "エディターが終了コード1で終了した" in captured.err
         commit_calls = [c for c in git_calls if c["cmd"][:2] == ["git", "commit"]]
         assert commit_calls == []
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("via_editor", [False, True])
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_multiline_answer(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    legacy: bool,
+    via_editor: bool,
+    duplicate: bool,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    disable_git_sync(monkeypatch)
+    filename = f"{_FIXED_TIMESTAMP}-001.md"
+    marker = uwi_module.ANSWER_MARKER
+    if legacy:
+        path = _write_uwi_file(notes, filename, question=f"前半\n{marker}\n後半", answer=f"{marker}\n")
+    else:
+        path = _fixed_path(notes, filename)
+        metadata = {"state": "inbox", "type": "uwi", "target_repo": "github.com/example/foo", "question_type": "choice"}
+        path.write_text(question_message(frontmatter=metadata), encoding="utf-8")
+    before = path.read_text(encoding="utf-8")
+    answer = "条件はテスト環境だけです。\n" + (f"{marker}\n" if duplicate else "") + "A"
+    drafts: list[pathlib.Path] = []
+
+    def edit(_editor: str, draft: pathlib.Path, *, next_action: str) -> bool:
+        drafts.append(draft)
+        with draft.open("a", encoding="utf-8") as stream:
+            stream.write(answer)
+        return True
+
+    monkeypatch.setenv("EDITOR", "fake-editor")
+    monkeypatch.setattr(cli_input, "run_editor", edit)
+    args = ["--target-repo=github.com/example/foo"] if via_editor else [filename, answer]
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "answer", *args], home=tmp_path)
+    saved = path.read_text(encoding="utf-8")
+    if duplicate:
+        assert result.value.code == 1
+        assert saved == before
+        error = capsys.readouterr().err
+        assert "回答欄マーカー" in error
+        if via_editor:
+            (draft,) = drafts
+            assert str(draft) in error
+            assert draft.read_text(encoding="utf-8") == before + ("" if legacy else f"\n{marker}\n") + answer
+            draft.unlink()
+        return
+    assert result.value.code == 0
+    assert not any(draft.exists() for draft in drafts)
+    if legacy:
+        assert saved == before + answer + "\n"
+    else:
+        post = uwi_thread.last_user_post(saved)
+        assert post is not None and post.body == answer
 
 
 class TestUwiAnswerNonInteractive:
