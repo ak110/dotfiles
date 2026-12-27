@@ -170,6 +170,8 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await page.clock.fast_forward(11_000)
         await expect(report.locator("li")).to_have_count(2)
         await expect(report.locator("a")).to_have_attribute("href", "https://example.org/")
+        await expect(report.locator("a")).to_have_attribute("target", "_blank")
+        await expect(report.locator("a")).to_have_attribute("rel", "noopener noreferrer")
         await expect(report).not_to_contain_text("公開時期は未定")
         second["text"] = "## 次のリリース\n17時の見込み"
         second["next_release"] = {"dotfiles": [{"filename": filename, "title": "画面の改善"}]}
