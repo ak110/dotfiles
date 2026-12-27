@@ -31,6 +31,10 @@ def _fail_walk(error: OSError) -> None:
 
 
 def _content_digest(target: pathlib.Path, metadata: os.stat_result) -> bytes:
+    if stat.S_ISSOCK(metadata.st_mode) or stat.S_ISFIFO(metadata.st_mode):
+        return f"{metadata.st_dev}:{metadata.st_ino}:{metadata.st_ctime_ns}".encode("ascii")
+    if stat.S_ISDIR(metadata.st_mode) and target.is_junction():
+        raise ValueError(Check.DATA.explain("試行の中にジャンクションがある"))
     if stat.S_ISLNK(metadata.st_mode):
         return hashlib.sha256(os.fsencode(os.readlink(target))).digest()
     if stat.S_ISREG(metadata.st_mode) and not paths.is_link(metadata):

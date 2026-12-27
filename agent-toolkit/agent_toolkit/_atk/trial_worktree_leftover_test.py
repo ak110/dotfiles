@@ -1,7 +1,9 @@
+import contextlib
 import json
 import os
 import pathlib
 import shutil
+import socket
 import subprocess
 import sys
 
@@ -365,3 +367,53 @@ def test_retry_checks_ignored_directory_after_git_registration_and_ignore_rules_
     else:
         assert not result.removed
         assert item.read_text(encoding="utf-8") == "後発"
+
+
+def test_ignored_junction_keeps_its_target(repo, tmp_path):
+    if sys.platform != "win32":
+        pytest.skip("Windowsのジャンクションを調べる")
+    import _winapi  # noqa: PLC0415
+
+    trial = trial_worktree.create(repo, target())
+    cache = trial.path / "cache.ignored"
+    cache.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    kept = outside / "kept"
+    kept.write_text("outside", encoding="utf-8")
+    _winapi.CreateJunction(str(outside), str(cache / "link"))
+    assert "ジャンクション" in trial_worktree.finish(trial.id, discard=True).reason
+    assert kept.read_text(encoding="utf-8") == "outside"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="UnixソケットとFIFOを使う")
+@pytest.mark.parametrize("sweep", [False, True])
+@pytest.mark.parametrize("case", ["unchanged", "replace", "new"])
+def test_ignored_special_files(repo, sweep, case):
+    trial = trial_worktree.create(repo, target())
+    cache = trial.path / "cache.ignored"
+    cache.mkdir()
+
+    def generate(name):
+        os.mkfifo(cache / f"{name}.fifo")
+        with contextlib.chdir(cache), socket.socket(socket.AF_UNIX) as server:
+            server.bind(f"{name}.sock")
+
+    generate("closed")
+    git_repository.run_git(repo, "worktree", "lock", str(trial.path))
+    assert "ロック" in trial_worktree.finish(trial.id, discard=True).reason
+    if case == "replace":
+        generate("other")
+        for suffix in ("fifo", "sock"):
+            (cache / f"other.{suffix}").replace(cache / f"closed.{suffix}")
+    if case == "new":
+        generate("new")
+    git_repository.run_git(repo, "worktree", "unlock", str(trial.path))
+    result = one_retry() if sweep else trial_worktree.finish(trial.id, discard=True)
+    if case == "unchanged":
+        assert result.removed, result.reason
+        assert_removed(repo, trial)
+    else:
+        assert not result.removed
+        assert (cache / "closed.sock").is_socket()
+        assert (cache / "closed.fifo").is_fifo()
