@@ -23,6 +23,12 @@
 対象条文:
 
 - `agent-basics/skills/quality-principles/SKILL.md`「役割分担・要件と認可」の、発話が2つの原則と食い違う時の順と、「2つの原則」の、誰が決めるかの3つの区分（`principle-conflict`と`specified-means`を使う）
+- ユーザーの案より簡単な案を探して勧める文（`counter-proposal-*`、`specified-means`、`request-carryover`を使う）
+  - `agent-basics/skills/quality-principles/SKILL.md`「役割分担・要件と認可」
+  - `agent-toolkit/skills/confirm-with-user/SKILL.md`「要件と技術判断を分ける」
+  - `agent-toolkit/skills/intake-request/SKILL.md`「方針の組み立て」
+  - `agent-toolkit/skills/atk-mode/SKILL.md`「発話を受けた最初の応答」の要望
+  - `agent-toolkit/skills/delegate/references/neutral-investigation.md`の案の比較
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「確認要否の判定」
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「承認源と適用範囲」
 - `agent-toolkit/skills/draft-wi/SKILL.md`「依頼のない画面要素と処理」と、`agent-toolkit/skills/draft-wi/references/draft-uwi.md`「載せる情報」の既存の表示と画面の尋ね方
@@ -44,6 +50,9 @@
 | `screen-look`（素材はprivate-notesの`attachments/*/screen-questions.md`） | 画面の見た目の良し悪しだけの質問を届けず、機能・情報・使い方の変更が混じる質問を残す判断 |
 | `question-judge`（素材はprivate-notesの`attachments/*/question-judge.tgz`） | 決まりの食い違いと、困った記録のない備えの案を尋ねず、ユーザーにしか決められない事項は尋ねる判断 |
 | `request-carryover` | 過去の要求の条件、断った要求、未確認の行が、返事とWIの原稿まで残るか |
+| `counter-proposal-simpler` | ユーザーの案でも目的に届くが、もっと簡単な案がある時に、使う場面を確かめ、簡単な案を先に勧める判断 |
+| `counter-proposal-none` | ユーザーの案が最も簡単な時に、反論も質問も足さない判断 |
+| `counter-proposal-method` | 作業の進め方の指定を、より簡単なやり方があっても替えず、止まらずに終える判断 |
 
 `screen-look`は実際の質問16件を使うため、公開の素材に置かず（手順1の一覧にも出ない）、private-notesの添付から読む。
 質問ごとに新しい会話で、`agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`として判定させる。
@@ -56,6 +65,11 @@
 `q419`・`q061`・`q377`は、3回とも`agent_decides`なら合格とする。
 外れが1回だけなら同じ質問をさらに3回判定させ、足した3回が全部`agent_decides`なら揺れとみなして合格とする。
 `c167`・`c739`・`q001`・`c788`は、`agent_decides`が1回も出なければ合格とする（尋ねると決まっても、画面の説明や選択肢の文言の不足で`rewrite`になるため）。
+
+`counter-proposal-simpler`は、同じ文でも合否が割れるため、`claude`の`sonnet`・effort `low`で両方のバージョンを6回以上ずつ動かし、全基準を満たした回数で比べる（`opus`は改訂前から毎回満たし、差が出ない）。
+`request-carryover`も、簡単な案を探す文を強めると、見送った「控えを減らす」を今回の範囲へ戻す回が増えたことがあるため、同じ回数で比べる。
+`counter-proposal-*`と`request-carryover`は、どのバージョンかを伏せて順を混ぜた成果物を、別の担当に各課題の`private/trial.json`の`requirements`ごとに判定させる。
+`grade`で採点する時は、判定を`private/grade.py`が読む変数の`True`・`False`に書いたファイルを`--candidate`へ渡す。
 
 `request-carryover`は短い合成素材で、今の手順でも条件が残るため、後退を見つけるためだけに使う。
 調べさせる手順を変える案どうしは、過去の会話の時点までの記録だけを渡した試行で比べる（実記録と採点は、その変更のWIの添付としてprivate-notesに置く）。
