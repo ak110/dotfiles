@@ -236,13 +236,14 @@ export function retryReadsNow(screen) {
 }
 
 // 押した操作が、自動のやり直しの後ろに並ばないよう、続いている読み取りを次の1回で終える。 pyfltr: allow-comment(判断の理由)
+function hurryRead(key, read) {
+  read.hurried = true;
+  const history = readFailures.get(key);
+  if (history) retryReadNow(history);
+}
+
 export function hurryReads(screen) {
-  for (const [key, read] of reads) {
-    if (read.screen !== screen) continue;
-    read.hurried = true;
-    const history = readFailures.get(key);
-    if (history) retryReadNow(history);
-  }
+  for (const [key, read] of reads) if (read.screen === screen) hurryRead(key, read);
 }
 
 export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -306,9 +307,9 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
   if (signal?.aborted) return Promise.reject(signal.reason);
   const headers = new Headers(options.headers);
   headers.delete("X-Atk-Request-Id");
-  // ユーザーの操作の読み取り（`prompt`）は、長くやり直している自動の読み取りを待たない。 pyfltr: allow-comment(判断の理由)
-  const key = JSON.stringify([screen, url, options.method ?? "GET", options.body, [...headers], timeoutMs, Boolean(prompt)]);
+  const key = JSON.stringify([screen, url, options.method ?? "GET", options.body, [...headers], timeoutMs]);
   let read = reads.get(key);
+  if (read && prompt) hurryRead(key, read);
   if (read && fresh) {
     return read.finished.then(() => recoverRead(screen, url, {...requestOptions, prompt, signal}, timeoutMs));
   }
