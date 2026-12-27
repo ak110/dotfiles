@@ -101,7 +101,7 @@ async def _unused_runner(_host: str, _op: str, _args: list[str]) -> str:
 
 
 @pytest.mark.parametrize("watched", [True, False])
-def test_remote_helper_serve_mode_reuses_record_paths_until_the_record_set_changes(
+def test_remote_helper_serve_mode_enumerates_records_once_while_they_are_watched(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, watched: bool
 ) -> None:
     claude_home, codex_home = tmp_path / "claude", tmp_path / "codex"
@@ -164,4 +164,4 @@ def test_remote_helper_serve_mode_reuses_record_paths_until_the_record_set_chang
     responses = {item["id"]: item for item in map(json.loads, output.getvalue().splitlines()) if item.get("type") == "response"}
     assert {index: responses[index]["records"] for index in (1, 2, 3)} == expected
     assert _NEW_ID not in expected[1] and _NEW_ID in expected[3]
-    assert len(scans) == (2 if watched else 3)
+    assert len(scans) == (1 if watched else 3)
