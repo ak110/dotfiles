@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, holdWhilePressed, identifierElement, keepEqualNodes, readFailure, showKeptLoading} from "./common.js";
+import {appIcon, bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, holdWhilePressed, identifierElement, keepEqualNodes, readFailure, showKeptLoading} from "./common.js";
 import {
   BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, placeNodes, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
@@ -167,8 +167,8 @@ function renderSessions() {
         toggle?.remove();
         toggle = document.createElement("button");
         toggle.type = "button";
-        toggle.className = "session-tree-toggle button-icon browse-icon-action";
-        toggle.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>';
+        toggle.className = "session-tree-toggle button-icon";
+        toggle.append(appIcon("chevron-down"));
         toggle.addEventListener("click", () => {
           if (expandedKeys.has(key)) expandedKeys.delete(key);
           else expandedKeys.add(key);

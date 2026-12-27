@@ -59,7 +59,7 @@
           <button id="notification-button" class="button-secondary" type="button" hidden>通知を有効化</button>
           <button id="push-subscribe-button" class="button-secondary" type="button" hidden>閉じていても通知する</button>
           <button id="push-unsubscribe-button" class="button-secondary" type="button" hidden>Web Pushを解除</button>
-          <button id="refresh-button" class="button-secondary wi-refresh" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg><span data-button-label>今すぐ同期</span></button>
+          <button id="refresh-button" class="button-secondary" type="button" data-narrow="icon-phone"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg><span data-button-label>今すぐ同期</span></button>
           <button id="create-button" class="button-primary" type="button" data-narrow="icon"><svg class="app-icon" aria-hidden="true"><use href="#icon-plus"></use></svg><span>新規追加</span></button>
         </div>
         </div>
@@ -175,9 +175,9 @@
         </div>
       </div>
       <nav id="pagination" class="pagination ui-actions ui-inset" data-align="center" aria-label="一覧ページ">
-        <button id="previous-page-button" class="button-secondary" type="button" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前のページ</span></button>
+        <button id="previous-page-button" class="button-secondary" type="button" data-narrow="icon-phone" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前のページ</span></button>
         <span id="pagination-status" class="pagination-status" role="status"></span>
-        <button id="next-page-button" class="button-secondary" type="button" disabled><span>次のページ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+        <button id="next-page-button" class="button-secondary" type="button" data-narrow="icon-phone" disabled><span>次のページ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
       </nav>
       <div id="empty-state" class="empty-state wi-empty-state" hidden>
         <p id="empty-state-message"></p>
@@ -194,8 +194,8 @@
     <article id="detail-shell" class="dialog-frame wi-dialog-frame">
       <header class="dialog-header ui-dialog-header" data-stack-narrow>
         <h2 id="detail-heading" class="page-heading ui-cluster"><span id="detail-filename" class="detail-filename"></span> <span id="detail-state" class="status-chip state-badge"></span></h2>
-        <div id="detail-scroll-actions" class="ui-actions" data-align="end"><button id="detail-copy" class="button-secondary browse-icon-action" type="button" aria-label="ファイル名をコピー" data-tooltip="ファイル名をコピー"></button></div>
-        <button id="detail-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+        <div id="detail-scroll-actions" class="ui-actions" data-align="end"><button id="detail-copy" class="button-secondary button-icon" type="button" aria-label="ファイル名をコピー" data-tooltip="ファイル名をコピー"></button></div>
+        <button id="detail-close-button" class="dialog-close button-icon ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div id="detail-dialog-body" class="dialog-body ui-dialog-body" tabindex="0">
         <div id="detail-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></div>
@@ -266,7 +266,7 @@
           <p id="answer-input-error" class="inline-error" hidden></p>
           <p id="answer-attachment-error" class="inline-error attachment-error" role="alert" hidden></p>
           <div class="ui-actions">
-            <button id="answer-attachment-button" class="button-secondary" type="button" aria-label="ファイルを選ぶ" title="ファイルを選ぶ" data-icon><svg class="app-icon" aria-hidden="true"><use href="#icon-paperclip"></use></svg></button>
+            <button id="answer-attachment-button" class="button-secondary button-icon" type="button" aria-label="ファイルを選ぶ" title="ファイルを選ぶ"><svg class="app-icon" aria-hidden="true"><use href="#icon-paperclip"></use></svg></button>
             <div id="waiting-navigation" class="waiting-navigation ui-actions" hidden>
               <p id="waiting-progress" class="secondary-text" role="status"></p>
               <div class="ui-actions" data-together data-end>
@@ -329,7 +329,7 @@
     <form id="create-form" class="dialog-frame wi-dialog-frame" novalidate>
       <header class="dialog-header ui-dialog-header">
         <h2 id="create-dialog-heading" class="page-heading">新規追加</h2>
-        <button id="create-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+        <button id="create-close-button" class="dialog-close button-icon ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div class="dialog-body ui-dialog-body" tabindex="0">
         <div id="create-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></div>
@@ -401,7 +401,7 @@
     <form id="delete-form" class="dialog-frame wi-dialog-frame">
       <header class="dialog-header ui-dialog-header">
         <h2 id="delete-dialog-heading" class="page-heading">削除の確認</h2>
-        <button id="delete-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+        <button id="delete-close-button" class="dialog-close button-icon ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div class="dialog-body ui-dialog-body" tabindex="0">
         <div id="delete-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></div>
@@ -426,7 +426,7 @@
 
   <div id="operation-notice" class="operation-notice ui-toast" role="status" aria-atomic="false" tabindex="-1" hidden>
     <span id="operation-notice-message" class="operation-notice-message ui-toast-message"></span>
-    <button id="operation-notice-close-button" class="operation-notice-close ui-toast-close" type="button" aria-label="操作通知を閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+    <button id="operation-notice-close-button" class="operation-notice-close button-icon ui-toast-close" type="button" aria-label="操作通知を閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
   </div>
   </div>
   </section>
@@ -477,8 +477,8 @@
         <div class="reading-toolbar ui-pane-column">
           <div class="plan-actions ui-toolbar ui-actions" data-align="end" role="group" aria-label="記録の操作">
             <span id="plans-loading-indicator" class="inline-loading" role="progressbar" aria-label="レビューの記録を読み込み中" hidden></span>
-            <button id="copy-btn" class="button-secondary browse-icon-action copy-body" type="button" data-touch-label="本文" data-end aria-label="本文をコピー" data-tooltip="本文をコピー" disabled></button>
-            <button id="copy-path-btn" class="button-secondary browse-icon-action copy-path" type="button" data-touch-label="パス" aria-label="ファイルのパスをコピー" data-tooltip="ファイルのパスをコピー" disabled></button>
+            <button id="copy-btn" class="button-secondary button-icon copy-body" type="button" data-touch-label="本文" data-end aria-label="本文をコピー" data-tooltip="本文をコピー" disabled></button>
+            <button id="copy-path-btn" class="button-secondary button-icon copy-path" type="button" data-touch-label="パス" aria-label="ファイルのパスをコピー" data-tooltip="ファイルのパスをコピー" disabled></button>
             <span id="plan-copy-status" class="visually-hidden" role="status"></span>
           </div>
           <p id="plan-copy-alert" class="ui-notice" data-tone="error" role="alert" hidden></p>
@@ -493,7 +493,7 @@
       <form id="process-loop-drain-form" class="dialog-frame wi-dialog-frame">
         <header class="dialog-header ui-dialog-header">
           <h2 id="process-loop-drain-heading" class="page-heading">受け付けの停止の確認</h2>
-          <button id="process-loop-drain-close" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+          <button id="process-loop-drain-close" class="dialog-close button-icon ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
         </header>
         <div class="dialog-body ui-dialog-body" tabindex="0">
           <p id="process-loop-drain-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></p>
@@ -542,8 +542,8 @@
           <span class="visually-hidden">点検報告</span>
           <span id="report-time" class="process-loop-report-time"></span>
           <div class="ui-actions" data-together data-end>
-            <button type="button" id="report-previous" class="button-secondary" aria-label="前の報告"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-            <button type="button" id="report-next" class="button-secondary" aria-label="次の報告"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+            <button type="button" id="report-previous" class="button-secondary button-icon" aria-label="前の報告"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+            <button type="button" id="report-next" class="button-secondary button-icon" aria-label="次の報告"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
             <button type="button" id="report-latest" class="button-secondary">最新</button>
           </div>
         </div>
@@ -667,8 +667,8 @@
             </div>
             <div class="reading-navigation ui-actions" role="group" aria-labelledby="session-user-navigation-label">
               <span id="session-user-navigation-label" class="visually-hidden">ユーザー発話</span>
-              <button id="session-user-prev" class="button-secondary browse-icon-action" type="button" aria-label="前のユーザー発話" data-tooltip="前のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-              <button id="session-user-next" class="button-secondary browse-icon-action" type="button" aria-label="次のユーザー発話" data-tooltip="次のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+              <button id="session-user-prev" class="button-secondary button-icon" type="button" aria-label="前のユーザー発話" data-tooltip="前のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+              <button id="session-user-next" class="button-secondary button-icon" type="button" aria-label="次のユーザー発話" data-tooltip="次のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
             </div>
             <div class="reading-options ui-actions">
               <label class="reading-filter display-option"><input id="session-conversation" type="checkbox" data-view-only>会話だけ表示</label>
@@ -676,8 +676,8 @@
           </div>
           <div class="reading-matches ui-toolbar ui-cluster" data-continued role="group" aria-label="一致箇所">
             <output id="session-search-count" class="session-search-count" aria-live="polite"></output>
-            <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-            <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+            <button id="session-search-prev" class="button-secondary button-icon" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+            <button id="session-search-next" class="button-secondary button-icon" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
           </div>
         </div>
         <div class="ui-pane-column"><p id="session-detail-selection-status" class="ui-notice" data-tone="warning" role="status" tabindex="-1"></p></div>
@@ -714,7 +714,7 @@
             <nav id="settings-nav" class="settings-nav" aria-label="設定の分類" hidden>
               <label for="settings-group-picker" class="visually-hidden">分類</label>
               <select id="settings-group-picker" class="settings-group-picker" data-view-only></select>
-              <a id="settings-group-guide" class="settings-guide" target="_blank" rel="noopener noreferrer"><svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg></a>
+              <a id="settings-group-guide" class="settings-guide button-icon" target="_blank" rel="noopener noreferrer"><svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg></a>
               <div id="settings-group-links" class="settings-group-links ui-cluster" data-density="compact"></div>
             </nav>
           </div>
@@ -800,7 +800,7 @@
     <form class="dialog-frame wi-dialog-frame" method="dialog">
       <header class="dialog-header ui-dialog-header">
         <h2 id="confirm-dialog-heading" class="page-heading"></h2>
-        <button id="confirm-dialog-close" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+        <button id="confirm-dialog-close" class="dialog-close button-icon ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div class="dialog-body ui-dialog-body"><p id="confirm-dialog-message" class="ui-notice-text"></p></div>
       <footer class="dialog-footer ui-dialog-footer">

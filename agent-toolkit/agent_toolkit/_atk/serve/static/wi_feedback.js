@@ -1,5 +1,5 @@
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, setBusy, timedFetch
+  BASE_PATH, SERVE_HOST, WI_ROOT, appIcon, diagnostic, setBusy, timedFetch
 } from "./common.js";
 import {
   byId, entryKey, wiState
@@ -157,9 +157,9 @@ function dismissButton(id, name) {
   const element = byId(id);
   const close = document.createElement('button');
   close.type = 'button';
-  close.className = 'ui-notice-dismiss';
+  close.className = 'button-icon ui-notice-dismiss';
   close.setAttribute('aria-label', '操作通知を閉じる');
-  close.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg>';
+  close.append(appIcon('x'));
   const dialog = element.closest?.('dialog');
   const inside = node => Boolean(node && node !== document.body && typeof node.focus === 'function' &&
     dialog?.contains?.(node) && !element.contains?.(node));

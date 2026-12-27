@@ -5,9 +5,8 @@
 }
 .session-tree-row:has(> .pane-item[aria-current="true"]) { border-radius: var(--radius-small); background: var(--color-primary-quiet); }
 .session-tree-toggle {
-  flex: 0 0 var(--control-height);
+  align-self: center;
   border: 0;
-  border-radius: 0;
   background: transparent;
 }
 .session-tree-toggle[aria-expanded="false"] .app-icon { rotate: -90deg; }
@@ -161,7 +160,6 @@
   min-inline-size: 0;
 }
 .reading-matches:has(output:empty) { display: none; }
-.reading-matches .browse-icon-action { min-inline-size: var(--control-height); }
 .reading-matches output, .reading-filter, .reading-navigation { white-space: nowrap; }
 .reading-navigation .app-icon { transform: rotate(90deg); }
 .session-search-count { font-variant-numeric: tabular-nums; }

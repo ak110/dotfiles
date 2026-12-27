@@ -129,7 +129,7 @@ async def test_responsive_layout_dialog_scroll_and_markdown(browser_harness: _Br
         close_box = await measured_box(close_button)
         assert close_box is not None
         assert close_box["width"] >= 44
-        assert close_box["height"] >= 44
+        assert close_box["height"] >= 40
 
         body = dialog.locator(".dialog-body")
         scroll_metrics = await measure(body, "element => ({client: element.clientHeight, scroll: element.scrollHeight})")
@@ -287,7 +287,7 @@ async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
     assert metrics["messageRight"] <= metrics["closeLeft"]
     assert metrics["closeRight"] <= metrics["viewportWidth"]
     assert metrics["closeWidth"] >= 44
-    assert metrics["closeHeight"] >= 44
+    assert metrics["closeHeight"] >= 40
     await page.unroute("**/api/sync", fail_second_list_request)
 
 

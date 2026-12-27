@@ -54,6 +54,7 @@
   --reading-width: 52rem;
   --icon-size: 1.125rem;
   --icon-size-button: 1rem;
+  --icon-button-inset: calc((var(--control-height) - var(--icon-size-button)) / 2);
   --disclosure-mark-size: 0.625rem;
   --choice-size: 1rem;
   --disclosure-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='5 5 14 14' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
@@ -127,7 +128,9 @@
    button-danger-confirm: その確認のダイアログで実行する側。confirm_dialog.jsのconfirmActionならdanger: trueで選ぶ。
    失うものがある時だけ確認のダイアログを開く入口（入力した本文がある時だけ開く「最新の内容を読み込む」）は、button-secondaryにする。確認で実行する側はbutton-danger-confirmのまま。
    button-text: 一覧の行の中に繰り返し並ぶ軽い操作（button-iconと組み合わせる）。
-   閉じる印は、ダイアログがui-dialog-close、通知がui-notice-dismissとui-toast-close。
+   button-icon: アイコンだけのボタンとリンク。形と大きさはこの部品だけが持ち、色の役割（button-secondaryなど）と組み合わせる。JavaScriptではcommon.jsのappIconでアイコンを作る。
+   狭い幅で名前を隠してアイコンだけにするボタンは、data-narrowのicon（幅48rem以下）かicon-phone（幅38rem以下）を付ける。
+   閉じる印は、button-iconに、ダイアログはui-dialog-close、通知はui-notice-dismissとui-toast-closeを重ねる（位置と色だけを足す）。
    状態で役割が入れ替わるボタンは、状態を描く処理で部品も選び直す（wi_detail_controls.jsの「送信」と「確認した」、process_loop_drain.jsの停止と再開）。
    画面の試験は、ダイアログが開いた時と試験の終わりに、名前がserve_layout_guard.pyのDANGER_ROLES_SCRIPTの語に合うボタンだけを確かめる。ほかの言葉で名付けた取り消せない操作は、その語を足す。
    pyfltr: allow-comment(判断の理由) */
@@ -176,11 +179,16 @@ button.choice-button[aria-current="page"] {
 }
 .button-icon {
   display: inline-grid;
+  flex: none;
   place-items: center;
+  box-sizing: border-box;
   inline-size: var(--control-height);
+  max-inline-size: none;
+  block-size: var(--field-height);
   padding: 0;
+  border-radius: var(--radius-small);
 }
-.button-icon svg { inline-size: var(--icon-size-button); block-size: var(--icon-size-button); }
+.button-icon { --icon-size: var(--icon-size-button); }
 
 .status-chip {
   display: inline-block;

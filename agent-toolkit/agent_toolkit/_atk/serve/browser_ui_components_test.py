@@ -27,7 +27,7 @@ _PAGE = """<!doctype html><html lang="ja"><head><meta charset="utf-8">
   <header class="ui-dialog-header"><h2 id="dialog-title">WIを保存</h2></header>
   <div class="ui-dialog-body">
     <div class="ui-notice" data-tone="error" role="alert" id="notice">
-      <button type="button" class="ui-notice-dismiss" aria-label="操作通知を閉じる">×</button>
+      <button type="button" class="button-icon ui-notice-dismiss" aria-label="操作通知を閉じる">×</button>
       <span class="ui-notice-text">保存できませんでした。対象のWIは別の担当が更新済みのため、
 今回の変更は保存していません。次の操作: 最新の内容を読み込み、変更を入れ直してから保存してください。</span>
     </div>
