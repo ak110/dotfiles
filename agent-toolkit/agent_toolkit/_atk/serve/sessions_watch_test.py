@@ -168,7 +168,10 @@ async def test_local_watch_notifies_new_records_and_appends(tmp_path: pathlib.Pa
         assert message == {"type": "record", "host": "local-host", "engine": "claude", "path": str(path)}
 
         root.rename(root.with_name("old"))
-        root.mkdir()
+        assert json.loads(await queue.get()) == {"type": "refresh"}
+        replacement = tmp_path / "incoming"
+        (replacement / "repo").mkdir(parents=True)
+        replacement.rename(root)
         assert json.loads(await queue.get()) == {"type": "refresh"}
         new = _write(root / "repo" / "next.jsonl", [{"type": "user", "message": {"content": "c"}}])
         assert json.loads(await queue.get()) == {"type": "refresh"}
