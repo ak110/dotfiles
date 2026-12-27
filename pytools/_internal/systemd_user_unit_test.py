@@ -356,9 +356,12 @@ def test_setup_raises_when_service_restarts_repeatedly(
         )
 
 
+@pytest.mark.parametrize(("stderr", "message"), [("", "状態を取得できません"), ("show failed detail", "show failed detail")])
 def test_setup_raises_when_state_query_fails(
     tmp_path: pathlib.Path,
-    monkeypatch: typing.Any,
+    monkeypatch: pytest.MonkeyPatch,
+    stderr: str,
+    message: str,
 ) -> None:
     executable = tmp_path / "tool"
     executable.write_text("", encoding="utf-8")
@@ -366,11 +369,11 @@ def test_setup_raises_when_state_query_fails(
     def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         del kwargs
         if "show" in command:
-            return subprocess.CompletedProcess(command, 1, "", "")
+            return subprocess.CompletedProcess(command, 1, "", stderr)
         return subprocess.CompletedProcess(command, 0, "Linger=yes", "")
 
     monkeypatch.setattr(common, "run_subprocess", run)
-    with pytest.raises(systemd_user_unit.SetupError, match="状態を取得できません"):
+    with pytest.raises(systemd_user_unit.SetupError, match=message):
         systemd_user_unit.setup(
             unit_path=tmp_path / "tool.service",
             executable_path=executable,
@@ -431,27 +434,6 @@ def test_setup_reports_user_manager_unavailable_without_enable(
     assert _BUS_ERROR in str(excinfo.value)
     assert "sudo systemctl start user@4321.service" in excinfo.value.next_action
     assert not [command for command in commands if command[2] in {"enable", "restart"}]
-
-
-def test_state_query_failure_message_includes_stderr(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    executable = tmp_path / "tool"
-    executable.write_text("", encoding="utf-8")
-
-    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        del kwargs
-        if "show" in command:
-            return subprocess.CompletedProcess(command, 1, "", "show failed detail")
-        return subprocess.CompletedProcess(command, 0, "Linger=yes", "")
-
-    monkeypatch.setattr(common, "run_subprocess", run)
-    with pytest.raises(systemd_user_unit.SetupError, match="show failed detail"):
-        systemd_user_unit.setup(
-            unit_path=tmp_path / "tool.service",
-            executable_path=executable,
-            unit_content="unit\n",
-            log_tag="test",
-            service_name="tool.service",
-        )
 
 
 def test_linger_failure_warning_includes_stderr(

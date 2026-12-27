@@ -165,7 +165,7 @@ def _proxy_endpoint() -> Iterator[tuple[str, list[str]]]:
             del format, args  # noqa
 
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler) as proxy, contextlib.ExitStack() as cleanup:
-        proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        proxy_thread = threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         proxy_thread.start()
         cleanup.callback(proxy_thread.join, timeout=5)
         cleanup.callback(proxy.shutdown)

@@ -15,7 +15,7 @@ from agent_toolkit._testing.chaos_world import until, world
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="実プロセスの土台はLinuxのシェルとprocfsを使う")
 def test_worker_end_and_tell_reach_the_orchestrator_through_real_processes(tmp_path: pathlib.Path) -> None:
     with world(children.PLUGIN_ROOT, tmp_path / "world") as w:
-        orchestrator = w.supervise()
+        orchestrator = w.supervise(quick_checks=True)
         launch = {
             "cwd": str(w.work),
             "mode": "delegate",
@@ -34,7 +34,6 @@ def test_worker_end_and_tell_reach_the_orchestrator_through_real_processes(tmp_p
         code, out = w.atk("wi", "process-loop", "tell", "経路の伝言", session=str(uuid.uuid4()))
         assert code == 0, out
         w.finish(orchestrator)
-        # 伝言の確認は60秒、点検は30秒の間隔なので、届くまで最長で約90秒かかる。 pyfltr: allow-comment(判断の理由)
         until(lambda: len(w.turns(orchestrator)) > 1, 120, "オーケストレーターが起きる", AssertionError)
         delivered = w.turns(orchestrator)[1]["text"]
         assert worker in delivered

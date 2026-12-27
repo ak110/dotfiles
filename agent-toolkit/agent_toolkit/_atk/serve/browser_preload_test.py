@@ -125,6 +125,13 @@ async def test_only_the_shown_screen_reads_beside_the_first_agents_listing(brows
         store.sources[kind] = recorded(kind, read), interval, hosts
     async with _serve(app, browser) as (_, page, port):
         try:
+            if screen == "agents":
+                # 一覧を待つ見えている画面の読み取りが時間切れになるまで、隠れた画面は読み始めない。
+                # pyfltr: allow-comment(判断の理由)
+                await page.add_init_script(
+                    "(() => { const timeout = AbortSignal.timeout;"
+                    " AbortSignal.timeout = ms => timeout.call(AbortSignal, Math.min(ms, 500)); })();"
+                )
             await page.goto(f"http://127.0.0.1:{port}/{screen}")
             await held.wait()
             if wanted:

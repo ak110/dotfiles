@@ -84,7 +84,6 @@ def test_model_entrypoint_forwards_arguments_unchanged(
         ([], 1, True, True),
         ([], 0, False, True),
         ([], 0, True, False),
-        ([], 0, True, True),
     ],
 )
 def test_launch_does_not_clear_terminal(

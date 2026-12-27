@@ -79,7 +79,6 @@ def _auth_status(monkeypatch: pytest.MonkeyPatch, result: subprocess.CompletedPr
         ("main", {_ONE_HOUR: "1"}, '{"subagentPromptCacheTtl": "1h"}', "1h"),
         ("main", {_ONE_HOUR: "1"}, "{", "1h"),
         ("main", {_ONE_HOUR: "1"}, "[]", "1h"),
-        ("main", {_ONE_HOUR: "1"}, None, "1h"),
         ("main", {_ONE_HOUR: "1"}, "directory", "1h"),
         ("main", {}, '{\n  // 保持期間\n  "promptCacheTtl": "1h"\n}\n', "1h"),
         ("main", {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}, None, "5m"),

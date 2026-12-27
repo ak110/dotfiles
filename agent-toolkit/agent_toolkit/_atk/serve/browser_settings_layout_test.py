@@ -72,9 +72,18 @@ async def _show_group(page: playwright.async_api.Page, group: str) -> playwright
     return section
 
 
-async def _prepare(screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int) -> None:
+async def _prepare(
+    screen_harness: _ScreenHarness,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    width: int,
+    *,
+    temporary: tuple[str, str, str | None] | None = None,
+) -> None:
     _remotes(tmp_path, monkeypatch, ("alpha", "beta"))
     config_screen.update_settings({"action": "repo", "operation": "add", "repo": _REPO, "edit": "awi"})
+    if temporary:
+        config_usage.update_temporary(*temporary)
     await screen_harness.page.set_viewport_size({"width": width, "height": 900})
     await screen_harness.prepare_values()
     await screen_harness.page.goto(screen_harness.base_url + "/settings")
@@ -181,7 +190,6 @@ async def test_loading_remote_host_keeps_rows_in_place(
         ("usage", '[data-setting="claude_payg_account"]', "browser-test", "layout-account"),
         ("automation", '[data-setting="session_review_auto_start"]', "browser-test", "false"),
         ("repos", f'[data-repository="{_REPO}"]', "short_name", "layout-name"),
-        ("temporary", '[data-temporary-host=""]', "value", "5"),
     ],
 )
 @pytest.mark.cpu_limit(2.0, reason="設定画面の入力と保存の前後で、操作していない行と保存ボタンの位置を実ブラウザーで比べる。")
@@ -209,10 +217,14 @@ async def test_typing_and_saving_do_not_move_other_settings(
     await expect(control).to_be_visible()
     save = item.locator(".settings-form-actions button[type=submit]")
     watched = section.locator(_WATCHED)
-    if group != "temporary":
-        await expect(save).to_be_disabled()
+    await expect(save).to_be_disabled()
     before = await _relative_boxes(section, watched)
     save_before = await _relative_boxes(section, save)
+    original = await control.input_value()
+    await _fill(control, value)
+    await expect(save).to_be_enabled()
+    await _fill(control, original)
+    await expect(save).to_be_disabled()
     await _fill(control, value)
     await expect(save).to_be_enabled()
     assert_unmoved(before, await _relative_boxes(section, watched), context=f"{group}の入力（幅{width}）")
@@ -220,31 +232,11 @@ async def test_typing_and_saving_do_not_move_other_settings(
     await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
     item = section.locator(row)
     save = item.locator(".settings-form-actions button[type=submit]")
-    if group != "temporary":
-        await expect(save).to_be_disabled()
+    await expect(save).to_be_disabled()
     assert_unmoved(before, await _relative_boxes(section, watched), context=f"{group}の保存（幅{width}）")
     save_after = await _relative_boxes(section, save)
     (before_box,), (after_box,) = save_before.values(), save_after.values()
     assert_unmoved({"保存ボタン": before_box}, {"保存ボタン": after_box}, context=f"{group}の保存ボタン（幅{width}）")
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_save_is_enabled_only_while_the_input_differs_from_the_saved_value(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await _prepare(screen_harness, tmp_path, monkeypatch, 1280)
-    section = await _show_group(screen_harness.page, "usage")
-    item = section.locator('[data-setting="claude_payg_account"]')
-    await _open_setting(item)
-    control = item.get_by_label("browser-test", exact=True)
-    save = item.get_by_role("button", name="保存", exact=True)
-    expect = playwright.async_api.expect
-    original = await control.input_value()
-    await expect(save).to_be_disabled()
-    await control.fill("layout-account")
-    await expect(save).to_be_enabled()
-    await control.fill(original)
-    await expect(save).to_be_disabled()
 
 
 @pytest.mark.cpu_limit(
@@ -262,6 +254,7 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
             section = await _show_group(screen_harness.page, "temporary")
             row = '[data-temporary-host=""]'
             await _open_setting(section.locator(row))
+            await _open_setting(section.locator('[data-temporary-host="alpha"]'))
             clear = section.locator(row).get_by_text("一時指定を全解除", exact=True)
             await expect(clear).to_be_hidden()
             await expect(section.locator(row).get_by_role("button", name="一時指定を全解除")).to_have_count(0)
@@ -274,11 +267,13 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
                 )
             ]
             assert remove[0] - value[1] < until[0] - remove[1]
-            watched = section.locator(row).locator(_WATCHED)
+            watched = section.locator(_WATCHED)
             save = section.locator(f"{row} .settings-form-actions button[type=submit]")
             before = await _relative_boxes(section, watched)
             save_before = await _relative_boxes(section, save)
             await _fill(section.locator(row).get_by_label("value", exact=True), "5")
+            await expect(save).to_be_enabled()
+            assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の入力（幅{width}）")
             result = section.locator(f"{row} .settings-item-result")
             await save.click()
             await expect(clear).to_be_visible()
@@ -313,10 +308,8 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
 async def test_temporary_enter_updates_focused_row_without_moving_next_host(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    await _prepare(screen_harness, tmp_path, monkeypatch, width)
-    config_usage.update_temporary("codex_payg_weekly_budget_usd", "5", None)
+    await _prepare(screen_harness, tmp_path, monkeypatch, width, temporary=("codex_payg_weekly_budget_usd", "5", None))
     page = screen_harness.page
-    await page.reload()
     section = await _show_group(page, "temporary")
     row = section.locator('[data-temporary-host=""]')
     await _open_setting(row)
@@ -374,10 +367,8 @@ async def test_temporary_edit_preserves_other_values_and_shared_deadline(
     deadline: str | None,
     choice: str,
 ) -> None:
-    await _prepare(screen_harness, tmp_path, monkeypatch, width)
-    config_usage.update_temporary("codex_payg_weekly_budget_usd", "5", deadline)
+    await _prepare(screen_harness, tmp_path, monkeypatch, width, temporary=("codex_payg_weekly_budget_usd", "5", deadline))
     page = screen_harness.page
-    await page.reload()
     section = await _show_group(page, "temporary")
     row = section.locator('[data-temporary-host=""]')
     await _open_setting(row)
@@ -444,12 +435,11 @@ async def test_temporary_edit_preserves_other_values_and_shared_deadline(
 async def test_claude_reserve_release_shows_its_own_deadline(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    await _prepare(screen_harness, tmp_path, monkeypatch, width)
     usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
-    config_usage.update_temporary("claude_weekly_reserve", "off", "2099-01-01T00:00:23+09:00")
+    release = ("claude_weekly_reserve", "off", "2099-01-01T00:00:23+09:00")
+    await _prepare(screen_harness, tmp_path, monkeypatch, width, temporary=release)
     page = screen_harness.page
     expect = playwright.async_api.expect
-    await page.reload()
     section = await _show_group(page, "temporary")
     row = section.locator('[data-temporary-host=""]')
     await _open_setting(row)
@@ -465,7 +455,7 @@ async def test_claude_reserve_release_shows_its_own_deadline(
     await expect(row.locator("summary")).to_contain_text("なし")
     await expect(note).to_be_hidden()
     assert_unmoved(before, await _relative_boxes(section, following), context=f"取り置きの解除の全解除（幅{width}）")
-    config_usage.update_temporary("claude_weekly_reserve", "off", "2099-01-01T00:00:23+09:00")
+    config_usage.update_temporary(*release)
     await page.reload()
     await _show_group(page, "temporary")
     await _open_setting(row)

@@ -130,6 +130,7 @@ class World:
         self.storage = self.root / "storage"
         self.hosts: list[Host] = []
         self._supervisor: subprocess.Popen[bytes] | None = None
+        self._supervisor_entry = "atk.py"
         self._base = self._environment()
         for path in (self.home, self.work, self.logs, self.faults, self.storage, self.root / "tmp", self.root / "bin"):
             path.mkdir(parents=True, exist_ok=True)
@@ -235,9 +236,9 @@ class World:
                 return -1, out
         return process.returncode, out
 
-    def atk_command(self, *arguments: str) -> list[str]:
-        entry = str(self.plugin / "agent_toolkit" / "atk.py")
-        return self.python("scripts/launch.py", "--prepare-if-missing", entry, *arguments)
+    def atk_command(self, *arguments: str, entry: str = "atk.py") -> list[str]:
+        program = str(self.plugin / "agent_toolkit" / entry)
+        return self.python("scripts/launch.py", "--prepare-if-missing", program, *arguments)
 
     def spawn(self, *arguments: str, session: Session = None) -> subprocess.Popen[str]:
         return subprocess.Popen(
@@ -288,7 +289,8 @@ class World:
         added = next(row["env"] for row in reversed(self.engine("mcp")) if row["worker"] == worker)
         return self.host({**environment, **added})
 
-    def supervise(self) -> str:
+    def supervise(self, *, quick_checks: bool = False) -> str:
+        self._supervisor_entry = "_testing/quick_checks_atk.py" if quick_checks else "atk.py"
         (self.faults / "plan").write_text('{"sleep": 900}', encoding="utf-8")
         self._launch_supervisor()
         try:
@@ -300,7 +302,7 @@ class World:
     def _launch_supervisor(self) -> None:
         with (self.logs / "run.log").open("ab") as stream:
             self._supervisor = subprocess.Popen(
-                self.atk_command("wi", "process-loop", "run", "--launched-code"),
+                self.atk_command("wi", "process-loop", "run", "--launched-code", entry=self._supervisor_entry),
                 cwd=self.work,
                 env=self.environment(),
                 stdin=subprocess.DEVNULL,

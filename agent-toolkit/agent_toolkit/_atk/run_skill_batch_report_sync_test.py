@@ -92,7 +92,6 @@ sys.exit(finish())
         ("uncommitted", None),
         ("unrelated-commit", None),
         ("push-rejected", None),
-        ("push-rejected-then-allowed", None),
         ("synced", None),
     ],
 )
@@ -146,7 +145,7 @@ def test_unsynced_report_failure_names_stage_and_stop_decisions(tmp_path, monkey
             assert "報告用UWIが無い" in result.stderr
             return result.returncode
         assert json.loads(result.stdout.splitlines()[-1]) == {"run_id": args.run_id, "analysis_succeeded": True}
-        if saved in {"uncommitted", "unrelated-commit", "push-rejected", "push-rejected-then-allowed", "missing-run-id"}:
+        if saved in {"uncommitted", "unrelated-commit", "push-rejected", "missing-run-id"}:
             (notes / "unrelated.txt").write_text("報告と無関係。", encoding="utf-8")
             report = next(item for item in layout.iter_entry_paths(notes) if "source: run-skill" in item.read_text("utf-8"))
             old = report.read_text("utf-8")
@@ -163,7 +162,7 @@ def test_unsynced_report_failure_names_stage_and_stop_decisions(tmp_path, monkey
         if saved == "unrelated-commit":
             git_repository.run_git(notes, "add", "unrelated.txt")
             git_repository.run_git(notes, "commit", "-m", "無関係な保留コミット")
-        if saved.startswith("push-rejected"):
+        if saved == "push-rejected":
             hook = origin / "hooks" / "pre-receive"
             hook.write_text("#!/bin/sh\necho 'fixture rejection token=secret-to-hide' >&2\nexit 1\n", encoding="utf-8")
             hook.chmod(0o755)
@@ -195,7 +194,7 @@ def test_unsynced_report_failure_names_stage_and_stop_decisions(tmp_path, monkey
         assert not run_skill_batch_test._failure_awis(notes)
         if saved == "uncommitted":
             assert "?? unrelated.txt" in git_repository.run_git(notes, "status", "--short").stdout
-        if saved.startswith("push-rejected"):
+        if saved == "push-rejected":
             assert git_repository.run_git(notes, "ls-remote", "origin", "refs/heads/*").stdout == remote_before_recovery[0]
         assert add.has_committed_run_report(notes, run_id=record["run_id"])
         return

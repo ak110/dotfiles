@@ -300,12 +300,13 @@ async def test_entries_filter_merge_pending_by_merge_branch_and_active_state(
     assert {name for name, item in entries.items() if item["merge_pending"]} == expected & {"pending.md", "implemented.md"}
 
 
+@pytest.mark.parametrize("name", ["merge_pending", "cooldown"])
 @pytest.mark.asyncio
-async def test_entries_reject_invalid_merge_pending(tmp_path: pathlib.Path) -> None:
-    response = await _serve_app(tmp_path).test_client().get("/api/entries?status=all&merge_pending=maybe")
+async def test_entries_reject_an_invalid_filter(tmp_path: pathlib.Path, name: str) -> None:
+    response = await _serve_app(tmp_path).test_client().get(f"/api/entries?status=all&{name}=maybe")
 
     assert response.status_code == 400
-    assert "merge_pending" in (await response.get_json())["error"]
+    assert name in (await response.get_json())["error"]
 
 
 _COOLDOWN_FUTURE = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=1)).isoformat()
@@ -341,11 +342,3 @@ async def test_entries_filter_cooldown_like_the_status_badge(
 
     assert response.status_code == 200
     assert {item["filename"] for item in (await response.get_json())["entries"]} == expected
-
-
-@pytest.mark.asyncio
-async def test_entries_reject_invalid_cooldown(tmp_path: pathlib.Path) -> None:
-    response = await _serve_app(tmp_path).test_client().get("/api/entries?status=all&cooldown=maybe")
-
-    assert response.status_code == 400
-    assert "cooldown" in (await response.get_json())["error"]
