@@ -71,7 +71,7 @@ export function createPlanPreview({
 
   async function readPreview({host, path, source}, {signal, opening, options, kept}) {
     const response = await timedFetch(
-      "plans", `${BASE_PATH}/api/plans/file?${fileQuery(host, path, source)}`, {fresh: true, signal, kept, urgent: opening}, options.timing
+      "plans", `${BASE_PATH}/api/review-records/file?${fileQuery(host, path, source)}`, {fresh: true, signal, kept, urgent: opening}, options.timing
     );
     if (!response.ok) throw responseFailure(response);
     return response.text();
@@ -303,7 +303,7 @@ export function createPlanPreview({
 
   async function readSelectedRaw() {
     const {host, path, source} = selection;
-    const res = await timedFetch("plans", BASE_PATH + "/api/plans/raw?" + fileQuery(host, path, source), {prompt: true});
+    const res = await timedFetch("plans", BASE_PATH + "/api/review-records/raw?" + fileQuery(host, path, source), {prompt: true});
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.text();
   }

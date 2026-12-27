@@ -29,7 +29,7 @@ _EMPTY = "まだ表示できていない内容があります。"
 _READS = {
     "": "/api/entries",
     "sessions": "/api/sessions/list",
-    "wi-processing-lists": "/api/plans/files",
+    "wi-processing-lists": "/api/review-records/files",
     "settings": "/api/settings",
     "process-loop": "/api/process-loop/status",
     "agents": "/api/agents/list",

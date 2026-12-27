@@ -489,6 +489,61 @@ async def test_selected_session_survives_a_list_without_it(
     assert len(detail_requests) == 1, detail_requests
 
 
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_session_list_failure_tells_whether_content_is_shown_and_retries(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    failing = True
+    requested = 0
+    held: asyncio.Event | None = None
+    entered = asyncio.Event()
+
+    async def listing(route: playwright.async_api.Route) -> None:
+        nonlocal requested
+        requested += 1
+        fails = failing
+        if held is not None:
+            entered.set()
+            await held.wait()
+        if fails:
+            await route.fulfill(status=403, json={"error": "模擬の拒否"})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/sessions/list", listing)
+    async with _hold_event_subscription(page):
+        await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
+        expect = playwright.async_api.expect
+        banner = page.locator("#update-status")
+        items = page.locator("#sessions .session-item")
+        await expect(banner).to_contain_text("セッション一覧を取得できません。")
+        await expect(banner).to_contain_text("まだ表示できていない内容があります。")
+        await expect(page.locator("#sessions-list-loading")).to_be_hidden()
+        await expect(items).to_have_count(0)
+
+        # 先に応答を止めてから回復させる。逆の順では、自動の読み直しが成功して、押す前にボタンが消える。
+        # pyfltr: allow-comment(判断の理由)
+        held = asyncio.Event()
+        before = requested
+        failing = False
+        try:
+            await banner.get_by_role("button", name="再取得").click()
+            await entered.wait()
+            await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            assert requested == before + 1
+        finally:
+            held.set()
+        await expect(items).to_have_count(2)
+        await expect(banner).to_be_hidden()
+        while requested < before + 2:
+            await asyncio.sleep(0.01)
+
+        failing = True
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await expect(banner).to_contain_text("表示は最新でないことがあります。")
+        await expect(items).to_have_count(2)
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_connection_failure_uses_shared_status_and_recovers(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page

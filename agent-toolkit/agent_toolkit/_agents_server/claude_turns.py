@@ -267,6 +267,10 @@ class ClaudeTurns(ClaudeRuntime):
                 if not future.done():
                     future.set_result(("effort_applied", None))
             return iterator
+        if child_delivery is not None and child_delivery.yields_to_cli(session):
+            if not future.done():
+                future.set_result(("reply_failed", None))
+            return iterator
         if child_delivery is not None and not child_delivery.accept(session):
             if not future.done():
                 future.set_result(("reply_failed", None))
@@ -284,7 +288,7 @@ class ClaudeTurns(ClaudeRuntime):
                 return iterator
         previous_result = session.previous_result() if kind == "reply" and held is None else None
         try:
-            if child_delivery is not None and not child_delivery.available(session):
+            if child_delivery is not None and (child_delivery.yields_to_cli(session) or not child_delivery.available(session)):
                 if not future.done():
                     future.set_result(("reply_failed", None))
                 return iterator

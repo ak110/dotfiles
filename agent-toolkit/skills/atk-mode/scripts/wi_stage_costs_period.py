@@ -12,6 +12,7 @@ import sqlite3
 from typing import Any
 
 from agent_toolkit._common import display_time, model_pricing, usage_consumption, usage_observation
+from wi_stage_costs_index import load_records
 from wi_stage_costs_methods import method_costs, method_shares, method_table
 from wi_stage_costs_records import (
     _LANE_ROLE,
@@ -20,7 +21,6 @@ from wi_stage_costs_records import (
     _RecordSources,
     _Session,
     _Usage,
-    load_records,
 )
 from wi_stage_costs_use import USES, split_document
 
@@ -148,6 +148,7 @@ def period_price(
         lambda: {"turns": set(), "responses": 0, "known_usd": 0.0, "context": 0, "tokens": collections.defaultdict(int)}
     )
     targets: dict[str, datetime.datetime | None] = {}
+    later: set[str] = set()
     outside_usd = 0.0
     outside_counted: set[tuple[Any, ...]] = set()
     outside_sessions: set[str] = set()
@@ -159,10 +160,16 @@ def period_price(
         item = sessions.get(sid)
         started = item.created_at if item else None
         if started and started >= until:
+            later.add(sid)
             continue
         pending.extend(child.session_id for child in children.get(sid, []))
         targets[sid] = started
-    load_records(homes, cache, set(targets))
+    pending = list(later)
+    while pending:
+        found = {child.session_id for child in children.get(pending.pop(), [])} - visited - later
+        later |= found
+        pending.extend(found)
+    load_records(homes, cache, set(targets), name="others", retained=later)
     for sid, started in targets.items():
         item = sessions.get(sid)
         usage = _cached(cache, sid, homes)
@@ -259,7 +266,7 @@ def period_price(
         "pricing": model_pricing.PRICE_TABLE_ID,
         "adopted": len(accepted) if has_wi_data else None,
         "unassigned_adoptions": sorted(uncertain),
-        "unassigned_adoption_reasons": dict(collections.Counter(unassigned[name] for name in uncertain).most_common()),
+        "unassigned_adoption_reasons": dict(collections.Counter(unassigned[name] for name in sorted(uncertain)).most_common()),
         "adopted_wis": sorted(accepted),
         "pruned": pruned,
         "responses": len(counted) + len(unmeasured),

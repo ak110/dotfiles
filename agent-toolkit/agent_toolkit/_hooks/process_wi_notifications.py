@@ -44,8 +44,8 @@ def clear(state: dict) -> None:
 
 
 def _schedule_pull(notes: pathlib.Path, session_id: str, current: dict, now: float) -> None:
-    last_fetch = background_sync.read_status(notes).get("last_fetch")
-    if isinstance(last_fetch, (int, float)) and now - last_fetch < _PULL_INTERVAL_SECONDS:
+    last_fetch = sync.last_pull_time(notes)
+    if last_fetch is not None and now - last_fetch < _PULL_INTERVAL_SECONDS:
         return
     previous = current.get("pull_at")
     if isinstance(previous, (int, float)) and now - previous < _PULL_INTERVAL_SECONDS:

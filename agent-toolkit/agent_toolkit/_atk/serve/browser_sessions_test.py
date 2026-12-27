@@ -105,10 +105,17 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
     queue = await serve_sessions.subscribe(screen_harness.sessions_context.state)
     record.write_text("".join(json.dumps(message) + "\n" for message in messages), encoding="utf-8")
     await _wait_record_notification(screen_harness, queue, record)
-    page = screen_harness.page
-    for width in [320, 1280]:
-        async with _at_viewport(page, width, 900):
+    browser = screen_harness.page.context.browser
+    assert browser is not None
+    for width in [320, 390, 1280]:
+        # スマホでは、リンクのボタンの幅が増えて名前が縮み、スクロールバーは幅を取らない。 pyfltr: allow-comment(判断の理由)
+        phone = width < 1280
+        viewport: playwright.async_api.ViewportSize = {"width": width, "height": 900}
+        async with await browser.new_context(viewport=viewport, is_mobile=phone, has_touch=phone) as context:
+            page = await context.new_page()
             await page.goto(screen_harness.base_url + "/sessions")
+            # 英数字の幅が広いフォントしかない環境でも、名前の末尾が切れないことを確かめる。 pyfltr: allow-comment(判断の理由)
+            await page.add_style_tag(content=':root { --font-family-base: "Liberation Mono", "DejaVu Sans Mono", monospace; }')
             await page.locator('#sessions .session-item[data-engine="claude"]').click()
             await _show_all_events(page)
             labels = page.locator("#detail > details.kind-tool_call:not([open]) .event-name")
@@ -153,7 +160,8 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
                     suffixStart.setEnd(text, index + 1);
                     const bounds = label.getBoundingClientRect();
                     const firstLetter = suffixStart.getBoundingClientRect();
-                    return firstLetter.left >= bounds.left && firstLetter.right <= bounds.right + 1;
+                    // 名前が縮むと、先頭に1文字分の「…」が入る。 pyfltr: allow-comment(判断の理由)
+                    return firstLetter.left - firstLetter.width >= bounds.left - 1 && firstLetter.right <= bounds.right + 1;
                 }""",
                     len(prefix),
                 )
@@ -689,6 +697,36 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
+async def test_search_typed_before_the_first_list_is_repeated_only_for_that_list(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    listed, searched = asyncio.Event(), asyncio.Event()
+    attempts = 0
+
+    async def listing(route: playwright.async_api.Route) -> None:
+        await listed.wait()
+        await route.continue_()
+
+    async def search(route: playwright.async_api.Route) -> None:
+        nonlocal attempts
+        attempts += 1
+        await route.fulfill(json={"matches": [], "incomplete": False, "unavailable": []})
+        searched.set()
+
+    await page.route("**/api/sessions/list", listing)
+    await page.route("**/api/sessions/search", search)
+    await page.goto(screen_harness.base_url + "/sessions")
+    try:
+        await page.locator("#sessions-filter").fill("not-in-fixture-metadata")
+        await searched.wait()
+    finally:
+        listed.set()
+    await playwright.async_api.expect(page.locator("#detail .event").first).to_be_visible()
+    await playwright.async_api.expect(page.locator("#sessions-empty")).to_be_visible()
+    assert attempts == 2
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
 async def test_session_list_refresh_preserves_interrupted_search(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     records: list[dict] = []
@@ -725,10 +763,10 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     await page.route("**/api/sessions/list", listing)
     await page.route("**/api/sessions/search", search)
     await page.goto(screen_harness.base_url + "/sessions")
-    await page.clock.install()
-    await playwright.async_api.expect(page.locator(".session-item").first).to_be_visible()
-    await page.locator("#sessions-filter").fill("not-in-fixture-metadata")
     expect = playwright.async_api.expect
+    await expect(page.locator("#detail .event").first).to_be_visible()
+    await page.clock.install()
+    await page.locator("#sessions-filter").fill("not-in-fixture-metadata")
     status = page.locator("#sessions-search-status")
     await expect(status).to_contain_text("検索できない記録")
     nav = page.get_by_role("navigation", name="画面")
@@ -736,6 +774,7 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     await expect(status).to_have_text("検索を中断しました。")
     changed = True
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    # 隠れた画面の読み取りは1つずつ送るため、応答が遅いと、ほかの画面の分の後まで届かない。 pyfltr: allow-comment(判断の理由)
     await updated.wait()
     await expect(page.locator("#warnings")).to_contain_text("一覧の更新を確認")
     await nav.get_by_role("link", name="セッション").click()

@@ -45,7 +45,7 @@ READBACK_NEXT_ACTION = recover_from_failure(
 
 CHANGED_DURING_SAVE_NEXT_ACTION = (
     "保存先への書き込みとコミットは完了している。"
-    "作業ファイルの変更内容を確認し、反映する場合は同じ`atk wi-processing-lists commit`を再実行する"
+    "作業ファイルの変更内容を確認し、反映する場合は同じ`atk review-records commit`を再実行する"
 )
 
 LOCK_SUFFIX = ".lock"

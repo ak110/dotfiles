@@ -27,9 +27,9 @@ dependencies = [
     "platformdirs>=4.0",
     "psutil>=6",
     "pydantic>=2",
-    "pyfltr2>=3.37.0",
+    "pyfltr2>=3.38.0",
     "pygments",
-    "pytilpack2[quart]>=1.59.2",
+    "pytilpack2[quart]>=1.59.6",
     "pywebpush>=2.5.0",
     "pyyaml",
     "qrcode>=8.0",
@@ -99,7 +99,7 @@ dev = [
     "hypothesis>=6.168.3",
     "jsonschema>=4.26",
     "playwright>=1.61.0",
-    "pyfltr2[python]>=3.37.0",
+    "pyfltr2[python]>=3.38.0",
     "pytest-asyncio>=1.0",
     "pytest-timeout>=2",
     "pytest-xdist>=3.8.0",
@@ -239,6 +239,7 @@ colloquial-check-exclude = [
 # 試験用の値などの誤検出は、その行へ`gitleaks:allow`のコメントを付ける。
 gitleaks = true
 gitleaks-fast = true
+gitleaks-short-static = true
 gitleaks-args = ["git", "--pre-commit", "--staged", "--no-banner"]
 gitleaks-subproject-aware = false
 # textlint自身のキャッシュ（--cache）はルール実装の更新を識別しないため、引数から外して毎回現在のルールで検査する。
@@ -344,6 +345,7 @@ targets = ["*"]
 error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error|warning): (?P<message>.+)$'
 # 設定の変更で全追跡ファイルを調べる時も1秒未満で終わり、CIでの失敗が多いためコミット時にも実行する。
 fast = true
+short-static = true
 
 # pyfltrの組み込みのcomment-checkは、理由のない印を1つ付ければどの説明も通すため使わない。
 [tool.pyfltr.custom-commands.dotfiles-comments]
@@ -356,6 +358,7 @@ targets = [
 ]
 error-pattern = '^(?P<file>.+?):(?P<line>\d+):(?P<column>\d+): (?P<severity>error): (?P<message>.+)$'
 fast = true
+short-static = true
 
 [tool.pyfltr.custom-commands.dotfiles-test-copies]
 type = "linter"
@@ -363,6 +366,7 @@ path = "uv"
 args = ["run", "--frozen", "python", "scripts/check_test_copies.py"]
 targets = ["*_test.py", "*_spec.py", "*.ts", "*.tsx", "*.rs", "**/*_test.py", "**/*_spec.py", "**/*.ts", "**/*.tsx", "**/*.rs"]
 fast = true
+short-static = true
 pass-filenames = true
 error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error): (?P<rule>[^:]+): (?P<message>.+)$'
 
@@ -398,12 +402,14 @@ type = "linter"
 path = "scripts/check-templates.sh"
 targets = ["*.sh.tmpl", "**/*.sh.tmpl", "*.ps1.tmpl", "**/*.ps1.tmpl"]
 fast = true
+short-static = true
 
 [tool.pyfltr.custom-commands.require-ps1-bom]
 type = "linter"
 path = "scripts/check-ps1-bom.sh"
 targets = ["*.ps1", "**/*.ps1", "*.ps1.tmpl", "**/*.ps1.tmpl"]
 fast = true
+short-static = true
 
 [tool.pyfltr.custom-commands.powershell-analyzer]
 type = "linter"
@@ -423,6 +429,7 @@ targets = [
 ]
 # マニフェストだけでなくプラグインの構成とtypes参照先の型定義を調べる。
 fast = false
+short-static = true
 
 [tool.pyfltr.custom-commands.function-hooks-types]
 type = "linter"
@@ -541,6 +548,7 @@ targets = [
     ".agents/skills/*/*/*.md",
 ]
 fast = true
+short-static = true
 
 [tool.pyfltr.custom-commands.writing-check-dash]
 type = "linter"
@@ -549,6 +557,7 @@ args = ["run", "--frozen", "python", "agent-toolkit/agent_toolkit/atk.py", "run-
 targets = ["*.md", "*.md.tmpl"]
 error-pattern = '^(?P<file>.+?):(?P<line>\d+):(?P<column>\d+): (?P<severity>error): (?P<message>.+)$'
 fast = true
+short-static = true
 
 [tool.pyfltr.custom-commands.dotfiles-markdown-structure]
 type = "linter"
@@ -557,6 +566,7 @@ args = ["run", "--frozen", "python", "scripts/check_markdown_structure.py"]
 targets = ["*.md", "*.md.tmpl"]
 error-pattern = '^(?P<file>.+?):(?P<line>\d+):(?P<column>\d+): (?P<severity>error): (?P<message>.+)$'
 fast = true
+short-static = true
 
 [tool.pyfltr.custom-commands.plugin-version]
 type = "linter"

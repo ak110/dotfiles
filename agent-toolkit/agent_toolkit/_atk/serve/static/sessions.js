@@ -1,10 +1,10 @@
-import {bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, holdWhilePressed, identifierElement, keepEqualNodes, readFailure, showKeptLoading} from "./common.js";
+import {bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, holdWhilePressed, identifierElement, keepEqualNodes, readFailure} from "./common.js";
 import {
   BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, placeNodes, renderList, renderWarnings,
-  resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
+  resyncWhenVisible, timedFetch, beginOperation, setUpdateError, createReadRecovery
 } from "./common.js";
+import {createCurrentRead, responseFailure} from "./current_read.js";
 import {decorateWiReferences} from "./wi_reference.js";
-import {keptResponse} from "./kept_reads.js";
 import {MISSING_REASON, createSessionDetail} from "./sessions_detail.js";
 import {registerScreen, restoreSearch, writeSearch} from "./shell.js";
 import {isPlainPrimaryClick} from "./wi_state.js";
@@ -231,29 +231,29 @@ function renderSessions() {
   if (wasVisible && listEl.contains(document.activeElement)) document.activeElement.scrollIntoView({block: "nearest"});
 }
 
-function coalesced(run, operation = null) {
+function coalesced(run, operation) {
   let inFlight = null;
   let pending = null;
-  return ({trigger = "resync", notify_delay_ms: notifyDelay, timing = {}} = {}) => {
-    if (!pending) pending = {receivedAt: performance.now(), trigger, notifyDelay, timing};
+  return ({trigger = "resync", notify_delay_ms: notifyDelay} = {}) => {
+    if (!pending) pending = {receivedAt: performance.now(), trigger, notifyDelay};
     if (inFlight) return inFlight;
     inFlight = (async () => {
       try {
         while (pending) {
           const current = pending;
           pending = null;
-          const measured = operation ? beginOperation("sessions", operation, {
+          const measured = beginOperation("sessions", operation, {
             startedAt: current.receivedAt, trigger: current.trigger,
             ...(Number.isFinite(current.notifyDelay) ? {notify_delay_ms: current.notifyDelay} : {}),
-          }) : null;
+          });
           let outcome = "ok";
           try {
-            await run(measured ? measured.timing : current.timing);
+            await run(measured.timing);
           } catch (error) {
             outcome = "error";
             throw error;
           } finally {
-            measured?.end(outcome);
+            measured.end(outcome);
           }
         }
       } finally {
@@ -268,98 +268,75 @@ function payloadNotifyDelay(payload) {
   return Number.isFinite(payload?.published_at_ms) ? Date.now() - payload.published_at_ms : undefined;
 }
 
-const loadList = coalesced(fetchList);
 let selectionCheck = null;
-let remoteRetry;
-const remoteFailures = new Map();
 
-function showListWarnings(warnings) {
+// 端末1つの短い中断では知らせず、続いた時だけ端末の名前を帯に出す。 pyfltr: allow-comment(判断の理由)
+function unreadHosts({warnings = []}) {
   const failed = new Set(warnings.filter(warning => warning.retryable === "true").map(warning => warning.host));
+  if (!failed.size) return null;
+  const parts = [...failed].map(host => ({key: `host:${host}`, message: `${host}のセッション一覧を取得できません。`}));
+  return Object.assign(new Error("端末の一部を読めません。"), {parts, settle: true});
+}
+
+const listRead = createCurrentRead({
+  screen: "sessions", key: "list", message: "セッション一覧を取得できません。", target: "sessions", kept: true,
+  keptLoading: () => [filterEl.parentElement, "セッション一覧を読み込み中"],
+  read: async (_target, {signal, options, kept}) => {
+    if (!kept) await initialLoadStart;
+    const response = await timedFetch("sessions", BASE_PATH + "/api/sessions/list", {signal, kept}, options.timing);
+    if (!response.ok) throw responseFailure(response);
+    return response.json();
+  },
+  show: (payload, {options, kept}) => {
+    contentShown("sessions", {kept});
+    if (kept) {
+      sessions = payload.sessions;
+      renderSessions();
+      document.getElementById("sessions-list-loading").hidden = true;
+    } else showList(payload, options.timing);
+  },
+  problem: unreadHosts,
+  onBusy: ({reading}) => {
+    if (!reading) document.getElementById("sessions-list-loading").hidden = true;
+  },
+});
+
+function showList(payload, timing) {
+  const previousSessions = sessions;
+  const previousKeys = new Set(sessions.map(sessionKey));
+  const hadMetadataMatch = queryText && sessions.some(matchesMetadata);
+  const warnings = payload.warnings || [];
   renderWarnings(warningsEl, warnings.filter(warning => warning.retryable !== "true").map(warning =>
     diagnostic("セッション", warning.host, warning.path || warning.root || "記録一覧", warning.reason)));
-  clearTimeout(remoteRetry);
-  for (const host of remoteFailures.keys()) {
-    if (!failed.has(host)) {
-      remoteFailures.delete(host);
-      setUpdateError("sessions", `host:${host}`);
-    }
+  const failed = new Set(warnings.filter(warning => warning.retryable !== undefined).map(warning => warning.host));
+  sessions = [...(payload.sessions || []), ...sessions.filter(entry => failed.has(entry.host))];
+  const hasMetadataMatch = queryText && sessions.some(matchesMetadata);
+  if (!searchInterrupted && hasMetadataMatch) cancelFullTextSearch();
+  const currentKeys = new Set(sessions.map(sessionKey));
+  const listChanged = currentKeys.size !== previousKeys.size || [...currentKeys].some(key => !previousKeys.has(key));
+  for (const key of expandedKeys) if (!currentKeys.has(key)) expandedKeys.delete(key);
+  if (selected && previousKeys.has(sessionKey(selected)) && !currentKeys.has(sessionKey(selected))) {
+    // 一覧から外れても記録が消えたとは限らない。
+    // Codexのアーカイブと解除は記録のパスを変え、一覧は件数の上限で古い記録を外す。 pyfltr: allow-comment(外部制約)
+    const previous = previousSessions.find(entry => isSelectedSession(entry));
+    const moved = previous?.session_id ? sessions.filter(entry => entry.host === previous.host
+      && entry.engine === previous.engine && entry.session_id === previous.session_id) : [];
+    if (moved.length === 1) detail.followPath(moved[0].path);
+    selectionCheck = refreshSelectedDetail(timing);
   }
-  if (!failed.size) return;
-  let delay = 30_000;
-  for (const host of failed) {
-    const attempts = (remoteFailures.get(host) ?? 0) + 1;
-    remoteFailures.set(host, attempts);
-    delay = Math.min(delay, 1500 * 2 ** Math.min(5, attempts - 1));
-    setUpdateError("sessions", `host:${host}`, `${host}のセッション一覧を取得できません。`, loadList, {settle: true});
+  if (!listLoaded) detail.initialListReady();
+  listLoaded = true;
+  if (pendingFamily.size) {
+    const changed = sessions.some(item => pendingFamily.has(sessionKey(item)) && changesSelectedFamily(item));
+    pendingFamily.clear();
+    if (changed) void refreshFromRecord({trigger: "sse"});
   }
-  remoteRetry = setTimeout(() => void loadList(), delay);
-}
-
-let keptMark;
-let keptListShown;
-
-async function showKeptList() {
-  try {
-    const payload = await (await keptResponse(BASE_PATH + "/api/sessions/list")).json();
-    if (listLoaded) return;
-    contentShown("sessions", {kept: true});
-    sessions = payload.sessions;
+  const searched = fullTextMatches !== null || fullTextRequest !== null;
+  if (!searchInterrupted && queryText && !hasMetadataMatch && (hadMetadataMatch || (searched && listChanged))
+      && queryText === filterEl.value.trim().toLowerCase()) {
+    void applySessionFilter();
+  } else {
     renderSessions();
-    document.getElementById("sessions-list-loading").hidden = true;
-    keptMark = showKeptLoading(filterEl.parentElement, "セッション一覧を読み込み中");
-  } catch {
-    // 前回の内容がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
-  }
-}
-
-async function fetchList(timing = {}) {
-  try {
-    const response = await (timedFetch("sessions", BASE_PATH + "/api/sessions/list", {}, timing));
-    if (!response.ok) throw new Error(`一覧を取得できません (${response.status})`);
-    const payload = await (response.json());
-    contentShown("sessions");
-    const previousSessions = sessions;
-    const previousKeys = new Set(sessions.map(sessionKey));
-    const hadMetadataMatch = queryText && sessions.some(matchesMetadata);
-    const warnings = payload.warnings || [];
-    showListWarnings(warnings);
-    const failed = new Set(warnings.filter(warning => warning.retryable !== undefined).map(warning => warning.host));
-    sessions = [...(payload.sessions || []), ...sessions.filter(entry => failed.has(entry.host))];
-    const hasMetadataMatch = queryText && sessions.some(matchesMetadata);
-    if (!searchInterrupted && hasMetadataMatch) cancelFullTextSearch();
-    const currentKeys = new Set(sessions.map(sessionKey));
-    const listChanged = currentKeys.size !== previousKeys.size || [...currentKeys].some(key => !previousKeys.has(key));
-    for (const key of expandedKeys) if (!currentKeys.has(key)) expandedKeys.delete(key);
-    if (selected && previousKeys.has(sessionKey(selected)) && !currentKeys.has(sessionKey(selected))) {
-      // 一覧から外れても記録が消えたとは限らない。
-      // Codexのアーカイブと解除は記録のパスを変え、一覧は件数の上限で古い記録を外す。 pyfltr: allow-comment(外部制約)
-      const previous = previousSessions.find(entry => isSelectedSession(entry));
-      const moved = previous?.session_id ? sessions.filter(entry => entry.host === previous.host
-        && entry.engine === previous.engine && entry.session_id === previous.session_id) : [];
-      if (moved.length === 1) detail.followPath(moved[0].path);
-      selectionCheck = refreshSelectedDetail(timing);
-    }
-    if (!listLoaded) detail.initialListReady();
-    listLoaded = true;
-    if (pendingFamily.size) {
-      const changed = sessions.some(item => pendingFamily.has(sessionKey(item)) && changesSelectedFamily(item));
-      pendingFamily.clear();
-      if (changed) void refreshFromRecord({trigger: "sse"});
-    }
-    recordUpdateSuccess("sessions", "list");
-    const searched = fullTextMatches !== null || fullTextRequest !== null;
-    if (!searchInterrupted && queryText && !hasMetadataMatch && (hadMetadataMatch || (searched && listChanged))
-        && queryText === filterEl.value.trim().toLowerCase()) {
-      void applySessionFilter();
-    } else {
-      renderSessions();
-    }
-  } catch (error) {
-    if (error.name !== "AbortError") setDisplayedReadError("sessions", "list", "セッション一覧を取得できません。", loadList, {shown: listLoaded || keptMark !== undefined});
-  } finally {
-    await keptListShown;
-    document.getElementById("sessions-list-loading").hidden = true;
-    keptMark?.remove();
   }
 }
 
@@ -426,15 +403,15 @@ const SSE_MESSAGE_HANDLERS = {
 const INITIAL_SUBSCRIBE_WAIT_MS = 300;
 let initialLoadStarted = false;
 let initialDetail = null;
-let resolveFirstSubscription = () => {};
-const firstSubscription = new Promise(resolve => { resolveFirstSubscription = resolve; });
+const {promise: initialLoadStart, resolve: startInitialLoad} = Promise.withResolvers();
+void initialLoadStart.then(() => { initialLoadStarted = true; });
 
 function subscribeEvents() {
   connectEvents("sessions", {
     subscribed: () => {
       document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}));
       if (!initialLoadStarted) {
-        resolveFirstSubscription();
+        startInitialLoad();
         return;
       }
       void resyncFromServer();
@@ -445,7 +422,7 @@ function subscribeEvents() {
 
 const resyncFromServer = coalesced(async (timing) => {
   selectionCheck = null;
-  await loadList({timing});
+  await listRead.refresh({timing});
   const check = selectionCheck;
   selectionCheck = null;
   if (initialDetail) await initialDetail;
@@ -604,15 +581,15 @@ async function init() {
   });
   const fromUrl = selectedRecordFromUrl();
   if (location.pathname === `${BASE_PATH}/sessions` && restoreSearch(filterEl)) queryText = filterEl.value.trim().toLowerCase();
-  keptListShown = showKeptList();
   subscribeEvents();
-  await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
-  initialLoadStarted = true;
+  setTimeout(startInitialLoad, INITIAL_SUBSCRIBE_WAIT_MS);
+  void listRead.refresh();
+  await initialLoadStart;
   resyncWhenVisible(resyncFromServer, {focus: false});
-  const initialList = loadList();
   initialDetail = fromUrl && !selected
     ? openSession(fromUrl.host, fromUrl.engine, fromUrl.path, [], false, false) : null;
-  await initialList;
+  // 最初の読み取りが失敗しても、待っていた読み直しが成功すれば、その一覧の先頭を開く。 pyfltr: allow-comment(判断の理由)
+  await listRead.settled();
   const searching = fullTextRequest !== null || fullTextMatches !== null;
   if (queryText && document.body.dataset.screen === "sessions") {
     // 一覧を待つ間に入力した検索は、もう送っている。 pyfltr: allow-comment(判断の理由)

@@ -21,7 +21,6 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _fetch_json,
     _hold_route,
     _serve,
-    _wait_async_condition,
 )
 
 pytestmark = [pytest.mark.browser]
@@ -232,14 +231,15 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         history.write_text(json.dumps([third, second, first]), encoding="utf-8")
         await report.get_by_text("Windowsでの検証").select_text()
         chosen = await page.evaluate("getSelection().toString()")
-        await page.clock.fast_forward(11_000)
-        await _wait_async_condition(
-            page,
-            """async () => {
-              const {kept} = await import("/static/process_loop_places.js");
-              return [...kept.values()].some(value => value.reports?.length === 3);
-            }""",
+        # 新着は選択中の報告の表示を変えない。同じ応答で届く便の状態を後から変え、その表示を新着が届いた合図にする。
+        # pyfltr: allow-comment(判断の理由)
+        async with page.expect_response("**/api/process-loop/reports*"):
+            await page.clock.fast_forward(11_000)
+        history.with_name("scheduled-releases.json").write_text(
+            json.dumps({"cut": {"slot": _iso(1, 3), "cutoff": _iso(1, 2), "status": "公開を確認済み"}}), encoding="utf-8"
         )
+        await page.clock.fast_forward(11_000)
+        await expect(page.locator("#scheduled-releases p")).to_contain_text("公開を確認済み")
         await expect(newer).to_be_enabled()
         await expect(page.locator("#scheduled-releases p")).to_have_count(1)
         await page.evaluate("new Promise(requestAnimationFrame)")

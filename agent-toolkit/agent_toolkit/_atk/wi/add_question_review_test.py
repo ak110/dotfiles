@@ -190,7 +190,8 @@ def test_reply_and_closing_reply_require_review_except_exceptions(tmp_path, monk
     with pytest.raises(Exception, match="question_review"):
         uwi_reply.reply_uwi(notes, filename=uwi_path.name, body="調査結果を報告します。原因は設定の不足です。")
 
-    uwi_reply.reply_uwi(notes, filename=uwi_path.name, body="ご指摘を受け取りました。原因を調べます。")
+    with pytest.raises(Exception, match="question_review"):
+        uwi_reply.reply_uwi(notes, filename=uwi_path.name, body="ご指摘を受け取りました。原因を調べます。")
 
     with pytest.raises(Exception, match="スレッド全文"):
         uwi_reply.reply_uwi(
@@ -283,13 +284,15 @@ def test_closing_reply_to_free_text_answer_requires_review(tmp_path, monkeypatch
     )
 
 
-def test_report_now_acknowledgment_exception_and_unavailable_reason(tmp_path, monkeypatch):
+def test_report_now_understanding_exception_and_rejects_acknowledgment_prose(tmp_path, monkeypatch):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CODEX_CI", "1")
-    ack_file = tmp_path / "ack.md"
-    ack_file.write_text(
-        "# 報告: ご指摘の調査開始\n\nご指摘を受け取りました。原因を調べます。\n\n発話の元: msg-1\n", encoding="utf-8"
+    understanding_file = tmp_path / "understanding.md"
+    understanding_file.write_text(
+        "# 報告: 週報に集計日を添えるご提案\n\n2026-12-27 12:50の発話:\n\n> 集計日を出してほしい\n\n"
+        "## 発話の理解\n\n- 週報の本文へ集計日を載せる要望と読んだ。\n\n発話の元: msg-1\n",
+        encoding="utf-8",
     )
     argv = [
         "wi",
@@ -300,7 +303,7 @@ def test_report_now_acknowledgment_exception_and_unavailable_reason(tmp_path, mo
         "--source=user-reply",
         "--target-repo=github.com/example/repo",
         "--body-file",
-        str(ack_file),
+        str(understanding_file),
     ]
     try:
         atk.main(argv, home=tmp_path, now=_FIXED_DT)
@@ -308,37 +311,95 @@ def test_report_now_acknowledgment_exception_and_unavailable_reason(tmp_path, mo
         assert result.code == 0
     assert len(list(notes.glob("2024/01/*.md"))) == 1
 
+    ack_file = tmp_path / "ack.md"
+    ack_file.write_text(
+        "# 報告: ご指摘の調査開始\n\nご指摘を受け取りました。原因を調べます。\n\n発話の元: msg-1\n", encoding="utf-8"
+    )
+    with pytest.raises(SystemExit) as rejected:
+        atk.main([*argv[:-1], str(ack_file)], home=tmp_path, now=_FIXED_DT)
+    assert rejected.value.code != 0
 
-def test_acknowledgment_accepts_user_reply_quote_and_rejects_substantive_replies():
-    from agent_toolkit._atk.wi import add_question_review
 
-    for allowed in (
-        "受け取りました、調べます。",
+def test_understanding_post_exception_allows_once_per_user_turn_and_rejects_plain_acknowledgment():
+    from agent_toolkit._atk.wi import add_question_review, uwi_thread
+
+    understanding = "## 発話の理解\n\n- 設定の既定値を変える提案と読んだ。"
+    assert add_question_review.is_understanding_post(understanding)
+    assert add_question_review.is_understanding_post(
+        "# 報告: 設定の既定値の見直し\n\n2026-12-27 12:50の発話:\n\n> 既定値を変えたい\n\n"
+        "## 発話の理解\n\n- 既定値変更の提案と読んだ。\n\n発話の元: 伝言 msg-1\n"
+    )
+    for rejected in (
         "受け取りました。調べます。",
         "受け取りました。原因を調べます。",
-        "2件とも受け取りました。内容を確認します。",
-        (
-            "2026-12-27 12:50に書かれた次の相談を受け取りました。\n\n"
-            "> UWIの代わりにTeamsを使う機能って追加できないかな？ 決めるべきこととか課題とかある？\n"
-            "> - 確認してください\n\n"
-            "これから詳細を調べて、このスレッドに返します。\n\n"
-            "発話の元: WI 20261227-125003-591.md\n"
-        ),
+        "## 発話の理解\n",
+        "本文が先にある。\n\n## 発話の理解\n\n- 箇条書き",
     ):
-        assert add_question_review.is_acknowledgment_only(allowed), allowed
+        assert not add_question_review.is_understanding_post(rejected), rejected
 
-    for substantive in (
-        "ご指摘を受け取りました。設定の期限切れが理由でした。表示だけ直しました。対象は一覧画面だけに限定しました。動作は明日確認します。",
-        "ご指摘を受け取りました。調べて、設定の期限切れと分かりました。",
-        "ご指摘を受け取りました。調べて分かったことは次のとおりです。\n\n- 表示だけを変え、対象は一覧画面に限った\n",
-        "ご指摘を受け取り、対象を一覧画面だけに狭めて対応を済ませました。ほかの画面は必要になったら調べます。",
-        "ご依頼を承りました。一覧画面を対応し、残りは対象外として確認します。",
-        "ご指摘を受け取りました。設定の期限切れと判明したため表示だけを変更し、ほかの画面は対象に含めずに動作を確認します。",
-        "ご指摘を受け取りました。再発の対策は要らないと考え、一覧画面だけを確認します。",
-        "ご指摘を受け取りました。次を調べます。\n\n- 原因は設定漏れで、再発防止は不要",
-        "ご指摘を受け取りました。次を調べます。\n\n- 都合のよい時に更新を実行して結果を教えてください",
-    ):
-        assert not add_question_review.is_acknowledgment_only(substantive), substantive
+    q, _, _ = uwi_thread.question_input_from_json(
+        '{"title": "確認", "question": "よいか", "question_type": "yes-no", "choices": ["はい", "いいえ"]}'
+    )
+    thread = uwi_thread.new_question_thread(q)
+    thread = thread.with_posts((*thread.posts, uwi_thread.user_post("別の案にしたい")))
+    assert add_question_review.is_first_understanding_for_turn(thread.render(), understanding)
+    thread = thread.with_posts((*thread.posts, uwi_thread.agent_post(understanding, kind=uwi_thread.KIND_REPLY)))
+    assert not add_question_review.is_first_understanding_for_turn(thread.render(), understanding)
+    thread = thread.with_posts((*thread.posts, uwi_thread.user_post("前提が違う")))
+    assert add_question_review.is_first_understanding_for_turn(thread.render(), understanding)
+
+
+@pytest.mark.parametrize("action", ["adopt", "reject"])
+def test_closing_reply_requires_review_even_with_understanding_heading(tmp_path, monkeypatch, action):
+    from agent_toolkit._atk.wi import uwi_thread
+    from agent_toolkit._atk.wi.mutations import transitions
+
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    monkeypatch.setenv("CODEX_CI", "1")
+    uwi_path = notes / "2024/01/20240101-000000-010.md"
+    uwi_path.parent.mkdir(parents=True, exist_ok=True)
+    thread = uwi_thread.new_report_thread("# 報告: 原因の調査", now=_FIXED_DT)
+    thread = thread.with_posts((*thread.posts, uwi_thread.user_post("なぜ起きたの？", now=_FIXED_DT)))
+    text = frontmatter.serialize_frontmatter(
+        {"target_repo": "github.com/example/repo", "type": "uwi", "state": "processing", "question_type": "report"},
+        thread.render(),
+    )
+    uwi_path.write_text(text, encoding="utf-8")
+    last_post = uwi_thread.last_user_post(text)
+    assert last_post is not None
+    dispositions = json.dumps({uwi_path.name: {"artifact": "調査結果を返答", "post": last_post.id}})
+    body = "## 発話の理解\n\n原因は設定の誤りで、直しました。結論は3件です。"
+
+    with pytest.raises(Exception, match="question_review"):
+        transitions.transition_entries(
+            notes,
+            action=action,
+            filenames=[uwi_path.name],
+            now=_FIXED_DT,
+            actor_is_agent=True,
+            skip_push=True,
+            answer_dispositions=dispositions,
+            closing_reply=body,
+        )
+
+
+def test_report_title_can_be_edited_after_follow_up_posts_without_altering_bodies():
+    from agent_toolkit._atk.wi import uwi_thread
+    from agent_toolkit._atk.wi.mutations import entry_edit
+    from agent_toolkit._atk.wi.web_input import WebInputError
+
+    thread = uwi_thread.new_report_thread("# 報告: 仮の主題\n\n## 発話の理解\n\n- 仮の理解。\n\n発話の元: 伝言 msg-1")
+    thread = thread.with_posts((*thread.posts, uwi_thread.user_post("主題は別の件です")))
+    stored_body = thread.render()
+    stored_data = {"type": "uwi", "question_type": "report"}
+    renamed = stored_body.replace("# 報告: 仮の主題", "# 報告: 正しい主題", 1)
+    updated = entry_edit.normalize_thread_edit(stored_data, stored_data, stored_body, renamed)
+    assert updated.lstrip("\n").startswith("# 報告: 正しい主題\n")
+
+    tampered = renamed.replace("- 仮の理解。", "- 書き換えた理解。", 1)
+    with pytest.raises(WebInputError, match="表題だけ"):
+        entry_edit.normalize_thread_edit(stored_data, stored_data, stored_body, tampered)
 
 
 def test_choice_only_proceed_rejects_substantive_replies(tmp_path):
