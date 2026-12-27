@@ -110,7 +110,7 @@ def setting_format(key: str) -> str:
     if key in SETTING_CHOICES:
         return ", ".join(SETTING_CHOICES[key])
     if key in PAYG_BUDGET_KEYS:
-        return "0以上の数値（0で従量課金禁止）、またはunlimited（無制限）"
+        return "金額はカンマなしで入力（例: 1000）。0で従量課金を禁止、unlimitedで無制限"
     if key in PAYG_ACCOUNT_KEYS:
         return f"{payg_budget.ACCOUNT_NAME_MAX_LENGTH}文字以内の名前（空文字列でこの端末だけの枠）"
     if key in PROVIDER_KEYS:

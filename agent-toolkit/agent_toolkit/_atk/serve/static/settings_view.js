@@ -380,10 +380,12 @@ export function createSettingsView({content, navigation, actions}) {
     return hosts.length > 1 ? {...item, saved: budgetItem(key, hosts, "saved").saved} : item;
   }
 
+  const settingError = item => item.source === "一時指定" ? item.error + "「一時指定」で修正してください。" : item.error;
+
   function budgetNotes(row, key) {
     const items = row.peers.map(host => [host, data(host).settings[key]]);
     return items.filter(([, item]) => overridden(item) || item.error).map(([host, item]) =>
-      item.error ? `${hostLabel(host)}: ${item.error}` : `${hostLabel(host)}の実効値: ${valueLabel(item.effective)}（${publicSource(item.source)}）`);
+      item.error ? `${hostLabel(host)}: ${settingError(item)}` : `${hostLabel(host)}の実効値: ${valueLabel(item.effective)}（${publicSource(item.source)}）`);
   }
 
   function settingRowValues(key, item) {
@@ -478,7 +480,7 @@ export function createSettingsView({content, navigation, actions}) {
     } else if (item.saved != null && item.saved !== item.effective || overridden(item)) {
       notes.push(`実効値: ${valueLabel(item.effective)}（${publicSource(item.source)}）`);
     }
-    if (item.error) notes.push(item.error);
+    if (item.error) notes.push(settingError(item));
     return notes;
   }
 

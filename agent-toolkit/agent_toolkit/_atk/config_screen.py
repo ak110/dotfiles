@@ -180,7 +180,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
                 reason = "値を文字列で入力し直してください"
             failure = f"{key}の設定値を読めない: {reason}"
             if source == "一時指定":
-                failure = f"{key}の一時指定を読めない: {reason.rstrip('。')}。「一時指定」で修正してください。"
+                failure = f"{key}の一時指定を読めない: {reason.rstrip('。')}。"
             elif source == "不明":
                 engine = _config_settings.BUDGET_ENGINES[key]
                 failure += f"。{payg_budget.account_setting_key(engine)}とaccount_settingsを確認してください。"
