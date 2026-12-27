@@ -2,6 +2,7 @@ import {BASE_PATH, ENCRYPTED_TRANSPORT, SERVE_HOST, isTransportWorker, recordTim
 
 const RESTORE_TIMEOUT_MS = 10_000;
 let restoring;
+export let transportLost = false;
 
 const controlled = () => isTransportWorker(navigator.serviceWorker.controller);
 
@@ -52,8 +53,10 @@ export async function throughTransport(send) {
   }
   if (controlled()) {
     const response = await send();
-    if (!refusedByTransport(response)) return response;
+    transportLost = refusedByTransport(response);
+    if (!transportLost) return response;
     record("transport-refused", navigator.serviceWorker.controller?.state);
   }
+  transportLost = true;
   return Response.json({error: `${SERVE_HOST}との暗号化した通信へ戻せません。書きかけがあれば控えてから、画面を読み直してください。`}, {status: 503});
 }

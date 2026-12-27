@@ -169,4 +169,9 @@ async def test_save_ends_when_the_service_worker_does_not_return(
             await page.locator("#save-user-comment-button").click()
             await _advance_until(page, page.get_by_text("暗号化した通信へ戻せません").first, visible=True)
             await _expect(page.locator("#user-comment-input")).to_have_value("書きかけの内容")
+            app.config["SERVE_STATE"].publish()
+            status = page.locator("#update-status")
+            await _advance_until(page, status, visible=True)
+            await _expect(status).to_contain_text("画面を読み直してください")
+            await _expect(status).not_to_contain_text("動いているか確かめてください")
             assert "書きかけの内容".encode() not in recorder.data

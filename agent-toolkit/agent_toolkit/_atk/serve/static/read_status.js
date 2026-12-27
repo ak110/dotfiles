@@ -2,6 +2,7 @@ import {NOTICE_DELAY_MS, SERVE_HOST, setBusy} from "./common.js";
 import {sendWhenConnected} from "./connection_recovery.js";
 import {keepResponse, keptResponse} from "./kept_reads.js";
 import {focusScreenContent} from "./shell.js";
+import {transportLost} from "./transport_recovery.js";
 
 const updateErrors = new Map();
 const shownScreens = new Set();
@@ -39,7 +40,7 @@ function updateAdvice(screen, errors) {
   if (keys.includes("place")) return errors.get("place").check ?? "";
   const host = keys.every(key => key.startsWith("host:")) && keys[0]?.slice("host:".length);
   const [check, ...others] = new Set([...errors.values()].map(item => item.check));
-  const next = check && !others.length ? check : host ? hostCheck(host) :
+  const next = transportLost ? "書きかけがあれば控えてから、画面を読み直してください。" : check && !others.length ? check : host ? hostCheck(host) :
     keys.every(key => key === "sync") ? "「再取得」を押して、表示される原因を確かめてください。" :
     `${SERVE_HOST}で「atk serve」が動いているか確かめてください。`;
   const stale = [...errors.values()].some(item => item.shown ?? shownScreens.has(screen));
