@@ -165,7 +165,19 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             effective = resolve_mutable_setting(key, local=local, shared=shared, temporary=temporary)
         except ValueError as error:
             effective = None
-            reason = str(error).removesuffix(f"\n{Check.MISTAKE}")
+            repair = key in _config_settings.PAYG_BUDGET_KEYS | _config_settings.PAYG_ACCOUNT_KEYS | {"account_settings"}
+            if (
+                repair
+                and not source.startswith(_config_settings.CONFIG_ENV_PREFIX)
+                and isinstance(error, _next_action.ActionableError)
+                and isinstance(error.__cause__, ValueError)
+            ):
+                cause = error.__cause__
+            else:
+                cause = error
+            reason = str(cause).removesuffix(f"\n{Check.MISTAKE}")
+            if isinstance(temporary.get(key) if source == "一時指定" else saved, _config_settings.InvalidText):
+                reason = "値を文字列で入力し直してください"
             failure = f"{key}の設定値を読めない: {reason}"
             if source == "一時指定":
                 failure = f"{key}の一時指定を読めない: {reason.rstrip('。')}。「一時指定」で修正してください。"

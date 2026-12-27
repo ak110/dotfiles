@@ -90,6 +90,15 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
       keyWrapper.append(keyLabel, keyField);
       const valueWrapper = element("div", "", "settings-field ui-field ui-field-inline");
       let valueField;
+      const valueError = element("p", "", "settings-host-error");
+      const showValueError = () => {
+        const item = data(host).settings[keyField.value];
+        const message = !errors.until && item.source === "一時指定" && valueField.value === valueField.dataset.initialValue && item.error;
+        valueError.textContent = message || "";
+        valueError.hidden = !message;
+        if (message) valueField.setAttribute("aria-describedby", valueError.id);
+        else valueField.removeAttribute("aria-describedby");
+      };
       const showRemove = () => remove.classList.toggle("settings-reserved", !Object.hasOwn(values, keyField.value));
       const valueControl = key => {
         const setting = hostData.settings[key];
@@ -102,14 +111,9 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
         valueField = valueControl(keyField.value);
         const caption = element("label", "value");
         caption.htmlFor = valueField.id;
-        valueWrapper.replaceChildren(caption, valueField);
-        const item = hostData.settings[keyField.value];
-        if (!errors.until && item.source === "一時指定" && item.error) {
-          const error = element("p", item.error, "settings-host-error");
-          error.id = `${valueField.id}-error`;
-          valueField.setAttribute("aria-describedby", error.id);
-          valueWrapper.append(error);
-        }
+        valueError.id = `${valueField.id}-error`;
+        valueWrapper.replaceChildren(caption, valueField, valueError);
+        showValueError();
       };
       renderValue();
       keyField.addEventListener("change", () => {
@@ -130,6 +134,7 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
       const notice = block?.querySelector(".settings-temporary-form .settings-row-note")?.dataset.notice;
       if (notice) warning.dataset.notice = notice;
       const showWarning = () => {
+        showValueError();
         const except = Object.hasOwn(values, reserveKey) ? `（${reserveKey}を除く）` : "";
         warning.textContent = errors.until && !until.value ?
           `${errors.until}今より後の日時を指定するか、一時指定を解除してください。` :
