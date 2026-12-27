@@ -23,14 +23,27 @@ from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import cli as serve_cli
 from agent_toolkit._atk.serve import plans as serve_plans
-from agent_toolkit._atk.serve import remote_reads, session_cost_worker, session_costs, timings, usage_exchange, wi_operations
+from agent_toolkit._atk.serve import (
+    remote_reads,
+    session_cost_worker,
+    session_costs,
+    timings,
+    usage_exchange,
+    wi_operations,
+)
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
-from agent_toolkit._testing import browser_evidence, pytest_cpu_budget, serve_browser_transport, serve_layout_guard
+from agent_toolkit._testing import (
+    browser_evidence,
+    pytest_cpu_budget,
+    screen_order,
+    serve_browser_transport,
+    serve_layout_guard,
+)
 from agent_toolkit._testing.serve_support import _bind_target, _held_port
 
 _ASYNC_CONDITION_TIMEOUT_SEC = 15.0
@@ -577,7 +590,8 @@ async def _serve(
             if app.config["SERVE_CONFIG"].encrypted_transport:
                 await _start_transport(context, port, base_path)
             page = await context.new_page()
-            yield context, page, port
+            with screen_order.applied(app):
+                yield context, page, port
             for shown in context.pages:
                 misused += await shown.evaluate(serve_layout_guard.DANGER_ROLES_SCRIPT)
                 scattered += await shown.evaluate(serve_layout_guard.GROUP_GAPS_SCRIPT)

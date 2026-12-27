@@ -46,6 +46,7 @@ from agent_toolkit._testing import (
     pytest_cpu_budget,
     pytest_timeout_floor,
     resource_diagnostics,
+    screen_order,
     screen_test_selection,
     session_evidence_support,
     shared_fixtures,
@@ -320,6 +321,7 @@ def _isolate_browser_run(config: pytest.Config) -> None:
 @pytest.hookimpl(wrapper=True)
 def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object]:
     screen_test_selection.select_named_screen_tests(config)
+    screen_test_selection.choose_orders(config)
     _isolate_browser_run(config)
     launched = not hasattr(config, "workerinput") and short_pytest.take_launch_mark()
     short = launched or _is_short_run(config)
@@ -360,6 +362,8 @@ def pytest_configure(config: pytest.Config) -> None:
         config.pluginmanager.register(shared_fixtures, "dotfiles-shared-fixtures")
     if not config.pluginmanager.is_registered(screen_test_selection):
         config.pluginmanager.register(screen_test_selection, "dotfiles-screen-test-selection")
+    if not config.pluginmanager.is_registered(screen_order):
+        config.pluginmanager.register(screen_order, "dotfiles-screen-order")
     if not config.pluginmanager.is_registered(isolation):
         config.pluginmanager.register(isolation, "dotfiles-isolation")
     if not config.pluginmanager.is_registered(xdist_stop):
@@ -480,6 +484,7 @@ def pytest_load_initial_conftests(early_config: pytest.Config, parser: pytest.Pa
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     pytest_cpu_budget.add_options(parser)
+    screen_order.add_options(parser)
     parser.addoption(
         "--test-shard",
         metavar="INDEX/COUNT",

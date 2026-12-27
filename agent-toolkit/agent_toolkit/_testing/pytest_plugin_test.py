@@ -785,7 +785,9 @@ def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
     monkeypatch.setattr(pytest_plugin, "_isolate_browser_run", lambda config: None)
     monkeypatch.setattr(pytest_plugin.worker_budget, "host_worker_limit", lambda *, browser: 1 if browser else 3)
     monkeypatch.delenv(pytest_plugin.short_pytest.LAUNCH_ENV, raising=False)
-    option = SimpleNamespace(numprocesses=4, maxprocesses=maxprocesses, collectonly=False, markexpr=markexpr)
+    option = SimpleNamespace(
+        numprocesses=4, maxprocesses=maxprocesses, collectonly=False, markexpr=markexpr, screen_orders="as-is"
+    )
     config = SimpleNamespace(option=option, stash={}, args_source=pytest.Config.ArgsSource.TESTPATHS)
     hook = pytest_plugin.pytest_cmdline_main(cast(Any, config))
     next(hook)
