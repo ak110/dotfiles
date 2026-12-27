@@ -11,7 +11,12 @@ import re
 from collections.abc import Iterator, Sequence
 
 _LOG_LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ run=\S+ ([A-Z]+) (.*)$")
-_COMPLETED = re.compile(r"完了: 更新 \d+ 件 / スキップ \d+ 件 / 失敗 \d+ 件")
+_COMPLETED = re.compile(r"完了: 更新 (\d+) 件 / スキップ \d+ 件 / 失敗 \d+ 件")
+# 使用中のキャッシュの保持や整理の保留は毎回出る正常な行なので、更新と導入の延期だけを選ぶ。
+# pyfltr: allow-comment(判断の理由)
+_DEFERRED = re.compile(
+    r"(?:更新|導入|移行)(?:を|は)[^。]*?(?:延期|見送|保留|スキップ)(?![^。]*。対応不要)|再インストールを[^。]*?延期"
+)
 _STEP_SECONDS = re.compile(r"^\[\d+/\d+\] (.+) \((\d+(?:\.\d+)?)秒\)$")
 _STAGE_SECONDS = re.compile(r"^stage終了: \d+/\d+ (.+?) exit=.*?\bduration=(\d+(?:\.\d+)?)", re.ASCII)
 _TOTAL_SECONDS = re.compile(r" 所要(\d+)秒、")
@@ -99,13 +104,17 @@ def digest(current: str, newest_first: Sequence[str]) -> str:
     before = [_grouped(text.partition("\n")[2]) for text in newest_first]
     known = {key for run in before for key in run}
     fresh = [seen for key, seen in now.items() if key not in known]
-    continuing = [seen for key, seen in now.items() if key in known and seen.line.alert]
-    completed = list(dict.fromkeys(_COMPLETED.findall(current)))
+    continuing = [seen for key, seen in now.items() if key in known and (seen.line.alert or _DEFERRED.search(seen.line.text))]
+    completed = list(dict.fromkeys(match[0] for match in _COMPLETED.finditer(current)))
     seconds = [_seconds(text) for text in (current, *newest_first)]
     names = dict.fromkeys(name for run in seconds for name in run)
+    updated = [match[1] if (match := _COMPLETED.search(text)) else "-" for text in (current, *newest_first)]
     timings = [
-        f"- {name}: {seconds[0].get(name, '-')} | {' '.join(run.get(name, '-') for run in seconds[1:])}".rstrip()
-        for name in names
+        f"- 更新した工程の件数: {updated[0]} | {' '.join(updated[1:])}".rstrip(),
+        *(
+            f"- {name}: {seconds[0].get(name, '-')} | {' '.join(run.get(name, '-') for run in seconds[1:])}".rstrip()
+            for name in names
+        ),
     ]
     sections = [
         _section("終了の状態", [f"- {head}", *(f"- {line}" for line in completed or ["「完了:」の行がない"])]),
@@ -113,7 +122,7 @@ def digest(current: str, newest_first: Sequence[str]) -> str:
             f"前の回（{len(newest_first)}回）になかった行" if newest_first else "今回の出力（比べる前の回がない）",
             [_shown(seen) for seen in fresh],
         ),
-        _section("前の回から続いている警告とエラー", [_shown(seen) for seen in continuing]),
+        _section("前の回から続いている警告・エラーと、更新の延期", [_shown(seen) for seen in continuing]),
         _section("所要時間（秒。工程: 今回 | 前の回の新しい順、再試行した工程は+でつなぐ）", timings),
     ]
     return "\n\n".join(sections) + "\n"

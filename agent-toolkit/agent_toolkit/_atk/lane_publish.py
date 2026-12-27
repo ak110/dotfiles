@@ -38,8 +38,8 @@ _RERUN = "同じコマンドを再実行する（済んだ工程は繰り返さ�
 _CI_TIMEOUT = 6600.0
 _CI_QUERY_TIMEOUT = 60.0
 _PASSED_CI = frozenset({wait_ci.EXIT_SUCCESS, wait_ci.EXIT_NO_CI_CONFIG, wait_ci.EXIT_CI_EXCLUDED})
-_CI_PREFIX = "ci-candidate/"
-_TEMPORARY_PREFIXES = (_CI_PREFIX, "handoff/")
+_CI_PREFIXES = ("ci-candidate/", "ci-lane/")
+_TEMPORARY_PREFIXES = (*_CI_PREFIXES, "handoff/")
 _SETTLED_STATES = frozenset({WI_STATE_ADOPTED, WI_STATE_REJECTED})
 _RECORDED_OID = re.compile(r"(?<![0-9a-f])[0-9a-f]{10,40}(?![0-9a-f])")
 
@@ -223,7 +223,7 @@ def _ci_in_use(args: argparse.Namespace, work: pathlib.Path, branch: str, head: 
 def _retention_reason(
     args: argparse.Namespace, work: pathlib.Path, branch: str, head: str, group: list[tuple[str, str, str]]
 ) -> str | None:
-    ci_branch = branch.startswith(_CI_PREFIX)
+    ci_branch = branch.startswith(_CI_PREFIXES)
     if not group and not ci_branch:
         return "判定不能（対応するWIがない。引き渡しの途中の場合がある）"
     if unsettled := [f"{name}（{state}）" for name, state, _ in group if state not in _SETTLED_STATES]:

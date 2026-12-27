@@ -160,20 +160,32 @@ class RecordLocator:
         self._claude_home = claude_home
         self._state_root = state_root
         self._claude: dict[str, list[pathlib.Path]] | None = None
+        self._subagents: dict[str, list[pathlib.Path]] | None = None
         self._bulk_codex = False
         self._codex: dict[str, list[pathlib.Path]] | None = None
 
-    def find(self, session_id: str) -> SessionRecord | None:
+    def find(self, session_id: str, *, refresh_missing: bool = True) -> SessionRecord | None:
         if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
             return None
         if self._claude is None:
             self._claude = self._claude_records()
         if paths := self._claude.get(session_id):
             return SessionRecord("claude", tuple(paths))
+        if not refresh_missing and re.fullmatch(r"agent-[0-9a-fA-F]+", session_id):
+            if self._subagents is None:
+                self._subagents = {}
+                home = self._claude_home if self._claude_home is not None else host_homes.claude_config_dir()
+                for path in sorted((home / "projects").glob(f"*/*/subagents/agent-*{RECORD_SUFFIX}")):
+                    if path.is_file():
+                        self._subagents.setdefault(path.stem, []).append(path)
+            if native := self._subagents.get(session_id):
+                return SessionRecord("claude", tuple(native))
         if paths := self._codex_paths(session_id):
             return SessionRecord("codex", paths)
         if (other := _find_agy_or_opencode_record(session_id, self._state_root)) is not None:
             return other
+        if not refresh_missing:
+            return None
         return find_session_record(
             session_id, codex_home=self._codex_home, claude_home=self._claude_home, state_root=self._state_root
         )
@@ -201,17 +213,16 @@ class RecordLocator:
     def _codex_paths(self, session_id: str) -> tuple[pathlib.Path, ...]:
         home = self._codex_home if self._codex_home is not None else host_homes.codex_home()
         sessions, archive = codex_record_roots(home)
-        if self._bulk_codex and self._codex is not None:
-            paths = self._codex.get(session_id, [])
-            if len(paths) > 1:
-                return find_codex_records(session_id, codex_home=home)
-            return tuple(paths)
-        if (directories := codex_thread_directories(sessions, session_id)) is not None:
+        if not self._bulk_codex and (directories := codex_thread_directories(sessions, session_id)) is not None:
             name = _codex_rollout_name(session_id)
-            return _codex_matches(session_id, directories, name) or _codex_matches(session_id, (archive,), name)
+            if paths := _codex_matches(session_id, directories, name) or _codex_matches(session_id, (archive,), name):
+                return paths
         if self._codex is None:
             self._codex = self._codex_records(home)
-        return tuple(self._codex.get(session_id, ()))
+        candidates = self._codex.get(session_id, [])
+        if len(candidates) > 1:
+            return find_codex_records(session_id, codex_home=home)
+        return tuple(candidates)
 
     @staticmethod
     def _codex_records(codex_home: pathlib.Path) -> dict[str, list[pathlib.Path]]:

@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     source_abs = source.resolve()
-    text = source_abs.read_text(encoding="utf-8")
+    text = source_abs.read_text(encoding="utf-8-sig")
     body_html = _render.render_body(text)
     css_path = _render.resolve_css_path()
     css_text = css_path.read_text(encoding="utf-8") if css_path is not None else ""

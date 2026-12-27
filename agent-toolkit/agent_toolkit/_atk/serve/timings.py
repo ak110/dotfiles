@@ -37,6 +37,7 @@ _BROWSER_STRING_FIELDS = frozenset(
 _BROWSER_NUMBER_FIELDS = frozenset(
     {"fetch_ms", "render_ms", "total_ms", "queued_ms", "status", "notify_delay_ms", "published_at_ms", "started_at_ms"}
 )
+_BROWSER_FLAG_FIELDS = frozenset({"narrow"})
 _MAX_STRING_LENGTH = 200
 
 _UNRECORDED_PATHS = frozenset({"/api/events", "/api/plans/events", "/api/sessions/events", "/api/timings"})
@@ -183,6 +184,8 @@ def _browser_record(record: typing.Any) -> dict[str, typing.Any] | None:
     for key, value in record.items():
         if key in _BROWSER_STRING_FIELDS and isinstance(value, str):
             result[key] = value[:_MAX_STRING_LENGTH]
+        elif key in _BROWSER_FLAG_FIELDS and isinstance(value, bool):
+            result[key] = value
         elif (
             key in _BROWSER_NUMBER_FIELDS
             and isinstance(value, int | float)

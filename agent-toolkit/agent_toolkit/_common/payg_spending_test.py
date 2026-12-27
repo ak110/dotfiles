@@ -23,7 +23,7 @@ from agent_toolkit._common import (
     state_paths,
     usage_observation,
 )
-from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing import legacy_registry, session_tree
 
 _SUNDAY = datetime.datetime(2026, 12, 6, tzinfo=payg_budget.JST)
 _NOW = _SUNDAY + datetime.timedelta(days=2, hours=10)
@@ -375,7 +375,7 @@ def _write_claude_record(
         for index, moment in enumerate(moments)
     ]
     if untimed_cost is not None:
-        entries.append({"type": "cost-state", "totalCostUSD": untimed_cost})
+        entries.append(session_tree.cost_state(untimed_cost, moments[0].isoformat()))
     path.write_text("\n".join(map(json.dumps, entries)), encoding="utf-8")
     return path
 

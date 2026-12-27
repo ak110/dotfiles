@@ -50,11 +50,12 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 
 `レビュー前チェック`と`実行レビュー`の後、`atk lane submit`が`scripts/merge_queue_verify.py`で候補を確かめる。
 手順は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」にある。
-`scripts/ci_candidate.py`の`required_reasons`に当たる候補は、CI全体にも通す。
+`scripts/ci_candidate.py`の`required_reasons`か`platform_reasons`に当たる候補は、CIにも通す。
 
 候補のCI全体（引数なしの`scripts/ci_candidate.py`）は、`実行レビュー`（`再レビュー`を含む）の結果を待つ間は始めない。
 指摘を直すとCIを出し直すことになり、捨てた分がほかの変更のCIを待たせるためである。
 レビューが収束した先端のCIは、`atk lane submit`が動かす。
+マージキューとリリースの候補のCIに始まっていないジョブがある間は、`scripts/ci_candidate.py`が最長20分待ってから始めるので、自分で空きを待たずに実行する。
 レビューの前か途中に始めてよいのは、次の2つに限る。
 
 - 画面の試験が6件以上になるファイル指定など、手元で動かさないと決めた検証のうち、CIだけで起きる失敗を直していて、結果を見ないと次の直し方を決められないもの。

@@ -269,7 +269,7 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
             "`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したプロバイダーID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。"
             "`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。"
             "切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。"
-            "`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`serve_auth`は登録したパスキーでログインした人だけに画面を使わせるか（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する（`serve_auth`は起動し直さなくても反映する）。"
+            "`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`serve_auth`は登録したパスキーでログインした人だけに画面を使わせるか（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する（`serve_auth`と、設定・利用枠の画面が読む`remote_hosts`は、起動し直さなくても反映する）。"
             "`serve_auth`を`true`にするには、先に`atk serve`の設定画面でパスキーを登録する。"
             "保存すると、登録済みのパスキーを表示する。"
             "画面を開けなくなったら、そのホストで`atk config set serve_auth false`を実行する。\n"

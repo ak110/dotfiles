@@ -6,7 +6,6 @@ import datetime
 import os
 import pathlib
 import re
-import subprocess
 import sys
 from collections.abc import Callable
 
@@ -296,15 +295,14 @@ def _cmd_edit(
     if message is None and deadline is None:
         assert editor is not None
         tmp_path = _wi_cli_input.copy_to_tempfile(snapshot)
-        editor_result = subprocess.run([editor, str(tmp_path)], check=False)
-        if editor_result.returncode != 0:
-            _outcome.report_failure(
-                f"エディターが終了コード{editor_result.returncode}で終了したため編集を反映しない: {path.name}",
-                next_action=(
-                    "エディターの設定を確かめて再実行するか、"
-                    f"編集した本文のファイルを`atk wi edit {path.name} --body-file <ファイル>`で渡す"
-                ),
-            )
+        if not _wi_cli_input.run_editor(
+            editor,
+            tmp_path,
+            next_action=(
+                "エディターの設定を確かめて再実行するか、"
+                f"編集した本文のファイルを`atk wi edit {path.name} --body-file <ファイル>`で渡す"
+            ),
+        ):
             sys.exit(1)
         edited = tmp_path.read_text(encoding="utf-8")
     elif message is not None:
@@ -580,30 +578,29 @@ def cmd_append(
         content, insertion = updated.encode("utf-8"), inserted.encode("utf-8")
     elif archived and not draft.strip():
         content, insertion = base.encode("utf-8"), b""
-    elif is_agent_environment():
+    else:
+        agent = is_agent_environment()
         try:
             before_user_comment, saved_user_comment = _user_comment.split_before_user_comment(base)
         except _user_comment.UserCommentError:
-            _outcome.report_failure(
-                _user_comment.AGENT_USER_COMMENT_EDIT_ERROR,
-                next_action=_USER_COMMENT_BROKEN_NEXT_ACTION.format(name=path.name),
-                check=Check.AUTHORITY,
-            )
-            sys.exit(1)
-        result_boundary = b"" if result_heading_offset(before_user_comment) is not None else "\n\n## 処理結果".encode()
-        if _message_starts_result_heading(draft.decode("utf-8")):
-            result_boundary = b""
-        insertion = result_boundary + b"\n\n" + draft + (b"\n\n" if saved_user_comment else b"")
-        content = before_user_comment.encode("utf-8") + insertion + saved_user_comment.encode("utf-8")
-    else:
-        result_offset = result_heading_offset(base)
-        base_bytes = base.encode("utf-8")
-        if result_offset is None:
-            insertion = b"\n\n" + draft
-            content = base_bytes + insertion
+            if agent:
+                _outcome.report_failure(
+                    _user_comment.AGENT_USER_COMMENT_EDIT_ERROR,
+                    next_action=_USER_COMMENT_BROKEN_NEXT_ACTION.format(name=path.name),
+                    check=Check.AUTHORITY,
+                )
+                sys.exit(1)
+            before_user_comment, saved_user_comment = base, ""
+        before = before_user_comment.encode("utf-8")
+        result_offset = result_heading_offset(before_user_comment)
+        if result_offset is not None and not agent:
+            position, insertion = result_offset, draft + b"\n\n"
         else:
-            insertion = draft + b"\n\n"
-            content = base_bytes[:result_offset] + insertion + base_bytes[result_offset:]
+            needs_result_heading = agent and result_offset is None and not _message_starts_result_heading(draft.decode("utf-8"))
+            boundary = "\n\n## 処理結果".encode() if needs_result_heading else b""
+            position = len(before)
+            insertion = boundary + b"\n\n" + draft + (b"\n\n" if saved_user_comment else b"")
+        content = before[:position] + insertion + before[position:] + saved_user_comment.encode("utf-8")
     finalized_content: dict[str, str] = {}
     try:
         append_entry_content(

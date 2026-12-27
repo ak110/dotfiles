@@ -1,6 +1,6 @@
 import {formatDisplayTime} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
-import {REFRESH_SIZE, SCREEN, fetchPage, keepTranscript, keptFor, tabTops, view} from "./process_loop_places.js";
+import {REFRESH_SIZE, SCREEN, decidedHost, fetchPage, keepOpeningTranscript, keepTranscript, keptFor, keptLoading, tabTops, view} from "./process_loop_places.js";
 import {renderSessionEvent} from "./session_event.js";
 
 const scroller = document.getElementById("process-loop-app");
@@ -94,7 +94,7 @@ function switchHost(host) {
 }
 
 function acceptable(page) {
-  return view.wanted === null || (page.host ?? "") === view.wanted;
+  return decidedHost() === null || (page.host ?? "") === decidedHost();
 }
 
 function showLatest(page) {
@@ -117,9 +117,14 @@ function showLatest(page) {
 }
 
 const latestRead = createCurrentRead({
-  screen: SCREEN, key: "transcript", message: error => error.message,
-  read: (_target, {signal, opening}) => fetchPage(null, {signal, fresh: !opening}),
-  show: page => {
+  screen: SCREEN, key: "transcript", message: error => error.message, kept: true,
+  keptLoading: keptLoading("オーケストレーターの発話を取得中"),
+  read: (_target, {signal, opening, kept}) => fetchPage(null, {signal, fresh: !opening, kept}),
+  show: (page, {kept}) => {
+    if (kept) {
+      if (view.wanted === null || (page.host ?? "") === view.wanted) showLatest(page);
+      return;
+    }
     if (!acceptable(page)) {
       showSwitching(view.wanted);
       if (mismatchRetried) return;
@@ -150,7 +155,8 @@ function loadLatest() {
 function leavesShownHost(page) {
   const host = page.host ?? "";
   if (host === shownHost && acceptable(page)) return false;
-  if ((view.wanted ?? host) !== shownHost) switchHost(view.wanted ?? host);
+  const wanted = decidedHost() ?? host;
+  if (wanted !== shownHost) switchHost(wanted);
   return true;
 }
 
@@ -182,6 +188,7 @@ const tailRead = createCurrentRead({
     transcript.querySelector(":scope > .empty-state")?.remove();
     transcript.append(renderEvents(fresh));
     keepTranscript(shownHost, page);
+    keepOpeningTranscript(shownHost);
     newest = fresh.at(-1).position;
     if (followingTail) followTail();
   },

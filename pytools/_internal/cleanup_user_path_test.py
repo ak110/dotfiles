@@ -1,4 +1,5 @@
 import itertools
+import ntpath
 from pathlib import Path, PureWindowsPath
 
 import pytest
@@ -147,6 +148,77 @@ class TestFilterUserPath:
         assert cleanup_user_path.run().changed is True
         assert write_calls == [("Path", r"%USERPROFILE%\bin;D:\other", _REG_EXPAND_SZ)]
         assert broadcast_calls == [True]
+
+
+class TestOwnVariables:
+    @pytest.mark.parametrize(
+        ("entry", "variable", "before", "after", "user_rest", "system_path"),
+        [
+            pytest.param(
+                r"%JAVA_HOME%\bin", "JAVA_HOME", rf"{_USERPROFILE}\jdk17", rf"{_USERPROFILE}\jdk21", "", "", id="home"
+            ),
+            pytest.param(r"%SDK_HOME%\bin", "SDK_HOME", r"D:\sdk", r"D:\sdk2", "", r"D:\sdk\bin", id="same-as-system"),
+            pytest.param(r"%SDK_HOME%\bin", "SDK_HOME", r"D:\sdk", r"D:\sdk2", r"D:\sdk\bin", "", id="same-as-user"),
+            pytest.param(
+                r"%TOOL%\bin",
+                "TOOL",
+                rf"{_LOCALAPPDATA}\Microsoft\WinGet\Packages\gone",
+                r"D:\tool",
+                "",
+                "",
+                id="missing-winget",
+            ),
+        ],
+    )
+    def test_changing_variable_still_switches_search_path(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        entry: str,
+        variable: str,
+        before: str,
+        after: str,
+        user_rest: str,
+        system_path: str,
+    ) -> None:
+        monkeypatch.setenv(variable, before)
+        registry = FakeEnvironmentRegistry(
+            user_path=";".join([user_rest, entry, rf"{_USERPROFILE}\tools", r"%USERPROFILE%/tools"]),
+            system_path=system_path,
+        )
+        registry.install(monkeypatch)
+
+        assert cleanup_user_path.run().changed is True
+
+        monkeypatch.setenv(variable, after)
+        saved = registry.user_path().split(";")
+        assert ntpath.expandvars(entry).startswith(after)
+        assert [ntpath.expandvars(item) for item in saved] == [
+            *([user_rest] if user_rest else []),
+            rf"{after}\bin",
+            rf"{_USERPROFILE}\tools",
+        ]
+        assert saved[-1] == r"%USERPROFILE%\tools"
+
+    def test_absolute_entry_remains_when_variable_currently_matches(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("SDK_HOME", r"D:\sdk")
+        registry = FakeEnvironmentRegistry(user_path=r"%SDK_HOME%\bin;D:\sdk\bin", system_path=r"%SDK_HOME%\bin")
+        registry.install(monkeypatch)
+        assert cleanup_user_path.run().changed is False
+        assert not registry.writes
+
+    def test_same_variable_entry_is_deduplicated(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("SDK_HOME", r"D:\sdk")
+        registry = FakeEnvironmentRegistry(user_path=r"%SDK_HOME%\bin;%sdk_home%/bin/")
+        registry.install(monkeypatch)
+        assert cleanup_user_path.run().changed is True
+        assert registry.user_path() == r"%SDK_HOME%\bin"
+
+    def test_windows_variable_is_deduplicated(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("SystemRoot", r"C:\Windows")
+        registry = FakeEnvironmentRegistry(user_path=r"%SystemRoot%\System32;D:\app", system_path=r"C:\Windows\System32")
+        registry.install(monkeypatch)
+        assert cleanup_user_path.run().changed is True
+        assert registry.user_path() == r"D:\app"
 
 
 class TestReplacePlaceholders:

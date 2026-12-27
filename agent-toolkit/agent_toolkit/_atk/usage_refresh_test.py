@@ -692,6 +692,29 @@ def test_antigravity_failure_is_recorded_and_does_not_stop_the_claude_refresh(
     assert usage_settings.read_settings()["refresh_failures"] == [recorded]
 
 
+@pytest.mark.parametrize("antigravity", [False, True])
+@pytest.mark.parametrize(("failures", "fetches"), [([], 1), (["Claude: ValueError: 失敗"], 3)])
+def test_an_antigravity_failure_does_not_refetch_the_other_products(
+    monkeypatch: pytest.MonkeyPatch, failures: list[str], fetches: int, antigravity: bool
+) -> None:
+    clock = [100.0]
+    calls = []
+    monkeypatch.setattr(usage_refresh.time, "time", lambda: clock[0])
+
+    def refresh(**kwargs):
+        calls.append(kwargs)
+        return usage_refresh.RefreshResult([*failures, *([agy] if antigravity else [])])
+
+    monkeypatch.setattr(usage_refresh, "refresh", refresh)
+    agy = "agy: ValueError: 失敗"
+    usage_refresh.record_antigravity_failure(ValueError("失敗"))
+    for _ in range(3):
+        state = usage_refresh.refresh_for_display(antigravity=antigravity)
+        assert state["refresh_failures"] == [*failures, agy]
+        clock[0] += 2
+    assert len(calls) == fetches
+
+
 def test_antigravity_usage_launch_does_not_raise_windows_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     launches: list[dict[str, typing.Any]] = []
 

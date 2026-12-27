@@ -3,7 +3,6 @@ import contextlib
 import datetime
 import os
 import pathlib
-import subprocess
 import sys
 
 from agent_toolkit._atk import outcome as _outcome
@@ -406,12 +405,9 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             snapshot = path.read_bytes()
         thread = _wi_uwi_scan.is_thread_text(_frontmatter.decode_entry_text(snapshot))
         tmp_path = _wi_cli_input.copy_to_tempfile(snapshot + f"\n{ANSWER_MARKER}\n".encode() if thread else snapshot)
-        result = subprocess.run([editor, str(tmp_path)], check=False)
-        if result.returncode != 0:
-            _outcome.report_failure(
-                f"エディターが終了コード{result.returncode}で終了したため中断した",
-                next_action="この回答は反映していない。エディターの設定を確認して再実行する",
-            )
+        if not _wi_cli_input.run_editor(
+            editor, tmp_path, next_action="この回答は反映していない。エディターの設定を確認して再実行する"
+        ):
             editor_failed = True
             break
         answered = tmp_path.read_bytes()

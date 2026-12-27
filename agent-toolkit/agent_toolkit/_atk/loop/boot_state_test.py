@@ -270,3 +270,26 @@ def test_lane_keeps_delegate_ids_after_disappearing_from_list(
     assert "担当一覧にないworker-1、worker-2は`atk agents send-message`" in lanes()
     held.clear()
     assert "委譲先: なし" in lanes()
+
+
+def test_lane_names_the_listed_worker_after_its_conversation_changes(
+    case: tuple[pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory, notes = case
+    add_child("a2-lane", None, status="running", label="lane-01の担当")
+    with agents_db.connect() as connection:
+        for conversation in ("conversation-1", "conversation-2"):
+            agents_db.update(connection, "a2-lane", conv_id=conversation)
+    hold_leases(monkeypatch, {"20261207-100200-001.md": "conversation-1", "20261207-100300-001.md": "conversation-2"})
+    _answer(monkeypatch, json.dumps({"sessions": [{"session_id": "a2-lane", "status": "running"}]}))
+
+    def lanes() -> str:
+        return _parts(boot_state.text(directory, notes, "sup-session-1", now=_NOW))["レーン"]
+
+    running = lanes()
+    assert "委譲先: a2-lane\n" in running and "send-message" not in running
+    _answer(monkeypatch, json.dumps({"sessions": []}))
+    assert "担当一覧にないa2-laneは`atk agents send-message`" in lanes()
+    _answer(monkeypatch, "接続できない", returncode=1)
+    unread = lanes()
+    assert "委譲先: a2-lane\n" in unread and "send-message" not in unread

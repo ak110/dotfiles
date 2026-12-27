@@ -33,45 +33,120 @@ if exists("s:seen") && !exists("s:debug")
 endif
 let s:seen=1
 "let s:debug=1
-function! SudoRead(url)
-	if a:url=="<afile>"
-		let file=expand(a:url)
-	else
-		let file=a:url
-	endif
-	let prot=matchstr(file,'^\(sudo\)\ze:')
-	if '' != prot
-		let file=strpart(file,strlen(prot)+1)
-	endif
-	:0,$d
-	call setline(1,"foo")
-	exec '1read !sudo cat "'.file.'" '
-	:1d
-	set nomod
-	:filetype detect
+function! s:File(url) abort
+	let file = a:url ==# '<afile>' ? expand(a:url) : a:url
+	return substitute(file, '^sudo:', '', '')
 endfunction
-function! SudoWrite (url) abort
-	if a:url=="<afile>"
-		let file=expand(a:url)
-	else
-		let file=a:url
+function! s:Run(command, errors) abort
+	silent execute '!sudo '.a:command.' 2>'.shellescape(a:errors, 1)
+	redraw!
+	return v:shell_error
+endfunction
+function! s:Reason(errors) abort
+	return filereadable(a:errors) ? ' '.join(readfile(a:errors), ' ') : ''
+endfunction
+function! s:Fetch(file, content, missing) abort
+	let errors = tempname()
+	let script = 'if [ -e "$1" ]; then exec cat -- "$1"; else exit '.a:missing.'; fi'
+	try
+		let status = s:Run('sh -c '.shellescape(script, 1).' sh '.shellescape(a:file, 1).' >'.shellescape(a:content, 1), errors)
+		if status && status != a:missing
+			throw 'sudo.vim: 読み込みに失敗しました: '.a:file.s:Reason(errors)
+		endif
+	finally
+		call delete(errors)
+	endtry
+	return status
+endfunction
+function! s:Save(content) abort
+	let v:errmsg = ''
+	execute 'silent noautocmd keepalt write! '.fnameescape(a:content)
+	return v:errmsg ==# '' && filereadable(a:content)
+endfunction
+function! s:Restorable(content) abort
+	let saved = tempname()
+	try
+		let before = readfile(a:content, 'b')
+		if !empty(before) && before[-1] !=# ''
+			if &fileformat !=# 'unix' && before[-1] !~# '\r$'
+				let before[-1] .= "\r"
+			endif
+			if &fileformat !=# 'mac'
+				call add(before, '')
+			endif
+		endif
+		return s:Save(saved) && readfile(saved, 'b') ==# before
+	finally
+		call delete(saved)
+	endtry
+endfunction
+function! SudoRead(url) abort
+	let file = s:File(a:url)
+	let content = tempname()
+	silent %delete _
+	let b:sudo_unread = file
+	try
+		let missing = s:Fetch(file, content, 66)
+		if getfsize(content) > 0
+			" Exモードの:readは空のバッファーの空行を消すため、目印の行を置いて、どのモードでも同じ1行を消す。
+			call setline(1, 'sudo')
+			execute 'silent keepalt 0read ++edit '.fnameescape(content)
+			call deletebufline('%', line('$'))
+			call cursor(1, 1)
+		endif
+		unlet b:sudo_unread
+		" 元の名前で呼ぶと、gzipなどのプラグインが中身を展開し、保存の時に圧縮し直さない。
+		execute 'doautocmd <nomodeline>' (missing ? 'BufNewFile' : 'BufReadPost') fnameescape(content)
+		if !missing && !s:Restorable(content)
+			setlocal readonly
+			echomsg 'sudo.vim: 元の内容に戻せない文字があるため、読み取り専用で開きました: '.file
+		endif
+	finally
+		call delete(content)
+		set nomodified
+	endtry
+	filetype detect
+	set nomodified
+endfunction
+function! s:Insert(url) abort
+	let line = line("'[")
+	let file = s:File(a:url)
+	let content = tempname()
+	try
+		if s:Fetch(file, content, 66)
+			throw 'sudo.vim: ファイルがありません: '.file
+		endif
+		execute 'silent keepalt '.line.'read '.fnameescape(content)
+	finally
+		call delete(content)
+	endtry
+endfunction
+function! SudoWrite(url) abort
+	let file = s:File(a:url)
+	if get(b:, 'sudo_unread', '') ==# file
+		throw 'sudo.vim: 読み込みに失敗したファイルには保存できません。:eで読み直してください: '.file
 	endif
-	let prot=matchstr(file,'^\(sudo\)\ze:')
-	if '' != prot
-		let file=strpart(file,strlen(prot)+1)
-	endif
-	exec '%write !sudo tee >/dev/null "'.file.'"'
-	if v:shell_error
-		throw 'sudo.vim: 書き込みに失敗しました。変更はバッファーに残しています: '.file
-	endif
-	set nomod
-endf
+	let content = tempname()
+	let errors = tempname()
+	try
+		if !s:Save(content)
+			throw 'sudo.vim: 書き込む内容を用意できません。変更はバッファーに残しています: '.file.' '.v:errmsg
+		endif
+		if s:Run('tee -- '.shellescape(file, 1).' <'.shellescape(content, 1).' >/dev/null', errors)
+			throw 'sudo.vim: 書き込みに失敗しました。変更はバッファーに残しています: '.file.s:Reason(errors)
+		endif
+	finally
+		call delete(content)
+		call delete(errors)
+	endtry
+	set nomodified
+endfunction
 command! -nargs=1 SudoRead call SudoRead(<f-args>)
 command! -nargs=1 SudoWrite call SudoWrite(<f-args>)
 augroup Sudo
 	autocmd!
 	au BufReadCmd	sudo:*,sudo:*/* SudoRead <afile>
-	au FileReadCmd	sudo:*,sudo:*/* SudoRead <afile>
+	au FileReadCmd	sudo:*,sudo:*/* call s:Insert('<afile>')
 	au BufWriteCmd	sudo:*,sudo:*/* SudoWrite <afile>
 	au FileWriteCmd	sudo:*,sudo:*/* SudoWrite <afile>
 augroup END

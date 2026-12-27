@@ -25,7 +25,7 @@ from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._atk import outcome, session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._common import agents_db, effort_requests
+from agent_toolkit._common import agents_db, closed_output, effort_requests
 from agent_toolkit._common.next_action import (
     ActionableError,
     for_error,
@@ -438,12 +438,27 @@ def _show_conversation(
 ) -> bool | None:
     session_id, engine, path = conversation.session_id, conversation.record.engine, conversation.record.paths[0]
     printed = False
+
+    def report_unreadable(error: OSError) -> None:
+        outcome.report_failure(
+            f"セッションの記録を読めません: {session_id}: {error}", next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION
+        )
+
     try:
-        with path.open("rb") as stream:
+        stream = path.open("rb")
+    except OSError as error:
+        report_unreadable(error)
+        return None
+    try:
+        with stream:
             pending = b""
             history = RowHistory()
             while True:
-                data = stream.read()
+                try:
+                    data = stream.read()
+                except OSError as error:
+                    report_unreadable(error)
+                    return None
                 if data:
                     pending += data
                     if follow:
@@ -453,20 +468,16 @@ def _show_conversation(
                     if complete:
                         records, broken = session_record_format.parse_records(complete, history=history)
                         for item in logs_export.text_items(engine, records, path, view):
-                            if shown is not None and not printed:
-                                print(f"{logs_export.replaced_line(shown, session_id)}\n")
-                            print(f"{item}\n", flush=True)
+                            with closed_output.as_broken_pipe():
+                                if shown is not None and not printed:
+                                    print(f"{logs_export.replaced_line(shown, session_id)}\n")
+                                print(f"{item}\n", flush=True)
                             printed = True
                         if broken:
                             report(f"解析できない行: {broken}", next_action=logs_export.BROKEN_LINES_NEXT_ACTION)
                 if not follow:
                     break
                 time.sleep(0.2)
-    except OSError as error:
-        outcome.report_failure(
-            f"セッションの記録を読めません: {session_id}: {error}", next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION
-        )
-        return None
     except KeyboardInterrupt:
         pass
     return printed

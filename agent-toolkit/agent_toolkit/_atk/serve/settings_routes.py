@@ -133,11 +133,18 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     locks: dict[str, asyncio.Lock] = {}
     observations = retained.for_app(app)
 
+    async def current_hosts() -> tuple[str, ...]:
+        hosts = await read_thread.run(config_access.remote_hosts)
+        await observations.follow_hosts("settings", hosts)
+        return hosts
+
     async def read_local(host: str) -> LocalSettings:
         async with locks.setdefault(host, asyncio.Lock()):
             # 利用枠の確認でclaudeやcodexを起動することがあり、終わりを待つと停止の上限を超える。
             # pyfltr: allow-comment(判断の理由)
             snapshot = await remote_reads.run(app, config_screen.settings_snapshot, storage_locations.process_home())
+            # 画面を開いていない間に減った端末の取得も止める。 pyfltr: allow-comment(判断の理由)
+            await current_hosts()
             listen: dict[str, list[str | int]] = {
                 "serve_host": [serve.host, serve.host_source],
                 "serve_port": [serve.port, serve.port_source],
@@ -207,6 +214,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     @app.post("/api/settings/refresh")
     async def settings_refresh() -> quart.Response:
         host = await read_thread.run(_request_host)
+        await current_hosts()
         if host:
             sample = observations.get("settings", host)
             if sample.shown_error is not None:
@@ -220,7 +228,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     async def settings_get() -> quart.Response:
         try:
             host = await read_thread.run(_request_host)
-            hosts = await read_thread.run(config_access.remote_hosts)
+            hosts = await current_hosts()
             if host:
                 return select_remote(host, hosts)
             snapshot = await observations.local("local-settings")

@@ -292,6 +292,23 @@ class TestFailureClassifications:
         assert "job deploy: action_required" in output
         assert "preview" not in output
 
+    @pytest.mark.parametrize("parallel", ["success", "running", "scheduled"])
+    def test_gitlab_manual_pipeline_ends_only_after_parallel_jobs(self, parallel, capsys):
+        payload = [
+            {"id": 21, "name": "deploy", "status": "manual", "allow_failure": False},
+            {"id": 22, "name": "publish", "status": "created", "allow_failure": False},
+            {"id": 23, "name": "build", "status": parallel, "allow_failure": False},
+        ]
+        with mock.patch.object(wait_ci_forge, "run_forge_json_command", return_value=payload):
+            result = _run_wait(
+                lambda _s: [_run(conclusion="action_required")],
+                forge="gitlab",
+                registration_grace=0.0,
+                job_list_fn=lambda r: wait_ci.glab_job_list("group/repository", r, 1.0),
+            )
+        assert result == (wait_ci.EXIT_CI_FAILED if parallel == "success" else wait_ci.EXIT_NEW_FAILURE)
+        assert "job deploy: action_required" in capsys.readouterr().out
+
 
 class TestRegistrationGrace:
     def test_registers_after_initial_empty_responses(self):

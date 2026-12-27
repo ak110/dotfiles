@@ -122,7 +122,7 @@ class TestFollowCancelled:
             == wait_ci.EXIT_GH_ERROR
         )
 
-    def test_follow_registration_grace_ending_on_job_failure_returns_gh_error(self):
+    def test_follow_job_failures_after_registration_grace_retry_three_times(self):
         cancelled = [_run(conclusion="cancelled", db_id=1, head_sha="sha1")]
         follow = [_run(db_id=2, head_sha="sha2")]
         calls = {"n": 0}
@@ -143,7 +143,7 @@ class TestFollowCancelled:
             )
             == wait_ci.EXIT_GH_ERROR
         )
-        assert calls["n"] == 1
+        assert calls["n"] == 3
 
     def test_follow_cancelled_returns_success_when_follow_succeeds(self):
         cancelled = [_run(conclusion="cancelled", db_id=1, head_sha="sha1")]

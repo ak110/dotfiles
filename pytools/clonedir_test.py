@@ -43,16 +43,16 @@ def test_mirror_into_ancestor_is_rejected_without_changes(tmp_path: pathlib.Path
 
 
 @pytest.mark.parametrize("mirror", [False, True])
-def test_destination_inside_source_is_copied_when_excluded(tmp_path: pathlib.Path, mirror: bool) -> None:
-    docs = tmp_path / "docs"
-    (docs / "sub").mkdir(parents=True)
-    (docs / "sub/file").write_text("内容", encoding="utf-8")
+@pytest.mark.parametrize("excludes", [None, ["backup"]])
+def test_destination_inside_source_is_not_copied_into_itself(
+    tmp_path: pathlib.Path, mirror: bool, excludes: list[str] | None
+) -> None:
+    docs = _write(tmp_path / "docs", {"sub/file": "内容"})
+    backup = docs / "backup"
     for _ in range(2):
-        clonedir.clone(docs, docs / "backup", excludes=["backup"], mirror=mirror)
-        assert sorted(path.relative_to(docs).as_posix() for path in docs.rglob("*") if path.is_file()) == [
-            "backup/sub/file",
-            "sub/file",
-        ]
+        assert clonedir.clone(docs, backup, excludes=excludes, mirror=mirror) == 0
+        assert _tree(docs) == {"sub/file": "内容", "backup/sub/file": "内容"}
+        assert not (backup / "backup").exists()
 
 
 @pytest.mark.parametrize(("mirror", "top_only"), [(False, False), (False, True), (True, True)])
@@ -119,11 +119,14 @@ def test_unreadable_excluded_directory_does_not_stop_mirror(tmp_path: pathlib.Pa
     assert _tree(destination) == {"private/file": "1", "new": "2"}
 
 
-def test_mirror_keeps_excluded_files_under_missing_directories(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_mirror_keeps_excluded_files_under_missing_directories(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, encoding: str
+) -> None:
     source = _write(tmp_path / "source", {"file": "1"})
     destination = _write(tmp_path / "destination", {"only/a/x.log": "1", "only/a/y": "2", "only/b/z": "3"})
     excludes = tmp_path / "excludes.txt"
-    excludes.write_text("*.log\n", encoding="utf-8")
+    excludes.write_text("*.log\n", encoding=encoding)
 
     assert _run(monkeypatch, "--mirror", "--exclude", excludes, source, destination) == 0
 

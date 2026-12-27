@@ -1,7 +1,7 @@
 import {formatDisplayTime, loadingState} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {holdFocus} from "./focus_keeper.js";
-import {keptFor, readPlace} from "./process_loop_places.js";
+import {keptFor, keptLoading, readPlace} from "./process_loop_places.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 
 const previousReport = document.getElementById("report-previous");
@@ -110,7 +110,8 @@ function applyReports(data) {
 }
 
 const reportRead = createCurrentRead({
-  read: (host, {signal, opening}) => readPlace("reports", host, {signal, fresh: !opening}),
+  kept: true, keptLoading: keptLoading("点検報告を取得中"),
+  read: (host, {signal, opening, kept}) => readPlace("reports", host, {signal, fresh: !opening, kept}),
   show: applyReports,
   refuse: reportUnavailable,
 });

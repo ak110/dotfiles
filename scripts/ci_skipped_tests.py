@@ -39,6 +39,7 @@ _EXCLUDED = {
     "test_codex_registers_all_agent_toolkit_hooks_independent_of_project_trust": _CODEX,
     "pytools._internal.codex_plugin_manifests_proxy_test::test_codex_stdio_inherits_proxy_variables": _CODEX,
 }
+EXCLUDED_FILES = frozenset(f"{name.split('::')[0].replace('.', '/')}.py" for name in _EXCLUDED)
 # 重いシナリオは、対象を変えた候補のCIのinterleavingと、毎日のAuditが環境変数を付けて動かす。
 # pyfltr: allow-comment(判断の理由)
 _EXHAUSTIVE_SUFFIX = "_interleaving_test"

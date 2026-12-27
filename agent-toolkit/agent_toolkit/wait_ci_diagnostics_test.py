@@ -291,7 +291,7 @@ def test_wait_does_not_report_success_or_unregistered_for_incomplete_discovery(
         job_list_fn=jobs,
     )
     assert result == wait_ci.EXIT_GH_ERROR
-    assert monitored == ([1] if partial else [])
+    assert monitored == ([1, 1, 1] if partial else [])
     output = capsys.readouterr()
     assert "未照合の候補あり" in output.out + output.err
     assert "run未登録" not in output.out + output.err

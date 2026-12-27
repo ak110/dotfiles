@@ -265,14 +265,15 @@ class TestExitCode:
         assert (target / "foo_a.txt").exists()
         assert (target / "bar_b.txt").exists()
 
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
     def test_pattern_file_form_exit_code_zero_without_failure(
-        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, encoding: str
     ) -> None:
         target = tmp_path / "target"
         target.mkdir()
         (target / "foo_a.txt").touch()
         pf = tmp_path / "rules.txt"
-        pf.write_text("^foo_\tbar_\n", encoding="utf-8")
+        pf.write_text("^foo_\tbar_\n", encoding=encoding)
 
         assert self._run_main(monkeypatch, "-f", str(pf), "-t", str(target)) == 0
         assert (target / "bar_a.txt").exists()

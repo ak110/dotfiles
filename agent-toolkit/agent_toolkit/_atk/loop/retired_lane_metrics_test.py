@@ -4,18 +4,30 @@ import datetime
 import json
 import os
 import pathlib
+import shlex
+import sys
 import time
 from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_cleanup, lane_records, lane_result, status_resources, worktree_usage
+from agent_toolkit._atk import (
+    lane_cleanup,
+    lane_merge_queue,
+    lane_records,
+    lane_result,
+    status_resources,
+    worktree_usage,
+)
 from agent_toolkit._atk.loop import retired_lane_metrics, runner, snapshot
+from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._common import atomic_file, session_launchers, state_paths
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup
 from agent_toolkit._testing.lane_support import _invoke
+from agent_toolkit._testing.process_flow_support import _add_awi, _create_lane, _Flow, _implement
+from agent_toolkit._testing.process_flow_support import _flow as _flow
 from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
 
 _WI = "20261207-100000-001.md"
@@ -294,6 +306,109 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
         assert len(list(summary_dir.glob("[0-9a-f]*.json"))) == 1
 
 
+def _notify_supervisor(flow: _Flow, report: str) -> None:
+    events = runner.root() / "events"
+    events.mkdir(parents=True, exist_ok=True)
+    (runner.root() / "state.json").write_text('{"supervisor_id": "sup-session-1"}', encoding="utf-8")
+    (events / f"{len(list(events.iterdir()))}.md").write_text(f"報告: {report}\n", encoding="utf-8")
+
+
+def _started_earlier(record: dict[str, Any], seconds: int) -> float:
+    path = pathlib.Path(record["record_path"])
+    started = time.time() - seconds
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["lane_started_at"] = datetime.datetime.fromtimestamp(started, tz=datetime.UTC).isoformat()
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    return started
+
+
+def _deliver(flow: _Flow, phase: str, head: str) -> dict[str, Any]:
+    options = {"integrated": ["--run-verification", f"{shlex.quote(sys.executable)} -c pass"], "submitted": ["--push"]}[phase]
+    result = json.loads(flow.ok("lane", "submit", "--lane", "lane-01", "--reviewed-head", head, *options))
+    assert result["phase"] == phase
+    _notify_supervisor(flow, result["report"])
+    return result
+
+
+def _enter_target(flow: _Flow, wi: str) -> float:
+    path = entries.entry_path(flow.notes, wi)
+    data, body = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) or ({}, "")
+    entered = datetime.datetime.now(datetime.UTC)
+    data |= {"state": "adopted", "adopted_at": entered.isoformat()}
+    path.write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
+    git_repository.commit_all(flow.notes, "test: 採用")
+    return entered.timestamp()
+
+
+def _retired_rows(flow: _Flow) -> list[dict[str, Any]]:
+    # 表示は秒の単位の現在時刻より後の記録を数えない。 pyfltr: allow-comment(判断の理由)
+    with pytest.MonkeyPatch.context() as patch:
+        later = time.time() + 1
+        patch.setattr(time, "time", lambda: later)
+        rows = json.loads(flow.ok("wi", "process-loop", "snapshot", "--json"))["recent_integrated_lanes"]
+    return [row for row in rows if row["lane"] == "lane-01"]
+
+
+@pytest.mark.parametrize(
+    ("phase", "remade_before_entering"),
+    [*((phase, False) for phase in sorted(retired_lane_metrics.DELIVERED_PHASES)), ("submitted", True)],
+)
+@pytest.mark.cpu_limit(8.0, reason="実Gitで、作成・受け渡し・回収・作り直しを通し、回収後の表示をCLIで読む。")
+def test_every_way_of_delivering_a_lane_keeps_its_values_after_cleanup(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, phase: str, remade_before_entering: bool
+) -> None:
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _path: None)
+    monkeypatch.setattr(merge_verification, "check", lambda _text, *, head: merge_verification.Verification(f"CI成功: {head}"))
+    bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
+    git = lane_records.git
+    monkeypatch.setattr(
+        lane_records, "git", lambda repo, *argv: git(repo, *(str(bare) if value == "origin" else value for value in argv))
+    )
+    git(flow.repo, "push", "--quiet", str(bare), "HEAD:refs/heads/main")
+    first, second, third = (_add_awi(flow, title) for title in ("first", "second", "third"))
+
+    record = _create_lane(flow, "lane-01", first)
+    started = _started_earlier(record, 1200)
+    result = _deliver(flow, phase, _implement(flow, record, first))
+    if phase == "submitted":
+        returned = f"{{body}}\n続きのブランチ: `{result['branch']}`\n"
+        with sync.local_save(False):
+            lane_merge_queue._edit(
+                [first], "test: 戻す", lambda data, body: (data, returned.format(body=body)), branch=result["branch"]
+            )
+        flow.ok("wi", "start-processing", first, "--target-repo", str(flow.repo))
+        (pathlib.Path(record["worktree"]) / "src" / "first.py").write_text("VALUE = 2\n", encoding="utf-8")
+        _deliver(flow, phase, git_repository.commit_all(pathlib.Path(record["worktree"]), f"fix: first\n\nWI: {first}"))
+    assert json.loads(flow.ok("lane", "delete", "--record", record["record_path"]))["removed"] == ["lane-01"]
+    if phase == "integrated":
+        (row,) = _retired_rows(flow)
+        assert row["registration"] == "retired" and row["wi_count"] == 1
+        assert row["timeline"]["stages"][0]["at"] == pytest.approx(started, abs=1.0)
+        assert row["timeline"]["verification_runs"] == 1
+        return
+
+    entered = None if remade_before_entering else _enter_target(flow, first)
+    again = _create_lane(flow, "lane-01", second, third)
+    restarted = _started_earlier(again, 0)
+    for wi in (second, third):
+        head = _implement(flow, again, wi)
+    _deliver(flow, phase, head)
+    assert json.loads(flow.ok("lane", "delete", "--record", again["record_path"]))["removed"] == ["lane-01"]
+    entered = entered or _enter_target(flow, first)
+    (row,) = _retired_rows(flow)
+    assert row["registration"] == "retired" and row["wi_count"] == 1, "まだ入っていない作り直しの値を混ぜない"
+    assert row["timeline"]["stages"][0]["at"] == pytest.approx(started, abs=1.0)
+    assert [stage["phase"] for stage in row["timeline"]["stages"]] == ["started", "submitted", "submitted"]
+    assert row["timeline"]["integrated_at"] == pytest.approx(entered, abs=1.0)
+    entered = max(_enter_target(flow, wi) for wi in (second, third))
+    (row,) = _retired_rows(flow)
+    assert row["wi_count"] == 2 and row["timeline"]["integrated_at"] == pytest.approx(entered, abs=1.0)
+    assert row["timeline"]["stages"][0]["at"] == pytest.approx(restarted, abs=1.0)
+    assert [stage["phase"] for stage in row["timeline"]["stages"]] == ["started", "submitted"]
+
+
 def test_summary_follows_the_exact_report_and_is_pruned_at_24_hours(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -317,16 +432,16 @@ def test_summary_follows_the_exact_report_and_is_pruned_at_24_hours(
         },
     }
     registration.write_text(json.dumps(record), encoding="utf-8")
-    identity = retired_lane_metrics._identity(record)
+    identity = retired_lane_metrics._integration(record)
     assert identity is not None
     key = state / "retired-lane-metrics" / retired_lane_metrics._key(report)
-    evidence = retired_lane_metrics.Capture(identity[0], key.name, integrated, summary)
+    evidence = retired_lane_metrics.Capture(identity.generation, key.name, integrated, summary)
     receipt = retired_lane_metrics.stage(registration, evidence)
     assert receipt is not None and retired_lane_metrics.read([owned], now) is None
     registration.replace(receipt)
     retired_lane_metrics.complete(registration, evidence)
     stored = retired_lane_metrics.read([owned], now)
-    assert stored == (summary, report.parent), "同じ取り込み報告での再試行は初回の証拠を保持する"
+    assert stored == (summary, report), "同じ取り込み報告での再試行は初回の証拠を保持する"
     assert retired_lane_metrics.read([owned, other], now) is None, "別リポジトリの新しい同名レーンへ転用しない"
     assert retired_lane_metrics.read([owned, (integrated, "integrated", unrelated)], now) is None, "曖昧な報告は保留する"
 

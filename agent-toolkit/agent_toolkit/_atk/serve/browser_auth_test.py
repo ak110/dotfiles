@@ -143,8 +143,11 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
         assert latest is not None
         assert [time.time() - item["authenticated_at"] < 60 for item in latest["sessions"]] == [True]
 
+        assert await page.evaluate("caches.keys()") == ["atk-kept:/"]
         await card.get_by_role("button", name="ログアウト").click()
         await expect(page.get_by_role("button", name="パスキーでログイン")).to_be_visible()
+        await expect(watching.get_by_role("button", name="パスキーでログイン")).to_be_visible(timeout=30_000)
+        assert await page.evaluate("caches.keys()") == []
 
 
 @pytest.mark.cpu_limit(1.5, reason="有効化の前後で画面を開いたまま、更新通知が断られるまでを実サーバーとブラウザーで確かめる。")

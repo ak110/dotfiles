@@ -1,5 +1,6 @@
 import {childItems, firstControl, holdFocus} from "./focus_keeper.js";
-import {recoverRead} from "./read_status.js";
+import {forgetKept} from "./kept_reads.js";
+import {markShown, recoverRead} from "./read_status.js";
 import {writeRequest} from "./write_request.js";
 
 export * from "./event_stream.js";
@@ -83,6 +84,28 @@ function hasDraft() {
 function reloadForNewAssets() {
   if (assetsChanged && !hasDraft()) location.reload();
 }
+// Service Workerの控えから開いた画面は、控えが新しくなる前に読み直しても同じ古い画面になる。
+// pyfltr: allow-comment(判断の理由)
+const keptPage = document.documentElement?.dataset?.kept !== undefined;
+const SHELL_REQUEST_INTERVAL_MS = 60_000;
+let shellRequestedAt = -Infinity;
+function requestShell(worker) {
+  if (performance.now() - shellRequestedAt < SHELL_REQUEST_INTERVAL_MS) return;
+  shellRequestedAt = performance.now();
+  worker.postMessage({type: "atk-shell-refresh"});
+}
+const serviceWorker = globalThis.isSecureContext && globalThis.navigator?.serviceWorker;
+if (serviceWorker) {
+  serviceWorker.addEventListener("message", ({data}) => {
+    if (data?.type !== "atk-shell" || data.scope !== `${BASE_PATH}/`) return;
+    shellRequestedAt = -Infinity;
+    if (data.bootstrap ? JSON.stringify(data.bootstrap) === JSON.stringify(bootstrap) : !keptPage) return;
+    assetsChanged = true;
+    reloadForNewAssets();
+  });
+  // 控えから開いた画面でも頼む。画面ができる前に控えの更新が終わると、その知らせは届かない。 pyfltr: allow-comment(外部制約)
+  void serviceWorker.ready.then(({active}) => { if (active) requestShell(active); });
+}
 // 常に登録するとbfcacheが使われないため、残せない書きかけがある間だけ登録する。 pyfltr: allow-comment(外部制約)
 function losesDraft() {
   return [...originals.keys()].some(control => isDraft(control) && control.dataset.draftKept === undefined);
@@ -100,11 +123,14 @@ globalThis.fetch = async (...args) => {
     if (error.name === "AbortError") throw error;
     throw new Error(`${SERVE_HOST}から応答がありませんでした。`, {cause: error});
   });
-  if (response.headers.get("X-Atk-Login") && !hasDraft()) location.reload();
+  if (response.headers.get("X-Atk-Login")) void forgetKept().then(() => { if (!hasDraft()) location.reload(); });
   const served = response.headers.get("X-Atk-Assets");
   if (bootstrap.assets && served && served !== bootstrap.assets) {
-    assetsChanged = true;
-    reloadForNewAssets();
+    if (keptPage && serviceWorker?.controller) requestShell(serviceWorker.controller);
+    else {
+      assetsChanged = true;
+      reloadForNewAssets();
+    }
   }
   return response;
 };
@@ -241,26 +267,27 @@ export function renderList(container, items, keyOf, render, {whenEmpty = () => [
   const restoreFocus = holdFocus(container, {
     items: childItems(container), fallback: (row, near) => [firstControl(row), ...near(), whenEmpty()].flat(),
   });
-  const existing = new Map();
-  for (const node of container.children) {
-    if (node.dataset.key) existing.set(node.dataset.key, node);
-  }
-  let cursor = container.firstChild;
-  for (const item of items) {
+  const existing = new Map([...container.children].map(node => [node.dataset.key, node]));
+  placeNodes(container, items.map(item => {
     const key = keyOf(item);
-    const reused = existing.get(key) ?? null;
-    existing.delete(key);
-    const node = render(item, reused);
+    const node = render(item, existing.get(key) ?? null);
     node.dataset.key = key;
-    if (reused && reused !== node) {
-      if (reused === cursor) cursor = reused.nextSibling;
-      reused.remove();
-    }
-    if (node === cursor) cursor = node.nextSibling;
+    return node;
+  }));
+  restoreFocus();
+}
+
+// 動かした要素は、選択中の文字と押している途中のクリックを失うため、残る要素はなるべく動かさない。
+// pyfltr: allow-comment(外部制約)
+export function placeNodes(container, nodes) {
+  const placed = new Set(nodes);
+  for (const node of [...container.children]) if (!placed.has(node)) node.remove();
+  let cursor = container.firstElementChild;
+  for (const node of nodes) {
+    if (cursor?.nextElementSibling === node) cursor = node;
+    if (node === cursor) cursor = node.nextElementSibling;
     else container.insertBefore(node, cursor);
   }
-  for (const node of existing.values()) node.remove();
-  restoreFocus();
 }
 
 export function renderWarnings(element, lines) {
@@ -352,6 +379,47 @@ function afterRender(done) {
   if (!settled) setTimeout(() => requestAnimationFrame(() => settle(performance.now(), true)), 0);
 }
 
+// 開いてから、または別のアプリから戻ってから、画面の主な内容が出るまでの所要を記録する。
+// 短く離れて戻った時は、前の内容が出たままで待ち時間がないため除く。 pyfltr: allow-comment(判断の理由)
+const RETURN_AFTER_HIDDEN_MS = 10_000;
+const openedScreen = document.body?.dataset?.screen;
+let opened = !document.hidden ? {shown: false} : null;
+let leftAt = null;
+let returnedAt = null;
+
+document.addEventListener("visibilitychange", () => {
+  opened = null;
+  if (document.hidden) {
+    leftAt = performance.now();
+    returnedAt = null;
+  } else if (leftAt !== null && performance.now() - leftAt >= RETURN_AFTER_HIDDEN_MS) returnedAt = performance.now();
+});
+
+document.addEventListener("atk-screen-change", ({detail}) => {
+  if (detail !== openedScreen) opened = null;
+  returnedAt = null;
+});
+
+function recordShown(screen, operation, startedAt) {
+  const narrow = matchMedia("(width <= 48rem)").matches;
+  afterRender(endedAt => recordTiming({screen, operation, kind: "operation", narrow, total_ms: endedAt - startedAt}));
+}
+
+export function contentShown(screen, {kept = false} = {}) {
+  if (kept) markShown(screen);
+  if (screen !== document.body.dataset.screen) return;
+  if (opened) {
+    if (!opened.shown) recordShown(screen, kept ? "open-kept" : "open", 0);
+    opened.shown = true;
+    if (kept) return;
+    recordShown(screen, "open-latest", 0);
+    opened = null;
+  } else if (returnedAt !== null && !kept) {
+    recordShown(screen, "return-latest", returnedAt);
+    returnedAt = null;
+  }
+}
+
 export function beginOperation(screen, operation, {startedAt, ...fields} = {}) {
   const operationId = newRequestId();
   const now = performance.now();
@@ -371,6 +439,7 @@ export function beginOperation(screen, operation, {startedAt, ...fields} = {}) {
 }
 
 export async function timedFetch(screen, url, {timeoutMs, ...options} = {}, timing = {}) {
+  if (options.kept) return recoverRead(screen, url, options);
   const requestId = newRequestId();
   const headers = {...(options.headers || {}), "X-Atk-Request-Id": requestId};
   const started = performance.now();
@@ -441,6 +510,15 @@ export function loadingState(label) {
   mark.className = "loading-state";
   mark.setAttribute("role", "progressbar");
   mark.setAttribute("aria-label", label);
+  return mark;
+}
+
+// 前回の内容を出している間の印。内容の位置を変えずに、スクロールしなくても目に入る所へ重ねる（`app.css`の`.kept-loading`）。
+// pyfltr: allow-comment(判断の理由)
+export function showKeptLoading(place, label) {
+  const mark = loadingState(label);
+  mark.className = "inline-loading kept-loading";
+  place.append(mark);
   return mark;
 }
 

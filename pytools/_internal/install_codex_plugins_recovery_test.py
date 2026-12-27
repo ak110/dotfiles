@@ -62,9 +62,7 @@ def test_invalid_before_state_stops_before_plugin_add(
     assert ["plugin", "add", "agent-toolkit@ak110-dotfiles"] not in calls
 
 
-def test_plugin_add_failure_keeps_legacy_link(
-    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_plugin_add_failure_keeps_legacy_link(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     destination = _legacy_link(plugin_env)
     previous = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.2"
     previous.mkdir(parents=True)
@@ -80,20 +78,16 @@ def test_plugin_add_failure_keeps_legacy_link(
 
     monkeypatch.setattr(install_codex_plugins, "_command", command)
 
-    with caplog.at_level("WARNING"):
-        outcome = install_codex_plugins.run()
+    outcome = install_codex_plugins.run()
 
-    assert outcome.failure is None
-    assert "plugin addに失敗" in caplog.text
+    assert outcome.failure is not None and "plugin addに失敗" in outcome.failure
 
     assert destination.is_symlink()
     assert (previous / "marker").read_text(encoding="utf-8") == "previous"
     assert ["plugin", "add", "agent-toolkit@ak110-dotfiles"] in calls
 
 
-def test_cache_restore_failure_is_reported_and_recovered_by_next_run(
-    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_cache_restore_failure_is_reported_and_recovered_by_next_run(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     previous = _cache() / "1.2.2"
     previous.mkdir(parents=True)
     (previous / "marker").write_text("previous", encoding="utf-8")
@@ -122,14 +116,17 @@ def test_cache_restore_failure_is_reported_and_recovered_by_next_run(
     monkeypatch.setattr(Path, "rename", rename)
     monkeypatch.setattr(shutil, "copytree", copytree)
 
-    with caplog.at_level("WARNING"):
-        outcome = install_codex_plugins.run()
+    outcome = install_codex_plugins.run()
 
     assert outcome.changed is False
-    assert "plugin addと旧キャッシュの復旧に失敗" in caplog.text
-    assert "injected restore failure" in caplog.text
-    assert "update-dotfiles logs" in caplog.text
-    assert "表示された内容とパスをdotfilesの作者へ報告してください" in caplog.text
+    assert outcome.failure is not None
+    for text in (
+        "旧キャッシュの復旧に失敗",
+        "injected restore failure",
+        "update-dotfiles logs",
+        "dotfilesの作者へ報告してください",
+    ):
+        assert text in outcome.failure
     assert not previous.exists()
 
     monkeypatch.setattr(Path, "rename", original_rename)
@@ -270,9 +267,7 @@ def test_cache_on_other_volume_is_copied_back(plugin_env: Path, monkeypatch: pyt
     assert not _saved_root().exists()
 
 
-def test_interrupted_rollback_keeps_saved_version_for_next_run(
-    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_interrupted_rollback_keeps_saved_version_for_next_run(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     previous = _cache() / "1.2.1"
     previous.mkdir(parents=True)
     (previous / "marker").write_text("1.2.1", encoding="utf-8")
@@ -294,9 +289,8 @@ def test_interrupted_rollback_keeps_saved_version_for_next_run(
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2")])
     monkeypatch.setattr(shutil, "rmtree", rmtree)
     monkeypatch.setattr(install_codex_plugins, "_command", command)
-    with caplog.at_level("WARNING"):
-        install_codex_plugins.run()
-    assert "plugin addと旧キャッシュの復旧に失敗" in caplog.text
+    outcome = install_codex_plugins.run()
+    assert outcome.failure is not None and "plugin addと旧キャッシュの復旧に失敗" in outcome.failure
     assert not (previous / "marker").exists()
 
     monkeypatch.setattr(shutil, "rmtree", original_rmtree)
@@ -381,9 +375,7 @@ def test_copied_version_partially_removed_by_cli_is_completed(
     _assert_completed(_update_with_partially_removed_copy(plugin_env, monkeypatch, add_succeeds=add_succeeds))
 
 
-def test_interrupted_completion_is_finished_by_next_run(
-    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_interrupted_completion_is_finished_by_next_run(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     original_copy2 = shutil.copy2
 
     def copy2(source: Any, destination: Any, *, follow_symlinks: bool = True) -> Any:
@@ -392,9 +384,7 @@ def test_interrupted_completion_is_finished_by_next_run(
         return original_copy2(source, destination, follow_symlinks=follow_symlinks)
 
     monkeypatch.setattr(shutil, "copy2", copy2)
-    with caplog.at_level("WARNING"):
-        locked = _update_with_partially_removed_copy(plugin_env, monkeypatch, add_succeeds=True)
-    assert "旧キャッシュ復旧に失敗" in caplog.text
+    locked = _update_with_partially_removed_copy(plugin_env, monkeypatch, add_succeeds=True)
     assert not (locked / "skills/coding/SKILL.md").exists()
 
     monkeypatch.setattr(shutil, "copy2", original_copy2)
@@ -438,19 +428,15 @@ def test_interrupted_restore_leftovers_are_cleaned_by_next_run(plugin_env: Path,
     assert not _saved_root().exists()
 
 
-def test_post_install_verification_failure_keeps_legacy_link(
-    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_post_install_verification_failure_keeps_legacy_link(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     destination = _legacy_link(plugin_env)
     calls: list[list[str]] = []
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), {"installed": []}, None])
     monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
 
-    with caplog.at_level("WARNING"):
-        outcome = install_codex_plugins.run()
+    outcome = install_codex_plugins.run()
 
-    assert outcome.failure is None
-    assert "更新後の状態が期待値と一致しない" in caplog.text
+    assert outcome.failure is not None and "更新後の状態が期待値と一致しない" in outcome.failure
 
     assert destination.is_symlink()
     assert ["plugin", "add", "agent-toolkit@ak110-dotfiles"] in calls

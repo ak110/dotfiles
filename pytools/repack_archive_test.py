@@ -410,6 +410,42 @@ class TestUncompressedZip:
 
 
 class TestProcessDirectory:
+    @pytest.mark.parametrize("kind", ["file", "symlink"])
+    def test_preserve_zip_tmp_on_success(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+        source = _make_source(tmp_path, "directory", {"page.txt": b"page"})
+        existing = tmp_path / "book.zip.tmp"
+        notes = tmp_path / "notes.txt" if kind == "symlink" else existing
+        notes.write_bytes(b"previous")
+        if kind == "symlink":
+            try:
+                existing.symlink_to(notes.name)
+            except OSError as exc:
+                pytest.skip(f"実リンク作成権限なし: {exc}")
+
+        assert _run_main(monkeypatch, ["--no-trash", str(source)]) == 0
+        assert notes.read_bytes() == b"previous"
+        if kind == "symlink":
+            assert existing.readlink() == pathlib.Path(notes.name)
+        output = tmp_path / "book.zip"
+        assert not output.is_symlink()
+        with zipfile.ZipFile(output) as archive:
+            assert archive.read("page.txt") == b"page"
+
+    @pytest.mark.parametrize("kind", ["file", "directory"])
+    def test_preserve_zip_tmp_before_writing(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+        source = tmp_path / "book"
+        source.mkdir()
+        existing = tmp_path / "book.zip.tmp"
+        if kind == "directory":
+            existing.mkdir()
+            existing /= "notes.txt"
+        existing.write_bytes(b"previous")
+
+        assert _run_main(monkeypatch, ["--no-trash", str(source)]) == 1
+        assert source.is_dir()
+        assert existing.read_bytes() == b"previous"
+        assert not (tmp_path / "book.zip").exists()
+
     def test_directory_input(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         src = tmp_path / "book"
         src.mkdir()
@@ -442,6 +478,8 @@ class TestProcessDirectory:
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]
     ) -> None:
         source = _make_source(tmp_path, "directory", {"page.txt": b"page"})
+        existing = tmp_path / "book.zip.tmp"
+        existing.write_bytes(b"previous")
 
         def stop(*_args: object, **_kwargs: object) -> None:
             raise error
@@ -450,8 +488,9 @@ class TestProcessDirectory:
         with pytest.raises(KeyboardInterrupt) if error is KeyboardInterrupt else contextlib.nullcontext():
             assert _run_main(monkeypatch, ["--no-trash", str(source)]) == 1
 
-        assert (source / "page.txt").is_file()
-        assert {path.name for path in tmp_path.iterdir()} == {"book", "bk"}
+        assert (source / "page.txt").read_bytes() == b"page"
+        assert existing.read_bytes() == b"previous"
+        assert {path.name for path in tmp_path.iterdir()} == {"book", "bk", "book.zip.tmp"}
 
     def test_directory_ignore_dirs_are_removed_between_flattening_passes(
         self,

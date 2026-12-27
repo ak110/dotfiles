@@ -12,7 +12,8 @@
 
 1. レーン固有の検証（受入の操作、CIが動かさない画面試験、`make`・`tmux`・Codex CLIなどが無いCIで省かれる試験の変更など、列の検証コマンドが覆わないもの。なければ変更ファイルに当てる最も軽いチェック）を実行する。
 2. `atk lane submit --result <検証とレビューの結果のファイル>`で渡す。
-   ブランチを送る前に、マージキューと同じ検証コマンド（`scripts/merge_queue_verify.py`。ファイルの行数などの短いチェック、CIが動かさないチェック、条件に当たる候補だけCI全体）で、レーンの先端を確かめる。
+   ブランチを送る前に、マージキューと同じ検証コマンド（`scripts/merge_queue_verify.py --lane`。ファイルの行数などの短いチェック、CIが動かさないチェック、条件に当たる候補だけCI）で、レーンの先端を確かめる。
+   CIのうちWindows・更新・導入のジョブは、`scripts/ci_candidate.py`の`platform_reasons`に当たる変更の時だけ動く。
    落ちたら直してコミットし、`実行レビュー`を受けて渡し直す。
 
 渡した後は、マージキュー担当が`.claude/skills/develop-dotfiles/references/merge-queue.md`に従って、最新の`develop`の上でまとめて検証し、入れる。
@@ -47,7 +48,7 @@ uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_tool
 
 次の全部を満たすHEADでは、使った成功記録を1行で示し、CIが実行しないチェックだけを確かめて終わる。
 
-- HEADそのものに、候補のCI全体の成功記録がある（取り込み前のHEADから引き継いだ成功は当たらない）。
+- HEADそのものに、候補のCIの成功記録がある（取り込み前のHEADから引き継いだ成功は当たらない）。
 - HEADが、指定した統合先のコミットを含む。
 - 作業ツリーに、未追跡のファイルを含む未コミットの変更がない。
 

@@ -20,6 +20,8 @@ class StartRequest:
     prompt: str
     startup_document: pathlib.Path | None
     startup_inputs: Mapping[str, str] | None
+    excluded_candidates: Mapping[contracts.ModelCandidate, str]
+    payg_only_engines: frozenset[str]
 
 
 @dataclasses.dataclass

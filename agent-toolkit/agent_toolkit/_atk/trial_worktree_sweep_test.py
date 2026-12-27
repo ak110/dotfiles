@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import managed_temp, trial_worktree, worktree_usage
+from agent_toolkit._atk import managed_temp, trial_git, trial_worktree, worktree_usage
 from agent_toolkit._atk.managed_temp import paths, resources, sweep, trial_registry
 from agent_toolkit._common import commit_hook_environment, process_identity
 from agent_toolkit._common.rejection import Check
@@ -687,14 +687,14 @@ def test_failed_archive_keeps_content_and_reports_failure(repo, monkeypatch):
     old["recovering_owner"] = None
     old["inactive_since"] -= 8 * 86400
     file.write_text(json.dumps(old), encoding="utf-8")
-    original = trial_worktree._git
+    original = trial_git.git
 
     def fail_archive(path, *args, **kwargs):
         if args[0] == "commit-tree":
             raise OSError("disk full")
         return original(path, *args, **kwargs)
 
-    monkeypatch.setattr(trial_worktree, "_git", fail_archive)
+    monkeypatch.setattr(trial_git, "git", fail_archive)
     result = managed_temp.sweep_managed_temp(
         now=datetime.datetime.now(datetime.UTC), force=True, retry_trials=trial_worktree.retry_for_sweep
     )

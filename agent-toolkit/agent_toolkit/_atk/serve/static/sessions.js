@@ -1,9 +1,10 @@
-import {bindSearchScopeTooltip, formatDisplayTime, identifierElement, readFailure} from "./common.js";
+import {bindSearchScopeTooltip, contentShown, formatDisplayTime, identifierElement, readFailure, showKeptLoading} from "./common.js";
 import {
   BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
 } from "./common.js";
 import {decorateWiReferences} from "./wi_reference.js";
+import {keptResponse} from "./kept_reads.js";
 import {MISSING_REASON, createSessionDetail} from "./sessions_detail.js";
 import {registerScreen, restoreSearch, writeSearch} from "./shell.js";
 import {isPlainPrimaryClick} from "./wi_state.js";
@@ -91,6 +92,13 @@ function showSessionList({focus = false} = {}) {
 
 function renderSessions() {
   const rows = treeRows();
+  const focused = listEl.contains(document.activeElement) ? document.activeElement : null;
+  const focusedKey = focused?.closest("[data-key]")?.dataset.key;
+  const bounds = focused?.getBoundingClientRect();
+  const wasVisible = bounds && bounds.bottom > filterEl.getBoundingClientRect().bottom && bounds.top < innerHeight;
+  if (focusedKey && rows.length > visibleLimit) {
+    visibleLimit = Math.max(visibleLimit, rows.findIndex(({entry}) => sessionKey(entry) === focusedKey) + 1);
+  }
   renderList(listEl, rows.slice(0, visibleLimit), ({entry}) => sessionKey(entry), ({entry, level, childCount}, existing) => {
     const key = sessionKey(entry);
     let row = existing;
@@ -209,6 +217,7 @@ function renderSessions() {
     : "一致するセッションはありません。";
   empty.querySelector("button").hidden = !queryText;
   document.getElementById("sessions-sentinel").hidden = rows.length <= visibleLimit;
+  if (wasVisible && listEl.contains(document.activeElement)) document.activeElement.scrollIntoView({block: "nearest"});
 }
 
 function coalesced(run, operation = null) {
@@ -277,11 +286,29 @@ function showListWarnings(warnings) {
   remoteRetry = setTimeout(() => void loadList(), delay);
 }
 
+let keptMark;
+let keptListShown;
+
+async function showKeptList() {
+  try {
+    const payload = await (await keptResponse(BASE_PATH + "/api/sessions/list")).json();
+    if (listLoaded) return;
+    contentShown("sessions", {kept: true});
+    sessions = payload.sessions;
+    renderSessions();
+    document.getElementById("sessions-list-loading").hidden = true;
+    keptMark = showKeptLoading(filterEl.parentElement, "セッション一覧を読み込み中");
+  } catch {
+    // 前回の内容がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
+  }
+}
+
 async function fetchList(timing = {}) {
   try {
     const response = await (timedFetch("sessions", BASE_PATH + "/api/sessions/list", {}, timing));
     if (!response.ok) throw new Error(`一覧を取得できません (${response.status})`);
     const payload = await (response.json());
+    contentShown("sessions");
     const previousSessions = sessions;
     const previousKeys = new Set(sessions.map(sessionKey));
     const hadMetadataMatch = queryText && sessions.some(matchesMetadata);
@@ -319,9 +346,11 @@ async function fetchList(timing = {}) {
       renderSessions();
     }
   } catch (error) {
-    if (error.name !== "AbortError") setDisplayedReadError("sessions", "list", "セッション一覧を取得できません。", loadList, {shown: listLoaded});
+    if (error.name !== "AbortError") setDisplayedReadError("sessions", "list", "セッション一覧を取得できません。", loadList, {shown: listLoaded || keptMark !== undefined});
   } finally {
+    await keptListShown;
     document.getElementById("sessions-list-loading").hidden = true;
+    keptMark?.remove();
   }
 }
 
@@ -414,10 +443,10 @@ const resyncFromServer = coalesced(async (timing) => {
   await (check ?? refreshSelectedDetail(timing));
 }, "external-reload");
 
-function cancelFullTextSearch() {
+function cancelFullTextSearch(keepMatches = false) {
   fullTextRequest?.abort();
   fullTextRequest = null;
-  fullTextMatches = null;
+  if (!keepMatches) fullTextMatches = null;
   fullTextStatus = "";
   searchInterrupted = false;
 }
@@ -441,11 +470,15 @@ function interruptSearch(input) {
 }
 
 async function applySessionFilter() {
-  cancelFullTextSearch();
+  const input = filterEl.value.trim().toLowerCase();
+  const sameQuery = input === queryText;
+  queryText = input;
+  const searchBody = queryText && !sessions.some(matchesMetadata);
+  const refresh = searchBody && sameQuery && fullTextMatches !== null;
+  cancelFullTextSearch(refresh);
   setUpdateError("sessions", "search");
-  queryText = filterEl.value.trim().toLowerCase();
-  visibleLimit = 100;
-  if (!queryText || sessions.some(matchesFilter)) {
+  if (!refresh) visibleLimit = 100;
+  if (!searchBody) {
     renderSessions();
     return;
   }
@@ -464,6 +497,7 @@ async function applySessionFilter() {
         body: JSON.stringify({query: queryText, ...(targets ? {retry: targets} : {})}),
         signal: request.signal,
       });
+      if (fullTextRequest !== request) return false;
       if (!response.ok) {
         if (readFailure(response.status) === "temporary") throw new Error();
         fullTextStatus = "セッションを検索できません。";
@@ -472,11 +506,12 @@ async function applySessionFilter() {
         if (fullTextRequest !== request) return false;
         for (const match of payload.matches) matches.add(JSON.stringify(match));
         for (const host of payload.unavailable ?? []) unavailable.add(host);
-        fullTextMatches = matches;
         fullTextStatus = unavailable.size || (payload.incomplete && !payload.retry) ?
           "検索できない記録があります。" : "";
         targets = payload.retry;
-        if (targets && Object.keys(targets).length) {
+        const retry = targets && Object.keys(targets).length;
+        fullTextMatches = refresh && retry ? new Set([...fullTextMatches, ...matches]) : matches;
+        if (retry) {
           if (failures) setUpdateError("sessions", "search", "一部のセッションを検索できません。", run);
           renderSessions();
           return true;
@@ -549,13 +584,17 @@ async function init() {
       void applySessionFilter();
     }
     const entry = selectedRecordFromUrl();
-    if (entry && !isSelected(entry, selected ?? {})) void openSession(entry.host, entry.engine, entry.path, [], false);
-    else if (!entry && location.pathname === `${BASE_PATH}/sessions`) {
-      showSessionList({focus: matchMedia("(width <= 48rem)").matches});
+    const narrow = matchMedia("(width <= 48rem)").matches;
+    const shown = !narrow || document.getElementById("sessions-app").dataset.view === "detail";
+    if (entry && !(shown && isSelected(entry, selected ?? {}))) {
+      void openSession(entry.host, entry.engine, entry.path, [], false);
+    } else if (!entry && location.pathname === `${BASE_PATH}/sessions`) {
+      showSessionList({focus: narrow});
     }
   });
   const fromUrl = selectedRecordFromUrl();
   if (location.pathname === `${BASE_PATH}/sessions` && restoreSearch(filterEl)) queryText = filterEl.value.trim().toLowerCase();
+  keptListShown = showKeptList();
   subscribeEvents();
   await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
   initialLoadStarted = true;

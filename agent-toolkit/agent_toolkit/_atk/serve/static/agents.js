@@ -1,6 +1,7 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {SERVE_HOST, contentShown, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, placeNodes, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, showKeptLoading, stopDisplayedRetry} from "./common.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
+import {keptResponse} from "./kept_reads.js";
 import {registerScreen} from "./shell.js";
 import {writeRequest} from "./write_request.js";
 
@@ -91,14 +92,10 @@ function agentMetrics(agent, state, kind) {
   return metrics;
 }
 
-function agentRow(agent, depth) {
-  const item = document.createElement("li");
-  item.dataset.agentId = agent.id;
-  if (depth === 0) item.className = "list-row";
+function agentRow(agent) {
   const row = document.createElement("div");
   row.className = "agent-row ui-row";
   row.dataset.density = "tight";
-  row.dataset.depth = String(depth);
   const identity = document.createElement("div");
   identity.className = "agent-identity ui-indent";
   const target = agent.record ? document.createElement("a") : document.createElement("span");
@@ -150,8 +147,7 @@ function agentRow(agent, depth) {
     fillMetric(status, "status", "状態", state, state);
     row.append(status);
   }
-  item.append(row);
-  return item;
+  return row;
 }
 
 function agentList() {
@@ -165,38 +161,96 @@ function anonymous(root) {
   return !root.name && !root.engine && !root.title && statusOf(root) === "unknown";
 }
 
-function shownAgents(roots) {
-  return roots.flatMap(root => anonymous(root) ? root.children : [root, ...root.children]);
+function agentTree(roots) {
+  const top = [];
+  for (const root of roots) {
+    const ancestors = [];
+    const base = anonymous(root) ? 1 : 0;
+    const place = (agent, depth) => {
+      const node = {agent, children: []};
+      (depth ? ancestors[depth - 1].children : top).push(node);
+      ancestors.length = depth;
+      ancestors.push(node);
+    };
+    if (!base) place(root, 0);
+    for (const child of root.children) {
+      const nested = Number.isInteger(child.depth) && child.depth > 0 ? child.depth : 1;
+      place(child, Math.min(nested - base, ancestors.length));
+    }
+  }
+  return top;
 }
 
-function appendRoot(list, root) {
-  const ancestors = [];
-  const base = anonymous(root) ? 1 : 0;
-  if (!base) {
-    const item = agentRow(root, 0);
-    list.append(item);
-    ancestors.push(item);
-  }
-  for (const child of root.children) {
-    const nested = Number.isInteger(child.depth) && child.depth > 0 ? child.depth : 1;
-    const depth = Math.min(nested - base, ancestors.length);
-    if (depth === 0) {
-      const item = agentRow(child, 0);
-      list.append(item);
-      ancestors.splice(0, ancestors.length, item);
-      continue;
+// 名前のリンクと詳細の本文は、選択中の文字とクリックを失わないよう、中身が変わった時だけ入れ替える。
+// pyfltr: allow-comment(判断の理由)
+function updateRow(row, fresh) {
+  const identity = row.querySelector(":scope > .agent-identity");
+  const shown = [...identity.children];
+  const parts = [...fresh.querySelector(":scope > .agent-identity").children];
+  placeNodes(identity, parts.map(part => shown.find(node => node.isEqualNode(part)) ?? part));
+  placeNodes(row, [identity, ...[...fresh.children].slice(1)]);
+  row.toggleAttribute("data-attention", fresh.hasAttribute("data-attention"));
+}
+
+const shownValues = new WeakMap();
+
+function updateItem(item, agent, depth) {
+  const values = JSON.stringify(agent, (key, value) => ["elapsed", "children", "depth"].includes(key) ? undefined : value);
+  let row = item.querySelector(":scope > .agent-row");
+  if (shownValues.get(item) === values) {
+    updateElapsed(row, agent);
+  } else {
+    const fresh = agentRow(agent);
+    const detail = fresh.querySelector(".agent-action-detail");
+    if (detail) detail.open = Boolean(row?.querySelector(".agent-action-detail[open]"));
+    if (row) {
+      updateRow(row, fresh);
+    } else {
+      item.prepend(fresh);
+      row = fresh;
     }
-    const parent = ancestors[depth - 1];
-    let children = parent.querySelector(":scope > ul");
-    if (!children) {
-      children = agentList();
-      parent.append(children);
-    }
-    const childItem = agentRow(child, depth);
-    children.append(childItem);
-    ancestors.length = depth;
-    ancestors.push(childItem);
+    shownValues.set(item, values);
   }
+  row.dataset.depth = String(depth);
+  item.classList.toggle("list-row", depth === 0);
+}
+
+function renderAgents(list, nodes, depth, existing) {
+  const items = nodes.map(({agent}) => {
+    let item = existing.get(agent.id);
+    existing.delete(agent.id);
+    if (!item) {
+      item = document.createElement("li");
+      item.dataset.agentId = agent.id;
+    }
+    updateItem(item, agent, depth);
+    return item;
+  });
+  placeNodes(list, items);
+  nodes.forEach(({children}, index) => {
+    let nested = items[index].querySelector(":scope > ul");
+    if (!children.length) {
+      nested?.remove();
+      return;
+    }
+    if (!nested) {
+      nested = agentList();
+      items[index].append(nested);
+    }
+    renderAgents(nested, children, depth + 1, existing);
+  });
+}
+
+function holdSelection(content) {
+  const selection = getSelection();
+  const {anchorNode, anchorOffset, focusNode, focusOffset} = selection;
+  if (selection.isCollapsed) return () => {};
+  return () => {
+    const moved = selection.anchorNode !== anchorNode || selection.focusNode !== focusNode;
+    if (moved && content.contains(anchorNode) && content.contains(focusNode)) {
+      selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+    }
+  };
 }
 
 function renderRoots(content, roots, heading) {
@@ -204,40 +258,25 @@ function renderRoots(content, roots, heading) {
     items: itemsWith("data-agent-id"),
     fallback: (item, near) => [item?.querySelector(":scope > .agent-row :is(.agent-name[href], summary)"), ...near(), heading],
   });
-  const opened = new Set([...content.querySelectorAll(".agent-action-detail[open]")].map(
-    detail => detail.closest("[data-agent-id]").dataset.agentId,
-  ));
-  if (!shownAgents(roots).length) {
+  const restoreSelection = holdSelection(content);
+  const tree = agentTree(roots);
+  if (tree.length) {
+    const existing = new Map([...content.querySelectorAll("[data-agent-id]")].map(item => [item.dataset.agentId, item]));
+    const list = content.querySelector(":scope > ul") ?? agentList();
+    placeNodes(content, [list]);
+    renderAgents(list, tree, 0, existing);
+  } else if (!content.querySelector(":scope > .empty-state")) {
     content.replaceChildren(agentText("empty-state", "稼働中の会話・委譲先はありません。"));
-    restoreFocus();
-    return;
   }
-  const list = agentList();
-  for (const root of roots) appendRoot(list, root);
-  for (const item of list.querySelectorAll("[data-agent-id]")) {
-    if (opened.has(item.dataset.agentId)) {
-      const detail = item.querySelector(":scope > .agent-row .agent-action-detail");
-      if (detail) detail.open = true;
-    }
-  }
-  content.replaceChildren(list);
   restoreFocus();
+  restoreSelection();
 }
 
-function withoutElapsed(roots) {
-  return JSON.stringify(roots, (key, value) => key === "elapsed" ? undefined : value);
-}
-
-function updateElapsed(content, roots) {
-  const agents = shownAgents(roots);
-  const items = content.querySelectorAll("[data-agent-id]");
-  agents.forEach((agent, index) => {
-    const cell = items[index]?.querySelector(":scope > .agent-row .agent-elapsed");
-    if (!cell) return;
-    const value = agent.elapsed ?? "";
-    if ((cell.title || "") === value) return;
-    fillMetric(cell, "elapsed", elapsedLabel(displayKind(agent, statusOf(agent))), value);
-  });
+function updateElapsed(row, agent) {
+  const cell = row.querySelector(".agent-elapsed");
+  const value = agent.elapsed ?? "";
+  if (!cell || cell.title === value) return;
+  fillMetric(cell, "elapsed", elapsedLabel(displayKind(agent, statusOf(agent))), value);
 }
 
 function watchHost(content, host, heading, signal) {
@@ -261,36 +300,48 @@ function watchHost(content, host, heading, signal) {
   line.append(message, button);
   failure.append(line);
   content.before(failure);
-  let snapshot;
+  let keptMark;
+  const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
+  function clearLoading() {
+    if (keptMark) keptMark.remove();
+    else if (lastSuccess === undefined) content.replaceChildren();
+  }
+  async function showKept() {
+    try {
+      const {roots} = await (await keptResponse(BASE_PATH + url)).json();
+      if (lastSuccess !== undefined || signal.aborted || !roots) return;
+      if (host === null) contentShown("agents", {kept: true});
+      renderRoots(content, roots, heading);
+      keptMark = showKeptLoading(heading, "エージェント一覧を取得中");
+    } catch {
+      // 前回の内容がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
+    }
+  }
   async function refresh() {
     clearTimeout(timer);
     if (pending || signal.aborted) return;
     pending = true;
-    const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
     try {
       const payload = await fetchJson(url, signal, host === null && !failed && lastSuccess === undefined);
       if (signal.aborted) return;
       if (payload.pending) return;
       if (payload.error) throw new Error(payload.error);
       lastSuccess = Date.now();
-      const next = withoutElapsed(payload.roots);
-      if (snapshot !== next) {
-        renderRoots(content, payload.roots, heading);
-        snapshot = next;
-      } else {
-        updateElapsed(content, payload.roots);
-      }
+      keptMark?.remove();
+      if (host === null) contentShown("agents");
+      renderRoots(content, payload.roots, heading);
       failed = false;
       if (failure.contains(document.activeElement)) heading.focus({preventScroll: true});
       failure.hidden = true;
       message.textContent = "";
       recordUpdateSuccess("agents", key);
     } catch (error) {
+      await keptShown;
       if (signal.aborted) return;
       failed = true;
       if (host === null) {
-        if (lastSuccess === undefined) content.replaceChildren();
-        setDisplayedReadError("agents", key, LIST_FAILURE, refresh, {shown: lastSuccess !== undefined});
+        clearLoading();
+        setDisplayedReadError("agents", key, LIST_FAILURE, refresh, {shown: lastSuccess !== undefined || keptMark !== undefined});
         return;
       }
       const temporary = readFailure(error?.status, error?.kind) === "temporary";
@@ -301,8 +352,8 @@ function watchHost(content, host, heading, signal) {
         retryDisplayedRead("agents", key, refresh);
         return;
       }
-      if (lastSuccess === undefined) content.replaceChildren();
-      const summary = lastSuccess === undefined ? "一覧を取得できません。" : "一覧を更新できません。";
+      clearLoading();
+      const summary = lastSuccess === undefined && !keptMark ? "一覧を取得できません。" : "一覧を更新できません。";
       const text = `${summary} ${error.message}` + (temporary ? ` ${hostCheck(host)}` : "");
       if (message.textContent !== text) message.textContent = text;
       failure.hidden = false;
@@ -340,14 +391,22 @@ function watchHost(content, host, heading, signal) {
   document.addEventListener("atk-screen-change", ({detail}) => {
     if (detail === "agents") void refresh();
   }, {signal});
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && document.body.dataset.screen === "agents") void refresh();
+  }, {signal});
   signal.addEventListener("abort", () => {
     clearTimeout(timer);
     stopDisplayedRetry("agents", key);
   });
+  const keptShown = showKept();
   void refresh();
 }
 
-function addHost(hostname, signal) {
+const remoteHosts = data => orderedHosts(data.remote, null).filter(hostname => hostname !== null);
+
+function addHost(hostname, listeningSignal) {
+  const removal = new AbortController();
+  const signal = AbortSignal.any([listeningSignal, removal.signal]);
   const section = document.createElement("section");
   section.className = "agents-host ui-panel ui-stack";
   section.dataset.plain = "";
@@ -361,9 +420,14 @@ function addHost(hostname, signal) {
   section.append(heading, content);
   hosts.append(section);
   watchHost(content, hostname, heading, signal);
+  return () => {
+    removal.abort();
+    section.remove();
+  };
 }
 
 let listening;
+let keptHosts;
 document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind !== "hosts" || !listening) return;
   listening.abort();
@@ -374,6 +438,19 @@ document.addEventListener("atk-observation", ({detail}) => {
   restoreFocus();
 });
 
+async function showKeptHosts(signal) {
+  const shown = new Map();
+  try {
+    const names = remoteHosts(await (await keptResponse(BASE_PATH + "/api/agents/hosts")).json());
+    if (!signal.aborted) for (const hostname of names) shown.set(hostname, addHost(hostname, signal));
+    // 控えたホストごとに印が出る。 pyfltr: allow-comment(判断の理由)
+    if (shown.size) hosts.querySelector(":scope > .loading-state")?.remove();
+  } catch {
+    // 前回の一覧がなければ、続く応答で出す。 pyfltr: allow-comment(判断の理由)
+  }
+  return shown;
+}
+
 async function init() {
   if (hosts.dataset.initialized) return;
   hosts.dataset.initialized = "true";
@@ -381,18 +458,21 @@ async function init() {
     listening = new AbortController();
     addHost(null, listening.signal);
     hosts.append(loadingState("ホスト一覧を取得中"));
+    keptHosts = showKeptHosts(listening.signal);
   }
   const signal = listening.signal;
   try {
     const data = await fetchJson("/api/agents/hosts", signal);
+    const shown = await keptHosts;
     if (signal.aborted) return;
     recordUpdateSuccess("agents", "hosts");
-    for (const hostname of orderedHosts(data.remote, null)) {
-      if (hostname !== null) addHost(hostname, signal);
-    }
+    const names = remoteHosts(data);
+    for (const [hostname, remove] of shown) if (!names.includes(hostname)) remove();
+    for (const hostname of names) if (!shown.has(hostname)) addHost(hostname, signal);
   } catch {
+    const shown = await keptHosts;
     if (signal.aborted) return;
-    setDisplayedReadError("agents", "hosts", LIST_FAILURE, init, {shown: false});
+    setDisplayedReadError("agents", "hosts", LIST_FAILURE, init, {shown: shown.size > 0});
     delete hosts.dataset.initialized;
   } finally {
     if (!signal.aborted) hosts.querySelector(":scope > .loading-state")?.remove();

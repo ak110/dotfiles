@@ -41,7 +41,7 @@ description: >
 
 ### 実行手段
 
-標準では`atk agents start`（役割ありは`--role <役割名>`、単発は`--role explore|shell|write`、自由本文は`--role`省略）と終了待機の`atk agents wait`を使う。
+標準では`atk agents start`（役割ありは`--role <役割名>`、単発は`--role explore|shell|write`、自由本文は`--role`省略）で起動し、終了は`agent-toolkit:delegate/references/wait.md`「待機手段の選択」に従って待つ。
 同時に動く人数が上限に達していれば（満員）、新しい起動は、仕事の種類によらず、担当を作らずにすぐ断られる。
 ホストの負荷が高い間は、process-loopのオーケストレーターが始める新しい作業だけが、上限に空きがあっても断られる（本書「利用枠の配分」）。
 `atk agents wait`で空きを待ち（ほかの担当の結果も同じコマンドで届く）、空いたら、その時に始めたい順に、断られるまで続けて頼む（途中でやめると、残した仕事の空きは知らされない）。

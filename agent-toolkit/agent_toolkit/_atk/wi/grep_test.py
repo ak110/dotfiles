@@ -72,6 +72,25 @@ class TestGrepBasic:
 
         assert _run_wi(["grep", "-E", "-F", "alpha|beta"], tmp_path, capsys)[0] == 2
 
+    @pytest.mark.parametrize("output", [[], ["-c"], ["-l"], ["--summary-only"]])
+    @pytest.mark.parametrize("terms", [["none"], ["a.b"], ["common"], ["none", "zero"], ["a.b", "common"], ["common", "co"]])
+    def test_fixed_search_matches_the_escaped_regex_search(
+        self, terms: list[str], output: list[str], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        _write_awi_file(notes, "fb-001.md", body="common a.b\ncommon\naxb")
+        _write_awi_file(notes, "fb-002.md", body="common\ncommon")
+        _write_awi_file(notes, "fb-003.md", body="axb")
+
+        def search(kind: str, patterns: list[str]) -> tuple[int | str | None, str]:
+            code, text, _ = _run_wi(["grep", kind, *(f"--regexp={item}" for item in patterns), *output], tmp_path, capsys)
+            return code, text
+
+        code, text = search("-F", terms)
+        expected_code, expected = search("-E", [re.escape(term) for term in terms])
+        assert (code, text) == (expected_code, expected.replace(r"a\\.b", "a.b"))
+        assert ("fb-001.md" in text) == (terms[0] in {"a.b", "common"})
+
     def test_grep_matches_body_and_frontmatter_lines_and_succeeds_without_match(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

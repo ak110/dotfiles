@@ -35,7 +35,7 @@ from agent_toolkit._atk.wi.assignments import record_returns as record_returns
 from agent_toolkit._atk.worktree_procedures import RECEIPT_MEASUREMENTS as RECEIPT_MEASUREMENTS
 from agent_toolkit._atk.worktree_procedures import command_receipt, run_procedure
 from agent_toolkit._atk.worktree_procedures import commands as commands
-from agent_toolkit._common import atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
+from agent_toolkit._common import agents_db, atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
@@ -110,19 +110,18 @@ def find_records(lane: str, common_dir: str | None = None, base_branch: str | No
 
 
 def _find_displayed(display: str, common_dir: str | None, base_branch: str | None) -> list[pathlib.Path]:
-    found = []
-    for row in list_resources()["records"]:
-        record = row["record"]
-        if (
-            record.get("display_lane") == display
-            and (common_dir is None or record.get("common_dir") == common_dir)
-            and (base_branch is None or record.get("base_branch") == base_branch)
-        ):
-            found.append(pathlib.Path(row["record_path"]))
-    return sorted(found)
+    matched = [
+        row
+        for row in list_resources()["records"]
+        if (record := row["record"]).get("display_lane") == display
+        and (common_dir is None or record.get("common_dir") == common_dir)
+        and (base_branch is None or record.get("base_branch") == base_branch)
+    ]
+    using = [row for row in matched if holds_slot(row["record"], common_dir)]
+    return sorted(pathlib.Path(row["record_path"]) for row in using or matched)
 
 
-def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
+def find_lane(lane: str, repo: pathlib.Path | None, *, record_option: bool = False) -> pathlib.Path:
     if not LANE.fullmatch(lane):
         raise ValueError(Check.MISTAKE.explain("レーンは割当識別子（lane-<先頭WIのID>）か表示番号（lane-NN）で指定する"))
     scope = (None, None) if repo is None else (common(repo), git(repo, "symbolic-ref", "--short", "HEAD"))
@@ -140,11 +139,12 @@ def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
             candidates.append(f"{path}（リポジトリ {value.get('repo')}、統合先 {value.get('base_branch')}）")
         except OSError, UnicodeError, ValueError, AttributeError:
             candidates.append(f"{path}（読めない）")
+    by_record = "か、`--record <登録の絶対パス>`" if record_option else ""
     raise ValueError(
         Check.MISTAKE.explain(
             f"割当{lane}の登録が{len(found)}件あり、対象を1つに決められないため何もしない: {'、'.join(candidates)}。"
             "統合先worktreeの絶対パスを`--repo`に加えて1件に限定する"
-            "（同じ統合先に複数ある時は、登録のファイル名の割当識別子か、`--record <登録の絶対パス>`で指す）"
+            f"（同じ統合先に複数ある時は、登録のファイル名の割当識別子{by_record}で指す）"
         )
     )
 
@@ -529,6 +529,10 @@ def delegate_sessions(wis: typing.Iterable[str]) -> list[str]:
     )
 
 
+def delegate_agents(wis: typing.Iterable[str]) -> list[str]:
+    return sorted({agents_db.seat(session) or session for session in delegate_sessions(wis)})
+
+
 def processing_wis(record: dict[str, typing.Any]) -> list[str]:
     return sorted(_lease.current_leases(private_notes.default_private_notes(), allocation(record)["lane_wis"]))
 
@@ -612,6 +616,13 @@ def require_integrable_leases(record: dict[str, typing.Any], callers: frozenset[
 def recovered(record: dict[str, typing.Any]) -> bool:
     recovery = record.get("recovery")
     return isinstance(recovery, dict) and recovery.get("phase") == "done"
+
+
+def holds_slot(record: dict[str, typing.Any], common_dir: str | None) -> bool:
+    """回収していない割当は、作業ツリーと番号を持ち続ける。空き番号の判定、レーン数の表示、番号での指定が同じ条件を使う。
+    pyfltr: allow-comment(判断の理由)
+    """
+    return (common_dir is None or record.get("common_dir") == common_dir) and not recovered(record)
 
 
 def integration_directory(record: dict[str, typing.Any]) -> pathlib.Path:

@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi import entries, sync
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_PROCESSING, WI_STATE_REJECTED, WI_TYPE_UWI
 from agent_toolkit._atk.wi.mutations import transition_preflight
 from agent_toolkit._common import atomic_file
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import locations
 
@@ -137,14 +138,14 @@ def decide(
         if not facts[row["name"]].commits
         and row["treatment"] in {"adopt", "continue", "return", "untouched"}
         and "commit" not in row
-        and not (row.get("chosen") and row["treatment"] == "untouched")
+        and not (row.get("chosen") and row["treatment"] in {"continue", "untouched"})
     ]
     suspected = None
     if unlabeled and unlabeled_wis:
         kept = [name for name in unlabeled_wis if name in chosen and chosen[name]["treatment"] != "automatic"]
         ways = []
         if len(kept) < len(unlabeled_wis):
-            ways.append("扱わないWIを`--leave <WI>`で示す")
+            ways.append("このレーンで続けるWIを`--continue <WI>`、扱わないWIを`--leave <WI>`で示す")
         if kept:
             ways.append(
                 f"扱いを指定したWI（{'、'.join(kept)}）は、"
@@ -248,10 +249,9 @@ def requested(args: argparse.Namespace) -> dict[str, Row]:
 
 def require(problems: Sequence[str]) -> None:
     if problems:
-        raise ValueError(
-            Check.MISTAKE.explain(
-                "WIの扱いを決められない:\n- " + "\n- ".join(problems) + "\n直して同じ`atk lane submit`を再実行する"
-            )
+        raise ActionableError(
+            Check.MISTAKE.explain("WIの扱いを決められない:\n- " + "\n- ".join(problems)),
+            next_action="上の項目の対処をすべて終えてから、同じ`atk lane submit`を再実行する",
         )
 
 

@@ -543,7 +543,7 @@ async def test_consecutive_temporary_removals_show_every_failure(
     if not failed:
         await expect(result).to_have_text("解除しました。")
     else:
-        await expect(result).to_have_text(" ".join(f"合成の失敗{number}。" for number in failed))
+        await expect(result).to_have_text(" ".join(f"{list(values)[number - 1]}: 合成の失敗{number}。" for number in failed))
         await expect(result).to_have_attribute("role", "alert")
         await expect(result).to_be_visible()
     assert sent == list(values)
@@ -555,3 +555,77 @@ async def test_consecutive_temporary_removals_show_every_failure(
         )
         await item.get_by_role("button", name="選択した1件を解除").click()
         await expect(result).to_contain_text("もう一度解除してください。")
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("pressed", ["other", "failed", "other-while-reloading"])
+async def test_removal_pressed_while_another_is_pending_keeps_the_earlier_failure(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, pressed: str
+) -> None:
+    keys = ["claude_code_mode", "codex_payg_weekly_budget_usd", "claude_payg_weekly_budget_usd"]
+    for key, value in zip(keys, [config_settings.MUTABLE_KEY_DEFAULTS[keys[0]], "5", "5"], strict=True):
+        config_usage.update_temporary(key, value, None)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    first, second, reloaded = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    retried = pressed == "failed"
+    sent: list[str] = []
+
+    async def save(route: playwright.async_api.Route) -> None:
+        if route.request.method != "POST":
+            if second.is_set():
+                await reloaded.wait()
+            await route.continue_()
+            return
+        payload = route.request.post_data_json
+        assert isinstance(payload, dict)
+        sent.append(payload["key"])
+        number = len(sent)
+        if number == 1:
+            await first.wait()
+            await route.fulfill(status=400, json={"error": "合成の失敗1。"})
+            return
+        if number == 2:
+            await second.wait()
+        await route.continue_()
+
+    await page.route("**/api/settings", save)
+    await page.goto(screen_harness.base_url + "/settings?group=temporary")
+    item = page.locator('[data-temporary-host=""]')
+    await _open_setting(item)
+    result = item.locator(".settings-item-result")
+
+    async def remove(key: str) -> None:
+        await item.get_by_label("key", exact=True).select_option(key)
+        await item.get_by_role("button", name="選択した1件を解除").click()
+
+    try:
+        await remove(keys[0])
+        await remove(keys[1])
+        first.set()
+        await expect(result).to_have_text(f"{keys[0]}: 合成の失敗1。 解除中")
+        if pressed == "other-while-reloading":
+            second.set()
+            await expect(result).to_have_text(f"{keys[0]}: 合成の失敗1。")
+        await remove(keys[0] if retried else keys[2])
+        await expect(result).to_have_text("解除中" if retried else f"{keys[0]}: 合成の失敗1。 解除中")
+    finally:
+        first.set()
+        second.set()
+        reloaded.set()
+    await expect(item.locator("summary")).to_contain_text("1件")
+    if retried:
+        await expect(result).to_have_text("解除しました。")
+        await expect(result).to_have_attribute("role", "status")
+        assert sent == [*keys[:2], keys[0]]
+        return
+    await expect(result).to_have_text(f"{keys[0]}: 合成の失敗1。")
+    await expect(result).to_have_attribute("role", "alert")
+    await expect(result).to_be_visible()
+    assert sent == keys
+    assert list(config_screen.settings_snapshot(tmp_path)["temporary"]["values"]) == keys[:1]
+    await remove(keys[0])
+    await expect(item.locator("summary")).to_contain_text("なし")
+    await expect(result).to_have_text("解除しました。")
+    await expect(result).to_have_attribute("role", "status")

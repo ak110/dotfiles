@@ -311,11 +311,16 @@ class ManagerResume(responses.ManagerResponses):
             session.live_child_session_ids.discard(session_id)
             session.record_child_completion(session_id)
 
-        if not has_pending_auto_resume_targets(session) and (
-            session.terminal_child_session_ids
-            or session.codex_terminal_subagent_thread_ids
-            or session.codex_self_message_observed
-            and not session.codex_self_message_repair_consumed
+        notices = self._pending_child_notices(session)
+        if (
+            notices
+            or not has_pending_auto_resume_targets(session)
+            and (
+                session.terminal_child_session_ids
+                or session.codex_terminal_subagent_thread_ids
+                or session.codex_self_message_observed
+                and not session.codex_self_message_repair_consumed
+            )
         ):
             if session.claude_connection == "credits" and await self._waits_for_credits(session):
                 return
@@ -331,66 +336,7 @@ class ManagerResume(responses.ManagerResponses):
                     session.codex_terminal_subagent_thread_ids.difference_update(identifiers)
                     self._publish_pending_result(session, unobserved_sessions=set(identifiers))
                     return
-            repair_message = session.codex_self_message_observed and not session.codex_self_message_repair_consumed
-            prompt = wrap_delivery_body(
-                (
-                    "あなたが起動した子は終了した。\n"
-                    f"終了したセッション・スレッド: {', '.join(identifiers)}\n"
-                    "各子の結果を受け取り、残る工程を続けて所定の返却形式を返してください。"
-                    if identifiers
-                    else "直前のターンの返却本文を確認してください。"
-                )
-                + (
-                    "\n`atk agents send-message`で自分宛てに送った本文は委譲元へ届いていない。"
-                    "送ろうとした内容の全文を最終応答へ書いて返してください。"
-                    if repair_message
-                    else ""
-                )
-                + f"\n{FINAL_RESPONSE_NOTICE}",
-            )
-            if repair_message:
-                session.codex_self_message_repair_consumed = True
-            pending_result = session.pending_result
-            assert pending_result is not None
-            if (
-                session.terminal_child_session_ids
-                and isinstance(self._backends.get(session.engine), claude.ClaudeServerManager)
-                and (held := resume_waits.HeldTurn.capture(session)) is not None
-            ):
-                attempt = ChildCompletionDelivery(
-                    held,
-                    {child: session.claude_child_completion_tokens.get(child) for child in session.terminal_child_session_ids},
-                )
-                await self._advance_claude_child_completion(session, prompt, attempt)
-                return
-            owns_hold = _hold_ownership(session)
-            delivered = False
-            try:
-                with resume_waits.AUTO_RESUME_RESULT.set(pending_result):
-                    delivery = await self._send_with_resources(session, prompt)
-                delivered = delivery.get("delivery") != "reply_failed"
-            except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
-                if not owns_hold():
-                    _LOG.warning("auto_resume_superseded session_id=%s error=%s", session.session_id, exc)
-                    return
-                session.clear_hold()
-                session.live_child_session_ids.clear()
-                session.status = "failed"
-                session.agent_message = pending_result["agent_message"]
-                session.error = {
-                    "message": f"{type(exc).__name__}: {exc}",
-                    "unobservedSessions": sorted(set(identifiers) | unobserved),
-                }
-                session.record_turn_completed()
-                session.touch()
-            finally:
-                if repair_message and not delivered:
-                    session.codex_self_message_repair_consumed = False
-            if not delivered:
-                return
-
-            session.discard_child_completions(identifiers)
-            session.codex_terminal_subagent_thread_ids.difference_update(identifiers)
+            await self._resume_children(session, identifiers, unobserved, notices)
             return
 
         # 保留対象がバックグラウンドタスクの終了だけで消えた場合は確定しない。
@@ -399,6 +345,89 @@ class ManagerResume(responses.ManagerResponses):
         deadline = auto_resume_wait_deadline(session)
         if deadline is not None and asyncio.get_running_loop().time() >= deadline:
             self._publish_pending_result(session, unobserved_sessions=unobserved)
+
+    def _pending_child_notices(self, session: SessionState) -> set[str]:
+        return set()
+
+    async def _resume_children(
+        self, session: SessionState, identifiers: list[str], unobserved: set[str], notices: set[str]
+    ) -> None:
+        await self._deliver_child_results(session, identifiers, unobserved, "")
+
+    async def _deliver_child_results(
+        self, session: SessionState, identifiers: list[str], unobserved: set[str], summary: str
+    ) -> bool:
+        repair_message = session.codex_self_message_observed and not session.codex_self_message_repair_consumed
+        if summary:
+            instruction = (
+                "途中の通知に対応し、残りの子を待ってください。"
+                if session.live_child_session_ids
+                else "結果を確認し、残る工程を続けてください。"
+            )
+        elif identifiers:
+            instruction = (
+                "あなたが起動した子は終了した。\n"
+                f"終了したセッション・スレッド: {', '.join(identifiers)}\n"
+                "各子の結果を受け取り、残る工程を続けて所定の返却形式を返してください。"
+            )
+        else:
+            instruction = "直前のターンの返却本文を確認してください。"
+        prompt = wrap_delivery_body(
+            instruction
+            + (
+                "\n`atk agents send-message`で自分宛てに送った本文は委譲元へ届いていない。"
+                "送ろうとした内容の全文を最終応答へ書いて返してください。"
+                if repair_message
+                else ""
+            )
+            + (f"\n{summary}" if summary else "")
+            + f"\n{FINAL_RESPONSE_NOTICE}",
+        )
+        if repair_message:
+            session.codex_self_message_repair_consumed = True
+        pending_result = session.pending_result
+        assert pending_result is not None
+        if (
+            (session.terminal_child_session_ids or summary)
+            and isinstance(self._backends.get(session.engine), claude.ClaudeServerManager)
+            and (held := resume_waits.HeldTurn.capture(session)) is not None
+        ):
+            attempt = ChildCompletionDelivery(
+                held,
+                {child: session.claude_child_completion_tokens.get(child) for child in session.terminal_child_session_ids},
+            )
+            await self._advance_claude_child_completion(session, prompt, attempt)
+            return attempt.delivered
+        owns_hold = _hold_ownership(session)
+        delivered = False
+        try:
+            with resume_waits.AUTO_RESUME_RESULT.set(pending_result):
+                delivery = await self._send_with_resources(session, prompt)
+            delivered = delivery.get("delivery") != "reply_failed"
+        except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
+            if not owns_hold():
+                _LOG.warning("auto_resume_superseded session_id=%s error=%s", session.session_id, exc)
+                return False
+            session.clear_hold()
+            session.live_child_session_ids.clear()
+            session.status = "failed"
+            session.agent_message = pending_result["agent_message"]
+            session.error = {
+                "message": f"{type(exc).__name__}: {exc}",
+                "unobservedSessions": sorted(set(identifiers) | unobserved),
+            }
+            session.record_turn_completed()
+            session.touch()
+            return False
+        finally:
+            if repair_message and not delivered:
+                session.codex_self_message_repair_consumed = False
+        if not delivered:
+            return False
+
+        session.discard_child_completions(identifiers)
+        session.codex_terminal_subagent_thread_ids.difference_update(identifiers)
+        return delivery.get("delivery") in {"reply_started", "steered"}
 
     def _publish_pending_result(self, session: SessionState, *, unobserved_sessions: set[str] | None = None) -> None:
         finalize_pending_result(session, unobserved_sessions=unobserved_sessions or ())
