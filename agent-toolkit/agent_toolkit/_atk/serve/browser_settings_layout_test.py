@@ -15,6 +15,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_layout_support import (
     assert_unmoved,
     element_boxes,
+    measure,
     measure_all,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
@@ -106,7 +107,7 @@ async def test_every_settings_group_uses_one_field_grid(
         for width in (1280, 800, 768, 390, 320):
             async with _at_viewport(page, width, 900):
                 context = f"{group}（幅{width}）"
-                measured = await section.evaluate(FIELD_GRID_SCRIPT)
+                measured = await measure(section, FIELD_GRID_SCRIPT)
                 assert len(measured["lefts"]) == len(measured["rights"]) == 1, (
                     f"{context}: 欄の端が分類の中でそろわない: {measured}"
                 )

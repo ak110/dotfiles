@@ -114,7 +114,7 @@
     "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_layout_test.py::test_claude_reserve_release_shows_its_own_deadline[1280]": 6.129,
     "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_layout_test.py::test_claude_reserve_release_shows_its_own_deadline[390]": 5.881,
     "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_layout_test.py::test_clear_all_temporary_appears_only_while_overrides_exist": 8.099,
-    "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_layout_test.py::test_inputs_in_each_settings_group_share_left_edge_and_width": 9.479,
+    "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_layout_test.py::test_every_settings_group_uses_one_field_grid": 9.479,
     "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_layout_test.py::test_loading_remote_host_keeps_rows_in_place": 10.06,
     "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_layout_test.py::test_temporary_edit_preserves_other_values_and_shared_deadline[1280-2099-01-01T00:00:23+09:00-claude_code_mode]": 7.392,
     "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_layout_test.py::test_temporary_edit_preserves_other_values_and_shared_deadline[390-None-claude_code_mode]": 6.92,
