@@ -265,11 +265,15 @@ def _gh_wait_suite_runs(
     ref: str,
     sha: str,
     timeout: float,
+    *,
+    require_complete: bool,
 ) -> RunDiscovery:
     endpoint = f"actions/runs?check_suite_id={suite}&per_page=100"
     try:
         rows, problems = _gh_wait_pages(target, endpoint, "workflow_runs", timeout, limit=1000)
     except RunListError as error:
+        if require_complete:
+            raise
         rows, problems = [], (str(error),)
     issues = list(problems)
     validated: dict[int, _WorkflowRun] = {}
@@ -324,8 +328,12 @@ def _gh_wait_suite_runs(
                     if (run := _gh_wait_record(item, target, suite, ref, sha)) is not None:
                         validated[run_id] = run
                 except RunListError as error:
+                    if require_complete:
+                        raise
                     issues.append(str(error))
         except RunListError as error:
+            if require_complete:
+                raise
             issues.append(str(error))
     return RunDiscovery([dict(run) for run in validated.values()], tuple(dict.fromkeys(issues)), pending_registration)
 
@@ -372,7 +380,7 @@ def gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_u
             continue
         if suite["head_sha"].lower() != sha.lower() or suite["head_branch"] != _short_ref(ref):
             continue
-        result = _gh_wait_suite_runs(target, suite["id"], ref, sha, deadline)
+        result = _gh_wait_suite_runs(target, suite["id"], ref, sha, deadline, require_complete=allow_unpublished)
         for run in result.runs:
             candidates.setdefault(run["databaseId"], run)
         issues.extend(result.issues)
