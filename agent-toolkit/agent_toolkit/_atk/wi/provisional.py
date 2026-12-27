@@ -26,6 +26,8 @@ FORMAT_GUIDANCE = f"""次の節を1つだけ置き、4項目を書いて保存�
 _FIELD = re.compile(r"\s*(?:[-*+]\s+)?(?:\*\*)?(対象|根拠|指示|解除)(?:\*\*)?\s*[:：](?:\*\*)?\s*(.*)")
 _COMMON = "agent-toolkit"
 _ORCHESTRATOR = "process-loop"
+_USER_BASIS = "ユーザーの発話"
+USER_SOURCES = (None, "", "human", "user")
 _PATH = re.compile(r"\d{4}/\d{2}/" + wi_layout.DATED_NAME.pattern)
 _MATCH_ATTEMPTS = 3
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -36,6 +38,7 @@ class Policy(NamedTuple):
     basis: str
     rule: str
     release: str
+    from_user: bool = False
 
 
 def _policy(text: str) -> Policy | None:
@@ -48,15 +51,24 @@ def _policy(text: str) -> Policy | None:
     if meta.get("type") != "awi" or meta.get("state") not in ("inbox", "processing"):
         return None
     repo = meta.get("target_repo")
-    if not isinstance(repo, str) or not repo or user_comment.has_user_comment(text):
+    if not isinstance(repo, str) or not repo:
         return None
-    if awaits_detail(meta):
+    policy = _selected(body, repo)
+    if policy is None:
         return None
-    return _selected(body, repo)
+    return policy._replace(
+        from_user=policy.target in (_COMMON, _ORCHESTRATOR)
+        and policy.basis.startswith(_USER_BASIS)
+        and (
+            meta.get("source") in (*USER_SOURCES, "intervene")
+            or user_comment.has_user_comment(text)
+            or any(name == QUOTATION_HEADING for name, _lines in markdown_headings.h2_section_bodies(body))
+        )
+    )
 
 
 def awaits_detail(meta: Mapping[str, object]) -> bool:
-    return meta.get("source") in (None, "", "human", "user") and not constants.is_detailed(meta)
+    return meta.get("source") in USER_SOURCES and not constants.is_detailed(meta)
 
 
 def _sections(body: str) -> list[tuple[str, list[str]]]:
@@ -72,6 +84,8 @@ def _sections(body: str) -> list[tuple[str, list[str]]]:
     found = []
     parent = ""
     for index, (start, level, content) in enumerate(starts):
+        if level == 2 and content == user_comment.COMMENT_HEADING:
+            break
         if level < 3:
             parent = content
         elif content == _HEADING and parent != QUOTATION_HEADING:
@@ -85,17 +99,13 @@ def _undelivered(body: str) -> list[tuple[str, list[str]]]:
     return [] if _selected(body, "") else sections
 
 
-def _exempt(meta: Mapping[str, object], body: str) -> bool:
-    return _HEADING not in body or awaits_detail(meta) or user_comment.has_user_comment(body)
-
-
 def undeliverable(meta: Mapping[str, object], body: str, previous: tuple[Mapping[str, object], str] | None = None) -> bool:
-    if _exempt(meta, body):
+    if _HEADING not in body or (previous is None and awaits_detail(meta)):
         return False
     sections = _undelivered(body)
     if not sections:
         return False
-    saved = _undelivered(previous[1]) if previous is not None and not _exempt(*previous) else []
+    saved = _undelivered(previous[1]) if previous is not None else []
     return len(saved) != len(sections) or any(
         old_parent != parent or lines[: len(old)] != old
         for (old_parent, old), (parent, lines) in zip(saved, sections, strict=True)
@@ -168,7 +178,7 @@ def _index(root: pathlib.Path) -> dict[str, Policy]:
 def _match(root: pathlib.Path) -> tuple[str, dict[str, Policy]]:
     head = _head(root)
     key = hashlib.sha256(str(root).encode()).hexdigest()
-    cache = state_paths.state_dir() / "wi-policies-v5" / f"{key}.json"
+    cache = state_paths.state_dir() / "wi-policies-v6" / f"{key}.json"
     items: dict[str, Policy] = {}
     try:
         previous, records = json.loads(cache.read_text(encoding="utf-8"))
@@ -217,6 +227,14 @@ def current(root: pathlib.Path, cwd: str, *, orchestrator: bool = False) -> dict
             with contextlib.suppress(ValueError):
                 target = remote.normalize_remote_url(url)
     return {path: item for path, item in items.items() if item.target in (*shared, target)}
+
+
+def active(root: pathlib.Path) -> dict[str, Policy]:
+    return _index(root) if (root / ".git").exists() else {}
+
+
+def user_instructions(root: pathlib.Path) -> dict[str, Policy]:
+    return {path: item for path, item in sorted(active(root).items()) if item.from_user}
 
 
 def orchestrator_notice(root: pathlib.Path, cwd: str) -> str | None:

@@ -220,19 +220,6 @@ def test_successor_reads_same_record_after_followup(tmp_path: pathlib.Path) -> N
     assert "A-bをc'へ" in prompt
 
 
-def test_process_loop_contract_delivers_only_the_kept_user_instructions(tmp_path: pathlib.Path) -> None:
-    contract = tmp_path / "contract.md"
-    contract.write_text(
-        "# 契約\n\n目的: 進める。\n\n## 有効なユーザーの指示\n\n- 先にClaudeで始める。\n\n## この場所の段取り\n\n- 上限3\n",
-        encoding="utf-8",
-    )
-    reference = launch_requests.whole_contract_reference(whole_contract_path=str(contract))
-    assert reference is not None
-    assert "- 先にClaudeで始める。" in reference
-    assert "上限3" not in reference and "全文読み" not in reference
-    assert delegated_session.prompt_whole_contract_path(f"依頼\n\n{reference}") == contract
-
-
 def test_lane_reason_and_drain_are_in_what_the_successor_receives(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -244,29 +231,22 @@ def test_lane_reason_and_drain_are_in_what_the_successor_receives(
     supervisor.step(NOW, "gen-1")
     first = supervisor.state.orchestrator
     assert first is not None
-    supervisor.state.kept.append({"id": "msg-1", "text": "先にClaudeで始める", "at": NOW})
     judgment.update_lane_reason(directory, first, "lane-01の統合後にレーンを足す")
 
-    def rotate(at: float) -> tuple[str, str]:
+    def rotate(at: float) -> str:
         previous, generation = supervisor.state.orchestrator, supervisor.state.generation
         assert previous is not None
         ops.status[previous] = "failed"
         supervisor.step(at, "gen-1")
         assert supervisor.state.generation == generation + 1
-        arguments = ops.arguments[-1]
-        contract = arguments["whole_contract_path"]
-        body, _ = launch_requests.delegate_request(arguments["prompt"], whole_contract_path=contract)
-        reference = launch_requests.whole_contract_reference(whole_contract_path=contract)
-        assert reference is not None and "先にClaudeで始める" in reference and reference in body
-        return body, reference
+        body, _ = launch_requests.delegate_request(ops.arguments[-1]["prompt"])
+        return body
 
-    body, reference = rotate(NOW + 700)
+    body = rotate(NOW + 700)
     assert body.count(sv.LANE_REASON_HEADING) == 1 and "lane-01の統合後にレーンを足す" in body
     assert "## 終了待ち" not in body
-    assert sv.LANE_REASON_HEADING not in reference and "lane-01の統合後" not in reference
 
     assert drain.request(directory, NOW + 705, {"a.md"})
     supervisor.step(NOW + 710, "gen-1")
-    body, reference = rotate(NOW + 1400)
+    body = rotate(NOW + 1400)
     assert "## 終了待ち" in body and "lane-01の統合後にレーンを足す" in body
-    assert "## 終了待ち" not in reference

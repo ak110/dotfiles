@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import pathlib
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeGuard
@@ -16,13 +15,12 @@ from agent_toolkit._atk.loop import (
     supervisor_records,
     supervisor_streaks,
 )
-from agent_toolkit._atk.loop.supervisor_lines import clock, kept_line
+from agent_toolkit._atk.loop.supervisor_lines import clock
 from agent_toolkit._atk.loop.supervisor_records import (
     FINISHING_REASON,
     HANDOFF_DISTRIBUTION,
     HANDOFF_REQUEST,
     HANDOFF_RETRY_SECONDS,
-    KEPT_HEADING,
     LANE_REASON_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
     Outcome,
@@ -33,7 +31,6 @@ from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
 from agent_toolkit._common import session_launchers
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.stop_reasons import PAYG, SUBSCRIPTION, USAGE_LIMIT, ConnectionStop
 
@@ -59,13 +56,6 @@ HANDOFF_EXCERPT_BYTES = 4096
 数KBの記録を切ると、残りを開く1応答の費用が省いた分を上回る。 pyfltr: allow-comment(判断の理由)
 """
 _HANDOFF_HEADINGS_SHOWN = 40
-
-CONTRACT = """# process-loopのオーケストレーターの作業契約
-
-目的: WIの処理を選定から公開まで進め、ユーザーへ届く有益な完了と新しい知見を増やし、コストと無益な残存情報を減らす。
-制約: ユーザーの時間・費用・計算資源。状態はレーンの登録・WIの所有・Gitに置き、セッションに持たない。
-"""
-
 
 DRAIN_SECTION = """## 終了待ち
 
@@ -150,25 +140,6 @@ class Handoffs(Wakes):
             or now - st.distribution_first_at >= DISTRIBUTION_LIMIT_SECONDS
         )
 
-    def _write_contract(self) -> pathlib.Path:
-        contract = self.directory / "contract.md"
-        text = CONTRACT
-        if self.state.kept:
-            rows = [kept_line(item) for item in self.state.kept]
-            text += (
-                f"\n{KEPT_HEADING}\n\n交代の後も従うユーザーの指示。"
-                "同じ内容の規範が配布されたか、外す条件が成立したら、"
-                "理由を付けて`atk wi process-loop tell --release`で外し、外した指示と理由を次の点検報告に書く。\n\n"
-                + "\n".join(rows)
-                + "\n"
-            )
-        text += "".join(f"\n{section}" for section in self._place_sections())
-        with contextlib.suppress(OSError):
-            if contract.read_text(encoding="utf-8") == text:
-                return contract
-        atomic_write(contract, text)
-        return contract
-
     def _place_sections(self) -> list[str]:
         sections = [] if self.state.drain is None else [DRAIN_SECTION]
         try:
@@ -222,12 +193,10 @@ class Handoffs(Wakes):
     def _arguments(
         self, excluded: list[str] | None = None, payg: list[str] | None = None
     ) -> supervisor_records.OrchestratorArguments:
-        contract = self._write_contract()
         arguments: supervisor_records.OrchestratorArguments = {
             "cwd": str(self.directory / WORK_DIRECTORY),
             "step": "orchestrate",
             "prompt": self._boot_prompt(),
-            "whole_contract_path": str(contract),
             "label": LABEL,
             "claude_quota_override": FINISHING_REASON,
         }

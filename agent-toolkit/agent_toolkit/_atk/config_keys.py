@@ -118,6 +118,9 @@ MUTABLE_KEY_DEFAULTS = {
     **WEEKLY_KEY_DEFAULTS,
     "glatasks_url": "",
     "glatasks_list_name": "",
+    "mail_tenant_id": "",
+    "mail_client_id": "",
+    "mail_certificate_file": "",
     "private_terms": "[]",
     # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server.md
     # pyfltr: allow-comment(判断の理由)
@@ -133,6 +136,7 @@ HOST_SETTING_REASONS = {
     "ops_sources": "読み取れるサービスと操作の認可がホストごとに異なるため",
     **dict.fromkeys(PAYG_BUDGET_KEYS, "アカウント名の無い端末の値を、別のアカウントの端末へ及ぼさないため"),
     "gemini_payg_account": "端末ごとに従量課金の請求先が異なるため",
+    "mail_certificate_file": "秘密鍵を置く端末と場所が端末ごとに異なるため",
     "agents_concurrency": "CPU・メモリと他のプロセスの負荷に合わせる上限のため",
     "dotfiles_mode": "端末の役割に応じた導入範囲のため",
     PROCESS_LOOP_SERVICE_SETTING: "process-loopを常駐させる端末を1台に選ぶため",

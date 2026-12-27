@@ -1,14 +1,13 @@
 """`atk wi process-loop tell`の伝言を、private-notesの共有の受付で場所をまたいで届ける。
 
-伝言（取り消しと置き換えを含む）は1件1ファイルで`process-loop/messages/<stem>.json`へ書き、コミットしてプッシュする。
+伝言（取り消しを含む）は1件1ファイルで`process-loop/messages/<stem>.json`へ書き、コミットしてプッシュする。
 配達するスーパーバイザーは、配達の前に印（`process-loop/marks/<stem>/<種類>-<スーパーバイザーの会話ID>.json`）をプッシュする。
-1回限りの伝言は、プッシュ済みの直線の履歴で最初に現れた印だけを有効とし、1つのスーパーバイザーだけが届ける。
+伝言は、プッシュ済みの直線の履歴で最初に現れた印だけを有効とし、1つのスーパーバイザーだけが届ける。
 private-notesのリモートはfast-forwardのプッシュだけを受け付けるので、最初の印は全ホストで同じ1つに決まる。
-続けて守る指示（`keep`）は、スーパーバイザーがそれぞれ自分の印を付けて1回ずつ届ける。
-取り消しと置き換えは対象と同じ扱いになり、宛先（`to`）も対象から引き継ぐ。
-1回限りの伝言の取り消しと置き換えは、対象を受け取ったスーパーバイザーがあればそこへ届く。
+取り消しは、宛先（`to`）を対象から引き継ぎ、対象を受け取ったスーパーバイザーがあればそこへ届く。
+前のバージョンのホストが送る指示（`text`・`keep`・`replaces`）も、1回限りの伝言として1か所へ届ける。
 ファイル名は送り手のホストと時刻、印を書いたスーパーバイザーで分かれるので、別々の主体の書き込みはGitで衝突しない。
-設計は`docs/development/design-process-loop.md`の「/interveneからの伝言」にある。
+設計は`docs/development/design-process-loop.md`の「注記の伝言」にある。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -23,7 +22,7 @@ import pathlib
 import re
 import subprocess
 import time
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any, Required, TypedDict
 
 from agent_toolkit._atk import git_sync, place
@@ -112,12 +111,7 @@ class Posted:
 class Message(TypedDict, total=False):
     at: Required[float]
     to: str
-    text: str
     note: str
-    said_at: float
-    keep: bool
-    until: str
-    replaces: str
     release: str
 
 
@@ -126,7 +120,6 @@ def post(
     record: Message,
     *,
     target: str | None = None,
-    known: Iterable[str] = (),
 ) -> Posted:
     stem = new_stem()
     relative = f"{MESSAGES}/{stem}.json"
@@ -136,7 +129,7 @@ def post(
         with contextlib.suppress(subprocess.SubprocessError):
             wi_sync.pull(private_notes)
         if target is not None:
-            _check_target(read_messages(private_notes), target, set(known))
+            _check_target(read_messages(private_notes), target)
         path = private_notes / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(dict(record), ensure_ascii=False) + "\n", encoding="utf-8")
@@ -149,8 +142,8 @@ def post(
         return Posted(stem, remote and confirmed, remote, outcome)
 
 
-def _check_target(messages: Mapping[str, Mapping[str, Any]], target: str, known: set[str]) -> None:
-    present = {ident_of(stem, raw) for stem, raw in messages.items() if "release" not in raw} | known
+def _check_target(messages: Mapping[str, Mapping[str, Any]], target: str) -> None:
+    present = {ident_of(stem, raw) for stem, raw in messages.items() if "release" not in raw}
     withdrawn = {target_of(raw) for raw in messages.values()}
     if target not in present or target in withdrawn:
         reason = "取り消し済みの" if target in withdrawn else "存在しない"
@@ -162,7 +155,6 @@ def claim(
     owner: str,
     *,
     now: float,
-    held: Collection[str] = (),
     here: place.Place | None = None,
     draining: bool = False,
 ) -> View | None:
@@ -171,7 +163,7 @@ def claim(
     """
     here = here or place.current()
     with wi_sync.Storage(lock_timeout=LOCK_TIMEOUT_SECONDS).mutation(private_notes) as mutation:
-        view = View(read_messages(private_notes), read_marks(private_notes), owner, held, draining)
+        view = View(read_messages(private_notes), read_marks(private_notes), owner, draining)
         written: list[str] = []
         for stem in view.messages:
             kind = view.wanted_mark(stem, here)
@@ -203,7 +195,6 @@ class Observation:
     confirmed: bool
     outcome: Outcome = Outcome.PENDING
     successor: str | None = None
-    everywhere: bool = False
 
     @property
     def delivered(self) -> bool:
@@ -235,12 +226,9 @@ def _read(private_notes: pathlib.Path, ident: str, *, confirmed: bool) -> Observ
         return Observation(None, [], None, followers, confirmed)
     destination = view.destination(stem)
     marks = view.marks.get(stem, [])
-    broadcast = view.broadcast(stem)
-    everywhere = broadcast and destination is None
-    if not broadcast:
-        settled = view.settled(stem)
-        marks = [mark for mark in marks if settled is not None and mark.owner == settled.owner and mark.kind == settled.kind]
-        destination = destination or (settled.where if settled is not None else None)
+    settled = view.settled(stem)
+    marks = [mark for mark in marks if settled is not None and mark.owner == settled.owner and mark.kind == settled.kind]
+    destination = destination or (settled.where if settled is not None else None)
     needless = confirmed and "release" in record and not view.reached_before(stem)
     if needless:
         marks = []
@@ -254,4 +242,4 @@ def _read(private_notes: pathlib.Path, ident: str, *, confirmed: bool) -> Observ
     elif needless:
         outcome = Outcome.SETTLED
     successor = view.successor(stem) if outcome is Outcome.REVOKED else None
-    return Observation(record, shown, destination, followers, confirmed, outcome, successor, everywhere)
+    return Observation(record, shown, destination, followers, confirmed, outcome, successor)

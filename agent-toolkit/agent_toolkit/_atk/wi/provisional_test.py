@@ -20,6 +20,7 @@ _POLICY = """### 先行適用
 - 解除: 3.0.0
 """
 _VALID = f"# 要求\n\n## 反映内容と反映先\n\n変更する。\n\n{_POLICY}"
+_SPOKEN = _VALID.replace("誤報を防ぐ", "ユーザーの発話: 日付が分からない").replace("対象: target_repo", "対象: agent-toolkit")
 _PLAIN = "# 要求\n\n## 反映内容と反映先\n\n変更する。\n"
 _APPENDED = f"{_PLAIN}\n## 追記: 指示\n\n{_POLICY}"
 _INCOMPLETE = _APPENDED.replace("- 解除: 3.0.0\n", "")
@@ -89,14 +90,39 @@ def test_saved_incomplete_policy_does_not_block_other_changes(notes: pathlib.Pat
     assert _run(tmp_path, _INCOMPLETE.replace("集計日", "集計時刻"), "edit", "entry.md") == 1
 
 
-def test_ineligible_entries_are_checked_once_they_become_eligible() -> None:
+def test_only_a_new_text_written_by_the_user_is_saved_with_an_incomplete_policy() -> None:
     human = {"source": "human"}
-    commented = f"{_INCOMPLETE}\n## ユーザーコメント\n\n直して。\n"
+    commented = f"{_PLAIN}\n## ユーザーコメント\n\n{_INCOMPLETE.removeprefix(_PLAIN).replace('## 追記: 指示', '')}"
     agent = {"source": "process-wi"}
     assert not provisional.undeliverable(human, _INCOMPLETE)
-    assert not provisional.undeliverable(agent, commented)
-    assert provisional.undeliverable({**human, "detailed": True}, _INCOMPLETE, (human, _INCOMPLETE))
-    assert provisional.undeliverable(agent, _INCOMPLETE, (agent, commented))
+    assert provisional.undeliverable(human, _INCOMPLETE, (human, _PLAIN)), "担当が書き足した節は、配れる形を求める"
+    assert not provisional.undeliverable(human, _INCOMPLETE, (human, _INCOMPLETE))
+    assert not provisional.undeliverable(agent, commented, (agent, _PLAIN)), "コメントの中の文は節として数えない"
+
+
+@pytest.mark.parametrize(
+    ("source", "body", "from_user"),
+    [
+        (None, _SPOKEN, True),
+        ("human", _SPOKEN, True),
+        ("intervene", _SPOKEN, True),
+        ("process-wi", _SPOKEN, False),
+        ("process-wi", f"{_SPOKEN}\n## ユーザーコメント\n\n続けて。\n", True),
+        ("process-wi", f"{_SPOKEN}\n## ユーザー発言の逐語引用\n\n> 続けて\n", True),
+        ("human", _SPOKEN.replace("ユーザーの発話", "担当の判断"), False),
+        ("human", _SPOKEN.replace("対象: agent-toolkit", "対象: target_repo"), False),
+    ],
+    ids=["screen", "human", "intervene", "agent", "comment", "quotation", "agent-basis", "repository"],
+)
+def test_instructions_of_the_user_are_told_from_policies_of_agents(
+    tmp_path: pathlib.Path, source: str | None, body: str, from_user: bool
+) -> None:
+    metadata = {"target_repo": _REPO, "type": "awi", "state": "inbox"} | ({"source": source} if source else {})
+    path = "2026/12/20261223-000000-001.md"
+    notes = git_repository.init_repository(
+        tmp_path / "notes", files={path: frontmatter.serialize_frontmatter(metadata, "\n" + body)}, commit_message="投入"
+    )
+    assert list(provisional.user_instructions(notes)) == ([path] if from_user else [])
 
 
 @pytest.mark.parametrize(

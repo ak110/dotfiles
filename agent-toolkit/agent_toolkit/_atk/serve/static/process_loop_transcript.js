@@ -21,6 +21,8 @@ const ITEM = /^- /m;
 
 const USER_INSTRUCTION = /^- \[msg-[^\]]+\] ユーザーの指示（[^）]*）: ([\s\S]*?)(?=\n {2}- (?:受領時の操作: |続けて守る指示。|送り手の注記|\[msg-)|\n- \[|\n<\/|$(?![\s\S]))/gm;
 
+const USER_WI = /^- \[(?:awi|uwi)-[^\]]+\] ユーザーが([AU]WI \S+?\.md)（[^）]*）(を登録した|にコメントした|に回答した)。/gm;
+
 function renderEvents(events) {
   const fragment = document.createDocumentFragment();
   for (const event of events) {
@@ -48,7 +50,12 @@ function renderEvents(events) {
       preview.title = state;
     }
     if (event.kind === "injected") {
-      for (const [, text] of (event.text ?? "").matchAll(USER_INSTRUCTION)) {
+      const said = event.text ?? "";
+      const texts = [
+        ...Array.from(said.matchAll(USER_INSTRUCTION), ([, text]) => text),
+        ...Array.from(said.matchAll(USER_WI), ([, wi, action]) => wi + action),
+      ];
+      for (const text of texts) {
         fragment.append(renderSessionEvent({kind: "user", text, timestamp: event.timestamp}, rendered++, {
           formatTime: formatDisplayTime,
           scope: transcript,

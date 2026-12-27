@@ -15,7 +15,7 @@ from agent_toolkit._common import file_lock, json_file
 
 _OLD_SCHEDULE_NAME = ".sweep/schedule"
 _LEGACY_REGISTRY_SUFFIX = ".json"
-_UNUSED_STATE_NAMES = ("wi-policies-v1", "wi-policies-v2", "wi-policies-v3", "wi-policies-v4", "wi-submit")
+_UNUSED_STATE_NAMES = ("wi-policies-v1", "wi-policies-v2", "wi-policies-v3", "wi-policies-v4", "wi-policies-v5", "wi-submit")
 _LEGACY_CLEANUP_LOCK_SUFFIX = ".json.cleanup.lock"
 
 
