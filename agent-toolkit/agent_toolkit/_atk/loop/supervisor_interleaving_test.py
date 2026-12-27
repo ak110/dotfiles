@@ -14,7 +14,14 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import config_resolution, payg_launch
-from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_limits, supervisor_payg, supervisor_records
+from agent_toolkit._atk.loop import (
+    periodic,
+    supervisor_audit,
+    supervisor_limits,
+    supervisor_payg,
+    supervisor_records,
+    supervisor_streaks,
+)
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.loop_state import drain, place_status
@@ -147,6 +154,23 @@ def _uncaught_query(_real: Any) -> Any:
         return supervisor.ops.start(key, arguments, replaces)
 
     return query_launch
+
+
+def _uncaught_vacancy(_real: Any) -> Any:
+    def offer(supervisor: sv.Supervisor, _now: float) -> None:
+        with supervisor.ops.vacancy():
+            pass
+
+    return offer
+
+
+def _expire_untried(_real: Any) -> Any:
+    def reconcile(supervisor: sv.Supervisor, now: float) -> None:
+        for key, streak in list(supervisor.state.failure_streaks.items()):
+            if not supervisor_streaks.alive(key, streak, now):
+                supervisor._failure_ended(key)  # noqa: SLF001
+
+    return reconcile
 
 
 def _forget_predecessor(real: Any) -> Any:
@@ -304,6 +328,36 @@ def test_early_recovery_ends_the_claude_wait(
     assert not explorer.violations, _report(explorer)
     assert ("なし", "Claudeの枠が早く回復") in launched
     assert ("なし", "なし") not in launched
+
+
+def test_an_open_vacancy_question_is_closed_only_after_a_success(
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
+    monkeypatch.setattr(periodic, "JOBS", _JOBS)
+    explorer = Explorer(tmp_path / "supervisor")
+    _mock_stage_candidates(explorer, monkeypatch)
+    MUTANTS.apply(request)
+    node = Node(explorer.supervisor.state, World(), ())
+    explorer.step(node)
+    world, orchestrator = node.world, str(node.state.orchestrator)
+    pick = world._pick
+    with monkeypatch.context() as patch:
+        patch.setattr(world, "_pick", lambda name, *options: "failed" if name == "vacancy" else pick(name, *options))
+        for _ in range(2):
+            world.now += supervisor_records.FAILURE_NOTICE_SECONDS
+            world.sessions[orchestrator].status = "completed"
+            explorer.step(node)
+    assert "uwi" in node.state.failure_streaks["vacancy"]
+    world.sessions[orchestrator].status = "running"
+    closed = set()
+    for advance in ADVANCES:
+        for event in events(world):
+            for child, _outcome, _choices in explorer.branches(node, advance, event, limit=2):
+                explorer.judge(child)
+                closed.add("vacancy" not in child.state.failure_streaks)
+    assert not explorer.violations, _report(explorer)
+    assert closed == {False, True}
 
 
 def test_audit_after_a_full_refusal_is_settled_by_the_drain(
@@ -566,6 +620,22 @@ MUTANTS = Mutants(
             supervisor_explorer_support.ALIVE,
             (Swap(sv.Supervisor, "_query_launch", _uncaught_query),),
             detail="点検が想定外の例外を出した",
+        ),
+        Mutant(
+            "vacancy-query-uncaught",
+            "空きの確認の例外を捕まえない。",
+            supervisor_explorer_support.ALIVE,
+            (Swap(sv.Supervisor, "_offer_vacancy", _uncaught_vacancy),),
+            ("test_every_sequence_keeps_the_supervisor_alive_and_stoppable",),
+            detail="点検が想定外の例外を出した",
+        ),
+        Mutant(
+            "untried-failure-expired",
+            "試していない時間を、失敗が止んだとみなす。",
+            supervisor_explorer_support.QUESTION_KEPT,
+            (Swap(sv.Supervisor, "_reconcile_stops", _expire_untried),),
+            ("test_an_open_vacancy_question_is_closed_only_after_a_success",),
+            detail="成功していない空きの確認のUWIを閉じた",
         ),
         Mutant(
             "stop-ignored",
