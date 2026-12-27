@@ -36,6 +36,7 @@ async def test_agents_keep_the_reason_and_the_kept_mark_until_the_host_is_read(b
     waiting: dict[str, Any] = {"pending": True}
     failure: dict[str, Any] = {"error": "接続できません。"}
     stopped: dict[str, Any] = {"error": "atk serve自身の応答"}
+    dropped: dict[str, Any] = {"error": "通信の中断"}
     answers = {"seen": {"roots": [{"id": "earlier", "status": "running", "engine": "codex", "children": []}]}, "new": failure}
     reads = {"seen": 0, "new": 0}
 
@@ -47,6 +48,8 @@ async def test_agents_keep_the_reason_and_the_kept_mark_until_the_host_is_read(b
         answer = answers[host]
         if answer is stopped:
             await route.fulfill(status=503, json=answer)
+        elif answer is dropped:
+            await route.abort()
         elif "error" in answer:
             await route.fulfill(status=502, headers={"X-Atk-Read-Failure": "temporary"}, json=answer)
         else:
@@ -56,8 +59,8 @@ async def test_agents_keep_the_reason_and_the_kept_mark_until_the_host_is_read(b
     async def answer_with(host: str, answer: dict[str, Any]) -> None:
         # 次の読み取りが届くまで待たないと、画面が前の応答を扱う前に確かめてしまう。 pyfltr: allow-comment(判断の理由)
         answers[host] = answer
-        # 理由のない503は、画面へ渡す前に1回やり直す。 pyfltr: allow-comment(判断の理由)
-        for _ in range(3 if answer is stopped else 2):
+        # 理由のない失敗は、画面へ渡す前に1回やり直す。 pyfltr: allow-comment(判断の理由)
+        for _ in range(3 if answer in (stopped, dropped) else 2):
             before = reads[host]
             await page.evaluate(
                 "host => document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'agents-list', host}}))",
@@ -78,15 +81,31 @@ async def test_agents_keep_the_reason_and_the_kept_mark_until_the_host_is_read(b
         await _expect(row).to_be_visible()
         reason = section("new").get_by_text("一覧を取得できません。 接続できません。")
         await _expect(reason).to_be_visible()
-        await answer_with("new", waiting)
-        await _expect(reason).to_be_visible()
-        await _expect(section("new").get_by_role("button", name="再取得")).to_be_visible()
+        retry = section("new").get_by_role("button", name="再取得")
+        loading = section("new").get_by_role("progressbar", name="newのエージェント一覧を取得中")
+        # 未読・理由のない失敗・理由つきの失敗の、続く2つの組を全部通す。 pyfltr: allow-comment(判断の理由)
+        for answer, explained in (
+            (waiting, True),
+            (dropped, False),
+            (waiting, False),
+            (failure, True),
+            (stopped, False),
+            (failure, True),
+            (waiting, True),
+            (stopped, False),
+            (waiting, False),
+        ):
+            await answer_with("new", answer)
+            await _expect(reason).to_be_visible(visible=explained)
+            await _expect(retry).to_be_visible(visible=explained)
+            await _expect(loading).to_have_count(0 if explained else 1)
         polled = reads["new"]
         while reads["new"] == polled:
             await asyncio.sleep(0.02)
         await answer_with("new", {"roots": []})
         await _expect(section("new").get_by_text("稼働中の会話・委譲先はありません。")).to_be_visible()
-        await _expect(section("new").get_by_role("button", name="再取得")).to_be_hidden()
+        await _expect(retry).to_be_hidden()
+        await _expect(loading).to_have_count(0)
 
         await _wait_async_condition(
             page,

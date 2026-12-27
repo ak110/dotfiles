@@ -314,6 +314,10 @@ function watchHost(content, host, heading, signal) {
   let shown = false;
   let timer;
   const refresh = () => read.refresh();
+  showLoading();
+  function showLoading() {
+    if (!shown && !content.hasChildNodes()) content.append(loadingState(`${heading.textContent}のエージェント一覧を取得中`));
+  }
   function clearLoading() {
     if (!shown) content.replaceChildren();
   }
@@ -324,6 +328,7 @@ function watchHost(content, host, heading, signal) {
     else stopDisplayedRetry("agents", key);
     if (temporary && !error.kind) {
       failure.hide();
+      showLoading();
       return false;
     }
     clearLoading();
@@ -406,7 +411,6 @@ function addHost(hostname, listeningSignal) {
   heading.textContent = hostname ?? SERVE_HOST;
   heading.tabIndex = -1;
   const content = document.createElement("div");
-  content.append(loadingState(`${heading.textContent}のエージェント一覧を取得中`));
   section.append(heading, content);
   hosts.append(section);
   watchHost(content, hostname, heading, signal);
