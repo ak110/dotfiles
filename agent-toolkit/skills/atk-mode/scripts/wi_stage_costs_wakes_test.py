@@ -116,6 +116,7 @@ def test_the_table_names_every_role_in_cost_order() -> None:
         "known_usd_by_use": {"自分の出力": {"claude": 20.0}, "手順書の読み取り": {"claude": 40.0, "codex": 20.0}},
         "adopted": 9,
         "unassigned_adoptions": ["20261216-000000-001.md"],
+        "unassigned_adoption_reasons": {"別の場所": 1},
         "missing_sessions": ["lost"],
         "pruned": True,
         "orchestrator_wakes": {"担当の通知": wake},

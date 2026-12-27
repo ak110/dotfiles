@@ -241,8 +241,6 @@ def _peer(tmp_path: pathlib.Path) -> _Peer:
 @pytest.mark.asyncio
 async def test_public_launcher_preserves_work_and_stop_contract(peer: _Peer, mode: str, effort: str, expected: int) -> None:
     arguments = ["--no-alt-screen", "--cd", str(peer.work), "--config", f'model_reasoning_effort="{effort}"']
-    if mode == "dead":
-        arguments.append("--worktree")
     arguments.append("original owned work")
     code, stdout, stderr = await peer.run(arguments, mode=mode)
     assert code == expected, (stdout, stderr, peer.records())
@@ -276,7 +274,6 @@ async def test_public_launcher_preserves_work_and_stop_contract(peer: _Peer, mod
     assert len(actors) == (2 if mode == "dead" else 1)
     if mode == "dead":
         resumed = next(value for value in actors if "resume" in value)
-        assert "--worktree" not in resumed
         assert resumed[resumed.index("--cd") + 1] == record["cwd"]
 
 
@@ -516,6 +513,20 @@ async def test_noninteractive_arguments_and_exit_status_pass_through(peer: _Peer
     code, stdout, stderr = await peer.run(arguments, mode="active", windows=sys.platform == "win32")
     assert code == 7, stderr
     assert json.loads(stdout)["passthrough"] == [*startup_features.codex_arguments(), *arguments]
+    assert not (peer.root / "app-server-daemon" / "daemon.pid").exists()
+
+
+def _startup_arguments(option: str) -> list[str]:
+    return [] if option == "--cloud" else [*startup_features.codex_arguments()]
+
+
+@pytest.mark.cpu_limit(3.0, reason="端末からの起動でも中継を使わず、引数を実CLIのプロセス境界へそのまま渡すことを確認する。")
+@pytest.mark.parametrize("option", ["--worktree", "--cloud"])
+@pytest.mark.asyncio
+async def test_options_refused_with_a_remote_server_start_without_the_relay(peer: _Peer, option: str) -> None:
+    code, stdout, stderr = await peer.run([option, "owned work"], mode="active", windows=sys.platform == "win32")
+    assert code == 7, stderr
+    assert json.loads(stdout)["passthrough"] == [*_startup_arguments(option), option, "owned work"]
     assert not (peer.root / "app-server-daemon" / "daemon.pid").exists()
 
 

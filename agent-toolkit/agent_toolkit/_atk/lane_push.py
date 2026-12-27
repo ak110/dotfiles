@@ -346,7 +346,9 @@ def _settle(
         if row["name"] in state["finished"]:
             continue
         note = f"レーンの変更を渡さずに終えた（レーンの先端 {state['head'][:7]}）"
-        for index, argv in enumerate(lane_treatments.commands(row, lane_records.integration_directory(record), note)):
+        for index, argv in enumerate(
+            lane_treatments.commands(row, lane_records.integration_directory(record), note, record["lane"])
+        ):
             key = f"wis:{row['name']}:{index}"
             lane_integration_steps.integration_command(record, state, key, argv, tree, timeout=record["procedure_timeout"])
 

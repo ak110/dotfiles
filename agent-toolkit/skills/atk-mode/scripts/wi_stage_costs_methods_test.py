@@ -239,3 +239,39 @@ def test_handoff_adopted_before_the_period_still_separates_lanes(
     _hand_over(homes, _submitted(_at(3), "submitted", "lane-b", "handoff/new", f"{WI_2}: 採用"), branch="handoff/new")
     report = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)
     assert [OTHER_LANE] in [lane["lane_sessions"] for lane in report["lanes"]]
+
+
+_CUT_LANE = "lane-20261206-000000-002"
+_CUT_OUTPUT = (
+    f'20261206-000000-002.md: 採用（`WI:`の行を持つコミット1件、状態 processing）"], "report": "/r/{_CUT_LANE}.json"}}'
+)
+
+
+@pytest.mark.parametrize("record", ["branch", "note"])
+def test_lane_with_cut_output_gets_its_wis_from_the_record_in_the_wi(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], record: str
+) -> None:
+    prompt = f"所有登録: /state/lanes/x/{_CUT_LANE}.json\n"
+    _register(homes["state"], OTHER_LANE, task_role="exec.subagent.md", launcher_session_id=ORCHESTRATOR, prompt=prompt)
+    cut = {"output": _CUT_OUTPUT}
+    _hand_over(homes, _output(_at(3), cut), branch=f"handoff/{_CUT_LANE}-{'a' * 40}")
+    folder = homes["notes"] / "2026" / "12"
+    if record == "note":
+        text = (folder / WI_2).read_text(encoding="utf-8")
+        text = "".join(line for line in text.splitlines(keepends=True) if not line.startswith("merge_branch:"))
+        (folder / WI_2).write_text(f"{text}- メモ: 取り込んだ\n  レーン: {_CUT_LANE}\n", encoding="utf-8")
+    elsewhere, unnamed = "20261206-000000-008.md", "20261206-000000-009.md"
+    for name in (elsewhere, unnamed):
+        _wi(homes["notes"], name, "adopted", _at(8))
+    text = (folder / elsewhere).read_text(encoding="utf-8")
+    branch = f"merge_branch: handoff/lane-20261206-000000-008-{'b' * 40}\nstate:"
+    (folder / elsewhere).write_text(text.replace("state:", branch, 1), encoding="utf-8")
+
+    report = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)
+
+    assert {lane["lane_sessions"][0]: lane["wis"] for lane in report["lanes"]} == {LANE: [WI_1], OTHER_LANE: [WI_2]}
+    assert report["api_cost"]["unassigned_adoptions"] == [elsewhere, unnamed]
+    reasons = {wi["name"]: wi["reason"] for wi in report["processed_wis_unassigned"]}
+    assert "別の場所" in reasons[elsewhere] and "レーンの記録がない" in reasons[unnamed]
+    assert report["api_cost"]["unassigned_adoption_reasons"] == dict.fromkeys(reasons.values(), 1)
+    assert report["api_cost"]["methods"]["by_method"]["merge"]["adopted"] == 1

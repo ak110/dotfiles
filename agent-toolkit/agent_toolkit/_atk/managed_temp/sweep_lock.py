@@ -5,8 +5,10 @@ import errno
 import os
 import pathlib
 import sys
+import time
 import typing
 
+from agent_toolkit._atk import outcome
 from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._common import file_lock
 
@@ -18,6 +20,10 @@ if sys.platform == "win32":
     _FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
 else:
     import fcntl
+
+# 2026-12-27に2台で測った1日1回の掃引は55秒と491秒だった。 pyfltr: allow-comment(判断の理由)
+_WAIT_SECONDS = 600.0
+_WAIT_INTERVAL_SECONDS = 0.5
 
 
 @contextlib.contextmanager
@@ -82,6 +88,23 @@ def sweep_access(temp_root: pathlib.Path, state_root: pathlib.Path) -> typing.Ge
                 yield True
             finally:
                 file_lock.release_lock(handle)
+
+
+@contextlib.contextmanager
+def wait_sweep_access(temp_root: pathlib.Path, state_root: pathlib.Path) -> typing.Generator[bool]:
+    deadline = time.monotonic() + _WAIT_SECONDS
+    announced = False
+    while True:
+        with sweep_access(temp_root, state_root) as locked:
+            if locked or time.monotonic() >= deadline:
+                yield locked
+                return
+        if not announced:
+            announced = True
+            print(
+                f"{outcome.INFO_PREFIX}managed-tempの掃引中。終了を最長{_WAIT_SECONDS:.0f}秒待つ", file=sys.stderr, flush=True
+            )
+        time.sleep(_WAIT_INTERVAL_SECONDS)
 
 
 def persistent_lock_path(state_root: pathlib.Path) -> pathlib.Path:

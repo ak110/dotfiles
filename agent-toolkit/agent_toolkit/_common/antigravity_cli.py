@@ -124,6 +124,15 @@ def group_models(description: str) -> list[str]:
     return [re.sub(r"[\s.]+", "-", name.lower()) for name in names if name]
 
 
+def quota_family(window_id: str) -> str:
+    """`/usage`の枠のIDは、系統と期間を`gemini-weekly`・`3p-5h`の形でつなぐ（2026-12-27に観測）。
+    pyfltr: allow-comment(外部制約)
+    """
+    if window_id == THIRD_PARTY_LIMIT_WINDOW:
+        return "3p"
+    return window_id.rpartition("-")[0] or window_id
+
+
 def in_group(model: str | None, window: Mapping[str, Any]) -> bool:
     """`/usage`の組の説明は、`gemini-4-neon`を世代の番号なしの`Gemini Neon`と書く（2026-12-26に観測）。
     pyfltr: allow-comment(外部制約)

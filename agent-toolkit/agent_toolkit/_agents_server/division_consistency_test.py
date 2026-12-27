@@ -170,3 +170,22 @@ def test_lane_limit_with_no_candidates_matches_lane_create(
     monkeypatch.setenv("AI_AGENT", "1")
     lanes: dict[str, Any] = json.loads(_run(tmp_path, capsys, "status"))["repositories"][0]["lanes"]
     assert (lanes["used"], lanes["limit"]) == (0, lane_records.lane_limit(repo, "main")) == (0, 1)
+
+
+def test_a_returned_wi_leaves_its_unfinished_lane_at_once(
+    tmp_path: pathlib.Path, place: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    running, stopped = _name(3), _name(4)
+    rows = assignments.list_resources()["records"]
+    rows[0]["record"].update(wis=[running, stopped], treatments={running: "return"})
+    rows[1]["record"]["wis"] = []
+
+    candidates = _run(tmp_path, capsys, "wi", "process-loop", "candidates")
+
+    assert "未割当3件" in candidates and "レーンに割り当て済み1件" in candidates
+    queued = candidates.partition("## 割り当ての列")[2]
+    assert running in queued and stopped not in queued
+    assert assignments.remaining_wis() == {stopped}
+    monkeypatch.setenv("AI_AGENT", "1")
+    (row,) = json.loads(_run(tmp_path, capsys, "status"))["repositories"]
+    assert "未割当3件" in row["line"] and place.is_dir()

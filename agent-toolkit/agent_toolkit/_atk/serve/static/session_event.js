@@ -33,15 +33,21 @@ function toolInputSummary(event) {
   return Object.values(input).find((value) => typeof value === "string") || "";
 }
 
-export function renderSessionEvent(event, index, {formatTime, scope, linked = false, link = null, nested = false, renderResult = null, openInitialWork = true}) {
-  const block = document.createElement("details");
-  block.className = `event kind-${event.kind}`;
-  if (linked) block.classList.add("event-linked");
+export function placeSessionEvent(block, event, index, {linked = false, link = null} = {}) {
+  block.classList.toggle("event-linked", linked);
   block.dataset.eventIndex = String(index);
   if (event.line != null) {
     block.dataset.recordLine = String(event.line);
     block.dataset.recordOrdinal = String(event.ordinal);
   }
+  const anchor = block.querySelector(":scope > summary > .event-link");
+  if (anchor) anchor.href = link.href;
+}
+
+export function renderSessionEvent(event, index, {formatTime, scope, linked = false, link = null, nested = false, renderResult = null, openInitialWork = true}) {
+  const block = document.createElement("details");
+  block.className = `event kind-${event.kind}`;
+  placeSessionEvent(block, event, index, {linked});
   block.open = event.kind === "user_report" || (openInitialWork && event.initial_work === true) || event.kind === "user" || event.kind === "assistant";
   if (!block.open) {
     block.dataset.exclusiveEvent = "true";

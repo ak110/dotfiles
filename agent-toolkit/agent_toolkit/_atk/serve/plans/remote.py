@@ -20,6 +20,7 @@ from agent_toolkit._atk.serve.plans.roots import (
     RPC_REQUEST_TIMEOUT_SEC,
     SSH_TIMEOUT_SEC,
     BroadcastState,
+    FileEntry,
     LineSource,
     SshRunner,
     deliver_host_info,
@@ -231,9 +232,23 @@ def _decode_root_status(raw: typing.Any) -> dict[str, dict[str, str]]:
     return {str(source_id): dict(status) for source_id, status in raw.items() if isinstance(status, dict)}
 
 
-def _is_listed_remote_path(path: str) -> bool:
+def _main_path(path: str) -> str | None:
+    pure = pathlib.PurePosixPath(path)
+    main_name = _bundle_kinds.main_name_of(pure.name)
+    return None if main_name is None else pure.with_name(main_name).as_posix()
 
-    return _bundle_kinds.is_listed_name(pathlib.PurePosixPath(path).name, main_exists=True)
+
+def _with_upserted(cached: list[FileEntry], entry: FileEntry) -> list[FileEntry]:
+    """更新前の接続先の補助は、一覧に出さない付属ファイルの変更も送り、本文ができた時に表の取り消しを送らない。
+    pyfltr: allow-comment(外部制約)
+    """
+    others = [
+        item for item in cached if item.source_id != entry.source_id or entry.path not in (item.path, _main_path(item.path))
+    ]
+    main = (entry.source_id, _main_path(entry.path))
+    main_exists = any((item.source_id, item.path) == main for item in others)
+    listed = _bundle_kinds.is_listed_name(entry.name, main_exists=main_exists)
+    return [*others, entry] if listed else others
 
 
 class RemoteWatcher(resident_client.ResidentHelperClient):
@@ -299,10 +314,7 @@ class RemoteWatcher(resident_client.ResidentHelperClient):
             entry = make_file_entry(self.host, event)
             async with self.state.lock:
                 cached = self.state.remote_files.get(self.host, [])
-                cached = [item for item in cached if (item.source_id, item.path) != (entry.source_id, entry.path)]
-                if _is_listed_remote_path(entry.path):
-                    cached.append(entry)
-                self.state.remote_files[self.host] = cached
+                self.state.remote_files[self.host] = _with_upserted(cached, entry)
             await deliver_refresh(self.state)
             return
         if kind == "deleted":
@@ -325,9 +337,7 @@ class RemoteWatcher(resident_client.ResidentHelperClient):
         logger.warning("リモートwatch 未知のイベント host=%s type=%r", self.host, kind)
 
     async def _handle_snapshot(self, event: typing.Mapping[str, typing.Any]) -> None:
-        entries = [
-            make_file_entry(self.host, item) for item in event.get("entries", []) if _is_listed_remote_path(str(item["path"]))
-        ]
+        entries = [make_file_entry(self.host, item) for item in event.get("entries", [])]
         host_info = event.get("host_info")
         has_root_info = "root_info" in event
         decoded_root_info = _decode_root_info(event.get("root_info"))

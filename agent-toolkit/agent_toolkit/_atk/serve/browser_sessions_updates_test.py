@@ -260,9 +260,9 @@ async def test_session_detail_follows_appended_events_and_keeps_view_state(
         ],
     )
 
-    await page.wait_for_function("(summary) => !summary.isConnected", arg=old_summary)
-    await playwright.async_api.expect(summary).to_be_focused()
     await playwright.async_api.expect(events).to_have_count(232)
+    assert await old_summary.evaluate("summary => summary.isConnected")
+    await playwright.async_api.expect(summary).to_be_focused()
     assert not await events.nth(0).evaluate("element => element.open")
     assert await events.nth(120).evaluate("element => element.open")
     assert await page.evaluate("() => document.querySelector('#screen-sessions main').scrollTop") == scroll_top
@@ -566,7 +566,8 @@ async def test_focused_session_control_survives_append(screen_harness: _ScreenHa
             }
         ],
     )
-    await page.wait_for_function("(el) => !el.isConnected", arg=old)
+    await playwright.async_api.expect(page.locator("#detail").get_by_text("追記されたイベント")).to_be_attached()
+    assert await old.evaluate("element => element.isConnected")
     await playwright.async_api.expect(button).to_be_focused()
 
 

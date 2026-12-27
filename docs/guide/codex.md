@@ -10,7 +10,7 @@
 
 - モデルを替える時は`--model <名前>`か`-m <名前>`を付ける
 - 先頭に`--full`を付けると、止めているApps・リモートプラグイン・画像生成などを有効にして起動する
-- ランチャーと`codex-medium`・`codex-xhigh`・`dotfiles-codex`で始めた会話は、Codexのデーモンが再起動しても続きから再開する
+- ランチャーと`codex-medium`・`codex-xhigh`・`dotfiles-codex`で始めた会話は、Codexのデーモンが再起動しても続きから再開する（`--worktree`か`--cloud`を付けた会話を除く）
 
 起動ごとの接続の選び方は[起動ごとに接続を選ぶ](connections.md#起動ごとに接続を選ぶ)にある。
 

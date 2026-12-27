@@ -28,6 +28,7 @@ from agent_toolkit._agents_server.state_publication import add_touch_listener, r
 from agent_toolkit._atk import launch_refresh
 from agent_toolkit._common import (
     agents_db,
+    agents_replies,
     environment_usage,
     inherited_venv,
     plugin_root_leases,
@@ -224,7 +225,9 @@ class Runner(RequestHandler):
                 raise RuntimeError(f"続きの指示を配送できない: {response.get('error') or response['delivery']}")
             self.save(force=True)
             for message_id in unread:
-                agents_db.answer(self.connection, message_id, runner_answers.DELIVERED)
+                request = agents_db.message(self.connection, message_id)
+                accepted = agents_replies.delivery_mark(request, response) == "accepted"
+                agents_db.answer(self.connection, message_id, runner_answers.DELIVERED if accepted else response)
 
     def _stops(self) -> list[sqlite3.Row]:
         return [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["kind"] in agents_db.STOPS]

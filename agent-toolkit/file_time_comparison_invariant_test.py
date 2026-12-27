@@ -30,7 +30,6 @@ _ALLOWED = (
     (f"{_A}/_common/session_review.py", "30 * 24 * 60 * 60", _RETENTION),
     (f"{_A}/_common/session_review.py", "st_mtime < expired_before", _RETENTION),
     (f"{_A}/_common/session_state.py", "st_mtime < threshold", _RETENTION),
-    (f"{_A}/_hooks/background_tasks_entries.py", "max_age_seconds", _RETENTION),
     ("pytools/_internal/local_plugin_release.py", "datetime.timedelta(days=1)", _RETENTION),
     (f"{_A}/_atk/run_skill_batch_lines.py", "_SINCE.timestamp()", "固定の日付との比較"),
     (f"{_A}/_common/session_review.py", "st_mtime > before", "`before`も別のファイルの更新時刻"),

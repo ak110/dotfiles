@@ -1,4 +1,4 @@
-import {identifierElement, orderedRepositories, repositoryShortName, loadingState} from "./common.js";
+import {identifierElement, keepEqualNodes, orderedRepositories, repositoryShortName, loadingState} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {UNKNOWN, keptFor, keptLoading, readPlace, tabTops} from "./process_loop_places.js";
 
@@ -67,7 +67,7 @@ function repositoryLanes(lanes) {
 function renderRepositories(rows) {
   const listed = orderedRepositories(rows, row => row.repo);
   const shortName = row => repositoryShortName(row.repo, row.short_name);
-  repositoryRows.replaceChildren(...listed.map(row => {
+  keepEqualNodes(repositoryRows, listed.map(row => {
     const line = document.createElement("tr");
     line.setAttribute("role", "row");
     const shared = listed.some(other => other.repo !== row.repo && shortName(other) === shortName(row));

@@ -537,6 +537,12 @@ def processing_wis(record: dict[str, typing.Any]) -> list[str]:
     return sorted(_lease.current_leases(private_notes.default_private_notes(), allocation(record)["lane_wis"]))
 
 
+ASSIGNED_BY = "assigned_by"
+"""最後にWIを足した会話。処理中のWIがなくなると着手の記録からは持ち主が分からないため、割当に残す。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
 def lane_wi_ownership(
     record: dict[str, typing.Any], callers: frozenset[str]
 ) -> tuple[typing.Literal["owned", "unleased", "foreign"], list[str]]:
@@ -586,7 +592,8 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
             inbox.append(path)
     starts = _lease.starts_since(notes, min(returned[path.name] for path in inbox)) if inbox else None
     if starts is not None:
-        settled.update(path.name for path in inbox if starts.get(path.name, 0.0) <= returned[path.name])
+        # Gitの時刻は秒未満がなく、返却と同じ秒の着手は前後を決められないため、返却のままと見なさない。 pyfltr: allow-comment(外部制約)
+        settled.update(path.name for path in inbox if starts.get(path.name, 0.0) < int(returned[path.name]))
     return settled
 
 
