@@ -746,7 +746,7 @@ def test_background_work_is_not_started_under_common_isolation(tmp_path: pathlib
     isolation.allow_usage_refresh(monkeypatch)
     errors = usage_refresh.refresh(quiet=True).failures
     assert started[:1] == ["Codexの利用枠の取得"]
-    assert errors and errors[0].startswith("Codex: RuntimeError")
+    assert errors and errors[0]["message"].startswith("Codex: RuntimeError")
     started.clear()
     asyncio.run(codex_weekly_reserve.refresh())
     assert started == ["Codexの利用枠の取得"]
