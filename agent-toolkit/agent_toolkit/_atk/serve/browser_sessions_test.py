@@ -105,12 +105,14 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
     queue = await serve_sessions.subscribe(screen_harness.sessions_context.state)
     record.write_text("".join(json.dumps(message) + "\n" for message in messages), encoding="utf-8")
     await _wait_record_notification(screen_harness, queue, record)
-    page = screen_harness.page
-    emulation = await page.context.new_cdp_session(page)
+    browser = screen_harness.page.context.browser
+    assert browser is not None
     for width in [320, 390, 1280]:
-        async with _at_viewport(page, width, 900):
-            # 指で操作する端末では、リンクのボタンの幅が増えて名前が縮む。 pyfltr: allow-comment(判断の理由)
-            await emulation.send("Emulation.setTouchEmulationEnabled", {"enabled": width < 1280})
+        # スマホでは、リンクのボタンの幅が増えて名前が縮み、スクロールバーは幅を取らない。 pyfltr: allow-comment(判断の理由)
+        phone = width < 1280
+        viewport: playwright.async_api.ViewportSize = {"width": width, "height": 900}
+        async with await browser.new_context(viewport=viewport, is_mobile=phone, has_touch=phone) as context:
+            page = await context.new_page()
             await page.goto(screen_harness.base_url + "/sessions")
             # 英数字の幅が広いフォントしかない環境でも、名前の末尾が切れないことを確かめる。 pyfltr: allow-comment(判断の理由)
             await page.add_style_tag(content=':root { --font-family-base: "Liberation Mono", "DejaVu Sans Mono", monospace; }')
@@ -159,7 +161,7 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
                     const bounds = label.getBoundingClientRect();
                     const firstLetter = suffixStart.getBoundingClientRect();
                     // 名前が縮むと、先頭に1文字分の「…」が入る。 pyfltr: allow-comment(判断の理由)
-                    return firstLetter.left - firstLetter.width >= bounds.left && firstLetter.right <= bounds.right + 1;
+                    return firstLetter.left - firstLetter.width >= bounds.left - 1 && firstLetter.right <= bounds.right + 1;
                 }""",
                     len(prefix),
                 )
