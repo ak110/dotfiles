@@ -284,6 +284,9 @@ async def test_page_buttons_keep_keyboard_focus_while_and_after_loading(browser_
 
     await page.route("**/api/entries?*", held)
     try:
+        harness.current_state.publish()
+        while not requests:
+            await asyncio.sleep(0.02)
         for button, expected, available in (
             ("#next-page-button", "ページ 2 / 3", True),
             ("#previous-page-button", "ページ 1 / 3", False),
@@ -299,7 +302,7 @@ async def test_page_buttons_keep_keyboard_focus_while_and_after_loading(browser_
             await expect(status).to_contain_text(expected)
             await expect(pressed).to_be_enabled(enabled=available)
             await expect(pressed).to_be_focused()
-        assert len(requests) == 2
+        assert not [url for url in requests if "page=3" in url]
     finally:
         release.set()
         await page.unroute("**/api/entries?*", held)

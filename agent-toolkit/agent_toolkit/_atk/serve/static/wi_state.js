@@ -32,6 +32,7 @@ export const wiState = {
   subscribed: Promise.resolve(),
   listLoadingVisible: false,
   listRequestPending: false,
+  listMovePending: false,
   detailRequestPending: false,
   detailPendingKeys: new Map(),
   userListOperation: null,

@@ -8,7 +8,9 @@ import pytest
 
 from agent_toolkit._atk import config_screen, config_settings, config_usage
 from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
+    _observe_settings_reads,
     _open_setting,
+    _wait_settings_read,
     isolate_observation_refresh,
 )
 from agent_toolkit._atk.ssh import config_access
@@ -149,7 +151,9 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, next_value: str
 ) -> None:
     page = screen_harness.page
+    await _observe_settings_reads(page)
     await page.goto(screen_harness.base_url + "/settings")
+    await _wait_settings_read(page)
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
     editor = page.locator('[data-setting="serve_host"]')
     field = editor.get_by_label("browser-test", exact=True)
@@ -555,6 +559,31 @@ async def test_consecutive_temporary_removals_show_every_failure(
         )
         await item.get_by_role("button", name="選択した1件を解除").click()
         await expect(result).to_contain_text("もう一度解除してください。")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_chosen_temporary_key_survives_an_update(screen_harness: _ScreenHarness) -> None:
+    for key in ("codex_payg_weekly_budget_usd", "claude_payg_weekly_budget_usd"):
+        config_usage.update_temporary(key, "5", None)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/settings?group=temporary")
+    item = page.locator('[data-temporary-host=""]')
+    await _open_setting(item)
+    chosen = item.get_by_label("key", exact=True)
+    other = await chosen.input_value()
+    key = ({"codex_payg_weekly_budget_usd", "claude_payg_weekly_budget_usd"} - {other}).pop()
+    await chosen.select_option(key)
+    await item.locator("summary").focus()
+    config_usage.update_temporary(other, "7", None)
+    await page.evaluate(
+        """() => document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "settings", host: ""}}))"""
+    )
+    await expect(chosen.locator(f'option[value="{other}"]')).to_have_text(f"{other}: 7")
+    await expect(chosen).to_have_value(key)
+    await item.get_by_role("button", name="選択した1件を解除").click()
+    await expect(item.locator("summary")).to_contain_text("1件")
+    assert list(config_screen.settings_snapshot(screen_harness.root.parent)["temporary"]["values"]) == [other]
 
 
 @routed_responses

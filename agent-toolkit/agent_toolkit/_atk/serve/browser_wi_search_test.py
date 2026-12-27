@@ -28,6 +28,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_connected,
     _wait_read_retry,
     _wait_screen_requests_consumed,
+    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -532,9 +533,11 @@ async def _tab_to_filters(page: playwright.async_api.Page) -> None:
 @pytest.mark.asyncio(loop_scope="session")
 async def test_clear_search_preserves_keyboard_position(browser_harness: _BrowserHarness, source: str) -> None:
     page = browser_harness.page
+    await _observe_screen_requests(page)
     for width, height in [(1366, 900), (390, 844), (320, 450)]:
         async with _at_viewport(page, width, height):
             await page.goto(browser_harness.base_url + "/")
+            await _wait_wi_initial_load(page)
             rows = page.locator("#entry-list .entry-select")
             await playwright.async_api.expect(rows).to_have_count(4)
             search = page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True)
@@ -544,6 +547,10 @@ async def test_clear_search_preserves_keyboard_position(browser_harness: _Browse
                 await page.locator("#wi-mode-search").click()
             button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
             await button.focus()
+            reads = "() => window.__screenRequests.completed['/api/entries']"
+            before = await page.evaluate(reads)
+            browser_harness.current_state.publish()
+            await page.wait_for_function(f"count => ({reads})() > count", arg=before)
             await playwright.async_api.expect(button).to_be_focused()
             await page.keyboard.press("Enter")
             await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()

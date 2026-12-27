@@ -79,7 +79,10 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
         if (available.children.length) keyField.append(available);
         if (selected) keyField.value = selected;
       };
+      // 選んだkeyが描き直しで先頭へ戻ると、次に押す解除が別の1件を消す。 pyfltr: allow-comment(判断の理由)
+      const chosen = block?.open ? block.querySelector(".settings-temporary-form select")?.value : undefined;
       showKeys();
+      if (keys.includes(chosen)) keyField.value = chosen;
       const remove = button("選択した1件を解除", () => {
         const key = keyField.value;
         if (Object.hasOwn(values, key)) void actions.run(host, {action: "temporary-remove", key}, output, "解除");

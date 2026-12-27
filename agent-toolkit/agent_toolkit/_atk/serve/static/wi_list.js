@@ -75,7 +75,7 @@ export function renderPagination(view = captureListLoadingView()) {
   const pageCount = wiState.pagination.page_count || 1;
   const known = wiState.pagination.total_count !== null;
   status.textContent = known ? `ページ ${page} / ${pageCount}（全${wiState.pagination.total_count}件）` : '';
-  const busy = Boolean(wiState.listRequestPending || wiState.userListOperation);
+  const busy = Boolean(wiState.listMovePending || wiState.userListOperation);
   for (const [button, unavailable] of [[previous, busy || page <= 1], [next, busy || page >= pageCount]]) {
     button.disabled = false;
     if (unavailable) button.setAttribute('aria-disabled', 'true');
@@ -87,7 +87,7 @@ export function renderPagination(view = captureListLoadingView()) {
 }
 
 export async function movePage(offset) {
-  if (wiState.listRequestPending || wiState.userListOperation) return;
+  if (wiState.listMovePending || wiState.userListOperation) return;
   const targetPage = Math.min(
     Math.max(1, wiState.currentPage + offset),
     wiState.pagination.page_count || 1
@@ -158,8 +158,10 @@ const listRead = createCurrentRead({
     wiState.pendingListAnnouncement = true;
     return keepClearButtonVisible(options.visibleClearOrigin);
   },
-  onBusy: ({reading, options, queued}) => {
+  onBusy: ({reading, opening, options, queued}) => {
     wiState.listRequestPending = reading;
+    // 自動の読み直しの間もページを移れるように、開いている一覧の読み直しは含めない。 pyfltr: allow-comment(判断の理由)
+    wiState.listMovePending = opening;
     wiState.listLoadingVisible = reading && Boolean(wiState.listLoadingVisible || options?.showLoading || queued?.showLoading);
     renderListLoading();
   }

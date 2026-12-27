@@ -610,6 +610,7 @@ async function init() {
   subscribeEvents();
   await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
   initialLoadStarted = true;
+  resyncWhenVisible(resyncFromServer, {focus: false});
   const initialList = loadList();
   initialDetail = fromUrl && !selected
     ? openSession(fromUrl.host, fromUrl.engine, fromUrl.path, [], false, false) : null;
@@ -623,7 +624,6 @@ async function init() {
   } else if (!selected && sessions.length > 0 && !mobile) {
     await openSession(sessions[0].host, sessions[0].engine, sessions[0].path, [], false, false);
   }
-  resyncWhenVisible(resyncFromServer, {focus: false});
 }
 
 registerScreen("sessions", {init});

@@ -313,38 +313,33 @@ export function emptyListTarget() {
 }
 
 function renderEmptyState() {
-  const empty = byId('empty-state');
-  const message = byId('empty-state-message');
-  const allStates = byId('empty-all-states-button');
-  const allPeriods = byId('empty-all-periods-button');
-  const create = byId('empty-create-button');
-  empty.hidden = wiState.entries.length !== 0;
-  emptyClearable = false;
+  const shown = emptyState();
+  byId('empty-state').hidden = wiState.entries.length !== 0;
+  emptyClearable = shown.action === 'empty-clear-button';
+  // いったん全部を隠してから出すと、自動の読み直しのたびに、押そうとしているボタンからフォーカスが外れる。
+  // pyfltr: allow-comment(判断の理由)
   showEmptyClear();
-  allStates.hidden = true;
-  allPeriods.hidden = true;
-  create.hidden = true;
-  if (wiState.entries.length) return;
-  if (wiState.displayMode === 'waiting') {
-    message.textContent = '判断待ちの質問と、未確認の報告・返事はありません。';
-    return;
-  }
+  for (const id of ['empty-all-states-button', 'empty-create-button']) byId(id).hidden = shown.action !== id;
+  byId('empty-all-periods-button').hidden = !shown.period;
+  if (shown.message) byId('empty-state-message').textContent = shown.message;
+}
+
+function emptyState() {
+  if (wiState.entries.length) return {};
+  if (wiState.displayMode === 'waiting') return {message: '判断待ちの質問と、未確認の報告・返事はありません。'};
   const query = buildQuery();
-  const periodLabel = PERIOD_LABELS[query.get('period')];
-  allPeriods.hidden = !periodLabel;
+  const period = PERIOD_LABELS[query.get('period')];
   if (hasNonStateFilters() || !['active', 'all'].includes(query.get('status'))) {
-    message.textContent = '条件に一致する項目はありません。';
-    emptyClearable = true;
-    showEmptyClear();
-  } else if (query.get('status') === 'active') {
-    message.textContent = periodLabel ? `${periodLabel}に作成された対応中の項目はありません。` : '対応中の項目はありません。';
-    allStates.hidden = false;
-  } else if (periodLabel) {
-    message.textContent = `${periodLabel}に作成された項目はありません。`;
-  } else {
-    message.textContent = '項目はまだありません。';
-    create.hidden = false;
+    return {period, message: '条件に一致する項目はありません。', action: 'empty-clear-button'};
   }
+  if (query.get('status') === 'active') {
+    return {
+      period, message: period ? `${period}に作成された対応中の項目はありません。` : '対応中の項目はありません。',
+      action: 'empty-all-states-button'
+    };
+  }
+  if (period) return {period, message: `${period}に作成された項目はありません。`};
+  return {message: '項目はまだありません。', action: 'empty-create-button'};
 }
 
 function renderListWarnings(lines) {
