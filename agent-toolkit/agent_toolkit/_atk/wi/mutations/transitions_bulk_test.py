@@ -143,7 +143,7 @@ def test_bulk_transition_skips_entries_changed_after_confirmation(
     commits: list[str] = []
     _patch_bulk_git(monkeypatch, commits)
 
-    def edit_after_confirmation(_path: pathlib.Path) -> None:
+    def edit_after_confirmation(_path: pathlib.Path, *, progress: str) -> None:
         changed.write_text(changed.read_text(encoding="utf-8") + "\n追記\n", encoding="utf-8")
 
     monkeypatch.setattr(_wi_sync, "pull_remote", edit_after_confirmation)

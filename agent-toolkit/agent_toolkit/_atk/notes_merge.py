@@ -51,7 +51,7 @@ class Replayed:
             outcome.report_warning(
                 f"{filename}は別の場所での変更と重なったため、片方のバージョンを添付に残した: {'、'.join(copies)}。"
                 "ほかのWIの同期は続けた",
-                next_action=conflict_copy.next_action(filename),
+                next_action=conflict_copy.next_action(filename, copies),
             )
         if self.restored:
             outcome.report_warning(
@@ -180,7 +180,9 @@ class _Merge:
             if self._report is not None and old is not None:
                 self._keep_copy(stem, old, "deleted.md")
                 if local is None:
-                    self._report.displaced[f"{stem}.md"] = conflict_copy.next_action(f"{stem}.md")
+                    self._report.displaced[f"{stem}.md"] = conflict_copy.next_action(
+                        f"{stem}.md", self._report.copies[f"{stem}.md"]
+                    )
             return upstream if local is None else local
         read = functools.partial(_read, self._notes)
         base = None if old is None else read(old)

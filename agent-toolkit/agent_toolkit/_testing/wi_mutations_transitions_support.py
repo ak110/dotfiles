@@ -62,7 +62,7 @@ def _patch_bulk_git(monkeypatch: pytest.MonkeyPatch, commit_calls: list[str]) ->
     monkeypatch.setattr(repo, "detect_current_repo_id", lambda: None)
     monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
     monkeypatch.setattr(_wi_sync, "pull", _wi_sync.assert_repo_lock_held)
-    monkeypatch.setattr(_wi_sync, "pull_remote", _wi_sync.assert_repo_lock_held)
+    monkeypatch.setattr(_wi_sync, "pull_remote", lambda path, *, progress: _wi_sync.assert_repo_lock_held(path))
     monkeypatch.setattr(
         _wi_sync,
         "commit_and_push",
