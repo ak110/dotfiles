@@ -613,8 +613,11 @@ async function init() {
   initialDetail = fromUrl && !selected
     ? openSession(fromUrl.host, fromUrl.engine, fromUrl.path, [], false, false) : null;
   await initialList;
-  if (queryText && document.body.dataset.screen === "sessions") void applySessionFilter();
-  else if (queryText && !sessions.some(matchesFilter)) interruptSearch(queryText);
+  const searching = fullTextRequest !== null || fullTextMatches !== null;
+  if (queryText && document.body.dataset.screen === "sessions") {
+    // 一覧を待つ間に入力した検索は、もう送っている。 pyfltr: allow-comment(判断の理由)
+    if (!searching) void applySessionFilter();
+  } else if (queryText && !sessions.some(matchesFilter)) interruptSearch(queryText);
   const mobile = window.matchMedia("(width <= 48rem)").matches;
   if (initialDetail) {
     await initialDetail;
