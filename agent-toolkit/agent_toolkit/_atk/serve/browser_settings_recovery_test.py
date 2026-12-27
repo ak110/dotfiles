@@ -749,6 +749,95 @@ async def test_cancelling_an_addition_whose_save_is_refused_removes_the_row(scre
     assert not config_usage.temporary_settings()
 
 
+@routed_responses
+@pytest.mark.parametrize("order", ["refused", "saved", "cancelled"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_saving_while_a_removal_is_answered_keeps_the_row_and_its_result(
+    screen_harness: _ScreenHarness, order: str
+) -> None:
+    key = "codex_payg_weekly_budget_usd"
+    config_usage.update_temporary(key, "5", None)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    started, allowed = (asyncio.Event(), asyncio.Event()), (asyncio.Event(), asyncio.Event())
+    sent = 0
+
+    async def save(route: playwright.async_api.Route) -> None:
+        nonlocal sent
+        if route.request.method != "POST" or sent == len(started):
+            await route.continue_()
+            return
+        number, sent = sent, sent + 1
+        started[number].set()
+        await allowed[number].wait()
+        if number and order != "saved":
+            await route.fulfill(status=400, json={"error": "合成の拒否。"})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/settings", save)
+    await page.goto(screen_harness.base_url + "/settings?group=temporary")
+    item = page.locator('[data-temporary-host=""]')
+    await _open_setting(item)
+    value, row = item.get_by_label(key, exact=True), item.locator(f'[data-temporary-key="{key}"]')
+    cancel = row.get_by_role("button", name=f"{key}の取消")
+    saving = item.get_by_text("保存中", exact=True)
+    try:
+        await item.get_by_role("button", name=f"{key}を解除").click()
+        await started[0].wait()
+        await value.fill("9")
+        await value.press("Enter")
+        allowed[0].set()
+        await started[1].wait()
+        await expect(item.get_by_text(f"{key}を解除しました。", exact=True)).to_be_visible()
+        await expect(value).to_have_value("9")
+        await expect(saving).to_be_visible()
+        if order == "cancelled":
+            await cancel.click()
+    finally:
+        for event in allowed:
+            event.set()
+    if order == "saved":
+        await expect(item.get_by_text("保存しました。", exact=True)).to_be_visible()
+        await expect(row.get_by_role("button", name=f"{key}を解除")).to_be_visible()
+    elif order == "refused":
+        await expect(row.get_by_role("alert")).to_contain_text("合成の拒否")
+        await expect(cancel).to_be_visible()
+    else:
+        await expect(row).to_have_count(0)
+        await expect(item.locator(".settings-draft-state")).to_be_hidden()
+    await expect(saving).to_have_count(0)
+    if order != "cancelled":
+        await expect(row).to_have_count(1)
+        await expect(value).to_have_value("9")
+    assert config_usage.temporary_settings() == ({key: "9"} if order == "saved" else {})
+
+
+@pytest.mark.parametrize("group", ["temporary", "models"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_line_breaks_in_model_candidates_are_not_sent(screen_harness: _ScreenHarness, group: str) -> None:
+    key, first, second = "write_models", "claude:opus/high", "codex:sol/medium"
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    if group == "temporary":
+        config_usage.update_temporary(key, first, None)
+    await page.goto(f"{screen_harness.base_url}/settings?group={group}")
+    item = page.locator('[data-temporary-host=""]' if group == "temporary" else f'[data-setting="{key}"]')
+    await _open_setting(item)
+    field = item.locator("textarea")
+    await field.fill("")
+    await field.press_sequentially(f"{first},")
+    await field.press("Enter")
+    await field.press_sequentially(second)
+    await field.press("Enter")
+    await item.get_by_role("button", name="一時指定を保存" if group == "temporary" else "保存", exact=True).click()
+    await expect(item.get_by_text("保存しました。", exact=True)).to_be_visible()
+    await expect(item.get_by_role("alert")).to_have_count(0)
+    await expect(field).to_have_value(f"{first},{second}")
+    saved = config_usage.temporary_settings().get(key) if group == "temporary" else config_screen.saved_setting_value(key)
+    assert saved == f"{first},{second}"
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_choosing_an_item_with_arrow_keys_adds_only_the_chosen_one(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page

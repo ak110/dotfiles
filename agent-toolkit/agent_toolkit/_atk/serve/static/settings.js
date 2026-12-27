@@ -2,7 +2,7 @@ import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, RESENDIN
 import {writeResult} from "./operation.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
-import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
+import {changesRepositoryField, focusedField, isProtectionSetting, joinList, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
@@ -33,7 +33,7 @@ function send(host, payload, operation, onResend) {
   return settleAnswer(writeRequest(BASE_PATH + "/api/settings" + query, {
     timeoutMs: 400_000, onResend,
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
-  }), {action: `${operation}でき`, check: `${operation === "保存" ? "入力は残っています。" : ""}もう一度${operation}してください。`});
+  }), {action: `${operation}でき`, check: `${["保存", "追加"].includes(operation) ? "入力は残っています。" : ""}もう一度${operation}してください。`});
 }
 
 async function request(host, {selection, preload = false, wait = false, retry = false, prompt = false} = {}) {
@@ -249,6 +249,8 @@ function acceptSaved(row, submitted) {
 function saveRows(rows) {
   for (const row of rows) {
     if (!rowSavable(row)) continue;
+    // モデル候補は折り返して読ませる欄なので、Enterで入る見えない改行も区切りとして送る。 pyfltr: allow-comment(判断の理由)
+    if (entries.get(row.host)?.data?.settings[row.key ?? row.item.key]?.stage) row.inputs[0].value = joinList(row.inputs[0].value);
     const payload = row.payload();
     const submitted = row.inputs.map(input => input.value);
     const save = {payload, values: submitted, changed: row.inputs.map((_input, index) => changesRepositoryField(row, index))};
@@ -329,8 +331,8 @@ function filterSettings() {
 }
 
 function refreshCandidateError(row) {
-  const value = row.inputs[0].value.trim();
-  const candidates = value.split(",").map(token => token.trim());
+  const value = joinList(row.inputs[0].value);
+  const candidates = value.split(",");
   const missing = ["claude", "codex"].filter(engine => !candidates.some(token => token.startsWith(engine + ":")));
   const message = value && missing.length && rowDirty(row)
     ? row.candidateError.replace(missingCandidates, `に${missing.join("と")}の候補がありません`)

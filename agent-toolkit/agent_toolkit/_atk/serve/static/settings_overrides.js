@@ -83,8 +83,9 @@ export function createOverrideSections({sections, temporaries, data, ready, newR
     await actions.run(host, {action: "temporary-remove", key}, row.removal, row.remove, {
       verb: "解除", settled: () => !Object.hasOwn(valuesOf(host), key),
       done() {
-        // 追加の保存が断られた後に解除した行は、未保存の入力として残っている。 pyfltr: allow-comment(判断の理由)
-        if (record.hostRows.get(key) === row && !Object.hasOwn(valuesOf(host), key)) {
+        // 追加の保存が断られた後に解除した行は、未保存の入力として残っている。応答を待つ間に押した保存がある行は、その結果を示すために残す。
+        // pyfltr: allow-comment(判断の理由)
+        if (record.hostRows.get(key) === row && !row.pending && !Object.hasOwn(valuesOf(host), key)) {
           drop(row);
           record.block.dispatchEvent(new Event("change", {bubbles: true}));
         }
@@ -287,8 +288,8 @@ export function createOverrideSections({sections, temporaries, data, ready, newR
       const present = Object.hasOwn(values, row.key);
       if (Boolean(row.inputs.length) !== editable(host, row.key)) drop(row);
       else if (present) row.added = false;
-      else if (!row.pending && !row.added) {
-        if (row.removing || !rowDirty(row) && !row.offered) drop(row);
+      else if (!row.added) {
+        if (!row.pending && (row.removing || !rowDirty(row) && !row.offered)) drop(row);
         else row.added = true;
       }
     }

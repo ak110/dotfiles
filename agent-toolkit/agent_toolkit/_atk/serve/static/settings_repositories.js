@@ -341,11 +341,12 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       if (!operation.running) returnResult(output);
       writeResult(removed, "");
       void actions.run("", payload, operation, submit, {
+        verb: "追加",
         done({warning}) {
           for (const input of Object.values(fields)) input.value = input.dataset.initialValue ?? "";
           if (form.contains(document.activeElement)) addRepository.querySelector("summary").focus();
           addRepository.open = false;
-          return warning ? {message: `保存しました。${warning}`, tone: "warning"} : "";
+          return warning ? {message: `追加しました。${warning}`, tone: "warning"} : "";
         },
         failed(message) {
           if (field) showResultIn(output, field);

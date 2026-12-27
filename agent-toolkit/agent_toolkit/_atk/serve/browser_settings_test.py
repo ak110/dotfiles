@@ -162,7 +162,9 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
         await expect(field).to_be_focused()
         await expect(field).to_be_in_viewport(ratio=1)
         await expect(alert).to_be_in_viewport(ratio=1)
-        await expect(field).to_have_accessible_description(f"{description} {await alert.inner_text()}")
+        # 結果の文の識別子は折り返しの単位の要素になり、読み上げの文ではその前後に空白が入る。 pyfltr: allow-comment(外部制約)
+        shown = "".join(f"{description}{await alert.inner_text()}".split())
+        await expect(field).to_have_accessible_description(re.compile(r"\s*".join(map(re.escape, shown))))
         if missing == "codex":
             await execute.get_by_label("候補を追加").select_option(index=1)
             await expect(execute.get_by_role("alert")).to_have_count(0)

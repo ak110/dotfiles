@@ -92,7 +92,7 @@ export function withSaved(data, payload, publicValue) {
 }
 
 export function joinList(text) {
-  return text.split(",").map(part => part.trim()).filter(Boolean).join(",");
+  return text.split(/[,\n]/).map(part => part.trim()).filter(Boolean).join(",");
 }
 
 export function createRowSummary(title) {
