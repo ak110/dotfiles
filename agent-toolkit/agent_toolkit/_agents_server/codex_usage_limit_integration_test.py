@@ -89,7 +89,7 @@ class _PseudoResponsesApi:
                 del args, kwargs
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self._thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self._thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
 
     def base_url(self, provider: str) -> str:
         return f"http://127.0.0.1:{self.server.server_address[1]}/{provider}/v1"

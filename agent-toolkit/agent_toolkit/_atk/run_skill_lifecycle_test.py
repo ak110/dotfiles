@@ -432,8 +432,20 @@ def test_same_skill_is_not_started_twice_but_other_skill_runs(
 
 
 def _expire_when_published(monkeypatch: pytest.MonkeyPatch, path: pathlib.Path) -> None:
-    monotonic = time.monotonic
-    monkeypatch.setattr(time, "monotonic", lambda: monotonic() + (3600 if helpers.read_published(path) else 0))
+    monotonic, wait = time.monotonic, subprocess.Popen.wait
+    offset = 0.0
+
+    def wait_or_expire(process: subprocess.Popen[typing.Any], timeout: float | None = None) -> int:
+        nonlocal offset
+        # 期限を決めた後に呼ばれる待機で進める。合図だけで進めると、期限より先に進んで時間切れにならない。
+        # pyfltr: allow-comment(判断の理由)
+        if not offset and "--session-id" in typing.cast(list[str], process.args) and helpers.read_published(path):
+            offset = 3600.0
+            raise subprocess.TimeoutExpired(process.args, timeout or 0)
+        return wait(process, timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "wait", wait_or_expire)
+    monkeypatch.setattr(time, "monotonic", lambda: monotonic() + offset)
 
 
 def test_timeout_terminates_session_and_descendants(

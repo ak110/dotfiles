@@ -21,7 +21,6 @@ _CALLED_FROM_TESTS = {
     "_git_head",
     "scan_activity",
     "bash_read_paths",
-    "delivered_versions",
     "role_startup_reading",
     "dacl_sddl",
     "development_session_names",

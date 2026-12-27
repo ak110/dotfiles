@@ -93,6 +93,7 @@ CHECKS = (
             "agent-toolkit/agent_toolkit/_testing/git_sync_judgment_support.py",
             "agent-toolkit/agent_toolkit/_testing/git_sync_world_support.py",
             f"{_ATK}/loop/message_box.py",
+            f"{_ATK}/message_records.py",
             f"{_ATK}/loop/message_box_interleaving_test.py",
         ),
         candidate=(

@@ -45,10 +45,15 @@ function blockedLabel(entry) {
   return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
 
+// 同じ文字でも書き直すと、選択中の文字が外れる。 pyfltr: allow-comment(外部制約)
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
 function updateEntryStateDisplay(entry, button, badge, title, repository) {
   const state = displayState(entry);
   const label = entryStateText(entry);
-  badge.textContent = label;
+  setText(badge, label);
   badge.dataset.cooldown = String(state === 'cooldown');
   button.setAttribute(
     'aria-label',
@@ -187,7 +192,7 @@ export function restoreListFromUrl() {
 
 function renderRepositoryCell(cell, entry) {
   const identifier = entry.target_repo_id || entry.target_repo;
-  cell.textContent = (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo);
+  setText(cell, (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo) || '');
   if (cell.textContent) cell.setAttribute('aria-label', `target_repo: ${cell.textContent}`);
   else cell.removeAttribute('aria-label');
 }
@@ -209,7 +214,6 @@ function renderEntry(entry) {
   item.className = 'entry-row list-row ui-table-row';
   item.dataset.terminal = String(TERMINAL_STATES.has(entry.state) && entry.unconfirmed_reply !== true);
   item.setAttribute('role', 'row');
-  if (wiState.detailPendingKeys.has(entryKey(entry))) item.setAttribute('aria-busy', 'true');
   const button = document.createElement('a');
   button.href = entryPageUrl(entry);
   button.className = 'entry-select';
@@ -218,7 +222,6 @@ function renderEntry(entry) {
   const unanswered = unansweredQuestion(entry);
   button.dataset.unansweredUwi = String(unanswered);
   button.dataset.unconfirmedReply = String(entry.unconfirmed_reply === true);
-  button.setAttribute('aria-current', String(entryKey(wiState.currentEntry) === entryKey(entry)));
 
   const title = entryTitle(entry);
   const summary = title === entry.filename ? '' : title;
@@ -229,7 +232,6 @@ function renderEntry(entry) {
   status.dataset.density = 'compact';
   const kind = appendTextCell(item, 'entry-kind', KIND_LABELS[entry.kind] || KIND_LABELS.unknown);
   const targetRepo = appendCell(item, 'target-repo-cell');
-  renderRepositoryCell(targetRepo, entry);
   if (entry.target_repo) {
     targetRepo.title = entry.target_repo;
     button.title = entry.target_repo;
@@ -248,8 +250,6 @@ function renderEntry(entry) {
   if (entry.priority) appendChip(status, 'priority', entry.priority);
   if (entry.plan) appendChip(status, 'plan', 'plan');
   if (unanswered) appendChip(status, 'unanswered', 'unanswered').dataset.state = 'warning';
-  updateEntryStateDisplay(entry, button, badge, summary, targetRepo);
-  wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge, title: summary, repository: targetRepo});
   button.addEventListener('click', event => {
     if (!isPlainPrimaryClick(event) || button.target) return;
     event.preventDefault();
@@ -272,7 +272,20 @@ function renderEntry(entry) {
   const copyCell = appendCell(item, 'row-copy-cell');
   copyCell.setAttribute('role', 'cell');
   copyCell.append(copy);
-  if (summary) decorateWiReferences(summaryCell, {filename: entry.filename});
+  return {item, entry, button, badge, title: summary, repository: targetRepo, summary: summaryCell};
+}
+
+function showEntry(entry, shown) {
+  const key = entryKey(entry);
+  const display = JSON.stringify(shown?.entry) === JSON.stringify(entry) ? shown : renderEntry(entry);
+  const {item, button, badge, title, repository, summary} = display;
+  if (wiState.detailPendingKeys.has(key)) item.setAttribute('aria-busy', 'true');
+  else item.removeAttribute('aria-busy');
+  button.setAttribute('aria-current', String(entryKey(wiState.currentEntry) === key));
+  renderRepositoryCell(repository, entry);
+  updateEntryStateDisplay(entry, button, badge, title, repository);
+  if (title) decorateWiReferences(summary, {filename: entry.filename});
+  wiState.entryStateDisplays.set(key, display);
   return item;
 }
 
@@ -344,25 +357,14 @@ function renderListWarnings(lines) {
 
 export function renderEntries(warnings = [], announce = false) {
   const list = byId('entry-list');
+  const shown = wiState.entryStateDisplays;
+  wiState.entryStateDisplays = new Map();
   const emptyClear = byId('empty-clear-button');
   const emptyClearWasFocused = document.activeElement === emptyClear;
   renderEmptyState();
-  wiState.entryStateDisplays.clear();
-  const lowCount = wiState.entries.filter(entry => entry.priority === 'low').length;
-  const firstLow = wiState.entries.findIndex(entry => entry.priority === 'low');
-  const rows = lowCount ? [
-    ...wiState.entries.slice(0, firstLow), {lowHeading: true}, ...wiState.entries.slice(firstLow)
-  ] : wiState.entries;
-  renderList(list, rows, row => row.lowHeading ? 'low-heading' : entryKey(row), row => {
-    if (!row.lowHeading) return renderEntry(row);
-    const heading = document.createElement('div');
-    heading.className = 'ui-table-row';
-    heading.setAttribute('role', 'row');
-    const cell = appendCell(heading, 'secondary-text');
-    cell.setAttribute('role', 'cell');
-    cell.textContent = `priority: low（このページ ${lowCount}件）`;
-    return heading;
-  }, {whenEmpty: rows.length ? () => byId('search-input') : emptyListTarget});
+  renderList(list, wiState.entries, entryKey, entry => showEntry(entry, shown.get(entryKey(entry))), {
+    whenEmpty: wiState.entries.length ? () => byId('search-input') : emptyListTarget
+  });
   refreshCooldownDisplays();
   renderPagination();
   renderEffectiveConditions();

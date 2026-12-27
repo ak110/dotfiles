@@ -9,6 +9,7 @@ from agent_toolkit._atk import lane_merge_queue, merge_queue_settings
 from agent_toolkit._atk.loop import merge_queue_worker as worker
 from agent_toolkit._atk.loop import supervisor_records
 from agent_toolkit._atk.wi import listing_candidates
+from agent_toolkit._common import delegated_session
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 
 _REPO = "github.com/test/repo"
@@ -64,6 +65,47 @@ def test_one_worker_runs_while_the_queue_has_changes(world: _World) -> None:
     world.ops.info.return_value = supervisor_records.SessionInfo("running")
     world.advance()
     assert world.started == 2 and not world.notes
+
+
+def test_handoff_is_given_until_a_worker_that_received_it_completes(world: _World) -> None:
+    prompts: list[str] = []
+    for number, end in enumerate(["completed", "failed", "completed", "completed"]):
+        world.waiting = [f"handoff/{number}"]
+        world.advance()
+        prompts.append(world.ops.start.call_args.args[1]["prompt"])
+        if number == 0:
+            path = delegated_session.prompt_handoff_path(prompts[0])
+            assert path is not None
+            pathlib.Path(path).write_text("4本は判定が出るまで取り込まない\n", encoding="utf-8")
+        world.end(end)
+    assert [("4本は判定が出るまで取り込まない" in prompt) for prompt in prompts] == [False, True, True, False]
+
+
+def test_ended_worker_cannot_run_beside_its_successor(world: _World) -> None:
+    order: list[str] = []
+    started = world.ops.start.side_effect
+    world.ops.start.side_effect = lambda key, arguments: order.append(f"start {key}") or started(key, arguments)
+    refusals = [OSError("追送で再開していた")]
+
+    def discard(session: str) -> None:
+        if refusals:
+            raise refusals.pop()
+        order.append(f"discard {session}")
+
+    world.ops.discard_ended.side_effect = discard
+    world.advance()
+    world.ops.info.return_value = supervisor_records.SessionInfo("completed", result_waiting=True)
+    world.advance()
+    world.ops.info.return_value = supervisor_records.SessionInfo("running")
+    world.advance()
+    assert len(order) == 1
+    world.waiting = ["handoff/b"]
+    world.end()
+    world.advance()
+    assert len(order) == 1 and worker.active(world.directory) == [_REPO], "破棄できない間は、後任を起こさず見続ける"
+    world.advance()
+    first = order[0].removeprefix("start ")
+    assert order[1] == f"discard session-{first}" and len(order) == 3 and order[2] != order[0]
 
 
 @pytest.mark.parametrize("reason", ["empty", "elsewhere", "unset", "draining"])

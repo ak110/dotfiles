@@ -352,10 +352,16 @@ function flushTimings({beacon = false} = {}) {
   }
 }
 
+let timingsHeld = Promise.resolve();
+
+export function holdTimings(until) {
+  timingsHeld = until;
+}
+
 export function recordTiming(record) {
   pendingTimings.push(record);
   if (pendingTimings.length >= TIMING_BUFFER_LIMIT) flushTimings();
-  else if (timingTimer === null) timingTimer = setTimeout(() => flushTimings(), TIMING_FLUSH_MS);
+  else if (timingTimer === null) timingTimer = setTimeout(() => timingsHeld.then(() => flushTimings()), TIMING_FLUSH_MS);
 }
 
 globalThis.addEventListener?.("pagehide", () => flushTimings({beacon: true}));

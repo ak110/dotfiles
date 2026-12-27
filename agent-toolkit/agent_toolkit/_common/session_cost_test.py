@@ -347,6 +347,9 @@ def test_hydrogen_medium_standard_api_cost() -> None:
         ("claude-opus-5-6-20261201-xhigh", 0.46),
         ("gemini-4-neon-high", 0.345),
         ("gemini-helium-medium", 0.1725),
+        ("gemini-4-hydrogen-tiered", 0.1725),
+        ("gemini-4-hydrogen-tiered-high", 0.1725),
+        ("gemini-helium-tiered-xhigh", 0.1725),
     ],
 )
 def test_agy_effort_suffix_uses_standard_api_cost(model: str, expected: float) -> None:

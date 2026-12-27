@@ -908,7 +908,7 @@ def test_real_glab_resolves_configuration_through_ci_and_failure_logs(
         if selection in {"environment", "override"}:
             monkeypatch.setenv("GL_HOST", host_key)
         prefer_environment = selection == "override"
-        thread = threading.Thread(target=server.serve_forever)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
             options = ["--repo", repository, "--forge=gitlab", "--ref=main", "--source-ref=HEAD", "--registration-grace=0"]
