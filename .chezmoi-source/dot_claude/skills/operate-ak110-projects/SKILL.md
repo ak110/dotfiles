@@ -46,6 +46,14 @@ description: >
 | `gv` | `mise run update` | 対象 |
 | `lc` | `mise run update` | 対象 |
 
+### 余り枠の潜在バグ点検の対象振り分け
+
+`agent-basics:improve-agent-readiness/references/latent-bug-audit.md`の6観点点検と反証工程を余り枠調査で当てる時の対象は、次のとおり振り分ける。
+
+- **適用する製品**: `dotfiles`（観点1・2・3・5・6、観点4は設定・フック互換のみ）、`glatasks`（6観点すべて）。
+- **優先度を下げて限定適用する製品**: `pyfltr`・`pytilpack`・`smpr`・`gv`・`lc`（必要時に観点1の暗黙の状態と観点6の複数の真実の情報源だけを対象にする）。
+- **対象外**: `ak110/.github`・`aws-www`・`gmscripts`。
+
 ## 判定手順
 
 既存コミットのPR作成・マージ・CI検収だけを行うリリース依頼で、当セッション内に同期対象を変更・計画・レビューしていなければ、不要な調査コストを防ぐため波及判定は省いて依頼作業だけを行う。
