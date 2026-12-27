@@ -114,14 +114,20 @@ def register_error_handlers(app: quart.Quart) -> None:
     @app.errorhandler(subprocess.CalledProcessError)
     async def git_error(error: subprocess.CalledProcessError) -> tuple[quart.Response, int]:
         mutation = quart.request.path.rsplit("/", 1)[-1]
-        if (
-            quart.request.method in {"POST", "PUT"}
-            and quart.request.path.startswith("/api/entries")
-            and _atk_git_sync.index_update_refused(error)
-        ):
-            state: serve_state.ServeState = app.config["SERVE_STATE"]
-            message = _wi_operations.saved_commit_failure_message(state.root, mutation)
-            return await sync_incomplete(_wi_operations.SyncIncompleteError(message))
+        if quart.request.method in {"POST", "PUT"} and quart.request.path.startswith("/api/entries"):
+            if _atk_git_sync.index_update_refused(error):
+                state: serve_state.ServeState = app.config["SERVE_STATE"]
+                message = _wi_operations.saved_commit_failure_message(state.root, mutation)
+                return await sync_incomplete(_wi_operations.SyncIncompleteError(message))
+            retry = "操作をやり直してください"
+            if quart.request.method == "PUT":
+                retry = "元の画面で本文と添付を確認して「保存」を押してください"
+            elif mutation == "answer":
+                retry = "元の画面で回答と添付を確認して「送信」を押してください"
+            return quart.jsonify(
+                error="Gitの処理が中断し、変更が反映されたか確認できません。",
+                next_action=f"この画面を残し、別のタブでWI一覧の「今すぐ同期」を押して結果を確認し、未反映なら{retry}。",
+            ), 500
         status = 503 if quart.request.method == "GET" else 500
         current_state: serve_state.ServeState = app.config["SERVE_STATE"]
         next_action = _wi_operations.git_failure_next_action(current_state.root)
