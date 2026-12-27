@@ -93,7 +93,7 @@ async def _apply_api_retry(session: SessionState, data: dict[str, Any], started_
         and limit is not None
         and limit.is_wait_target
         and session.usage_retry_since is not None
-        and await run_file_operation(resume_waits.usage_recovered, limit.limit_type, session.usage_retry_since)
+        and (await run_file_operation(resume_waits.usage_recovery, limit.limit_type, session.usage_retry_since)).recovered
     ):
         resume_waits.resume_on_usage_recovery(session, limit)
 
