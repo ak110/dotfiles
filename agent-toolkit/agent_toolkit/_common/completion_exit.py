@@ -9,7 +9,7 @@ from collections.abc import Iterator, Mapping
 from agent_toolkit._common import host_homes, session_record_paths, transcript
 from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.record_rows import is_compact_boundary, is_compact_summary, is_sidechain
+from agent_toolkit._common.record_rows import is_compact_boundary, is_compact_summary, is_sidechain, starts_turn
 from agent_toolkit._common.send_to_user import COMPLETION_KIND, normalize_completion_message
 
 LAUNCH_ENV = "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID"
@@ -170,7 +170,7 @@ def current_turn_start(entries: list[dict]) -> int:
         if is_sidechain(entry):
             continue
         kind = entry.get("type")
-        if is_compact_summary(entry) or is_compact_boundary(entry):
+        if is_compact_summary(entry) or is_compact_boundary(entry) or starts_turn(entry):
             return index + 1
         attachment = entry.get("attachment")
         if (
