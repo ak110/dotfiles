@@ -648,14 +648,16 @@ def commit_and_push(
                 forward_error_output=not diagnose_commit_identity,
             )
     except subprocess.CalledProcessError as error:
+        # 全件を書き終えた後のコミット拒否は、画面の案内どおり「atk wi commit」で再試行する。
+        # pyfltr: allow-comment(判断の理由)
+        if journal is not None:
+            journal.finish()
         if not diagnose_commit_identity:
             raise
         if any(
             result_runner(["var", identity], private_notes).returncode != 0
             for identity in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT")
         ):
-            if journal is not None:
-                journal.finish()
             raise CommitIdentityError(error.returncode, error.cmd) from None
         _forward_error_output(error)
         raise
