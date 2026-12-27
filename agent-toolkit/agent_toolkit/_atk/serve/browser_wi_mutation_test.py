@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import entries as wi_entries
+from agent_toolkit._testing.screen_order import counted_reads, lost_answer
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -52,6 +53,7 @@ async def test_cancel_decision_keeps_the_work_item_and_restores_focus(
     await page.goto(browser_harness.base_url + "/")
     await page.locator('.entry-select[data-key="cancel-decision.md"]').click()
     detail = page.locator("#detail-dialog")
+    await detail.wait_for(state="visible")
     await detail.locator("#detail-more").evaluate("node => node.open = true")
     start_decision = detail.locator(f"#{action}-button")
     expect = playwright.async_api.expect
@@ -167,6 +169,7 @@ async def test_pending_edit_and_closed_delete_route_results(browser_harness: _Br
     assert harness.operations.remove_calls == 1
 
 
+@counted_reads
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_edit_success_does_not_depend_on_auxiliary_detail_get(
@@ -540,7 +543,16 @@ async def test_save_failure_message_stays_at_scrolled_dialog_top(browser_harness
 @routed_responses
 @pytest.mark.cpu_limit(1.0, reason="隔離サーバーで応答切断と再読込を一つのブラウザーで検証する。")
 @pytest.mark.parametrize("operation", ["save", "answer", "user-comment"])
-@pytest.mark.parametrize("recovery", ["reload", "retry", "retry-unsent", "watch-during", "watch-after"])
+@pytest.mark.parametrize(
+    "recovery",
+    [
+        pytest.param("reload", marks=lost_answer),
+        pytest.param("retry", marks=lost_answer),
+        "retry-unsent",
+        "watch-during",
+        pytest.param("watch-after", marks=lost_answer),
+    ],
+)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_detail_save_response_lost(browser_harness: _BrowserHarness, operation: str, recovery: str) -> None:
     harness = browser_harness

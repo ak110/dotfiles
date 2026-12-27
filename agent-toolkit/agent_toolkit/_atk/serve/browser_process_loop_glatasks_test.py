@@ -61,6 +61,7 @@ async def test_one_press_starts_once_and_shows_the_result(
         settings[1] = "AI依頼"
         await page.locator("#process-loop-overview-button").click()
         await page.locator("#process-loop-intervene-button").click()
+        await expect(button).to_be_visible()
         await expect(button).to_have_text("GLATasks連携")
         await button.focus()
         await button.press("Enter")

@@ -265,6 +265,7 @@ async def test_wi_fields_start_clean_after_closing_without_a_reload(browser_harn
         async def start(name: str = name, opener: str = opener, field: playwright.async_api.Locator = field) -> None:
             if name:
                 await page.locator(f'.entry-select[data-key="{name}"]').click()
+                await _expect(detail).to_be_visible()
                 await _expect(detail.locator("#detail-filename")).to_have_text(name)
                 await detail.locator("#detail-more").evaluate("node => node.open = true")
             if opener:

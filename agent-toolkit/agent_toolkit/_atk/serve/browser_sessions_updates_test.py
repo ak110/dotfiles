@@ -92,7 +92,13 @@ async def test_session_operations_record_open_and_notified_reload(screen_harness
     )
     await playwright.async_api.expect(items).to_have_count(3, timeout=5000)
     async with page.expect_request(
-        lambda request: request.url.endswith("/api/timings") and '"external-reload"' in (request.post_data or ""),
+        lambda request: (
+            request.url.endswith("/api/timings")
+            and any(
+                (record.get("operation"), record.get("trigger")) == ("external-reload", "sse")
+                for record in json.loads(request.post_data or "{}").get("records", [])
+            )
+        ),
         timeout=30000,
     ):
         await page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")

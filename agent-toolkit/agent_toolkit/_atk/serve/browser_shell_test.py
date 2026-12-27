@@ -8,6 +8,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import runtime as serve_runtime
+from agent_toolkit._testing.screen_order import counted_reads
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -81,8 +82,9 @@ async def test_browser_tabs_can_open_work_item_links_on_plain_http(screen_harnes
     await first.goto(base + "/")
     assert await first.evaluate("window.isSecureContext") is False
     await _wait_connected(first)
+    await first.locator("#preview h1").wait_for(state="attached")
     await expect(first.locator("#preview")).to_contain_text("本文-初回")
-    await expect(first.locator("#detail .event-kind").first).to_be_attached()
+    await first.locator("#detail .event-kind").first.wait_for(state="attached")
     second = await first.context.new_page()
     try:
         await second.goto(base + "/?filename=awi.md")
@@ -158,6 +160,7 @@ async def test_visibility_observation_rejects_a_disabled_update_path(
         await _resynchronize_visible(page, screen, timeout=1_000)
 
 
+@counted_reads
 @pytest.mark.asyncio(loop_scope="session")
 async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     screen_harness: _ScreenHarness,

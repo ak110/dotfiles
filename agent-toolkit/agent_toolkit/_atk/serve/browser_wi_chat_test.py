@@ -8,6 +8,7 @@ import pytest
 
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import uwi_thread
+from agent_toolkit._testing.screen_order import stale_screen
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -138,6 +139,7 @@ async def test_sent_posts_line_up_and_only_current_choices_are_offered(
     await _screenshot(page, "3-asked-again")
 
 
+@stale_screen
 @pytest.mark.parametrize("size", [(1280, 800), (320, 640)], ids=["wide", "narrow"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_draft_survives_updates_and_is_sent_after_reading_new_post(

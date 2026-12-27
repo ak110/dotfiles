@@ -79,6 +79,9 @@ CIは`実行レビュー`の後に`atk lane submit`が動かす。
 手元で合格してCIでだけ不定期に失敗する試験は、多くがこの順序で再現する。
 足した試験と、変えた操作に当たる試験は、`実行レビュー`の前に3通りとも合格させる。
 レーンの外では`--screen-orders=all`で同じ順序を動かし、元の順序だけを動かす時は`--screen-orders=as-is`を付ける。
+順序を変えると確かめる内容が成り立たない試験（更新が届く前の古い画面で押す、応答を失った直後の案内を見る、要求の数を数えるなど）だけに、`@pytest.mark.without_screen_order("<動かさない順序>", "<理由>")`を付ける。
+よくある理由の印は`agent_toolkit/_testing/screen_order.py`にある。
+付ける前に画面のコードを追い、描き直しが使う人の操作を妨げるなら画面を、待つ合図が足りないなら試験を直す。
 
 操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
 

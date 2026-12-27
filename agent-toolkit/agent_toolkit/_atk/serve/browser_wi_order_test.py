@@ -8,6 +8,7 @@ import pytest
 
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import uwi_thread
+from agent_toolkit._testing.screen_order import UPDATE_FIRST, lost_answer, stale_screen
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -376,6 +377,7 @@ async def test_reopened_entry_waits_for_its_answer_and_shows_the_result(browser_
     assert browser_harness.operations.answer_calls == 1
 
 
+@stale_screen
 @pytest.mark.parametrize("action", ["confirm", "adopt", "reject"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unread_update_is_shown_before_closing_the_entry(browser_harness: _BrowserHarness, action: str) -> None:
@@ -410,6 +412,7 @@ async def test_unread_update_is_shown_before_closing_the_entry(browser_harness: 
     assert confirm or "判断の理由" in path.read_text(encoding="utf-8")
 
 
+@stale_screen
 @pytest.mark.parametrize("replied", [False, True])
 @pytest.mark.parametrize("waiting", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
@@ -443,6 +446,7 @@ async def test_confirmation_refused_by_a_new_question_asks_for_the_answer(
     assert wi_entries.entry_state_of(path) == "inbox"
 
 
+@stale_screen
 @pytest.mark.parametrize("editing", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness: _BrowserHarness, editing: bool) -> None:
@@ -496,6 +500,7 @@ async def _start_input(page: playwright.async_api.Page, name: str) -> playwright
     return page.locator(field)
 
 
+@lost_answer
 @routed_responses
 @pytest.mark.parametrize(
     ("operation", "typed", "result"),
@@ -560,6 +565,7 @@ async def test_input_started_while_reading_a_refused_entry_stays_open(browser_ha
     assert wi_entries.entry_state_of(path) == "inbox"
 
 
+@lost_answer
 @routed_responses
 @pytest.mark.parametrize("notified", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
@@ -586,6 +592,7 @@ async def test_retrying_a_confirmation_that_was_saved_shows_that_it_is_done(
     await _expect(page.locator("#confirm-report-button")).to_be_hidden()
 
 
+@stale_screen
 @pytest.mark.parametrize(("action", "moved_to"), [("adopt", "adopted"), ("adopt", "rejected"), ("reject", "adopted")])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_decision_on_an_entry_closed_elsewhere_shows_its_state(
@@ -608,6 +615,10 @@ async def test_decision_on_an_entry_closed_elsewhere_shows_its_state(
     await _expect(page.locator(f"#{action}-button")).to_be_hidden()
 
 
+@pytest.mark.without_screen_order(
+    UPDATE_FIRST,
+    "止めた一覧の応答の後に届く更新で待ち合わせる。先に更新を届けると、その読み直しが応答を待ち、次の読み直しが始まらない",
+)
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_list_reload_after_a_change_does_not_reuse_an_earlier_read(browser_harness: _BrowserHarness) -> None:
@@ -722,7 +733,20 @@ async def test_failure_after_closing_the_creation_dialog_is_reported(browser_har
 
 
 @routed_responses
-@pytest.mark.parametrize("next_detail", ["closed", "different", "reopened"])
+@pytest.mark.parametrize(
+    "next_detail",
+    [
+        "closed",
+        pytest.param(
+            "different",
+            marks=pytest.mark.without_screen_order(
+                UPDATE_FIRST,
+                "閉じた後に終わる確認を試す。先に更新を届けると、止めた応答を待つのが更新の読み直しになり、閉じた時に終わる",
+            ),
+        ),
+        "reopened",
+    ],
+)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_conflict_check_ending_after_closing_leaves_the_current_input(
     browser_harness: _BrowserHarness, next_detail: str

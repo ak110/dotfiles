@@ -7,9 +7,12 @@ import pytest
 import quart
 
 from agent_toolkit._atk.serve.browser_read_turns_test import _FILENAME, _app
+from agent_toolkit._testing.screen_order import SLOW_READS
 from agent_toolkit._testing.serve_browser_support import (
     _browser_fixture,  # noqa: F401
+    _observe_screen_requests,
     _serve,
+    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
@@ -139,14 +142,19 @@ async def test_returning_to_the_page_reads_again_without_waiting_for_silent_conn
             await page.close()
 
 
+@pytest.mark.without_screen_order(
+    SLOW_READS, "接続が応答する時の動きを確かめる。応答を遅らせると、接続の確認が3秒を超え、応答しない接続として全部を送り直す"
+)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_repeated_brief_absences_restart_a_slow_read_only_once(browser, tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
     listing = _HeldList(app, body_started=False)
     async with _serve(app, browser) as (_, page, port):
         try:
+            await _observe_screen_requests(page)
             await page.goto(f"http://127.0.0.1:{port}/")
             await _expect(page.get_by_text("表示する項目")).to_be_visible()
+            await _wait_wi_initial_load(page)
             listing.holding = True
             await page.evaluate(_SHOW, "visible")
             await listing.held.wait()

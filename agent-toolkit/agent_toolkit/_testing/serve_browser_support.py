@@ -141,6 +141,8 @@ async def _observe_screen_requests(page: playwright.async_api.Page, *paths: str)
             probe.pending++;
             let finished = false;
             const finish = () => { if (!finished) { finished = true; probe.pending--; } };
+            // 応答の後に画面が打ち切った要求は、本文を読まれない。
+            args[1]?.signal?.addEventListener('abort', finish, {once: true});
             try {
               const response = await originalFetch(...args);
               for (const method of ['json', 'text']) {

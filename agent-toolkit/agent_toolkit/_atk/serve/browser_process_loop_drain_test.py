@@ -205,6 +205,7 @@ async def test_shutdown_does_not_claim_the_request_failed(
         submit = page.locator("#process-loop-drain-submit")
         alert = page.locator("#process-loop-drain-alert")
         result = page.locator("#process-loop-drain-result")
+        await expect(button).to_be_visible()
         place = await page.locator("#process-loop-drain-place").text_content()
 
         await button.click()

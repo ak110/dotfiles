@@ -21,6 +21,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _fetch_json,
     _hold_route,
     _serve,
+    _wait_async_condition,
 )
 
 pytestmark = [pytest.mark.browser]
@@ -232,6 +233,13 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await report.get_by_text("Windowsでの検証").select_text()
         chosen = await page.evaluate("getSelection().toString()")
         await page.clock.fast_forward(11_000)
+        await _wait_async_condition(
+            page,
+            """async () => {
+              const {kept} = await import("/static/process_loop_places.js");
+              return [...kept.values()].some(value => value.reports?.length === 3);
+            }""",
+        )
         await expect(newer).to_be_enabled()
         await expect(page.locator("#scheduled-releases p")).to_have_count(1)
         await page.evaluate("new Promise(requestAnimationFrame)")

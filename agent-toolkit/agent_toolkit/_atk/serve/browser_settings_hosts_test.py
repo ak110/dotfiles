@@ -12,9 +12,11 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
+    _observe_settings_reads,
     _open_setting,
     _remotes,
     _screenshot,
+    _wait_settings_read,
     isolate_observation_refresh,
 )
 from agent_toolkit._atk.ssh import config_access
@@ -350,8 +352,10 @@ async def test_one_retry_per_cause(
             await route.continue_()
 
     await page.route(re.compile(r"/api/settings(?:\?|$)"), respond)
+    await _observe_settings_reads(page)
     await page.goto(screen_harness.base_url + "/settings")
     if not initial:
+        await _wait_settings_read(page)
         for host in ("", "alpha", "beta"):
             field = page.locator(f'[data-setting="serve_host"] [data-host="{host}"] input')
             await expect(field).to_have_value(f"{host or 'local'}-host")
@@ -410,7 +414,9 @@ async def test_host_failure_from_before_the_recovery_is_read_again(
         )
 
     await page.route(re.compile(r"/api/settings(?:\?|$)"), respond)
+    await _observe_settings_reads(page)
     await page.goto(screen_harness.base_url + "/settings?group=serve")
+    await _wait_settings_read(page)
     await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
     retry = page.get_by_role("button", name=re.compile(r"^(?:.+の設定を)?再取得$"))
     cut = True
@@ -439,7 +445,9 @@ async def test_saving_a_host_while_the_server_is_down_shows_one_cause(
     await screen_harness.prepare_values()
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await _observe_settings_reads(page)
     await page.goto(screen_harness.base_url + "/settings?group=serve")
+    await _wait_settings_read(page)
     item = page.locator('[data-setting="serve_host"]')
     await _open_setting(item)
     await expect(item.get_by_label("alpha")).to_have_value("alpha-host")

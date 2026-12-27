@@ -14,13 +14,26 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _browser_fixture,
+    _observe_screen_requests,
+    press_usage_refresh,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
 _STALE = "表示は最新でないことがあります。"
 _EMPTY = "まだ表示できていない内容があります。"
+_READS = {
+    "": "/api/entries",
+    "sessions": "/api/sessions/list",
+    "wi-processing-lists": "/api/plans/files",
+    "settings": "/api/settings",
+    "process-loop": "/api/process-loop/status",
+    "agents": "/api/agents/list",
+    "usage": "/api/usage",
+}
 _API = re.compile(r"/api/")
 _expect = playwright.async_api.expect
 
@@ -35,7 +48,7 @@ async def _run_until(page: playwright.async_api.Page, status: playwright.async_a
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("path", ["", "sessions", "wi-processing-lists", "settings", "process-loop", "agents", "usage"])
+@pytest.mark.parametrize("path", list(_READS))
 async def test_failure_advice_matches_what_the_screen_shows(screen_harness: _ScreenHarness, path: str) -> None:
     page = screen_harness.page
     status = page.locator("#update-status")
@@ -45,6 +58,7 @@ async def test_failure_advice_matches_what_the_screen_shows(screen_harness: _Scr
 
     await page.clock.install()
     await page.route(_API, fail)
+    await _observe_screen_requests(page, *_READS.values())
     await page.goto(f"{screen_harness.base_url}/{path}")
     await _run_until(page, status, hidden=False)
     await _expect(status).to_contain_text(f"{_EMPTY}自動でやり直しています。続く時は、")
@@ -54,6 +68,7 @@ async def test_failure_advice_matches_what_the_screen_shows(screen_harness: _Scr
 
     await page.unroute(_API, fail)
     await _run_until(page, status, hidden=True)
+    await page.wait_for_function("path => window.__screenRequests.completed[path] > 0", arg=_READS[path])
 
     await page.route(_API, fail)
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")

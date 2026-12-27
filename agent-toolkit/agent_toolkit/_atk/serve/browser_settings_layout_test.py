@@ -6,7 +6,12 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_screen, config_settings, config_usage, usage_refresh
-from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes
+from agent_toolkit._atk.serve.browser_settings_test import (
+    _observe_settings_reads,
+    _open_setting,
+    _remotes,
+    _wait_settings_read,
+)
 from agent_toolkit._common import usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -204,8 +209,10 @@ async def test_typing_and_saving_do_not_move_other_settings(
     label: str,
     value: str,
 ) -> None:
-    await _prepare(screen_harness, tmp_path, monkeypatch, width)
     page = screen_harness.page
+    await _observe_settings_reads(page)
+    await _prepare(screen_harness, tmp_path, monkeypatch, width)
+    await _wait_settings_read(page)
     expect = playwright.async_api.expect
     section = await _show_group(page, group)
     item = section.locator(row)
