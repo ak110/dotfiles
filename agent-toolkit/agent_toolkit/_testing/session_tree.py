@@ -26,7 +26,7 @@ class SessionTree:
 
 
 def cost_state(amount: float, start: str) -> dict[str, typing.Any]:
-    """Claude Code 2.1.358の会話記録から費用に必要な欄だけを残した。 pyfltr: allow-comment(外部制約)"""
+    """Claude Code 2.1.358のセッション記録から費用に必要な欄だけを残した。 pyfltr: allow-comment(外部制約)"""
     return {
         "type": "cost-state",
         "startTime": int(datetime.datetime.fromisoformat(start).timestamp() * 1000),
