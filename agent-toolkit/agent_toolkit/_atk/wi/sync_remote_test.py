@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from agent_toolkit._atk import config_shared_migration, git_sync
+from agent_toolkit._atk import config_shared_migration, git_sync, sync_record
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._common.next_action import ActionableError
@@ -183,8 +183,7 @@ class TestExplicitUpstreamIntegration:
         git_repository.run_git(ahead, "commit", "-m", "local")
 
         for repo in (behind, ahead):
-            _wi_sync.record_pull(repo)
-            os.utime(_wi_sync.sync_path(repo).with_suffix(".received"), (1000.0, 1000.0))
+            sync_record.write(repo, "synced", fetched_at=1000.0)
         monkeypatch.setattr(_wi_sync.time, "time", lambda: 1010.0)
 
         assert _wi_sync.pulled_recently(behind) is False  # noqa: SLF001
@@ -236,7 +235,7 @@ class TestPullAndCommitPushSkipWithoutRemote:
         assert calls == [["add", "--all", "--", "inbox"], ["commit", "-m", "chore: test", "--", "inbox"]]
 
 
-_FETCH_MERGE = [["fetch"], ["merge", "--ff-only", "@{u}"]]
+_FETCH_MERGE = [["fetch"], ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "@{u}"]]
 
 
 def _remote_calls(calls: list[list[str]]) -> list[list[str]]:
@@ -345,7 +344,9 @@ class TestPullWithRecentNotice:
         git_repository.run_git(local, "add", "local.md")
         git_repository.run_git(local, "commit", "-m", "local")
         git_repository.run_git(local, "fetch")
-        merge_result = git_repository.run_git(local, "merge", "--ff-only", "@{u}", check=False)
+        merge_result = git_repository.run_git(
+            local, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "@{u}", check=False
+        )
         assert merge_result.returncode != 0
         fetch_head = local / ".git" / "FETCH_HEAD"
         fetch_mtime = fetch_head.stat().st_mtime

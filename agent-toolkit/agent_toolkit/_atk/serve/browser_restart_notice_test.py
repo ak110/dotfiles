@@ -133,16 +133,26 @@ async def test_screen_without_its_service_worker_returns_by_itself(
                 await page.locator("#user-comment-button").click()
                 await page.locator("#user-comment-input").fill("書きかけの内容")
             devtools = await page.context.new_cdp_session(page)
+            await page.evaluate("""() => {
+              const sw = navigator.serviceWorker;
+              const register = sw.register.bind(sw);
+              const {promise, resolve} = Promise.withResolvers();
+              window.allowRegistration = resolve;
+              sw.register = (...args) => promise.then(() => register(...args));
+            }""")
             await devtools.send("Storage.clearDataForOrigin", {"origin": origin, "storageTypes": "service_workers"})
             await page.wait_for_function("() => !navigator.serviceWorker.controller")
             if operation == "write":
                 await page.locator("#save-user-comment-button").click()
+            else:
+                _change_marker(tmp_path)
+                app.config["SERVE_STATE"].publish()
+            await page.evaluate("window.allowRegistration()")
+            if operation == "write":
                 entry = wi_entry_files.entry_path(tmp_path, "marker.md")
                 await _expect(page.locator("#user-comment-panel")).to_be_hidden()
                 assert entry.read_text(encoding="utf-8").count("書きかけの内容") == 1
             else:
-                _change_marker(tmp_path)
-                app.config["SERVE_STATE"].publish()
                 await _advance_until(page, page.get_by_text("再起動の後の件名"), visible=True)
             await _wait_controlled_by(page, _TRANSPORT_WORKER)
             assert await page.evaluate("window.__samePage") is True

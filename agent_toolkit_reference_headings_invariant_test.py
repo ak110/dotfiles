@@ -17,7 +17,9 @@ _NORMATIVE_MARKDOWN_PREFIXES = (
     f"{_PLUGIN_PREFIX}/rules/",
     f"{_PLUGIN_PREFIX}/skills/",
     ".claude/skills/",
+    ".chezmoi-source/dot_agents/",
     ".chezmoi-source/dot_claude/",
+    ".chezmoi-source/dot_config/agent-toolkit/",
 )
 
 

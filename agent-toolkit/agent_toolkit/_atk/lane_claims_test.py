@@ -348,3 +348,29 @@ def test_adding_wi_beside_unfinished_group_member_is_rejected(
 
     assert code == 2 and f"同じmerge_branchの未終了のWIが不足（handoff/group: {_SECOND}）" in stderr
     assert not _record_path(repo).exists()
+
+
+def test_lane_does_not_retry_over_an_edit_staged_during_push(
+    tmp_path: pathlib.Path, notes: pathlib.Path, repo: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    git_repository.run_git(notes, "remote", "add", "origin", str(remote))
+    target = write_awi(notes, _FIRST)
+    git_repository.commit_all(notes, "WI")
+    git_repository.run_git(notes, "push", "--quiet", "-u", "origin", "main")
+    hook = remote / "hooks" / "pre-receive"
+    relative = target.relative_to(notes).as_posix()
+    hook.write_text(
+        "#!/bin/sh\nset -e\ntest ! -f first || exit 0\ntouch first\nunset $(git rev-parse --local-env-vars)\n"
+        f'cd "{notes.as_posix()}"\necho draft >> {relative}\ngit add -- {relative}\necho final >> {relative}\nexit 1\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    hook.chmod(0o755)
+
+    code, _created, stderr = _create(capsys, repo, _FIRST)
+
+    assert code != 0, stderr
+    assert _states(notes, _FIRST) == ["inbox"]
+    assert git_repository.git_output(notes, "show", f":{relative}").endswith("draft")
+    assert target.read_text(encoding="utf-8").endswith("draft\nfinal\n")

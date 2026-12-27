@@ -44,38 +44,6 @@ from agent_toolkit._common.session_record_paths import codex_record_roots, read_
 logger = logging.getLogger("agent_toolkit._atk.serve.sessions")
 
 
-def _local_entry(
-    index: session_watch.RecordSummaryIndex, path: pathlib.Path, engine: str, session_id: str, host: str
-) -> tuple[SessionSummary, bool | None, str | None]:
-    (cwd, started_at, has_user, parent_thread_id), st = index.summary(path, engine)
-    if isinstance(st, OSError):
-        summary = SessionSummary(
-            engine=engine,
-            host=host,
-            cwd=cwd,
-            first_user_message=None,
-            session_id=session_id,
-            path=str(path),
-            started_at=started_at,
-            updated_at=None,
-            size=None,
-            warning=f"記録の情報を取得できません: {st}",
-        )
-        return summary, has_user, parent_thread_id
-    summary = SessionSummary(
-        engine=engine,
-        host=host,
-        cwd=cwd,
-        first_user_message=None,
-        session_id=session_id,
-        path=str(path),
-        started_at=started_at,
-        updated_at=_isoformat(st.st_mtime),
-        size=st.st_size,
-    )
-    return summary, has_user, parent_thread_id
-
-
 def list_local_sessions(context: SessionsContext) -> list[SessionSummary]:
     """変更監視が動いている間は、一覧の集合か親子関係を変え得る変更がなければ前回の結果を再利用し、追記された記録の更新
     日時と大きさだけを取り直す。
@@ -94,69 +62,73 @@ def list_local_sessions(context: SessionsContext) -> list[SessionSummary]:
 
 
 def _scan_local_sessions(context: SessionsContext, tracker: session_watch.RecordChangeTracker | None) -> list[SessionSummary]:
-    scanned_at = time.monotonic()
-    stop = context.state.stop_requested
     index = context.state.record_index
-    prime = tracker.begin_listing() if tracker is not None else None
-    index.begin_scan()
-    collected: list[tuple[SessionSummary, bool | None, str | None]] = []
-    for path in session_record_format.claude_session_records(context.claude_home):
-        _atk_serve_remote.raise_if_stopping(stop)
-        collected.append(_local_entry(index, path, "claude", path.stem, context.hostname))
-        for agent_id, child_path, parent_path in session_record_format.claude_subagent_records(path):
-            child, child_has_user, child_thread = _local_entry(index, child_path, "claude", agent_id, context.hostname)
-            collected.append((dataclasses.replace(child, parent_path=parent_path), child_has_user, child_thread))
-    for path in session_record_format.codex_session_records(context.codex_home):
-        _atk_serve_remote.raise_if_stopping(stop)
-        collected.append(_local_entry(index, path, "codex", session_record_format.codex_session_id(path), context.hostname))
-    if prime is not None:
-        for entry, has_user, _ in collected:
-            if has_user is not None:
-                prime(entry.path, has_user)
-
-    kept = [(entry, parent_thread_id) for entry, has_user, parent_thread_id in collected if has_user is not False]
+    collected = index.collect(
+        context.claude_home,
+        context.codex_home,
+        tracker,
+        full_every=LOCAL_LIST_REUSE_SEC,
+        check=lambda: _atk_serve_remote.raise_if_stopping(context.state.stop_requested),
+    )
+    kept = [record for record in collected if record.fields[2] is not False]
     links = session_parents.resolve_parent_paths(
         [
             session_parents.ParentSource(
-                path=entry.path,
-                engine=entry.engine,
-                session_id=entry.session_id,
-                subagent_parent_path=entry.parent_path,
-                codex_parent_thread_id=parent_thread_id,
+                path=record.path,
+                engine=record.engine,
+                session_id=record.session_id,
+                subagent_parent_path=record.subagent_parent_path,
+                codex_parent_thread_id=record.fields[3],
             )
-            for entry, parent_thread_id in kept
+            for record in kept
         ],
         delegated_ids=lambda path, engine: index.delegated_ids(pathlib.Path(path), engine),
         launcher_of=session_launchers.launcher_reader(context.state_dir),
     )
-    entries = []
+    kept.sort(key=lambda record: display_time.iso_sort_key(record.fields[1]), reverse=True)
+    limited = session_parents.limit_with_ancestors(
+        kept, MAX_LIST_ENTRIES, path_of=lambda record: record.path, parent_of=lambda record: links.get(record.path)
+    )
     runner_agents = {
         conversation: agent.agent_id for agent in agents_db.launched(context.state_dir) for conversation in agent.conversations
     }
     runner_labels = agents_db.launch_text(
         "label",
-        (runner_agents[entry.session_id] for entry, _ in kept if entry.path in links and entry.session_id in runner_agents),
+        (runner_agents[record.session_id] for record in limited if record.path in links and record.session_id in runner_agents),
         context.state_dir,
     )
-    for entry, _ in kept:
-        parent = links.get(entry.path)
+    messages = index.display_messages((pathlib.Path(record.path), record.engine) for record in limited)
+
+    index.finish_scan()
+    result = []
+    for record in limited:
+        parent = links.get(record.path)
         label = (
-            index.delegation_labels(pathlib.Path(parent)).get(entry.session_id)
-            or runner_labels.get(runner_agents.get(entry.session_id, ""))
+            index.delegation_labels(pathlib.Path(parent)).get(record.session_id)
+            or runner_labels.get(runner_agents.get(record.session_id, ""))
             if parent
             else None
         )
-        entries.append(dataclasses.replace(entry, parent_path=parent, label=label))
-    entries.sort(key=lambda entry: display_time.iso_sort_key(entry.started_at), reverse=True)
-    limited = session_parents.limit_with_ancestors(
-        entries, MAX_LIST_ENTRIES, path_of=lambda entry: entry.path, parent_of=lambda entry: entry.parent_path
-    )
-    messages = index.display_messages((pathlib.Path(entry.path), entry.engine) for entry in limited)
-
-    index.finish_scan()
-    result = [dataclasses.replace(entry, first_user_message=messages[entry.path]) for entry in limited]
+        cwd, started_at, _, _ = record.fields
+        stat = None if isinstance(record.stat, OSError) else record.stat
+        result.append(
+            SessionSummary(
+                engine=record.engine,
+                host=context.hostname,
+                cwd=cwd,
+                first_user_message=messages[record.path],
+                session_id=record.session_id,
+                path=record.path,
+                started_at=started_at,
+                updated_at=_isoformat(stat.st_mtime) if stat is not None else None,
+                size=stat.st_size if stat is not None else None,
+                warning=f"記録の情報を取得できません: {record.stat}" if stat is None else None,
+                parent_path=parent,
+                label=label,
+            )
+        )
     context.state.local_list = (
-        _LocalListCache(tracker=tracker, entries=result, scanned_at=scanned_at) if tracker is not None else None
+        _LocalListCache(tracker=tracker, entries=result, scanned_at=index.listed_at) if tracker is not None else None
     )
     _save_local_list(context.state.local_list_path, result)
     if context.state.cost_warmer is not None:
@@ -191,20 +163,27 @@ def _reuse_local_list(context: SessionsContext, tracker: session_watch.RecordCha
     cache = state.local_list
     if cache is None or cache.tracker is not tracker or (invalid and state.watch_loop is None):
         return None
-    if invalid or time.monotonic() - cache.scanned_at >= LOCAL_LIST_REUSE_SEC:
-        _start_background_rescan(context, tracker, changed=invalid)
-    entries = list(cache.entries)
-    for position, entry in enumerate(entries):
+    entries = []
+    unreadable = False
+    for entry in cache.entries:
         if entry.path not in appended:
+            entries.append(entry)
             continue
-        if entry.warning is not None:
-            return None
         try:
             st = os.stat(entry.path)
+        except FileNotFoundError:
+            unreadable = True
+            continue
         except OSError:
-            return None
-
-        entries[position] = dataclasses.replace(entry, updated_at=_isoformat(st.st_mtime), size=st.st_size)
+            unreadable = True
+            entries.append(entry)
+            continue
+        unreadable = unreadable or entry.warning is not None
+        entries.append(dataclasses.replace(entry, updated_at=_isoformat(st.st_mtime), size=st.st_size))
+    if unreadable and state.watch_loop is None:
+        return None
+    if invalid or unreadable or time.monotonic() - cache.scanned_at >= LOCAL_LIST_REUSE_SEC:
+        _start_background_rescan(context, tracker, changed=invalid or unreadable)
     cache.entries = entries
     return list(entries)
 
@@ -427,4 +406,5 @@ def _estimate_family(
         state_root=state_dir,
         broken_lines=broken,
         record_loader=slim.loader,
+        located=slim.located,
     )

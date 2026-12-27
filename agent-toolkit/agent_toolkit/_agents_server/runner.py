@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
 import json
 import logging
 import os
@@ -83,9 +84,12 @@ def _ensure_stopped(run_id: str | None) -> None:
         raise RuntimeError(f"前のプロセスが止まったことを確かめられない: {'、'.join(residual)}")
 
 
+def _rebooted(engine_start: float | None) -> bool:
+    return engine_start is not None and engine_start < psutil.boot_time()
+
+
 def _continuation(engine_start: float | None) -> str:
-    rebooted = engine_start is not None and engine_start < psutil.boot_time()
-    return f"{_CONTINUE}\n{_REBOOTED}" if rebooted else _CONTINUE
+    return f"{_CONTINUE}\n{_REBOOTED}" if _rebooted(engine_start) else _CONTINUE
 
 
 class Runner(RequestHandler):
@@ -152,6 +156,10 @@ class Runner(RequestHandler):
         session = self.session
         if session is None or session.terminal:
             return
+        if not session.awaiting_auto_resume:
+            # 伝え終える前に追送のターンが始まった子は、次に待つ時にもう一度伝える。 pyfltr: allow-comment(判断の理由)
+            for child in tuple(session.terminal_child_session_ids):
+                session.record_child_activity(child)
         with agents_db.snapshot(self.connection):
             started = [
                 child["id"]
@@ -159,7 +167,9 @@ class Runner(RequestHandler):
                 if child["id"] not in session.live_child_session_ids
                 and (
                     agents_db.working(self.connection, child)
-                    or child["id"] not in session.observed_child_start_ids
+                    # 追送や中断の後に始まるターンは追跡を消すことがあるため、渡していない結果はDBから戻す。
+                    # pyfltr: allow-comment(判断の理由)
+                    or child["id"] not in session.terminal_child_session_ids
                     and agents_db.pending_reports(self.connection, [child["id"]])
                 )
             ]
@@ -376,6 +386,21 @@ def _await_previous(agent_id: str) -> None:
             time.sleep(POLL_SECONDS)
 
 
+def _crashed(agent: sqlite3.Row) -> bool:
+    # 例外で失敗を記録した実行にも、残ったプロセスを止めるための印がある。 pyfltr: allow-comment(判断の理由)
+    if agent["run_id"] is None or agent["retry_at"] is not None:
+        return False
+    return not _rebooted(agent["engine_start"] or datetime.datetime.fromisoformat(agent["updated_at"]).timestamp())
+
+
+def _retry_pending(agent: sqlite3.Row) -> bool:
+    return agent["fail_count"] > 0 and agent["retry_at"] is not None and agent["retry_at"] > time.time()
+
+
+def _retry_at(failures: int) -> float:
+    return time.time() + min(10 * 2 ** (failures - 1), 300)
+
+
 def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
     if withheld:
         _await_previous(agent_id)
@@ -387,17 +412,28 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
             agent = agents_db.agent(connection, agent_id)
             if agent is None:
                 return 0
+            # 常駐の交代で先に起動していた別のランナーも、ロックを取ってから期限を確かめる。 pyfltr: allow-comment(判断の理由)
+            if _retry_pending(agent) and not any(
+                row["kind"] in agents_db.STOPS or row["kind"] == "replace" and row["taken_by"] is None
+                for row in agents_db.open_requests(connection, agent_id)
+            ):
+                return 0
             run_id = f"{agents_db.FRESH_RUN}{uuid.uuid4().hex}"
             runner: Runner | None = None
             try:
                 # 残りが止まったと確かめるまで前の印を保ち、次のランナーも調べられるようにする。
                 # pyfltr: allow-comment(判断の理由)
                 _ensure_stopped(agent["run_id"])
-                agent = agents_db.begin_run(connection, agent_id, run_id, reruns=reruns)
+                failures = agent["fail_count"] + 1 if _crashed(agent) else 0
+                retry_at = _retry_at(failures) if 0 < failures < MAX_FAILURES else None
+                agent = agents_db.begin_run(connection, agent_id, run_id, reruns=reruns, crash_retry_at=retry_at)
                 if agent is None:
                     return 0
                 runner = Runner(connection, agent, run_id, withheld)
-                asyncio.run(runner.run())
+                if failures >= MAX_FAILURES and not runner._stops() and not runner._replacing():
+                    runner.fail(f"担当のプロセスが続けて{failures}回失敗した: 強制終了で後始末をせずに停止した")
+                else:
+                    asyncio.run(runner.run())
                 agents_db.end_run(connection, agent_id)
             except Exception as error:  # noqa: BLE001 -- 失敗を記録し、常駐が間隔を空けて起動し直す
                 _LOG.exception("runner_failed agent=%s", agent_id)
@@ -411,13 +447,15 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
 def _record_failure(connection: sqlite3.Connection, agent_id: str, runner: Runner | None, error: Exception) -> None:
     agent = agents_db.agent(connection, agent_id)
     assert agent is not None
+    if not agents_db.has_work(connection, agent):
+        return
     failures = agent["fail_count"] + 1
     if failures >= MAX_FAILURES:
         (runner or Runner(connection, agent, agent["run_id"])).fail(
             f"担当のプロセスが続けて{failures}回失敗した: {type(error).__name__}: {error}"
         )
         return
-    agents_db.update(connection, agent_id, fail_count=failures, retry_at=time.time() + min(10 * 2 ** (failures - 1), 300))
+    agents_db.update(connection, agent_id, fail_count=failures, retry_at=_retry_at(failures))
 
 
 def main() -> int:

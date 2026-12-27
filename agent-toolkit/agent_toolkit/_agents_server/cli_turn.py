@@ -254,6 +254,8 @@ class CliTurnManager:
             try:
                 if held is not None:
                     resume_waits.finalize_pending_result(session, touch=False)
+                    session.live_child_session_ids |= live
+                    session.terminal_child_session_ids |= ended
                 if not repair_result_contract:
                     await launch_requests.reject_stale_role_reply(session)
                 previous_result = session.previous_result()
@@ -272,8 +274,6 @@ class CliTurnManager:
                 )
             except BaseException:
                 if held is not None and session.turn_seq == held.turn_seq:
-                    session.terminal_child_session_ids |= ended
-                    session.live_child_session_ids |= live - session.terminal_child_session_ids
                     held.restore(session)
                 raise
         return {"delivery": "reply_started", "previous_result": previous_result}

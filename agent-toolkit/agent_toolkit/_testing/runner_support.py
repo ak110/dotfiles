@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 import pathlib
 import threading
@@ -133,6 +134,8 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
     def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         return self._backends.setdefault(engine, Engine(self.sessions, place, engine))  # ty: ignore[no-matching-overload]
 
+    retry_pending = runner._retry_pending
+    monkeypatch.setattr(runner, "_retry_pending", lambda agent: not place.skips_backoff and retry_pending(agent))
     step = runner.Runner._step
 
     async def advance(self: runner.Runner) -> bool:
@@ -255,10 +258,25 @@ def add_child(agent_id: str, parent_id: str | None, *, status: str, label: str, 
             row=row,
             steward_delay=float("inf"),
         )
-        if status == "running":
-            return
-        agents_db.answer(connection, agents_db.opening_request(connection, agent_id) or 0, {"session_id": agent_id})
-        agents_db.finish_turn(connection, agent_id, turn_seq=1, row=row, result={**row, "agent_message": "結果"})
-        if received:
+    if status == "running":
+        return
+    end_child(agent_id, "結果")
+    if received:
+        with agents_db.connect() as connection:
             reports = agents_db.pending_reports(connection, [agent_id])
             agents_db.consume(connection, [report["id"] for report in reports])
+
+
+def end_child(agent_id: str, message: str | None, *, ended_at: str | None = None) -> None:
+    """`message`が`None`なら、ほかの会話が中断した時と同じく、結果を残さずに終わる。 pyfltr: allow-comment(判断の理由)"""
+    with agents_db.connect() as connection:
+        agent = agents_db.agent(connection, agent_id)
+        assert agent is not None
+        row = json.loads(agent["row"])
+        if row["status"] == "running":
+            row["status"] = "completed" if message is not None else "interrupted"
+        agents_db.answer(connection, agents_db.opening_request(connection, agent_id) or 0, {"session_id": agent_id})
+        result = None if message is None else {**row, "agent_message": message}
+        agents_db.finish_turn(connection, agent_id, turn_seq=1, row=row, result=result)
+        if ended_at is not None:
+            connection.execute("UPDATE messages SET created_at=? WHERE agent_id=? AND kind='result'", (ended_at, agent_id))

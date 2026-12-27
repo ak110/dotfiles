@@ -1,6 +1,13 @@
 # リリースの実行例と公開先
 
-GLATasksの既存Deploy先: `aws.tqzh.tk` 上の `https://glatasks.tqzh.tk/`。
+## 本番の配備先
+
+| プロジェクト | 配備先 | 反映の手順と確認 |
+| --- | --- | --- |
+| `glatasks` | `aws.tqzh.tk`上の`https://glatasks.tqzh.tk/` | リリースワークフローのDeploy。healthcheckの成功を確かめる |
+| `aws-www`（前段のnginx） | `aws.tqzh.tk`の`~/aws-www` | 取り込みとプッシュの後、`ubuntu@aws.tqzh.tk`で`git pull --ff-only && make deploy`を実行し、`https://aws.tqzh.tk/`と`https://glatasks.tqzh.tk/`の応答を確かめる。失敗したら、変更を取り消すコミットをプッシュして同じ手順で戻す。接続はeuryaleから行う |
+
+## `releaser`の動作
 
 `releaser` の実装は `pytools/releaser.py` にある。
 引数なしの判定は採番・タグ再利用・公開を起動しない。

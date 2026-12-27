@@ -407,7 +407,7 @@ const {promise: initialLoadStart, resolve: startInitialLoad} = Promise.withResol
 void initialLoadStart.then(() => { initialLoadStarted = true; });
 
 function subscribeEvents() {
-  connectEvents("/api/sessions/events", {
+  connectEvents("sessions", {
     subscribed: () => {
       document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}));
       if (!initialLoadStarted) {

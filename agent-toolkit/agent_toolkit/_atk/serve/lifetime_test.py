@@ -152,11 +152,9 @@ async def test_serve_state_falls_back_to_polling_and_notifies(
     tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, exhausted: list[_Exhausted]
 ) -> None:
     async with state.ServeState(tmp_path, debounce_seconds=0) as watched:
-        events = watched.events(heartbeat=30)
-        assert await anext(events) == "event: subscribed\ndata: {}\n\n"
+        queue = await watched.subscribe()
         await asyncio.to_thread((tmp_path / "entry.md").write_text, "本文")
-        assert (await anext(events)).startswith("event: changed")
-        await events.aclose()
+        assert await queue.get() == "changed"
     assert len(exhausted) == 1 and exhausted[0].stopped == 1
     assert "ポーリング監視へ切り替えた" in caplog.text
 

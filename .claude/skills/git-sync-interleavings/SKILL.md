@@ -14,7 +14,7 @@ description: >
 `agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序をすべて列挙して性質を確かめる有界の総当たり試験である。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担い、試験側はGit操作の分類と性質の判定を渡す。
 主体と操作の再現は`agent-toolkit/agent_toolkit/_testing/git_sync_world_support.py`、性質と判定は同じ場所の`git_sync_judgment_support.py`にある。
-変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、提出の条件と全範囲の動かし方、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
@@ -41,15 +41,15 @@ WIの保存は、次の位置で中断して復旧を確かめる。
 `atk serve`の定期の同期は、先端を照会し、変化があれば同じワーカーを始めるだけなので列挙しない。
 
 ```bash
-cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run --full git-sync --file git_sync_interleaving_test.py
+cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run git-sync --file git_sync_interleaving_test.py
 ```
 
+- 上のコマンドは候補のCIと同じ短い範囲を動かす。
 - 反例を早く出すには、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first uv run --frozen pytest -s -n0 -p no:cacheprovider '<試験ファイル>::<試験名>[<シナリオ>]'`で1シナリオだけを直接起動する。
   `first`では、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける（登録したら、反例と扱いを本書に書く）。
   変数がなければ、通常のテスト（`make test`、CIのpytest）はこの総当たり試験を省いて進み、このファイルだけの起動は収集0件の終了5になる。
-  対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
-- 全シナリオで約50分かかるため、通常のテストから外している。
+- 全シナリオは約50分かかるため、通常のテストと手元の検証から外している。
   総当たり試験はホスト全体で1つずつ動くため、プロセスを分けて同時に起動しても速くならない。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、終了状態の分布である。
   失敗した時は、破れた性質と害、最初の反例（主体ごとの手順の列）を示す。
@@ -86,6 +86,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
   - `wi/archive_merge.py`の`merge_month`（退避・再開と重なったWIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（退避済みのWIの再開）。
   - `wi/entry_merge.py`の`merge`（両側で変わったWIの合成）と、`wi/attachments.py`の`Changes`（添付の保存）。
+  - `sync_record.py`の`fetched`・`sent`・`failed`（同期の記録。裏の失敗が前景の成功を上書きしない順序は`sync_record_test.py`が固定した停止位置で確かめる）。
   - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の取り込み、確定したOIDの送信。
 - 項目はWIのファイルと添付で、共有設定`atk-config.json`をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
 - 前提: Gitの1回の起動は、他の主体の起動が割り込まずに終わる1手順で、プッシュは参照を1回で更新する。
@@ -133,7 +134,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 3回以上の取得、3つ以上のスーパーバイザー、印のプッシュの通信失敗、スーパーバイザーの状態保存の前の停止は列挙しない。
 
 ```bash
-cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run --full git-sync --file message_box_interleaving_test.py
+cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run git-sync --file message_box_interleaving_test.py
 ```
 
 送り手の照会（`tell --status`）は列挙しない。

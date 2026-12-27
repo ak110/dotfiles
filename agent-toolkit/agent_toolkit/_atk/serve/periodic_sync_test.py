@@ -15,6 +15,7 @@ import psutil
 import pytest
 
 from agent_toolkit._atk import serve_config as config
+from agent_toolkit._atk import sync_record
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import remote_reads, runtime, state, wi_operations
 from agent_toolkit._atk.wi import background_sync
@@ -213,13 +214,12 @@ def test_periodic_sync_reports_only_its_own_failure(
 ) -> None:
     notes, _remote = _repositories(tmp_path)
     monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV)
-    _, status = background_sync._files(notes)
 
     class Worker:
         returncode = code
 
         def poll(self) -> int:
-            background_sync._report(status, state_name, last_fetch=None, reason="以前の診断")
+            sync_record.write(notes, state_name, fetched_at=None, reason="以前の診断")
             return code
 
     monkeypatch.setattr(background_sync, "_start_worker", lambda *_args: Worker())

@@ -18,7 +18,7 @@ from agent_toolkit._agents_server import (
     service_transport,
     shared_layout,
 )
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_settings, sync_record
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.loop import lane_presence
 from agent_toolkit._atk.wi import assignments, background_sync, lease, listing, listing_candidates, sync
@@ -843,7 +843,7 @@ def test_status_shows_when_shared_changes_were_last_received(tmp_path):
     os.utime(notes / ".git/FETCH_HEAD", (background + 100, background + 100))
     assert received_at(pull=False) == pytest.approx(background, rel=0, abs=0.01)
     git_repository.run_git(notes, "remote", "set-url", "origin", url)
-    os.utime(sync.sync_path(notes).with_suffix(".received"), (background - 100, background - 100))
+    sync_record.write(notes, "synced", fetched_at=background - 100)
     pulled = received_at(pull=True)
     assert pulled is not None and pulled >= background
     assert not background_sync.fetch_is_stale(notes)
@@ -862,11 +862,14 @@ def test_status_pull_combines_unsent_and_newly_shared_items(tmp_path, monkeypatc
     _write_awi_file(notes, unsent)
     git_repository.commit_all(notes, "未送信の追加")
 
+    rewrites = ("merge", "switch")
     limits: dict[str, float | None] = {}
     launch = git.run
 
     def record_limit(args, *positional, **kwargs):
-        limits[next((word for word in args if word in {"fetch", "merge", "reset"}), "")] = git.remaining_timeout()
+        for word in ("fetch", *rewrites):
+            if word in args:
+                limits[word] = git.remaining_timeout()
         return launch(args, *positional, **kwargs)
 
     monkeypatch.setattr(git, "run", record_limit)
@@ -874,7 +877,7 @@ def test_status_pull_combines_unsent_and_newly_shared_items(tmp_path, monkeypatc
 
     limit = limits["fetch"]
     assert limit is not None and limit <= 8.0
-    rewriting = [limits[word] for word in ("merge", "reset")]
+    rewriting = [limits[word] for word in rewrites]
     assert all(value is None or value > 8.0 for value in rewriting), "作業ツリーの書き換えは取得の期限で止めない"
     assert report.freshness["wi_queue"] == "pulled"
     assert not [item for item in report.unconfirmed if "候補を取得できない" in item["reason"]]

@@ -101,14 +101,15 @@ ACTION_GAPS_SCRIPT = """root => [...root.querySelectorAll('.ui-actions:not(.ui-a
 
 # ラベルと欄、欄とその下の補足・エラーの文、見出しと中身のように縦に積む一組と、横に並ぶラベルと欄の間隔が、
 # 隣の組までの間隔より狭くない所を返す。
-# 見出しのすぐ下に続く組（見出しがその組を含む）、中身がまだない見出しは見ない。 pyfltr: allow-comment(判断の理由)
+# 見出しのすぐ下に続く組（見出しがその組を含む）、中身がまだない見出しは見ない。
+# 上端に留めた通知は、下の内容との間隔が送り位置で変わるため見ない。 pyfltr: allow-comment(判断の理由)
 GROUP_GAPS_SCRIPT = """() => {
   const HEADS = 'label, legend, h2, h3, h4, h5, dt';
   const REGION = 'form, section, search, nav, dialog, main';
   const TITLES = 'legend, h1, h2, h3, h4, h5';
   const WHOLE = 'button, select, summary, table, pre, .status-chip';
   const box = item => item.getBoundingClientRect();
-  const shown = item => item.checkVisibility({visibilityProperty: true}) && !item.closest('.visually-hidden, svg')
+  const shown = item => item.checkVisibility({visibilityProperty: true}) && !item.closest('.visually-hidden, svg, .ui-notice[data-pinned]')
     && box(item).width > 1 && box(item).height > 1;
   const visibleItem = item => shown(item) && !item.parentElement.closest(WHOLE)
     && (item.matches(`input, textarea, img, ${WHOLE}`)

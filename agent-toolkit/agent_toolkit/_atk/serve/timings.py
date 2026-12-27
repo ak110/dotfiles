@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import dataclasses
 import datetime
@@ -14,6 +15,7 @@ import typing
 import uuid
 
 import quart
+import werkzeug.datastructures
 
 from agent_toolkit._atk import git_sync as _git_sync
 from agent_toolkit._common import state_paths as _state_paths
@@ -32,7 +34,7 @@ _RECORDED_VIEWS = {"/api/entries": frozenset({"normal", "waiting"})}
 """軽い「判断待ち」と重い一覧が同じルートのため、分けないと所要を比べられない。 pyfltr: allow-comment(判断の理由)"""
 
 _BROWSER_STRING_FIELDS = frozenset(
-    {"screen", "operation", "operation_id", "kind", "route", "request_id", "trigger", "outcome", "filename"}
+    {"page", "screen", "operation", "operation_id", "kind", "route", "request_id", "trigger", "outcome", "filename"}
 )
 _BROWSER_NUMBER_FIELDS = frozenset(
     {"fetch_ms", "render_ms", "total_ms", "queued_ms", "status", "notify_delay_ms", "published_at_ms", "started_at_ms"}
@@ -40,7 +42,7 @@ _BROWSER_NUMBER_FIELDS = frozenset(
 _BROWSER_FLAG_FIELDS = frozenset({"narrow"})
 _MAX_STRING_LENGTH = 200
 
-_UNRECORDED_PATHS = frozenset({"/api/events", "/api/plans/events", "/api/sessions/events", "/api/timings"})
+_UNRECORDED_PATHS = frozenset({"/api/updates", "/api/timings"})
 
 
 def default_log_path() -> pathlib.Path:
@@ -106,6 +108,17 @@ def _round(value: float) -> float:
     return round(value, 1)
 
 
+def _page_fields(headers: werkzeug.datastructures.Headers) -> dict[str, typing.Any]:
+    fields: dict[str, typing.Any] = {
+        name: value
+        for name, header in (("page", "X-Atk-Page"), ("screen", "X-Atk-Screen"))
+        if _REQUEST_ID_RE.fullmatch(value := headers.get(header, ""))
+    }
+    if headers.get("X-Atk-Hidden-Screen") == "1":
+        fields["hidden"] = True
+    return fields
+
+
 def _request_id(raw: str | None) -> str:
     if raw is not None and _REQUEST_ID_RE.fullmatch(raw):
         return raw
@@ -143,6 +156,7 @@ def register(app: quart.Quart, log: TimingLog) -> None:
                 "request_id": timing.request_id,
                 "method": quart.request.method,
                 "route": route,
+                **_page_fields(quart.request.headers),
                 **({"view": view} if view in _RECORDED_VIEWS.get(route or "", ()) else {}),
                 "filename": filename,
                 "status": response.status_code,
@@ -198,3 +212,21 @@ def _browser_record(record: typing.Any) -> dict[str, typing.Any] | None:
 
 def record_event(log: TimingLog, kind: str, **fields: typing.Any) -> None:
     log.write({"at": now_iso(), "source": "server", "kind": kind, **fields})
+
+
+_STALL_CHECK_SECONDS = 1.0
+_STALL_SECONDS = 3.0
+
+
+async def record_stalls(log: TimingLog) -> None:
+    """処理が数秒以上止まったことを残し、接続の空きを待った遅れと見分けられるようにする。
+
+    `cpu_ms`が小さければ、処理の重さではなくホストの停止やディスクの待ちである。
+    仮想マシンの停止中は単調時計が進まないことがあるため、時刻の差も見る。 pyfltr: allow-comment(外部制約)
+    """
+    while True:
+        started, wall, cpu = time.monotonic(), time.time(), time.process_time()
+        await asyncio.sleep(_STALL_CHECK_SECONDS)
+        late = max(time.monotonic() - started, time.time() - wall) - _STALL_CHECK_SECONDS
+        if late >= _STALL_SECONDS:
+            record_event(log, "stall", total_ms=_round(late * 1000), cpu_ms=_round((time.process_time() - cpu) * 1000))

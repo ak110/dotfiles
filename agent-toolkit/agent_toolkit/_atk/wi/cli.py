@@ -11,6 +11,7 @@ from agent_toolkit._atk.wi.cli_read_parsers import _add_mq_read_parsers, _add_mq
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import git_sync as _atk_git_sync
+lazy from agent_toolkit._atk import git_sync_diagnostics
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk import outcome as _outcome
 lazy from agent_toolkit._atk.wi import add_cli
@@ -278,7 +279,7 @@ def _validate_add_args(args: argparse.Namespace) -> None:
 
 
 def _pull_command(private_notes: pathlib.Path) -> None:
-    with _wi_sync.repo_lock(private_notes):
+    with _wi_sync.repo_lock(private_notes), _background_sync.telling_unsent_after_overlap(private_notes):
         _wi_sync.pull(private_notes)
         has_remote = _atk_git_sync.has_remote(private_notes)
     result = "リモートと同期した" if has_remote else "リモートかupstreamが無いため同期していない"
@@ -422,22 +423,18 @@ def dispatch(
     try:
         if sub != "add" and not (sub == "edit" and args.dry_run):
             prepare_storage()
-        with _wi_sync.local_save(local_save), _wi_cli_input.editor_drafts():
+        with _wi_sync.local_save(local_save), _wi_cli_input.editor_drafts(), git_sync_diagnostics.combine_sync_warnings():
             exit_code = commands[sub]() or 0
     except (ValueError, _atk_git_sync.RebaseInProgressError) as error:
         _cli_support.report_rejected(args, error)
-        if isinstance(error, _atk_git_sync.DisplacedError):
-            _background_sync.explicit_sync_finished(private_notes)
         _background_sync.warn_if_unhealthy(private_notes)
         return 1
     except subprocess.CalledProcessError as error:
         _cli_support.report_git_failure(error, private_notes)
-        _background_sync.warn_if_unhealthy(private_notes)
+        _background_sync.warn_if_unhealthy(private_notes, reported_overlap=isinstance(error, _atk_git_sync.UnsavedChangesError))
         return 1
     if local_save:
         return _background_sync.finish_local_save(private_notes, exit_code, skip=getattr(args, "skip_push", False))
-    if exit_code == 0 and sub in {"pull", "commit"}:
-        _background_sync.explicit_sync_finished(private_notes)
     if sub in {"list", "show", "grep"}:
         return exit_code
     _background_sync.warn_if_unhealthy(private_notes)

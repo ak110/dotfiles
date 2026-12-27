@@ -43,7 +43,7 @@ flowchart LR
 | --- | --- |
 | CodexのAPI接続を登録して使う | [Codex](codex.md) |
 | Claude CodeをランチャーやModsで使う | [Claude Code](claude-code-guide.md) |
-| SSHの分割管理、公開直後のパッケージの回避、容量確認、Antigravity CLI、OpenCodeを使う | [dotfilesの任意設定](dotfiles-options.md) |
+| SSHの分割管理、公開直後のパッケージの回避、自分用の規範とスキル、Antigravity CLI、OpenCodeを使う | [dotfilesの任意設定](dotfiles-options.md) |
 | 外部のAIからPCを操作する | [Desktop Commander](desktop-commander.md) |
 
 ## 資料

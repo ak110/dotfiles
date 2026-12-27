@@ -171,7 +171,7 @@ async def test_work_item_updates_keep_the_pressed_reference(browser_harness: _Br
     await _hold(page, link)
     async with page.expect_response(re.compile(r"/api/entries/parent\.md")):
         await page.evaluate("window.dispatchEvent(new Event('focus'))")
-    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _wait_screen_requests_consumed(page, ("wi",))
     await page.mouse.up()
     await _expect(reference).to_contain_text("子の本文")
     await page.keyboard.press("Escape")

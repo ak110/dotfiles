@@ -503,9 +503,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   const detailRead = createCurrentRead({
     screen: "sessions", key: "detail", message: "セッションの詳細を取得できません。", kept: true,
     keptLoading: () => [detailTitleEl, "記録を読み込み中"],
-    read: async (_target, {signal, options, kept}) => {
+    read: async (_target, {signal, opening, options, kept}) => {
       const response = await timedFetch(
-        "sessions", `${BASE_PATH}/api/sessions/detail?${new URLSearchParams(selected).toString()}`, {fresh: true, signal, kept}, options.timing
+        "sessions", `${BASE_PATH}/api/sessions/detail?${new URLSearchParams(selected).toString()}`, {fresh: true, signal, kept, urgent: opening}, options.timing
       );
       if (!response.ok) throw responseFailure(response);
       return response.text();
@@ -559,7 +559,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
 
   async function openSession(host, engine, path, trail = [], updateUrl = true, focusDetail = true) {
-    // ブラウザーの同じホストへの同時接続数は限られ（HTTP/1.1で6本、うち3本はSSEが使う）、  //
+    // ブラウザーの同じホストへの同時接続数は限られ（HTTP/1.1で6本、うち1本は更新通知が使う）、  //
     // 別の記録の算出の長いリクエストを残すと、次の詳細の取得が接続の空きを待つ。  // pyfltr: allow-comment(外部制約)
     if (!isSelected(costRead.target, {host, engine, path})) costRead.leave();
     selected = { host, engine, path };

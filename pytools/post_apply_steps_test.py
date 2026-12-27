@@ -47,6 +47,7 @@ class TestDefaultSteps:
         "atk config の資格情報の難読化": {"agents_server 旧世代の片付け"},
         "atk serve の導入設定": {"Claude Codeプラグインのインストール", "agents_serverのuv環境ウォームアップ"},
         "一時ファイルの経過削除タイマー セットアップ (Linux)": {"atk serve の導入設定"},
+        "個人の規範とスキルの接続": {"dotfilesプラグインの反映"},
         "Codex CLI の更新": {"dotfilesプラグインの反映"},
         "Claude Code CLI の更新": {"dotfilesプラグインの反映"},
         "Antigravity CLI の更新": {"dotfilesプラグインの反映"},
@@ -148,6 +149,7 @@ class TestDefaultSteps:
         after.remove(restart)
         after.remove(prune)
         after.remove("dotfiles のコミット・プッシュ検査フック")
+        after.remove("個人の規範とスキルの接続")
         windows_only = [
             "Git の更新 (Windows)",
             "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",

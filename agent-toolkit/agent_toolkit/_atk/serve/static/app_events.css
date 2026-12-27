@@ -159,9 +159,14 @@
     font-size: var(--font-size-secondary);
   }
 }
-@media (width <= 360px) {
-  .kind-tool_call > summary { column-gap: var(--space-1); }
+@media (width <= 24rem) {
+  .kind-tool_call > summary { column-gap: var(--space-chip); }
+  .kind-tool_call > summary :is(.event-kind, .event-time) { margin-inline-end: var(--space-chip); }
+  .kind-tool_call > summary .event-input-summary { text-indent: var(--space-1); }
   .kind-tool_call > summary::after { margin: 0; }
+}
+@media (width <= 360px) {
+  .event:is(.kind-tool_call, .kind-tool_result) > summary :is(.event-name, .event-input-summary) { font-size: var(--font-size-secondary); }
   .event > summary > .event-link { min-inline-size: 0; inline-size: 1.75rem; margin-inline-end: calc(-1 * var(--space-2) - var(--space-1)); }
   .event:is(.kind-user, .kind-assistant) > summary .event-time:has(.event-time-short) > :first-child { display: none; }
   .event:is(.kind-user, .kind-assistant) > summary .event-time-short { display: inline; }
