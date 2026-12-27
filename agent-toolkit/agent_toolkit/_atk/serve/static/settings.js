@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, retryReadsNow, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, retryReadsNow, setDisplayedReadError, withNextAction} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
 import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
@@ -37,7 +37,7 @@ async function send(host, payload, operation = "保存") {
   }), {action: `${operation}でき`, check: `${operation === "保存" ? "入力は残っています。" : ""}もう一度${operation}してください。`});
   if (state === "done") return data;
   if (state === "unknown") throw Object.assign(new Error(message), {outcomeUnknown: true});
-  throw new Error(reason);
+  throw Object.assign(new Error(reason), {payload: data});
 }
 
 async function request(host, {selection, preload = false, wait = false, retry = false, prompt = false} = {}) {
@@ -209,12 +209,15 @@ function progressText(message) {
   return progress;
 }
 
-const missingCandidates = /に(?:claudeとcodex|claude|codex)の候補がありません/;
+function missingEngines(value) {
+  const candidates = value.split(",").map(token => token.trim());
+  return ["claude", "codex"].filter(engine => !candidates.some(token => token.startsWith(engine + ":"))).join("と");
+}
 
-function showResult(row, message, failed, warning, single) {
+function showResult(row, message, failed, {warning, refusal, submitted, single}) {
   returnResult(row.result);
-  row.candidateError = failed && row.stageControls && missingCandidates.test(message)
-    ? message : null;
+  row.candidateError = row.stageControls && refusal?.code === "missing_candidates"
+    ? {message, missing: missingEngines(submitted), nextAction: refusal.next_action} : null;
   if (failed) {
     row.result.setAttribute("role", "alert");
     row.result.textContent = message;
@@ -263,7 +266,7 @@ function saveRows(rows) {
     const save = {payload, values: submitted, changed: row.inputs.map((_input, index) => changesRepositoryField(row, index))};
     row.pending = save;
     void enqueue(row.host, async () => {
-      let message, warning, result;
+      let message, warning, result, refusal;
       let failed = false;
       try {
         const followPrevious = payload.action === "set" && payload.key !== "account_settings";
@@ -273,6 +276,7 @@ function saveRows(rows) {
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       } catch (error) {
         failed = true;
+        refusal = error.payload;
         const names = rows.length > 1 ? row.changedNames?.() : "";
         message = names ? `${names}${error.outcomeUnknown ? ": " : "を保存できません。"}${error.message}` : error.message;
       }
@@ -287,7 +291,7 @@ function saveRows(rows) {
         storeRowDraft(row);
       }
       showSaving(row.item);
-      showResult(row, message, failed, warning, rows.length === 1);
+      showResult(row, message, failed, {warning, refusal, submitted: submitted[0], single: rows.length === 1});
       updateUnsaved();
     });
   }
@@ -358,11 +362,11 @@ function filterSettings() {
 
 function refreshCandidateError(row) {
   const value = row.inputs[0].value.trim();
-  const candidates = value.split(",").map(token => token.trim());
-  const missing = ["claude", "codex"].filter(engine => !candidates.some(token => token.startsWith(engine + ":")));
-  const message = value && missing.length && rowDirty(row)
-    ? row.candidateError.replace(missingCandidates, `に${missing.join("と")}の候補がありません`)
-    : "";
+  const missing = missingEngines(value);
+  const refused = row.candidateError;
+  const message = !value || !missing || !rowDirty(row) ? ""
+    : missing === refused.missing ? refused.message
+      : withNextAction(`${missing}の候補がありません`, refused.nextAction);
   if (row.result.textContent === message) return;
   row.result.setAttribute("role", message ? "alert" : "status");
   row.result.textContent = message;

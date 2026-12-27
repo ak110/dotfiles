@@ -53,7 +53,8 @@ async def test_sync_api_git_failure_returns_check_and_retry_action(tmp_path: pat
 
     assert response.status_code == 500
     body = await response.get_json()
-    assert set(body) == {"error", "next_action"}
+    assert set(body) == {"error", "next_action", "code"}
+    assert body["code"] == "git_sync_failed"
     assert body["error"] == "Git同期に失敗しました"
     assert body["next_action"] == wi_operations.git_failure_next_action(root)
     quoted_root = subprocess.list2cmdline([str(root.resolve())]) if os.name == "nt" else f"'{root.resolve()}'"

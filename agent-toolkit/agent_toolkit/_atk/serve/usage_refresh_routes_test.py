@@ -8,7 +8,7 @@ import types
 
 import pytest
 
-from agent_toolkit._atk import antigravity_usage, claude_usage_refresh, usage_refresh
+from agent_toolkit._atk import antigravity_usage, claude_usage_refresh, usage_failures, usage_refresh
 from agent_toolkit._atk.serve import retained, usage_routes
 from agent_toolkit._common import (
     antigravity_cli,
@@ -120,9 +120,9 @@ async def test_display_refresh_waits_for_cli_and_reuses_only_matching_context(
             calls.append("cli")
             cli_started.set()
             assert release_cli.wait()
-            return usage_refresh.RefreshResult(["Claude: CLIで取得できない"])
+            return usage_refresh.RefreshResult([usage_failures.unspecified("claude")])
         calls.append("display")
-        return usage_refresh.RefreshResult(["Codex: 画面で取得できない"])
+        return usage_refresh.RefreshResult([usage_failures.unspecified("codex")])
 
     def run_cli():
         local.context = cli_context
@@ -154,7 +154,7 @@ async def test_display_refresh_waits_for_cli_and_reuses_only_matching_context(
     assert response is not None
     assert response.status_code == 200
     payload = await (await usage_client.get("/api/usage")).get_json()
-    assert payload["refresh_failures"] == (["Claude: CLIで取得できない"] if same_context else ["Codex: 画面で取得できない"])
+    assert payload["refresh_failures"] == (["Claude: 取得失敗"] if same_context else ["Codex: 取得失敗"])
     assert calls == (["cli"] if same_context else ["cli", "display"])
 
 
@@ -225,6 +225,7 @@ async def test_antigravity_refresh_keeps_the_other_providers_independent(usage_c
     expected = {
         "group": "Gemini Models",
         "name": "Weekly Remaining",
+        "duration_seconds": 604800.0,
         "remaining_fraction": 1.0,
         "resets_at": 2000008800.0,
     }

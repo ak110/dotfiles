@@ -6,7 +6,7 @@ from typing import Any, Literal, Never, NotRequired, TypedDict
 
 import quart
 
-from agent_toolkit._atk import antigravity_usage, config, config_usage, payg_peers, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config, config_usage, payg_peers, usage_failures, usage_refresh
 from agent_toolkit._atk.serve import read_thread, remote_reads, retained, settings_routes, usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.ssh import config_access
@@ -40,11 +40,10 @@ class _Budgets(TypedDict):
     budget_failures: list[str]
 
 
-class _LegacyUsage(TypedDict):
+class _LegacyUsage(usage_failures.Fields):
     windows: list[dict[str, Any]]
     metadata: dict[str, dict[str, str]]
     accounts: dict[str, dict[str, None]]
-    refresh_failures: list[str]
     legacy: bool
 
 
@@ -156,17 +155,19 @@ def _legacy_usage(snapshot: dict[str, Any]) -> _LegacyUsage | None:
     if not isinstance(editor, dict) or not isinstance(windows, list) or not all(isinstance(row, dict) for row in windows):
         return None
     accounts = editor.get("accounts") if isinstance(editor.get("accounts"), dict) else {}
-    names = {"claude": "Claude", "codex": "Codex"}
+    engines = ("claude", "codex")
     return {
         "windows": [{key: window[key] for key in config_usage.USAGE_WINDOW_FIELDS if key in window} for window in windows],
         "metadata": {
             engine: {"contract": plan}
             if isinstance(plan := (accounts.get(engine) or {}).get("plan"), str) and not plan.startswith("unknown")
             else {}
-            for engine in names
+            for engine in engines
         },
-        "accounts": {engine: {"key": None} for engine in names},
-        "refresh_failures": [f"{names[engine]}: 取得失敗" for engine in editor.get("failed_engines") or [] if engine in names],
+        "accounts": {engine: {"key": None} for engine in engines},
+        **usage_failures.fields(
+            usage_failures.unspecified(engine) for engine in editor.get("failed_engines") or [] if engine in engines
+        ),
         "legacy": True,
     }
 
@@ -177,7 +178,7 @@ def _remote_usage(host: str) -> _UsageSample:
     usage = display if isinstance(display, dict) and isinstance(display.get("windows"), list) else _legacy_usage(snapshot)
     if usage is None:
         raise config_access.ReadOnlyUnsupported from ValueError("SSH先の応答に利用枠がありません")
-    return {"usage": usage}
+    return {"usage": {**usage, "refresh_failure_details": usage_failures.received(usage)}}
 
 
 def _remote_usage_failure(error: Exception) -> str:
@@ -226,13 +227,14 @@ def register_usage_routes(app: quart.Quart) -> None:
         try:
             # Antigravityは`antigravity`の取得が、画面の表示と観測の記録の両方に使う。 pyfltr: allow-comment(判断の理由)
             state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=force, antigravity=False)
-            failed = usage_refresh.split_failures(state.get("refresh_failures", []))[0]
+            failed = usage_failures.split_antigravity(usage_failures.received(state))[0]
             # 時間切れは混んだホストで起き、すぐ取り直すと負荷を足してまた時間切れになる。 pyfltr: allow-comment(判断の理由)
             if failed and not force and not state.get("refresh_timed_out"):
                 await asyncio.sleep(1.5)
                 state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=False, antigravity=False)
             display: _LocalUsage = {**await read_thread.run(_display_data, state), "manual": force}
-            return retained.PartialValue(display, usage_refresh.split_failures(display.get("refresh_failures", []))[0])
+            failed = usage_failures.split_antigravity(usage_failures.received(display))[0]
+            return retained.PartialValue(display, [failure["message"] for failure in failed])
         finally:
             if force:
                 refreshing = False
@@ -298,11 +300,13 @@ def register_usage_routes(app: quart.Quart) -> None:
         display["refreshing"] = refreshing
         display["antigravity_refreshing"] = agy_refreshing
         if local.error:
-            display["refresh_failures"] = ["利用枠を取得できません。"]
+            failures: list[usage_failures.Failure] = [{"engine": None, "kind": "other", "message": "利用枠を取得できません。"}]
         else:
             # 取り直しに成功した後も、前の`local-usage`の値には古い失敗が残る。 pyfltr: allow-comment(判断の理由)
-            failures = usage_refresh.split_failures(display.get("refresh_failures", []))[0]
-            display["refresh_failures"] = [*failures, "agy: 取得失敗"] if store.get("antigravity").error else failures
+            failures = usage_failures.split_antigravity(usage_failures.received(display))[0]
+            if store.get("antigravity").error:
+                failures.append(usage_failures.unspecified("agy"))
+        display.update(usage_failures.fields(failures))
         hosts = await read_thread.run(_payg_remote_hosts)
         if hosts is not None:
             await store.follow_hosts("usage", hosts)

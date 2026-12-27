@@ -61,7 +61,8 @@ def register_error_handlers(app: quart.Quart) -> None:
     @app.errorhandler(wi_web_input.WebInputError)
     async def input_error(error: wi_web_input.WebInputError) -> tuple[quart.Response, int]:
 
-        return quart.jsonify(error=reason_without_cli_guidance(error.reason), next_action=error.next_action), 400
+        code = {} if error.code is None else {"code": error.code}
+        return quart.jsonify(error=reason_without_cli_guidance(error.reason), next_action=error.next_action, **code), 400
 
     @app.errorhandler(_wi_operations.WebApiInputError)
     async def web_api_input_error(error: _wi_operations.WebApiInputError) -> tuple[quart.Response, int]:
@@ -132,7 +133,7 @@ def register_error_handlers(app: quart.Quart) -> None:
         status = 503 if quart.request.method == "GET" else 500
         current_state: serve_state.ServeState = app.config["SERVE_STATE"]
         next_action = _wi_operations.git_failure_next_action(current_state.root)
-        return quart.jsonify(error="Git同期に失敗しました", next_action=next_action), status
+        return quart.jsonify(error="Git同期に失敗しました", next_action=next_action, code="git_sync_failed"), status
 
 
 SCREENS = ("wi", "plans", "process-loop", "agents", "sessions", "usage", "settings")

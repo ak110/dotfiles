@@ -113,8 +113,9 @@ def read_antigravity_usage() -> list[dict[str, Any]]:
     starts = [window.get("started_at") for window in usage_observation.with_starts(windows)]
     return [
         {key: bucket[key] for key in ("group", "name", "remaining_fraction", "resets_at")}
+        | ({} if window.duration_seconds is None else {"duration_seconds": window.duration_seconds})
         | ({} if start is None else {"started_at": start})
-        for bucket, start in zip(buckets, starts, strict=True)
+        for bucket, window, start in zip(buckets, windows, starts, strict=True)
     ]
 
 

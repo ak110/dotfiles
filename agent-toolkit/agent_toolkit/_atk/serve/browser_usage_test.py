@@ -13,7 +13,7 @@ from typing import Literal
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import antigravity_usage, usage_refresh
+from agent_toolkit._atk import antigravity_usage, usage_failures, usage_refresh
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing.config_support import _main
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -607,7 +607,8 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
         return [
             {
                 "group": "Gemini Models",
-                "name": "Weekly Remaining" if width == 1440 else "Weekly Limit Remaining",
+                "name": "Weekly Remaining" if width == 1440 else "表示名を変えた週の枠",
+                "duration_seconds": 604800,
                 "remaining_fraction": 0.4,
                 "resets_at": time.time() + 3600,
             }
@@ -726,6 +727,7 @@ async def test_antigravity_failure_is_shown_by_the_age_of_its_own_values(screen_
     quota: dict[str, object] = {
         "group": "Gemini Models",
         "name": "Weekly Remaining",
+        "duration_seconds": 604800,
         "remaining_fraction": 0.6,
         "resets_at": now + 3600,
     }
@@ -734,7 +736,8 @@ async def test_antigravity_failure_is_shown_by_the_age_of_its_own_values(screen_
 
     async def usage(route: playwright.async_api.Route) -> None:
         antigravity = {"windows": quotas, "observed_at": observed_at, "stale": True}
-        payload = {"windows": [codex], "refresh_failures": ["agy: 取得失敗"], "manual": False, "antigravity": antigravity}
+        failures = usage_failures.fields([usage_failures.unspecified("agy")])
+        payload = {"windows": [codex], **failures, "manual": False, "antigravity": antigravity}
         response = await route.fetch()
         await route.fulfill(json={**await response.json(), **payload})
 
