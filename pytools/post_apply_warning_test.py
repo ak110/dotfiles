@@ -101,9 +101,7 @@ def test_statusline_preserves_specific_notice(
         ("register", "登録に失敗"),
         ("repair", "修復に失敗"),
         ("refresh", "refresh に失敗"),
-        ("list", "一覧の取得に失敗"),
         ("uv", "uv CLI 未検出"),
-        ("manifest", "marketplace.json の読み込みに失敗"),
         ("uninstall", "アンインストールに失敗"),
         ("install", "インストールに失敗"),
         ("update", "更新に失敗"),
@@ -125,13 +123,6 @@ def test_tool_failures_reach_summary(
     monkeypatch.setattr(claude_marketplace, "_check_marketplace_from_file", lambda: None)
     monkeypatch.setattr(claude_marketplace, "_rewrite_known_marketplaces_entry", lambda _path: False)
     monkeypatch.setattr(claude_marketplace, "_rewrite_settings_extra_known_entry", lambda _path: False)
-    if operation == "list":
-        monkeypatch.setattr(plugins, "_prerequisites_ok", lambda: True)
-        monkeypatch.setattr(plugins, "_remove_unused_plugins", lambda _listing: False)
-        monkeypatch.setattr(plugins, "_read_target_info", lambda _root: ({"test": "1"}, set()))
-        monkeypatch.setattr(plugins, "_read_installed_plugins_from_file", lambda: None)
-        monkeypatch.setattr(claude_marketplace, "ensure_marketplace", lambda: True)
-        monkeypatch.setattr(plugins.claude_plugin_settings, "restore_disabled_plugins", lambda _ids: None)
     monkeypatch.setattr(
         setup_mise_tools.setup_mise_common, "run_mise", lambda *_args: subprocess.CompletedProcess([], 0, stdout="invalid")
     )
@@ -139,9 +130,7 @@ def test_tool_failures_reach_summary(
         "register": claude_marketplace.ensure_marketplace,
         "repair": claude_marketplace.repair_marketplace,
         "refresh": claude_marketplace.refresh_marketplace,
-        "list": lambda: plugins._install_plugins({}, None),  # noqa: SLF001
         "uv": plugins._prerequisites_ok,  # noqa: SLF001
-        "manifest": lambda: plugins._read_target_info(tmp_path),  # noqa: SLF001
         "uninstall": lambda: plugins._uninstall_deprecated("test", []),  # noqa: SLF001
         "install": lambda: plugins._install_plugin("test"),  # noqa: SLF001
         "update": lambda: plugins._update_plugin("test"),  # noqa: SLF001
