@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from agent_toolkit._agents_server import (
+    cli_turn,
     resume_waits,
     runner,
     runner_wait,
@@ -30,11 +31,14 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
 from agent_toolkit._testing.interleaving_properties import Property
+from agent_toolkit._testing.runner_support import add_child, end_child
 
 AGENT = "a2-model"
 UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
 TAKEN_BACK = ("send-taken-back", "send-taken-back-late")
 OVERLOADED = ("send-overloaded", "interrupt-overloaded", "stop-overloaded")
+CHILDREN = ("send-children", "interrupt-children")
+EARLY, LATE = "a2-early", "a2-late"
 WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
 TOKENS = ("依頼その1", "依頼その2", "依頼その3", "依頼その4")
 TWICE = ("renew-twice", "renew-ended")
@@ -67,6 +71,13 @@ NEXT_RUNNER = Property(
 )
 
 
+CHILD_RESULTS = Property(
+    "子の結果を1回だけ渡す",
+    "先に終わった子の結果は、残りの子を待つ間に担当へ渡り、残りの子の結果は終わった後に渡る。渡す前に追送・中断・強制終了が重なっても、渡るか、未受領で残る。2回渡すのは強制終了がある時だけである",
+    "担当が終わった子の結果を受け取らずに止まるか、同じ結果へ2回処置する",
+)
+
+
 @dataclasses.dataclass
 class World:
     record: pathlib.Path
@@ -95,6 +106,9 @@ class World:
     turns_at_stop: int | None = None
     overlapped: int = 0
     shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
+    children: Counter[str] = dataclasses.field(default_factory=Counter)
+    rounds: int = 0
+    held_rounds: int = 0
 
     def alive(self) -> None:
         if self.dead:
@@ -154,6 +168,8 @@ class World:
             "send-unclosed": ("send", {"prompt": TOKENS[1]}),
             "send": ("send", {"prompt": TOKENS[1]}),
             "send-overloaded": ("send", {"prompt": TOKENS[1]}),
+            "send-children": ("send", {"prompt": TOKENS[1]}),
+            "interrupt-children": ("interrupt", {"timeout": 1.0}),
             "interrupt-overloaded": ("interrupt", {"timeout": 1.0}),
             "stop-overloaded": ("interrupt", {"timeout": 1.0, "stop": True}),
             "send-taken-back": ("send", {"prompt": TOKENS[1]}),
@@ -188,6 +204,14 @@ class World:
         self.executed.update(token for text in (asked, *self.unanswered) for token in TOKENS if token in text)
         self.unanswered.clear()
         self.write("user", prompt)
+        self.receive_children(prompt)
+
+    def receive_children(self, prompt: str) -> None:
+        received = [child for child in (EARLY, LATE) if f"{child}の結果" in prompt]
+        self.children.update(received)
+        if EARLY in received and self.children[EARLY] == 1:
+            with writes_uncounted():
+                end_child(LATE, f"{LATE}の結果")
 
     def open(self, prompt: str) -> Conversation:
         head, _, inherited = prompt.partition(INHERITED)
@@ -331,6 +355,10 @@ class Engine(FakeBackend):
         if self.world.operation in (*UNREAD, "renew-unread"):
             await self._hold_turn(session)
         self.world.turns += 1
+        begun = self.world.rounds
+        while self.world.operation in CHILDREN and self.world.rounds == begun and not self.world.dead:
+            # 実際のターンは、ランナーの周回より長く続く。 pyfltr: allow-comment(外部制約)
+            await asyncio.sleep(0)
         for _ in range(3):
             await asyncio.sleep(0)
             session.observe_model_output()
@@ -341,6 +369,12 @@ class Engine(FakeBackend):
             session.record_turn_completed()
             session.hold_result(turn_state.OverloadWait({"status": "failed", "agent_message": "", "error": None}, 0.0))
             session.touch()
+        elif self.world.operation in CHILDREN and session.awaiting_auto_resume:
+            return
+        elif self.world.operation in CHILDREN and session.status == "running" and len(self.world.children) < 2:
+            _complete(session, message=f"待機中: {EARLY}, {LATE}")
+            cli_turn.hold_for_children(session)
+            await self._notify()
         elif session.status == "running" and not self.world.dead:
             message = "、".join(sorted(self.world.executed))
             self.world.write("assistant", message)
@@ -401,7 +435,7 @@ class Engine(FakeBackend):
 
     @override
     async def send_message(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
-        if self.world.operation not in OVERLOADED:
+        if self.world.operation not in (*OVERLOADED, *CHILDREN):
             return await self._send(session, prompt)
         for _ in range(3):
             await asyncio.sleep(0)
@@ -409,6 +443,10 @@ class Engine(FakeBackend):
             resume_waits.require_unchanged_hold(session)
             if session.pending_result is not None:
                 resume_waits.finalize_pending_result(session, touch=False)
+            if self.world.operation in CHILDREN:
+                # AntigravityとOpenCodeは、次のターンの始めに追跡を消す。 pyfltr: allow-comment(外部制約)
+                session.live_child_session_ids.clear()
+                session.discard_child_completions(session.terminal_child_session_ids)
             for _ in range(3):
                 await asyncio.sleep(0)
             return await self._send(session, prompt)
@@ -474,6 +512,13 @@ def create() -> None:
                 "label": "l",
             },
         )
+
+
+def create_children() -> None:
+    with writes_uncounted():
+        for child in (EARLY, LATE):
+            add_child(child, AGENT, status="running", label="子")
+        end_child(EARLY, f"{EARLY}の結果", ended_at="2026-12-01T00:00:00+09:00")
 
 
 def rows(connection: sqlite3.Connection, query: str) -> list[sqlite3.Row]:

@@ -41,6 +41,10 @@ from agent_toolkit._testing.interleaving_properties import Property
 from agent_toolkit._testing.runner_world_support import (
     AGENT,
     CARRIED,
+    CHILD_RESULTS,
+    CHILDREN,
+    EARLY,
+    LATE,
     NEXT_RUNNER,
     OVERLOADED,
     RENEWING,
@@ -56,6 +60,7 @@ from agent_toolkit._testing.runner_world_support import (
     clear,
     counted_transaction,
     create,
+    create_children,
     is_start,
     record_path,
     rows,
@@ -65,7 +70,8 @@ from agent_toolkit._testing.runner_world_support import (
 _MODE = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "")
 _EXHAUSTIVE = _MODE == "all"
 _MAX_RUNS = 16
-_STOPS = ("interrupt", "stop", "close", "interrupt-overloaded", "stop-overloaded")
+_MAX_HELD_ROUNDS = 300
+_STOPS = ("interrupt", "stop", "close", "interrupt-overloaded", "stop-overloaded", "interrupt-children")
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -98,11 +104,13 @@ _STAYS_STOPPED = Property(
 
 def _run(world: World) -> list[str]:
     create()
+    if world.operation in CHILDREN:
+        create_children()
     runner_world_support.current = world
     try:
         for _ in range(_MAX_RUNS):
             with writes_uncounted(), agents_db.connect() as connection:
-                if not agents_db.runnable(connection, float("inf")):
+                if all(row["id"] != AGENT for row in agents_db.runnable(connection, float("inf"))):
                     if not world.arrived and world.operation != "none":
                         world.arrive()
                         continue
@@ -113,6 +121,8 @@ def _run(world: World) -> list[str]:
             with contextlib.suppress(Killed):
                 if runner.run(AGENT) != 0:
                     return [_NO_CRASH.violated("ランナーが例外で終わった")]
+            if world.held_rounds > _MAX_HELD_ROUNDS:
+                return [CHILD_RESULTS.violated("終わった子の結果が渡らず、担当が待ち続けた")]
             if world.turns_at_stop not in (None, world.turns):
                 return [_STAYS_STOPPED.violated("中断に答えた後に次のターンが始まった")]
         else:
@@ -150,7 +160,8 @@ def _violations(world: World) -> list[str]:
     with agents_db.connect() as connection:
         agent = agents_db.agent(connection, AGENT)
         assert agent is not None
-        messages = rows(connection, "SELECT * FROM messages ORDER BY id")
+        messages = rows(connection, f"SELECT * FROM messages WHERE agent_id='{AGENT}' ORDER BY id")  # noqa: S608 -- 定数
+        unread = {report["agent_id"] for report in agents_db.pending_reports(connection, (EARLY, LATE))}
     results = [json.loads(row["body"]) for row in messages if row["kind"] == "result"]
     if doubled := [token for token, count in world.executed.items() if count > 1]:
         found.append(_ONCE.violated(f"同じ依頼を2回実行した {doubled}"))
@@ -167,6 +178,14 @@ def _violations(world: World) -> list[str]:
     if world.taken_back and world.executed[TOKENS[1]]:
         found.append(_ANSWERED.violated("取りやめたと返した追送を実行した"))
     found += world.wrong
+    if world.operation in CHILDREN and not found:
+        ended = {EARLY, *([LATE] if world.children[EARLY] else [])}
+        if lost := ended - unread - world.children.keys():
+            found.append(CHILD_RESULTS.violated(f"子の結果が渡らず、未受領でも残らない {sorted(lost)}"))
+        if world.operation == "send-children" and unread:
+            found.append(CHILD_RESULTS.violated(f"子の結果を渡さずに担当が終わった {sorted(unread)}"))
+        if max(world.children.values(), default=0) > (1 if world.kill_at is None else 2):
+            found.append(CHILD_RESULTS.violated(f"同じ子の結果を何度も渡した {dict(world.children)}"))
     if world.hidden:
         found.append(_WAIT.violated("始まる前の交代を持つ担当が、終わった担当に見えた"))
     failed = sum(
@@ -204,7 +223,11 @@ def _violations(world: World) -> list[str]:
         lost = Counter(world.finished) - Counter(result["agent_message"] for result in results)
         # 受け取った追送を渡す前に止まると、直前に終わったターンの結果は、追送のターンの結果だけに含まれる。
         # pyfltr: allow-comment(判断の理由)
-        if lost and not replaced and not (world.operation == "send-overloaded" and world.kill_at is not None):
+        if (
+            lost
+            and not replaced
+            and not (world.operation in {"send-overloaded", "send-children"} and world.kill_at is not None)
+        ):
             found.append(_RESULT_ONCE.violated(f"次のターンの前に終わったターンの結果が届かない {sorted(lost)}"))
     if agent["state"] not in {"done", "closed"}:
         found.append(_FINISHES.violated(f"ランナーなしで{agent['state']}のまま残った"))
@@ -236,6 +259,18 @@ def _simulated(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, 
         await interrupt(self, *args, **kwargs)
         runner_world_support.current.turns_at_stop = runner_world_support.current.turns
 
+    advance = runner_manager.RunnerManager._process_auto_resume
+
+    async def bounded_advance(self: runner_manager.RunnerManager) -> None:
+        assert runner_world_support.current is not None
+        runner_world_support.current.rounds += 1
+        held = any(resume_waits.is_background_completion_wait(session) for session in self.sessions.values())
+        runner_world_support.current.held_rounds = runner_world_support.current.held_rounds + 1 if held else 0
+        if runner_world_support.current.held_rounds > _MAX_HELD_ROUNDS:
+            raise Killed
+        await advance(self)
+
+    monkeypatch.setattr(runner_manager.RunnerManager, "_process_auto_resume", bounded_advance)
     monkeypatch.setattr(runner.Runner, "_interrupt", observed_interrupt)
     monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "引き継ぎ")
@@ -308,6 +343,30 @@ def _release_hold_first(_real: Any) -> Any:
         return await send()
 
     return resume
+
+
+def _track_once(real: Any) -> Any:
+    def track(self: runner.Runner) -> None:
+        observed = set() if self.session is None else self.session.observed_child_start_ids
+        reports = agents_db.pending_reports
+
+        def unobserved(connection: sqlite3.Connection, children: list[str]) -> list[sqlite3.Row]:
+            return reports(connection, [child for child in children if child not in observed])
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(agents_db, "pending_reports", unobserved)
+            real(self)
+
+    return track
+
+
+def _receive_children_first(real: Any) -> Any:
+    async def deliver(self: Any, session: Any, identifiers: list[str], *arguments: Any) -> bool:
+        with agents_db.connect() as connection:
+            agents_db.consume(connection, [report["id"] for report in agents_db.pending_reports(connection, identifiers)])
+        return await real(self, session, identifiers, *arguments)
+
+    return deliver
 
 
 MUTANTS = Mutants(
@@ -443,6 +502,21 @@ MUTANTS = Mutants(
             ("test_every_kill_and_arrival_keeps_requests_and_results[interrupt-overloaded]",),
         ),
         Mutant(
+            "forget-undelivered-children",
+            "終わって渡していない子を、次のターンの追跡へ戻さない。",
+            CHILD_RESULTS,
+            (Swap(runner.Runner, "_track_children", _track_once),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send-children]",),
+        ),
+        Mutant(
+            "receive-children-before-delivery",
+            "子の結果を担当へ渡す前に、受け取りの印を付ける。",
+            CHILD_RESULTS,
+            (Swap(manager_resume.ManagerResume, "_deliver_child_results", _receive_children_first),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send-children]",),
+            detail="子の結果が渡らず、未受領でも残らない",
+        ),
+        Mutant(
             "serve-late-replacement",
             "後から届いた交代を、次のランナーに任せずに始める。",
             NEXT_RUNNER,
@@ -470,6 +544,7 @@ MUTANTS = Mutants(
             "stop",
             "close",
             *OVERLOADED,
+            *CHILDREN,
             *WAITS,
         )
     ],
@@ -508,6 +583,8 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
             explore(kill_at + 4, kill_at)
             explored += 2
     arrives_step = step if operation not in RENEWING[1:] else 5 if _EXHAUSTIVE else 20
+    if operation in CHILDREN:
+        arrives_step = 5
     if operation in (*TAKEN_BACK, *OVERLOADED):
         # 受け取りの前後は1か所ずつなので、間引くと外れる。 pyfltr: allow-comment(判断の理由)
         arrives_step = 1

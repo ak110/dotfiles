@@ -1,11 +1,15 @@
+import contextlib
+import datetime
 import pathlib
+import sqlite3
+from collections.abc import AsyncGenerator
 from unittest.mock import AsyncMock
 
 import pytest
 
 from agent_toolkit._agents_server import resume_waits, runner_manager, runner_wait, session_handoff, state, wait_summary
 from agent_toolkit._common import agents_db
-from agent_toolkit._testing.runner_support import add_child
+from agent_toolkit._testing.runner_support import add_child, end_child
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -129,7 +133,7 @@ async def test_notice_and_completion_order(tmp_path: pathlib.Path, monkeypatch: 
             agents_db.post(connection, "a2-a", "notice", {"body": "途中の確認", "sent_at": agents_db.now()})
         if order == "during":
             finish("a2-b")
-            detect = manager._pending_child_notices
+            detect = manager._children_to_deliver
 
             def detect_then_finish(current: state.SessionState) -> set[str]:
                 notices = detect(current)
@@ -137,7 +141,7 @@ async def test_notice_and_completion_order(tmp_path: pathlib.Path, monkeypatch: 
                 return notices
 
             with monkeypatch.context() as patch:
-                patch.setattr(manager, "_pending_child_notices", detect_then_finish)
+                patch.setattr(manager, "_children_to_deliver", detect_then_finish)
                 await manager._advance_child_session_wait(session)
         else:
             if order == "separate":
@@ -158,3 +162,82 @@ async def test_notice_and_completion_order(tmp_path: pathlib.Path, monkeypatch: 
         assert not session.live_child_session_ids
         assert not agents_db.pending_reports(connection, ["a2-a", "a2-b"])
         await manager.close()
+
+
+@contextlib.asynccontextmanager
+async def _waiting_parent(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, children: tuple[str, ...]
+) -> AsyncGenerator[tuple[sqlite3.Connection, state.SessionState, runner_manager.RunnerManager, AsyncMock]]:
+    add_child("a2-parent", None, status="running", label="親")
+    session = state.SessionState("parent-session", str(tmp_path), engine="codex")
+    for child in children:
+        add_child(child, "a2-parent", status="running", label="調査")
+        session.record_child_activity(child)
+    message = f"待機中: {', '.join(children)}"
+    resume_waits.begin_auto_resume_wait(session, {"status": "completed", "agent_message": message, "error": None})
+    with agents_db.connect() as connection:
+        agent = agents_db.agent(connection, "a2-parent")
+        assert agent is not None
+        manager = runner_manager.RunnerManager(agent, connection)
+        sent = AsyncMock(return_value={"delivery": "reply_started"})
+        monkeypatch.setattr(manager, "_send_with_resources", sent)
+        yield connection, session, manager, sent
+        await manager.close()
+
+
+@pytest.mark.parametrize("command", [None, "ci", "agents-wait"])
+@pytest.mark.asyncio
+async def test_an_early_result_wakes_the_parent_while_another_child_runs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str | None
+) -> None:
+    children = ("a2-first", "a2-next", "a2-long")
+    now = datetime.datetime.now().astimezone()
+
+    def ago(seconds: float) -> str:
+        return (now - datetime.timedelta(seconds=seconds)).isoformat()
+
+    async with _waiting_parent(tmp_path, monkeypatch, children) as (connection, session, manager, sent):
+        pending = session.pending_result
+        assert pending is not None
+        if command is not None:
+            waits = command == "agents-wait"
+            session.live_tasks["task"] = state.LiveTask("local_bash", command, "t", waits_for_children=waits)
+        end_child("a2-first", "結果first")
+        end_child("a2-next", "結果next")
+        await manager._advance_child_session_wait(session)
+        sent.assert_not_awaited()
+
+        connection.execute("UPDATE messages SET created_at=? WHERE agent_id='a2-first' AND kind='result'", (ago(600),))
+        await manager._advance_child_session_wait(session)
+        await manager._advance_child_session_wait(session)
+        if command == "agents-wait":
+            sent.assert_not_awaited()
+            assert len(agents_db.pending_reports(connection, children)) == 2
+            return
+        sent.assert_awaited_once()
+        prompt = sent.call_args.args[1]
+        assert "結果first" in prompt and "結果next" in prompt and "残りの子" in prompt
+        assert session.live_child_session_ids == {"a2-long"}
+        # 引き継いだ後任は、渡した結果を保存先から、残りの子をDBから受け取る。 pyfltr: allow-comment(判断の理由)
+        saved = {child for child, _path in session_handoff._collected_wait_results(session.session_id)}
+        assert saved == {"a2-first", "a2-next"}
+        assert [child["session_id"] for child in agents_db.unsettled_children("a2-parent")] == ["a2-long"]
+
+        session.live_tasks.clear()
+        resume_waits.begin_auto_resume_wait(session, pending)
+        end_child("a2-long", "結果long")
+        await manager._advance_child_session_wait(session)
+        await manager._advance_child_session_wait(session)
+        assert sent.await_count == 2
+        assert "結果long" in sent.call_args.args[1] and "結果first" not in sent.call_args.args[1]
+
+
+@pytest.mark.asyncio
+async def test_a_child_stopped_without_a_result_does_not_leave_the_parent_waiting(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _waiting_parent(tmp_path, monkeypatch, ("a2-child",)) as (_connection, session, manager, sent):
+        end_child("a2-child", None)
+        await manager._advance_child_session_wait(session)
+        sent.assert_awaited_once()
+        assert "a2-child" in sent.call_args.args[1]

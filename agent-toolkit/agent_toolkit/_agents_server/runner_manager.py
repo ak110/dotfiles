@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
+import json
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
@@ -96,6 +98,7 @@ class RunnerManager(AgentsServerManager):
         if session.claude_api_resume_pending and (self.opening or unstarted_switch.applies(session)):
             return
         collected = False
+        silent = []
         for child in [key for key in session.live_child_session_ids if agents_db.is_agent_id(key)]:
             with agents_db.snapshot(self._connection):
                 row = agents_db.agent(self._connection, child)
@@ -109,41 +112,51 @@ class RunnerManager(AgentsServerManager):
             else:
                 session.discard_child_completions((child,))
                 collected = True
+                if row is not None and json.loads(row["row"])["status"] == "interrupted":
+                    silent.append(child)
         pending = session.pending_result
         if (
             collected
             and pending is not None
             and not has_pending_auto_resume_targets(session)
             and not session.terminal_child_session_ids
-            and not result_contract.is_session_wait_statement(session, pending.get("agent_message"))
         ):
-            self._publish_pending_result(session)
-            return
+            if not result_contract.is_session_wait_statement(session, pending.get("agent_message")):
+                self._publish_pending_result(session)
+                return
+            if silent:
+                # ほかの会話が中断した子は結果を残さないため、知らせないと担当は待ち続ける。
+                # pyfltr: allow-comment(判断の理由)
+                await self._resume_children(session, silent, set(), set())
+                return
         await super()._advance_pending_result(session)
 
     @override
-    def _pending_child_notices(self, session: SessionState) -> set[str]:
-        if session.live_tasks or resume_waits.cli_turn_may_continue(session):
+    def _children_to_deliver(self, session: SessionState) -> set[str]:
+        if any(task.waits_for_children for task in session.live_tasks.values()) or resume_waits.cli_turn_may_continue(session):
             return set()
+        overdue = datetime.datetime.now().astimezone() - datetime.timedelta(seconds=resume_waits.CHILD_RESULT_GRACE_SECONDS)
         return {
             report["agent_id"]
             for report in agents_db.pending_reports(
                 self._connection, session.live_child_session_ids | session.terminal_child_session_ids
             )
             if report["kind"] == "notice"
+            or report["agent_id"] in session.terminal_child_session_ids
+            and datetime.datetime.fromisoformat(report["created_at"]) <= overdue
         }
 
     @override
     async def _resume_children(
-        self, session: SessionState, identifiers: list[str], unobserved: set[str], notices: set[str]
+        self, session: SessionState, identifiers: list[str], unobserved: set[str], early: set[str]
     ) -> None:
         children = sorted(
             child
-            for child in notices.union(identifiers)
+            for child in early.union(identifiers)
             if agents_db.is_agent_id(child) and shared_layout.valid_session_id(child)
         )
         if not children:
-            await super()._resume_children(session, identifiers, unobserved, notices)
+            await super()._resume_children(session, identifiers, unobserved, early)
             return
         assert self._root_session_id is not None
         pending = session.pending_result
@@ -176,7 +189,7 @@ class RunnerManager(AgentsServerManager):
                 return
             # 通知を見つけてから本文を読むまでに子が終わったら、次の巡回で終了も反映してから送る。
             # pyfltr: allow-comment(判断の理由)
-            for child in notices.difference(identifiers):
+            for child in early.difference(identifiers):
                 row = agents_db.agent(self._connection, child)
                 if row is not None and not agents_db.working(self._connection, row):
                     return

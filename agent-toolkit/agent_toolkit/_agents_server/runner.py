@@ -163,7 +163,9 @@ class Runner(RequestHandler):
                 if child["id"] not in session.live_child_session_ids
                 and (
                     agents_db.working(self.connection, child)
-                    or child["id"] not in session.observed_child_start_ids
+                    # 追送や中断の後に始まるターンは追跡を消すことがあるため、渡していない結果はDBから戻す。
+                    # pyfltr: allow-comment(判断の理由)
+                    or not (session.awaiting_auto_resume and child["id"] in session.terminal_child_session_ids)
                     and agents_db.pending_reports(self.connection, [child["id"]])
                 )
             ]
