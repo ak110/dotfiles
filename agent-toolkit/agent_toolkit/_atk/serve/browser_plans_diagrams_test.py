@@ -249,7 +249,7 @@ async def test_mermaid_cdn_without_response_ends_loading_with_error(screen_harne
         const NativeEventSource = window.EventSource;
         window.EventSource = class extends NativeEventSource {
           constructor(url, options) {
-            if (new URL(url, location.href).pathname !== '/api/review-records/events') {
+            if (new URL(url, location.href).pathname !== '/api/updates') {
               super(url, options);
               return;
             }
@@ -257,7 +257,9 @@ async def test_mermaid_cdn_without_response_ends_loading_with_error(screen_harne
             source.readyState = NativeEventSource.OPEN;
             const heartbeat = setInterval(() => source.dispatchEvent(new Event('heartbeat')), 1000);
             source.close = () => clearInterval(heartbeat);
-            queueMicrotask(() => source.dispatchEvent(new Event('subscribed')));
+            queueMicrotask(() => {
+              for (const kind of ['wi', 'plans', 'sessions']) source.dispatchEvent(new Event(`${kind}.subscribed`));
+            });
             return source;
           }
         };

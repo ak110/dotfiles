@@ -90,20 +90,16 @@ async def test_serve_state_watches_all_queue_states(tmp_path: pathlib.Path) -> N
     directory = tmp_path / "2026" / "11"
     directory.mkdir(parents=True)
     async with state.ServeState(tmp_path, debounce_seconds=0.01) as current:
-        events = current.events(heartbeat=30)
-        assert (await anext(events)).startswith("event: subscribed")
-        try:
-            for state_name in wi_constants.WI_STATES:
-                path = directory / f"{state_name}.md"
-                original = f"---\ntype: awi\nstate: {state_name}\n---\n\n元の本文\n"
-                await asyncio.to_thread(path.write_text, original, encoding="utf-8")
-                assert (await anext(events)).startswith("event: changed")
-                await asyncio.to_thread(path.write_text, original + "追記\n", encoding="utf-8")
-                assert (await anext(events)).startswith("event: changed")
-                await asyncio.to_thread(path.unlink)
-                assert (await anext(events)).startswith("event: changed")
-        finally:
-            await events.aclose()
+        queue = await current.subscribe()
+        for state_name in wi_constants.WI_STATES:
+            path = directory / f"{state_name}.md"
+            original = f"---\ntype: awi\nstate: {state_name}\n---\n\n元の本文\n"
+            await asyncio.to_thread(path.write_text, original, encoding="utf-8")
+            assert await queue.get() == "changed"
+            await asyncio.to_thread(path.write_text, original + "追記\n", encoding="utf-8")
+            assert await queue.get() == "changed"
+            await asyncio.to_thread(path.unlink)
+            assert await queue.get() == "changed"
 
 
 @pytest.mark.usefixtures("leaf_git_commands")

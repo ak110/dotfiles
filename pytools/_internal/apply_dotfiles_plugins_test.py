@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from agent_toolkit._testing.isolation import restore_host_environment
 
-from pytools._internal import apply_dotfiles_plugins, common
+from pytools._internal import apply_dotfiles_plugins, common, connect_personal_norms
 
 
 @pytest.fixture(name="plugin_root")
@@ -148,3 +148,23 @@ def test_retries_only_uv_dependency_download(monkeypatch: pytest.MonkeyPatch, tm
         assert result.failure is None
     else:
         assert result.failure is not None and "ConnectionResetError" in result.failure
+
+
+@pytest.mark.windows
+@pytest.mark.real_host
+@pytest.mark.skipif(shutil.which("chezmoi") is None, reason="chezmoi未インストール")
+def test_plugin_distributing_the_name_of_a_connected_skill_keeps_the_body(plugin_root: Path) -> None:
+    body = Path.home() / connect_personal_norms.SKILLS / "sample/SKILL.md"
+    body.parent.mkdir(parents=True)
+    body.write_text("共通のスキル\n", encoding="utf-8")
+    assert connect_personal_norms.run().failure is None
+    source = _plugin(plugin_root, "work") / ".chezmoi-source/dot_claude/skills/sample/SKILL.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("プラグインのスキル\n", encoding="utf-8")
+
+    assert apply_dotfiles_plugins.run().failure is None
+
+    assert body.read_text(encoding="utf-8") == "共通のスキル\n"
+    assert (Path.home() / ".claude/skills/sample/SKILL.md").read_text(encoding="utf-8") == "プラグインのスキル\n"
+    (notice,) = connect_personal_norms.run().notices
+    assert "sample" in notice.message

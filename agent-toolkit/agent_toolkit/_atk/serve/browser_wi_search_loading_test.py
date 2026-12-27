@@ -36,7 +36,7 @@ async def test_user_filter_announcement_survives_same_state_sse_repo_request(
     await page.goto(harness.base_url + "/")
     await playwright.async_api.expect(page.locator("#result-status")).to_have_text("")
     await playwright.async_api.expect(page.locator('#target-filter option[value="example/repo"]')).to_have_count(1)
-    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _wait_screen_requests_consumed(page, ("wi",))
     await _open_filters(page)
     first_started = asyncio.Event()
     second_started = asyncio.Event()
@@ -68,12 +68,12 @@ async def test_user_filter_announcement_survives_same_state_sse_repo_request(
         await playwright.async_api.expect(page.locator("#entry-list .entry-select[data-kind=awi]")).to_have_count(10)
         await second_started.wait()
         release_background.set()
-        await _wait_screen_requests_consumed(page, ("/api/events",))
+        await _wait_screen_requests_consumed(page, ("wi",))
         await playwright.async_api.expect(page.locator("#result-status")).to_have_text("10件を表示")
         async with page.expect_response("**/api/repos?status=all") as response:
             await page.evaluate("window.dispatchEvent(new Event('focus'))")
         await (await response.value).finished()
-        await _wait_screen_requests_consumed(page, ("/api/events",))
+        await _wait_screen_requests_consumed(page, ("wi",))
         await playwright.async_api.expect(page.locator("#result-status")).to_have_text("10件を表示")
     finally:
         release_first.set()

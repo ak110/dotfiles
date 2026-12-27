@@ -42,7 +42,7 @@ _BROWSER_NUMBER_FIELDS = frozenset(
 _BROWSER_FLAG_FIELDS = frozenset({"narrow"})
 _MAX_STRING_LENGTH = 200
 
-_UNRECORDED_PATHS = frozenset({"/api/events", "/api/review-records/events", "/api/sessions/events", "/api/timings"})
+_UNRECORDED_PATHS = frozenset({"/api/updates", "/api/timings"})
 
 
 def default_log_path() -> pathlib.Path:

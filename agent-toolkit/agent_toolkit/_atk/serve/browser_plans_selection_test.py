@@ -286,7 +286,7 @@ async def test_initial_plan_restore_preserves_earlier_selection(
     page = harness.page
     await _observe_screen_requests(page)
     (harness.root / "second.md").write_text("# 後の計画\n\n" + "本文\n\n" * 200, encoding="utf-8")
-    await page.route("**/api/review-records/events", lambda route: route.abort())
+    await page.route("**/api/updates", lambda route: route.abort())
     started = asyncio.Event()
     release = asyncio.Event()
     fulfilled = asyncio.Event()

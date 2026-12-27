@@ -67,15 +67,6 @@ GitHubのトークンを`GITHUB_TOKEN`に設定する。
 - Linux: `curl -fsSL https://mise.run | MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh`
 - Windows: `winget install jdx.mise`
 
-### 「時間内に終わらないため更新を見送ったツール」と出る
-
-今のバージョンのまま使え、次の`update-dotfiles`で更新される。
-
-### WindowsでClaude CodeかCodexの更新が延期される
-
-終了してから`update-dotfiles`をやり直す。
-延期した起動ファイルの削除コマンドが出たら、使っているプロセスを終えてからPowerShellで実行する。
-
 ### npm・pnpmで入れたClaude CodeかCodexが残っていると警告される
 
 自分で置いたり編集したりしたファイルを別の場所へ移し、そのCLIを終了してから、警告に出た削除コマンドを実行する。

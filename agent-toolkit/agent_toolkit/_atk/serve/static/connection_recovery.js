@@ -25,14 +25,14 @@ export async function connectionsReady() {
   } while (awaited !== ready);
 }
 
-export async function sendWhenConnected(send, signal) {
+export async function sendWhenConnected(send, signal, screen) {
   for (let resent = false; ; resent = true) {
     await connectionsReady();
     signal?.throwIfAborted();
     const resumed = new AbortController();
     const requestId = ENCRYPTED_TRANSPORT ? crypto.randomUUID() : null;
     const transportHeaders = requestId ? {[REQUEST_ID_HEADER]: requestId} : {};
-    const read = {resumed, resent, requestId};
+    const read = {resumed, resent, requestId, screen, sentAt: Date.now()};
     unanswered.add(read);
     try {
       return await send(resumed.signal, transportHeaders);
@@ -77,6 +77,14 @@ function releaseConnections(transfer = []) {
   resendReads();
   if (ENCRYPTED_TRANSPORT) navigator.serviceWorker?.controller?.postMessage({type: "pytilpack-transport-release-reads"}, transfer);
   document.dispatchEvent(new CustomEvent("atk-connections-lost"));
+}
+
+// 暗号化した通信では、画面の側だけで打ち切ると、答えない要求がService Workerの接続の枠に残り、押すたびに増える。
+// pyfltr: allow-comment(外部制約)
+export function resendUnansweredReads(screen, sinceMs) {
+  const stale = [...unanswered].filter(read => read.screen === screen && Date.now() - read.sentAt >= sinceMs);
+  if (ENCRYPTED_TRANSPORT && stale.length) releaseConnections();
+  else for (const read of stale) read.resumed.abort();
 }
 
 function resendReads({once = false} = {}) {

@@ -41,11 +41,10 @@ const planPreview = createPlanPreview({
 
 function updateHostState(host, status) {
   if (status === "disconnected" && hostStatus[host] !== status) {
-    setUpdateError("plans", `host:${host}`, `${host}のレビューの記録を取得できません。`, () => {
-      void timedFetch("plans", BASE_PATH + "/api/review-records/retry-host?" + new URLSearchParams({host}), {
+    setUpdateError("plans", `host:${host}`, `${host}のレビューの記録を取得できません。`, () =>
+      timedFetch("plans", BASE_PATH + "/api/review-records/retry-host?" + new URLSearchParams({host}), {
         method: "POST", signal: AbortSignal.timeout(10_000),
-      }).catch(() => {});
-    }, {settle: true});
+      }).catch(() => {}), {settle: true});
   } else if (status === "connected") {
     setUpdateError("plans", `host:${host}`);
   }
@@ -406,7 +405,7 @@ const firstSubscription = new Promise(resolve => { resolveFirstSubscription = re
 let subscribed = Promise.resolve();
 
 function subscribeEvents() {
-  connectEvents("/api/review-records/events", {
+  connectEvents("plans", {
     subscribed: () => {
       if (!initialLoadStarted) {
         resolveFirstSubscription();
@@ -421,7 +420,7 @@ function subscribeEvents() {
   });
 }
 
-// 同じ接続先への同時接続は6本までで、3本を更新通知が使う。3件を同時に取得すると、一覧と本文が接続の空きを待つ。
+// 同じ接続先への同時接続は6本までで、更新通知も1本を使う。3件を同時に取得すると、ほかの読み取りに残る接続が減る。
 // pyfltr: allow-comment(外部制約)
 async function refreshSourceStates() {
   await hostStatusRead.refresh();

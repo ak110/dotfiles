@@ -32,42 +32,6 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         cleanup_paths.RemovedPath(Path("skills/session-review-dotfiles"), datetime.date(2026, 8, 7)),
         cleanup_paths.RemovedPath(Path("skills/sync-cross-project"), datetime.date(2026, 9, 13)),
         cleanup_paths.RemovedPath(Path("skills/ak110-projects-operations"), datetime.date(2026, 11, 1)),
-        cleanup_paths.RemovedPath(
-            Path("skills/operate-ak110-projects/references/followup-ledger-settings.md"), datetime.date(2026, 11, 19)
-        ),
-        cleanup_paths.RemovedPath(
-            Path("skills/operate-ak110-projects/references/followup-procedure.md"), datetime.date(2026, 12, 16)
-        ),
-        cleanup_paths.RemovedPath(
-            Path("skills/operate-ak110-projects/references/followup-ledger-settings-dependencies.md"),
-            datetime.date(2026, 12, 16),
-        ),
-        cleanup_paths.RemovedPath(
-            Path("skills/operate-ak110-projects/references/followup-ledger-settings-markdown.md"),
-            datetime.date(2026, 12, 16),
-        ),
-        cleanup_paths.RemovedPath(
-            Path("skills/operate-ak110-projects/references/followup-ledger-settings-skills.md"),
-            datetime.date(2026, 12, 16),
-        ),
-        cleanup_paths.RemovedPath(
-            Path("skills/operate-ak110-projects/references/followup-ledger-settings-testing.md"),
-            datetime.date(2026, 12, 16),
-        ),
-        cleanup_paths.RemovedPath(
-            Path("skills/operate-ak110-projects/references/followup-ledger-reviews-runtime.md"),
-            datetime.date(2026, 12, 16),
-        ),
-        cleanup_paths.RemovedPath(
-            Path("skills/operate-ak110-projects/references/followup-ledger-reviews.md"),
-            datetime.date(2026, 12, 16),
-        ),
-        cleanup_paths.RemovedPath(
-            Path("skills/operate-ak110-projects/references/cross-project-followup.md"), datetime.date(2026, 12, 23)
-        ),
-        cleanup_paths.RemovedPath(
-            Path("skills/operate-ak110-projects/references/dependency-update.md"), datetime.date(2026, 12, 23)
-        ),
         cleanup_paths.RemovedPath(Path("skills/followup-ledger-reviews"), datetime.date(2026, 12, 18)),
         cleanup_paths.RemovedPath(Path("skills/followup-ledger-testing"), datetime.date(2026, 12, 18)),
         cleanup_paths.RemovedPath(Path("rules/agent-toolkit/02-collaboration.md"), datetime.date(2026, 7, 26)),
@@ -86,6 +50,8 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         cleanup_paths.RemovedPath(Path("skills/ak110-projects-operations"), datetime.date(2026, 11, 1)),
         cleanup_paths.RemovedPath(Path("skills/followup-ledger-reviews"), datetime.date(2026, 12, 18)),
         cleanup_paths.RemovedPath(Path("skills/followup-ledger-testing"), datetime.date(2026, 12, 18)),
+        cleanup_paths.RemovedPath(Path("skills/apply-followup-ledger"), datetime.date(2026, 12, 27)),
+        cleanup_paths.RemovedPath(Path("skills/operate-ak110-projects"), datetime.date(2026, 12, 27)),
         cleanup_paths.RemovedPath(Path("agent-toolkit/rules"), datetime.date(2026, 11, 20)),
         cleanup_paths.RemovedPath(Path("agent-toolkit"), datetime.date(2026, 11, 20), empty_dir_only=True),
     ],

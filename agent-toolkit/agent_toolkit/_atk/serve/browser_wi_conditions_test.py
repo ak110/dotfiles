@@ -61,7 +61,7 @@ async def test_late_answers_to_earlier_conditions_do_not_replace_the_latest(
     await page.goto(harness.base_url + "/")
     await _wait_wi_initial_load(page)
     await _open_filters(page)
-    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _wait_screen_requests_consumed(page, ("wi",))
     release = asyncio.Event()
     held: asyncio.Queue[tuple[str, str]] = asyncio.Queue()
 
@@ -93,7 +93,7 @@ async def test_late_answers_to_earlier_conditions_do_not_replace_the_latest(
         await _expect(rows).to_have_text(["other-rejected.md"])
     finally:
         release.set()
-    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _wait_screen_requests_consumed(page, ("wi",))
     await _expect(rows).to_have_text(["other-rejected.md"])
     await _expect(page.locator("#result-status")).to_have_text("1件を表示")
     assert await _options(page) == ["", "other/repo", "rejected/repo"]
@@ -230,7 +230,7 @@ async def test_open_page_notifies_each_new_agent_post_once(
         async with page.expect_response("**/api/uwi-notices") as read:
             harness.current_state.publish()
         assert json.loads(await (await read.value).text())["entries"] == list(rows)
-        await _wait_screen_requests_consumed(page, ("/api/events",))
+        await _wait_screen_requests_consumed(page, ("wi",))
         await page.wait_for_function("shown => window.notices.length >= shown", arg=shown)
 
     def hidden_month(current: str) -> dict[str, typing.Any]:

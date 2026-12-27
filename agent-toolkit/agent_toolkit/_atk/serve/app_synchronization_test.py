@@ -5,29 +5,18 @@ import subprocess
 
 import pytest
 
-from agent_toolkit._atk.serve import runtime, shell_routes, state, wi_operations
+from agent_toolkit._atk.serve import runtime, shell_routes, wi_operations
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing.serve_support import _BlockingSync, _sync_app, _three_screen_app
 
 
 @pytest.mark.asyncio
-async def test_sse_heartbeat(tmp_path: pathlib.Path) -> None:
-    events = state.ServeState(tmp_path).events(heartbeat=0.001)
-    assert await anext(events) == "event: subscribed\ndata: {}\n\n"
-    assert await anext(events) == "event: heartbeat\ndata: {}\n\n"
-    await events.aclose()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("path", ["/api/events", "/api/review-records/events", "/api/sessions/events"])
-async def test_event_stream_outlives_the_response_timeout(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path: str
-) -> None:
+async def test_event_stream_outlives_the_response_timeout(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runtime, "SSE_HEARTBEAT_SEC", 0.02)
     app = _three_screen_app(tmp_path)
     app.config["RESPONSE_TIMEOUT"] = 0.1
     received = b""
-    async with app.test_client().request(path) as connection:
+    async with app.test_client().request("/api/updates") as connection:
         await connection.send_complete()
         while received.count(b"event: heartbeat") < 20:
             received += await connection.receive()
@@ -80,16 +69,16 @@ async def test_update_streams_are_limited_and_closed_ones_free_a_place(
     monkeypatch.setattr(shell_routes, "_STREAM_LIMIT", 1)
     app = _three_screen_app(tmp_path)
     client = app.test_client()
-    async with client.request("/api/events") as opened:
+    async with client.request("/api/updates") as opened:
         await opened.send_complete()
         await opened.receive()
-        refused = await client.get("/api/sessions/events")
+        refused = await client.get("/api/updates")
         assert refused.status_code == 503
         assert "閉じて" in (await refused.get_json())["error"]
         await opened.disconnect()
     while app.config["SERVE_STATE"].open_streams:
         await asyncio.sleep(0.01)
-    async with client.request("/api/sessions/events") as reopened:
+    async with client.request("/api/updates") as reopened:
         await reopened.send_complete()
         assert await reopened.receive()
         await reopened.disconnect()

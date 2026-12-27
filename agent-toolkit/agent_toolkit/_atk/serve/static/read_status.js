@@ -1,5 +1,5 @@
 import {NOTICE_DELAY_MS, SERVE_HOST, setBusy} from "./common.js";
-import {sendWhenConnected} from "./connection_recovery.js";
+import {resendUnansweredReads, sendWhenConnected} from "./connection_recovery.js";
 import {keepResponse, keptResponse} from "./kept_reads.js";
 import {focusScreenContent} from "./shell.js";
 import {transportLost} from "./transport_recovery.js";
@@ -29,13 +29,16 @@ export function readFailure(status, kind) {
   return "restricted";
 }
 
-const updateRetriesInProgress = new Set();
+const retriesShown = new Map();
 
 export function hostCheck(host) {
   return `${host}の電源とSSHの接続を確かめてください。`;
 }
 
-function updateAdvice(screen, errors) {
+function updateAdvice(screen, noticed) {
+  // 種類だけの失敗はサーバーが知らせるため、ほかの失敗があれば、そちらの確かめ方を示す。 pyfltr: allow-comment(判断の理由)
+  const outside = new Map([...noticed].filter(([key, item]) => key !== "sse" || !item.check));
+  const errors = outside.size ? outside : noticed;
   const keys = [...errors.keys()];
   if (keys.includes("place")) return errors.get("place").check ?? "";
   const host = keys.every(key => key.startsWith("host:")) && keys[0]?.slice("host:".length);
@@ -64,16 +67,20 @@ export function requireAnswer(response) {
   return response;
 }
 
-export async function runUpdateRetry(screen, retrieve) {
-  if (updateRetriesInProgress.has(screen)) return;
-  updateRetriesInProgress.add(screen);
+// 失敗は数十ミリ秒で返ることがあり、そのまま戻すと、押せたのかが見えない。答えが届かない時や、失敗が知らせる時間に達して
+// いない時は数十秒かかり、その間も押し直せないと、サーバーが戻ってもすぐ試せない。 pyfltr: allow-comment(判断の理由)
+const RETRY_SHOWN_MIN_MS = 1000;
+const RETRY_SHOWN_MAX_MS = 10_000;
+
+async function runRetries(screen, retries) {
+  const shown = {};
+  retriesShown.set(screen, shown);
   renderUpdateStatus();
-  try {
-    await retrieve();
-  } finally {
-    updateRetriesInProgress.delete(screen);
-    renderUpdateStatus();
-  }
+  const finished = Promise.allSettled(retries.map(async retry => retry()));
+  await Promise.race([pause(RETRY_SHOWN_MAX_MS), Promise.all([pause(RETRY_SHOWN_MIN_MS), finished])]);
+  if (retriesShown.get(screen) !== shown) return;
+  retriesShown.delete(screen);
+  renderUpdateStatus();
 }
 
 // 端末が通信を止めるため、画面が隠れている間は数えない。 pyfltr: allow-comment(外部制約)
@@ -100,11 +107,12 @@ document.addEventListener("visibilitychange", () => {
 function renderUpdateStatus() {
   if (!updateStatus) return;
   const screen = document.body.dataset.screen;
-  const retrying = updateRetriesInProgress.has(screen);
   const now = Date.now();
   const errors = [...(updateErrors.get(screen) ?? [])];
   const noticed = new Map(errors.filter(([, item]) => item.noticeAt <= now));
   const failures = [...noticed.values()];
+  if (!failures.length) retriesShown.delete(screen);
+  const retrying = retriesShown.has(screen);
   clearTimeout(noticeTimer);
   if (failures.length < errors.length) {
     const next = Math.min(...errors.map(([, item]) => item.noticeAt).filter(at => at > now));
@@ -119,8 +127,8 @@ function renderUpdateStatus() {
   if (!dialog && anchor && anchor.nextElementSibling !== updateStatus) anchor.after(updateStatus);
   setBusy(button, retrying);
   // 帯が出ている間だけ隠れる操作（利用枠の再取得）へも戻せるよう、先に帯を消す。 pyfltr: allow-comment(判断の理由)
-  updateStatus.hidden = failures.length === 0 && !retrying;
-  if (!failures.length && !retrying && retryFocused) {
+  updateStatus.hidden = failures.length === 0;
+  if (!failures.length && retryFocused) {
     const origin = retryFocus;
     const editor = origin?.slot && [...document.querySelectorAll("[data-editor]")]
       .find(node => node.dataset.editor === origin.slot);
@@ -140,15 +148,22 @@ function renderUpdateStatus() {
   const message = [...new Set(located), ...(general.size > 1 ? ["一部の情報を更新できません。"] : general)].join(" ");
   // 再取得の間も失敗の文を残す。短い文へ替えると、狭い幅で帯の行数が変わり、押したボタンが動く。
   // pyfltr: allow-comment(判断の理由)
-  updateStatus.querySelector("[data-update-retrying]").textContent = retrying ? "再取得しています。" : "";
+  const progress = updateStatus.querySelector("[data-update-retrying]");
+  const progressText = retrying ? "再取得しています。" : "";
+  if (progress.textContent !== progressText) progress.textContent = progressText;
   if (status.textContent !== message) status.textContent = message;
   const advice = updateStatus.querySelector("[data-update-advice]");
-  if (advice) advice.textContent = !failures.length ? "" : updateAdvice(screen, noticed);
+  const guidance = failures.length ? updateAdvice(screen, noticed) : "";
+  if (advice && advice.textContent !== guidance) advice.textContent = guidance;
   button.onclick = () => {
     if (retrying) return;
     rememberRetryFocus();
+    for (const history of readFailures.values()) if (history.screen === screen) history.count = 0;
+    // 処理中を示す上限まで待っても答えない要求は、サーバーが戻っても届かないことがあるため、送り直す。
+    // pyfltr: allow-comment(判断の理由)
+    resendUnansweredReads(screen, RETRY_SHOWN_MAX_MS);
     retryReadsNow(screen);
-    new Set(failures.map(item => item.retry)).forEach(retry => retry());
+    void runRetries(screen, [...new Set(failures.map(item => item.retry))]);
   };
 }
 
@@ -173,23 +188,25 @@ export function retryDisplayedRead(screen, key, retry, manual = retry, duringRet
   const id = JSON.stringify([screen, key]);
   const count = (displayedRetries.get(id)?.count ?? 0) + 1;
   stopDisplayedRetry(screen, key);
-  async function run(retrieve = retry) {
-    if (displayedRetries.get(id) !== entry || entry.pending) return;
+  async function perform(retrieve) {
     clearTimeout(entry.timer);
-    entry.pending = true;
     try {
       await retrieve();
     } finally {
       if (displayedRetries.get(id) === entry) {
-        entry.pending = false;
+        entry.pending = null;
         entry.timer = setTimeout(run, delay);
       }
     }
   }
+  function run(retrieve = retry) {
+    if (displayedRetries.get(id) !== entry) return undefined;
+    return entry.pending ??= perform(retrieve);
+  }
   const delay = recoveryDelay(count);
-  const entry = {count, pending: false, run: () => run(), timer: setTimeout(run, delay)};
+  const entry = {count, pending: null, run: () => run(), timer: setTimeout(run, delay)};
   displayedRetries.set(id, entry);
-  return () => entry.pending ? duringRetry?.() : run(manual);
+  return () => entry.pending && duringRetry ? duringRetry() : run(manual);
 }
 
 export function setDisplayedReadError(screen, key, message, retry, {shown, manual = retry, duringRetry, check} = {}) {
@@ -255,8 +272,8 @@ function screenHeaders(screen) {
   return {"X-Atk-Page": PAGE_ID, "X-Atk-Screen": screen, ...(isHiddenRead(screen) ? {"X-Atk-Hidden-Screen": "1"} : {})};
 }
 
-// HTTP/1.1では同じサイトへの接続が6本までで、更新通知が3本を使う。遅い読み取りが残りを埋めると、押して開いたWIが空きを待つ。
-// 画面を切り替えても送った読み取りは接続を使い続けるため、表示中の画面の分も数えて、1本を空けておく。 pyfltr: allow-comment(外部制約)
+// HTTP/1.1では同じサイトへの接続が6本までで、更新通知も1本を使う。遅い読み取りが残りを埋めると、押して開いたWIが空きを待つ。
+// 画面を切り替えても送った読み取りは接続を使い続けるため、表示中の画面の分も数えて本数を限る。 pyfltr: allow-comment(外部制約)
 const READS_AT_ONCE = 2;
 const readsInTurn = new Set();
 const waitingTurns = new Set();
@@ -317,7 +334,7 @@ async function sendRead(screen, url, {signal, headers, urgency = {}, ...options}
       await response.clone().arrayBuffer().catch(() => resumed.throwIfAborted());
       if (response.ok) keepResponse(url, response.clone(), requestedAt);
       return response;
-    }, signal);
+    }, signal, screen);
   } finally {
     endTurn();
   }
@@ -420,21 +437,22 @@ export function recentlyObserved(at) {
 
 export function createReadRecovery(signal, attempt) {
   let timer;
-  let pending = false;
+  let pending = null;
   let failures = 0;
   const stopTimer = () => clearTimeout(timer);
   signal.addEventListener("abort", stopTimer, {once: true});
-  async function run() {
-    if (pending || signal.aborted) return;
+  async function perform() {
     stopTimer();
-    pending = true;
     try {
       if (!await attempt(failures) || signal.aborted) return;
       failures += 1;
       timer = setTimeout(run, recoveryDelay(failures));
     } finally {
-      pending = false;
+      pending = null;
     }
+  }
+  function run() {
+    return signal.aborted ? Promise.resolve() : pending ??= perform();
   }
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible" || !failures) return;
