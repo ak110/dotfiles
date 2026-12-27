@@ -20,6 +20,7 @@ from agent_toolkit._atk.serve.plans.roots import (
     RPC_REQUEST_TIMEOUT_SEC,
     SSH_TIMEOUT_SEC,
     BroadcastState,
+    FileEntry,
     LineSource,
     SshRunner,
     deliver_host_info,
@@ -231,9 +232,13 @@ def _decode_root_status(raw: typing.Any) -> dict[str, dict[str, str]]:
     return {str(source_id): dict(status) for source_id, status in raw.items() if isinstance(status, dict)}
 
 
-def _is_listed_remote_path(path: str) -> bool:
-
-    return _bundle_kinds.is_listed_name(pathlib.PurePosixPath(path).name, main_exists=True)
+def _is_listed_remote_entry(entry: FileEntry, cached: list[FileEntry]) -> bool:
+    """更新前の接続先の補助は、一覧に出さない付属ファイルの変更も`upsert`で送る。 pyfltr: allow-comment(外部制約)"""
+    path = pathlib.PurePosixPath(entry.path)
+    main_name = _bundle_kinds.main_name_of(path.name)
+    main_path = None if main_name is None else path.with_name(main_name).as_posix()
+    main_exists = any((item.source_id, item.path) == (entry.source_id, main_path) for item in cached)
+    return _bundle_kinds.is_listed_name(path.name, main_exists=main_exists)
 
 
 class RemoteWatcher(resident_client.ResidentHelperClient):
@@ -300,7 +305,7 @@ class RemoteWatcher(resident_client.ResidentHelperClient):
             async with self.state.lock:
                 cached = self.state.remote_files.get(self.host, [])
                 cached = [item for item in cached if (item.source_id, item.path) != (entry.source_id, entry.path)]
-                if _is_listed_remote_path(entry.path):
+                if _is_listed_remote_entry(entry, cached):
                     cached.append(entry)
                 self.state.remote_files[self.host] = cached
             await deliver_refresh(self.state)
@@ -325,9 +330,7 @@ class RemoteWatcher(resident_client.ResidentHelperClient):
         logger.warning("リモートwatch 未知のイベント host=%s type=%r", self.host, kind)
 
     async def _handle_snapshot(self, event: typing.Mapping[str, typing.Any]) -> None:
-        entries = [
-            make_file_entry(self.host, item) for item in event.get("entries", []) if _is_listed_remote_path(str(item["path"]))
-        ]
+        entries = [make_file_entry(self.host, item) for item in event.get("entries", [])]
         host_info = event.get("host_info")
         has_root_info = "root_info" in event
         decoded_root_info = _decode_root_info(event.get("root_info"))
