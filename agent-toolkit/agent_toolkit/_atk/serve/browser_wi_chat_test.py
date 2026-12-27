@@ -179,7 +179,7 @@ async def test_draft_survives_updates_and_is_sent_after_reading_new_post(
     await answer.fill("続きの返信")
     _agent_posts(path, "送る直前の返事。")
     await send.click()
-    await _expect(alert).to_contain_text("まだ送っていません")
+    await _expect(alert).to_contain_text("まだ処理していません")
     await _expect(posts).to_have_count(5)
     shown, notice_box = await measured_box(posts.last), await measured_box(alert)
     assert shown is not None and notice_box is not None

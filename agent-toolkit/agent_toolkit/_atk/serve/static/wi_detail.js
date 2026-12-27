@@ -1,7 +1,7 @@
 import {createCurrentRead} from "./current_read.js";
-import {holdFocus} from "./focus_keeper.js";
+import {holdFocus, usable} from "./focus_keeper.js";
 import {reloadFromExternalChange} from "./wi.js";
-import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {AWI_SETTINGS, changedSettings, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
   answerAttachments, answerInputChanged, currentDetailMode, detailInputChanged,
   openingAnswer, offerAnswerDraft, resetAnswerInput
@@ -15,7 +15,7 @@ import {loadEntries, renderListLoading} from "./wi_list.js";
 import {emptyListTarget, entrySelectionFromUrl, refreshCooldownDisplays, stateLabel, writeListUrl} from "./wi_list_render.js";
 import {renderMetadata} from "./wi_metadata.js";
 import {closeWiReferences, configureWiReferences} from "./wi_reference.js";
-import {byId, deleteEntrySnapshot, entryKey, pendingDetailButton, wiState} from "./wi_state.js";
+import {MUTABLE_STATES, byId, deleteEntrySnapshot, entryKey, pendingDetailButton, wiState} from "./wi_state.js";
 import {settleUnansweredMutation} from "./wi_mutations.js";
 import {isUnanswered} from "./write_request.js";
 
@@ -88,7 +88,7 @@ export function displaySentAnswer(entry, message, notice = '') {
   byId('answer-input').focus();
 }
 
-function revealLatestPost() {
+export function revealLatestPost() {
   const post = byId('uwi-latest-post');
   if (!post) return;
   post.scrollIntoView({block: 'start', behavior: 'instant'});
@@ -97,7 +97,7 @@ function revealLatestPost() {
   byId('detail-dialog-body').scrollTop -= Math.max(0, covered - post.getBoundingClientRect().top);
 }
 
-export function displayArrivedEntry(entry, {unsent = null} = {}) {
+function displayArrivedEntry(entry, {quiet = false} = {}) {
   const body = byId('detail-dialog-body');
   const known = new Set((wiState.currentEntry.posts ?? []).map(post => post.id));
   const arrived = (entry.posts ?? []).some(post => post.author === 'agent' && !known.has(post.id));
@@ -107,15 +107,39 @@ export function displayArrivedEntry(entry, {unsent = null} = {}) {
   displayEntry(entry);
   body.scrollTop = scrollTop;
   const drafting = answerInputChanged();
-  if (editing && !wiState.editingPostId) {
-    deliverOperationMessage('編集していた自分の投稿は、外部で更新されたため、直すことも取り消すこともできません。' +
-      (drafting ? '書いた文は新しい投稿として送れます。' : '続きは新しい投稿で書いてください。'), unsent !== null, [], unsent ?? {});
-  } else if (unsent) {
-    deliverOperationMessage(`${arrived ? '新しい投稿が届いた' : '外部で更新された'}ため、まだ送っていません。` +
-      '読んでから、もう一度送信してください。', true, [], unsent);
-  } else if (arrived && drafting) deliverOperationMessage('エージェントの新しい投稿が届きました。');
+  const lostPost = !editing || wiState.editingPostId ? '' :
+    '編集していた自分の投稿は、外部で更新されたため、直すことも取り消すこともできません。' +
+      (drafting ? '書いた文は新しい投稿として送れます。' : '続きは新しい投稿で書いてください。');
+  if (quiet) return lostPost;
+  if (lostPost) deliverOperationMessage(lostPost);
+  else if (arrived && drafting) deliverOperationMessage('エージェントの新しい投稿が届きました。');
   else if (arrived) announceDetail('エージェントの新しい投稿が届きました。');
-  if (unsent || arrived && atEnd) revealLatestPost();
+  if (arrived && atEnd) revealLatestPost();
+  return lostPost;
+}
+
+// 開いているコメントか採否の欄と、選びかけの設定を残して描き直す。 pyfltr: allow-comment(判断の理由)
+export function displayKeepingInput(entry, keep = true) {
+  const mode = currentDetailMode();
+  const field = byId(mode === 'user-comment' ? 'user-comment-input' : 'decision-note');
+  const {value} = field;
+  const chosen = entry.kind === 'awi' ? changedSettings() : {};
+  wiState.detailOriginKey = entryKey(entry);
+  const lostPost = displayArrivedEntry(entry, {quiet: true});
+  for (const [key, setting] of Object.entries(chosen)) byId(AWI_SETTINGS[key].control)[AWI_SETTINGS[key].property] = setting;
+  if (keep && mode !== 'view') field.value = value;
+  setDetailMode(keep ? mode : 'view');
+  return lostPost;
+}
+
+export function stopDetail() {
+  wiState.detailRefreshRequired = true;
+  syncDetailMutationAvailability();
+}
+
+export function focusDetail(button) {
+  const target = button && button !== document.body && usable(button) ? button : byId('detail-dialog-body');
+  target.focus({preventScroll: true});
 }
 
 export function displayEntry(entry) {
@@ -125,7 +149,6 @@ export function displayEntry(entry) {
   if (!sameEntry || !editable && !(keepTypedAnswer && isUnanswered(entry.filename))) {
     wiState.editingPostId = '';
   }
-  if (!sameEntry) wiState.returnedDecision = '';
   wiState.currentEntry = entry;
   if (!sameEntry) {
     announceDetail('');
@@ -258,16 +281,13 @@ function takeDeleteInvalidation() {
 
 const DELETE_RECONFIRM_MESSAGE =
   '外部更新により削除確認を閉じました。詳細を確認し、削除操作をやり直してください。';
-export const DETAIL_REOPEN_RECOVERY = '詳細を開き直して最新の内容を読み、操作をやり直してください。';
-
-export const DETAIL_CONFLICT_RECOVERY =
-  DETAIL_REOPEN_RECOVERY + '書きかけの入力は、「前回の書きかけを戻す」を押すと戻ります。';
+const DETAIL_REOPEN_RECOVERY = '詳細を開き直して最新の内容を読み、操作をやり直してください。';
 
 export const EDIT_CONFLICT_RECOVERY =
   '本文をコピーして退避してください。最新の本文を読み込んでも添付の変更は残ります。';
 
-export const DELETE_CONFLICT_MESSAGE =
-  '外部更新により削除確認を閉じました。詳細を閉じて開き直してから削除してください。';
+export const conflictRecovery = typed => currentDetailMode() === 'edit' ? EDIT_CONFLICT_RECOVERY :
+  DETAIL_REOPEN_RECOVERY + (typed ? '書きかけの入力は、「前回の書きかけを戻す」を押すと戻ります。' : '');
 
 let reloadFailureMessage = null;
 
@@ -322,17 +342,6 @@ export async function restoreEntryFromUrl() {
   await selectEntry(selection, origin, {ignoreNotFound: true});
 }
 
-export function refreshUserCommentMode(entry, message) {
-  const input = byId('user-comment-input');
-  const value = input.value;
-  wiState.detailOriginKey = entryKey(entry);
-  displayEntry(entry);
-  input.value = value;
-  setDetailMode('user-comment');
-  setTextMessage('detail-alert', message, {inputMode: 'user-comment'});
-  focusWithActions(input);
-}
-
 export async function reloadOpenDetailFromExternalChange({timing} = {}) {
   // 届いた内容を先に表示すると、送った時のボタンや入力が変わり、結果を示せなくなる。 pyfltr: allow-comment(判断の理由)
   const reportUnknown = await settleUnansweredMutation();
@@ -361,8 +370,7 @@ function showMissingEntry() {
   invalidateDeleteConfirmation();
   const {filename} = wiState.currentEntry;
   if (wiState.displayMode === 'waiting') {
-    wiState.detailRefreshRequired = true;
-    syncDetailMutationAvailability();
+    stopDetail();
     setTextMessage('detail-alert', '項目が削除されました。入力は残っています。必要なら控えてから、閉じるかほかの項目へ移ってください。');
     return;
   }
@@ -395,7 +403,9 @@ function showExternalChange(
     const message = resolvedEntry.user_comment_editable === true
       ? `${cause}入力を保持して最新内容を再取得しました。`
       : `${stateLabel(resolvedEntry.state)}へ移動したためユーザーコメントを保存できません。入力は保持しています。`;
-    refreshUserCommentMode(resolvedEntry, message);
+    displayKeepingInput(resolvedEntry);
+    setTextMessage('detail-alert', message, {inputMode: 'user-comment'});
+    focusWithActions(byId('user-comment-input'));
     updateCurrentRowSelection();
     return true;
   }
@@ -411,12 +421,11 @@ function showExternalChange(
     wiState.currentEntry = {...wiState.currentEntry, state, cooldown_until, answered};
     wiState.detailOriginKey = entryKey(wiState.currentEntry);
     if (conflicts) {
-      if (!wiState.detailRefreshRequired) {
-        setTextMessage(
-          'detail-alert',
-          cause + (mode === 'edit' ? EDIT_CONFLICT_RECOVERY : DETAIL_CONFLICT_RECOVERY)
-        );
-      }
+      const undecidable = mode.startsWith('decide-') && !MUTABLE_STATES.has(state);
+      if (undecidable) {
+        setTextMessage('detail-alert',
+          `${stateLabel(state)}へ移動したため${byId('decision-heading').textContent}できません。入力は保持しています。`);
+      } else if (!wiState.detailRefreshRequired) setTextMessage('detail-alert', cause + conflictRecovery(true));
       wiState.detailRefreshRequired = true;
     }
     wiState.detailUpdateHeld ||= detailChanged;

@@ -6,16 +6,16 @@ import {
   dropFailures, firstInvalid, focusBelowAlert, focusWithActions, openDialog, resolveFailure, setFieldError, setTextMessage, showToast
 } from "./wi_feedback.js";
 import {
-  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, DETAIL_REOPEN_RECOVERY, EDIT_CONFLICT_RECOVERY, announceDetail, closeDetailDialog, detailRead,
-  displayArrivedEntry, displaySentAnswer, entryButtonForKey, explainUnavailableAction, failureKey, invalidateDeleteConfirmation,
-  refreshUserCommentMode, reloadOpenDetailFromExternalChange
+  announceDetail, closeDetailDialog, conflictRecovery, detailRead, displayKeepingInput, displaySentAnswer, entryButtonForKey,
+  explainUnavailableAction, failureKey, focusDetail, invalidateDeleteConfirmation, reloadOpenDetailFromExternalChange,
+  revealLatestPost, stopDetail
 } from "./wi_detail.js";
 import {
   answerAttachments, answerDraft, answerInputChanged, detailInputs, editAttachments, editDraft, inputStartedSince,
   openInput, refreshEditAttachments, resetAnswerInput
 } from "./wi_detail_inputs.js";
 import {
-  answerWord, confirmableEntry, setDetailMode
+  answerWord, answerableEntry, confirmableEntry, setDetailMode
 } from "./wi_detail_view.js";
 import {changedSettings, reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {maskedNotice, maskedSentNotice} from "./wi_attachments.js";
@@ -32,7 +32,7 @@ import {
 import {askWrite} from "./write_request.js";
 
 const sentFromDetail = () => ({
-  filename: wiState.currentEntry.filename, visit: detailRead.visit, input: openInput()
+  filename: wiState.currentEntry.filename, entry: wiState.currentEntry, visit: detailRead.visit, opened: openInput()
 });
 
 function isCurrentMutationDetail({filename, visit}) {
@@ -43,88 +43,95 @@ async function readCurrentMutationEntry(sent) {
   if (!isCurrentMutationDetail(sent)) return null;
   try {
     const refreshed = await api(`/api/entries/${encodeURIComponent(sent.filename)}`, {prompt: true});
-    return !pendingDetailButton() && isCurrentMutationDetail(sent) && !inputStartedSince(sent.input) ? refreshed.entry : null;
+    return !pendingDetailButton() && isCurrentMutationDetail(sent) && !inputStartedSince(sent.opened) ? refreshed.entry : null;
   } catch (_error) {
     return null;
   }
 }
 
-async function reloadUserCommentAfterConflict(sent) {
-  const key = sent.filename;
-  const entry = await readCurrentMutationEntry(sent);
-  if (!entry || byId('user-comment-panel').hidden || entry.user_comment_editable !== true) return false;
-  refreshUserCommentMode(
-    entry,
-    `${key}の最新内容を再取得しました。内容を確認して再度保存してください。`
-  );
-  return true;
-}
-
 const repliedPost = entry => entry.posts?.findLast(post => post.author === 'agent')?.id;
 
-const settledText = (before, entry, noteLost) => (entry.state === before.state
-  ? `${before.filename}は、もう確認済みです。` : `${before.filename}は、もう${stateLabel(entry.state)}へ移っています。`) +
-  (noteLost ? '書いたメモは保存していません。' : '');
-
-async function showUnreadUpdate(before, sent, error, {operation, available, done, note = ''}) {
-  if (error.payload?.code !== 'edit_conflict') return false;
-  const entry = await readCurrentMutationEntry(sent);
-  if (!entry) return false;
-  const failure = {key: failureKey(sent.filename, operation)};
-  const typing = document.activeElement === byId('answer-input');
-  if (!done(entry) && (MUTABLE_STATES.has(entry.state) || entry.state === before.state)) {
-    const next = available(entry) ? '読んでから、もう一度操作してください。' :
-      entry.awaiting_answer === true ? '増えた問いを読んで、回答してください。' : '';
-    displayArrivedEntry(entry, {unsent: failure});
-    if (note) wiState.returnedDecision = operation.replace('transition-', '');
-    deliverOperationMessage(`${sent.filename}は読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。` +
-      `${next}${note && '書いたメモは残っています。'}`, true, [], failure);
-  } else {
-    const noteLost = error.payload.note_saved === false;
-    displayArrivedEntry(entry);
-    deliverOperationMessage(settledText(before, entry, noteLost), noteLost || !done(entry), [], failure);
-  }
-  if (!typing) byId('detail-dialog-body').focus({preventScroll: true});
-  return true;
-}
-
-
-function reportUnconfirmedSave(key, error, button, failure) {
-  if (error.status !== undefined) return false;
-  const retry = !button.disabled && !button.hidden
-    ? `同じ入力のまま「${button.textContent.trim()}」をもう一度押してください。`
-    : '';
-  deliverOperationMessage(`${key}の保存結果は未確認です。${retry}リンクから保存内容を確認できます。`, true, [key], failure);
-  return true;
-}
-
-function mutationFailureRecovery(key, error, reopen = DETAIL_CONFLICT_RECOVERY) {
-  const recoveryRequired = error.payload?.code === 'edit_conflict' || wiState.detailRefreshRequired;
-  if (!recoveryRequired) return '';
-  wiState.detailRefreshRequired = true;
-  syncDetailMutationAvailability();
-  if (!byId('edit-panel').hidden && error.payload?.code === 'edit_conflict') {
-    return (/[。.]$/.test(error.wiReason) ? '' : '。') + EDIT_CONFLICT_RECOVERY;
-  }
-  return ` ${key}は外部で更新されました。${byId('edit-panel').hidden ? reopen : EDIT_CONFLICT_RECOVERY}`;
-}
-
-function failureInDetail({sent, operation, failed, unanswered = '', draft = false}, error) {
+// 操作ごとに違うのは、`submitDetailMutation`へ渡す値だけである。結果の判定・文・宛先・フォーカス・停止は、次の3つの関数だけで決める。
+// `typed`は書いた内容を持つ欄、`available`は最新の内容でも同じ操作を続けられるか、`moved`はほかで同じ結果になっているか。
+// `available`のない操作（全文の編集と、会話でない回答）は、押し直すとほかの変更を消すため、最新の内容を読めても止める。
+// pyfltr: allow-comment(判断の理由)
+async function reportDetailFailure(mutation, error) {
+  const {sent, operation, action, typed, button} = mutation;
   const key = sent.filename;
-  if (wiState.detailMutations.get(key)?.operation === operation) return null;
-  const unsynced = error.payload?.code === 'sync_incomplete';
-  const recovery = draft && !unsynced ? '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと続けられます。' : '';
-  let pageMessage;
-  if (error.status === undefined && error.wiReason !== undefined) {
-    pageMessage = (unanswered || `${key}の保存結果は未確認です。${error.wiReason}`) + recovery;
-  } else {
-    const stop = /[。.]$/.test(error.wiReason ?? error.message) ? '' : '。';
-    pageMessage = detailFailureMessage(error, unsynced || error.outcomeUnknown || error.payload?.code === 'git_interrupted' ? `${key}: ` : `${failed} `, stop + recovery);
+  const code = error.payload?.code;
+  const reads = ['edit_conflict', 'attachment_conflict'].includes(code) || mutation.attaches && error.status === 400;
+  const latest = reads ? await readCurrentMutationEntry(sent) : null;
+  const failure = {key: failureKey(key, operation), inputMode: mutation.inputMode};
+  const refused = `${action}ませんでした。`;
+  const unread = latest ? latest.content !== sent.entry.content : code === 'edit_conflict';
+  if (latest && !unread && mutation.refreshAttachments?.(latest)) {
+    deliverOperationMessage(`${refused}外部で添付が更新されたため、添付の一覧を最新にしました。入力は残っています。` +
+      `添付を確認し、もう一度「${button.textContent.trim()}」を押してください。`, true, [], failure);
+    focusAfterFailure(mutation);
+    return;
   }
-  const failure = {key: failureKey(key, operation), target: key, pageMessage};
-  if (isCurrentMutationDetail(sent)) return failure;
-  deliverOperationMessage(pageMessage, true, [key], failure);
-  return null;
+  const changed = code === 'edit_conflict' || latest && unread;
+  if (changed && latest && mutation.available) {
+    showUnreadUpdate(mutation, latest, error, failure);
+    return;
+  }
+  if (wiState.detailMutations.get(key)?.operation === operation) return;
+  const unknown = error.status === undefined && error.wiReason !== undefined;
+  const closed = !isCurrentMutationDetail(sent);
+  const reason = error.wiReason ?? error.message;
+  const stop = /[。.]$/.test(reason) ? '' : '。';
+  const draft = typed && code !== 'sync_incomplete'
+    ? '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと続けられます。' : '';
+  const prefix = code === 'sync_incomplete' || error.outcomeUnknown || code === 'git_interrupted' ? `${key}: ` : `${refused} `;
+  const pageMessage = unknown ? unansweredText(`${action}た`, PRESS_AGAIN) + draft :
+    detailFailureMessage(error, prefix, stop + draft);
+  Object.assign(failure, {target: key, pageMessage});
+  if (closed) {
+    deliverOperationMessage(pageMessage, true, [key], failure);
+    return;
+  }
+  if (changed) {
+    invalidateDeleteConfirmation();
+    if (latest || wiState.currentEntry.content === sent.entry.content) stopDetail();
+  }
+  if (unknown) {
+    deliverOperationMessage(unansweredText(`${action}た`, (typed ? '入力は残っています。' : '') + PRESS_AGAIN), true, [key], {...failure, unanswered: true});
+  } else {
+    // 狭い画面でも退避の手順まで読めるよう、止めた時の診断パスは一覧の通知にだけ残す。 pyfltr: allow-comment(判断の理由)
+    if (wiState.detailRefreshRequired) failure.staleMessage = `${prefix}${reason}${stop}${conflictRecovery(typed)}`;
+    deliverOperationFailure(error, {prefix: `${refused} `, ...failure});
+  }
+  focusAfterFailure(mutation);
+}
+
+function showUnreadUpdate(mutation, latest, error, failure) {
+  const {sent: {filename, entry: before}, typed, available, moved = () => false} = mutation;
+  invalidateDeleteConfirmation();
+  const done = moved(latest);
+  const settled = done || !available(latest) && latest.state !== before.state && !MUTABLE_STATES.has(latest.state);
+  const unsaved = typed && error.payload.note_saved !== true;
+  const lostPost = displayKeepingInput(latest, !settled || unsaved);
+  setTextMessage('detail-alert', '');
+  if (settled) {
+    if (unsaved) stopDetail();
+    deliverOperationMessage((latest.state === before.state
+      ? `${filename}は、もう確認済みです。` : `${filename}は、もう${stateLabel(latest.state)}へ移っています。`) +
+      (unsaved ? '書いた内容は保存していません。必要なら、欄から控えてください。' : ''), unsaved || !done, [], failure);
+  } else {
+    const next = lostPost || (available(latest) ? '読んでから、もう一度操作してください。' :
+      latest.awaiting_answer === true ? '増えた問いを読んで、回答してください。' :
+        latest.state === before.state ? '' : `${stateLabel(latest.state)}へ移動したため、この操作はできません。`);
+    deliverOperationMessage(`${filename}は読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。${next}` +
+      (typed && !lostPost ? '書いた内容は残っています。' : ''), true, [], failure);
+  }
+  revealLatestPost();
+  focusAfterFailure(mutation, {reads: true});
+}
+
+function focusAfterFailure({sent, typed, focus = focusWithActions}, {reads = false} = {}) {
+  if (!isCurrentMutationDetail(sent) || inputStartedSince(sent.opened)) return;
+  if (typed?.checkVisibility()) focus(typed);
+  else if (!document.activeElement?.matches('textarea')) focusDetail(reads ? null : document.activeElement);
 }
 
 function finishDetailMutation(sent, message, timing = {}) {
@@ -165,18 +172,19 @@ export async function settleUnansweredMutation() {
   };
 }
 
-async function submitDetailMutation({operation, button, sent, attempted, request, message, onSuccess, failed}) {
+async function submitDetailMutation(mutation) {
+  const {operation, sent, action} = mutation;
   const input = detailInputs();
   const attempt = async answer => {
     try {
-      await runDetailMutation(operation, button, request, message, {onSuccess, sent, answer, input});
+      await runDetailMutation(mutation, {answer, input});
     } catch (error) {
       if (error.write) {
         wiState.unansweredMutation = {
-          sent, attempted, write: error.write, key: failureKey(sent.filename, operation), settle: attempt
+          sent, attempted: `${action}た`, write: error.write, key: failureKey(sent.filename, operation), settle: attempt
         };
       }
-      await failed(error);
+      await reportDetailFailure(mutation, error);
       if (error.reloadDeferred || error.write && !isCurrentMutationDetail(sent)) await reloadOpenDetailFromExternalChange();
     } finally {
       syncDetailMutationAvailability();
@@ -196,7 +204,7 @@ function hideResending() {
   }
 }
 
-async function runDetailMutation(pendingKey, button, request, successMessage, {onSuccess, sent, answer, input}) {
+async function runDetailMutation({operation: pendingKey, button, request, message: successMessage, onSuccess, sent}, {answer, input}) {
   const operation = beginOperation('wi', `mutation:${pendingKey}`, {trigger: 'click'});
   const {filename, visit} = sent;
   if (!answer) wiState.detailMutations.set(filename, {button, operation: pendingKey});
@@ -214,6 +222,8 @@ async function runDetailMutation(pendingKey, button, request, successMessage, {o
     if (wiState.currentEntry?.filename !== filename) return false;
     return detailRead.takePending() || !detailRead.isCurrent(visit);
   };
+  // 答えを尋ねている間は入力を止めない。後から書いた入力は、結果を示しても閉じずに残す。 pyfltr: allow-comment(判断の理由)
+  const typedLater = () => answer && pendingKey !== 'delete' && isCurrentMutationDetail(sent) && detailInputs() !== input;
   let result;
   try {
     result = await request(operation.timing);
@@ -228,11 +238,13 @@ async function runDetailMutation(pendingKey, button, request, successMessage, {o
       if (pendingKey === 'delete') {
         closeDetailDialog();
         deliverOperationFailure(error, failure);
-      } else {
+      } else if (typedLater()) deliverOperationFailure(error, failure);
+      else {
         if (pendingKey === 'answer') resetAnswerInput();
         setDetailMode('view');
         deliverOperationFailure(error, failure);
         await reloadOpenDetailFromExternalChange({timing: operation.timing});
+        if (isCurrentMutationDetail(sent)) focusDetail(document.activeElement);
       }
       await loadEntriesAfterChange({showLoading: false, timing: operation.timing});
       operation.end('sync-incomplete');
@@ -250,8 +262,7 @@ async function runDetailMutation(pendingKey, button, request, successMessage, {o
   if (pendingKey === 'delete') dropFailures(failure => failure.key.endsWith(`:${filename}`));
   const reloadDeferred = takeDeferredReload();
   const message = typeof successMessage === 'function' ? successMessage(result) : successMessage;
-  // 答えを尋ねている間は入力を止めない。後から書いた入力は、結果を示しても閉じずに残す。 pyfltr: allow-comment(判断の理由)
-  if (answer && pendingKey !== 'delete' && isCurrentMutationDetail(sent) && detailInputs() !== input) {
+  if (typedLater()) {
     deliverOperationMessage(message);
     void loadEntriesAfterChange({showLoading: false, timing: operation.timing});
     operation.end('ok');
@@ -289,36 +300,12 @@ export async function saveEntry() {
   const draft = editDraft.sent();
   clearDialogMessages('detail');
   await submitDetailMutation({
-    operation: 'save', sent, attempted: `${key}を保存できた`,
-    button: byId('save-entry-button'),
+    operation: 'save', sent, action: `${key}を保存でき`,
+    button: byId('save-entry-button'), typed: byId('edit-content'), inputMode: 'edit',
+    focus: field => focusBelowAlert(field, byId('detail-alert')),
     request: timing => draft.send(() => api(path, {method: 'PUT', body: JSON.stringify(payload), timing})),
     message: result => `${key}を保存しました。${maskedNotice(result)}`,
-    failed: async error => {
-      if (['edit_conflict', 'attachment_conflict'].includes(error.payload?.code) || changesAttachments && error.status === 400) {
-        const entry = await readCurrentMutationEntry(sent);
-        if (entry && entry.content === payload.expected_content && refreshEditAttachments(entry)) {
-          deliverOperationMessage(
-            `${key}を保存できませんでした。外部で添付が更新されたため、添付の一覧を最新にしました。入力は残っています。` +
-            '添付を確認し、もう一度「保存」を押してください。', true, [], {key: failureKey(key, 'save'), inputMode: 'edit'}
-          );
-          focusBelowAlert(byId('edit-content'), byId('detail-alert'));
-          return;
-        }
-      }
-      const failed = `${key}を保存できませんでした。`;
-      const failure = failureInDetail({sent, operation: 'save', failed, draft: true}, error);
-      if (!failure) return;
-      failure.inputMode = 'edit';
-      if (!reportUnconfirmedSave(key, error, byId('save-entry-button'), failure)) {
-        const staleRecovery = mutationFailureRecovery(key, error);
-        if (error.payload?.code === 'edit_conflict') {
-          // 狭い画面でも退避手順まで読めるよう、診断パスは一覧の通知に残す。 pyfltr: allow-comment(判断の理由)
-          failure.staleMessage = `${failed} ${error.wiReason}${staleRecovery}`;
-        }
-        deliverOperationFailure(error, {...failure, prefix: `${failed} `, staleRecovery});
-      }
-      if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusBelowAlert(byId('edit-content'), byId('detail-alert'));
-    }
+    attaches: changesAttachments, refreshAttachments: refreshEditAttachments
   });
 }
 
@@ -355,7 +342,7 @@ export async function saveAnswer() {
     }
     if (!isCurrentMutationDetail(sent) || wiState.waitingMovePending || pendingDetailButton() ||
         wiState.editingPostId !== editing) return;
-    base = wiState.currentEntry;
+    base = sent.entry = wiState.currentEntry;
   }
   const draft = answerDraft.sent();
   clearDialogMessages('detail');
@@ -382,41 +369,18 @@ export async function saveAnswer() {
     return shownInOpenDetail(sent, message + notice, () => displaySentAnswer(entry, message, notice));
   };
   await submitDetailMutation({
-    operation: 'answer', sent, attempted: `${key}へ${word}できた`,
-    button: byId('save-answer-button'),
+    operation: 'answer', sent, action: `${key}へ${word}でき`,
+    button: byId('save-answer-button'), typed: byId('answer-input'),
     request: send,
     message: result =>
       result.state === 'adopted' ? `${key}の${word}を保存し、採用済みへ移しました。` :
         answer.trim() ? `${key}へ${word}しました。` : `${key}の${word}を削除しました。`,
     onSuccess: showSent,
-    failed: async error => {
-      if (['edit_conflict', 'attachment_conflict'].includes(error.payload?.code)) {
-        const entry = await readCurrentMutationEntry(sent);
-        if (entry && thread) {
-          if (error.payload.code === 'attachment_conflict' && entry.content === base.content) {
-            displayArrivedEntry(entry);
-            if (!answerAttachments.reviewAnswer(clearing)) answerAttachments.showError(error.wiReason);
-          } else displayArrivedEntry(entry, {unsent: {key: failureKey(key, 'answer')}});
-          byId('answer-input').focus({preventScroll: true});
-          return;
-        }
-      }
-      let recovery = '';
-      if (error.status === 400 && payload.attachments) {
-        const entry = await readCurrentMutationEntry(sent);
-        if (entry?.content === base.content && answerAttachments.refresh(entry)) {
-          recovery = ' 添付の名前を付け替えました。もう一度送ってください。';
-        }
-      }
-      const failed = `${key}へ${word}できませんでした。`;
-      const failure = failureInDetail({sent, operation: 'answer', failed, draft: true}, error);
-      if (!failure) return;
-      if (!reportUnconfirmedSave(key, error, byId('save-answer-button'), failure)) {
-        deliverOperationFailure(error, {
-          ...failure, prefix: `${failed} `, recovery, staleRecovery: recovery || mutationFailureRecovery(key, error)
-        });
-      }
-      if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) byId('answer-input').focus();
+    available: thread ? answerableEntry : undefined,
+    attaches: Boolean(payload.attachments),
+    refreshAttachments: entry => {
+      const refreshed = answerAttachments.refresh(entry);
+      return answerAttachments.reviewAnswer(clearing) || refreshed;
     }
   });
 }
@@ -446,28 +410,17 @@ export async function confirmReport() {
     const next = byId('waiting-next-button');
     (next.disabled ? byId('detail-dialog-body') : next).focus();
   });
-  const confirmed = latest => (!confirmableEntry(latest) || reportAwaitingReply(latest)) &&
-    (replied ? latest.posts?.length === entry.posts?.length : latest.state === 'adopted');
+  const available = latest => confirmableEntry(latest) && !reportAwaitingReply(latest);
   await submitDetailMutation({
-    operation: 'confirm-report', sent, attempted: `${key}を確認済みにできた`,
+    operation: 'confirm-report', sent, action: `${key}を確認済みにでき`,
     button: byId('confirm-report-button'),
     request: timing => api(`/api/entries/${replied ? 'confirm-reply' : 'adopt'}`, {
       method: 'POST', body: JSON.stringify(payload), timing, context: repliedPost(entry)
     }),
     message: `${key}を確認済みにしました。`,
     onSuccess: showConfirmed,
-    failed: async error => {
-      if (await showUnreadUpdate(entry, sent, error, {
-        operation: 'confirm-report', available: latest => confirmableEntry(latest) && !reportAwaitingReply(latest), done: confirmed
-      })) return;
-      const failed = `${key}を確認済みにできませんでした。`;
-      const unanswered = unansweredText(`${key}を確認済みにできた`, PRESS_AGAIN);
-      const failure = failureInDetail({sent, operation: 'confirm-report', failed, unanswered}, error);
-      if (!failure) return;
-      deliverOperationFailure(error, {
-        ...failure, prefix: `${failed} `, recovery: '', staleRecovery: mutationFailureRecovery(key, error), unanswered
-      });
-    }
+    available,
+    moved: latest => !available(latest) && (replied ? latest.posts?.length === entry.posts?.length : latest.state === 'adopted')
   });
 }
 
@@ -490,69 +443,46 @@ export async function saveUserComment() {
   const draft = commentDraft.sent();
   clearDialogMessages('detail');
   await submitDetailMutation({
-    operation: 'user-comment', sent, attempted: `${key}のユーザーコメントを保存できた`,
-    button: byId('save-user-comment-button'),
+    operation: 'user-comment', sent, action: `${key}のユーザーコメントを保存でき`,
+    button: byId('save-user-comment-button'), typed: input, inputMode: 'user-comment',
     request: timing => draft.send(() => api('/api/entries/user-comment', {method: 'POST', body: JSON.stringify(payload), timing})),
     message: savedMessage,
-    failed: async error => {
-      if (error.payload?.code === 'edit_conflict' &&
-          await (reloadUserCommentAfterConflict(sent))) return;
-      const failed = `${key}のユーザーコメントを保存できませんでした。`;
-      const failure = failureInDetail({sent, operation: 'user-comment', failed, draft: true}, error);
-      if (!failure) return;
-      failure.inputMode = 'user-comment';
-      if (!reportUnconfirmedSave(key, error, byId('save-user-comment-button'), failure)) {
-        deliverOperationFailure(error, {...failure, prefix: `${failed} `});
-      }
-      if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusWithActions(input);
-    }
+    available: latest => latest.user_comment_editable === true
   });
 }
 
 export async function transitionDetail(action) {
   if (!wiState.currentEntry || wiState.detailRefreshRequired) return;
   const terminal = TERMINAL_STATES.has(wiState.currentEntry.state);
-  const allowed = action === 'unhold' ? wiState.currentEntry.state === 'hold' :
-    action === 'return-to-inbox' ? terminal || wiState.currentEntry.state === 'processing' :
-      action === 'hold' ? PROCESSABLE_STATES.has(wiState.currentEntry.state) || terminal : MUTABLE_STATES.has(wiState.currentEntry.state);
+  const deciding = action === 'adopt' || action === 'reject';
+  const available = ({state}) => action === 'unhold' ? state === 'hold' :
+    action === 'return-to-inbox' ? TERMINAL_STATES.has(state) || state === 'processing' :
+      action === 'hold' ? PROCESSABLE_STATES.has(state) || TERMINAL_STATES.has(state) : MUTABLE_STATES.has(state);
   if (action === 'reject' && wiState.currentEntry.kind !== 'awi') return;
-  if (!allowed) return explainUnavailableAction();
+  if (!available(wiState.currentEntry)) return explainUnavailableAction();
   const key = entryKey(wiState.currentEntry);
   const payload = {filenames: [wiState.currentEntry.filename]};
-  if (terminal && (action === 'return-to-inbox' || action === 'hold')) payload.state = wiState.currentEntry.state;
-  if ((action === 'adopt' || action === 'reject') && wiState.currentEntry.state === 'hold') payload.state = 'hold';
-  const note = byId('decision-note').value.trim();
-  if (action === 'adopt' || action === 'reject') {
-    payload.expected_content = wiState.currentEntry.content;
-    if (note) payload.note = note;
-  }
-  const [completed, refused, attempted, target] = {
-    adopt: ['採用しました', '採用できませんでした', '採用できた', 'adopted'],
-    reject: ['却下しました', '却下できませんでした', '却下できた', 'rejected'],
-    hold: ['保留しました', '保留できませんでした', '保留できた', 'hold'],
-    unhold: ['保留解除しました', '保留解除できませんでした', '保留解除できた', 'inbox'],
-    'return-to-inbox': ['inboxへ戻しました', 'inboxへ戻せませんでした', 'inboxへ戻せた', 'inbox']
+  if (terminal && !deciding) payload.state = wiState.currentEntry.state;
+  if (deciding && wiState.currentEntry.state === 'hold') payload.state = 'hold';
+  const note = deciding ? byId('decision-note').value.trim() : '';
+  if (deciding) payload.expected_content = wiState.currentEntry.content;
+  if (note) payload.note = note;
+  const [completed, possible, target] = {
+    adopt: ['採用しました', '採用でき', 'adopted'],
+    reject: ['却下しました', '却下でき', 'rejected'],
+    hold: ['保留しました', '保留でき', 'hold'],
+    unhold: ['保留解除しました', '保留解除でき', 'inbox'],
+    'return-to-inbox': ['inboxへ戻しました', 'inboxへ戻せ', 'inbox']
   }[action];
-  const operation = `transition-${action}`;
-  const entry = wiState.currentEntry;
-  const moved = latest => latest.state === target;
-  const sent = sentFromDetail();
   const draft = decisionDraft.sent();
   await submitDetailMutation({
-    operation, sent, attempted: `${key}を${attempted}`,
-    button: byId(action === 'adopt' || action === 'reject' ? `confirm-${action}-button` : `${action}-button`),
+    operation: `transition-${action}`, sent: sentFromDetail(), action: `${key}を${possible}`,
+    button: byId(deciding ? `confirm-${action}-button` : `${action}-button`),
+    typed: note ? byId('decision-note') : null, inputMode: `decide-${action}`,
     request: timing => draft.send(() => api(`/api/entries/${action}`, {method: 'POST', body: JSON.stringify(payload), timing})),
     message: `${key}を${completed}。`,
-    failed: async error => {
-      if (await showUnreadUpdate(entry, sent, error, {
-        operation, available: latest => MUTABLE_STATES.has(latest.state), done: moved, note: payload.note
-      })) return;
-      const failed = `${key}を${refused}。`;
-      const unanswered = unansweredText(`${key}を${attempted}`, PRESS_AGAIN);
-      const failure = failureInDetail({sent, operation, failed, unanswered, draft: Boolean(payload.note)}, error);
-      if (!failure) return;
-      deliverOperationFailure(error, {...failure, prefix: `${failed} `, unanswered, inputMode: `decide-${action}`});
-    }
+    available,
+    moved: ({state}) => state === target
   });
 }
 
@@ -564,38 +494,20 @@ const settingText = (key, value) => {
 export async function changeSettings() {
   const entry = wiState.currentEntry;
   if (!entry || wiState.detailRefreshRequired || entry.kind !== 'awi') return;
-  if (!['inbox', 'hold'].includes(entry.state)) return explainUnavailableAction();
+  const available = ({state}) => ['inbox', 'hold'].includes(state);
+  if (!available(entry)) return explainUnavailableAction();
   const changes = changedSettings();
   if (!Object.keys(changes).length) return;
-  const sent = sentFromDetail();
   const key = entryKey(entry);
-  const button = byId('settings-button');
   const shown = Object.entries(changes).map(change => settingText(...change)).join('、');
   const body = JSON.stringify({...changes, state: entry.state, expected_content: entry.content});
   const path = `/api/entries/${encodeURIComponent(entry.filename)}/settings`;
   await submitDetailMutation({
-    operation: 'settings', sent, attempted: `${key}を変更できた`,
-    button,
+    operation: 'settings', sent: sentFromDetail(), action: `${key}を変更でき`,
+    button: byId('settings-button'),
     request: timing => api(path, {method: 'POST', body, timing}),
     message: `${shown}にしました。`,
-    failed: async error => {
-      const failed = `${key}を変更できませんでした。`;
-      const unanswered = unansweredText(`${key}を変更できた`, PRESS_AGAIN);
-      const failure = failureInDetail({sent, operation: 'settings', failed, unanswered}, error);
-      if (!failure) return;
-      if (!reportUnconfirmedSave(key, error, button, failure)) {
-        deliverOperationFailure(error, {
-          ...failure, prefix: '変更できませんでした。 ', recovery: '',
-          staleRecovery: mutationFailureRecovery(key, error, DETAIL_REOPEN_RECOVERY)
-        });
-      }
-      // 開き直すまで中の操作は使えない。狭い幅で案内を隠さないように畳み、フォーカスは残る見出しへ移す。
-      // pyfltr: allow-comment(判断の理由)
-      if (wiState.detailRefreshRequired && isCurrentMutationDetail(sent)) {
-        byId('detail-more').open = false;
-        byId('detail-more').querySelector('summary').focus();
-      }
-    }
+    available
   });
 }
 
@@ -632,29 +544,12 @@ export async function deleteEntry(event) {
     expected_content: wiState.currentEntry.content,
     force
   };
-  const sent = sentFromDetail();
   clearDialogMessages('delete');
   await submitDetailMutation({
-    operation: 'delete', sent, attempted: `${key}を削除できた`,
+    operation: 'delete', sent: sentFromDetail(), action: `${key}を削除でき`,
     button: byId('delete-submit-button'),
     request: timing => api('/api/entries/remove', {method: 'POST', body: JSON.stringify(payload), timing}),
     message: `${key}を削除しました。`,
-    failed: async error => {
-      const failed = `${key}を削除できませんでした。`;
-      const unanswered = unansweredText(`${key}を削除できた`, PRESS_AGAIN);
-      const failure = failureInDetail({sent, operation: 'delete', failed, unanswered}, error);
-      if (!failure) return;
-      const prefix = `${failed} `;
-      if (error.payload?.code === 'edit_conflict') {
-        invalidateDeleteConfirmation();
-        wiState.detailRefreshRequired = true;
-        syncDetailMutationAvailability();
-        deliverOperationFailure(error, {...failure, prefix, recovery: '', staleRecovery: ` ${DELETE_CONFLICT_MESSAGE}`});
-        byId('detail-dialog-body').focus();
-      } else {
-        deliverOperationFailure(error, {...failure, prefix, unanswered});
-        if (byId('delete-dialog').open) byId('delete-close-button').focus();
-      }
-    }
+    available: () => true
   });
 }

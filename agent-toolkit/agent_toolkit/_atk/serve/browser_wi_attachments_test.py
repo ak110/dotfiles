@@ -401,7 +401,7 @@ async def test_retry_after_a_lost_response_reports_the_saved_input(browser_harne
     await _hold_asking(page)
     save = dialog.get_by_role("button", name="保存", exact=True)
     await save.click()
-    await wait_out_resends(page, dialog.locator("#detail-alert"), "保存結果は未確認です")
+    await wait_out_resends(page, dialog.locator("#detail-alert"), "確かめられません")
     await save.click()
     await _expect(dialog).to_be_hidden()
     await _expect(page.locator("#operation-notice-message")).to_contain_text(

@@ -15,13 +15,14 @@ let busyButton;
 export const savedDestination = entry => entry?.target_repo_id || entry?.target_repo || '';
 
 export const AWI_SETTINGS = {
-  target_repo: {saved: savedDestination, chosen: () => byId('destination-select').value},
-  priority: {saved: entry => entry?.priority || 'normal', chosen: () => byId('priority-select').value},
-  confirm_plan: {saved: entry => entry?.confirm_plan === true, chosen: () => byId('confirm-plan-input').checked}
+  target_repo: {saved: savedDestination, control: 'destination-select', property: 'value'},
+  priority: {saved: entry => entry?.priority || 'normal', control: 'priority-select', property: 'value'},
+  confirm_plan: {saved: entry => entry?.confirm_plan === true, control: 'confirm-plan-input', property: 'checked'}
 };
 
 export const changedSettings = () => Object.fromEntries(Object.entries(AWI_SETTINGS)
-  .filter(([, {saved, chosen}]) => chosen() !== saved(wiState.currentEntry)).map(([key, {chosen}]) => [key, chosen()]));
+  .map(([key, {saved, control, property}]) => [key, byId(control)[property], saved(wiState.currentEntry)])
+  .filter(([, chosen, saved]) => chosen !== saved).map(([key, chosen]) => [key, chosen]));
 
 export function syncDetailMutationAvailability() {
   const pending = pendingDetailButton();

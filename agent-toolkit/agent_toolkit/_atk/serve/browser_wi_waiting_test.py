@@ -598,7 +598,7 @@ async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
     await submit.click()
     alert = page.locator("#detail-alert")
     expect = playwright.async_api.expect
-    await wait_out_resends(page, alert, "同じ入力のまま「回答を保存」")
+    await wait_out_resends(page, alert, "入力は残っています。もう一度押す")
     await expect(page.locator("#answer-input")).to_have_value("はい")
     saved = path.read_text(encoding="utf-8")
     assert saved.endswith("はい\n")
@@ -683,7 +683,7 @@ async def test_waiting_save_response_lost_keeps_the_reference_open_when_an_updat
     await _hold_asking(page)
     await page.locator("#save-answer-button").click()
     alert = page.locator("#detail-alert")
-    await wait_out_resends(page, alert, "保存結果は未確認")
+    await wait_out_resends(page, alert, "確かめられません")
     reference = page.locator(".wi-reference-dialog[open]")
     await alert.get_by_role("link", name=path.name, exact=True).press("Enter")
     await expect(reference.get_by_text("はい", exact=True)).to_be_visible()

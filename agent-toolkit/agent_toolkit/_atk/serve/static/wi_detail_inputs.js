@@ -1,7 +1,7 @@
 import {markUnedited} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {REFERENCE, createAttachmentInput} from "./wi_attachments.js";
-import {EDIT_CONFLICT_RECOVERY, detailRead, explainUnavailableAction, failureKey, reloadOpenDetailFromExternalChange} from "./wi_detail.js";
+import {EDIT_CONFLICT_RECOVERY, detailRead, explainUnavailableAction, failureKey, focusDetail, reloadOpenDetailFromExternalChange} from "./wi_detail.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {answerableEntry, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
@@ -227,17 +227,19 @@ export function enterDecision(action) {
   byId('decision-note').focus();
 }
 
-function returnToView() {
+function returnToView(button) {
   setDetailMode('view');
+  focusDetail(button);
   if (!wiState.detailRefreshRequired && !wiState.detailUpdateHeld) return;
   setTextMessage('detail-alert', '');
-  void showLatestAfterCancel();
+  void showLatestAfterCancel(button);
 }
 
-async function showLatestAfterCancel() {
+async function showLatestAfterCancel(button) {
   const {filename} = wiState.currentEntry;
   await reloadOpenDetailFromExternalChange();
   if (!byId('detail-dialog').open || wiState.currentEntry?.filename !== filename || wiState.detailRefreshRequired) return;
+  if (document.activeElement === byId('detail-dialog-body')) focusDetail(button);
   if (wiState.dialogMessages.has('detail-status')) return;
   setTextMessage('detail-status', '編集中に外部で更新されたため、最新の内容を表示しました。');
 }
@@ -246,17 +248,15 @@ function cancelDetailEdit() {
   if (!wiState.currentEntry) return;
   const editing = !byId('edit-panel').hidden;
   clearDetailInputFailure(editing ? 'edit' : 'user-comment');
-  returnToView();
-  byId(editing ? 'edit-button' : 'user-comment-button').focus();
+  returnToView(byId(editing ? 'edit-button' : 'user-comment-button'));
 }
 
 byId('user-comment-input').addEventListener('input', event => revealActions(event.target));
 byId('cancel-decision-button').addEventListener('click', () => {
   const action = byId('decision-panel').dataset.action;
   clearDetailInputFailure(`decide-${action}`);
-  returnToView();
   if (action === 'reject') byId('detail-more').open = true;
-  byId(`${action}-button`).focus();
+  returnToView(byId(`${action}-button`));
 });
 byId('cancel-answer-edit-button').addEventListener('click', cancelAnswerEdit);
 byId('cancel-detail-edit-button').addEventListener('click', cancelDetailEdit);

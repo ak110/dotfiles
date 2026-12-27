@@ -159,9 +159,10 @@ async def test_browser_recovers_after_priority_conflict(browser_harness: _Browse
     mark = detail.locator("#settings-button")
     await choice.select_option("low")
     await mark.click()
-    await expect(mark).to_be_disabled()
-    await expect(actions.locator("summary")).to_be_focused()
-    await expect(detail.locator("#detail-alert")).to_contain_text("開き直")
+    await expect(detail.locator("#detail-alert")).to_contain_text("最新の内容を表示しました")
+    await expect(detail.locator("#detail-dialog-body")).to_be_focused()
+    await expect(choice).to_have_value("low")
+    await expect(mark).to_be_enabled()
     message = await measured_box(detail.locator("#detail-alert"))
     footer = await measured_box(detail.locator("#detail-footer"))
     assert message is not None and footer is not None
