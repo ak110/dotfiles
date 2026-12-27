@@ -116,7 +116,7 @@ def body_summary(text: str, available_width: int = _SUMMARY_MAX_LEN) -> str:
     return _truncate_summary(first_line, available_width)
 
 
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_FENCE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 
 
 def markdown_body_lines(body: str, *, skip_html_comments: bool = False) -> collections.abc.Iterator[tuple[str, bool]]:
