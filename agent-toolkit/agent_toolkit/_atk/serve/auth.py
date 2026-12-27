@@ -41,7 +41,7 @@ _ATTEMPT_SECONDS = 5 * 60
 _ATTEMPT_LIMIT = 256
 _RECENT_SECONDS = 5 * 60
 _REPLACED_SECONDS = 10
-# 画面が操作と関係なく送る記録で、利用者のデータを変えない。 pyfltr: allow-comment(判断の理由)
+# 画面が操作と関係なく送る記録で、ユーザーのデータを変えない。 pyfltr: allow-comment(判断の理由)
 _TIMINGS_PATH = "/api/timings"
 
 _CROSS_SITE = {"error": "別のサイトからは操作できません。atk serveの画面を直接開いて操作してください。"}
