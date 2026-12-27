@@ -389,7 +389,7 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
     }""")
 
     await page.evaluate("""async () => {
-      const dialog = document.getElementById('detail-dialog');
+      document.getElementById('detail-dialog').scrollTo({top: 0, behavior: 'instant'});
       const alert = document.getElementById('detail-alert');
       const walker = document.createTreeWalker(alert, NodeFilter.SHOW_TEXT);
       const nodes = [];
@@ -400,8 +400,8 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
           const range = document.createRange();
           range.setStart(node, index); range.setEnd(node, index + 1);
           const rect = range.getBoundingClientRect();
-          const clip = dialog.getBoundingClientRect();
-          dialog.scrollTo({top: dialog.scrollTop + rect.top - clip.top - 16, behavior: 'instant'});
+          const clip = alert.getBoundingClientRect();
+          alert.scrollTo({top: alert.scrollTop + rect.top - clip.top - 16, behavior: 'instant'});
           const visible = range.getBoundingClientRect();
           const hit = document.elementFromPoint(visible.x + visible.width / 2, visible.y + visible.height / 2);
           if (visible.top < clip.top || visible.bottom > clip.bottom || !alert.contains(hit)) {

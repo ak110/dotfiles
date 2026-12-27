@@ -86,7 +86,8 @@ class _HeldList:
 
         @app.before_request
         async def hold() -> quart.Response | None:
-            if not self.holding or quart.request.path != "/api/entries":
+            # 同じ画面は、回答待ちの一覧も同じパスで別に読む。1つの読み取りの送り直しだけを数える。 pyfltr: allow-comment(判断の理由)
+            if not self.holding or quart.request.path != "/api/entries" or quart.request.args.get("view") != "normal":
                 return None
             query = quart.request.query_string.decode("utf-8", errors="replace")
             self.queries.append(query)

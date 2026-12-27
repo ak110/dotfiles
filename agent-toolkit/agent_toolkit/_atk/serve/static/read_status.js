@@ -248,21 +248,26 @@ export function hurryReads(screen) {
 
 export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function hiddenScreenHeaders(screen) {
-  return isHiddenRead(screen) ? {"X-Atk-Hidden-Screen": "1"} : {};
+// 所要の記録で、どのページのどの画面の読み取りが接続を使っていたかを見分ける。 pyfltr: allow-comment(判断の理由)
+export const PAGE_ID = Math.random().toString(36).slice(2, 10);
+
+function screenHeaders(screen) {
+  return {"X-Atk-Page": PAGE_ID, "X-Atk-Screen": screen, ...(isHiddenRead(screen) ? {"X-Atk-Hidden-Screen": "1"} : {})};
 }
 
-// HTTP/1.1では同じサイトへの接続が6本までで、更新通知が3本を使う。隠れた画面の遅い読み取りが残りを埋めると、
-// 見えている画面の読み取りが空きを待つため、隠れた画面の分は1つずつ送る。 pyfltr: allow-comment(外部制約)
-let hiddenReading = false;
+// HTTP/1.1では同じサイトへの接続が6本までで、更新通知が3本を使う。遅い読み取りが残りを埋めると、押して開いたWIが空きを待つ。
+// 画面を切り替えても送った読み取りは接続を使い続けるため、表示中の画面の分も数えて、1本を空けておく。 pyfltr: allow-comment(外部制約)
+const READS_AT_ONCE = 2;
+const readsInTurn = new Set();
+const waitingTurns = new Set();
 let turnChanged = Promise.withResolvers();
 
-function wakeHiddenReads() {
+function wakeWaitingReads() {
   turnChanged.resolve();
   turnChanged = Promise.withResolvers();
 }
 
-document.addEventListener("atk-screen-change", wakeHiddenReads);
+document.addEventListener("atk-screen-change", wakeWaitingReads);
 
 // WIの参照は、どの画面でもその上のダイアログに出る。 pyfltr: allow-comment(判断の理由)
 function isHiddenRead(screen) {
@@ -270,26 +275,43 @@ function isHiddenRead(screen) {
   return screen !== document.body.dataset.screen;
 }
 
-async function takeReadTurn(screen, signal) {
-  while (hiddenReading && isHiddenRead(screen)) {
-    await turnChanged.promise;
-    signal?.throwIfAborted();
+function mustWaitTurn(screen) {
+  const others = [...readsInTurn];
+  const full = others.length >= READS_AT_ONCE;
+  if (isHiddenRead(screen)) {
+    return full || others.some(other => isHiddenRead(other.screen)) || [...waitingTurns].some(waiting => !isHiddenRead(waiting.screen));
   }
-  if (!isHiddenRead(screen)) return () => {};
-  hiddenReading = true;
+  // 前の画面の遅い読み取りが残っていても、表示中の画面の1本目は待たせない。 pyfltr: allow-comment(判断の理由)
+  return full && others.some(other => other.screen === screen);
+}
+
+async function takeReadTurn(screen, urgency, signal) {
+  // 隠れた画面の先読みも「開く」読み取りになるため、表示中の画面の分だけを先に送る。 pyfltr: allow-comment(判断の理由)
+  const goesFirst = () => urgency.urgent && !isHiddenRead(screen);
+  const turn = {screen};
+  try {
+    while (!goesFirst() && mustWaitTurn(screen)) {
+      waitingTurns.add(turn);
+      await turnChanged.promise;
+      signal?.throwIfAborted();
+    }
+    readsInTurn.add(turn);
+  } finally {
+    if (waitingTurns.delete(turn)) wakeWaitingReads();
+  }
   return () => {
-    hiddenReading = false;
-    wakeHiddenReads();
+    readsInTurn.delete(turn);
+    wakeWaitingReads();
   };
 }
 
-async function sendRead(screen, url, {signal, headers, ...options} = {}, timeoutMs = 45_000) {
-  const endTurn = await takeReadTurn(screen, signal);
+async function sendRead(screen, url, {signal, headers, urgency = {}, ...options} = {}, timeoutMs = 45_000) {
+  const endTurn = await takeReadTurn(screen, urgency, signal);
   try {
     return await sendWhenConnected(async (resumed, transportHeaders) => {
       const requestedAt = Date.now();
       const response = await fetch(url, {
-        ...options, headers: {...headers, ...hiddenScreenHeaders(screen), ...transportHeaders},
+        ...options, headers: {...headers, ...screenHeaders(screen), ...transportHeaders},
         signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), resumed, ...(signal ? [signal] : [])]),
       });
       await response.clone().arrayBuffer().catch(() => resumed.throwIfAborted());
@@ -302,7 +324,7 @@ async function sendRead(screen, url, {signal, headers, ...options} = {}, timeout
 }
 
 export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
-  const {signal, fresh, kept, prompt, ...requestOptions} = options;
+  const {signal, fresh, kept, prompt, urgent = false, ...requestOptions} = options;
   if (kept) return keptResponse(url);
   if (signal?.aborted) return Promise.reject(signal.reason);
   const headers = new Headers(options.headers);
@@ -310,11 +332,15 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
   const key = JSON.stringify([screen, url, options.method ?? "GET", options.body, [...headers], timeoutMs]);
   let read = reads.get(key);
   if (read && prompt) hurryRead(key, read);
+  if (read && urgent && !read.urgency.urgent) {
+    read.urgency.urgent = true;
+    wakeWaitingReads();
+  }
   if (read && fresh) {
-    return read.finished.then(() => recoverRead(screen, url, {...requestOptions, prompt, signal}, timeoutMs));
+    return read.finished.then(() => recoverRead(screen, url, {...requestOptions, prompt, urgent, signal}, timeoutMs));
   }
   if (!read) {
-    read = {screen, clients: new Set(), controller: new AbortController()};
+    read = {screen, clients: new Set(), controller: new AbortController(), urgency: {urgent}};
     reads.set(key, read);
     const deliver = (error, response) => {
       if (reads.get(key) === read) reads.delete(key);
@@ -337,7 +363,7 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
         }
         read.controller.signal.throwIfAborted();
         try {
-          const response = await sendRead(screen, url, {...requestOptions, signal: read.controller.signal}, timeoutMs);
+          const response = await sendRead(screen, url, {...requestOptions, urgency: read.urgency, signal: read.controller.signal}, timeoutMs);
           if (response.ok || readFailure(response.status, response.headers.get("X-Atk-Read-Failure")) !== "temporary") {
             readFailures.delete(key);
             return response;

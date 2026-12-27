@@ -10,11 +10,11 @@ let b:undo_ftplugin = 'setlocal cindent< expandtab< tabstop< | silent! nunmap <b
 "imap } }<Esc>=%
 
 " lint
-nmap <buffer> ,l :call <SID>Lint()<CR>
+nmap <buffer> ,l :call PHPLint()<CR>
 
 " PHPLint
 " @author halt feits <halt.feits at gmail.com>
-function! s:Lint()
+function! PHPLint()
     let result = system( &ft . ' -l ' . bufname(""))
     echo result
 endfunction

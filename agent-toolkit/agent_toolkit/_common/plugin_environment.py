@@ -338,12 +338,18 @@ LIMIT_SEARCH_THREADS = """if [ -n "${BASH_VERSION-}" ]; then
     *" -G --ignore-files --hidden "*)
       eval "${_atk_grep// -G --ignore-files --hidden / -G -J2 --ignore-files --hidden }" ;;
   esac
-  unset _atk_grep
+  _atk_find=$(declare -f find 2>/dev/null) || _atk_find=
+  case "$_atk_find" in
+    *" -S dfs -regextype findutils-default "*)
+      eval "${_atk_find// -S dfs -regextype findutils-default / -S dfs -j2 -regextype findutils-default }" ;;
+  esac
+  unset _atk_grep _atk_find
 fi
 """
-"""Claude Codeは`grep`を組み込みの`ugrep`を呼ぶ関数へ差し替え、`ugrep`は指定がなければ論理CPUと同じ数のスレッドを使う。
-環境変数でもCPUの割り当てでも減らせないため、関数の本文へ`-J2`を足す。後ろに付く`-J`の指定が勝つ。
-関数の文面が変わったバージョンでは何も変えず、差し替えた`grep`をそのまま使わせる。
+"""Claude Codeは`grep`を組み込みの`ugrep`、`find`を組み込みの`bfs`を呼ぶ関数へ差し替える。
+指定がなければ`ugrep`は論理CPUと同じ数、`bfs`は最大8本のスレッドを使う。
+環境変数でもCPUの割り当てでも減らせないため、関数の本文へスレッドの数を足す。後ろに付く`-J`の指定が勝つ。
+関数の文面が変わったバージョンでは何も変えず、差し替えた関数をそのまま使わせる。
 測定はdocs/development/design-agents-server.md「同時に動かす委譲先の上限」にある。
 pyfltr: allow-comment(外部制約)
 """

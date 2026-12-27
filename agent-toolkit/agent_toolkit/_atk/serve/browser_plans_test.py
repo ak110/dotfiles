@@ -82,6 +82,22 @@ async def test_plan_copy_feedback_preserves_toolbar_positions(screen_harness: _S
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_tools_sit_below_the_title_and_stay_while_reading(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    title = page.locator("#plan-title")
+    tools = page.locator("#screen-plans .plan-actions")
+    async with _at_viewport(page, 1280, 800):
+        await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+        await page.locator("#preview h1").wait_for(state="visible")
+        bottom = await measure(title, "element => element.parentElement.getBoundingClientRect().bottom")
+        assert await measure(tools, "element => element.getBoundingClientRect().top") >= bottom
+        await page.locator("#preview p").last.scroll_into_view_if_needed()
+        await playwright.async_api.expect(title).not_to_be_in_viewport()
+        await playwright.async_api.expect(tools).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_copy_failure_is_visible_after_reading_on(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
