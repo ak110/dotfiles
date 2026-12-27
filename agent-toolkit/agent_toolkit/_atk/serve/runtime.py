@@ -32,6 +32,13 @@ SSE_HEARTBEAT_SEC = 15.0
 SSE_STALL_SEC = SSE_HEARTBEAT_SEC * 3
 
 
+READ_NOTICE_SEC = 30.0
+"""画面が自動でやり直している失敗を、この時間続いた時だけ知らせる。
+`update-dotfiles`による再起動は最長17秒で、画面は停止の22.5秒後のやり直しで直る（2026年12月26日〜27日のeuryale）。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
 def _log_worker_failure(operation: str, error: BaseException) -> None:
     if isinstance(error, _git_sync.RepoLockTimeoutError):
         logger.warning("%sに失敗しました: %s", operation, error.reason)

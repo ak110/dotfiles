@@ -168,7 +168,9 @@ def _collect_nested_agent_launches(
     except OSError:
         return set(), {}
 
-    cache_path = nested_launch_cache_directory() / f"{hashlib.sha256(transcript_path.encode()).hexdigest()[:32]}.json"
+    cache_path = (
+        state_paths.nested_launch_cache_directory() / f"{hashlib.sha256(transcript_path.encode()).hexdigest()[:32]}.json"
+    )
     cached = json_file.read_object(cache_path) or {}
     current: dict[str, _ChildLaunches] = {}
     launched: set[str] = set()
@@ -193,21 +195,6 @@ def _collect_nested_agent_launches(
         with contextlib.suppress(OSError):
             atomic_write(cache_path, json.dumps(current, ensure_ascii=False))
     return launched, task_id_map
-
-
-def nested_launch_cache_directory() -> pathlib.Path:
-    return state_paths.state_dir() / "nested-agent-launches"
-
-
-def sweep_nested_launch_caches(*, max_age_seconds: float, now: float) -> None:
-    try:
-        paths = tuple(nested_launch_cache_directory().glob("*.json"))
-    except OSError:
-        return
-    for path in paths:
-        with contextlib.suppress(OSError):
-            if now - path.stat().st_mtime > max_age_seconds:
-                path.unlink()
 
 
 def _file_stamp(path: pathlib.Path) -> list[int]:

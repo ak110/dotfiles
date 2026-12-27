@@ -308,7 +308,11 @@ def read_facts(
     return facts, [oid for oid in outgoing if oid not in labeled]
 
 
-def commands(row: Row, directory: pathlib.Path, default_note: str) -> list[list[str]]:
+def commands(row: Row, directory: pathlib.Path, default_note: str, lane: str) -> list[list[str]]:
+    """採用か不採用のメモの末尾に、レーンの識別子を残す。
+    `agent-toolkit/skills/atk-mode/scripts/wi_stage_costs_records.py`の`lanes_of`が、消費をレーンへ付けるために読む。
+    pyfltr: allow-comment(連動先)
+    """
     name, treatment = row["name"], row["treatment"]
     if treatment == "return":
         waits = [argument for wi in row.get("upstream", ()) for argument in ("--add", wi)]
@@ -320,7 +324,7 @@ def commands(row: Row, directory: pathlib.Path, default_note: str) -> list[list[
         return []
     draft = directory / f"note-{name}"
     draft.parent.mkdir(parents=True, exist_ok=True)
-    atomic_file.atomic_write(draft, (row.get("note") or default_note) + "\n")
+    atomic_file.atomic_write(draft, f"{row.get('note') or default_note}\nレーン: {lane}\n")
     commit = ("--commit", row["commit"]) if "commit" in row else ()
     answer = ("--answer-dispositions", json.dumps({name: row["answer"]}, ensure_ascii=False)) if "answer" in row else ()
     return [atk_script("wi", treatment, name, "--note-file", str(draft), *commit, *answer)]

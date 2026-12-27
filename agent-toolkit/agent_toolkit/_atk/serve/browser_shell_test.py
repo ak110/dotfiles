@@ -446,6 +446,7 @@ _SET_VISIBILITY = """state => {
 
 @routed_responses
 @pytest.mark.parametrize("path", ["/", "/plans", "/sessions"])
+@pytest.mark.lasting_failures
 @pytest.mark.parametrize("recovers", [True, False])
 @pytest.mark.cpu_limit(2.5, reason="通信できない間に隠して戻した画面を、実サーバーとブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
@@ -472,7 +473,7 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
     # pyfltr: allow-comment(外部制約)
     await screen_harness.observations.stop()
     offline = True
-    for _ in range(12):
+    for _ in range(18):
         await page.clock.run_for(5_000)
     await expect(status).to_contain_text(_UPDATE_FAILED)
 
@@ -481,8 +482,13 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
     await page.clock.run_for(3_000)
     await expect(status).to_be_hidden()
     if not recovers:
-        await page.clock.run_for(15_000)
+        await page.clock.run_for(24_000)
+        await expect(status).to_be_hidden()
+        await page.clock.run_for(5_000)
         await expect(status).to_contain_text(_UPDATE_FAILED)
+        await page.evaluate(_SET_VISIBILITY, "hidden")
+        await page.evaluate(_SET_VISIBILITY, "visible")
+        await expect(status).to_be_hidden()
         return
     offline = False
     async with page.expect_response(lambda response: response.url.endswith("/events")):

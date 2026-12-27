@@ -1,7 +1,8 @@
-import {SERVE_HOST, setBusy} from "./common.js";
+import {NOTICE_DELAY_MS, SERVE_HOST, setBusy} from "./common.js";
 import {sendWhenConnected} from "./connection_recovery.js";
 import {keepResponse, keptResponse} from "./kept_reads.js";
 import {focusScreenContent} from "./shell.js";
+import {transportLost} from "./transport_recovery.js";
 
 const updateErrors = new Map();
 const shownScreens = new Set();
@@ -39,7 +40,7 @@ function updateAdvice(screen, errors) {
   if (keys.includes("place")) return errors.get("place").check ?? "";
   const host = keys.every(key => key.startsWith("host:")) && keys[0]?.slice("host:".length);
   const [check, ...others] = new Set([...errors.values()].map(item => item.check));
-  const next = check && !others.length ? check : host ? hostCheck(host) :
+  const next = transportLost ? "書きかけがあれば控えてから、画面を読み直してください。" : check && !others.length ? check : host ? hostCheck(host) :
     keys.every(key => key === "sync") ? "「再取得」を押して、表示される原因を確かめてください。" :
     `${SERVE_HOST}で「atk serve」が動いているか確かめてください。`;
   const stale = [...errors.values()].some(item => item.shown ?? shownScreens.has(screen));
@@ -75,23 +76,19 @@ export async function runUpdateRetry(screen, retrieve) {
   }
 }
 
-// 端末は、画面が隠れている間に通信を止め、表へ戻してから数秒は通信できないことがある。
-// 隠れている間と戻した直後の失敗は、自動のやり直しで直るまで待ってから知らせる。 pyfltr: allow-comment(外部制約)
-const RESUME_SETTLE_MS = 15_000;
-let settlingUntil = 0;
-let settlingTimer;
+// 端末が通信を止めるため、画面が隠れている間は数えない。 pyfltr: allow-comment(外部制約)
+let noticeTimer;
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
-  clearTimeout(settlingTimer);
-  settlingUntil = Date.now() + RESUME_SETTLE_MS;
-  settlingTimer = setTimeout(() => {
-    settlingUntil = 0;
-    renderUpdateStatus();
-  }, RESUME_SETTLE_MS);
+  const now = Date.now();
+  for (const errors of updateErrors.values()) {
+    for (const item of errors.values()) item.noticeAt = now + NOTICE_DELAY_MS;
+  }
   renderUpdateStatus();
   for (const history of readFailures.values()) {
     history.count = 0;
+    history.since = now;
     retryReadNow(history);
   }
   for (const entry of [...displayedRetries.values()]) {
@@ -103,9 +100,16 @@ document.addEventListener("visibilitychange", () => {
 function renderUpdateStatus() {
   if (!updateStatus) return;
   const screen = document.body.dataset.screen;
-  const settling = Date.now() < settlingUntil;
-  const retrying = !settling && updateRetriesInProgress.has(screen);
-  const failures = settling ? [] : [...(updateErrors.get(screen)?.values() ?? [])];
+  const retrying = updateRetriesInProgress.has(screen);
+  const now = Date.now();
+  const errors = [...(updateErrors.get(screen) ?? [])];
+  const noticed = new Map(errors.filter(([, item]) => item.noticeAt <= now));
+  const failures = [...noticed.values()];
+  clearTimeout(noticeTimer);
+  if (failures.length < errors.length) {
+    const next = Math.min(...errors.map(([, item]) => item.noticeAt).filter(at => at > now));
+    noticeTimer = setTimeout(renderUpdateStatus, next - now);
+  }
   const button = updateStatus.querySelector("button");
   const panel = document.getElementById(`screen-${screen}`);
   const dialog = [...document.querySelectorAll("dialog[open]:not([data-confirmation])")].at(-1);
@@ -139,7 +143,7 @@ function renderUpdateStatus() {
   updateStatus.querySelector("[data-update-retrying]").textContent = retrying ? "再取得しています。" : "";
   if (status.textContent !== message) status.textContent = message;
   const advice = updateStatus.querySelector("[data-update-advice]");
-  if (advice) advice.textContent = !failures.length ? "" : updateAdvice(screen, updateErrors.get(screen));
+  if (advice) advice.textContent = !failures.length ? "" : updateAdvice(screen, noticed);
   button.onclick = () => {
     if (retrying) return;
     rememberRetryFocus();
@@ -192,11 +196,12 @@ export function setDisplayedReadError(screen, key, message, retry, {shown, manua
   setUpdateError(screen, key, message, retryDisplayedRead(screen, key, retry, manual), {shown, check});
 }
 
-export function setUpdateError(screen, key, message, retry, {shown, check} = {}) {
+export function setUpdateError(screen, key, message, retry, {shown, check, settle = false} = {}) {
   if (!updateErrors.has(screen)) updateErrors.set(screen, new Map());
   const errors = updateErrors.get(screen);
   if (message) {
-    errors.set(key, {message, retry, shown, check, located: key === "place" || key.startsWith("host:")});
+    const noticeAt = settle ? errors.get(key)?.noticeAt ?? Date.now() + NOTICE_DELAY_MS : 0;
+    errors.set(key, {message, retry, shown, check, noticeAt, located: key === "place" || key.startsWith("host:")});
   } else {
     stopDisplayedRetry(screen, key);
     errors.delete(key);
@@ -228,6 +233,17 @@ export function retryReadsNow(screen) {
   for (const history of readFailures.values()) {
     if (history.screen === screen) retryReadNow(history);
   }
+}
+
+// 押した操作が、自動のやり直しの後ろに並ばないよう、続いている読み取りを次の1回で終える。 pyfltr: allow-comment(判断の理由)
+function hurryRead(key, read) {
+  read.hurried = true;
+  const history = readFailures.get(key);
+  if (history) retryReadNow(history);
+}
+
+export function hurryReads(screen) {
+  for (const [key, read] of reads) if (read.screen === screen) hurryRead(key, read);
 }
 
 export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -267,7 +283,7 @@ async function takeReadTurn(screen, signal) {
   };
 }
 
-export async function sendRead(screen, url, {signal, headers, ...options} = {}, timeoutMs = 45_000) {
+async function sendRead(screen, url, {signal, headers, ...options} = {}, timeoutMs = 45_000) {
   const endTurn = await takeReadTurn(screen, signal);
   try {
     return await sendWhenConnected(async resumed => {
@@ -286,18 +302,19 @@ export async function sendRead(screen, url, {signal, headers, ...options} = {}, 
 }
 
 export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
-  const {signal, fresh, kept, ...requestOptions} = options;
+  const {signal, fresh, kept, prompt, ...requestOptions} = options;
   if (kept) return keptResponse(url);
   if (signal?.aborted) return Promise.reject(signal.reason);
   const headers = new Headers(options.headers);
   headers.delete("X-Atk-Request-Id");
   const key = JSON.stringify([screen, url, options.method ?? "GET", options.body, [...headers], timeoutMs]);
   let read = reads.get(key);
+  if (read && prompt) hurryRead(key, read);
   if (read && fresh) {
-    return read.finished.then(() => recoverRead(screen, url, {...requestOptions, signal}, timeoutMs));
+    return read.finished.then(() => recoverRead(screen, url, {...requestOptions, prompt, signal}, timeoutMs));
   }
   if (!read) {
-    read = {clients: new Set(), controller: new AbortController()};
+    read = {screen, clients: new Set(), controller: new AbortController()};
     reads.set(key, read);
     const deliver = (error, response) => {
       if (reads.get(key) === read) reads.delete(key);
@@ -307,7 +324,9 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
     };
     const perform = async () => {
       let failure;
-      for (let attempt = 0; attempt < 2; attempt++) {
+      // やめた読み取りの失敗を、後の別の中断の続きとして数えない。 pyfltr: allow-comment(判断の理由)
+      if (prompt || readFailures.get(key)?.next < Date.now() - NOTICE_DELAY_MS) readFailures.delete(key);
+      for (let attempt = 1; ; attempt += 1) {
         const history = readFailures.get(key);
         const wait = (history?.next ?? 0) - Date.now();
         if (wait > 0) {
@@ -324,14 +343,21 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
             return response;
           }
           failure = {response};
-          if (!attempt) void response.text().catch(() => {});
         } catch (error) {
           read.controller.signal.throwIfAborted();
           failure = {error};
         }
-        const count = Math.min(6, (history?.count ?? 0) + 1);
-        if (readFailures.size >= 256 && !readFailures.has(key)) readFailures.delete(readFailures.keys().next().value);
-        readFailures.set(key, {screen, count, next: Date.now() + recoveryDelay(count)});
+        const now = Date.now();
+        const latest = readFailures.get(key);
+        const count = Math.min(6, (latest?.count ?? 0) + 1);
+        const since = latest?.since ?? now;
+        const noticeAt = since + NOTICE_DELAY_MS;
+        const next = now + recoveryDelay(count);
+        if (readFailures.size >= 256 && !latest) readFailures.delete(readFailures.keys().next().value);
+        readFailures.set(key, {screen, count, since, next: now < noticeAt ? Math.min(next, noticeAt) : next});
+        // ユーザーの操作への応答（`prompt`）は、短いやり直しだけで失敗を知らせる。 pyfltr: allow-comment(判断の理由)
+        if (read.hurried || attempt > 1 && (prompt || (!document.hidden && now >= noticeAt))) break;
+        void failure.response?.text().catch(() => {});
       }
       if (failure.response) return failure.response;
       throw failure.error;
@@ -342,7 +368,10 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
     const abort = () => {
       read.clients.delete(settle);
       if (!read.clients.size) {
-        if (reads.get(key) === read) reads.delete(key);
+        if (reads.get(key) === read) {
+          reads.delete(key);
+          readFailures.delete(key);
+        }
         read.controller.abort();
       }
       reject(signal.reason);

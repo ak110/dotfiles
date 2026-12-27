@@ -45,14 +45,11 @@ def main(payload_text: str) -> int:
     if dotfiles_warn is not None:
         warnings.append((dotfiles_warn, _POSSIBLY_DOTFILES_NAMES_FIX))
     if warnings:
-        # 組み込みの ask ルール（`.claude/` 配下の確認ダイアログ等）は本フックの allow では上書きできない。
-        # pyfltr: allow-comment(外部制約)
         print(
             json.dumps(
                 {
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
-                        "permissionDecision": "allow",
                         "additionalContext": _llm_notice(
                             " | ".join(body for body, _ in warnings),
                             tag="warn",

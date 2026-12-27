@@ -359,6 +359,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 saved["wis"] = existing["wis"]
                 for key in ("selection_file", _lane_records.RETURNED_KEY):
                     saved.pop(key, None)
+                if set(existing["wis"]) - set(previous_wis):
+                    saved[_lane_records.ASSIGNED_BY] = existing[_lane_records.ASSIGNED_BY] = sorted(callers)
                 _reopen(saved, reopened)
                 _forget_removed(saved)
                 changed = {"wis"} | {key for key in original | saved if original.get(key) != saved.get(key)}
@@ -475,6 +477,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 "worktree": str(worktree),
                 "managed_temp": None,
                 "wis": sorted(set(args.wi)),
+                _lane_records.ASSIGNED_BY: sorted(callers),
                 "commands": commands,
                 **({} if commands_source is None else {"commands_source": commands_source}),
                 "procedure_timeout": args.timeout,

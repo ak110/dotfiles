@@ -14,3 +14,7 @@ def lock_dir() -> pathlib.Path:
     を使わない。 pyfltr: allow-comment(判断の理由)
     """
     return state_dir() / "locks"
+
+
+def nested_launch_cache_directory() -> pathlib.Path:
+    return state_dir() / "nested-agent-launches"

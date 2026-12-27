@@ -169,6 +169,7 @@
       storing = storing.then(() => keep(event.data.entries)).catch(() => {});
       event.waitUntil(storing);
     }
+    if (event.data?.type === 'atk-claim') event.waitUntil(self.clients.claim());
     if (event.data?.type === 'atk-forget') event.waitUntil(forget());
   });
 })();
