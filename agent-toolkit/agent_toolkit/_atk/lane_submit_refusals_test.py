@@ -1,11 +1,13 @@
 """断る条件を片方だけに置くと、レビューを終えた後の提出で初めて分かり、レビューからやり直すことになる。
-条件は`_judge`へ置いて`_CASES`へ足し、確認の後に変わりうるため本実行だけで断るものは、理由を`_RUN_ONLY`へ書く。
+条件は`lane_judgment.py`の一覧へ置いて`_CASES`へ足し、確認の後に変わりうるため本実行だけで断るものは、理由を`_RUN_ONLY`へ書く。
 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
 
 import ast
+import dataclasses
+import json
 import pathlib
 import re
 import sys
@@ -13,13 +15,24 @@ from collections.abc import Callable
 
 import pytest
 
-from agent_toolkit._atk import lane_integration, lane_merge_queue, lane_push, lane_submit, merge_queue_settings
-from agent_toolkit._atk.wi import entries, frontmatter
+from agent_toolkit._atk import (
+    lane_integration,
+    lane_judgment,
+    lane_merge_queue,
+    lane_push,
+    lane_records,
+    lane_submit,
+    merge_queue_settings,
+)
+from agent_toolkit._atk.wi import entries, frontmatter, uwi_thread
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.lane_integration_support import _running
 from agent_toolkit._testing.process_flow_support import (
     _add_awi,
+    _answer_options,
     _answered_uwi,
     _create_lane,
+    _edit_elsewhere,
     _Flow,
     _implement,
 )
@@ -33,20 +46,24 @@ _RUN_ONLY: dict[tuple[str, str], tuple[int, str]] = {
     ("lane_push", "_send"): (1, "確認の後に変わったブランチの先端"),
     ("lane_push", "_wait_ci"): (4, "CIの結果"),
     ("lane_push", "push"): (
-        3,
-        "判定の後に変わった先端。作業ツリーの有無は、事前の確認も同じ行を通る。取り込み待ちは、事前の確認は`waiting`で示す",
+        4,
+        "稼働中の担当と、判定の後に変わった先端。作業ツリーの有無は、事前の確認も同じ行を通る。"
+        "取り込み待ちは、事前の確認は`waiting`で示す",
     ),
-    ("lane_push", "_continue"): (1, "確認の後に変わったWIの持ち主と状態。先に`_require_continuable`が同じ判定をする"),
+    ("lane_push", "_continue"): (1, "確認の後に変わったWIの持ち主と状態。先に`require_continuable`が同じ判定をする"),
     ("lane_push", "_hand_off"): (2, "CIを待つ間に変わった統合先と回答"),
     ("lane_push", "_return"): (2, "CIを待つ間に変わった先端とWI"),
-    ("lane_integration", "integrate"): (2, "稼働中の担当と、判定の後に変わった先端"),
-    ("lane_integration", "_check_writers"): (1, "稼働中の担当"),
-    ("lane_integration", "_checked"): (1, "本実行が作業ツリーに競合を残して断るものを、事前の確認で示す"),
+    ("lane_integration", "integrate"): (
+        3,
+        "稼働中の担当と、判定の後に変わった先端。判定の一覧は事前の確認も同じ行で断り、"
+        "競合だけは本実行が作業ツリーに残して断る",
+    ),
+    ("lane_judgment", "require_no_writers"): (1, "稼働中の担当"),
     ("lane_integration", "_land"): (2, "統合先を取り込んだ先端の検査と検証の結果"),
-    ("lane_integration", "_merge_target"): (3, "競合。事前の確認は`_checked`が示す。ほかは確認の後に変わった先端"),
+    ("lane_integration", "_merge_target"): (3, "競合。事前の確認は判定の一覧が示す。ほかは確認の後に変わった先端"),
     ("lane_integration", "_prepare_merged"): (1, "準備コマンドの結果"),
     ("lane_integration", "_verify"): (3, "検証の結果。検証の不足は`_judge`が先に断る"),
-    ("lane_integration", "_update_target"): (6, "検証の間に変わった先端・統合先・公開担当・WI"),
+    ("lane_integration", "_update_target"): (7, "検証の間に変わった先端・統合先・公開担当・WI"),
     ("lane_integration", "_finalize"): (1, "取り込みの後に変わった統合先・割当・回答。先に`_judge`が同じ判定をする"),
 }
 _REFUSING_CALL = re.compile(r"^_?(?:require|check|assert|validate|verify|guard|accept)(?:_|$)")
@@ -69,7 +86,10 @@ def _refusals(node: ast.AST) -> list[ast.AST]:
 def _run_only_refusals(module: str, source: str) -> tuple[dict[tuple[str, str], int], list[str]]:
     functions = {node.name: node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
     judged: set[str] = set()
-    pending = ["_judge"] if "_judge" in functions else []
+    pending = [name for name in functions if name == "_judge"]
+    if module == "lane_judgment":
+        # 一覧の関数は`judge`が呼び、残りは2つの渡し方の`_judge`が呼ぶ。 pyfltr: allow-comment(判断の理由)
+        pending = [name for name in functions if name != "require_no_writers"]
     while pending:
         name = pending.pop()
         judged.add(name)
@@ -95,12 +115,13 @@ def _source(module: object) -> str:
 
 def test_every_refusal_outside_the_shared_judgment_has_a_reason() -> None:
     counts: dict[tuple[str, str], int] = {}
-    for name, module in (("lane_submit", lane_submit), ("lane_push", lane_push), ("lane_integration", lane_integration)):
+    for module in (lane_submit, lane_push, lane_integration, lane_judgment):
+        name = module.__name__.rpartition(".")[2]
         found, limited = _run_only_refusals(name, _source(module))
         counts |= found
         assert not limited, f"事前の確認で分からない断りが判定にある: {limited}"
     assert counts == {key: count for key, (count, _) in _RUN_ONLY.items()}, (
-        "事前の確認の後に変わりうる条件でなければ、断る条件は`_judge`へ置いて`_CASES`へ足す。変わりうるなら`_RUN_ONLY`へ理由を書く"
+        "事前の確認の後に変わりうる条件でなければ、断る条件は`lane_judgment.py`の一覧へ置いて`_CASES`へ足す。変わりうるなら`_RUN_ONLY`へ理由を書く"
     )
 
 
@@ -108,11 +129,11 @@ def test_every_refusal_outside_the_shared_judgment_has_a_reason() -> None:
     ("module", "before", "added"),
     [
         (lane_push, "    _continue(record, plan.rows, callers)\n    state", "    raise ValueError('後だけ')\n"),
-        (lane_integration, "    path, branch = request.record", "    _require_merge_groups([])\n"),
+        (lane_integration, "    path, branch = request.record", "    lane_judgment.require_merge_groups([])\n"),
         (
-            lane_integration,
-            "    if no_merge:\n        return judged\n",
-            "    if not request.check_only:\n        raise ValueError\n",
+            lane_judgment,
+            "    if (unlabeled := decided.decision.unlabeled) is None:\n",
+            "    if not decided.subject.check_only:\n        raise ValueError\n",
         ),
     ],
     ids=["raise", "call", "limited"],
@@ -291,3 +312,215 @@ def test_check_only_refuses_for_the_same_reason_as_the_real_run(
 
     assert checked == 2 and expected in refused, refused
     assert code == 2 and expected in stopped, stopped
+
+
+def _submitted(
+    lane: _Lane, monkeypatch: pytest.MonkeyPatch, *options: str, pushes: bool, check_only: bool = True
+) -> tuple[int, str, str]:
+    lane.pushes = pushes
+    repo = lane.flow.repo
+    with monkeypatch.context() as patch:
+        if pushes:
+            config = merge_queue_settings.Settings([sys.executable, "-c", ""], "guide.md")
+            patch.setattr(lane_merge_queue, "settings", lambda _tree, _commit: config)
+        patch.setattr(
+            lane_push, "published_base", lambda _tree, base: git_repository.git_output(repo, "rev-parse", f"refs/heads/{base}")
+        )
+        filled = [option.format(first=lane.first, second=lane.second, uwi=lane.uwi) for option in options]
+        return lane.submit(*filled, *(["--check-only"] if check_only else []))
+
+
+def _shown(code: int, stderr: str) -> tuple[int, list[str], str]:
+    """比べる基点の名前とコミットは、渡し方で違ってよい。 pyfltr: allow-comment(判断の理由)"""
+    treatments = [line for line in stderr.splitlines() if line.startswith("情報: 2")]
+    problems = stderr.partition("失敗: ")[2].partition("次の操作: ")[0]
+    return code, treatments, re.sub(r"(?:origin/)?main(?:の[0-9a-f]{10})?", "<基点>", problems)
+
+
+def _killed(lane: _Lane, monkeypatch: pytest.MonkeyPatch, *options: str) -> None:
+    """渡し先を変える直前に止まった記録を、両方の渡し方で残す。 pyfltr: allow-comment(判断の理由)"""
+
+    def stop(*_args: object) -> None:
+        raise OSError("強制終了")
+
+    for pushes, module, name in ((True, lane_push, "_publish"), (False, lane_integration, "_update_target")):
+        with monkeypatch.context() as patch:
+            patch.setattr(module, name, stop)
+            code, _, err = _submitted(lane, monkeypatch, *options, pushes=pushes, check_only=False)
+        assert code == 2 and "強制終了" in err, err
+
+
+def _killed_with_choices(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    _killed(lane, monkeypatch, *_KEEP, "--note", "{first}=採用の根拠")
+
+
+def _killed_then_answer_rewritten(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    options = ("--continue", "{second}", "--adopt", "{uwi}")
+    answered = _answer_options(_submitted(lane, monkeypatch, *options, pushes=False)[2], "src/first.py")
+    _killed(lane, monkeypatch, *options, *(value.replace("{", "{{").replace("}", "}}") for value in answered))
+
+    def rewrite(_data: dict[str, object], body: str) -> str:
+        thread = uwi_thread.parse(body)
+        return dataclasses.replace(thread, posts=(*thread.posts, uwi_thread.user_post("やはりCにします"))).render()
+
+    _edit_elsewhere(lane.flow, lane.uwi, rewrite)
+
+
+def _already_landed(lane: _Lane) -> None:
+    git_repository.run_git(lane.flow.repo, "merge", "--quiet", "--ff-only", str(lane.record["branch"]))
+
+
+def _queued_elsewhere(lane: _Lane) -> None:
+    other = _add_awi(lane.flow, "other")
+    lane.commit("other", f"feat: 別のレーン\n\nWI: {other}")
+
+
+_SAME: list[tuple[str, Callable[[_Lane], None], tuple[str, ...], str]] = [
+    ("plain", _nothing, _KEEP, ""),
+    ("note-only", _nothing, (*_KEEP, "--note", "{first}=採用の根拠"), ""),
+    ("note-without-commits", _nothing, ("--note", "{second}=根拠", "--leave", "{uwi}"), "メモは採用か不採用にするWIにだけ"),
+    ("malformed", _malformed, _KEEP, "書式に誤りがある"),
+    ("advanced", lambda lane: lane.advance("elsewhere"), _KEEP, ""),
+    ("conflict", _clash, _KEEP, "- clash"),
+    ("landed", _already_landed, _KEEP, ""),
+    ("unlabeled", _unlabeled, ("--leave", "{uwi}", "--adopt", "{second}"), "付け忘れと見分けられない"),
+    ("idle-commit", _queued_elsewhere, _KEEP, "処置を終えていないinbox・hold"),
+    ("dirty", _dirty, _KEEP, "未コミット"),
+    ("elsewhere", _elsewhere, _KEEP, "elsewhere"),
+    ("unread-answer", _nothing, ("--continue", "{second}", "--adopt", "{uwi}"), "Bでお願いします"),
+]
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(4.0, reason="実Gitのレーンを作り、同じ状態を2つの渡し方の事前の確認へ渡す。")
+@pytest.mark.parametrize(("prepare", "options", "expected"), [pytest.param(*case, id=name) for name, *case in _SAME])
+def test_both_routes_show_the_same_treatments_and_problems(
+    flow: _Flow,
+    monkeypatch: pytest.MonkeyPatch,
+    prepare: Callable[[_Lane], None],
+    options: tuple[str, ...],
+    expected: str,
+) -> None:
+    lane = _Lane(flow, pushes=False)
+    prepare(lane)
+    monkeypatch.setenv("AI_AGENT", "1")
+    direct, branch = (_submitted(lane, monkeypatch, *options, pushes=pushes) for pushes in (False, True))
+    assert _shown(direct[0], direct[2]) == _shown(branch[0], branch[2])
+    assert direct[0] == (2 if expected else 0) and expected in direct[2], direct[2]
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで、2つの渡し方を途中で止めてから、両方の事前の確認へ渡す。")
+@pytest.mark.parametrize(
+    ("stop", "expected"),
+    [
+        pytest.param(_killed_with_choices, "", id="choices"),
+        pytest.param(_killed_then_answer_rewritten, "やはりCにします", id="answer-rewritten"),
+    ],
+)
+def test_both_routes_take_over_the_choices_of_a_killed_submit(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, stop: Callable[[_Lane, pytest.MonkeyPatch], None], expected: str
+) -> None:
+    lane = _Lane(flow, pushes=False)
+    monkeypatch.setenv("AI_AGENT", "1")
+    stop(lane, monkeypatch)
+    direct, branch = (_submitted(lane, monkeypatch, pushes=pushes) for pushes in (False, True))
+    assert _shown(direct[0], direct[2]) == _shown(branch[0], branch[2])
+    assert direct[0] == (2 if expected else 0) and expected in direct[2], direct[2]
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで、稼働中の担当がいる時の本実行を、合意の前と後で動かす。")
+@pytest.mark.parametrize("pushes", _BOTH, ids=["branch", "direct"])
+def test_a_running_writer_stops_both_routes_until_agreed(flow: _Flow, monkeypatch: pytest.MonkeyPatch, pushes: bool) -> None:
+    lane = _Lane(flow, pushes=pushes)
+    _running("other-writer", lane.tree, role="exec")
+    _running("reader", lane.tree, kind="explore")
+    before = lane.unchangeable()
+    assert _submitted(lane, monkeypatch, *_KEEP, pushes=pushes)[0] == 0
+    monkeypatch.setattr(lane_push, "_send", lambda *_args: None)
+    monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
+
+    code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=pushes, check_only=False)
+    assert code == 2 and "ほかの担当が稼働中: 1件" in err and "session_id=other-writer," in err, err
+    assert lane.unchangeable() == before
+
+    agreed = ("--writer-session", "other-writer")
+    code, out, err = _submitted(lane, monkeypatch, *_KEEP, *agreed, pushes=pushes, check_only=False)
+    assert code == 0 and '"bypass_warnings"' not in out, err
+
+
+def _killed_then_return_done_elsewhere(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    _killed(lane, monkeypatch, "--return", "{second}", "--leave", "{uwi}")
+    lane.flow.ok("wi", "return-to-inbox", lane.second, "--target-repo", str(lane.flow.repo))
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで2つの渡し方を途中で止め、WIを戻してから、両方の事前の確認へ渡す。")
+def test_a_saved_return_that_is_already_done_does_not_stop_the_rerun(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    lane = _Lane(flow, pushes=False)
+    _killed_then_return_done_elsewhere(lane, monkeypatch)
+    for pushes in _BOTH:
+        code, _, err = _submitted(lane, monkeypatch, pushes=pushes)
+        assert code == 0 and f"{lane.second}: 手を付けていない" in err, err
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで、手放したWIを別のレーンへ割り当て、両方の事前の確認と本実行へ渡す。")
+@pytest.mark.parametrize("pushes", _BOTH, ids=["branch", "direct"])
+@pytest.mark.parametrize("again", [False, True], ids=["other-lane", "same-lane"])
+def test_a_wi_returned_by_the_lane_is_judged_only_after_it_is_assigned_again(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, pushes: bool, again: bool
+) -> None:
+    lane = _Lane(flow, pushes=pushes)
+    monkeypatch.setattr(lane_push, "_send", lambda *_args: None)
+    monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
+    code, _, err = _submitted(lane, monkeypatch, "--return", "{second}", "--continue", "{uwi}", pushes=pushes, check_only=False)
+    assert code == 0, err
+    if pushes:
+        git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", str(lane.record["branch"]))
+        flow.ok("wi", "adopt", lane.first, "--target-repo", str(flow.repo))
+    third = _add_awi(flow, "third")
+    monkeypatch.setattr(lane_records, "lane_limit", lambda *_args, **_kwargs: 2)
+    if again:
+        flow.ok("wi", "start-processing", lane.second, "--target-repo", str(flow.repo))
+        _create_lane(flow, "lane-01", lane.first, lane.second, lane.uwi, third)
+    else:
+        flow.ok("wi", "start-processing", third, "--target-repo", str(flow.repo))
+        path = pathlib.Path(lane.record["record_path"])
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps(saved | {"wis": [*saved["wis"], third]}), encoding="utf-8")
+        _create_lane(flow, "lane-02", lane.second)
+    _implement(flow, lane.record, third)
+    keep = ("--continue", "{uwi}")
+
+    shown = [_submitted(lane, monkeypatch, *keep, *(["--leave", "{second}"] if again else []), pushes=p) for p in _BOTH]
+    assert [code for code, _, _ in shown] == [0, 0], "\n".join(err for _, _, err in shown)
+    assert _shown(0, shown[0][2]) == _shown(0, shown[1][2])
+    assert (lane.second in shown[0][2]) is again
+    if again:
+        return
+    for option in ("--leave", "--adopt"):
+        for route in _BOTH:
+            code, _, err = _submitted(lane, monkeypatch, *keep, option, "{second}", pushes=route)
+            assert code == 2 and "割当に無いWI" in err, err
+    code, _, err = _submitted(lane, monkeypatch, *keep, pushes=pushes, check_only=False)
+    assert code == 0, err
+    assert "state: processing" in entries.entry_path(flow.notes, lane.second).read_text(encoding="utf-8")
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(4.0, reason="実Gitのレーンで、所有と書式の両方が誤る状態を2つの渡し方へ渡す。")
+@pytest.mark.parametrize("waiting", [False, True], ids=["first", "previous-waits"])
+def test_an_ownership_mistake_does_not_hide_the_others(flow: _Flow, monkeypatch: pytest.MonkeyPatch, waiting: bool) -> None:
+    lane = _Lane(flow, pushes=True)
+    if waiting:
+        monkeypatch.setattr(lane_push, "_send", lambda *_args: None)
+        monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
+        code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=True, check_only=False)
+        assert code == 0, err
+    _elsewhere(lane)
+    _malformed(lane)
+    for pushes in (True,) if waiting else _BOTH:
+        code, _, err = _submitted(lane, monkeypatch, *([] if waiting else _KEEP), pushes=pushes)
+        assert code == 2 and "elsewhere" in err and "書式に誤りがある" in err, err
