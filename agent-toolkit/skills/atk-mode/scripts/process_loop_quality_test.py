@@ -15,7 +15,19 @@ def test_quality_record_records_unreviewed_and_filtered_candidates_as_gaps(tmp_p
                 "notes_revision": None,
                 "gaps": ["準備時の欠落"],
                 "filtered_out": {"corrective-awi:source:surplus-improvement": 12},
-                "candidates": [{"id": "new-answer", "kind": "uwi-answer"}],
+                "candidates": [
+                    {
+                        "id": "new-answer",
+                        "kind": "uwi-answer",
+                        "evidence": "private-notes:rev:2026/12/20261210-110000-001.md#p1",
+                    },
+                    {
+                        "id": "conv-completion",
+                        "kind": "completion-review",
+                        "location": {"record": "/rec/session.jsonl", "line": 42},
+                        "evidence": "/tmp/bundle/timeline.jsonl",
+                    },
+                ],
             }
         ),
         encoding="utf-8",
@@ -37,11 +49,13 @@ def test_quality_record_records_unreviewed_and_filtered_candidates_as_gaps(tmp_p
     saved = json.loads(output.read_text(encoding="utf-8"))
     gaps = saved["observations"][0]["gaps"]
     assert "準備時の欠落" in gaps
-    assert "未確認の候補: 1件（uwi-answer 1件）" in gaps
+    assert "未確認の候補: 2件（completion-review 1件・uwi-answer 1件）" in gaps
     assert "対象外とした候補: 12件（corrective-awi:source:surplus-improvement 12件）" in gaps
-    assert len(saved["decisions"]) == 1
-    assert saved["decisions"][0]["status"] == "unknown"
-    assert saved["decisions"][0]["evidence"] == ["new-answer"]
+    by_evidence = {row["evidence"][0]: row for row in saved["decisions"]}
+    assert set(by_evidence) == {"new-answer", "conv-completion"}
+    assert by_evidence["new-answer"]["status"] == "unknown"
+    assert by_evidence["conv-completion"]["status"] == "unknown"
+    assert by_evidence["conv-completion"]["references"] == ["/rec/session.jsonl:42", "/tmp/bundle/timeline.jsonl"]
     judgments.write_text(
         json.dumps(
             {
@@ -52,8 +66,8 @@ def test_quality_record_records_unreviewed_and_filtered_candidates_as_gaps(tmp_p
                         "at": "2026-12-10T12:00:00+09:00",
                         "observed_at": "2026-12-10T11:00:00+09:00",
                         "status": "unknown",
-                        "evidence": ["new-answer"],
-                        "references": ["wi:20261210-110000-001.md"],
+                        "evidence": ["new-answer", "conv-completion"],
+                        "references": ["wi:20261210-110000-001.md", "/rec/session.jsonl:42"],
                     }
                 ],
             }

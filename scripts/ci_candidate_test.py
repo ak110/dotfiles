@@ -856,18 +856,27 @@ def test_new_lane_branch_ignores_previous_lane_failure_record(tmp_path: pathlib.
     calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_CI_FAILED, 0])
     run_id = 9003
     _mock_first_failed_run(monkeypatch, first_sha, run_id, calls)
-    monkeypatch.setattr(
-        ci_candidate,
-        "_fetch_run_jobs",
-        lambda _repo, _run_id: {
-            "databaseId": run_id,
-            "url": f"https://example/runs/{run_id}",
-            "jobs": [
-                {"databaseId": 301, "name": "interleaving", "conclusion": "failure"},
-                {"databaseId": 302, "name": "browser-e2e (1/3)", "conclusion": "failure"},
-            ],
-        },
+    job_states = iter(
+        [
+            {
+                "databaseId": run_id,
+                "url": f"https://example/runs/{run_id}",
+                "jobs": [
+                    {"databaseId": 301, "name": "interleaving", "conclusion": "failure"},
+                    {"databaseId": 302, "name": "browser-e2e (1/3)", "conclusion": None, "status": "in_progress"},
+                ],
+            },
+            {
+                "databaseId": run_id,
+                "url": f"https://example/runs/{run_id}",
+                "jobs": [
+                    {"databaseId": 301, "name": "interleaving", "conclusion": "failure"},
+                    {"databaseId": 302, "name": "browser-e2e (1/3)", "conclusion": "failure"},
+                ],
+            },
+        ]
     )
+    monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda _repo, _run_id: next(job_states))
 
     assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
     assert ci_candidate._last_failure_path().is_file()

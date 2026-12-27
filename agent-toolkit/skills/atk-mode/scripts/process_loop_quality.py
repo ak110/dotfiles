@@ -16,20 +16,24 @@ def _format_counts(counts: dict[str, int]) -> str:
     return "・".join(f"{key} {count}件" for key, count in sorted(counts.items()) if count > 0)
 
 
-def _candidate_reference(item: dict[str, object]) -> str:
-    evidence = item.get("evidence")
-    if isinstance(evidence, str) and evidence:
-        return evidence
+def _candidate_references(item: dict[str, object]) -> tuple[str, ...]:
+    refs: list[str] = []
     location = item.get("location")
     if isinstance(location, dict):
         record = location.get("record")
         line = location.get("line")
         if isinstance(record, str) and record:
-            return f"{record}:{line}" if line is not None else record
-    wi = item.get("wi")
-    if isinstance(wi, str) and wi:
-        return wi
-    return f"candidate:{item['id']}"
+            refs.append(f"{record}:{line}" if line is not None else record)
+    evidence = item.get("evidence")
+    if isinstance(evidence, str) and evidence and evidence not in refs:
+        refs.append(evidence)
+    if not refs:
+        wi = item.get("wi")
+        if isinstance(wi, str) and wi:
+            refs.append(wi)
+        else:
+            refs.append(f"candidate:{item['id']}")
+    return tuple(refs)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -124,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
                             observed_at=stamp,
                             status="unknown",
                             evidence=(candidate_id,),
-                            references=(_candidate_reference(item),),
+                            references=_candidate_references(item),
                         )
                     )
             filtered_out = {k: int(v) for k, v in (prepared.get("filtered_out") or {}).items() if int(v) > 0}
