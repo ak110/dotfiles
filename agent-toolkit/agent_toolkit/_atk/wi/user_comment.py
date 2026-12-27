@@ -182,7 +182,13 @@ def update_user_comment(text: str, comment: str) -> str:
             end -= 1
         base = "".join(lines[:end]).rstrip("\r\n")
         separator = "\n\n" if base else ""
-        return f"{base}{separator}## {_COMMENT_HEADING}\n\n{normalized}\n"
+        updated = f"{base}{separator}## {_COMMENT_HEADING}\n\n{normalized}\n"
+        if not has_reserved_heading(updated):
+            raise UserCommentError(
+                "本文のコードブロックが閉じていないため、コメントを読める形で保存できません。"
+                "本文を編集して閉じてから、もう一度保存してください"
+            )
+        return updated
 
     lines = _lines(body)
     assert heading.map is not None
