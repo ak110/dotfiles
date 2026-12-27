@@ -430,7 +430,7 @@ let resolveFirstSubscription = () => {};
 const firstSubscription = new Promise(resolve => { resolveFirstSubscription = resolve; });
 
 function subscribeEvents() {
-  connectEvents("/api/sessions/events", {
+  connectEvents("sessions", {
     subscribed: () => {
       document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}));
       if (!initialLoadStarted) {

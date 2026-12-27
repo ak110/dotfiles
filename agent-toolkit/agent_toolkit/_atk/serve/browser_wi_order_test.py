@@ -684,7 +684,7 @@ async def test_late_reload_of_a_closed_entry_does_not_replace_the_next(browser_h
     await detail.locator("#detail-close-button").click()
     await _open(page, "next.md")
     held.release.set()
-    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _wait_screen_requests_consumed(page, ("wi",))
     await _expect(detail.locator("#detail-filename")).to_have_text("next.md")
     await _expect(detail.locator("#detail-content")).not_to_contain_text("閉じた項目")
 

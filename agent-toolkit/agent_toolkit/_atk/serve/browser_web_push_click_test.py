@@ -296,7 +296,7 @@ async def test_worker_replacement_orders_release_before_retry(
               ServiceWorker.prototype.postMessage = function(data, ...args) {
                 if (data.type === 'pytilpack-transport-release-reads') {
                   steps.push('release');
-                  window.openedBeforeRelease = window.__screenRequests.opened['/api/events'];
+                  window.openedBeforeRelease = window.__screenRequests.opened['/api/updates'];
                   if (order === 'silent') return post.call(this, data);
                   setTimeout(() => {
                     const {port1, port2} = new MessageChannel();
@@ -341,7 +341,7 @@ async def test_worker_replacement_orders_release_before_retry(
             await page.evaluate("window.changed.then(() => true)")
         await page.clock.resume()
         await page.wait_for_function(
-            "window.__screenRequests.opened['/api/events'] > window.openedBeforeRelease", timeout=15000
+            "window.__screenRequests.opened['/api/updates'] > window.openedBeforeRelease", timeout=15000
         )
         assert (
             await page.evaluate("steps")

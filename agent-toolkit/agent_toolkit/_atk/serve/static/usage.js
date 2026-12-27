@@ -1,4 +1,5 @@
-import {contentShown, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, hurryReads, recoverRead, runUpdateRetry} from "./common.js";
+import {contentShown, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, hurryReads, recoverRead} from "./common.js";
+import {sendWhenConnected} from "./connection_recovery.js";
 import {createCurrentRead} from "./current_read.js";
 import {keptResponse} from "./kept_reads.js";
 import {holdFocus} from "./focus_keeper.js";
@@ -294,9 +295,10 @@ function render(payload, reportFailure = lastReportFailure) {
 
 async function request(path, {body, kept, prompt} = {}) {
   const url = BASE_PATH + path;
-  const response = await (kept ? keptResponse(url) : body ? fetch(url, {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000),
-  }) : recoverRead("usage", url, {prompt}, 90_000));
+  const response = await (kept ? keptResponse(url) : body ? sendWhenConnected(resumed => fetch(url, {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+    signal: AbortSignal.any([AbortSignal.timeout(90_000), resumed]),
+  }), undefined, "usage") : recoverRead("usage", url, {prompt}, 90_000));
   const result = await response.json();
   if (!response.ok) throw new Error([result.error, result.next_action].filter(Boolean).join(" "));
   return result;
@@ -422,12 +424,10 @@ function renderAntigravity(result) {
 }
 
 function retryFromNotice() {
-  return runUpdateRetry("usage", () => {
-    if (!data?.refreshing) return refreshProviders();
-    if (refreshRequested()) return undefined;
-    hurryReads("usage");
-    return usageRead.refresh({prompt: true});
-  });
+  if (refreshRequested()) return usageRead.settled();
+  if (!data?.refreshing) return refreshProviders();
+  hurryReads("usage");
+  return usageRead.refresh({prompt: true});
 }
 
 function refreshRequested() {

@@ -76,7 +76,7 @@ dotfilesの`plugins/<名前>/`に置く（Gitの管理から外れている）�
 
 ### エージェントの規範とスキルを足す
 
-次の場所（Windowsも同じ）に置いて`update-dotfiles`を実行すると、次の会話からClaude Code・Codex・Antigravity CLI・OpenCodeに届く（直した時と消した時も同じ）。
+次の場所（Windowsも同じ）に置いて`update-dotfiles`を実行すると、次の会話からClaude Code・Codex・Antigravity CLI・OpenCodeに届く（直す・消す時も同じ）。
 
 - いつも守らせる規範: `~/.config/agent-toolkit/rules/<名前>.md`（下のフォルダーは対象外）
 - スキル: `~/.agents/skills/<名前>/SKILL.md`

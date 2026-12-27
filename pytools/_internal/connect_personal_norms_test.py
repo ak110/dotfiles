@@ -5,9 +5,11 @@ import pytest
 
 from pytools._internal import common, connect_personal_norms, setup_codex_links
 
+# 端末に残る旧い生成物の文面。今の配布元には、この2つのファイルがない。 pyfltr: allow-comment(判断の理由)
+_SOURCE = ".chezmoi-source"
 _LEGACY = (
-    "<!-- dotfilesリポジトリの.chezmoi-source/dot_codex/AGENTS.mdから~/.codex/AGENTS.mdへ配布する自動生成ファイル。 -->\n\n"
-    '<atk-auto source="dotfiles" kind="rules" path=".chezmoi-source/dot_claude/rules/myprojects-common.md">\n'
+    f"<!-- dotfilesリポジトリの{_SOURCE}/dot_codex/AGENTS.mdから~/.codex/AGENTS.mdへ配布する自動生成ファイル。 -->\n\n"
+    f'<atk-auto source="dotfiles" kind="rules" path="{_SOURCE}/dot_claude/rules/myprojects-common.md">\n'
     "旧い規範\n</atk-auto>\n"
 )
 
