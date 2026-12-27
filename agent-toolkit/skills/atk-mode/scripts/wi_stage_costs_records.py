@@ -196,6 +196,7 @@ class _Session:
     prompts: list[str]
     successor: str | None
     registration: str | None = None
+    launch_kind: str | None = None
 
 
 @dataclasses.dataclass
@@ -339,6 +340,7 @@ def load_registry(state_dir: pathlib.Path) -> dict[str, _Session]:
             prompts=prompts,
             successor=successor if isinstance(successor, str) else None,
             registration=_turn_inputs(prompts[:1])[0].get("所有登録") if prompts else None,
+            launch_kind=info.get("launch_kind") if isinstance(info.get("launch_kind"), str) else None,
         )
     return sessions
 

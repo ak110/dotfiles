@@ -99,6 +99,31 @@ def test_period_splits_costs_and_adoptions_by_method(
     assert api["adopted"] == 2 and api["usd_per_adopted"] is not None
 
 
+def test_agents_started_without_a_role_document_are_named(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    state, claude = homes["state"], homes["claude"]
+    launched: dict[str, Any] = {"engine": "claude", "launcher_session_id": ORCHESTRATOR}
+    names = [f"30000000-0000-4000-8000-00000000000{number}" for number in range(5)]
+    for sid, kind, label, count in zip(
+        names,
+        ("delegate", "delegate", "explore", "delegate", "delegate"),
+        ("survey-ci", "survey-logs", "lookup", "post-release-check", ""),
+        (100, 200, 1, 50, 1),
+        strict=True,
+    ):
+        _register(state, sid, launch_kind=kind, label=label, **launched)
+        _claude(claude, sid, (_at(2), count))
+    api = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)["api_cost"]
+    roles = api["known_usd_by_role"]
+    unit = roles["exec-review"] / 3
+    assert {name: usd / unit for name, usd in roles.items() if ": " in name} == pytest.approx(
+        {"delegate: survey…": 300, "explore: その他": 1, "delegate: post-release-check": 50, "delegate: その他": 1}
+    )
+    assert "不明" not in roles
+    assert sum(roles.values()) == pytest.approx(api["known_usd"])
+
+
 def test_period_table_shows_methods_whose_total_matches_roles(
     homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
