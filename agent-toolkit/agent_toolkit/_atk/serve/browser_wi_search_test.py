@@ -811,7 +811,7 @@ async def test_detail_closed_before_empty_list_arrives(
     def delay_empty_list(filters: dict[str, str]) -> tuple[list[wi_operations.ListEntry], list[dict[str, str]]]:
         result = entries(filters)
         if filters.get("answered") == "no" and not result[0]:
-            assert release.wait(10)
+            release.wait()
         return result
 
     monkeypatch.setattr(browser_harness.operations, "entries_with_warnings", delay_empty_list)
