@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import pathlib
 import subprocess
 import sys
-import tempfile
 import time
 from typing import Any
 
@@ -16,7 +14,6 @@ _RECORDS_DIR = "dotfiles-verification-records"
 _IMPACT_FILE = "impact.json"
 _REVIEW_STATIC_FILE = "review-static.json"
 _REVIEW_STATIC_UNFINISHED_DIR = "review-static-unfinished"
-_MAX_RECORDS = 64
 _RETENTION_SECONDS = 14 * 24 * 3600
 
 
@@ -57,23 +54,23 @@ def _read_records(path: pathlib.Path) -> list[dict[str, Any]]:
     return [item for item in data["records"] if isinstance(item, dict)]
 
 
-def _write_records(path: pathlib.Path, records: list[dict[str, Any]], *, now: float | None = None) -> None:
-    cutoff = (time.time() if now is None else now) - _RETENTION_SECONDS
-    kept = [item for item in records if float(item.get("recorded_at") or 0) >= cutoff]
-    kept = kept[-_MAX_RECORDS:]
+def _record_success(path: pathlib.Path, record: dict[str, Any], now: float | None) -> None:
+    # check_plugin_version.pyの読み取りは標準ライブラリだけで動かす。 pyfltr: allow-comment(外部制約)
+    from agent_toolkit._common import file_lock  # noqa: PLC0415
+    from agent_toolkit._common.atomic_file import atomic_write  # noqa: PLC0415
+
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps({"records": kept}, ensure_ascii=False, indent=2) + "\n"
-    # atomic_writeは使わない。CIが素のpython3で起動する
-    # check_plugin_version.pyも本モジュールをインポートするため。 pyfltr: allow-comment(判断の理由)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(payload)
-        os.replace(tmp_name, path)
-    except OSError:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp_name)
-        raise
+    with path.with_suffix(".lock").open("a+b") as lock:
+        file_lock.acquire_until(lock, time.monotonic() + 60, target=str(path))
+        timestamp = time.time() if now is None else now
+        cutoff = timestamp - _RETENTION_SECONDS
+        kept = [
+            item
+            for item in _read_records(path)
+            if float(item.get("recorded_at") or 0) >= cutoff and not record.items() <= item.items()
+        ]
+        kept.append({**record, "recorded_at": timestamp})
+        atomic_write(path, json.dumps({"records": kept}, ensure_ascii=False, indent=2) + "\n")
 
 
 def record_impact_success(repo_root: pathlib.Path, head: str, *, now: float | None = None) -> pathlib.Path | None:
@@ -81,10 +78,7 @@ def record_impact_success(repo_root: pathlib.Path, head: str, *, now: float | No
     if directory is None:
         return None
     path = directory / _IMPACT_FILE
-    timestamp = time.time() if now is None else now
-    records = [item for item in _read_records(path) if item.get("head") != head]
-    records.append({"head": head, "recorded_at": timestamp})
-    _write_records(path, records, now=timestamp)
+    _record_success(path, {"head": head}, now)
     return path
 
 
@@ -102,10 +96,7 @@ def record_review_static_success(
     if directory is None:
         return None
     path = directory / _REVIEW_STATIC_FILE
-    timestamp = time.time() if now is None else now
-    records = [item for item in _read_records(path) if not (item.get("head") == head and item.get("base") == base)]
-    records.append({"head": head, "base": base, "branch": _branch(repo_root), "recorded_at": timestamp})
-    _write_records(path, records, now=timestamp)
+    _record_success(path, {"head": head, "base": base, "branch": _branch(repo_root)}, now)
     (directory / _REVIEW_STATIC_UNFINISHED_DIR / head).unlink(missing_ok=True)
     return path
 

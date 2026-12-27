@@ -570,9 +570,12 @@ async function init() {
       void applySessionFilter();
     }
     const entry = selectedRecordFromUrl();
-    if (entry && !isSelected(entry, selected ?? {})) void openSession(entry.host, entry.engine, entry.path, [], false);
-    else if (!entry && location.pathname === `${BASE_PATH}/sessions`) {
-      showSessionList({focus: matchMedia("(width <= 48rem)").matches});
+    const narrow = matchMedia("(width <= 48rem)").matches;
+    const shown = !narrow || document.getElementById("sessions-app").dataset.view === "detail";
+    if (entry && !(shown && isSelected(entry, selected ?? {}))) {
+      void openSession(entry.host, entry.engine, entry.path, [], false);
+    } else if (!entry && location.pathname === `${BASE_PATH}/sessions`) {
+      showSessionList({focus: narrow});
     }
   });
   const fromUrl = selectedRecordFromUrl();

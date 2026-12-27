@@ -4,11 +4,13 @@
 終了コードは、0が合格、1が不合格、75がまだ終わっていない、4が候補の作り直し（検証の間にリリースが入った）、
 3が判定できない（CIの障害など、変更が原因と言えない）。
 短い手元の検査を先に行い、落ちる候補でCIを動かさない。
+`--lane`は、`atk lane submit`がブランチを渡す前に呼ぶ。変更がWindows・更新・導入に関わらなければ、それらのジョブを省いたCIで確かめる。
 `--precheck`は、`atk lane submit --check-only`が呼ぶ。短い時間で決まる前提だけを確かめ、検査もCIも動かさない。
 `--carry`は、`atk lane land`が検証の前後に呼び、今の`develop`へ候補を入れられるかを返す。
 """
 
 import argparse
+import json
 import pathlib
 import subprocess
 import sys
@@ -39,6 +41,7 @@ _CI_RESULTS = {
     wait_ci.EXIT_NEW_FAILURE: FAILED,
     wait_ci.EXIT_TIMEOUT: PENDING,
 }
+_PLUGIN_CHECK = "scripts/validate-claude-plugins.sh"
 _CROSS_FILE_TESTS = (
     "skill_reference_form_invariant_test.py",
     "agent_toolkit_reference_invariant_test.py",
@@ -65,8 +68,38 @@ def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
         [*python, "scripts/removed_paths_check.py", base],
         [*python, "scripts/removed_names_check.py", base],
         [sys.executable, "-m", "pytest", "-q", "-rfE", *_CROSS_FILE_TESTS],
-        ["bash", "scripts/validate-claude-plugins.sh", *manifests],
+        ["bash", _PLUGIN_CHECK, *manifests],
     ]
+
+
+def _run_check(argv: list[str], root: pathlib.Path) -> int:
+    """`atk lane`はこの出力の末尾だけを失敗の理由として示すため、合格した検査の警告は出さない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    completed = subprocess.run(argv, cwd=root, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if completed.returncode:
+        print(completed.stdout.decode("utf-8", errors="replace"), end="", flush=True)
+    return completed.returncode
+
+
+def _print_plugin_problems(root: pathlib.Path, manifests: list[str]) -> None:
+    """`claude plugin validate`は理由の後に長い警告を出す。
+    `atk lane`が示す末尾に理由が残るように、理由だけを最後に並べる。 pyfltr: allow-comment(外部制約)
+    """
+    for manifest in manifests:
+        argv = ["claude", "plugin", "validate", "--strict", "--json", manifest]
+        try:
+            report = json.loads(subprocess.run(argv, cwd=root, check=False, capture_output=True).stdout)
+            problems = [
+                f"{part['file']}: {problem['path']}: {problem['message']}"
+                for part in (report["manifest"], *report["contents"])
+                for problem in (*part["errors"], *part["warnings"])
+            ]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"merge-queue: {manifest}の失敗の理由を取り出せない（{error!r}）。`{' '.join(argv)}`で確かめる。", flush=True)
+            continue
+        for problem in problems:
+            print(problem, flush=True)
 
 
 def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
@@ -83,14 +116,15 @@ def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
             print(f"merge-queue: {check_function_hooks_types._missing_bundled_guidance(version)}", flush=True)
             return UNKNOWN
     argv = [sys.executable, "-E", "scripts/check_function_hooks_types.py"]
-    code = subprocess.run(argv, cwd=root, check=False).returncode
-    return FAILED if code else PASSED
+    return FAILED if _run_check(argv, root) else PASSED
 
 
 def _failed_local_check(root: pathlib.Path, base: str) -> bool:
     for argv in _local_checks(root, base):
-        code = subprocess.run(argv, cwd=root, check=False).returncode
+        code = _run_check(argv, root)
         if code:
+            if _PLUGIN_CHECK in argv:
+                _print_plugin_problems(root, argv[argv.index(_PLUGIN_CHECK) + 1 :])
             print(f"merge-queue: 手元の検査に落ちた（終了{code}）: {' '.join(argv)}", flush=True)
             return True
     return False
@@ -106,13 +140,13 @@ def _lacks_release(candidate: str) -> bool:
     return True
 
 
-def _ci_usable(candidate: str) -> bool:
+def _ci_usable(candidate: str, prefix: str = _PREFIX) -> bool:
     """一時ブランチは、CIの結果が出るまで候補を指す。落ちたrunの残りのジョブを、待てるCIと取り違えない。
     pyfltr: allow-comment(判断の理由)
     """
-    if candidate in ci_candidate._remote_heads(f"{_PREFIX}*").values():
+    if candidate in ci_candidate._remote_heads(f"{prefix}*").values():
         return True
-    return ci_candidate._succeeded(ci_candidate._repository(), _PREFIX, candidate) is not None
+    return ci_candidate._succeeded(ci_candidate._repository(), prefix, candidate) is not None
 
 
 def carry(root: pathlib.Path, base: str, candidate: str) -> int:
@@ -138,7 +172,7 @@ def carry(root: pathlib.Path, base: str, candidate: str) -> int:
     return PASSED
 
 
-def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int:
+def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: bool = False) -> int:
     if git.output(["rev-parse", "HEAD"], root) != candidate:
         print(f"merge-queue: HEADが候補{candidate}でない。候補をチェックアウトした作業ツリーで実行する。")
         return UNKNOWN
@@ -147,8 +181,13 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int
     if precheck:
         return UNKNOWN if _lacks_release(candidate) else PASSED
     changed = git.output(["diff", "--name-only", "--no-renames", "-z", base, candidate], root).split("\0")[:-1]
-    needs_ci = bool(ci_candidate.required_reasons(changed))
-    if needs_ci and not _ci_usable(candidate) and _lacks_release(candidate):
+    platform = ci_candidate.platform_reasons(root, changed)
+    if platform:
+        print(f"merge-queue: 候補のCI全体を動かす変更がある: {'、'.join(platform)}", flush=True)
+    needs_ci = bool(platform or ci_candidate.required_reasons(changed))
+    reduced = lane and needs_ci and not platform and not _ci_usable(candidate)
+    prefix = ci_candidate.LANE_PREFIX if reduced else _PREFIX
+    if needs_ci and not _ci_usable(candidate, prefix) and _lacks_release(candidate):
         return REBUILD
     if _failed_local_check(root, base):
         return FAILED
@@ -157,10 +196,10 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int
     if needs_ci:
         # ブランチをまとめた候補には成功記録がない。CIと同じ検査を手元でも待つと、マージキューの全員が遅れる。
         # pyfltr: allow-comment(判断の理由)
-        code = ci_candidate.verify(None, prefix=_PREFIX, timeout=_CI_SECONDS, local_check=False)
+        code = ci_candidate.verify(None, prefix=prefix, timeout=_CI_SECONDS, local_check=False)
         if (result := _CI_RESULTS.get(code, UNKNOWN)) != PASSED:
             # リリースを含まない候補は、更新の試験が変更と関係なく落ちる。 pyfltr: allow-comment(判断の理由)
-            stale = result == FAILED or (result == PENDING and not _ci_usable(candidate))
+            stale = result == FAILED or (result == PENDING and not _ci_usable(candidate, prefix))
             return REBUILD if stale and _lacks_release(candidate) else result
     return PASSED if pyfltr_precommit.main(["--integration", base]) == 0 else FAILED
 
@@ -168,6 +207,11 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False) -> int
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("candidate", nargs="?", help="候補の完全OID。HEADと同じでなければならない。")
+    parser.add_argument(
+        "--lane",
+        action="store_true",
+        help="レーンのブランチを渡す前の検証。変更がWindows・更新・導入に関わらなければ、それらのCIのジョブを省く。",
+    )
     parser.add_argument("--precheck", action="store_true", help="短い時間で決まる前提だけを確かめる。")
     parser.add_argument(
         "--carry",
@@ -184,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.carry is not None:
             return carry(pathlib.Path.cwd(), *args.carry)
-        return verify(pathlib.Path.cwd(), args.candidate, precheck=args.precheck)
+        return verify(pathlib.Path.cwd(), args.candidate, precheck=args.precheck, lane=args.lane)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"merge-queue: 候補を確かめられない: {ci_candidate._error_detail(error)}", file=sys.stderr)
         return UNKNOWN

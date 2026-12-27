@@ -12,17 +12,52 @@
   // pyfltr: allow-comment(判断の理由)
   const served = new Map();
   const SERVED_LIMIT = 20;
+  const STORAGE_WAIT_MS = 2000;
+  const KEPT_AT = 'X-Atk-Kept-At';
+  const KEEP_MS = 7 * 24 * 60 * 60_000;
+  const KEEP_COUNT = 60;
+  // 詳細は1件が大きく、開き直しで要るのは直前に開いていたものだけである。 pyfltr: allow-comment(判断の理由)
+  const KEEP_DETAIL_COUNT = 5;
+  const isDetail = url => /\/api\/(?:sessions\/detail|plans\/file)$/.test(new URL(url).pathname);
   const passed = new WeakSet();
   let refreshing = null;
   let leavesNext = false;
-  let forgotten = 0;
+  let forgottenAt = 0;
+  let storing = Promise.resolve();
+  let pruned = false;
 
-  // ログアウトの前に始めた取得は、画面が控えを消した後に終わることがある。 pyfltr: allow-comment(判断の理由)
-  new BroadcastChannel('atk-kept-forget').addEventListener('message', ({data}) => {
-    if (data !== cacheName) return;
-    forgotten += 1;
-    void caches.delete(cacheName);
-  });
+  function forget() {
+    forgottenAt = Date.now();
+    return caches.delete(cacheName);
+  }
+
+  async function keep(entries) {
+    const cache = await caches.open(cacheName);
+    for (const {key, body, at} of entries) {
+      // 別のタブが、後から始めた読み取りの新しい応答を先に控えていることがある。 pyfltr: allow-comment(判断の理由)
+      if (Number((await cache.match(key))?.headers.get(KEPT_AT)) > at) continue;
+      await cache.put(key, new Response(body, {headers: {'Content-Type': 'application/json', [KEPT_AT]: String(at)}}));
+      if (isDetail(key)) pruned = false;
+    }
+    if (!pruned) await prune(cache);
+    // ログアウトの前に読んだ内容は、ほかのタブから後で届くことがある。 pyfltr: allow-comment(判断の理由)
+    if (entries.some(({at}) => at <= forgottenAt)) await caches.delete(cacheName);
+  }
+
+  async function prune(cache) {
+    pruned = true;
+    const kept = [];
+    for (const request of await cache.keys()) {
+      const at = Number((await cache.match(request))?.headers.get(KEPT_AT));
+      if (at) kept.push({request, at});
+    }
+    kept.sort((first, second) => second.at - first.at);
+    const details = kept.filter(({request}) => isDetail(request.url));
+    const others = kept.filter(({request}) => !isDetail(request.url));
+    const recent = [...details.slice(0, KEEP_DETAIL_COUNT), ...others.slice(0, KEEP_COUNT)];
+    await Promise.all(kept.filter(entry => !recent.includes(entry) || Date.now() - entry.at >= KEEP_MS)
+      .map(({request}) => cache.delete(request)));
+  }
 
   function send(url) {
     const init = {cache: 'no-store'};
@@ -42,7 +77,7 @@
   }
 
   async function fetchShell() {
-    const before = forgotten;
+    const startedAt = Date.now();
     const kept = await readShell();
     const response = await send(kept ? `${shellUrl}?have=${kept.version}` : shellUrl);
     // 401・403・404は、ログインの期限切れ、暗号化の設定の変更、この応答のないバージョンへ戻したことを表し、控えのままでは動かない。
@@ -56,7 +91,8 @@
     if (shell.version === kept?.version) return kept.bootstrap;
     shell.policy = response.headers.get('content-security-policy');
     await (await caches.open(cacheName)).put(shellUrl, new Response(JSON.stringify(shell)));
-    if (forgotten !== before) {
+    // ログアウトの前に始めた取得は、画面が控えを消した後に終わることがある。 pyfltr: allow-comment(判断の理由)
+    if (startedAt <= forgottenAt) {
       await caches.delete(cacheName);
       return null;
     }
@@ -96,7 +132,8 @@
   }
 
   async function openPage(event, page) {
-    const shell = await readShell();
+    // 保存領域が応答しない時も画面を開けるように、待つ時間を限る。 pyfltr: allow-comment(判断の理由)
+    const shell = await Promise.race([readShell(), new Promise(resolve => { setTimeout(resolve, STORAGE_WAIT_MS); })]);
     event.waitUntil(refresh());
     if (!shell) return passOn(event);
     served.set(event.resultingClientId, [...served.values()].find(({version}) => version === shell.version) ?? shell);
@@ -128,5 +165,10 @@
 
   self.addEventListener('message', event => {
     if (event.data?.type === 'atk-shell-refresh') event.waitUntil(refresh());
+    if (event.data?.type === 'atk-keep') {
+      storing = storing.then(() => keep(event.data.entries)).catch(() => {});
+      event.waitUntil(storing);
+    }
+    if (event.data?.type === 'atk-forget') event.waitUntil(forget());
   });
 })();

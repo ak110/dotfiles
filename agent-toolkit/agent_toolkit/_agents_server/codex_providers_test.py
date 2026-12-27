@@ -220,8 +220,15 @@ async def test_fallback_records_the_quota_origin_without_exposing_account(
     ("scenario", "recovered"),
     [
         ("same-week", True),
+        ("weekly-only", True),
+        ("weekly-only-after-both", True),
+        ("weekly-only-exhausted", False),
+        ("weekly-only-other-account", False),
+        ("weekly-only-other-contract", False),
+        ("weekly-only-after-five-hour", True),
         ("new-week", True),
-        ("future-week", False),
+        ("early-week", True),
+        ("weekly-only-early", True),
         ("other-account", False),
         ("other-contract", False),
         ("old-observation", False),
@@ -230,7 +237,7 @@ async def test_fallback_records_the_quota_origin_without_exposing_account(
         ("expired-short-window", False),
         ("same-short-window", True),
         ("next-short-window", True),
-        ("premature-short-window", False),
+        ("early-short-window", True),
         ("other-account-short-window", False),
         ("unavailable", False),
     ],
@@ -247,17 +254,22 @@ async def test_quota_recovery_uses_the_exact_subscription_without_consumption(
             read = await super().request_quota(method, params)
             data = read.result
             if method == "account/read":
-                if scenario.startswith("other-account"):
+                if "other-account" in scenario:
                     data["workspaceRouting"]["chatgptAccountId"] = "other"
-                if scenario == "other-contract":
+                if scenario.endswith("other-contract"):
                     data["account"]["planType"] = "plus"
             else:
                 if scenario == "unavailable":
                     raise OSError("rate limits unavailable")
-                if scenario.startswith("other-account"):
+                if "other-account" in scenario:
                     data["accountId"] = "other"
                 data["ordinaryUsageAllowed"] = True
                 data["rateLimits"]["secondary"]["usedPercent"] = 10
+                if scenario.startswith("weekly-only"):
+                    limits = data["rateLimits"]
+                    limits |= {"primary": limits["secondary"], "secondary": None}
+                    if scenario == "weekly-only-exhausted":
+                        limits["primary"]["usedPercent"] = 100
                 if scenario == "wrong-short-window":
                     data["rateLimits"]["primary"]["windowDurationMins"] = 60
                 if scenario == "expired-short-window":
@@ -271,16 +283,16 @@ async def test_quota_recovery_uses_the_exact_subscription_without_consumption(
         "provider": "openai",
         "account": "current-account",
         "contract": "pro",
-        "weekly_id": "codex:secondary",
+        "weekly_id": "codex:primary" if scenario == "weekly-only" else "codex:secondary",
         "observed_at": now - 10,
         "resets_at": (
-            int(now - 1)
-            if scenario in {"new-week", "next-short-window"}
-            else client.resets_at - int(scenario in {"future-week", "premature-short-window"})
+            int(now - 1) if scenario in {"new-week", "next-short-window"} else client.resets_at - 1800 * ("early" in scenario)
         ),
     }
     if scenario.endswith("short-window") and scenario not in {"wrong-short-window", "expired-short-window"}:
         origin = {**origin, "limit_type": "five_hour"}
+    if scenario == "weekly-only-after-five-hour":
+        origin = {**origin, "limit_type": "five_hour", "resets_at": now + 60}
     async with backend_with_client(monkeypatch, client) as backend:
         assert await backend.recovered_quota(origin, str(tmp_path), "delegate", "execute") is recovered
     assert client.consume_count == 0
@@ -315,6 +327,12 @@ def test_weekly_recovery_cache_uses_paired_fresh_windows(monkeypatch, stamp, cle
     assert not codex_start._observed_quota_recovered(origin, 1000)
     metadata["observed_at"] = stamp
     windows["codex:primary"] = replace(short, used_percent=100)
+    assert not codex_start._observed_quota_recovered(origin, 1000)
+    windows["codex:primary"] = replace(short, observed_at=stamp - 1)
+    assert not codex_start._observed_quota_recovered(origin, 1000)
+    del windows["codex:primary"]
+    assert codex_start._observed_quota_recovered(origin, 1000) is clear
+    windows["codex:secondary"] = replace(weekly, used_percent=100)
     assert not codex_start._observed_quota_recovered(origin, 1000)
 
 

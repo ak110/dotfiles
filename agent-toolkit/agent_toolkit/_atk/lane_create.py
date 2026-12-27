@@ -116,13 +116,6 @@ def _has_pending(current: dict[str, typing.Any]) -> bool:
     return bool(current["remaining_wis"])
 
 
-def _holds_slot(record: dict[str, typing.Any], common: str) -> bool:
-    """回収していない割当は、作業ツリーと番号を持ち続ける。作成の空き番号の判定とレーン数の表示が同じ条件を使う。
-    pyfltr: allow-comment(判断の理由)
-    """
-    return record.get("common_dir") == common and not _lane_records.recovered(record)
-
-
 def slot_records(repository: config_settings.ConfiguredRepository) -> list[tuple[pathlib.Path, dict[str, typing.Any]]]:
     """対象（リポジトリとブランチ）のレーンの番号を使っている割当の登録。読めない登録は数えない。
     pyfltr: allow-comment(判断の理由)
@@ -131,7 +124,7 @@ def slot_records(repository: config_settings.ConfiguredRepository) -> list[tuple
     return [
         (pathlib.Path(entry["record_path"]), record)
         for entry in _lane_records.list_resources()["records"]
-        if _holds_slot(record := entry["record"], common)
+        if _lane_records.holds_slot(record := entry["record"], common)
         and (
             repository.branch is None
             or _lane_records.registered_branch(repository.worktree, str(record.get("base_branch") or "")) == repository.branch
@@ -143,7 +136,7 @@ def _occupied(common: str, path: pathlib.Path) -> dict[str, str]:
     names: dict[str, str] = {}
     for entry in _lane_records.list_resources()["records"]:
         record = entry["record"]
-        if not _holds_slot(record, common) or entry["record_path"] == str(path):
+        if not _lane_records.holds_slot(record, common) or entry["record_path"] == str(path):
             continue
         for value in (record.get("worktree"), record.get("hook_name")):
             if isinstance(value, str):
@@ -154,12 +147,7 @@ def _occupied(common: str, path: pathlib.Path) -> dict[str, str]:
 def _held_by_other_allocation(common: str, worktree: pathlib.Path, lane: str) -> bool:
     for entry in _lane_records.list_resources()["records"]:
         record = entry["record"]
-        if (
-            record.get("common_dir") == common
-            and record.get("worktree") == str(worktree)
-            and record.get("lane") != lane
-            and not _lane_records.recovered(record)
-        ):
+        if _lane_records.holds_slot(record, common) and record.get("worktree") == str(worktree) and record.get("lane") != lane:
             return True
     return False
 

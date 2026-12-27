@@ -6,10 +6,12 @@ import datetime
 import json
 import os
 import pathlib
+import sqlite3
 import subprocess
 import sys
 import time
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -219,6 +221,25 @@ def test_agents_that_will_run_are_counted_from_the_moment_their_row_is_written(t
     assert admission.observe(tmp_path).working_sessions == counted
     for asker in ("a2-active", "a2-active-conversation"):
         assert "a2-active" not in admission.observe(tmp_path, excluding=asker).working_sessions
+
+
+def test_finished_conversations_do_not_add_database_reads(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[str] = []
+    connect = sqlite3.connect
+
+    def counted(database: str, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        opened.append(database)
+        return connect(database, *args, **kwargs)
+
+    _write_status(tmp_path, "root", "w1", None, {"worker": "running"})
+    _agent(tmp_path, "a2-active")
+    monkeypatch.setattr(sqlite3, "connect", counted)
+    before = admission.observe(tmp_path)
+    reads = len(opened)
+    for index in range(5):
+        _write_status(tmp_path, f"finished-{index}", "w1", None, {f"ended-{index}": "completed"})
+    assert reads and admission.observe(tmp_path) == before
+    assert len(opened) == reads * 2
 
 
 def test_concurrent_starts_never_exceed_the_limit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

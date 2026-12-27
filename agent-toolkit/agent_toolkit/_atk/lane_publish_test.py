@@ -432,7 +432,9 @@ def test_publication_removes_ci_branches_only_after_their_ci_ended(site: _Site) 
         absent: [],
         unknown: None,
     }
-    _push(site, site.base, done, running, absent, unknown)
+    lane = "ci-lane/done"
+    site.branch_ci[lane] = [("completed", "success")]
+    _push(site, site.base, done, running, absent, unknown, lane)
     _push(site, _commit(site, site.candidate, site.base, "検証中の候補"), ahead)
 
     code, _, err = site.publish()

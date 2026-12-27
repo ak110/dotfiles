@@ -8,6 +8,7 @@ import typing
 
 import pytest
 import quart
+import watchdog.observers
 
 from agent_toolkit._atk.serve import plans, shell_routes
 from agent_toolkit._atk.serve.plans import local_scan as plans_local_scan
@@ -364,12 +365,14 @@ async def test_local_watch_acquisition_and_release_are_owned(
         observer.joined += 1
 
     observer.schedule, observer.start, observer.stop, observer.join = schedule, start, stop, join
-    monkeypatch.setattr(views.watchdog.observers, "Observer", lambda: observer)
+    monkeypatch.setattr(watchdog.observers, "Observer", lambda: observer)
     await views.start_local_watchers_async(context)
 
-    assert (context.state.local_observer is observer) is (failure == "none")
+    watches = context.state.local_watches
+    assert watches is not None
+    assert (watches.observer is observer) is (failure == "none")
     await views.stop_local_watchers_async(context)
-    assert context.state.local_observer is None
+    assert context.state.local_watches is None
     assert observer.stopped == 1
     assert observer.joined == (1 if failure == "none" else 0)
 

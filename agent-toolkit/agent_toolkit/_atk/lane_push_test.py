@@ -593,6 +593,20 @@ def test_queue_repository_decides_the_handoff_with_its_own_command(
         assert head in sent and "検証コマンドに合格" in body and f"先端: {head}" in body
 
 
+@pytest.mark.parametrize("known", [True, False])
+def test_lane_uses_its_own_verification_only_when_its_scripts_know_it(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, *, known: bool
+) -> None:
+    wi, _, _, head, args = _ready_handoff(flow, monkeypatch)
+    passing = [sys.executable, "-c", ""]
+    config = merge_queue_settings.Settings([*passing, "全部"], "guide.md", lane_verification=(*passing, "レーン"))
+    older = config._replace(lane_verification=())
+    monkeypatch.setattr(lane_merge_queue, "settings", lambda _tree, commit: config if known or commit != head else older)
+    flow.ok(*args)
+    body = entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
+    assert ("レーン" if known else "全部") in next(line for line in body.splitlines() if "検証コマンドに合格" in line)
+
+
 def test_check_only_runs_the_precheck_and_shows_its_reason(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     first, second = (_add_awi(flow, title) for title in ("first", "second"))
     record = _create_lane(flow, "lane-01", first, second)
@@ -789,22 +803,40 @@ def test_a_verification_the_branch_route_never_runs_is_refused(
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
 
 
-def test_force_hands_off_commits_without_a_wi_trailer_and_reports_it(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unlabeled_commits_go_out_with_a_continued_wi_while_the_review_is_still_checked(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first, second = (_add_awi(flow, title) for title in ("first", "second"))
     record = _create_lane(flow, "lane-01", first, second)
     bare = _bare_origin(flow, monkeypatch)
     _use_queue(monkeypatch)
     worktree = pathlib.Path(record["worktree"])
-    (worktree / "partial.txt").write_text("途中成果", encoding="utf-8")
-    git_repository.commit_all(worktree, f"途中成果\n\nRefs: {second}")
+    (worktree / "unrelated_test.txt").write_text("無関係な試験の直し", encoding="utf-8")
+    git_repository.commit_all(worktree, "test: 無関係な試験を直す")
     head = _implement(flow, record, first)
-    args = _submit(flow, head, "--continue", second)
-    code, _, err = flow.atk(*args)
+    code, _, err = flow.atk(*_submit(flow, head, "--adopt", second))
     assert code == 2 and "付け忘れと見分けられない" in err, err
+    stale = git_repository.git_output(worktree, "rev-parse", "HEAD^")
+    code, _, err = flow.atk(*_submit(flow, stale, "--continue", second))
+    assert code == 2 and "レーンの変更が変わっている" in err, err
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
-    result = json.loads(flow.ok(*args, "--force", "--reason", "途中成果のコミット"))
-    assert "付け忘れと見分けられない" in result["bypass_warnings"][0] and result["bypass_reason"] == "途中成果のコミット"
+    result = json.loads(flow.ok(*_submit(flow, head, "--continue", second)))
+    assert "bypass_warnings" not in result
     assert _states(flow, [first, second]) == ["inbox", "processing"]
+
+
+def test_force_hands_off_a_wi_adopted_without_a_wi_trailer_and_reports_it(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "unrelated_test.txt").write_text("無関係な試験の直し", encoding="utf-8")
+    git_repository.commit_all(worktree, "test: 無関係な試験を直す")
+    args = _submit(flow, _implement(flow, record, first), "--adopt", second)
+    result = json.loads(flow.ok(*args, "--force", "--reason", "調査だけのWI"))
+    assert "付け忘れと見分けられない" in result["bypass_warnings"][0] and result["bypass_reason"] == "調査だけのWI"
+    assert _states(flow, [first, second]) == ["inbox", "adopted"]
 
 
 def test_a_lane_without_changes_does_not_push(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:

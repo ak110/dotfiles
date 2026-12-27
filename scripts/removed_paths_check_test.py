@@ -47,6 +47,23 @@ def test_renamed_file_with_a_prefix_is_not_a_reference_to_the_old_name(tmp_path:
     assert removed_paths_check.references(repo, target) == {"pkg/queue.py": ["stale.md:1"]}
 
 
+def test_filename_suffixes_are_distinct_from_punctuation(tmp_path: pathlib.Path) -> None:
+    repo, target = _merge_two_lanes(
+        tmp_path,
+        {"bin/run": "", "conf/rules.md": ""},
+        {"bin/run": None, "bin/run/tool.py": "", "conf/rules.md": None, "conf/rules.md.tmpl": ""},
+        {
+            "app.py": "runtime = 'bin/run-fast'\n",
+            "README.md": "bin/run/tool.py\nrun/tool.py\n",
+            "doc.txt": "conf/rules.md.tmpl\nbin/run:12\n「rules.md」\nSee conf/rules.md.\n",
+        },
+    )
+    assert removed_paths_check.references(repo, target) == {
+        "bin/run": ["doc.txt:2"],
+        "conf/rules.md": ["doc.txt:3", "doc.txt:4"],
+    }
+
+
 def test_merge_without_references_passes_and_history_docs_are_ignored(tmp_path: pathlib.Path) -> None:
     base = {"skills/old.md": "旧\n", "skills/keep.md": "残す\n"}
     repo, target = _merge_two_lanes(

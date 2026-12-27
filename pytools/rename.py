@@ -165,7 +165,7 @@ def load_pattern_file(path: pathlib.Path, *, ignore_case: bool = False) -> list[
     flags = re.IGNORECASE if ignore_case else 0
     rules: list[RenameRule] = []
     comment_re = re.compile(r"^\s*#")
-    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
         if not raw or comment_re.match(raw):
             continue
         parts = raw.split("\t")

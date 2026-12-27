@@ -1,5 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, contentShown, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, showKeptLoading, stopDisplayedRetry} from "./common.js";
+import {SERVE_HOST, contentShown, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, placeNodes, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, retryReadsNow, setDisplayedReadError, showKeptLoading, stopDisplayedRetry} from "./common.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {keptResponse} from "./kept_reads.js";
 import {registerScreen} from "./shell.js";
@@ -92,14 +92,10 @@ function agentMetrics(agent, state, kind) {
   return metrics;
 }
 
-function agentRow(agent, depth) {
-  const item = document.createElement("li");
-  item.dataset.agentId = agent.id;
-  if (depth === 0) item.className = "list-row";
+function agentRow(agent) {
   const row = document.createElement("div");
   row.className = "agent-row ui-row";
   row.dataset.density = "tight";
-  row.dataset.depth = String(depth);
   const identity = document.createElement("div");
   identity.className = "agent-identity ui-indent";
   const target = agent.record ? document.createElement("a") : document.createElement("span");
@@ -151,8 +147,7 @@ function agentRow(agent, depth) {
     fillMetric(status, "status", "状態", state, state);
     row.append(status);
   }
-  item.append(row);
-  return item;
+  return row;
 }
 
 function agentList() {
@@ -166,38 +161,96 @@ function anonymous(root) {
   return !root.name && !root.engine && !root.title && statusOf(root) === "unknown";
 }
 
-function shownAgents(roots) {
-  return roots.flatMap(root => anonymous(root) ? root.children : [root, ...root.children]);
+function agentTree(roots) {
+  const top = [];
+  for (const root of roots) {
+    const ancestors = [];
+    const base = anonymous(root) ? 1 : 0;
+    const place = (agent, depth) => {
+      const node = {agent, children: []};
+      (depth ? ancestors[depth - 1].children : top).push(node);
+      ancestors.length = depth;
+      ancestors.push(node);
+    };
+    if (!base) place(root, 0);
+    for (const child of root.children) {
+      const nested = Number.isInteger(child.depth) && child.depth > 0 ? child.depth : 1;
+      place(child, Math.min(nested - base, ancestors.length));
+    }
+  }
+  return top;
 }
 
-function appendRoot(list, root) {
-  const ancestors = [];
-  const base = anonymous(root) ? 1 : 0;
-  if (!base) {
-    const item = agentRow(root, 0);
-    list.append(item);
-    ancestors.push(item);
-  }
-  for (const child of root.children) {
-    const nested = Number.isInteger(child.depth) && child.depth > 0 ? child.depth : 1;
-    const depth = Math.min(nested - base, ancestors.length);
-    if (depth === 0) {
-      const item = agentRow(child, 0);
-      list.append(item);
-      ancestors.splice(0, ancestors.length, item);
-      continue;
+// 名前のリンクと詳細の本文は、選択中の文字とクリックを失わないよう、中身が変わった時だけ入れ替える。
+// pyfltr: allow-comment(判断の理由)
+function updateRow(row, fresh) {
+  const identity = row.querySelector(":scope > .agent-identity");
+  const shown = [...identity.children];
+  const parts = [...fresh.querySelector(":scope > .agent-identity").children];
+  placeNodes(identity, parts.map(part => shown.find(node => node.isEqualNode(part)) ?? part));
+  placeNodes(row, [identity, ...[...fresh.children].slice(1)]);
+  row.toggleAttribute("data-attention", fresh.hasAttribute("data-attention"));
+}
+
+const shownValues = new WeakMap();
+
+function updateItem(item, agent, depth) {
+  const values = JSON.stringify(agent, (key, value) => ["elapsed", "children", "depth"].includes(key) ? undefined : value);
+  let row = item.querySelector(":scope > .agent-row");
+  if (shownValues.get(item) === values) {
+    updateElapsed(row, agent);
+  } else {
+    const fresh = agentRow(agent);
+    const detail = fresh.querySelector(".agent-action-detail");
+    if (detail) detail.open = Boolean(row?.querySelector(".agent-action-detail[open]"));
+    if (row) {
+      updateRow(row, fresh);
+    } else {
+      item.prepend(fresh);
+      row = fresh;
     }
-    const parent = ancestors[depth - 1];
-    let children = parent.querySelector(":scope > ul");
-    if (!children) {
-      children = agentList();
-      parent.append(children);
-    }
-    const childItem = agentRow(child, depth);
-    children.append(childItem);
-    ancestors.length = depth;
-    ancestors.push(childItem);
+    shownValues.set(item, values);
   }
+  row.dataset.depth = String(depth);
+  item.classList.toggle("list-row", depth === 0);
+}
+
+function renderAgents(list, nodes, depth, existing) {
+  const items = nodes.map(({agent}) => {
+    let item = existing.get(agent.id);
+    existing.delete(agent.id);
+    if (!item) {
+      item = document.createElement("li");
+      item.dataset.agentId = agent.id;
+    }
+    updateItem(item, agent, depth);
+    return item;
+  });
+  placeNodes(list, items);
+  nodes.forEach(({children}, index) => {
+    let nested = items[index].querySelector(":scope > ul");
+    if (!children.length) {
+      nested?.remove();
+      return;
+    }
+    if (!nested) {
+      nested = agentList();
+      items[index].append(nested);
+    }
+    renderAgents(nested, children, depth + 1, existing);
+  });
+}
+
+function holdSelection(content) {
+  const selection = getSelection();
+  const {anchorNode, anchorOffset, focusNode, focusOffset} = selection;
+  if (selection.isCollapsed) return () => {};
+  return () => {
+    const moved = selection.anchorNode !== anchorNode || selection.focusNode !== focusNode;
+    if (moved && content.contains(anchorNode) && content.contains(focusNode)) {
+      selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+    }
+  };
 }
 
 function renderRoots(content, roots, heading) {
@@ -205,40 +258,25 @@ function renderRoots(content, roots, heading) {
     items: itemsWith("data-agent-id"),
     fallback: (item, near) => [item?.querySelector(":scope > .agent-row :is(.agent-name[href], summary)"), ...near(), heading],
   });
-  const opened = new Set([...content.querySelectorAll(".agent-action-detail[open]")].map(
-    detail => detail.closest("[data-agent-id]").dataset.agentId,
-  ));
-  if (!shownAgents(roots).length) {
+  const restoreSelection = holdSelection(content);
+  const tree = agentTree(roots);
+  if (tree.length) {
+    const existing = new Map([...content.querySelectorAll("[data-agent-id]")].map(item => [item.dataset.agentId, item]));
+    const list = content.querySelector(":scope > ul") ?? agentList();
+    placeNodes(content, [list]);
+    renderAgents(list, tree, 0, existing);
+  } else if (!content.querySelector(":scope > .empty-state")) {
     content.replaceChildren(agentText("empty-state", "稼働中の会話・委譲先はありません。"));
-    restoreFocus();
-    return;
   }
-  const list = agentList();
-  for (const root of roots) appendRoot(list, root);
-  for (const item of list.querySelectorAll("[data-agent-id]")) {
-    if (opened.has(item.dataset.agentId)) {
-      const detail = item.querySelector(":scope > .agent-row .agent-action-detail");
-      if (detail) detail.open = true;
-    }
-  }
-  content.replaceChildren(list);
   restoreFocus();
+  restoreSelection();
 }
 
-function withoutElapsed(roots) {
-  return JSON.stringify(roots, (key, value) => key === "elapsed" ? undefined : value);
-}
-
-function updateElapsed(content, roots) {
-  const agents = shownAgents(roots);
-  const items = content.querySelectorAll("[data-agent-id]");
-  agents.forEach((agent, index) => {
-    const cell = items[index]?.querySelector(":scope > .agent-row .agent-elapsed");
-    if (!cell) return;
-    const value = agent.elapsed ?? "";
-    if ((cell.title || "") === value) return;
-    fillMetric(cell, "elapsed", elapsedLabel(displayKind(agent, statusOf(agent))), value);
-  });
+function updateElapsed(row, agent) {
+  const cell = row.querySelector(".agent-elapsed");
+  const value = agent.elapsed ?? "";
+  if (!cell || cell.title === value) return;
+  fillMetric(cell, "elapsed", elapsedLabel(displayKind(agent, statusOf(agent))), value);
 }
 
 function watchHost(content, host, heading, signal) {
@@ -262,7 +300,6 @@ function watchHost(content, host, heading, signal) {
   line.append(message, button);
   failure.append(line);
   content.before(failure);
-  let snapshot;
   let keptMark;
   const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
   function clearLoading() {
@@ -292,13 +329,7 @@ function watchHost(content, host, heading, signal) {
       lastSuccess = Date.now();
       keptMark?.remove();
       if (host === null) contentShown("agents");
-      const next = withoutElapsed(payload.roots);
-      if (snapshot !== next) {
-        renderRoots(content, payload.roots, heading);
-        snapshot = next;
-      } else {
-        updateElapsed(content, payload.roots);
-      }
+      renderRoots(content, payload.roots, heading);
       failed = false;
       if (failure.contains(document.activeElement)) heading.focus({preventScroll: true});
       failure.hidden = true;

@@ -157,13 +157,18 @@ def _stop_running(exe: pathlib.Path) -> None:
 def _is_media_remote(info: dict[str, object], exe: pathlib.Path) -> bool:
     exe_text = str(exe).casefold()
     process_exe = info.get("exe")
-    if isinstance(process_exe, str) and process_exe.casefold() == exe_text:
-        return True
+    is_exe = isinstance(process_exe, str) and process_exe.casefold() == exe_text
     cmdline = info.get("cmdline")
-    if not isinstance(cmdline, list):
-        return False
-    joined = " ".join(str(part) for part in cmdline)
-    return exe_text in joined.casefold() or "pytools.media_remote" in joined
+    if not isinstance(cmdline, list) or not cmdline:
+        return is_exe
+    command, *arguments = (str(part).casefold() for part in cmdline)
+    if is_exe:
+        return arguments[:1] in ([], ["serve"])
+    # 配布した実行ファイルは、自身のパスを第1引数にしてPythonを起動する。 pyfltr: allow-comment(外部制約)
+    launches = ([exe_text], ["-m", "pytools.media_remote"])
+    return pathlib.PureWindowsPath(command).name.startswith("python") and any(
+        arguments[: len(launch) + 1] in (launch, [*launch, "serve"]) for launch in launches
+    )
 
 
 def _start(vbs: pathlib.Path, exe: pathlib.Path) -> None:

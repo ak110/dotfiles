@@ -635,6 +635,73 @@ async def test_agent_elapsed_only_change_keeps_rows(screen_harness: _ScreenHarne
     await expect(child_row.locator(".agent-elapsed .visually-hidden")).to_have_text("経過時間: ")
 
 
+def _agent(identifier: str, action: str = "", depth: int = 1, **values: object) -> dict[str, object]:
+    return {"id": identifier, "name": f"担当{identifier}", "status": "running", "action": action, "depth": depth, **values}
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_agent_changes_keep_the_selection_press_and_place_in_other_rows(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    command = "commandExecution: command=uv run --frozen pytest -q"
+    held = _agent("held", command)
+    record = {"engine": "codex", "path": "/records/held.jsonl"}
+
+    def root(*children: dict[str, object]) -> dict[str, object]:
+        return {"id": "root", "name": "会話", "status": "running", "children": list(children)}
+
+    roots = [root(_agent("other", "確認1"), held)]
+    await page.route("**/api/agents/list*", lambda route: route.fulfill(json={"roots": roots}))
+    await page.clock.install()
+    await page.goto(screen_harness.base_url + "/agents")
+    expect = playwright.async_api.expect
+    panel = page.locator("#agents-hosts")
+    row = panel.locator('[data-agent-id="held"] > .agent-row')
+    summary = row.locator("summary")
+    await summary.click()
+    text = row.locator("details > p")
+    await text.select_text()
+    selected = await page.evaluate("getSelection().toString()")
+    assert selected == "uv run --frozen pytest -q"
+
+    async def show(*following: dict[str, object], shown: str) -> None:
+        roots[:] = following
+        await page.clock.fast_forward(2100)
+        await expect(panel.locator('[data-agent-id="other"] .agent-action').first).to_have_text(shown)
+
+    for number, (changed, name) in enumerate(
+        [
+            ([root(_agent("other", "確認2"), held)], "動作の変化"),
+            ([root(_agent("new"), _agent("other", "確認3"), held)], "追加"),
+            ([root(held, _agent("other", "確認4"))], "並びの変化と削除"),
+            ([root(_agent("other", "確認5"), {**held, "depth": 2})], "親の変化"),
+            ([root(_agent("other", "確認6")), {**held, "children": []}], "先頭の段への移動"),
+        ],
+        start=2,
+    ):
+        await show(*changed, shown=f"確認{number}")
+        assert await page.evaluate("getSelection().toString()") == selected, name
+        await expect(text).to_be_visible()
+        await expect(summary).to_be_focused()
+
+    roots[:] = [root(_agent("other", "確認6"), {**held, "usage": "46k/5%"})]
+    await page.clock.fast_forward(2100)
+    await expect(row.locator(".agent-usage")).to_contain_text("46k/5%")
+    assert await page.evaluate("getSelection().toString()") == selected, "その行の使用量の変化"
+    await expect(summary).to_be_focused()
+
+    roots[:] = [root(_agent("other", "確認6"), {**held, "record": record})]
+    await page.clock.fast_forward(2100)
+    link = row.get_by_role("link", name="担当held")
+    await link.hover()
+    await page.mouse.down()
+    await show(
+        root(_agent("other", "確認7"), {**held, "action": "別の動作", "usage": "47k/5%", "record": record}), shown="確認7"
+    )
+    await page.mouse.up()
+    await expect(page.locator("#screen-sessions")).to_be_visible()
+
+
 async def _baseline_gap(first: playwright.async_api.Locator, second: playwright.async_api.Locator) -> float:
     script = """node => {
       const probe = document.createElement("span");

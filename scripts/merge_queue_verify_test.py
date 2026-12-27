@@ -1,5 +1,7 @@
+import json
 import pathlib
 import subprocess
+import sys
 import time
 import types
 
@@ -21,7 +23,7 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: None)
     monkeypatch.setattr(ci_candidate, "queue_release_action", lambda _released: "次の操作: 待つ")
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
-    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate: False)
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix="": False)
     monkeypatch.setattr(verify, "_failed_local_check", lambda _root, base: bool(calls.append(f"local {base}")))
     monkeypatch.setattr(
         ci_candidate, "verify", lambda _base, **kw: calls.append("review-static" if kw.get("local_check", True) else "ci") or 0
@@ -33,6 +35,30 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_pass_needs_local_checks_ci_and_checks_outside_ci(calls: list[str]) -> None:
     assert verify.main(["head"]) == verify.PASSED
     assert calls == ["local base", "ci", "--integration base"]
+
+
+@pytest.mark.parametrize(
+    ("changed", "argv", "passed", "prefix"),
+    [
+        ("a.py", ["--lane"], None, "ci-lane/"),
+        ("a.py", ["--lane"], "ci-candidate/", "ci-candidate/"),
+        ("a.py", [], "ci-lane/", "ci-candidate/"),
+        ("a.ps1", ["--lane"], None, "ci-candidate/"),
+        ("rust/atk-launcher/src/main.rs", ["--lane"], None, "ci-candidate/"),
+        ("install.sh", [], None, "ci-candidate/"),
+    ],
+)
+def test_only_lanes_that_do_not_touch_a_platform_skip_its_jobs(
+    calls: list[str], monkeypatch: pytest.MonkeyPatch, changed: str, argv: list[str], passed: str | None, prefix: str
+) -> None:
+    outputs = {"rev-parse": "head", "merge-base": "base", "diff": f"{changed}\0"}
+    monkeypatch.setattr(verify.git, "output", lambda command, _root: outputs[command[0]])
+    if not changed.endswith(".py"):
+        monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: [])
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, asked="ci-candidate/": asked == passed)
+    monkeypatch.setattr(ci_candidate, "verify", lambda _base, **kw: calls.append(kw["prefix"]) or 0)
+    assert verify.main(["head", *argv]) == verify.PASSED
+    assert calls == ["local base", prefix, "--integration base"]
 
 
 @pytest.mark.parametrize("name", ["設定.ps1", ".github/設定.yaml"])
@@ -49,7 +75,7 @@ def test_non_ascii_name_needs_ci(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
     waited: list[str] = []
     monkeypatch.chdir(repository)
     monkeypatch.setattr(ci_candidate, "verify", lambda _base, **_kw: waited.append("ci") or 0)
-    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate: True)
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix="": True)
     monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base: False)
     monkeypatch.setattr(verify.pyfltr_precommit, "main", lambda _argv: 0)
     assert verify.main([candidate]) == verify.PASSED
@@ -84,7 +110,7 @@ def test_ci_outage_is_not_a_failure(calls: list[str], monkeypatch: pytest.Monkey
 def test_release_during_the_checks_keeps_a_usable_ci(
     calls: list[str], monkeypatch: pytest.MonkeyPatch, code: int, *, usable: bool, expected: int
 ) -> None:
-    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate: usable or not calls)
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix: usable or not calls)
     monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: "released")
     monkeypatch.setattr(ci_candidate, "verify", lambda _base, **_kw: code)
     assert verify.main(["head"]) == expected
@@ -241,6 +267,49 @@ def test_missing_hook_types_do_not_blame_the_change(
     monkeypatch.setattr(check_function_hooks_types, "worktree_definitions", lambda _root: [])
     types = [pathlib.Path("claude-code.d.ts")] if has_types else []
     monkeypatch.setattr(check_function_hooks_types, "_bundled_types", lambda: (types, "9.9.9"))
-    monkeypatch.setattr(verify.subprocess, "run", lambda *_a, **_kw: subprocess.CompletedProcess([], code))
+    monkeypatch.setattr(verify.subprocess, "run", lambda *_a, **_kw: subprocess.CompletedProcess([], code, b""))
     assert verify.main(["head"]) == expected
     assert ("ci" in calls) == (expected == verify.PASSED)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_only_failed_local_check_shows_its_output(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], *, fails: bool
+) -> None:
+    def check(name: str, code: int) -> list[str]:
+        script = f"import os, sys; os.write(1, b'{name}-out '); os.write(2, b'{name}-err '); sys.exit({code})"
+        return [sys.executable, "-c", script]
+
+    checks = [check("passed", 0), check("last", int(fails))]
+    monkeypatch.setattr(verify, "_local_checks", lambda _root, _base: checks)
+
+    assert verify._failed_local_check(tmp_path, "base") is fails
+
+    shown = capfd.readouterr()
+    assert "passed-" not in (shown.out + shown.err).partition("merge-queue:")[0]
+    assert ("last-out last-err " in shown.out) is fails
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_failed_plugin_check_ends_with_its_reasons(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], *, readable: bool
+) -> None:
+    skill = {"file": "SKILL.md", "errors": [{"path": "frontmatter", "message": "壊れている"}], "warnings": []}
+    manifest = {"file": "plugin.json", "errors": [], "warnings": [{"path": "icon", "message": "足りない"}]}
+    report = json.dumps({"manifest": manifest, "contents": [skill]}).encode()
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        output = (report if readable else b"unknown option") if "--json" in argv else "長い警告\n".encode() * 1000
+        return subprocess.CompletedProcess(argv, 1, output)
+
+    monkeypatch.setattr(verify.subprocess, "run", run)
+    monkeypatch.setattr(verify, "_local_checks", lambda _root, _base: [["bash", verify._PLUGIN_CHECK, "a/plugin.json"]])
+
+    assert verify._failed_local_check(tmp_path, "base")
+
+    shown = capfd.readouterr().out[-3000:]
+    reasons = (
+        ["SKILL.md: frontmatter: 壊れている", "plugin.json: icon: 足りない"] if readable else ["--strict --json a/plugin.json"]
+    )
+    assert all(reason in shown for reason in reasons)
+    assert "merge-queue: 手元の検査に落ちた（終了1）" in shown

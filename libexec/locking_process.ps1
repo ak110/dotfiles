@@ -1,16 +1,17 @@
 ﻿if (-not (Test-Path Variable:mediaRemoteBin)) {
     $mediaRemoteBin = Join-Path $env:USERPROFILE '.local\bin\dotfiles-media-remote.exe'
 }
-$escapedMediaRemoteBin = [System.Management.Automation.WildcardPattern]::Escape($mediaRemoteBin)
+$mediaRemoteServePattern = '(?:\s+"?serve"?(?:\s|$)|\s*$)'
+$mediaRemotePythonPattern = '^\s*(?:"(?:[^"]*[\\/])?python[^"\\/]*"|(?:[^\s"]*[\\/])?python[^\s"\\/]*)\s+' +
+    '(?:-m\s+"?pytools\.media_remote"?|"?' + [regex]::Escape($mediaRemoteBin) + '"?)' + $mediaRemoteServePattern
 function Test-MediaRemoteProcess {
     param([object] $Process)
-    if ($Process.ExecutablePath -and
-        $Process.ExecutablePath.Equals($mediaRemoteBin, [System.StringComparison]::OrdinalIgnoreCase)) {
-        return $true
-    }
-    if (-not $Process.CommandLine) { return $false }
-    return ($Process.CommandLine -like "*$escapedMediaRemoteBin*") -or
-        ($Process.CommandLine -like '*pytools.media_remote*')
+    $isBin = $Process.ExecutablePath -and
+        $Process.ExecutablePath.Equals($mediaRemoteBin, [System.StringComparison]::OrdinalIgnoreCase)
+    if (-not $Process.CommandLine) { return [bool]$isBin }
+    $pattern = if ($isBin) { '^\s*(?:"[^"]*"|[^\s"]+)' + $mediaRemoteServePattern } else { $mediaRemotePythonPattern }
+    $opts = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
+    return [regex]::IsMatch($Process.CommandLine, $pattern, $opts)
 }
 function Get-PytoolsEnvLockingProcess {
     param([string]$Directory = $uvToolDir, [int[]]$ExcludeIds = @())

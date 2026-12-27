@@ -520,13 +520,14 @@ public class Program {
     driver = tmp_path / "driver.ps1"
     other_patch = blocked == "other_patch"
     is_blocked = blocked is True
+    resident = "python.exe -m pytools.media_remote serve"
     commands = (
-        ["arbitrary-python", "arbitrary-python", "pytools.media_remote"]
+        ["arbitrary-python", "arbitrary-python", resident]
         if is_blocked and not up_to_date
         else (
             ["C:\\remote-helper-uv\\python.exe atk_serve_plans_remote_helper.py serve"]
             if other_patch
-            else ["arbitrary-python" if is_blocked else "pytools.media_remote"]
+            else ["arbitrary-python" if is_blocked else resident]
         )
     )
     environment["DEFERRED_STATE"] = str(tmp_path / "state/agent-toolkit/python-upgrade-deferred.txt")

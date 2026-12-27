@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import ci_candidate
 import ci_owner
 import ci_result
 import pytest
@@ -78,7 +79,7 @@ def test_owner_reads_the_names_shown_by_the_workflows() -> None:
     assert owner["name"] == ci_owner._OWNER_JOB
     assert f"{entry['common-checks']['name']} / " == ci_owner._COMMON_CHECKS_PREFIX
     (scope,) = [step for step in owner["steps"] if step.get("name", "").startswith(ci_owner._ALL_CHECKS_STEP_PREFIX)]
-    selected = "steps.scope.outputs.rust == 'true' && steps.scope.outputs.browser == 'true'"
+    selected = "steps.scope.outputs.rust == 'true' && steps.scope.outputs.browser == 'true' && env.PLATFORM != 'false'"
     assert scope["if"] == f"steps.owner.outputs.owns == 'true' && {selected}"
     declaration = scope["name"].removeprefix(ci_owner._ALL_CHECKS_STEP_PREFIX)
     assert declaration == (
@@ -87,13 +88,24 @@ def test_owner_reads_the_names_shown_by_the_workflows() -> None:
     )
     # 名前を書き足さないと、そのジョブを飛ばしたrunの結果が再利用されず、
     # `develop`と`master`へのプッシュのたびに全部のジョブが動く。
-    # Rustとブラウザーのジョブは、このステップが動くrunでは飛ばない。 pyfltr: allow-comment(判断の理由)
+    # Rust・ブラウザー・Windowsなどのジョブは、このステップが動くrunでは飛ばない。 pyfltr: allow-comment(判断の理由)
     conditional = {
         job.get("name", key)
         for key, job in _workflow("common-checks.yaml")["jobs"].items()
-        if "if" in job and job["if"] not in {"inputs.rust != 'false'", "inputs.browser != 'false'"}
+        if "if" in job
+        and job["if"] not in {"inputs.rust != 'false'", "inputs.browser != 'false'", "inputs.platform != 'false'"}
     }
     assert set(re.findall(r"&& ' ([^']+)' ", declaration)) == conditional, "ci.yamlのステップの「飛ばすjob:」に書く名前を直す"
+
+
+def test_only_lane_branches_skip_platform_jobs() -> None:
+    entry = _workflow("ci.yaml")["jobs"]
+    owner = entry["common-ci-owner"]
+    assert owner["env"]["PLATFORM"] == (
+        "${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/" + ci_candidate.LANE_PREFIX + "')) }}"
+    )
+    assert owner["outputs"]["platform"] == "${{ env.PLATFORM }}"
+    assert entry["common-checks"]["with"]["platform"] == "${{ needs.common-ci-owner.outputs.platform }}"
 
 
 @pytest.mark.parametrize(("total", "complete"), [(3, True), (4, False)])

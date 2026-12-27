@@ -27,7 +27,13 @@ HANDOFF_REQUIRED_PREFIX = "後任起動が必要な担当: "
 HANDOFF_STARTED_PREFIX = "後任起動済みの担当: "
 
 
-def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notices_reference: str | None = None) -> str:
+def render(
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    reserved_bytes: int = 0,
+    notices_reference: str | None = None,
+    for_resume: bool = False,
+) -> str:
     notice_count = 0
     notice_session_ids: set[str] = set()
     notice_bodies: list[tuple[str, str]] = []
@@ -63,7 +69,7 @@ def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notice
         - _utf8_size(actions + notice_line + notice_file_line + required_notices + terminal_header)
         - sum(_utf8_size(f"{line}\n") for line, _body in terminal_lines)
     )
-    output = [actions, notice_line, notice_file_line, required_notices]
+    output = ["" if for_resume else actions, notice_line, notice_file_line, required_notices]
     if notice_file_line:
         for session_id, body in notice_bodies:
             block, remaining = _body_within(session_id, body, remaining)

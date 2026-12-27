@@ -174,7 +174,7 @@ async def test_plan_watch_falls_back_to_polling_and_notifies(
     context.state.subscribers.add(queue)
     await views.start_local_watchers_async(context)
     try:
-        assert context.state.local_observer is not None
+        assert context.state.local_watches is not None
         await asyncio.to_thread((root / "plan.md").write_text, "# 計画\n")
         assert await queue.get()
     finally:

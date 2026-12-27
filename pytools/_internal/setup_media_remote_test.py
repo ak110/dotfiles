@@ -304,6 +304,15 @@ def test_restart_after_reinstall_and_symptomatic_restart(
         _FakeProcess(1, str(exe_path).upper(), [str(exe_path), "serve"], killed),
         _FakeProcess(2, r"C:\Python\python.exe", ["python", "-m", "pytools.media_remote", "serve"], killed),
         _FakeProcess(3, r"C:\other.exe", ["other"], killed),
+        _FakeProcess(4, r"C:\Python\pythonw.exe", [r"C:\Python\pythonw.exe", str(exe_path), "serve"], killed),
+        _FakeProcess(5, r"C:\Windows\notepad.exe", ["notepad.exe", "pytools.media_remote.txt"], killed),
+        _FakeProcess(6, r"C:\pwsh.exe", ["pwsh.exe", "-Command", "Get-Item", str(exe_path)], killed),
+        _FakeProcess(7, r"C:\Python\python.exe", ["python", "edit.py", "-m", "pytools.media_remote", "serve"], killed),
+        _FakeProcess(8, str(exe_path), [str(exe_path), "url"], killed),
+        _FakeProcess(9, str(exe_path), [str(exe_path)], killed),
+        _FakeProcess(10, r"C:\Python\python.exe", ["python", str(exe_path)], killed),
+        _FakeProcess(11, r"C:\Python\python.exe", ["python", "-m", "pytools.media_remote"], killed),
+        _FakeProcess(12, r"C:\Python\python.exe", ["python", "-m", "pytools.media_remote", "doctor"], killed),
     ]
     _patch_processes(monkeypatch, processes)
     launched: list[list[str]] = []
@@ -318,7 +327,7 @@ def test_restart_after_reinstall_and_symptomatic_restart(
 
     assert outcome.failure is None
     assert setup_media_remote.stopped_marker().exists() == bool(stopped)
-    assert killed == ([1, 2] if expected_kill else [])
+    assert killed == ([1, 2, 4, 9, 10, 11] if expected_kill else [])
     scripts = [base64.b64decode(command[-1]).decode("utf-16le") for command in launched]
     assert len(scripts) == (2 if expected_start else 0)
     if expected_start:
@@ -515,7 +524,9 @@ def test_symptomatic_restart_selects_and_stops_current_generation(
     monkeypatch.setenv(setup_media_remote.REINSTALL_ENV, "")
     monkeypatch.setattr(setup_media_remote.common, "run_subprocess", _make_static_fake([]))
     monkeypatch.setattr(setup_media_remote.windows_shortcut, "ensure", lambda *_args, **_kwargs: False)
-    child_command = [sys.executable, "-c", "import time; time.sleep(60)"] + ([str(exe_path)] if current_target else [])
+    sleeping = "import time; time.sleep(60)"
+    exe_path.write_text(sleeping, encoding="utf-8")
+    child_command = [sys.executable, *([str(exe_path), "serve"] if current_target else ["-c", sleeping])]
     with subprocess.Popen(child_command) as child:
         try:
             while True:

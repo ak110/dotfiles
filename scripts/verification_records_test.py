@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import concurrent.futures
 import pathlib
+import threading
 
 import check_plugin_version
 import pyfltr_precommit
@@ -133,6 +135,62 @@ def test_review_static_record_and_pre_push_enforcement(
         ("refs/tags/v1.0.0", newer_head),
     ):
         assert run_push(repo, exempt_ref, oid) == [], (exempt_ref, oid)
+
+
+def test_simultaneous_successes_survive_in_both_worktrees(tmp_path: pathlib.Path) -> None:
+    repo, base = _init_repo(tmp_path)
+    run_git(repo, "checkout", "-b", "lane")
+    other = tmp_path / "other"
+    run_git(repo, "worktree", "add", "-b", "other", str(other), base)
+    heads = {}
+    for tree in (repo, other):
+        (tree / "README.md").write_text(tree.name, encoding="utf-8")
+        heads[tree] = commit_all(tree, tree.name)
+
+    start = threading.Barrier(2)
+
+    def record(tree: pathlib.Path) -> None:
+        start.wait()
+        try:
+            verification_records.record_impact_success(tree, heads[tree])
+        except Exception:
+            start.abort()
+            raise
+        start.wait()
+        verification_records.record_review_static_success(tree, heads[tree], base)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(record, heads))
+    for tree, head in heads.items():
+        assert not verification_records.needs_review_static(tree, head)
+        assert verification_records.previous_review_static_head(tree) == head
+        assert verification_records.ci_passed(tree, base)
+
+
+def test_success_survives_other_lanes_until_expiry(tmp_path: pathlib.Path) -> None:
+    repo, base = _init_repo(tmp_path)
+    run_git(repo, "checkout", "-b", "lane")
+    (repo / "src/mod.py").write_text("VALUE = 2\n", encoding="utf-8")
+    head = commit_all(repo, "change")
+    verification_records.record_review_static_success(repo, head, base, now=0)
+    verification_records.record_impact_success(repo, head, now=0)
+    other = tmp_path / "other"
+    run_git(repo, "worktree", "add", "-b", "other", str(other), base)
+    for i in range(100):
+        verification_records.record_review_static_success(other, f"{i:040x}", base, now=i + 1)
+        verification_records.record_impact_success(other, f"{i:040x}", now=i + 1)
+    assert not verification_records.needs_review_static(repo, head)
+    assert verification_records.previous_review_static_head(repo) == head
+    assert verification_records.ci_passed(repo, base)
+    run_git(other, "checkout", "-b", "same-head", head)
+    verification_records.record_review_static_success(other, head, base, now=101)
+    assert verification_records.previous_review_static_head(repo) == head
+    assert verification_records.previous_review_static_head(other) == head
+    expired = 14 * 86400 + 102
+    verification_records.record_review_static_success(other, base, base, now=expired)
+    verification_records.record_impact_success(other, base, now=expired)
+    assert verification_records.needs_review_static(repo, head)
+    assert not verification_records.ci_passed(repo, base)
 
 
 def _stub_precommit_checks(monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path) -> None:

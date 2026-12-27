@@ -497,7 +497,11 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     session.claude_quota_new_work = new_work
                     session.task_role = startup_document.name if startup_document is not None else task_role
                     session.start_request = StartRequest(
-                        prompt, startup_document, dict(startup_inputs) if startup_inputs else None
+                        prompt,
+                        startup_document,
+                        dict(startup_inputs) if startup_inputs else None,
+                        dict(excluded_candidates or {}),
+                        PAYG_ONLY_ENGINES.get(),
                     )
 
                     session.launcher_session_id = self.launcher_session_id()

@@ -63,7 +63,16 @@ def test_common_jobs_are_skipped_only_by_the_conditions_the_result_knows() -> No
     # 条件つきのジョブを足した時は、`scripts/ci_result.py`が`skipped`を許すジョブと、`ci.yaml`のステップ
     # 「全部の検査を実行する。飛ばすjob:」に書く名前も直す。 pyfltr: allow-comment(連動先)
     jobs = _common_jobs()
+    # レーンの候補だけが省くジョブ。省いたrunの成功は、`scripts/ci_owner.py`が再利用しない。 pyfltr: allow-comment(連動先)
+    platform = {
+        "test-linux",
+        "update-dotfiles-upgrade-windows",
+        "test-windows-tests",
+        "test-windows-codex",
+        "test-windows-install",
+    }
     assert {name: job["if"] for name, job in jobs.items() if "if" in job} == {
+        **dict.fromkeys(platform, "inputs.platform != 'false'"),
         "rust-lint": "inputs.rust != 'false'",
         "browser-e2e-shards": "inputs.browser != 'false'",
         "interleaving": "inputs.interleavings != ''",

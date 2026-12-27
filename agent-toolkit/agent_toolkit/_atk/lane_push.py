@@ -72,11 +72,21 @@ def _precheck(tree: pathlib.Path, published: str, head: str) -> None:
         lane_merge_queue.verify(tree, list(config.precheck), head)
 
 
+def _lane_verification(tree: pathlib.Path, head: str, queue: merge_queue_settings.Settings) -> list[str]:
+    """統合先のコマンドを、レーンの作業ツリーのスクリプトで動かす。
+    統合先を取り込んでいないレーンのスクリプトは、新しい指定を知らないことがある。 pyfltr: allow-comment(判断の理由)
+    """
+    own = lane_merge_queue.settings(tree, head)
+    known = own is not None and own.lane_verification == queue.lane_verification
+    return list(queue.lane_verification if known and queue.lane_verification else queue.verification)
+
+
 def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue_settings.Settings | None) -> str:
     if queue is not None:
-        lane_merge_queue.verify(tree, queue.verification, head)
+        argv = _lane_verification(tree, head, queue)
+        lane_merge_queue.verify(tree, argv, head)
         _send(tree, ref, head)
-        return f"検証コマンドに合格: {' '.join(queue.verification)}"
+        return f"検証コマンドに合格: {' '.join(argv)}"
     results = []
     for text in texts:
         _send(tree, ref, head)

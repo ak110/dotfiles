@@ -24,6 +24,7 @@ class MemoryAppServer(codex.JsonRpcProcess):
         self.turn_count = 0
         self.weekly_usage: Any = 10
         self.weekly_resets_at = 1900000000
+        self.weekly_only = False
         self.reset_credits: int | None = None
         self.redeemed: set[str] = set()
         self.plan_type = "promax"
@@ -71,6 +72,9 @@ class MemoryAppServer(codex.JsonRpcProcess):
                     },
                 }
             }
+            if self.weekly_only:
+                limits: dict[str, Any] = result["rateLimits"]
+                limits.update(primary=limits["secondary"], secondary=None)
             if self.reset_credits is not None:
                 result["rateLimitResetCredits"] = {"availableCount": self.reset_credits}
         elif method == "account/rateLimitResetCredit/consume":

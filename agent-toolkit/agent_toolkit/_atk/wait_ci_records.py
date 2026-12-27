@@ -365,7 +365,12 @@ _PENDING_JOB_STATUSES = _GITLAB_PENDING_STATUSES | {"queued", "in_progress", "wa
 
 
 def snapshot_completed(runs: list[RunRecord], jobs: list[JobRecord]) -> bool:
-    return _all_completed(runs) and not any(job.get("status") in _PENDING_JOB_STATUSES for job in jobs)
+    # 手動ジョブで止まったGitLabのパイプラインでは、後ろの段階の`created`が自動では進まない。 pyfltr: allow-comment(外部制約)
+    held = {run.get("databaseId") for run in runs if conclusion_state(run.get("conclusion")) is State.HELD}
+    return _all_completed(runs) and not any(
+        job.get("status") in _PENDING_JOB_STATUSES and not (job.get("status") == "created" and job.get("runId") in held)
+        for job in jobs
+    )
 
 
 def report_new_failures(

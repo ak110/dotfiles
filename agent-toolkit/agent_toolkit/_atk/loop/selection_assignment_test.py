@@ -405,3 +405,49 @@ def test_ordinary_wis_never_join_a_lane_for_surplus_quota(
     assert result.value.code == 0, capsys.readouterr().err
     shown = {row["record"]["display_lane"] for row in lane_records.list_resources()["records"]}
     assert shown == ({"lane-01", "lane-51"} if limited else {"lane-01"})
+
+
+@pytest.mark.parametrize("limited", [False, True])
+def test_a_lane_under_submission_is_shown_when_only_surplus_work_remains(
+    limited: bool,
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    repo = tmp_path / "repo"
+    (repo / "README.md").write_text("foo", encoding="utf-8")
+    git_repository.commit_all(repo, "first")
+    running, improvement = _name(1), _name(2)
+    _write_awi_file(notes, running)
+    branch = git_repository.run_git(repo, "branch", "--show-current").stdout.strip()
+    option = ["--subscription-only", "claude"] if limited else []
+    with pytest.raises(SystemExit) as result:
+        atk.main(
+            ["lane", "create", "--repo", str(repo), "--base-branch", branch, "--lane", "lane-01", "--wi", running, *option],
+            home=tmp_path,
+        )
+    assert result.value.code == 0, capsys.readouterr().err
+    capsys.readouterr()
+    _write_awi_file(notes, improvement)
+    _change(notes, improvement, "type: awi\n", "type: awi\nsource: surplus-improvement\n")
+    path = pathlib.Path(lane_records.list_resources()["records"][0]["record_path"])
+    title = "lane-51" if limited else "lane-01"
+
+    with lane_records.lane_locked(path, operation=lane_records.SUBMITTING):
+        table = run("candidates", "--all")
+        assert "## 次の割り当て: なし（割り当てられるWIがない）" in table
+        assert f"{title}は取り込みの検証中（{assignments.submitting_since(path)}に開始）" in table
+        assert "今足せる余り枠のレーン: なし（始める時は新しいレーン）" in table
+
+    table = run("candidates", "--all")
+    assert "検証中" not in table
+    assert (
+        f"今足せる余り枠のレーン: {'lane-51（claude）' if limited else 'なし（始める時は新しいレーン）'}\n{improvement}"
+        in table
+    )

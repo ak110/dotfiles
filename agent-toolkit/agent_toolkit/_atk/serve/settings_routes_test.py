@@ -632,6 +632,54 @@ async def test_refresh_rejects_removed_host(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_hosts_changed_outside_the_screen_are_read_without_a_restart(monkeypatch):
+    saved = ("old",)
+    reads: list[str] = []
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: saved)
+    monkeypatch.setattr(settings_routes.config_screen, "settings_snapshot", lambda *_args, **_kwargs: {"settings": {}})
+
+    def snapshot(target, **_kwargs):
+        reads.append(target)
+        if target == "offline":
+            raise WebInputError("SSH先に接続できません", next_action="接続先とSSHの接続を確認する")
+        return {"settings": {}}, None
+
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    observations = settings_routes.retained.for_app(app)
+    client = app.test_client()
+
+    async def state_of(host: str) -> str:
+        while True:
+            selected = await (await client.get(f"/api/settings?host={host}&selection=1")).get_json()
+            if (state := selected["settings_state"]) != "pending":
+                return state
+            await asyncio.sleep(0.01)
+
+    await app.startup()
+    try:
+        assert await state_of("old") == "ready"
+        saved = ("new", "offline", "old")
+        assert [await state_of(host) for host in saved] == ["ready", "error", "ready"]
+        assert reads.count("old") == 1
+
+        removed = observations.samples["settings", "old"].task
+        saved = ("new",)
+        await observations.reread("local-settings", "")
+        assert removed is not None and removed.done()
+        assert {host for kind, host in observations.samples if kind == "settings"} == {"new"}
+
+        saved = ("later", "new")
+        assert (await client.post("/api/settings/refresh?host=later")).status_code == 200
+        while observations.get("settings", "later").value is None:
+            await asyncio.sleep(0.01)
+    finally:
+        await app.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_retry_remote_snapshot_does_not_replay_previous_timeout(monkeypatch, caplog):
     monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
     app = quart.Quart(__name__)

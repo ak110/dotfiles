@@ -217,6 +217,7 @@ def test_common_ci_owner_assigns_release_pr_to_release_push(
         ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "normal", (True, True)),
         ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "branch-history", (True, True)),
         ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "diverged", (True, True)),
+        ("docs/development/note.md", "push", "ci-lane/0123456789ab", "branch-history", (True, True)),
         ("docs/development/note.md", "pull_request", "feature", "pr-base", (False, False)),
         ("docs/development/note.md", "pull_request", "feature", "missing-pr-base", (True, True)),
         ("docs/development/note.md", "push", "feature", "branch-history", (True, False)),
@@ -309,7 +310,7 @@ def test_ci_scope_runs_real_workflow_selection(
     assert result.returncode == 0, result.stderr
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
     assert set(values) == {"rust", "browser", "scope_reason", "compare_base"}
-    uses_before = mode in {"branch-history", "diverged"} and not branch.startswith("ci-candidate/")
+    uses_before = mode in {"branch-history", "diverged"} and not branch.startswith(("ci-candidate/", "ci-lane/"))
     expected_base = environment["PR_BASE_SHA"] if event == "pull_request" else before if uses_before else base
     assert values["compare_base"] == expected_base
     assert values["rust"] in {"true", "false"} and values["browser"] in {"true", "false"}

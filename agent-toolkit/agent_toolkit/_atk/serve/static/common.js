@@ -267,26 +267,27 @@ export function renderList(container, items, keyOf, render, {whenEmpty = () => [
   const restoreFocus = holdFocus(container, {
     items: childItems(container), fallback: (row, near) => [firstControl(row), ...near(), whenEmpty()].flat(),
   });
-  const existing = new Map();
-  for (const node of container.children) {
-    if (node.dataset.key) existing.set(node.dataset.key, node);
-  }
-  let cursor = container.firstChild;
-  for (const item of items) {
+  const existing = new Map([...container.children].map(node => [node.dataset.key, node]));
+  placeNodes(container, items.map(item => {
     const key = keyOf(item);
-    const reused = existing.get(key) ?? null;
-    existing.delete(key);
-    const node = render(item, reused);
+    const node = render(item, existing.get(key) ?? null);
     node.dataset.key = key;
-    if (reused && reused !== node) {
-      if (reused === cursor) cursor = reused.nextSibling;
-      reused.remove();
-    }
-    if (node === cursor) cursor = node.nextSibling;
+    return node;
+  }));
+  restoreFocus();
+}
+
+// 動かした要素は、選択中の文字と押している途中のクリックを失うため、残る要素はなるべく動かさない。
+// pyfltr: allow-comment(外部制約)
+export function placeNodes(container, nodes) {
+  const placed = new Set(nodes);
+  for (const node of [...container.children]) if (!placed.has(node)) node.remove();
+  let cursor = container.firstElementChild;
+  for (const node of nodes) {
+    if (cursor?.nextElementSibling === node) cursor = node;
+    if (node === cursor) cursor = node.nextElementSibling;
     else container.insertBefore(node, cursor);
   }
-  for (const node of existing.values()) node.remove();
-  restoreFocus();
 }
 
 export function renderWarnings(element, lines) {

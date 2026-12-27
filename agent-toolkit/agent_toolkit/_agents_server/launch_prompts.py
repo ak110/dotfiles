@@ -49,6 +49,13 @@ CODEX_COMPLETION_GUIDANCE = (
     "戻せる選択は前提を短く示して進め、ユーザーの判断・認可か、担当内で補えない外部の前提を委譲元へ渡してください。"
 )
 
+CODEX_RESUMED_TURN_NOTICE = message_format.auto_message(
+    "前のターンで`store`した値と、実行中だったセルや`exec_command`の`session_id`は、残っていない場合がある。"
+    "値は使う前に`store`し直し、前の実行は、続きを待つ前に残っているかと結果を確かめる。",
+    source="agent-toolkit",
+    kind=message_format.RESUMED_TURN_KIND,
+)
+
 
 EXPLORE_CAPABILITIES = (
     "explore: 全文読取と所在探索を完成条件で分ける。"
