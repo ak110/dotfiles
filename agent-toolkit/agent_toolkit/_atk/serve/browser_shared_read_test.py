@@ -152,7 +152,7 @@ async def test_each_host_waits_its_own_time_before_a_session_list_warning(
     await _pause_clock(page)
     await page.route("**/api/sessions/list", listing)
     banner = page.locator("#update-status")
-    async with _hold_event_subscription(page, "/api/sessions/events"):
+    async with _hold_event_subscription(page):
         await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
         for count in range(1, 5):
             await _step_read_retry(page, lambda: reads, count=count)
@@ -198,7 +198,7 @@ async def test_first_session_opens_when_only_the_queued_list_read_succeeds(scree
     await page.add_init_script("""document.addEventListener("atk-observation", ({detail}) => {
         if (detail.kind === "resync") setTimeout(() => { window.resynced = true; });
     });""")
-    await page.route("**/api/sessions/events*", subscription)
+    await page.route("**/api/updates", subscription)
     await page.route("**/api/sessions/list", listing)
     try:
         await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
