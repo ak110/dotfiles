@@ -75,7 +75,7 @@ function resendReads({once = false} = {}) {
   for (const {resumed, resent, requestId} of unanswered) {
     if (!once || !resent) {
       resumed.abort();
-      if (once && ENCRYPTED_TRANSPORT && requestId) {
+      if (requestId) {
         navigator.serviceWorker?.controller?.postMessage({type: RELEASE_READ_MESSAGE, requestId});
       }
     }

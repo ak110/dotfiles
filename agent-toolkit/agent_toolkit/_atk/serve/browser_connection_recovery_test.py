@@ -146,8 +146,9 @@ async def test_returning_to_the_page_reads_again_without_waiting_for_silent_conn
             await page.close()
 
 
+@pytest.mark.parametrize("first_absence_ms", [0, 11_000])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_repeated_brief_absences_restart_a_slow_read_only_once(browser, tmp_path, monkeypatch):
+async def test_repeated_absences_restart_a_slow_read_only_once(browser, tmp_path, monkeypatch, first_absence_ms):
     app = _app(tmp_path, monkeypatch)
     initial_queries: list[str] = []
     sse_connections: dict[str, int] = {}
@@ -222,13 +223,15 @@ async def test_repeated_brief_absences_restart_a_slow_read_only_once(browser, tm
             )
             await second_held.wait()
             await page.evaluate(_SHOW, "hidden")
+            await page.evaluate("ms => { const now = Date.now; Date.now = () => now() + ms; }", first_absence_ms)
             await page.evaluate(_SHOW, "visible")
             await listing.held.wait()
             await page.evaluate(_SHOW, "hidden")
             await page.evaluate(_SHOW, "visible")
             await page.evaluate('async () => (await import("/static/connection_recovery.js")).connectionsReady()')
             slow_identity = False
-            await page.evaluate('async () => (await fetch("/api/runtime-identity", {cache: "no-store"})).text()')
+            # 送り直しすぎた一覧の要求と同じ、暗号化した経路で1往復する。 pyfltr: allow-comment(判断の理由)
+            await page.evaluate('async () => (await fetch("/api/entries?view=waiting&page=9", {cache: "no-store"})).text()')
             connections_lost = await page.evaluate("globalThis.connectionsLost")
             worker_messages = await page.evaluate("globalThis.workerMessages")
             sse_reconnects = dict(sse_connections)

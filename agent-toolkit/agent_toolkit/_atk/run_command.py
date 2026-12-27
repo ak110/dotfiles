@@ -449,7 +449,7 @@ def execute(
                     capture_inputs=capture_inputs,
                     extra_env=extra_env,
                     on_descendant_wait=record_descendant_wait if (descendant_slot or pyfltr_slot) else None,
-                    slot_wait_deadline=slot_wait_deadline if pyfltr_slot else None,
+                    slot_wait_limit=slot_wait_timeout if pyfltr_slot else None,
                     require_waiter=pyfltr_slot,
                 )
                 timing["command_finished_at"] = datetime.datetime.now().astimezone().isoformat()
@@ -707,7 +707,7 @@ def _wait_processing(
     timeout: float | None,
     on_wait: Callable[[_DescendantWait], None],
     *,
-    slot_wait_deadline: float | None = None,
+    slot_wait_limit: float | None = None,
     require_waiter: bool = False,
 ) -> None:
     """子孫が枠を取る検証では、外側の待機時間に枠の待ちが混ざると、他の検証が枠を持つ間に打ち切られる。
@@ -718,7 +718,7 @@ def _wait_processing(
     waiting: tuple[str, float] | None = None
     sequence = 0
     notified = False
-    poll_seconds = 0.2 if slot_wait_deadline is not None or require_waiter else _SLOT_POLL_SECONDS
+    poll_seconds = 0.2 if slot_wait_limit is not None or require_waiter else _SLOT_POLL_SECONDS
     try:
         while True:
             try:
@@ -745,7 +745,7 @@ def _wait_processing(
                 waiting = None
             if waiting is None:
                 processed += now - last
-            elif slot_wait_deadline is not None and now >= slot_wait_deadline:
+            elif slot_wait_limit is not None and now - waiting[1] >= slot_wait_limit:
                 on_wait(_descendant_wait(sequence, waiting, now, "ended"))
                 waiting = None
                 raise execution_slot.WaitAborted("実行枠の待ちの上限に達した")
@@ -780,7 +780,7 @@ def _execute(
     capture_inputs: bool,
     extra_env: dict[str, str] | None = None,
     on_descendant_wait: Callable[[_DescendantWait], None] | None = None,
-    slot_wait_deadline: float | None = None,
+    slot_wait_limit: float | None = None,
     require_waiter: bool = False,
 ) -> tuple[CommandRecord, int, str | None]:
     child_env = dict(os.environ)
@@ -833,7 +833,7 @@ def _execute(
                             process,
                             timeout,
                             on_descendant_wait,
-                            slot_wait_deadline=slot_wait_deadline,
+                            slot_wait_limit=slot_wait_limit,
                             require_waiter=require_waiter,
                         )
                 except subprocess.TimeoutExpired:

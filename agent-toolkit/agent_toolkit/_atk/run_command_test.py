@@ -678,17 +678,19 @@ def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
         watcher = threading.Thread(target=watch_waiters, daemon=True)
         watcher.start()
         heavy_obs, heavy_code, _ = run_command.execute(
-            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=heavy", "sample.py"],
+            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=slow-quick,heavy", "sample.py"],
             repo,
             10,
             verification=True,
             extra_env={delegated_session.SLOT_PRIORITY_ENV: "1"},
-            slot_wait_timeout=2.5,
+            slot_wait_timeout=1.5,
         )
         stop_watch.set()
         watcher.join()
         assert heavy_code == 75
         assert heavy_obs["slot_wait_timed_out"] is True
+        timing = json.loads(pathlib.Path(str(heavy_obs["timing_path"])).read_text(encoding="utf-8"))
+        assert timing["slot_waits"][-1]["elapsed"] >= 1.5
         assert seen_priority_wait is True
 
         bystander.terminate()
