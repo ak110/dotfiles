@@ -145,7 +145,7 @@ class RepositorySnapshot:
     @property
     def surplus_wis(self) -> frozenset[str]:
         marked = {path.name for path, _repo, text, _state, _kind in self.entries if parse_source(text) == SURPLUS_SOURCE}
-        return assignments.surplus_lane_wis() | marked
+        return assignments.remaining_wis(surplus_only=True) | marked
 
     def _limit(self, counted: Callable[[str], bool]) -> int:
         return max(

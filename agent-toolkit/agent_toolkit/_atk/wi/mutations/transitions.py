@@ -172,6 +172,9 @@ def _apply_transition(
         data, body = parsed
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
+            # 閉じた時の、返事のない投稿の印を外す。読まれていないエージェントの返事の印は残す。 pyfltr: allow-comment(判断の理由)
+            if _uwi_thread.leaves_user_post_unanswered(body):
+                data.pop("unconfirmed_reply", None)
             if _wi_entries.entry_state_of(path) == WI_STATE_ADOPTED:
                 _wi_entries.forget_landed_branch(data)
         if handoff and path.name in handoff:

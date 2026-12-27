@@ -122,13 +122,34 @@ def test_adding_wis_to_a_lane_waiting_for_integration_keeps_branch_and_integrati
 
 
 @pytest.mark.parametrize("phase", ["prepared", "merging", "verified", "git-integrated"])
-def test_adding_wis_during_integration_fails_without_changes(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str
+@pytest.mark.parametrize(
+    ("wis", "with_commands"),
+    [
+        ((_DONE, _PENDING, _ADDED), False),
+        ((_DONE, _PENDING, _ADDED), True),
+        ((_PENDING,), False),
+        ((_PENDING, _ADDED), False),
+    ],
+    ids=["add", "add-with-commands", "shrink", "replace"],
+)
+def test_changing_wis_during_integration_fails_without_changes(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    phase: str,
+    wis: tuple[str, ...],
+    with_commands: bool,
 ) -> None:
     repo, created, _head = _ready_lane(tmp_path, monkeypatch, capsys, phase)
     before = pathlib.Path(created["record_path"]).read_bytes()
+    commands = tmp_path / "commands.json"
+    commands.write_text("{}", encoding="utf-8")
+    options = ("--commands-file", str(commands)) if with_commands else ()
+    names = [argument for name in wis for argument in ("--wi", name)]
 
-    code, _result, stderr = _create(capsys, repo, _LANE, _DONE, _PENDING, _ADDED)
+    code, _result, stderr = _invoke(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, *names, *options
+    )
 
     assert code == 2
     assert f"取り込みの途中（{phase}）" in stderr and "取り込みの完了後" in stderr
@@ -139,11 +160,27 @@ def test_narrowing_wis_keeps_the_reuse_path(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, created, _head = _ready_lane(tmp_path, monkeypatch, capsys, "finalized")
+    before = _stored(created)
+    assert _DONE in before["treatments"]
 
     code, _result, stderr = _create(capsys, repo, _LANE, _PENDING)
 
     assert code == 2 and "fast-forwardで対応付けられない" in stderr
-    assert _stored(created)["wis"] == [_DONE, _PENDING]
+    assert _stored(created) == before
+
+
+def test_a_returned_wi_removed_from_the_lane_is_unsettled_when_added_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, created, _head = _ready_lane(tmp_path, monkeypatch, capsys, None)
+    _edit(created, treatments={_DONE: "return"})
+
+    code, _result, stderr = _create(capsys, repo, _LANE, _PENDING)
+    assert code == 0, stderr
+    code, _result, stderr = _create(capsys, repo, _LANE, _DONE, _PENDING)
+
+    assert code == 0, stderr
+    assert lane_records.allocation(_stored(created))["remaining_wis"] == [_DONE, _PENDING]
 
 
 def test_lane_started_from_a_removed_selection_file_continues_with_registered_wis(

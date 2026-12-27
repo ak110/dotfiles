@@ -360,6 +360,33 @@ def test_conversation_limit(tmp_path, capsys, mode, limit, expected):
     assert json.loads(capsys.readouterr().out)["conversation_limit_bytes"] == expected
 
 
+def test_long_conversation_digest_is_saved_in_one_run(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    entries = [
+        support.timestamped_entry("2026-10-19T00:00:00Z", f"{index}番目の依頼。" + "経緯の説明。" * 200) for index in range(80)
+    ]
+    transcript = tmp_path / "77777777-1111-4222-8333-444444444444.jsonl"
+    support.write_jsonl(transcript, entries)
+
+    def digest(name: str, *limit: str) -> int:
+        work = tmp_path / name
+        work.mkdir()
+        return prepare.main(
+            ["--transcript", str(transcript), "--work-dir", str(work), "--conversation-only", "--conversation-digest", *limit],
+            now=_FIXED_NOW,
+        )
+
+    assert digest("omitted") == 0
+    record = json.loads(capsys.readouterr().out)
+    size = record["conversation_utf8_bytes"]
+    assert record["conversation_over_budget_bytes"] == size - 30000 > 0
+    assert digest("limited", "--conversation-max-bytes", "30000") == 2
+    assert f"--conversation-max-bytes {size}を指定して再実行する" in capsys.readouterr().err
+    assert digest("retried", "--conversation-max-bytes", str(size)) == 0
+    retried = json.loads(capsys.readouterr().out)
+    documents = [pathlib.Path(item["conversation_path"]).read_text(encoding="utf-8") for item in (record, retried)]
+    assert documents[0].replace(record["work_dir"], "") == documents[1].replace(retried["work_dir"], "")
+
+
 def test_digest_distinguishes_delivered_replies_from_attempts_and_clarification(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
