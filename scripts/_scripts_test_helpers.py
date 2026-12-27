@@ -7,7 +7,6 @@ import pathlib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-TWO_LAYER_WAIT_HEADING = "## agents_serverの二層待機"
 
 
 def _write(tmp_path: pathlib.Path, body: str, *, name: str = "doc.md") -> pathlib.Path:

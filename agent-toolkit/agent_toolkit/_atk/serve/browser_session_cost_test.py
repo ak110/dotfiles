@@ -154,7 +154,7 @@ async def test_parent_child_and_delegate_cost_scope(screen_harness: _ScreenHarne
     await playwright.async_api.expect(page.locator("#session-record-meta")).to_contain_text("この記録")
     await page.locator("#detail .detail-back").click()
     await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 3.0007")
-    await _wait_screen_requests_consumed(page, ("/api/sessions/events",))
+    await _wait_screen_requests_consumed(page, ("sessions",))
     listings = await page.evaluate("window.__screenRequests.completed['/api/sessions/list']")
     delegate = next((harness.root.parent / "codex" / "sessions").rglob("*.jsonl"))
     _append_usage(delegate)
@@ -298,8 +298,8 @@ async def test_direct_session_shows_text_before_list_and_waits_for_cost_scope(
         window.EventSource = class extends Source {
           constructor(url) {
             super(url);
-            if (url.endsWith("/api/sessions/events")) {
-              this.addEventListener("message", event => {
+            if (url.endsWith("/api/updates")) {
+              this.addEventListener("sessions.message", event => {
                 if (JSON.parse(event.data).type === "record") window.recordArrived = true;
               });
             }

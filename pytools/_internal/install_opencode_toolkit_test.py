@@ -72,7 +72,14 @@ def test_post_apply_sync_preserves_settings_and_updates_owned_skills(
     results, _ = post_apply.run([("OpenCode toolkit", install_opencode_toolkit.run)])
     assert results[0].ok and results[0].changed
     updated = pytilpack.jsonc.loads(config.read_text(encoding="utf-8"))
-    assert updated == {**before, "instructions": ["/user/rules.md", (destination / "agent-toolkit.md").as_posix()]}
+    assert updated == {
+        **before,
+        "instructions": [
+            "/user/rules.md",
+            (destination / "agent-toolkit.md").as_posix(),
+            "~/.config/agent-toolkit/rules/*.md",
+        ],
+    }
     assert agents.read_text(encoding="utf-8") == "# ユーザーの規範\n"
     assert custom.read_text(encoding="utf-8") == "ユーザーのスキル"
     for plugin in ("agent-toolkit", "agent-basics"):
@@ -150,7 +157,10 @@ def test_resync_replaces_legacy_rules_body_and_requires_entry_skill(tmp_path: Pa
     assert 'kind="rules"' not in body and "01-agent.md" not in body
     assert "`agent-toolkit-atk-mode`のスキルを読む" in body
 
-    assert pytilpack.jsonc.loads(config.read_text(encoding="utf-8"))["instructions"] == [legacy.as_posix()]
+    assert pytilpack.jsonc.loads(config.read_text(encoding="utf-8"))["instructions"] == [
+        legacy.as_posix(),
+        "~/.config/agent-toolkit/rules/*.md",
+    ]
 
     (root / "agent-toolkit" / "skills" / "atk-mode" / "SKILL.md").unlink()
     legacy.write_text('<atk-auto source="dotfiles" kind="opencode-host">\n旧バージョン\n', encoding="utf-8")
@@ -192,6 +202,6 @@ def test_sync_keeps_comments_in_user_settings(tmp_path: Path, instructions: str)
     assert install_opencode_toolkit.sync(root, destination)
     source, after = common.read_settings(config)
     rules = (destination / "agent-toolkit.md").as_posix()
-    assert after == {**before, "instructions": [*before.get("instructions", []), rules]}
+    assert after == {**before, "instructions": [*before.get("instructions", []), rules, "~/.config/agent-toolkit/rules/*.md"]}
     assert source is not None and "消さないこと" in source
     assert ("自分の規範" in source) == bool(instructions)

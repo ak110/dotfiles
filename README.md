@@ -123,7 +123,7 @@ update-dotfiles
 update-dotfiles logs
 ```
 
-容量の確認は[容量を調べる](docs/guide/dotfiles-options.md#容量を調べる)を参照する。
+容量の確認は`dirsize --help`を参照する。
 
 ### 更新の間に止める常駐
 

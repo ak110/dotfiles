@@ -81,6 +81,26 @@ auto modeの検証は、確認する手段ごとに担当する契約だけを�
 Claude Codeの`additionalContext`は10,000文字が上限で、最大構成でもこの内に収まることを`agent-toolkit/agent_toolkit/_hooks/rules_context_startup_test.py`で確かめる。
 ファイル保存と2,000文字のプレビューは別の出力契約として扱い、観測条件と保証範囲は監査記録に残す。
 
+### 個人の規範とスキルの共通の置き場所
+
+4つのCLIが共通で読むユーザー単位の規範の場所はないため、`~/.config/agent-toolkit/rules/`直下の`*.md`を元とし、CLIごとに次の形でつなぐ。
+処理は`pytools/_internal/connect_personal_norms.py`と`install_opencode_toolkit.py`にある。
+スキルは、Codex・Antigravity CLI・OpenCodeが自分で読む`~/.agents/skills/`を元とし、読まないClaude Codeへだけ`~/.claude/skills/<名前>`のリンクを作る。
+観測は`docs/development/audit-records-project-instructions.md`「個人の規範とスキルの共通の置き場所：2026年12月27日」にある。
+
+| CLI | 規範のつなぎ方 | 採らなかった案 |
+| --- | --- | --- |
+| Claude Code | `~/.claude/rules/agent-toolkit-personal`からのディレクトリのリンク（Windowsはジャンクション） | `@`での取り込みは、ディレクトリとglobを指定できず、規範の増減のたびに作り直しが要る |
+| Codex | `~/.codex/AGENTS.md`の標識で囲んだ区間 | `config.toml`の`developer_instructions`は、委譲先では起動の指示に置き換わって届かない。chezmoiで配ると、適用のたびに区間が消える |
+| Antigravity CLI | 規範ごとに`trigger: always_on`を付けた写し | `rules.json`は`trigger`のない規範を捨てる。`GEMINI.md`への取り込みは、合計の上限を超えると後ろが切れる |
+| OpenCode | `instructions`のglob | なし |
+
+Antigravity CLIの写しは、元のファイルを`@`で指す形にもできるが、本文を写す。
+Windowsでの`~`の展開を確かめられず、写しならCodexと同じく次の更新で反映され、元が消えた時に取り込みの行だけが残らないためである。
+
+- 場所を`~/.claude/rules/`のままにする案は、Claude Codeの名前の場所に全員向けの規範を書き続けることになるため採らない。
+- スキルをCLIごとの場所へ写す案は、写しの掃除と二重表示の対策が要るため採らない。
+
 ### Codexへの配送の対応
 
 Claude Codeが自動で読む規範は、Codexでは次のどれかの手段で届けるか、対象外の理由を記録する。
@@ -88,13 +108,13 @@ Codexへの配送手段を足す・変える担当は、この対応で届かな
 
 | Claude Codeの自動読込対象 | Codexでの届け方 |
 | --- | --- |
-| `~/.claude/rules/myprojects-common.md` | `~/.codex/AGENTS.md`への埋め込み（`scripts/sync_codex_agents.py`の`PERSONAL_SOURCE`） |
-| `~/.claude/rules/myprojects.md` | Codexのメインと組み込み委譲先には本文を届けない。ホスト別のプロジェクト一覧と同期方針で、要る作業では`myprojects-common.md`の冒頭が示す所在から読めるためである（`agents_server`の委譲先には起動の指示で届く） |
+| `~/.config/agent-toolkit/rules/`直下の`*.md`（リンク経由） | `~/.codex/AGENTS.md`の標識で囲んだ区間 |
 | `~/.claude/rules/`直下の`*.local.md`と`~/.claude/CLAUDE.md` | `agent-toolkit:host-codex`の読み込み指示 |
+| `~/.claude/rules/`に直接置いた、`*.local.md`以外の規範 | 直接開いた会話には届けない。Claude Codeだけに適用する規範の置き場所とし、全CLIに届ける規範は共通の場所へ置く。`agents_server`の委譲先へは起動の指示で届ける |
 | プロジェクト直下の`.claude/rules/` | `agent-toolkit:host-codex`の読み込み指示 |
 | 作業ディレクトリからルートまでの各ディレクトリの`CLAUDE.local.md`と、同階層に`AGENTS.md`がない場合の`CLAUDE.md` | `agent-toolkit:host-codex`の読み込み指示 |
 
-ユーザー単位の`*.local.md`と`~/.claude/CLAUDE.md`は実行ホストごとにユーザーが置くか、ホストを限って配るファイルであり、リポジトリから生成する`~/.codex/AGENTS.md`へ埋め込めない。
+ユーザー単位の`*.local.md`と`~/.claude/CLAUDE.md`は実行ホストごとにユーザーが置くファイルであり、更新の時にしか書かない`~/.codex/AGENTS.md`へ埋め込むと、直した内容が次の更新まで届かない。
 `ssh-peer-hosts.local.md`の接続元・接続先（`.chezmoidata.toml`の`[ssh_rule]`）を公開後の反映の認可（役割`ssh_peers`）と別に定めるのは、規範を配ったり接続先として案内したりしても反映の認可を広げないためである。
 2026年10月6日、`agents_server`で起動したCodexの委譲先が、`*.local.md`が使えないと定めたコマンドを実行して失敗した。
 当時の読み込み指示はプロジェクト直下の3種だけを挙げていた。

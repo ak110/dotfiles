@@ -68,7 +68,8 @@ Claude CodeとCodexはそこから導入し、新しく起動したagents_server
 2. 反映先で`update-dotfiles`を実行する（プッシュしたコミットを取り込み済みなら、`chezmoi apply`でもよい）。
    事後処理は次を行う。
    - `pytools/_internal/install_claude_plugins.py`でClaude Code向けのagent-toolkitを導入・更新する。
-   - `setup_codex_links`で、Codex向けのdotfiles固有のスキルと`docs`へのシンボリックリンクを作る。
+   - `setup_codex_links`で、Codex向けの`docs`へのリンクを作る。
+   - `connect_personal_norms`で、個人の規範とスキルを各CLIへつなぐ。
    - Codexのマーケットプレイスを登録し、プラグインの導入と更新を終える。
 3. Claude Codeを再起動するか、`/reload-plugins`を実行する。
    process-loopのスーパーバイザーは、配布物の更新で自分を再起動し、オーケストレーターを交代させる。

@@ -4,7 +4,6 @@ import dataclasses
 import datetime
 import functools
 import json
-import re
 import typing
 import uuid
 from collections.abc import Awaitable, Callable
@@ -28,13 +27,10 @@ from agent_toolkit._atk import codex_connection, config_resolution
 from agent_toolkit._common import codex_fast_mode, inherited_venv, mcp_environment, plugin_environment, runtime_environment
 from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import host_homes as _host_homes
-from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message
+from agent_toolkit._common.message_format import auto_message
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
-
-
-_BOUNDARY_PATH_PATTERN = re.compile(rf'<{AUTO_INSERTED_ELEMENT}\b[^>]*\spath="([^"]*)"', re.ASCII)
 
 
 async def logged_in_payment(
@@ -108,23 +104,19 @@ async def _send_with_service_tier(
     return await client.request(method, params)
 
 
-def _embedded_rule_paths() -> set[str]:
-    agents_md = _host_homes.codex_home() / "AGENTS.md"
+def _own_instructions() -> str:
     try:
-        text = agents_md.read_text(encoding="utf-8")
+        return (_host_homes.codex_home() / "AGENTS.md").read_text(encoding="utf-8")
     except OSError, UnicodeError:
-        return set()
-    return set(_BOUNDARY_PATH_PATTERN.findall(text))
+        return ""
 
 
 def _user_rules_instructions() -> str:
-    embedded = _embedded_rule_paths()
+    own = _own_instructions()
     sections: list[str] = []
     for path, text in user_rules(_host_homes.claude_config_dir()):
         body = text.rstrip("\n")
-        first_line = body.split("\n", 1)[0]
-        match = _BOUNDARY_PATH_PATTERN.match(first_line)
-        if match is not None and match.group(1) in embedded:
+        if body in own:
             continue
         sections.append(auto_message(body, source="agents-server", kind="user-rules", attributes={"path": str(path)}))
     if not sections:

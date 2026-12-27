@@ -324,10 +324,12 @@ async def _subscribe_session_events_at_once(page: playwright.async_api.Page) -> 
         window.EventSource = class extends NativeEventSource {
           constructor(url) {
             super(url);
-            if (!new URL(url, location.href).pathname.endsWith('/api/sessions/events')) return;
+            if (!new URL(url, location.href).pathname.endsWith('/api/updates')) return;
             this.close();
             window.testSessionEvents = this;
-            queueMicrotask(() => this.dispatchEvent(new Event('subscribed')));
+            queueMicrotask(() => {
+              for (const kind of ['wi', 'plans', 'sessions']) this.dispatchEvent(new Event(`${kind}.subscribed`));
+            });
           }
           get readyState() {
             return this === window.testSessionEvents ? NativeEventSource.OPEN : super.readyState;
@@ -438,7 +440,7 @@ async def test_session_line_link_survives_record_notification_during_open(screen
 
     async def notify_record_change() -> None:
         await page.evaluate(
-            "selection => window.testSessionEvents.dispatchEvent(new MessageEvent('message', {"
+            "selection => window.testSessionEvents.dispatchEvent(new MessageEvent('sessions.message', {"
             "data: JSON.stringify({...selection, type: 'record'})}))",
             selection,
         )
