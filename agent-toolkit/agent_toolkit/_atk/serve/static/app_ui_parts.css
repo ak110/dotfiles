@@ -689,7 +689,7 @@
 }
 
 @layer components {
-  /* ログイン画面。画面の中央に1つの区画だけを置く。 pyfltr: allow-comment(判断の理由) */
-  .login-page { display: grid; place-items: center; min-block-size: 100svh; padding: var(--page-gutter); box-sizing: border-box; }
+  /* ログイン画面。画面の中央に1つの区画だけを置き、高さに収まらなければこの枠を送って読む。 pyfltr: allow-comment(判断の理由) */
+  .login-page { display: grid; place-items: center; block-size: 100svh; overflow-y: auto; padding: var(--page-gutter); box-sizing: border-box; }
   .login-panel { inline-size: min(100%, 32rem); box-sizing: border-box; }
 }
