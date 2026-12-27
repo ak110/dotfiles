@@ -181,11 +181,9 @@ def _previous_batch_window_and_prepared(
                 other = session_review.BatchWriter(path).load()
             except OSError, ValueError:
                 continue
-            if other.run_id == current_run_id:
+            if other.run_id == current_run_id or not other.analysis_succeeded:
                 continue
             past_prepared.extend(other.prepared)
-            if not other.analysis_succeeded:
-                continue
             started = _parse_batch_time((other.model_extra or {}).get("started_at"))
             if started is not None and started <= until and (previous_completed is None or started > previous_completed):
                 previous_completed = started

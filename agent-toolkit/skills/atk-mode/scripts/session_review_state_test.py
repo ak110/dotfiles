@@ -381,17 +381,38 @@ def test_prepare_analysis_includes_uwi_when_second_session_arrives_in_later_batc
             "started_at": "2026-12-27T16:30:00+09:00",
         }
     )
-    monkeypatch.setenv(session_review.BATCH_ENV, str(b2.path))
+    b2.resolve()
+
+    b2_retry = session_review.BatchWriter(runs / "b2-retry.json")
+    b2_retry.create(
+        {
+            "run_id": "b2-retry",
+            "targets": [],
+            "prepared": [{"session_id": "sess-b", "touched_wis": ["20261227-100000-009.md"]}],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T17:00:00+09:00",
+        }
+    )
+    monkeypatch.setenv(session_review.BATCH_ENV, str(b2_retry.path))
     assert session_review_state.main(["prepare-analysis"]) == 0
-    assert "20261227-100000-009.md" in session_review.batch_analysis_path(b2.path).read_text(encoding="utf-8")
-    b2.analyze()
+    assert "20261227-100000-009.md" in session_review.batch_analysis_path(b2_retry.path).read_text(encoding="utf-8")
+    b2_retry.analyze()
 
     b3 = session_review.BatchWriter(runs / "b3.json")
+    b3_bundle = tmp_path / "b3-work" / "bundle"
+    b3_bundle.mkdir(parents=True)
+    (b3_bundle / "candidates.jsonl").write_text(json.dumps({"wi_file": "20261227-100000-009.md"}) + "\n", encoding="utf-8")
     b3.create(
         {
             "run_id": "b3",
             "targets": [],
-            "prepared": [{"session_id": "sess-c", "touched_wis": []}],
+            "prepared": [
+                {
+                    "session_id": "sess-a",
+                    "touched_wis": [],
+                    "candidates_path": str(tmp_path / "b3-work" / "candidates.md"),
+                }
+            ],
             "report_notes": str(notes),
             "started_at": "2026-12-27T22:30:00+09:00",
         }

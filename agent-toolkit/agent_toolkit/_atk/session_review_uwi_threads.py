@@ -38,6 +38,18 @@ def _in_window(
     return not (until is not None and moment > until)
 
 
+def _touched_sessions_from_prepared(prepared: Iterable[Mapping[str, Any]]) -> dict[str, set[str]]:
+    by_wi: dict[str, set[str]] = {}
+    for item in prepared:
+        session_id = str(item.get("session_id") or "").strip()
+        if not session_id:
+            continue
+        for wi_file in item.get("touched_wis") or ():
+            if isinstance(wi_file, str) and wi_file:
+                by_wi.setdefault(wi_file, set()).add(session_id)
+    return by_wi
+
+
 def _sessions_from_prepared(prepared: Iterable[Mapping[str, Any]]) -> dict[str, set[str]]:
     by_wi: dict[str, set[str]] = {}
     for item in prepared:
@@ -103,6 +115,7 @@ def collect(
         return []
     past_sessions = _sessions_from_prepared(prepared)
     current_sessions = _sessions_from_prepared(current_prepared)
+    current_touched = _touched_sessions_from_prepared(current_prepared)
     results: list[dict[str, Any]] = []
     for path in layout.iter_entry_paths(notes):
         try:
@@ -121,11 +134,12 @@ def collect(
         user_posts = [post for post in thread.posts if post.is_user]
         if not user_posts:
             continue
+        submitter_raw = metadata.get("submitter_session")
+        submitter = submitter_raw.strip() if isinstance(submitter_raw, str) and submitter_raw.strip() else ""
         prior_wi_sessions = set(past_sessions.get(path.name, ()))
-        new_wi_sessions = set(current_sessions.get(path.name, ())) - prior_wi_sessions
-        sessions = prior_wi_sessions | new_wi_sessions
-        if isinstance(submitter := metadata.get("submitter_session"), str) and submitter.strip():
-            sessions.add(submitter.strip())
+        known_sessions = prior_wi_sessions | ({submitter} if submitter else set())
+        new_wi_sessions = set(current_touched.get(path.name, ())) - known_sessions
+        sessions = known_sessions | set(current_sessions.get(path.name, ()))
         owner = metadata.get("owner")
         if isinstance(owner, Mapping) and isinstance(owner_session := owner.get("session"), str) and owner_session.strip():
             sessions.add(owner_session.strip())
