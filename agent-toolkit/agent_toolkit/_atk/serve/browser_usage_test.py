@@ -551,6 +551,7 @@ async def test_usage_failure_moves_the_focus_to_the_only_retry_and_back(screen_h
     page = screen_harness.page
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
+    await page.set_viewport_size({"width": 320, "height": 200})
     await page.goto(screen_harness.base_url + "/usage")
     refresh = page.locator("#usage-refresh")
     await expect(refresh).to_be_enabled()
@@ -574,10 +575,12 @@ async def test_usage_failure_moves_the_focus_to_the_only_retry_and_back(screen_h
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
     retry = banner.get_by_role("button", name="再取得")
     await expect(retry).to_be_focused()
+    await expect(retry).to_be_in_viewport(ratio=1)
     await watch_retry_presses(page)
     await retry.press("Enter")
     await expect(banner).to_be_hidden()
     await expect(refresh).to_be_focused()
+    await expect(refresh).to_be_in_viewport(ratio=1)
 
 
 @pytest.mark.cpu_limit(

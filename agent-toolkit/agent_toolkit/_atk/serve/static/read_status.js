@@ -127,7 +127,7 @@ function renderUpdateStatus() {
     const target = origin?.node.isConnected ? origin.node :
       (origin?.id && document.getElementById(origin.id)) ??
       editor?.querySelectorAll("input, select, textarea, button, summary")[origin.index];
-    if (target && !target.closest("[hidden]") && !target.disabled) target.focus({preventScroll: true});
+    if (target && !target.closest("[hidden]") && !target.disabled) target.focus();
     else focusScreenContent(screen);
   }
   if (retrying) delete updateStatus.dataset.tone;

@@ -334,7 +334,7 @@ const usageRead = createCurrentRead({
   // pyfltr: allow-comment(判断の理由)
   beforeNotice: () => {
     const pressed = document.activeElement === refreshButton;
-    return () => { if (pressed) document.querySelector("#update-status button").focus({preventScroll: true}); };
+    return () => { if (pressed) document.querySelector("#update-status button").focus(); };
   },
   retryManually: retryFromNotice,
   onBusy: state => {
