@@ -43,29 +43,6 @@ async def _assert_reloaded(page: playwright.async_api.Page) -> None:
 
 
 @routed_responses
-@pytest.mark.cpu_limit(1.0, reason="介入のタブの切り替えと画面の切り替えの前後で、読み直しの有無を実ブラウザーで確かめる。")
-@pytest.mark.asyncio(loop_scope="session")
-async def test_request_blocks_new_assets_between_tabs_and_is_restorable_after_leaving(browser_harness: _BrowserHarness) -> None:
-    page = browser_harness.page
-    await page.goto(browser_harness.base_url + "/process-loop")
-    await page.locator("#process-loop-intervene-button").click()
-    request = page.locator("#process-loop-intervene-text")
-    await request.click()
-    await page.keyboard.type("書きかけの依頼")
-    await page.locator("#process-loop-log-button").click()
-    await playwright.async_api.expect(request).to_be_hidden()
-    await _serve_newer_assets(page)
-    await _assert_kept(page)
-    await page.get_by_role("link", name="利用枠").click()
-    await _assert_reloaded(page)
-    await page.get_by_role("link", name="process-loop").click()
-    await page.locator("#process-loop-intervene-button").click()
-    await playwright.async_api.expect(request).to_have_value("")
-    await _restore_draft(page.locator("#process-loop-intervene"))
-    await playwright.async_api.expect(request).to_have_value("書きかけの依頼")
-
-
-@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_search_and_discarded_dialog_do_not_block_new_assets(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page

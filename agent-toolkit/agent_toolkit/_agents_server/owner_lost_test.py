@@ -216,7 +216,6 @@ async def test_atk_agents_wait_collects_result_left_in_old_root(
         finished.status = "completed"
         finished.agent_message = "旧サーバーが公開した結果"
         finished.finalized_at = datetime.datetime.now(datetime.UTC).isoformat()
-        finished.retention_deadline = time.monotonic() + 3600
         old_writer.retain_result(finished)
     assert shared_layout.results_directory(_OLD_ROOT, tmp_path).joinpath(f"{_SESSION_ID}.json").is_file()
     shared_layout.status_directory(_NEW_ROOT, tmp_path).mkdir(parents=True)

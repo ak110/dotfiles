@@ -17,20 +17,18 @@ agents_serverの操作は結果を選べる代用（`World`）にし、工程の
 起動の判定（`launch_admission.evaluate`）と停止の表は、`agent-toolkit/agent_toolkit/_testing/launch_stops_support.py`の代用に置き換える。
 代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と点検ごとの性質の判定は同じ場所の`supervisor_explorer_support.py`にある。
 終了待ちなど、初期値を固定した試験の性質と判定は試験ファイルにある。
-変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、提出の条件と全範囲の動かし方、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
-dotfilesの作業ツリーのルートで実行する。
-モデルに選択肢か状態を足した時は、先に`short`を実行して所要と点検の回数を見て、全範囲が終わる見込みを確かめる。
-増え方が大きければ、調べる組を減らせるかを比べてから全範囲を実行する。
+dotfilesの作業ツリーのルートで、候補のCIと同じ短い範囲（`short`）を実行する。
+モデルに選択肢か状態を足した時は、`short`の所要と点検の回数を見て全範囲が終わる見込みを確かめ、増え方が大きければ調べる組を減らせるかを比べる。
 
 ```bash
-uv run --frozen python scripts/interleaving_checks.py run --full process-loop-supervisor
+uv run --frozen python scripts/interleaving_checks.py run process-loop-supervisor
 ```
 
 - 全範囲の所要は約16〜39分である（ホストの負荷で変わる）。
-  毎日のAuditも全範囲を動かす。
 - 変数がないとき（通常の試験と候補のCI）は、全体の範囲から`short`を実行し、`wide`・`deep`・`failures`を`skip`にする。
   初期値を固定した試験は、毎回実行する。
 - 出力は、範囲、到達した状態と点検の数、所要、外部の操作の結果の分布である。
@@ -152,6 +150,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervi
   この種類では300秒ごとの確認でなく、30分ごとに起動を試し直す。
 - 実装候補の枯渇、週予算の変更の提案、配布物の更新（最小稼働時間、認証失敗の分類を含む）は起こさない。
 - 共有の受付を渡さず、依頼の欄がある返却は出さない（受付の順序は`git-sync-interleavings`「tellの共有の受付」）。
+  private-notesも渡さないため、ユーザーのAWI・コメント・先行適用の変化の知らせ（`user_awis.py`）は起こさず、`agent-toolkit/agent_toolkit/_atk/loop/user_awis_test.py`で確かめる。
 - 担当の終了はレーンの報告を指さず、単独で起こさない終了の分岐に入らない。
 - 結果の保留（`result_held`）は起こさない。
   交代を求めた会話が保留を続けた時の起こしの再開と、停止を求められた時に止めることを含む。

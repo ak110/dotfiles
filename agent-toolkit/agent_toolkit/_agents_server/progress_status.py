@@ -24,7 +24,7 @@ from agent_toolkit._agents_server import (
     progress_history,
     shared_roots,
 )
-from agent_toolkit._atk import git_sync_lock, lane_records, serve_config, status_resources
+from agent_toolkit._atk import git_sync_lock, lane_records, lane_stage, serve_config, status_resources
 from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.environment import is_agent_environment
@@ -532,7 +532,7 @@ def _registered_pending_wis(record: dict[str, Any]) -> set[str]:
         if legacy.get("integrated") is True:
             return set()
     selection = lane_records.allocation(dict(record))
-    if selection["integrated"]:
+    if lane_stage.stage(record) in lane_stage.INTEGRATED_STAGES:
         return set()
     if any(not isinstance(wi, str) or not wi_layout.DATED_NAME.fullmatch(wi) for wi in selection["lane_wis"]):
         raise ValueError("割当のWI名が正しくない")

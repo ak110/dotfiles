@@ -18,6 +18,7 @@ from pytools._internal import (
     plugin_warmup,
     post_apply_cache,
     setup_mise,
+    setup_mise_binary,
     setup_mise_common,
     setup_mise_gcloud,
     warmup_agents_server,
@@ -36,6 +37,7 @@ def _mise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[st
     monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(tmp_path))
     monkeypatch.setattr(setup_mise, "find_mise_binary", lambda: binary)
     monkeypatch.setattr(setup_mise_common, "is_windows", lambda: False)
+    monkeypatch.setattr(setup_mise_binary, "_is_direct_updatable_unix_binary", lambda _path: False)
     monkeypatch.setattr(setup_mise.setup_desktop_commander_mcp, "needs_shared_tools", lambda: False)
     calls: list[list[str]] = []
     responses: dict[str, Any] = {}

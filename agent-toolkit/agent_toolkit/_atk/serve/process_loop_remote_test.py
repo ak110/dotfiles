@@ -27,10 +27,25 @@ from agent_toolkit._atk.serve import (
 )
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.process_identity import ProcessIdentity
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.serve_sessions_support import _context, _load_remote_helper
 from agent_toolkit._testing.serve_support import serving
 
 _SESSION = "11111111-0000-4000-8000-000000000009"
+_WI = "20261227-000000-001.md"
+_POLICY_WI = """---
+target_repo: github.com/example/foo
+type: awi
+state: inbox
+---
+
+### 先行適用
+
+- 対象: process-loop
+- 根拠: ユーザーの発話「優先して」
+- 指示: 優先して進める
+- 解除: 取り消した時
+"""
 
 
 @pytest.fixture(name="no_repository_counts")
@@ -92,7 +107,7 @@ class _Peer:
 def _transcript_app(context: typing.Any, local: pathlib.Path) -> typing.Any:
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
-    process_loop_transcript.register(app, context, directory=lambda: local)
+    process_loop_transcript.register(app, context, local.parent / "private-notes", directory=lambda: local)
     return app.test_client()
 
 
@@ -523,12 +538,9 @@ async def test_running_timeout_preserves_history_until_confirmed_stop(tmp_path: 
 
 
 @pytest.mark.asyncio
-async def test_directives_endpoint_returns_local_kept_and_lane_reason(tmp_path: pathlib.Path) -> None:
+async def test_directives_endpoint_returns_policies_and_lane_reason(tmp_path: pathlib.Path) -> None:
     local = _supervisor(tmp_path / "local", running=True)
-    state_path = local / "state.json"
-    state_data = json.loads(state_path.read_text(encoding="utf-8"))
-    state_data["kept"] = [{"id": "msg-1", "text": "優先して進める", "at": 1700000000.0}]
-    state_path.write_text(json.dumps(state_data), encoding="utf-8")
+    git_repository.init_repository(local.parent / "private-notes", files={f"2026/12/{_WI}": _POLICY_WI}, commit_message="投入")
     judgment_path = local / "judgment.json"
     judgment_path.write_text(
         json.dumps(
@@ -545,7 +557,7 @@ async def test_directives_endpoint_returns_local_kept_and_lane_reason(tmp_path: 
         assert body == {
             "host": None,
             "state": "ok",
-            "kept": [{"id": "msg-1", "text": "優先して進める", "at": 1700000000.0}],
+            "policies": [{"wi": _WI, "target": "process-loop", "text": "優先して進める", "release": "取り消した時"}],
             "lane_reason_state": "ok",
             "lane_reason": {"text": "Codexの枠待ち", "at": 1700000200.0},
         }
@@ -554,7 +566,7 @@ async def test_directives_endpoint_returns_local_kept_and_lane_reason(tmp_path: 
         assert body["lane_reason_state"] == "none" and "lane_reason" not in body
         judgment_path.write_text("{broken", encoding="utf-8")
         body = await (await client.get("/api/process-loop/directives")).get_json()
-        assert body["state"] == "ok" and body["kept"] and body["lane_reason_state"] == "unavailable"
+        assert body["state"] == "ok" and body["policies"] and body["lane_reason_state"] == "unavailable"
 
 
 @pytest.mark.asyncio
@@ -605,7 +617,7 @@ async def test_an_old_remote_without_lane_reason_shows_it_as_unreadable(
         await _until(lambda: store.get("loop-directives", "busy").value is not None)
         body = await (await client.get("/api/process-loop/directives?place=busy")).get_json()
         assert body["host"] == "busy" and body["state"] == "ok"
-        assert [row["text"] for row in body["kept"]] == ["遠隔の指示"]
+        assert body["policies"] == [], "指示はこのホストのprivate-notesから読む"
         assert body["lane_reason_state"] == "unavailable"
 
 
@@ -686,9 +698,6 @@ async def test_every_running_place_is_listed_and_read_by_choice(
     for directory, name in ((local, "手元"), (remote, "遠隔")):
         report = {"session": _SESSION, "at": 123, "text": f"{name}の報告"}
         (directory / "report-history.json").write_text(json.dumps([report]), encoding="utf-8")
-        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
-        state["kept"] = [{"id": f"msg-{name}", "text": f"{name}の指示", "at": 1}]
-        (directory / "state.json").write_text(json.dumps(state), encoding="utf-8")
 
     def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         if op == process_loop_remote.STATUS:
@@ -708,12 +717,10 @@ async def test_every_running_place_is_listed_and_read_by_choice(
             for name in ("status", "reports", "directives", "transcript")
         ]
         assert status["host"] == reports["host"] == directives["host"] == log["host"]
-        kept = [row["text"] for row in directives["kept"]]
         return (
             status["host"],
             status["orchestrator_status"] == "遠隔の状態",
             reports["reports"][0]["html"],
-            kept,
             len(log["events"]),
         )
 
@@ -724,8 +731,8 @@ async def test_every_running_place_is_listed_and_read_by_choice(
         status = await (await client.get("/api/process-loop/status")).get_json()
         assert [(row["host"], row["answered"]) for row in status["places"]] == [("", True), ("busy", True)]
         assert status["places"][0]["place"] == str(place.current())
-        here = (None, False, "<p>手元の報告</p>\n", ["手元の指示"], 1)
-        there = ("busy", True, "<p>遠隔の報告</p>\n", ["遠隔の指示"], 2)
+        here = (None, False, "<p>手元の報告</p>\n", 1)
+        there = ("busy", True, "<p>遠隔の報告</p>\n", 2)
         assert await shown("") == await shown("?place=") == here
         assert await shown("?place=busy") == there
 

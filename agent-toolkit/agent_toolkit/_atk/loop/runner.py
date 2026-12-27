@@ -366,12 +366,19 @@ class AgentsOperations:
         return identity if identity.exists() else None
 
     def command_result(self, ident: str) -> supervisor_records.CommandResult | supervisor_records.CommandState:
+        from pydantic import TypeAdapter  # noqa: PLC0415
+
         running = self._command_process(ident) is not None
         try:
-            value = json.loads(self._command_path(ident, "json").read_text(encoding="utf-8"))
+            data = self._command_path(ident, "json").read_bytes()
+            result = TypeAdapter(supervisor_records.CommandResult).validate_json(data, strict=True)
+            if (stamp := (result.queue_counts or {}).get("観測時刻")) is not None:
+                datetime.datetime.fromtimestamp(stamp)
+            return result
         except FileNotFoundError:
             return supervisor_records.CommandState.RUNNING if running else supervisor_records.CommandState.LOST
-        return supervisor_records.CommandResult(**value)
+        except (OSError, ValueError, OverflowError) as error:
+            return supervisor_records.CommandResult(True, f"コマンドの結果を読めず失敗した: {ident}（{type(error).__name__}）")
 
     def stop_command(self, ident: str) -> None:
         if (identity := self._command_process(ident)) is not None:

@@ -43,7 +43,8 @@ fix: 3.15用wheelのあるpydantic-coreへ依存を更新し、CIの3.15でソ�
 
 2026年12月24日に、`agent-toolkit/agent_toolkit/`と`pytools/`が実行時の動きを任せる仕組みを、当日の公式ガイドの推奨と既定の制限に照らした。
 バージョンは`uv.lock`の導入結果である。
-SQLiteだけは`uv.lock`になく、プロジェクトのPython 3.15.3に付属するバージョン（`sqlite3.sqlite_version`）である。
+SQLiteは`uv.lock`になく、プロジェクトのPython 3.15.3に付属するバージョン（`sqlite3.sqlite_version`）である。
+Microsoft Graphはサービスなので、呼び出すAPIのバージョンを書く。
 害のある違いは見つからなかった。
 
 | 仕組みとバージョン | 主な使用箇所 | 公式ガイド | 推奨・既定の制限と、違いの扱い |
@@ -54,6 +55,7 @@ SQLiteだけは`uv.lock`になく、プロジェクトのPython 3.15.3に付属�
 | SQLite 3.55.0（WAL） | `_common/agents_db.py` | [Write-Ahead Logging](https://www.sqlite.org/wal.html)、[Pythonのsqlite3](https://docs.python.org/3/library/sqlite3.html) | WALはネットワークのファイルシステムで動かず、WALでも`SQLITE_BUSY`は起こる。DBは同じホストの状態の保存先に置き、書き込みの順番を待つ（上限は`WRITE_WAIT_SECONDS`）。WALへの切り替えは、最初の1プロセスが排他して済ませる。接続は`with`では閉じないため、必ず`close`する |
 | filelock 4.3.2 | `_atk/git_sync_lock.py`、`_common/session_review.py`など | [filelock](https://py-filelock.readthedocs.io/en/latest/) | 既定は無期限に待つ。待つ秒数を呼び出しごとに決め、超えたら保持者を示して失敗する。同じホストの中だけで使う |
 | httpx 0.29.0 | `_atk/glatasks.py`、`pytools/_internal/http_retry.py` | [Timeouts](https://www.python-httpx.org/advanced/timeouts/) | 既定は5秒の無通信で失敗する。GLATasksは応答が遅いことがあるため30秒を明示する |
+| Microsoft Graph v1.0（メールの差分の読み取りと送信、2026年12月27日に追加） | `_atk/mail_graph.py` | [Delta query](https://learn.microsoft.com/en-us/graph/api/message-delta)、[証明書での認証](https://learn.microsoft.com/en-us/entra/identity-platform/certificate-credentials) | 差分の`$filter`は`receivedDateTime`の`ge`・`gt`だけを受け付ける。証明書の署名はPS256と`x5t#S256`を勧めるので、そのとおりにする |
 | Requests 2.34.2 | `_atk/public_model_prices.py`、`_atk/serve/usage_exchange.py` | [Advanced Usage](https://requests.readthedocs.io/en/latest/user/advanced/#timeouts) | 何も指定しなければ時間切れにならず、外部への要求には時限を付けるよう勧める。接続と読み取りの時限を全ての呼び出しで明示する |
 | pywebpush 2.5.0 | `_atk/serve/web_push.py` | [pywebpush](https://pypi.org/project/pywebpush/) | `timeout`の既定は無期限、`ttl`の既定は0（端末が接続していなければ捨てる）。5秒と3600秒を明示する |
 | fido2 2.3.0 | `_atk/serve/auth.py` | [WebAuthn Level 3](https://www.w3.org/TR/webauthn-3/) | challengeはサーバーが作り、応答と一致させるよう求める。サーバーの側に期限付きで持ち、1回だけ使わせる |

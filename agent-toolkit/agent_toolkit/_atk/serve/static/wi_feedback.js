@@ -341,7 +341,7 @@ export function deliverOperationFailure(error, {
     deliverOperationMessage(unanswered, true, [], failure);
     return;
   }
-  if (error.outcomeUnknown) prefix = '';
+  if (error.outcomeUnknown || error.payload?.code === 'git_interrupted') prefix = '';
   const text = added => ['detail-dialog', 'create-dialog'].includes(topmostDialog()?.id)
     ? detailFailureMessage(error, prefix, added)
     : `${prefix}${error.message}${added}`;

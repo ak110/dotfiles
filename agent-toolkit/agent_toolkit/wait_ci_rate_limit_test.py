@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import json
+import pathlib
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import wait_ci_polling, wait_ci_records
+from agent_toolkit._atk import wait_ci_forge, wait_ci_polling, wait_ci_records
 from agent_toolkit._testing.wait_ci_support import _next_action, _run
 
 # 2026年12月27日の公開の待機で、`gh run list`が返した文。 pyfltr: allow-comment(外部制約)
@@ -33,11 +35,14 @@ class _Forge:
             return [_run(status="in_progress", conclusion=None, head_sha=sha)]
         return [_run(head_sha=sha)]
 
-    def wait(self, runs: Callable[[str], Any] | None = None, *, follow: bool = False, timeout: float = 1800.0) -> int:
-        def sleep(seconds: float) -> None:
-            assert seconds > 0
-            self.now += seconds
+    def sleep(self, seconds: float) -> None:
+        assert seconds > 0
+        self.now += seconds
 
+    def monotonic(self) -> float:
+        return self.now
+
+    def wait(self, runs: Callable[[str], Any] | None = None, *, follow: bool = False, timeout: float = 1800.0) -> int:
         return wait_ci.wait_for_ci(
             "sha1",
             timeout,
@@ -48,12 +53,63 @@ class _Forge:
             repository="owner/repository",
             ref="refs/heads/main",
             baseline_ids=frozenset(),
-            sleep_fn=sleep,
-            now_fn=lambda: self.now,
+            sleep_fn=self.sleep,
+            now_fn=self.monotonic,
             run_list_fn=runs or self.runs,
             job_list_fn=lambda _run_record: [],
             follow_target_fn=lambda _sha: wait_ci.FollowTarget("descendant", ("sha2",)),
         )
+
+
+@pytest.mark.parametrize("case", ["recovered", "late", "auth", "storage"])
+def test_baseline_requires_a_complete_timely_response(
+    case: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "baseline.json"
+    sha = "a" * 40
+    forge = _Forge(
+        "HTTP 401: Bad credentials" if case == "auth" else _LIMITED,
+        since=0,
+        until=0 if case == "storage" else 400,
+        partial=False,
+        done=0,
+    )
+    if case == "storage":
+        path.mkdir()
+
+    def query(command: list[str], _timeout: float, _description: str) -> Any:
+        assert not path.is_file()
+        if command[:3] != ["gh", "run", "list"]:
+            assert forge.now >= forge.until
+            return [{"total_count": 0, "check_suites": []}]
+        assert command[command.index("--commit") + 1] == sha
+        result = forge.runs(sha)
+        if case == "late":
+            forge.now += 500
+        return result
+
+    monkeypatch.setattr(wait_ci, "time", forge)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", query)
+    code = wait_ci.main(
+        [
+            "--write-baseline",
+            str(path),
+            "--sha",
+            sha,
+            "--repo=owner/repository",
+            "--forge=github",
+            "--ref=refs/heads/main",
+            "--source-ref=HEAD",
+            "--timeout=900",
+        ]
+    )
+    if case == "recovered":
+        assert code == 0 and json.loads(path.read_text(encoding="utf-8"))["run_ids"] == [1]
+        assert forge.refused == [0, 60, 180]
+    else:
+        assert code == wait_ci.EXIT_GH_ERROR and not path.is_file()
+        if case != "late":
+            assert forge.now == 0
 
 
 @pytest.mark.parametrize("error", [_LIMITED, _SECONDARY])

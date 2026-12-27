@@ -31,7 +31,7 @@ def test_worker_end_and_tell_reach_the_orchestrator_through_real_processes(tmp_p
         # 担当の正常な終了は次の契機まで待たせるため、伝言が先に渡ると、期限まで届かない。 pyfltr: allow-comment(判断の理由)
         (state,) = w.storage.rglob("process-loop/supervisor/state.json")
         until(lambda: worker in state.read_text(encoding="utf-8"), 60, "担当の終了の取り込み", AssertionError)
-        code, out = w.atk("wi", "process-loop", "tell", "経路の伝言", session=str(uuid.uuid4()))
+        code, out = w.atk("wi", "process-loop", "tell", "--note", "経路の伝言", session=str(uuid.uuid4()))
         assert code == 0, out
         w.finish(orchestrator)
         until(lambda: len(w.turns(orchestrator)) > 1, 120, "オーケストレーターが起きる", AssertionError)

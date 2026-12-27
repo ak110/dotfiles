@@ -487,6 +487,36 @@ def test_partially_integrated_lane_with_remaining_wis_is_counted_as_active(
     assert "lane-02" not in judged_lanes
 
 
+@pytest.mark.parametrize("broken", [{"wis": None}, {"treatments": None}, {"treatments": []}])
+def test_unreadable_lane_does_not_hide_the_other_lanes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken: dict[str, object]
+) -> None:
+    now = 1_796_640_000
+    notes = init_notes(tmp_path, now)
+    sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
+    finished = datetime.datetime.fromtimestamp(now - 600, tz=datetime.UTC).isoformat()
+    record = {
+        "lane": "lane-05",
+        "repo": "/tmp/dotfiles",
+        "base_branch": "develop",
+        "wis": ["20261207-100500-001.md"],
+        "lane_started_at": datetime.datetime.fromtimestamp(now - 5400, tz=datetime.UTC).isoformat(),
+        "ready": True,
+        "integration": {"phase": "finalized", "finalization_values": {"completed_at": finished}},
+    }
+    path = lane_records.record_directory("/tmp/dotfiles/.git", "develop") / "lane-05.json"
+    path.write_text(json.dumps(record | broken), encoding="utf-8")
+
+    data = snapshot.collect(sup_dir, notes, now=now)
+
+    assert data["lanes"] is not None and data["recent_integrated_lanes"] is not None
+    stages = {lane["lane"]: lane.get("stage") for lane in [*data["lanes"], *data["recent_integrated_lanes"]]}
+    assert stages["lane-05"] == "段階を読めない"
+    assert "lane-01" in stages
+
+
 def test_integrating_lane_after_releasing_leases_is_counted_as_active(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

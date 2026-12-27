@@ -137,7 +137,6 @@ class SessionState:
 
     context_tokens: int | float | None = None
     context_window: int | float | None = None
-    retention_deadline: float | None = None
     turn_control_lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock, repr=False)
     _progress_text: str = dataclasses.field(default="", repr=False)
     progress_items: dict[str, str] = dataclasses.field(default_factory=dict, repr=False)
@@ -155,7 +154,6 @@ class SessionState:
     executor_process: session_registry.ProcessIdentity | None = dataclasses.field(default=None, repr=False)
 
     _terminal_notified: bool = dataclasses.field(default=False, repr=False)
-    _lifecycle_running: bool = dataclasses.field(default=False, repr=False)
 
     def hold_result(self, hold: turn_state.ResultHold) -> None:
         self.hold = hold

@@ -68,11 +68,20 @@ def of(item: pytest.Item) -> str | None:
     return order if isinstance(order, str) else None
 
 
+def case_targets(arg: str) -> list[str]:
+    path, _, target = arg.partition("::")
+    name, bracket, case = target.partition("[")
+    if not bracket or not case.endswith("]") or any(case == f"{order}]" or case.startswith(f"{order}-") for order in _ADVICE):
+        return [arg]
+    return [arg, *(f"{path}::{name}[{order}-{case}" for order in _ADVICE)]
+
+
+@pytest.hookimpl(tryfirst=True)
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if metafunc.config.option.screen_orders != ALL_ORDERS or metafunc.definition.get_closest_marker("browser") is None:
         return
     metafunc.fixturenames.append(_PARAMETER)
-    metafunc.parametrize(_PARAMETER, [pytest.param(None, id=pytest.HIDDEN_PARAM), UPDATE_FIRST, SLOW_READS])
+    metafunc.parametrize(_PARAMETER, [pytest.param(None, id=pytest.HIDDEN_PARAM), *_ADVICE])
 
 
 def _excluded_orders(item: pytest.Item) -> Generator[str]:
@@ -134,7 +143,14 @@ def applied(app: Any) -> Generator[None]:
         elif _current == SLOW_READS:
 
             async def delay() -> None:
-                if quart.request.method == "GET" and "/api/" in quart.request.path and "events" not in quart.request.path:
+                path = quart.request.path
+                # 3秒以内に応答がないと接続を作り直す確認は、読み取りの遅れの対象から外す。 pyfltr: allow-comment(判断の理由)
+                if (
+                    quart.request.method == "GET"
+                    and "/api/" in path
+                    and "events" not in path
+                    and "runtime-identity" not in path
+                ):
                     await asyncio.sleep(_READ_SECONDS)
 
             app.before_request(delay)

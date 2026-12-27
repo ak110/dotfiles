@@ -588,17 +588,21 @@ def test_check_alerts_cli_and_loop_deduplicate(
     }
 
 
-@pytest.mark.parametrize("case", ["empty", "github-unavailable", "gitlab-partial", "branch-unresolved", "save-failure"])
+@pytest.mark.parametrize(
+    "case", ["empty", "github-unavailable", "gitlab-unavailable", "gitlab-partial", "branch-unresolved", "save-failure"]
+)
 def test_check_alerts_cli_reports_collection_failures(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    forge = "gitlab" if case == "gitlab-partial" else "github"
+    forge = "gitlab" if case.startswith("gitlab-") else "github"
     repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, forge=forge, branch=case != "branch-unresolved")
 
     def response(command: list[str]) -> object:
-        if case == "github-unavailable" or (case == "gitlab-partial" and command[1:3] == ["ci", "list"]):
+        if case.endswith("-unavailable") or (case == "gitlab-partial" and command[1:3] == ["ci", "list"]):
             return FileNotFoundError(command[0])
         if case == "save-failure":
+            if "--event" in command:
+                return FileNotFoundError(command[0])
             return [{"workflowName": "CI", "status": "completed", "conclusion": "failure", "databaseId": 21}]
         if case == "gitlab-partial":
             if "/protected_branches?" in command[-1]:
@@ -625,9 +629,18 @@ def test_check_alerts_cli_reports_collection_failures(
         if case == "save-failure":
             assert "Git操作に失敗した" in output.err
             assert "git" in output.err and "pull" in output.err
+            assert "定期実行" in output.err and output.err.count("atk wi check-alerts") == 1
         else:
             assert f"AWI投入={1 if case == 'gitlab-partial' else 0}件" in output.err
-            assert "次の操作:" in output.err
+            failure, action = output.err.splitlines()
+            assert failure.startswith("失敗: CI失敗監視:")
+            assert action.startswith("次の操作: ") and "atk wi check-alerts" in action
+            if case == "github-unavailable":
+                assert "取得不能=2種別" in failure and "GitHub CI" in failure and "定期実行" in failure
+                assert "ghコマンドが見つかりません" in failure
+            elif case == "gitlab-unavailable":
+                assert "取得不能=3種別" in failure and "GitLab CI" in failure
+                assert "Pipeline Schedule" in failure and "昇格MR" in failure
             assert ("ブランチを解決できません" if case == "branch-unresolved" else "取得に失敗しました") in output.err
     assert len(_saved_awis_by_heading(notes)) == (1 if case == "gitlab-partial" else 0)
 

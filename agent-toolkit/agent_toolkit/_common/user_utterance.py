@@ -25,8 +25,8 @@ def launch_for_uwi(filename: str) -> str:
     return _launch(f"UWI {filename}", filename)
 
 
-def launch_for_wi() -> str:
-    return _launch("WI <ファイル名>", "<ファイル名から.mdを除いた名前>")
+def launch_for_wi(filename: str | None = None) -> str:
+    return _launch(f"WI {filename or '<ファイル名>'}", filename or "<ファイル名から.mdを除いた名前>")
 
 
 def launch_for_message(ident: str) -> str:

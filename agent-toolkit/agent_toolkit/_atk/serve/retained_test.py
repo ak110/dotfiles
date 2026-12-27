@@ -65,7 +65,7 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
     agent_routes.register_agent_routes(app, context, None)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
     usage_routes.register_usage_routes(app)
-    process_loop_transcript.register(app, context, directory=lambda: tmp_path)
+    process_loop_transcript.register(app, context, tmp_path / "private-notes", directory=lambda: tmp_path)
     process_loop_status.register(app, typing.cast(typing.Any, types.SimpleNamespace()), context)
     store = retained.for_app(app)
     for source in ("catalog", "local-usage", "rate", "budget", "antigravity"):

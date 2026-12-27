@@ -127,29 +127,28 @@ def pending(notes: Path, filename: str) -> list[str]:
     return sorted(path.name for path in folder.glob("conflict-*") if is_copy(path.name)) if folder.is_dir() else []
 
 
-def next_action(filename: str) -> str:
-    return (
-        f"`atk wi show {filename}`の本文と、添付の写しを両方読む。写しにだけある内容で要るものを"
+def next_action(filename: str, copies: Iterable[str] = ()) -> str:
+    action = (
+        f"`atk wi show {filename}`の本文と添付の写しを比べ、写しから必要な内容を"
         "`atk wi edit`（UWIは`atk wi reply`）で本文へ足してから、"
-        f"`atk wi detach {filename} <写しの名前>`で写しを外す。"
-        "`-deleted.md`の写しは、別の場所で消したWIの元のバージョンで、WIが要らなければもう一度消す"
+        f"`atk wi detach {filename} <写しの名前>`で写しだけを外す"
     )
+    if any(name.endswith("-deleted.md") for name in copies):
+        action += "。`-deleted.md`は削除前のWIの写しで、WIが要らなければもう一度消す"
+    return action
 
 
 def warn_pending(notes: Path, filename: str) -> None:
     if copies := pending(notes, filename):
         outcome.report_warning(
-            f"{filename}は別の場所での変更と重なり、片方のバージョンが添付に残っている: {'、'.join(copies)}",
-            next_action=next_action(filename),
+            f"{filename}には変更の写しが添付されている: {'、'.join(copies)}",
+            next_action=next_action(filename, copies),
         )
 
 
 def reject_closing(path: Path) -> None:
     if copies := pending(path.parents[2], path.name):
         raise WebInputError(
-            Check.DATA.explain(
-                f"{path.name}は別の場所での変更と重なり、片方のバージョンが添付に残っているため、採否を確定できない: "
-                + "、".join(copies)
-            ),
-            next_action=f"{next_action(path.name)}。その後に同じ操作をやり直す",
+            Check.DATA.explain(f"{path.name}には変更の写しが添付されているため、採否を確定できない: " + "、".join(copies)),
+            next_action=f"{next_action(path.name, copies)}。その後に同じ操作をやり直す",
         )

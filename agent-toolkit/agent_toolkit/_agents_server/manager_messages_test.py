@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import json
 import pathlib
 
@@ -545,21 +544,12 @@ async def test_send_message_timeout_does_not_confirm_ambiguous_delivery(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("expired", [False, True])
-async def test_send_message_includes_stopped_previous_result_regardless_of_deadline(
-    expired: bool,
-    tmp_path: pathlib.Path,
-) -> None:
+async def test_send_message_includes_stopped_previous_result(tmp_path: pathlib.Path) -> None:
     async with _manager_with_fake("codex") as (manager, _):
-        session = state.SessionState(f"stopped-send-{expired}", str(tmp_path), engine="codex")
+        session = state.SessionState("stopped-send", str(tmp_path), engine="codex")
         _complete(session, message="直前結果")
         manager.sessions[session.session_id] = session
         await manager_conversation.release(manager, session.session_id)
-        if expired:
-            manager.expired_sessions[session.session_id] = dataclasses.replace(
-                manager.expired_sessions[session.session_id],
-                retention_deadline=asyncio.get_running_loop().time() - 1,
-            )
 
         response = await manager.send_message(session.session_id, "再開")
 

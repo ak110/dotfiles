@@ -10,6 +10,7 @@
 """
 
 import argparse
+import itertools
 import json
 import pathlib
 import subprocess
@@ -22,6 +23,7 @@ import ci_owner
 import pyfltr_precommit
 from agent_toolkit import wait_ci
 from agent_toolkit._atk import lane_records
+from agent_toolkit._common import short_pytest
 from agent_toolkit._git import command as git
 
 PASSED, FAILED, UNKNOWN, REBUILD, PENDING = 0, 1, 3, 4, 75
@@ -48,9 +50,10 @@ _CROSS_FILE_TESTS = (
     "agent_toolkit_reference_headings_invariant_test.py",
     "agent-toolkit/file_time_comparison_invariant_test.py",
     "agent-toolkit/fixed_wait_limit_invariant_test.py",
+    "retired_terms_invariant_test.py",
+    "agent-toolkit/browser_measurement_invariant_test.py",
 )
-"""マージキューの候補を実際に不合格にした、横断の試験。
-全部（91本、約50秒）を渡すと、少数の試験の上限（`short_pytest.MAX_TARGETS`）を超えて共有の実行枠を待つ。
+"""横断の試験は全部で約50秒かかるため、候補を実際に不合格にしたものに絞る。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -67,7 +70,10 @@ def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
         ["git", "diff", "--exit-code", "--stat"],
         [*python, "scripts/removed_paths_check.py", base],
         [*python, "scripts/removed_names_check.py", base],
-        [sys.executable, "-m", "pytest", "-q", "-rfE", *_CROSS_FILE_TESTS],
+        *(
+            [sys.executable, "-m", "pytest", "-q", "-rfE", *batch]
+            for batch in itertools.batched(_CROSS_FILE_TESTS, short_pytest.MAX_TARGETS, strict=False)
+        ),
         ["bash", _PLUGIN_CHECK, *manifests],
     ]
 
@@ -196,7 +202,7 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
     if needs_ci:
         # ブランチをまとめた候補には成功記録がない。CIと同じ検査を手元でも待つと、マージキューの全員が遅れる。
         # pyfltr: allow-comment(判断の理由)
-        code = ci_candidate.verify(None, prefix=prefix, timeout=_CI_SECONDS, local_check=False)
+        code = ci_candidate.verify(None, prefix=prefix, timeout=_CI_SECONDS, local_check=False, check_previous_failures=lane)
         if (result := _CI_RESULTS.get(code, UNKNOWN)) != PASSED:
             # リリースを含まない候補は、更新の試験が変更と関係なく落ちる。 pyfltr: allow-comment(判断の理由)
             stale = result == FAILED or (result == PENDING and not _ci_usable(candidate, prefix))

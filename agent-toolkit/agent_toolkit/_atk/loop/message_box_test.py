@@ -14,7 +14,7 @@ from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._atk.loop_state import place_status
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.message_box_support import clone
+from agent_toolkit._testing.message_box_support import clone, put_former
 
 pytestmark = [
     pytest.mark.cpu_limit(
@@ -99,7 +99,7 @@ def test_a_message_from_another_host_reaches_exactly_one_of_two_supervisors(host
     sender, first, second = hosts("circe", "euryale", "stheno")
     first.start()
     second.start()
-    code, out = sender.tell("lane-01を先に取り込む")
+    code, out = sender.tell("--note", "lane-01を先に取り込む")
     assert code == 0 and "private-notesへプッシュした" in out and "--status" in out
     sent = message_id(out)
     code, out = sender.tell("--status", sent)
@@ -114,64 +114,11 @@ def test_a_message_from_another_host_reaches_exactly_one_of_two_supervisors(host
     assert f"{winner.name}のスーパーバイザー" in out
 
 
-def test_a_kept_instruction_and_its_followers_reach_every_place_once(hosts) -> None:
-    sender, first, second = hosts("circe", "aki@euryale", "eco@euryale")
-    places = [first, second]
-    for host in places:
-        host.start()
-
-    def poll(at: float) -> None:
-        for host in places:
-            host.deliver(at)
-            host.deliver(at + 1)
-
-    _, out = sender.tell("指示A", "--keep")
-    original = message_id(out)
-    assert "動いている全部の場所" in out
-    poll(NOW + 10)
-    assert [_deliveries([host], "指示A") for host in places] == [1, 1]
-    _, out = sender.tell("--status", original)
-    assert "aki@euryaleのスーパーバイザー" in out and "eco@euryaleのスーパーバイザー" in out
-
-    code, out = sender.tell("指示B", "--replace", original)
-    assert code == 0
-    replacement = message_id(out)
-    poll(NOW + 20)
-    assert [_deliveries([host], f"[{replacement}]は[{original}]を置き換える") for host in places] == [1, 1]
-
-    code, out = sender.tell("--release", replacement)
-    assert code == 0 and f"伝言{replacement}の取り消しrelease-" in out
-    poll(NOW + 40)
-    assert [_deliveries([host], f"[{replacement}]を取り消した") for host in places] == [1, 1]
-    assert all(not host.supervisor.state.kept for host in places)
-    assert sender.tell("--release", replacement)[0] == tell_cli.USAGE_ERROR, "取り消し済みのIDは別のホストからも拒否する"
-
-
-def test_a_place_started_later_receives_only_instructions_still_in_force(hosts) -> None:
-    sender, first, late = hosts("circe", "euryale", "stheno")
-    first.start()
-    released = message_id(sender.tell("取り消す指示", "--keep")[1])
-    old = message_id(sender.tell("古い指示", "--keep")[1])
-    sender.tell("今回だけの依頼")
-    first.deliver(NOW + 10)
-    sender.tell("--release", released)
-    current = message_id(sender.tell("新しい指示", "--replace", old)[1])
-    first.deliver(NOW + 20)
-
-    late.start()
-    body = late.deliver(NOW + 30)
-    assert body is not None and "新しい指示" in body
-    assert not any(text in body for text in ("取り消す指示", "古い指示", "今回だけの依頼", "取り消した", old)), body
-    assert [row["id"] for row in late.supervisor.state.kept] == [current]
-    assert late.deliver(NOW + 40) is None
-
-
-@pytest.mark.parametrize("keep", [False, True])
-def test_an_addressed_message_reaches_only_the_named_place(hosts, keep: bool) -> None:
+def test_an_addressed_message_reaches_only_the_named_place(hosts) -> None:
     sender, other, named = hosts("circe", "aki@euryale", "eco@euryale")
     other.start()
     named.start()
-    sent = message_id(sender.tell("この場所だけ", *(["--keep"] if keep else []), "--to", "eco@EURYALE")[1])
+    sent = message_id(sender.tell("--note", "この場所だけ", "--to", "eco@EURYALE")[1])
     assert other.deliver(NOW + 10) is None
     _, out = sender.tell("--status", sent)
     assert "未配達" in out and "宛先: eco@EURYALE" in out
@@ -183,10 +130,9 @@ def test_an_addressed_message_reaches_only_the_named_place(hosts, keep: bool) ->
     assert body is not None and f"[{sent}]を取り消した" in body
 
 
-@pytest.mark.parametrize("arguments", [("本文", "--replace", "msg-1-x-1"), ("--release", "msg-1-x-1")])
-def test_a_follower_takes_the_place_of_its_target_and_rejects_an_address(hosts, arguments: tuple[str, ...]) -> None:
+def test_a_follower_takes_the_place_of_its_target_and_rejects_an_address(hosts) -> None:
     sender = hosts("circe")[0]
-    code, out = sender.tell(*arguments, "--to", "euryale")
+    code, out = sender.tell("--release", "msg-1-x-1", "--to", "euryale")
     assert code == tell_cli.USAGE_ERROR and "対象が届いた場所へ届く" in out
 
 
@@ -194,7 +140,7 @@ def test_releasing_a_delivered_one_shot_message_reaches_its_receiver(hosts) -> N
     sender, first, receiver = hosts("circe", "euryale", "stheno")
     first.start()
     receiver.start()
-    sent = message_id(sender.tell("lane-05を止める")[1])
+    sent = message_id(sender.tell("--note", "lane-05を止める")[1])
     assert receiver.deliver(NOW + 10) is not None
     notice = re.search(r"取り消し(release-\S+?)を", sender.tell("--release", sent)[1])
     assert notice is not None
@@ -205,29 +151,10 @@ def test_releasing_a_delivered_one_shot_message_reaches_its_receiver(hosts) -> N
     assert body is not None and f"[{sent}]を取り消した" in body
 
 
-def test_marks_and_records_from_the_previous_version_are_not_delivered_again(hosts) -> None:
-    sender, receiver, skipped = hosts("circe", "euryale", "stheno")
-    receiver.start()
-    skipped.start()
-    stem = message_box.stem_of(message_id(sender.tell("指示A", "--keep")[1]))
-    git_repository.run_git(receiver.notes, "pull", "--quiet", "--rebase")
-    mark = receiver.notes / message_box.MARKS / stem / f"delivered-{receiver.supervisor.supervisor_id}.json"
-    mark.parent.mkdir(parents=True)
-    mark.write_text(json.dumps({"kind": "delivered", "host": "euryale", "at": NOW}), encoding="utf-8")
-    git_repository.commit_all(receiver.notes, "mark")
-    git_repository.run_git(receiver.notes, "push", "--quiet")
-    for host in (receiver, skipped):
-        host.supervisor.state.messages_done = [stem]
-    assert receiver.deliver(NOW + 10) is None
-    body = skipped.deliver(NOW + 10)
-    assert body is not None and "指示A" in body
-    assert skipped.deliver(NOW + 20) is None
-
-
 def test_an_undelivered_message_released_from_another_host_is_never_delivered(hosts) -> None:
     sender, receiver = hosts("circe", "euryale")
     receiver.start()
-    _, out = sender.tell("lane-02を止めて")
+    _, out = sender.tell("--note", "lane-02を止めて")
     pending = message_id(out)
     assert sender.tell("--release", pending)[0] == 0
     receiver.ops.end("worker-a")
@@ -250,7 +177,7 @@ def test_a_message_waits_while_no_supervisor_runs_and_reaches_the_next_one(hosts
 def test_a_mark_that_cannot_be_pushed_is_not_delivered_until_confirmed(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
     sender, receiver = hosts("circe", "euryale")
     receiver.start()
-    sender.tell("lane-03を見直す")
+    sender.tell("--note", "lane-03を見直す")
     real = message_box._confirmed  # noqa: SLF001
     monkeypatch.setattr(message_box, "_confirmed", lambda notes: False)
     assert receiver.deliver(NOW + 10) is None
@@ -263,7 +190,7 @@ def test_only_the_first_mark_in_the_pushed_history_delivers(hosts) -> None:
     sender, first, second = hosts("circe", "euryale", "stheno")
     first.start()
     second.start()
-    _, out = sender.tell("lane-04を止める")
+    _, out = sender.tell("--note", "lane-04を止める")
     stem = message_box.stem_of(message_id(out))
     for host in (second, first):
         assert host.supervisor is not None
@@ -280,29 +207,6 @@ def test_only_the_first_mark_in_the_pushed_history_delivers(hosts) -> None:
 
 
 _LATER = "上に無い場所には後から届く"
-
-
-@pytest.mark.parametrize(
-    ("arguments", "everywhere"), [(("--keep",), True), ((), False), (("--keep", "--to", "euryale"), False)], ids=str
-)
-def test_a_mark_of_one_place_does_not_look_like_delivery_to_every_place(
-    hosts, arguments: tuple[str, ...], everywhere: bool
-) -> None:
-    sender, first, second = hosts("circe", "euryale", "stheno")
-    first.start()
-    second.start()
-    sent = message_id(sender.tell("どのPCでも守る", *arguments)[1])
-    assert _LATER not in sender.tell("--status", sent)[1], "印が無い間は未配達だけを示す"
-    first.deliver(NOW + 10)
-    for wait in ((), ("--wait", "60")):
-        code, out = sender.tell("--status", sent, *wait)
-        assert code == 0 and "euryaleのスーパーバイザー" in out and "stheno" not in out
-        assert (_LATER in out and "atk wi process-loop status" in out) is everywhere
-    if everywhere:
-        released = re.search(r"取り消し(release-\S+?)を", sender.tell("--release", sent)[1])
-        assert released is not None
-        first.deliver(NOW + 20)
-        assert _LATER in sender.tell("--status", released.group(1))[1]
 
 
 _PLACES: dict[str, tuple[bool | None, str | None]] = {
@@ -338,7 +242,7 @@ def test_an_address_is_checked_against_the_names_places_give(
 
     monkeypatch.setattr(config, "resolve_mutable_setting", lambda _key: json.dumps(list(_PLACES)))
     monkeypatch.setattr(place_status, "query_running", query)
-    code, out = sender.tell("この場所の依頼", "--to", target)
+    code, out = sender.tell("--note", "この場所の依頼", "--to", target)
     assert code == 0 and "private-notesへプッシュした" in out
     assert queried == ([] if asked is None else [asked])
     assert ("このホストのスーパーバイザー" in out) is (asked is None)
@@ -357,15 +261,8 @@ def test_an_unchecked_address_does_not_stop_the_message(
     hosts, monkeypatch: pytest.MonkeyPatch, setting: str, reason: str
 ) -> None:
     monkeypatch.setattr(config, "resolve_mutable_setting", lambda _key: setting)
-    code, out = hosts("circe")[0].tell("依頼", "--to", "euryale")
+    code, out = hosts("circe")[0].tell("--note", "依頼", "--to", "euryale")
     assert code == 0 and "private-notesへプッシュした" in out and reason in out and "確かめていない" in out
-
-
-@pytest.mark.parametrize(("keep", "reached"), [(False, False), (True, True)])
-def test_a_delivery_mark_behind_a_withdrawal_counts_only_for_kept_instructions(keep: bool, reached: bool) -> None:
-    marks = [message_box.Mark(message_box.WITHDRAWN, "s1"), message_box.Mark(message_box.DELIVERED, "s2")]
-    messages = {"1-a-1": {"text": "x", "keep": keep}, "2-a-1": {"release": "msg-1-a-1"}}
-    assert message_box.View(messages, {"1-a-1": marks}).reached_before("2-a-1") is reached
 
 
 def _audit(host: Host, body: str, at: float) -> str:
@@ -413,7 +310,7 @@ def test_a_delegated_auditor_reads_the_mark_but_cannot_send(hosts, monkeypatch: 
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
 
     assert "結果: 配達の印あり" in circe.tell("--status", ident, "--wait", "30")[1]
-    assert circe.tell("止める", "--to", "aki@euryale")[0] == 2
+    assert circe.tell("--note", "止める", "--to", "aki@euryale")[0] == 2
     assert circe.tell("--release", ident, "--note", "取り消す")[0] == 2
     assert len(message_box.read_messages(circe.notes)) == 1
 
@@ -431,7 +328,7 @@ def test_only_an_orchestrator_sends_a_note_to_another_place_as_its_own(hosts, mo
     assert "ユーザーに" not in out and "課金" not in out
 
     monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: supervisor.state.orchestrator)
-    refused = (("止める", *note), (*note, "--keep"), note[2:], ("--to", "eco@circe", *note[2:]))
+    refused = (("止める", *note), note[2:], ("--to", "eco@circe", *note[2:]))
     for argv in refused:
         code, out = circe.tell(*argv)
         assert code == tell_cli.USAGE_ERROR and "委譲元へ伝え" not in out, argv
@@ -469,3 +366,15 @@ def test_an_audit_without_a_request_for_another_place_saves_no_message(hosts, fi
         assert last == body
     else:
         assert expected in last
+
+
+def test_a_kept_instruction_from_an_older_host_reaches_one_place_and_is_not_repeated(hosts) -> None:
+    sender, first, second = hosts("circe", "euryale", "stheno")
+    first.start()
+    second.start()
+    ident = put_former(sender.notes, {"text": "指示A", "keep": True})
+    first.deliver(NOW + 10)
+    second.deliver(NOW + 10)
+    assert _deliveries([first], "先行適用を書く") == 1 and _deliveries([second], "指示A") == 0
+    first.supervisor.state.messages_done = [f"kept-{message_box.stem_of(ident)}"]
+    assert first.deliver(NOW + 20) is None, "前のバージョンが届けた記録も、届けたものとして扱う"

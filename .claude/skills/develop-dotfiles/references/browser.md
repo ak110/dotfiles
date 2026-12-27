@@ -83,7 +83,11 @@ CIは`実行レビュー`の後に`atk lane submit`が動かす。
 よくある理由の印は`agent_toolkit/_testing/screen_order.py`にある。
 付ける前に画面のコードを追い、描き直しが使う人の操作を妨げるなら画面を、待つ合図が足りないなら試験を直す。
 
-操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
+1つの入力を3通りで確かめるには、順序を含めずに`'ファイル::試験[True]'`のように指定する。
+`'ファイル::試験[update-first-True]'`のように順序まで指定すると、その順序だけを再現する。
+操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は、同じ指定に`--collect-only --screen-orders=all`を加える。
+`-k`を使う場合も、必要な入力ごとに3通りがそろうことを確認する。
+収集だけの時はレーンでも既定が`as-is`になる。
 
 ## 試験と代表操作
 

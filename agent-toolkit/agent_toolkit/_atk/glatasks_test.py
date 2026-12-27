@@ -156,6 +156,25 @@ def test_reconnect_checks_previous_connection(change: str) -> None:
             assert glatasks.load_auth() == (None if change == "disconnect" else replacement)
 
 
+def test_token_refreshed_by_another_process_is_used() -> None:
+    expired: dict[str, Any] = {
+        "url": "https://tasks.example.com",
+        "client_id": "same",
+        "token_endpoint": "https://tasks.example.com/token",
+    }
+    expired |= {"access_token": "old", "refresh_token": "again", "expires_at": 0}
+    glatasks.save_auth(expired)
+    renewed = expired | {"access_token": "first", "expires_at": time.time() + 3600}
+
+    def exchange(_request: httpx.Request) -> httpx.Response:
+        glatasks.save_auth(renewed, expected=expired)
+        return httpx.Response(200, json={"access_token": "second"})
+
+    with httpx.Client(transport=httpx.MockTransport(exchange)) as client:
+        assert glatasks.refresh_access_token(expired, client=client) == renewed
+    assert glatasks.load_auth() == renewed
+
+
 def test_disconnect_invalidates_other_pending_oauth_from_unconnected_state() -> None:
     base = "https://tasks.example.com"
     redirect = "http://localhost/callback"

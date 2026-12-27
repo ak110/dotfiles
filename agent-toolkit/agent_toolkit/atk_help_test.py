@@ -215,7 +215,7 @@ def test_help_sections_and_builtin_help_are_japanese() -> None:
         assert "options:" not in help_text, command
         assert "positional arguments:" not in help_text, command
         if any(
-            isinstance(action, argparse._SubParsersAction) or (not action.option_strings and action.dest != argparse.SUPPRESS)
+            isinstance(action, argparse._SubParsersAction) or (not action.option_strings and action.help != argparse.SUPPRESS)
             for action in parser._actions
         ):
             assert "位置引数:" in help_text, command
