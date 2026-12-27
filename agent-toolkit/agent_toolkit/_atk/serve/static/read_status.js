@@ -286,10 +286,10 @@ async function takeReadTurn(screen, signal) {
 async function sendRead(screen, url, {signal, headers, ...options} = {}, timeoutMs = 45_000) {
   const endTurn = await takeReadTurn(screen, signal);
   try {
-    return await sendWhenConnected(async resumed => {
+    return await sendWhenConnected(async (resumed, transportHeaders) => {
       const requestedAt = Date.now();
       const response = await fetch(url, {
-        ...options, headers: {...headers, ...hiddenScreenHeaders(screen)},
+        ...options, headers: {...headers, ...hiddenScreenHeaders(screen), ...transportHeaders},
         signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), resumed, ...(signal ? [signal] : [])]),
       });
       await response.clone().arrayBuffer().catch(() => resumed.throwIfAborted());

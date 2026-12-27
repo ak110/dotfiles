@@ -1796,7 +1796,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2" },
     { name = "pyfltr2", specifier = ">=3.38.0" },
     { name = "pygments" },
-    { name = "pytilpack2", extras = ["quart"], specifier = ">=1.59.2" },
+    { name = "pytilpack2", extras = ["quart"], specifier = ">=1.59.6" },
     { name = "pywebpush", specifier = ">=2.5.0" },
     { name = "pyyaml" },
     { name = "qrcode", specifier = ">=8.0" },

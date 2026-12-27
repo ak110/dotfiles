@@ -70,9 +70,11 @@ async def _relayed(port: int) -> AsyncGenerator[tuple[_SilenceableRelay, str]]:
 
 
 class _HeldList:
-    def __init__(self, app: quart.Quart, *, body_started: bool) -> None:
+    def __init__(self, app: quart.Quart, *, body_started: bool, target_query: str | None = None) -> None:
         self.holding = False
         self.received = 0
+        self.target_query = target_query
+        self.queries: list[str] = []
         self.connection = 0
         self.held = asyncio.Event()
         self.release = asyncio.Event()
@@ -85,6 +87,10 @@ class _HeldList:
         @app.before_request
         async def hold() -> quart.Response | None:
             if not self.holding or quart.request.path != "/api/entries":
+                return None
+            query = quart.request.query_string.decode("utf-8", errors="replace")
+            self.queries.append(query)
+            if self.target_query is not None and query != self.target_query:
                 return None
             self.received += 1
             client = quart.request.scope["client"]
@@ -142,11 +148,36 @@ async def test_returning_to_the_page_reads_again_without_waiting_for_silent_conn
 @pytest.mark.asyncio(loop_scope="session")
 async def test_repeated_brief_absences_restart_a_slow_read_only_once(browser, tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
+    initial_queries: list[str] = []
+
+    @app.before_request
+    async def record_initial() -> None:
+        if quart.request.path == "/api/entries" and not initial_queries:
+            initial_queries.append(quart.request.query_string.decode("utf-8", errors="replace"))
+
     listing = _HeldList(app, body_started=False)
     async with _serve(app, browser) as (_, page, port):
         try:
             await page.goto(f"http://127.0.0.1:{port}/")
             await _expect(page.get_by_text("表示する項目")).to_be_visible()
+            await _expect(page.locator('#connection-status[data-connected="true"]')).to_be_attached(timeout=15_000)
+            assert initial_queries
+            listing.target_query = initial_queries[0]
+            await page.evaluate(
+                """() => {
+                    globalThis.connectionsLost = 0;
+                    globalThis.workerMessages = [];
+                    document.addEventListener("atk-connections-lost", () => { globalThis.connectionsLost += 1; });
+                    const worker = navigator.serviceWorker?.controller;
+                    if (worker) {
+                        const post = worker.postMessage.bind(worker);
+                        worker.postMessage = (message, transfer) => {
+                            globalThis.workerMessages.push(message.type);
+                            post(message, transfer);
+                        };
+                    }
+                }"""
+            )
             listing.holding = True
             await page.evaluate(_SHOW, "visible")
             await listing.held.wait()
@@ -157,6 +188,16 @@ async def test_repeated_brief_absences_restart_a_slow_read_only_once(browser, tm
             await page.evaluate(_SHOW, "hidden")
             await page.evaluate(_SHOW, "visible")
             await page.evaluate('async () => (await import("/static/connection_recovery.js")).connectionsReady()')
-            assert listing.received == 2
+            await page.evaluate('async () => (await fetch("/api/runtime-identity", {cache: "no-store"})).text()')
+            connections_lost = await page.evaluate("globalThis.connectionsLost")
+            worker_messages = await page.evaluate("globalThis.workerMessages")
+            assert listing.received == 2, (
+                f"received={listing.received} target_query={listing.target_query!r} "
+                f"queries={listing.queries!r} connections_lost={connections_lost}"
+            )
+            assert connections_lost == 0, f"connections_lost={connections_lost} messages={worker_messages!r}"
+            assert "pytilpack-transport-release-reads" not in worker_messages
+            assert "pytilpack-transport-release-read" in worker_messages
+            await _expect(page.get_by_text("更新情報を取得できません。")).to_be_hidden()
         finally:
             listing.release.set()
