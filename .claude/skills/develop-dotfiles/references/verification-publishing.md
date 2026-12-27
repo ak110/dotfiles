@@ -289,6 +289,6 @@ Python 3.15のpytestは、直下を2分割した`pytest (3.15, 1/2)`・`(3.15, 2
 - `plugin-version`: リリースブランチと`master`へのプッシュ、`master`向けPRで、配布物が変わったプラグインのバージョンが上がっていること。
 - `browser-e2e (1/3)`〜`(3/3)`: 実ブラウザーE2E（ローカルでは`make test-browser`）。
 
-通常ブランチのプッシュは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（Rustとフィクスチャ）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。
+通常ブランチのプッシュは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（`rust/`と、Rustの試験が読む`rust/`の外のファイル）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。
 共有設定、未知の変更、比較不能、初回プッシュ、`master`・`develop`・リリースブランチ・`ci-candidate/*`へのプッシュは両方を実行する。
-`ci-lane/*`へのプッシュは、`browser-e2e`を必ず実行し、`rust-lint`は`rust/`・共有設定・Rustの試験が読むファイルの変更か比較不能の時だけ実行する。
+`ci-lane/*`へのプッシュは、`browser-e2e`を必ず実行し、`rust-lint`は、`rust/`・共有設定・Rustの試験が読む`rust/`の外のファイル（`scripts/ci_scope.py`の`RUST_TEST_INPUTS`）のどれかを変えた時と、比較不能の時だけ実行する。
