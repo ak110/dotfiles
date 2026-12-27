@@ -168,9 +168,8 @@ async def test_a_message_sent_while_an_automatic_resume_opens_the_turn_reaches_t
         resuming = asyncio.create_task(manager._process_auto_resume())
         await backend.opening.wait()
         sending = asyncio.create_task(manager.send_message(session.session_id, "追送", timeout=5))
-        async with asyncio.timeout(5):
-            while not session.turn_control_lock._waiters:
-                await asyncio.sleep(0.001)
+        while not session.turn_control_lock._waiters:
+            await asyncio.sleep(0.001)
         backend.release.set()
 
         assert (await sending)["delivery"] == "steered"
@@ -214,9 +213,8 @@ async def test_a_kill_of_a_running_turn_drops_the_resume_that_the_turn_reserved(
         session.record_turn_running()
         await session.turn_control_lock.acquire()
         killing = asyncio.create_task(manager.kill(session.session_id, timeout=5))
-        async with asyncio.timeout(5):
-            while not session.turn_control_lock._waiters:
-                await asyncio.sleep(0.001)
+        while not session.turn_control_lock._waiters:
+            await asyncio.sleep(0.001)
         session.reserve_effort_resume(session.turn_seq)
         if ends == "by-itself":
             session.status = "completed"
