@@ -26,7 +26,7 @@
   - 文書のチェック（`textlint`・`markdownlint`）と、全体の設定（`pyproject.toml`・`.gitattributes`・`scripts/check_file_lines.py`）を変えた時の`file-lines`は、通常の枠で実行する。
   - 成功記録を他の工程へ渡すときは、本書「操作例1」のように作業ツリーの環境のpyfltrを`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
 
-変更していない利用先まで含む型の崩れは、次節の`--review-static`が全体の型チェックで確かめる。
+変更していない利用先まで含む型の崩れは、次節の初回の`--review-static`が全体の型チェックで確かめる（直しの後は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」のコマンドで確かめる）。
 
 ### 実行の記録と検証範囲
 

@@ -266,8 +266,9 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             paths = [path for path in paths if pathlib.Path(path).relative_to(root).as_posix() in since]
             print(
                 f"{label}: {previous}で全部に成功しているため、その後に変えた{len(paths)}件だけを調べる。"
-                "リポジトリ全体の型検査は候補のCIまで動かず、`atk lane submit`がCIの前に動かす横断の試験も一部だけである。"
-                "直しが壊しうるものは、自分で指定して動かす（全部を動かして成功記録を作る時だけ`--whole`を足す）",
+                "リポジトリ全体の型検査とほかの横断の試験は動かさない。直しが壊しうる時は、"
+                "`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」に従って自分で動かす"
+                "（全部を動かして成功記録を作る時だけ`--whole`を足す）",
                 flush=True,
             )
             if not paths:
