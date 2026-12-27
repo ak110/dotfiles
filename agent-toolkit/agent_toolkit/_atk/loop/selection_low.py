@@ -5,9 +5,9 @@ import re
 import uuid
 from collections.abc import Callable, Mapping
 
+from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.wi import entries, filters, frontmatter, sections, sync
 from agent_toolkit._atk.wi.constants import WI_PRIORITY_KEY, WI_STATE_INBOX, WI_STATES, WI_TYPE_AWI, priority_of
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._git import command
 
@@ -201,7 +201,7 @@ def mark(
         )
         try:
             for path, content in rewritten.items():
-                atomic_write(path, content)
+                wi_save.write(path, content)
             mutation.commit_guarded(
                 f"chore: mark queue candidates low\n\nSelection-low-receipt: {token}",
                 (path.relative_to(notes).as_posix() for path in rewritten),
@@ -210,6 +210,6 @@ def mark(
         except Exception, KeyboardInterrupt:
             for path, content in rewritten.items():
                 if path.is_file() and path.read_bytes() == content.encode():
-                    path.write_bytes(originals[path])
+                    wi_save.write(path, originals[path])
             raise
     return reasons

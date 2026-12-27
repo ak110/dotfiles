@@ -656,7 +656,6 @@ def collect_new_alerts(
     ci_list_fn: GlabCiListFn = _run_glab_ci_list,
     glab_api_fn: GlabApiFn = _run_glab_api,
     failures: list[str] | None = None,
-    next_action: str = ALERT_FAILURE_NEXT_ACTION,
     repository_url: str | None = None,
     include_repository_alerts: bool = True,
     branches: tuple[str, ...] = (),
@@ -670,7 +669,8 @@ def collect_new_alerts(
     def report_failure(message: str) -> None:
         if failures is not None:
             failures.append(message)
-        _outcome.report_warning(message, next_action=next_action)
+        else:
+            _outcome.report_warning(message, next_action=ALERT_FAILURE_NEXT_ACTION)
 
     if branch is None:
         report_failure("CI監視対象ブランチを解決できません（追跡先とorigin/HEADが無い）")
@@ -679,7 +679,7 @@ def collect_new_alerts(
             try:
                 candidates.extend(collect_github_ci_failures(repo_id, branch, run_list_fn=run_list_fn))
             except AlertCollectError as exc:
-                report_failure(f"GitHub CI状態の取得に失敗しました: {exc}")
+                report_failure(f"GitHub CI状態の取得に失敗しました（{branch}）: {exc}")
             if include_repository_alerts:
                 try:
                     candidates.extend(collect_github_schedule_failures(repo_id, {branch, *branches}, run_list_fn=run_list_fn))
@@ -690,7 +690,7 @@ def collect_new_alerts(
             try:
                 candidates.extend(collect_gitlab_ci_failures(repository_url or repo_id, branch, ci_list_fn=ci_list_fn))
             except AlertCollectError as exc:
-                report_failure(f"GitLab CI状態の取得に失敗しました: {exc}")
+                report_failure(f"GitLab CI状態の取得に失敗しました（{branch}）: {exc}")
         if include_repository_alerts:
             try:
                 candidates.extend(
@@ -732,12 +732,13 @@ def check_and_submit_alerts(
     run_list_fn: GhRunListFn = _run_gh_run_list,
     ci_list_fn: GlabCiListFn = _run_glab_ci_list,
     glab_api_fn: GlabApiFn = _run_glab_api,
-    next_action: str = ALERT_FAILURE_NEXT_ACTION,
+    failures: list[str] | None = None,
     branch: str | None = None,
     include_repository_alerts: bool = True,
     branches: tuple[str, ...] = (),
 ) -> AlertCheckResult:
-    failures: list[str] = []
+    collected = [] if failures is None else failures
+    start = len(collected)
     alerts = collect_new_alerts(
         repo_id,
         branch if branch is not None else resolve_target_branch(local_path, git_fn=git_fn),
@@ -746,8 +747,7 @@ def check_and_submit_alerts(
         run_list_fn=run_list_fn,
         ci_list_fn=ci_list_fn,
         glab_api_fn=glab_api_fn,
-        failures=failures,
-        next_action=next_action,
+        failures=collected,
         repository_url=(
             _git_remote.origin_url(local_path, timeout=_GIT_SUBPROCESS_TIMEOUT)
             if forge == "gitlab" or forge == "auto" and not repo_id.startswith("github.com/")
@@ -757,8 +757,11 @@ def check_and_submit_alerts(
         branches=branches,
         now=now,
     )
+    reasons = tuple(collected[start:])
+    if failures is None and reasons:
+        _outcome.report_warning("；".join(reasons), next_action=ALERT_FAILURE_NEXT_ACTION)
     if not alerts:
-        return AlertCheckResult(0, tuple(failures))
+        return AlertCheckResult(0, reasons)
     generated = _add.add_entries(
         private_notes,
         messages=[build_alert_message(repo_id, alert, branch) for alert in alerts],
@@ -766,4 +769,4 @@ def check_and_submit_alerts(
         source="alert-monitor",
         now=now,
     )
-    return AlertCheckResult(len(generated), tuple(failures))
+    return AlertCheckResult(len(generated), reasons)

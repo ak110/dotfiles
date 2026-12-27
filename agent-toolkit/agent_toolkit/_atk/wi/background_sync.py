@@ -18,6 +18,7 @@ from agent_toolkit._atk.wi import restore, sync
 from agent_toolkit._common import display_time, module_launch, network_failures, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.windows_job import start_detached_process
 from agent_toolkit._git import command as git
 
@@ -44,8 +45,13 @@ def read_status(notes: pathlib.Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _report(path: pathlib.Path, state: str, *, last_fetch: float | None, reason: str | None = None) -> None:
-    atomic_write(path, json.dumps({"state": state, "at": time.time(), "last_fetch": last_fetch, "reason": reason}))
+def _report(
+    path: pathlib.Path, state: str, *, last_fetch: float | None, reason: str | None = None, next_action: str | None = None
+) -> None:
+    status = {"state": state, "at": time.time(), "last_fetch": last_fetch, "reason": reason}
+    if next_action:
+        status["next_action"] = next_action
+    atomic_write(path, json.dumps(status))
 
 
 def _syncable(notes: pathlib.Path) -> bool:
@@ -208,11 +214,16 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path, lock: filelock.BaseF
                 _report(status, "synced", last_fetch=last_fetch)
                 return
         _report(status, "pending", last_fetch=last_fetch)
-    except git_sync.RebaseInProgressError as error:
+    except (git_sync.RebaseInProgressError, ActionableError) as error:
         _report(status, "recovery-required", last_fetch=last_fetch, reason=str(error))
-    except git_sync.UnsavedChangesError:
-        reason = git_sync_diagnostics.UNSAVED_CHANGES_REASON
-        _report(status, "recovery-required", last_fetch=last_fetch, reason=reason)
+    except git_sync.UnsavedChangesError as error:
+        _report(
+            status,
+            "recovery-required",
+            last_fetch=last_fetch,
+            reason=error.overlap.reason(notes),
+            next_action=error.overlap.next_action(notes),
+        )
     except subprocess.CalledProcessError as error:
         _record_git_failure(status, error, last_fetch)
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
@@ -223,7 +234,7 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
     if force and not skip:
         with sync.repo_lock(notes):
             sync.pull_with_recent_reuse(notes, force_pull=True)
-            explicit_sync_finished(notes)
+            _record_current_sync(notes)
         warn_if_unhealthy(notes)
         return
     warn_if_unhealthy(notes)
@@ -298,7 +309,7 @@ def _warn_other_copies(notes: pathlib.Path) -> None:
         )
 
 
-def warn_if_unhealthy(notes: pathlib.Path) -> bool:
+def warn_if_unhealthy(notes: pathlib.Path, *, reported_overlap: bool = False) -> bool:
     _warn_other_copies(notes)
     status = read_status(notes)
     if status.get("state") not in {"failed", "recovery-required"}:
@@ -308,8 +319,10 @@ def warn_if_unhealthy(notes: pathlib.Path) -> bool:
     problem = "手動回復が必要" if status["state"] == "recovery-required" else "通信または同期に失敗"
     if git_sync.is_rebase_in_progress(notes):
         next_action = git_sync_diagnostics.rebase_next_action(notes)
-    elif status.get("reason") == git_sync_diagnostics.UNSAVED_CHANGES_REASON:
-        next_action = git_sync_diagnostics.unsaved_changes_next_action(notes, retry=False)
+    elif str(status.get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON):
+        if reported_overlap:
+            return True
+        next_action = status.get("next_action") or git_sync_diagnostics.unsaved_changes_next_action(notes, retry=False)
     else:
         next_action = f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください"
     outcome.report_warning(
@@ -350,15 +363,34 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
 
 
 def explicit_sync_finished(notes: pathlib.Path) -> None:
-    if not sync.has_remote(notes):
+    with sync.repo_lock(notes):
+        _record_current_sync(notes)
+
+
+def _record_current_sync(notes: pathlib.Path, *, periodic: bool = False) -> None:
+    """通信後に裏の同期が先に取り込みに失敗したら、その案内を残す。 pyfltr: allow-comment(判断の理由)"""
+    sync.assert_repo_lock_held(notes)
+    result = git.run(["rev-list", "--left-right", "--count", "HEAD...@{u}"], notes, capture_output=True, text=True)
+    if result.returncode:
+        return
+    ahead, behind = map(int, result.stdout.split())
+    if behind or (periodic and ahead):
         return
     _, status = _files(notes)
     status.parent.mkdir(parents=True, exist_ok=True)
-    ahead = git_sync.pending_commit_count(notes)
+    if periodic:
+        sync.record_pull(notes)
     if ahead == 0:
         _report(status, "synced", last_fetch=time.time())
-    elif isinstance(ahead, int):
+    else:
         previous = read_status(notes)
+        if str(previous.get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON):
+            _report(status, "pending", last_fetch=time.time())
+            outcome.report_warning(
+                f"取り込みは完了したが、未送信のコミットが{ahead}件残っている",
+                next_action="手元の未コミットの変更もまとめて送るには`atk wi commit`を実行してください。",
+            )
+            return
         _report(status, previous.get("state") or "pending", last_fetch=time.time(), reason=previous.get("reason"))
 
 
@@ -401,7 +433,7 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
         return None
     if not _syncable(notes):
         return False
-    lock, status = _files(notes)
+    lock, _ = _files(notes)
     lock.parent.mkdir(parents=True, exist_ok=True)
     if _worker_running(lock):
         return None
@@ -411,9 +443,8 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
     except process_tree.ProcessCancelled:
         return None
     if not changed:
-        with contextlib.suppress(filelock.Timeout), filelock.FileLock(lock, timeout=0):
-            sync.record_pull(notes)
-            _report(status, "synced", last_fetch=time.time())
+        with contextlib.suppress(filelock.Timeout), filelock.FileLock(lock, timeout=0), sync.repo_lock(notes, timeout=0):
+            _record_current_sync(notes, periodic=True)
         return False
     worker = _start_worker(notes, "--periodic", *(["--archive"] if archive else []))
     while worker.poll() is None:

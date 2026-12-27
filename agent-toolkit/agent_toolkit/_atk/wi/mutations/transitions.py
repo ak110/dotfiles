@@ -9,6 +9,7 @@ import time
 import typing
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -36,7 +37,6 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.entries import CommitMetadata
 from agent_toolkit._atk.wi.mutations import transition_preflight as _preflight
 from agent_toolkit._atk.wi.mutations.targets import (
-    atomic_write_text,
     changed_components,
     commit_values_by_path,
 )
@@ -100,7 +100,7 @@ def _update_transition_metadata(
         if updated != text:
             updates[path] = updated
     for path, updated in updates.items():
-        atomic_write_text(path, updated)
+        _frontmatter.write_entry_text(path, updated)
 
 
 def _unchecked(private_notes: pathlib.Path, path: pathlib.Path) -> str | None:
@@ -118,6 +118,7 @@ def _apply_transition(
     paths: list[pathlib.Path],
     *,
     action: str,
+    exclusive: bool,
     now: datetime.datetime,
     note: str | None,
     local_worktree: pathlib.Path | None,
@@ -131,7 +132,7 @@ def _apply_transition(
     handoff: dict[str, tuple[str, str]] | None = None,
     next_step: str | None = None,
     unassigned: bool = False,
-) -> None:
+) -> _wi_sync.Claims:
     destination_name = {
         "start-processing": WI_STATE_PROCESSING,
         "return-to-inbox": WI_STATE_INBOX,
@@ -142,10 +143,13 @@ def _apply_transition(
     }.get(action)
     if destination_name is None:
         for path in paths:
-            path.unlink()
-        return
+            wi_save.remove(path)
+        return {}
     if action == "adopt" and not actor_is_agent:
         _reject_report_with_pending_reply(paths)
+    index = _wi_sync.claim_index(private_notes, paths) if exclusive else {}
+    originals = {path: path.read_bytes() for path in index} if action == "reject" else {}
+    claims: dict[pathlib.Path, _wi_sync.Claim] = {}
     _update_transition_metadata(paths, action=action, now=now, cooldown=cooldown, actor_is_agent=actor_is_agent)
     for path in paths:
         if action in {"adopt", "reject"} and closing_reply is not None:
@@ -167,7 +171,8 @@ def _apply_transition(
                 or None,
                 answer_note=answer_notes.get(path),
             )
-        parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+        content = path.read_bytes()
+        parsed = _frontmatter.parse_frontmatter(_frontmatter.decode_entry_text(content))
         assert parsed is not None
         data, body = parsed
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
@@ -206,7 +211,13 @@ def _apply_transition(
         if lease is not None:
             data.pop(_lease.LEGACY_KEY, None)
             data[_lease.KEY] = lease.to_frontmatter()
-        atomic_write_text(path, _frontmatter.serialize_frontmatter(data, body))
+        updated = _frontmatter.serialize_frontmatter(data, body)
+        _frontmatter.write_entry_text(path, updated)
+        if exclusive:
+            claims[path] = _wi_sync.Claim(
+                originals.get(path, content), index[path], _frontmatter.normalize_newlines(updated).encode()
+            )
+    return claims
 
 
 def _inbox_names_with_commit(
@@ -408,14 +419,14 @@ def transition_entries(
                 _inbox_names_with_commit({path: _wi_entries.entry_state_of(path) for path in paths}, commit_values)
             )
         attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
-        originals = _wi_sync.claim_snapshot(private_notes, paths) if exclusive else None
         returned = _returned_from_processing(action, {path: _wi_entries.entry_state_of(path) for path in paths})
         with contextlib.ExitStack() as attachment_stack:
             for path, attached in closing_attachments.items():
                 attachment_stack.enter_context(attached.applied(private_notes, path.name))
-            _apply_transition(
+            claims = _apply_transition(
                 private_notes,
                 paths,
+                exclusive=exclusive,
                 action=action,
                 now=now,
                 note=note,
@@ -432,13 +443,13 @@ def transition_entries(
                 unassigned=unassigned,
             )
         for path in attachment_paths:
-            path.unlink()
+            wi_save.remove(path)
         message = _transition_commit_message("unassign" if unassigned else action, len(paths), note)
         changed = restoration.changes((*paths, *attachment_paths))
         for attached in closing_attachments.values():
             changed += attached.relative_paths(private_notes)
         if exclusive:
-            mutation.commit(message, changed, exclusive_claim=True, claim_originals=originals)
+            mutation.commit(message, changed, exclusive_claim=True, claims=claims)
         elif lease_check is not None and not mutation.skip_push:
             mutation.commit_guarded(message, changed, lease_check)
         else:
@@ -486,10 +497,10 @@ def apply_bulk_transition(
         )
         inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
         lease_check = _lease.guard(notes, paths, claiming=action == "start-processing") if actor_is_agent else None
-        originals = _wi_sync.claim_snapshot(notes, paths) if action == "start-processing" else None
-        _apply_transition(
+        claims = _apply_transition(
             notes,
             paths,
+            exclusive=action == "start-processing",
             action=action,
             now=now,
             lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
@@ -504,9 +515,7 @@ def apply_bulk_transition(
         message = _transition_commit_message(action, len(paths), note)
         changed = restoration.changes(paths)
         if action == "start-processing":
-            _wi_sync.commit_and_push(
-                notes, message, changed, skip_push=skip_push, exclusive_claim=True, claim_originals=originals
-            )
+            _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push, exclusive_claim=True, claims=claims)
         elif lease_check is not None and not skip_push:
             _wi_sync.commit_guarded(notes, message, changed, lease_check)
         else:

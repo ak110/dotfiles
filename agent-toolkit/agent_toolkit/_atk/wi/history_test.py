@@ -4,6 +4,7 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.wi import attachments, history
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.wi_entry_files import entry_path
@@ -45,7 +46,7 @@ def test_history_secret_is_saved_hidden(
 
 def test_history_rolls_back_when_body_write_fails(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes, item = _prepare(tmp_path, "# 要求\n")
-    write = attachments.atomic_write
+    write = wi_save.write
 
     def fail(path: pathlib.Path, data: bytes) -> None:
         if path == item:
@@ -57,7 +58,7 @@ def test_history_rolls_back_when_body_write_fails(tmp_path: pathlib.Path, monkey
         return attachments.write_histories(notes, {item: b"new"}, {_NAME: ["## 延期\n記録\n"]}, now)
 
     with monkeypatch.context() as context:
-        context.setattr(attachments, "atomic_write", fail)
+        context.setattr(wi_save, "write", fail)
         with pytest.raises(OSError, match="書込失敗"):
             save()
     assert git.git_output(notes, "status", "--porcelain") == ""

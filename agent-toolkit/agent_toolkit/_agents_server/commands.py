@@ -58,7 +58,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         epilog=f"{wait_exit.help_section()}\n\n{wait_help['epilog']}",
     )
     wait.set_defaults(error_parser=wait)
-    wait.add_argument("session_id", nargs="?", help="待機対象に含まれるかを確認する担当のID。ほかの担当も待つ。")
+    wait.add_argument("session_id", nargs="*", help="待機対象か受け取り済みかを確認する担当のID（複数可）。")
     wait.add_argument(
         "--root-session-id",
         help="agents_serverの起動応答が返した待機ルート。環境からルートを解決できない場合に指定する。",
@@ -162,7 +162,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             environment=environment,
             root_session_id=args.root_session_id,
             receipt=args.receipt_file,
-            requested_id=args.session_id,
+            requested_ids=args.session_id,
         )
     if args.agents_subcommand == "notify":
         body = args.body if args.message is None else args.message

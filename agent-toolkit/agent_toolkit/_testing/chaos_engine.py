@@ -60,13 +60,6 @@ def _write_line(path: pathlib.Path, kind: str, payload: dict[str, object]) -> No
         stream.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def _inner_mcp(params: dict[str, object]) -> object:
-    config = params.get("config")
-    servers = config.get("mcp_servers") if isinstance(config, dict) else None
-    server = servers.get("agents_server") if isinstance(servers, dict) else None
-    return server.get("env") if isinstance(server, dict) else None
-
-
 class _Server:
     def __init__(self) -> None:
         self.active: dict[str, threading.Event] = {}
@@ -108,10 +101,8 @@ class _Server:
             case "thread/start":
                 thread = str(uuid.uuid4())
                 _record("thread", thread=thread, cwd=params.get("cwd"))
-                _record("mcp", thread=thread, env=_inner_mcp(params))
                 result = {"thread": {"id": thread}, "modelProvider": "openai"}
             case "thread/resume":
-                _record("mcp", thread=thread, env=_inner_mcp(params))
                 result = {"thread": {"id": thread}, "modelProvider": params.get("modelProvider", "openai")}
             case "thread/read":
                 result = {"thread": {"id": thread, "turns": self.turns.get(thread, [])}}

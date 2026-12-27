@@ -81,10 +81,10 @@ def test_only_the_calls_depend_on_the_ownership(workflow_data: dict[str, object]
     }
 
 
-def test_handoff_branches_do_not_start_the_ci(workflow_data: dict[str, object]) -> None:
+def test_handoff_and_audit_branches_do_not_start_the_ci(workflow_data: dict[str, object]) -> None:
     push = workflow_mapping(workflow_mapping(workflow_data["on"])["push"])
     # 後の否定が前の一致を取り消すため、順序も契約である。 pyfltr: allow-comment(外部制約)
-    assert push["branches"] == ["**", "!handoff/**"]
+    assert push["branches"] == ["**", "!handoff/**", "!audit/**"]
 
 
 def _run_owner_judgment(
