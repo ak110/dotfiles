@@ -68,7 +68,7 @@ async def test_blocked_badge_tracks_unanswered_uwi_dependency(browser_harness: _
 
     uwi_path.write_text(unanswered + "回答済み\n", encoding="utf-8")
     harness.current_state.publish()
-    await playwright.async_api.expect(row.locator("..").locator("..").locator(".blocked-badge")).to_have_text("blocked")
+    await playwright.async_api.expect(row.locator("..").locator("..").locator(".blocked-badge")).to_have_text("一括着手可")
     uwi_path.write_text(unanswered.replace("state: inbox", "state: adopted") + "回答済み\n", encoding="utf-8")
     prerequisite = _entry_path(harness.root, "wait-prerequisite.md")
     prerequisite.write_text(

@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 import re
+import typing
 
 import playwright.async_api
 import pytest
@@ -279,9 +280,22 @@ async def test_edit_adds_and_removes_attachments_and_draft_can_be_ignored(browse
     await _expect(page.locator(f'#detail-content img[alt="{image}"]')).to_have_js_property("naturalWidth", 480)
 
 
+def _replace_body_on_save(harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, path: pathlib.Path, latest: str) -> None:
+    edit = harness.operations.edit
+
+    def replace(*args: typing.Any, **kwargs: typing.Any) -> bool:
+        monkeypatch.setattr(harness.operations, "edit", edit)
+        path.write_text(latest, encoding="utf-8")
+        return edit(*args, **kwargs)
+
+    monkeypatch.setattr(harness.operations, "edit", replace)
+
+
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("notified", [False, True])
-async def test_edit_conflict_keeps_attachments_and_can_be_retried(browser_harness: _BrowserHarness, notified: bool) -> None:
+async def test_edit_conflict_keeps_attachments_and_can_be_retried(
+    browser_harness: _BrowserHarness, notified: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write_target(harness.root)
     dialog = await _open_edit(page, harness.base_url)
@@ -289,11 +303,12 @@ async def test_edit_conflict_keeps_attachments_and_can_be_retried(browser_harnes
     image = await _paste_image(page, content)
     mine = await content.input_value()
     latest = _BODY + "\n別の担当の追記\n"
-    path.write_text(latest, encoding="utf-8")
     if notified:
         await _wait_connected(page)
+        path.write_text(latest, encoding="utf-8")
         harness.current_state.publish()
     else:
+        _replace_body_on_save(harness, monkeypatch, path, latest)
         await page.set_viewport_size({"width": 320, "height": 640})
         await dialog.get_by_role("button", name="保存", exact=True).click()
     alert = dialog.locator("#detail-alert")
@@ -331,7 +346,9 @@ async def test_edit_conflict_keeps_attachments_and_can_be_retried(browser_harnes
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_conflicting_attachment_survives_restoring_the_latest_body(browser_harness: _BrowserHarness) -> None:
+async def test_conflicting_attachment_survives_restoring_the_latest_body(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write_target(harness.root)
     folder = harness.root / "attachments" / _NAME.removesuffix(".md")
@@ -342,7 +359,7 @@ async def test_conflicting_attachment_survives_restoring_the_latest_body(browser
     await _expect(content).to_have_attribute("data-draft-kept", "")
     latest = _BODY + "別の担当の追記 attachment:new.txt\n"
     (folder / "new.txt").write_bytes(b"other")
-    path.write_text(latest, encoding="utf-8")
+    _replace_body_on_save(harness, monkeypatch, path, latest)
     save = dialog.get_by_role("button", name="保存", exact=True)
     await save.click()
     await dialog.get_by_role("button", name="最新の内容を読み込む").click()
@@ -439,6 +456,15 @@ async def test_changed_attachments_can_be_saved_again_on_the_screen(browser_harn
     await _expect(content).to_have_value(_BODY + "attachment:new-2.txt")
 
     await dialog.get_by_role("button", name="old.txtを外す", exact=True).click()
+    mine = await content.input_value()
+    (folder / "old.txt").write_bytes(b"new")
+    await save.press("Enter")
+    await _expect(dialog.locator("#edit-attachment-error")).to_contain_text("old.txt")
+    await _expect(_rows(dialog)).to_have_text(["new.txt", "old.txt", "new-2.txt"])
+    await _expect(content).to_have_value(mine)
+    assert path.read_text(encoding="utf-8") == _BODY
+    assert (folder / "old.txt").read_bytes() == b"new" and not (folder / "new-2.txt").exists()
+    await dialog.get_by_role("button", name="old.txtを外す", exact=True).click()
     (folder / "old.txt").unlink()
     await save.click()
     await _expect(alert).to_contain_text("もう一度「保存」を押して")
@@ -452,12 +478,39 @@ async def test_changed_attachments_can_be_saved_again_on_the_screen(browser_harn
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_reloading_the_latest_body_keeps_removed_attachments(browser_harness: _BrowserHarness) -> None:
+async def test_replaced_attachment_is_selected_again_after_restoring_a_draft(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write_target(harness.root)
+    dialog = await _open_edit(page, harness.base_url)
+    remove = dialog.get_by_role("button", name="old.txtを外す")
+    await remove.press("Enter")
+    content = dialog.locator("#edit-content")
+    await _expect(content).to_have_attribute("data-draft-kept", "")
+    mine = await content.input_value()
+    old = harness.root / "attachments" / _NAME.removesuffix(".md") / "old.txt"
+    old.write_bytes(b"new")
+    await page.reload()
+    await dialog.locator("#edit-button").click()
+    await _restore_draft(dialog)
+    await _expect(dialog.locator("#edit-attachment-error")).to_contain_text("old.txt")
+    await _expect(content).to_have_value(mine)
+    assert path.read_text(encoding="utf-8") == _BODY and old.read_bytes() == b"new"
+    await remove.press("Enter")
+    await dialog.get_by_role("button", name="保存", exact=True).press("Enter")
+    await _expect(dialog).to_be_hidden()
+    assert path.read_text(encoding="utf-8").rstrip() == mine.rstrip()
+    assert _names(harness.root) == ["history.md"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_reloading_the_latest_body_keeps_removed_attachments(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write_target(harness.root)
     dialog = await _open_edit(page, harness.base_url)
     await dialog.get_by_role("button", name="old.txtを外す", exact=True).click()
-    path.write_text(_BODY + "\n別の担当の追記\n", encoding="utf-8")
+    _replace_body_on_save(harness, monkeypatch, path, _BODY + "\n別の担当の追記\n")
     save = dialog.get_by_role("button", name="保存", exact=True)
     await save.click()
     await _expect(dialog.locator("#detail-alert")).to_contain_text("添付の変更は残ります")

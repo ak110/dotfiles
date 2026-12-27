@@ -14,6 +14,7 @@ import filelock
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.git_sync import record_pull as record_pull
 from agent_toolkit._atk.git_sync import sync_path as sync_path
 from agent_toolkit._atk.wi import legacy as _atk_wi_legacy
@@ -137,6 +138,7 @@ def ensure_environment(home: pathlib.Path) -> pathlib.Path:
             )
             sys.exit(1)
         init_local_private_notes_repo(root)
+    wi_save.recover_if_pending(root)
     migrate_legacy_layout(root)
     if _private_notes.private_notes_override() is None and not (home / "private-notes").exists() and _has_no_items(root):
         _outcome.report_warning(

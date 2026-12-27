@@ -169,9 +169,14 @@ def write_bytes(target: Path, content: bytes) -> None:
 def is_occupied(source: Path, target: Path) -> bool:
     if is_missing(target):
         return False
-    return not (
-        source.name.casefold() == target.name.casefold() and source.parent.samefile(target.parent) and source.samefile(target)
-    )
+    if source.name.casefold() != target.name.casefold() or not source.parent.samefile(target.parent):
+        return True
+    destination = target.lstat()
+    if not os.path.samestat(source.lstat(), destination):
+        return True
+    if destination.st_nlink > 1 and not stat.S_ISDIR(destination.st_mode) and source.name != target.name:
+        return {source.name, target.name}.issubset(os.listdir(target.parent))
+    return False
 
 
 def move(source: Path, target: Path, *, overwrite: bool = False) -> None:

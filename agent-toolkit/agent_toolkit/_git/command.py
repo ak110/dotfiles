@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 import typing
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 
 from agent_toolkit._common.git_options import GLOBAL_OPTIONS_WITH_VALUE
 from agent_toolkit._git.environment import repository_environment
@@ -36,6 +36,19 @@ lazy from agent_toolkit._git import stale_lock
 type _Cwd = str | pathlib.Path | None
 type _Stream = int | typing.IO[typing.Any] | None
 _DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar("git_deadline", default=None)
+_INDEX_UPDATE: contextvars.ContextVar[Callable[[], contextlib.AbstractContextManager[typing.BinaryIO]] | None] = (
+    contextvars.ContextVar("git_index_update", default=None)
+)
+
+
+@contextlib.contextmanager
+def index_update_scope(update: Callable[[], contextlib.AbstractContextManager[typing.BinaryIO]]) -> Generator[None]:
+    token = _INDEX_UPDATE.set(update)
+    try:
+        yield
+    finally:
+        _INDEX_UPDATE.reset(token)
+
 
 TRANSFER_TIMEOUT_SECONDS = 300.0
 
@@ -370,17 +383,23 @@ def _attempt(
     if timeout <= 0:
         raise _timeout_error(args, 0, cwd)
     try:
-        return _launch(
-            command_line(args),
-            cwd=cwd,
-            check=False,
-            capture_output=capture_output,
-            timeout=timeout,
-            input=raw_input,
-            env=env,
-            stdout=stdout,
-            stderr=stderr,
-        )
+        with contextlib.ExitStack() as stack:
+            options = {}
+            if (update := _INDEX_UPDATE.get()) is not None and args[0] in {"add", "commit"}:
+                options["stdin"] = stack.enter_context(update())
+                env = repository_environment()
+            return _launch(
+                command_line(args),
+                cwd=cwd,
+                check=False,
+                capture_output=capture_output,
+                timeout=timeout,
+                input=raw_input,
+                env=env,
+                stdout=stdout,
+                stderr=stderr,
+                **options,
+            )
     except subprocess.TimeoutExpired as e:
         captured = (_decode(e.output), _decode(e.stderr)) if text else (e.output, e.stderr)
         raise _timeout_error(args, e.timeout, cwd, stdout=captured[0], stderr=captured[1]) from e

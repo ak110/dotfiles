@@ -267,7 +267,8 @@ def assign_wis(
     """処理したWIを、1件につき1つのレーンの1回分へ割り当てる。
 
     取り込みの出力の`processed_wis`にあるWIは、そのレーンへ付ける（複数のレーンにあれば最後に取り込んだレーン）。
-    残りは、会話でそのWIに触れ、処理日時から取り込みまでの差が最も小さいレーンへ付ける。
+    残りは、会話か登録でそのWIに触れ、処理日時から取り込みまでの差が最も小さいレーンへ付ける。
+    WIに処理したレーンの記録があれば、その中から選ぶ。
     ブランチで渡したレーンは渡したWIが確かなので、触れただけのWIを付けない。
     割り当てられないWIは返り値に残す。 pyfltr: allow-comment(判断の理由)
     """
@@ -287,6 +288,7 @@ def assign_wis(
             (event["at"] - wi["at"], index)
             for index, instance in enumerate(instances)
             if wi["name"] in mentioned[index]
+            and (not wi["lanes"] or pathlib.PurePath(instance["registration"]).stem in wi["lanes"])
             for event in instance["integrations"]
             if "handed" not in event
             and event["at"] is not None
