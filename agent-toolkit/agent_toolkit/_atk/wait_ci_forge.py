@@ -341,6 +341,8 @@ def gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_u
         if len(ordinary) >= 1000:
             issues.append("gh run list: 検索上限1000件に到達")
     except RunListError as error:
+        if allow_unpublished:
+            raise
         ordinary = []
         issues.append(str(error))
     candidates: dict[int, RunRecord] = {}
