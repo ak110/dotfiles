@@ -325,7 +325,7 @@
     </article>
   </dialog>
 
-  <dialog id="create-dialog" class="ui-dialog create-dialog" data-size="wide" aria-labelledby="create-dialog-heading">
+  <dialog id="create-dialog" class="ui-dialog create-dialog" data-stable-height data-size="wide" aria-labelledby="create-dialog-heading">
     <form id="create-form" class="dialog-frame wi-dialog-frame" novalidate>
       <header class="dialog-header ui-dialog-header">
         <h2 id="create-dialog-heading" class="page-heading">新規追加</h2>
@@ -353,13 +353,19 @@
           </div>
           <div id="create-repo-fields" class="dialog-field ui-field">
             <label for="create-target">対象リポジトリ</label>
-            <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">おまかせ</option></select>
-            <p id="create-target-error" class="inline-error" hidden></p>
+            <div class="ui-wrapping-select">
+              <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">おまかせ</option></select>
+              <span aria-hidden="true"></span>
+            </div>
+            <p id="create-target-error" class="inline-error" role="alert" hidden></p>
           </div>
           <div id="create-branch-fields" class="dialog-field ui-field" hidden>
             <label for="create-branch">ブランチ</label>
-            <select id="create-branch" name="target_branch" aria-describedby="create-branch-error"></select>
-            <p id="create-branch-error" class="inline-error" hidden></p>
+            <div class="ui-wrapping-select">
+              <select id="create-branch" name="target_branch" aria-describedby="create-branch-error"></select>
+              <span aria-hidden="true"></span>
+            </div>
+            <p id="create-branch-error" class="inline-error" role="alert" hidden></p>
           </div>
           <div id="awi-fields" class="dialog-field ui-field">
             <label class="display-option" for="create-confirm-plan">

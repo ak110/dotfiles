@@ -6,7 +6,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve.browser_kept_content_test import KEPT
-from agent_toolkit._atk.serve.browser_reload_order_test import _held
+from agent_toolkit._atk.serve.browser_layout_stability_test import _held
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _write_config
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -159,9 +159,10 @@ async def test_creation_keeps_destination_across_candidate_updates(
     await _wait_connected(page)
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     await _wait_async_condition(page, KEPT, ["/api/repos", "/api/branches"])
-    async with _held(page, "**/api/repos?*", "**/api/branches") as started:
+    async with _held(page, "**/api/repos?*") as repos_started, _held(page, "**/api/branches") as branches_started:
         await page.reload()
-        await started.wait()
+        await repos_started.wait()
+        await branches_started.wait()
         await page.get_by_role("button", name="新規追加").click()
         await target.select_option(_REGISTERED)
         await branch.select_option("maint")
@@ -178,17 +179,23 @@ async def test_creation_keeps_destination_across_candidate_updates(
     await _restore_draft(dialog)
     await expect(branch).to_have_value("maint")
     refresh = "document.dispatchEvent(new Event('atk-repository-settings-change'))"
+    await page.set_viewport_size({"width": 320, "height": 640})
+    await target.press("Tab")
+    await expect(branch).to_be_focused()
     configure("develop", "release")
     await page.evaluate(refresh)
     await expect(branch.locator("option[value=maint]:enabled")).to_have_count(0)
     await expect(branch).to_have_value("maint")
+    await expect(dialog.locator("#create-branch-error")).to_be_in_viewport(ratio=1)
     await submit.click()
     await expect(branch).to_be_focused()
     await branch.select_option("release")
+    await branch.focus()
     configure()
     await page.evaluate(refresh)
     await expect(target.locator(f'option[value="{_REGISTERED}"]:enabled')).to_have_count(0)
     await expect(target).to_have_value(_REGISTERED)
+    await expect(target).to_be_focused()
     await submit.click()
     await expect(target).to_be_focused()
     assert not browser_harness.operations.add_calls
@@ -204,6 +211,40 @@ async def test_creation_keeps_destination_across_candidate_updates(
     assert saved is not None
     assert saved[0]["target_repo"] == _REGISTERED
     assert saved[0]["target_branch"] == "release"
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_creation_waits_for_new_branch_settings(browser_harness: _BrowserHarness, tmp_path: pathlib.Path) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    _write_config(tmp_path, {"repositories": json.dumps({_PLAIN: {"edit": "allow"}})})
+    await page.goto(browser_harness.base_url + "/")
+    await _wait_connected(page)
+    await page.get_by_role("button", name="新規追加").click()
+    target = page.locator("#create-target")
+    branch = page.locator("#create-branch")
+    await target.select_option(_PLAIN)
+    await page.locator("#create-content").fill("ブランチ設定の反映")
+    refresh = "document.dispatchEvent(new Event('atk-repository-settings-change'))"
+    repos = {_PLAIN: {"edit": "allow", "branches": ["maint"], "default_branch": "maint"}, _REGISTERED: {"edit": "allow"}}
+    _write_config(tmp_path, {"repositories": json.dumps(repos)})
+    async with _held(page, "**/api/branches") as started:
+        await page.evaluate(refresh)
+        await started.wait()
+        await expect(target.locator(f'option[value="{_REGISTERED}"]')).to_have_count(1)
+        await expect(branch).to_be_hidden()
+        await page.locator("#create-submit-button").click()
+        await expect(target).to_be_focused()
+        assert not browser_harness.operations.add_calls
+    await expect(branch).to_have_value("maint")
+    await branch.focus()
+    _write_config(tmp_path, {"repositories": json.dumps({_PLAIN: {"edit": "allow"}})})
+    await page.evaluate(refresh)
+    await expect(branch).to_have_attribute("aria-invalid", "true")
+    await branch.press("Home")
+    await expect(branch).to_be_hidden()
+    await expect(target).to_be_focused()
 
 
 @pytest.mark.asyncio(loop_scope="session")

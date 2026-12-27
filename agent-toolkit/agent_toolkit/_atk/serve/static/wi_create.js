@@ -157,6 +157,15 @@ export function updateCreateFields() {
   updateCreateBranchChoices();
 }
 
+function showDestinationError(select, message, ready) {
+  const error = byId(`${select.id}-error`);
+  if ((message && !ready) || error.textContent === message) return;
+  setFieldError(select, error, message);
+  if (message && document.activeElement === select) {
+    select.closest('.ui-field').scrollIntoView({block: 'nearest', behavior: 'instant'});
+  }
+}
+
 export function updateCreateBranchChoices() {
   const target = byId('create-target');
   const repo = target.value;
@@ -167,8 +176,8 @@ export function updateCreateBranchChoices() {
   previous?.remove();
   if (missingRepo) target.selectedOptions[0].disabled = true;
   if (repo || previous || hidden || byId('create-kind').value !== 'uwi') {
-    setFieldError(target, byId('create-target-error'), !hidden && ready && missingRepo
-      ? 'このリポジトリは選べません。対象リポジトリを選び直してください。' : '');
+    showDestinationError(target, !hidden && missingRepo
+      ? 'このリポジトリは選べません。対象リポジトリを選び直してください。' : '', ready);
   }
 
   const select = byId('create-branch');
@@ -184,9 +193,17 @@ export function updateCreateBranchChoices() {
   select.value = current || settings?.default_branch || '';
   if (select.value) select.selectedOptions[0].disabled = Boolean(missing);
   const field = byId('create-branch-fields');
-  field.hidden = hidden || Boolean(missingRepo) || !shown.length;
-  setFieldError(select, byId('create-branch-error'), !field.hidden && wiState.branchesReady && missing
-    ? 'このブランチは選べません。ブランチを選び直してください。' : '');
+  for (const input of [target, select]) {
+    input.nextElementSibling.textContent = input.selectedOptions[0]?.label ?? '';
+  }
+  const hideBranch = hidden || Boolean(missingRepo) || !shown.length;
+  if (hideBranch && !hidden && document.activeElement === select) {
+    target.focus();
+    target.closest('.ui-field').scrollIntoView({block: 'nearest', behavior: 'instant'});
+  }
+  field.hidden = hideBranch;
+  showDestinationError(select, !field.hidden && missing
+    ? 'このブランチは選べません。ブランチを選び直してください。' : '', wiState.branchesReady);
 }
 
 // サーバーの`is_show_batch_format`と同じく、先頭エントリより前に構造行（空行・種別見出し・target_repo見出し）だけを許す。
@@ -277,7 +294,7 @@ export async function createEntry(event) {
   const targetRepo = byId('create-target').value.trim();
   const choices = choiceValues();
   const showFormatHint = isShowFormatCandidate(rawContent);
-  setFieldError(byId('create-target'), byId('create-target-error'), '');
+  if (!targetRepo) setFieldError(byId('create-target'), byId('create-target-error'), '');
   updateCreateBranchChoices();
   if (targetRepo && !isBatch && !showFormatHint &&
       (!wiState.registeredRepos.ready || !wiState.branchesReady)) {

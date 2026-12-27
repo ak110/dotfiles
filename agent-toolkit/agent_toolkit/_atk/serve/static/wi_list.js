@@ -383,7 +383,10 @@ function renderBranchFilter() {
 
 const branchesRead = createCurrentRead({
   screen: 'wi', key: 'branches', message: 'ブランチ候補を取得できません。', target: 'branches', kept: true,
-  read: (_target, context) => readOpening('/api/branches', context),
+  read: (_target, context) => {
+    wiState.branchesReady = false;
+    return readOpening('/api/branches', context);
+  },
   show: (payload, {kept}) => {
     wiState.branchesReady = !kept;
     wiState.branchRegistry = payload.repositories ?? {};
@@ -417,7 +420,10 @@ document.addEventListener("atk-repository-order", () => void loadTargetRepos());
 
 const reposRead = createCurrentRead({
   screen: 'wi', key: 'repos', message: 'リポジトリ候補を取得できません。', kept: true,
-  read: (state, context) => readOpening(`/api/repos?status=${encodeURIComponent(state)}`, context),
+  read: (state, context) => {
+    wiState.registeredRepos.ready = false;
+    return readOpening(`/api/repos?status=${encodeURIComponent(state)}`, context);
+  },
   show: (payload, {kept}) => {
     renderCreateRepoOptions(payload, kept);
     if (byId('state-filter').value !== reposRead.target) return false;
