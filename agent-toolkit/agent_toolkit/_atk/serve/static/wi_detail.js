@@ -12,7 +12,7 @@ import {
   renderDialogMessages, resolveFailure, setGlobalError, setTextMessage
 } from "./wi_feedback.js";
 import {loadEntries, renderListLoading} from "./wi_list.js";
-import {entrySelectionFromUrl, refreshCooldownDisplays, stateLabel, writeListUrl} from "./wi_list_render.js";
+import {emptyListTarget, entrySelectionFromUrl, refreshCooldownDisplays, stateLabel, writeListUrl} from "./wi_list_render.js";
 import {renderMetadata} from "./wi_metadata.js";
 import {closeWiReferences, configureWiReferences} from "./wi_reference.js";
 import {byId, deleteEntrySnapshot, entryKey, pendingDetailButton, wiState} from "./wi_state.js";
@@ -48,13 +48,7 @@ function detailReturnTarget() {
   if (currentOrigin) return currentOrigin;
   const original = wiState.dialogOrigins.get('detail-dialog');
   if (original?.isConnected) return original;
-  const firstRow = document.querySelectorAll('.entry-select')[0];
-  if (firstRow) return firstRow;
-  const emptyAction = [
-    byId('empty-clear-button'), byId('clear-filters-button'), byId('empty-all-states-button'), byId('empty-all-periods-button'), byId('empty-create-button')
-  ]
-    .find(button => !button.hidden);
-  return emptyAction || byId('search-input');
+  return document.querySelector('.entry-select') || emptyListTarget();
 }
 
 export function focusLatestPost() {
