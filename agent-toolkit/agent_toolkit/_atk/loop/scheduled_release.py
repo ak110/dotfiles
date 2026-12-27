@@ -149,13 +149,30 @@ def active(directory: pathlib.Path) -> list[str]:
     ]
 
 
+def is_auto_release_repo(name: str, repo_path: pathlib.Path) -> bool:
+    marker = repo_path / ".claude/skills/release-dotfiles/scheduled.md"
+    return marker.is_file() and publisher.get_publisher(name) == publisher.here()
+
+
+def cutoff_repositories() -> tuple[list[str], list[str]]:
+    auto: list[str] = []
+    manual: list[str] = []
+    for name, item in sorted(publication_scope.repositories().items()):
+        if not publication_scope.responsible(name):
+            continue
+        if is_auto_release_repo(name, pathlib.Path(item["path"])):
+            auto.append(name)
+        else:
+            manual.append(name)
+    return auto, manual
+
+
 def advance(
     directory: pathlib.Path, ops: supervisor_records.Operations, supervisor_id: str, now: float, *, draining: bool = False
 ) -> None:
     for name, item in publication_scope.repositories().items():
         repo = pathlib.Path(item["path"])
-        marker = repo / ".claude/skills/release-dotfiles/scheduled.md"
-        if marker.is_file() and publisher.get_publisher(name) == publisher.here():
+        if is_auto_release_repo(name, repo):
             break
     else:
         return

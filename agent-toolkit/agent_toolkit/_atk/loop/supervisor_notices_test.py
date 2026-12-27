@@ -56,8 +56,58 @@ def test_each_release_cutoff_wakes_the_orchestrator_just_after_it_passes(
     assert len(ops.sent) == 1
     expected = f"リリースの便（{supervisor_lines.clock(slot)}）の締切（{supervisor_lines.clock(cutoff)}）を過ぎた"
     assert expected in ops.sent[0][1]
-    assert "自動便の対象でない巡回対象リポジトリ" in ops.sent[0][1]
-    assert "リリースするか見送る理由を決める" in ops.sent[0][1]
+    assert "リリースするか見送りかを決め、リポジトリごとの結果か見送りの理由を記録へ残す" in ops.sent[0][1]
+
+
+def test_release_cutoff_lists_only_manual_repositories_responsible_here(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._atk import publisher
+    from agent_toolkit._atk.loop import scheduled_release
+
+    auto_repo = tmp_path / "dotfiles"
+    (auto_repo / ".claude/skills/release-dotfiles").mkdir(parents=True)
+    (auto_repo / ".claude/skills/release-dotfiles/scheduled.md").write_text("# scheduled\n", encoding="utf-8")
+    manual_repo = tmp_path / "pyfltr"
+    manual_repo.mkdir()
+    remote_repo = tmp_path / "gv"
+    remote_repo.mkdir()
+
+    here = publisher.Publisher(host="euryale", user="aki", system="Linux")
+    remote = publisher.Publisher(host="stheno", user="ms", system="Windows")
+    repos = {
+        "github.com/ak110/dotfiles": {"path": str(auto_repo), "process_loop": True},
+        "github.com/ak110/pyfltr": {"path": str(manual_repo), "process_loop": True},
+        "github.com/ak110/gv": {"path": str(remote_repo), "process_loop": True},
+    }
+    owners = {
+        "github.com/ak110/dotfiles": here,
+        "github.com/ak110/pyfltr": here,
+        "github.com/ak110/gv": remote,
+    }
+    monkeypatch.setattr(publication_scope, "repositories", lambda: repos)
+    monkeypatch.setattr(publisher, "here", lambda: here)
+    monkeypatch.setattr(publisher, "get_publisher", lambda name: owners.get(name))
+
+    assert scheduled_release.cutoff_repositories() == (
+        ["github.com/ak110/dotfiles"],
+        ["github.com/ak110/pyfltr"],
+    )
+
+    cutoff = time.mktime((2026, 12, 9, 11, 0, 0, 0, 0, -1))
+    ops = FakeOps(tmp_path)
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(cutoff - 60, "gen-1")
+    orchestrator = supervisor.state.orchestrator
+    assert orchestrator is not None
+    ops.status[orchestrator] = "completed"
+    supervisor.step(cutoff + 2, "gen-1")
+    assert len(ops.sent) == 1
+    body = ops.sent[0][1]
+    assert "自動便の対象（github.com/ak110/dotfiles）は重ねて起動せず" in body
+    assert "自分で判断するリポジトリ（github.com/ak110/pyfltr）" in body
+    assert "github.com/ak110/gv" not in body
+    assert "リポジトリごとの結果か見送りの理由を記録へ残す" in body
 
 
 def _rotate(supervisor: sv.Supervisor, now: float, ops: FakeOps) -> str:

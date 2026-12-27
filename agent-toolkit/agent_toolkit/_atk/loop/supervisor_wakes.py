@@ -4,7 +4,7 @@ import re
 import uuid
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import intake_status, periodic
+from agent_toolkit._atk.loop import intake_status, periodic, scheduled_release
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import (
     clock,
@@ -60,6 +60,37 @@ def _urgent(item: PendingItem) -> bool:
 
 def _can_wait(item: PendingItem, now: float) -> bool:
     return now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS and not _urgent(item)
+
+
+def _cutoff_line(cutoff: float, slot: float) -> str:
+    prefix = (
+        f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。"
+        "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」に従い、"
+    )
+    try:
+        auto, manual = scheduled_release.cutoff_repositories()
+    except OSError, ValueError, RuntimeError:
+        auto, manual = [], []
+    if auto and manual:
+        return (
+            f"{prefix}自動便の対象（{'、'.join(auto)}）は重ねて起動せず、"
+            f"自分で判断するリポジトリ（{'、'.join(manual)}）はそれぞれ未リリース分とCI成功を確かめて"
+            "リリースするか見送りかを決め、リポジトリごとの結果か見送りの理由を記録へ残す。"
+        )
+    if manual:
+        return (
+            f"{prefix}自分で判断するリポジトリ（{'、'.join(manual)}）はそれぞれ未リリース分とCI成功を確かめて"
+            "リリースするか見送りかを決め、リポジトリごとの結果か見送りの理由を記録へ残す。"
+        )
+    if auto:
+        return (
+            f"{prefix}自動便の対象（{'、'.join(auto)}）は重ねて起動せず、記録から未処理の原因を確認する。"
+            "ほかにこのホストで判断するリポジトリは無い。"
+        )
+    return (
+        f"{prefix}自動便の対象リポジトリは重ねて起動せず、自分で判断するリポジトリはそれぞれ未リリース分とCI成功を確かめて"
+        "リリースするか見送りかを決め、リポジトリごとの結果か見送りの理由を記録へ残す。"
+    )
 
 
 class Wakes(Inbox):
@@ -174,11 +205,7 @@ class Wakes(Inbox):
         if cutoff_due:
             cutoff_due = publication_scope.release_due_here()
         if cutoff_due:
-            lines.append(
-                f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。"
-                "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」に従い、"
-                "自動便の対象リポジトリは重ねて起動せず、自動便の対象でない巡回対象リポジトリはそれぞれ未リリース分とCI成功を確かめてリリースするか見送る理由を決める。"
-            )
+            lines.append(_cutoff_line(cutoff, slot))
         due = self._due_jobs(now)
         sent_periodic: dict[str, float | None] = {}
         if due and (lines or loud or any(item.standalone for item in due)):
