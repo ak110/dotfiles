@@ -84,13 +84,14 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
   let others = [];
   let removed = [];
   let conflicts = [];
+  let conflictClear = false;
   let reviewed = false;
   let restoring = null;
   let acceptingNow = true;
   let edited = () => {};
 
   function showError(message) {
-    errorElement.textContent = message;
+    if (errorElement.textContent !== message) errorElement.textContent = message;
     errorElement.hidden = !message;
     if (message) errorElement.scrollIntoView({block: 'nearest', behavior: 'instant'});
   }
@@ -167,8 +168,18 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
   function conflictMessage() {
     if (!conflicts.length) return '';
     return `${conflicts.join('、')}が元と同じか確認できず、添付を残しました。` +
-      (clearing() ? '回答を取り消すには「外す」を押してください。' : '最新の添付を外すには「外す」を押してください。');
+      (clearing() ? '回答を取り消すには「外す」を押してください。' : '最新の添付を外すには「外す」を押してください。') +
+      (reviewed ? '残す場合はもう一度送信してください。' : '');
   }
+
+  function syncAnswerConflict() {
+    if (!owned || !conflicts.length || conflictClear === clearing()) return;
+    conflictClear = clearing();
+    reviewed = false;
+    showError(conflictMessage());
+  }
+
+  content.addEventListener('input', syncAnswerConflict);
 
   function mergeSaved(entry, {latestBody = false, previous = draft()} = {}) {
     const {own, rest} = split(entry);
@@ -180,6 +191,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     const wasRemoved = item => names.has(item.name) && matches(item);
     conflicts = own.filter(item => (names.has(item.name) || clear || expected[item.name] === null) && !matches(item))
       .map(item => item.name);
+    conflictClear = clear;
     reviewed = false;
     others = rest;
     saved = own.filter(item => !wasRemoved(item)).map(item => ({
@@ -244,6 +256,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       removed.push(item);
     }
     removeReference(item);
+    syncAnswerConflict();
     markEdited(content);
     edited();
     showError(conflictMessage());
@@ -302,7 +315,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       edited();
       render();
     }
-    showError(errors.join('\n'));
+    showError(errors.join('\n') || conflictMessage());
   }
 
   content.addEventListener('paste', event => {
@@ -379,8 +392,8 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     },
     reviewAnswer(clear) {
       if (!conflicts.length || reviewed && !clear) return false;
-      reviewed = true;
-      showError(conflictMessage() + (clear ? '' : '残す場合はもう一度送信してください。'));
+      reviewed = !clear;
+      showError(conflictMessage());
       return true;
     },
     restoreReferences() {

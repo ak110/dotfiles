@@ -8,10 +8,11 @@ import pathlib
 import re
 import stat
 import sys
+import uuid
 import zlib
 from collections.abc import Generator, Iterable, Iterator, Mapping
 
-from agent_toolkit._atk import outcome, secret_values, wi_save
+from agent_toolkit._atk import git_sync_lock, outcome, secret_values, wi_save
 from agent_toolkit._atk.wi import entries, sync
 from agent_toolkit._atk.wi.constants import HISTORY_NAME as HISTORY_NAME
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -261,33 +262,81 @@ class Changes:
         folder = _directory(private_notes, filename)
         existing = {item.name: item for item in paths(private_notes, filename)}
         removed = [_removable(existing, name) for name in self.removed]
-        originals = {path: path.read_bytes() for path in removed}
-        for path, original in originals.items():
+        originals = {}
+        checked = {}
+        for path in removed:
             expected = self.removed[path.name]
-            if expected is not None and hashlib.sha256(original).hexdigest() != expected:
-                raise AttachmentConflict(f"編集中に添付が変わりました: {path.name}")
+            if expected is None:
+                originals[path] = path.read_bytes()
+            else:
+                _verify(path, path, expected)
+                checked[path] = expected
         kept = [item for item in existing.values() if item not in removed]
         stored = _stored(folder.parent) - sum(path.stat().st_size for path in removed)
         pending, self.masked = _checked_additions(folder, kept, self.added, stored=stored)
         self.paths = list(dict.fromkeys([*pending, *removed]))
-        try:
-            for path in removed:
-                if path not in pending:
-                    wi_save.remove(path)
-            for path, data in pending.items():
-                wi_save.write(path, data)
-            yield
-        except BaseException:
-            for path in pending:
-                wi_save.remove(path, missing_ok=True)
-            for path, data in originals.items():
-                wi_save.write(path, data)
-            raise
+        with contextlib.ExitStack() as stack:
+            for path, expected in checked.items():
+                stack.enter_context(_detached(path, expected))
+            installed = []
+            try:
+                for path in originals:
+                    if path not in pending:
+                        wi_save.remove(path)
+                for path, data in pending.items():
+                    try:
+                        wi_save.write(path, data, exclusive=path in checked)
+                    except FileExistsError as error:
+                        raise AttachmentConflict(f"編集中に添付が変わりました: {path.name}") from error
+                    installed.append(path)
+                for path in checked:
+                    if path not in pending and path.exists():
+                        raise AttachmentConflict(f"編集中に添付が変わりました: {path.name}")
+                yield
+            except BaseException:
+                for path in installed:
+                    if path.is_file() and path.read_bytes() == pending[path]:
+                        wi_save.remove(path, missing_ok=True)
+                for path, data in originals.items():
+                    wi_save.write(path, data)
+                raise
         if self.reports:
             _report_masked(self.masked)
 
     def relative_paths(self, private_notes: pathlib.Path) -> list[str]:
         return [path.relative_to(private_notes).as_posix() for path in self.paths]
+
+
+def _verify(path: pathlib.Path, current: pathlib.Path, expected: str) -> None:
+    if _safe_stat(current) is None or hashlib.sha256(current.read_bytes()).hexdigest() != expected:
+        raise AttachmentConflict(f"編集中に添付が変わりました: {path.name}")
+
+
+@contextlib.contextmanager
+def _detached(path: pathlib.Path, expected: str) -> Generator[None]:
+    journal = git_sync_lock.journal_for(path)
+    if journal:
+        change = journal.remember(path, None)
+        moved = journal.directory / (hashlib.sha256(change.name.encode()).hexdigest() + ".removed")
+    else:
+        moved = path.with_name(f".{uuid.uuid4().hex}.removed")
+    try:
+        path.rename(moved)
+    except FileNotFoundError as error:
+        raise AttachmentConflict(f"編集中に添付が変わりました: {path.name}") from error
+    try:
+        _verify(path, moved, expected)
+        yield
+    except BaseException:
+        try:
+            os.link(moved, path)
+        except FileExistsError as error:
+            raise AttachmentConflict(f"編集中に添付が再作成されました: {path.name}。移動した添付: {moved}") from error
+        if not journal:
+            moved.unlink()
+        raise
+    if not journal:
+        moved.unlink()
 
 
 def _removable(existing: dict[str, pathlib.Path], name: str) -> pathlib.Path:

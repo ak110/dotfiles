@@ -5,8 +5,8 @@ import pathlib
 import pytest
 import quart
 
+from agent_toolkit._atk import secret_values, wi_save
 from agent_toolkit._atk import serve_config as config
-from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state
 from agent_toolkit._atk.wi import attachments, uwi_thread
@@ -309,6 +309,45 @@ async def test_edit_rejects_replaced_or_unverified_removal(tmp_path: pathlib.Pat
         response = await client.put(url, json={**body, "removed_attachments": removed})
         assert response.status_code == status, await response.get_json()
         assert _snapshot(notes) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("added", ["old.txt", "new.txt"])
+async def test_replacement_while_preparing_an_upload_keeps_the_external_edit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, added: str
+) -> None:
+    notes, app, content = _repository(tmp_path)
+    client = app.test_client()
+    url = f"/api/entries/{_NAME}"
+    old = (await (await client.get(url)).get_json())["entry"]["attachments"][0]
+    path = notes / "attachments" / _STEM / "old.txt"
+    mask = attachments.mask
+
+    def replace(data: bytes, catalog: secret_values.Catalog) -> bytes:
+        if data == b"mine":
+            path.write_bytes(b"new")
+        return mask(data, catalog)
+
+    monkeypatch.setattr(attachments, "mask", replace)
+    before = _snapshot(notes)
+    response = await client.put(
+        url,
+        json={
+            "expected_content": content,
+            "content": content + "追記\n",
+            "attachments": [_item(added, b"mine")],
+            "removed_attachments": {"old.txt": old["sha256"]},
+        },
+    )
+    assert response.status_code == 409, await response.get_json()
+    head, _, files = _snapshot(notes)
+    assert head == before[0]
+    assert files == {**before[2], str(path.relative_to(notes)): b"new"}
+    assert git.git_output(notes, "diff", "--cached", "--name-only") == ""
+    latest = (await (await client.get(url)).get_json())["entry"]["attachments"][0]
+    retry = {"expected_content": content, "content": content, "removed_attachments": {"old.txt": latest["sha256"]}}
+    assert (await client.put(url, json=retry)).status_code == 200
+    assert not path.exists()
 
 
 @pytest.mark.asyncio

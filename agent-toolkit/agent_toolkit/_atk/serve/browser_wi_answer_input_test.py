@@ -204,6 +204,25 @@ async def test_replaced_answer_attachment_requires_a_new_choice(browser_harness:
     if not text:
         await answer.press("Control+Enter")
         await _expect(error).to_contain_text("取り消すには")
+    if action in {"restore", "refresh"}:
+        await answer.fill("訂正")
+        await _expect(error).to_contain_text("最新の添付")
+        await answer.press("Control+Enter")
+        await _expect(error).to_contain_text("もう一度送信")
+        await _expect(answer).to_have_value("訂正")
+        await answer.fill("")
+        await _expect(error).to_contain_text("取り消すには")
+        if action == "refresh":
+            await answer.fill("再訂正")
+            await answer.press("Control+Enter")
+            await _expect(error).to_contain_text("もう一度送信")
+            await _expect(answer).to_have_value("再訂正")
+            assert _bodies(path) == [original]
+            await answer.press("Control+Enter")
+            await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
+            assert _bodies(path) == ["再訂正 attachment:mine.txt\nattachment:other.txt"]
+            assert (folder / "mine.txt").read_bytes() == b"replaced"
+            return
     assert _bodies(path) == [original]
     assert (folder / "mine.txt").read_bytes() == b"replaced" and (folder / "other.txt").read_bytes() == b"other"
     await _screenshot(page, f"conflict-{action}")
