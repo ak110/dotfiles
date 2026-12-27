@@ -38,6 +38,7 @@ export const wiState = {
   externalListReloadPending: false,
   pendingListAnnouncement: false,
   detailRefreshRequired: false,
+  detailUpdateHeld: false,
   detailMutations: new Map(),
   unansweredMutation: null,
   deleteDialogEntrySnapshot: '',

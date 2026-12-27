@@ -149,6 +149,7 @@ export async function reloadEditFromLatest() {
   wiState.currentEntry = latest;
   wiState.detailOriginKey = entryKey(latest);
   wiState.detailRefreshRequired = false;
+  wiState.detailUpdateHeld = false;
   byId('edit-content').value = latest.content;
   editAttachments.load(latest);
   setTextMessage('detail-alert', '');
@@ -226,7 +227,7 @@ export function enterDecision(action) {
 
 function returnToView() {
   setDetailMode('view');
-  if (!wiState.detailRefreshRequired) return;
+  if (!wiState.detailRefreshRequired && !wiState.detailUpdateHeld) return;
   setTextMessage('detail-alert', '');
   void showLatestAfterCancel();
 }
@@ -235,6 +236,7 @@ async function showLatestAfterCancel() {
   const {filename} = wiState.currentEntry;
   await reloadOpenDetailFromExternalChange();
   if (!byId('detail-dialog').open || wiState.currentEntry?.filename !== filename || wiState.detailRefreshRequired) return;
+  if (wiState.dialogMessages.has('detail-status')) return;
   setTextMessage('detail-status', '編集中に外部で更新されたため、最新の内容を表示しました。');
 }
 

@@ -142,6 +142,7 @@ export function displayEntry(entry) {
     answerAttachments.refresh(entry);
   } else resetAnswerInput();
   wiState.detailRefreshRequired = false;
+  wiState.detailUpdateHeld = false;
   byId('decision-note').value = '';
   if (keepTypedAnswer) renderDialogMessages('detail-alert');
   else setTextMessage('detail-alert', '');
@@ -406,7 +407,8 @@ function showExternalChange(
     return true;
   }
   if (mode !== 'view' || answerInputChanged()) {
-    wiState.currentEntry = {...wiState.currentEntry, state: resolvedEntry.state};
+    const {state, cooldown_until, answered} = resolvedEntry;
+    wiState.currentEntry = {...wiState.currentEntry, state, cooldown_until, answered};
     wiState.detailOriginKey = entryKey(wiState.currentEntry);
     if (conflicts) {
       if (!wiState.detailRefreshRequired) {
@@ -416,8 +418,10 @@ function showExternalChange(
         );
       }
       wiState.detailRefreshRequired = true;
-      setDetailMode(mode);
     }
+    wiState.detailUpdateHeld ||= detailChanged;
+    refreshCooldownDisplays();
+    setDetailMode(mode);
     updateCurrentRowSelection();
     return false;
   }
