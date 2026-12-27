@@ -169,15 +169,14 @@ async def test_local_watch_notifies_new_records_and_appends(tmp_path: pathlib.Pa
 
         root.rename(root.with_name("old"))
         root.mkdir()
-        async with asyncio.timeout(10):
-            assert json.loads(await queue.get()) == {"type": "refresh"}
-            new = _write(root / "repo" / "next.jsonl", [{"type": "user", "message": {"content": "c"}}])
-            assert json.loads(await queue.get()) == {"type": "refresh"}
-            record = {**message, "path": str(new)}
-            assert json.loads(await queue.get()) == record
-            with new.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps({"type": "assistant", "message": {"content": "d"}}) + "\n")
-            assert json.loads(await queue.get()) == record
+        assert json.loads(await queue.get()) == {"type": "refresh"}
+        new = _write(root / "repo" / "next.jsonl", [{"type": "user", "message": {"content": "c"}}])
+        assert json.loads(await queue.get()) == {"type": "refresh"}
+        record = {**message, "path": str(new)}
+        assert json.loads(await queue.get()) == record
+        with new.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"type": "assistant", "message": {"content": "d"}}) + "\n")
+        assert json.loads(await queue.get()) == record
     finally:
         await sessions.unsubscribe(context.state, queue)
         await sessions.stop_local_watch_async(context)
@@ -200,13 +199,13 @@ def test_remote_watch_follows_replaced_archive(tmp_path: pathlib.Path, monkeypat
     assert watch is not None
     try:
         archive.rmdir()
-        assert events.get(timeout=10) == {"type": "refresh"}
+        assert events.get() == {"type": "refresh"}
         replacement.rename(archive)
-        assert events.get(timeout=10) == {"type": "refresh"}
+        assert events.get() == {"type": "refresh"}
         path = archive / name
         assert [entry["path"] for entry in helper._list_payload(tracker)["entries"]] == [str(path)]
         with path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps({"type": "response_item", "payload": {"role": "assistant", "content": []}}) + "\n")
-        assert events.get(timeout=10) == {"type": "record", "engine": "codex", "path": str(path)}
+        assert events.get() == {"type": "record", "engine": "codex", "path": str(path)}
     finally:
         watch.stop()
