@@ -26,7 +26,7 @@ _QUESTION = re.compile(
 
 _TEXT_LIMIT = 4000
 _ZERO_OID = "0" * 40
-_WI_REF = re.compile(r"\b(\d{8}-\d{6}-\d{3}\.md)\b")
+_WI_REF = re.compile(r"(?<![A-Za-z0-9_])(\d{8}-\d{6}-\d{3}\.md)(?![A-Za-z0-9_])")
 EXCLUDED_CORRECTIVE_SOURCES = frozenset({"surplus-improvement", "session-review", "periodic-operations", "alert-monitor"})
 
 
