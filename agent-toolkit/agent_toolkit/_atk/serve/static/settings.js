@@ -15,6 +15,7 @@ const entries = new Map([["", {state: "loading"}]]);
 let names = [""];
 const queues = new Map();
 const reads = new Map();
+const follows = new Map();
 let recoveries = 0;
 
 const view = createSettingsView({
@@ -80,14 +81,32 @@ function setHosts(hosts) {
   return true;
 }
 
+// 応答が止まっている間に求められた読み直しは、続いている読み取りの後の1回にまとめる。 pyfltr: allow-comment(判断の理由)
+function followRead(host, {retry, background, prompt}) {
+  const waiting = follows.get(host);
+  if (waiting) {
+    waiting.options.retry ||= retry;
+    waiting.options.prompt ||= prompt;
+    waiting.options.background &&= background;
+    return waiting.read;
+  }
+  const options = {fresh: true, retry, background, prompt};
+  const read = reads.get(host).then(() => {
+    follows.delete(host);
+    return loadHost(host, options);
+  });
+  follows.set(host, {options, read});
+  return read;
+}
+
 function loadHost(host, {preload = false, retry = false, background = false, fresh = false, prompt = retry} = {}) {
   if (prompt) hurryReads("settings");
   // 自動の読み直しは長く続くため、その間も再取得を押せるように、押した時だけ処理中にする。 pyfltr: allow-comment(判断の理由)
   if (retry && entries.has(host)) entries.set(host, {...entries.get(host), pressed: true});
   if (reads.has(host)) {
     if (retry) render();
-    const current = reads.get(host);
-    return fresh || retry ? current.then(() => loadHost(host, {fresh, retry, background, prompt})) : current;
+    if (!fresh && !retry) return reads.get(host);
+    return followRead(host, {retry, background, prompt});
   }
   const entry = entries.get(host);
   if (!entry) return Promise.resolve();
