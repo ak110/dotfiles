@@ -1,7 +1,6 @@
 import json
 import os
 import pathlib
-import re
 import subprocess
 import sys
 import threading
@@ -77,18 +76,6 @@ def test_every_target_exists_and_every_check_is_listed() -> None:
     assert listed >= {case.path for case in run_interleaving_mutants.collect()}
 
 
-@pytest.mark.parametrize("check", checks.CHECKS, ids=_NAMES)
-def test_skill_description_lists_production_targets(check: checks.Check) -> None:
-    skill = checks.ROOT / ".claude" / "skills" / f"{check.name}-interleavings" / "SKILL.md"
-    metadata = yaml.safe_load(skill.read_text(encoding="utf-8").split("---", 2)[1])
-    listed = set(re.findall(r"`([^`]+\.py)`", metadata["description"]))
-    assert listed == {
-        target.removeprefix("agent-toolkit/agent_toolkit/")
-        for target in check.targets
-        if not target.endswith("_test.py") and "_testing" not in pathlib.PurePosixPath(target).parts
-    }
-
-
 def test_range_variables_are_read_by_the_tests() -> None:
     for check in checks.CHECKS:
         for run in (*check.candidate, *check.audit):
@@ -115,6 +102,20 @@ def test_candidate_ci_and_audit_run_the_selected_ranges() -> None:
     # 定期実行の既定の取得先はmasterのため、developを明示する。 pyfltr: allow-comment(外部制約)
     for name in ("interleaving-names", "interleaving-full"):
         assert jobs[name]["steps"][0]["with"]["ref"] == "${{ github.event_name == 'schedule' && 'develop' || github.ref }}"
+
+
+def test_audit_workflow_dispatch_can_run_only_interleaving_full() -> None:
+    audit = _workflow("audit.yaml")
+    dispatch_inputs = audit[True]["workflow_dispatch"]["inputs"]
+    assert dispatch_inputs["interleaving_full_only"]["type"] == "boolean"
+    assert dispatch_inputs["interleaving_full_only"]["default"] is False
+    expected_if = "${{ !inputs.interleaving_full_only }}"
+    jobs = audit["jobs"]
+    for name, job in jobs.items():
+        if name in ("interleaving-names", "interleaving-full"):
+            assert "if" not in job
+        else:
+            assert job.get("if") == expected_if, name
 
 
 def test_audit_names_are_the_checks_that_do_not_fit_in_the_candidate(capsys: pytest.CaptureFixture[str]) -> None:

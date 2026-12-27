@@ -231,7 +231,7 @@ def is_final_response_with_unobserved_children(session: SessionState) -> bool:
     )
 
 
-AUTO_RESUME_RESULT: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("auto_resume_result", default=None)
+AUTO_RESUME: contextvars.ContextVar[turn_state.AutoResume | None] = contextvars.ContextVar("auto_resume", default=None)
 
 
 class HeldResultTakenError(RuntimeError):
@@ -239,8 +239,13 @@ class HeldResultTakenError(RuntimeError):
 
 
 def require_unchanged_hold(session: SessionState) -> None:
-    expected = AUTO_RESUME_RESULT.get()
-    if expected is not None and session.pending_result is not expected:
+    """送信が排他を取った後に呼ぶ。待つ間に、中断か先に届いた追送が会話を進めていることがある。
+    pyfltr: allow-comment(判断の理由)
+    """
+    resume = AUTO_RESUME.get()
+    if resume is not None and (
+        resume.cancelled or session.turn_seq != resume.turn_seq or session.pending_result is not resume.result
+    ):
         raise HeldResultTakenError(session.session_id)
 
 

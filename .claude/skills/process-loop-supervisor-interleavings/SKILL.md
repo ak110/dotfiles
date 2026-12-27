@@ -5,29 +5,7 @@ description: >
   process-loopのスーパーバイザーの起動、照会、待ち、交代、停止、定時便の状態遷移、監査役と終了待ち、定期の仕事の順序・期日・コマンドの実行・結果の受け渡し・再通知を変える時と、
   対象ファイルの変更を検査せずに取り込んだ後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
-  次のどのファイルを変える時も対象（`agent-toolkit/agent_toolkit/`からの相対パス）:
-  `_atk/loop/audit_requests.py`、
-  `_atk/loop/glatasks_request.py`、
-  `_atk/loop/neglect.py`、
-  `_atk/loop/periodic.py`、
-  `_atk/loop/publication_workers.py`、
-  `_atk/loop/scheduled_release.py`、
-  `_atk/loop/supervisor.py`、
-  `_atk/loop/supervisor_audit.py`、
-  `_atk/loop/supervisor_budget.py`、
-  `_atk/loop/supervisor_commands.py`、
-  `_atk/loop/supervisor_drain.py`、
-  `_atk/loop/supervisor_handoff.py`、
-  `_atk/loop/supervisor_inbox.py`、
-  `_atk/loop/supervisor_limits.py`、
-  `_atk/loop/supervisor_lines.py`、
-  `_atk/loop/supervisor_payg.py`、
-  `_atk/loop/supervisor_records.py`、
-  `_atk/loop/supervisor_streaks.py`、
-  `_atk/loop/supervisor_wakes.py`、
-  `_atk/loop_state/drain.py`、
-  `_atk/publication_mark.py`、
-  `_common/stop_reasons.py`。
+  `scripts/interleaving_checks.py select`か`レビュー前チェック`の出力が`process-loop-supervisor`を示した時も起動する。
 ---
 
 # スーパーバイザーの点検の総当たり試験
@@ -39,20 +17,18 @@ agents_serverの操作は結果を選べる代用（`World`）にし、工程の
 起動の判定（`launch_admission.evaluate`）と停止の表は、`agent-toolkit/agent_toolkit/_testing/launch_stops_support.py`の代用に置き換える。
 代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と点検ごとの性質の判定は同じ場所の`supervisor_explorer_support.py`にある。
 終了待ちなど、初期値を固定した試験の性質と判定は試験ファイルにある。
-変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、提出の条件と全範囲の動かし方、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
-dotfilesの作業ツリーのルートで実行する。
-モデルに選択肢か状態を足した時は、先に`short`を実行して所要と点検の回数を見て、全範囲が終わる見込みを確かめる。
-増え方が大きければ、調べる組を減らせるかを比べてから全範囲を実行する。
+dotfilesの作業ツリーのルートで、候補のCIと同じ短い範囲（`short`）を実行する。
+モデルに選択肢か状態を足した時は、`short`の所要と点検の回数を見て全範囲が終わる見込みを確かめ、増え方が大きければ調べる組を減らせるかを比べる。
 
 ```bash
-uv run --frozen python scripts/interleaving_checks.py run --full process-loop-supervisor
+uv run --frozen python scripts/interleaving_checks.py run process-loop-supervisor
 ```
 
 - 全範囲の所要は約16〜39分である（ホストの負荷で変わる）。
-  毎日のAuditも全範囲を動かす。
 - 変数がないとき（通常の試験と候補のCI）は、全体の範囲から`short`を実行し、`wide`・`deep`・`failures`を`skip`にする。
   初期値を固定した試験は、毎回実行する。
 - 出力は、範囲、到達した状態と点検の数、所要、外部の操作の結果の分布である。

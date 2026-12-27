@@ -257,6 +257,7 @@ async def test_returning_reads_the_screen_again_without_waiting_for_the_interval
 
 
 @routed_responses
+@pytest.mark.cpu_limit(1.5, reason="再取得の失敗と回復を続けて、読み位置が残ることを実サーバーとブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_failed_retries_keep_the_reading_position_in_the_last_content(browser, tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
@@ -286,6 +287,7 @@ async def test_failed_retries_keep_the_reading_position_in_the_last_content(brow
         async with page.expect_response("**/api/plans/file?*") as retried:
             await page.get_by_role("button", name="再取得").click()
         assert (await retried.value).status == 503
+        await _expect(page.get_by_role("button", name="再取得")).not_to_have_attribute("aria-busy", "true", timeout=15_000)
         await _expect(failure).to_contain_text("表示は最新でないことがあります")
         answered = True
         await page.get_by_role("button", name="再取得").click()

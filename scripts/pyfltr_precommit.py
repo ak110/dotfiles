@@ -17,6 +17,7 @@ lazy import _pyfltr_precommit_rerun as rerun
 lazy import _pyfltr_precommit_selection as selection
 lazy import _pyfltr_precommit_static as static_record
 lazy import check_comments
+lazy import interleaving_checks
 lazy import verification_records
 lazy from agent_toolkit._common import delegated_session, inherited_venv, process_tree
 lazy from agent_toolkit._git import command as git_command
@@ -136,7 +137,12 @@ def main(argv: list[str] | None = None) -> int:
                 tests=args.integration is not None,
                 whole=args.whole,
             )
-            return listing.run(run) if args.list_checks else run()
+            if args.list_checks:
+                return listing.run(run)
+            code = run()
+            if args.review_static is not None and (notice := interleaving_checks.skill_notice(base)):
+                print(f"{label}: {notice}", flush=True)
+            return code
         except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as exc:
             stderr = exc.stderr if isinstance(exc, subprocess.CalledProcessError) else None
             diagnostic = stderr.decode("utf-8", errors="replace").strip() if isinstance(stderr, bytes) else stderr

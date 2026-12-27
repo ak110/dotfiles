@@ -58,7 +58,6 @@ from agent_toolkit._common import body_match as _body_match
 from agent_toolkit._common import display_time, markdown_headings, session_review, weekly_work
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import uwi_watch as _uwi_watch
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.delegated_session import resolve_conversation_session_id
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
@@ -474,7 +473,7 @@ def add_entries_locked(
             _frontmatter.write_entry_text(path, content)
         else:
             with attachment_changes.applied(private_notes, filename):
-                atomic_write(path, content)
+                _frontmatter.write_entry_text(path, content)
         if entry_type != WI_TYPE_AWI and question_type != QUESTION_TYPE_REPORT:
             _uwi.warn_question_quality(filename, body)
         if entry_type == WI_TYPE_AWI:

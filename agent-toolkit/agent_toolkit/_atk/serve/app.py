@@ -130,6 +130,7 @@ def create_app(
     _wi_routes.register_wi_routes(app, runtime, plans)
     _shell_routes.register_plan_routes(app, plans)
     _shell_routes.register_session_routes(app, sessions, plans)
+    _shell_routes.register_update_routes(app, plans, sessions)
     agent_routes.register_agent_routes(app, sessions, agent_listing)
     process_loop_transcript.register(app, sessions, runtime.operations.private_notes)
     process_loop_status.register(app, runtime.operations, sessions)

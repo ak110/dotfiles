@@ -376,7 +376,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         if instruction is not None:
             validate_prompt(instruction)
         await run_file_operation(connection_limit.require_session_scope, session_id)
-        current = self._resolve_expired_session(session_id) or await self._get_session(session_id)
+        current = self.expired_sessions.get(session_id) or await self._get_session(session_id)
         if session_id in self._pending_resumes or isinstance(current, SessionState) and not current.result_available:
             raise ActionableError(
                 Check.OWNER.explain(f"前任は実行中です: {session_id}"),
@@ -579,7 +579,6 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
 
     async def _abandon_unavailable_session(self, session: SessionState) -> None:
         await self._backend(session.engine).release_session(session)
-        self._cancel_retention_timer(session.session_id)
         self.sessions.pop(session.session_id, None)
 
     async def _await_start_outcome(self, session: SessionState, timeout: float = state.START_AVAILABILITY_TIMEOUT) -> None:

@@ -129,21 +129,6 @@
   @media (width <= 48rem) {
     .ui-masthead > :last-child:not(:first-child) { margin-inline-start: 0; }
   }
-  /* 題名と操作の帯（reading-toolbar）を1行に並べる見出し。題名だけが本文と一緒に流れ、操作の帯は上端に残る。
-     題名が操作の帯と重なる位置に来るため、題名の右に操作の幅を空け、帯より前に描く。
-     pyfltr: allow-comment(判断の理由) */
-  @media (width > 48rem) {
-    .ui-masthead[data-beside-tools] {
-      position: relative;
-      z-index: var(--layer-reading-title);
-      box-sizing: border-box;
-      min-block-size: var(--space-7);
-      margin-inline-end: var(--reading-tools-width);
-      padding-block: var(--space-1);
-      margin-block-start: var(--space-2);
-    }
-    .ui-masthead[data-beside-tools] + .reading-toolbar { margin-block-start: calc(-1 * var(--space-7)); }
-  }
   /* 長い文書の本文。見出しの帯との間と末尾に余白を取る。 pyfltr: allow-comment(判断の理由) */
   .ui-document { padding-block: var(--space-2) var(--space-6); }
   /* 画面の見出しの下に続く状況の帯。行を詰めて積み、本文との境に罫線を引く。 pyfltr: allow-comment(判断の理由) */

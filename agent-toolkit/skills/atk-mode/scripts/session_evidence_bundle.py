@@ -32,6 +32,7 @@ lazy from session_evidence_candidates import (
     _candidate_events,
     _candidate_evidence_events,
     _delegate_notice_events,
+    _processed_wi_filenames,
     _wi_candidate_events,
     _write_candidate_evidence_files,
 )
@@ -136,6 +137,9 @@ def _bundle_events(
         post_delivery=[event for event in post_delivery if _in_scope(event, scope)],
     )
 
+    touched_wis = sorted(_processed_wi_filenames(incremental))
+    if touched_wis:
+        candidates = [*candidates, {"kind": "touched-wis", "wis": touched_wis}]
     candidate_evidence = _write_candidate_evidence_files(
         resolved, _candidate_evidence_events(collected, candidates, timeline, warnings, hook_notices)
     )

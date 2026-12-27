@@ -314,6 +314,7 @@ def test_acknowledgment_accepts_user_reply_quote_and_rejects_substantive_replies
 
     for allowed in (
         "受け取りました、調べます。",
+        "受け取りました。調べます。",
         "受け取りました。原因を調べます。",
         "2件とも受け取りました。内容を確認します。",
         (

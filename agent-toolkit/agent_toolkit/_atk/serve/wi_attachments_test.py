@@ -1,13 +1,16 @@
 import base64
+import hashlib
 import pathlib
 
 import pytest
 import quart
 
+from agent_toolkit._atk import secret_values, wi_save
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state
 from agent_toolkit._atk.wi import attachments, uwi_thread
+from agent_toolkit._atk.wi.mutations import targets
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.serve_support import _write_detail_entry
 from agent_toolkit._testing.wi_entry_files import write_awi
@@ -29,8 +32,13 @@ async def test_serve_attachment_dispositions(tmp_path: pathlib.Path) -> None:
 
     detail = await client.get("/api/entries/entry.md")
     assert (await detail.get_json())["entry"]["attachments"] == [
-        {"name": "log.svg", "image": False, "size": 41},
-        {"name": "pixel.png", "image": True, "size": 69},
+        {
+            "name": "log.svg",
+            "image": False,
+            "size": 41,
+            "sha256": hashlib.sha256((folder / "log.svg").read_bytes()).hexdigest(),
+        },
+        {"name": "pixel.png", "image": True, "size": 69, "sha256": hashlib.sha256(pixel).hexdigest()},
     ]
     image = await client.get("/api/wi-attachments/entry.md/pixel.png")
     assert image.headers["Content-Disposition"] == 'inline; filename="pixel.png"'
@@ -87,13 +95,14 @@ async def test_creation_and_edit_save_body_and_attachments_in_one_commit(tmp_pat
         f"attachments/{name.removesuffix('.md')}/shot.bin",
     ]
 
+    old = (await (await client.get(f"/api/entries/{_NAME}")).get_json())["entry"]["attachments"][0]
     edited = await client.put(
         f"/api/entries/{_NAME}",
         json={
             "content": content + "\n追記 attachment:new.txt\n",
             "expected_content": content,
             "attachments": [_item("new.txt", b"BOUNDARY_TOKENS = 385_000\nGH_TOKEN=k7Qzk7Qzk7Qzk7Qzk7Qz\n")],
-            "removed_attachments": ["old.txt"],
+            "removed_attachments": {"old.txt": old["sha256"]},
         },
     )
     assert await edited.get_json() == {"changed": True, "masked_attachments": ["new.txt"]}
@@ -102,10 +111,15 @@ async def test_creation_and_edit_save_body_and_attachments_in_one_commit(tmp_pat
     assert git.git_output(notes, "status", "--porcelain") == ""
     assert [path.name for path in attachments.paths(notes, _NAME)] == ["new.txt"]
 
-    latest = (await (await client.get(f"/api/entries/{_NAME}")).get_json())["entry"]["content"]
+    detail = (await (await client.get(f"/api/entries/{_NAME}")).get_json())["entry"]
+    latest = detail["content"]
     detached = await client.put(
         f"/api/entries/{_NAME}",
-        json={"content": latest, "expected_content": latest, "removed_attachments": ["new.txt"]},
+        json={
+            "content": latest,
+            "expected_content": latest,
+            "removed_attachments": {"new.txt": detail["attachments"][0]["sha256"]},
+        },
     )
     assert await detached.get_json() == {"changed": True}
     assert attachments.paths(notes, _NAME) == []
@@ -135,7 +149,7 @@ async def test_rejected_edit_keeps_body_and_attachments(
             "content": content + "\n追記\n",
             "expected_content": content if expected else content + "別の内容",
             "attachments": [_item(*item) for item in items],
-            **({"removed_attachments": removed} if removed else {}),
+            **({"removed_attachments": dict.fromkeys(removed, hashlib.sha256(b"old").hexdigest())} if removed else {}),
         },
     )
     payload = await response.get_json()
@@ -173,14 +187,22 @@ async def test_failed_writes_leave_neither_body_nor_attachments(
     assert rejected.status_code == 400
     assert _snapshot(notes) == before
 
-    def fail(*_args: object, **_kwargs: object) -> None:
-        raise OSError("書き込みの失敗")
+    write = wi_save.write
 
-    for module in ("add", "repo"):
-        monkeypatch.setattr(f"agent_toolkit._atk.wi.{module}.atomic_write", fail)
+    def fail(path: pathlib.Path, content: bytes | str, *, exclusive: bool = False) -> None:
+        if path.suffix == ".md":
+            raise OSError("書き込みの失敗")
+        write(path, content, exclusive=exclusive)
+
+    monkeypatch.setattr(wi_save, "write", fail)
     item = {"attachments": [_item("ok.txt", b"ok")]}
     assert (await client.post("/api/entries", json={**create, **item})).status_code == 500
-    edit = {"content": content + "追記\n", "expected_content": content, "removed_attachments": ["old.txt"], **item}
+    edit = {
+        "content": content + "追記\n",
+        "expected_content": content,
+        "removed_attachments": {"old.txt": hashlib.sha256(b"old").hexdigest()},
+        **item,
+    }
     assert (await client.put(f"/api/entries/{_NAME}", json=edit)).status_code == 500
     assert _snapshot(notes) == before
 
@@ -259,10 +281,74 @@ async def test_answer_posts_and_edits_keep_attachments_in_the_same_commit(tmp_pa
 
     assert (await answer("2件目 attachment:b.txt", edit_latest=True, attachments=[_item("c.txt", b"c")])).status_code == 200
     assert names() == ["a.txt", "b.txt", "c.txt", "old.txt"]
-    assert (await answer("", removed_attachments=["b.txt", "c.txt"])).status_code == 200
+    detail = (await (await client.get(f"/api/entries/{_NAME}")).get_json())["entry"]
+    removed = {item["name"]: item["sha256"] for item in detail["attachments"] if item["name"] in {"b.txt", "c.txt"}}
+    (notes / "attachments" / _STEM / "c.txt").write_bytes(b"x")
+    git.commit_all(notes, "差し替え")
+    before = _snapshot(notes)
+    for text in ("訂正", ""):
+        assert (await answer(text, removed_attachments=removed)).status_code == 409
+        assert _snapshot(notes) == before
+    removed["c.txt"] = hashlib.sha256(b"x").hexdigest()
+    assert (await answer("", removed_attachments=removed)).status_code == 200
     assert bodies() == ["1件目 attachment:a.txt"]
     assert names() == ["a.txt", "old.txt"]
     assert git.git_output(notes, "status", "--porcelain") == ""
+
+
+@pytest.mark.asyncio
+async def test_edit_rejects_replaced_or_unverified_removal(tmp_path: pathlib.Path) -> None:
+    notes, app, content = _repository(tmp_path)
+    client = app.test_client()
+    url = f"/api/entries/{_NAME}"
+    old = (await (await client.get(url)).get_json())["entry"]["attachments"][0]
+    (notes / "attachments" / _STEM / "old.txt").write_bytes(b"new")
+    git.commit_all(notes, "差し替え")
+    before = _snapshot(notes)
+    body = {"expected_content": content, "content": content + "追記\n", "attachments": [_item("new.txt", b"x")]}
+    for removed, status in ((["old.txt"], 400), ({"old.txt": None}, 400), ({"old.txt": old["sha256"]}, 409)):
+        response = await client.put(url, json={**body, "removed_attachments": removed})
+        assert response.status_code == status, await response.get_json()
+        assert _snapshot(notes) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("added", ["old.txt", "new.txt"])
+async def test_replacement_while_preparing_an_upload_keeps_the_external_edit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, added: str
+) -> None:
+    notes, app, content = _repository(tmp_path)
+    client = app.test_client()
+    url = f"/api/entries/{_NAME}"
+    old = (await (await client.get(url)).get_json())["entry"]["attachments"][0]
+    path = notes / "attachments" / _STEM / "old.txt"
+    mask = attachments.mask
+
+    def replace(data: bytes, catalog: secret_values.Catalog) -> bytes:
+        if data == b"mine":
+            path.write_bytes(b"new")
+        return mask(data, catalog)
+
+    monkeypatch.setattr(attachments, "mask", replace)
+    before = _snapshot(notes)
+    response = await client.put(
+        url,
+        json={
+            "expected_content": content,
+            "content": content + "追記\n",
+            "attachments": [_item(added, b"mine")],
+            "removed_attachments": {"old.txt": old["sha256"]},
+        },
+    )
+    assert response.status_code == 409, await response.get_json()
+    head, _, files = _snapshot(notes)
+    assert head == before[0]
+    assert files == {**before[2], str(path.relative_to(notes)): b"new"}
+    assert git.git_output(notes, "diff", "--cached", "--name-only") == ""
+    latest = (await (await client.get(url)).get_json())["entry"]["attachments"][0]
+    retry = {"expected_content": content, "content": content, "removed_attachments": {"old.txt": latest["sha256"]}}
+    assert (await client.put(url, json=retry)).status_code == 200
+    assert not path.exists()
 
 
 @pytest.mark.asyncio
@@ -280,3 +366,34 @@ async def test_old_format_answer_rejects_attachments_without_writing(tmp_path: p
     assert response.status_code == 400
     assert "以前の形式" in (await response.get_json())["error"]
     assert _snapshot(notes) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["add", "commit"])
+async def test_retry_saved_attachments(tmp_path: pathlib.Path, operation: str) -> None:
+    notes, app, content = _repository(tmp_path)
+    remote = git.init_bare_repository(tmp_path / "remote.git")
+    git.run_git(notes, "remote", "add", "origin", str(remote))
+    git.run_git(notes, "push", "-u", "origin", "main")
+    if operation == "add":
+        refusal = notes / ".git/info/exclude"
+        refusal.write_text("new.txt\n", encoding="utf-8")
+    else:
+        refusal = notes / ".git/hooks/pre-commit"
+        refusal.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        refusal.chmod(0o755)
+    response = await app.test_client().put(
+        f"/api/entries/{_NAME}",
+        json={
+            "content": content + "\n追記 attachment:new.txt\n",
+            "expected_content": content,
+            "attachments": [_item("new.txt", b"new")],
+        },
+    )
+    assert response.status_code == 500
+    assert (await response.get_json())["code"] == "sync_incomplete"
+    wi_save.recover_if_pending(notes)
+    refusal.unlink()
+    targets.cmd_commit(notes)
+    assert "追記" in git.git_output(remote, "show", f"main:2026/12/{_NAME}")
+    assert git.git_output(remote, "show", f"main:attachments/{_STEM}/new.txt") == "new"

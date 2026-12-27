@@ -777,7 +777,7 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
 
     pattern = "**/api/sessions/list"
     await page.route(pattern, listing)
-    async with _hold_event_subscription(page, "/api/sessions/events"):
+    async with _hold_event_subscription(page):
         await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
         expect = playwright.async_api.expect
         await _step_read_retry(page, lambda: attempts, count=1)

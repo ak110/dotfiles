@@ -24,11 +24,7 @@ _NAV_LINK_METRICS = """links => links.map(link => {
 })"""
 
 
-_SCREEN_STREAMS = {
-    "wi": ("/api/events", "/api/entries"),
-    "plans": ("/api/plans/events", "/api/plans/files"),
-    "sessions": ("/api/sessions/events", "/api/sessions/list"),
-}
+_SCREEN_LISTS = {"wi": "/api/entries", "plans": "/api/plans/files", "sessions": "/api/sessions/list"}
 
 
 def _request_count(harness: _ScreenHarness, path: str) -> int:
@@ -37,22 +33,21 @@ def _request_count(harness: _ScreenHarness, path: str) -> int:
 
 async def _open_screen(harness: _ScreenHarness, screen: str) -> None:
     page = harness.page
-    events, listing = _SCREEN_STREAMS[screen]
+    listing = _SCREEN_LISTS[screen]
     await _observe_screen_requests(page)
     await page.goto(harness.base_url + ("/" if screen == "wi" else f"/{screen}"))
     await playwright.async_api.expect(page.locator(f"#screen-{screen}")).to_be_visible()
-    await _wait_screen_requests_consumed(page, (events,))
+    await _wait_screen_requests_consumed(page, (screen,))
     await page.wait_for_function(
-        "([events, listing]) => window.__screenRequests.subscribed[events] > 0 "
-        "&& window.__screenRequests.completed[listing] > 0",
-        arg=[events, listing],
+        "listing => window.__screenRequests.completed[listing] > 0",
+        arg=listing,
     )
     if screen == "wi":
         await _wait_wi_initial_load(page)
 
 
 async def _resynchronize_visible(page: playwright.async_api.Page, screen: str, *, timeout: float = 10_000) -> None:
-    listing = _SCREEN_STREAMS[screen][1]
+    listing = _SCREEN_LISTS[screen]
     before = await page.evaluate("path => window.__screenRequests.completed[path]", listing)
     await page.evaluate(
         """() => {

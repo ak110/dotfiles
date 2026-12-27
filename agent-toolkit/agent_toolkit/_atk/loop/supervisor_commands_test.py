@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import os
 import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import glatasks_request, periodic, supervisor_commands
+from agent_toolkit._atk.loop import glatasks_request, periodic, runner, supervisor_commands
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import (
     CommandResult,
@@ -13,6 +14,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
 )
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ops, _started  # noqa: F401
 from agent_toolkit._atk.loop_state import drain
+from agent_toolkit._testing.message_box_support import boxed, put
 
 _COMMANDS = [job for job in periodic.JOBS if job.command]
 _DUE = NOW + periodic.INTERVAL_SECONDS
@@ -169,6 +171,43 @@ def test_a_restarted_supervisor_receives_the_running_command(tmp_path: pathlib.P
     restarted.step(_DUE + 30, "gen-1")
     assert len(_started_keys(ops, key)) == 1
     assert [item["periodic"] for item in restarted.state.pending] == [key]
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        ('{"handoff":true,"text":"更新前の結果","merge_wait":false}', "更新前の結果"),
+        ("", "失敗"),
+        ('{"text":"未完成"}', "失敗"),
+        ('{"handoff":"false"}', "失敗"),
+        ('{"handoff":false,"neglect":{}}', "失敗"),
+        ('{"handoff":true,"queue_counts":{"処理量":2,"観測時刻":9999999999999}}', "失敗"),
+    ],
+    ids=["old", "empty", "missing", "wrong-type", "incomplete-observation", "invalid-time"],
+)
+def test_command_file_after_restart_does_not_block_messages_or_worker_results(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, result: str, expected: str
+) -> None:
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
+    directory = supervisor.directory
+    periodic.record(directory, orchestrator, list(periodic.KEYS), at=_DUE)
+    periodic.record_command(directory, "queue", NOW)
+    supervisor.step(_DUE, "gen-1")
+    ident = supervisor.state.periodic_runs["queue"]["id"]
+    restarted = sv.Supervisor(directory, ops, box=notes)
+    monkeypatch.setattr(ops, "command_result", runner.AgentsOperations(directory).command_result)
+    (directory / "commands").mkdir(exist_ok=True)
+    path = directory / "commands" / f"{ident}.json"
+    path.write_text(result, encoding="utf-8")
+    os.utime(path, (_DUE, _DUE))
+    put(notes, "先にレビューして")
+    ops.end("worker-a")
+    ops.status[orchestrator] = "completed"
+    restarted.step(_DUE + 30, "gen-1")
+    ((target, text),) = ops.sent
+    assert target == orchestrator and "先にレビューして" in text and "worker-a" in text
+    assert expected in text and "queue" not in restarted.state.periodic_runs
+    assert _done(tmp_path)["queue"] == _DUE
 
 
 def test_a_command_waits_until_its_previous_result_is_delivered(tmp_path: pathlib.Path, ops: FakeOps) -> None:

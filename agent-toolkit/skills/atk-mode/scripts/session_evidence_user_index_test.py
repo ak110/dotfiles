@@ -1,11 +1,12 @@
 import datetime
 import os
+import pathlib
 from types import SimpleNamespace
 
 import pytest
 import session_evidence_user_index
 import session_review_evidence as evidence
-from agent_toolkit._common import host_homes, launch_tree
+from agent_toolkit._common import derived_index, host_homes, launch_tree
 from agent_toolkit._testing.session_evidence_support import codex_item, read_jsonl, timestamped_entry, write_jsonl
 
 _TIME = "2026-12-21T12:00:00+00:00"
@@ -78,6 +79,41 @@ def test_scan_users(capsys, monkeypatch):
     assert events[-1]["count"] == 0
     assert str(projects) in events[-1]["scan_roots"]
     assert any(e["kind"] == "unresolved-record" and e["record"] == str(second) for e in events)
+
+
+@pytest.mark.parametrize(
+    ("module", "rebuilt"),
+    [
+        ("session_evidence_user_index", True),
+        ("session_evidence_user_events", True),
+        ("session_evidence_extract_claude", True),
+        ("agent_toolkit._common.runtime_inserted", True),
+        ("agent_toolkit._common.session_family", True),
+        ("agent_toolkit._common.launch_tree", False),
+        ("agent_toolkit._atk.lane_records", False),
+    ],
+)
+def test_only_changes_to_extraction_rebuild_the_index(capsys, monkeypatch, module, rebuilt):
+    path = host_homes.claude_config_dir() / "projects/one/a.jsonl"
+    write_jsonl(path, [timestamped_entry(_TIME, "候補")])
+    os.utime(path, (0, 0))
+    assert evidence.main(_ARGS) == 0
+    load = session_evidence_user_index._load_records_checked
+    loaded = []
+    monkeypatch.setattr(session_evidence_user_index, "_load_records_checked", lambda key: loaded.append(key) or load(key))
+    code = derived_index._executable_code
+    source_file = derived_index._module_file(module, pathlib.Path(session_evidence_user_index.__file__).parent)
+    assert source_file is not None
+    changed = source_file.read_bytes()
+    monkeypatch.setattr(
+        derived_index, "_executable_code", lambda source: code(source + b"\nCHANGED = 1\n" if source == changed else source)
+    )
+    derived_index.code_version.cache_clear()
+    capsys.readouterr()
+    assert evidence.main(_ARGS) == 0
+    derived_index.code_version.cache_clear()
+    assert read_jsonl(capsys)[-1]["count"] == 1
+    assert loaded == ([str(path)] if rebuilt else [])
 
 
 @pytest.mark.parametrize("args", [_ARGS[:2], [*_ARGS, "--grep", "語句"], [*_ARGS[:-1], ""]])

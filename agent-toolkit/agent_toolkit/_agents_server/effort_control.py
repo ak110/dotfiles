@@ -6,7 +6,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Literal, TypedDict
 
-from agent_toolkit._agents_server import engine_types
+from agent_toolkit._agents_server import engine_types, resume_waits
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionResumeState, SessionState, local_now
 from agent_toolkit._common import effort, message_format
@@ -107,12 +107,11 @@ async def resume_changed(
                 result = await send(session, body)
             if result.get("delivery") not in {"reply_started", "steered", "queued", "reply_ambiguous"}:
                 raise RuntimeError(f"effort変更後の再開を確認できない: {result}")
+        except resume_waits.HeldResultTakenError:
+            pass
         except Exception as error:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
             session.error = {
                 "message": str(error),
                 "nextAction": "`atk agents show`で状態を確認し、親から`atk agents send-message`で続きを指示する",
             }
-            session.touch()
-        finally:
-            session.finish_effort_resume()
-            session.touch()
+        session.touch()

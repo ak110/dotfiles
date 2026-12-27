@@ -64,7 +64,6 @@ class ClaudeRuntime:
         sessions: dict[str, SessionState] | None = None,
         condition: asyncio.Condition | None = None,
         client_factory: Callable[[Any], Any] | None = None,
-        expire_session: Callable[[str], None] | None = None,
         *,
         root_session_id: str | None = None,
         validate_session_id: session_identity.IdentityValidator | None = None,
@@ -72,7 +71,6 @@ class ClaudeRuntime:
         self.sessions = sessions if sessions is not None else {}
         self._condition = condition if condition is not None else asyncio.Condition()
         self._client_factory = client_factory or self._default_client_factory
-        self._expire_session = expire_session or self._expire_local_session
         self._root_session_id = root_session_id
         self._validate_session_id = validate_session_id or session_identity.identity_validator(self.sessions, root_session_id)
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -88,9 +86,6 @@ class ClaudeRuntime:
         self._unresolved_runtime: dict[str, list[str]] = {}
 
         self._reclaim_failures: dict[str, list[process_tree.ReclaimError]] = {}
-
-    def _expire_local_session(self, session_id: str) -> None:
-        self.sessions.pop(session_id, None)
 
     @staticmethod
     def _default_client_factory(options: Any) -> Any:

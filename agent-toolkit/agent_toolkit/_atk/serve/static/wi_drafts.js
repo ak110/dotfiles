@@ -1,5 +1,6 @@
 import {markDraftKept, markRestored} from "./common.js";
 import {createDraftOffer, draftKeys, draftSent, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
+import {revealActions} from "./wi_feedback.js";
 import {byId, wiState} from "./wi_state.js";
 
 export function bindFieldDraft({control, before = control, attachments = null, key, base, changed, editingPost = () => undefined, restore}) {
@@ -128,6 +129,7 @@ export const commentDraft = bindFieldDraft({
   restore: draft => {
     const {currentEntry: entry} = wiState;
     commentDraft.fill(draft, entry, draft.base === (entry.user_comment || '') ? '' : '書いた後に、保存済みのコメントが変わっています。');
+    revealActions(byId('user-comment-input'));
   }
 });
 

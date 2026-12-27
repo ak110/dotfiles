@@ -97,6 +97,7 @@ def _scan_local_sessions(context: SessionsContext, tracker: session_watch.Record
     scanned_at = time.monotonic()
     stop = context.state.stop_requested
     index = context.state.record_index
+    prime = tracker.begin_listing() if tracker is not None else None
     index.begin_scan()
     collected: list[tuple[SessionSummary, bool | None, str | None]] = []
     for path in session_record_format.claude_session_records(context.claude_home):
@@ -108,11 +109,10 @@ def _scan_local_sessions(context: SessionsContext, tracker: session_watch.Record
     for path in session_record_format.codex_session_records(context.codex_home):
         _atk_serve_remote.raise_if_stopping(stop)
         collected.append(_local_entry(index, path, "codex", session_record_format.codex_session_id(path), context.hostname))
-    watch = context.state.record_watch
-    if watch is not None:
+    if prime is not None:
         for entry, has_user, _ in collected:
             if has_user is not None:
-                watch.tracker.prime(entry.path, has_user)
+                prime(entry.path, has_user)
 
     kept = [(entry, parent_thread_id) for entry, has_user, parent_thread_id in collected if has_user is not False]
     links = session_parents.resolve_parent_paths(
@@ -191,20 +191,27 @@ def _reuse_local_list(context: SessionsContext, tracker: session_watch.RecordCha
     cache = state.local_list
     if cache is None or cache.tracker is not tracker or (invalid and state.watch_loop is None):
         return None
-    if invalid or time.monotonic() - cache.scanned_at >= LOCAL_LIST_REUSE_SEC:
-        _start_background_rescan(context, tracker, changed=invalid)
-    entries = list(cache.entries)
-    for position, entry in enumerate(entries):
+    entries = []
+    unreadable = False
+    for entry in cache.entries:
         if entry.path not in appended:
+            entries.append(entry)
             continue
-        if entry.warning is not None:
-            return None
         try:
             st = os.stat(entry.path)
+        except FileNotFoundError:
+            unreadable = True
+            continue
         except OSError:
-            return None
-
-        entries[position] = dataclasses.replace(entry, updated_at=_isoformat(st.st_mtime), size=st.st_size)
+            unreadable = True
+            entries.append(entry)
+            continue
+        unreadable = unreadable or entry.warning is not None
+        entries.append(dataclasses.replace(entry, updated_at=_isoformat(st.st_mtime), size=st.st_size))
+    if unreadable and state.watch_loop is None:
+        return None
+    if invalid or unreadable or time.monotonic() - cache.scanned_at >= LOCAL_LIST_REUSE_SEC:
+        _start_background_rescan(context, tracker, changed=invalid or unreadable)
     cache.entries = entries
     return list(entries)
 
@@ -427,4 +434,5 @@ def _estimate_family(
         state_root=state_dir,
         broken_lines=broken,
         record_loader=slim.loader,
+        located=slim.located,
     )

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import platformdirs
 
-from pytools._internal import common, log_format, plugin_warmup, post_apply_outcome
+from pytools._internal import common, connect_personal_norms, log_format, plugin_warmup, post_apply_outcome
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +87,7 @@ def _apply_plugin(
                     "プラグインの内容を使う場合は対応不要です。重なりを解消する場合はプラグインの配布物を変更してください。"
                 )
             )
+        connect_personal_norms.release_skill_links(paths)
         if not _execute(
             plugin, "apply", [chezmoi, "apply", "--force", f"--source={source}", *state_args], failures, deadline=deadline
         ):

@@ -20,6 +20,8 @@ import pytest
 from agent_toolkit._agents_server import (
     claude,
     conversation_inputs,
+    manager_resume,
+    resume_waits,
     runner,
     runner_manager,
     runner_requests,
@@ -27,6 +29,7 @@ from agent_toolkit._agents_server import (
     session_handoff,
     state,
     steward,
+    turn_state,
     wait_output,
 )
 from agent_toolkit._common import (
@@ -48,7 +51,9 @@ _AGENT = "a2-model"
 _MAX_RUNS = 16
 _UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
 _TAKEN_BACK = ("send-taken-back", "send-taken-back-late")
+_OVERLOADED = ("send-overloaded", "interrupt-overloaded", "stop-overloaded")
 _WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
+_STOPS = ("interrupt", "stop", "close", "interrupt-overloaded", "stop-overloaded")
 _TOKENS = ("依頼その1", "依頼その2", "依頼その3", "依頼その4")
 _TWICE = ("renew-twice", "renew-ended")
 _RENEWING = ("renew", "renew-received", "renew-unread", *_TWICE)
@@ -110,6 +115,10 @@ class _World:
     accepted_in: str | None = None
     conversations: dict[str, _Conversation] = dataclasses.field(default_factory=lambda: defaultdict(_Conversation))
     wrong: list[str] = dataclasses.field(default_factory=list)
+    overloaded: bool = False
+    turns: int = 0
+    turns_at_stop: int | None = None
+    overlapped: int = 0
     shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
 
     def alive(self) -> None:
@@ -171,6 +180,9 @@ class _World:
             "send-unread-left": ("send", {"prompt": _TOKENS[1]}),
             "send-unclosed": ("send", {"prompt": _TOKENS[1]}),
             "send": ("send", {"prompt": _TOKENS[1]}),
+            "send-overloaded": ("send", {"prompt": _TOKENS[1]}),
+            "interrupt-overloaded": ("interrupt", {"timeout": 1.0}),
+            "stop-overloaded": ("interrupt", {"timeout": 1.0, "stop": True}),
             "send-taken-back": ("send", {"prompt": _TOKENS[1]}),
             "send-taken-back-late": ("send", {"prompt": _TOKENS[1]}),
             "interrupt": ("interrupt", {"timeout": 1.0}),
@@ -337,12 +349,18 @@ class _Engine(FakeBackend):
     async def _work(self, session: state.SessionState) -> None:
         if self.world.operation in (*_UNREAD, "renew-unread"):
             await self._hold_turn(session)
+        self.world.turns += 1
         for _ in range(3):
             await asyncio.sleep(0)
             session.observe_model_output()
             session.touch()
             await self._notify()
-        if session.status == "running" and not self.world.dead:
+        if self.world.operation in _OVERLOADED and not self.world.overloaded and session.status == "running":
+            self.world.overloaded = True
+            session.record_turn_completed()
+            session.hold_result(turn_state.OverloadWait({"status": "failed", "agent_message": "", "error": None}, 0.0))
+            session.touch()
+        elif session.status == "running" and not self.world.dead:
             message = "、".join(sorted(self.world.executed))
             self.world.write("assistant", message)
             _complete(session, message=message)
@@ -402,6 +420,19 @@ class _Engine(FakeBackend):
 
     @override
     async def send_message(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
+        if self.world.operation not in _OVERLOADED:
+            return await self._send(session, prompt)
+        for _ in range(3):
+            await asyncio.sleep(0)
+        async with session.turn_control_lock:
+            resume_waits.require_unchanged_hold(session)
+            if session.pending_result is not None:
+                resume_waits.finalize_pending_result(session, touch=False)
+            for _ in range(3):
+                await asyncio.sleep(0)
+            return await self._send(session, prompt)
+
+    async def _send(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
         steered = not session.terminal and self.world.operation in (*_UNREAD, "renew-unread")
         if steered:
             self.world.alive()
@@ -425,6 +456,7 @@ class _Engine(FakeBackend):
     async def interrupt(self, session: state.SessionState) -> None:
         self.world.alive()
         await super().interrupt(session)
+        session.clear_hold()
         if session.status == "running":
             session.status = "interrupted"
             session.record_turn_completed()
@@ -479,6 +511,13 @@ _NO_CRASH = Property(
 )
 
 
+_STAYS_STOPPED = Property(
+    "止めた担当が動かない",
+    "中断が終わった後に、自動再開のターンが始まらない",
+    "止めたと答えた担当が、利用枠を使い作業ツリーを変える",
+)
+
+
 def _run(world: _World) -> list[str]:
     global _world  # noqa: PLW0603 -- 差し替えた`transaction`が今の実行を見る
     _create()
@@ -493,9 +532,12 @@ def _run(world: _World) -> list[str]:
                     break
             world.dead = False
             world.unread.clear()
+            world.turns_at_stop = None
             with contextlib.suppress(_Killed):
                 if runner.run(_AGENT) != 0:
                     return [_NO_CRASH.violated("ランナーが例外で終わった")]
+            if world.turns_at_stop not in (None, world.turns):
+                return [_STAYS_STOPPED.violated("中断に答えた後に次のターンが始まった")]
         else:
             return [_FINISHES.violated("ランナーを起動し直しても仕事がなくならない")]
     finally:
@@ -555,7 +597,7 @@ def _violations(world: _World) -> list[str]:
         for row in messages
     )
     told = sum(row["kind"] == "notice" for row in messages)
-    if told > failed or told < failed and world.operation not in {"interrupt", "stop", "close"}:
+    if told > failed or told < failed and world.operation not in _STOPS:
         found.append(_ANSWERED.violated(f"頼んだ側へ知らせた件数が{told}件で、失敗した起動と交代の{failed}件と違う"))
     if remaining := world.wait():
         found.append(_WAIT.violated(f"終わった担当が待機の対象に残った {remaining}"))
@@ -572,7 +614,7 @@ def _violations(world: _World) -> list[str]:
     ]
     if len(ended) != len(set(ended)):
         found.append(_RESULT_ONCE.violated("同じターンの結果が2つある"))
-    stopped = world.posted is not None and world.operation in {"interrupt", "stop", "close"}
+    stopped = world.posted is not None and world.operation in _STOPS
     refused_start = any(
         row["kind"] in agents_db.OPENINGS and row["response"] is not None and "error" in json.loads(row["response"])
         for row in messages
@@ -583,11 +625,13 @@ def _violations(world: _World) -> list[str]:
             found.append(_RESULT_ONCE.violated(f"実行した依頼の結果が届かない {missing}"))
         replaced = world.operation in _RENEWING and any(result["status"] == "interrupted" for result in results)
         lost = Counter(world.finished) - Counter(result["agent_message"] for result in results)
-        if lost and not replaced:
+        # 受け取った追送を渡す前に止まると、直前に終わったターンの結果は、追送のターンの結果だけに含まれる。
+        # pyfltr: allow-comment(判断の理由)
+        if lost and not replaced and not (world.operation == "send-overloaded" and world.kill_at is not None):
             found.append(_RESULT_ONCE.violated(f"次のターンの前に終わったターンの結果が届かない {sorted(lost)}"))
     if agent["state"] not in {"done", "closed"}:
         found.append(_FINISHES.violated(f"ランナーなしで{agent['state']}のまま残った"))
-    if world.operation in {"stop", "close"} and world.posted is not None and agent["state"] != "closed":
+    if world.operation in {"stop", "stop-overloaded", "close"} and world.posted is not None and agent["state"] != "closed":
         found.append(_FINISHES.violated("破棄した担当が残った"))
     return found
 
@@ -595,6 +639,7 @@ def _violations(world: _World) -> list[str]:
 @pytest.fixture(name="simulated")
 def _simulated(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -> None:
     del agents_server_isolation
+    monkeypatch.setattr(runner, "_retry_at", lambda _: 0.0)
     monkeypatch.setattr(runner, "POLL_SECONDS", 0)
     monkeypatch.setattr(runner_requests, "SAVE_SECONDS", 0)
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
@@ -605,6 +650,16 @@ def _simulated(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, 
         assert _world is not None
         return self._backends.setdefault(engine, _Engine(self.sessions, self._condition, _world))  # ty: ignore[no-matching-overload]
 
+    interrupt = runner.Runner._interrupt
+
+    async def observed_interrupt(self: runner.Runner, *args: Any, **kwargs: Any) -> None:
+        assert _world is not None
+        resuming = self.session is not None and self.session.auto_resume is not None
+        _world.overlapped += resuming
+        await interrupt(self, *args, **kwargs)
+        _world.turns_at_stop = _world.turns
+
+    monkeypatch.setattr(runner.Runner, "_interrupt", observed_interrupt)
     monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "引き継ぎ")
     monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _conversation, **_options: (_record_path(),))
@@ -678,6 +733,14 @@ def _take_always(_real: Any) -> Any:
         return True
 
     return take
+
+
+def _release_hold_first(_real: Any) -> Any:
+    async def resume(_manager: Any, session: state.SessionState, send: Any) -> Any:
+        resume_waits.finalize_pending_result(session, touch=False)
+        return await send()
+
+    return resume
 
 
 MUTANTS = Mutants(
@@ -806,6 +869,13 @@ MUTANTS = Mutants(
             detail="取りやめたと返した追送を実行した",
         ),
         Mutant(
+            "release-hold-early",
+            "自動再開が、排他を取る前に保留を外し、始めている途中の印も置かない。",
+            _STAYS_STOPPED,
+            (Swap(manager_resume.ManagerResume, "_auto_resume", _release_hold_first),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[interrupt-overloaded]",),
+        ),
+        Mutant(
             "serve-late-replacement",
             "後から届いた交代を、次のランナーに任せずに始める。",
             _NEXT_RUNNER,
@@ -839,6 +909,7 @@ def _clear() -> None:
             "interrupt",
             "stop",
             "close",
+            *_OVERLOADED,
             *_WAITS,
         )
     ],
@@ -858,23 +929,26 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
         if operation in _REPLACING and kill_at is None:
             assert world.executed[_TOKENS[1]] == 1, "交代した会話が始まっていない"
         received[0] += world.received
+        overlapped[0] += world.overlapped
         taken_back.add(world.taken_back)
         assert not violations, f"{operation} 届く位置={arrives} 止める位置={kill_at}: {'; '.join(violations)}"
         return world.boundary
 
     received = [0]
+    overlapped = [0]
     taken_back: set[bool | None] = set()
     step = 1 if _EXHAUSTIVE else 5
     total = explore(10_000, None)
     explored = 0
     if operation == "renew" and not _EXHAUSTIVE:
-        # 起動し直したランナーが担当を引き受けた直後に届く組は、間引くと外れる。
+        # 引き受けた直後は、間隔を空けるための書き込みがあると2か所後ろにずれる。
         # pyfltr: allow-comment(判断の理由)
         for kill_at in range(total):
             explore(kill_at + 2, kill_at)
-            explored += 1
+            explore(kill_at + 4, kill_at)
+            explored += 2
     arrives_step = step if operation not in _RENEWING[1:] else 5 if _EXHAUSTIVE else 20
-    if operation in _TAKEN_BACK:
+    if operation in (*_TAKEN_BACK, *_OVERLOADED):
         # 受け取りの前後は1か所ずつなので、間引くと外れる。 pyfltr: allow-comment(判断の理由)
         arrives_step = 1
     for arrives in range(0, total + 1, arrives_step) if operation != "none" else (10_000,):
@@ -885,4 +959,5 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
     print(f"{operation}: 書き込みの前後{total}か所、組{explored}件")
     assert explored > 10
     assert operation not in _TAKEN_BACK or (operation == "send-taken-back") in taken_back, "狙った時点で取りやめていない"
+    assert operation not in _OVERLOADED[1:] or overlapped[0] > 0, "中断が自動再開の途中に届いていない"
     assert operation not in _UNREAD or received[0] > 10, "追送が実行中のターンへ届いていない"

@@ -55,7 +55,8 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 候補のCI全体（引数なしの`scripts/ci_candidate.py`）は、`実行レビュー`（`再レビュー`を含む）の結果を待つ間は始めない。
 指摘を直すとCIを出し直すことになり、捨てた分がほかの変更のCIを待たせるためである。
 レビューが収束した先端のCIは、`atk lane submit`が動かす。
-マージキューとリリースの候補のCIに始まっていないジョブがある間は、`scripts/ci_candidate.py`が最長20分待ってから始めるので、自分で空きを待たずに実行する。
+レーンでは自分で空きを待たずに実行する。
+`scripts/ci_candidate.py`が、マージキューかリリースの候補のCIに未開始のジョブがある時と、マージキューの候補の終了から5分未満で手元のAWIから次の候補を作れる時に、合わせて最長20分待つ。
 レビューの前か途中に始めてよいのは、次の2つに限る。
 
 - 画面の試験が6件以上になるファイル指定など、手元で動かさないと決めた検証のうち、CIだけで起きる失敗を直していて、結果を見ないと次の直し方を決められないもの。
@@ -107,18 +108,24 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   すべて起こりうる時の扱いと、性質を変えてよい条件は、`agent-basics:formal-verification/SKILL.md`「作成の手順」4と「追従の手順」4に従う。
 - 試験ごとの対象ファイルと、CIが動かす範囲は、`scripts/interleaving_checks.py`の`CHECKS`にある。
   共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`targets`へ加える。
-- 対象の順序・ロック・保存の仕方を変えたら、`実行レビュー`の前に、該当するスキルの試験を手元で動かす。
-  当たる試験の名前は`python3 scripts/interleaving_checks.py select <統合先のコミット>`が、コミット済みの変更から出す。
+- 対象の順序・ロック・保存の仕方を変えたら、`実行レビュー`の前に、該当するスキルの短い範囲（`uv run --frozen python scripts/interleaving_checks.py run <試験の名前>`）か、変えた処理に当たる少数の場面を手元で動かす。
+  当たる試験の名前とスキルの場所は`レビュー前チェック`の出力の最後に出る（名前だけなら`python3 scripts/interleaving_checks.py select <統合先のコミット>`でも出る）。
   試験の側の追従は、`agent-basics:formal-verification/SKILL.md`「追従の手順」に従う。
   文面や型だけの変更と、統合先を取り込んだだけの時は、試験も変異も手元で動かさなくてよい。
-- 対象を変えた候補では、CIの`interleaving`が当たる試験を必ず動かす。
-  候補のCIに収まらない全範囲（`CHECKS`の`audit`）は、毎日のAuditの`interleaving-full`が`develop`のコードで動かす。
+- 手元の短い範囲か少数の場面と`実行レビュー`を終えたら、`atk lane submit`で提出する。
+  対象を変えた候補では、`atk lane submit`の中で動く候補のCIの`interleaving`（短い範囲）で合否が決まり、全範囲（`--full`）の終わりは待たない。
+- 全範囲（`CHECKS`の`audit`）を動かす場所の既定はGitHubのAuditとする（毎日のAuditの`interleaving-full`が`develop`のコードで動かす）。
+  Gitの同期のようにデータを失いうる変更など、取り込む前に全範囲の結果を早く確かめたい時は、手元で`--full`を動かさず、提出と並行して一時ブランチでAuditの`interleaving-full`だけを動かす（提出は全範囲の終わりを待たずに進める）。
+  手順は次のとおりとする。
+  1. `--review-static`に合格した先端を`audit/<識別名>`（例: `audit/git-sync-<短縮OID>`）へプッシュする（`ci.yaml`は`audit/**`を除外するため通常のCIは始まらない）。
+  2. `gh workflow run audit.yaml --ref audit/<識別名> -f interleaving_full_only=true`で`interleaving-full`だけを起動する。
+  3. `gh run list --workflow audit.yaml --branch audit/<識別名> --limit 1 --json databaseId,status,conclusion`でrun IDと状態を確かめる。
+     結果は`gh run view <run ID> --json jobs`と`gh run view <run ID> --log-failed`で読む。
+  4. 確認を終えたら`git push origin --delete audit/<識別名>`で一時ブランチを消す。
 - 試験をCIかAuditが動かすため、`verifies`・`verified-digest`も、本文の最終同期コミットなどの同期の記録も、どこにも書かない。
   全部のレーンが書き換える行は、並行するレーンの取り込みを競合で止めるためである。
   この扱いは`agent-basics:formal-verification/SKILL.md`が定める記録の手順に優先し、追従の基点には、試験のファイルを最後に変えたコミットを使う。
-- 全範囲を手元で動かす時は、`uv run --frozen python scripts/interleaving_checks.py run --full <試験の名前>`を使う。
-  長い試験を10分ほどの区切りで起動し直すため、同じ枠を待つ別の担当の試験が、全範囲の終わりを待たずに始められる。
-  区切りの大きさは`CHECKS`の`heavy_per_section`で決める。
+- `uv run --frozen python scripts/interleaving_checks.py run --full <試験の名前>`はAuditが使う全範囲の実行コマンドであり、長い試験を10分ほどの区切り（`CHECKS`の`heavy_per_section`）で起動し直す。
 - 環境変数で動かす重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）が試験全体の打ち切りを外し、CPU上限を列挙の量に合わせる。
   どの起動の形でも打ち切りで落ちず、ハングは手順ごとの上限（`step_timeout`、60秒か30秒）で検出する。
   変数がなければ`skip`になる。

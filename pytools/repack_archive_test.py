@@ -750,25 +750,29 @@ class TestParallelTargets:
                 assert zf.read("keep.txt") == expected
                 assert output.read("keep.txt") == expected
 
+    @pytest.mark.parametrize("jobs", ["1", "2"])
+    @pytest.mark.parametrize("duplicate", [False, True])
     def test_shared_backup_path_collision_rejected_before_moving_targets(
-        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, jobs: str, duplicate: bool
     ) -> None:
-        first = tmp_path / "one" / "book.cbz"
-        second = tmp_path / "two" / "book.cbz"
-        for target in (first, second):
+        first = tmp_path / "one" / "book.zip"
+        second = first if duplicate else tmp_path / "two" / "book.zip"
+        originals = {}
+        for target in {first, second}:
             target.parent.mkdir()
-            _make_zip(target, {"keep.txt": b"keep"})
-        backup = tmp_path / "backup"
+            _make_zip(target, {"keep.txt": target.parent.name.encode()})
+            originals[target] = target.read_bytes()
+        backup = first.parent / "bk" if duplicate else tmp_path / "backup"
+        options = [] if duplicate else ["--backup-dir", str(backup)]
         monkeypatch.setattr(
             sys,
             "argv",
-            ["repack-archive", "--jobs", "2", "--backup-dir", str(backup), str(first), str(second)],
+            ["repack-archive", "--no-trash", "--jobs", jobs, *options, str(first), str(second)],
         )
 
-        with pytest.raises(ValueError, match="並列処理の対象パスが重なります"):
+        with pytest.raises(ValueError, match="対象パスが重なります"):
             repack_archive.main()
 
         assert not backup.exists()
-        for target in (first, second):
-            assert _zip_entries(target) == {"keep.txt"}
-            assert not target.with_suffix(".zip").exists()
+        for target, original in originals.items():
+            assert target.read_bytes() == original

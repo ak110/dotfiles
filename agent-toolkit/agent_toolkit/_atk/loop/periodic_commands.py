@@ -51,7 +51,7 @@ lazy from agent_toolkit._atk.loop import lane_presence
 _QUERY_SECONDS = 180.0
 _ALERTS_SECONDS = 1200.0
 _PUBLICATION_ISSUES = frozenset({"publication_pending"})
-_LANE_SUBJECT = ("lane", "repo", "delete_action", "reason", "integration_phase")
+_LANE_SUBJECT = ("lane", "repo", "delete_action", "reason", "stage")
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
 _LEDGER_SKILLS = ("apply-followup-ledger",)
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
@@ -479,7 +479,7 @@ def _glatasks(context: Context) -> CommandResult:
 
 
 def _siblings(home: pathlib.Path) -> set[pathlib.Path]:
-    text = (home / ".claude/rules/myprojects.md").read_text(encoding="utf-8")
+    text = (home / ".config/agent-toolkit/rules/myprojects.md").read_text(encoding="utf-8")
     rows = _PROJECT_ROW.findall(text)
     if not rows and _PROJECT_LIST.search(text):
         raise ValueError("myprojects.mdの姉妹プロジェクトの作業ツリーを読めず、姉妹プロジェクトを除けない")
@@ -511,9 +511,9 @@ def _followup_message(repo: str, branch: str | None, ids: list[str]) -> str:
         f"kind: feature\n---\n\n# {FOLLOWUP_TITLE}\n\n"
         "追従AWIの届かないこのプロジェクトにも、追従一覧の改善を漏れなく反映する。\n\n"
         "## 反映内容と反映先\n\n"
-        "`~/.claude/skills/apply-followup-ledger/references/followup-procedure.md`に従い、次の項目の適用の要否を判定し、"
+        "`~/.agents/skills/apply-followup-ledger/references/followup-procedure.md`に従い、次の項目の適用の要否を判定し、"
         f"当てはまる項目を適用して検証する。反映先は`{repo}`とする。\n\n{listed}\n\n"
-        "一覧は`~/.claude/skills/apply-followup-ledger/references/`にある`followup-ledger-`で始まるファイルである。\n\n"
+        "一覧は`~/.agents/skills/apply-followup-ledger/references/`にある`followup-ledger-`で始まるファイルである。\n\n"
         "## 調査結果と判断根拠\n\n場所の間で共有する確認記録に、上の項目の判定がないか、再確認の時期を迎えた。\n\n"
         "## 完成条件\n\n上の全項目の判定が同手順の確認記録に保存され、適用した項目の検証が成功している。\n"
     )
@@ -555,7 +555,7 @@ def _followup(context: Context) -> CommandResult:
         ledgers = [
             path
             for skill in _LEDGER_SKILLS
-            for path in sorted((home / ".claude/skills" / skill / "references").glob("followup-ledger-*.md"))
+            for path in sorted((home / ".agents/skills" / skill / "references").glob("followup-ledger-*.md"))
         ]
         ids = [ident for path in ledgers for ident in _LEDGER_ID.findall(path.read_text(encoding="utf-8"))]
         siblings = _siblings(home)

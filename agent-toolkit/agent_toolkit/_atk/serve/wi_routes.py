@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import logging
 import math
@@ -12,7 +13,6 @@ from agent_toolkit._atk.loop import queue_progress
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import shell_routes as _shell_routes
-from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.ssh.remote import read_failure_status
 from agent_toolkit._atk.wi import attachments, history_view
@@ -113,7 +113,11 @@ def _attachment_changes(data: _wi_operations.JsonObject) -> attachments.Changes 
             added.append((fields["name"], base64.b64decode(fields["data"], validate=True)))
         except ValueError as error:
             raise _wi_operations.WebApiInputError("attachmentsのdataはBase64で指定してください") from error
-    removed = _strings(data["removed_attachments"], "removed_attachments") if "removed_attachments" in data else []
+    removed = data.get("removed_attachments", {})
+    if not isinstance(removed, dict) or any(
+        not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value) for value in removed.values()
+    ):
+        raise _wi_operations.WebApiInputError("添付の中身を照合できません。画面を再読み込みして添付を選び直してください")
     return attachments.Changes(added=added, removed=removed) if added or removed else None
 
 
@@ -198,6 +202,7 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
 
 class _Attachment(typing.TypedDict):
     name: str
+    sha256: str
     image: bool
     size: int
     masked: typing.NotRequired[bool]
@@ -216,12 +221,16 @@ def _detail_with_attachments(ops: _wi_operations.Operations, state_name: str, fi
         if history:
             records = "".join(f"<time>{timestamp}</time>{_wi_operations.MARKDOWN.render(body)}" for timestamp, body in history)
             entry["body_html"] = f"{entry['body_html']}<details><summary>経緯: {len(history)}件</summary>{records}</details>"
+        data = path.read_bytes()
         files.append(
             {
                 "name": path.name,
-                "image": not history and attachments.previewable(ops.private_notes, name, path.name),
-                "size": path.stat().st_size,
-                **({"masked": True} if attachments.has_marker(path.read_bytes()) else {}),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "image": not history
+                and len(data) <= attachments.SCREEN_LIMITS["file"]
+                and attachments.raster_type(data) is not None,
+                "size": len(data),
+                **({"masked": True} if attachments.has_marker(data) else {}),
             }
         )
     return {**entry, "attachments": files}
@@ -348,11 +357,6 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
     @app.get("/api/entries/<filename>")
     async def stable_detail(filename: str) -> quart.Response:
         return await detail(wi_constants.WI_STATE_INBOX, filename)
-
-    @app.get("/api/events")
-    async def events() -> quart.Response:
-        current_state: serve_state.ServeState = quart.current_app.config["SERVE_STATE"]
-        return _shell_routes.event_stream(current_state.events(heartbeat=_runtime.SSE_HEARTBEAT_SEC))
 
 
 async def _transition_request(

@@ -3,7 +3,7 @@ import {
 } from "./wi_state.js";
 import {
   api, clearDialogMessages, deliverOperationFailure, deliverOperationMessage, detailFailureMessage,
-  dropFailures, firstInvalid, focusBelowAlert, openDialog, resolveFailure, setFieldError, setTextMessage, showToast
+  dropFailures, firstInvalid, focusBelowAlert, focusWithActions, openDialog, resolveFailure, setFieldError, setTextMessage, showToast
 } from "./wi_feedback.js";
 import {
   DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, DETAIL_REOPEN_RECOVERY, EDIT_CONFLICT_RECOVERY, announceDetail, closeDetailDialog, detailRead,
@@ -119,7 +119,7 @@ function failureInDetail({sent, operation, failed, unanswered = '', draft = fals
     pageMessage = (unanswered || `${key}の保存結果は未確認です。${error.wiReason}`) + recovery;
   } else {
     const stop = /[。.]$/.test(error.wiReason ?? error.message) ? '' : '。';
-    pageMessage = detailFailureMessage(error, unsynced || error.outcomeUnknown ? `${key}: ` : `${failed} `, stop + recovery);
+    pageMessage = detailFailureMessage(error, unsynced || error.outcomeUnknown || error.payload?.code === 'git_interrupted' ? `${key}: ` : `${failed} `, stop + recovery);
   }
   const failure = {key: failureKey(key, operation), target: key, pageMessage};
   if (isCurrentMutationDetail(sent)) return failure;
@@ -294,7 +294,7 @@ export async function saveEntry() {
     request: timing => draft.send(() => api(path, {method: 'PUT', body: JSON.stringify(payload), timing})),
     message: result => `${key}を保存しました。${maskedNotice(result)}`,
     failed: async error => {
-      if (error.payload?.code === 'edit_conflict' || changesAttachments && error.status === 400) {
+      if (['edit_conflict', 'attachment_conflict'].includes(error.payload?.code) || changesAttachments && error.status === 400) {
         const entry = await readCurrentMutationEntry(sent);
         if (entry && entry.content === payload.expected_content && refreshEditAttachments(entry)) {
           deliverOperationMessage(
@@ -337,6 +337,7 @@ export async function saveAnswer() {
   const editing = wiState.editingPostId;
   const clearable = thread ? editing !== '' && !answerAttachments.hasPending() : base.answered;
   const clearing = clearable && !byId('answer-input').value.trim();
+  if (thread && answerAttachments.reviewAnswer(clearing)) return;
   if (thread && !clearing) answerAttachments.restoreReferences();
   const answer = byId('answer-input').value;
   setFieldError(byId('answer-input'), byId('answer-input-error'), answer.trim() || clearable ? '' : `${word}を入力してください。`);
@@ -389,10 +390,13 @@ export async function saveAnswer() {
         answer.trim() ? `${key}へ${word}しました。` : `${key}の${word}を削除しました。`,
     onSuccess: showSent,
     failed: async error => {
-      if (error.payload?.code === 'edit_conflict') {
+      if (['edit_conflict', 'attachment_conflict'].includes(error.payload?.code)) {
         const entry = await readCurrentMutationEntry(sent);
         if (entry && thread) {
-          displayArrivedEntry(entry, {unsent: {key: failureKey(key, 'answer')}});
+          if (error.payload.code === 'attachment_conflict' && entry.content === base.content) {
+            displayArrivedEntry(entry);
+            if (!answerAttachments.reviewAnswer(clearing)) answerAttachments.showError(error.wiReason);
+          } else displayArrivedEntry(entry, {unsent: {key: failureKey(key, 'answer')}});
           byId('answer-input').focus({preventScroll: true});
           return;
         }
@@ -500,7 +504,7 @@ export async function saveUserComment() {
       if (!reportUnconfirmedSave(key, error, byId('save-user-comment-button'), failure)) {
         deliverOperationFailure(error, {...failure, prefix: `${failed} `});
       }
-      if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) input.focus();
+      if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusWithActions(input);
     }
   });
 }

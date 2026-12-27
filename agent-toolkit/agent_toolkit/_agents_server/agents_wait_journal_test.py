@@ -45,9 +45,9 @@ def _publish(results: pathlib.Path, session_id: str, **fields: object) -> pathli
     return path
 
 
-def _wait(capsys: pytest.CaptureFixture[str]) -> tuple[int, list[dict]]:
+def _wait(capsys: pytest.CaptureFixture[str], *ids: str) -> tuple[int, list[dict]]:
     with pytest.raises(SystemExit) as exited:
-        atk.main(["agents", "wait"])
+        atk.main(["agents", "wait", *ids])
     out = capsys.readouterr().out
     return int(str(exited.value.code)), [json.loads(line) for line in out.splitlines() if line.startswith("{")]
 
@@ -245,9 +245,46 @@ def test_transferred_child_is_collected_from_the_source_route_once(wait_environm
     assert code == 0
     assert [(row["session_id"], row["status"]) for row in rows] == [("child", "completed")]
     assert wait_journal.entries(wait_journal.journal_path("former-root", tmp_path))
+    assert _wait(capsys, "child", "ended-child") == (2, [])
+    code, receipts = _wait(capsys, "child")
+    assert code == 0 and receipts[0]["agent_message_path"] == rows[0]["agent_message_path"]
     code, rows = _wait(capsys)
     assert code == 10
     assert not rows
+
+
+def test_only_own_result_counts_as_received(wait_environment, tmp_path, capsys):
+    _write_own_status(wait_environment, [])
+    wait_journal.record(
+        "root-session",
+        [([_END_KEY], {"session_id": "session-1", "status": "completed"})],
+        recipient="other",
+        state_root=tmp_path,
+    )
+    wait_journal.record(
+        "root-session",
+        [(["notice:session-1:1"], {"session_id": "session-1", "status": "completed"})],
+        recipient="root-session",
+        state_root=tmp_path,
+    )
+    assert _wait(capsys, "session-1") == (2, [])
+
+
+def test_preceding_wait_collected_both_before_lock_acquisition(wait_environment, monkeypatch, capsys):
+    _write_own_status(wait_environment, [])
+    for session_id in ("session-1", "session-2"):
+        _publish(wait_environment, session_id)
+
+    def collect_first(lock_file, *, blocking):
+        monkeypatch.setattr(agents_wait, "acquire_lock", file_lock.acquire_lock)
+        code, rows = _wait(capsys, "session-1")
+        assert code == 0 and {row["session_id"] for row in rows} == {"session-1", "session-2"}
+        file_lock.acquire_lock(lock_file, blocking=blocking)
+
+    monkeypatch.setattr(agents_wait, "acquire_lock", collect_first)
+    code, rows = _wait(capsys, "session-2")
+    assert code == 0 and rows[0]["status"] == "already_received"
+    assert pathlib.Path(rows[0]["agent_message_path"]).read_text(encoding="utf-8") == "本文"
 
 
 def test_successor_receives_a_result_the_stopped_predecessor_did_not_output(wait_environment, tmp_path, monkeypatch, capsys):

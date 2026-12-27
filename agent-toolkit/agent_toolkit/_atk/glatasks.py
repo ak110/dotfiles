@@ -264,6 +264,7 @@ def refresh_access_token(auth: dict[str, Any], *, client: httpx.Client | None = 
     refresh_token = str(auth.get("refresh_token") or "")
     if not refresh_token:
         raise GlatasksAuthError("GLATasksのリフレッシュトークンがありません。atk serveの設定画面から再連携してください")
+    generation = _auth_generation(auth_file_path())
     own_client = client is None
     http = httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) if client is None else client
     try:
@@ -298,7 +299,15 @@ def refresh_access_token(auth: dict[str, Any], *, client: httpx.Client | None = 
         "refresh_token": token_data.get("refresh_token") or refresh_token,
         "expires_at": time.time() + (float(expires_in) if isinstance(expires_in, (int, float)) else 3600.0),
     }
-    save_auth(updated, expected=auth)
+    try:
+        save_auth(updated, expected=auth)
+    except GlatasksError:
+        # 再連携と解除をせずに、同じ連携のトークンを別のプロセスが先に更新した時は、保存された方で続ける。
+        # pyfltr: allow-comment(判断の理由)
+        saved = load_auth()
+        if saved is None or _auth_generation(auth_file_path()) != generation:
+            raise
+        return saved
     return updated
 
 

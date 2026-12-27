@@ -295,7 +295,7 @@ _RETIRED_TERMS = (
             _AllowedLocation("docs/index.md", line_exact="- [docs/guide/index.md](guide/index.md): 利用者向け"),
             _AllowedLocation("docs/guide/index.md", line_exact="# 利用者向けガイド"),
             _AllowedLocation(
-                ".chezmoi-source/dot_claude/skills/operate-ak110-projects/SKILL.md",
+                ".chezmoi-source/dot_agents/skills/operate-ak110-projects/SKILL.md",
                 line_exact=(
                     "  自動ナビで一覧を提供するときは `docs/guide/index.md` を任意とし、"
                     "置く場合は「利用者向けガイド」、開発側は「開発者向けガイド」とする。"

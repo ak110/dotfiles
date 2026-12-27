@@ -150,7 +150,7 @@ async def test_expired_kill_keeps_the_quota_record(
 ) -> None:
     candidates = [("codex", "first", "high"), ("codex", "second", "medium")]
     async with _start_late_unavailability(monkeypatch, tmp_path, candidates) as (manager, failed):
-        manager.sessions[failed["session_id"]].retention_deadline = asyncio.get_running_loop().time() - 1
+        await manager_conversation.release(manager, failed["session_id"])
         assert (await manager.kill(failed["session_id"], timeout=0))["status"] == "expired"
         available = FakeBackend(manager.sessions, "codex")
         _install_backend(manager, "codex", available)

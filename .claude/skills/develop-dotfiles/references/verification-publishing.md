@@ -259,7 +259,7 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 | 上の再利用の条件を満たさない`develop`・`master`へのプッシュ | 共通の検証 |
 | リリースPRの`pull_request` | 共通の検証は動かない（リリースブランチへのプッシュのrunが持つ） |
 
-`handoff/*`へのプッシュではCIが動かない。
+`handoff/*`と`audit/*`へのプッシュではCIが動かない。
 Windows・更新・導入・Rust・CIの定義など、省くジョブだけが確かめるものを変えたレーンは、`ci-candidate/*`で全部を動かす（条件は`scripts/ci_candidate.py`の`platform_reasons`）。
 共通の検証が動かないrunでは、`common-ci-owner`のログが示すrun（採番を戻したプッシュでは2つ）の全部の結果を、検証済みの根拠として読む。
 

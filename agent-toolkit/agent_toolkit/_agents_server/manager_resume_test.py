@@ -112,8 +112,7 @@ async def test_expired_multi_turn_session_resumes_and_agents_wait_observes_resul
         session = state.SessionState("saved-session", str(tmp_path), engine=engine, turn_seq=4)
         session.result_contract_recovery_consumed = True
         _complete(session, message="期限切れ結果")
-        session.retention_deadline = asyncio.get_running_loop().time() - 1
-        manager.sessions[session.session_id] = session
+        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
 
         response = await manager.send_message("saved-session", "続行")
 
@@ -173,8 +172,7 @@ async def test_resumed_session_keeps_created_at_in_status_file(tmp_path: pathlib
         session = state.SessionState("created-session", str(tmp_path), engine="claude", turn_seq=2)
         session.created_at = "2026-09-25T21:58:13+00:00"
         _complete(session, message="前のターン")
-        session.retention_deadline = asyncio.get_running_loop().time() - 1
-        manager.sessions[session.session_id] = session
+        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
 
         response = await manager.send_message("created-session", "続行")
         assert response["delivery"] == "reply_started"

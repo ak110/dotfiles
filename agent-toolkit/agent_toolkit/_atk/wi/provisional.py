@@ -230,7 +230,16 @@ def current(root: pathlib.Path, cwd: str, *, orchestrator: bool = False) -> dict
 
 
 def active(root: pathlib.Path) -> dict[str, Policy]:
-    return _index(root) if (root / ".git").exists() else {}
+    if not (root / ".git").exists():
+        return {}
+    try:
+        return _index(root)
+    except subprocess.CalledProcessError:
+        # `--quiet`では、コミットが1つもない時だけ1で終わる。 pyfltr: allow-comment(外部制約)
+        head = command.run(["rev-parse", "--quiet", "--verify", "HEAD"], cwd=root, capture_output=True, timeout=4)
+        if head.returncode != 1:
+            raise
+        return {}
 
 
 def user_instructions(root: pathlib.Path) -> dict[str, Policy]:

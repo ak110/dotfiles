@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import json
 import pathlib
@@ -36,8 +35,7 @@ async def _resume_test_manager(
 
 
 def _expire_launched_session(manager: server_manager.AgentsServerManager, session: state.SessionState) -> None:
-    session.retention_deadline = asyncio.get_running_loop().time() - 1
-    manager.sessions[session.session_id] = session
+    manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
 
 
 def _restart_with_registry_record(manager: server_manager.AgentsServerManager, session: state.SessionState) -> None:

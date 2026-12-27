@@ -22,7 +22,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     press_when_ready,
 )
-from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_transport import routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
 pytestmark = [pytest.mark.browser]
@@ -527,6 +527,7 @@ async def test_consecutive_temporary_removals_show_every_failure(
             await route.continue_()
 
     await page.route("**/api/settings", save)
+    await page.clock.install()
     await page.goto(screen_harness.base_url + "/settings?group=temporary")
     item = page.locator('[data-temporary-host=""]')
     await _open_setting(item)
@@ -554,7 +555,8 @@ async def test_consecutive_temporary_removals_show_every_failure(
             "**/api/settings", lambda route: route.abort() if route.request.method == "POST" else route.continue_()
         )
         await item.get_by_role("button", name="選択した1件を解除").click()
-        await expect(result).to_contain_text("もう一度解除してください。")
+        await expect(result).to_contain_text("自動で送り直しています")
+        await wait_out_resends(page, result, "もう一度解除してください。")
 
 
 @routed_responses
