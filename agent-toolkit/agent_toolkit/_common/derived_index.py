@@ -161,11 +161,15 @@ def refreshed[T](
     decode: Callable[[list[Any]], T],
     *,
     checkpoint: Checkpoint | None = None,
+    prepare: Callable[[list[str]], None] | None = None,
 ) -> dict[str, T]:
+    """`prepare`は、読み直す項目の鍵を`derive`を呼ぶ順に受け取る。まとめて並行に読むために使う。
+    pyfltr: allow-comment(判断の理由)
+    """
+    listed = list(listed)
     if checkpoint is not None:
         for temporary in _temp_files(index_path):
             temporary.unlink(missing_ok=True)
-        listed = list(listed)
         if index_path.is_file() and (size := index_path.stat().st_size) > checkpoint.max_bytes:
             _remove_oversized_index(index_path, checkpoint, size)
             return {key: value for key, path, _ in listed if (value := derive(key, path)) is not None}
@@ -179,6 +183,9 @@ def refreshed[T](
     existing = checkpoint is not None and index_path.is_file()
     if checkpoint is not None and existing:
         checkpoint.bytes_saved = index_path.stat().st_size
+    reused = {key: _decoded(saved.get(key), current, decode) for key, _, current in listed}
+    if prepare is not None:
+        prepare([key for key, value in reused.items() if value is None])
     read_ns = time.time_ns()
     values: dict[str, T] = {}
     kept: dict[str, list[Any]] = {}
@@ -187,7 +194,7 @@ def refreshed[T](
     stored_at = time.monotonic()
     for key, path, current in listed:
         remaining.pop(key, None)
-        value = _decoded(saved.get(key), current, decode)
+        value = reused[key]
         if value is None:
             changed = True
             if checkpoint is not None:

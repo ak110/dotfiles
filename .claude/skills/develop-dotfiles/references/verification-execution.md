@@ -17,16 +17,14 @@
 
 - 少数の試験を指定したpytest: 試験ファイルかnode IDだけを5件以下指定し、所要の記録（`agent-toolkit/agent_toolkit/_testing/test_durations.json`）の合計が30秒以下で、既定のマーカー選択のまま分割しない実行が対象である。
   少数の試験専用の枠（ホスト全体で1つ）で、xdistを使わず動く。
-- 少数ファイルの静的チェック: `pyfltr run --no-fix --no-always-targets --commands=<ツール> --short-static=<ツール> <ファイル>`で、作業ディレクトリ内の通常ファイル8件以下を対象にする。
+- 少数ファイルの静的チェック: `pyfltr run --no-fix --no-always-targets --commands=<ツール> <ファイル>`で、作業ディレクトリ内の通常ファイル8件以下を対象にする。
   9件以上は`xargs -0 -r -n 8`などで8件ずつ渡す。
-  - ツールは`ruff-format`、`ruff-check`、`ty`、`file-lines`、`claude-plugin-validate`（変更した`plugin.json`か`marketplace.json`を渡す）を使え、`--commands`のすべてを`--short-static`へも並べる。
-  - `--short-static`は`=`で値を付ける。
-    `--short-static sample.py`では`sample.py`がツール名と扱われ、対象のファイルは0件と読まれて全体をチェックする。
+  - 設定で`short-static = true`のツール（`ruff-format`、`ruff-check`、`ty`、`file-lines`、`claude-plugin-validate`など）は指定なしで共有枠の外を先行実行する。
   - `ruff-format`は`--no-fix`でも整形を書き込む。
   - 文書のチェック（`textlint`・`markdownlint`）と、全体の設定（`pyproject.toml`・`.gitattributes`・`scripts/check_file_lines.py`）を変えた時の`file-lines`は、通常の枠で実行する。
   - 成功記録を他の工程へ渡すときは、本書「操作例1」のように作業ツリーの環境のpyfltrを`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
 
-変更していない利用先まで含む型の崩れは、次節の`--review-static`が全体の型チェックで確かめる。
+変更していない利用先まで含む型の崩れは、次節の初回の`--review-static`が全体の型チェックで確かめる（直しの後は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」のコマンドで確かめる）。
 
 ### 実行の記録と検証範囲
 
@@ -175,7 +173,7 @@ CIの所要を調べるか縮める作業は、始めに`.claude/skills/develop-
 
 | 起動 | 共有枠の扱い |
 | --- | --- |
-| `make test`、`uv run --frozen pyfltr run` | 使う。本書「短い検証を共有枠の外で進める」の`--short-static`の静的チェックだけは使わない |
+| `make test`、`uv run --frozen pyfltr run` | 使う。本書「短い検証を共有枠の外で進める」の短い静的チェックだけは使わない |
 | `git commit`内の`pyfltr run --commands=fast` | 少数ファイルの短い静的チェックを除き使う |
 | 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う。本書「短い検証を共有枠の外で進める」の少数の試験の実行は少数の試験専用の枠を使う |
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
@@ -183,7 +181,7 @@ CIの所要を調べるか縮める作業は、始めに`.claude/skills/develop-
 | 総当たり試験の環境変数（`AGENT_TOOLKIT_*_INTERLEAVINGS`）付きのpytest、`scripts/run_interleaving_mutants.py` | 使わず、上の行と同じ専用の枠を自動で取る |
 | `scripts/interleaving_checks.py run --full` | 使わず、専用の枠を10分ほどの区切りごとに取り直す（合間に、待っている別の総当たり試験が先に動く）。`verify-command`で包んでも外側は枠を取らない |
 | `--collect-only`のpytest | 使わない |
-| `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
+| `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
 | `git diff --check`（ラッパー・取り込みで引数がHEADか完全OIDだけの形） | 使わない |
 | `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型チェック、変わった試験、横断テストを含む。同じブランチで成功した後は、その後に変えたファイルのlintと試験だけ）。変更ファイルの整形とlint（文書のチェックを除く）を先に枠外で済ませ、自分の`統合時の検証`と重ねずに実行する。実行する時機は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」が定める |
 
@@ -196,7 +194,7 @@ pytestと`統合時の検証`は開始からワーカー・子孫の回収まで
 
 ```bash
 atk run-script verify-command -- -- .venv/bin/pyfltr run --no-fix --no-always-targets \
-  --commands=file-lines --short-static=file-lines --output-format=jsonl docs/development/index.md
+  --commands=file-lines --output-format=jsonl docs/development/index.md
 ```
 
 ### 操作例2

@@ -15,6 +15,7 @@ from agent_toolkit._common import (
     claude_quota_guard,
     claude_usage_limit,
     display_time,
+    quota_recovery,
     usage_forecast,
     usage_observation,
     usage_settings,
@@ -185,27 +186,32 @@ def limit_reached(*, now: float | None = None) -> Limit | None:
     )
 
 
-def recovered_since(recorded_at: float, *, now: float | None = None) -> bool:
-    """上限に当たった窓を特定できないため、モデル別の枠も含めて1つでも上限か未確認の窓があれば、回復したとしない。
-    pyfltr: allow-comment(判断の理由)
-    """
-    current = time.time() if now is None else now
+def recovery_observation() -> quota_recovery.Observation:
+    """断られた枠を特定できないため、モデル別の枠も含めて見る。 pyfltr: allow-comment(判断の理由)"""
     if (observation := _observation()) is None:
-        return False
+        return quota_recovery.Observation("codex")
+    snapshot, profile = observation
     latest: dict[tuple[str, str], usage_forecast.MatchedWindow] = {}
-    for window in usage_forecast.codex_windows(*observation):
+    for window in usage_forecast.codex_windows(snapshot, profile):
         latest.setdefault((str(window.get("window_id") or ""), str(window.get("scope", "all"))), window)
-    live = [
-        window
+    windows = tuple(
+        quota_recovery.window(
+            quota_recovery.kind_of(window.get("duration_seconds")),
+            window.get("used_percent"),
+            window.get("resets_at"),
+            window.get("observed_at"),
+            quota_recovery.Expiry.DROPPED,
+            rejected=window.get("rejected"),
+        )
         for window in latest.values()
-        if (end := usage_forecast.finite_number(window.get("resets_at"))) is None or end > current
-    ]
-    return bool(live) and all(
-        (usage_forecast.finite_number(window.get("observed_at")) or 0.0) > recorded_at
-        and usage_forecast.finite_number(window.get("used_percent")) is not None
-        and usage_forecast.forecast(window, now=current).kind != "reached"
-        for window in live
     )
+    read_at = usage_forecast.finite_number(profile.get("observed_at")) or 0.0
+    if profile.get("weekly_window"):
+        # 5時間枠がなくなると週の枠の位置も変わり、最後の応答にない前の枠が残る。 pyfltr: allow-comment(外部制約)
+        windows = tuple(window for window in windows if window.observed_at >= read_at)
+    # 通知は枠だけを新しくするため、枠より古い利用の許可は使わない。 pyfltr: allow-comment(外部制約)
+    allowed = profile.get("ordinaryUsageAllowed") if all(window.observed_at <= read_at for window in windows) else None
+    return quota_recovery.Observation("codex", windows, allowed)
 
 
 def _limit_type(window: Mapping[str, Any], *, weekly: bool) -> LimitType | None:

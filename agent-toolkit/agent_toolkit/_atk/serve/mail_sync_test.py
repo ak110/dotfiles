@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.x509.oid import NameOID
 
 from agent_toolkit._atk import config, mail_graph
-from agent_toolkit._atk.serve import mail_routes, mail_sync, wi_operations
+from agent_toolkit._atk.serve import entra_routes, mail_sync, wi_operations
 from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._testing import git_repository
@@ -140,7 +140,7 @@ def _microsoft_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
         key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
         + certificate.public_bytes(serialization.Encoding.PEM)
     )
-    config.save_mutable_settings({"mail_tenant_id": "tenant", "mail_client_id": "client", "mail_certificate_file": str(pem)})
+    config.save_mutable_settings({"entra_tenant_id": "tenant", "entra_client_id": "client", "entra_certificate_file": str(pem)})
     fake = FakeMicrosoft(certificate)
     client = httpx.Client
     monkeypatch.setattr(
@@ -415,11 +415,11 @@ def test_request_sent_while_the_login_was_expired_is_taken_in_after_the_next_log
 async def test_login_from_the_settings_screen(microsoft: FakeMicrosoft, notes: pathlib.Path) -> None:
     del microsoft
     app = quart.Quart(__name__)
-    mail_routes.register(app, wi_operations.Operations(notes), threading.Event())
+    entra_routes.register(app, wi_operations.Operations(notes), threading.Event())
     client = app.test_client()
-    status = await (await client.get("/api/mail/status")).get_json()
+    status = await (await client.get("/api/entra/status")).get_json()
     assert (status["configured"], status["connected"]) == (True, False)
-    started = await (await client.post("/api/mail/oauth/start", json={})).get_json()
+    started = await (await client.post("/api/entra/oauth/start", json={})).get_json()
     query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(started["authorize_url"]).query))
     assert query["redirect_uri"] == status["redirect_uri"]
     callback = urllib.parse.urlsplit(status["redirect_uri"]).path
@@ -430,12 +430,16 @@ async def test_login_from_the_settings_screen(microsoft: FakeMicrosoft, notes: p
     assert "やり直してください" in await replayed.get_data(as_text=True)
     assert mail_graph.load_auth() is None
 
-    started = await (await client.post("/api/mail/oauth/start", json={})).get_json()
+    started = await (await client.post("/api/entra/oauth/start", json={})).get_json()
     query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(started["authorize_url"]).query))
     await client.get(f"{callback}?state={query['state']}&code=code")
-    status = await (await client.get("/api/mail/status")).get_json()
+    status = await (await client.get("/api/entra/status")).get_json()
     assert status["connected"] and status["address"] == _ME.casefold()
 
-    await client.post("/api/mail/oauth/disconnect")
-    status = await (await client.get("/api/mail/status")).get_json()
+    mail_graph.auth_file_path().rename(mail_graph.auth_file_path().with_name("mail-auth.json"))
+    status = await (await client.get("/api/entra/status")).get_json()
+    assert status["connected"], "改名の前に保存したログインを使えない"
+
+    await client.post("/api/entra/oauth/disconnect")
+    status = await (await client.get("/api/entra/status")).get_json()
     assert (status["connected"], status["saved"]) == (False, False)

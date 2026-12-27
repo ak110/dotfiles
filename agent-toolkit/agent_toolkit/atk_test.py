@@ -390,6 +390,8 @@ def test_wi_preview_keeps_pressure_cleanup_for_the_next_write(
     table = tmp_path / "review.tsv"
     table.touch()
     for query in (
+        ["review-records", "list"],
+        ["wi-processing-lists", "list"],
         ["plans", "list"],
         ["review-table", "show", str(table)],
         ["review-table", "validate", str(table), "--allow-unanswered"],

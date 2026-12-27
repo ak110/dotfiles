@@ -90,8 +90,10 @@ _ACCEPTED: dict[tuple[str, int, str], tuple[str, str, str | None]] = {
     ("own-question", 1, "title-only"): ("今週の予定をきめますか？を直した", "背景", "今週の予定をきめますか？を直した"),
     ("own-question", 2, "title-only"): ("今週の予定をきめますか？を直した", "背景", "今週の予定をきめますか？を直した"),
     ("report", 1, "title-only"): ("報告: 通知を直した", "報告の本文", None),
+    ("report", 2, "title-only"): ("報告: 通知を直した", "報告の本文", None),
     ("report", 1, "markers-removed"): ("報告: 通知", "直した本文", None),
     ("post-approval", 1, "title-only"): ("報告: 通知を直した", "報告の本文", uwi_thread.POST_APPROVAL_QUESTION),
+    ("post-approval", 2, "title-only"): ("報告: 通知を直した", "報告の本文", uwi_thread.POST_APPROVAL_QUESTION),
     ("post-approval", 1, "markers-removed"): ("報告: 通知", "直した本文", uwi_thread.POST_APPROVAL_QUESTION),
 }
 

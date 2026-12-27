@@ -329,9 +329,9 @@ class ManagerResume(responses.ManagerResponses):
             session.live_child_session_ids.discard(session_id)
             session.record_child_completion(session_id)
 
-        notices = self._pending_child_notices(session)
+        early = self._children_to_deliver(session)
         if (
-            notices
+            early
             or not has_pending_auto_resume_targets(session)
             and (
                 session.terminal_child_session_ids
@@ -354,7 +354,7 @@ class ManagerResume(responses.ManagerResponses):
                     session.codex_terminal_subagent_thread_ids.difference_update(identifiers)
                     self._publish_pending_result(session, unobserved_sessions=set(identifiers))
                     return
-            await self._resume_children(session, identifiers, unobserved, notices)
+            await self._resume_children(session, identifiers, unobserved, early)
             return
 
         # 保留対象がバックグラウンドタスクの終了だけで消えた場合は確定しない。
@@ -364,11 +364,11 @@ class ManagerResume(responses.ManagerResponses):
         if deadline is not None and asyncio.get_running_loop().time() >= deadline:
             self._publish_pending_result(session, unobserved_sessions=unobserved)
 
-    def _pending_child_notices(self, session: SessionState) -> set[str]:
+    def _children_to_deliver(self, session: SessionState) -> set[str]:
         return set()
 
     async def _resume_children(
-        self, session: SessionState, identifiers: list[str], unobserved: set[str], notices: set[str]
+        self, session: SessionState, identifiers: list[str], unobserved: set[str], early: set[str]
     ) -> None:
         await self._deliver_child_results(session, identifiers, unobserved, "")
 
@@ -378,8 +378,9 @@ class ManagerResume(responses.ManagerResponses):
         repair_message = session.codex_self_message_observed and not session.codex_self_message_repair_consumed
         if summary:
             instruction = (
-                "途中の通知に対応し、残りの子を待ってください。"
-                if session.live_child_session_ids
+                "届いた結果と通知で進められる作業を続けてください。残りの子と裏の処理は動き続けている。"
+                "進められる作業がなければ、残りを待ってください。"
+                if session.live_child_session_ids or session.live_tasks
                 else "結果を確認し、残る工程を続けてください。"
             )
         elif identifiers:

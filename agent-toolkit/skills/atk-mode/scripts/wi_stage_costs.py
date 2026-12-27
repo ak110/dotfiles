@@ -27,6 +27,7 @@ from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._common import agents_db, background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import for_error, report
+from wi_stage_costs_index import load_records
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_methods import merge_shares
 from wi_stage_costs_period import (
@@ -59,7 +60,6 @@ from wi_stage_costs_records import (
     _Usage,
     lane_chain,
     lanes_of,
-    load_records,
     load_registry,
 )
 
@@ -541,7 +541,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         homes.table_since = args.since
         homes.lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
         homes.orchestrators = {sid for sid, _ in orchestrator_rows}
-    load_records(homes, cache, {sid for sid, item in sessions.items() if item.role == _LANE_ROLE})
+    load_records(homes, cache, {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}, name="lanes")
     adoptions: Adoptions = {}
     processed = processed_wis(args.wi_dir, *period, adoptions) if args.wi_dir else []
     instances = lane_instances(sessions, homes, cache, adoptions=adoptions)

@@ -19,6 +19,8 @@ export function button(text, action, className = "") {
   return result;
 }
 
+export const SECTION_HEAD = ":scope > :is(.settings-section-heading, [data-host-failures])";
+
 let fieldCount = 0;
 export function nextFieldId() {
   return ++fieldCount;
@@ -34,10 +36,6 @@ export function control(choices, multiline, labels = {}) {
 
 export function readFailing(entry) {
   return Boolean(entry && (entry.state === "error" || entry.retrying));
-}
-
-export function place(parent, node, index) {
-  if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] ?? null);
 }
 
 export function setValue(input, value) {
@@ -97,7 +95,8 @@ export function joinList(text) {
 export function createRowSummary(title) {
   const summary = element("summary");
   const label = element("strong", title, "settings-row-label");
-  const current = element("span", "", "settings-current-values ui-disclosure-row-line");
+  const current = element("span", "", "settings-current-values");
+  current.dataset.line = "";
   const unsaved = element("span", "", "settings-draft-state");
   unsaved.setAttribute("role", "img");
   unsaved.setAttribute("aria-label", "未保存");

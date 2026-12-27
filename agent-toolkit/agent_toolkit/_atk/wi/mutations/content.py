@@ -417,7 +417,7 @@ def _cmd_edit(
         _add.report_dry_run_result("編集前の検証", target if merge_cleared else path.name)
         if not is_uwi:
             _add.print_deferral_candidates([message], [str(pathlib.Path(args.body_file).expanduser().resolve())])
-        if _replaces_requirements(args, edited, is_uwi=is_uwi, message=message):
+        if _replaces_requirements(args, original, edited, is_uwi=is_uwi, message=message):
             _add_reports.print_requirement_review_notice("本文の置換", path.name)
         return
     finalized_content: dict[str, str] = {}
@@ -470,7 +470,7 @@ def _cmd_edit(
                 [message if message is not None else finalized_content["content"]],
                 [str(pathlib.Path(args.body_file).expanduser().resolve()) if args.body_file is not None else path.name],
             )
-    if _replaces_requirements(args, finalized_content["content"], is_uwi=is_uwi, message=message):
+    if _replaces_requirements(args, original, finalized_content["content"], is_uwi=is_uwi, message=message):
         _add_reports.print_requirement_review_notice("本文の置換", path.name)
     if deadline is not None:
         _print_cooldown_result(finalized_content["content"])
@@ -484,9 +484,13 @@ def _attached_draft(args: argparse.Namespace, text: str) -> _attachment_referenc
     return _attachment_references.Draft(parsed[1] if parsed is not None else text, directory)
 
 
-def _replaces_requirements(args: argparse.Namespace, edited: str, *, is_uwi: bool, message: str | None) -> bool:
-    if is_uwi or message is None or getattr(args, "detail", False) or not is_agent_environment():
+def _replaces_requirements(args: argparse.Namespace, original: str, edited: str, *, is_uwi: bool, message: str | None) -> bool:
+    if is_uwi or message is None or not is_agent_environment():
         return False
+    if getattr(args, "detail", False):
+        before = _frontmatter.parse_frontmatter(original)
+        if before is None or not _constants.is_detailed(before[0]):
+            return False
     parsed = _frontmatter.parse_frontmatter(edited)
     return parsed is None or not _frontmatter.has_merge_branch(parsed[0])
 

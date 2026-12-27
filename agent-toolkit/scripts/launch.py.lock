@@ -24,9 +24,9 @@ requirements = [
     { name = "platformdirs", specifier = ">=4.0" },
     { name = "psutil", specifier = ">=6" },
     { name = "pydantic", specifier = ">=2" },
-    { name = "pyfltr2", specifier = ">=3.37.0" },
+    { name = "pyfltr2", specifier = ">=3.38.0" },
     { name = "pygments" },
-    { name = "pytilpack2", extras = ["quart"], specifier = ">=1.59.2" },
+    { name = "pytilpack2", extras = ["quart"], specifier = ">=1.59.6" },
     { name = "pywebpush", specifier = ">=2.5.0" },
     { name = "pyyaml" },
     { name = "requests", specifier = ">=2.32.5" },
@@ -1062,15 +1062,6 @@ wheels = [
 ]
 
 [[package]]
-name = "natsort"
-version = "8.4.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e2/a9/a0c57aee75f77794adaf35322f8b6404cbd0f89ad45c87197a937764b7d0/natsort-8.4.0.tar.gz", hash = "sha256:45312c4a0e5507593da193dedd04abb1469253b601ecaf63445ad80f0a1ea581", size = 76575, upload-time = "2023-06-20T04:17:19.925Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ef/82/7a9d0550484a62c6da82858ee9419f3dd1ccc9aa1c26a1e43da3ecd20b0d/natsort-8.4.0-py3-none-any.whl", hash = "sha256:4732914fb471f56b5cce04d7bae6f164a592c7712e1c85f9ef585e197299521c", size = 38268, upload-time = "2023-06-20T04:17:17.522Z" },
-]
-
-[[package]]
 name = "nodeenv"
 version = "1.12.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1351,22 +1342,17 @@ wheels = [
 
 [[package]]
 name = "pyfltr2"
-version = "3.37.0"
+version = "3.38.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "anyio" },
     { name = "arid" },
     { name = "bandit" },
-    { name = "dill" },
     { name = "markdown-it-py" },
-    { name = "mcp" },
     { name = "mypy" },
-    { name = "natsort" },
     { name = "platformdirs" },
     { name = "pre-commit" },
     { name = "prek" },
     { name = "psutil" },
-    { name = "pydantic" },
     { name = "pylint" },
     { name = "pylint-pydantic" },
     { name = "pyright", extra = ["nodejs"] },
@@ -1384,9 +1370,9 @@ dependencies = [
     { name = "uv-sort" },
     { name = "yamllint" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/67/d5/880f78d0a6a8fdde1dc8e4c3c02e61274e9d6572533b8bfeda2ba5c64be3/pyfltr2-3.37.0.tar.gz", hash = "sha256:38c89444b608e6ff31ff76c8bd1c294fcc5d8f8189adcbd6ff8a3c116f3bf17c", size = 1085938, upload-time = "2026-12-10T17:49:44.364Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/da/33/937856b0bb67c9eff79b02238d2c8792768c6e3118bce97ed04086ec7374/pyfltr2-3.38.0.tar.gz", hash = "sha256:280041f7c9a681696e53c897825a8c695ee95f624c3fbb42ad97a4fdd42549a1", size = 1049994, upload-time = "2026-12-27T14:01:52.164Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b0/29/da0ea83c6f805c2dccded38dbbcebfd31ef772e9216d7c54744f5b12af9e/pyfltr2-3.37.0-py3-none-any.whl", hash = "sha256:033573ac90a3d7feea1452dc9d963cdf741ff4df429d3e968336750c7ddb746f", size = 381393, upload-time = "2026-12-10T17:49:42.864Z" },
+    { url = "https://files.pythonhosted.org/packages/39/c5/b17c3e1ce8e698fc304dba3bf0d95185467407def23b8add66e64906d0ae/pyfltr2-3.38.0-py3-none-any.whl", hash = "sha256:e4c1386195b8c0837bd391027aee75f47fe419052b094e42634779d54f2e70f9", size = 359404, upload-time = "2026-12-27T14:01:50.73Z" },
 ]
 
 [[package]]
@@ -1558,7 +1544,7 @@ wheels = [
 
 [[package]]
 name = "pytilpack2"
-version = "1.59.2"
+version = "1.59.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
@@ -1567,9 +1553,9 @@ dependencies = [
     { name = "tzdata", marker = "sys_platform == 'win32'" },
     { name = "werkzeug" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d4/f0/a51dc3846e7dcb82610b2a161f4c2a5242a87155117e196fdf65a3164204/pytilpack2-1.59.2.tar.gz", hash = "sha256:5a2bf82176fb95ca26225c8b8c3392bde4495fef84d84257f50a6972aa9afb0d", size = 550203, upload-time = "2026-12-26T17:23:56.124Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/62/8c/d4ee6dd7edf9baffefe463e5bb358ffe5c973d89adf1da7d288c8927b9fe/pytilpack2-1.59.6.tar.gz", hash = "sha256:2a1fe284a6b6cc9b349f6dd41caa66375a8aed89b671d1e077e05eeb12f249ce", size = 577755, upload-time = "2026-12-27T13:58:45.509Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/30/c4/d913c07e3b3e9bb5e8ac4689575f0d1b84047956114aaba6ed4494dee2b0/pytilpack2-1.59.2-py3-none-any.whl", hash = "sha256:be9d2739906227707734817ce2f6294ca133c689122a65618839331d83149232", size = 150270, upload-time = "2026-12-26T17:23:54.49Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/89/1941c757c7771ec22f6bbfa351a4ae8b19c36e49531dbed1ca1dba714600/pytilpack2-1.59.6-py3-none-any.whl", hash = "sha256:26ca9fea18f0c21fb2e316a82aa6f43db8218eeef4f5a274d8b6d1739c3e7845", size = 158299, upload-time = "2026-12-27T13:58:44.174Z" },
 ]
 
 [package.optional-dependencies]

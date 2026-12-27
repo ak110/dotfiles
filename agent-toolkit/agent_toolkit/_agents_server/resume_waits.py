@@ -26,6 +26,7 @@ from agent_toolkit._common import (
     connection_limit,
     payg_spending,
     quota_failure,
+    quota_recovery,
     usage_observation,
     usage_settings,
 )
@@ -65,6 +66,15 @@ USAGE_LIMIT_ERROR_TYPE = turn_state.USAGE_LIMIT_ERROR_TYPE
 WAITING_CHECK_SECONDS = 60.0
 
 
+CHILD_RESULT_GRACE_SECONDS = 180.0
+"""先に終わった子の結果を、残りの子を待たずに渡すまでの猶予。
+
+再開のたびに会話の読み直しの費用がかかるため、続けて終わる子を1回にまとめる。circeの2026年12月24日から27日の
+記録では、3分なら増える再開が4日で18回に収まり、放置を多い日で175分減らせた。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
 CONNECTION_FAILURE_NOTICE = (
     "直前のターンは接続の失敗で止まったため、接続先を切り替えて同じ会話を再開した。"
     "この会話に残っている操作と成果物が実際の進み具合である。それを確かめて残る作業を続け、所定の返却形式を返してください。"
@@ -78,6 +88,12 @@ RECOVERED_BELOW_PERCENT = 95.0
 
 拒否より先に始まった応答の通知は、拒否の後に99%などの値で届く。100%未満を回復とすると、待つ会話を起こしてまた拒否される。
 枠のリセットでは使用率が0%の近くへ戻るため、解除予定が変わらない早いリセットもこの値で見分けられる。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
+RECOVERY_FRESH_SECONDS = claude_connection_plan.CHECK_SECONDS / 2
+"""点検の間隔と同じにすると、前の点検で取った観測をまだ新しいとみなし、1回おきにしか取り直さない。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -504,7 +520,7 @@ def hold_after_payg_refusal(session: SessionState, turn: HeldTurn, refusal: payg
     return apply_decision(session, turn.hold.result, decision)
 
 
-def usage_recovered(limit_type: str | None, since: float) -> bool:
+def usage_recovery(limit_type: str | None, since: float) -> quota_recovery.Verdict:
     """窓はSDKの利用枠通知（`seven_day`など）と`/usage`の読取（`weekly_all`、モデル別の`weekly_scoped`など）で名前と範囲
     の書き方が異なるため、表示と同じ正規化で照合し、別モデルの窓と混同しない。
     待ちに入った後の観測だけを根拠にする。
@@ -513,26 +529,26 @@ def usage_recovered(limit_type: str | None, since: float) -> bool:
     5時間枠の通知は使用率を持たないことが多く、数えると、直前の`/usage`が示した回復を隠す。
     pyfltr: allow-comment(外部制約)
     """
-    if limit_type is None:
-        session = _latest_window("five_hour")
-        ended = session is None or 0 < (session.get("resets_at") or 0.0) <= time.time()
-        return (ended or usage_recovered("five_hour", since)) and usage_recovered("seven_day", since)
-    latest = _latest_window(limit_type)
-    return latest is not None and (latest.get("observed_at") or 0.0) > since and not _exhausted(latest)
-
-
-def usage_observed_at(limit_type: str | None) -> float | None:
-    if limit_type is None:
-        weekly = usage_observed_at("seven_day")
-        session = usage_observed_at("five_hour")
-        return weekly if weekly is None or session is None else min(weekly, session)
-    latest = _latest_window(limit_type)
-    return None if latest is None else latest.get("observed_at")
-
-
-def _exhausted(window: usage_observation.StoredWindow) -> bool:
-    used = window.get("used_percent")
-    return bool(window.get("rejected")) or not isinstance(used, (int, float)) or used >= RECOVERED_BELOW_PERCENT
+    unused = quota_recovery.Expiry.UNUSED
+    kinds = {"five_hour": quota_recovery.Expiry.RECOVERED, "seven_day": unused} if limit_type is None else {limit_type: unused}
+    windows = tuple(
+        quota_recovery.window(
+            kind,
+            latest.get("used_percent"),
+            latest.get("resets_at"),
+            latest.get("observed_at"),
+            expiry,
+            rejected=latest.get("rejected"),
+        )
+        for kind, expiry in kinds.items()
+        if (latest := _latest_window(kind)) is not None
+    )
+    return quota_recovery.judge(
+        quota_recovery.Refusal("claude", since, limit_type=limit_type),
+        quota_recovery.Observation("claude", windows),
+        quota_recovery.Rules(recovered_below=RECOVERED_BELOW_PERCENT, recheck_seconds=RECOVERY_FRESH_SECONDS),
+        now=time.time(),
+    )
 
 
 def _latest_window(limit_type: str) -> usage_observation.StoredWindow | None:

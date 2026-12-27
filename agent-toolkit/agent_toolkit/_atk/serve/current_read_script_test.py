@@ -35,6 +35,20 @@ function scrollByReader(position) {
   scroller.listeners.forEach(listener => listener());
 }
 let paused = false;
+const marks = [];
+function showKeptLoading(label) {
+  const mark = {label, remove() { marks.splice(marks.indexOf(mark), 1); }};
+  marks.push(mark);
+  return mark;
+}
+const markCounts = async steps => {
+  const counts = [];
+  for (const step of steps) {
+    await step();
+    counts.push(marks.length);
+  }
+  return counts;
+};
 const spec = {
   screen: "test", key: "body", message: "取得できません。",
   read: (target, {signal, options}) => {
@@ -301,6 +315,68 @@ _SCENARIOS: dict[str, tuple[str, dict[str, typing.Any]]] = {
         return {pending, shown, targets: targets()};
         """,
         {"pending": True, "shown": ["A", "Bの変更"], "targets": ["A", "B"]},
+    ),
+    "まだ読み終えていない応答では、前の失敗と内容を残す": (
+        """
+        const read = createCurrentRead({...spec, notYetRead: value => value === null});
+        const opened = read.open("A");
+        await refuse(0, 503);
+        void retries.get("body")();
+        await answer(1, null);
+        const failed = errors.size;
+        void read.refresh();
+        await answer(2, "内容");
+        const recovered = errors.size;
+        const waiting = read.refresh();
+        await answer(3, null);
+        return {failed, recovered, shown, opened: (await opened).outcome, waiting: (await waiting).outcome};
+        """,
+        {"failed": 1, "recovered": 0, "shown": ["内容"], "opened": "error", "waiting": "waiting"},
+    ),
+    "前回の内容の印は、内容か失敗を知らせるまで残す": (
+        """
+        const quiet = error => { events.push(error.status); return error.status !== 503; };
+        const kept = {...spec, key: undefined, kept: true, keptLoading: () => ["取得中"], refuse: quiet,
+          notYetRead: value => value === null,
+          read: (target, context) => context.kept ? "前回" : spec.read(target, context)};
+        const read = createCurrentRead(kept);
+        const recovered = await markCounts([
+          async () => { void read.open("A"); await settle(); },
+          () => answer(0, null),
+          () => { void read.refresh(); return refuse(1, 503); },
+          () => { void read.refresh(); return answer(2, null); },
+          () => { void read.refresh(); return answer(3, "今回"); },
+        ]);
+        const refused = createCurrentRead(kept);
+        const told = await markCounts([
+          async () => { void refused.open("A"); await settle(); },
+          () => answer(4, null),
+          () => { void refused.refresh(); return refuse(5, 403); },
+        ]);
+        const left = createCurrentRead(kept);
+        const leaving = await markCounts([
+          async () => { void left.open("A"); await settle(); },
+          () => answer(6, null),
+          () => left.leave(),
+        ]);
+        return {recovered, told, leaving, events};
+        """,
+        {"recovered": [1, 1, 1, 1, 0], "told": [1, 1, 0], "leaving": [1, 1, 0], "events": [503, 403]},
+    ),
+    "読み終えるのを待つ時は、求められた読み直しも待つ": (
+        """
+        const read = createCurrentRead(spec);
+        void read.open("A");
+        void read.refresh();
+        let finished = false;
+        const waiting = read.settled().then(() => { finished = true; });
+        await refuse(0, 503);
+        const early = finished;
+        await answer(1, "内容");
+        await waiting;
+        return {early, shown, errors: errors.size};
+        """,
+        {"early": False, "shown": ["内容"], "errors": 0},
     ),
 }
 

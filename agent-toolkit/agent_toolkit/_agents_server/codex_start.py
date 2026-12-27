@@ -39,7 +39,14 @@ from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, Resum
 from agent_toolkit._atk import codex_connection, config_resolution
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import connection_limit, display_time, startup_features, usage_observation, usage_settings
+from agent_toolkit._common import (
+    connection_limit,
+    display_time,
+    quota_recovery,
+    startup_features,
+    usage_observation,
+    usage_settings,
+)
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -73,44 +80,44 @@ def _quota_origin(
     }
 
 
-def _same_recovered_quota(origin: codex_types.QuotaOrigin, latest: codex_types.QuotaOrigin) -> bool:
-    """予定より早い回復では解除時刻が変わり、5時間枠がなくなると週の枠の位置（`weekly_id`）が変わるため、どちらも比べない。
+def _refusal(origin: codex_types.QuotaOrigin) -> quota_recovery.Refusal:
+    """予定より早い回復では解除時刻が変わり、5時間枠がなくなると週の枠の位置（`weekly_id`）が変わるため、どちらも渡さない。
     pyfltr: allow-comment(外部制約)
     """
-    return latest["observed_at"] > origin["observed_at"] and all(
-        origin[key] == latest[key] for key in ("provider", "account", "contract")
+    return quota_recovery.Refusal(
+        "codex", origin["observed_at"], origin["provider"], account=origin["account"], contract=origin["contract"]
     )
 
 
-def _observed_window(window: usage_observation.QuotaWindow | None) -> codex_providers.ObservedWindow | None:
-    if window is None:
-        return None
-    return codex_providers.ObservedWindow(window.duration_seconds, window.used_percent, window.resets_at)
-
-
-def _observed_quota_recovered(origin: codex_types.QuotaOrigin, now: float) -> bool:
-    account, contract, weekly_id = (origin[key] for key in ("account", "contract", "weekly_id"))
-    short_id = "codex:primary" if weekly_id == "codex:secondary" else "codex:secondary"
-    windows, metadata = usage_observation.read_codex_quota(
-        account, contract, (weekly_id, short_id), context=f"{usage_settings.context_id()}:codex"
+def _stored_quota(origin: codex_types.QuotaOrigin) -> quota_recovery.Observation:
+    """1回の応答から保存した組でなければ、枠を渡さずに取り直させる。 pyfltr: allow-comment(判断の理由)"""
+    provider, account, contract = origin["provider"], origin["account"], origin["contract"]
+    rows, metadata = usage_observation.read_codex_quota(
+        account, contract, ("codex:primary", "codex:secondary"), context=f"{usage_settings.context_id()}:codex"
     )
-    weekly, short = windows.get(weekly_id), windows.get(short_id)
-    if weekly is None or not 0 <= now - weekly.observed_at <= _RECOVERY_OBSERVATION_MAX_AGE:
-        return False
-    if short is not None and short.observed_at != weekly.observed_at:
-        return False
-    if not codex_providers.recovered_windows(_observed_window(weekly), _observed_window(short), now):
-        return False
-    metadata_at = metadata.get("observed_at")
-    if (
-        metadata.get("ordinaryUsageAllowed") is not True
-        or metadata.get("spendControlReached") is True
-        or (metadata.get("account"), metadata.get("contract")) != (account, contract)
-        or not isinstance(metadata_at, (int, float))
-        or metadata_at != weekly.observed_at
-    ):
-        return False
-    return _same_recovered_quota(origin, {**origin, "observed_at": weekly.observed_at})
+    allowed = metadata.get("ordinaryUsageAllowed")
+    observation = quota_recovery.Observation("codex", (), allowed, provider, account, contract)
+    if (metadata.get("account"), metadata.get("contract")) != (account, contract) or {
+        row.observed_at for row in rows.values()
+    } != {metadata.get("observed_at")}:
+        return observation
+    windows = tuple(
+        quota_recovery.window(
+            quota_recovery.kind_of(row.duration_seconds),
+            row.used_percent,
+            row.resets_at,
+            row.observed_at,
+            quota_recovery.Expiry.UNKNOWN,
+            rejected=row.rejected,
+        )
+        for row in rows.values()
+    )
+    return dataclasses.replace(observation, windows=windows)
+
+
+def _stored_recovery(origin: codex_types.QuotaOrigin, now: float) -> quota_recovery.Verdict:
+    rules = quota_recovery.Rules(max_age_seconds=_RECOVERY_OBSERVATION_MAX_AGE)
+    return quota_recovery.judge(_refusal(origin), _stored_quota(origin), rules, now=now)
 
 
 class CodexQuotaUnavailable(StartCandidateUnavailable):
@@ -161,16 +168,20 @@ class CodexStartMixin:
                     if client is not None:
                         generation = client.quota_generation
                         if (
-                            await run_file_operation(_observed_quota_recovered, origin, time.time())
-                            and generation == client.quota_generation
-                        ):
+                            await run_file_operation(_stored_recovery, origin, time.time())
+                        ).recovered and generation == client.quota_generation:
                             return True
                 if client is None:
                     client = await self._ensure_client(launch_kind)
                     resources.push_async_callback(self._discard_client, client)
                 selection = await codex_providers.select(client.request, cwd, role=role, client=client, recovery_windows=True)
                 latest = _quota_origin(client, selection.primary, selection.weekly_resets_at, "seven_day")
-                return selection.ordinary_windows_clear and latest is not None and _same_recovered_quota(origin, latest)
+                if latest is None or selection.quota is None:
+                    return False
+                verdict = quota_recovery.judge(
+                    _refusal(origin), selection.quota, quota_recovery.Rules(), now=latest["observed_at"]
+                )
+                return verdict.recovered
         except OSError, RuntimeError, ValueError, KeyError, TypeError:
             return False
 

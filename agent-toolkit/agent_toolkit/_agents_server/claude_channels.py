@@ -47,6 +47,15 @@ class ChildCompletionDelivery:
             and all(self.matches(session, child) for child in self.children)
         )
 
+    def yields_to_cli(self, session: SessionState) -> bool:
+        """裏のコマンドの終わりでCLIが次のターンを始める間に送ると、結果がそのターンに入り、読まれずに終わりうる。渡さずに次の周回へ戻す。
+        pyfltr: allow-comment(判断の理由)
+        """
+        if not resume_waits.cli_turn_may_continue(session):
+            return False
+        self.settled = True
+        return True
+
     def matches(self, session: SessionState, child: str) -> bool:
         return (
             child in session.terminal_child_session_ids

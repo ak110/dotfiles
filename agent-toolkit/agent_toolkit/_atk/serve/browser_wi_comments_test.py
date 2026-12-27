@@ -84,11 +84,15 @@ async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness
             await expect(detail.get_by_role("heading", name="本来の節", exact=True)).to_be_in_viewport()
             edges = await measure(
                 detail,
-                """dialog => ["#detail-content", "#detail-metadata"].map(selector => {
-                  const node = dialog.querySelector(selector);
-                  const box = node.getBoundingClientRect(), style = getComputedStyle(node);
-                  return [box.left + parseFloat(style.paddingLeft), box.right - parseFloat(style.paddingRight)];
-                })""",
+                """dialog => {
+                  const content = dialog.querySelector("#detail-content"), style = getComputedStyle(content);
+                  const body = content.getBoundingClientRect();
+                  const metadata = dialog.querySelector("#detail-metadata").getBoundingClientRect();
+                  return [
+                    [body.left + parseFloat(style.paddingLeft), body.right - parseFloat(style.paddingRight)],
+                    [metadata.left, metadata.right],
+                  ];
+                }""",
             )
             assert edges[0] == pytest.approx(edges[1], abs=1)
             await detail.get_by_role("button", name="ユーザーコメント", exact=True).click()

@@ -41,100 +41,65 @@ MAX_LIST_ENTRIES = 2000
 _SCAN_OPS = frozenset({"list", "search"})
 
 
-def _entry(index: session_watch.RecordSummaryIndex, path: pathlib.Path, engine: str, session_id: str) -> dict[str, typing.Any]:
-    (cwd, started_at, has_user, parent_thread_id), st = index.summary(path, engine)
-    if isinstance(st, OSError):
-        return {
-            "engine": engine,
-            "session_id": session_id,
-            "cwd": cwd,
-            "_record_path": str(path),
-            "first_user_message": None,
-            "path": None,
-            "size": None,
-            "started_at": started_at,
-            "updated_at": None,
-            "warning": f"記録の情報を取得できません: {st}",
-            "has_user_message": has_user,
-            "codex_parent_thread_id": parent_thread_id,
-        }
-    return {
-        "engine": engine,
-        "session_id": session_id,
-        "cwd": cwd,
-        "_record_path": str(path),
-        "first_user_message": None,
-        "path": str(path),
-        "size": st.st_size,
-        "started_at": started_at,
-        "updated_at": st.st_mtime,
-        "warning": None,
-        "has_user_message": has_user,
-        "codex_parent_thread_id": parent_thread_id,
-    }
-
-
 def _list_payload(
     tracker: session_watch.RecordChangeTracker | None = None,
     index: session_watch.RecordSummaryIndex | None = None,
 ) -> dict[str, typing.Any]:
     if index is None:
         index = session_watch.RecordSummaryIndex()
-    prime = tracker.begin_listing() if tracker is not None else None
-    index.begin_scan()
-    entries: list[dict[str, typing.Any]] = []
-    for path in session_record_format.claude_session_records(host_homes.claude_config_dir()):
-        entries.append(_entry(index, path, "claude", path.stem))
-        for agent_id, child_path, parent_path in session_record_format.claude_subagent_records(path):
-            child = _entry(index, child_path, "claude", agent_id)
-            child["parent_path"] = parent_path
-            entries.append(child)
-    for path in session_record_format.codex_session_records(host_homes.codex_home()):
-        entries.append(_entry(index, path, "codex", session_record_format.codex_session_id(path)))
-    kept: list[dict[str, typing.Any]] = []
-    for entry in entries:
-        has_user = entry.pop("has_user_message")
-        if prime is not None and has_user is not None and isinstance(entry.get("path"), str):
-            prime(entry["path"], has_user)
-
-        if has_user is not False:
-            kept.append(entry)
-    entries = kept
+    collected = index.collect(
+        host_homes.claude_config_dir(), host_homes.codex_home(), tracker, full_every=sessions_models.LOCAL_LIST_REUSE_SEC
+    )
+    kept = [record for record in collected if record.fields[2] is not False]
     links = session_parents.resolve_parent_paths(
         [
             session_parents.ParentSource(
-                path=entry["path"],
-                engine=entry["engine"],
-                session_id=entry["session_id"],
-                subagent_parent_path=entry.get("parent_path"),
-                codex_parent_thread_id=entry.get("codex_parent_thread_id"),
+                path=record.path,
+                engine=record.engine,
+                session_id=record.session_id,
+                subagent_parent_path=record.subagent_parent_path,
+                codex_parent_thread_id=record.fields[3],
             )
-            for entry in entries
-            if isinstance(entry.get("path"), str)
+            for record in kept
+            if not isinstance(record.stat, OSError)
         ],
         delegated_ids=lambda path, engine: index.delegated_ids(pathlib.Path(path), engine),
         launcher_of=session_launchers.launcher_reader(_state_dir()),
     )
     index.finish_scan()
-    for entry in entries:
-        entry.pop("codex_parent_thread_id", None)
-        parent_path = links.get(entry["path"]) if isinstance(entry.get("path"), str) else None
-        if parent_path is not None:
-            entry["parent_path"] = parent_path
-            entry["label"] = index.delegation_labels(pathlib.Path(parent_path)).get(entry["session_id"])
-    entries.sort(key=lambda item: item["started_at"] or "", reverse=True)
+    kept.sort(key=lambda record: record.fields[1] or "", reverse=True)
+
+    def parent_of(record: session_watch.CollectedRecord) -> str | None:
+        return links.get(record.path, record.subagent_parent_path)
+
     limited = session_parents.limit_with_ancestors(
-        entries, MAX_LIST_ENTRIES, path_of=lambda item: item.get("path"), parent_of=lambda item: item.get("parent_path")
+        kept,
+        MAX_LIST_ENTRIES,
+        path_of=lambda record: None if isinstance(record.stat, OSError) else record.path,
+        parent_of=parent_of,
     )
-    messages = index.display_messages((pathlib.Path(entry["_record_path"]), entry["engine"]) for entry in limited)
-    limited = [
-        {
-            **{key: value for key, value in entry.items() if key != "_record_path"},
-            "first_user_message": messages[entry["_record_path"]],
+    messages = index.display_messages((pathlib.Path(record.path), record.engine) for record in limited)
+    entries = []
+    for record in limited:
+        cwd, started_at, _, _ = record.fields
+        stat = None if isinstance(record.stat, OSError) else record.stat
+        entry: dict[str, typing.Any] = {
+            "engine": record.engine,
+            "session_id": record.session_id,
+            "cwd": cwd,
+            "path": record.path if stat is not None else None,
+            "size": stat.st_size if stat is not None else None,
+            "started_at": started_at,
+            "updated_at": stat.st_mtime if stat is not None else None,
+            "warning": f"記録の情報を取得できません: {record.stat}" if stat is None else None,
+            "first_user_message": messages[record.path],
         }
-        for entry in limited
-    ]
-    return {"host": socket.gethostname(), "entries": limited}
+        if (parent := parent_of(record)) is not None:
+            entry["parent_path"] = parent
+        if (linked := links.get(record.path)) is not None:
+            entry["label"] = index.delegation_labels(pathlib.Path(linked)).get(record.session_id)
+        entries.append(entry)
+    return {"host": socket.gethostname(), "entries": entries}
 
 
 def _state_dir() -> pathlib.Path | None:
@@ -367,7 +332,7 @@ def _serve() -> int:
 
     def respond(req: typing.Any) -> None:
         try:
-            _emit(_handle_request(req, tracker, index, record_index))
+            _emit(_handle_request(req, tracker if watch is not None else None, index, record_index))
         except BrokenPipeError:
             closed.set()
 
