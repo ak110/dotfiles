@@ -21,6 +21,7 @@ from agent_toolkit._testing.wi_mutations_transitions_support import _patch_bulk_
 from agent_toolkit.atk_test import _setup_notes
 
 _UWI = "20261125-101303-001.md"
+_REVIEW_REASON = "テストのため送信前レビューを省略"
 
 
 @pytest.fixture(name="notes")
@@ -67,7 +68,14 @@ def _shown_id(notes: pathlib.Path, capsys: pytest.CaptureFixture[str], *args: st
 def _operate(notes: pathlib.Path, operation: str, read_id: str | None) -> object:
     if operation == "reply":
         post = () if read_id is None else (f"--post={read_id}",)
-        return _atk(notes, "reply", _UWI, *post, f"--body-file={notes.parent / 'reply.md'}")
+        return _atk(
+            notes,
+            "reply",
+            _UWI,
+            *post,
+            f"--body-file={notes.parent / 'reply.md'}",
+            f"--review-unavailable-reason={_REVIEW_REASON}",
+        )
     value = {"artifact": "AWIの完成条件へAを明記"} | ({} if read_id is None else {"post": read_id})
     selected = ("--all", "--yes", "--target-repo=github.com/example/foo") if operation == "all" else (_UWI,)
     action = "adopt" if operation == "all" else operation
@@ -101,7 +109,7 @@ def test_answer_changed_after_reading_is_shown_and_the_suggested_command_succeed
         shlex.split(line[line.index("atk wi ") :]) for line in refused.splitlines() if "再実行する: atk wi " in line
     )
     if operation == "reply":
-        suggested.append(f"--body-file={notes.parent / 'reply.md'}")
+        suggested.extend((f"--body-file={notes.parent / 'reply.md'}", f"--review-unavailable-reason={_REVIEW_REASON}"))
     assert _atk(notes, *suggested[2:]) == 0
     state = {"adopt": "adopted", "all": "adopted", "reject": "rejected", "reply": "inbox"}[operation]
     assert entries.entry_state_of(path) == state

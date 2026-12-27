@@ -15,6 +15,7 @@ description: >
 
 - 実行・`UI/UXレビュー`: `agent-basics:review-standards/references/execution-review.md`
 - 設計に異論がある時や重要な出荷前に、複数のモデルを起動できる担当が行う`敵対的レビュー`: `agent-basics:review-standards/references/adversarial-review.md`
+- ユーザーへ質問・返信・確認を出す前の別コンテキスト点検（選択肢）: `agent-basics:review-standards/references/user-facing-review.md`
 
 ## レビューの中心と判断の初動
 

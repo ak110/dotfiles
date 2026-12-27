@@ -13,7 +13,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as _uwi
 from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
-from agent_toolkit._atk.wi.add_question_review import REVIEW_KEY, review_question
+from agent_toolkit._atk.wi.add_question_review import REVIEW_KEY, review_question, review_record_from_args
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
@@ -65,6 +65,18 @@ def reply_uwi(
                         "問いが残るなら新しいUWIを`atk wi add --question-file`で出す"
                     ),
                 )
+            review = review_question(
+                {**metadata, REVIEW_KEY: question_review} if question_review is not None else metadata,
+                entry_type=WI_TYPE_UWI,
+                question_type=None,
+                asking_again=False,
+                body=body,
+                is_reply=True,
+                thread_text=text,
+                override_record=question_review,
+            )
+            if review is not None:
+                text = _frontmatter.serialize_frontmatter({**metadata, REVIEW_KEY: review}, stored_body)
             content, _inserted = _uwi_body.append_progress(text, body, filename=path.name)
             kind = _uwi_thread.KIND_REPLY
             posted = body
@@ -75,17 +87,18 @@ def reply_uwi(
                     question, require_grounds=isinstance(source, str) and bool(source.strip())
                 )
             post = _uwi_thread.agent_post(body, kind=_uwi_thread.KIND_REPLY, now=now, question=question)
-            if question is not None:
-                review = review_question(
-                    {**metadata, REVIEW_KEY: question_review},
-                    entry_type=WI_TYPE_UWI,
-                    question_type=None,
-                    source=None,
-                    scope=None,
-                    asking_again=True,
-                )
-                if review is not None:
-                    text = _frontmatter.serialize_frontmatter({**metadata, REVIEW_KEY: review}, stored_body)
+            review = review_question(
+                {**metadata, REVIEW_KEY: question_review} if question_review is not None else metadata,
+                entry_type=WI_TYPE_UWI,
+                question_type=None,
+                asking_again=question is not None,
+                body=body,
+                is_reply=True,
+                thread_text=text,
+                override_record=question_review,
+            )
+            if review is not None:
+                text = _frontmatter.serialize_frontmatter({**metadata, REVIEW_KEY: review}, stored_body)
             content, _inserted = _uwi_thread.add_agent_post(text, post, read_post=read_post)
             kind = post.kind
             posted = _attachment_references.post_text(post)
@@ -111,19 +124,28 @@ def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 next_action="返事は--body-file、選択肢を添えた聞き直しは--question-fileで指定する",
             )
         question = None
-        review: object = None
+        review: object = review_record_from_args(
+            getattr(args, "review_session", None), getattr(args, "review_unavailable_reason", None)
+        )
         if args.question_file is not None:
             text = _add.read_body_files([args.question_file], option="--question-file")[0]
             question, extra, question_type = _uwi_thread.question_input_from_json(text, source_name=args.question_file)
-            review = extra.pop(REVIEW_KEY, None)
+            file_review = extra.pop(REVIEW_KEY, None)
+            if review is None:
+                review = file_review
             if extra or question_type is not None or question.title is not None:
                 raise WebInputError(
                     Check.MISTAKE.explain("聞き直しの入力にtitle・question_typeと、question_review以外のfrontmatterは書けない"),
-                    next_action="question・choices・reason・verification・bodyと、自律モードではfrontmatterのquestion_reviewだけで書く",
+                    next_action="question・choices・reason・verification・bodyと、frontmatterのquestion_reviewだけで書く",
                 )
             body = question.body
         else:
             body = _add.read_body_files([args.body_file])[0]
+            parsed_body = _frontmatter.parse_frontmatter(body)
+            if parsed_body is not None and REVIEW_KEY in parsed_body[0]:
+                if review is None:
+                    review = parsed_body[0][REVIEW_KEY]
+                body = parsed_body[1]
         kind = reply_uwi(
             private_notes,
             filename=args.filename,

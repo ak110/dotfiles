@@ -3,6 +3,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._common import session_state
 from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.pretooluse_support import (
     _make_plan_file,
@@ -23,7 +24,12 @@ class TestAtkContractBeforeQuestion:
 
     @pytest.mark.parametrize("field", ["question", "header", "label", "description"])
     def test_unobserved_subcommand_is_not_blocked(self, tmp_path: pathlib.Path, field: str) -> None:
-        result = _run(self._payload(field, f"contract-{field}"), env_overrides=_plan_file_state_env(tmp_path))
+        session_id = f"contract-{field}"
+        session_state.update_state(
+            session_id,
+            lambda state: {**state, "ask_user_review_unavailable_reason": "テストのため送信前レビューを省略"},
+        )
+        result = _run(self._payload(field, session_id), env_overrides=_plan_file_state_env(tmp_path))
 
         assert result.returncode == 0
         specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
@@ -31,6 +37,10 @@ class TestAtkContractBeforeQuestion:
         assert result.stderr == ""
 
     def test_question_without_subcommand_is_not_blocked(self, tmp_path: pathlib.Path) -> None:
+        session_state.update_state(
+            "contract-absent",
+            lambda state: {**state, "ask_user_review_unavailable_reason": "テストのため送信前レビューを省略"},
+        )
         payload = _user_facing_payload("question", "process-loopの扱いを選んでください。")
         payload["session_id"] = "contract-absent"
 

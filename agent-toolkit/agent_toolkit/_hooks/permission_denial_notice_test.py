@@ -3,6 +3,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._common import session_state
 from agent_toolkit._hooks.user_prompt_submit_test import _run_subcommand
 from agent_toolkit._testing.hook_input_contract import build_hook_input
 
@@ -29,9 +30,18 @@ def _denial(root: pathlib.Path, **payload: object) -> None:
     )
 
 
+def _allow_ask_user_once() -> None:
+    session_state.update_state(
+        "denial-fixture",
+        lambda state: {**state, "ask_user_review_unavailable_reason": "拒否案内テストのためレビュー起動を省略"},
+    )
+
+
 @pytest.mark.parametrize("tool_name", ["AskUserQuestion", _SEND])
 def test_denied_repl_provides_approval_guidance_before_next_user_facing_call(tmp_path: pathlib.Path, tool_name: str) -> None:
     _denial(tmp_path, tool_use_id="repl_denied")
+    if tool_name == "AskUserQuestion":
+        _allow_ask_user_once()
     payload = {"hook_event_name": "PreToolUse", "tool_name": tool_name, "tool_input": {}}
     output = _hook("pretooluse", tmp_path, **payload)["hookSpecificOutput"]
     assert output.get("permissionDecision") != "deny"
@@ -41,6 +51,8 @@ def test_denied_repl_provides_approval_guidance_before_next_user_facing_call(tmp
     assert "偽陽性と判断できる拒否への対応" in guidance, "再試行の可否と、実行後の再発防止を定める節を指す"
     for choice in ("偽陽性として実行を承認する", "該当の操作を撤回する", "サブエージェント側でレビューを終えてから判断する"):
         assert choice not in guidance, "選択肢はスキルの1か所だけに置き、通知へ写さない"
+    if tool_name == "AskUserQuestion":
+        _allow_ask_user_once()
     assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))
     assert _SOURCE not in str(_hook("stop", tmp_path, hook_event_name="Stop"))
 
@@ -68,6 +80,7 @@ def test_denial_warning_does_not_require_response_label(tmp_path: pathlib.Path) 
         ),
         encoding="utf-8",
     )
+    _allow_ask_user_once()
     question = {
         "hook_event_name": "PreToolUse",
         "tool_name": "AskUserQuestion",

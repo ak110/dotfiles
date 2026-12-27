@@ -16,16 +16,24 @@ _SESSION = "0c9b4a1e-1111-4222-8333-444455556666"
 _CODEX_SESSION = "01a2aaaa-1111-7222-8333-444455556666"
 
 
-def _launch(role: str) -> str:
+def _launch(role: str, *, include_thread_context: bool = False) -> str:
     header = task_documents.task_prompt_header(pathlib.Path(f"/plugin/skills/delegate/roles/{role}.subagent.md"))
+    extra = "\nスレッド全文: /tmp/thread.md\n過去の要求: /tmp/past.md" if include_thread_context else ""
     body = message_format.xml_message(
-        "atk-auto", f"{header}\n質問原稿: /tmp/question.json", {"source": "agents-server", "kind": "delivery"}
+        "atk-auto", f"{header}\n原稿: /tmp/question.json{extra}", {"source": "agents-server", "kind": "delivery"}
     )
     return f"{body}\n{message_format.request_marker(7)}"
 
 
-def _record(root: pathlib.Path, engine: str, replies: list[str], role: str = "uwi-question-review") -> str:
-    turns = [("user", _launch(role))]
+def _record(
+    root: pathlib.Path,
+    engine: str,
+    replies: list[str],
+    role: str = "uwi-question-review",
+    *,
+    include_thread_context: bool = False,
+) -> str:
+    turns = [("user", _launch(role, include_thread_context=include_thread_context))]
     for reply in replies:
         turns += [("assistant", reply), ("user", "直した原稿をもう一度判定してください。")]
     turns.pop()
@@ -98,7 +106,7 @@ def test_agent_identifier_reads_the_current_conversation(tmp_path, monkeypatch, 
     assert code == status
     reviews = [entry["question_review"] for entry in saved]
     if status:
-        assert reviews == [] and "uwi-question-review.subagent.md`を起動し" in capsys.readouterr().err
+        assert reviews == [] and "uwi-question-review" in capsys.readouterr().err
     else:
         assert reviews == [{"status": "ask_user", "reason": "ユーザーだけが知っている。", "session": agent_id}]
 
@@ -113,7 +121,7 @@ def test_agent_identifier_reads_the_current_conversation(tmp_path, monkeypatch, 
             "自分で決めて",
         ),
         ("稼働中の中継を止めますか？", "agent_decides", "使われている機能を止める根拠がない。", "自分で決めて"),
-        ("項目A-12の扱いをどうしますか？", "rewrite", "A-12が何を指すかと、選択後の変化が分からない。", "文面を直し"),
+        ("項目A-12の扱いをどうしますか？", "rewrite", "A-12が何を指すかと、選択後の変化が分からない。", "原稿を直し"),
     ],
 )
 def test_question_the_reviewer_turned_down_is_not_saved(tmp_path, monkeypatch, capsys, question, verdict, reason, next_action):
@@ -127,8 +135,8 @@ def test_question_the_reviewer_turned_down_is_not_saved(tmp_path, monkeypatch, c
 @pytest.mark.parametrize(
     ("role", "replies", "expected"),
     [
-        (None, [], "uwi-question-review.subagent.md`を起動し"),
-        ("exec", ["判定: ask_user\n理由: 別の担当の応答。"], "uwi-question-review.subagent.md`を起動し"),
+        (None, [], "uwi-question-review"),
+        ("exec", ["判定: ask_user\n理由: 別の担当の応答。"], "uwi-question-review"),
         ("uwi-question-review", ["根拠を読んでいます。"], "atk agents wait"),
     ],
 )
@@ -137,3 +145,274 @@ def test_session_without_a_review_verdict_is_rejected(tmp_path, monkeypatch, cap
     code, saved = _add(tmp_path, monkeypatch, session)
     assert (code, saved) == (1, [])
     assert expected in capsys.readouterr().err
+
+
+def test_reply_and_closing_reply_require_review_except_exceptions(tmp_path, monkeypatch):
+    from agent_toolkit._atk.wi import uwi_reply, uwi_thread
+    from agent_toolkit._atk.wi.mutations import transitions
+
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    for name, value in (
+        ("CODEX_CI", "1"),
+        ("CLAUDE_CONFIG_DIR", str(tmp_path / "claude")),
+        ("CODEX_HOME", str(tmp_path / "codex")),
+    ):
+        monkeypatch.setenv(name, value)
+    session_without_context = _record(tmp_path, "codex", ["判定: ask_user\n理由: 観点確認済み。"])
+    session = _record(tmp_path, "claude", ["判定: ask_user\n理由: 観点を満たす。"], include_thread_context=True)
+    q = uwi_thread.QuestionInput(
+        question="この方針で進めてよいですか？",
+        choices=(uwi_thread.Choice("この方針で進めて", "進める"), uwi_thread.Choice("直す", "直す")),
+        reason="方針確認。",
+        verification="不要。",
+        body="方針本文。",
+    )
+    initial = uwi_thread.question_message(q, frontmatter={"question_review": {"session": session}}, now=_FIXED_DT)
+    uwi_path = notes / "2024/01/20240101-000000-001.md"
+    uwi_path.parent.mkdir(parents=True, exist_ok=True)
+    parsed_initial = frontmatter.parse_frontmatter(initial)
+    assert parsed_initial is not None
+    uwi_path.write_text(
+        frontmatter.serialize_frontmatter(
+            {
+                "target_repo": "github.com/example/repo",
+                "type": "uwi",
+                "state": "processing",
+                "question_type": "choice",
+                "question_review": {"status": "ask_user", "reason": "初回", "session": session},
+            },
+            parsed_initial[1],
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(Exception, match="question_review"):
+        uwi_reply.reply_uwi(notes, filename=uwi_path.name, body="調査結果を報告します。原因は設定の不足です。")
+
+    uwi_reply.reply_uwi(notes, filename=uwi_path.name, body="ご指摘を受け取りました。原因を調べます。")
+
+    with pytest.raises(Exception, match="スレッド全文"):
+        uwi_reply.reply_uwi(
+            notes,
+            filename=uwi_path.name,
+            body="原因を調べて再発防止のAWIを登録しました。",
+            question_review={"session": session_without_context},
+        )
+
+    uwi_reply.reply_uwi(
+        notes,
+        filename=uwi_path.name,
+        body="原因を調べて再発防止のAWIを登録しました。",
+        question_review={"session": session},
+    )
+
+    user_p = uwi_thread.user_post("この方針で進めて", now=_FIXED_DT)
+    answered = uwi_path.read_text(encoding="utf-8").replace(
+        uwi_thread.THREAD_END_MARKER, f"{user_p.marker()}\n\n{user_p.body}\n\n{uwi_thread.THREAD_END_MARKER}"
+    )
+    uwi_path.write_text(answered, encoding="utf-8")
+    last_post = uwi_thread.last_user_post(answered)
+    assert last_post is not None
+    dispositions = json.dumps({uwi_path.name: {"artifact": "AWIへ反映した", "post": last_post.id}})
+
+    transitions.transition_entries(
+        notes,
+        action="adopt",
+        filenames=[uwi_path.name],
+        now=_FIXED_DT,
+        actor_is_agent=True,
+        skip_push=True,
+        answer_dispositions=dispositions,
+        closing_reply="承知しました。この方針で進めます。",
+    )
+
+
+def test_closing_reply_to_free_text_answer_requires_review(tmp_path, monkeypatch):
+    from agent_toolkit._atk.wi import uwi_thread
+    from agent_toolkit._atk.wi.mutations import transitions
+
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    monkeypatch.setenv("CODEX_CI", "1")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    session = _record(tmp_path, "claude", ["判定: ask_user\n理由: 再発防止も含めて適切。"], include_thread_context=True)
+    q = uwi_thread.QuestionInput(
+        question="この方針で進めてよいですか？",
+        choices=(uwi_thread.Choice("この方針で進めて", "進める"), uwi_thread.Choice("直す", "直す")),
+        reason="方針確認。",
+        verification="不要。",
+        body="方針本文。",
+    )
+    initial = uwi_thread.question_message(q, now=_FIXED_DT)
+    uwi_path = notes / "2024/01/20240101-000000-002.md"
+    uwi_path.parent.mkdir(parents=True, exist_ok=True)
+    text = frontmatter.serialize_frontmatter(
+        {"target_repo": "github.com/example/repo", "type": "uwi", "state": "processing", "question_type": "choice"},
+        initial,
+    )
+    user_p = uwi_thread.user_post("3点だけでいいの？ほかにも問題あるのでは？", now=_FIXED_DT)
+    text = text.replace(uwi_thread.THREAD_END_MARKER, f"{user_p.marker()}\n\n{user_p.body}\n\n{uwi_thread.THREAD_END_MARKER}")
+    uwi_path.write_text(text, encoding="utf-8")
+    last_post = uwi_thread.last_user_post(text)
+    assert last_post is not None
+    dispositions = json.dumps({uwi_path.name: {"artifact": "6点へ広げた", "post": last_post.id}})
+
+    with pytest.raises(Exception, match="question_review"):
+        transitions.transition_entries(
+            notes,
+            action="adopt",
+            filenames=[uwi_path.name],
+            now=_FIXED_DT,
+            actor_is_agent=True,
+            skip_push=True,
+            answer_dispositions=dispositions,
+            closing_reply="承知しました。この方針で進めます。",
+        )
+
+    transitions.transition_entries(
+        notes,
+        action="adopt",
+        filenames=[uwi_path.name],
+        now=_FIXED_DT,
+        actor_is_agent=True,
+        skip_push=True,
+        answer_dispositions=dispositions,
+        closing_reply="6点へ広げたAWIを登録しました。",
+        review_session=session,
+    )
+
+
+def test_report_now_acknowledgment_exception_and_unavailable_reason(tmp_path, monkeypatch):
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    monkeypatch.setenv("CODEX_CI", "1")
+    ack_file = tmp_path / "ack.md"
+    ack_file.write_text(
+        "# 報告: ご指摘の調査開始\n\nご指摘を受け取りました。原因を調べます。\n\n発話の元: msg-1\n", encoding="utf-8"
+    )
+    argv = [
+        "wi",
+        "add",
+        "--type=uwi",
+        "--question-type=report",
+        "--notice=now",
+        "--source=user-reply",
+        "--target-repo=github.com/example/repo",
+        "--body-file",
+        str(ack_file),
+    ]
+    try:
+        atk.main(argv, home=tmp_path, now=_FIXED_DT)
+    except SystemExit as result:
+        assert result.code == 0
+    assert len(list(notes.glob("2024/01/*.md"))) == 1
+
+
+def test_acknowledgment_accepts_user_reply_quote_and_rejects_substantive_replies():
+    from agent_toolkit._atk.wi import add_question_review
+
+    for allowed in (
+        "受け取りました、調べます。",
+        "受け取りました。原因を調べます。",
+        "2件とも受け取りました。内容を確認します。",
+        (
+            "2026-12-27 12:50に書かれた次の相談を受け取りました。\n\n"
+            "> UWIの代わりにTeamsを使う機能って追加できないかな？ 決めるべきこととか課題とかある？\n"
+            "> - 確認してください\n\n"
+            "これから詳細を調べて、このスレッドに返します。\n\n"
+            "発話の元: WI 20261227-125003-591.md\n"
+        ),
+    ):
+        assert add_question_review.is_acknowledgment_only(allowed), allowed
+
+    for substantive in (
+        "ご指摘を受け取りました。設定の期限切れが理由でした。表示だけ直しました。対象は一覧画面だけに限定しました。動作は明日確認します。",
+        "ご指摘を受け取りました。調べて、設定の期限切れと分かりました。",
+        "ご指摘を受け取りました。調べて分かったことは次のとおりです。\n\n- 表示だけを変え、対象は一覧画面に限った\n",
+        "ご指摘を受け取り、対象を一覧画面だけに狭めて対応を済ませました。ほかの画面は必要になったら調べます。",
+        "ご依頼を承りました。一覧画面を対応し、残りは対象外として確認します。",
+        "ご指摘を受け取りました。設定の期限切れと判明したため表示だけを変更し、ほかの画面は対象に含めずに動作を確認します。",
+        "ご指摘を受け取りました。再発の対策は要らないと考え、一覧画面だけを確認します。",
+        "ご指摘を受け取りました。次を調べます。\n\n- 原因は設定漏れで、再発防止は不要",
+        "ご指摘を受け取りました。次を調べます。\n\n- 都合のよい時に更新を実行して結果を教えてください",
+    ):
+        assert not add_question_review.is_acknowledgment_only(substantive), substantive
+
+
+def test_choice_only_proceed_rejects_substantive_replies(tmp_path):
+    from agent_toolkit._atk.wi import add_question_review, uwi_thread
+
+    q = uwi_thread.QuestionInput(
+        question="この方針で進めてよいですか？",
+        choices=(uwi_thread.Choice("この方針で進めて", "進める"), uwi_thread.Choice("直す", "直す")),
+        reason="方針確認。",
+        verification="不要。",
+        body="方針本文。",
+    )
+    initial = uwi_thread.question_message(q, now=_FIXED_DT)
+    user_p = uwi_thread.user_post("この方針で進めて", now=_FIXED_DT)
+    thread_text = initial.replace(
+        uwi_thread.THREAD_END_MARKER, f"{user_p.marker()}\n\n{user_p.body}\n\n{uwi_thread.THREAD_END_MARKER}"
+    )
+    assert add_question_review.is_choice_only_proceed_reply(thread_text, "承知しました。この方針で進めます。")
+    assert not add_question_review.is_choice_only_proceed_reply(
+        thread_text, "了解しました。ただし対象は一覧画面だけに絞り、ほかの画面は見送って進めます。"
+    )
+    assert not add_question_review.is_choice_only_proceed_reply(
+        thread_text, "この方針で進めました。原因は設定漏れで、再発防止は不要と判断しました。"
+    )
+
+
+@pytest.mark.parametrize("action", ["adopt", "reject"])
+def test_closing_reply_validates_attachment_references(tmp_path, monkeypatch, action):
+    from agent_toolkit._atk.wi import uwi_thread
+    from agent_toolkit._atk.wi.mutations import transitions
+
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    monkeypatch.setenv("CODEX_CI", "1")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    session = _record(tmp_path, "claude", ["判定: ask_user\n理由: 適切。"], include_thread_context=True)
+    q = uwi_thread.QuestionInput(
+        question="この方針で進めてよいですか？",
+        choices=(uwi_thread.Choice("はい", "はい"), uwi_thread.Choice("いいえ", "いいえ")),
+        reason="方針確認。",
+        verification="不要。",
+        body="方針本文。",
+    )
+    uwi_path = notes / "2024/01/20240101-000000-003.md"
+    uwi_path.parent.mkdir(parents=True, exist_ok=True)
+    text = frontmatter.serialize_frontmatter(
+        {"target_repo": "github.com/example/repo", "type": "uwi", "state": "processing", "question_type": "choice"},
+        uwi_thread.question_message(q, now=_FIXED_DT),
+    )
+    uwi_path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(Exception, match="missing.png"):
+        transitions.transition_entries(
+            notes,
+            action=action,
+            filenames=[uwi_path.name],
+            now=_FIXED_DT,
+            actor_is_agent=True,
+            skip_push=True,
+            closing_reply="確認画像: attachment:missing.png",
+            closing_attachment_directory=tmp_path,
+            review_session=session,
+        )
+
+    att_dir = notes / "attachments" / uwi_path.stem
+    att_dir.mkdir(parents=True, exist_ok=True)
+    (att_dir / "saved.png").write_bytes(b"png")
+    transitions.transition_entries(
+        notes,
+        action=action,
+        filenames=[uwi_path.name],
+        now=_FIXED_DT,
+        actor_is_agent=True,
+        skip_push=True,
+        closing_reply="確認画像: attachment:saved.png",
+        closing_attachment_directory=tmp_path,
+        review_session=session,
+    )

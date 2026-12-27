@@ -219,6 +219,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         default=None,
         help=("宛先のブランチ（登録済みの名前）。省略時は登録のdefault_branch。"),
     )
+    _arguments.add_review_args(add)
     add.set_defaults(subparser=add)
     _add_opening_output_arg(add)
 
@@ -278,6 +279,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     )
     _arguments.add_answer_dispositions_arg(reject)
     _arguments.add_reply_args(reject)
+    _arguments.add_review_args(reject)
     reject.add_argument(
         "--commit",
         metavar="SHA",

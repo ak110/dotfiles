@@ -94,7 +94,7 @@ async def test_lightweight_role_receives_only_its_declared_documents(
 ) -> None:
     draft = tmp_path / "question.json"
     draft.write_text("{}", encoding="utf-8")
-    params = {"質問原稿": str(draft), "根拠の所在": "なし"}
+    params = {"原稿": str(draft), "根拠の所在": "なし"}
     prompt = await _delivered(monkeypatch, tmp_path, "uwi-question-review", params)
     declared = set(_declared_documents("uwi-question-review"))
     assert declared
@@ -182,5 +182,5 @@ def test_malformed_startup_documents_are_rejected(tmp_path: pathlib.Path, startu
 async def test_question_review_receives_decision_criteria(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     draft = tmp_path / "question.json"
     draft.write_text("{}", encoding="utf-8")
-    prompt = await _delivered(monkeypatch, tmp_path, "uwi-question-review", {"質問原稿": str(draft), "根拠の所在": "依頼本文"})
+    prompt = await _delivered(monkeypatch, tmp_path, "uwi-question-review", {"原稿": str(draft), "根拠の所在": "依頼本文"})
     assert _body(SERVER_PLUGIN_ROOT / "skills/confirm-with-user/SKILL.md") in prompt

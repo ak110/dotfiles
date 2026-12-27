@@ -16,6 +16,14 @@
 技術内部の用語ではなく利用結果と許容影響で候補を並べ、共通前提を外して簡素化・削除・現状維持する案も比較に含める。
 独立した論点は1問ずつ分け、後続セッションへ委ねる案には完了主体と時機を添える。
 
+## 送信前レビュー（対話の確認ツール）
+
+対話の確認ツール（Claude Codeの`AskUserQuestion`、Antigravityの`ask_question`、Codexの`request_user_input`）でユーザーへ確認を出す前に、`uwi-question-review`を起動する。
+`方針確認`で`send_to_user`へ先に送る方針本文がある時は、その本文と確認の問いを合わせた原稿をレビューへ渡し、`判定: ask_user`を得てから本文の送信と確認ツールの呼び出しへ進む。
+手順は`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」に従い、`判定: ask_user`を得てから呼び出す。
+Claude Codeの`AskUserQuestion`とAntigravityの`ask_question`は、送信前フックが直前の未消費の合格記録を確かめ、未レビューの呼び出しを止める。
+担当を起動できない時は、`atk agents review-unavailable --reason "<理由>"`で理由を記録してから呼び出す。
+
 ## 手段の選択
 
 | 場面 | 協調モード | 自律モード |
