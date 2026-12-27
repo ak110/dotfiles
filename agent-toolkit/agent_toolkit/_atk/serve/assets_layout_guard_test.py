@@ -16,6 +16,15 @@ def test_spacing_parts_are_shared_by_screens() -> None:
     assert not found, "1か所でしか使わない余白の部品がある。面と行の既存の型へ寄せる:\n" + "\n".join(found)
 
 
+def _write_screen(root: pathlib.Path, css: str, html: str, python: str = "") -> pathlib.Path:
+    static = root / "static"
+    static.mkdir()
+    (static / "app_ui.css").write_text(f"@layer components {{ {css} }}", encoding="utf-8")
+    (static / "index.html").write_text(html, encoding="utf-8")
+    (root / "views.py").write_text(python, encoding="utf-8")
+    return static
+
+
 @pytest.mark.parametrize(
     ("css", "html", "expected"),
     [
@@ -31,9 +40,32 @@ def test_spacing_parts_are_shared_by_screens() -> None:
     ],
 )
 def test_guard_reports_spacing_parts_used_once(tmp_path: pathlib.Path, css: str, html: str, expected: list[str]) -> None:
-    (tmp_path / "app_ui.css").write_text(f"@layer components {{ {css} }}", encoding="utf-8")
-    (tmp_path / "index.html").write_text(html, encoding="utf-8")
-    assert serve_layout_guard.single_use_parts(tmp_path) == expected
+    static = _write_screen(tmp_path, css, html)
+    assert serve_layout_guard.single_use_parts(static) == expected
+
+
+@pytest.mark.parametrize(
+    ("html", "python", "expected"),
+    [
+        ("", """'<p class="ui-one"></p><p class="ui-one"></p>'""", []),
+        ('<p class="ui-one"></p>', """'<p class="ui-one"></p>'""", []),
+        ("", """'<p class="ui-one"></p>'""", ["ui-one"]),
+    ],
+)
+def test_guard_counts_parts_written_by_the_server(tmp_path: pathlib.Path, html: str, python: str, expected: list[str]) -> None:
+    static = _write_screen(tmp_path, ".ui-one { padding: 1px; }", html, python)
+    assert serve_layout_guard.single_use_parts(static) == expected
+
+
+def test_screens_use_only_defined_parts() -> None:
+    found = serve_layout_guard.undefined_parts()
+    assert not found, "CSSに定義がない部品を使っている。今ある部品へ替える:\n" + "\n".join(found)
+
+
+def test_guard_reports_parts_without_a_definition(tmp_path: pathlib.Path) -> None:
+    css = "/* .ui-gone */ .ui-one { color: red; }"
+    static = _write_screen(tmp_path, css, '<p class="ui-one ui-lost"></p>', """'<p class="ui-gone"></p>'""")
+    assert serve_layout_guard.undefined_parts(static) == ["ui-gone", "ui-lost"]
 
 
 def test_static_assets_use_only_declared_layers() -> None:

@@ -34,6 +34,10 @@
     .ui-command-bar button[data-narrow="icon"] { inline-size: var(--control-height); padding-inline: 0; }
     .ui-command-bar button[data-narrow="icon"] > span { position: absolute; clip-path: inset(50%); }
   }
+  /* スマホの幅では、文字のボタンの左右の余白を詰めて操作を1段に収める。押せる高さは変えない。 pyfltr: allow-comment(判断の理由) */
+  @media (width <= 24rem) {
+    .ui-command-bar > .ui-actions > button:not([data-narrow="icon"]) { min-inline-size: var(--control-height); padding-inline: var(--space-1); }
+  }
 
   /* 本文の列と同じ左右の端を取る帯・スクロール領域。割合の余白はスクロールバーの幅を含む幅で計算され、ナビと左端がずれるため、列で中央に置く。
      pyfltr: allow-comment(判断の理由) */
@@ -210,6 +214,8 @@
   }
   /* 画面の地の上に置く区画。面の色で区切り、枠を引かない。 pyfltr: allow-comment(判断の理由) */
   .ui-panel[data-plain] { border: 0; }
+  /* 本文の中で補足（メタデータなど）を囲む区画。枠を引かず、箱の端を本文の左右の端とそろえる。 pyfltr: allow-comment(判断の理由) */
+  .ui-panel[data-muted] { border: 0; background: var(--color-background); }
   /* 区画の中の文字を画面の左右の端とそろえるため、区画を余白の分だけ外へ広げる。 pyfltr: allow-comment(判断の理由) */
   .ui-bleed { margin-inline: calc(-1 * var(--space-3)); }
   /* 左の列と並べた面の列。広い幅では左の列との間を保つため、行末だけを外へ広げる。 pyfltr: allow-comment(判断の理由) */

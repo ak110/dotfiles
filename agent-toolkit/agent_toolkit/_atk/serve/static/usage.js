@@ -81,7 +81,9 @@ function quota(window, now, id, prediction, sharedPeriod) {
 }
 
 function quotaGroup() {
-  return element("section", "", "metric-quota-group");
+  const group = element("section", "", "metric-quota-group ui-stack");
+  group.dataset.density = "tight";
+  return group;
 }
 
 function headQuotaGroup(group, name) {
