@@ -14,6 +14,15 @@ description: >
 
 ## 本文の検索
 
+このホストのClaude CodeとCodexの全会話（保管済みを含む）からユーザーの発話と確認への回答を探す時は、次を使う。
+初回は記録を読み、発話の原文と出所を状態ディレクトリの`session-review/user-events.json`に保存するため、記録が多いと数分以上かかる。
+次からは変更分を読み直す。
+一致がない時は`summary`の`scan_roots`と`unresolved-record`で検索範囲と欠落を確かめる。
+
+```sh
+atk run-script session-review-evidence -- --scan-all --user-events --user-match-fixed '<語句>'
+```
+
 セッションIDか`agents_server`登録簿から記録を特定し、`atk run-script session-review-evidence`か`atk agents logs`で調べる。
 よく使う照会は次の5つで、Codexの記録は`--claude-session-id`を`--codex-thread-id`に替える。
 

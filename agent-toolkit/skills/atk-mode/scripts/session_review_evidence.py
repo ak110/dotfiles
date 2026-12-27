@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import background_priority, opencode_records
+from agent_toolkit._common import background_priority, launch_tree, opencode_records
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.session_family import _RecordRecovery, _started_after_boundary
@@ -52,6 +52,7 @@ from session_evidence_stats import (
     _stats_events,
 )
 lazy import session_evidence_failures
+lazy import session_evidence_user_index
 lazy from session_evidence_bundle import (
     _bundle_events,
     _conversation_bundle,
@@ -181,6 +182,30 @@ def main(
             )
         except re.error as error:
             return _print_error(f"発話検索の正規表現が不正: {error}", next_action=user_next_action)
+    if args.scan_all:
+        if (
+            user_pattern is None
+            or not user_pattern.pattern
+            or any(
+                value is not None and value is not False
+                for name, value in vars(args).items()
+                if name not in {"scan_all", "user_events", "user_match_fixed", "user_match_regex"}
+            )
+        ):
+            return _print_error(
+                "全会話の発話検索の指定が不正",
+                next_action="`--scan-all --user-events`と`--user-match-fixed <語句>`か`--user-match-regex <正規表現>`だけを指定する",
+            )
+        *events, summary = session_evidence_user_index.scan_users(user_pattern)
+        if tree := launch_tree.current():
+            events = [
+                event
+                for event in events
+                if event["kind"] != "user" or "user_response" in event or tree.parent(event["session_id"]) is None
+            ]
+            summary["count"] = sum(event["kind"] == "user" for event in events)
+        _print_events([*events, summary])
+        return 0
     summaries = [
         name
         for name, active in (

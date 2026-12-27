@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from agent_toolkit._common import derived_index, host_homes, session_record_paths, state_paths
+from session_evidence_extract import (
+    _CollectedRecord,
+    _is_subagent_record,
+    _load_records_checked,
+    _unresolved_events,
+    _UnresolvedRecord,
+)
+from session_evidence_user_events import _query_user_events
+
+
+def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
+    roots = (
+        host_homes.claude_config_dir() / "projects",
+        *session_record_paths.codex_record_roots(host_homes.codex_home().absolute()),
+    )
+    missing: list[_UnresolvedRecord] = []
+    listed = []
+
+    def unreadable(error: OSError) -> None:
+        missing.append(_UnresolvedRecord(str(error.filename), 0, reason=str(error)))
+
+    for root in roots:
+        for directory, _, names in root.walk(on_error=unreadable):
+            for name in names:
+                if not name.endswith(".jsonl") or (root != roots[0] and not name.startswith("rollout-")):
+                    continue
+                path = directory / name
+                try:
+                    stat = path.stat()
+                except OSError as error:
+                    unreadable(error)
+                    continue
+                if not os.access(path, os.R_OK):
+                    missing.append(_UnresolvedRecord(str(path), 0, reason="読取権限がない"))
+                    continue
+                listed.append((str(path), path, derived_index.identity(stat)))
+
+    def derive(key: str, path: Path) -> list[dict[str, Any]] | None:
+        loaded = _load_records_checked(key)
+        if loaded.records is None:
+            failure = loaded.failure
+            missing.append(
+                _UnresolvedRecord(
+                    key, 0, reason=failure.reason if failure else "読取失敗", failure_line=failure.line if failure else None
+                )
+            )
+            return None
+        claude = path.is_relative_to(roots[0])
+        item = _CollectedRecord(key, path, loaded.records, "claude" if claude else "codex", None, None, None, "main")
+        users = _query_user_events(item, None, None, None)
+        if users and (
+            session_record_paths.is_subagent_record(path)
+            or _is_subagent_record([row.entry for row in loaded.records])
+            or any(
+                row.entry.get("type") == "session_meta"
+                and isinstance(payload := row.entry.get("payload"), dict)
+                and isinstance(source := payload.get("source"), dict)
+                and "subagent" in source
+                for row in loaded.records
+            )
+        ):
+            users = [event for event in users if "user_response" in event]
+        return [
+            *users,
+            *_unresolved_events([_UnresolvedRecord(key, 0, reason=gap.reason, failure_line=gap.line) for gap in loaded.gaps]),
+        ]
+
+    index = state_paths.state_dir() / "session-review" / "user-events.json"
+    code = derived_index.code_version(__name__, script_root=Path(__file__).parent, executable_only=True)
+    values = derived_index.refreshed(index, code, listed, derive, list, _decode)
+    matches = []
+    diagnostics = _unresolved_events(missing)
+    for events in values.values():
+        for event in events:
+            if event["kind"] != "user":
+                diagnostics.append(event)
+            elif pattern.search(event["text"]):
+                matches.append(event)
+    matches.sort(key=lambda event: (event.get("timestamp") or "", event["record"], event["line"]))
+    summary = {
+        "kind": "summary",
+        "count": len(matches),
+        "scan_roots": [str(root) for root in roots],
+        "record_count": len(values),
+        "unresolved_record_count": len({event["record"] for event in diagnostics}),
+    }
+    return [*matches, *diagnostics, summary]
+
+
+def _decode(events: list[Any]) -> list[dict[str, Any]]:
+    for event in events:
+        if (
+            not isinstance(event, dict)
+            or not isinstance(event.get("record"), str)
+            or (
+                event.get("kind") != "unresolved-record"
+                and (
+                    event.get("kind") != "user"
+                    or not isinstance(event.get("text"), str)
+                    or not isinstance(event.get("line"), int)
+                )
+            )
+        ):
+            raise ValueError("発話の索引が不正")
+    return events
