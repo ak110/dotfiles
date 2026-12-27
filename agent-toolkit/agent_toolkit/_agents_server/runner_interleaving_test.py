@@ -940,11 +940,12 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
     total = explore(10_000, None)
     explored = 0
     if operation == "renew" and not _EXHAUSTIVE:
-        # 起動し直したランナーが担当を引き受けた直後に届く組は、間引くと外れる。
+        # 引き受けた直後は、間隔を空けるための書き込みがあると2か所後ろにずれる。
         # pyfltr: allow-comment(判断の理由)
         for kill_at in range(total):
             explore(kill_at + 2, kill_at)
-            explored += 1
+            explore(kill_at + 4, kill_at)
+            explored += 2
     arrives_step = step if operation not in _RENEWING[1:] else 5 if _EXHAUSTIVE else 20
     if operation in (*_TAKEN_BACK, *_OVERLOADED):
         # 受け取りの前後は1か所ずつなので、間引くと外れる。 pyfltr: allow-comment(判断の理由)

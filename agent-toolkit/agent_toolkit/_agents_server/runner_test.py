@@ -111,6 +111,55 @@ def test_leftovers_are_checked_until_they_stop(tmp_path: pathlib.Path, monkeypat
     assert checked[-1] == "R1" and len(ran) == 1
 
 
+@pytest.mark.parametrize("ending", ["killed", "exception", "reboot"])
+def test_repeated_runner_exits_before_cleanup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ending: str) -> None:
+    class Killed(BaseException):
+        pass
+
+    runs: list[str] = []
+
+    async def stop(self: runner.Runner) -> None:
+        runs.append(self.run_id)
+        if ending == "exception":
+            raise RuntimeError("例外で停止")
+        raise Killed
+
+    clock = time.time()
+    monkeypatch.setattr(runner, "time", Mock(time=lambda: clock))
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    monkeypatch.setattr(runner.Runner, "run", stop)
+    start = _create(tmp_path, state="active", conv_id="conversation")
+    with agents_db.connect() as connection:
+        agents_db.answer(connection, start, {})
+        for attempt, delay in enumerate((10, 20, 40, 80, 0), 1):
+            if ending == "exception":
+                assert runner.run(_AGENT) == 1
+            else:
+                with pytest.raises(Killed):
+                    runner.run(_AGENT)
+                if ending == "reboot":
+                    agents_db.update(connection, _AGENT, engine_start=psutil.boot_time() - 60)
+                    assert agents_db.runnable(connection, clock)
+                    continue
+                assert runner.run(_AGENT) == 0
+            assert len(runs) == attempt
+            if delay:
+                assert _state()["fail_count"] == attempt
+                clock += delay
+                assert not agents_db.runnable(connection, clock - 0.1)
+                assert agents_db.runnable(connection, clock)
+        if ending == "reboot":
+            with pytest.raises(Killed):
+                runner.run(_AGENT)
+            assert len(runs) == 6 and _state()["fail_count"] == 0
+            return
+        assert not agents_db.runnable(connection, float("inf"))
+        (report,) = agents_db.pending_reports(connection, [_AGENT])
+        result = json.loads(report["body"])
+        assert result["status"] == "failed" and "5回" in result["error"]["message"]
+        assert ("強制終了" if ending == "killed" else "例外で停止") in result["error"]["message"]
+
+
 @pytest.mark.parametrize("endless", [False, True])
 def test_leftovers_started_while_stopping_are_stopped(monkeypatch: pytest.MonkeyPatch, endless: bool) -> None:
     running = [Mock(pid=-1)]
@@ -156,6 +205,7 @@ def test_start_lost_before_its_input_was_recorded_is_reported(
         agents_db.take(connection, message_id, "R1")
         if answered:
             agents_db.answer(connection, message_id, {})
+        assert runner.run(_AGENT) == 0 and _state()["fail_count"] == 1
         assert runner.run(_AGENT) == 0
         reports = agents_db.pending_reports(connection, [_AGENT])
         response = json.loads(agents_db.message(connection, message_id)["response"])

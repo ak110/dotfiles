@@ -58,6 +58,7 @@ async def test_failed_start_reaches_the_wait_of_the_caller_that_did_not_wait_for
                 agents_db.take(connection, 1, "stopped-run")
                 connection.execute("UPDATE agents SET run_id='stopped-run'")
             await asyncio.to_thread(runner.run, agent["id"])
+            await asyncio.to_thread(runner.run, agent["id"])
         with pytest.raises(ActionableError):
             await starting
         code, out = await asyncio.to_thread(_wait, capsys)
