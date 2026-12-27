@@ -45,14 +45,30 @@ export async function sendWhenConnected(send, signal) {
 }
 
 // 使い回しを待つ接続は画面から閉じられない。枠の数だけ同時に送り、応答しない接続を時間切れで閉じさせる。
+// 空き枠が1本でも応答が進んでいる間は打ち切らず、直前の応答から無応答が続くときだけ接続断とみなす。
 // pyfltr: allow-comment(外部制約)
 async function connectionsAnswer(checkSignal) {
-  const signal = AbortSignal.any([AbortSignal.timeout(CHECK_TIMEOUT_MS), checkSignal]);
+  const stall = new AbortController();
+  let timer = setTimeout(() => stall.abort(), CHECK_TIMEOUT_MS);
+  const resetTimer = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stall.abort(), CHECK_TIMEOUT_MS);
+  };
+  const signal = AbortSignal.any([
+    stall.signal,
+    AbortSignal.timeout(CHECK_TIMEOUT_MS * CONNECTION_LIMIT),
+    checkSignal,
+  ]);
   let answered = true;
-  await Promise.all(Array.from({length: CONNECTION_LIMIT}, () =>
-    fetch(`${BASE_PATH}/api/runtime-identity`, {cache: "no-store", signal})
-      .then(response => response.arrayBuffer())
-      .catch(() => { answered = false; })));
+  try {
+    await Promise.all(Array.from({length: CONNECTION_LIMIT}, () =>
+      fetch(`${BASE_PATH}/api/runtime-identity`, {cache: "no-store", signal})
+        .then(response => response.arrayBuffer())
+        .then(resetTimer)
+        .catch(() => { answered = false; })));
+  } finally {
+    clearTimeout(timer);
+  }
   return checkSignal.aborted || answered;
 }
 
