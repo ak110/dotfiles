@@ -27,8 +27,14 @@ def test_scan_users(capsys, monkeypatch):
     write_jsonl(
         second,
         [
+            {**timestamped_entry(_TIME, "候補の自動試行"), "entrypoint": "sdk-cli", "turnOrigin": "sdk", "promptSource": "sdk"},
             {"type": "assistant", "message": {"role": "assistant", "content": [question]}},
-            {"type": "user", "message": {"role": "user", "content": [reply]}, "toolUseResult": {"answers": {"どれ": "候補2"}}},
+            {
+                "type": "user",
+                "entrypoint": "sdk-cli",
+                "message": {"role": "user", "content": [reply]},
+                "toolUseResult": {"answers": {"どれ": "候補2"}},
+            },
         ],
     )
     write_jsonl(projects / "one/a/subagents/agent-x.jsonl", [timestamped_entry(_TIME, "候補の委譲")])
@@ -80,7 +86,8 @@ def test_invalid_scan_args(args, capsys):
     assert read_jsonl(capsys)[0]["kind"] == "error"
 
 
-def test_scan_tracks_archiving(capsys, monkeypatch):
+@pytest.mark.parametrize("operation", ["read", "access", "restore"])
+def test_scan_tracks_archiving(capsys, monkeypatch, operation):
     home = host_homes.codex_home()
     path = home / "sessions/2026/11/01/rollout-2026-11-01T01-00-00-12345678-1234-1234-1234-123456789abc.jsonl"
     moved = home / "archived_sessions" / path.name
@@ -88,13 +95,29 @@ def test_scan_tracks_archiving(capsys, monkeypatch):
     write_jsonl(
         path, [codex_item(_TIME, {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "候補"}]})]
     )
-    load = session_evidence_user_index._load_records_checked
+    if operation == "restore":
+        path.rename(moved)
+        walk = type(path).walk
 
-    def move(key):
-        if key == str(path):
-            path.rename(moved)
-        return load(key)
+        def restore(directory, **options):
+            yield from walk(directory, **options)
+            if directory == home / "sessions":
+                moved.rename(path)
 
-    monkeypatch.setattr(session_evidence_user_index, "_load_records_checked", move)
+        monkeypatch.setattr(type(path), "walk", restore)
+        expected = path
+    else:
+        owner, method = (os, "access") if operation == "access" else (session_evidence_user_index, "_load_records_checked")
+        original = getattr(owner, method)
+
+        def move(key, *args, **kwargs):
+            if str(key) == str(path) and path.exists():
+                path.rename(moved)
+            return original(key, *args, **kwargs)
+
+        monkeypatch.setattr(owner, method, move)
+        expected = moved
     assert evidence.main(_ARGS) == 0
-    assert [e["record"] for e in read_jsonl(capsys, raw=True) if e["kind"] == "user"] == [str(moved)]
+    rows = read_jsonl(capsys, raw=True)
+    assert [e["record"] for e in rows if e["kind"] == "user"] == [str(expected)]
+    assert all(e.get("record") != str(path) for e in rows if e["kind"] == "unresolved-record")

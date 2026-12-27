@@ -106,7 +106,7 @@ def _codex_failure():
 @pytest.mark.parametrize(
     ("operation", "archive"),
     [(op, move) for op in ("stat", "read_bytes", "_load_records_checked") for move in (True, False)]
-    + [("both", True), ("neither", True)],
+    + [("both", True), ("neither", True), ("restore", True)],
 )
 def test_scan_codex_during_move(tmp_path: pathlib.Path, capsys, monkeypatch: pytest.MonkeyPatch, operation, archive):
     source = tmp_path / "sessions/2026/11/01/rollout-2026-11-01T01-00-00-12345678-1234-1234-1234-123456789abc.jsonl"
@@ -117,14 +117,19 @@ def test_scan_codex_during_move(tmp_path: pathlib.Path, capsys, monkeypatch: pyt
     for path in (source, other):
         path.write_text(_codex_failure(), encoding="utf-8")
     owner = session_evidence_failures if operation == "_load_records_checked" else pathlib.Path
-    method = "rglob" if operation in ("both", "neither") else operation
+    if operation == "restore":
+        source.rename(target)
+    method = "rglob" if operation in ("both", "neither", "restore") else operation
     original = getattr(owner, method)
     moved = False
 
     def interrupt(self, *args, **kwargs):
         nonlocal moved
         if method == "rglob":
-            source.rename(target)
+            if operation == "restore":
+                target.rename(source)
+            else:
+                source.rename(target)
             moved = True
             return iter([source, target, other] if operation == "both" else [other])
         if pathlib.Path(self) == source and not moved:
@@ -141,7 +146,7 @@ def test_scan_codex_during_move(tmp_path: pathlib.Path, capsys, monkeypatch: pyt
     assert moved
     rows = _rows(capsys)
     calls = [row["record"] for row in rows if row["kind"] == "tool-call"]
-    assert sorted(calls) == sorted([str(other), str(target)] if archive else [str(other)])
+    assert sorted(calls) == sorted([str(other), str(source if operation == "restore" else target)] if archive else [str(other)])
     assert [row["record"] for row in rows if row["kind"] == "unresolved-record"] == ([] if archive else [str(source)])
     assert rows[-1]["count"] == rows[-1]["candidate_record_count"] == len(calls)
     assert rows[-1]["partial"] is not archive

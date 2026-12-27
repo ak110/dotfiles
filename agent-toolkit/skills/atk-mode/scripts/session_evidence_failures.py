@@ -127,9 +127,10 @@ def scan_failures(args: argparse.Namespace) -> tuple[list[dict[str, Any]], int]:
             path.stat()
         return loaded
 
-    paths = set(root.rglob("*.jsonl"))
+    sessions, archive = session_record_paths.codex_record_roots(root)
+    paths = set(archive.glob("rollout-*.jsonl")) if args.scan_codex_history else set()
+    paths.update(root.rglob("*.jsonl"))
     if args.scan_codex_history:
-        sessions, archive = session_record_paths.codex_record_roots(root)
         # 列挙中に移った記録は両方の一覧に載るか、どちらにも載らない。 pyfltr: allow-comment(外部制約)
         paths.update(archive.glob("rollout-*.jsonl"))
         paths = {

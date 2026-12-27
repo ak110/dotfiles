@@ -27,29 +27,34 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
     def unreadable(error: OSError) -> None:
         missing.append(_UnresolvedRecord(str(error.filename), 0, reason=str(error)))
 
-    codex_home = roots[1].parent
-    for root in roots:
+    def readable_stat(path: Path) -> os.stat_result:
+        if not os.access(path, os.R_OK):
+            path.stat()
+            raise PermissionError("読取権限がない")
+        return path.stat()
+
+    # 両方向の移動を拾うため、作業中の記録の列挙を保管側の列挙で挟む。 pyfltr: allow-comment(判断の理由)
+    projects, sessions, archive = roots
+    codex_home = sessions.parent
+    for root in (projects, archive, sessions, archive):
         for directory, _, names in root.walk(on_error=unreadable):
             for name in names:
-                if not name.endswith(".jsonl") or (root != roots[0] and not name.startswith("rollout-")):
+                if not name.endswith(".jsonl") or (root != projects and not name.startswith("rollout-")):
                     continue
                 path = directory / name
                 try:
-                    if root == roots[0]:
-                        stat = path.stat()
+                    if root == projects:
+                        stat = readable_stat(path)
                     else:
-                        path, stat = session_record_paths.read_codex_record(path, codex_home, Path.stat)
+                        path, stat = session_record_paths.read_codex_record(path, codex_home, readable_stat)
                 except OSError as error:
                     missing.append(_UnresolvedRecord(str(path), 0, reason=str(error)))
                     continue
-                if not os.access(path, os.R_OK):
-                    missing.append(_UnresolvedRecord(str(path), 0, reason="読取権限がない"))
-                    continue
-                listed[str(path) if root == roots[0] else name] = (str(path), path, derived_index.identity(stat))
+                listed[str(path) if root == projects else name] = (str(path), path, derived_index.identity(stat))
 
     def derive(key: str, path: Path) -> list[dict[str, Any]] | None:
         loaded = _load_records_checked(key)
-        if loaded.records is None and not path.is_relative_to(roots[0]) and not path.exists():
+        if loaded.records is None and not path.is_relative_to(projects) and not path.exists():
             moved = session_record_paths.moved_codex_record(path, codex_home)
             if moved is not None and moved != path:
                 key, path = str(moved), moved
@@ -62,9 +67,18 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
                 )
             )
             return None
-        claude = path.is_relative_to(roots[0])
+        claude = path.is_relative_to(projects)
         item = _CollectedRecord(key, path, loaded.records, "claude" if claude else "codex", None, None, None, "main")
         users = _query_user_events(item, None, None, None)
+        if users and claude:
+            automated = {
+                row.line
+                for row in loaded.records
+                if row.entry.get("entrypoint") == "sdk-cli"
+                or row.entry.get("promptSource") == "sdk"
+                or row.entry.get("turnOrigin") == "sdk"
+            }
+            users = [event for event in users if event["line"] not in automated or "user_response" in event]
         if users and (
             session_record_paths.is_subagent_record(path)
             or _is_subagent_record([row.entry for row in loaded.records])
@@ -91,7 +105,7 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
     values = derived_index.refreshed(index, code, listed.values(), derive, list, _decode)
     tree = launch_tree.current()
     matches = []
-    diagnostics = _unresolved_events(missing)
+    diagnostics = _unresolved_events(list(dict.fromkeys(missing)))
     for events in values.values():
         for event in events:
             if event["kind"] != "user":
