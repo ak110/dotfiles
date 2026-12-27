@@ -12,6 +12,8 @@ skills: []
 
 ## 配分の基準
 
+- `materials`の`user_instructions`に利用枠や支払いの使い方の指示があれば、許可された範囲で、以下の基準より優先し、`reason`に指示のIDを書く。
+  従量課金を控える指示では、`payg`の候補を、ほかの製品のサブスクリプションの候補より後ろへ並べ、`limits`の`continue_with`を`candidate`にする。
 - Claudeの従量課金の週予算がある場所では、サブスクリプションの週次枠を残さず先に使い切り、ペースの配分は従量課金の週予算に対して行う。
 - ない場所では、Claudeの枠を対話・オーケストレーター・難しい実装や手直しに残し、それ以外の工程ではClaudeの候補を後ろへ並べる。
   ただし`chores`と`chores_fast`のSonnetとHaikuは後ろへ回さず、`chores`の先頭にSonnetを置く。
@@ -34,7 +36,7 @@ skills: []
    材料の欄の意味は`materials`の`field_notes`、判断の欄の意味は`decision_schema`にある。
    候補にできる接続が1つも残らないか、判断に要る観測（`codex_global_resets`は含まない）が欠けている時は、両ファイルを消して`続行できない区分: inaccessible_input`と`続行できない理由: <欠落項目>`を返す。
 2. `submission`の`decision`の値だけを書き換える（直前の判断が入っている。`reason`は空なので必ず書き、`read`は変えない）。
-   - 「配分の基準」に従い、枠の残量、従量課金の週予算、`active_wis`の締切、`demand`、`pacing`から、工程別の`candidates`の順を決める。
+   - 「配分の基準」に従い、枠の残量、従量課金の週予算、`active_wis`の締切、`demand`、`pacing`、`user_instructions`から、工程別の`candidates`の順を決める。
      順を決める前に、`agent-toolkit:delegate/references/model-reputation.md`でモデルごとの向き不向きを確かめる。
      候補は`materials`の`candidate_choices`から写す。
    - 上限に届いた作業を待たせるか、別の接続か別の候補で続けるかは、解除までの時間、従量課金の週予算とほかの枠の残り、引き継ぎで失うコンテキスト、急ぎの度合いから、`limits`の`wait`と`continue_with`で製品ごとに決める。
