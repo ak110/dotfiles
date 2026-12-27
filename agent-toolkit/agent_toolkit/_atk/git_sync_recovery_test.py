@@ -337,7 +337,7 @@ def test_mq_pull_reports_dirty_divergence_without_rewriting(
     assert git_repository.run_git(local, "rev-parse", "HEAD").stdout.strip() == local_head
     assert not _atk_git_sync.is_rebase_in_progress(local)
     stderr = capsys.readouterr().err
-    assert "Git履歴が分岐している（ローカルのみ1件、upstreamのみ1件）" in stderr
+    assert "未保存の変更がある" in stderr and "ローカルのみ1件、upstreamのみ1件" in stderr
     assert "local.txt" in stderr
     assert "remote.txt" in stderr
     commands = [shlex.split(text) for text in re.findall(r"`(git -C [^`]+)`", stderr)]
@@ -349,3 +349,61 @@ def test_mq_pull_reports_dirty_divergence_without_rewriting(
     lines = stderr.splitlines()
     failure_end = next(index for index, line in enumerate(lines) if line.startswith("次の操作: "))
     assert "`atk wi commit`" in lines[failure_end] and "rebase" not in lines[failure_end]
+
+
+@REAL_GIT_CPU
+def test_pull_names_unsaved_changes_and_commit_recovers_without_local_commits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    local, peer = _init_diverged_mq_repos(tmp_path)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(local))
+    monkeypatch.chdir(tmp_path)
+    _finish_entry(peer, "2026-08-31T04:00:00Z")
+    git_repository.run_git(peer, "push")
+    entry = entry_path(local, "20260831-101752-001.md")
+    edited = entry.read_text(encoding="utf-8") + "手元の編集\n"
+    entry.write_text(edited, encoding="utf-8")
+
+    assert background_sync.run(local) is False
+    background_sync.warn_if_unhealthy(local)
+    warned = capsys.readouterr().err
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(["wi", "pull"], home=tmp_path)
+    pulled = capsys.readouterr().err
+
+    for message in (warned, pulled):
+        assert "共有先で変わったファイルに未保存の変更がある" in message
+        assert f"`{shlex.join(['git', '-C', str(local), 'status'])}`" in message and "`atk wi commit`" in message
+        assert "認証" not in message and "通信" not in message
+    assert entry.read_text(encoding="utf-8") == edited
+
+    with pytest.raises(SystemExit):
+        atk.main(["wi", "commit"], home=tmp_path)
+    capsys.readouterr()
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["wi", "pull"], home=tmp_path)
+    assert git_repository.git_output(local, "status", "--porcelain") == ""
+    assert git_repository.git_output(local, "rev-list", "--count", "HEAD..@{u}") == "0"
+    assert any("手元の編集" in path.read_text(encoding="utf-8") for path in local.rglob("*") if path.suffix == ".md")
+
+
+@REAL_GIT_CPU
+def test_pull_failure_with_unrelated_unsaved_changes_is_not_blamed_on_them(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    local, peer = _init_diverged_mq_repos(tmp_path)
+    _finish_entry(peer, "2026-08-31T04:00:00Z")
+    git_repository.run_git(peer, "push")
+    (local / "memo.txt").write_text("書きかけ\n", encoding="utf-8")
+    original = _wi_sync.run_git
+
+    def run_git(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
+        if args[0] == "merge":
+            raise subprocess.CalledProcessError(128, ["git", *args], stderr="fatal: disk full\n")
+        original(args, cwd, forward_error_output=forward_error_output)
+
+    with _atk_git_sync.repo_lock(local), pytest.raises(subprocess.CalledProcessError):
+        _atk_git_sync.pull(local, run_git=run_git)
+
+    message = capsys.readouterr().err
+    assert "disk full" in message and "未保存の変更がある" not in message
