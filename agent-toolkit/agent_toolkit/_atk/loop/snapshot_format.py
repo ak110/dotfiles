@@ -171,11 +171,11 @@ def format_text(data: Snapshot) -> str:
             report_text = (
                 f"{lane['latest_report_phase']}({_fmt_age(lane['latest_report_age_seconds'])})"
                 if lane["latest_report_phase"]
-                else "報告なし"
+                else "なし"
             )
             age_text = _fmt_duration(lane["age_seconds"])
             head = f"- {lane['lane']} [{lane['repo']}:{lane['base_branch']}]"
-            lines.append(f"{head} WI {wi_text} / 経過 {age_text} / {report_text}")
+            lines.append(f"{head} WI {wi_text} / {lane['stage']} / 経過 {age_text} / 最新の報告 {report_text}")
             lines.extend(_timeline_lines(lane["timeline"]))
     recent = data["recent_integrated_lanes"]
     if recent is None:

@@ -2,6 +2,7 @@ import pathlib
 import typing
 
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk import lane_stage
 from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees as git_worktrees
@@ -26,8 +27,7 @@ def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
         raise ValueError(Check.DATA.explain("統合先ブランチは回収しない"))
     head = _lane_records.git(repo, "rev-parse", "--verify", branch)
     base_head = _lane_records.git(repo, "rev-parse", "--verify", base)
-    integration = record.get("integration")
-    if isinstance(integration, dict) and integration.get("phase") == "finalized" and integration.get("new_head") == head:
+    if (integration := lane_stage.finalized(record)) is not None and integration.get("new_head") == head:
         return {"head": head, "base_head": base_head, "basis": "finalized"}
     if handed_off(record, head):
         return {"head": head, "base_head": base_head, "basis": "handoff"}

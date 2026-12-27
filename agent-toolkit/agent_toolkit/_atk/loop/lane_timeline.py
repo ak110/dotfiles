@@ -5,7 +5,7 @@ import pathlib
 import re
 from typing import Any, NotRequired, TypedDict
 
-from agent_toolkit._atk import lane_records, lane_result
+from agent_toolkit._atk import lane_records, lane_result, lane_stage
 from agent_toolkit._atk.loop import lane_review_rounds
 from agent_toolkit._common import display_time
 
@@ -109,8 +109,7 @@ def completed_projection(timeline: Timeline) -> Timeline:
 
 def integration_times(record: dict[str, Any], entries: list[tuple[float, str, pathlib.Path]], now: float) -> list[float]:
     reported = [stamp for stamp, phase, _path in entries if phase == "integrated" and stamp <= now]
-    integration = record.get("integration")
-    if not isinstance(integration, dict) or integration.get("phase") != "finalized":
+    if (integration := lane_stage.finalized(record)) is None:
         return reported
     values = integration.get("finalization_values")
     finished = stamp_of(values.get("completed_at")) if isinstance(values, dict) else None

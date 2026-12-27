@@ -12,13 +12,13 @@ import shlex
 import typing
 from collections.abc import Iterable, Mapping
 
-from agent_toolkit._atk import lane_launch_cache, lane_merge_queue, lane_retirement, place, prepare_outputs
+from agent_toolkit._atk import lane_launch_cache, lane_retirement, lane_stage, place, prepare_outputs
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
-from agent_toolkit._atk.wi import entries, frontmatter, lease
+from agent_toolkit._atk.wi import frontmatter, lease
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
-from agent_toolkit._common import plugin_manifest, private_notes, registry_index
+from agent_toolkit._common import plugin_manifest, registry_index
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees as git_worktrees
@@ -481,15 +481,11 @@ def sharing_records(
 def _busy_wis(record: dict[str, typing.Any], *, handed_off: bool) -> list[str]:
     if not handed_off:
         return sorted(set(_lane_records.processing_wis(record)) - _lane_records.taken_elsewhere(record))
-    handoff = record["handoff"]
-    names = [(name, name) for name in handoff["finished"]]
-    found, _ = entries.read_named_entries(private_notes.default_private_notes(), names, target_repo=None)
     here = place.current()
     return sorted(
         path.name
-        for path, _, text, state, _ in found
+        for path, _, text, state, _ in lane_stage.returned_entries(record)
         if state == WI_STATE_PROCESSING
-        and lane_merge_queue.was_returned(text, handoff["merge_branch"], handoff["head"])
         and (holder := lease.holder_of((frontmatter.parse_frontmatter(text) or ({}, ""))[0]))
         and holder.place.same(here)
     )
@@ -531,7 +527,7 @@ def eligibility(
     origin = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
     if early:
-        if discard or force or not record.get("ready") or (record.get("integration") or {}).get("phase") != "finalized":
+        if discard or force or not record.get("ready") or lane_stage.finalized(record) is None:
             return WorktreeData(["早期回収には取り込みを終えた割当を指定し、破棄や強制は指定しない"])
         if record.get("project_hook") or record["commands"].get("delete"):
             return WorktreeData(["外部の削除手順を持つ割当は公開の検収後に回収する"])
@@ -660,7 +656,7 @@ def eligibility(
         if state.worktree_path:
             data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
         return data
-    if not current["integrated"] and (record.get("integration") or {}).get("phase") == "finalized" and remaining:
+    if lane_stage.finalized(record) is not None and remaining:
         # 統合入力で採否を省いたWIを後から採否したか、成果を残さずに返した割当を処置済みとして扱う。
         # pyfltr: allow-comment(判断の理由)
         remaining -= _lane_records.settled_wis(record, remaining)
@@ -682,7 +678,7 @@ def eligibility(
             checked.early_head = data.early_head
             return checked
         return data
-    if current["integrated"]:
+    if lane_stage.stage(record) in {lane_stage.Stage.INTEGRATED, lane_stage.Stage.REMOVED}:
         data.discard_contents()
         return data
     if force:
