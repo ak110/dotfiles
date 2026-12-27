@@ -288,7 +288,7 @@ def commit_guarded(
             except Exception, KeyboardInterrupt:
                 run_git(["reset", "--keep", before], notes)
                 raise
-        _sync_record.sent(notes)
+        _sync_record.sent(notes, at_upstream=True)
 
     _atk_git_sync.commit_and_push(
         private_notes, message, paths, skip_push=not upstream, run_git=run_git, push_pending_fn=push_guarded
@@ -358,7 +358,7 @@ def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[
             if not _claim_delivered(private_notes):
                 _withdraw_claim(private_notes, before, originals)
                 raise _atk_git_sync.ClaimRefusedError(error.returncode, error.cmd, error.output, error.stderr) from error
-    _sync_record.sent(private_notes)
+    _sync_record.sent(private_notes, at_upstream=True)
     return 0
 
 

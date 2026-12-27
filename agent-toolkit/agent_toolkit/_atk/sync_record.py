@@ -1,25 +1,30 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
+import functools
 import hashlib
 import json
 import os
 import pathlib
 import subprocess
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from types import EllipsisType
 from typing import Any, Literal
 
+import filelock
+
 from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
-from agent_toolkit._atk import git_sync_lock as _lock
 from agent_toolkit._common import network_failures, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._git import command as _git
 
 Step = Literal["fetch", "send"]
-UNRESOLVED = frozenset({"failed", "recovery-required", "retry-pending"})
+_SEVERITY = ("retry-pending", "failed", "recovery-required")
+UNRESOLVED = frozenset(_SEVERITY)
+_RECORD_LOCK_SECONDS = 30.0
 _shown_reasons: dict[pathlib.Path, str] = {}
 
 
@@ -47,25 +52,31 @@ def write(
     *,
     fetched_at: float | None,
     reason: str | None = None,
-    step: Step | None = None,
     at: float | None = None,
+    failures: Mapping[Step, Mapping[str, Any]] | None = None,
 ) -> None:
-    value = {
-        "state": state,
-        "at": time.time() if at is None else at,
-        "last_fetch": fetched_at,
-        "reason": reason,
-        "step": step,
-    }
+    value = {"state": state, "at": time.time() if at is None else at, "last_fetch": fetched_at, "reason": reason}
+    if failures is not None:
+        value["failures"] = failures
     atomic_write(sync_path(notes).with_suffix(".json"), json.dumps(value))
 
 
-def fetched(notes: pathlib.Path) -> None:
-    _succeeded(notes, "fetch", time.time())
+def fetched(notes: pathlib.Path, *, unless_changed_from: dict[str, Any] | None = None) -> None:
+    with _exclusive(notes):
+        if unless_changed_from is not None and read(notes) != unless_changed_from:
+            return
+        failures = _failures(notes)
+        failures.pop("fetch", None)
+        _save(notes, failures, time.time())
 
 
-def sent(notes: pathlib.Path) -> None:
-    _succeeded(notes, "send", last_fetch(notes))
+def sent(notes: pathlib.Path, *, at_upstream: bool) -> None:
+    with _exclusive(notes):
+        failures = _failures(notes)
+        failures.pop("send", None)
+        if at_upstream:
+            failures.pop("fetch", None)
+        _save(notes, failures, last_fetch(notes))
 
 
 def failed(
@@ -75,23 +86,20 @@ def failed(
     *,
     retrying: bool = False,
     known_fetch: float | EllipsisType | None = ...,
+    tip: str = "HEAD",
 ) -> str:
-    _lock.assert_repo_lock_held(notes)
-    if isinstance(error, (_diagnostics.UnsavedChangesError, _diagnostics.RebaseInProgressError)):
-        step = "fetch"
-    previous = read(notes)
-    fetched_at = last_fetch(notes)
-    # 通信の間にほかの同期が成功していれば、先に始めた通信の失敗は今の状態を表さない。 pyfltr: allow-comment(判断の理由)
-    if step == "fetch" and known_fetch is not ... and fetched_at != known_fetch:
-        return str(previous.get("state"))
-    if step == "send" and _unsent(notes) == 0:
-        if previous.get("state") in UNRESOLVED and previous.get("step") == "fetch":
-            return previous["state"]
-        write(notes, "synced", fetched_at=fetched_at)
-        return "synced"
-    state = "retry-pending" if retrying else _failure_state(error)
-    write(notes, state, fetched_at=fetched_at, reason=_reason(error), step=step)
-    return state
+    with _exclusive(notes):
+        failures = _failures(notes)
+        # 通信の間にほかの同期が取得を終えていれば、残っているのは送信だけである。 pyfltr: allow-comment(判断の理由)
+        if step == "fetch" and known_fetch is not ... and last_fetch(notes) != known_fetch:
+            step = "send"
+        if step == "send" and _unsent(notes, tip) == 0:
+            state = "synced"
+        else:
+            state = "retry-pending" if retrying else _failure_state(error)
+            failures[step] = {"state": state, "at": time.time(), "reason": _reason(error)}
+        _save(notes, failures, last_fetch(notes))
+        return state
 
 
 @contextlib.contextmanager
@@ -99,8 +107,9 @@ def showing_failure(notes: pathlib.Path, step: Step) -> Generator[None]:
     try:
         yield
     except subprocess.SubprocessError as error:
-        failed(notes, step, error)
         _shown_reasons[notes.resolve()] = _reason(error)
+        with contextlib.suppress(OSError):
+            failed(notes, "fetch" if isinstance(error, _diagnostics.UnsavedChangesError) else step, error)
         raise
 
 
@@ -108,26 +117,43 @@ def already_shown(notes: pathlib.Path, reason: str | None) -> bool:
     return reason is not None and _shown_reasons.get(notes.resolve()) == reason
 
 
-def _succeeded(notes: pathlib.Path, step: Step, fetched_at: float | None) -> None:
-    _lock.assert_repo_lock_held(notes)
-    previous = read(notes)
+def _exclusive(notes: pathlib.Path) -> filelock.BaseFileLock:
+    # 作業ツリーのロックで守ると、ほかの操作が持ち続ける間、失敗を記録できない。 pyfltr: allow-comment(判断の理由)
+    path = sync_path(notes).with_suffix(".record")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return filelock.FileLock(path, timeout=_RECORD_LOCK_SECONDS)
+
+
+def _failures(notes: pathlib.Path) -> dict[Step, dict[str, Any]]:
+    record = read(notes)
+    failures = record.get("failures")
+    if isinstance(failures, dict):
+        return failures
+    # 前のバージョンは失敗した段を残さないため、未送信が残る間は消えない送信の失敗とみなす。 pyfltr: allow-comment(判断の理由)
+    if record.get("state") in UNRESOLVED:
+        return {"send": {key: record.get(key) for key in ("state", "at", "reason")}}
+    return {}
+
+
+def _save(notes: pathlib.Path, failures: dict[Step, dict[str, Any]], fetched_at: float | None) -> None:
     unsent = _unsent(notes)
-    # 前のバージョンの記録には失敗した段がないため、未送信が残る間は送信の失敗とみなす。 pyfltr: allow-comment(判断の理由)
-    if previous.get("state") in UNRESOLVED and (previous.get("step") or "send") != step and unsent != 0:
-        write(
-            notes,
-            previous["state"],
-            fetched_at=fetched_at,
-            reason=previous.get("reason"),
-            step=previous.get("step"),
-            at=previous.get("at"),
-        )
-    else:
-        write(notes, "synced" if unsent == 0 else "pending", fetched_at=fetched_at)
+    if unsent == 0:
+        failures.pop("send", None)
+    shown = max(failures.values(), key=lambda item: _SEVERITY.index(item["state"]), default={})
+    write(
+        notes,
+        shown.get("state") or ("synced" if unsent == 0 else "pending"),
+        fetched_at=fetched_at,
+        reason=shown.get("reason"),
+        at=shown.get("at"),
+        failures=failures,
+    )
 
 
-def _unsent(notes: pathlib.Path) -> int | None:
-    count = _git.optional_stdout(["rev-list", "--count", "@{u}..HEAD"], notes)
+def _unsent(notes: pathlib.Path, tip: str = "HEAD") -> int | None:
+    # 通信が保持の期限を使い切った後も記録できるよう、期限を引き継がない。 pyfltr: allow-comment(判断の理由)
+    query = functools.partial(_git.optional_stdout, ["rev-list", "--count", f"@{{u}}..{tip}"], notes, timeout=10)
+    count = contextvars.Context().run(query)
     return int(count) if count and count.strip().isdecimal() else None
 
 
@@ -146,6 +172,8 @@ def _reason(error: Exception) -> str:
         return _diagnostics.UNSAVED_CHANGES_REASON
     if isinstance(error, subprocess.CalledProcessError):
         return diagnostic_excerpt(_stderr(error) or str(error), tail_chars=650, collapse_whitespace=True).strip()
+    if isinstance(error, subprocess.TimeoutExpired):
+        return _diagnostics.git_timeout_reason(error)
     return str(error)
 
 

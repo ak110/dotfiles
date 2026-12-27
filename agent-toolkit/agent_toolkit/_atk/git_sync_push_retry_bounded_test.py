@@ -166,7 +166,7 @@ def _model_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(notes_merge, "replay", lambda _path: notes_merge.Replayed(_REPLAYED))
     monkeypatch.setattr(git_sync, "_report_sync_failure", lambda *_args: None)
     for name in ("fetched", "sent", "failed"):
-        monkeypatch.setattr(sync_record, name, lambda *_args: None)
+        monkeypatch.setattr(sync_record, name, lambda *_args, **_kwargs: None)
     monkeypatch.setattr(command, "output", lambda _args, _cwd: "before")
 
     def save(path, _message, _paths, *, skip_push, run_git, push_pending_fn):

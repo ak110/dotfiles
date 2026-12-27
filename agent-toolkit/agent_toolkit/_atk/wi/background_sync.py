@@ -50,11 +50,12 @@ def run(notes: pathlib.Path, *, retry_transient: bool = False, wait_for_lock: bo
     request = lock.with_suffix(".request")
     while True:
         try:
-            with filelock.FileLock(lock.with_suffix(".worker"), timeout=-1 if wait_for_lock else 0):
-                generation = _generation(request)
-                state = _run_worker(notes, filelock.FileLock(lock), retry_transient=retry_transient)
+            held = filelock.FileLock(lock.with_suffix(".worker")).acquire(timeout=-1 if wait_for_lock else 0)
         except filelock.Timeout:
             return None
+        with held:
+            generation = _generation(request)
+            state = _run_worker(notes, filelock.FileLock(lock), retry_transient=retry_transient)
         if _generation(request) == generation:
             break
     return state == "synced"
@@ -105,16 +106,27 @@ class _Transfer:
         self._known_fetch = sync_record.last_fetch(notes)
         self._target = detached_commit.Upstream("", "", "")
         self._tracked = ""
+        self._recorded: tuple[Exception, str] | None = None
+
+    @contextlib.contextmanager
+    def _locked(self) -> Generator[None]:
+        """放した後に記録すると、間に成功したほかの同期の記録を古い失敗で上書きする。 pyfltr: allow-comment(判断の理由)"""
+        with sync.repo_lock(self.notes):
+            try:
+                yield
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                self._recorded = error, sync_record.failed(self.notes, "fetch", error)
+                raise
 
     def begin(self) -> None:
-        with sync.repo_lock(self.notes):
-            self._known_fetch = sync_record.last_fetch(self.notes)
+        with self._locked():
             sync.ensure_mutation_allowed(self.notes)
             restore.save_interrupted(self.notes)
             self._target = detached_commit.upstream(self.notes)
 
     def fetch(self) -> None:
         with sync.repo_lock(self.notes):
+            self._known_fetch = sync_record.last_fetch(self.notes)
             self._tracked = git.output(["rev-parse", self._target.tracking], self.notes)
         source = f"+{self._target.ref}:{_FETCHED_REF}"
         git.run_quiet(
@@ -124,13 +136,12 @@ class _Transfer:
         )
 
     def integrate(self) -> bool:
-        with sync.repo_lock(self.notes):
+        with self._locked():
             sync.ensure_mutation_allowed(self.notes)
             if detached_commit.upstream(self.notes) != self._target:
                 raise _BranchChangedError
             self._record_upstream()
             git_sync.integrate_upstream(self.notes)
-            self._known_fetch = sync_record.last_fetch(self.notes)
             self.head, upstream = git.output(["rev-parse", "HEAD", "@{u}"], self.notes).splitlines()
         self.sending = self.head != upstream
         return self.sending
@@ -149,18 +160,15 @@ class _Transfer:
         with sync.repo_lock(self.notes):
             self._record_upstream()
             if self.sending:
-                sync_record.sent(self.notes)
+                sync_record.sent(self.notes, at_upstream=False)
             return git.output(["rev-parse", "HEAD"], self.notes) == self.head
 
     def failed(self, error: Exception, *, retrying: bool = False) -> str:
-        with sync.repo_lock(self.notes):
-            return sync_record.failed(
-                self.notes,
-                "send" if self.sending else "fetch",
-                error,
-                retrying=retrying,
-                known_fetch=self._known_fetch,
-            )
+        if self._recorded is not None and self._recorded[0] is error:
+            return self._recorded[1]
+        if self.sending:
+            return sync_record.failed(self.notes, "send", error, retrying=retrying, tip=self.head)
+        return sync_record.failed(self.notes, "fetch", error, retrying=retrying, known_fetch=self._known_fetch)
 
     def _record_upstream(self) -> None:
         # 取得の後にほかの同期が進めた値は、取得した値で巻き戻さない。 pyfltr: allow-comment(判断の理由)
@@ -369,14 +377,15 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
     lock.parent.mkdir(parents=True, exist_ok=True)
     if _worker_running(lock):
         return None
+    before = sync_record.read(notes)
     try:
         with process_tree.cancel_scope(stop):
             changed = archive or git_sync.is_rebase_in_progress(notes) or _differs_from_remote(notes)
     except process_tree.ProcessCancelled:
         return None
     if not changed:
-        with contextlib.suppress(filelock.Timeout), filelock.FileLock(lock, timeout=0), sync.repo_lock(notes, timeout=0):
-            sync_record.fetched(notes)
+        with contextlib.suppress(filelock.Timeout), filelock.FileLock(lock, timeout=0):
+            sync_record.fetched(notes, unless_changed_from=before)
         return False
     worker = _start_worker(notes, "--periodic", *(["--archive"] if archive else []))
     while worker.poll() is None:

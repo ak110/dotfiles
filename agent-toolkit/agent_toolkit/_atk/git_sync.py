@@ -412,7 +412,8 @@ def push_with_retry(
     同じ競合でもGitのバージョンとホスティングで文言が違い、一覧では漏れるためである。 pyfltr: allow-comment(判断の理由)
     """
     try:
-        push()
+        with rollback_reserved():
+            push()
         return
     except subprocess.CalledProcessError as error:
         original = error
@@ -529,7 +530,7 @@ def _push_pending_commits_impl(
             lambda: remote_contains_head(private_notes, run_git=run_git),
         )
     if not push_was_deferred(private_notes):
-        _sync_record.sent(private_notes)
+        _sync_record.sent(private_notes, at_upstream=True)
     return count
 
 
