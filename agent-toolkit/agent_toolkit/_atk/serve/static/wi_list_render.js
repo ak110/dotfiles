@@ -354,8 +354,8 @@ export function renderEntries(warnings = [], announce = false) {
   const list = byId('entry-list');
   const shown = wiState.entryStateDisplays;
   wiState.entryStateDisplays = new Map();
-  const emptyClear = byId('empty-clear-button');
-  const emptyClearWasFocused = document.activeElement === emptyClear;
+  const focused = document.activeElement;
+  const pressedEmptyAction = byId('empty-state').contains(focused);
   renderEmptyState();
   renderList(list, wiState.entries, entryKey, entry => showEntry(entry, shown.get(entryKey(entry))), {
     whenEmpty: wiState.entries.length ? () => byId('search-input') : emptyListTarget
@@ -367,7 +367,7 @@ export function renderEntries(warnings = [], announce = false) {
     'WI', SERVE_HOST, item.path || `${WI_ROOT} / ${item.state}/${item.filename}`,
     withNextAction(`一覧から除外したファイル: ${item.reason}`, item.next_action)
   )));
-  if (emptyClearWasFocused && emptyClear.hidden) byId('search-input').focus();
+  if (pressedEmptyAction && !focused.checkVisibility()) byId('search-input').focus();
   if (announce) {
     byId('result-status').textContent = wiState.entries.length ? `${wiState.entries.length}件を表示` : '一致する項目はありません';
   }
