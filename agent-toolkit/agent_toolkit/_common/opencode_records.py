@@ -19,6 +19,14 @@ def database_path(environment: Mapping[str, str] = os.environ) -> Path:
     return storage_locations.user_directory("XDG_DATA_HOME", ".local/share", environment) / "opencode" / "opencode.db"
 
 
+def is_database(path: Path) -> bool:
+    try:
+        with path.open("rb") as stream:
+            return stream.read(16) == b"SQLite format 3\0"
+    except OSError:
+        return False
+
+
 def has_user_text(session_id: str, needle: str, environment: Mapping[str, str]) -> bool | None:
     path = database_path(environment).resolve()
     if not path.is_file():
