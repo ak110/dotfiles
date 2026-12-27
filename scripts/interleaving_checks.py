@@ -235,6 +235,7 @@ CHECKS = (
             f"{_SERVER}/wait_output.py",
             "agent-toolkit/agent_toolkit/_common/session_registry.py",
             f"{_SERVER}/runner_interleaving_test.py",
+            "agent-toolkit/agent_toolkit/_testing/runner_world_support.py",
         ),
         candidate=(
             Run(
