@@ -146,6 +146,42 @@ async def test_logout_and_expiry_end_the_login(tmp_path: pathlib.Path, monkeypat
 
 
 @pytest.mark.asyncio
+async def test_replaced_login_still_reads_for_a_moment(monkeypatch: pytest.MonkeyPatch) -> None:
+    statuses: list[int] = []
+
+    async def inner(_scope: dict[str, typing.Any], _receive: object, send: typing.Any) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    async def send(message: dict[str, typing.Any]) -> None:
+        if message["type"] == "http.response.start":
+            statuses.append(message["status"])
+
+    cookie = _signed_in()
+    _enable()
+    gate = auth.Gate(inner, "試験")
+
+    async def status(method: str) -> int:
+        await gate(
+            {"type": "http", "method": method, "path": "/api/repos", "headers": [(b"cookie", cookie.encode())]}, None, send
+        )
+        return statuses.pop()
+
+    now = time.monotonic()
+    monkeypatch.setattr(auth.time, "monotonic", lambda: now)
+    old = cookie.partition("=")[2]
+    with auth_store.editing() as record:
+        gate.replacing(record, old)
+        token = auth_store.start_session(record, record["passkeys"][0]["id"], replaces=old)
+    assert (await status("GET"), await status("POST")) == (200, 401)
+    now += 10
+    assert await status("GET") == 401
+    now -= 5
+    assert await status("GET") == 200
+    auth_store.end_session(token)
+    assert await status("GET") == 401
+
+
+@pytest.mark.asyncio
 async def test_registration_needs_recent_login(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     app = _serve_app(tmp_path)
     cookie = _signed_in()

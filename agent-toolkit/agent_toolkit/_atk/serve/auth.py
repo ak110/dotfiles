@@ -40,6 +40,7 @@ _PUBLIC_PATHS = frozenset(
 _ATTEMPT_SECONDS = 5 * 60
 _ATTEMPT_LIMIT = 256
 _RECENT_SECONDS = 5 * 60
+_REPLACED_SECONDS = 10
 
 _CROSS_SITE = {"error": "別のサイトからは操作できません。atk serveの画面を直接開いて操作してください。"}
 _NO_EMBEDDING = (b"content-security-policy", b"frame-ancestors 'none'")
@@ -121,6 +122,22 @@ class Gate:
         self._inner = inner
         self.hostname = hostname
         self._enabled = auth_store.enabled()
+        self._replaced: dict[str, tuple[str, float]] = {}
+
+    def replacing(self, record: auth_store.Record, token: str) -> None:
+        """ログインし直す前に送った読み取りは、Cookieを入れ替えた後に届くことがある。
+        断ると、画面が読み直され、操作の結果が消える。 pyfltr: allow-comment(判断の理由)
+        """
+        now = time.monotonic()
+        self._replaced = {key: item for key, item in self._replaced.items() if now - item[1] < _REPLACED_SECONDS}
+        if (session := auth_store.find_session(record, token)) is not None:
+            self._replaced[session["digest"]] = (session["id"], now)
+
+    def _replacement(self, record: auth_store.Record, token: str) -> auth_store.Session | None:
+        login, replaced_at = self._replaced.get(auth_store.token_digest(token), ("", 0.0))
+        if not login or time.monotonic() - replaced_at >= _REPLACED_SECONDS:
+            return None
+        return next((item for item in record["sessions"] if item["id"] == login), None)
 
     def enabled(self) -> bool:
         try:
@@ -138,6 +155,8 @@ class Gate:
         if record is None or not (token := _session_token(scope, record)):
             return None
         session = auth_store.find_session(record, token)
+        if session is None and scope.get("method") in ("GET", "HEAD"):
+            session = self._replacement(record, token)
         return (record, token, session) if session is not None else None
 
     def _allowed(self, scope: dict[str, typing.Any]) -> bool:
@@ -432,7 +451,10 @@ def register(app: quart.Quart, gate: Gate) -> None:
     async def login() -> quart.Response:
         data = await body()
         attempt = attempts.take(data.get("attempt"), "login", host())
-        replaces = token(await asyncio.to_thread(auth_store.load))
+        previous = await asyncio.to_thread(auth_store.load)
+        replaces = token(previous)
+        if previous is not None and replaces:
+            gate.replacing(previous, replaces)
         try:
             record, value = await asyncio.to_thread(_finish_login, attempt, credential_of(data), replaces)
         except WebInputError, ActionableError:
