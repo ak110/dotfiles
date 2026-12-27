@@ -338,8 +338,7 @@ def test_mq_pull_reports_dirty_divergence_without_rewriting(
     assert not _atk_git_sync.is_rebase_in_progress(local)
     stderr = capsys.readouterr().err
     assert "未保存の変更がある" in stderr and "ローカルのみ1件、upstreamのみ1件" in stderr
-    assert "local.txt" in stderr
-    assert "remote.txt" in stderr
+    assert "- remote.txt" in stderr and "local.txt" not in stderr
     commands = [shlex.split(text) for text in re.findall(r"`(git -C [^`]+)`", stderr)]
     assert commands and all(argv[:3] == ["git", "-C", str(local)] for argv in commands)
     assert [argv[-1] for argv in commands] == ["status"]
@@ -358,10 +357,12 @@ def test_pull_names_unsaved_changes_and_commit_recovers_without_local_commits(
     local, peer = _init_diverged_mq_repos(tmp_path)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(local))
     monkeypatch.chdir(tmp_path)
-    _finish_entry(peer, "2026-08-31T04:00:00Z")
+    theirs = entry_path(peer, "20260831-101752-001.md")
+    theirs.write_text(theirs.read_text(encoding="utf-8").replace("同じ項目", "相手の編集"), encoding="utf-8")
+    git_repository.run_git(peer, "commit", "-am", "edit")
     git_repository.run_git(peer, "push")
     entry = entry_path(local, "20260831-101752-001.md")
-    edited = entry.read_text(encoding="utf-8") + "手元の編集\n"
+    edited = entry.read_text(encoding="utf-8").replace("同じ項目", "手元の編集")
     entry.write_text(edited, encoding="utf-8")
 
     assert background_sync.run(local) is False
@@ -379,7 +380,9 @@ def test_pull_names_unsaved_changes_and_commit_recovers_without_local_commits(
 
     with pytest.raises(SystemExit):
         atk.main(["wi", "commit"], home=tmp_path)
-    capsys.readouterr()
+    committed = capsys.readouterr().err
+    assert "別の場所での変更と重なり" in committed and "同期が未回復" not in committed
+    assert background_sync.read_status(local)["state"] == "synced"
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "pull"], home=tmp_path)
     assert git_repository.git_output(local, "status", "--porcelain") == ""

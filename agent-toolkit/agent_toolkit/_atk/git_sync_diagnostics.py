@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import pathlib
 import shlex
 import subprocess
@@ -58,6 +59,16 @@ def is_reported(error: subprocess.SubprocessError) -> bool:
 UNSAVED_CHANGES_REASON = "共有先で変わったファイルに未保存の変更があるため、取り込めない"
 
 
+def unsaved_overlap(private_notes: pathlib.Path, *, result_runner: GitResultRunner) -> list[str]:
+    """Gitの診断の文は表示の言語で変わるため、文では判定しない。 pyfltr: allow-comment(外部制約)"""
+    incoming = result_runner(["diff", "--name-only", "--no-renames", "-z", "HEAD...@{u}"], private_notes)
+    unsaved = result_runner(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"], private_notes)
+    if incoming.returncode != 0 or unsaved.returncode != 0:
+        return []
+    changed = {name for name in incoming.stdout.split("\0") if name}
+    return [row[3:] for row in unsaved.stdout.split("\0") if row[3:] in changed]
+
+
 def unsaved_changes_details(
     private_notes: pathlib.Path,
     *,
@@ -75,13 +86,8 @@ def unsaved_changes_details(
     reason_lines = [
         f"{UNSAVED_CHANGES_REASON}: {private_notes}（未取り込みと未プッシュのコミット: {count_text}）",
     ]
-    try:
-        differences = result_runner(["diff", "--name-status", "HEAD", "@{u}"], private_notes)
-        if differences.returncode == 0 and differences.stdout.strip():
-            reason_lines.append("内容差のあるファイル:")
-            reason_lines.append(differences.stdout.rstrip())
-    except OSError, subprocess.SubprocessError:
-        pass
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        reason_lines += (f"- {name}" for name in unsaved_overlap(private_notes, result_runner=result_runner))
     return "\n".join(reason_lines)
 
 

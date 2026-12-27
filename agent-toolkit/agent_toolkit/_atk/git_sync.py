@@ -250,7 +250,7 @@ def integrate_upstream(
     except subprocess.CalledProcessError:
         diverged = False
     if not diverged:
-        if _overlaps_unsaved(private_notes, result_runner=result_runner):
+        if _diagnostics.unsaved_overlap(private_notes, result_runner=result_runner):
             raise UnsavedChangesError(merge_error.returncode, merge_error.cmd, merge_error.output, merge_error.stderr)
         _forward_error_output(merge_error)
         raise merge_error
@@ -268,16 +268,6 @@ def integrate_upstream(
         raise UnsavedChangesError(error.returncode, error.cmd, error.output, error.stderr) from None
     replayed.report()
     _SYNC_ATTEMPT.displaced |= replayed.displaced
-
-
-def _overlaps_unsaved(private_notes: pathlib.Path, *, result_runner: _GitResultRunner) -> bool:
-    """Gitの診断の文は表示の言語で変わるため、文では判定しない。 pyfltr: allow-comment(外部制約)"""
-    incoming = result_runner(["diff", "--name-only", "--no-renames", "-z", "HEAD", "@{u}"], private_notes)
-    unsaved = result_runner(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"], private_notes)
-    if incoming.returncode != 0 or unsaved.returncode != 0:
-        return False
-    changed = {name for name in incoming.stdout.split("\0") if name}
-    return any(row[3:] in changed for row in unsaved.stdout.split("\0") if row)
 
 
 def _is_ancestor(
@@ -680,6 +670,10 @@ def _owners(paths: Iterable[str]) -> set[str]:
     return {name for path in targets for name in (path.as_posix(), path.name, f"{path.parent.name}.md")}
 
 
+class DisplacedError(_next_action.ActionableError):
+    pass
+
+
 @contextlib.contextmanager
 def undisplaced(paths: Iterable[str]) -> Generator[None]:
     """送信の間に別の場所の変更と重なり、今回の変更が写しへ移ったら、操作の成功として返さない。
@@ -688,7 +682,7 @@ def undisplaced(paths: Iterable[str]) -> Generator[None]:
     _SYNC_ATTEMPT.displaced.clear()
     yield
     if lost := sorted(_owners(paths) & _SYNC_ATTEMPT.displaced.keys()):
-        raise _next_action.ActionableError(
+        raise DisplacedError(
             f"別の場所での変更と重なり、今回の変更は共有先で成立していない: {'、'.join(lost)}",
             next_action="。".join(dict.fromkeys(_SYNC_ATTEMPT.displaced[name] for name in lost))
             + "。その後、要る操作をやり直す",
