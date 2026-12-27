@@ -646,6 +646,11 @@ def begin_auto_resume_wait(session: SessionState, result: dict[str, Any]) -> flo
     return auto_resume_wait_deadline(session)
 
 
+def hold_turn_for_children(session: SessionState) -> None:
+    begin_auto_resume_wait(session, {"status": session.status, "agent_message": session.agent_message, "error": session.error})
+    session.status = "running"
+
+
 def release_auto_resume_hold(session: SessionState) -> bool:
     """次のターンの開始を観測した時点で、前のターンの自動再開待ちの保留を解除し、解除したかを返す。
     保留した結果は前のターンの待機表明であり、その待機期限は完了通知を待つ間だけに作用させる。

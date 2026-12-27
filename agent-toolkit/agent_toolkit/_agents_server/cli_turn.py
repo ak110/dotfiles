@@ -751,10 +751,7 @@ def finalize_turn(session: SessionState, result: engine_types.TurnResult) -> Non
 def hold_for_children(session: SessionState) -> None:
     if session.status != "completed" or session.result_contract_recovery_pending or not resume_waits.holds_turn_result(session):
         return
-    resume_waits.begin_auto_resume_wait(
-        session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
-    )
-    session.status = "running"
+    resume_waits.hold_turn_for_children(session)
     session.touch()
 
 

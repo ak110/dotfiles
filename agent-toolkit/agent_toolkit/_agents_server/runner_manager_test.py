@@ -13,6 +13,7 @@ import pytest
 
 from agent_toolkit._agents_server import (
     claude,
+    codex,
     codex_auto_reset,
     codex_reset,
     resume_waits,
@@ -24,6 +25,7 @@ from agent_toolkit._agents_server import (
     wait_summary,
 )
 from agent_toolkit._common import agents_db, codex_usage_limit
+from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _overloaded_turn
 from agent_toolkit._testing.runner_support import add_child, end_child
 
@@ -591,10 +593,11 @@ async def test_a_turn_failing_before_the_receipt_waits_to_retry(
         assert not session.read_children().ended
 
 
-@pytest.mark.parametrize(("delivered", "hold"), [(True, turn_state.UsageLimitWait), (False, turn_state.BackgroundWait)])
+@pytest.mark.parametrize("refused_by", ["turn/completed", "turn/start"])
+@pytest.mark.parametrize("child", ["delivered", "reported", "taken", "taken-later", "stopped-later"])
 @pytest.mark.asyncio
 async def test_a_limit_only_tried_for_reset_waits_for_undelivered_children_first(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, delivered: bool, hold: type
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, child: str, refused_by: str
 ) -> None:
     async with (
         _waiting_parent(tmp_path, monkeypatch, ("a2-child",)) as (connection, session, manager, sent),
@@ -605,23 +608,39 @@ async def test_a_limit_only_tried_for_reset_waits_for_undelivered_children_first
         monkeypatch.setattr(codex_reset, "should_wait", lambda *_args: False)
         monkeypatch.setattr(codex_auto_reset, "enabled", lambda: True)
         monkeypatch.setattr(codex_auto_reset, "resettable", lambda _limit: True)
-        monkeypatch.setattr(backend, "_auto_reset_after_limit", AsyncMock())
-        end_child("a2-child", "結果")
+        reset = AsyncMock()
+        monkeypatch.setattr(backend, "_auto_reset_after_limit", reset)
+        install_backend(manager, "codex", backend)
+        if not child.endswith("later"):
+            end_child("a2-child", "結果")
         manager.track_children(session)
 
         async def fail_at_once(current: state.SessionState, _prompt: str) -> dict[str, str]:
             state.begin_reply(current)
             current.turn_id = "turn"
-            await backend.handle_notification(_overloaded_turn(current, "usageLimitExceeded"))
+            if refused_by == "turn/completed":
+                await backend.handle_notification(_overloaded_turn(current, "usageLimitExceeded"))
+            else:
+                error = codex.JsonRpcResponseError("turn/start", -32600, "上限", {"codexErrorInfo": "usageLimitExceeded"})
+                await backend._mark_failed(current, error, followup=True)
             return {"delivery": "reply_started"}
 
-        if delivered:
+        if child == "delivered":
             sent.side_effect = fail_at_once
             await manager._advance_child_session_wait(session)
         else:
             await fail_at_once(session, "追送")
-        assert isinstance(session.hold, hold)
-        assert bool(agents_db.pending_reports(connection, ["a2-child"])) is not delivered
+            assert isinstance(session.hold, turn_state.BackgroundWait) and session.status == "running"
+            reset.assert_not_called()
+            if child == "reported":
+                assert agents_db.pending_reports(connection, ["a2-child"])
+                return
+            if child.endswith("later"):
+                end_child("a2-child", None if child == "stopped-later" else "結果")
+            agents_db.consume(connection, [row["id"] for row in agents_db.pending_reports(connection, ["a2-child"])])
+            await manager._advance_pending_result(session)
+        assert isinstance(session.hold, turn_state.UsageLimitWait) and session.status == "running"
+        reset.assert_called_once()
 
 
 @pytest.mark.parametrize("result", ["結果", None])

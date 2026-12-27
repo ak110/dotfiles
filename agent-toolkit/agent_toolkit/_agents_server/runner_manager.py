@@ -11,6 +11,7 @@ from typing import Any, override
 
 from agent_toolkit._agents_server import (
     agents_wait,
+    codex,
     manager_types,
     result_contract,
     resume_waits,
@@ -110,7 +111,9 @@ class RunnerManager(AgentsServerManager):
         if resume_waits.is_background_completion_wait(session):
             self.track_children(session)
             if self._nothing_awaited(session):
-                self._publish_pending_result(session)
+                backend = self._backends.get(session.engine)
+                if not isinstance(backend, codex.AppServerManager) or not await backend.retry_held_limit(session):
+                    self._publish_pending_result(session)
                 return
         await super()._advance_pending_result(session)
 
