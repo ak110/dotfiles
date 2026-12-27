@@ -158,36 +158,8 @@ def _pyfltr_run_evidence(argv: list[str], cwd: pathlib.Path, env: dict[str, str]
     return {"schema": "pyfltr-run-v1", "executable": argv_digest([str(executable.resolve())])}
 
 
-_SHORT_STATIC_EXCLUSIVE = ("--changed-since", "--only-failed", "--slot-priority")
-_SHORT_STATIC_MAX_TARGETS = 8
-
-
-def _short_static_request(argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> tuple[bool, str | None]:
-    if (
-        argv[1:2] != ["run"]
-        or not any(token == "--short-static" or token.startswith("--short-static=") for token in argv[2:])
-        or _pyfltr_executable(argv[0], cwd, env) is None
-    ):
-        return False, None
-    if excluded := [token for token in argv[2:] if token.split("=", 1)[0] in _SHORT_STATIC_EXCLUSIVE]:
-        return True, f"併用できない引数（{', '.join(excluded)}）がある"
-    try:
-        options = verification_pyfltr.run_options(argv[1:])
-    except ValueError:
-        return True, None
-    requested = {name.strip() for name in options.short_static if name.strip()}
-    commands = {name.strip() for name in options.commands if name.strip()}
-    if not commands:
-        return True, "`--commands`で検査を指定していない（全ての検査が対象になる）"
-    if missing := sorted(commands - requested):
-        return True, f"`--commands`の{', '.join(missing)}が`--short-static`に無い"
-    root = cwd.resolve()
-    paths = [(cwd / target).resolve() for target in options.targets]
-    if not 1 <= len(paths) <= _SHORT_STATIC_MAX_TARGETS or any(
-        not path.is_relative_to(root) or not path.is_file() for path in paths
-    ):
-        return True, f"対象が作業ディレクトリ内の通常ファイル1〜{_SHORT_STATIC_MAX_TARGETS}件でない"
-    return True, None
+def _pyfltr_manages_slot(argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> bool:
+    return argv[1:2] == ["run"] and _pyfltr_executable(argv[0], cwd, env) is not None
 
 
 class _DescendantWait(TypedDict):
@@ -367,14 +339,7 @@ def execute(
         priority = delegated_session.slot_priority(child_env)
         strip_inherited_venv(child_env)
         strip_distribution_pythonpath(child_env, keep_under=cwd)
-        short_static, refusal = _short_static_request(argv, cwd, child_env)
-        if refusal is not None:
-            print(
-                f"{_PROG}: --short-staticを指定したが、{refusal}ため、pyfltrは共有実行枠を待って実行する",
-                file=sys.stderr,
-                flush=True,
-            )
-        if not short_static and not short_pytest.takes_slots_by_section(argv):
+        if not _pyfltr_manages_slot(argv, cwd, child_env) and not short_pytest.takes_slots_by_section(argv):
             pytest_arguments = short_pytest.pytest_arguments(argv)
             short_pytest_run = pytest_arguments is not None and short_pytest.arguments_are_short(pytest_arguments, cwd)
             if short_pytest.uses_exhaustive_slot(short_pytest.launches_exhaustive_run(argv, child_env)):

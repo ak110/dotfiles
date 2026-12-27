@@ -13,7 +13,7 @@
 #     "platformdirs>=4.0",
 #     "psutil>=6",
 #     "pydantic>=2",
-#     "pyfltr2>=3.37.0",
+#     "pyfltr2>=3.38.0",
 #     "pygments",
 #     "pytilpack2[quart]>=1.59.2",
 #     "pywebpush>=2.5.0",

@@ -246,11 +246,11 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
                 'pytest = true\npytest-fast-targets = ["*_test.py"]\npytest-always-targets = ["*_test.py"]\n'
                 'pytest-args = ["-q", "-p", "no:cacheprovider"]\n'
                 "[tool.pyfltr.custom-commands.dotfiles-comments]\n"
-                'type = "linter"\nfast = true\ntargets = ["*.py"]\n'
+                'type = "linter"\nfast = true\nshort-static = true\ntargets = ["*.py"]\n'
                 f"path = {json.dumps(sys.executable)}\n"
                 f"args = {json.dumps([str(project / 'scripts' / 'check_comments.py'), '--'])}\n"
                 "[tool.pyfltr.custom-commands.dotfiles-test-copies]\n"
-                'type = "linter"\nfast = true\ntargets = ["input.py"]\n'
+                'type = "linter"\nfast = true\nshort-static = true\ntargets = ["input.py"]\n'
                 f"path = {json.dumps(sys.executable)}\nargs = {json.dumps(['-c', mark_short])}\n"
             ),
             "slot_test.py": f"from pathlib import Path\n\ndef test_slot():\n    Path({str(marker)!r}).touch()\n",

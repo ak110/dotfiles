@@ -56,8 +56,7 @@ def test_wrapper_record_and_progress_do_not_copy_child_arguments(
     ("program", "args", "accepted"),
     [
         ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--pytest-args=-n 2", "sample_test.py"], True),
-        ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--short-static=ruff-check", "sample_test.py"], True),
-        ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--short-static", "ruff-check", "sample_test.py"], True),
+        ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--commands=ruff-check", "sample_test.py"], True),
         ("pyfltr", ["run", "--no-fix", "--output-format", "jsonl"], True),
         ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--output-format=text"], False),
         ("pyfltr", ["run", "--output-format=jsonl"], False),
@@ -78,39 +77,19 @@ def test_individual_verification_evidence_uses_actual_launch_options(
 
 
 @pytest.mark.parametrize(
-    ("suffix", "expected"),
+    ("program", "args", "expected"),
     [
-        (["--commands=ruff-check", "--short-static=ruff-check", "sample.py"], (True, None)),
-        (["--commands", "ruff-check,file-lines", "--short-static", "file-lines,ruff-check", "sample.py"], (True, None)),
-        (["--commands=ruff-check", "sample.py"], (False, None)),
-        (["--short-static=ruff-check", "sample.py"], (True, "`--commands`で検査を指定していない（全ての検査が対象になる）")),
-        (
-            ["--commands=ruff-check,textlint", "--short-static=ruff-check", "sample.py"],
-            (True, "`--commands`のtextlintが`--short-static`に無い"),
-        ),
-        (
-            ["--commands=ruff-check", "--short-static=ruff-check", "."],
-            (True, "対象が作業ディレクトリ内の通常ファイル1〜8件でない"),
-        ),
-        (
-            ["--commands=ruff-check", "--short-static=ruff-check", *[f"f{index}.py" for index in range(9)]],
-            (True, "対象が作業ディレクトリ内の通常ファイル1〜8件でない"),
-        ),
-        (
-            ["--commands=ruff-check", "--short-static=ruff-check", "--changed-since=HEAD", "sample.py"],
-            (True, "併用できない引数（--changed-since=HEAD）がある"),
-        ),
+        ("pyfltr", ["run", "--no-fix", "--commands=ruff-check", "sample.py"], True),
+        ("pyfltr", ["run", "--no-fix", "--commands=ruff-check", "."], True),
+        ("pyfltr", ["ci"], False),
+        ("other", ["run", "--no-fix", "--commands=ruff-check", "sample.py"], False),
     ],
 )
-def test_short_static_request_leaves_the_slot_to_pyfltr_and_names_unmet_conditions(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, suffix: list[str], expected: tuple[bool, str | None]
+def test_pyfltr_run_leaves_execution_slot_management_to_pyfltr(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, program: str, args: list[str], expected: bool
 ) -> None:
-    for name in ["sample.py", *[f"f{index}.py" for index in range(9)]]:
-        (tmp_path / name).touch()
-    monkeypatch.setattr(run_command.shutil, "which", lambda program, **_kwargs: str(tmp_path / program))
-    argv = ["pyfltr", "run", "--no-fix", "--no-always-targets", *suffix]
-    assert run_command._short_static_request(argv, tmp_path, {}) == expected
-    assert run_command._short_static_request(["other", *argv[1:]], tmp_path, {}) == (False, None)
+    monkeypatch.setattr(run_command.shutil, "which", lambda name, **_kwargs: str(tmp_path / name))
+    assert run_command._pyfltr_manages_slot([program, *args], tmp_path, {}) is expected
 
 
 def _fake_pyfltr(directory: pathlib.Path, code: int) -> pathlib.Path:
@@ -126,20 +105,17 @@ def _fake_pyfltr(directory: pathlib.Path, code: int) -> pathlib.Path:
 
 
 @pytest.mark.parametrize(
-    ("suffix", "message"),
+    ("subcommand", "expects_outer_slot"),
     [
-        (["--short-static=ruff-check", "sample.py"], "`--commands`で検査を指定していない"),
-        (["--commands=ruff-check", "--short-static=ruff-check", "."], "通常ファイル1〜8件でない"),
-        (["--commands=ruff-check", "--short-static=ruff-check", "sample.py"], None),
-        (["--commands=ruff-check", "sample.py"], None),
+        (["run", "--no-fix", "--commands=ruff-check", "sample.py"], False),
+        (["ci"], True),
     ],
 )
-def test_short_static_run_reports_unmet_conditions_once_and_keeps_the_exit_status(
+def test_run_command_skips_outer_slot_only_when_pyfltr_run_manages_it(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    suffix: list[str],
-    message: str | None,
+    subcommand: list[str],
+    expects_outer_slot: bool,
 ) -> None:
     (tmp_path / "sample.py").touch()
     pyfltr = _fake_pyfltr(tmp_path / "bin", 3)
@@ -147,15 +123,9 @@ def test_short_static_run_reports_unmet_conditions_once_and_keeps_the_exit_statu
     monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: tmp_path / "output")
     (tmp_path / "output").mkdir()
     monkeypatch.setattr(run_command.execution_slot, "hold", lambda **kwargs: held.append(kwargs) or contextlib.nullcontext())
-    _metadata, code, failure = run_command.execute([str(pyfltr), "run", "--no-fix", *suffix], tmp_path, 30, verification=True)
-    lines = [line for line in capsys.readouterr().err.splitlines() if "--short-static" in line]
+    _metadata, code, failure = run_command.execute([str(pyfltr), *subcommand], tmp_path, 30, verification=True)
     assert code == 3 and failure is None
-    if message is None:
-        assert not lines
-    else:
-        assert len(lines) == 1 and message in lines[0]
-        assert "atk run-script verify-command" in lines[0]
-    assert bool(held) is ("--commands=ruff-check" in suffix and not any("--short-static" in token for token in suffix))
+    assert bool(held) is expects_outer_slot
 
 
 @pytest.mark.parametrize(
@@ -179,7 +149,7 @@ def test_verification_requests_priority_only_with_ci_fix_mark(
     (tmp_path / "output").mkdir()
     monkeypatch.setattr(run_command.execution_slot, "hold", lambda **kwargs: held.append(kwargs) or contextlib.nullcontext())
     environment = {delegated_session.SLOT_PRIORITY_ENV: extra} if extra is not None else None
-    run_command.execute([str(pyfltr), "run", "--no-fix"], tmp_path, 30, verification=True, extra_env=environment)
+    run_command.execute([str(pyfltr), "ci"], tmp_path, 30, verification=True, extra_env=environment)
     assert [kwargs["priority"] for kwargs in held] == [expected]
 
 
