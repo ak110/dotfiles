@@ -28,6 +28,10 @@ class RebaseInProgressError(RuntimeError):
         self.next_action = rebase_next_action(private_notes)
 
 
+class UnsavedChangesError(subprocess.CalledProcessError):
+    pass
+
+
 class ClaimRefusedError(subprocess.CalledProcessError):
     """再試行する呼び出し側があるため、送出する側は報告せず、最後に受けた側が報告する。
     pyfltr: allow-comment(判断の理由)

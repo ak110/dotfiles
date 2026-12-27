@@ -59,6 +59,8 @@ CHECKS = (
         targets=(
             f"{_ATK}/git_sync.py",
             f"{_ATK}/git_sync_lock.py",
+            f"{_ATK}/sync_record.py",
+            f"{_ATK}/sync_record_test.py",
             f"{_ATK}/notes_merge.py",
             f"{_ATK}/notes_merge_test.py",
             f"{_ATK}/config_shared_merge.py",

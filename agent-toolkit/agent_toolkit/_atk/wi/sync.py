@@ -14,8 +14,7 @@ import filelock
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._atk.git_sync import record_pull as record_pull
-from agent_toolkit._atk.git_sync import sync_path as sync_path
+from agent_toolkit._atk import sync_record as _sync_record
 from agent_toolkit._atk.wi import legacy as _atk_wi_legacy
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.next_action import ActionableError
@@ -202,10 +201,7 @@ def pull_remote(
 
 
 def last_pull_time(notes: pathlib.Path) -> float | None:
-    try:
-        return sync_path(notes).with_suffix(".received").stat().st_mtime
-    except OSError:
-        return None
+    return _sync_record.last_fetch(notes)
 
 
 def pull_with_recent_reuse(private_notes: pathlib.Path, *, force_pull: bool = False) -> None:
@@ -281,16 +277,18 @@ def commit_guarded(
             _atk_git_sync.integrate_upstream(notes, run_git=run_git, refuse=paths)
             return True
 
-        try:
-            _atk_git_sync.push_with_retry(
-                lambda: run_git(["push"], notes, forward_error_output=False),
-                lambda: _atk_git_sync.upstream_advanced(notes, run_git=run_git),
-                integrate,
-                lambda: _atk_git_sync.remote_contains_head(notes, run_git=run_git),
-            )
-        except Exception, KeyboardInterrupt:
-            run_git(["reset", "--keep", before], notes)
-            raise
+        with _sync_record.showing_failure(notes, "send"):
+            try:
+                _atk_git_sync.push_with_retry(
+                    lambda: run_git(["push"], notes, forward_error_output=False),
+                    lambda: _atk_git_sync.upstream_advanced(notes, run_git=run_git),
+                    integrate,
+                    lambda: _atk_git_sync.remote_contains_head(notes, run_git=run_git),
+                )
+            except Exception, KeyboardInterrupt:
+                run_git(["reset", "--keep", before], notes)
+                raise
+        _sync_record.sent(notes)
 
     _atk_git_sync.commit_and_push(
         private_notes, message, paths, skip_push=not upstream, run_git=run_git, push_pending_fn=push_guarded
@@ -350,16 +348,17 @@ def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[
     """
     if not has_remote(private_notes):
         return None
-    try:
-        run_git(["push"], private_notes, forward_error_output=False)
-    except subprocess.CalledProcessError as error:
-        if not _atk_git_sync.push_refused(error):
-            _git_command.forward_output(error)
-            raise
-        if _claim_delivered(private_notes):
-            return 0
-        _withdraw_claim(private_notes, before, originals)
-        raise _atk_git_sync.ClaimRefusedError(error.returncode, error.cmd, error.output, error.stderr) from error
+    with _sync_record.showing_failure(private_notes, "send"):
+        try:
+            run_git(["push"], private_notes, forward_error_output=False)
+        except subprocess.CalledProcessError as error:
+            if not _atk_git_sync.push_refused(error):
+                _git_command.forward_output(error)
+                raise
+            if not _claim_delivered(private_notes):
+                _withdraw_claim(private_notes, before, originals)
+                raise _atk_git_sync.ClaimRefusedError(error.returncode, error.cmd, error.output, error.stderr) from error
+    _sync_record.sent(private_notes)
     return 0
 
 

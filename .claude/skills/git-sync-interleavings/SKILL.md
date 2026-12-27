@@ -73,6 +73,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
   - `wi/archive_merge.py`の`merge_month`（退避・再開と重なったWIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（退避済みのWIの再開）。
   - `wi/entry_merge.py`の`merge`（両側で変わったWIの合成）と、`wi/attachments.py`の`Changes`（添付の保存）。
+  - `sync_record.py`の`fetched`・`sent`・`failed`（同期の記録。裏の失敗が前景の成功を上書きしない順序は`sync_record_test.py`が固定した停止位置で確かめる）。
   - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の取り込み、確定したOIDの送信。
 - 項目はWIのファイルと添付で、共有設定`atk-config.json`をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
 - 前提: Gitの1回の起動は、他の主体の起動が割り込まずに終わる1手順で、プッシュは参照を1回で更新する。

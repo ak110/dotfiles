@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import pathlib
 import subprocess
@@ -13,11 +12,10 @@ from collections.abc import Generator
 
 import filelock
 
-from agent_toolkit._atk import detached_commit, git_sync, git_sync_diagnostics, notes_merge, outcome
+from agent_toolkit._atk import detached_commit, git_sync, git_sync_diagnostics, notes_merge, outcome, sync_record
 from agent_toolkit._atk.wi import restore, sync
-from agent_toolkit._common import display_time, module_launch, network_failures, process_tree
+from agent_toolkit._common import display_time, module_launch, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.windows_job import start_detached_process
 from agent_toolkit._git import command as git
 
@@ -31,21 +29,12 @@ _FETCHED_REF = "refs/agent-toolkit/wi-sync/fetched"
 
 
 def _files(notes: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
-    path = sync.sync_path(notes)
+    path = sync_record.sync_path(notes)
     return path.with_suffix(".lock"), path.with_suffix(".json")
 
 
 def read_status(notes: pathlib.Path) -> dict:
-    _, path = _files(notes)
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
-def _report(path: pathlib.Path, state: str, *, last_fetch: float | None, reason: str | None = None) -> None:
-    atomic_write(path, json.dumps({"state": state, "at": time.time(), "last_fetch": last_fetch, "reason": reason}))
+    return sync_record.read(notes)
 
 
 def _syncable(notes: pathlib.Path) -> bool:
@@ -56,30 +45,30 @@ def _syncable(notes: pathlib.Path) -> bool:
 def run(notes: pathlib.Path, *, retry_transient: bool = False, wait_for_lock: bool = False) -> bool | None:
     if not _syncable(notes):
         return False
-    lock, path = _files(notes)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    lock, _ = _files(notes)
+    lock.parent.mkdir(parents=True, exist_ok=True)
     request = lock.with_suffix(".request")
     while True:
         try:
             with filelock.FileLock(lock.with_suffix(".worker"), timeout=-1 if wait_for_lock else 0):
                 generation = _generation(request)
-                _run_worker(notes, filelock.FileLock(lock), path, retry_transient=retry_transient)
+                state = _run_worker(notes, filelock.FileLock(lock), retry_transient=retry_transient)
         except filelock.Timeout:
             return None
         if _generation(request) == generation:
             break
-    return read_status(notes).get("state") == "synced"
+    return state == "synced"
 
 
-def _run_worker(notes: pathlib.Path, lock: filelock.BaseFileLock, path: pathlib.Path, *, retry_transient: bool) -> None:
+def _run_worker(notes: pathlib.Path, lock: filelock.BaseFileLock, *, retry_transient: bool) -> str:
     delay = _INITIAL_RETRY_SECONDS
     # 明示の同期が持つ間に始まった要求を捨てない。 pyfltr: allow-comment(判断の理由)
     lock.acquire(timeout=-1)
     try:
         while True:
-            _synchronize(notes, path, lock)
-            if not retry_transient or read_status(notes).get("state") != "retry-pending":
-                return
+            state = _synchronize(notes, lock)
+            if not retry_transient or state != "retry-pending":
+                return state
             _sleep_unlocked(lock, delay)
             delay = min(delay * 2, _MAX_RETRY_SECONDS)
     finally:
@@ -91,20 +80,6 @@ def _sleep_unlocked(lock: filelock.BaseFileLock, seconds: float) -> None:
     lock.release()
     time.sleep(seconds)
     lock.acquire(timeout=-1)
-
-
-def _error_text(error: subprocess.CalledProcessError) -> str:
-    raw = error.stderr
-    return raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw or ""
-
-
-def _failure_reason(error: subprocess.CalledProcessError) -> str:
-    return diagnostic_excerpt(_error_text(error) or str(error), tail_chars=650, collapse_whitespace=True).strip()
-
-
-def _record_git_failure(status: pathlib.Path, error: subprocess.CalledProcessError, last_fetch: float | None) -> None:
-    temporary = network_failures.is_transient_process_failure(error.returncode, _error_text(error))
-    _report(status, "retry-pending" if temporary else "failed", last_fetch=last_fetch, reason=_failure_reason(error))
 
 
 def _generation(request: pathlib.Path) -> str | None:
@@ -123,15 +98,20 @@ class _Transfer:
     ロックの外で見たHEADは、取り消される着手のコミットを含みうる。 pyfltr: allow-comment(判断の理由)
     """
 
-    def __init__(self, notes: pathlib.Path, last_fetch: float | None) -> None:
+    def __init__(self, notes: pathlib.Path) -> None:
         self.notes = notes
-        self.last_fetch = last_fetch
         self.head = ""
-        with sync.repo_lock(notes):
-            sync.ensure_mutation_allowed(notes)
-            restore.save_interrupted(notes)
-            self._target = detached_commit.upstream(notes)
+        self.sending = False
+        self._known_fetch = sync_record.last_fetch(notes)
+        self._target = detached_commit.Upstream("", "", "")
         self._tracked = ""
+
+    def begin(self) -> None:
+        with sync.repo_lock(self.notes):
+            self._known_fetch = sync_record.last_fetch(self.notes)
+            sync.ensure_mutation_allowed(self.notes)
+            restore.save_interrupted(self.notes)
+            self._target = detached_commit.upstream(self.notes)
 
     def fetch(self) -> None:
         with sync.repo_lock(self.notes):
@@ -150,10 +130,10 @@ class _Transfer:
                 raise _BranchChangedError
             self._record_upstream()
             git_sync.integrate_upstream(self.notes)
-            sync.record_pull(self.notes)
-            self.last_fetch = time.time()
+            self._known_fetch = sync_record.last_fetch(self.notes)
             self.head, upstream = git.output(["rev-parse", "HEAD", "@{u}"], self.notes).splitlines()
-        return self.head != upstream
+        self.sending = self.head != upstream
+        return self.sending
 
     def push(self) -> None:
         detached_commit.send(self.notes, self.head, self._target)
@@ -168,7 +148,19 @@ class _Transfer:
     def settled(self) -> bool:
         with sync.repo_lock(self.notes):
             self._record_upstream()
+            if self.sending:
+                sync_record.sent(self.notes)
             return git.output(["rev-parse", "HEAD"], self.notes) == self.head
+
+    def failed(self, error: Exception, *, retrying: bool = False) -> str:
+        with sync.repo_lock(self.notes):
+            return sync_record.failed(
+                self.notes,
+                "send" if self.sending else "fetch",
+                error,
+                retrying=retrying,
+                known_fetch=self._known_fetch,
+            )
 
     def _record_upstream(self) -> None:
         # 取得の後にほかの同期が進めた値は、取得した値で巻き戻さない。 pyfltr: allow-comment(判断の理由)
@@ -183,47 +175,32 @@ class _Transfer:
         return result.returncode == 0
 
 
-def _synchronize(notes: pathlib.Path, status: pathlib.Path, lock: filelock.BaseFileLock) -> None:
-    last_fetch = read_status(notes).get("last_fetch")
-    try:
-        for _ in range(3):
-            transfer = _Transfer(notes, last_fetch)
+def _synchronize(notes: pathlib.Path, lock: filelock.BaseFileLock) -> str:
+    for _ in range(3):
+        transfer = _Transfer(notes)
 
-            def wait(seconds: float, error: subprocess.CalledProcessError, current: _Transfer = transfer) -> None:
-                _report(status, "retry-pending", last_fetch=current.last_fetch, reason=_failure_reason(error))
-                _sleep_unlocked(lock, seconds)
+        def wait(seconds: float, error: subprocess.CalledProcessError, current: _Transfer = transfer) -> None:
+            current.failed(error, retrying=True)
+            _sleep_unlocked(lock, seconds)
 
-            try:
-                transfer.fetch()
-                if transfer.integrate():
-                    git_sync.push_with_retry(
-                        transfer.push, transfer.advanced, transfer.integrate, transfer.delivered, wait=wait
-                    )
-                settled = transfer.settled()
-            except _BranchChangedError:
-                continue
-            finally:
-                last_fetch = transfer.last_fetch
-            if settled:
-                _report(status, "synced", last_fetch=last_fetch)
-                return
-        _report(status, "pending", last_fetch=last_fetch)
-    except git_sync.RebaseInProgressError as error:
-        _report(status, "recovery-required", last_fetch=last_fetch, reason=str(error))
-    except git_sync.UnsavedChangesError:
-        reason = git_sync_diagnostics.UNSAVED_CHANGES_REASON
-        _report(status, "recovery-required", last_fetch=last_fetch, reason=reason)
-    except subprocess.CalledProcessError as error:
-        _record_git_failure(status, error, last_fetch)
-    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-        _report(status, "failed", last_fetch=last_fetch, reason=str(error))
+        try:
+            transfer.begin()
+            transfer.fetch()
+            if transfer.integrate():
+                git_sync.push_with_retry(transfer.push, transfer.advanced, transfer.integrate, transfer.delivered, wait=wait)
+            if transfer.settled():
+                return "synced"
+        except _BranchChangedError:
+            continue
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            return transfer.failed(error)
+    return "pending"
 
 
 def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
     if force and not skip:
         with sync.repo_lock(notes):
             sync.pull_with_recent_reuse(notes, force_pull=True)
-            explicit_sync_finished(notes)
         warn_if_unhealthy(notes)
         return
     warn_if_unhealthy(notes)
@@ -301,7 +278,7 @@ def _warn_other_copies(notes: pathlib.Path) -> None:
 def warn_if_unhealthy(notes: pathlib.Path) -> bool:
     _warn_other_copies(notes)
     status = read_status(notes)
-    if status.get("state") not in {"failed", "recovery-required"}:
+    if status.get("state") not in {"failed", "recovery-required"} or sync_record.already_shown(notes, status.get("reason")):
         return False
     timestamp = status.get("at")
     when = display_time.format_display_time(timestamp if isinstance(timestamp, (int, float)) else None)
@@ -324,8 +301,8 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
         return exit_code
     status = read_status(notes)
     if status.get("state") == "retry-pending":
-        last_fetch = status.get("last_fetch")
-        if isinstance(last_fetch, (int, float)) and time.time() - last_fetch >= _RETRY_WARNING_AFTER_SECONDS:
+        last_fetch = sync.last_pull_time(notes)
+        if last_fetch is not None and time.time() - last_fetch >= _RETRY_WARNING_AFTER_SECONDS:
             when = display_time.format_display_time(last_fetch)
             print(
                 f"警告: private-notesの取得が30分以上成功していない（最終取得: {when}）: "
@@ -347,19 +324,6 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
             )
             return 0
     return 0
-
-
-def explicit_sync_finished(notes: pathlib.Path) -> None:
-    if not sync.has_remote(notes):
-        return
-    _, status = _files(notes)
-    status.parent.mkdir(parents=True, exist_ok=True)
-    ahead = git_sync.pending_commit_count(notes)
-    if ahead == 0:
-        _report(status, "synced", last_fetch=time.time())
-    elif isinstance(ahead, int):
-        previous = read_status(notes)
-        _report(status, previous.get("state") or "pending", last_fetch=time.time(), reason=previous.get("reason"))
 
 
 def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
@@ -401,7 +365,7 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
         return None
     if not _syncable(notes):
         return False
-    lock, status = _files(notes)
+    lock, _ = _files(notes)
     lock.parent.mkdir(parents=True, exist_ok=True)
     if _worker_running(lock):
         return None
@@ -411,9 +375,8 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
     except process_tree.ProcessCancelled:
         return None
     if not changed:
-        with contextlib.suppress(filelock.Timeout), filelock.FileLock(lock, timeout=0):
-            sync.record_pull(notes)
-            _report(status, "synced", last_fetch=time.time())
+        with contextlib.suppress(filelock.Timeout), filelock.FileLock(lock, timeout=0), sync.repo_lock(notes, timeout=0):
+            sync_record.fetched(notes)
         return False
     worker = _start_worker(notes, "--periodic", *(["--archive"] if archive else []))
     while worker.poll() is None:
@@ -422,7 +385,7 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
     if worker.returncode == _SKIPPED or worker.returncode < 0:
         return None
     result = read_status(notes)
-    if worker.returncode or result.get("state") in {"failed", "recovery-required", "retry-pending"}:
+    if worker.returncode or result.get("state") in sync_record.UNRESOLVED:
         raise ValueError(result.get("reason") or "private-notesの同期を完了できない")
     return True
 
