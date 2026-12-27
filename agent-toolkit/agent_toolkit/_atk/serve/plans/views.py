@@ -462,7 +462,7 @@ def _awi_plan_html(text: str, renderer: markdown_it.MarkdownIt) -> str:
         if name != "関連WI"
     )
     fields += f"<div><dt>関連WI</dt><dd>{related}</dd></div>"
-    return f'<dl class="plan-metadata ui-meta ui-box" data-layout="items">{fields}</dl>{body_html}'
+    return f'<dl class="plan-metadata ui-meta ui-panel" data-muted>{fields}</dl>{body_html}'
 
 
 async def render_file_html(context: PlansContext, host: str, source_id: str, rel: str) -> str:

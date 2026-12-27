@@ -128,7 +128,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
         const row = document.createElement("div");
         row.className = "subagent-reference-row";
         item.before(row);
-        description.classList.add("ui-bar-tail");
         row.append(item, description);
         item.setAttribute("aria-label", [type.textContent, description.textContent].filter(Boolean).join(" "));
       }});

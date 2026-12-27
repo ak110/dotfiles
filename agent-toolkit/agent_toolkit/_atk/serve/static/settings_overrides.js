@@ -241,8 +241,7 @@ export function createOverrideSections({sections, temporaries, data, ready, acti
     } else body.append(output);
     replacement.append(body);
     const restoreFocus = holdFocus(group, {items: itemsWith("data-temporary-host"), fallback: () => summary});
-    if (block) block.replaceWith(replacement);
-    else group.append(replacement);
+    block?.replaceWith(replacement);
     restoreFocus();
     temporaries.set(host, replacement);
   }

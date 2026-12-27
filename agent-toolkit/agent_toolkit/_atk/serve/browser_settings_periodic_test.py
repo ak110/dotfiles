@@ -83,7 +83,8 @@ async def test_periodic_settings_reads_neither_refresh_usage_nor_replace_a_draft
     assert remote_reads[reads_before:] == ["settings"]
 
     state = "unavailable"
-    await page.clock.fast_forward(30_000)
+    async with page.expect_response(lambda response: "/api/settings" in response.url and response.status == 403):
+        await page.clock.fast_forward(30_000)
     await expect(editor.locator('[data-host="demo-host"]')).not_to_contain_text("前回取得")
     await expect(draft).to_have_value("28777")
     await expect(host_setting).to_contain_text("demo-host: after")

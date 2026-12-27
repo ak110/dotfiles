@@ -1,4 +1,4 @@
-import {recentlyObserved, orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, keepEqualNodes, textWithIdentifiers} from "./common.js";
+import {recentlyObserved, orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, keepEqualNodes, placeNodes, textWithIdentifiers} from "./common.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {hostLabel} from "./settings_parts.js";
 import {DAY, appendForecast, element, forecast, meterRow, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
@@ -202,7 +202,6 @@ function makeRemoteEntry(host) {
     status.className = "secondary-text payg-remote-status";
     status.setAttribute("role", "status");
     status.dataset.paygHost = host;
-    view.querySelector(`[data-payg-engine="${engine}"] .payg-remote-statuses`).append(status);
     statuses[engine] = status;
   }
   return {host, statuses, values: {}, accounts: {}, pending: false, received: false, failed: new Set(), legacy: false, error: ""};
@@ -259,20 +258,15 @@ export function updateRemotePaygHosts(hosts, snapshots) {
   hostListFailed = false;
   remoteHostStatus.textContent = "";
   const names = orderedHosts(hosts).slice(1);
-  for (const [host, entry] of remoteEntries) {
-    if (!names.includes(host)) {
-      for (const status of Object.values(entry.statuses)) status.remove();
-      remoteEntries.delete(host);
-    }
-  }
-  for (const [index, host] of names.entries()) {
+  for (const host of [...remoteEntries.keys()]) if (!names.includes(host)) remoteEntries.delete(host);
+  for (const host of names) {
     const entry = remoteEntries.get(host) ?? makeRemoteEntry(host);
     remoteEntries.delete(host);
     remoteEntries.set(host, entry);
-    for (const status of Object.values(entry.statuses)) {
-      const parent = status.parentElement;
-      if (parent.children[index] !== status) parent.insertBefore(status, parent.children[index] ?? null);
-    }
+  }
+  for (const engine of Object.keys(engines)) {
+    placeNodes(view.querySelector(`[data-payg-engine="${engine}"] .payg-remote-statuses`),
+      [...remoteEntries.values()].map(entry => entry.statuses[engine]));
   }
   for (const [host, entry] of remoteEntries) {
     const sample = snapshots?.[host];
