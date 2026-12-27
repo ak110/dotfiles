@@ -546,7 +546,7 @@ def test_finish_walks_ignored_directory_only_for_disposal_fingerprints(repo, mon
     walked.clear()
     removed = trial_worktree.finish(trial.id, discard=True)
     assert removed.removed
-    # Gitが示さない項目の探索では枝刈りし、処分の記録時と削除直前だけ内容を照合する。 pyfltr: allow-comment(判断の理由)
+    # Gitが示さない項目の探索では無視対象の中を省き、処分の記録時と削除直前だけ内容を照合する。 pyfltr: allow-comment(判断の理由)
     assert walked.count(ignored) == 2
     assert all(walked.count(ignored / f"pkg-{index}") == 2 for index in range(20))
     _assert_removed(repo, trial)
