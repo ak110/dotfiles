@@ -32,6 +32,7 @@ from agent_toolkit._git import command as _git_command
 GIT_TIMEOUT_NEXT_ACTION = _diagnostics.GIT_TIMEOUT_NEXT_ACTION
 ClaimRefusedError = _diagnostics.ClaimRefusedError
 RebaseInProgressError = _diagnostics.RebaseInProgressError
+SharingUndecidedError = _diagnostics.SharingUndecidedError
 UnsavedChangesError = _diagnostics.UnsavedChangesError
 git_timeout_reason = _diagnostics.git_timeout_reason
 is_reported = _diagnostics.is_reported
@@ -94,10 +95,6 @@ class _SyncAttempt(threading.local):
 _SYNC_ATTEMPT = _SyncAttempt()
 
 
-class SharingUndecidedError(_next_action.ActionableError):
-    pass
-
-
 _BRANCHES = "refs/heads/"
 
 
@@ -123,7 +120,9 @@ def _undecided(private_notes: pathlib.Path, cause: str, *, next_action: str) -> 
 
 def _unreadable(private_notes: pathlib.Path, error: Exception) -> SharingUndecidedError:
     return _undecided(
-        private_notes, f"`git`で調べられない: {error}", next_action=_diagnostics.unreadable_next_action(private_notes)
+        private_notes,
+        f"`git`で調べられない: {_sync_record.failure_reason(error, private_notes)}",
+        next_action=_diagnostics.unreadable_next_action(private_notes),
     )
 
 
@@ -172,19 +171,30 @@ def _read_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedErr
 def sharing_target(private_notes: pathlib.Path) -> Upstream | None:
     decided = sharing(private_notes)
     if isinstance(decided, SharingUndecidedError):
+        _sync_record.mark_shown(private_notes, str(decided))
         raise decided
     return decided
 
 
-def report_undecided(error: SharingUndecidedError, *, outcome: str = "手元の内容で続ける") -> None:
-    _next_action.report(f"注記: {error.reason}。{outcome}。", next_action=error.next_action)
+def sync_problem(private_notes: pathlib.Path) -> SharingUndecidedError | None:
+    decided = sharing(private_notes)
+    if not isinstance(decided, Upstream):
+        return decided
+    try:
+        related = _git_command.query(["merge-base", "HEAD", decided.tracking], private_notes, absent=(1,)) is not None
+    except (OSError, subprocess.SubprocessError) as error:
+        return _unreadable(private_notes, error)
+    return None if related else _diagnostics.unrelated_histories(private_notes)
 
 
 def report_unsent_save(private_notes: pathlib.Path) -> None:
     """最初のコミットができると、設定した追跡先のrefがまだ無いことが分かる。 pyfltr: allow-comment(外部制約)"""
     decided = sharing(private_notes)
     if isinstance(decided, SharingUndecidedError):
-        report_undecided(decided, outcome="今回の変更は手元だけに保存した。次の変更の前に送信が要る")
+        _next_action.report(
+            f"注記: {decided.reason}。今回の変更は手元だけに保存した。次の変更の前に送信が要る。",
+            next_action=_diagnostics.after_save(decided.next_action),
+        )
     else:
         _report_missing_upstream(private_notes)
 
@@ -195,12 +205,15 @@ def continue_undecided() -> Generator[None]:
     try:
         yield
     except SharingUndecidedError as error:
-        report_undecided(error)
+        _next_action.report(f"注記: {error.reason}。手元の内容で続ける。", next_action=error.next_action)
 
 
 def _report_missing_upstream(private_notes: pathlib.Path) -> None:
+    # 最初のコミットの前は、upstreamの設定があるかを調べられない。 pyfltr: allow-comment(外部制約)
+    if _run_git_result(["rev-parse", "--verify", "--quiet", "HEAD"], private_notes).returncode:
+        return
     remotes = _run_git_result(["remote"], private_notes)
-    if remotes.returncode == 0 and remotes.stdout.strip():
+    if remotes.returncode == 0 and remotes.stdout.strip() and _diagnostics.first_notice(private_notes):
         _next_action.report(
             "注記: private-notesのupstreamが無いため、リモートと同期していない。ローカルの操作は継続する。",
             next_action=(

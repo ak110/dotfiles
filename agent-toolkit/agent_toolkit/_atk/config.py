@@ -360,11 +360,10 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
 
 def _report_shared_fetch(shared_path: pathlib.Path) -> None:
     notes = shared_path.parent
-    target = git_sync.sharing(notes)
-    if target is None:
-        return
-    if isinstance(target, git_sync.SharingUndecidedError):
-        git_sync.report_undecided(target)
+    shared = False
+    with git_sync.continue_undecided():
+        shared = git_sync.sharing_target(notes) is not None
+    if not shared:
         return
     observed = display_time.format_display_time(sync.last_pull_time(notes), unknown="未取得")
     print(f"共有設定の最終取得: {observed}", file=sys.stderr)

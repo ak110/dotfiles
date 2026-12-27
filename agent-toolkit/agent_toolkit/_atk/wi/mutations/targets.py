@@ -308,7 +308,7 @@ def cmd_commit(private_notes: pathlib.Path) -> None:
     result = commit_entries(private_notes)
     edited = "外部編集分をコミットした" if result.changed else "外部編集の差分は無い"
     if not result.shared:
-        push = "リモートかupstreamが無いためプッシュしていない"
+        push = "共有先のブランチが無いためプッシュしていない"
     elif result.pushed_commits is None:
         push = "プッシュを完了した（送信件数は取得できない）"
     elif result.pushed_commits == 0:

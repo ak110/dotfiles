@@ -215,11 +215,11 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
             sync.pull_with_recent_reuse(notes, force_pull=True)
         warn_if_unhealthy(notes)
         return
+    shared = False
+    with git_sync.continue_undecided():
+        shared = git_sync.sharing_target(notes) is not None
     warn_if_unhealthy(notes)
-    target = git_sync.sharing(notes)
-    if isinstance(target, git_sync.SharingUndecidedError):
-        git_sync.report_undecided(target)
-    if target is None or isinstance(target, git_sync.SharingUndecidedError):
+    if not shared:
         return
     _tell_unsynced(notes)
     if skip or not fetch_is_stale(notes):
@@ -234,9 +234,12 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
 
 @contextlib.contextmanager
 def telling_unsent_after_overlap(notes: pathlib.Path) -> Generator[None]:
-    overlapped = str(read_status(notes).get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON)
+    def overlapped() -> bool:
+        return str(read_status(notes).get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON)
+
+    before = overlapped()
     yield
-    if overlapped and (ahead := git_sync.pending_commit_count(notes)):
+    if before and not overlapped() and (ahead := git_sync.pending_commit_count(notes)):
         outcome.report_warning(
             f"取り込みは完了したが、未送信のコミットが{ahead}件残っている",
             next_action="手元の未コミットの変更もまとめて送るには`atk wi commit`を実行してください。",
@@ -302,7 +305,7 @@ def _warn_other_copies(notes: pathlib.Path) -> None:
 def warn_if_unhealthy(notes: pathlib.Path, *, reported_overlap: bool = False) -> bool:
     _warn_other_copies(notes)
     target = git_sync.sharing(notes)
-    if target is None:
+    if target is None or isinstance(target, git_sync.SharingUndecidedError) and sync_record.already_shown(notes, str(target)):
         return False
     status = read_status(notes)
     if status.get("state") not in {"failed", "recovery-required"} or sync_record.already_shown(notes, status.get("reason")):
@@ -320,12 +323,13 @@ def warn_if_unhealthy(notes: pathlib.Path, *, reported_overlap: bool = False) ->
         if reported_overlap:
             return True
         next_action = status.get("next_action") or git_sync_diagnostics.unsaved_changes_next_action(notes, retry=False)
-    elif isinstance(target, git_sync.SharingUndecidedError):
-        next_action = target.next_action
+    elif (found := git_sync.sync_problem(notes)) is not None:
+        next_action = found.next_action
     else:
         next_action = f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください"
     outcome.report_warning(
-        f"以前のprivate-notes同期が未回復（{problem}、{when}）: {status.get('reason') or '原因不明'}", next_action=next_action
+        f"以前のprivate-notes同期が未回復（{problem}、{when}）: {status.get('reason') or '原因不明'}",
+        next_action=git_sync_diagnostics.after_save(next_action),
     )
     return True
 
@@ -334,6 +338,12 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
     warn_if_unhealthy(notes)
     if exit_code:
         return exit_code
+    target = git_sync.sharing(notes)
+    if target is None:
+        return 0
+    if isinstance(target, git_sync.SharingUndecidedError):
+        git_sync.report_unsent_save(notes)
+        return 0
     status = read_status(notes)
     if status.get("state") == "retry-pending":
         last_fetch = sync.last_pull_time(notes)
@@ -346,10 +356,7 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
             )
         else:
             outcome.report_info("private-notesは未送信です。通信が回復したら裏で同期します。")
-    target = git_sync.sharing(notes)
-    if isinstance(target, git_sync.SharingUndecidedError):
-        git_sync.report_unsent_save(notes)
-    elif not skip and target is not None:
+    if not skip:
         try:
             if wait_for_worker:
                 schedule(notes, wait_for_worker=True)

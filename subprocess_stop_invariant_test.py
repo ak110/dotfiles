@@ -414,6 +414,10 @@ _EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
         "_sync",
     ): "オフラインを許す移行だけが、共有先へ未達と記録して続ける",
     (
+        "agent-toolkit/agent_toolkit/_atk/git_sync_diagnostics.py",
+        "_joins_unrelated_histories",
+    ): "リベース中の案内の選択だけに使う",
+    (
         "agent-toolkit/agent_toolkit/_atk/lane_create.py",
         "_placed_without_worktree",
     ): "レーンの番号を戻さず、登録を残して回復を案内する",

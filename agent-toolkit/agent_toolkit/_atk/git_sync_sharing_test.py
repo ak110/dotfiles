@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import git_sync, plans_checkout
+from agent_toolkit._atk import git_sync, plans_checkout, sync_record
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import process_tree
@@ -79,6 +79,7 @@ class _Place:
 
     def wi(self, *arguments: str) -> tuple[Any, str]:
         self.capsys.readouterr()
+        sync_record._shown_reasons.clear()
         with pytest.raises(SystemExit) as result:
             atk.main(["wi", *arguments], home=self.notes.parent)
         captured = self.capsys.readouterr()
@@ -121,6 +122,8 @@ def test_mutation_stops_before_writing_when_the_shared_branch_is_undecided(
     assert "成功:" not in shown and "共有先を決められない" in shown
     action = shown.partition("次の操作: ")[2]
     assert f"git -C {here.notes} {_UNDECIDED[configuration]}" in action
+    assert "Command [" not in shown
+    assert configuration != "git-failed" or "bad config" in shown
 
     for reading in (("list", _REPO), ("list", _REPO, "--pull"), ("attachments", _TARGET), ("show", _TARGET, "--pull")):
         code, shown = here.wi(*reading)
@@ -149,6 +152,7 @@ def test_operations_reach_the_shared_branch_only_when_it_is_set(place: Callable[
         code, shown = here.wi(*operation)
         assert code == 0, shown
         assert here.local() != before
+        assert shown.count("private-notesのupstreamが無い") == (configuration == "no-upstream" and operation is _START)
     code, shown = here.wi("commit")
     assert code == 0, shown
     assert here.shared() == (here.local() if configuration == "shared" else start)
@@ -191,12 +195,13 @@ def test_only_the_first_save_in_a_clone_of_an_empty_repository_continues(
     code, shown = here.wi(
         *{"add": ("add", "--source", "agent", "--body-file", str(body), _REPO), "commit": ("commit",), "tell": _TELL}[first]
     )
-    assert code == 0 and "失敗: " not in shown and "push -u" in shown, shown
-    assert first == "tell" or push in shown
+    assert code == 0 and "失敗: " not in shown and push in shown, shown
+    assert "upstreamが無い" not in shown and "追跡先" in shown
+    assert "`atk wi commit`を実行" in shown and "元の`atk`操作" not in shown
     before = here.local()
 
     code, shown = here.wi(*_TELL)
-    assert code == 1 and push in shown
+    assert code == 1 and push in shown and "元の`atk`操作を再実行" in shown
     assert here.local() == before and here.shared() == ""
 
     git_repository.run_git(here.notes, "push", "--quiet", "-u", "origin", "main")
@@ -204,24 +209,56 @@ def test_only_the_first_save_in_a_clone_of_an_empty_repository_continues(
     assert code == 0 and here.shared() == here.local() != before, shown
 
 
-def test_saves_are_kept_when_another_place_pushed_first(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    here = _cloned_empty(tmp_path, capsys)
-    peer = tmp_path / "peer"
-    git_repository.run_git(tmp_path, "clone", "--quiet", str(here.remote), str(peer))
+def _unrelated(root: pathlib.Path, capsys: pytest.CaptureFixture[str], *, conflicting: bool) -> _Place:
+    here = _cloned_empty(root, capsys)
+    peer = root / "peer"
+    git_repository.run_git(root, "clone", "--quiet", str(here.remote), str(peer))
     for saved in range(3):
         write_awi(here.notes, f"20261226-10000{saved}-001.md")
         git_repository.commit_all(here.notes, f"手元{saved}")
     write_awi(peer, "20261226-110000-001.md")
+    if conflicting:
+        (here.notes / "memo.txt").write_text("手元\n", encoding="utf-8")
+        git_repository.commit_all(here.notes, "手元のメモ")
+        (peer / "memo.txt").write_text("別の場所\n", encoding="utf-8")
     git_repository.commit_all(peer, "別の場所")
     git_repository.run_git(peer, "push", "--quiet", "-u", "origin", "main")
+    return here
+
+
+def _follow(here: _Place, shown: str, containing: str, **replaced: str) -> None:
+    command = next(
+        part for part in shown.partition("次の操作: ")[2].split("`") if containing in part and part.startswith("git ")
+    )
+    for name, value in replaced.items():
+        command = command.replace(f"<{name}>", value)
+    arguments = shlex.split(command)[3:]
+    subprocess.run(["git", *arguments], cwd=here.notes, check="rebase" not in arguments, capture_output=True, timeout=30)
+
+
+@pytest.mark.parametrize("conflicting", [False, True], ids=["separate", "same-file"])
+def test_saves_are_kept_when_another_place_pushed_first(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], conflicting: bool
+) -> None:
+    here = _unrelated(tmp_path, capsys, conflicting=conflicting)
     git_repository.run_git(here.notes, "fetch", "--quiet", "origin")
     before = here.local()
 
     code, shown = here.wi("pull")
     assert code == 1 and "共通の履歴が無い" in shown
     assert here.local() == before
-    command = shown.partition("次の操作: `")[2].partition("`")[0]
-    git_repository.run_git(here.notes, *shlex.split(command)[3:])
+    code, listed = here.wi("list", _REPO)
+    assert code == 0 and "rebase --root --onto" in listed and "git -C" in listed
+    assert "statusで原因を確認" not in listed
+    _follow(here, shown, "rebase --root --onto")
+
+    if conflicting:
+        code, shown = here.wi("commit")
+        assert code == 1 and "--continue" in shown and "--abort" not in shown
+        (here.notes / "memo.txt").write_text("両方\n", encoding="utf-8")
+        _follow(here, shown, " add ", file="memo.txt")
+        _follow(here, shown, "--continue")
+        assert (here.notes / "memo.txt").read_text(encoding="utf-8") == "両方\n"
 
     code, shown = here.wi("commit")
     assert code == 0, shown
@@ -230,21 +267,85 @@ def test_saves_are_kept_when_another_place_pushed_first(tmp_path: pathlib.Path, 
     assert names == {"20261226-110000-001.md", *(f"20261226-10000{saved}-001.md" for saved in range(3))}
 
 
+def _messages(here: _Place) -> list[str]:
+    return [path.name for path in here.notes.rglob("*.json") if "連絡" in path.read_text(encoding="utf-8")]
+
+
+def test_message_is_not_left_when_the_shared_branch_disappears_while_sending(place: Callable[[str], _Place]) -> None:
+    here = place("shared")
+    git_repository.run_git(here.notes, "config", "fetch.prune", "true")
+    git_repository.run_git(here.remote, "branch", "-m", "main", "trunk")
+
+    code, shown = here.wi(*_TELL)
+
+    assert code == 1 and "--set-upstream-to=origin/<branch>" in shown
+    assert _messages(here) == []
+    assert git_repository.git_output(here.notes, "status", "--porcelain") == ""
+
+
+def test_message_is_not_left_when_its_commit_fails(place: Callable[[str], _Place], monkeypatch: pytest.MonkeyPatch) -> None:
+    here = place("shared")
+
+    def refuse(command: list[str], cwd: object) -> subprocess.CompletedProcess[bytes] | None:
+        del cwd
+        if "commit" not in command:
+            return None
+        return subprocess.CompletedProcess(command, 1, b"", b"refused")
+
+    _hook_git(monkeypatch, refuse)
+
+    assert here.wi(*_TELL)[0] == 1
+    assert _messages(here) == []
+    assert git_repository.git_output(here.notes, "status", "--porcelain") == ""
+
+
+def test_saved_message_is_reported_once_when_histories_turn_out_unrelated(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = _unrelated(tmp_path, capsys, conflicting=False)
+    git_repository.run_git(here.notes, "update-ref", "refs/remotes/origin/main", "HEAD")
+    failed: list[bool] = []
+
+    def lose_fetches_before_saving(command: list[str], cwd: object) -> subprocess.CompletedProcess[bytes] | None:
+        del cwd
+        if "fetch" not in command or _messages(here):
+            return None
+        failed.append(True)
+        return subprocess.CompletedProcess(command, 128, b"", b"fatal: unable to access: Could not resolve host: example")
+
+    _hook_git(monkeypatch, lose_fetches_before_saving)
+
+    code, shown = here.wi(*_TELL)
+
+    assert failed
+    assert code == 0 and "を受け付けた" in shown and "共通の履歴が無い" in shown, shown
+    assert "rebase --root --onto" in shown and "元の`atk`操作" not in shown
+    assert len(_messages(here)) == 1
+
+
 def test_renamed_shared_branch_stops_the_mutation(place: Callable[[str], _Place]) -> None:
     here = place("shared")
     git_repository.run_git(here.remote, "branch", "-m", "main", "trunk")
     git_repository.run_git(here.notes, "fetch", "--quiet", "--prune")
     before = here.local()
 
+    shown = ""
     for operation in (_START, _ADOPT, _TELL):
         code, shown = here.wi(*operation)
         assert code == 1 and "--set-upstream-to=origin/<branch>" in shown
         assert here.local() == before
-    code, shown = here.wi("list", _REPO)
-    assert code == 0 and "注記: private-notesの共有先を決められない" in shown
+    code, listed = here.wi("list", _REPO)
+    assert code == 0 and "注記: private-notesの共有先を決められない" in listed
 
-    git_repository.run_git(here.notes, "branch", "--set-upstream-to=origin/trunk")
-    assert here.wi("pull")[0] == 0
+    _follow(here, shown, "branch -m", branch="trunk")
+    _follow(here, shown, "--set-upstream-to", branch="trunk")
+    write_awi(here.notes, "20261226-100001-001.md")
+    for operation in (("commit",), _START, _TELL):
+        before = here.local()
+        code, shown = here.wi(*operation)
+        assert code == 0, shown
+        assert git_repository.git_output(here.remote, "rev-parse", "trunk") == here.local() != before
+    assert here.shared() == ""
 
 
 def test_sharing_does_not_mix_two_states_of_head(place: Callable[[str], _Place], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -291,6 +392,7 @@ def test_recorded_problem_is_not_guided_after_it_is_solved(
     here.undecide("detached", monkeypatch)
     background_sync.run(here.notes)
     assert background_sync.read_status(here.notes)["state"] == "recovery-required"
+    sync_record._shown_reasons.clear()
     capsys.readouterr()
     assert background_sync.warn_if_unhealthy(here.notes)
     assert "switch main" in capsys.readouterr().err
@@ -302,6 +404,22 @@ def test_recorded_problem_is_not_guided_after_it_is_solved(
 
     git_repository.run_git(here.notes, "branch", "--unset-upstream")
     assert not background_sync.warn_if_unhealthy(here.notes)
+
+
+def test_retry_is_not_promised_after_sharing_is_stopped(
+    place: Callable[[str], _Place], capsys: pytest.CaptureFixture[str]
+) -> None:
+    here = place("shared")
+    write_awi(here.notes, "20261226-100001-001.md")
+    git_repository.commit_all(here.notes, "未送信")
+    error = subprocess.CalledProcessError(128, ["git", "push"], "", "fatal: Could not resolve host: example")
+    sync_record.failed(here.notes, "send", error, retrying=True)
+    assert background_sync.read_status(here.notes)["state"] == "retry-pending"
+    git_repository.run_git(here.notes, "branch", "--unset-upstream")
+    capsys.readouterr()
+
+    assert background_sync.finish_local_save(here.notes, 0, skip=False) == 0
+    assert "裏で" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("configuration", _UNDECIDED)

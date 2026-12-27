@@ -103,7 +103,7 @@ def failed(
             state = "synced"
         else:
             state = "retry-pending" if retrying else _failure_state(error)
-            failures[step] = {"state": state, "at": time.time(), "reason": _reason(error, notes)}
+            failures[step] = {"state": state, "at": time.time(), "reason": failure_reason(error, notes)}
             if isinstance(error, _diagnostics.UnsavedChangesError):
                 failures[step]["next_action"] = error.overlap.next_action(notes)
         _save(notes, failures, last_fetch(notes))
@@ -114,11 +114,15 @@ def failed(
 def showing_failure(notes: pathlib.Path, step: Step) -> Generator[None]:
     try:
         yield
-    except subprocess.SubprocessError as error:
-        _shown_reasons[notes.resolve()] = _reason(error, notes)
+    except (subprocess.SubprocessError, _diagnostics.SharingUndecidedError) as error:
+        mark_shown(notes, failure_reason(error, notes))
         with contextlib.suppress(OSError):
             failed(notes, step, error)
         raise
+
+
+def mark_shown(notes: pathlib.Path, reason: str) -> None:
+    _shown_reasons[notes.resolve()] = reason
 
 
 def already_shown(notes: pathlib.Path, reason: str | None) -> bool:
@@ -183,7 +187,7 @@ def _failure_state(error: Exception) -> str:
     return "failed"
 
 
-def _reason(error: Exception, notes: pathlib.Path) -> str:
+def failure_reason(error: Exception, notes: pathlib.Path) -> str:
     if isinstance(error, _diagnostics.UnsavedChangesError):
         return error.overlap.reason(notes)
     if isinstance(error, subprocess.CalledProcessError):

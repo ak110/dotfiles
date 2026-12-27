@@ -10,7 +10,7 @@ import time
 
 import filelock
 
-from agent_toolkit._atk import git_sync, outcome, place
+from agent_toolkit._atk import git_sync, git_sync_diagnostics, outcome, place
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop import message_box, runner
 from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, state_file
@@ -180,6 +180,11 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     hint = _STATUS_HINT.format(ident=ident)
     if posted.outcome is message_box.Outcome.SETTLED:
         outcome.report_success(f"{accepted}。{_RELEASED_BEFORE_DELIVERY}。確かめ直しは要らない")
+    elif not posted.confirmed and (problem := git_sync.sync_problem(private_notes)) is not None:
+        outcome.report_warning(
+            f"{accepted}。手元だけに保存し、どのスーパーバイザーにもまだ届かない{local}。{problem.reason}",
+            next_action=f"{git_sync_diagnostics.after_save(problem.next_action)}\n{hint}",
+        )
     elif not posted.shared and not posted.confirmed:
         outcome.report_warning(
             f"{accepted}。private-notesのupstreamが無いので、どのスーパーバイザーにもまだ届かない{local}",

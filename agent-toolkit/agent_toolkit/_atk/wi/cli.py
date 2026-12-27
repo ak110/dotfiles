@@ -282,7 +282,7 @@ def _pull_command(private_notes: pathlib.Path) -> None:
     with _wi_sync.repo_lock(private_notes), _background_sync.telling_unsent_after_overlap(private_notes):
         _wi_sync.pull(private_notes)
         shared = _atk_git_sync.sharing_target(private_notes) is not None
-    result = "リモートと同期した" if shared else "リモートかupstreamが無いため同期していない"
+    result = "リモートと同期した" if shared else "共有先のブランチが無いため同期していない"
     _outcome.report_success(f"private-notesを{result}: {private_notes.resolve()}")
 
 

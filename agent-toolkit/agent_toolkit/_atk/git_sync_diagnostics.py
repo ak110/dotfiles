@@ -12,7 +12,7 @@ from typing import Protocol
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import network_failures
-from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
@@ -29,6 +29,10 @@ class RebaseInProgressError(RuntimeError):
     def __init__(self, reason: str, private_notes: pathlib.Path) -> None:
         super().__init__(reason)
         self.next_action = rebase_next_action(private_notes)
+
+
+class SharingUndecidedError(ActionableError):
+    pass
 
 
 class ClaimRefusedError(subprocess.CalledProcessError):
@@ -146,11 +150,24 @@ _DEFERRED: contextvars.ContextVar[dict[pathlib.Path, tuple[str, str]] | None] = 
 )
 
 
+_NOTICED: contextvars.ContextVar[set[pathlib.Path] | None] = contextvars.ContextVar("missing-upstream-notices", default=None)
+
+
+def first_notice(private_notes: pathlib.Path) -> bool:
+    noticed = _NOTICED.get()
+    if noticed is None:
+        return True
+    if private_notes in noticed:
+        return False
+    noticed.add(private_notes)
+    return True
+
+
 @contextlib.contextmanager
 def combine_sync_warnings() -> Generator[None]:
     """送信の保留と続く受信の失敗が重なったら、最後の診断でまとめて案内する。 pyfltr: allow-comment(判断の理由)"""
     pending: dict[pathlib.Path, tuple[str, str]] = {}
-    with _DEFERRED.set(pending):
+    with _DEFERRED.set(pending), _NOTICED.set(set()):
         try:
             yield
         finally:
@@ -176,20 +193,45 @@ def report_unsaved_changes(
         pending[private_notes] = message, action
 
 
+_RETRY = "元の`atk`操作を再実行"
+
+
+def after_save(next_action: str) -> str:
+    """保存を終えた操作をやり直すと、同じ内容が2件になる。 pyfltr: allow-comment(判断の理由)"""
+    return next_action.replace(_RETRY, "`atk wi commit`を実行")
+
+
 def rebase_next_action(private_notes: pathlib.Path) -> str:
+    status = _recovery_command(private_notes, "status")
+    if _joins_unrelated_histories(private_notes):
+        return (
+            f"{status}に出た競合を、残す内容へ直して{_recovery_command(private_notes, 'add', '<file>')}し、"
+            f"{_recovery_command(private_notes, '-c', 'core.editor=true', 'rebase', '--continue')}で進める。"
+            f"リベースが終わるまで繰り返してから、{_RETRY}してください。"
+        )
     abort = _recovery_command(private_notes, "-c", "submodule.recurse=false", "rebase", "--abort")
     return (
-        f"{_recovery_command(private_notes, 'status')}で途中のリベースを確かめ、直しかけの内容があれば"
-        f"{private_notes}の外へ控える。{abort}で中止してから、元の`atk`操作を再実行してください。"
+        f"{status}で途中のリベースを確かめ、直しかけの内容があれば"
+        f"{private_notes}の外へ控える。{abort}で中止してから、{_RETRY}してください。"
         "重なった変更は、同期がWIごとに合成します。"
     )
+
+
+def _joins_unrelated_histories(private_notes: pathlib.Path) -> bool:
+    """この時に中止を案内すると、共通の履歴が無い状態へ戻り、同じリベースを案内し続ける。 pyfltr: allow-comment(判断の理由)"""
+    try:
+        directory = private_notes / _git_command.output(["rev-parse", "--git-path", "rebase-merge"], private_notes)
+        ends = [(directory / name).read_text(encoding="utf-8").strip() for name in ("onto", "orig-head")]
+        return _git_command.query(["merge-base", *ends], private_notes, absent=(1,)) is None
+    except OSError, subprocess.SubprocessError:
+        return False
 
 
 def detached_next_action(private_notes: pathlib.Path, branch: str) -> str:
     return (
         f"{_recovery_command(private_notes, 'log', '--oneline', f'{branch}..HEAD')}で、離れている間のコミットを控える。"
         f"{_recovery_command(private_notes, 'switch', branch)}でブランチへ戻し、控えたコミットのうち要るものを"
-        "`cherry-pick`で入れてから、元の`atk`操作を再実行してください。"
+        f"`cherry-pick`で入れてから、{_RETRY}してください。"
     )
 
 
@@ -201,29 +243,33 @@ def untracked_next_action(private_notes: pathlib.Path, remote: str, branch: str)
         (
             f"{command('fetch', remote)}の後、{command('branch', '-r')}に出た共有先のブランチに合わせて進める",
             f"- 何も出ない（まだ誰も送信していない）: {command('push', '-u', remote, branch)}",
-            f"- {remote}/{branch}が出た: 元の`atk`操作を再実行する",
-            f"- 別の名前だけが出た（改名された）: {command('branch', f'--set-upstream-to={remote}/<branch>')}",
+            f"- {remote}/{branch}が出た: {_RETRY}する",
+            f"- 別の名前だけが出た（改名された）: {command('branch', '-m', '<branch>')}で手元も同じ名前にし、"
+            f"{command('branch', f'--set-upstream-to={remote}/<branch>')}",
             f"- 共有せず手元だけで使う: {command('branch', '--unset-upstream')}",
         )
     )
 
 
-def unrelated_next_action(private_notes: pathlib.Path) -> str:
-    return (
-        f"{_recovery_command(private_notes, 'rebase', '--root', '--onto', '@{u}')}で、手元のコミットを共有先の履歴の上へ移してから、"
-        "元の`atk`操作を再実行してください。"
+def unrelated_histories(private_notes: pathlib.Path) -> SharingUndecidedError:
+    return SharingUndecidedError(
+        f"private-notesの手元と共有先に、共通の履歴が無い（別の場所が先に最初の送信をした）: {private_notes}",
+        next_action=(
+            f"{_recovery_command(private_notes, 'rebase', '--root', '--onto', '@{u}')}で、手元のコミットを共有先の履歴の上へ"
+            f"移してから、{_RETRY}してください。"
+        ),
     )
 
 
 def local_upstream_next_action(private_notes: pathlib.Path) -> str:
     return (
         f"{_recovery_command(private_notes, 'branch', '--set-upstream-to=<remote>/<branch>')}で、リモートのブランチを"
-        "追跡先に設定してから、元の`atk`操作を再実行してください。"
+        f"追跡先に設定してから、{_RETRY}してください。"
     )
 
 
 def unreadable_next_action(private_notes: pathlib.Path) -> str:
-    return f"{_recovery_command(private_notes, 'status')}で失敗の原因を確かめて直してから、元の`atk`操作を再実行してください。"
+    return f"{_recovery_command(private_notes, 'status')}で失敗の原因を確かめて直してから、{_RETRY}してください。"
 
 
 def _sync_failure_next_action(resolved: pathlib.Path, error: subprocess.CalledProcessError) -> tuple[str, str]:

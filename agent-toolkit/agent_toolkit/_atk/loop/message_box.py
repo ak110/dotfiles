@@ -132,15 +132,26 @@ def post(
         shared = git_sync.sharing_target(private_notes) is not None
         with contextlib.suppress(subprocess.SubprocessError):
             wi_sync.pull(private_notes)
+        git_sync.sharing_target(private_notes)
         if target is not None:
             _check_target(read_messages(private_notes), target)
         path = private_notes / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(dict(record), ensure_ascii=False) + "\n", encoding="utf-8")
-        wi_sync.commit_and_push(private_notes, f"process-loop: 伝言{ident_of(stem, record)}", [relative], skip_push=True)
+        try:
+            path.write_text(json.dumps(dict(record), ensure_ascii=False) + "\n", encoding="utf-8")
+            message = f"process-loop: 伝言{ident_of(stem, record)}"
+            wi_sync.commit_and_push(private_notes, message, [relative], skip_push=True)
+        except Exception, KeyboardInterrupt:
+            # 失敗と示した伝言を残すと、送り直した伝言と合わせて2通届く。 pyfltr: allow-comment(判断の理由)
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                wi_sync.run_git(["reset", "--quiet", "--", relative], private_notes)
+            path.unlink(missing_ok=True)
+            raise
         # 保存した後の失敗を返すと、送り手が同じ伝言を送り直す。 pyfltr: allow-comment(判断の理由)
         if shared:
-            with contextlib.suppress(subprocess.SubprocessError, git_sync.SharingUndecidedError):
+            with contextlib.suppress(
+                subprocess.SubprocessError, git_sync.SharingUndecidedError, git_sync.RebaseInProgressError
+            ):
                 wi_sync.push_pending_commits(private_notes)
         try:
             confirmed = _confirmed(private_notes)
