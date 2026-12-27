@@ -38,12 +38,22 @@ def executable_tree(source: bytes) -> ast.Module:
 
 
 @functools.cache
-def code_version(module: str, *, script_root: pathlib.Path | None = None, executable_only: bool = False) -> str:
+def code_version(
+    module: str,
+    *,
+    script_root: pathlib.Path | None = None,
+    executable_only: bool = False,
+    unrelated: frozenset[str] = frozenset(),
+) -> str:
+    """`unrelated`のモジュールと、そこからだけ読み込むモジュールは、索引の値を変えないものとして除く。
+
+    新しく読み込むモジュールは、除くと書くまで含まれる。 pyfltr: allow-comment(判断の理由)
+    """
     sources: dict[str, bytes] = {}
     pending = [module]
     while pending:
         name = pending.pop()
-        if name in sources or (path := _module_file(name, script_root)) is None:
+        if name in sources or name in unrelated or (path := _module_file(name, script_root)) is None:
             continue
         source = path.read_bytes()
         if executable_only:

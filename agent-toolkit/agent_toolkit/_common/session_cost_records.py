@@ -76,15 +76,26 @@ def estimate_detail_family(
     state_root: Path | None = None,
     broken_lines: int = 0,
     record_loader: Callable[[str], _RecordLoad] = _load_records_checked,
+    located: dict[str, tuple[Path, _Runtime]] | None = None,
 ) -> DetailCost:
+    """`located`は、同じ保存先の家族を続けて計算する呼び出し元が持つ、会話と記録の対応である。
 
+    記録が1行増えるたびに計算し直すため、変わらない子孫の所在を毎回列挙すると、記録の総数に比例してCPUを使い続ける。
+    pyfltr: allow-comment(判断の理由)
+    """
     locator = record_paths.RecordLocator(claude_home=claude_home, codex_home=codex_home, state_root=state_root)
+    known = {} if located is None else located
 
     def resolve(session_id: str) -> tuple[Path, _Runtime] | None:
+        # Codexはアーカイブで記録を移すため、元の場所になければ探し直す。 pyfltr: allow-comment(外部制約)
+        if (place := known.get(session_id)) is not None and place[0].is_file():
+            return place
         found = locator.find(session_id)
         if found is None or len(found.paths) != 1:
+            known.pop(session_id, None)
             return None
-        return found.paths[0], cast(_Runtime, found.engine)
+        known[session_id] = found.paths[0], cast(_Runtime, found.engine)
+        return known[session_id]
 
     # 集めた後に読むと、集める間に増えた子を含まない額が、含む額として保存される。 pyfltr: allow-comment(判断の理由)
     tree = launch_tree.current(state_root) if include_descendants else None
