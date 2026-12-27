@@ -651,6 +651,9 @@ async def test_full_text_search_keeps_matches_and_only_retries_temporary_records
     await expect(page.locator("#update-status")).to_be_hidden()
 
 
+_TEXT_LEFT = "node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().left; }"
+
+
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
@@ -675,6 +678,9 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
 
     await page.route("**/api/sessions/search", search)
     await page.goto(screen_harness.base_url + "/sessions")
+    expect = playwright.async_api.expect
+    # 一覧が変わると検索をやり直すため、一覧が届いてから数える。 pyfltr: allow-comment(判断の理由)
+    await expect(page.locator("#sessions .session-item").first).to_be_visible()
     await page.clock.install()
     await page.locator("#sessions-filter").fill("fixture-search-unsupplied")
     nav = page.get_by_role("navigation", name="画面")
@@ -686,12 +692,15 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
         release.set()
     await page.clock.fast_forward(31_000)
     await nav.get_by_role("link", name="セッション").click()
-    expect = playwright.async_api.expect
-    await expect(page.locator("#sessions-search-status")).to_have_text("検索を中断しました。")
+    status = page.locator("#sessions-search-status")
+    await expect(status).to_have_text("検索を中断しました。")
+    status_left = await measure(status, _TEXT_LEFT)
     assert attempts == 1
     await page.get_by_role("button", name="検索を再開").click()
     await finished.wait()
-    await playwright.async_api.expect(page.locator("#sessions-empty")).to_be_visible()
+    empty = page.locator("#sessions-empty p")
+    await expect(empty).to_be_visible()
+    assert await measure(empty, _TEXT_LEFT) == status_left
     assert attempts == 2
 
 

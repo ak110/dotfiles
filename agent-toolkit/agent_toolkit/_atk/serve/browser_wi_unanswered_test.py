@@ -5,6 +5,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.wi import entries as wi_entries
+from agent_toolkit._testing.screen_order import stale_screen
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -301,6 +302,7 @@ async def test_press_on_an_entry_moved_elsewhere_is_explained(browser_harness: _
     await _expect(page.locator("#unhold-button")).to_be_visible()
 
 
+@stale_screen
 @pytest.mark.parametrize(("action", "moved_to"), [("adopt", "adopted"), ("adopt", "rejected"), ("reject", "adopted")])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_decision_on_an_entry_closed_elsewhere_shows_its_state(
@@ -323,6 +325,7 @@ async def test_decision_on_an_entry_closed_elsewhere_shows_its_state(
     await _expect(page.locator(f"#{action}-button")).to_be_hidden()
 
 
+@stale_screen
 @routed_responses
 @pytest.mark.parametrize(
     ("action", "moved_to", "observed", "note"),

@@ -123,6 +123,8 @@ async def _step_read_retry(page: playwright.async_api.Page, attempts: Callable[[
 
 
 class _UnansweredReads:
+    """画面を開く前に作る。後から作ると、開いた時の要求を数えられない。 pyfltr: allow-comment(判断の理由)"""
+
     def __init__(self, page: playwright.async_api.Page) -> None:
         self._page = page
         self._unanswered: set[playwright.async_api.Request] = set()
