@@ -74,9 +74,9 @@ def _continuation(text: str, followups: tuple[str, ...]) -> str:
 
 class ManagerResume(responses.ManagerResponses):
     async def _get_session(self, session_id: str) -> SessionState:
-        if self._resolve_expired_session(session_id) is not None:
+        if self.expired_sessions.get(session_id) is not None:
             raise delivery_class.mark(
-                ActionableError(f"session retention expired: {session_id}", next_action=responses.EXPIRED_SESSION_NEXT_ACTION),
+                ActionableError(f"session expired: {session_id}", next_action=responses.EXPIRED_SESSION_NEXT_ACTION),
                 delivery_class.RESENDABLE,
             )
         if (session := self.sessions.get(session_id)) is None:
@@ -87,16 +87,6 @@ class ManagerResume(responses.ManagerResponses):
                 delivery_class.REJECTED,
             )
         return session
-
-    def _resolve_expired_session(self, session_id: str) -> SessionResumeState | None:
-        session = self.sessions.get(session_id)
-        if (
-            session is not None
-            and session.retention_deadline is not None
-            and asyncio.get_running_loop().time() >= session.retention_deadline
-        ):
-            self._expire_session(session_id)
-        return self.expired_sessions.get(session_id)
 
     async def _unread_followups(self, session: SessionState) -> tuple[str, ...]:
         return resume_waits.retry_followups(session)

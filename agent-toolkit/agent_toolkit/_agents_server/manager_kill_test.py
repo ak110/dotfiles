@@ -273,8 +273,7 @@ async def test_expired_session_kill_returns_success_response(
     async with _manager_with_fake(engine) as (manager, backend):
         session = state.SessionState("expired", str(tmp_path), engine=engine, model_type=model_type)
         _complete(session)
-        session.retention_deadline = asyncio.get_running_loop().time() - 1
-        manager.sessions[session.session_id] = session
+        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
 
         response = await manager.kill(session.session_id, timeout=0)
 

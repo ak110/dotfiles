@@ -741,8 +741,7 @@ async def test_resume_rejects_cwd_where_plugin_commands_fail(monkeypatch: pytest
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("saved-session", str(tmp_path), engine="codex", turn_seq=1)
         _complete(session, message="前のターン")
-        session.retention_deadline = asyncio.get_running_loop().time() - 1
-        manager.sessions[session.session_id] = session
+        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
         _use_real_plugin_preflight(monkeypatch)
         bin_dir = tmp_path / "bin"
         _write_failing_uv(bin_dir)
@@ -763,8 +762,7 @@ async def test_resume_reports_removed_cwd_instead_of_missing_executable(
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("saved-session", str(worktree), engine="codex", turn_seq=1)
         _complete(session, message="前のターン")
-        session.retention_deadline = asyncio.get_running_loop().time() - 1
-        manager.sessions[session.session_id] = session
+        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
         worktree.rmdir()
         _use_real_plugin_preflight(monkeypatch)
 
