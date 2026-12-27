@@ -10,6 +10,7 @@ from typing import Any
 from agent_toolkit._agents_server import api_credits, manager_types, result_types, state_publication, turn_state
 from agent_toolkit._agents_server import state as contracts
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
+from agent_toolkit._agents_server.repeated_output import RepeatedLines
 from agent_toolkit._agents_server.result_projection import action_detail, nonempty_error, progress_excerpt
 from agent_toolkit._atk import claude_connection_plan
 from agent_toolkit._common import claude_usage_limit, payg_spending, session_registry, startup_features
@@ -123,6 +124,8 @@ class SessionState:
 
     cli_turn_state_fallback_logged: bool = False
     result_contract_recovery_consumed: bool = False
+    repeated_lines: RepeatedLines = dataclasses.field(default_factory=RepeatedLines, repr=False, compare=False)
+    repeated_output_resumed: bool = False
 
     availability_checked: bool = False
     start_outcome_deadline: float | None = dataclasses.field(default=None, repr=False)
@@ -340,7 +343,9 @@ class SessionState:
         if text.strip():
             self.output_updated_at = contracts.local_now()
             target = result_contract.wait_statement_target(text)
-            if target and result_contract.is_session_wait_statement(self, text):
+            if self.repeated_lines.repeating:
+                self.last_action = f"同じ行の繰り返し: {progress_excerpt(self.repeated_lines.line)}"
+            elif target and result_contract.is_session_wait_statement(self, text):
                 self.last_action = f"待機中: {progress_excerpt(target)}"
             else:
                 self.last_action = progress_excerpt(text)

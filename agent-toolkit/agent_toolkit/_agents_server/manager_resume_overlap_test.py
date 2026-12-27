@@ -19,6 +19,7 @@ _WAITS = {
     "usage-limit": turn_state.UsageLimitWait(_FAILED, 0.0),
     "children": turn_state.BackgroundWait(_WAITING, None),
     "contract": turn_state.ResultContractWait({**_WAITING, "agent_message": "形式の違う返却"}, "形式が違う"),
+    "repeated-output": turn_state.RepeatedOutputWait(_FAILED),
     "connection": turn_state.ClaudeConnectionWait(_FAILED),
     "effort": None,
 }

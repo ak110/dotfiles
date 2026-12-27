@@ -8,7 +8,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, NotRequired, TypedDict
 
-from agent_toolkit._agents_server import logging_config, turn_state
+from agent_toolkit._agents_server import logging_config, repeated_output, turn_state
 from agent_toolkit._common import delivery_class, display_time, runtime_inserted, session_registry, task_documents
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 from agent_toolkit._common.next_action import ActionableError
@@ -99,7 +99,7 @@ def append_result_next_action(result: dict[str, Any], next_action: str) -> dict[
 
 
 def with_result_next_action(result: dict[str, Any], label: str | None) -> dict[str, Any]:
-    if action := child_completion_next_action(result) or refusal_next_action(result):
+    if action := child_completion_next_action(result) or stopped_next_action(result):
         # 出力の直前にもう一度通るため、後から足した案内を残す。 pyfltr: allow-comment(判断の理由)
         return result if action in str(result.get("next_action")) else {**result, "next_action": action}
     if is_finalized_wait_statement(result):
@@ -124,11 +124,14 @@ def child_completion_next_action(result: Mapping[str, Any]) -> str | None:
     return None
 
 
-def refusal_next_action(result: Mapping[str, Any]) -> str | None:
+def stopped_next_action(result: Mapping[str, Any]) -> str | None:
     error = result.get("error")
-    if result.get("status") == "failed" and isinstance(error, dict) and error.get("type") == CLAUDE_REFUSAL_ERROR:
-        return CLAUDE_REFUSAL_NEXT_ACTION
-    return None
+    if result.get("status") != "failed" or not isinstance(error, dict):
+        return None
+    return {
+        CLAUDE_REFUSAL_ERROR: CLAUDE_REFUSAL_NEXT_ACTION,
+        repeated_output.ERROR_TYPE: repeated_output.NEXT_ACTION,
+    }.get(str(error.get("type")))
 
 
 def result_guidance_presented(result: object) -> set[str]:
@@ -419,7 +422,7 @@ def public_result(payload: Mapping[str, Any]) -> dict[str, Any]:
     }
     if nonempty_error(payload.get("error")):
         result["error"] = refresh_error_diagnostics(payload["error"])
-    if is_finalized_wait_statement(result) or child_completion_next_action(result) or refusal_next_action(result):
+    if is_finalized_wait_statement(result) or child_completion_next_action(result) or stopped_next_action(result):
         return with_result_next_action(result, result.get("label"))
     return result
 

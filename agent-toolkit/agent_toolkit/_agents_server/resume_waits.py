@@ -175,7 +175,7 @@ def stopped_wait_notice(session: SessionState, reason: str) -> str:
 
 
 def is_observation_preserving_reply(session: SessionState) -> bool:
-    return isinstance(session.hold, turn_state.BackgroundWait | turn_state.ResultContractWait)
+    return isinstance(session.hold, turn_state.BackgroundWait | turn_state.ResultContractWait | turn_state.RepeatedOutputWait)
 
 
 def auto_resume_wait_deadline(session: SessionState) -> float | None:

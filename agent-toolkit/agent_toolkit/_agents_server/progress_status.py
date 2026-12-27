@@ -106,7 +106,12 @@ def _repository(
         overdue, missing = observed.overruns
         for wi, elapsed, median, samples in overdue:
             lanes = [
-                {"lane": lane.label, "session_id": session, "state": "active"}
+                {
+                    "lane": lane.label,
+                    "session_id": session,
+                    "state": "active",
+                    **{key: value for key, value in assigned.session_rows.get(session, {}).items() if key == "repeated_output"},
+                }
                 for (target, session), lane in assigned.lane_records.items()
                 if target == key and wi in lane.pending and session in observed.live_lanes
             ]
@@ -233,7 +238,15 @@ def _sessions(
                 "command_active": active_commands.get((target, session)),
             }
         )
-    session_fields = ("parent_session_id", "engine", "model", "started_at", "status", "result_available")
+    session_fields = (
+        "parent_session_id",
+        "engine",
+        "model",
+        "started_at",
+        "status",
+        "result_available",
+        "repeated_output",
+    )
     for session, source in sorted(assigned.session_rows.items()):
         if filter_targets is not None and session not in related:
             continue
@@ -701,13 +714,18 @@ _LABELS = {
 }
 
 
+_REPEATED_OUTPUT = {"repeating": "（同じ行を繰り返し中）", "resumed": "（同じ行の繰り返しから再開）"}
+
+
 def format_text(report: Report) -> str:
     lines = [f"要対応: {len(report.attention)}件"]
     for item in report.attention:
         detail = " ".join(str(item[key]) for key in ("target", "wi", "session_id", "service", "description") if key in item)
         if item["kind"] == "time_overrun":
             lanes = ", ".join(
-                f"{lane['lane']}（保持登録・稼働未確認）" if lane.get("state") == "retained" else lane["lane"]
+                f"{lane['lane']}（保持登録・稼働未確認）"
+                if lane.get("state") == "retained"
+                else lane["lane"] + _REPEATED_OUTPUT.get(lane.get("repeated_output"), "")
                 for lane in item["lanes"]
             )
             if not lanes:

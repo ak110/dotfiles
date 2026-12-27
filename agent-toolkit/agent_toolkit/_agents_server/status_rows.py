@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from agent_toolkit._agents_server import (
     context_usage,
+    repeated_output,
     result_projection,
     result_types,
     turn_state,
@@ -31,6 +32,8 @@ def _serialize_session(session: SessionState | SessionResumeState) -> result_typ
             serialized["claude_usage_limit_waiting"] = True
     if session.status == "running" and isinstance(session.hold, turn_state.BackgroundWait):
         serialized["result_held"] = True
+    if session.status == "running" and (repeated := repeated_output.public_state(session)) is not None:
+        serialized["repeated_output"] = repeated
     return serialized
 
 

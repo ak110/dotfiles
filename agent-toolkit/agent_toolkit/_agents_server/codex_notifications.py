@@ -12,6 +12,7 @@ from agent_toolkit._agents_server import (
     compaction_metrics,
     configured_model,
     context_usage,
+    repeated_output,
     result_contract,
     resume_waits,
     turn_state,
@@ -323,6 +324,8 @@ class CodexNotificationsMixin:
                     session.live_child_session_ids | session.terminal_child_session_ids | session.codex_live_subagent_thread_ids
                 )
                 resume_waits.record_unobserved_sessions(session, unobserved, touch=False)
+            elif status == "interrupted" and session.repeated_lines.stopping:
+                repeated_output.end_turn(session)
             elif changed is not None:
                 session.clear_hold()
             elif held_by_result_contract:
@@ -365,6 +368,7 @@ class CodexNotificationsMixin:
                 session.diff_changed = True
         elif method == "item/started":
             item = params.get("item")
+            session.repeated_lines.next_message()
             self._track_subagent_thread(session, item)
             session.record_current_item_start(item if isinstance(item, dict) else None)
             if isinstance(item, dict):
@@ -394,7 +398,10 @@ class CodexNotificationsMixin:
                 item_id = item_id if isinstance(item_id, str) and item_id else "__current__"
                 session.progress_items[item_id] = append_bounded(session.progress_items.get(item_id, ""), delta)
                 session.commentary = session.progress_items[item_id]
+                repeated = session.repeated_lines.feed(delta)
                 session.set_progress(session.commentary)
+                if repeated and not session.interrupt_requested:
+                    self._stop_repeated_output(session)
         elif method in {"item/fileChange/outputDelta", "item/fileChange/patchUpdated"}:
             session.diff_changed = True
         session.touch()
@@ -677,6 +684,24 @@ class CodexNotificationsMixin:
             result = item.get("result")
             if isinstance(arguments, dict) and isinstance(result, dict):
                 consume_agents_server_tool_result(session, str(item.get("tool", "")), arguments, result)
+
+    def _stop_repeated_output(self: CodexManager, session: SessionState) -> None:
+        turn_id = session.turn_id
+
+        async def stop() -> None:
+            # 通知処理内で応答を待つとreaderも止まるため、別のタスクで送る。 pyfltr: allow-comment(判断の理由)
+            try:
+                if (client := self._owned_client(session)) is None:
+                    raise AppServerError("接続がない")
+                await client.request("turn/interrupt", {"threadId": session.session_id, "turnId": turn_id})
+            except (AppServerError, OSError, TimeoutError) as error:
+                _LOG.warning("codex_repeated_output_stop_failed session_id=%s error=%s", session.session_id, error)
+                if session.turn_id == turn_id and not session.terminal:
+                    session.repeated_lines = repeated_output.RepeatedLines()
+
+        task = asyncio.create_task(stop())
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
 
     def schedule_archive(self: CodexManager, session: SessionState) -> None:
         identifier = session.session_id

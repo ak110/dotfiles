@@ -11,6 +11,7 @@ from agent_toolkit._agents_server import result_types, turn_state
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries, ContextPrefix
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.logging_config import redact_diagnostic_values
+from agent_toolkit._agents_server.repeated_output import RepeatedLines
 from agent_toolkit._agents_server.result_projection import nonempty_error, with_result_next_action
 from agent_toolkit._common import session_registry, startup_features
 
@@ -283,6 +284,8 @@ NEW_INSTRUCTION: contextvars.ContextVar[tuple[str, int] | None] = contextvars.Co
 def initialize_turn(session: SessionState, *, reset_progress: bool = True, preserve_waits: bool = False) -> None:
     if NEW_INSTRUCTION.get() == (session.session_id, session.turn_seq):
         session.result_contract_recovery_consumed = False
+        session.repeated_output_resumed = False
+    session.repeated_lines = RepeatedLines()
     session.turn_id = ""
     session.status = "running"
     session.plan = []
