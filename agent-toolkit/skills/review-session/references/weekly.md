@@ -68,10 +68,10 @@
 
 ### 目立ったレーンの通読
 
-process-loopの会話は個別の振り返りの対象にならないため、費用か差し戻しが目立ったレーンを週に数件だけ読み、手戻り・無駄な往復・規範の読み違いの原因を探す。
+process-loopの会話は個別の振り返りの対象にならないため、費用か差し戻しが目立ったレーンを選んで読み、手戻り・無駄な往復・規範の読み違いの原因を探す。
 
 1. 直近7日間のレーンを、process-loopが動いた場所ごとに`atk run-script wi-stage-costs -- period --since <開始> --until <終了>`の`lanes`で集める。
-   `total_tokens`を`wi_count`で割った値と`exec_review_rounds`を並べ、ほかより目立つレーンを合わせて数件選ぶ。
+   `total_tokens`を`wi_count`で割った値と`exec_review_rounds`を並べ、ほかとの差（余分にかかった費用）が、読む費用を上回るレーンを選ぶ（なければ0件でよい）。
 2. 選んだレーンの`lane_sessions`のIDを1つずつ渡し、候補と統計を取る。
    コマンドは`atk run-script session-review-prepare -- --agents-session-id <ID>`とする。
    記録はレーンが動いたホストにだけあるため、接続を認められた別のホストのレーンはSSHで実行する。
