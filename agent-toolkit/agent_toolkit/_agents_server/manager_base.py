@@ -178,7 +178,7 @@ class ManagerBase:
 
     def _carry_over_unavailable_candidate(self, session: SessionState) -> None:
         """終了時の結果が確定した時点の通知として`SessionState.touch`から呼ぶ。
-        結果本文の受領、`stop`による破棄、保持期限切れのいずれの場合も記録を保存できるよう、記録の契機を終了の確定点
+        結果本文の受領、`stop`による破棄のどちらの場合も記録を保存できるよう、記録の契機を終了の確定点
         だけに置く。 pyfltr: allow-comment(判断の理由)
         """
         if self.sessions.get(session.session_id) is not session:
