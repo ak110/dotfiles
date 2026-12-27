@@ -5,6 +5,7 @@ import contextvars
 import datetime
 import json
 import pathlib
+import threading
 import time
 from typing import Any
 from unittest import mock
@@ -12,13 +13,20 @@ from unittest import mock
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agent_operations, agents_wait, allocation_review, direct_context
+from agent_toolkit._agents_server import (
+    agent_operations,
+    agents_wait,
+    allocation_review,
+    direct_context,
+    runner_wait,
+    wait_targets,
+)
 from agent_toolkit._common import agents_db, delivery_class
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import agent_calls
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.runner_support import HAIKU, Engine, Place, conversation, ended
+from agent_toolkit._testing.runner_support import HAIKU, Engine, Place, add_child, conversation, ended
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -271,6 +279,77 @@ async def test_wait_reports_previous_receipts_separately_from_new_results(
         assert (fresh["session_id"], fresh["status"]) == (second, "completed")
         code, out, _ = await _atk(capsys, "wait", second)
         assert code == 0 and json.loads(out)["agent_message_path"] == fresh["agent_message_path"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("caller", "place")
+@pytest.mark.parametrize("before_collect", [False, True])
+async def test_wait_recognizes_mcp_receipt_inside_wait_lock(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    before_collect: bool,
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = "a2-completed"
+        add_child(agent_id, None, status="completed", label="調査")
+        receipt = tmp_path / "receipt.json"
+        code, previous, _ = await _atk(capsys, "wait", agent_id, "--receipt-file", str(receipt))
+        assert code == 0
+        boundary = runner_wait.collect if before_collect else wait_targets.retain_wait_targets
+
+        def receive(*args: Any, **kwargs: Any) -> Any:
+            runner_wait.receive(receipt)
+            return boundary(*args, **kwargs)
+
+        monkeypatch.setattr(runner_wait if before_collect else wait_targets, boundary.__name__, receive)
+        code, out, _ = await _atk(capsys, "wait", agent_id)
+        assert code == 0
+        row = json.loads(out)
+        assert row["status"] == "already_received"
+        assert row["agent_message_path"] == json.loads(previous)["agent_message_path"]
+
+
+@pytest.mark.asyncio
+async def test_wait_rechecks_resumed_agent_when_predecessor_received_the_other(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        first = await _ended_agent(caller, place)
+        assert (await _atk(capsys, "wait", first))[0] == 0
+        second = "a2-second"
+        add_child(second, None, status="completed", label="調査")
+        receipt = tmp_path / "receipt.json"
+        assert (await _atk(capsys, "wait", second, "--receipt-file", str(receipt)))[0] == 0
+        waiting, resume = threading.Event(), threading.Event()
+        acquire = agents_wait.acquire_lock
+
+        def pause(*args: Any, **kwargs: Any) -> None:
+            waiting.set()
+            assert resume.wait(10)
+            acquire(*args, **kwargs)
+
+        monkeypatch.setattr(agents_wait, "acquire_lock", pause)
+        pending = asyncio.create_task(_atk(capsys, "wait", first, second))
+        try:
+            assert await asyncio.to_thread(waiting.wait, 10)
+            place.release.clear()
+            await agent_operations.send_message(first, prompt="続けて")
+            runner_wait.receive(receipt)
+        finally:
+            resume.set()
+        code, out, _ = await pending
+        place.release.set()
+        await ended(first)
+        assert code == 3
+        assert [(row["session_id"], row["status"]) for row in map(json.loads, out.splitlines())] == [
+            (second, "already_received"),
+            (first, "running"),
+        ]
 
 
 @pytest.mark.asyncio

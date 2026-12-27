@@ -253,14 +253,12 @@ def wait_for_result(
                 if target_error is not None:
                     message, code, next_action = target_error
                     return fail(message, code, next_action=next_action)
-                if (
-                    code := route.check_requested(requested, origins, route.runner_targets(), released_interruptions)
-                ) is not None:
-                    return code
                 ordered_ids = sorted(origins)
             wait_targets.retain_wait_targets(route.root_session_id, route.writer, ordered_ids, state_root)
             wakeup = resources.enter_context(route.observe(ordered_ids)) if deadline > started else None
-            return route.wait(ordered_ids, released_interruptions, wakeup, started=started, deadline=deadline)
+            return route.wait(
+                ordered_ids, released_interruptions, wakeup, requested=requested, started=started, deadline=deadline
+            )
         finally:
             release_lock(lock_file)
 
@@ -346,13 +344,18 @@ class _Route:
     def check_requested(
         self,
         requested: set[str],
-        origins: Mapping[str, set[str]],
+        origins: Iterable[str],
         runner_ids: list[str],
         interrupted: list[wait_summary.InterruptedTarget],
+        reported: set[str] | None = None,
     ) -> int | None:
         missing = requested.difference(origins, runner_ids, (item["session_id"] for item in interrupted))
+        complete = missing == requested
+        if reported is not None:
+            reported.intersection_update(missing)
+            missing -= reported
         if not missing:
-            return None
+            return WaitExit.COLLECTED if complete else None
         roots = {self.root_session_id}
         if self.recipient is not None:
             roots.update(
@@ -374,10 +377,13 @@ class _Route:
                 WaitExit.USAGE,
                 next_action="担当のIDを確かめるか、IDを省いて`atk agents wait`で全担当を待つ",
             )
+        if reported is None and not complete:
+            return None
         for session_id in sorted(missing):
             print(json.dumps(receipts[session_id], ensure_ascii=False, separators=(",", ":")), flush=True)
-        requested.difference_update(missing)
-        return None if requested else WaitExit.COLLECTED
+        if reported is not None:
+            reported.update(missing)
+        return WaitExit.COLLECTED if complete else None
 
     def awaiting_replies(self, ordered_ids: Iterable[str]) -> list[continuation_wait.ReplyNotice]:
         runner_agents = agents_db.receivable(
@@ -447,11 +453,13 @@ class _Route:
         released_interruptions: list[wait_summary.InterruptedTarget],
         wakeup: Any,
         *,
+        requested: set[str],
         started: float,
         deadline: float,
     ) -> int:
         registry_directory = session_registry.registry_directory(self.state_root)
         runner_seen = False
+        reported: set[str] = set()
         while True:
             if wakeup is not None:
                 wakeup.clear()
@@ -463,6 +471,11 @@ class _Route:
             # 状態投影の消失と登録簿の不在は待機開始後にセッションを喪失した根拠にならないため、その場合は待機上限まで待つ。
             # pyfltr: allow-comment(判断の理由)
             runner_ids = self.runner_targets()
+            if requested:
+                active = set(ordered_ids).union(current_origins)
+                code = self.check_requested(requested, active, runner_ids, released_interruptions, reported)
+                if code is not None:
+                    return code
             runner_seen = runner_seen or bool(runner_ids)
             if (
                 (ordered_ids or runner_seen)
@@ -518,6 +531,11 @@ class _Route:
                 return WaitExit.COLLECTED
             remaining = deadline - now
             if remaining <= 0:
+                if requested and not requested.isdisjoint(runner_ids):
+                    runner_ids = self.runner_targets()
+                    code = self.check_requested(requested, ordered_ids, runner_ids, released_interruptions, reported)
+                    if code is not None:
+                        return code
                 return self.timeout([*ordered_ids, *runner_ids])
             poll_delay = _poll_seconds(now - started)
             if wakeup is None:
