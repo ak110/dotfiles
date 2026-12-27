@@ -48,7 +48,6 @@ flowchart LR
 
 `--platforms`は、テストを実行するOSを決める（省くと`linux,windows`）。
 Windowsでしかテストできないリポジトリは、`atk config repos set github.com/ak110/gv --platforms windows`とする（`lc`も同じ）。
-Linuxのエージェントも作業し、ビルドを確かめる。
 テストの合否はWindowsのCIで決まる。
 
 ### 登録するブランチ
