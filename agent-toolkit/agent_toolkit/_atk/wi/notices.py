@@ -125,12 +125,16 @@ def _with_attachments(
     for index, notice in enumerate(notices, 1):
         body = notice.body
         for path in attachments.paths(private_notes, notice.path.name):
-            sources.append(path)
             data = path.read_bytes()
             reference = re.compile(rf"(?<![A-Za-z0-9_.-])attachment:{re.escape(path.name)}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])")
             if len(data) > room:
-                body = reference.sub(f"{path.name}（容量の上限のため省略。元のWIの添付にあります）", body)
+                location = path.relative_to(private_notes).as_posix()
+                note = f"{path.name}（容量の上限のため省略。private-notes内の`{location}`を開いてください）"
+                body, count = reference.subn(note, body)
+                if not count:
+                    body += f"\n\n{note}"
                 continue
+            sources.append(path)
             room -= len(data)
             name = f"{index}-{path.name[-100:]}"
             body = reference.sub(f"attachment:{name}", body)
