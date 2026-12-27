@@ -121,9 +121,10 @@ def sweep(session_id: str | None) -> bool:
 
 
 def _sweep_nested_launch_caches(now: float) -> None:
+    cutoff = now - session_state.STALE_STATE_MAX_AGE_SECONDS
     for path in state_paths.nested_launch_cache_directory().glob("*.json"):
         with contextlib.suppress(OSError):
-            if now - path.stat().st_mtime > session_state.STALE_STATE_MAX_AGE_SECONDS:
+            if path.stat().st_mtime < cutoff:
                 path.unlink()
 
 
