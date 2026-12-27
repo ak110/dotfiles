@@ -131,7 +131,7 @@ async def _observe_screen_requests(page: playwright.async_api.Page, *paths: str)
             pending: 0, completed: {}, completedByUrl: {}, opened: {}, subscribed: {}, heartbeats: {}
           };
           const observed = new Set([
-            '/api/entries', '/api/repos', '/api/sessions/list', '/api/plans/files', ...window.__observedPaths
+            '/api/entries', '/api/repos', '/api/sessions/list', '/api/review-records/files', ...window.__observedPaths
           ]);
           const originalFetch = window.fetch.bind(window);
           window.fetch = async (...args) => {

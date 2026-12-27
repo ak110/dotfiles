@@ -14,7 +14,7 @@ from claude_agent_sdk._internal.message_parser import parse_message
 
 from agent_toolkit._agents_server import claude, manager, result_contract, resume_waits, state
 from agent_toolkit._atk import claude_connection, usage_refresh
-from agent_toolkit._common import host_homes
+from agent_toolkit._common import host_homes, quota_recovery
 from agent_toolkit._testing import late_descendant, limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -604,13 +604,14 @@ async def test_sleeping_retry_resumes_when_usage_recovers(
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     checks: list[bool] = []
-    original = resume_waits.usage_recovered
+    original = resume_waits.usage_recovery
 
-    def observed(limit_type: str | None, since: float) -> bool:
-        checks.append(original(limit_type, since))
-        return checks[-1]
+    def observed(limit_type: str | None, since: float) -> quota_recovery.Verdict:
+        verdict = original(limit_type, since)
+        checks.append(verdict.recovered)
+        return verdict
 
-    monkeypatch.setattr(resume_waits, "usage_recovered", observed)
+    monkeypatch.setattr(resume_waits, "usage_recovery", observed)
     initial, sleeping, resumed = _RetryCLI("sleep"), _RetryCLI("sleep"), _RetryCLI("sleep")
     clients = iter((initial, sleeping, resumed))
     async with (

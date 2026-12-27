@@ -322,18 +322,18 @@ def test_weekly_recovery_cache_uses_paired_fresh_windows(monkeypatch, stamp, cle
     }
     windows = {"codex:primary": short, "codex:secondary": weekly}
     monkeypatch.setattr(usage_observation, "read_codex_quota", lambda *_args, **_kwargs: (windows, metadata))
-    assert codex_start._observed_quota_recovered(origin, 1000) is clear
+    assert codex_start._stored_recovery(origin, 1000).recovered is clear
     metadata["observed_at"] = stamp - 1
-    assert not codex_start._observed_quota_recovered(origin, 1000)
+    assert not codex_start._stored_recovery(origin, 1000).recovered
     metadata["observed_at"] = stamp
     windows["codex:primary"] = replace(short, used_percent=100)
-    assert not codex_start._observed_quota_recovered(origin, 1000)
+    assert not codex_start._stored_recovery(origin, 1000).recovered
     windows["codex:primary"] = replace(short, observed_at=stamp - 1)
-    assert not codex_start._observed_quota_recovered(origin, 1000)
+    assert not codex_start._stored_recovery(origin, 1000).recovered
     del windows["codex:primary"]
-    assert codex_start._observed_quota_recovered(origin, 1000) is clear
+    assert codex_start._stored_recovery(origin, 1000).recovered is clear
     windows["codex:secondary"] = replace(weekly, used_percent=100)
-    assert not codex_start._observed_quota_recovered(origin, 1000)
+    assert not codex_start._stored_recovery(origin, 1000).recovered
 
 
 @pytest.mark.asyncio

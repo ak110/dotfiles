@@ -1,4 +1,4 @@
-import {contentShown, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, hurryReads, recoverRead} from "./common.js";
+import {contentShown, keepEqualNodes, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, hurryReads, recoverRead} from "./common.js";
 import {sendWhenConnected} from "./connection_recovery.js";
 import {createCurrentRead} from "./current_read.js";
 import {keptResponse} from "./kept_reads.js";
@@ -83,7 +83,7 @@ function quota(window, now, id, prediction, sharedPeriod) {
 
 function quotaGroup() {
   const group = element("section", "", "metric-quota-group ui-stack");
-  group.dataset.density = "flush";
+  group.dataset.density = "tight";
   return group;
 }
 
@@ -277,26 +277,14 @@ function render(payload, reportFailure = lastReportFailure) {
     }
   }
   const restoreFocus = holdFocus(view, {fallback: () => refreshButton});
-  const existing = new Map([...view.children].filter(child => child !== antigravity)
-    .map(child => [child.getAttribute("aria-labelledby") || child.querySelector("h3")?.textContent || child.className, child]));
-  let cursor = view.firstElementChild;
-  for (const next of [...body.children]) {
-    const key = next.getAttribute("aria-labelledby") || next.querySelector("h3")?.textContent || next.className;
-    const saved = existing.get(key);
-    existing.delete(key);
-    const node = saved?.isEqualNode(next) ? saved : next;
-    if (node !== cursor) view.insertBefore(node, cursor);
-    if (saved && saved !== node) saved.remove();
-    cursor = node.nextElementSibling;
-  }
-  for (const child of existing.values()) child.remove();
+  keepEqualNodes(view, [...body.children, antigravity]);
   restoreFocus();
 }
 
 async function request(path, {body, kept, prompt} = {}) {
   const url = BASE_PATH + path;
-  const response = await (kept ? keptResponse(url) : body ? sendWhenConnected(resumed => fetch(url, {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+  const response = await (kept ? keptResponse(url) : body ? sendWhenConnected((resumed, transportHeaders) => fetch(url, {
+    method: "POST", headers: {"Content-Type": "application/json", ...transportHeaders}, body: JSON.stringify(body),
     signal: AbortSignal.any([AbortSignal.timeout(90_000), resumed]),
   }), undefined, "usage") : recoverRead("usage", url, {prompt}, 90_000));
   const result = await response.json();

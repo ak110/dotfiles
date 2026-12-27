@@ -20,7 +20,7 @@ _SHOWN_PATHS = 5
 _STASH_IDENTIFIER_PATTERN = re.compile(r"stash@\{[0-9]+\}\Z")
 _QUEUE_REPOSITORY_ERROR = "対象はprivate-notesのため操作を拒否した"
 _QUEUE_REPOSITORY_NEXT_ACTION = (
-    "変更はatk wi・atk wi-processing-listsのコマンドかatk serveの画面から行い、未コミットのキュー操作はatk wi commitで確定する"
+    "変更はatk wi・atk review-recordsのコマンドかatk serveの画面から行い、未コミットのキュー操作はatk wi commitで確定する"
 )
 
 

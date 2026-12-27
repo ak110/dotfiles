@@ -119,11 +119,11 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 
 1. `https://`か`http://localhost`で始まるURLで設定画面を開く。
    手順4まで同じURLで進める。
-   「メールのログイン」カードに出るURLを、Entra IDのアプリの「Web」のリダイレクトURIに登録する
+   「Entra ID連携」カードに出るURLを、Entra IDのアプリの「Web」のリダイレクトURIに登録する
 2. アプリに、委任の許可（`Mail.Read`・`Mail.Send`・`offline_access`）と証明書を付ける
 3. 証明書とパスフレーズのない秘密鍵を1つに入れたPEMファイルを、選んだ端末に置く。
-   その場所を`mail_certificate_file`に、IDを`mail_tenant_id`と`mail_client_id`に保存する
-4. 「メールのログイン」カードの「ログイン」を押す
+   その場所とアプリのIDを、「Entra ID連携」カードに出る3項目に保存する
+4. 「Entra ID連携」カードの「ログイン」を押す
 
 宛先は自分だけにする。
 CCやBCCにほかの人がいると、知らせなしに無視する。

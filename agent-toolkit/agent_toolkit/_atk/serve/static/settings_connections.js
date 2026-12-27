@@ -4,7 +4,7 @@ import {button, createRowSummary, element} from "./settings_parts.js";
 import {holdFocus} from "./focus_keeper.js";
 import {localhostUrl} from "./passkey.js";
 
-const MAIL_KEYS = ["mail_tenant_id", "mail_client_id", "mail_certificate_file"];
+const ENTRA_KEYS = ["entra_tenant_id", "entra_client_id", "entra_certificate_file"];
 
 function describeGlatasks(info) {
   if (!info.url) {
@@ -22,7 +22,7 @@ function describeGlatasks(info) {
   return {summary: "未連携", text: "未連携", label: "GLATasksと連携"};
 }
 
-function describeMail(info) {
+function describeEntra(info) {
   // Entra IDは、localhost以外のHTTPのURLを登録させない。 pyfltr: allow-comment(外部制約)
   const registrable = location.protocol === "https:" || location.hostname === "localhost";
   const link = registrable ? "" : localhostUrl();
@@ -39,7 +39,7 @@ function describeMail(info) {
   }
   const redirect = reopen || `\nアプリに登録する戻り先のURL: ${info.redirect_uri}`;
   if (!info.configured) {
-    return {...common, summary: "未設定", text: `未設定（${MAIL_KEYS.join("・")}を保存してください）${redirect}`, label: "ログイン"};
+    return {...common, summary: "未設定", text: `未設定（${ENTRA_KEYS.join("・")}を保存してください）${redirect}`, label: "ログイン"};
   }
   if (info.saved) {
     return {
@@ -57,8 +57,8 @@ const CONNECTIONS = [
     state: "連携状態", start: "連携を始められ", remove: "連携を解除", removed: "GLATasksとの連携を解除しました。", removing: "連携を解除でき",
   },
   {
-    id: "mail", title: "メールのログイン", search: `メール mail outlook microsoft entra oauth ログイン 確認事項 回答 ${MAIL_KEYS.join(" ")}`,
-    keys: MAIL_KEYS, after: "mail_certificate_file", describe: describeMail,
+    id: "entra", title: "Entra ID連携", search: `メール mail outlook microsoft 365 microsoft entra oauth ログイン 確認事項 回答 ${ENTRA_KEYS.join(" ")}`,
+    keys: ENTRA_KEYS, after: "entra_certificate_file", describe: describeEntra,
     state: "ログインの状態", start: "ログインを始められ", remove: "ログアウト", removed: "ログアウトしました。", removing: "ログアウトでき",
   },
 ];

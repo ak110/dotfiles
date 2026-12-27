@@ -62,9 +62,16 @@
 .session-tree-row[data-compact="true"]:has(> .session-cwd) > .session-item { min-block-size: 0; }
 
 .session-detail-meta { overflow-wrap: anywhere; }
+/* 値の間は、レビューの記録の見出しと同じ「·」で区切る。前の値から離さず、折り返した行の先頭には出さない。
+   狭い幅では1つの値を1行に置き、区切りを出さない。 pyfltr: allow-comment(判断の理由) */
+@media (width > 48rem) {
+  .session-detail-meta > :not(:empty, .session-origin) ~ :not(:empty)::before { content: "\a0· "; }
+}
+@media (width <= 48rem) {
+  .session-detail-meta:not([hidden]) { display: grid; place-items: center start; }
+}
 
-/* 一致の件数と前後の移動（ui-cluster）は、検索語を入れても上の操作が動かないよう、帯の下の行（ui-toolbarの
-   data-continued）に置く。 pyfltr: allow-comment(判断の理由) */
+/* 一致の件数と前後の移動（ui-cluster）は、検索語を入れても上の操作が動かないよう、帯の下の行に置く。 pyfltr: allow-comment(判断の理由) */
 
 .subagents > summary {
   min-block-size: var(--control-height);

@@ -54,7 +54,7 @@
           <input id="search-input" type="search" placeholder="検索" aria-describedby="search-input-scope">
           <span id="search-input-scope" role="tooltip">本文・ファイル名・リポジトリ・source</span>
         </search>
-        <div id="wi-page-toolbar" class="ui-actions wi-page-toolbar" data-align="end" data-narrow="tight">
+        <div id="wi-page-toolbar" class="ui-actions wi-page-toolbar" data-align="end">
           <h2 id="entry-heading" class="visually-hidden">ワークアイテム一覧</h2>
           <button id="notification-button" class="button-secondary" type="button" hidden>通知を有効化</button>
           <button id="push-subscribe-button" class="button-secondary" type="button" hidden>閉じていても通知する</button>
@@ -154,9 +154,9 @@
     <!-- 外枠は改行を保持する表示（pre-wrap）のため、タグの間へ空白を入れると余分な行になる。
          pyfltr: allow-comment(判断の理由) -->
     <div id="list-warning-box" class="list-warning ui-notice" data-tone="warning" role="alert" hidden><details id="list-warning-details"><summary id="list-warning-summary"></summary><div id="list-warning" hidden></div></details></div>
-    <section class="entry-pane ui-panel ui-table" data-flush data-stack-narrow>
+    <section class="entry-pane ui-panel ui-bleed ui-stack" data-plain data-density="compact">
       <div id="result-status" class="visually-hidden" role="status"></div>
-      <div class="entry-columns ui-table-bar">
+      <div class="entry-columns">
         <div class="list-context ui-cluster">
           <div>
             <div id="wi-effective-conditions" class="secondary-text" role="status" hidden></div>
@@ -165,16 +165,16 @@
           <span id="loading-indicator" class="inline-loading loading-indicator" role="status" hidden><span class="visually-hidden">読み込み中</span></span>
         </div>
       </div>
-      <div class="wi-table-scroll" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
+      <div class="wi-table-scroll ui-bleed" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
         <div class="wi-entry-table ui-table-grid" role="table" aria-label="ワークアイテム一覧">
-          <div class="wi-entry-head ui-table-head" role="row">
+          <div class="wi-entry-head ui-table-row" role="row">
             <span role="columnheader">filename</span><span role="columnheader">labels</span><span role="columnheader">type</span>
             <span role="columnheader">target_repo</span><span role="columnheader">title</span><span class="visually-hidden" role="columnheader">操作</span>
           </div>
           <ul id="entry-list" class="entry-list ui-list" role="rowgroup"></ul>
         </div>
       </div>
-      <nav id="pagination" class="pagination ui-actions ui-inset" data-align="center" aria-label="一覧ページ">
+      <nav id="pagination" class="pagination ui-actions" data-align="center" aria-label="一覧ページ">
         <button id="previous-page-button" class="button-secondary" type="button" data-narrow="icon-phone" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前のページ</span></button>
         <span id="pagination-status" class="pagination-status" role="status"></span>
         <button id="next-page-button" class="button-secondary" type="button" data-narrow="icon-phone" disabled><span>次のページ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
@@ -202,7 +202,7 @@
         <div id="detail-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <template id="detail-view-template">
           <section id="detail-view" class="ui-stack" hidden>
-            <dl id="detail-metadata" class="metadata detail-metadata ui-meta ui-box" data-layout="items"></dl>
+            <dl id="detail-metadata" class="metadata detail-metadata ui-meta ui-panel" data-muted></dl>
             <div class="detail-body">
               <div id="detail-content" class="entry-content markdown-body" data-density="compact"></div>
             </div>
@@ -219,7 +219,7 @@
           </div>
           <button id="reload-edit-button" class="button-secondary reload-edit" type="button" hidden>最新の内容を読み込む</button>
           <div id="edit-attachments" class="attachment-field ui-stack" data-density="compact">
-            <ul id="edit-attachment-list" class="attachment-list ui-list ui-stack" data-density="compact" aria-label="添付" hidden></ul>
+            <ul id="edit-attachment-list" class="attachment-list ui-list" aria-label="添付" hidden></ul>
             <input id="edit-attachment-input" type="file" multiple hidden>
           </div>
           <p id="edit-attachment-error" class="inline-error attachment-error" role="alert" hidden></p>
@@ -255,7 +255,7 @@
           <div id="answer-row" class="answer-row" data-grow>
             <textarea id="answer-input" rows="1" placeholder="回答を入力" aria-describedby="answer-clear-hint answer-input-error" required></textarea>
           </div>
-          <ul id="answer-attachment-list" class="attachment-list answer-attachment-list ui-list ui-stack" data-density="compact" aria-label="添付" hidden></ul>
+          <ul id="answer-attachment-list" class="attachment-list answer-attachment-list ui-list" aria-label="添付" hidden></ul>
           <input id="answer-attachment-input" type="file" multiple hidden>
           <div class="answer-choices ui-actions" data-tail>
             <button id="cancel-answer-edit-button" class="button-secondary" type="button" hidden>編集をやめる</button>
@@ -277,7 +277,7 @@
           </div>
         </section>
         <details id="detail-more" class="detail-more" data-start>
-          <summary class="ui-summary">その他の操作</summary>
+          <summary>その他の操作</summary>
           <div class="ui-stack" data-density="compact">
             <div class="detail-more-actions ui-actions">
               <button id="hold-button" class="button-secondary" type="button" hidden>保留</button>
@@ -307,7 +307,7 @@
             </div>
           </div>
         </details>
-        <div class="detail-footer-end ui-actions" data-end data-align="end" data-narrow="tight">
+        <div class="detail-footer-end ui-actions" data-end data-align="end">
           <button id="cancel-detail-edit-button" class="button-secondary" type="button" hidden>キャンセル</button>
           <button id="user-comment-button" class="button-secondary" type="button" hidden>ユーザーコメント</button>
           <button id="adopt-button" class="button-secondary" type="button" hidden>採用</button>
@@ -342,7 +342,7 @@
           <textarea id="create-content" class="create-content" name="message" aria-describedby="create-content-error" required></textarea>
           <p id="create-content-error" class="inline-error" hidden></p>
           <div id="create-attachments" class="attachment-field ui-stack" data-density="compact">
-            <ul id="create-attachment-list" class="attachment-list ui-list ui-stack" data-density="compact" aria-label="添付" hidden></ul>
+            <ul id="create-attachment-list" class="attachment-list ui-list" aria-label="添付" hidden></ul>
             <input id="create-attachment-input" type="file" multiple hidden>
           </div>
           <p id="create-attachment-error" class="inline-error attachment-error" role="alert" hidden></p>
@@ -479,7 +479,7 @@
           </div>
           <p id="plan-copy-alert" class="ui-notice" data-tone="error" role="alert" hidden></p>
         </div>
-        <article id="preview" class="markdown-body ui-document ui-pane-column" data-density="document"></article>
+        <article id="preview" class="markdown-body ui-pane-column" data-density="document"></article>
       </main>
     </div>
   </section>
@@ -516,7 +516,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <section id="process-loop-status" class="ui-column process-loop-status ui-band ui-stack" data-density="tight" data-tabs aria-label="process-loopの状況" tabindex="0" inert data-starting>
+    <section id="process-loop-status" class="ui-column process-loop-status ui-band ui-stack" data-density="tight" aria-label="process-loopの状況" tabindex="0" inert data-starting>
       <div class="process-loop-status-tools ui-actions">
         <select id="process-loop-place" aria-label="表示する場所" data-view-only hidden></select>
       <div class="ui-tabs" role="tablist" aria-label="表示の切り替え">
@@ -526,7 +526,7 @@
         <button id="process-loop-log-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-transcript" tabindex="-1">ログ</button>
         <button id="process-loop-intervene-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-intervene" tabindex="-1">停止</button>
       </div>
-      <dl id="process-loop-status-summary" class="process-loop-summary ui-meta" data-layout="row"></dl>
+      <dl id="process-loop-status-summary" class="process-loop-summary ui-cluster" data-density="loose"></dl>
       <span id="process-loop-status-at" data-end hidden class="process-loop-status-at secondary-text"></span>
       </div>
     </section>
@@ -550,7 +550,7 @@
         <p id="process-loop-repositories-state" class="empty-state" role="status"><span class="loading-state" role="progressbar" aria-label="リポジトリごとの件数を取得中"></span></p>
         <table id="process-loop-repositories" class="process-loop-repositories ui-grid-table" role="table" hidden>
           <caption class="visually-hidden">リポジトリごとのWIの件数とレーン数</caption>
-          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="visually-hidden">リポジトリ</span></th><th role="columnheader" scope="col">未着手</th><th role="columnheader" scope="col">待ち</th><th role="columnheader" scope="col">処理中</th><th role="columnheader" scope="col" class="process-loop-repository-lanes" data-group>レーン</th></tr></thead>
+          <thead role="rowgroup"><tr class="ui-table-row" role="row"><th role="columnheader" scope="col"><span class="visually-hidden">リポジトリ</span></th><th role="columnheader" scope="col">未着手</th><th role="columnheader" scope="col">待ち</th><th role="columnheader" scope="col">処理中</th><th role="columnheader" scope="col" class="process-loop-repository-lanes" data-group>レーン</th></tr></thead>
           <tbody id="process-loop-repositories-body" role="rowgroup"></tbody>
         </table>
       </section>
@@ -569,7 +569,7 @@
           </section>
         </div>
       </section>
-      <article hidden id="process-loop-transcript" role="tabpanel" aria-labelledby="process-loop-log-button" class="markdown-body event-log ui-panel ui-bleed" data-plain aria-busy="true"></article>
+      <article hidden id="process-loop-transcript" role="tabpanel" aria-labelledby="process-loop-log-button" class="markdown-body event-log ui-panel ui-bleed ui-pane-column" data-plain aria-busy="true"></article>
       <section hidden id="process-loop-intervene" role="tabpanel" aria-labelledby="process-loop-intervene-button" class="process-loop-panel process-loop-intervene ui-panel ui-bleed ui-stack" data-plain>
         <p id="process-loop-drain-unusable" class="empty-state" role="status"></p>
         <section id="process-loop-glatasks" class="ui-stack" data-density="compact" aria-label="GLATasksの取り込み" hidden>
@@ -649,14 +649,14 @@
         <div class="browse-masthead ui-masthead ui-pane-column">
           <div class="session-heading ui-stack" data-density="compact">
             <h2 id="detail-title" tabindex="-1">セッションを選ぶ</h2>
-            <p id="session-record-meta" class="session-detail-meta ui-separated secondary-text" hidden><span id="session-origin" class="session-origin" data-unseparated></span><span id="session-context"></span><span id="session-record-facts"></span><span id="detail-usage"></span></p>
+            <p id="session-record-meta" class="session-detail-meta secondary-text" hidden><span id="session-origin" class="session-origin"></span><span id="session-context"></span><span id="session-record-facts"></span><span id="detail-usage"></span></p>
           </div>
           <div class="detail-toolbar ui-actions" role="group" aria-label="記録の操作">
             <button id="sessions-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="sessions-sidebar">一覧へ</button>
           </div>
         </div>
         <div id="session-reading" class="reading-toolbar ui-pane-column" hidden>
-          <div class="reading-tools ui-toolbar ui-split" data-narrow-start>
+          <div class="reading-tools ui-toolbar ui-cluster" data-density="loose">
             <div class="reading-search ui-actions" role="group" aria-label="検索">
               <label for="session-search" class="visually-hidden">記録内検索</label>
               <input id="session-search" type="search" name="session-record-search" placeholder="記録内検索">
@@ -670,7 +670,7 @@
               <label class="reading-filter display-option"><input id="session-conversation" type="checkbox" data-view-only>会話だけ表示</label>
             </div>
           </div>
-          <div class="reading-matches ui-toolbar ui-cluster" data-continued role="group" aria-label="一致箇所">
+          <div class="reading-matches ui-toolbar ui-cluster" role="group" aria-label="一致箇所">
             <output id="session-search-count" class="session-search-count" aria-live="polite"></output>
             <button id="session-search-prev" class="button-secondary button-icon" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
             <button id="session-search-next" class="button-secondary button-icon" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
@@ -718,7 +718,7 @@
             <h3 id="settings-items-heading" class="visually-hidden">設定項目</h3>
             <div id="settings-no-matches" class="empty-state" hidden><p>一致する設定はありません。</p><button id="settings-search-clear" class="button-secondary" type="button">検索をクリア</button></div>
             <div id="settings-loading" class="loading-state" role="progressbar" aria-label="設定を取得中"></div>
-            <div id="settings-content" class="settings-content ui-stack ui-bleed-end ui-bleed-narrow"></div>
+            <div id="settings-content" class="settings-content ui-stack ui-pane-beside"></div>
           </section>
         </div>
       </div>

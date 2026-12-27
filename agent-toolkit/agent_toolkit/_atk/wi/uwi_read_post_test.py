@@ -229,7 +229,14 @@ def test_confirming_an_acknowledgement_keeps_a_report_open_for_the_final_answer(
     post = uwi_thread.last_user_post(path.read_text(encoding="utf-8"))
     assert post is not None
     local = sync.Storage(local_only=True)
-    uwi_reply.reply_uwi(notes, filename=_UWI, body="受け取りました。原因を調べます。", read_post=post.id, storage=local)
+    uwi_reply.reply_uwi(
+        notes,
+        filename=_UWI,
+        body="受け取りました。原因を調べます。",
+        read_post=post.id,
+        storage=local,
+        question_review={"status": "unavailable", "reason": "試験の前提"},
+    )
     current = path.read_text(encoding="utf-8")
     assert uwi_module.confirm_reply(notes, filename=_UWI, expected_content=current, storage=local)
     assert entries.entry_state_of(path) == after

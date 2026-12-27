@@ -203,7 +203,7 @@ const tailRead = createCurrentRead({
 
 export async function refresh() {
   if (document.hidden) return;
-  while (latestRead.reading) await latestRead.settled();
+  await latestRead.settled();
   if (shownHost !== null) void tailRead.refresh();
   else if (latestRead.target) void latestRead.refresh();
   else loadLatest();
