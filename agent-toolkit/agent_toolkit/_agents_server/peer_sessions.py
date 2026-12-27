@@ -62,6 +62,14 @@ def readable_resume(agent: sqlite3.Row) -> SessionResumeState | None:
     return None
 
 
+def agent_resume(agent_id: str, state_root: pathlib.Path | None = None) -> SessionResumeState | None:
+    if not agents_db.exists(state_root):
+        return None
+    with agents_db.connect(state_root) as connection:
+        agent = agents_db.agent(connection, agent_id)
+    return None if agent is None else readable_resume(agent)
+
+
 def weekly_limit_reset(session: SessionState) -> float | None:
     resume_at = session.usage_limit_resume_at
     if session.status != "failed" and (

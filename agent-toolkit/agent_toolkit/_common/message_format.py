@@ -28,7 +28,7 @@ def request_marker(message_id: int) -> str:
     return f"<!-- atk m{message_id} -->"
 
 
-def _unmarked(text: str) -> str:
+def without_request_marker(text: str) -> str:
     return _REQUEST_MARKER.sub("", text.strip()).strip()
 
 
@@ -51,7 +51,7 @@ def _startup_message(text: str, source: str, kind: str) -> str | None:
 
 
 def delegation_delivery_body(text: str) -> str | None:
-    text = _unmarked(text)
+    text = without_request_marker(text)
     while parsed := _auto_header(text):
         source, kind = _auto_kind(parsed[0])
         if source != "agent-toolkit" or kind not in ("plugin-resources", "caller-runtime", RESUMED_TURN_KIND):
@@ -67,7 +67,7 @@ def delegation_delivery_body(text: str) -> str | None:
 
 
 def has_startup_goal(text: str) -> bool:
-    text = _unmarked(text)
+    text = without_request_marker(text)
     return any(_startup_message(text, source, "goal") is not None for source in ("process-loop", "run-skill"))
 
 
