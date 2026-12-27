@@ -50,3 +50,31 @@ def test_completed_target_names_every_mandatory_candidate(tmp_path: pathlib.Path
     assert missing("c0003は見送り。c0011〜c0013は採用") == ()
     [found] = missing("c0003は見送り。c0011は採用")
     assert "c0012、c0013" in found and "c0011" not in found
+
+
+def test_uwi_threads_section_renders_and_blocks_unfinished(tmp_path: pathlib.Path) -> None:
+    manifest = tmp_path / "batch.json"
+    writer = session_review.BatchWriter(manifest)
+    writer.create({"run_id": "batch", "targets": [], "prepared": []})
+    path = session_review_analysis.ensure(
+        writer,
+        uwi_threads=[
+            {
+                "wi_file": "20261227-100000-001.md",
+                "target_repo": "github.com/example/repo",
+                "title": "方針確認",
+                "rounds": 2,
+                "sessions": ["sess-a", "sess-b"],
+                "transcript": "[agent/question 2026-12-27]\nQ\n\n[user/answer 2026-12-27]\nA",
+            }
+        ],
+    )
+    text = path.read_text(encoding="utf-8")
+    assert "## UWIスレッド単位の振り返り" in text
+    assert "| 20261227-100000-001.md | 未着手 |" in text
+    assert "[user/answer 2026-12-27]" in text
+
+    batch = writer.load()
+    assert session_review_analysis.unfinished(manifest, batch) == ("20261227-100000-001.md",)
+    path.write_text(text.replace("| 20261227-100000-001.md | 未着手 |", "| 20261227-100000-001.md | 完了 |"), encoding="utf-8")
+    assert session_review_analysis.unfinished(manifest, batch) == ()

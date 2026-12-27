@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import pathlib
@@ -12,7 +13,13 @@ import time
 from typing import Any
 
 import filelock
-from agent_toolkit._atk import config, review_quality_sources, run_skill_batch, run_skill_batch_lines
+from agent_toolkit._atk import (
+    config,
+    review_quality_sources,
+    run_skill_batch,
+    run_skill_batch_lines,
+    session_review_uwi_threads,
+)
 from agent_toolkit._atk.wi import add_reports
 from agent_toolkit._common import next_action, session_review, session_review_analysis, session_review_lines
 from agent_toolkit._common.next_action import for_error
@@ -152,6 +159,23 @@ def _decide_lines(prepared: dict[str, Any]) -> None:
     session_review_lines.settle(analysis, line_ids, now=time.time())
 
 
+def _uwi_threads_for_batch(writer: session_review.BatchWriter) -> list[dict[str, Any]]:
+    batch = writer.load()
+    if not batch.report_notes:
+        return []
+    notes = session_review.resolve_report_notes(batch.report_notes)
+    started_raw = (batch.model_extra or {}).get("started_at")
+    until = datetime.datetime.now(datetime.UTC)
+    if isinstance(started_raw, str) and started_raw.strip():
+        try:
+            parsed = datetime.datetime.fromisoformat(started_raw.strip())
+            until = parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=datetime.UTC)
+        except ValueError:
+            pass
+    since = until - datetime.timedelta(days=7)
+    return session_review_uwi_threads.collect(notes, since=since, until=until, prepared=batch.prepared)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="atk run-script session-review-state", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True, help="待ちの照会、範囲の成功確定、バッチ分析完了の記録。")
@@ -178,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
                     next_action="同じバッチ内でprepare-analysisを実行する",
                 )
             writer = session_review.BatchWriter(pathlib.Path(value))
-            result = {"batch_analysis": str(session_review_analysis.ensure(writer))}
+            result = {"batch_analysis": str(session_review_analysis.ensure(writer, uwi_threads=_uwi_threads_for_batch(writer)))}
         elif args.command == "complete":
             prepared = session_review.read(pathlib.Path(args.prepared))
             _decide_lines(prepared)

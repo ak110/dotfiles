@@ -4,6 +4,8 @@ import json
 import pathlib
 import re
 from collections import Counter
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from agent_toolkit._common import (
     atomic_file,
@@ -15,6 +17,7 @@ from agent_toolkit._common import (
 )
 
 _INITIAL = "未着手"
+UWI_THREADS_HEADING = "## UWIスレッド単位の振り返り"
 
 
 def _analysis_ids(targets: list[session_review.PendingGeneration]) -> list[str]:
@@ -22,7 +25,49 @@ def _analysis_ids(targets: list[session_review.PendingGeneration]) -> list[str]:
     return [f"{target.host}:{target.session_id}" if counts[target.session_id] > 1 else target.session_id for target in targets]
 
 
-def ensure(writer: session_review.BatchWriter) -> pathlib.Path:
+def _uwi_thread_section(uwi_threads: Sequence[Mapping[str, Any]]) -> list[str]:
+    if not uwi_threads:
+        return []
+    rows = [
+        UWI_THREADS_HEADING,
+        "",
+        "対象期間にユーザー投稿か終了があったUWIのうち、複数セッションが関わったものまたは2往復以上のスレッドを一覧と全文で示す。",
+        review_batch_observation.states_guide(review_batch_observation.TARGET_STATES),
+        "",
+        "| WIファイル | 状態 | 対象リポジトリ | 往復数 | 関与セッション | 結論 |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for item in uwi_threads:
+        sessions = "、".join(str(s) for s in (item.get("sessions") or ())) or "なし"
+        cells = (
+            str(item.get("wi_file") or ""),
+            _INITIAL,
+            str(item.get("target_repo") or "不明"),
+            f"{item.get('rounds', 0)}往復",
+            sessions,
+            "なし",
+        )
+        rows.append("| " + " | ".join(cell.replace("|", "&#124;") for cell in cells) + " |")
+    rows.append("")
+    for item in uwi_threads:
+        rows.extend(
+            (
+                f"### {item.get('wi_file')}: {item.get('title') or ''}".rstrip(": "),
+                "",
+                "```text",
+                str(item.get("transcript") or ""),
+                "```",
+                "",
+            )
+        )
+    return rows
+
+
+def ensure(
+    writer: session_review.BatchWriter,
+    *,
+    uwi_threads: Sequence[Mapping[str, Any]] = (),
+) -> pathlib.Path:
     path = session_review.batch_analysis_path(writer.path)
     with session_review.locked():
         if path.exists():
@@ -65,6 +110,7 @@ def ensure(writer: session_review.BatchWriter) -> pathlib.Path:
             )
             lines.append("| " + " | ".join(str(field or "なし").replace("|", "&#124;") for field in fields) + " |")
         lines.append("")
+        lines.extend(_uwi_thread_section(uwi_threads))
         lines.extend(session_review_lines.table(session_review_lines.ids_of(manifest_fields)))
         lines.extend(
             (
@@ -100,7 +146,27 @@ def unfinished(manifest: pathlib.Path, batch: session_review.ReviewBatch) -> tup
         elif left := _unmentioned(rows[0][1], mandatory.get((target.host, target.session_id), [])):
             missing.append(f"{analysis_id}の結論に扱いの無い必須候補（{'、'.join(left)}）")
     missing.extend(session_review_lines.unfinished(path, session_review_lines.ids_of(batch.model_extra or {})))
+    missing.extend(_unfinished_uwi_threads(text))
     return tuple(missing)
+
+
+def _unfinished_uwi_threads(text: str) -> list[str]:
+    section = text.partition(f"{UWI_THREADS_HEADING}\n")[2]
+    if not section:
+        return []
+    unfinished_items: list[str] = []
+    for line in section.splitlines():
+        if line.startswith("## ") or line.startswith("### "):
+            break
+        if not (line.startswith("|") and line.count("|") >= 3):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 2 or cells[0] in ("WIファイル", "---") or cells[0].startswith("---"):
+            continue
+        wi_file, state = cells[0], cells[1]
+        if not review_batch_observation.TARGET_STATES.get(state, (False, ""))[0]:
+            unfinished_items.append(wi_file)
+    return unfinished_items
 
 
 def _unmentioned(conclusion: str, candidates: list[str]) -> list[str]:

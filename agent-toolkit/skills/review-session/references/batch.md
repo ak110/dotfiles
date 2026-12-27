@@ -10,6 +10,7 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
 
 1. 起動入力の`batch_manifest`に列挙された対象セッションについて`agent-toolkit:review-session/SKILL.md`に従い一次選別と原因分析する。
    `atk run-script session-review-state -- prepare-analysis`の示す分析記録に、対象ごとの状態と結論、横断の集計を埋める。
+   分析記録に「UWIスレッド単位の振り返り」が出た時は、一覧とスレッド全文を読み、各行の状態と結論を埋める。
    結論には、`mandatory_candidates`の扱いを候補IDで書く（続く番号は`c0012〜c0020`のようにまとめてよい）。
    範囲の確定は起動元に任せる。
    分析記録の「改善点と振り返り候補の行」の表は、全行に採否と理由を書く。
