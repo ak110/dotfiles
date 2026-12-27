@@ -275,3 +275,32 @@ def test_lane_with_cut_output_gets_its_wis_from_the_record_in_the_wi(
     assert "別の場所" in reasons[elsewhere] and "レーンの記録がない" in reasons[unnamed]
     assert report["api_cost"]["unassigned_adoption_reasons"] == dict.fromkeys(reasons.values(), 1)
     assert report["api_cost"]["methods"]["by_method"]["merge"]["adopted"] == 1
+
+
+@pytest.mark.parametrize("source", ["list", "prompt"])
+def test_mention_of_another_lanes_wi_keeps_costs_and_counts(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    elsewhere = "20261206-000000-008.md"
+    _wi(homes["notes"], elsewhere, "adopted", _at(2, 59))
+    path = homes["notes"] / "2026" / "12" / elsewhere
+    branch = f"merge_branch: handoff/lane-20261206-000000-008-{'b' * 40}\nstate:"
+    path.write_text(path.read_text(encoding="utf-8").replace("state:", branch, 1), encoding="utf-8")
+
+    def report(mention: str) -> dict[str, Any]:
+        prompt = "所有登録: /state/lanes/x/lane-20261206-000000-001.json\n"
+        if source == "prompt":
+            prompt += mention
+        _register(homes["state"], LANE, task_role="exec.subagent.md", launcher_session_id=ORCHESTRATOR, prompt=prompt)
+        model = {"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}, "timestamp": _at(1)}
+        used = _usage(_at(2), 1_000_000, 1_000_001)
+        listing = _output(_at(2, 30), {"list": mention if source == "list" else ""})
+        done = _finalized(_at(3), "lane-20261206-000000-001", [WI_1])
+        _rollout(homes["codex"], LANE, [_started(_at(1)), model, used, listing, done])
+        return _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)
+
+    before, after = report(""), report(elsewhere)
+    assert after["processed_wis_unassigned"] == before["processed_wis_unassigned"]
+    assert "別の場所" in after["processed_wis_unassigned"][0]["reason"]
+    assert [lane["wis"] for lane in after["lanes"]] == [lane["wis"] for lane in before["lanes"]]
+    assert after["api_cost"]["methods"] == before["api_cost"]["methods"]

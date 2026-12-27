@@ -187,9 +187,11 @@ def test_configured_alerts_continue_after_a_failed_repository(monkeypatch, tmp_p
     monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: settings)
     calls = []
 
-    def check(_notes, repo_id, _local, *, branch, include_repository_alerts, **_kwargs):
+    def check(_notes, repo_id, _local, *, branch, include_repository_alerts, failures, **_kwargs):
         calls.append((repo_id, branch, include_repository_alerts))
-        return alerts.AlertCheckResult(0, ("CI",) if branch == "release" else ())
+        if branch == "release":
+            failures.extend(["CI", "定期実行"])
+        return alerts.AlertCheckResult(0, tuple(failures))
 
     monkeypatch.setattr(alerts, "check_and_submit_alerts", check)
     with pytest.raises(SystemExit) as result:
@@ -205,7 +207,7 @@ def test_configured_alerts_continue_after_a_failed_repository(monkeypatch, tmp_p
     assert "github.com/owner/other" in output.out and "Issue・PR取込=無効" in output.out
     assert "github.com/owner/off" not in output.err and "github.com/owner/remote" not in output.err
     retry = f"atk wi check-alerts --target-repo {shlex.quote(str(repo))} --forge auto"
-    assert retry in output.err
+    assert output.err.count(retry) == 1
     with pytest.raises(SystemExit) as retried:
         atk.main(shlex.split(retry)[1:])
     assert retried.value.code == 1

@@ -96,6 +96,10 @@ def register_error_handlers(app: quart.Quart) -> None:
         message = f"WIの保存リポジトリが{error}。次の操作: {error.next_action}"
         return quart.jsonify(error=message, code="rebase_in_progress"), 409
 
+    @app.errorhandler(attachments.AttachmentConflict)
+    async def attachment_conflict(error: attachments.AttachmentConflict) -> tuple[quart.Response, int]:
+        return quart.jsonify(error=str(error), code="attachment_conflict"), 409
+
     @app.errorhandler(RuntimeError)
     async def edit_conflict(error: RuntimeError) -> tuple[quart.Response, int]:
         if str(error) != _wi_operations.EDIT_CONFLICT_MESSAGE:
@@ -109,19 +113,22 @@ def register_error_handlers(app: quart.Quart) -> None:
 
     @app.errorhandler(subprocess.CalledProcessError)
     async def git_error(error: subprocess.CalledProcessError) -> tuple[quart.Response, int]:
-        command = error.cmd
         mutation = quart.request.path.rsplit("/", 1)[-1]
-        if (
-            quart.request.method in {"POST", "PUT"}
-            and quart.request.path.startswith("/api/entries")
-            and isinstance(command, list)
-            and len(command) > 1
-            and command[0] == "git"
-            and command[1] in {"add", "commit"}
-        ):
-            state: serve_state.ServeState = app.config["SERVE_STATE"]
-            message = _wi_operations.saved_commit_failure_message(state.root, mutation)
-            return await sync_incomplete(_wi_operations.SyncIncompleteError(message))
+        if quart.request.method in {"POST", "PUT"} and quart.request.path.startswith("/api/entries"):
+            if _atk_git_sync.index_update_refused(error):
+                state: serve_state.ServeState = app.config["SERVE_STATE"]
+                message = _wi_operations.saved_commit_failure_message(state.root, mutation)
+                return await sync_incomplete(_wi_operations.SyncIncompleteError(message))
+            retry = "操作をやり直してください"
+            if quart.request.method == "PUT":
+                retry = "元のタブで再保存"
+            elif mutation == "answer":
+                retry = "元のタブで再送"
+            return quart.jsonify(
+                code="git_interrupted",
+                error="保存結果は未確認です。",
+                next_action=f"別タブで「今すぐ同期」。未反映なら{retry}。",
+            ), 500
         status = 503 if quart.request.method == "GET" else 500
         current_state: serve_state.ServeState = app.config["SERVE_STATE"]
         next_action = _wi_operations.git_failure_next_action(current_state.root)
