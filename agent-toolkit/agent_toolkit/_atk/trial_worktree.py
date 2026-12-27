@@ -25,6 +25,7 @@ lazy from agent_toolkit._atk.wi import assignments
 
 _PROOF = "atk-trial-owner"
 _PREPARE_TIMEOUT = 600
+_SWEEPING = "managed-tempの掃引が終わらず、何も変えていない。次の操作: 時間をおいて同じコマンドを再実行する"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -171,9 +172,9 @@ def create(
     if owner is None or not owner.exists():
         raise ValueError(Check.OWNER.explain("作成時の所有プロセスを確認できない"))
     repo = pathlib.Path(repo).resolve(strict=True)
-    with sweep_lock.sweep_access(root, state) as locked:
+    with sweep_lock.wait_sweep_access(root, state) as locked:
         if not locked:
-            raise ValueError(Check.OWNER.explain("managed-tempの掃引中。終了後に再実行する"))
+            raise ValueError(Check.OWNER.explain(_SWEEPING))
         targets = (registry.load(file).trial.path for file in registry.files(state))
         if any(existing.is_relative_to(path) or path.is_relative_to(existing) for existing in targets):
             raise ValueError(Check.DATA.explain("試行パスが既存の試行と重なる"))
@@ -489,9 +490,9 @@ def finish(
 ) -> Result:
     root, state = paths.temp_root(), paths.state_root()
     path: pathlib.Path | None = None
-    with sweep_lock.sweep_access(root, state) as locked:
+    with sweep_lock.wait_sweep_access(root, state) as locked:
         if not locked:
-            return Result(pathlib.Path(trial_id), False, "managed-tempの掃引中。終了後に再実行する")
+            return Result(pathlib.Path(trial_id), False, _SWEEPING)
         file = _resolve_finish_record(state, trial_id)
         path = file
         try:

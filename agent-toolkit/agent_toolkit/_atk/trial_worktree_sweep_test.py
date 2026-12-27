@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import managed_temp, trial_git, trial_worktree, worktree_usage
-from agent_toolkit._atk.managed_temp import paths, resources, sweep, trial_registry
+from agent_toolkit._atk.managed_temp import paths, resources, sweep, sweep_lock, trial_registry
 from agent_toolkit._common import commit_hook_environment, process_identity
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees
@@ -704,3 +704,43 @@ def test_failed_archive_keeps_content_and_reports_failure(repo, monkeypatch):
     assert note.read_text(encoding="utf-8") == "pending"
     report = json.loads((state / ".sweep" / "last-trial-sweep.json").read_text(encoding="utf-8"))
     assert "控えを保存できない" in report["retained"][trial.id]
+
+
+@pytest.mark.parametrize("operation", ["create", "finish"])
+@pytest.mark.parametrize("released", [True, False], ids=["released", "held"])
+def test_operation_waits_for_a_running_sweep(repo, monkeypatch, capsys, operation, released):
+    trial = trial_worktree.create(repo, _target()) if operation == "finish" else None
+    argv = ["finish", trial.id] if trial else ["create", str(_target()), "--repo", str(repo), "--owner-pid", str(os.getpid())]
+    holder = (
+        "import pathlib, sys\nfrom agent_toolkit._atk.managed_temp.sweep_lock import sweep_access\n"
+        "with sweep_access(*map(pathlib.Path, sys.argv[1:])) as locked:\n"
+        "    print(locked, flush=True)\n    sys.stdin.read()"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", holder, str(paths.temp_root()), str(paths.state_root())],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as sweeping:
+        assert sweeping.stdout is not None
+        assert sweeping.stdout.readline().strip() == "True"
+        waits = []
+
+        def wait(seconds: float) -> None:
+            waits.append(seconds)
+            if released and sweeping.poll() is None:
+                sweeping.communicate()
+
+        monkeypatch.setattr(sweep_lock.time, "sleep", wait)
+        if not released:
+            monkeypatch.setattr(sweep_lock, "_WAIT_SECONDS", 0.05)
+        with pytest.raises(SystemExit) as finished:
+            atk.main(["trial-worktree", *argv])
+        sweeping.communicate()
+    output = capsys.readouterr()
+    assert waits and "managed-tempの掃引中。終了を最長" in output.err
+    assert finished.value.code == (0 if released else 1)
+    assert _target().exists() is ((operation == "create") is released)
+    assert len(list(trial_registry.files(paths.state_root()))) == int(_target().exists())
+    if not released:
+        assert "同じコマンドを再実行する" in output.out + output.err
