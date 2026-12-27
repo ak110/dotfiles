@@ -16,6 +16,7 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.worktree_procedures import PROJECT_FILE, parse_commands
 from agent_toolkit._common import private_notes, worktree_hooks
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -259,28 +260,6 @@ def create(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typin
     return _create(args, callers)
 
 
-def _command_with_procedure(args: argparse.Namespace, procedure: pathlib.Path) -> str:
-    argv = ["atk", "lane", "create"]
-    for name in (
-        "repo",
-        "integration_worktree",
-        "base_branch",
-        "lane",
-        "wi",
-        "branch",
-        "worktree",
-        "subscription_only",
-        "session_id",
-    ):
-        value = getattr(args, name, None)
-        for item in value if isinstance(value, list) else [value]:
-            if item is not None:
-                argv += [f"--{name.replace('_', '-')}", str(item)]
-    if args.timeout != _lane_records.DEFAULT_TIMEOUT:
-        argv += ["--timeout", f"{args.timeout:g}"]
-    return shlex.join([*argv, "--commands-file", str(procedure)])
-
-
 def _require_toplevel(repo: pathlib.Path) -> None:
     if _lane_records.git(repo, "rev-parse", "--is-bare-repository") == "true":
         return
@@ -291,6 +270,11 @@ def _require_toplevel(repo: pathlib.Path) -> None:
                 f"--repoに作業ツリーの最上位を指定する: {top}（指定は{repo}）。作業ツリーの配下のディレクトリは受け付けない"
             )
         )
+
+
+def _require_single_creator(project_hook: bool, commands: dict[str, typing.Any]) -> None:
+    if project_hook and commands.get("create"):
+        raise ValueError(Check.MISTAKE.explain("WorktreeCreateフックとcreate手順は同時に指定できない"))
 
 
 def _require_same_subscription(existing: dict[str, typing.Any], requested: str | None) -> None:
@@ -327,8 +311,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         raise ValueError(Check.MISTAKE.explain("--wiには割り当てるWIのファイル名（YYYYMMDD-HHMMSS-NNN.md）を指定する"))
     commands = _lane_records.commands(args.commands_file)
     project_hook = worktree_hooks.configured(repo)
-    if project_hook and commands.get("create"):
-        raise ValueError(Check.MISTAKE.explain("WorktreeCreateフックとcreate手順は同時に指定できない"))
+    _require_single_creator(project_hook, commands)
     scope = _lane_records.branch_scope(repo, args.base_branch)
     limit_branch = getattr(args, "limit_branch", None) or args.base_branch
     fixed = None if args.worktree or automatic else _lane_records.fixed_worktree(repo, args.lane, scope)
@@ -421,14 +404,12 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         drain.require_new_lane()
         numbers = _numbers(repo, limit_branch, subscription_only, args.wi)
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
-        procedure = "scripts/lane-commands.json"
-        if args.commands_file is None and _lane_records.git(repo, "ls-tree", "--name-only", initial_head, "--", procedure):
-            raise ValueError(
-                Check.MISTAKE.explain(
-                    f"統合先の基点に{procedure}がある。対象の開発手順を確認し、次のコマンドで再実行する: "
-                    + _command_with_procedure(args, repo / procedure)
-                )
-            )
+        commands_source = None if args.commands_file is None else str(args.commands_file)
+        if commands_source is None and _lane_records.git(repo, "ls-tree", "--name-only", initial_head, "--", PROJECT_FILE):
+            # レーンの中身と一致するよう、作業ツリーの未コミットの内容でなく基点の内容を使う。 pyfltr: allow-comment(判断の理由)
+            commands_source = f"{initial_head}:{PROJECT_FILE}"
+            commands = parse_commands(_lane_records.git(repo, "show", commands_source))
+            _require_single_creator(project_hook, commands)
         branch = args.branch or _lane_records.resource_name(args.lane, config_repositories.branch_slug(args.base_branch))
         _lane_records.git(repo, "check-ref-format", "--branch", branch)
         if branch in _lane_records.branches(repo):
@@ -484,6 +465,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 "managed_temp": None,
                 "wis": sorted(set(args.wi)),
                 "commands": commands,
+                **({} if commands_source is None else {"commands_source": commands_source}),
                 "procedure_timeout": args.timeout,
                 "initial_head": initial_head,
                 "record_path": str(path),
@@ -582,7 +564,7 @@ def _reuse(
     commands: dict[str, typing.Any],
 ) -> dict[str, typing.Any]:
     if args.commands_file is not None:
-        existing["commands"] = commands
+        existing.update(commands=commands, commands_source=str(args.commands_file))
     recovery = existing.get("recovery", {})
     if recovery.get("suspended") and recovery.get("phase") == "started":
         raise ValueError("中断でworktreeの解放が未完了。同じ`atk lane delete --suspend`を再実行する")
