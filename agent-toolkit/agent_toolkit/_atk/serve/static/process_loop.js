@@ -268,7 +268,9 @@ function applyStatus(data, switched) {
 const statusRead = createCurrentRead({
   screen: SCREEN, key: "status", message: error => error.message, target: null, kept: true, keptLoading: keptLoading("process-loopの状況を取得中"),
   read: async (_target, {signal, opening, kept}) => {
-    const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {signal, fresh: !opening, kept});
+    const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {
+      signal, fresh: !opening, kept, prompt: view.switching !== null,
+    });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       if (view.wanted === null && !view.switching && body?.places) showPlaces(body.places, body.host, false);

@@ -33,7 +33,6 @@ const VISIBLE_FILES_STEP = 100;
 let visibleLimit = VISIBLE_FILES_INITIAL;
 let sentinelObserver = null;
 
-const hostFailures = new Map();
 
 const planPreview = createPlanPreview({
   filePageUrl, openedPageUrl, fileQuery, fileSelectionFromUrl, fileSource, getFiles: () => files, getRootDirs: () => ROOT_DIRS,
@@ -42,17 +41,12 @@ const planPreview = createPlanPreview({
 
 function updateHostState(host, status) {
   if (status === "disconnected" && hostStatus[host] !== status) {
-    const failures = (hostFailures.get(host) ?? 0) + 1;
-    hostFailures.set(host, failures);
-    if (failures >= 2) {
-      setUpdateError("plans", `host:${host}`, `${host}のレビューの記録を取得できません。`, () => {
-        void timedFetch("plans", BASE_PATH + "/api/plans/retry-host?" + new URLSearchParams({host}), {
-          method: "POST", signal: AbortSignal.timeout(10_000),
-        }).catch(() => {});
-      });
-    }
+    setUpdateError("plans", `host:${host}`, `${host}のレビューの記録を取得できません。`, () => {
+      void timedFetch("plans", BASE_PATH + "/api/plans/retry-host?" + new URLSearchParams({host}), {
+        method: "POST", signal: AbortSignal.timeout(10_000),
+      }).catch(() => {});
+    }, {settle: true});
   } else if (status === "connected") {
-    hostFailures.delete(host);
     setUpdateError("plans", `host:${host}`);
   }
   hostStatus[host] = status;
@@ -283,7 +277,7 @@ function scheduleFullTextSearch() {
       for (const host of targets) params.append("host", host);
       let response;
       for (let attempt = 0; ; attempt++) {
-        response = await timedFetch("plans", BASE_PATH + "/api/plans/search?" + params, {signal});
+        response = await timedFetch("plans", BASE_PATH + "/api/plans/search?" + params, {signal, prompt: true});
         if (response.status !== 409 || attempt >= SEARCH_SUPERSEDED_RETRIES) break;
         await new Promise(resolve => setTimeout(resolve, SEARCH_SUPERSEDED_RETRY_MS));
         signal.throwIfAborted();

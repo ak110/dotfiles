@@ -303,7 +303,7 @@ export function createPlanPreview({
 
   async function readSelectedRaw() {
     const {host, path, source} = selection;
-    const res = await timedFetch("plans", BASE_PATH + "/api/plans/raw?" + fileQuery(host, path, source));
+    const res = await timedFetch("plans", BASE_PATH + "/api/plans/raw?" + fileQuery(host, path, source), {prompt: true});
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.text();
   }

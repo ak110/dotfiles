@@ -92,7 +92,7 @@ async function checkDelivery(entry) {
   entry.checking = true;
   setBusy(entry.check, true);
   const {state, payload, reason} = await settleAnswer(
-    recoverRead("process-loop", `${TELL_API}/${encodeURIComponent(entry.id)}`, {cache: "no-store"})
+    recoverRead("process-loop", `${TELL_API}/${encodeURIComponent(entry.id)}`, {cache: "no-store", prompt: true})
   );
   entry.checking = false;
   setBusy(entry.check, false);
