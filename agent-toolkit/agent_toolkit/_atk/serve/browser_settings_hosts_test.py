@@ -461,6 +461,38 @@ async def test_host_failure_from_before_the_recovery_is_read_again(
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
+async def test_notices_during_a_slow_read_are_followed_by_one_read(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/settings")
+    field = page.locator('[data-setting="serve_host"] [data-host=""] input')
+    await playwright.async_api.expect(field).to_have_value("127.0.0.1")
+    started, release = asyncio.Event(), asyncio.Event()
+    count = 0
+
+    async def hold(route: playwright.async_api.Route) -> None:
+        nonlocal count
+        count += 1
+        snapshot = await (await route.fetch()).json()
+        snapshot["settings"]["serve_host"] |= {"saved": f"read-{count}", "value": f"read-{count}"}
+        started.set()
+        await release.wait()
+        await route.fulfill(json=snapshot)
+
+    await page.route(re.compile(r"/api/settings$"), hold)
+    notice = """() => document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}))"""
+    await page.evaluate(notice)
+    await started.wait()
+    for _ in range(5):
+        await page.evaluate(notice)
+    release.set()
+    await playwright.async_api.expect(field).to_have_value("read-2")
+    await page.evaluate("() => new Promise(requestAnimationFrame)")
+    assert count == 2
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
 async def test_saving_a_host_while_the_server_is_down_shows_one_cause(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

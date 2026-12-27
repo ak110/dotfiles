@@ -325,7 +325,7 @@
     </article>
   </dialog>
 
-  <dialog id="create-dialog" class="ui-dialog create-dialog" data-size="wide" aria-labelledby="create-dialog-heading">
+  <dialog id="create-dialog" class="ui-dialog create-dialog" data-stable-height data-size="wide" aria-labelledby="create-dialog-heading">
     <form id="create-form" class="dialog-frame wi-dialog-frame" novalidate>
       <header class="dialog-header ui-dialog-header">
         <h2 id="create-dialog-heading" class="page-heading">新規追加</h2>
@@ -353,12 +353,19 @@
           </div>
           <div id="create-repo-fields" class="dialog-field ui-field">
             <label for="create-target">対象リポジトリ</label>
-            <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">おまかせ</option></select>
-            <p id="create-target-error" class="inline-error" hidden></p>
+            <div class="ui-wrapping-select">
+              <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">おまかせ</option></select>
+              <span aria-hidden="true"></span>
+            </div>
+            <p id="create-target-error" class="inline-error" role="alert" hidden></p>
           </div>
           <div id="create-branch-fields" class="dialog-field ui-field" hidden>
             <label for="create-branch">ブランチ</label>
-            <select id="create-branch" name="target_branch"></select>
+            <div class="ui-wrapping-select">
+              <select id="create-branch" name="target_branch" aria-describedby="create-branch-error"></select>
+              <span aria-hidden="true"></span>
+            </div>
+            <p id="create-branch-error" class="inline-error" role="alert" hidden></p>
           </div>
           <div id="awi-fields" class="dialog-field ui-field">
             <label class="display-option" for="create-confirm-plan">
@@ -707,7 +714,7 @@
             <nav id="settings-nav" class="settings-nav" aria-label="設定の分類" hidden>
               <label for="settings-group-picker" class="visually-hidden">分類</label>
               <select id="settings-group-picker" class="settings-group-picker" data-view-only></select>
-              <a id="settings-group-guide" class="settings-guide"><svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg></a>
+              <a id="settings-group-guide" class="settings-guide" target="_blank" rel="noopener noreferrer"><svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg></a>
               <div id="settings-group-links" class="settings-group-links ui-cluster" data-density="compact"></div>
             </nav>
           </div>

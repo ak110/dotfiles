@@ -127,7 +127,12 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         )
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "release.png")
-        await page.clock.fast_forward(11_000)
+        await page.locator("#scheduled-releases p").select_text()
+        chosen = await page.evaluate("getSelection().toString()")
+        async with page.expect_response("**/api/process-loop/reports*"):
+            await page.clock.fast_forward(11_000)
+        await page.evaluate("new Promise(requestAnimationFrame)")
+        assert chosen and await page.evaluate("getSelection().toString()") == chosen
         await expect(summary).to_be_focused()
         history.with_name("scheduled-releases.json").write_text(
             json.dumps({"cut": {"slot": _iso(1, 3), "cutoff": _iso(1, 2), "status": "公開済み"}}), encoding="utf-8"
@@ -170,6 +175,8 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await page.clock.fast_forward(11_000)
         await expect(report.locator("li")).to_have_count(2)
         await expect(report.locator("a")).to_have_attribute("href", "https://example.org/")
+        await expect(report.locator("a")).to_have_attribute("target", "_blank")
+        await expect(report.locator("a")).to_have_attribute("rel", "noopener noreferrer")
         await expect(report).not_to_contain_text("公開時期は未定")
         second["text"] = "## 次のリリース\n17時の見込み"
         second["next_release"] = {"dotfiles": [{"filename": filename, "title": "画面の改善"}]}
@@ -222,7 +229,13 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await page.keyboard.press("Escape")
         third = {**second, "at": 1796565600, "text": "新着報告"}
         history.write_text(json.dumps([third, second, first]), encoding="utf-8")
+        await report.get_by_text("Windowsでの検証").select_text()
+        chosen = await page.evaluate("getSelection().toString()")
         await page.clock.fast_forward(11_000)
+        await expect(newer).to_be_enabled()
+        await expect(page.locator("#scheduled-releases p")).to_have_count(1)
+        await page.evaluate("new Promise(requestAnimationFrame)")
+        assert "Windowsでの検証" in chosen and await page.evaluate("getSelection().toString()") == chosen
         await expect(report).to_contain_text("Windowsでの検証")
         await newer.click()
         await expect(report).to_contain_text("dotfiles")
@@ -370,6 +383,13 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
         await table.get_by_role("row").last.scroll_into_view_if_needed()
         await expect(header).not_to_be_in_viewport()
         await expect(page.get_by_role("tab", name="リポジトリ")).to_be_in_viewport(ratio=1)
+        await table.get_by_role("row", name="repo-17").get_by_role("rowheader").select_text()
+        selected = await page.evaluate("getSelection().toString()")
+        assert "repo-17" in selected
+        rows = [_repository("alpha", (5, 1, 47)), *rows[1:]]
+        store.request("loop-repositories")
+        await expect(first.get_by_role("cell").first).to_have_text("5")
+        assert await page.evaluate("getSelection().toString()") == selected
         rows = None
         store.request("loop-repositories")
         await expect(page.locator("#process-loop-repositories-state")).to_contain_text("前回取得した内容です")

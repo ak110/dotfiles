@@ -99,8 +99,9 @@ function restoreCreateDraft() {
   if (target && ![...byId('create-target').options].some(option => option.value === target)) {
     byId('create-target').append(new Option(target, target));
   }
-  byId('create-branch').dataset.wanted = draft.values['create-branch'];
-  for (const id of CREATE_FIELDS) if (id !== 'create-branch') byId(id).value = draft.values[id];
+  const branch = draft.values['create-branch'] || '';
+  byId('create-branch').replaceChildren(new Option(branch, branch));
+  for (const id of CREATE_FIELDS) byId(id).value = draft.values[id];
   byId('create-confirm-plan').checked = draft.confirmPlan;
   updateCreateFields();
   createAttachments.restore(null, draft, readDraftFiles(CREATE_DRAFT));
@@ -124,7 +125,7 @@ function resetCreateForm() {
   byId('create-content').value = '';
   createAttachments.reset();
   byId('create-target').value = '';
-  delete byId('create-branch').dataset.wanted;
+  byId('create-branch').replaceChildren();
   createOffer.hide();
   byId('create-scope').value = '';
   byId('create-question-type').value = 'yes-no';
@@ -148,7 +149,6 @@ export function updateCreateFields() {
   byId('uwi-fields').hidden = !isUwi || showFormatHint;
   byId('choice-fields').hidden = !isChoice;
   byId('create-repo-fields').hidden = isBatch || showFormatHint;
-  if (!isUwi || showFormatHint) clearCreateTargetError();
   byId('create-content-label').textContent = isBatch || showFormatHint ? 'show形式テキスト' : '本文';
   if (!isChoice || choiceValues().length >= 2) {
     setFieldError(byId('create-choices'), byId('create-choices-error'), '');
@@ -157,32 +157,53 @@ export function updateCreateFields() {
   updateCreateBranchChoices();
 }
 
-export function clearCreateTargetError() {
-  setFieldError(byId('create-target'), byId('create-target-error'), '');
+function showDestinationError(select, message, ready) {
+  const error = byId(`${select.id}-error`);
+  if ((message && !ready) || error.textContent === message) return;
+  setFieldError(select, error, message);
+  if (message && document.activeElement === select) {
+    select.closest('.ui-field').scrollIntoView({block: 'nearest', behavior: 'instant'});
+  }
 }
 
 export function updateCreateBranchChoices() {
-  const field = byId('create-branch-fields');
+  const target = byId('create-target');
+  const repo = target.value;
+  const {values, ready} = wiState.registeredRepos;
+  const hidden = byId('create-repo-fields').hidden;
+  const missingRepo = repo && !values.includes(repo);
+  const previous = target.querySelector('option:disabled:not(:checked)');
+  previous?.remove();
+  if (missingRepo) target.selectedOptions[0].disabled = true;
+  if (repo || previous || hidden || byId('create-kind').value !== 'uwi') {
+    showDestinationError(target, !hidden && missingRepo
+      ? 'このリポジトリは選べません。対象リポジトリを選び直してください。' : '', ready);
+  }
+
   const select = byId('create-branch');
-  const repo = byId('create-target').value.trim();
-  const settings = byId('create-repo-fields').hidden ? undefined : wiState.branchRegistry[repo];
-  field.hidden = !settings;
-  if (!settings) {
-    select.replaceChildren();
-    return;
-  }
+  const settings = wiState.branchRegistry[repo];
   const current = select.value;
-  const unchanged = [...select.children].map(option => option.value).join('\n') === settings.branches.join('\n');
-  if (!unchanged) {
-    select.replaceChildren(...settings.branches.map(branch => {
-      const option = document.createElement('option');
-      option.value = branch;
-      option.textContent = branch;
-      return option;
-    }));
+  const branches = settings?.branches ?? [];
+  const missing = current && !branches.includes(current);
+  const shown = missing ? [...branches, current] : branches;
+  if (missing && !settings) shown.unshift('');
+  if ([...select.options].map(option => option.value).join('\n') !== shown.join('\n')) {
+    select.replaceChildren(...shown.map(branch => new Option(branch || '指定なし', branch)));
   }
-  select.value = [select.dataset.wanted, unchanged ? current : ''].find(branch => settings.branches.includes(branch)) ??
-    settings.default_branch;
+  select.value = current || settings?.default_branch || '';
+  if (select.value) select.selectedOptions[0].disabled = Boolean(missing);
+  const field = byId('create-branch-fields');
+  for (const input of [target, select]) {
+    input.nextElementSibling.textContent = input.selectedOptions[0]?.label ?? '';
+  }
+  const hideBranch = hidden || Boolean(missingRepo) || !shown.length;
+  if (hideBranch && !hidden && document.activeElement === select) {
+    target.focus();
+    target.closest('.ui-field').scrollIntoView({block: 'nearest', behavior: 'instant'});
+  }
+  field.hidden = hideBranch;
+  showDestinationError(select, !field.hidden && missing
+    ? 'このブランチは選べません。ブランチを選び直してください。' : '', wiState.branchesReady);
 }
 
 // サーバーの`is_show_batch_format`と同じく、先頭エントリより前に構造行（空行・種別見出し・target_repo見出し）だけを許す。
@@ -271,16 +292,22 @@ export async function createEntry(event) {
   const rawContent = byId('create-content').value;
   const message = rawContent.trim();
   const targetRepo = byId('create-target').value.trim();
-  clearCreateTargetError();
   const choices = choiceValues();
   const showFormatHint = isShowFormatCandidate(rawContent);
+  if (!targetRepo) setFieldError(byId('create-target'), byId('create-target-error'), '');
+  updateCreateBranchChoices();
+  if (targetRepo && !isBatch && !showFormatHint &&
+      (!wiState.registeredRepos.ready || !wiState.branchesReady)) {
+    setFieldError(byId('create-target'), byId('create-target-error'),
+      '最新の候補を取得できていません。取得後にもう一度追加してください。');
+  }
   setFieldError(
     byId('create-content'), byId('create-content-error'),
     message ? '' : (isBatch ? 'show形式テキストを入力してください。' : '本文を入力してください。')
   );
   const choiceInvalid = !showFormatHint && type === 'uwi' && byId('create-question-type').value === 'choice' && choices.length < 2;
   setFieldError(byId('create-choices'), byId('create-choices-error'), choiceInvalid ? '選択肢を2件以上入力してください。' : '');
-  if (firstInvalid([byId('create-content'), byId('create-choices')])) return;
+  if (firstInvalid([byId('create-content'), byId('create-target'), byId('create-branch'), byId('create-choices')])) return;
   if (!acceptsAttachments() && createAttachments.hasPending()) {
     createAttachments.showError('一括登録では添付を保存できません。添付を外してから追加してください。');
     return;

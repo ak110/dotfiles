@@ -33,6 +33,7 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
     _open_detail_more_if_needed,
+    _wait_create_candidates,
 )
 
 pytestmark = [
@@ -40,17 +41,12 @@ pytestmark = [
 ]
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_repository_short_names_keep_filter_and_create_identifiers(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    page = browser_harness.page
+@pytest.fixture
+def named_repositories(monkeypatch: pytest.MonkeyPatch) -> tuple[str, str, str]:
     ending = "a-very-long-repository-name"
     first = f"github.com/team-one/{ending}"
     second = f"github.com/team-two/{ending}"
-    third = f"github.com/team-three/{ending}"
     branch_only = "github.com/team-three/branch-only"
-    legacy = f"https://{first}.git"
     repositories = {
         first: {"edit": "awi", "short_name": "運用"},
         second: {"edit": "awi"},
@@ -58,6 +54,18 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     }
     environment_key = config_settings.config_env_name("repositories")
     monkeypatch.setenv(environment_key, json.dumps(repositories))
+    return first, second, branch_only
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_repository_short_names_keep_filter_and_create_identifiers(
+    named_repositories: tuple[str, str, str], browser_harness: _BrowserHarness
+) -> None:
+    page = browser_harness.page
+    first, second, branch_only = named_repositories
+    ending = first.rsplit("/", 1)[1]
+    third = f"github.com/team-three/{ending}"
+    legacy = f"https://{first}.git"
     for name, repo in (
         ("first.md", legacy),
         ("second.md", second),
@@ -68,6 +76,7 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
             f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# {name}\n", encoding="utf-8"
         )
     await page.goto(browser_harness.base_url + "/")
+    await _wait_create_candidates(page)
     expect = playwright.async_api.expect
     displayed = page.locator(".entry-row:has(.entry-select[data-key='first.md']) .target-repo-cell")
     await expect(displayed).to_have_text("運用")

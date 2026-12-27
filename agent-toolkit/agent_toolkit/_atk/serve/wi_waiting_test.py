@@ -197,3 +197,33 @@ async def test_closing_without_reply_keeps_only_free_text_posts_waiting(
     assert [entry["filename"] for entry in payload["entries"]] == waiting
     detail = (await (await client.get("/api/entries/1-q.md")).get_json())["entry"]
     assert "答えはAWIの本文に書いた" in detail["body_html"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["return-to-inbox", "hold"])
+@pytest.mark.parametrize("reply", [None, "表示の順番だけが変わる。"], ids=["unanswered", "unread-reply"])
+async def test_reopening_drops_the_mark_of_an_unanswered_post_but_keeps_an_unread_reply(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, action: str, reply: str | None
+) -> None:
+    _disable_wi_git(monkeypatch)
+    question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
+    _asked(tmp_path, "1-q.md", uwi_thread.new_question_thread(question))
+    uwi.answer_uwi(tmp_path, filename="1-q.md", answer="Aにすると何が変わりますか？")
+    monkeypatch.setattr(transitions._preflight, "answer_disposition_notes", lambda *_args, **_kwargs: {})
+    now = datetime.datetime.now(datetime.UTC)
+    transitions.transition_entries(
+        tmp_path,
+        action="adopt",
+        filenames=["1-q.md"],
+        now=now,
+        actor_is_agent=True,
+        closing_reply=reply,
+    )
+    transitions.transition_entries(
+        tmp_path, action=action, filenames=["1-q.md"], now=now, state="adopted", user_instruction=True
+    )
+    app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path))
+    payload = await (await app.test_client().get("/api/entries?status=active")).get_json()
+    [entry] = payload["entries"]
+    assert entry["state"] == ("hold" if action == "hold" else "inbox")
+    assert entry.get("unconfirmed_reply", False) is (reply is not None)

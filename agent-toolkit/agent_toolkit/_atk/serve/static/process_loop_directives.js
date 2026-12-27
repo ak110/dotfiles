@@ -1,4 +1,4 @@
-import {formatDisplayTime, textWithIdentifiers, loadingState} from "./common.js";
+import {formatDisplayTime, keepEqualNodes, textWithIdentifiers, loadingState} from "./common.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {createCurrentRead} from "./current_read.js";
 import {keptFor, keptLoading, readPlace, tabTops, view} from "./process_loop_places.js";
@@ -64,14 +64,14 @@ function renderDirectives(policies, laneReasonState, laneReason) {
   directivesBody.hidden = false;
   keptEmpty.hidden = policies.length > 0;
   const restoreFocus = holdFocus(keptList, {items: itemsWith("data-directive-id"), fallback: (_item, near) => [...near(), directivesButton]});
-  keptList.replaceChildren(...policies.map(renderPolicy));
+  keepEqualNodes(keptList, policies.map(renderPolicy));
   restoreFocus();
   const recorded = laneReasonState === "ok" && laneReason !== null && typeof laneReason === "object";
   laneReasonEmpty.hidden = recorded;
   laneReasonEmpty.textContent = laneReasonState === "none"
     ? "記録されている段取りはありません。"
     : "段取りを読み取れません。このホストのatkが古い場合は、更新すると表示されます。";
-  laneReasonList.replaceChildren(...(recorded ? [renderLaneReason(laneReason)] : []));
+  keepEqualNodes(laneReasonList, recorded ? [renderLaneReason(laneReason)] : []);
   directivesCount = policies.length + (recorded ? 1 : 0);
   showDirectivesCount();
 }

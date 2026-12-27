@@ -302,6 +302,19 @@
 }
 
 @layer components {
+  /* 閉じたselectは1行しか表示できない。候補の操作はselectに任せ、選択値だけを重ねて折り返す。 pyfltr: allow-comment(外部制約) */
+  .ui-wrapping-select { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .ui-wrapping-select > * { grid-area: 1 / 1; }
+  .ui-wrapping-select > select { inline-size: 100%; text-indent: 100%; }
+  .ui-wrapping-select option { text-indent: 0; }
+  .ui-wrapping-select > span {
+    position: relative;
+    pointer-events: none;
+    align-self: center;
+    padding: var(--space-1) var(--space-5) var(--space-1) var(--space-row);
+    overflow-wrap: anywhere;
+  }
+
   /* 画面には出さず、支援技術にだけ読ませる。 pyfltr: allow-comment(判断の理由) */
   .visually-hidden {
     position: absolute;
@@ -422,6 +435,7 @@
     grid-template-rows: [banner] auto [header] auto [body] minmax(0, 1fr) [footer] auto;
     grid-template-columns: minmax(0, 1fr);
   }
+  dialog.ui-dialog[data-stable-height] { block-size: min(100svh, 60rem); }
   .ui-dialog-header { grid-row: header; }
   .ui-dialog-body { grid-row: body; }
   .ui-dialog-footer { grid-row: footer; }

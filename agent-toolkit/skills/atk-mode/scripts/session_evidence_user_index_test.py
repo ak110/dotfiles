@@ -1,0 +1,130 @@
+import datetime
+import os
+from types import SimpleNamespace
+
+import pytest
+import session_evidence_user_index
+import session_review_evidence as evidence
+from agent_toolkit._common import host_homes, launch_tree
+from agent_toolkit._testing.session_evidence_support import codex_item, read_jsonl, timestamped_entry, write_jsonl
+
+_TIME = "2026-12-21T12:00:00+00:00"
+_ARGS = ["--scan-all", "--user-events", "--user-match-fixed", "候補"]
+
+
+def test_scan_users(capsys, monkeypatch):
+    projects = host_homes.claude_config_dir() / "projects"
+    home = host_homes.codex_home()
+    first = projects / "one/a.jsonl"
+    second = projects / "two/b.jsonl"
+    archived = home / "archived_sessions/rollout-old.jsonl"
+    active = home / "sessions/2026/rollout-now.jsonl"
+    question = {"type": "tool_use", "name": "AskUserQuestion", "id": "q"}
+    reply = {"type": "tool_result", "tool_use_id": "q", "content": "候補の出力"}
+    write_jsonl(
+        first, [timestamped_entry(_TIME, "候補1"), timestamped_entry(_TIME, "<task-notification>候補</task-notification>")]
+    )
+    write_jsonl(
+        second,
+        [
+            {**timestamped_entry(_TIME, "候補の自動試行"), "entrypoint": "sdk-cli", "turnOrigin": "sdk", "promptSource": "sdk"},
+            {"type": "assistant", "message": {"role": "assistant", "content": [question]}},
+            {
+                "type": "user",
+                "entrypoint": "sdk-cli",
+                "message": {"role": "user", "content": [reply]},
+                "toolUseResult": {"answers": {"どれ": "候補2"}},
+            },
+        ],
+    )
+    write_jsonl(projects / "one/a/subagents/agent-x.jsonl", [timestamped_entry(_TIME, "候補の委譲")])
+    write_jsonl(projects / "two/child.jsonl", [timestamped_entry(_TIME, "候補の依頼")])
+    monkeypatch.setattr(launch_tree, "current", lambda: SimpleNamespace(parent={"child": "a"}.get))
+    message = codex_item(_TIME, {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "候補3"}]})
+    write_jsonl(archived, [message, codex_item(_TIME, {"type": "function_call_output", "output": "候補の出力"})])
+    write_jsonl(active, [{"type": "session_meta", "payload": {"source": {"subagent": {}}}}, message])
+    write_jsonl(
+        home / "sessions/rollout-exec.jsonl",
+        [{"type": "session_meta", "payload": {"source": "exec", "originator": "codex_exec"}}, message],
+    )
+    os.utime(first, (0, 0))
+    assert evidence.main(_ARGS) == 0
+    events = read_jsonl(capsys, raw=True)
+    assert sorted((e["record"], e["text"]) for e in events if e["kind"] == "user") == sorted(
+        [(str(first), "候補1"), (str(second), "候補2"), (str(archived), "候補3")]
+    )
+    assert events[-1]["count"] == 3
+    actual = next(e for e in events if e.get("text") == "候補1")["timestamp"]
+    assert datetime.datetime.fromisoformat(actual) == datetime.datetime.fromisoformat(_TIME)
+    load = session_evidence_user_index._load_records_checked
+
+    def changed(key):
+        assert key != str(first)
+        return load(key)
+
+    monkeypatch.setattr(session_evidence_user_index, "_load_records_checked", changed)
+    archived.unlink()
+    write_jsonl(second, [timestamped_entry(_TIME, "別の発話"), timestamped_entry(_TIME, "候補4")])
+    write_jsonl(active, [message])
+    assert evidence.main(_ARGS) == 0
+    assert sorted((e["text"], e["line"]) for e in read_jsonl(capsys) if e["kind"] == "user") == [
+        ("候補1", 1),
+        ("候補3", 1),
+        ("候補4", 2),
+    ]
+    second.write_text("{", encoding="utf-8")
+    assert evidence.main([*_ARGS[:-1], "一致なし"]) == 0
+    events = read_jsonl(capsys, raw=True)
+    assert events[-1]["count"] == 0
+    assert str(projects) in events[-1]["scan_roots"]
+    assert any(e["kind"] == "unresolved-record" and e["record"] == str(second) for e in events)
+
+
+@pytest.mark.parametrize("args", [_ARGS[:2], [*_ARGS, "--grep", "語句"], [*_ARGS[:-1], ""]])
+def test_invalid_scan_args(args, capsys):
+    assert evidence.main(args) == 2
+    assert read_jsonl(capsys)[0]["kind"] == "error"
+
+
+@pytest.mark.parametrize("operation", ["read", "access", "restore"])
+def test_scan_tracks_archiving(capsys, monkeypatch, operation):
+    home = host_homes.codex_home()
+    path = home / "sessions/2026/11/01/rollout-2026-11-01T01-00-00-12345678-1234-1234-1234-123456789abc.jsonl"
+    moved = home / "archived_sessions" / path.name
+    moved.parent.mkdir(exist_ok=True, parents=True)
+    write_jsonl(
+        path, [codex_item(_TIME, {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "候補"}]})]
+    )
+    load = session_evidence_user_index._load_records_checked
+    if operation == "restore":
+        path.rename(moved)
+        walk = type(path).walk
+
+        def restore(directory, **options):
+            yield from walk(directory, **options)
+            if directory == home / "sessions":
+                moved.rename(path)
+
+        monkeypatch.setattr(type(path), "walk", restore)
+        expected = path
+    else:
+        os.utime(path, (0, 0))
+        owner, method = (os, "access") if operation == "access" else (session_evidence_user_index, "_load_records_checked")
+        original = getattr(owner, method)
+
+        def move(key, *args, **kwargs):
+            if str(key) == str(path) and path.exists():
+                path.rename(moved)
+            return original(key, *args, **kwargs)
+
+        monkeypatch.setattr(owner, method, move)
+        expected = moved
+    assert evidence.main(_ARGS) == 0
+    rows = read_jsonl(capsys, raw=True)
+    assert [e["record"] for e in rows if e["kind"] == "user"] == [str(expected)]
+    assert all(e.get("record") != str(path) for e in rows if e["kind"] == "unresolved-record")
+    if operation == "read":
+        monkeypatch.setattr(session_evidence_user_index, "_load_records_checked", load)
+        moved.rename(path)
+        assert evidence.main(_ARGS) == 0
+        assert [e["record"] for e in read_jsonl(capsys, raw=True) if e["kind"] == "user"] == [str(path)]

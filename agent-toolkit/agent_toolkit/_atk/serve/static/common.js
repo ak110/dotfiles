@@ -292,8 +292,79 @@ export function placeNodes(container, nodes) {
   }
 }
 
+// 押している間に行がずれると、離しても開かない。その間の描き直しを、離した後まで待たせる。
+// タッチのclickは、離した通知より後の別の処理で届く。 pyfltr: allow-comment(外部制約)
+export function holdWhilePressed(container) {
+  let pressed = false;
+  let waiting = null;
+  let timer = null;
+  const release = () => {
+    pressed = false;
+    const render = waiting;
+    waiting = null;
+    render?.();
+  };
+  container.addEventListener("pointerdown", event => {
+    clearTimeout(timer);
+    pressed ||= event.button === 0;
+  });
+  container.addEventListener("click", () => {
+    clearTimeout(timer);
+    pressed = false;
+    if (waiting) timer = setTimeout(release);
+  }, true);
+  for (const type of ["pointerup", "pointercancel", "blur"]) {
+    window.addEventListener(type, () => {
+      if (!pressed) return;
+      clearTimeout(timer);
+      timer = setTimeout(release, 100);
+    });
+  }
+  return render => {
+    if (pressed) waiting = render;
+    return pressed;
+  };
+}
+
+// 描き直しても内容が同じ要素は、元の要素を残す。 pyfltr: allow-comment(外部制約)
+export function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+export function equalNodes(shown, nodes) {
+  const left = [...shown];
+  return nodes.map(node => {
+    const index = left.findIndex(existing => existing.isEqualNode(node));
+    return index < 0 ? node : left.splice(index, 1)[0];
+  });
+}
+
+export function keepEqualNodes(container, nodes) {
+  placeNodes(container, equalNodes(container.children, nodes));
+}
+
+const WRAPPERS = "div, section, article, blockquote, ul, ol, table, thead, tbody, tr";
+const onlyWraps = node => node.matches(WRAPPERS) && node.childElementCount > 0 &&
+  [...node.childNodes].every(child => child.nodeType !== Node.TEXT_NODE || !child.data.trim());
+
+// 文書では、一部だけが変わった入れ物も残し、その中の変わらない段落を残す。
+// 入れ物に登録した処理は古いまま残るため、操作を持つ行の一覧には使わない。 pyfltr: allow-comment(外部制約)
+export function mergeDocument(container, nodes) {
+  const shown = [...container.children];
+  const kept = equalNodes(shown, nodes);
+  const left = shown.filter(node => !kept.includes(node) && onlyWraps(node));
+  placeNodes(container, kept.map((node, index) => {
+    if (node !== nodes[index] || !onlyWraps(node)) return node;
+    const same = left.findIndex(existing => existing.cloneNode().isEqualNode(node.cloneNode()));
+    if (same < 0) return node;
+    const [wrapper] = left.splice(same, 1);
+    mergeDocument(wrapper, [...node.children]);
+    return wrapper;
+  }));
+}
+
 export function renderWarnings(element, lines) {
-  element.replaceChildren(...lines.map((line) => {
+  keepEqualNodes(element, lines.map((line) => {
     const row = document.createElement("div");
     row.textContent = line;
     return row;

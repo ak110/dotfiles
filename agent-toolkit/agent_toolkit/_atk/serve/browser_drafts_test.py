@@ -1,5 +1,4 @@
 import asyncio
-import json
 import pathlib
 import re
 import typing
@@ -7,8 +6,9 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_settings, config_usage
+from agent_toolkit._atk import config_usage
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes, isolate_observation_refresh  # noqa: F401
+from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.wi import attachments, uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
@@ -18,7 +18,12 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _open_detail_more_if_needed, _restore_draft
+from agent_toolkit._testing.serve_browser_wi_support import (
+    _entry_path,
+    _open_detail_more_if_needed,
+    _restore_draft,
+    _wait_create_candidates,
+)
 from agent_toolkit._testing.serve_layout_guard import GROUP_GAPS_SCRIPT
 
 pytestmark = [pytest.mark.browser]
@@ -70,12 +75,8 @@ def _thread(path: pathlib.Path, *posts: uwi_thread.Post) -> None:
 
 @pytest.mark.cpu_limit(2.0, reason="新規追加の書きかけと添付を、再読み込みと登録の前後で実ブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_creation_comes_back_after_reload_until_it_is_added(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv(
-        config_settings.config_env_name("repositories"), json.dumps({"github.com/example/repo": {"edit": "awi"}})
-    )
+@pytest.mark.usefixtures("registered_create_targets")
+async def test_creation_comes_back_after_reload_until_it_is_added(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     prompts = _prompts(page)
     await page.goto(browser_harness.base_url + "/")
@@ -94,6 +95,7 @@ async def test_creation_comes_back_after_reload_until_it_is_added(
     await _expect(content).to_have_value("続きは後で attachment:note.txt")
     await _expect(content).to_have_attribute("data-draft-kept", "")
     await page.reload()
+    await _wait_create_candidates(page)
     for _ in range(2):
         await opener.click()
         await _expect(content).to_have_value("")
@@ -517,14 +519,11 @@ async def test_proxy_error_leaves_adoption_unconfirmed(browser_harness: _Browser
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_attachment_kept_after_adding_does_not_revive_the_draft(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv(
-        config_settings.config_env_name("repositories"), json.dumps({"github.com/example/repo": {"edit": "awi"}})
-    )
+@pytest.mark.usefixtures("registered_create_targets")
+async def test_attachment_kept_after_adding_does_not_revive_the_draft(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
+    await _wait_create_candidates(page)
     opener = page.get_by_role("button", name="新規追加")
     dialog = page.locator("#create-dialog")
     await opener.click()
@@ -541,6 +540,7 @@ async def test_attachment_kept_after_adding_does_not_revive_the_draft(
         }"""
     )
     await _expect(dialog).to_be_hidden()
+    assert [path.read_bytes() for path in browser_harness.root.glob("attachments/*/a.txt")] == [b"x"]
     await opener.click()
     await _expect(dialog.locator("#create-content")).to_have_value("")
     await _expect(_notice(dialog)).to_have_count(0)
