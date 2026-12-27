@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 import sys
 import typing
 
@@ -23,25 +24,28 @@ from agent_toolkit._atk.wi.repo import (
     resolve_repo_id,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
 
-_BROKEN_ENTRY_NEXT_ACTION = recover_from_failure(
-    component="WIの依存関係",
-    evidence="保存されたWIのファイル",
-    first_step="`atk wi show {name}`で保存内容を確認する",
-    retry="元の内容を保持し、破損を修復してから再試行する",
-)
+_BROKEN_DEPENDENCIES_NEXT_ACTION = "`atk wi set-dependencies {name} --depends-on <依存先>`で依存を指定し直す"
+_BROKEN_ENTRY_NEXT_ACTION = "`{path}`のfrontmatterを直接直し、`atk wi commit`で保存する"
 
 
-def _entry_dependencies(path: pathlib.Path, data: dict[str, object]) -> tuple[str, ...]:
-    raw_dependencies = data.get("depends_on", [])
-    if not isinstance(raw_dependencies, list) or not all(isinstance(value, str) for value in raw_dependencies):
+def _listed_dependencies(data: dict[str, object]) -> tuple[str, ...] | None:
+    raw = data.get("depends_on", [])
+    return tuple(raw) if isinstance(raw, list) and all(isinstance(value, str) for value in raw) else None
+
+
+def _own_dependencies(path: pathlib.Path, data: dict[str, object]) -> tuple[str, ...]:
+    raw = data.get("depends_on")
+    if isinstance(raw, str) and re.fullmatch(r"[^\s,]+", raw):
+        return (raw,)
+    dependencies = _listed_dependencies(data)
+    if dependencies is None:
         raise WebInputError(
             Check.MISTAKE.explain(f"depends_onが不正です: {path.name}"),
-            next_action=f"`atk wi set-dependencies {path.name} --depends-on <依存先>`で依存を指定し直す",
+            next_action=_BROKEN_DEPENDENCIES_NEXT_ACTION.format(name=path.name),
         )
-    return tuple(raw_dependencies)
+    return dependencies
 
 
 def set_entry_dependencies(
@@ -56,7 +60,6 @@ def set_entry_dependencies(
 ) -> dict[str, object | None]:
     inbox_dir = private_notes / WI_STATE_INBOX
     processing_dir = private_notes / WI_STATE_PROCESSING
-    hold_dir = private_notes / WI_STATE_HOLD
     _wi_filenames.validate_filenames_only([filename, *depends_on, *add_depends_on, *remove_depends_on], inbox_dir)
     normalized_target_repo = resolve_repo_id(target_repo) if target_repo is not None else None
 
@@ -69,7 +72,7 @@ def set_entry_dependencies(
         if parsed is None:
             raise WebInputError(
                 Check.MISTAKE.explain(f"frontmatterが破損しているため依存を更新できません: {path.name}"),
-                next_action=_BROKEN_ENTRY_NEXT_ACTION.format(name=path.name),
+                next_action=_BROKEN_ENTRY_NEXT_ACTION.format(path=path),
             )
         data, body = parsed
         if _wi_entries.entry_type_of(path, text) != WI_TYPE_AWI:
@@ -81,7 +84,7 @@ def set_entry_dependencies(
         if not isinstance(raw_entry_repo, str):
             raise WebInputError(
                 Check.MISTAKE.explain(f"target_repoが不正です: {path.name}"),
-                next_action=_BROKEN_ENTRY_NEXT_ACTION.format(name=path.name),
+                next_action=_BROKEN_ENTRY_NEXT_ACTION.format(path=path),
             )
         entry_repo = resolve_repo_id(raw_entry_repo)
         if normalized_target_repo is not None and entry_repo != normalized_target_repo:
@@ -95,7 +98,7 @@ def set_entry_dependencies(
             )
 
         if add_depends_on or remove_depends_on:
-            existing = [_wi_filenames.validate_filename(value, inbox_dir).name for value in _entry_dependencies(path, data)]
+            existing = [_wi_filenames.validate_filename(value, inbox_dir).name for value in _own_dependencies(path, data)]
             to_remove = {_wi_filenames.validate_filename(value, inbox_dir).name for value in remove_depends_on}
             merged = [value for value in existing if value not in to_remove]
             merged.extend(_wi_filenames.validate_filename(value, inbox_dir).name for value in add_depends_on)
@@ -109,7 +112,7 @@ def set_entry_dependencies(
                 Check.MISTAKE.explain(f"自分自身を依存先へ指定できません: {path.name}"),
                 next_action="--depends-onから自分自身を外して再実行する",
             )
-        dependency_graph = _active_dependency_graph(inbox_dir, processing_dir, hold_dir)
+        dependency_graph = _other_dependencies(private_notes, path.name)
         dependency_graph[path.name] = set(canonical_dependencies)
         cycle = _dependency_cycle(dependency_graph, path.name, canonical_dependencies)
         if cycle is not None:
@@ -136,33 +139,28 @@ def set_entry_dependencies(
         )
 
 
-def _active_dependency_graph(
-    inbox_dir: pathlib.Path,
-    processing_dir: pathlib.Path,
-    hold_dir: pathlib.Path | None = None,
-) -> dict[str, set[str]]:
-    del processing_dir
-    states = (WI_STATE_INBOX, WI_STATE_PROCESSING) if hold_dir is None else (WI_STATE_INBOX, WI_STATE_HOLD, WI_STATE_PROCESSING)
-    entries = {entry[0].name: entry[0] for entry in _wi_entries.iter_entries(inbox_dir.parent, states, None, archive_states=())}
+def _other_dependencies(private_notes: pathlib.Path, updated: str) -> dict[str, set[str]]:
+    states = (WI_STATE_INBOX, WI_STATE_HOLD, WI_STATE_PROCESSING)
     graph: dict[str, set[str]] = {}
-    for name, entry_path in entries.items():
+    for entry_path, *_rest in _wi_entries.iter_entries(private_notes, states, None, archive_states=()):
+        name = entry_path.name
+        if name == updated:
+            continue
         entry_text = entry_path.read_text(encoding="utf-8")
         parsed = _frontmatter.parse_frontmatter(entry_text)
-        if parsed is None:
-            raise WebInputError(
-                Check.MISTAKE.explain(f"active項目のfrontmatterが破損しているため依存を更新できません: {name}"),
-                next_action=_BROKEN_ENTRY_NEXT_ACTION.format(name=name),
-            )
-        data, _body = parsed
-        if _wi_entries.entry_type_of(entry_path, entry_text) != WI_TYPE_AWI:
+        if parsed is not None and _wi_entries.entry_type_of(entry_path, entry_text) != WI_TYPE_AWI:
             continue
-        raw_dependencies = data.get("depends_on", [])
-        if not isinstance(raw_dependencies, list) or not all(isinstance(value, str) for value in raw_dependencies):
-            raise WebInputError(
-                Check.MISTAKE.explain(f"active項目のdepends_onが不正なため依存を更新できません: {name}"),
-                next_action=f"`atk wi set-dependencies {name} --depends-on <依存先>`で依存を指定し直してから再実行する",
+        dependencies = None if parsed is None else _listed_dependencies(parsed[0])
+        if dependencies is None:
+            _outcome.report_warning(
+                f"別のWIの{'frontmatter' if parsed is None else 'depends_on'}が壊れているため、"
+                f"循環の検査から外して更新した: {name}",
+                next_action=(_BROKEN_ENTRY_NEXT_ACTION if parsed is None else _BROKEN_DEPENDENCIES_NEXT_ACTION).format(
+                    name=name, path=entry_path
+                ),
             )
-        graph[name] = {_wi_filenames.validate_filename(value, inbox_dir).name for value in raw_dependencies}
+            continue
+        graph[name] = {_wi_filenames.normalize_md_filename(value) for value in dependencies}
     return graph
 
 

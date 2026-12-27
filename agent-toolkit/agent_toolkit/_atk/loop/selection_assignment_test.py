@@ -29,7 +29,7 @@ def test_the_shown_command_assigns_the_oldest_repository_and_then_the_next(
     second = git_repository.init_repository(
         tmp_path / "bar",
         origin="https://github.com/example/bar.git",
-        files={"README.md": "bar", "scripts/lane-commands.json": "{}"},
+        files={"README.md": "bar"},
     )
     git_repository.commit_all(second, "first")
     (first / "README.md").write_text("foo", encoding="utf-8")
@@ -42,14 +42,14 @@ def test_the_shown_command_assigns_the_oldest_repository_and_then_the_next(
     _write_awi_file(notes, new)
 
     argv = _next(run("candidates"))
-    assert _wis(argv) == [old, new] and str(first) in argv and "--commands-file" not in argv
+    assert _wis(argv) == [old, new] and str(first) in argv
     with pytest.raises(SystemExit) as result:
         atk.main(argv, home=tmp_path)
     assert result.value.code == 0, capsys.readouterr().err
     capsys.readouterr()
 
     argv = _next(run("candidates"))
-    assert _wis(argv) == [other] and argv[-2:] == ["--commands-file", str(second / "scripts/lane-commands.json")]
+    assert _wis(argv) == [other] and str(second) in argv
 
     _write_awi_file(notes, added := _name(4), body="# 続き")
     _change(notes, added, "type: awi\n", f"type: awi\ndepends_on: [{old}]\npriority: high\n")

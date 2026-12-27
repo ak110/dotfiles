@@ -356,3 +356,23 @@ def test_rejects_mismatched_source(monkeypatch: pytest.MonkeyPatch, tmp_path: pa
     monkeypatch.setattr(alerts, "run_alert_json_command", gh)
     assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW).submitted == 0
     assert not alerts.existing_github_sources(tmp_path, _REPO)
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_unsaved_changes_fail_only_the_import(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = tmp_path / "notes"
+    _init_notes_with_origin(notes, tmp_path / "notes.git")
+    unsaved = notes / "plans" / "memo.md"
+    unsaved.parent.mkdir()
+    unsaved.write_text("書きかけ\n", encoding="utf-8")
+    _provide_issue(monkeypatch)
+
+    assert github_submission.check_and_submit(notes, _REPO, now=_NOW) == github_submission.ImportResult(
+        enabled=True, failed=True
+    )
+    warning = capsys.readouterr().err
+    assert f"（{_REPO}）: " in warning and "未保存の変更がある" in warning
+    assert str(notes) in warning and "`atk wi commit`" in warning
+    assert unsaved.read_text(encoding="utf-8") == "書きかけ\n"
