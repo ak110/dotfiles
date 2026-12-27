@@ -81,6 +81,9 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
     shutil.copy2(uv_bin, local_bin / "uv")
 
     shutil.copy2(uv_bin.with_name("uvx"), local_bin / "uvx")
+    # `install.sh`の最初の`uv run --python 3.15`は、Pythonがなければ取得する。`UV_PYTHON`を渡すこの試験では取得が
+    # 起きず、起動確認の`uv python find 3.15`は`UV_PYTHON`を見ない。 pyfltr: allow-comment(外部制約)
+    (local_bin / "python3.15").symlink_to(pathlib.Path(sys.executable).resolve())
     _write_fake_claude(local_bin / "claude", fake_dotfiles)
     _write_fake_cli(local_bin / "agy")
     _write_fake_cli(local_bin / "herdr")

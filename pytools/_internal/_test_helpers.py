@@ -70,14 +70,16 @@ def _plugin_list_json(*entries: dict[str, object]) -> str:
     return json.dumps(list(entries), ensure_ascii=False)
 
 
-def make_fresh_install_fake(calls: list[list[str]], *, version: str = "") -> typing.Callable[..., _FakeResult]:
+def make_fresh_install_fake(calls: list[list[str]]) -> typing.Callable[..., _FakeResult]:
     installed_plugin_ids: set[str] = set()
+    versions = {"agent-toolkit@ak110-dotfiles": "0.2.0", "sample-plugin@ak110-dotfiles": "1.0.0"}
 
     def fake_run(cmd: list[str], **_kwargs: object) -> _FakeResult:
         calls.append(cmd)
         if command_matches(cmd, ["claude", "plugin", "list"]):
             entries: list[dict[str, object]] = [
-                {"id": plugin_id, "scope": "user", "version": version} for plugin_id in sorted(installed_plugin_ids)
+                {"id": plugin_id, "scope": "user", "folderVersion": versions[plugin_id]}
+                for plugin_id in sorted(installed_plugin_ids)
             ]
             return _FakeResult(returncode=0, stdout=_plugin_list_json(*entries))
         if command_matches(cmd, ["claude", "plugin", "marketplace", "list"]):

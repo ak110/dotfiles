@@ -3,7 +3,7 @@
 守る結果: 定義元の単一情報源から各ホスト向けのマニフェストとキャッシュを整合させ、正しいバージョンで配布・稼働確認できるようにする。
 
 定義元は各プラグインの `.claude-plugin/plugin.json` と `.claude-plugin/marketplace.json` の同名エントリである。
-導入後の取得先には、バージョンを含むプラグインキャッシュディレクトリと配布物の複製がある。
+Claude Codeは公開した配布物のフォルダーから直接読み、Codexはバージョンごとのプラグインキャッシュへ複製して読む。
 
 マーケットプレイスは、agent-basicsだけを導入する`install-claude.sh --basics-only`・`install-claude.ps1 -BasicsOnly`がGitHub参照型として登録する。
 以後は`chezmoi apply`の事後処理がローカルディレクトリ参照型（絶対パス）に保ち、GitHub型が残っていても移行する。
@@ -16,7 +16,8 @@ Codexのフック定義は、`pytools/_internal/codex_plugin_manifests.py`が許
 タグや公開バージョンの衝突を防ぐため、プラグインの公開用バージョン番号は`.claude/skills/release-dotfiles/SKILL.md`「手順」のリリースブランチでのみ更新する。
 採番のコミットは`develop`へ直接積まず、リリース後に`atk run-script merge-release`で`develop`へ取り込む。
 `develop`では、`update-dotfiles`がコミット数を付けたバージョン（例: `2.322.3.123`）でローカル導入用のプラグインを生成する。
-Claude CodeとCodexはそこから導入し、新しく起動したagents_serverもローカル導入用のプラグインのバージョンに対応する保持先を使う。
+Claude Codeはその配布物を直接読み、Codexはそこから導入する。
+新しく起動したagents_serverもローカル導入用のプラグインのバージョンに対応する保持先を使う。
 
 公開済みの`master`とリリース候補を比べ、プラグインのディレクトリ配下に配布差分があれば採番の対象とする。
 `*_test.py`だけの差分は除く。
@@ -36,7 +37,8 @@ Claude CodeとCodexはそこから導入し、新しく起動したagents_server
 
 1. 操作を止めたホストで、実行時のプラグインルートを確かめる。
    導入済みのバージョンを変えた後や保持値が無効なときは、古い保持値を捨て、同じホストの手順で解決し直す。
-   - Claude Code: `~/.claude/plugins/installed_plugins.json`の`installPath`を調べる（`~/.claude/plugins/data/`は展開先ではない）。
+   - Claude Code: `claude plugin list --json`の`readFromFolder`を調べ、なければ`installPath`を使う（`~/.claude/plugins/data/`は展開先ではない）。
+     読み込むバージョンは同じ出力の`folderVersion`で確かめる（`version`は導入した時の値のまま変わらない）。
    - Codex: `agent-toolkit/skills/host-codex/SKILL.md`「Codexのプラグインルート解決」「agent-basicsの資源解決」に従う。
      世代混在を防ぐため、委譲起動時に指定された配布物パスをそのまま使い最新導入先で置き換えない。
 2. 作業ツリーのファイルと稼働中のバージョンのファイルを比べてから、対応を決める。
@@ -67,7 +69,7 @@ Claude CodeとCodexはそこから導入し、新しく起動したagents_server
    配布物は1つのコミットの内容だけから作るため、未コミットの変更は反映されない（更新の結果に件数が出る）。
 2. 反映先で`update-dotfiles`を実行する（プッシュしたコミットを取り込み済みなら、`chezmoi apply`でもよい）。
    事後処理は次を行う。
-   - `pytools/_internal/install_claude_plugins.py`でClaude Code向けのagent-toolkitを導入・更新する。
+   - `pytools/_internal/install_claude_plugins.py`でClaude Code向けのagent-toolkitを導入する（導入済みなら、公開した配布物への切り替えだけで更新が済む）。
    - `setup_codex_links`で、Codex向けの`docs`へのリンクを作る。
    - `connect_personal_norms`で、個人の規範とスキルを各CLIへつなぐ。
    - Codexのマーケットプレイスを登録し、プラグインの導入と更新を終える。
