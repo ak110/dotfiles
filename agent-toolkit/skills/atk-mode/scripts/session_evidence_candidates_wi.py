@@ -7,6 +7,7 @@ from typing import Any
 
 import session_evidence_execution
 import session_evidence_static
+from agent_toolkit._atk import session_review_uwi_threads as _uwi_threads
 from agent_toolkit._atk.wi import constants as _wi_constants
 from agent_toolkit._atk.wi import layout as _wi_layout
 from agent_toolkit._atk.wi import sections as _wi_sections
@@ -24,7 +25,7 @@ _ADHOC_SHELL_TOOLS = frozenset({"bash", "exec", "exec_command", "shell", "local_
 _REPORT_UWI_QUESTION = re.compile(r"(?:の作業結果(?:と振り返り)?|）の結果)について、この対応で問題ありませんか？$")
 
 
-_WI_PROCESSING_OPERATIONS = frozenset({"start-processing", "adopt", "reject", "unhold"})
+_WI_PROCESSING_OPERATIONS = frozenset({"start-processing", "adopt", "reject", "unhold", "reply"})
 
 
 _WI_FILENAME = re.compile(r"\d{8}-\d{6}-\d{3}\.md")
@@ -88,10 +89,10 @@ def _wi_candidate_events(collected: list[_CollectedRecord], session_id: str) -> 
         is_uwi = _wi_constants.normalized_wi_type(metadata.get("type")) == _wi_constants.WI_TYPE_UWI
         submitted = is_uwi and metadata.get("submitter_session") == session_id
         question = _wi_sections.title(text) if is_uwi else ""
-        if submitted and metadata.get("question_type") == _wi_constants.QUESTION_TYPE_REPORT:
-            continue
+        is_report_type = is_uwi and metadata.get("question_type") == _wi_constants.QUESTION_TYPE_REPORT
         work_report = is_uwi and (
-            _REPORT_UWI_QUESTION.search(question) is not None
+            is_report_type
+            or _REPORT_UWI_QUESTION.search(question) is not None
             or _uwi_body.is_work_report(
                 parsed[1] if parsed is not None else "", question_type=metadata.get("question_type"), metadata=metadata
             )
@@ -105,18 +106,28 @@ def _wi_candidate_events(collected: list[_CollectedRecord], session_id: str) -> 
         thread = _uwi_thread.parse_or_none(parsed[1]) if is_uwi and parsed is not None else None
         if thread is not None:
             choices: tuple[str, ...] = ()
-            replies = []
+            free_replies = 0
+            user_posts = 0
             for post in thread.posts:
                 if post.kind == _uwi_thread.KIND_QUESTION:
                     choices = tuple(choice.label for choice in post.choices)
-                elif post.is_user and post.body.strip() and post.body.strip() not in choices:
-                    replies.append(post.body.strip())
-            entry = "\n\n".join(replies)
-            if entry:
-                events.append({"kind": "wi-user-response", **location, "tag": section, "wi_section": section, "text": entry})
+                elif post.is_user and post.body.strip():
+                    user_posts += 1
+                    if is_report_type or post.body.strip() not in choices:
+                        free_replies += 1
+            if free_replies > 0 or user_posts >= 2:
+                events.append(
+                    {
+                        "kind": "wi-user-response",
+                        **location,
+                        "tag": section,
+                        "wi_section": section,
+                        "text": _uwi_threads.format_thread(thread),
+                    }
+                )
             continue
         entry = _wi_entry(text, section)
-        if entry and not (is_uwi and entry in _wi_choices(metadata)):
+        if entry and not (is_uwi and not is_report_type and entry in _wi_choices(metadata)):
             events.append({"kind": "wi-user-response", **location, "tag": section, "wi_section": section, "text": entry})
     return events
 

@@ -12,6 +12,8 @@ import typing
 
 import pytest
 import watchdog.events
+from agent_toolkit._atk.serve import plans
+from agent_toolkit._atk.serve.plans import remote as plans_remote
 from agent_toolkit._common import watch_observer
 from agent_toolkit._plan import viewer_files
 
@@ -323,3 +325,80 @@ def test_records_in_a_root_made_after_the_connection_are_listed(
         stop.set()
         observer.stop()
         observer.join()
+
+
+@pytest.mark.asyncio
+async def test_receiver_lists_and_searches_the_same_records_as_local(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    root, _ = _isolate(monkeypatch, tmp_path)
+    observer = _Observer()
+    emitted: list[dict[str, typing.Any]] = []
+    monkeypatch.setattr(watch_observer, "new_observer", lambda: observer)
+    monkeypatch.setattr(helper, "_emit", emitted.append)
+
+    async def runner(_host: str, operation: str, args: list[str]) -> str:
+        assert operation == "search"
+        return json.dumps(helper._search_payload(*args))
+
+    empty = plans.RootSpec(source_id="empty", path=tmp_path / "empty", portable_path="empty")
+    receiver = plans.create_context(roots=(empty,), hostname="receiver", remote_hosts=["ssh-host"], ssh_runner=runner)
+    watcher = plans_remote.RemoteWatcher("ssh-host", receiver.state)
+    local = plans.create_context(roots=viewer_files.default_root_specs(), hostname="local-host")
+
+    async def assert_listed(*expected: str) -> None:
+        for payload in emitted:
+            await watcher._handle_event(payload)
+        emitted.clear()
+        for context in (receiver, local):
+            assert sorted(entry.path for entry in await plans.all_entries(context)) == sorted(expected)
+            found = await plans.search_entries(context, "表だけの語")
+            assert found is not None
+            assert sorted(entry.path for entry in found) == sorted(path for path in expected if path != "control.md")
+
+    main, table, moved = root / "ci" / "p.md", root / "ci" / "p.exec-review.tsv", root / "ci" / "q.md"
+    bugs = root / "ci" / "p.bugs.md"
+    main.parent.mkdir()
+    (root / "control.md").write_text("本文\n", encoding="utf-8")
+    table.write_text("表だけの語\n", encoding="utf-8")
+    stop = threading.Event()
+    helper._start_observer(stop)
+    stop.set()
+    handler = next(handler for path, handler in observer.handlers.items() if pathlib.Path(path) == root)
+    await assert_listed("control.md", "ci/p.exec-review.tsv")
+
+    handler.dispatch(watchdog.events.FileModifiedEvent(str(table)))
+    await assert_listed("control.md", "ci/p.exec-review.tsv")
+
+    main.write_text("本文\n", encoding="utf-8")
+    handler.dispatch(watchdog.events.FileCreatedEvent(str(main)))
+    await assert_listed("control.md", "ci/p.md")
+
+    handler.dispatch(watchdog.events.FileModifiedEvent(str(table)))
+    bugs.write_text("本文\n", encoding="utf-8")
+    handler.dispatch(watchdog.events.FileCreatedEvent(str(bugs)))
+    assert [payload["type"] for payload in emitted] == ["deleted", "deleted"]
+    await assert_listed("control.md", "ci/p.md")
+
+    main.rename(moved)
+    moved.write_text("表だけの語\n", encoding="utf-8")
+    handler.dispatch(watchdog.events.FileMovedEvent(str(main), str(moved)))
+    await assert_listed("control.md", "ci/p.exec-review.tsv", "ci/q.md")
+
+    moved.rename(main)
+    handler.dispatch(watchdog.events.FileMovedEvent(str(moved), str(main)))
+    await assert_listed("control.md", "ci/p.md")
+
+    main.unlink()
+    handler.dispatch(watchdog.events.FileDeletedEvent(str(main)))
+    await assert_listed("control.md", "ci/p.exec-review.tsv")
+
+
+@pytest.mark.asyncio
+async def test_attachments_sent_by_an_older_helper_stay_out_of_the_list(tmp_path: pathlib.Path) -> None:
+    empty = plans.RootSpec(source_id="empty", path=tmp_path / "empty", portable_path="empty")
+    receiver = plans.create_context(roots=(empty,), hostname="receiver", remote_hosts=["ssh-host"])
+    watcher = plans_remote.RemoteWatcher("ssh-host", receiver.state)
+    for name in ("p.md", "p.exec-review.tsv", "p.bugs.md", "q.exec-review.tsv", "r.exec-review.tsv", "r.md"):
+        await watcher._handle_event({"type": "upsert", "path": name, "name": name, "mtime_epoch": 1.0, "ctime_epoch": 1.0})
+    assert sorted(entry.path for entry in await plans.all_entries(receiver)) == ["p.md", "q.exec-review.tsv", "r.md"]

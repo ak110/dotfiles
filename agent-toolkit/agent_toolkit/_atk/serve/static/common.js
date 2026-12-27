@@ -1,6 +1,7 @@
 import {childItems, firstControl, holdFocus} from "./focus_keeper.js";
 import {forgetKept} from "./kept_reads.js";
 import {PAGE_ID, markShown, recoverRead} from "./read_status.js";
+import {throughTransport} from "./transport_recovery.js";
 import {writeRequest} from "./write_request.js";
 
 export * from "./event_stream.js";
@@ -13,6 +14,7 @@ export const INITIAL_HOSTS = bootstrap.remote_hosts ?? [];
 export const SERVE_HOST = bootstrap.host_name || location.hostname;
 export const WI_ROOT = bootstrap.wi_root || "WI保存元";
 export const STALL_MS = bootstrap.stall_ms;
+export const NOTICE_DELAY_MS = bootstrap.notice_delay_ms ?? 30_000;
 export const ENCRYPTED_TRANSPORT = bootstrap.encrypted_transport === true;
 
 export function isTransportWorker(worker) {
@@ -119,7 +121,7 @@ function syncUnloadWarning() {
 }
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (...args) => {
-  const response = await nativeFetch(...args).catch(error => {
+  const response = await throughTransport(() => nativeFetch(...args)).catch(error => {
     if (error.name === "AbortError") throw error;
     throw new Error(`${SERVE_HOST}から応答がありませんでした。`, {cause: error});
   });

@@ -89,13 +89,13 @@ async def test_pressed_item_opens_while_other_reads_are_slow(
                 await _expect(page.locator("body")).to_have_attribute("data-screen", "process-loop")
             await page.evaluate(
                 """async ([shown, opening]) => {
-                    const {sendRead} = await import("/static/common.js");
+                    const {recoverRead} = await import("/static/common.js");
                     if (opening) {
-                        void sendRead(shown, "/api/runtime-identity?slow=opening", {urgency: {urgent: true}}).catch(() => {});
+                        void recoverRead(shown, "/api/runtime-identity?slow=opening", {urgent: true}).catch(() => {});
                     }
                     for (const [screen, count] of [["usage", 3], [shown, 6]]) {
                         for (let i = 0; i < count; i++) {
-                            void sendRead(screen, `/api/runtime-identity?slow=${screen}-${i}`).catch(() => {});
+                            void recoverRead(screen, `/api/runtime-identity?slow=${screen}-${i}`).catch(() => {});
                         }
                     }
                 }""",

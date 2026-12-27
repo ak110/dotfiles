@@ -1,3 +1,4 @@
+import json
 import pathlib
 import re
 import time
@@ -337,3 +338,167 @@ def test_unusable_items_do_not_hide_attachments(tmp_path: pathlib.Path) -> None:
 
     assert [path.name for path in attachments.paths(tmp_path, _NAME)] == ["log.txt"]
     assert attachments.skipped_names(tmp_path, _NAME) == ["__pycache__", "work", "メモ.txt"]
+
+
+def test_json_attachment_preserves_syntax_and_measurements_while_hiding_secrets(tmp_path: pathlib.Path) -> None:
+    measured = 5.535362750458535e-06
+    payload = {
+        "token": measured,
+        "docker buildx history ls": measured,
+        "api_key": _SECRET,
+        "nested": {"note": f"Bearer {_SECRET}", "quoted": 'fx"&91-secret'},
+    }
+    raw = json.dumps(payload).encode("utf-8")
+    catalog = secret_values.Catalog(values=(("QUOTED_KEY", 'fx"&91-secret'),))
+
+    only_metrics = json.dumps({"token": measured, "docker buildx history ls": measured}).encode("utf-8")
+    assert attachments.mask(only_metrics, secret_values.Catalog(())) == only_metrics
+
+    masked_bytes = attachments.mask(raw, catalog)
+    parsed = json.loads(masked_bytes.decode("utf-8"))
+    assert parsed["token"] == measured
+    assert parsed["docker buildx history ls"] == measured
+    assert parsed["api_key"] == secret_values.marker(secret_values.CREDENTIAL_NAME)
+    assert _SECRET not in parsed["nested"]["note"]
+    assert parsed["nested"]["quoted"] == secret_values.marker("QUOTED_KEY")
+    assert _SECRET.encode() not in masked_bytes
+
+    source = tmp_path / "metrics.json"
+    source.write_bytes(
+        json.dumps({"token": measured, "docker buildx history ls": measured, "password": _SECRET}).encode("utf-8")
+    )
+    (saved,) = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    saved_data = json.loads(saved.read_text(encoding="utf-8"))
+    assert saved_data["token"] == measured
+    assert saved_data["docker buildx history ls"] == measured
+    assert saved_data["password"] == secret_values.marker(secret_values.CREDENTIAL_NAME)
+
+
+def test_json_attachment_preserves_formatting_special_values_and_all_secret_forms(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    irregular = "Zx9Qw7Er5Ty3Ui1Op0As8Df6Gh4"
+    quoted_pw = 'Zx9Qw7Er5Ty3\\"Ui1Op0As8Df6Gh4'
+    key1, key2 = "sk-ant-api03-" + "a1B2" * 6, "sk-ant-api03-" + "c3D4" * 6
+    catalog = secret_values.Catalog(
+        values=(("NUM_SECRET", "98765432109876543210"),),
+        expressions=(("PIN_PAIR", r'"pin": "[a-z0-9]{10,}"'), ("NUM_EXPR", r"55555555551234567890")),
+    )
+    monkeypatch.setattr(secret_values, "collect", lambda: catalog)
+
+    raw_text = (
+        "{\n"
+        f'  "api_key": "{irregular}",\n'
+        f'  "cmd": "login {irregular} done",\n'
+        f'  "password": "{quoted_pw}",\n'
+        '  "num_val": 98765432109876543210,\n'
+        '  "num_re": 55555555551234567890,\n'
+        '  "pin": "abc123456789",\n'
+        '  "surrogate": "\\ud83d",\n'
+        '  "huge": 1e400,\n'
+        '  "precise": 0.12345678901234567890123,\n'
+        f'  "{key1}": 1,\n'
+        f'  "{key2}": 2\n'
+        "}\n"
+    )
+    source = tmp_path / "full.json"
+    source.write_text(raw_text, encoding="utf-8")
+    (saved,) = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    saved_text = saved.read_text(encoding="utf-8")
+
+    parsed = json.loads(saved_text)
+    assert irregular not in saved_text
+    assert "Zx9Qw7Er5Ty3" not in saved_text
+    assert "98765432109876543210" not in saved_text
+    assert "55555555551234567890" not in saved_text
+    assert "abc123456789" not in saved_text
+    assert key1 not in saved_text and key2 not in saved_text
+    assert parsed["num_val"] == secret_values.marker("NUM_SECRET")
+    assert parsed["num_re"] == secret_values.marker("NUM_EXPR")
+    assert parsed["pin"] == secret_values.marker("PIN_PAIR")
+    assert '  "surrogate": "\\ud83d",\n' in saved_text
+    assert '  "huge": 1e400,\n' in saved_text
+    assert '  "precise": 0.12345678901234567890123,\n' in saved_text
+    assert ": 1,\n" in saved_text and ": 2\n" in saved_text
+
+
+@pytest.mark.parametrize(
+    ("expr", "raw_text", "secret_parts"),
+    [
+        (r'(?<="pin": )[0-9]{8,}', '{"pin": 123456789012, "a": 1}', ("123456789012",)),
+        (r"[0-9]{12}(?=, )", '{"pin": 123456789012, "a": 1}', ("123456789012",)),
+        (r"[0-9]{12},", '{"pin": 123456789012, "a": 1}', ("123456789012",)),
+        (
+            r'"pin": "[a-z0-9]+","cvv":"[a-z0-9]+"',
+            '{"pin": "abc12345","cvv":"xyz98765","keep": 1}',
+            ("abc12345", "xyz98765"),
+        ),
+    ],
+    ids=["lookbehind", "lookahead", "trailing-comma", "multi-field-span"],
+)
+def test_json_attachment_hides_context_and_multi_token_expressions(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    expr: str,
+    raw_text: str,
+    secret_parts: tuple[str, ...],
+) -> None:
+    catalog = secret_values.Catalog(values=(), expressions=(("CUSTOM_RE", expr),))
+    monkeypatch.setattr(secret_values, "collect", lambda: catalog)
+    source = tmp_path / "expr.json"
+    source.write_text(raw_text, encoding="utf-8")
+    (saved,) = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    saved_text = saved.read_text(encoding="utf-8")
+    parsed = json.loads(saved_text)
+    for part in secret_parts:
+        assert part not in saved_text
+    assert parsed["pin"] == secret_values.marker("CUSTOM_RE")
+
+
+@pytest.mark.parametrize(
+    ("values", "expr", "raw_text", "forbidden"),
+    [
+        (
+            (("NUM_V", "123456789012"), ("VAL", "pw-aaaa1111-tail99")),
+            r"aaaa1111",
+            '{"id":123456789012,"s":"pw-aaaa1111-tail99"}',
+            ("123456789012", "pw-", "aaaa1111", "tail99"),
+        ),
+        (
+            (("NUM_V", "123456789012"), ("VAL", "secretXYZ1111")),
+            r"1111bbbb",
+            '{"id":123456789012,"s":"secretXYZ1111bbbb"}',
+            ("123456789012", "secretXYZ", "1111", "bbbb"),
+        ),
+        (
+            (),
+            r'pin=[^"]{3,}',
+            r'{"s":"pin=abcd\"defghi"}',
+            ("pin=abcd",),
+        ),
+        (
+            (),
+            r"[0-9a-f]{16,}",
+            json.dumps({"s": "鍵deadbeef12345678deadbeef12345678"}),
+            ("deadbeef12345678",),
+        ),
+    ],
+    ids=["value-contains-regex", "value-overlaps-regex", "regex-ends-at-escape", "regex-starts-inside-unicode-escape"],
+)
+def test_json_attachment_merges_overlapping_spans_and_keeps_escapes_valid(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    values: tuple[tuple[str, str], ...],
+    expr: str,
+    raw_text: str,
+    forbidden: tuple[str, ...],
+) -> None:
+    catalog = secret_values.Catalog(values=values, expressions=(("CUSTOM_RE", expr),))
+    monkeypatch.setattr(secret_values, "collect", lambda: catalog)
+    source = tmp_path / "edge.json"
+    source.write_text(raw_text, encoding="utf-8")
+    (saved,) = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    saved_text = saved.read_text(encoding="utf-8")
+    json.loads(saved_text)
+    for part in forbidden:
+        assert part not in saved_text
