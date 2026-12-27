@@ -101,7 +101,8 @@ def test_weekly_metrics(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
     assert report["対象週"]["採用1件あたりの発話数"] == 1
     assert report["対象週"]["採用AWI"] == 3
     assert report["対象週"]["ユーザー起点"] == 2
-    assert report["対象週"]["採用までの中央値（時間）"] == 2.5
+    assert report["対象週"][metrics._MEAN] == 2.5
+    assert report["対象週"][metrics._LONG] == []
     assert report["対象週"]["UWIユーザー投稿"] == 1
     metrics.main()
     assert json.loads(capsys.readouterr().out) == report
@@ -117,3 +118,70 @@ def test_missing_wi(tmp_path: pathlib.Path) -> None:
                 datetime.datetime.fromisoformat(_END),
             ),
         )
+
+
+_BOUNDS = (
+    datetime.datetime.fromisoformat(_PREVIOUS),
+    datetime.datetime.fromisoformat(_START),
+    datetime.datetime.fromisoformat(_END),
+)
+
+
+def _wi(root: pathlib.Path, created: datetime.datetime, number: int, header: str, body: str = "# 依頼\n") -> str:
+    directory = root / "2026" / "01"
+    directory.mkdir(parents=True, exist_ok=True)
+    name = f"{created.astimezone().strftime('%Y%m%d-%H%M%S')}-{number:03d}.md"
+    (directory / name).write_text(f"---\n{header}---\n{body}", encoding="utf-8")
+    return name
+
+
+def _question(asked: datetime.datetime, answered: datetime.datetime | None) -> str:
+    posts = [
+        uwi_thread.Post(
+            "q",
+            "agent",
+            uwi_thread.KIND_QUESTION,
+            asked.isoformat(),
+            "",
+            question="どちらにするか",
+            choices=(uwi_thread.Choice("前者"),),
+        )
+    ]
+    if answered is not None:
+        posts.append(uwi_thread.user_post("前者", now=answered))
+    return uwi_thread.Thread("質問", tuple(posts)).render()
+
+
+def test_elapsed_time_shows_every_long_request_without_waits_for_the_user(tmp_path: pathlib.Path) -> None:
+    start, end = _BOUNDS[1], _BOUNDS[2]
+    hour = datetime.timedelta(hours=1)
+
+    def adopted(at: datetime.datetime) -> str:
+        return f"type: awi\nstate: adopted\nadopted_at: '{at.isoformat()}'\n"
+
+    _wi(tmp_path, start, 1, adopted(start + 2 * hour))
+    slow = _wi(tmp_path, start, 2, adopted(start + 100 * hour), "# 遅い依頼\n")
+    first = _wi(tmp_path, start, 3, "type: uwi\nstate: adopted\n", _question(start + hour, start + 40 * hour))
+    second = _wi(tmp_path, start, 4, "type: uwi\nstate: adopted\n", _question(start + 20 * hour, start + 49 * hour))
+    _wi(tmp_path, start, 5, adopted(start + 50 * hour) + f"depends_on: [{first}, {second}]\n")
+    waiting = _wi(tmp_path, end - 60 * hour, 6, "type: uwi\nstate: inbox\n", _question(end - 59 * hour, None))
+    _wi(tmp_path, end - 60 * hour, 7, f"type: awi\nstate: inbox\ndepends_on: [{waiting}]\n")
+    upstream = _wi(tmp_path, end - hour, 8, "type: awi\nstate: inbox\nsource: process-loop\n")
+    blocked = _wi(
+        tmp_path,
+        end - 30 * hour,
+        9,
+        f"type: awi\nstate: inbox\ndepends_on: [{upstream}]\ncooldown_until: '2026-02-01T00:00:00+00:00'\ncooldown_reason: 測定の終わり\n",
+    )
+    later = _wi(tmp_path, end - 48 * hour, 10, adopted(end + hour))
+    _wi(tmp_path, end - 48 * hour, 11, f"type: awi\nstate: inbox\nobserves: {slow}\n")
+    _wi(tmp_path, end + hour, 12, "type: awi\nstate: inbox\n")
+
+    week = metrics.work_items(tmp_path, _BOUNDS)[1]
+
+    assert week[metrics._MEAN] == round((2 + 100 + 2) / 3, 1)
+    rows = {row["WI"]: row for row in week[metrics._LONG]}
+    assert {name: row["所要（時間）"] for name, row in rows.items()} == {slow: 100, later: 48, blocked: 30}
+    assert rows[slow]["題名"] == "遅い依頼"
+    assert rows[blocked]["待っている先行"] == [upstream]
+    assert "測定の終わり" in rows[blocked]["延期"]
