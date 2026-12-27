@@ -175,7 +175,6 @@ def _launch_arguments(
         "cwd": str(repo),
         "mode": "delegate",
         "model_type": "chores_fast",
-        "whole_contract_path": str(directory / "contract.md"),
         "claude_quota_override": "検証済みの変更を統合先へ取り込む起動",
         "label": "マージキュー",
         "prompt": prompt,

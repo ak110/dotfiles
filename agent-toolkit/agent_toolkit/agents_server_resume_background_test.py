@@ -74,7 +74,6 @@ async def test_wait_skips_initial_result_and_returns_auto_resumed_result(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.05)
     client = ControlledClaudeClient()
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
@@ -95,7 +94,6 @@ async def test_wait_skips_initial_result_and_returns_auto_resumed_result(
         assert result["status"] == "completed"
         assert result["agent_message"] == "状態: completed\n結果: 再開結果"
         assert not session.live_tasks
-        await _await_state(lambda: session.session_id not in manager.sessions)
         assert await manager_conversation.wait(manager, once=True) == {"status": "expired"}
 
 
@@ -237,7 +235,6 @@ async def test_pending_result_is_finalized_without_auto_resume(
     tmp_path: pathlib.Path,
 ) -> None:
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 0.03)
-    monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.03)
     client = ControlledClaudeClient(f"claude-{completion}")
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
@@ -253,7 +250,6 @@ async def test_pending_result_is_finalized_without_auto_resume(
         assert result["error"] == {"unfinishedBackgroundTasks": ["task-1"], "heldResultFinalized": True}
         assert session.awaiting_auto_resume is False
         assert session.pending_result is None
-        await _await_state(lambda: session.session_id not in manager.sessions)
         assert await manager_conversation.wait(manager, once=True) == {"status": "expired"}
 
 

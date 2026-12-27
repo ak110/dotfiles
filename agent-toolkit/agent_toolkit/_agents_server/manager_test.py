@@ -100,9 +100,7 @@ def test_server_stop_joins_worker_threads(monkeypatch: pytest.MonkeyPatch, tmp_p
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ["codex", "claude", "agy"])
-async def test_retention_expiry_releases_backend_once_without_tool_call(
-    engine: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_expiry_releases_the_backend_once(engine: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async with _manager_with_fake(engine) as (manager, backend):
         released = asyncio.Event()
         original_release = backend.release_session
@@ -112,9 +110,9 @@ async def test_retention_expiry_releases_backend_once_without_tool_call(
             released.set()
 
         monkeypatch.setattr(backend, "release_session", release)
-        monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.02)
         session = await backend.start("調査", str(tmp_path), None, None)
         _complete(session)
+        manager._expire_session(session.session_id)
         await released.wait()
         assert backend.release_calls == [session.session_id]
         assert session.session_id not in manager.sessions
@@ -143,9 +141,9 @@ async def test_expiry_keeps_the_session_until_the_backend_is_closed(
                 raise RuntimeError("thread closure failed")
 
         monkeypatch.setattr(backend, "release_session", release)
-        monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.02)
         session = await backend.start("調査", str(tmp_path), None, None)
         _complete(session)
+        manager._expire_session(session.session_id)
         try:
             await entered.wait()
             task = manager._resource_release_tasks[session.session_id]
@@ -155,7 +153,6 @@ async def test_expiry_keeps_the_session_until_the_backend_is_closed(
                     await task
                 assert manager.sessions[session.session_id] is session
                 assert session.session_id not in manager.expired_sessions
-                assert session.retention_deadline is None
                 monkeypatch.setattr(backend, "release_session", AsyncMock())
                 await manager_conversation.release(manager, session.session_id)
                 assert session.session_id in manager.expired_sessions
@@ -165,26 +162,6 @@ async def test_expiry_keeps_the_session_until_the_backend_is_closed(
         finally:
             finish.set()
             await manager.close()
-
-
-@pytest.mark.asyncio
-async def test_reply_cancels_old_retention_deadline(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.01)
-        session = await backend.start("調査", str(tmp_path), None, None)
-        loop = asyncio.get_running_loop()
-        completed_at = loop.time()
-        with monkeypatch.context() as clock_patch:
-            clock_patch.setattr(loop, "time", lambda: completed_at)
-            _complete(session)
-            await manager.send_message(session.session_id, "続行")
-        with monkeypatch.context() as clock_patch:
-            clock_patch.setattr(loop, "time", lambda: completed_at + 1)
-            manager._expire_retained_session(session)
-            await asyncio.sleep(0)
-        assert not backend.release_calls
-        assert manager.sessions[session.session_id] is session
-        assert session.status == "running"
 
 
 @pytest.mark.asyncio
@@ -248,12 +225,8 @@ async def test_close_preserves_backend_failure_when_cleanup_also_fails(monkeypat
 
 
 if TYPE_CHECKING:
-    from agent_toolkit._agents_server import manager_base
     from agent_toolkit._atk import config_settings
 
-    async def _reject_invalid_internal_values(manager: manager_base.ManagerBase, session: state.SessionState) -> None:
-        manager._cancel_expiry_on_start(session, "unknown")  # ty: ignore[invalid-argument-type]
-        for listener in state._LIFECYCLE_LISTENERS:
-            listener(session, "unknown")  # ty: ignore[invalid-argument-type]
+    def _reject_invalid_internal_values() -> None:
         invalid: config_settings.ConcurrencySetting = ("unknown", 2.0)  # ty: ignore[invalid-assignment]
         del invalid

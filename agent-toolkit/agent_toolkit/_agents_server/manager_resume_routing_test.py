@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import pathlib
 import time
 import types
@@ -226,7 +225,7 @@ async def test_expired_explore_session_resumes_with_original_route_conditions(
         second = await manager.start("review", "探索", str(tmp_path), launch_kind="explore")
         session = manager.sessions[second["session_id"]]
         _complete(session)
-        session.retention_deadline = asyncio.get_running_loop().time() - 1
+        await manager_conversation.release(manager, session.session_id)
 
         response = await manager.send_message(session.session_id, "続行")
 

@@ -42,7 +42,7 @@ def run_cli(*arguments: str) -> str:
         env={key: value for key, value in os.environ.items() if key not in _CALLER_ENVS},
     )
     if result.returncode != 0:
-        detail = redact_secrets(result.stderr.strip()[-800:]) or f"終了コード{result.returncode}"
+        detail = redact_secrets(result.stderr.strip()[-800:]).removeprefix("失敗: ") or f"終了コード{result.returncode}"
         raise process_loop_intervene.LaunchError(detail)
     return result.stdout.strip()
 

@@ -438,7 +438,7 @@ async def test_codex_connection_failure_preserves_other_engines(tmp_path: pathli
         else:
             await manager._fail_for_request({}, "item/tool/requestUserInput", client)
         assert active.status == "failed" and active.result_available
-        assert sibling.status == "failed" and sibling.result_available and sibling.retention_deadline is not None
+        assert sibling.status == "failed" and sibling.result_available
         assert other_connection.status != "failed" and not other_connection.result_available
         assert completed.status == "completed"
         assert [

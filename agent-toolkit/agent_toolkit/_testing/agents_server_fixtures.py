@@ -90,7 +90,6 @@ def _restore_session_listeners() -> Generator[None]:
     touch_listeners = set(state._TOUCH_LISTENERS)
     touch_owners = dict(state._TOUCH_OWNERS)
     terminal_listeners = set(state._TERMINAL_LISTENERS)
-    lifecycle_listeners = set(state._LIFECYCLE_LISTENERS)
     yield
     state._TOUCH_LISTENERS.clear()
     state._TOUCH_LISTENERS.update(touch_listeners)
@@ -98,8 +97,6 @@ def _restore_session_listeners() -> Generator[None]:
     state._TOUCH_OWNERS.update(touch_owners)
     state._TERMINAL_LISTENERS.clear()
     state._TERMINAL_LISTENERS.update(terminal_listeners)
-    state._LIFECYCLE_LISTENERS.clear()
-    state._LIFECYCLE_LISTENERS.update(lifecycle_listeners)
 
 
 synced_connect = sqlite3.connect

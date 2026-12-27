@@ -32,7 +32,6 @@ class _Scenario:
     key: str
     name: str
     sent: dict[str, object]
-    kept: bool = False
 
     @property
     def target(self) -> str | None:
@@ -41,12 +40,9 @@ class _Scenario:
 
 _TARGET = f"msg-{_MESSAGE}"
 _SCENARIOS = (
-    _Scenario("tell-two-supervisors", "伝言1件と2つのスーパーバイザー", {"text": "lane-02を止める"}),
+    _Scenario("tell-two-supervisors", "伝言1件と2つのスーパーバイザー", {"note": "lane-02を止める"}),
     _Scenario("release-two-supervisors", "未配達の伝言の取り消しと2つのスーパーバイザー", {"release": _TARGET}),
-    _Scenario("addressed-two-supervisors", "宛先のある伝言と2つのスーパーバイザー", {"text": "S2だけ", "to": "user@s2"}),
-    _Scenario("keep-two-supervisors", "続けて守る指示と2つのスーパーバイザー", {"text": "指示", "keep": True}, kept=True),
-    _Scenario("release-kept-two-supervisors", "続けて守る指示の取り消し", {"release": _TARGET}, kept=True),
-    _Scenario("replace-kept-two-supervisors", "続けて守る指示の置き換え", {"text": "指示B", "replaces": _TARGET}, kept=True),
+    _Scenario("addressed-two-supervisors", "宛先のある伝言と2つのスーパーバイザー", {"note": "S2だけ", "to": "user@s2"}),
 )
 
 
@@ -57,7 +53,7 @@ class _Repositories:
         self.remote = git_repository.init_bare_repository(self.work / "origin.git")
         files = {".gitignore": "plans/.agent-toolkit-plan-create.lock\n"}
         if scenario.target is not None:
-            placed = {"text": "lane-01を止める", "at": 0, **({"keep": True} if scenario.kept else {})}
+            placed = {"note": "lane-01を止める", "at": 0}
             files[f"{message_box.MESSAGES}/{_MESSAGE}.json"] = json.dumps(placed) + "\n"
         seed = git_repository.init_repository(
             self.work / "seed", initial_branch="main", origin=str(self.remote), files=files, commit_message="base"
@@ -87,21 +83,17 @@ class _Verdict:
 class _Receiver(supervisor_inbox.Inbox):
     def __init__(self, name: str, notes: pathlib.Path) -> None:  # pylint: disable=super-init-not-called
         self.state = supervisor_records.State(supervisor_id=name)
-        self.box = notes
+        self.box = self._notes = notes
         self.directory = notes.parent
         self.delivered: list[supervisor_records.PendingItem] = []
         self._box_polled_at = None
 
-    def _write_contract(self) -> pathlib.Path:
-        return pathlib.Path()
-
     def poll(self) -> None:
         self._box_polled_at = None
         _HERE.place = place.Place(self.state.supervisor_id.lower(), "user", "Linux")
-        self._claim_messages(time.time())
+        self._claim_messages(self._notes, time.time(), leaving=False)
         items, self.state.pending = self.state.pending, []
         self.delivered += items
-        self._apply_kept(items, 0)
 
     def count(self, ident: str) -> int:
         return sum(item["id"] == ident for item in self.delivered)
@@ -113,7 +105,7 @@ _HERE = threading.local()
 _NOT_LOST = Property(
     "伝言を失わない",
     "送った伝言は、後続の取得の後にリモートにある",
-    "`/intervene`の依頼がどのオーケストレーターにも届かない",
+    "監査役やオーケストレーターの依頼がどのオーケストレーターにも届かない",
 )
 _SAME_ORDER = Property(
     "印の順序はどの複製でも同じ",
@@ -137,9 +129,7 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: frame.Run, rec
         violations.append(_SAME_ORDER.violated(f"2つの複製で印の順序が一致しない: {marks}"))
     sent = next((stem for stem in posted if stem != _MESSAGE), "")
     ident = message_box.ident_of(sent, scenario.sent)
-    violations += (
-        _kept_violations(ident, scenario, receivers) if scenario.kept else _once_violations(ident, scenario, receivers)
-    )
+    violations += _once_violations(ident, scenario, receivers)
     delivered = {owner: [str(item["id"]) for item in receiver.delivered] for owner, receiver in receivers.items()}
     return _Verdict(list(run.trace), dict(run.outcomes), delivered, violations)
 
@@ -172,31 +162,6 @@ def _once_violations(ident: str, scenario: _Scenario, receivers: dict[str, _Rece
             f"取り消しの知らせが、伝言を受け取った場所だけへ1回届いていない: 伝言{originals}、取り消し{counts}"
         )
     ]
-
-
-_KEPT_EVERYWHERE = Property(
-    "続けて守る指示は全部の場所に残る",
-    "続けて守る指示は、取り消しと置き換えの後の有効な指示だけが、全部の場所の契約に残る。同じ伝言は同じ場所へ2回届かない",
-    "指示が片方の場所にしか効かないか、取り消した指示に従い続ける",
-)
-
-
-def _kept_violations(ident: str, scenario: _Scenario, receivers: dict[str, _Receiver]) -> list[str]:
-    found = []
-    expected = [] if "release" in scenario.sent else [ident]
-    for owner, receiver in receivers.items():
-        kept = [row["id"] for row in receiver.state.kept]
-        if kept != expected:
-            found.append(_KEPT_EVERYWHERE.violated(f"契約に残る指示が{kept}（{owner}、期待{expected}）"))
-        if repeated := [item["id"] for item in receiver.delivered if receiver.count(item["id"]) > 1]:
-            found.append(_KEPT_EVERYWHERE.violated(f"{owner}へ同じ伝言が2回届いた: {repeated}"))
-        if (
-            scenario.target is not None
-            and "release" in scenario.sent
-            and receiver.count(scenario.target) != receiver.count(ident)
-        ):
-            found.append(_KEPT_EVERYWHERE.violated(f"{owner}へ届いた指示と取り消しの知らせの数が違う"))
-    return found
 
 
 _STOPS = Property(
@@ -295,14 +260,6 @@ MUTANTS = Mutants(
             (Swap(message_box.git_command, "output", _newest_first),),
             ("test_every_interleaving_delivers_each_message_to_its_places[tell-two-supervisors]",),
             detail="届いた回数か場所が違う",
-        ),
-        Mutant(
-            "kept-to-one-place",
-            "続けて守る指示も、最初の印の1か所だけへ届ける。",
-            _KEPT_EVERYWHERE,
-            (Swap(message_box.View, "broadcast", lambda _real: lambda _view, _stem: False),),
-            ("test_every_interleaving_delivers_each_message_to_its_places[keep-two-supervisors]",),
-            detail="契約に残る指示が[]",
         ),
         Mutant(
             "follower-by-own-mark",

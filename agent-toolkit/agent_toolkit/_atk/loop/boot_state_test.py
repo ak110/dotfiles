@@ -68,7 +68,7 @@ def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: t
     assert parts["処理量とキュー"].startswith("- 処理量(3時間): ")
     lanes = parts["レーン"]
     assert "残り2件（20261207-100200-001.md、20261207-100300-001.md）、処置済み0件" in lanes
-    assert "integration_ready" in lanes and "取り込みの段階: finalized" in lanes
+    assert "integration_ready" in lanes and "段階: 作業中" in lanes
     assert "他のセッションが所有するWIを含む" in lanes
     assert "lane-03" not in lanes, "回収を終えた登録は載せない"
     assert "- lane-01の担当: worker-1（claude/opus/medium、completed、結果は未回収）" in parts["担当"]
@@ -227,7 +227,6 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
             "step": model_type,
             "prompt": "動く",
             "cwd": str(directory),
-            "whole_contract_path": str(directory / "contract.md"),
             "label": "orchestrator",
             "claude_quota_override": "試験",
         }
@@ -236,7 +235,6 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
             "step": model_type,
             "prompt": "動く",
             "cwd": str(directory),
-            "whole_contract_path": str(directory / "contract.md"),
             "label": "audit",
             "claude_quota_override": "試験",
             "role": "audit",

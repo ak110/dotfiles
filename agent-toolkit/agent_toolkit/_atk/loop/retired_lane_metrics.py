@@ -12,7 +12,7 @@ from typing import Any, NamedTuple, get_args
 
 import yaml
 
-from agent_toolkit._atk import lane_records, lane_result
+from agent_toolkit._atk import lane_records, lane_result, lane_stage
 from agent_toolkit._atk.loop import lane_review_rounds, lane_timeline
 from agent_toolkit._common import atomic_file, state_paths
 
@@ -185,10 +185,10 @@ def _handoff(record: dict[str, Any]) -> _Delivery | None:
 
 
 def _integration(record: dict[str, Any]) -> _Delivery | None:
-    state = record.get("integration")
-    if not isinstance(state, dict) or state.get("phase") != "finalized":
+    if (state := lane_stage.finalized(record)) is None:
         return None
-    heads, values = (state.get("new_head"), state.get("integrated_head")), state.get("finalization_values")
+    heads: tuple[Any, Any] = (state.get("new_head"), state.get("integrated_head"))
+    values = state.get("finalization_values")
     if not all(isinstance(head, str) and _OID.fullmatch(head) for head in heads) or not isinstance(values, dict):
         return None
     completed = _stamp(values.get("completed_at"))

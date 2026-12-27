@@ -28,7 +28,6 @@ async def claude_manager(
             manager.sessions,
             manager._condition,
             client_factory=client_factory or (lambda _options: client),
-            expire_session=manager._expire_session,
         ) as backend,
     ):
         install_backend(manager, "claude", backend)
