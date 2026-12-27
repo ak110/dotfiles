@@ -99,9 +99,6 @@ async def test_work_item_actions(browser_harness: _BrowserHarness) -> None:
 
     await page.goto(harness.base_url + "/?filename=awi.md")
     more = detail.locator("#detail-more")
-    await edit.wait_for(state="visible")
-    if await more.get_attribute("open") is None:
-        await more.locator("summary").click()
     await detail.locator("#user-comment-button").click()
     await detail.get_by_role("textbox", name="ユーザーコメント").fill("コメント")
     await assert_shown_and_pressable(detail.locator("#save-user-comment-button"), "コメントを保存")

@@ -249,9 +249,7 @@ function cancelDetailEdit() {
   const editing = !byId('edit-panel').hidden;
   clearDetailInputFailure(editing ? 'edit' : 'user-comment');
   returnToView();
-  const origin = byId(editing ? 'edit-button' : 'user-comment-button');
-  if (!editing) byId('detail-more').open = true;
-  origin.focus();
+  byId(editing ? 'edit-button' : 'user-comment-button').focus();
 }
 
 byId('cancel-decision-button').addEventListener('click', () => {

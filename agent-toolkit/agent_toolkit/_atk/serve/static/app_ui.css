@@ -477,6 +477,7 @@
   .ui-dialog-footer > * { flex: none; margin: 0; }
   .ui-dialog-footer > .ui-actions:not([data-end]) { display: contents; }
   .ui-dialog-footer > [data-end] { margin-inline-start: auto; }
+  .ui-dialog-footer > [data-end]:not([hidden]) + [data-end] { margin-inline-start: 0; }
   .ui-dialog-footer > [data-start] { margin-inline-end: auto; }
   /* 閉じる操作。見出しの行末に置く枠なしのアイコンのボタン。 pyfltr: allow-comment(判断の理由) */
   .ui-dialog-close {

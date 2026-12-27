@@ -421,7 +421,6 @@ async def test_changed_detail_inputs_close_without_asking_and_come_back(browser_
     ):
         await page.locator(f'.entry-select[data-key="{key}"]').click()
         if mode != "回答":
-            await _open_detail_more_if_needed(page, "#user-comment-button")
             await detail.get_by_role("button", name=mode, exact=True).click()
         field = detail.locator(f"#{field_id}")
         await field.fill((await field.input_value()) + "変更")
@@ -430,7 +429,6 @@ async def test_changed_detail_inputs_close_without_asking_and_come_back(browser_
         await playwright.async_api.expect(detail).to_be_hidden()
         await page.locator(f'.entry-select[data-key="{key}"]').click()
         if mode != "回答":
-            await _open_detail_more_if_needed(page, "#user-comment-button")
             await detail.get_by_role("button", name=mode, exact=True).click()
         await playwright.async_api.expect(field).to_have_value(changed.removesuffix("変更"))
         await _restore_draft(detail)
@@ -581,10 +579,11 @@ async def test_wi_detail_keeps_reading_space_and_discloses_secondary_actions(bro
             await expect(disclosure).to_be_visible()
             await expect(footer.locator("#adopt-button")).to_be_visible()
             await expect(footer.locator("#edit-button")).to_be_visible()
+            await expect(footer.locator("#user-comment-button")).to_be_visible()
             for name in ("delete-button", "destination-select", "priority-select", "confirm-plan-input"):
                 await expect(detail.locator(f"#{name}")).to_be_hidden()
             bounds = await measured_box(footer)
-            assert bounds is not None and bounds["height"] <= 100
+            assert bounds is not None and bounds["height"] <= (120 if width == 360 else 100)
             await expect(detail.locator("#detail-content").get_by_text("編集対象の本文", exact=True)).to_be_in_viewport()
 
             await disclosure.focus()

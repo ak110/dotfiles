@@ -174,7 +174,7 @@ export function setDetailMode(mode) {
   byId('decision-panel').dataset.action = decisionAction;
   if (decisionAction) byId('decision-heading').textContent = decisionAction === 'adopt' ? '採用' : '却下';
   byId('edit-button').hidden = mutating || !wiState.currentEntry || !EDITABLE_STATES.has(wiState.currentEntry.state);
-  byId('user-comment-button').hidden = mutating || wiState.currentEntry?.user_comment_editable !== true;
+  byId('user-comment-button').hidden = mutating || waiting || wiState.currentEntry?.user_comment_editable !== true;
   byId('adopt-button').hidden = mutating || !mutable || report;
   byId('reject-button').hidden = mutating || !mutable || wiState.currentEntry.kind !== 'awi';
   byId('hold-button').hidden = mutating || !(processable || terminal);
