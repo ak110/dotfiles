@@ -13,6 +13,7 @@ import os
 import pathlib
 import re
 import stat
+from collections.abc import Iterator
 from typing import Any, NamedTuple
 
 from agent_toolkit._agents_server import peer_sessions
@@ -127,7 +128,7 @@ class _RecordSources:
     def __init__(self, codex: pathlib.Path, claude: pathlib.Path, state: pathlib.Path, *, indexed: bool) -> None:
         self.codex = codex
         self.claude = claude
-        self._state = state
+        self.state = state
         self._index = (
             session_record_paths.RecordLocator(codex_home=codex, claude_home=claude, state_root=state) if indexed else None
         )
@@ -189,7 +190,7 @@ class _RecordSources:
             except OSError:
                 self._index = None
         return session_record_paths.find_session_record(
-            session_id, codex_home=self.codex, claude_home=self.claude, state_root=self._state
+            session_id, codex_home=self.codex, claude_home=self.claude, state_root=self.state
         )
 
 
@@ -247,6 +248,8 @@ class _Usage:
     compactions: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     handoffs: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     """ブランチで渡した変更。統合先に入ったかは、WIの採用の記録で決まる。 pyfltr: allow-comment(判断の理由)"""
+    unread: bool = False
+    """読めない記録があった。次の実行では読めることがあるため、索引に残さない。 pyfltr: allow-comment(判断の理由)"""
 
     def settle_handoffs(self, adoptions: Adoptions) -> None:
         """統合先に入った変更を取り込みへ移す。
@@ -594,26 +597,22 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
     )
 
 
-def load_records(homes: _RecordSources, cache: dict[str, _Usage], sessions: set[str]) -> None:
+type RecordFiles = tuple[str | None, list[pathlib.Path], list[pathlib.Path]]
+type ReadRequest = tuple[RecordFiles, datetime.datetime | None, bool, bool]
+
+
+def read_many(requests: list[ReadRequest]) -> Iterator[_Usage]:
     """索引と集計順は親で保ち、大量の本文の読取だけを分ける。 pyfltr: allow-comment(判断の理由)"""
-    ids = sorted(sessions - cache.keys())
     workers = min(4, os.process_cpu_count() or 1)
-    if workers < 2 or len(ids) < 32:
+    if workers < 2 or len(requests) < 32:
+        yield from itertools.starmap(_read_files, requests)
         return
     with concurrent.futures.ProcessPoolExecutor(max_workers=workers, initializer=background_priority.lower_after_grace) as pool:
-        results = pool.map(
-            _read_files,
-            (_record_files(sid, homes) for sid in ids),
-            itertools.repeat(homes.table_since),
-            (sid in homes.lanes for sid in ids),
-            (sid in homes.orchestrators for sid in ids),
-            buffersize=workers * 2,
-        )
-        cache.update(zip(ids, results, strict=True))
+        yield from pool.map(_read_files, *zip(*requests, strict=True), buffersize=workers * 2)
 
 
 def _read_files(
-    files: tuple[str | None, list[pathlib.Path], list[pathlib.Path]],
+    files: RecordFiles,
     since: datetime.datetime | None,
     is_lane: bool,
     orchestrator: bool,
@@ -631,18 +630,21 @@ def _read_files(
             usage.turns.append(_Turn(started_at=_record_timestamp(record)))
         return usage.turns[-1]
 
+    def whole(path: pathlib.Path) -> list[_Record]:
+        records = _load_records(str(path))
+        usage.unread = usage.unread or records is None
+        return records or []
+
     def load(path: pathlib.Path, *, lane: bool = False) -> list[_Record]:
         if since and runtime in {"codex", "claude", "agy"}:
             history = historical_records(path, runtime, since, lane=lane)
             if history is not None:
                 return history
-        return _load_records(str(path)) or []
+        return whole(path)
 
     for path in paths:
-        if orchestrator and (subagent_paths or len(paths) > 1):
-            records = _load_records(str(path)) or []
-        else:
-            records = load(path, lane=is_lane)
+        complete = orchestrator and (subagent_paths or len(paths) > 1)
+        records = whole(path) if complete else load(path, lane=is_lane)
         usage.responses.extend(_responses(runtime, records, nested=False, since=since))
         if runtime not in {"codex", "claude"}:
             continue
