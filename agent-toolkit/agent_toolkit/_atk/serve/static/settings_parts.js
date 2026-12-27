@@ -108,7 +108,7 @@ export function createRowSummary(title) {
 }
 
 export function createSettingsHostRow(host, caption) {
-  const wrapper = element("div", "", "settings-host-row ui-field");
+  const wrapper = element("div", "", "ui-field");
   wrapper.dataset.host = host;
   const label = element("label", caption);
   label.title = caption;
@@ -121,7 +121,7 @@ export function setHostCaption(label, names) {
   label.title = names.join("・");
   if (label.textContent === label.title && label.childElementCount === (names.length < 2 ? 0 : names.length)) return;
   if (names.length < 2) label.textContent = label.title;
-  else label.replaceChildren(...names.flatMap((name, index) => [...(index ? ["・"] : []), element("span", name, "settings-host-name")]));
+  else label.replaceChildren(...names.flatMap((name, index) => [...(index ? ["・"] : []), element("span", name, "settings-host-name identifier")]));
 }
 
 export function createRow(item, host, rowElement) {

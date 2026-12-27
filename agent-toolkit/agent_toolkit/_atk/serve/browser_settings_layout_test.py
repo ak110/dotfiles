@@ -13,7 +13,6 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import (
-    assert_aligned,
     assert_unmoved,
     element_boxes,
     measure_all,
@@ -23,7 +22,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_layout_guard import GROUP_GAPS_SCRIPT
+from agent_toolkit._testing.serve_layout_guard import FIELD_GRID_SCRIPT, GROUP_GAPS_SCRIPT
 
 pytestmark = [pytest.mark.browser]
 
@@ -33,12 +32,14 @@ _CLAUDE_BUDGET = "claude_payg_weekly_budget_usd"
 _GROUPS = {
     "connections": "接続・資格情報",
     "usage": "利用枠",
+    "models": "工程別モデル",
     "automation": "週次・自動実行",
     "repos": "リポジトリ",
+    "serve": "atk serve",
+    "other": "環境",
     "temporary": "一時指定",
 }
-_CONTROLS = ":is(.settings-host-value, .settings-field) > :is(input, select, textarea)"
-_LABELS = ":is(.settings-host-row, .settings-field) > label"
+_LABELS = ".ui-field > :first-child"
 _LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects().length).map(label => {
   const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
   const rects = [];
@@ -51,7 +52,7 @@ _LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects()
   return {text: label.textContent, lines: tops.size, clipped: label.scrollWidth > label.clientWidth + 1};
 })"""
 _WATCHED = ":is(summary, input, select, textarea)"
-_LOADING_WATCHED = ":is(summary, legend, label, button, .settings-host-value)"
+_LOADING_WATCHED = ":is(summary, legend, label, [role=group] > span, button, .settings-host-value)"
 
 
 @pytest.fixture(autouse=True)
@@ -90,35 +91,36 @@ async def _prepare(
     await screen_harness.page.goto(screen_harness.base_url + "/settings")
 
 
-@pytest.mark.cpu_limit(2.0, reason="設定画面の5分類を開き、同じ分類の入力欄の左端と幅を実ブラウザーで比べる。")
+@pytest.mark.cpu_limit(3.0, reason="設定画面の8分類を5つの幅で開き、欄の端と組の間隔を実ブラウザーで測る。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_inputs_in_each_settings_group_share_left_edge_and_width(
+async def test_every_settings_group_uses_one_field_grid(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for width in (1280, 390):
-        async with _at_viewport(screen_harness.page, width, 900):
-            await _prepare(screen_harness, tmp_path, monkeypatch, width)
-            page = screen_harness.page
-            for group in _GROUPS:
-                section = await _show_group(page, group)
-                await section.evaluate("section => section.querySelectorAll('details').forEach(row => { row.open = true; })")
-                if group in ("connections", "usage"):
-                    await playwright.async_api.expect(
-                        section.locator('[data-host="beta"] .settings-host-value > input').first
-                    ).to_be_visible()
-                controls = section.locator(_CONTROLS)
-                if width > 768 and group == "repos":
-                    controls = section.locator(".settings-repository-shared").locator(_CONTROLS)
-                await playwright.async_api.expect(controls.first).to_be_visible()
-                assert_aligned(await element_boxes(controls), context=f"{group}（幅{width}）")
+    page = screen_harness.page
+    await _prepare(screen_harness, tmp_path, monkeypatch, 1280, temporary=(_CODEX_BUDGET, "5", None))
+    edges: dict[int, tuple[list[float], list[float]]] = {}
+    for group in _GROUPS:
+        section = await _show_group(page, group)
+        await section.evaluate("section => section.querySelectorAll('details').forEach(row => { row.open = true; })")
+        await playwright.async_api.expect(section.locator(".ui-fields .inline-loading")).to_have_count(0)
+        for width in (1280, 800, 768, 390, 320):
+            async with _at_viewport(page, width, 900):
+                context = f"{group}（幅{width}）"
+                measured = await section.evaluate(FIELD_GRID_SCRIPT)
+                assert len(measured["lefts"]) == len(measured["rights"]) == 1, (
+                    f"{context}: 欄の端が分類の中でそろわない: {measured}"
+                )
+                shared = edges.setdefault(width, (measured["lefts"], measured["rights"]))
+                assert (measured["lefts"], measured["rights"]) == shared, (
+                    f"{context}: 欄の端がほかの分類とそろわない: {measured}"
+                )
+                assert measured["between"] == [16], f"{context}: 組の間の間隔が1通りでない: {measured}"
+                assert set(measured["inside"]) <= {4}, f"{context}: 組の中の間隔が1通りでない: {measured}"
+                assert not await page.evaluate(GROUP_GAPS_SCRIPT), context
                 labels = await measure_all(section.locator(_LABELS), _LABEL_LINES_SCRIPT)
-                assert labels, f"{group}（幅{width}）: ラベルがありません"
                 broken = [label for label in labels if label["lines"] != 1 or label["clipped"]]
-                assert not broken, f"{group}（幅{width}）: ラベルが折り返すか省略された: {broken}"
-                assert not await page.evaluate(GROUP_GAPS_SCRIPT), f"{group}（幅{width}）"
-                if group == "repos":
-                    added = await element_boxes(section.locator(".settings-add-repository").locator(_CONTROLS))
-                    assert len({round(box["left"] + box["width"]) for box in added.values()}) == 1, f"幅{width}: {added}"
+                assert labels, f"{context}: ラベルがありません"
+                assert not broken, f"{context}: ラベルが折り返すか省略された: {broken}"
 
 
 async def _relative_boxes(

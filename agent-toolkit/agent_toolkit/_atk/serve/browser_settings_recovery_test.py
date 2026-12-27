@@ -485,8 +485,8 @@ async def test_merged_host_caption_wraps_between_host_names(screen_harness: _Scr
                   const base = document.querySelector('script[type="module"]').src.replace(/[^/]+$/, '');
                   const {setHostCaption} = await import(base + 'settings_parts.js');
                   const rows = document.createElement('div');
-                  rows.className = 'settings-host-rows';
-                  rows.innerHTML = '<div class="settings-host-row"><label></label>'
+                  rows.className = 'ui-fields';
+                  rows.innerHTML = '<div class="ui-field"><label></label>'
                     + '<div class="settings-host-value"><input></div></div>';
                   document.querySelector('#settings-content > section').append(rows);
                   const label = rows.querySelector('label');

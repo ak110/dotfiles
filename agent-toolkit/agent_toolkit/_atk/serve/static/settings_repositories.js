@@ -16,6 +16,31 @@ const REPOSITORY_SHARED = [
 ];
 const REPOSITORY_HOST_FIELDS = ["path", "process_loop"];
 
+function labeledField(name, content) {
+  const field = element("div", "", "settings-field ui-field");
+  const caption = element("label", name);
+  if (content.id) caption.htmlFor = content.id;
+  field.append(caption, content);
+  return field;
+}
+
+function hostField(host) {
+  const field = element("div", "", "ui-field");
+  field.setAttribute("role", "group");
+  const caption = element("span", hostLabel(host));
+  caption.id = `settings-host-${nextFieldId()}`;
+  field.setAttribute("aria-labelledby", caption.id);
+  const fields = element("div", "", "ui-fields");
+  field.append(caption, fields);
+  return {field, fields};
+}
+
+function hostGroup(fields) {
+  const group = element("fieldset", "", "ui-fieldset");
+  group.append(element("legend", "端末ごと"), fields);
+  return group;
+}
+
 export async function confirmPublisher(rows) {
   const change = rows.find(row => row.publisherChange)?.publisherChange();
   return !change || confirmAction({
@@ -88,33 +113,21 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.migrationNotes = element("ul", "", "secondary-text settings-repository-migration");
     record.migrationNotes.hidden = true;
     common.append(record.sharedLegend, record.scopeNote, record.migrationNotes);
-    const sharedFields = element("div", "", "settings-repository-fields ui-stack");
-    sharedFields.dataset.density = "compact";
-    const shared = createRow(record, "", sharedFields);
+    const shared = createRow(record, "", element("div", "", "ui-fields"));
     shared.result.id = `settings-row-result-${nextFieldId()}`;
     shared.draftKey += ":shared";
     for (const [name, choices] of REPOSITORY_SHARED) {
-      const wrapper = element("div", "", "settings-field ui-field ui-field-inline");
       const input = control(choices);
       input.dataset.attribute = name;
-      const caption = element("label", name);
-      caption.htmlFor = input.id;
-      wrapper.append(caption, input);
-      shared.element.append(wrapper);
+      shared.element.append(labeledField(name, input));
       shared.inputs.push(input);
     }
-    const field = element("div", "", "settings-repository-publisher ui-stack");
-    field.dataset.density = "compact";
-    const owner = createRow(record, "", field);
-    owner.result.id = `settings-row-result-${nextFieldId()}`;
-    owner.secret = true;
-    const wrapper = element("div", "", "settings-field ui-field ui-field-inline");
     const destination = control([]);
     destination.dataset.viewOnly = "";
-    const label = element("label", "publisher");
-    label.htmlFor = destination.id;
-    wrapper.append(label, destination);
-    field.append(wrapper, owner.result);
+    const owner = createRow(record, "", labeledField("publisher", destination));
+    owner.result.id = `settings-row-result-${nextFieldId()}`;
+    owner.secret = true;
+    owner.element.append(owner.result);
     owner.inputs.push(destination);
     owner.payload = () => ({
       action: "repo", operation: "publisher", repo, user_instruction: true,
@@ -134,7 +147,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       }
       reconcileInputs(owner, {raw: saved, fields: [saved], label: saved});
     };
-    shared.element.append(field);
+    shared.element.append(owner.element);
     shared.changedNames = () => shared.inputs.filter(input => input.value !== input.dataset.initialValue).map(input => input.dataset.attribute).join("、");
     common.append(shared.element);
     shared.payload = () => {
@@ -146,10 +159,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       });
       return payload;
     };
-    record.hostBody = element("fieldset", "", "settings-repository-hosts ui-fieldset ui-stack");
-    record.hostBody.dataset.separated = "";
-    record.hostBody.append(element("legend", "端末ごと"));
-    record.rows.append(common, record.hostBody);
+    record.hostFields = element("div", "", "ui-fields");
+    record.rows.className = "ui-stack";
+    record.rows.dataset.density = "loose";
+    record.rows.append(common, hostGroup(record.hostFields));
     record.footer.after(shared.result);
     record.sharedRow = shared;
     const removal = createOperation(record.outcome);
@@ -161,20 +174,18 @@ export function createRepositorySection({sections, repositories, data, ready, ge
           return "";
         },
       });
-    }, "button-danger settings-form-start form-actions-start");
+    }, "button-danger form-actions-start");
     record.footer.prepend(remove);
     record.collect = () => [shared, owner, ...record.hostRows.values()];
     return record;
   }
 
   function newRepositoryHostRow(record, repo, host) {
-    const group = element("fieldset", "", "settings-repository-host ui-fieldset");
-    group.dataset.inlineLegend = "";
-    const row = createRow(record, host, group);
+    const {field, fields} = hostField(host);
+    const row = createRow(record, host, field);
     row.result.id = `settings-row-result-${nextFieldId()}`;
-    const fields = element("div", "", "settings-repository-host-fields ui-stack ui-field-row");
-    fields.dataset.density = "compact";
-    group.append(element("legend", hostLabel(host)), fields);
+    row.fields = fields;
+    field.append(row.result, row.note);
     row.payload = () => {
       const [path, loop] = row.inputs;
       const payload = {action: "repo", operation: "set", repo};
@@ -186,20 +197,15 @@ export function createRepositorySection({sections, repositories, data, ready, ge
   }
 
   function fillRepositoryHostRow(row, repo) {
-    const fields = row.element.querySelector(".settings-repository-host-fields");
+    const {fields} = row;
     returnResult(row.result);
     fields.replaceChildren();
     row.inputs = [];
     const entry = getState().entries.get(row.host);
     if (!entry?.data?.settings) {
       if (!entry || entry.state === "loading") {
-        for (const title of REPOSITORY_HOST_FIELDS) {
-          const wrapper = element("div", "", "settings-field ui-field ui-field-inline");
-          wrapper.append(element("label", title), element("span", "取得中", "inline-loading"));
-          fields.append(wrapper);
-        }
+        fields.append(...REPOSITORY_HOST_FIELDS.map(title => labeledField(title, element("span", "取得中", "inline-loading"))));
       } else fields.append(element("span", "取得できません", "settings-host-error"));
-      fields.append(row.result, row.note);
       return;
     }
     const [pathTitle, loopTitle] = REPOSITORY_HOST_FIELDS;
@@ -207,14 +213,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     path.setAttribute("aria-label", `${hostLabel(row.host)} ${pathTitle}`);
     const loop = control(["true", "false"], false);
     loop.setAttribute("aria-label", `${hostLabel(row.host)} ${loopTitle}`);
-    for (const [title, input] of [[pathTitle, path], [loopTitle, loop]]) {
-      const wrapper = element("div", "", "settings-field ui-field ui-field-inline");
-      const caption = element("label", title);
-      caption.htmlFor = input.id;
-      wrapper.append(caption, input);
-      fields.append(wrapper);
-    }
-    fields.append(row.result, row.note);
+    fields.append(labeledField(pathTitle, path), labeledField(loopTitle, loop));
     row.inputs = [path, loop];
     row.saved = undefined;
     const attributes = entry.data.repositories?.[repo];
@@ -264,8 +263,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
           fields: repositoryHostValues(attributesHere), label: ""});
       }
       for (const host of [...record.hostRows.keys()]) if (!getState().names.includes(host)) record.hostRows.delete(host);
-      placeNodes(record.hostBody, [record.hostBody.querySelector("legend"),
-        ...getState().names.map(host => record.hostRows.get(host).element)]);
+      placeNodes(record.hostFields, getState().names.map(host => record.hostRows.get(host).element));
       const shortName = attributes.short_name ?? "";
       const displayName = repositoryShortName(repo, shortName);
       record.label.textContent = displayName;
@@ -292,28 +290,22 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     addRepository.dataset.repositoryAdd = "";
     addRepository.append(element("summary", "リポジトリを追加"));
     const form = element("form", "", "settings-add-repository ui-stack");
-    form.dataset.density = "compact";
     const output = resultElement("settings-item-result");
     const operation = createOperation(output);
     const fields = {};
-    const hostFields = element("div", "", "settings-repository-host-fields ui-stack ui-field-row");
-    hostFields.dataset.density = "compact";
-    const host = element("fieldset", "", "settings-repository-host ui-fieldset");
-    host.dataset.inlineLegend = "";
-    host.append(element("legend", hostLabel("")), hostFields);
-    const hosts = element("fieldset", "", "settings-repository-hosts ui-fieldset ui-stack");
-    hosts.dataset.separated = "";
-    hosts.append(element("legend", "端末ごと"), host);
+    const sharedFields = element("div", "", "ui-fields");
+    const host = hostField("");
+    const hostFields = element("div", "", "ui-fields");
+    hostFields.append(host.field);
     for (const [name, choices] of [["repo"], ...REPOSITORY_SHARED, ["path"]]) {
-      const wrapper = element("div", "", "settings-field ui-field ui-field-inline");
       const input = control(choices);
-      const caption = element("label", name);
-      caption.htmlFor = input.id;
-      wrapper.append(caption, input);
-      (name === "path" ? hostFields : form).append(wrapper);
+      (name === "path" ? host.fields : sharedFields).append(labeledField(name, input));
       fields[name] = input;
     }
-    form.append(hosts);
+    const sections = element("div", "", "ui-stack");
+    sections.dataset.density = "loose";
+    sections.append(sharedFields, hostGroup(hostFields));
+    form.append(sections);
     fields.repo.required = true;
     setValue(fields.edit, "deny");
     setValue(fields.platforms, "linux,windows");

@@ -174,7 +174,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     record.block.dataset.temporaryHost = host;
     record.summary.removeAttribute("aria-describedby");
     record.description.remove();
-    record.form.classList.add("settings-temporary-form", "ui-stack");
+    record.form.classList.add("settings-temporary-form");
     record.submit.textContent = "一時指定を保存";
     const adder = createSettingsHostRow(host, "追加");
     record.adder = adder.wrapper;
@@ -188,12 +188,9 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     record.picker.addEventListener("change", () => showAddable(record));
     adder.value.append(record.picker, record.addButton);
     record.removed = resultElement("settings-row-result");
-    record.rows.append(record.removed, record.adder);
-    record.untilRow = newUntilRow(record, host);
     // 語は`atk config temporary set`の引数にそろえる。 pyfltr: allow-comment(判断の理由)
-    const deadline = element("div", "", "settings-host-rows ui-field-grid");
-    deadline.append(record.untilRow.element);
-    record.footer.before(deadline);
+    record.untilRow = newUntilRow(record, host);
+    record.rows.append(record.removed, record.adder, record.untilRow.element);
     const failure = resultElement("settings-row-result");
     record.clearing = createOperation(failure);
     record.clear = button("一時指定を全解除", () => void removeAll(record, host, record.clear), "button-danger");

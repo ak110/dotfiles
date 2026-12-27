@@ -438,18 +438,15 @@ export function createSettingsView({content, navigation, actions}) {
     const description = element("p", "", "secondary-text setting-description");
     description.id = `settings-description-${nextFieldId()}`;
     summary.setAttribute("aria-describedby", description.id);
-    const rows = element("div", "", "settings-host-rows ui-field-grid");
-    const form = element("form", "", "settings-item-form");
+    const rows = element("div", "", "ui-fields");
+    const form = element("form", "", "settings-item-form ui-stack");
     const outcome = resultElement("settings-item-result");
     const submit = element("button", "保存", "button-primary");
     submit.type = "submit";
     submit.setAttribute("aria-disabled", "true");
     const footer = element("div", "", "form-actions settings-form-actions");
     footer.append(outcome, submit);
-    const fields = element("div", "", "ui-stack");
-    fields.dataset.density = "compact";
-    fields.append(rows);
-    form.append(fields, footer);
+    form.append(rows, footer);
     const defaultValue = element("p", "", "settings-default-value secondary-text");
     defaultValue.hidden = true;
     const peerNotes = element("ul", "", "settings-shared-peer-notes secondary-text");
@@ -457,7 +454,8 @@ export function createSettingsView({content, navigation, actions}) {
     body.append(description, defaultValue, form, peerNotes);
     block.append(summary, body);
     const record = {key, block, summary, current, unsaved, description, defaultValue, peerNotes, rows, form, footer, outcome, submit,
-      details: element("div", "", "settings-setting-details ui-field secondary-text"), hostRows: new Map(), searchText};
+      details: element("div", "", "settings-setting-details ui-stack secondary-text"), hostRows: new Map(), searchText};
+    record.details.dataset.density = "tight";
     defaultValue.after(record.details);
     record.collect = () => [...record.hostRows.values()];
     onItemClose(block, () => closeRowDrafts(record));
