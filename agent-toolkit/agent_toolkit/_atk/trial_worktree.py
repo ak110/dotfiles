@@ -350,8 +350,10 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         else:
             snap = trial_snapshot.take(record, admin, allow_dirty=False, allow_integrated_head=integrated)
         snapshot, dirty = snap.state, snap.dirty
-        if record.snapshot is not None and record.snapshot != snapshot:
-            raise trial_git.Retained(Check.DATA.explain("試行が記録した処分状態から変化した"))
+        if record.snapshot is not None:
+            if record.snapshot != snapshot:
+                raise trial_git.Retained(Check.DATA.explain("試行が記録した処分状態から変化した"))
+            trial_snapshot.require_recorded(record, snap.contents)
         _check_archive(record, snap.detached)
         if trial.ref is not None:
             trial_git.require_private_ref(repo, trial.ref, own_admin=admin, expected_oid=snapshot[0])
@@ -370,10 +372,10 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
                 archive["omitted"] = "サブモジュール内の変更は控えに含まれない"
         if entry.locked:
             if record.snapshot is None and declared:
-                registry.save(file, dataclasses.replace(record, snapshot=snapshot, contents=snap.submodule_commits))
+                registry.save(file, dataclasses.replace(record, snapshot=snapshot, contents=snap.contents))
             raise trial_git.Retained(Check.DATA.explain("Gitでロック中"))
         directory = _directory_id(trial.path)
-        if record.phase != "removing" or record.directory != directory or record.contents is None:
+        if record.phase != "removing" or record.directory != directory:
             record = dataclasses.replace(
                 record,
                 phase="removing",
@@ -381,7 +383,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
                 hold=False,
                 snapshot=snapshot,
                 directory=directory,
-                contents=trial_snapshot.contents(trial.path, ignored=snap.ignored_dirs) | snap.submodule_commits,
+                contents=snap.contents,
             )
             registry.save(file, record)
         _ensure_available(record)
@@ -390,7 +392,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             raise ValueError(Check.DATA.explain("処分前に試行のGit登録が変化した"))
         _ensure_unused(record)
         latest = trial_snapshot.take(record, admin, allow_dirty=True)
-        if (latest.state, latest.detached) != (snapshot, snap.detached):
+        if latest != snap:
             raise ValueError(Check.DATA.explain("処分直前に試行の状態が変化した"))
         if trial.ref is not None and trial_git.ref_oid(repo, trial.ref) != snapshot[0]:
             raise ValueError(Check.DATA.explain("処分直前に専用refが変化した"))
@@ -401,8 +403,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         raise ValueError(Check.DATA.explain(reason))
     elif not missing and record.phase == "removing" and record.directory == _directory_id(trial.path):
         _ensure_caller_outside(trial.path)
-        if record.contents is None or not trial_snapshot.contents(trial.path, recorded=record.contents) <= record.contents:
-            raise trial_git.Retained(Check.DATA.explain(f"試行の残りが処分時の内容と一致しない: {trial.path}"))
+        trial_snapshot.require_recorded(record, trial_snapshot.contents(trial.path))
         removal.remove_tree(trial.path)
     elif not missing and record.phase == "removing":
         raise trial_git.Retained(

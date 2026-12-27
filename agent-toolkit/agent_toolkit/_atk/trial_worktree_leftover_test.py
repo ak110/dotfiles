@@ -319,3 +319,49 @@ def test_held_disposable_trial_is_removed_only_after_seven_days(repo: pathlib.Pa
     result = one_retry()
     assert result.removed and result.archive is None
     assert_removed(repo, trial)
+
+
+@pytest.mark.parametrize("sweep", [False, True])
+@pytest.mark.parametrize("case", ["unchanged", "overwrite", "nested"])
+def test_retry_checks_deinitialized_submodule_files(repo, tmp_path, sweep, case):
+    trial = _with_submodule(repo, tmp_path / "origin")
+    git_repository.run_git(trial.path, *_SUBMODULE, "deinit", "sub")
+    sub = trial.path / "sub"
+    (sub / "dir").mkdir()
+    note = sub / "note"
+    note.write_text("処分対象", encoding="utf-8")
+    git_repository.run_git(repo, "worktree", "lock", str(trial.path))
+    assert "ロック" in trial_worktree.finish(trial.id, discard=True).reason
+    item = sub / "dir" / "new" if case == "nested" else note
+    if case != "unchanged":
+        item.write_text("後発", encoding="utf-8")
+    git_repository.run_git(repo, "worktree", "unlock", str(trial.path))
+
+    result = one_retry() if sweep else trial_worktree.finish(trial.id, discard=True)
+    if case == "unchanged":
+        assert result.removed, result.reason
+        assert_removed(repo, trial)
+    else:
+        assert not result.removed
+        assert item.read_text(encoding="utf-8") == "後発"
+
+
+@pytest.mark.parametrize("sweep", [False, True])
+@pytest.mark.parametrize("case", ["unchanged", "overwrite", "new"])
+def test_retry_checks_ignored_directory_after_git_registration_and_ignore_rules_are_lost(repo, monkeypatch, sweep, case):
+    (repo / ".gitignore").write_text("cache/\n", encoding="utf-8")
+    git_repository.commit_all(repo, "ignore cache")
+    trial = trial_worktree.create(repo, target(), branch=True)
+    _fail_midway(monkeypatch, repo, trial)
+    (trial.path / ".gitignore").unlink()
+    item = trial.path / "cache" / ("new" if case == "new" else "output.ignored")
+    if case != "unchanged":
+        item.write_text("後発", encoding="utf-8")
+
+    result = one_retry() if sweep else trial_worktree.finish(trial.id, discard=True)
+    if case == "unchanged":
+        assert result.removed, result.reason
+        assert_removed(repo, trial)
+    else:
+        assert not result.removed
+        assert item.read_text(encoding="utf-8") == "後発"
