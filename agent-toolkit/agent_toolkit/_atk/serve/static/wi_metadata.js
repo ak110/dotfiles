@@ -1,4 +1,4 @@
-import {formatCliTime, identifierElement} from "./common.js";
+import {formatCliTime, identifierElement, keepEqualNodes} from "./common.js";
 import {linkWiReferences, wiLink} from "./wi_reference.js";
 import {FRONTMATTER_EXCLUDED_KEYS, ownerText, repositoryName} from "./wi_state.js";
 
@@ -27,7 +27,7 @@ function metadataEntries(entry) {
   return result;
 }
 
-function appendMetadataItem(metadata, label, value, entry) {
+function appendMetadataItem(items, label, value, entry) {
   if (value === undefined) return;
   const item = document.createElement('div');
   item.className = 'metadata-item';
@@ -52,24 +52,25 @@ function appendMetadataItem(metadata, label, value, entry) {
     if (entry && label !== 'depends_on') linkWiReferences(definition, entry);
   }
   item.append(term, definition);
-  metadata.append(item);
+  items.push(item);
 }
 
 export function renderMetadata(entry, metadata) {
-  metadata.replaceChildren();
+  const shown = [];
   if (entry.answered === true || entry.answered === false) {
-    appendMetadataItem(metadata, 'answered', entry.answered);
+    appendMetadataItem(shown, 'answered', entry.answered);
   }
-  if (entry.owner) appendMetadataItem(metadata, 'owner', ownerText(entry.owner));
+  if (entry.owner) appendMetadataItem(shown, 'owner', ownerText(entry.owner));
   const items = metadataEntries(entry);
   for (const item of items) {
     const key = item.key;
     if (key?.type === 'str' && (key.value === 'state' || FRONTMATTER_EXCLUDED_KEYS.has(key.value))) continue;
     if (entry.source === 'process-loop' && key?.type === 'str' &&
         ['proposal_id', 'proposal_fingerprint'].includes(key.value)) continue;
-    appendMetadataItem(metadata, formatMetadataKey(key), item.value, entry);
+    appendMetadataItem(shown, formatMetadataKey(key), item.value, entry);
   }
   if (entry.updated_at && !items.some(({key}) => key?.type === 'str' && key.value === 'updated_at')) {
-    appendMetadataItem(metadata, 'updated_at', formatCliTime(entry.updated_at));
+    appendMetadataItem(shown, 'updated_at', formatCliTime(entry.updated_at));
   }
+  keepEqualNodes(metadata, shown);
 }

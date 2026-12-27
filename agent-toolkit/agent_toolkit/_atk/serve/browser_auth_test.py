@@ -11,6 +11,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import auth_store, config
+from agent_toolkit._atk.serve import auth
 from agent_toolkit._atk.serve import runtime as serve_runtime
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
@@ -170,6 +171,50 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
         await expect(page.get_by_role("button", name="パスキーでログイン")).to_be_visible()
         await expect(watching.get_by_role("button", name="パスキーでログイン")).to_be_visible(timeout=30_000)
         assert await page.evaluate("caches.keys()") == []
+
+
+@pytest.mark.cpu_limit(2.0, reason="登録から、ログインし直しの後の応答までを実サーバーとブラウザーで通す。")
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(("method", "path", "body"), [("GET", "/api/repos", None), ("POST", "/api/timings", '{"records": []}')])
+async def test_signing_in_again_keeps_the_screen_while_a_request_is_on_its_way(
+    browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    path: str,
+    body: str | None,
+) -> None:
+    arrived, signed_in_again = asyncio.Event(), asyncio.Event()
+    handle = auth.Gate.__call__
+
+    async def delayed(gate: auth.Gate, scope: dict[str, typing.Any], receive: typing.Any, send: typing.Any) -> None:
+        if (b"x-on-its-way", b"1") in scope.get("headers", ()):
+            arrived.set()
+            await signed_in_again.wait()
+        await handle(gate, scope, receive, send)
+        if scope.get("path") == auth.LOGIN_PATH and arrived.is_set():
+            signed_in_again.set()
+
+    monkeypatch.setattr(auth.Gate, "__call__", delayed)
+    async with _screen(tmp_path, browser) as (_context, page, port):
+        await _register(await _open_settings(page, port), "端末")
+        await _require_login(page)
+        await page.goto(f"http://localhost:{port}/")
+        await _sign_in(page)
+        card = await _open_settings(page, port)
+        with auth_store.editing() as record:
+            for session in record["sessions"]:
+                session["authenticated_at"] -= 3600
+        await page.evaluate(
+            "([path, init]) => { window.sent = fetch(path, init).then(response => response.ok); }",
+            [path, {"method": method, "body": body, "headers": {"Content-Type": "application/json", "X-On-Its-Way": "1"}}],
+        )
+        await arrived.wait()
+        await card.get_by_role("button", name="端末を削除").click()
+        await page.get_by_role("dialog").get_by_role("button", name="パスキーを削除").click()
+        await signed_in_again.wait()
+        assert await page.evaluate("window.sent") is True
+        await playwright.async_api.expect(card.get_by_role("listitem").get_by_role("alert")).to_contain_text("最後のパスキー")
 
 
 @pytest.mark.cpu_limit(1.5, reason="有効化の前後で画面を開いたまま、更新通知が断られるまでを実サーバーとブラウザーで確かめる。")

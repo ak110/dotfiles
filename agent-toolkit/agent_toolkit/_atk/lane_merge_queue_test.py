@@ -143,15 +143,18 @@ def test_candidate_without_a_pass_does_not_land(queue: _Queue, code: int, word: 
     assert queue.tip() == queue.base and queue.wi(wi)[0]["state"] == "inbox"
 
 
-def test_hand_resolved_conflict_does_not_land(queue: _Queue) -> None:
+def test_unresolved_and_hand_resolved_conflicts_do_not_land(queue: _Queue) -> None:
     first, second = queue.add("first", {"shared": "1\n"}), queue.add("second", {"shared": "2\n"})
     queue.merge(first[2])
-    parent = queue.git("rev-parse", "HEAD")
+    assert git_repository.run_git(queue.repo, "merge", "--no-edit", second[2], check=False).returncode == 1
+    code, _, err = queue.land(first[1], second[1])
+    reason, _, action = err.partition("次の操作: ")
+    assert code == 2 and "競合" in reason and "shared" in reason and second[2] in reason
+    assert "git merge --abort" in action and "atk lane unqueue" in action and "--reason-file" in action
+    assert "同じ引数で再実行" not in action and queue.tip() == queue.base
+
     (queue.repo / "shared").write_text("手で直した\n", encoding="utf-8")
-    queue.git("add", "--all")
-    tree = queue.git("write-tree")
-    resolved = queue.git("commit-tree", tree, "-p", parent, "-p", second[2], "-m", "merge")
-    queue.git("reset", "--quiet", "--hard", resolved)
+    git_repository.commit_all(queue.repo, "merge")
     code, _, err = queue.land(first[1], second[1])
     assert code == 2 and "競合を直した変更は入れず" in err
     assert queue.tip() == queue.base

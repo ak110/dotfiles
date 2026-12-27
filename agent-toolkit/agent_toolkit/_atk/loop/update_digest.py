@@ -16,6 +16,7 @@ _COMPLETED = re.compile(r"完了: 更新 (\d+) 件 / スキップ \d+ 件 / 失�
 # pyfltr: allow-comment(判断の理由)
 _DEFERRED = re.compile(
     r"(?:更新|導入|移行)(?:を|は)[^。]*?(?:延期|見送|保留|スキップ)(?![^。]*。対応不要)|再インストールを[^。]*?延期"
+    r"|スキップ。[^。]*(?:導入を再試行|再実行して[^。]*を導入)"
 )
 _STEP_SECONDS = re.compile(r"^\[\d+/\d+\] (.+) \((\d+(?:\.\d+)?)秒\)$")
 _STAGE_SECONDS = re.compile(r"^stage終了: \d+/\d+ (.+?) exit=.*?\bduration=(\d+(?:\.\d+)?)", re.ASCII)

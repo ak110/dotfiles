@@ -4,6 +4,7 @@ import subprocess
 from collections.abc import Callable
 
 from agent_toolkit._git import command as git_command
+from agent_toolkit._git import worktrees
 
 _IN_PROGRESS = ("rebase-apply", "rebase-merge", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_START")
 
@@ -41,6 +42,8 @@ def remove(worktree: pathlib.Path, gitdir: pathlib.Path, still_unused: Callable[
             recover_stale_lock=False,
         )
 
+    if worktrees.first_unchecked_path(worktree, timeout=10) is not None:
+        return False
     if git(
         "--no-optional-locks",
         "-c",

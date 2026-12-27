@@ -1,4 +1,5 @@
-import {recentlyObserved, orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, textWithIdentifiers} from "./common.js";
+import {recentlyObserved, orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, keepEqualNodes, textWithIdentifiers} from "./common.js";
+import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {hostLabel} from "./settings_parts.js";
 import {DAY, appendForecast, element, forecast, meterRow, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 
@@ -74,6 +75,7 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   const yen = budget.used_usd * currentRate()?.jpy_per_usd;
   if (!unknown && Number.isFinite(yen) && (!tiny || Math.round(yen) > 0)) {
     reading.tabIndex = 0;
+    reading.dataset.focusKey = "payg-reading";
     reading.dataset.tooltip = `使用額の目安 約${currencies.jpy.format(yen)}`;
     reading.setAttribute("aria-description", reading.dataset.tooltip);
   }
@@ -313,12 +315,11 @@ export function renderPayg() {
     const updated = accountRows(engine, members);
     const section = rows.closest("[data-payg-engine]");
     section.hidden = !updated.length && !section.querySelector(".payg-remote-status:not(:empty)");
-    for (const [index, row] of updated.entries()) {
-      const previous = rows.children[index];
-      if (!previous) rows.append(row);
-      else if (!previous.isEqualNode(row)) previous.replaceWith(row);
-    }
-    while (rows.children.length > updated.length) rows.lastElementChild.remove();
+    const restoreFocus = holdFocus(rows, {
+      items: itemsWith("data-payg-host"), fallback: (row, near) => [row?.querySelector("h6"), ...near()],
+    });
+    keepEqualNodes(rows, updated);
+    restoreFocus();
   }
   view.hidden = !hostListFailed && !notices.length && !view.querySelector("[data-payg-engine]:not([hidden])");
   budgetStatus.textContent = notices.length ? `${SERVE_HOST}の従量課金の額を取得できません（${notices.join("・")}）。再取得を試してください。` : "";
