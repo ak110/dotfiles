@@ -12,6 +12,7 @@ from agent_toolkit._agents_server import (
     engine_availability,
     engine_types,
     gemini,
+    repeated_output,
 )
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.antigravity_acp import AcpSession
@@ -244,14 +245,18 @@ class AntigravityManager(CliTurnManager):
                     self._new_text.discard(session.session_id)
                     session.agent_message = ""
                 session.agent_message += text
+                repeated = session.repeated_lines.feed(text)
                 pending = antigravity_cli.quota_notice_pending(session.agent_message)
                 if not pending:
                     session.observe_model_output()
                 session.set_progress(session.agent_message)
                 await self._notify_waiters()
+                if repeated and not session.interrupt_requested:
+                    raise repeated_output.RepeatedOutputError
         elif kind in {"tool_call", "agent_thought_chunk"}:
             if kind == "tool_call":
                 self._new_text.add(session.session_id)
+                session.repeated_lines.next_message()
             first_output = not session.current_turn_output_observed
             session.observe_model_output()
             if first_output:

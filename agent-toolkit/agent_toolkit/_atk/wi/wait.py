@@ -7,8 +7,8 @@ import sys
 import time
 from pathlib import Path
 
-from agent_toolkit._atk import git_sync, outcome
-from agent_toolkit._atk.wi import background_sync, entries, snapshot, uwi_scan
+from agent_toolkit._atk import git_sync, outcome, sync_record
+from agent_toolkit._atk.wi import background_sync, entries, snapshot, sync, uwi_scan
 from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATES, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError, for_error
@@ -92,11 +92,10 @@ def _unconfirmed_reason(notes: Path, waited: float) -> str | None:
     if isinstance(target, git_sync.SharingUndecidedError):
         return target.reason
     status = background_sync.read_status(notes)
-    fetched = status.get("last_fetch")
-    fetched = fetched if isinstance(fetched, (int, float)) else None
+    fetched = sync.last_pull_time(notes)
     if fetched is not None and time.time() - fetched < _STALE_SECONDS:
         return None
-    failed = status.get("state") in {"failed", "recovery-required", "retry-pending"}
+    failed = status.get("state") in sync_record.UNRESOLVED
     if not failed and waited < _STALE_SECONDS:
         return None
     cause = (failed and status.get("reason")) or "取得が終わらない"

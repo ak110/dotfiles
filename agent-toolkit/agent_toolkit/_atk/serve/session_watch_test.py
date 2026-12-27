@@ -1,8 +1,10 @@
 import json
+import math
 import os
 import pathlib
 import threading
 import time
+import types
 import typing
 
 import pytest
@@ -153,6 +155,41 @@ def test_record_watch_detects_records_under_roots_created_after_start(tmp_path: 
 
         assert collector.wait(lambda: ("claude", str(path)) in collector.records)
         assert not collector.refreshed
+    finally:
+        watch.stop()
+
+
+def test_record_watch_reports_a_directory_moved_out_of_the_roots(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tracker = _tracker(tmp_path, _Collector())
+    project = tmp_path / "claude" / "projects" / "p"
+    _write(project / "s.jsonl", [{"type": "user", "message": {"content": "a"}}])
+    removed = threading.Event()
+    original = tracker.directory_removed
+
+    def directory_removed() -> None:
+        original()
+        removed.set()
+
+    monkeypatch.setattr(tracker, "directory_removed", directory_removed)
+    watch = session_watch.RecordWatch(tracker)
+    watch.start()
+
+    def read(path: pathlib.Path) -> types.SimpleNamespace:
+        return types.SimpleNamespace(path=str(path))
+
+    groups = session_watch.RecordGroups(lambda path: [read(path)], read)
+
+    def listed() -> list[str]:
+        groups.refresh(tmp_path / "claude", tmp_path / "codex", tracker, full_every=math.inf)
+        return [record.path for record in groups.records()]
+
+    try:
+        assert listed() == [str(project / "s.jsonl")]
+        project.rename(tmp_path / "moved")
+        assert removed.wait(30)
+        assert not listed()
     finally:
         watch.stop()
 
@@ -418,10 +455,8 @@ def test_list_changes_separate_appends_from_changes_to_the_listed_set(tmp_path: 
     assert tracker.take_list_changes()[0]
 
     prime = tracker.begin_listing()
-    generation = tracker.paths_generation()
     tracker.structure_changed()
     assert tracker.take_list_changes() == (True, frozenset())
-    assert tracker.paths_generation() > generation
     prime(str(listed), True)
     tracker.record_changed(listed)
     assert tracker.take_list_changes() == (True, frozenset())

@@ -111,5 +111,8 @@ JSONを1つ返す。
 - `unmatched`・`returns_without_count`・`unmeasured_sessions`・`processed_wis_unassigned`・`later_rounds_unlinked`は、数えられなかった分であり、0件と区別する。
   `processed_wis_unassigned`の理由は各行の`reason`、採用だけの件数は`api_cost`の`unassigned_adoption_reasons`にある。
 
+`--table`と`--summary`は、会話ごとの読み取り結果を状態ディレクトリの`session-review/wi-stage-costs/`に残し、変わった会話だけを読み直す（`wi_stage_costs_index.py`）。
+期間の結果を残す案は、開始と終了が実行のたびにずれて使い回せないため採らない。
+
 登録記録とセッション記録は、保持期間を過ぎると母集団から外れる。
 別のホストの記録は`--state-dir`・`--codex-home`・`--claude-home`に読み取り専用のコピーを渡して集計する。

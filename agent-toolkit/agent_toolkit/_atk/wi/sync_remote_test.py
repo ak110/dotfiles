@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from agent_toolkit._atk import config_shared_migration, git_sync
+from agent_toolkit._atk import config_shared_migration, git_sync, sync_record
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._common.next_action import ActionableError
@@ -184,8 +184,7 @@ class TestExplicitUpstreamIntegration:
         git_repository.run_git(ahead, "commit", "-m", "local")
 
         for repo in (behind, ahead):
-            _wi_sync.record_pull(repo)
-            os.utime(_wi_sync.sync_path(repo).with_suffix(".received"), (1000.0, 1000.0))
+            sync_record.write(repo, "synced", fetched_at=1000.0)
         monkeypatch.setattr(_wi_sync.time, "time", lambda: 1010.0)
 
         assert _wi_sync.pulled_recently(behind) is False  # noqa: SLF001

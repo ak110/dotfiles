@@ -13,8 +13,8 @@ from typing import Any, Literal
 import pytest
 from pytilpack import modelcheck
 
-from agent_toolkit._atk import git_sync, git_sync_lock, wi_save
-from agent_toolkit._atk.wi import archive_writer, attachments, background_sync, filenames, restore
+from agent_toolkit._atk import git_sync, git_sync_lock, sync_record, wi_save
+from agent_toolkit._atk.wi import archive_writer, attachments, filenames, restore
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
@@ -182,8 +182,8 @@ CURRENT: list[Run | None] = [None]
 LAUNCHES: list[float] = [0, 0.0]
 
 
-def _worker_files(notes: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
-    return notes.parent / f"{notes.name}.worker.lock", notes.parent / f"{notes.name}.worker.json"
+def _sync_path(notes: pathlib.Path) -> pathlib.Path:
+    return notes.parent / f"{notes.name}-sync"
 
 
 @pytest.fixture
@@ -239,7 +239,7 @@ def scheduled_git(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-11-19T00:00:00+00:00")
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-11-19T00:00:00+00:00")
     monkeypatch.setattr(filenames, "_first_seq", lambda: getattr(ACTING, "first_seq", 1))
-    monkeypatch.setattr(background_sync, "_files", _worker_files)
+    monkeypatch.setattr(sync_record, "sync_path", _sync_path)
     monkeypatch.setattr(git_command, "_launch", launch)
     monkeypatch.setattr(git_sync_lock._RepoLock, "acquire", acquire)
     monkeypatch.setattr(git_sync_lock._RepoLock, "release", release)

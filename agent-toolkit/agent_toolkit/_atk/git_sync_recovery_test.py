@@ -409,13 +409,13 @@ def test_sync_preserves_a_later_background_conflict(
             assert background_sync.follow_upstream(local, threading.Event()) is False
             background_sync.warn_if_unhealthy(local)
         else:
-            finish = background_sync.explicit_sync_finished
+            warn = background_sync.warn_if_unhealthy
 
-            def finish_after_worker(notes: pathlib.Path) -> None:
+            def warn_after_worker(notes: pathlib.Path, **kwargs: bool) -> bool:
                 wait_for_conflict()
-                finish(notes)
+                return warn(notes, **kwargs)
 
-            monkeypatch.setattr(background_sync, "explicit_sync_finished", finish_after_worker)
+            monkeypatch.setattr(background_sync, "warn_if_unhealthy", warn_after_worker)
             with pytest.raises(SystemExit, match="0"):
                 atk.main(["wi", "pull"], home=tmp_path)
     assert background_sync.read_status(local) == worker.result()

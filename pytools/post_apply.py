@@ -202,7 +202,7 @@ class _StepSpec:
 
     `after`は開始前に完了している必要があるステップ名、`after_all_preceding`は列挙順で前にある
     全ステップを先行工程とする指定、`platforms`は実行対象の`sys.platform`値（空なら全OS）を表す。
-    `after`は、同じ資源（設定ファイル、PATH、npmとmiseの管理領域、プラグインキャッシュ、`agent-toolkit/`、依存環境のデータ領域、
+    `after`は、同じ資源（設定ファイル、PATH、npmとmiseの管理領域、プラグインキャッシュ、依存環境のデータ領域、
     systemd、codexプロセスの稼働判定。サービスの再起動などで間接的に書き換えるものを含む）を扱う工程の組と、
     先行工程が導入する実行ファイルを使う工程に宣言する。
     `host_resources`は、HOMEで解決されない実機の共有資源（systemdのユーザーマネージャー、`/dev/shm`など）を
@@ -340,8 +340,8 @@ _DOTFILES_PLUGINS = "dotfilesプラグインの反映"
 _PERSONAL_NORMS = "個人の規範とスキルの接続"
 _FOREIGN_TOOLS = "mise 管理ツールと重複する導入物の削除"
 
-# 先行工程は、同じ資源（設定ファイルの読み書き、プロセスとユーザーのPATH、npmとmiseの管理領域、プラグインキャッシュ、Claude
-# Codeプラグインの複製元である`agent-toolkit/`（`.venv`を含む）、systemd、codexプロセスの稼働判定）を扱うステップの組と、
+# 先行工程は、同じ資源（設定ファイルの読み書き、プロセスとユーザーのPATH、npmとmiseの管理領域、プラグインキャッシュ、
+# systemd、codexプロセスの稼働判定）を扱うステップの組と、
 # 先行ステップが導入する実行ファイルを使うステップへ宣言する。
 # 資源は子プロセスやサービスの再起動を経由して間接的に書き換える場合も含める。 pyfltr: allow-comment(判断の理由)
 DEFAULT_STEPS: list[_StepSpec] = [
@@ -399,7 +399,6 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("libarchive (Windows)", install_libarchive.run, after=(_MISE,), platforms=_WINDOWS),
     _StepSpec("claude-statusline バイナリの取得", setup_statusline_binary.run, after=(_CODEX_CLI,), full_only=True),
     # サービスは、直前の工程が公開した配布物へ移って動く。
-    # `claude plugin install`・`update`が`agent-toolkit/`を複製し終えてから再起動する。
     # pyfltr: allow-comment(判断の理由)
     _StepSpec(
         _ATK_SERVE,

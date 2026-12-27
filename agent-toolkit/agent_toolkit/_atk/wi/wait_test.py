@@ -161,6 +161,7 @@ def test_timeout_without_recent_fetch_is_not_reported_as_no_answer(
     monkeypatch.setattr(wait, "index_path", lambda _notes: index)
     monkeypatch.setattr(wait.git_sync, "sharing", lambda _notes: UPSTREAM)
     monkeypatch.setattr(wait.background_sync, "read_status", lambda _notes: status if state else {})
+    monkeypatch.setattr(wait.sync, "last_pull_time", lambda _notes: status["last_fetch"] if state else None)
     monkeypatch.setattr(wait.background_sync, "schedule", lambda _notes: None)
     monkeypatch.setattr(wait.time, "monotonic", lambda: clock)
     monkeypatch.setattr(wait.time, "time", lambda: 1e9)

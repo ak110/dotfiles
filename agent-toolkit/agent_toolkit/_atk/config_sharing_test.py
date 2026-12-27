@@ -797,6 +797,25 @@ def test_an_unreadable_publisher_moves_no_weekly_value(hosts, capsys):
     assert path is not None and _RESEARCH not in config_settings.load_shared_settings(path)
 
 
+def test_values_saved_under_the_old_entra_names_are_kept_in_both_places(hosts, capsys):
+    use = _places(hosts, "a")
+    path = hosts.notes["a"] / config_settings.SHARED_SETTINGS_FILENAME
+    path.write_text(json.dumps({"mail_tenant_id": "tenant", "mail_client_id": "client"}), encoding="utf-8")
+    git.commit_all(hosts.notes["a"], "old version")
+    git.run_git(hosts.notes["a"], "push")
+    hosts.write_local("a", {"mail_certificate_file": "/keys/entra.pem"})
+    use("a")
+    names = ("entra_tenant_id", "entra_client_id", "entra_certificate_file")
+    assert _get(hosts, capsys, *names)[0] == ["tenant", "client", "/keys/entra.pem"]
+    assert _main(hosts.tmp_path, "config", "set", "entra_client_id", "changed") == 0
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert {key: value for key, value in saved.items() if key.startswith(("mail_", "entra_"))} == {
+        "entra_tenant_id": "tenant",
+        "entra_client_id": "changed",
+    }
+    assert _get(hosts, capsys, *names)[0] == ["tenant", "changed", "/keys/entra.pem"]
+
+
 @pytest.mark.parametrize("arguments", [("get",), ("set", "X_BEARER_TOKEN=fixture-x")])
 def test_the_old_name_of_the_x_credentials_guides_to_the_new_one(tmp_path, capsys, arguments):
     action, *value = arguments

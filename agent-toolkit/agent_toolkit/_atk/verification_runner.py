@@ -41,20 +41,13 @@ def _requests_short_checks(mode: str, arguments: list[str]) -> bool:
         return False
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
     parser.add_argument("--commands", action="append", default=[])
-    parser.add_argument("--short-static", default="")
     parser.add_argument("--pytest-args")
     try:
         options, _ = parser.parse_known_args(arguments)
     except argparse.ArgumentError:
         return False
     commands = {name for group in options.commands for name in group.split(",")}
-    requested = {name.strip() for name in options.short_static.split(",")}
-    return (
-        options.pytest_args is None
-        and bool(commands)
-        and commands.isdisjoint({"", "pytest", "test", "fast"})
-        and commands <= requested
-    )
+    return options.pytest_args is None and bool(commands) and commands.isdisjoint({"", "pytest", "test", "fast"})
 
 
 def main() -> int:

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime
-import os
 import pathlib
 import subprocess
 import time
@@ -13,6 +12,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as _config
+from agent_toolkit._atk import sync_record
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import alerts as _wi_alerts
 from agent_toolkit._atk.wi import sync as _wi_sync
@@ -130,11 +130,7 @@ def _setup_notes(tmp_path: pathlib.Path, *, legacy_layout: bool = False) -> path
 
 
 def _mark_fetched(notes: pathlib.Path, *, seconds_ago: float = 0) -> None:
-    fetch_head = _wi_sync.sync_path(notes).with_suffix(".received")
-    fetch_head.parent.mkdir(parents=True, exist_ok=True)
-    fetch_head.touch()
-    fetched = time.time() - seconds_ago
-    os.utime(fetch_head, (fetched, fetched))
+    sync_record.write(notes, "synced", fetched_at=time.time() - seconds_ago)
 
 
 def _write_awi_file(

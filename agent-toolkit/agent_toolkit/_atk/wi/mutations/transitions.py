@@ -402,6 +402,7 @@ def transition_entries(
                             asking_again=False,
                             body=closing_reply,
                             is_reply=True,
+                            closing=True,
                             thread_text=entry_text,
                             override_record=review_override,
                         )

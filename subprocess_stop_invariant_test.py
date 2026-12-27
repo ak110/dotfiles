@@ -426,6 +426,10 @@ _EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
         "post",
     ): "保存した伝言を未送信と示し、送り直しによる重複を防ぐ",
     (
+        "agent-toolkit/agent_toolkit/_atk/loop/periodic_commands.py",
+        "_published_elsewhere",
+    ): "公開担当を決められない時は、更新を見送らずに行う",
+    (
         "agent-toolkit/agent_toolkit/_atk/loop/release_items.py",
         "collect",
     ): "None（確認不能）と空の一覧を、表示する側が分ける",
@@ -449,6 +453,10 @@ _EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_payg.py",
         "available",
     ): "確かめられない従量課金を使わない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop/supervisor_wakes.py",
+        "_cutoff_line",
+    ): "対象を分けられない時は、分けない案内で全リポジトリの判断を求める",
     (
         "agent-toolkit/agent_toolkit/_atk/loop/throughput.py",
         "_git_read",

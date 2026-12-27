@@ -46,10 +46,13 @@ from agent_toolkit._common import inherited_venv, json_lines, private_notes, ser
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
+from agent_toolkit._git import remote as git_remote
 lazy from agent_toolkit._atk.loop import lane_presence
 
 _QUERY_SECONDS = 180.0
 _ALERTS_SECONDS = 1200.0
+_UPDATE_GAP = datetime.timedelta(hours=3)
+"""ユーザーが示した頻度のため、短くする時はユーザーに確かめる（`20261216-103332-001.md`）。 pyfltr: allow-comment(判断の理由)"""
 _PUBLICATION_ISSUES = frozenset({"publication_pending"})
 _LANE_SUBJECT = ("lane", "repo", "delete_action", "reason", "stage")
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
@@ -119,10 +122,23 @@ def _save_update_output(context: Context, result: dotfiles_update.UpdateResult, 
     return f"点検用のファイル: {digest}\n- {head}\n- 全文（前後の行を見たい時だけ開く）: {path}"
 
 
+def _published_elsewhere(repo: pathlib.Path) -> bool:
+    """担当を決められない時は、更新が遅れない側へ倒す。 pyfltr: allow-comment(判断の理由)"""
+    try:
+        upstream = _git_text(repo, "rev-parse", "--abbrev-ref", "@{upstream}") or ""
+        origin = git_remote.normalize_remote_url(git_remote.origin_url(repo) or "")
+        return upstream.partition("/")[2] == "develop" and not publication_scope.responsible(origin)
+    except OSError, ValueError, subprocess.SubprocessError:
+        return False
+
+
 def _dotfiles_update(context: Context) -> CommandResult:
     repo = storage_locations.home() / "dotfiles"
     if not (repo / ".git").exists():
         return CommandResult(False)
+    started = dotfiles_update.last_success_started()
+    if started and datetime.timedelta(0) <= context.at - started < _UPDATE_GAP and _published_elsewhere(repo):
+        return CommandResult(False, f"見送り（前回の開始 {started:%Y-%m-%d %H:%M}）")
     mismatch = context.directory / "commands" / "dotfiles-mismatch"
     attempted = set(mismatch.read_text(encoding="utf-8").split()) if mismatch.exists() else set()
     matched = context.directory / "commands" / "dotfiles-matched"

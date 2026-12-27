@@ -13,7 +13,7 @@ import types
 import filelock
 import pytest
 
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_settings, sync_record
 from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._common import windows_job
@@ -239,9 +239,7 @@ def test_failure_warning_remains_until_explicit_receive_succeeds(tmp_path, monke
     )
     git_repository.commit_all(notes, "initialize")
     git_repository.run_git(notes, "push", "-u", "origin", "main")
-    _, status = background_sync._files(notes)
-    status.parent.mkdir(parents=True)
-    background_sync._report(status, state, last_fetch=None, reason="以前の診断")
+    sync_record.write(notes, state, fetched_at=None, reason="以前の診断")
     assert background_sync.finish_local_save(notes, 1, skip=True) == 1
     assert "以前の診断" in capsys.readouterr().err
     assert background_sync.finish_local_save(notes, 0, skip=True) == 0
@@ -311,6 +309,7 @@ def test_worker_reads_back_remote_after_push_result_is_lost(tmp_path, monkeypatc
         operations.append(args[0])
         result = git_run(args, *positional, **kwargs)
         if args[0] == "push" and operations.count("push") == 1:
+            git_repository.run_git(notes, "update-ref", "refs/remotes/origin/main", "HEAD~1")
             raise subprocess.CalledProcessError(128, args, stderr=b"Connection reset by peer")
         return result
 
@@ -374,9 +373,9 @@ def test_worker_resumes_recovery_after_explicit_sync_releases_lock(tmp_path, mon
     attempts = []
     holding, released = threading.Event(), threading.Event()
 
-    def synchronize(_notes, status, _lock):
+    def synchronize(_notes, _lock):
         attempts.append(released.is_set())
-        background_sync._report(status, "retry-pending" if len(attempts) == 1 else "synced", last_fetch=None)
+        return "retry-pending" if len(attempts) == 1 else "synced"
 
     def explicit_sync():
         with background_sync.exclusive(notes, timeout=0):
@@ -404,9 +403,10 @@ def test_waiting_schedule_syncs_after_running_worker(tmp_path, monkeypatch):
     monkeypatch.setattr(background_sync.git_sync, "sharing", lambda _notes: UPSTREAM)
     synchronized = threading.Event()
 
-    def synchronize(_notes, status, _lock):
-        background_sync._report(status, "synced", last_fetch=None)
+    def synchronize(_notes, _lock):
+        sync_record.write(notes, "synced", fetched_at=None)
         synchronized.set()
+        return "synced"
 
     monkeypatch.setattr(background_sync, "_synchronize", synchronize)
     started: list[list[str]] = []

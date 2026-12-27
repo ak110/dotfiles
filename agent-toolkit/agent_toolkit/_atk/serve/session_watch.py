@@ -1,16 +1,18 @@
 import dataclasses
 import json
 import logging
+import math
 import os
 import pathlib
 import threading
 import time
 import typing
 
-from agent_toolkit._atk import session_scan
+from agent_toolkit._atk import session_record_format, session_scan
 from agent_toolkit._atk.session_record_format import CODEX_ROLLOUT_PREFIX, RECORD_SUFFIX
 from agent_toolkit._common import file_times
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.session_record_paths import codex_record_roots
 lazy from agent_toolkit._common import root_watches, watch_observer
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,113 @@ class _IndexedRecord:
     delegated_ids: frozenset[str]
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class CollectedRecord:
+    path: str
+    engine: str
+    session_id: str
+    subagent_parent_path: str | None
+    fields: session_scan.SummaryFields
+    stat: os.stat_result | OSError
+
+
+class _Record(typing.Protocol):
+    @property
+    def path(self) -> str: ...
+
+
+class RecordGroups[T: _Record]:
+    """記録の一覧を、変更の通知のあった会話だけを読み直して保つ。
+
+    ひとまとまりは、親の会話とその下のサブエージェントか、Codexの記録（保管と解除で移るため、鍵はファイル名）。
+    全件の列挙は、通知の取りこぼしを直す間隔と、変わった記録を限れない時だけ行う。`refresh`の呼び出しは1つずつ行う。
+    pyfltr: allow-comment(判断の理由)
+    """
+
+    def __init__(
+        self,
+        read_claude: typing.Callable[[pathlib.Path], list[T]],
+        read_codex: typing.Callable[[pathlib.Path], T],
+        *,
+        before_full: typing.Callable[[], None] = lambda: None,
+    ) -> None:
+        self._read_claude = read_claude
+        self._read_codex = read_codex
+        self._before_full = before_full
+        self._groups: dict[str, list[T]] = {}
+        self._source: tuple[RecordChangeTracker | None, pathlib.Path, pathlib.Path] | None = None
+        self.listed_at = -math.inf
+
+    def records(self) -> typing.Iterator[T]:
+        return (record for group in self._groups.values() for record in group)
+
+    def refresh(
+        self,
+        claude_home: pathlib.Path,
+        codex_home: pathlib.Path,
+        tracker: RecordChangeTracker | None,
+        *,
+        full_every: float,
+        check: typing.Callable[[], None] = lambda: None,
+    ) -> list[T]:
+        """読み直した記録を返す。 pyfltr: allow-comment(判断の理由)"""
+        # 途中で失敗した次の回は、全件を列挙する。 pyfltr: allow-comment(判断の理由)
+        previous, self._source = self._source, None
+        # 読んでいる間の変更を次の回へ残すため、記録を読む前に取り出す。 pyfltr: allow-comment(判断の理由)
+        changed = tracker.take_changed_paths(self) if tracker is not None else None
+        now = time.monotonic()
+        source = (tracker, claude_home, codex_home)
+        read: list[T] = []
+        if previous != source or changed is None or now - self.listed_at >= full_every:
+            self._before_full()
+            groups: dict[str, list[T]] = {}
+            for path in session_record_format.claude_session_records(claude_home):
+                check()
+                groups[str(path)] = self._read_claude(path)
+            for path in session_record_format.codex_session_records(codex_home):
+                check()
+                groups.setdefault(path.name, []).append(self._read_codex(path))
+            self._groups, self.listed_at = groups, now
+            read.extend(self.records())
+        else:
+            for key, paths in self._changed_groups(claude_home, codex_home, changed).items():
+                check()
+                group = (
+                    [self._read_codex(path) for path in paths]
+                    if key.startswith(CODEX_ROLLOUT_PREFIX)
+                    else [record for path in paths for record in self._read_claude(path)]
+                )
+                if group:
+                    self._groups[key] = group
+                    read.extend(group)
+                else:
+                    self._groups.pop(key, None)
+        self._source = source
+        return read
+
+    def _changed_groups(
+        self, claude_home: pathlib.Path, codex_home: pathlib.Path, changed: frozenset[pathlib.Path]
+    ) -> dict[str, list[pathlib.Path]]:
+        """対象にする置き場所は、全件を列挙する`claude_session_records`と`codex_session_records`にそろえる。
+        pyfltr: allow-comment(連動先)
+        """
+        projects = claude_home / "projects"
+        sessions, archive = codex_record_roots(codex_home)
+        groups: dict[str, set[pathlib.Path]] = {}
+        for path in changed:
+            if path.is_relative_to(projects):
+                project, *below = path.relative_to(projects).parts
+                if below:
+                    main = projects / project / (below[0] if len(below) == 1 else f"{below[0]}{RECORD_SUFFIX}")
+                    if main.name.endswith(RECORD_SUFFIX):
+                        groups[str(main)] = {main}
+            elif path.parent == archive or path.is_relative_to(sessions) and len(path.relative_to(sessions).parts) == 4:
+                # 保管と解除の移動元と移動先の通知は、別々に届く。 pyfltr: allow-comment(外部制約)
+                known = (pathlib.Path(record.path) for record in self._groups.get(path.name, []))
+                groups.setdefault(path.name, set(known)).add(path)
+        return {key: sorted(path for path in paths if path.is_file()) for key, paths in groups.items()}
+
+
 class RecordSummaryIndex:
     """固定の上限を置くと、巡回する記録数が上限を超えた時点でLRUが全件を順に破棄し、再利用が止まる。
     pyfltr: allow-comment(判断の理由)
@@ -51,6 +160,7 @@ class RecordSummaryIndex:
         self._dirty = False
         self._saved_at = time.monotonic()
         self._save_warned = False
+        self._groups = RecordGroups(self._claude_group, self._codex_record, before_full=self.begin_scan)
         if cache_path is not None:
             self._load_cache(cache_path)
 
@@ -112,6 +222,39 @@ class RecordSummaryIndex:
                     error,
                 )
                 self._save_warned = True
+
+    @property
+    def listed_at(self) -> float:
+        return self._groups.listed_at
+
+    def collect(
+        self,
+        claude_home: pathlib.Path,
+        codex_home: pathlib.Path,
+        tracker: RecordChangeTracker | None = None,
+        *,
+        full_every: float,
+        check: typing.Callable[[], None] = lambda: None,
+    ) -> list[CollectedRecord]:
+        prime = tracker.begin_listing() if tracker is not None else None
+        read = self._groups.refresh(claude_home, codex_home, tracker, full_every=full_every, check=check)
+        if prime is not None:
+            for record in read:
+                if record.fields[2] is not None:
+                    prime(record.path, record.fields[2])
+        # 列挙の順はOS次第なので、部分の読み直しでも全件の列挙でも、同じ開始時刻の並びと親の選び方をそろえる。
+        # pyfltr: allow-comment(判断の理由)
+        return sorted(self._groups.records(), key=lambda record: record.path)
+
+    def _claude_group(self, path: pathlib.Path) -> list[CollectedRecord]:
+        group = [CollectedRecord(str(path), "claude", path.stem, None, *self.summary(path, "claude"))]
+        for agent_id, child, parent in session_record_format.claude_subagent_records(path):
+            group.append(CollectedRecord(str(child), "claude", agent_id, parent, *self.summary(child, "claude")))
+        return group
+
+    def _codex_record(self, path: pathlib.Path) -> CollectedRecord:
+        session_id = session_record_format.codex_session_id(path)
+        return CollectedRecord(str(path), "codex", session_id, None, *self.summary(path, "codex"))
 
     def begin_scan(self) -> None:
         with self._lock:
@@ -243,20 +386,7 @@ class RecordChangeTracker:
         self._list_invalid = True
 
         self._list_appended: set[str] = set()
-        self._paths_generation = 0
-        self._seen_paths: set[str] = set()
-
-    def paths_generation(self) -> int:
-        with self._lock:
-            return self._paths_generation
-
-    def _note_path(self, key: str | None) -> None:
-        with self._lock:
-            if key is None:
-                self._paths_generation += 1
-            elif key not in self._seen_paths:
-                self._seen_paths.add(key)
-                self._paths_generation += 1
+        self._changed_paths: dict[RecordGroups[typing.Any], set[pathlib.Path] | None] = {}
 
     def take_list_changes(self) -> tuple[bool, frozenset[str]]:
         with self._lock:
@@ -265,6 +395,26 @@ class RecordChangeTracker:
             self._list_invalid = False
             self._list_appended = set()
         return invalid, appended
+
+    def take_changed_paths(self, reader: RecordGroups[typing.Any]) -> frozenset[pathlib.Path] | None:
+        """`None`は、どの記録が変わったかを限れないことを示す。読み手ごとに、前に取り出した後の分を返す。
+        pyfltr: allow-comment(判断の理由)
+        """
+        with self._lock:
+            changed = self._changed_paths.get(reader)
+            self._changed_paths[reader] = set()
+        return None if changed is None else frozenset(changed)
+
+    def _note_changed_path(self, path: pathlib.Path) -> None:
+        with self._lock:
+            for changed in self._changed_paths.values():
+                if changed is not None:
+                    changed.add(path)
+
+    def directory_removed(self) -> None:
+        """監視の外へ移したディレクトリの下の記録には、削除の通知が来ない。 pyfltr: allow-comment(外部制約)"""
+        with self._lock:
+            self._changed_paths = dict.fromkeys(self._changed_paths)
 
     def _note_list_change(self, appended: str | None = None) -> None:
         with self._lock:
@@ -303,13 +453,12 @@ class RecordChangeTracker:
         engine = self.engine_of(path)
         if engine is None:
             return
+        self._note_changed_path(path)
         if not path.name.endswith(RECORD_SUFFIX):
-            self._note_path(None)
             self._note_list_change()
             self._schedule(refresh=True)
             return
         key = str(path)
-        self._note_path(key)
         with self._lock:
             known = self._listed.get(key)
         if known:
@@ -329,11 +478,13 @@ class RecordChangeTracker:
     def record_removed(self, path: pathlib.Path) -> None:
         engine = self.engine_of(path)
         if engine is None:
+            # Windowsでは、ディレクトリの削除もファイルの削除として届く。 pyfltr: allow-comment(外部制約)
+            if not path.suffix:
+                self.directory_removed()
             return
+        self._note_changed_path(path)
         key = str(path)
         with self._lock:
-            self._seen_paths.discard(key)
-            self._paths_generation += 1
             known = self._listed.pop(key, None)
         if known is False:
             return
@@ -343,10 +494,9 @@ class RecordChangeTracker:
     def structure_changed(self) -> None:
         with self._lock:
             self._listed = {}
-            self._seen_paths.clear()
-            self._paths_generation += 1
             self._list_invalid = True
             self._list_appended.clear()
+            self._changed_paths = dict.fromkeys(self._changed_paths)
         self._schedule(refresh=True)
 
     def _schedule(self, *, refresh: bool = False, record: tuple[str, str] | None = None) -> None:
@@ -399,6 +549,8 @@ class RecordWatch:
             @typing.override
             def on_any_event(self, event: watchdog.events.FileSystemEvent) -> None:
                 if event.is_directory:
+                    if isinstance(event, watchdog.events.DirDeletedEvent | watchdog.events.DirMovedEvent):
+                        tracker.directory_removed()
                     return
                 src = pathlib.Path(str(event.src_path))
                 if isinstance(event, watchdog.events.FileMovedEvent):

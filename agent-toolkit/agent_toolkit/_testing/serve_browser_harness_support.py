@@ -74,6 +74,7 @@ def _write_entries(root: Path) -> None:
 
 @pytest_asyncio.fixture(loop_scope="session", name="browser_harness")
 async def _browser_harness_fixture(
+    request: pytest.FixtureRequest,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     browser: playwright.async_api.Browser,
@@ -98,15 +99,25 @@ async def _browser_harness_fixture(
     current_state = serve_state.ServeState(tmp_path)
     operations = _BrowserOperations(tmp_path)
     app = _browser_app(tmp_path, tmp_path / "plans", current_state=current_state, operations=operations)
-    async with _serve(app, browser) as (context, page, port):
-        yield _BrowserHarness(
+    base_path = getattr(request, "param", "")
+    async with _serve(app, browser, base_path) as (context, page, port):
+
+        async def restart() -> None:
+            harness.current_state = serve_state.ServeState(tmp_path)
+            await app.extensions["browser_server"].restart(
+                _browser_app(tmp_path, tmp_path / "plans", current_state=harness.current_state, operations=operations)
+            )
+
+        harness = _BrowserHarness(
             page=page,
             context=context,
             root=tmp_path,
             current_state=current_state,
             operations=operations,
-            base_url=f"http://127.0.0.1:{port}",
+            base_url=f"http://127.0.0.1:{port}{base_path}",
+            restart=restart,
         )
+        yield harness
 
 
 def _valid_diagram_markdown(label: str) -> str:
@@ -165,7 +176,7 @@ class _ScreenHarness:
             if late:
                 # 購読待ちの300msを過ぎると購読時の再同期が失敗時の再試行と重なる。pyfltr: allow-comment(判断の理由)
                 await page.clock.run_for(250)
-                detail = "/api/plans/file?" if screen == "/plans" else "/api/sessions/detail?"
+                detail = "/api/review-records/file?" if screen == "/plans" else "/api/sessions/detail?"
                 assert not any(detail in url for url in self.requests)
             release.set()
             await _wait_screen_requests_consumed(page, (screen.removeprefix("/"),))

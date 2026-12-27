@@ -28,31 +28,8 @@ _REVIEW_NEXT_ACTION = (
     "手順は`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」にある"
 )
 _VERDICT = re.compile(r"^(?:結果: )?判定: (ask_user|agent_decides|rewrite)[ \t]*\n+理由: (.+)", re.MULTILINE | re.DOTALL)
-_ACK_DATETIME = r"(?:\d{4}[-年]\d{1,2}[-月]\d{1,2}日?\s+\d{1,2}:\d{2}に(?:書かれた|登録された|いただいた|届いた))?"
-_ACK_SUBJECT = (
-    r"(?:(?:\d{1,2}件(?:とも)?|次の)?(?:ご指摘|ご意見|ご相談|ご依頼|ご質問|ご要望|問い|要望|相談|指摘|発話|コメント|連絡|件)を"
-    r"|\d{1,2}件(?:とも)?)"
-)
-_ACK_INVESTIGATE_CORE = (
-    r"(?:これから|まず|引き続き)?(?:(?:原因|詳細|内容|状況|対象|影響)を)?"
-    r"(?:調べ(?:ます|る)|調査(?:します|を始めます)|確認します|確かめます)"
-)
-_ACK_RECEIVE_ONLY_RE = re.compile(
-    rf"^{_ACK_DATETIME}(?:{_ACK_SUBJECT})?(?:受け取(?:りました|った)|受領(?:しました|した)|承(?:りました|った)|拝受(?:しました|した))$"
-)
-_ACK_RECEIVE_AND_INVESTIGATE_RE = re.compile(
-    rf"^{_ACK_DATETIME}(?:{_ACK_SUBJECT})?(?:受け取り(?:ました)?|受領し(?:ました)?|承り(?:ました)?)[、,\s]*{_ACK_INVESTIGATE_CORE}$"
-)
-_ACK_INVESTIGATE_ONLY_RE = re.compile(
-    rf"^(?:{_ACK_INVESTIGATE_CORE}"
-    r"|(?:これから|まず|引き続き)?(?:(?:原因|詳細|内容|状況|対象|影響)を)?"
-    r"調べ(?:て|、)[、,\s]*(?:結果を)?(?:この(?:スレッド|項目)(?:で|に)|ここへ)(?:答え(?:ます|る)|書きます|返します|お知らせします|伝えます)"
-    r")$"
-)
-_ACK_RESULT_CHANNEL_RE = re.compile(
-    r"^(?:結果は|調査結果は|調べ終えたら|調査後)[、,\s]*(?:この(?:スレッド|項目)(?:で|に)|ここへ)(?:答え(?:ます|る)|書きます|返します|お知らせします|報告します|伝えます)$"
-)
-_ACK_NO_ACTION_RE = re.compile(r"^(?:今、?していただくことはありません|結果が出るまでお待ちください|少々お待ちください)$")
+_UNDERSTANDING_HEADING_RE = re.compile(r"^#{1,3}\s+発話の理解$")
+_UNDERSTANDING_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:の発話|に書かれた発話)[:：]?$")
 _PROCEED_SENTENCE_RE = re.compile(
     r"^(?:"
     r"(?:ご回答)?ありがとうございます"
@@ -102,28 +79,43 @@ def _strip_acknowledgment_scaffolding(body: str) -> tuple[str, bool]:
     return "\n".join(kept).strip(), has_other_structure
 
 
-def is_acknowledgment_only(body: str) -> bool:
-    plain, has_other_structure = _strip_acknowledgment_scaffolding(body)
-    if has_other_structure or not plain or len(plain) > 200:
+def is_understanding_post(body: str) -> bool:
+    text = body
+    parsed = _frontmatter.parse_frontmatter(text)
+    if parsed is not None:
+        text = parsed[1]
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
         return False
-    sentences = _split_sentences(plain)
-    if not sentences or len(sentences) > 4:
-        return False
-    has_receive = False
-    has_investigate = False
-    for sentence in sentences:
-        if _ACK_RECEIVE_AND_INVESTIGATE_RE.fullmatch(sentence):
-            has_receive = True
-            has_investigate = True
-        elif _ACK_RECEIVE_ONLY_RE.fullmatch(sentence):
-            has_receive = True
-        elif _ACK_INVESTIGATE_ONLY_RE.fullmatch(sentence):
-            has_investigate = True
-        elif _ACK_RESULT_CHANNEL_RE.fullmatch(sentence) or _ACK_NO_ACTION_RE.fullmatch(sentence):
+    index = 0
+    if lines[0].startswith("# ") and not _UNDERSTANDING_HEADING_RE.fullmatch(lines[0]):
+        index = 1
+    while index < len(lines):
+        line = lines[index]
+        if line.startswith(">") or line.startswith("発話の元:") or _UNDERSTANDING_TIMESTAMP_RE.fullmatch(line):
+            index += 1
             continue
-        else:
-            return False
-    return has_receive and has_investigate
+        break
+    if index >= len(lines) or not _UNDERSTANDING_HEADING_RE.fullmatch(lines[index]):
+        return False
+    rest = [line for line in lines[index + 1 :] if not line.startswith("発話の元:")]
+    return bool(rest)
+
+
+def is_first_understanding_for_turn(thread_text: str | None, reply_body: str) -> bool:
+    if not is_understanding_post(reply_body):
+        return False
+    if not thread_text:
+        return True
+    raw_body = _uwi_thread.body_of(thread_text).lstrip("\n")
+    if not _uwi_thread.is_thread(raw_body):
+        return True
+    thread = _uwi_thread.parse_or_none(raw_body)
+    if thread is None:
+        return False
+    last_user_idx = max((i for i, post in enumerate(thread.posts) if post.is_user), default=-1)
+    after_last_user = thread.posts[last_user_idx + 1 :]
+    return not any(post.is_agent and is_understanding_post(post.body) for post in after_last_user)
 
 
 def is_choice_only_proceed_reply(thread_text: str | None, reply_body: str) -> bool:
@@ -391,6 +383,7 @@ def review_question(
     notice: str | None = None,
     body: str = "",
     is_reply: bool = False,
+    closing: bool = False,
     thread_text: str | None = None,
     override_record: object = None,
 ) -> dict[str, str] | None:
@@ -398,7 +391,9 @@ def review_question(
         return None
     if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and notice in (None, NOTICE_CHANGE):
         return None
-    if (is_reply or question_type == QUESTION_TYPE_REPORT) and not asking_again and is_acknowledgment_only(body):
+    if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and is_understanding_post(body):
+        return None
+    if is_reply and not asking_again and not closing and is_first_understanding_for_turn(thread_text, body):
         return None
     if is_reply and not asking_again and is_choice_only_proceed_reply(thread_text, body):
         return None

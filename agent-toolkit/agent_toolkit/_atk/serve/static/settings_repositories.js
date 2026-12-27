@@ -1,8 +1,9 @@
-import {orderedRepositories, repositoryShortName, saveRepositoryOrder} from "./common.js";
+import {orderedRepositories, placeNodes, repositoryShortName, saveRepositoryOrder} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {bindFormDraft} from "./drafts.js";
 import {firstControl, holdFocus, recordItems} from "./focus_keeper.js";
-import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, onItemClose, place, rowDirty, setValue, nextFieldId, returnResult} from "./settings_parts.js";
+import {createOperation, resultElement, showResult, writeResult} from "./operation.js";
+import {SECTION_HEAD, button, changesRepositoryField, control, createRow, element, focusedField, hostLabel, joinList, onItemClose, rowDirty, setValue, nextFieldId, returnResult, showResultIn} from "./settings_parts.js";
 
 // 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。 pyfltr: allow-comment(判断の理由)
 const REPOSITORY_SHARED = [
@@ -48,7 +49,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     try {
       saveRepositoryOrder(order);
     } catch {
-      record.outcome.textContent = "表示順を保存できません。ブラウザーのサイトデータの設定を確認してください。";
+      writeResult(record.outcome, "表示順を保存できません。ブラウザーのサイトデータの設定を確認してください。", "error");
       return;
     }
     reconcileRepositories();
@@ -56,6 +57,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     (control.disabled ? record.summary : control).focus();
     record.summary.scrollIntoView({block: "nearest"});
   }
+
+  // 登録の削除の結果は、消えた行の場所に出す。 pyfltr: allow-comment(判断の理由)
+  const removed = resultElement("settings-row-result");
+  let removedAt = 0;
 
   function repositoryNames() {
     return orderedRepositories(Object.keys(data("").repositories).sort());
@@ -147,8 +152,15 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.rows.append(common, record.hostBody);
     record.footer.after(shared.result);
     record.sharedRow = shared;
+    const removal = createOperation(record.outcome);
     const remove = button("登録を削除", async () => {
-      if (await confirmAction({title: "登録の削除の確認", text: `${repo}の登録を削除しますか？`, action: "削除する", danger: true})) void actions.run("", {action: "repo", operation: "remove", repo}, record.outcome, "削除");
+      if (await confirmAction({title: "登録の削除の確認", text: `${repo}の登録を削除しますか？`, action: "削除する", danger: true})) void actions.run("", {action: "repo", operation: "remove", repo}, removal, remove, {
+        verb: "削除", settled: () => !Object.hasOwn(data("").repositories, repo),
+        done() {
+          showResult(removed, `${repo}の登録を削除しました。`, "success");
+          return "";
+        },
+      });
     }, "button-danger settings-form-start form-actions-start");
     record.footer.prepend(remove);
     record.collect = () => [shared, owner, ...record.hostRows.values()];
@@ -221,12 +233,13 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     });
     for (const [repo, record] of repositories) {
       if (repo && !Object.hasOwn(local, repo) && !record.sharedRow.pending && !record.publisherRow.pending) {
+        removedAt = [...repositories.values()].filter(({block}) => block.compareDocumentPosition(record.block) & Node.DOCUMENT_POSITION_FOLLOWING).length;
+        writeResult(removed, "");
         record.block.remove();
         repositories.delete(repo);
       }
     }
     const ordered = repositoryNames();
-    const first = group.querySelector(":scope > [data-host-failures]") ? 2 : 1;
     for (const [position, repo] of ordered.entries()) {
       const attributes = local[repo];
       let record = repositories.get(repo);
@@ -239,7 +252,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       record.down.disabled = position === ordered.length - 1;
       const values = repositoryValues(attributes);
       reconcileInputs(record.sharedRow, {raw: JSON.stringify(values), fields: values, label: ""});
-      for (const [index, host] of getState().names.entries()) {
+      for (const host of getState().names) {
         let row = record.hostRows.get(host);
         const attributesHere = data(host)?.repositories?.[repo];
         if (!row) {
@@ -249,14 +262,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         } else if (!row.inputs.length || !ready(host)) fillRepositoryHostRow(row, repo);
         else reconcileInputs(row, {raw: JSON.stringify(repositoryHostValues(attributesHere)),
           fields: repositoryHostValues(attributesHere), label: ""});
-        place(record.hostBody, row.element, index + 1);
       }
-      for (const [host, row] of record.hostRows) {
-        if (!getState().names.includes(host)) {
-          row.element.remove();
-          record.hostRows.delete(host);
-        }
-      }
+      for (const host of [...record.hostRows.keys()]) if (!getState().names.includes(host)) record.hostRows.delete(host);
+      placeNodes(record.hostBody, [record.hostBody.querySelector("legend"),
+        ...getState().names.map(host => record.hostRows.get(host).element)]);
       const shortName = attributes.short_name ?? "";
       const displayName = repositoryShortName(repo, shortName);
       record.label.textContent = displayName;
@@ -268,9 +277,11 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       const notes = (data("")?.migration_notices ?? []).filter(notice => notice.target === repo);
       record.migrationNotes.replaceChildren(...notes.map(notice => element("li", `共有設定への移行: ${notice.detail}`)));
       record.migrationNotes.hidden = notes.length === 0;
-      place(group, record.block, first + position);
     }
-    place(group, addRepositoryEditor(), first + repositories.size);
+    // 一覧から消えても、送信中のリポジトリは結果を出すまで後ろに残す。 pyfltr: allow-comment(判断の理由)
+    const blocks = [...new Set([...ordered, ...repositories.keys()])].map(repo => repositories.get(repo).block);
+    blocks.splice(removedAt, 0, removed);
+    placeNodes(group, [...group.querySelectorAll(SECTION_HEAD), ...blocks, addRepositoryEditor()]);
     restoreFocus();
   }
 
@@ -282,8 +293,8 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     addRepository.append(element("summary", "リポジトリを追加"));
     const form = element("form", "", "settings-add-repository ui-stack");
     form.dataset.density = "compact";
-    const output = element("p", "", "settings-row-result");
-    output.setAttribute("role", "status");
+    const output = resultElement("settings-item-result");
+    const operation = createOperation(output);
     const fields = {};
     const hostFields = element("div", "", "settings-repository-host-fields ui-stack ui-field-row");
     hostFields.dataset.density = "compact";
@@ -309,12 +320,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const submit = element("button", "追加", "button-primary");
     submit.type = "submit";
     const footer = element("div", "", "form-actions settings-form-actions");
-    output.className = "settings-item-result";
     footer.append(output, submit);
     form.append(footer);
-    let adding = false;
     const draft = bindFormDraft({
-      key: "repository-add", controls: Object.values(fields), before: form.firstElementChild, busy: () => adding,
+      key: "repository-add", controls: Object.values(fields), before: form.firstElementChild, busy: () => operation.running,
     });
     onItemClose(addRepository, draft.close);
     form.addEventListener("submit", event => {
@@ -324,15 +333,23 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         if (fields[name].value) payload[name] = fields[name].value;
       }
       if (fields.merge_from.value) payload.merge_from = joinList(fields.merge_from.value);
-      adding = true;
-      void actions.run("", payload, output).then(saved => {
-        adding = false;
-        if (!saved) return;
-        for (const input of Object.values(fields)) input.value = input.dataset.initialValue ?? "";
-        draft.store();
-        if (!output.classList.contains("settings-long-result")) output.textContent = "";
-        if (form.contains(document.activeElement)) addRepository.querySelector("summary").focus();
-        addRepository.open = false;
+      const field = focusedField(form);
+      if (!operation.running) returnResult(output);
+      writeResult(removed, "");
+      void actions.run("", payload, operation, submit, {
+        verb: "追加",
+        done({warning}) {
+          for (const input of Object.values(fields)) input.value = input.dataset.initialValue ?? "";
+          if (form.contains(document.activeElement)) addRepository.querySelector("summary").focus();
+          addRepository.open = false;
+          return warning ? {message: `追加しました。${warning}`, tone: "warning"} : "";
+        },
+        failed(message) {
+          if (field) showResultIn(output, field);
+          operation.show(message, "error");
+        },
+      }).then(outcome => {
+        if (outcome?.state === "done") draft.store();
       });
     });
     const body = element("div", "", "settings-row-body ui-disclosure-row-body");

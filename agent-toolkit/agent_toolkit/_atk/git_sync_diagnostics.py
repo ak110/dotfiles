@@ -82,6 +82,12 @@ class Overlap:
         return move + ("その後、元の操作を再実行してください。" if retry else "`atk wi pull`で取り込んでください。")
 
 
+class UnsavedChangesError(subprocess.CalledProcessError):
+    def __init__(self, error: subprocess.CalledProcessError, overlap: Overlap) -> None:
+        super().__init__(error.returncode, error.cmd, error.output, error.stderr)
+        self.overlap = overlap
+
+
 def unsaved_overlap(private_notes: pathlib.Path, target: str, *, result_runner: GitResultRunner) -> Overlap | None:
     """Gitの診断の文は表示の言語で変わるため、文では判定しない。 pyfltr: allow-comment(外部制約)"""
     incoming = result_runner(["diff", "--name-only", "--no-renames", "-z", "HEAD", target, "--"], private_notes)

@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import os
 import pathlib
 import re
@@ -24,15 +23,16 @@ from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import git_sync_lock as _lock
 from agent_toolkit._atk import interrupted_save as _interrupted_save
 from agent_toolkit._atk import notes_merge as _notes_merge
+from agent_toolkit._atk import sync_record as _sync_record
 from agent_toolkit._atk.detached_commit import Upstream
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import next_action as _next_action
-from agent_toolkit._common import state_paths
 from agent_toolkit._git import command as _git_command
 
 GIT_TIMEOUT_NEXT_ACTION = _diagnostics.GIT_TIMEOUT_NEXT_ACTION
 ClaimRefusedError = _diagnostics.ClaimRefusedError
 RebaseInProgressError = _diagnostics.RebaseInProgressError
+UnsavedChangesError = _diagnostics.UnsavedChangesError
 git_timeout_reason = _diagnostics.git_timeout_reason
 is_reported = _diagnostics.is_reported
 mark_reported = _diagnostics.mark_reported
@@ -65,12 +65,6 @@ def _uninterrupted() -> Generator[None]:
         yield
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, previous)
-
-
-class UnsavedChangesError(subprocess.CalledProcessError):
-    def __init__(self, error: subprocess.CalledProcessError, overlap: _diagnostics.Overlap) -> None:
-        super().__init__(error.returncode, error.cmd, error.output, error.stderr)
-        self.overlap = overlap
 
 
 class _GitRunner(Protocol):
@@ -240,17 +234,6 @@ def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
     _interrupted_save.settle(private_notes)
 
 
-def sync_path(notes: pathlib.Path) -> pathlib.Path:
-    key = hashlib.sha256(os.fsencode(notes.resolve())).hexdigest()
-    return state_paths.state_dir() / "wi-sync" / key
-
-
-def record_pull(notes: pathlib.Path) -> None:
-    path = sync_path(notes).with_suffix(".received")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.touch()
-
-
 def pull(
     private_notes: pathlib.Path,
     *,
@@ -259,9 +242,9 @@ def pull(
     before_update: Callable[[], None] | None = None,
     fetch_timeout: float | None = None,
     progress: str | None = None,
-) -> bool:
+) -> None:
     try:
-        return _pull_impl(
+        _pull_impl(
             private_notes,
             run_git=run_git,
             result_runner=result_runner,
@@ -287,23 +270,23 @@ def _pull_impl(
     before_update: Callable[[], None] | None = None,
     fetch_timeout: float | None = None,
     progress: str | None = None,
-) -> bool:
+) -> None:
     assert_repo_lock_held(private_notes)
     ensure_not_rebasing(private_notes)
     if sharing_target(private_notes) is None:
         _report_missing_upstream(private_notes)
-        return False
+        return
     if is_human_terminal():
         print(f"{progress or 'リモートから取得・統合して同期中'}: {private_notes}", file=sys.stderr, flush=True)
     # 取り込みまで短い期限に含めると、作業ツリーを書き換える途中で止まりうる。 pyfltr: allow-comment(判断の理由)
-    with contextlib.nullcontext() if fetch_timeout is None else _git_command.timeout_scope(fetch_timeout):
+    deadline = contextlib.nullcontext() if fetch_timeout is None else _git_command.timeout_scope(fetch_timeout)
+    with _sync_record.showing_failure(private_notes, "fetch"), deadline:
         run_git(["fetch"], private_notes)
     if before_update is not None:
         before_update()
     try:
-        integrate_upstream(private_notes, run_git=run_git, result_runner=result_runner)
-        record_pull(private_notes)
-        return True
+        with _sync_record.showing_failure(private_notes, "fetch"):
+            integrate_upstream(private_notes, run_git=run_git, result_runner=result_runner)
     except UnsavedChangesError as error:
         _diagnostics.report_unsaved_changes(private_notes, error.overlap, result_runner=result_runner)
         mark_reported(error)
@@ -323,6 +306,13 @@ def integrate_upstream(
     `refuse`のパスのWIで、手元の変更が共有先の変更と重なって成立しない時は、何も変えずに断る。
     pyfltr: allow-comment(判断の理由)
     """
+    _integrate(private_notes, run_git=run_git, result_runner=result_runner, refuse=refuse)
+    _sync_record.fetched(private_notes)
+
+
+def _integrate(
+    private_notes: pathlib.Path, *, run_git: _GitRunner, result_runner: _GitResultRunner, refuse: Iterable[str]
+) -> None:
     assert_repo_lock_held(private_notes)
     try:
         run_git(
@@ -516,7 +506,8 @@ def push_with_retry(
     同じ競合でもGitのバージョンとホスティングで文言が違い、一覧では漏れるためである。 pyfltr: allow-comment(判断の理由)
     """
     try:
-        push()
+        with rollback_reserved():
+            push()
         return
     except subprocess.CalledProcessError as error:
         original = error
@@ -615,7 +606,8 @@ def _push_pending_commits_impl(
     def integrate() -> bool:
         nonlocal count
         try:
-            integrate_upstream(private_notes, run_git=run_git, result_runner=result_runner)
+            with _sync_record.showing_failure(private_notes, "fetch"):
+                integrate_upstream(private_notes, run_git=run_git, result_runner=result_runner)
         except UnsavedChangesError as error:
             count = 0
             _diagnostics.report_unsaved_changes(private_notes, error.overlap, result_runner=result_runner, deferred=True)
@@ -624,12 +616,15 @@ def _push_pending_commits_impl(
         count = pending_commit_count(private_notes, result_runner=result_runner)
         return count != 0
 
-    push_with_retry(
-        lambda: run_git(["push"], private_notes, forward_error_output=False),
-        lambda: upstream_advanced(private_notes, run_git=run_git),
-        integrate,
-        lambda: remote_contains_head(private_notes, run_git=run_git),
-    )
+    with _sync_record.showing_failure(private_notes, "send"):
+        push_with_retry(
+            lambda: run_git(["push"], private_notes, forward_error_output=False),
+            lambda: upstream_advanced(private_notes, run_git=run_git),
+            integrate,
+            lambda: remote_contains_head(private_notes, run_git=run_git),
+        )
+    if not push_was_deferred(private_notes):
+        _sync_record.sent(private_notes, at_upstream=True)
     return count
 
 

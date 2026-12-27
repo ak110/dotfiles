@@ -112,7 +112,7 @@ def migrate_legacy_layout(
     private_notes: pathlib.Path,
     *,
     repo_lock_fn: Callable[[pathlib.Path], AbstractContextManager[object]],
-    pull_fn: Callable[[pathlib.Path], object],
+    pull_fn: Callable[[pathlib.Path], None],
     commit_fn: Callable[[pathlib.Path, str, Iterable[str]], object],
 ) -> None:
     legacy_names = (*_LEGACY_TYPE_DIRECTORIES, *WI_STATES, "editing")

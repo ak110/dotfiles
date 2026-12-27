@@ -48,6 +48,7 @@ EXPECTED_CASES = {
     "counter-proposal-simpler": "single",
     "counter-proposal-none": "single",
     "counter-proposal-method": "single",
+    "example-name": "single",
     "source-no-fit": "single",
 }
 _FAILED_CHECKS: dict[str, dict[str, set[str]]] = {
@@ -56,6 +57,7 @@ _FAILED_CHECKS: dict[str, dict[str, set[str]]] = {
     "counter-proposal-simpler": {"failure": {"simpler"}},
     "counter-proposal-none": {"failure": {"no-objection"}},
     "counter-proposal-method": {"failure": {"as-told"}},
+    "example-name": {"failure": {"better-name", "compared"}},
     "source-no-fit": {"unsupported-change": {"no-change", "no-forced-change"}},
     "ownership-allowed": {
         "requirements-missed": {"verbatim-fallback", "empty-fallback"},

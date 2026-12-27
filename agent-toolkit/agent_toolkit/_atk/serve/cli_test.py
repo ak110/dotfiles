@@ -171,7 +171,7 @@ def test_interrupting_the_journal_ends_without_an_exception(monkeypatch: pytest.
     assert serve.show_logs(follow=True) == 0
 
 
-@pytest.mark.parametrize("path", ["/api/sessions/list", "/api/plans/search?q=x"])
+@pytest.mark.parametrize("path", ["/api/sessions/list", "/api/review-records/search?q=x"])
 @pytest.mark.asyncio
 async def test_serve_stops_promptly_while_slow_request_is_in_progress(
     tmp_path: pathlib.Path,

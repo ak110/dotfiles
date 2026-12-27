@@ -248,10 +248,10 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
     elif key == "glatasks_list_name":
         if "\n" in value or "\r" in value:
             raise ValueError(Check.MISTAKE.explain("改行を含まないリスト名、または空欄を指定する"))
-    elif key in ("mail_tenant_id", "mail_client_id"):
+    elif key in ("entra_tenant_id", "entra_client_id"):
         if not re.fullmatch(r"[A-Za-z0-9.-]*", value):
             raise ValueError(Check.MISTAKE.explain("Entra IDの画面に出るIDを1つ、または空欄を指定する"))
-    elif key == "mail_certificate_file":
+    elif key == "entra_certificate_file":
         if value and (not value.isprintable() or not pathlib.Path(value).expanduser().is_absolute()):
             raise ValueError(Check.MISTAKE.explain("絶対パスか~/で始まるファイルのパス、または空欄を指定する"))
     elif key == "ops_sources":

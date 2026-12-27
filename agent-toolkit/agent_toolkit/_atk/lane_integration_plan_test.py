@@ -51,7 +51,7 @@ def _working_plan(root: pathlib.Path, target_repo: str, wi: str = _WI, name: str
 
 def _lists(capsys: pytest.CaptureFixture[str], *argv: object) -> None:
     with pytest.raises(SystemExit) as ended:
-        atk.main(["wi-processing-lists", *map(str, argv)])
+        atk.main(["review-records", *map(str, argv)])
     observed = capsys.readouterr()
     assert ended.value.code == 0, observed.err
 
@@ -163,7 +163,7 @@ def test_findings_added_after_save_keep_earlier_findings(
         code, stderr = add(finding)
         if index:
             [saved] = notes.glob(f"plans/*/*/{source.name}")
-            assert code == 1 and f"atk wi-processing-lists checkout {saved}" in stderr
+            assert code == 1 and f"atk review-records checkout {saved}" in stderr
             assert not table.exists()
             _lists(capsys, "checkout", saved)
             code, stderr = add(finding)

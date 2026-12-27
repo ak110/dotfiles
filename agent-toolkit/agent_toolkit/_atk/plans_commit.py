@@ -67,8 +67,8 @@ def commit_plan(
         raise _wi_web_input.WebInputError(
             f"指定した作業中の記録が見つかりません: {requested}",
             next_action=(
-                "作業中の記録は`atk wi-processing-lists list`で確認し、絶対パスで指定し直す。"
-                "保存済みの記録は`atk wi-processing-lists checkout <保存元の絶対パス>`で取得してから編集する"
+                "作業中の記録は`atk review-records list`で確認し、絶対パスで指定し直す。"
+                "保存済みの記録は`atk review-records checkout <保存元の絶対パス>`で取得してから編集する"
             ),
         )
     if relative is None:
@@ -194,7 +194,7 @@ def _require_same_origin(
         next_action=(
             "次の順に実行してください。"
             f"`{working_main.parent}`の{'、'.join(sorted(working))}を作業先の外へ退避します。"
-            f"`atk wi-processing-lists commit {working_main}`で取得記録だけを回収します。"
+            f"`atk review-records commit {working_main}`で取得記録だけを回収します。"
             "保存済みの記録を確認し、退避した内容を残す場合は別名の記録として保存します"
             f"（CI対応の表は{_plans_bundle.CI_REVIEW_TABLE_NAME_FORMAT}の書式で、別の短縮OIDを名前に使います）。"
         ),

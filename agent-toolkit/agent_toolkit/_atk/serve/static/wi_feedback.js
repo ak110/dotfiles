@@ -1,5 +1,5 @@
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, setBusy, timedFetch
+  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, placeNodes, setBusy, timedFetch
 } from "./common.js";
 import {
   byId, entryKey, wiState
@@ -33,7 +33,7 @@ export async function api(path, {timing = {}, ...options} = {}) {
     headers: {'Content-Type': 'application/json', ...(options.headers || {})}
   };
   try {
-    const {state, status, payload, reason, error} = await settleAnswer(timedFetch('wi', BASE_PATH + path, request, timing));
+    const {state, status, payload, reason, error} = await settleAnswer(timedFetch('wi', BASE_PATH + path, {...(options.method ? {onResend: timing.onResend, answer: timing.answer} : {}), ...request}, timing));
     if (error) throw error;
     if (state !== 'done') {
       throw Object.assign(new Error(reason), {status, payload, outcomeUnknown: Boolean(options.method) && state === 'unknown'});
@@ -55,11 +55,11 @@ export function detailFailureMessage(error, prefix = '', recovery = '') {
 
 export function reportFailure(message, {
   key = message, filenames = [], inputMode = '', place = 'near', target = openDetailTarget(place),
-  pageMessage = message.includes(target) ? message : `${target}: ${message}`, staleMessage = message, lasting = false
+  pageMessage = message.includes(target) ? message : `${target}: ${message}`, staleMessage = message, lasting = false, unanswered = false
 } = {}) {
   const dialog = place === 'page' ? '' : noticeDialogName();
   const failure = {
-    key, target, message, pageMessage, staleMessage, filenames, inputMode, lasting, dialog, page: place !== 'near' || !dialog,
+    key, target, message, pageMessage, staleMessage, filenames, inputMode, lasting, unanswered, dialog, page: place !== 'near' || !dialog,
     pageFilenames: filenames.length || !target ? filenames : [target]
   };
   wiState.operationFailures = [failure, ...wiState.operationFailures.filter(item => item.key !== key)]
@@ -86,7 +86,8 @@ export function resolveFailure(key) {
 
 function releaseDialogFailures(name, read) {
   const next = noticeDialogName();
-  if (read) dropFailures(failure => failure.dialog === name && !failure.page && concernsOpenDetail(failure));
+  // 削除できたか分からないことは、確認を閉じた後も詳細に残す。 pyfltr: allow-comment(判断の理由)
+  if (read) dropFailures(failure => failure.dialog === name && !failure.page && !(next && failure.unanswered) && concernsOpenDetail(failure));
   for (const failure of wiState.operationFailures.filter(item => item.dialog === name)) {
     failure.dialog = next;
     failure.page ||= !next;
@@ -120,17 +121,8 @@ function messageNode(owner, region, className, message, filenames = []) {
   return nodes[region].node;
 }
 
-function arrangeNodes(container, nodes) {
-  for (const child of [...container.children]) {
-    if (!nodes.includes(child)) child.remove();
-  }
-  nodes.forEach((node, index) => {
-    if (container.children[index] !== node) container.insertBefore(node, container.children[index] ?? null);
-  });
-}
-
-export function setTextMessage(id, message, {inputMode = '', filenames = []} = {}) {
-  if (message) wiState.dialogMessages.set(id, {message, inputMode, filenames});
+export function setTextMessage(id, message, {inputMode = '', filenames = [], tone = 'success'} = {}) {
+  if (message) wiState.dialogMessages.set(id, {message, inputMode, filenames, tone});
   else wiState.dialogMessages.delete(id);
   renderDialogMessages(id);
 }
@@ -145,12 +137,13 @@ export function renderDialogMessages(id) {
         wiState.detailRefreshRequired ? failure.staleMessage : failure.message, failure.filenames));
   const text = wiState.dialogMessages.get(id);
   if (text) nodes.push(messageNode(text, id, 'ui-notice-text', text.message, text.filenames));
+  if (text && id.endsWith('-status')) element.dataset.tone = text.tone;
   element.hidden = !nodes.length;
   if (!nodes.length) {
     element.replaceChildren();
     return;
   }
-  arrangeNodes(element, [element.querySelector('.ui-notice-dismiss') ?? dismissButton(id, name), ...nodes]);
+  placeNodes(element, [element.querySelector('.ui-notice-dismiss') ?? dismissButton(id, name), ...nodes]);
 }
 
 function dismissButton(id, name) {
@@ -223,7 +216,6 @@ function restoreRefreshFocus() {
 
 export function clearDialogMessages(dialogName) {
   if (dialogName === 'detail') {
-    wiState.unconfirmedDetailSave = null;
     byId('detail-announcement').textContent = '';
   }
   setTextMessage(`${dialogName}-alert`, '');
@@ -268,7 +260,7 @@ function renderOperationNotice() {
   }
   if (result) nodes.unshift(messageNode(result, 'page', 'ui-toast-item ui-toast-result', result.message, result.filenames));
   const first = output.firstChild;
-  arrangeNodes(output, nodes);
+  placeNodes(output, nodes);
   if (first !== nodes[0]) output.scrollTop = 0;
   const isError = failures.length > 0;
   notice.dataset.error = String(isError);
@@ -337,7 +329,7 @@ export function deliverOperationFailure(error, {
   prefix = '', recovery = '', staleRecovery = recovery, unanswered = '', ...failure
 } = {}) {
   if (unanswered && error.status === undefined && error.wiReason !== undefined) {
-    deliverOperationMessage(unanswered, true, [], failure);
+    deliverOperationMessage(unanswered, true, [], {...failure, unanswered: true});
     return;
   }
   if (error.outcomeUnknown || error.payload?.code === 'git_interrupted') prefix = '';

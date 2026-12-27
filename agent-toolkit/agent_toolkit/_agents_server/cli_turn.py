@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import (
     engine_types,
     gemini,
     launch_requests,
+    repeated_output,
     result_contract,
     result_projection,
     resume_waits,
@@ -242,7 +243,7 @@ class CliTurnManager:
         validate_prompt(prompt)
         async with session.turn_control_lock:
             held = None
-            resume_waits.require_unchanged_hold(session)
+            resume_waits.claim_hold(session)
             if repair_result_contract:
                 if not session.result_contract_recovery_pending or not session.result_contract_recovery_consumed:
                     raise RuntimeError("返却形式の回復を予約した保留結果がありません")
@@ -254,6 +255,8 @@ class CliTurnManager:
             try:
                 if held is not None:
                     resume_waits.finalize_pending_result(session, touch=False)
+                    session.live_child_session_ids |= live
+                    session.terminal_child_session_ids |= ended
                 if not repair_result_contract:
                     await launch_requests.reject_stale_role_reply(session)
                 previous_result = session.previous_result()
@@ -272,8 +275,6 @@ class CliTurnManager:
                 )
             except BaseException:
                 if held is not None and session.turn_seq == held.turn_seq:
-                    session.terminal_child_session_ids |= ended
-                    session.live_child_session_ids |= live - session.terminal_child_session_ids
                     held.restore(session)
                 raise
         return {"delivery": "reply_started", "previous_result": previous_result}
@@ -598,7 +599,10 @@ class CliTurnManager:
                     session_errors.mark_connection(exc, connection.kind if connection else "subscription")
                 initialized.set_exception(exc)
             elif session is not None:
-                if not finalized:
+                if isinstance(exc, repeated_output.RepeatedOutputError):
+                    repeated_output.end_turn(session)
+                    await self._notify_waiters()
+                elif not finalized:
                     _record_failure(session, exc, stderr_text)
                     await self._notify_waiters()
                 if not initialized.done():

@@ -271,10 +271,9 @@ def test_reading_without_a_fetch_does_not_record_one(place: Callable[[str], _Pla
     here.undecide("detached", monkeypatch)
     pull = wi_sync.pull_with_recent_reuse
 
-    def recovered(notes: pathlib.Path, **kwargs: Any) -> bool:
-        received = pull(notes, **kwargs)
+    def recovered(notes: pathlib.Path, **kwargs: Any) -> None:
+        pull(notes, **kwargs)
         git_repository.run_git(notes, "switch", "--quiet", "main")
-        return received
 
     monkeypatch.setattr(wi_sync, "pull_with_recent_reuse", recovered)
     background_sync.prepare_read(here.notes, skip=False, force=True)
@@ -300,6 +299,9 @@ def test_recorded_problem_is_not_guided_after_it_is_solved(
     assert background_sync.warn_if_unhealthy(here.notes)
     shown = capsys.readouterr().err
     assert "switch main" not in shown and "atk wi pull" in shown
+
+    git_repository.run_git(here.notes, "branch", "--unset-upstream")
+    assert not background_sync.warn_if_unhealthy(here.notes)
 
 
 @pytest.mark.parametrize("configuration", _UNDECIDED)

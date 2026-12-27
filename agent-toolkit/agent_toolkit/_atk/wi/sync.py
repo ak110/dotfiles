@@ -16,9 +16,8 @@ import filelock
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import sync_record as _sync_record
 from agent_toolkit._atk import wi_save
-from agent_toolkit._atk.git_sync import record_pull as record_pull
-from agent_toolkit._atk.git_sync import sync_path as sync_path
 from agent_toolkit._atk.wi import legacy as _atk_wi_legacy
 from agent_toolkit._atk.wi.constants import WI_OWNER_KEY, WI_STATE_PROCESSING
 from agent_toolkit._common import private_notes as _private_notes
@@ -177,19 +176,18 @@ def migrate_legacy_layout(private_notes: pathlib.Path) -> None:
 PULL_MIN_INTERVAL_SECONDS = 30.0
 
 
-def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> bool:
+def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
     assert_repo_lock_held(private_notes)
     if _LOCAL_SAVE.get():
         ensure_mutation_allowed(private_notes)
-        return False
-    received = pull_remote(private_notes, before_update=before_update)
+        return
+    pull_remote(private_notes, before_update=before_update)
     _atk_wi_legacy.migrate_legacy_layout(
         private_notes,
         repo_lock_fn=lambda _notes: contextlib.nullcontext(),
         pull_fn=lambda _notes: None,
         commit_fn=commit_and_push,
     )
-    return received
 
 
 def pull_remote(
@@ -198,9 +196,9 @@ def pull_remote(
     before_update: Callable[[], None] | None = None,
     fetch_timeout: float | None = None,
     progress: str | None = None,
-) -> bool:
+) -> None:
     assert_repo_lock_held(private_notes)
-    return _atk_git_sync.pull(
+    _atk_git_sync.pull(
         private_notes,
         run_git=run_git,
         before_update=before_update,
@@ -210,19 +208,15 @@ def pull_remote(
 
 
 def last_pull_time(notes: pathlib.Path) -> float | None:
-    try:
-        return sync_path(notes).with_suffix(".received").stat().st_mtime
-    except OSError:
-        return None
+    return _sync_record.last_fetch(notes)
 
 
-def pull_with_recent_reuse(private_notes: pathlib.Path, *, force_pull: bool = False) -> bool:
+def pull_with_recent_reuse(private_notes: pathlib.Path, *, force_pull: bool = False) -> None:
     assert_repo_lock_held(private_notes)
     with _atk_git_sync.continue_undecided():
         _atk_git_sync.ensure_not_rebasing(private_notes)
         if force_pull or not pulled_recently(private_notes):
-            return pull(private_notes)
-    return False
+            pull(private_notes)
 
 
 def ensure_mutation_allowed(private_notes: pathlib.Path) -> None:
@@ -293,16 +287,18 @@ def commit_guarded(
             _atk_git_sync.integrate_upstream(notes, run_git=run_git, refuse=paths)
             return True
 
-        try:
-            _atk_git_sync.push_with_retry(
-                lambda: run_git(["push"], notes, forward_error_output=False),
-                lambda: _atk_git_sync.upstream_advanced(notes, run_git=run_git),
-                integrate,
-                lambda: _atk_git_sync.remote_contains_head(notes, run_git=run_git),
-            )
-        except Exception, KeyboardInterrupt:
-            run_git(["reset", "--keep", before], notes)
-            raise
+        with _sync_record.showing_failure(notes, "send"):
+            try:
+                _atk_git_sync.push_with_retry(
+                    lambda: run_git(["push"], notes, forward_error_output=False),
+                    lambda: _atk_git_sync.upstream_advanced(notes, run_git=run_git),
+                    integrate,
+                    lambda: _atk_git_sync.remote_contains_head(notes, run_git=run_git),
+                )
+            except Exception, KeyboardInterrupt:
+                run_git(["reset", "--keep", before], notes)
+                raise
+        _sync_record.sent(notes, at_upstream=True)
 
     _atk_git_sync.commit_and_push(
         private_notes, message, paths, skip_push=not shared, run_git=run_git, push_pending_fn=push_guarded
@@ -445,16 +441,17 @@ def _push_claim(private_notes: pathlib.Path, *, before: str, claims: Claims, sha
     """
     if not shared:
         return None
-    try:
-        run_git(["push"], private_notes, forward_error_output=False)
-    except subprocess.CalledProcessError as error:
-        if not _atk_git_sync.push_refused(error):
-            _git_command.forward_output(error)
-            raise
-        if _claim_delivered(private_notes):
-            return 0
-        _withdraw_claim(private_notes, before, claims)
-        raise _atk_git_sync.ClaimRefusedError(error.returncode, error.cmd, error.output, error.stderr) from error
+    with _sync_record.showing_failure(private_notes, "send"):
+        try:
+            run_git(["push"], private_notes, forward_error_output=False)
+        except subprocess.CalledProcessError as error:
+            if not _atk_git_sync.push_refused(error):
+                _git_command.forward_output(error)
+                raise
+            if not _claim_delivered(private_notes):
+                _withdraw_claim(private_notes, before, claims)
+                raise _atk_git_sync.ClaimRefusedError(error.returncode, error.cmd, error.output, error.stderr) from error
+    _sync_record.sent(private_notes, at_upstream=True)
     return 0
 
 

@@ -11,7 +11,7 @@ from agent_toolkit._atk import config_settings as _settings
 from agent_toolkit._atk import interrupted_save, outcome
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import config_repository_readers, git_sync
+lazy from agent_toolkit._atk import config_repository_readers, git_sync, sync_record
 lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._atk.wi import sync as wi_sync
 lazy from agent_toolkit._git import command as git_command
@@ -32,7 +32,8 @@ def _sync(notes: pathlib.Path, path: pathlib.Path, *, allow_offline: bool = Fals
     del path
     if allow_offline:
         try:
-            wi_sync.run_git(["fetch"], notes)
+            with sync_record.showing_failure(notes, "fetch"):
+                wi_sync.run_git(["fetch"], notes)
         except subprocess.SubprocessError:
             return False
     git_sync.pull(notes, run_git=wi_sync.run_git)

@@ -1,10 +1,11 @@
-import {BASE_PATH, formatDisplayTime, keepEqualNodes, setBusy} from "./common.js";
+import {BASE_PATH, formatDisplayTime, keepEqualNodes} from "./common.js";
+import {createOperation, writeResult} from "./operation.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {button, createRowSummary, element} from "./settings_parts.js";
 import {holdFocus} from "./focus_keeper.js";
 import {localhostUrl} from "./passkey.js";
 
-const MAIL_KEYS = ["mail_tenant_id", "mail_client_id", "mail_certificate_file"];
+const ENTRA_KEYS = ["entra_tenant_id", "entra_client_id", "entra_certificate_file"];
 
 function describeGlatasks(info) {
   if (!info.url) {
@@ -22,7 +23,7 @@ function describeGlatasks(info) {
   return {summary: "未連携", text: "未連携", label: "GLATasksと連携"};
 }
 
-function describeMail(info) {
+function describeEntra(info) {
   // Entra IDは、localhost以外のHTTPのURLを登録させない。 pyfltr: allow-comment(外部制約)
   const registrable = location.protocol === "https:" || location.hostname === "localhost";
   const link = registrable ? "" : localhostUrl();
@@ -39,7 +40,7 @@ function describeMail(info) {
   }
   const redirect = reopen || `\nアプリに登録する戻り先のURL: ${info.redirect_uri}`;
   if (!info.configured) {
-    return {...common, summary: "未設定", text: `未設定（${MAIL_KEYS.join("・")}を保存してください）${redirect}`, label: "ログイン"};
+    return {...common, summary: "未設定", text: `未設定（${ENTRA_KEYS.join("・")}を保存してください）${redirect}`, label: "ログイン"};
   }
   if (info.saved) {
     return {
@@ -57,15 +58,14 @@ const CONNECTIONS = [
     state: "連携状態", start: "連携を始められ", remove: "連携を解除", removed: "GLATasksとの連携を解除しました。", removing: "連携を解除でき",
   },
   {
-    id: "mail", title: "メールのログイン", search: `メール mail outlook microsoft entra oauth ログイン 確認事項 回答 ${MAIL_KEYS.join(" ")}`,
-    keys: MAIL_KEYS, after: "mail_certificate_file", describe: describeMail,
+    id: "entra", title: "Entra ID連携", search: `メール mail outlook microsoft 365 microsoft entra oauth ログイン 確認事項 回答 ${ENTRA_KEYS.join(" ")}`,
+    keys: ENTRA_KEYS, after: "entra_certificate_file", describe: describeEntra,
     state: "ログインの状態", start: "ログインを始められ", remove: "ログアウト", removed: "ログアウトしました。", removing: "ログアウトでき",
   },
 ];
 
 function createConnectionCard(connection, {settings, settingsFailing}) {
   const api = `${BASE_PATH}/api/${connection.id}`;
-  let busy = false;
   let read = null;
   let unset = true;
 
@@ -79,8 +79,7 @@ function createConnectionCard(connection, {settings, settingsFailing}) {
   status.id = `settings-${connection.id}-status`;
   const message = element("p", "", "ui-notice");
   message.id = `settings-${connection.id}-message`;
-  message.setAttribute("role", "status");
-  message.hidden = true;
+  writeResult(message, "");
   const connectButton = button("", connect, "button-primary");
   const disconnectButton = button(connection.remove, disconnect, "button-secondary");
   const retryButton = button("再取得", retry, "button-secondary");
@@ -110,64 +109,47 @@ function createConnectionCard(connection, {settings, settingsFailing}) {
     retryButton.hidden = true;
   }
 
-  function showMessage(text, kind) {
-    message.hidden = !text;
-    if (kind) message.dataset.tone = kind;
-    else delete message.dataset.tone;
-    message.setAttribute("role", kind === "error" ? "alert" : "status");
-    message.textContent = text;
-    if (text && document.activeElement?.matches("button")) message.scrollIntoView({block: "nearest"});
-  }
-
-  function press(pressed) {
-    busy = pressed !== null;
-    for (const control of [connectButton, disconnectButton, retryButton]) {
-      setBusy(control, control === pressed);
-      control.disabled = busy ? control !== pressed : control === connectButton && unset;
-    }
-  }
+  const operation = createOperation(message, {
+    changed(pressed) {
+      for (const control of [connectButton, disconnectButton, retryButton]) {
+        control.disabled = pressed ? control !== pressed : control === connectButton && unset;
+      }
+    },
+  });
 
   const holdCardFocus = () => holdFocus(card, {fallback: () => summary});
 
-  async function connect() {
-    if (busy) return;
-    press(connectButton);
-    showMessage("", "");
-    const {state, payload, message: failure} = await settleAnswer(writeRequest(`${api}/oauth/start`, {
+  function connect() {
+    void operation.run(connectButton, onResend => settleAnswer(writeRequest(`${api}/oauth/start`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({}),
-    }), {action: connection.start, check: "「atk serve」が動いているか確かめて、もう一度押してください。"});
-    if (state === "done") {
-      window.location.assign(payload.authorize_url);
-      return;
-    }
-    showMessage(failure, "error");
-    press(null);
+      onResend,
+    }), {action: connection.start, check: "「atk serve」が動いているか確かめて、もう一度押してください。"}), {
+      done({authorize_url: url}) {
+        window.location.assign(url);
+        return null;
+      },
+    });
   }
 
   async function disconnect() {
-    if (busy) return;
     const restoreFocus = holdCardFocus();
-    press(disconnectButton);
-    showMessage("", "");
-    const {state, message: failure} = await settleAnswer(
-      writeRequest(`${api}/oauth/disconnect`, {method: "POST"}),
+    const outcome = await operation.run(disconnectButton, onResend => settleAnswer(
+      writeRequest(`${api}/oauth/disconnect`, {method: "POST", onResend}),
       {action: connection.removing, check: `上に出る今の${connection.state}を確かめて、残っていればもう一度押してください。`},
-    );
-    if (state === "done") showMessage(connection.removed, "success");
-    else showMessage(failure, "error");
-    press(null);
+    ), {done: () => connection.removed});
+    if (outcome === null) return;
     await refresh();
     restoreFocus();
   }
 
   async function retry() {
-    if (busy) return;
     const restoreFocus = holdCardFocus();
-    press(retryButton);
-    await refresh();
-    press(null);
+    await operation.run(retryButton, async () => {
+      await refresh();
+      return {state: "done"};
+    });
     restoreFocus();
   }
 
@@ -183,13 +165,13 @@ function createConnectionCard(connection, {settings, settingsFailing}) {
       if (read !== own) return;
       const shown = connection.describe(info);
       retryButton.hidden = true;
-      if (info.connected && message.dataset.tone === "success") showMessage("", "");
+      if (info.connected && message.dataset.tone === "success") operation.show("");
       current.textContent = shown.summary;
       showStatus(shown.text, shown.link);
       connectButton.textContent = shown.label;
       disconnectButton.hidden = !shown.removable;
       unset = Boolean(shown.unset);
-      if (!busy) connectButton.disabled = unset;
+      if (!operation.running) connectButton.disabled = unset;
     } catch {
       if (read !== own) return;
       read = null;
