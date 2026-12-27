@@ -5,7 +5,7 @@ import typing
 
 import pytest
 
-from agent_toolkit._common import session_cost_records, session_cost_slim
+from agent_toolkit._common import session_cost_records, session_cost_slim, session_record_paths
 from agent_toolkit._common import session_family as family
 from agent_toolkit._testing import session_tree
 
@@ -66,6 +66,7 @@ def _slim(
         codex_home=homes["codex_home"],
         state_root=homes["state_root"],
         record_loader=store.loader,
+        located=store.located,
     )
 
 
@@ -119,6 +120,36 @@ def test_slim_family_cost_matches_full_parse(tmp_path: pathlib.Path, tree: sessi
     assert ("event_msg", "item_completed") not in kinds
     turn = next(record.entry for record in child if record.entry.get("type") == "turn_context")
     assert turn["payload"] == {"model": "gpt-5.5"}
+
+
+def test_growing_parent_is_priced_without_listing_all_records_again(
+    tmp_path: pathlib.Path, tree: session_tree.SessionTree, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    homes = _homes(tmp_path)
+    parent = tree.paths[session_tree.CLAUDE_PARENT_ID]
+    store = session_cost_slim.SlimRecordStore(tmp_path / "slim")
+    find = session_record_paths.RecordLocator.find
+    searched: list[str] = []
+    monkeypatch.setattr(
+        session_record_paths.RecordLocator,
+        "find",
+        lambda self, session_id: searched.append(session_id) or find(self, session_id),
+    )
+    _slim(parent, homes, store)
+    assert session_tree.CODEX_CHILD_ID in searched
+    searched.clear()
+    _append(parent, _usage("msg-3", 100))
+    grown = _slim(parent, homes, store)
+    assert not searched
+    _same(grown, _full(parent, homes))
+
+    child = tree.paths[session_tree.CODEX_CHILD_ID]
+    archived = homes["codex_home"] / "archived_sessions" / child.name
+    archived.parent.mkdir(exist_ok=True)
+    child.rename(archived)
+    moved = _slim(parent, homes, store)
+    assert archived in moved.members
+    _same(moved, _full(parent, homes))
 
 
 def test_slim_keeps_cutoff_across_restart(tmp_path: pathlib.Path, tree: session_tree.SessionTree) -> None:
