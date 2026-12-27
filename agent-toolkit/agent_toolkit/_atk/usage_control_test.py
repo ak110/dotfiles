@@ -11,12 +11,14 @@ from agent_toolkit._atk import (
     codex_global_resets,
     config_stage_models,
     config_usage,
+    message_records,
     usage_control,
     usage_materials,
     usage_refresh,
 )
 from agent_toolkit._common import (
     model_catalog,
+    private_notes,
     stop_reasons,
     usage_allocation,
     usage_observation,
@@ -602,6 +604,34 @@ def test_changed_work_starts_a_review_once(tmp_path, capsys):
     assert not usage_control.review_due()
     claim("月曜リリース後に次バージョンを再開")
     assert usage_control.review_due()
+
+
+def test_users_standing_instruction_reaches_every_review_until_released(tmp_path):
+    _seed()
+    messages = private_notes.default_private_notes() / message_records.MESSAGES
+    messages.mkdir(parents=True)
+
+    def post(stem, **record):
+        (messages / f"{stem}.json").write_text(json.dumps({"at": 1.0} | record), encoding="utf-8")
+
+    def told():
+        return [(row["text"], row["until"]) for row in usage_control.claim()["user_instructions"]]
+
+    submit(tmp_path, usage_control.claim())
+    post("1-other-1", text="1回限りの依頼")
+    post("2-other-1", text="別の場所への指示", keep=True, to="nobody@elsewhere")
+    assert told() == [] and not usage_control.review_due()
+    post("3-other-1", text="従量課金を控える", keep=True, until="次の週枠のリセット")
+    assert usage_control.review_due()
+    submit(tmp_path, usage_control.claim())
+    assert not usage_control.review_due()
+    assert told() == [("従量課金を控える", "次の週枠のリセット")]
+    post("4-other-1", text="従量課金を使わない", replaces="msg-3-other-1")
+    assert told() == [("従量課金を使わない", "次の週枠のリセット")]
+    submit(tmp_path, usage_control.claim())
+    post("5-other-1", release="msg-4-other-1")
+    assert usage_control.review_due()
+    assert told() == []
 
 
 def _reset_right(tmp_path: Path, monkeypatch, end: float | None) -> dict[str, float | None]:

@@ -9,7 +9,7 @@ description: >
   `_atk/git_sync_diagnostics.py`、`_atk/detached_commit.py`、`_atk/wi/sync.py`、`_atk/wi/background_sync.py`、`_atk/wi/archive.py`、
   `_atk/wi/archive_merge.py`、`_atk/wi/archive_writer.py`、`_atk/wi/restore.py`、`_atk/wi/bulk_sync.py`、`_atk/wi/mutations/transitions.py`、
   `_atk/wi/mutations/targets.py`、`_atk/wi/legacy.py`、`_atk/wi/filenames.py`、`_atk/wi/mutations/transition_preflight.py`、
-  `_git/command.py`、`_git/environment.py`、`_atk/loop/message_box.py`。
+  `_git/command.py`、`_git/environment.py`、`_atk/loop/message_box.py`、`_atk/message_records.py`。
 ---
 
 # private-notesのGit同期の総当たり試験
