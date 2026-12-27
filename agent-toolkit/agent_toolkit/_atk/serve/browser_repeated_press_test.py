@@ -110,9 +110,9 @@ async def test_pressing_twice_reaches_only_the_same_action(
               const probe = document.getElementById('probe');
               for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
               probe.showModal();
-              const button = probe.querySelector('button');
-              button.addEventListener('click', () => {
-                pressed.push(button.textContent);
+              probe.addEventListener('click', event => {
+                pressed.push(event.target.textContent);
+                if (window.redraw) event.target.replaceWith(event.target.cloneNode(true));
               });
               probe.addEventListener('submit', () => pressed.push('確定'));
             }"""
@@ -120,13 +120,16 @@ async def test_pressing_twice_reaches_only_the_same_action(
         button = page.locator("#probe form button")
         await _press_twice(page, button, phone, 0.5)
         assert await page.evaluate("pressed") == ["増やす", "増やす"], "同じ操作の続けた押下を捨てている"
+        await page.evaluate("() => { pressed.length = 0; window.redraw = true; }")
+        await _press_twice(page, button, phone, 0.5)
+        assert await page.evaluate("pressed") == ["増やす", "増やす"], "描き直した同じ操作の続けた押下を捨てている"
         await page.evaluate(
             """() => {
               pressed.length = 0;
+              window.redraw = false;
               document.querySelector('#probe form').innerHTML = '<button type="button">削除</button>';
               const opener = document.querySelector('#probe form button');
               opener.addEventListener('click', () => {
-                pressed.push('削除');
                 opener.outerHTML = '<button type="submit">実行</button>';
               });
             }"""
