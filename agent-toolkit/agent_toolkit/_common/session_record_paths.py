@@ -201,17 +201,16 @@ class RecordLocator:
     def _codex_paths(self, session_id: str) -> tuple[pathlib.Path, ...]:
         home = self._codex_home if self._codex_home is not None else host_homes.codex_home()
         sessions, archive = codex_record_roots(home)
-        if self._bulk_codex and self._codex is not None:
-            paths = self._codex.get(session_id, [])
-            if len(paths) > 1:
-                return find_codex_records(session_id, codex_home=home)
-            return tuple(paths)
-        if (directories := codex_thread_directories(sessions, session_id)) is not None:
+        if not self._bulk_codex and (directories := codex_thread_directories(sessions, session_id)) is not None:
             name = _codex_rollout_name(session_id)
-            return _codex_matches(session_id, directories, name) or _codex_matches(session_id, (archive,), name)
+            if paths := _codex_matches(session_id, directories, name) or _codex_matches(session_id, (archive,), name):
+                return paths
         if self._codex is None:
             self._codex = self._codex_records(home)
-        return tuple(self._codex.get(session_id, ()))
+        candidates = self._codex.get(session_id, [])
+        if len(candidates) > 1:
+            return find_codex_records(session_id, codex_home=home)
+        return tuple(candidates)
 
     @staticmethod
     def _codex_records(codex_home: pathlib.Path) -> dict[str, list[pathlib.Path]]:

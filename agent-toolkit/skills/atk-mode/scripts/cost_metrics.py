@@ -21,7 +21,7 @@ from typing import Any
 
 import session_ci_first_runs as ci_first_runs
 import yaml
-from agent_toolkit._agents_server import record_paths, tool_call_metrics
+from agent_toolkit._agents_server import tool_call_metrics
 from agent_toolkit._atk import config_settings, git_sync_diagnostics, output_file, review_table, session_record_format
 from agent_toolkit._atk.wi import bundle_origins
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
@@ -445,13 +445,14 @@ def _session_metrics(
     codex_archive: Path | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     sessions, candidates, coverage = _scan_sessions(roots, since, codex_archive, reuse_metadata=True)
+    locator = session_record_paths.RecordLocator()
     cli_resolved: dict[str, _Runtime] = {}
     cli_unreadable: dict[_Runtime, set[str]] = collections.defaultdict(set)
 
     def resolve(session_id: str) -> tuple[Path, _Runtime] | None:
         if session_id in candidates:
             return candidates[session_id]
-        found = record_paths.find_session_record(session_id)
+        found = locator.find(session_id)
         if found is not None and found.engine in {"agy", "opencode"} and len(found.paths) == 1:
             runtime: _Runtime = "opencode" if found.engine == "opencode" else "agy"
             cli_resolved[session_id] = runtime
