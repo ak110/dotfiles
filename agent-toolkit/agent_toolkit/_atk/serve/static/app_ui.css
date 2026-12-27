@@ -408,10 +408,8 @@
   @media (height <= 30rem) {
     .ui-notice[data-pinned="end"] { max-block-size: 30svh; }
     :has(> .ui-notice[data-pinned="end"]:not([hidden])) { scroll-padding-block-end: 30svh; }
-    .ui-notice[data-pinned]:not([data-pinned="end"]) {
-      position: static;
-      max-block-size: none;
-    }
+    /* ダイアログ全体をスクロールするため、留めないと、失敗の知らせが押した操作の画面外に出る。 pyfltr: allow-comment(判断の理由) */
+    .ui-notice[data-pinned]:not([data-pinned="end"]) { max-block-size: 30svh; }
     .ui-dialog-body > .ui-notice[data-pinned]:not(.ui-notice[data-pinned]:not([hidden]) ~ *) { box-shadow: none; }
   }
 

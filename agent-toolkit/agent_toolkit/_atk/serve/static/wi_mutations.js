@@ -3,7 +3,7 @@ import {
 } from "./wi_state.js";
 import {
   api, clearDialogMessages, deliverOperationFailure, deliverOperationMessage, detailFailureMessage,
-  dropFailures, firstInvalid, focusBelowAlert, focusWithActions, openDialog, resolveFailure, setFieldError, showFailureBelowInput, showToast
+  dropFailures, firstInvalid, focusBelowAlert, focusWithActions, openDialog, resolveFailure, setFieldError, showToast
 } from "./wi_feedback.js";
 import {
   DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, DETAIL_REOPEN_RECOVERY, EDIT_CONFLICT_RECOVERY, announceDetail, closeDetailDialog, detailRead,
@@ -279,10 +279,7 @@ export async function saveEntry() {
       }
       deliverOperationFailure(error, {...failure, prefix: `${failed} `, staleRecovery});
     }
-    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) {
-      focusBelowAlert(byId('edit-content'), byId('detail-alert'));
-      showFailureBelowInput(byId('edit-content'), byId('edit-content-error'), failed);
-    }
+    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusBelowAlert(byId('edit-content'), byId('detail-alert'));
   }
 }
 
@@ -463,10 +460,7 @@ export async function saveUserComment() {
     if (!reportUnconfirmedSave(key, error, byId('save-user-comment-button'), failure)) {
       deliverOperationFailure(error, {...failure, prefix: `${failed} `});
     }
-    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) {
-      showFailureBelowInput(input, byId('user-comment-input-error'), failed);
-      focusWithActions(input);
-    }
+    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusWithActions(input);
   }
 }
 

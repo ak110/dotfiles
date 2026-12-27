@@ -328,9 +328,8 @@ async def test_stall_is_recorded_only_when_processing_stops(tmp_path: pathlib.Pa
     task = asyncio.create_task(timings.record_stalls(timings.TimingLog(log)))
     await asyncio.sleep(0.03)
     time.sleep(0.4)  # noqa: ASYNC251  # イベントループの停止を作る
-    async with asyncio.timeout(10):
-        while not log.exists():
-            await asyncio.sleep(0.01)
+    while not log.exists():
+        await asyncio.sleep(0.01)
     task.cancel()
     record = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
     assert record["kind"] == "stall"

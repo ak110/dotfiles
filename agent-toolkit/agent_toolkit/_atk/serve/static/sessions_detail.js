@@ -504,9 +504,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   const detailRead = createCurrentRead({
     screen: "sessions", key: "detail", message: "セッションの詳細を取得できません。", kept: true,
     keptLoading: () => [detailTitleEl, "記録を読み込み中"],
-    read: async (_target, {signal, options, kept}) => {
+    read: async (_target, {signal, opening, options, kept}) => {
       const response = await timedFetch(
-        "sessions", `${BASE_PATH}/api/sessions/detail?${new URLSearchParams(selected).toString()}`, {fresh: true, signal, kept}, options.timing
+        "sessions", `${BASE_PATH}/api/sessions/detail?${new URLSearchParams(selected).toString()}`, {fresh: true, signal, kept, urgent: opening}, options.timing
       );
       if (!response.ok) throw responseFailure(response);
       return response.text();

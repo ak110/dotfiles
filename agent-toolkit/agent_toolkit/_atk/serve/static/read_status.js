@@ -240,9 +240,8 @@ function screenHeaders(screen) {
 }
 
 // HTTP/1.1では同じサイトへの接続が6本までで、更新通知が3本を使う。遅い読み取りが残りを埋めると、押して開いたWIが空きを待つ。
-// 画面を切り替えても送った読み取りは接続を使い続けるため、表示中の画面の分も本数を絞る。 pyfltr: allow-comment(外部制約)
-const SHOWN_SCREEN_READS = 2;
-const HIDDEN_SCREEN_READS = 1;
+// 画面を切り替えても送った読み取りは接続を使い続けるため、表示中の画面の分も数えて、1本を空けておく。 pyfltr: allow-comment(外部制約)
+const READS_AT_ONCE = 2;
 const readsInTurn = new Set();
 let turnChanged = Promise.withResolvers();
 
@@ -261,16 +260,20 @@ function isHiddenRead(screen) {
 
 function mustWaitTurn(screen) {
   const others = [...readsInTurn];
-  if (isHiddenRead(screen)) return others.filter(other => isHiddenRead(other.screen)).length >= HIDDEN_SCREEN_READS;
-  return others.filter(other => other.screen === screen).length >= SHOWN_SCREEN_READS;
+  const full = others.length >= READS_AT_ONCE;
+  if (isHiddenRead(screen)) return full || others.some(other => isHiddenRead(other.screen));
+  // 前の画面の遅い読み取りが残っていても、表示中の画面の1本目は待たせない。 pyfltr: allow-comment(判断の理由)
+  return full && others.some(other => other.screen === screen);
 }
 
 async function takeReadTurn(screen, urgency, signal) {
-  while (!urgency.urgent && mustWaitTurn(screen)) {
+  // 隠れた画面の先読みも「開く」読み取りになるため、表示中の画面の分だけを先に送る。 pyfltr: allow-comment(判断の理由)
+  const goesFirst = () => urgency.urgent && !isHiddenRead(screen);
+  while (!goesFirst() && mustWaitTurn(screen)) {
     await turnChanged.promise;
     signal?.throwIfAborted();
   }
-  if (urgency.urgent) return () => {};
+  if (goesFirst()) return () => {};
   const turn = {screen};
   readsInTurn.add(turn);
   return () => {

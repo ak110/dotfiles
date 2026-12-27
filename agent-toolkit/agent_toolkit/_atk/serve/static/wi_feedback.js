@@ -423,13 +423,6 @@ export function setFieldError(input, errorElement, message) {
   errorElement.hidden = !message;
 }
 
-// 低い画面では失敗の通知を上端に留めない（`app_ui.css`）ため、入力欄の下にも失敗したことを出す。 pyfltr: allow-comment(連動先)
-export function showFailureBelowInput(input, errorElement, failed) {
-  if (!matchMedia('(height <= 30rem)').matches) return;
-  setFieldError(input, errorElement, `${failed}理由は、この画面の上の方に表示しています。`);
-  errorElement.scrollIntoView({block: 'nearest', behavior: 'instant'});
-}
-
 export function firstInvalid(inputs) {
   const invalid = inputs.find(input => input.getAttribute('aria-invalid') === 'true');
   if (invalid) {

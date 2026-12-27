@@ -37,7 +37,7 @@ async function waitingNeighbors(filename, direction) {
   const found = [];
   let payload;
   for (let page = 1; ; page += 1) {
-    payload = await api(`/api/entries?${buildQuery(page).toString()}`);
+    payload = await api(`/api/entries?${buildQuery(page).toString()}`, {urgent: true});
     for (const entry of payload.entries) {
       if (direction > 0 ? entry.filename > filename : entry.filename < filename) found.push({entry, payload});
     }
@@ -73,7 +73,7 @@ export async function moveWaiting(direction) {
     for (const {entry, payload} of found) {
       let detail;
       try {
-        detail = (await api(`/api/entries/${encodeURIComponent(entry.filename)}`)).entry;
+        detail = (await api(`/api/entries/${encodeURIComponent(entry.filename)}`, {urgent: true})).entry;
       } catch (error) {
         if (error.status === 404) continue;
         throw error;

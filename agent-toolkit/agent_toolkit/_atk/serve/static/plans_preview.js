@@ -69,9 +69,9 @@ export function createPlanPreview({
       : "";
   }
 
-  async function readPreview({host, path, source}, {signal, options, kept}) {
+  async function readPreview({host, path, source}, {signal, opening, options, kept}) {
     const response = await timedFetch(
-      "plans", `${BASE_PATH}/api/plans/file?${fileQuery(host, path, source)}`, {fresh: true, signal, kept}, options.timing
+      "plans", `${BASE_PATH}/api/plans/file?${fileQuery(host, path, source)}`, {fresh: true, signal, kept, urgent: opening}, options.timing
     );
     if (!response.ok) throw responseFailure(response);
     return response.text();
