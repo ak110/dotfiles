@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 
-from agent_toolkit._atk import config
+from agent_toolkit._atk import config, config_settings
 from agent_toolkit._common import json_file, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -65,22 +65,25 @@ def load_auth() -> dict[str, Any] | None:
     return json_file.read_object(auth_file_path())
 
 
-def save_auth(data: dict[str, Any]) -> pathlib.Path:
+def save_auth(data: dict[str, Any], *, expected: dict[str, Any] | None = None) -> pathlib.Path:
     path = auth_file_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-    if os.name != "nt":
-        with contextlib.suppress(OSError):
-            path.chmod(0o600)
+    with config_settings.local_config_lock(path):
+        if expected is not None and load_auth() != expected:
+            raise GlatasksError("トークンの更新中にGLATasksの連携情報が変わったため、処理を中止しました")
+        atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        if os.name != "nt":
+            with contextlib.suppress(OSError):
+                path.chmod(0o600)
     return path
 
 
 def clear_auth() -> bool:
     path = auth_file_path()
-    try:
-        path.unlink()
-    except FileNotFoundError:
-        return False
+    with config_settings.local_config_lock(path):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return False
     return True
 
 
@@ -280,7 +283,7 @@ def refresh_access_token(auth: dict[str, Any], *, client: httpx.Client | None = 
         "refresh_token": token_data.get("refresh_token") or refresh_token,
         "expires_at": time.time() + (float(expires_in) if isinstance(expires_in, (int, float)) else 3600.0),
     }
-    save_auth(updated)
+    save_auth(updated, expected=auth)
     return updated
 
 

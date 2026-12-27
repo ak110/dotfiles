@@ -165,6 +165,47 @@ def test_refresh_token_on_expiry_and_auth_error_on_failure(tmp_path: pathlib.Pat
         glatasks.list_open_tasks(base, "AI依頼", client=client)
 
 
+@pytest.mark.parametrize("trigger", ["expiry", "initialize", "tools/call"])
+@pytest.mark.parametrize("change", ["disconnect", "reconnect", "none"])
+def test_refresh_preserves_newer_connection(trigger: str, change: str) -> None:
+    base = "https://tasks.example.com"
+    original = {
+        "url": base,
+        "client_id": "cid",
+        "token_endpoint": f"{base}/oauth/token",
+        "access_token": "old",
+        "refresh_token": "ref",
+        "expires_at": 0 if trigger == "expiry" else time.time() + 3600,
+    }
+    glatasks.save_auth(original)
+    replacement = {**original, "access_token": "new"}
+    refreshed = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/oauth/token":
+            refreshed.append(request)
+            if change == "disconnect":
+                assert glatasks.clear_auth()
+            elif change == "reconnect":
+                glatasks.save_auth(replacement)
+            return httpx.Response(200, json={"access_token": "renewed", "refresh_token": "rotated"})
+        method = json.loads(request.content)["method"]
+        if request.headers["Authorization"] == "Bearer old" and method == trigger:
+            return httpx.Response(401)
+        return httpx.Response(200, json={"result": {"ok": True}})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        if change == "none":
+            assert glatasks.call_mcp_tool(base, "lists.list", {}, client=client) == {"ok": True}
+            saved = glatasks.load_auth()
+            assert saved is not None and saved["access_token"] == "renewed" and saved["refresh_token"] == "rotated"
+        else:
+            with pytest.raises(glatasks.GlatasksError):
+                glatasks.call_mcp_tool(base, "lists.list", {}, client=client)
+            assert glatasks.load_auth() == (None if change == "disconnect" else replacement)
+    assert len(refreshed) == 1
+
+
 def test_cli_check_returns_unconfigured_when_settings_empty(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
