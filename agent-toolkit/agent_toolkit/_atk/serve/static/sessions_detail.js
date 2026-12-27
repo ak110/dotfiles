@@ -1,8 +1,8 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {BASE_PATH, attachScrollEdges, beginOperation, isSelected, timedFetch, formatUsd} from "./common.js";
+import {BASE_PATH, attachScrollEdges, beginOperation, equalNodes, isSelected, placeNodes, timedFetch, formatUsd} from "./common.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
-import {renderSessionEvent} from "./session_event.js";
+import {placeSessionEvent, renderSessionEvent} from "./session_event.js";
 
 export const MISSING_REASON = "削除されたか、移動先を特定できません。一覧から記録を選び直してください。";
 
@@ -60,13 +60,37 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     parent.append(span);
   }
 
-  function renderEvent(event, index, linkTarget, nested = false) {
-    return renderSessionEvent(event, index, {
-      formatTime, scope: detailEl, nested, linked: matchesLinkTarget(event, linkTarget),
+  const shownValues = new WeakMap();
+
+  function resultOf(event) {
+    return !conversationOnly && Number.isInteger(event.result_index) ? currentDetail.events[event.result_index] : null;
+  }
+
+  // 長い記録は末尾だけを読むため、追記のたびに前の発話の番号と行がずれる。 pyfltr: allow-comment(外部制約)
+  function eventValues(event) {
+    const values = source => source && {...source, line: source.line != null, ordinal: 0, result_index: 0, report_index: 0};
+    return JSON.stringify([values(event), values(resultOf(event))]);
+  }
+
+  function eventPlace(event, linkTarget) {
+    return {
+      linked: Boolean(matchesLinkTarget(event, linkTarget)),
       link: event.line != null && selected ? {href: eventUrl(event)} : null,
-      renderResult: () => !conversationOnly && !nested && Number.isInteger(event.result_index) ?
-        renderEvent(currentDetail.events[event.result_index], event.result_index, linkTarget, true) : null,
+    };
+  }
+
+  function renderEvent(event, index, linkTarget, nested = false) {
+    const result = nested ? null : resultOf(event);
+    return renderSessionEvent(event, index, {
+      formatTime, scope: detailEl, nested, ...eventPlace(event, linkTarget),
+      renderResult: () => result && renderEvent(result, event.result_index, linkTarget, true),
     });
+  }
+
+  function updateEvent(block, event, index, linkTarget) {
+    placeSessionEvent(block, event, index, eventPlace(event, linkTarget));
+    const nested = block.querySelector(":scope > details[data-event-index]");
+    if (nested) placeSessionEvent(nested, resultOf(event), event.result_index, eventPlace(resultOf(event), linkTarget));
   }
 
   function renderSubagents(detail, expanded) {
@@ -125,12 +149,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
 
   function captureDetailState() {
-    const openStates = new Map();
-    for (const block of detailEl.querySelectorAll("details[data-event-index]")) {
-      openStates.set(block.dataset.eventIndex, block.open);
-    }
+    const blocks = Map.groupBy(detailEl.querySelectorAll(":scope > details[data-event-index]"), block => shownValues.get(block));
     const restoreFocus = holdFocus(detailEl, {items: itemsWith("data-event-index"), fallback: () => detailTitleEl});
-    return {openStates, restoreFocus, renderLimit, scrollTop: detailEl.parentElement.scrollTop,
+    return {blocks, restoreFocus, renderLimit, scrollTop: detailEl.parentElement.scrollTop,
       subagentsOpen: detailEl.querySelector(".subagents")?.open};
   }
 
@@ -208,17 +229,31 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     });
     return detail.events.flatMap((event, index) => event.report_index == null ? [{event, index}] : []);
   }
-  function appendEvents(end, preserved) {
+  function eventBlocks(end, preserved) {
     const linkTarget = linkTargetFromUrl();
-    for (const {event, index} of visibleEvents.slice(renderLimit, end)) {
-      const block = renderEvent(event, index, linkTarget);
-      const open = preserved?.openStates.get(String(index));
-      if (open !== undefined) block.open = open;
-      const nested = block.querySelector("details[data-event-index]");
-      if (nested) nested.open = preserved?.openStates.get(nested.dataset.eventIndex) ?? nested.open;
-      detailEl.append(block);
-    }
+    const rows = visibleEvents.slice(renderLimit, end).map(({event, index}) => {
+      const values = eventValues(event);
+      return {event, index, values, kept: preserved?.blocks.get(values)?.shift()};
+    });
+    const replaced = [...(preserved?.blocks.values() ?? [])].flat();
+    const openStates = new Map(replaced.flatMap(block => [block, ...block.querySelectorAll("details[data-event-index]")])
+      .map(block => [block.dataset.eventIndex, block.open]));
     renderLimit = Math.max(renderLimit, end);
+    return rows.map(({event, index, values, kept}) => {
+      if (kept) {
+        updateEvent(kept, event, index, linkTarget);
+        return kept;
+      }
+      const block = renderEvent(event, index, linkTarget);
+      shownValues.set(block, values);
+      block.open = openStates.get(String(index)) ?? block.open;
+      const nested = block.querySelector("details[data-event-index]");
+      if (nested) nested.open = openStates.get(nested.dataset.eventIndex) ?? nested.open;
+      return block;
+    });
+  }
+  function appendEvents(end) {
+    detailEl.append(...eventBlocks(end));
     updateScrollEdges();
   }
   // 読んでいる発話の判定は、scrollToEventの着地位置（帯の下端から発話のscroll-marginだけ離した位置）を基準にする。
@@ -234,6 +269,13 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     // 発話は間隔を空けずに並ぶため、移動先の直前の発話の下端は着地位置と小数点以下でずれうる。
     // pyfltr: allow-comment(外部制約)
     return blocks.find(block => block.getBoundingClientRect().bottom > top + 1)?.dataset.eventIndex ?? 0;
+  }
+  function holdReadingBlock() {
+    const top = detailScroller().getBoundingClientRect().top;
+    const block = [...detailEl.querySelectorAll(":scope > [data-event-index]")]
+      .find(item => item.getBoundingClientRect().bottom > top);
+    const before = block?.getBoundingClientRect().top;
+    return () => block?.isConnected ? block.getBoundingClientRect().top - before : 0;
   }
   function moveToEvent(index) {
     const position = visibleEvents.findIndex(item => item.index === index ||
@@ -348,38 +390,37 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   function renderDetail(detail, preserved = null) {
     currentDetail = detail;
     renderHeading(detail);
-    detailEl.replaceChildren();
+    if (!preserved) detailEl.replaceChildren();
+    const lead = [];
 
     if (parentTrail.length > 0) {
-      detailEl.append(renderBack());
+      lead.push(renderBack());
     }
 
-    recordFacts.replaceChildren();
-    if (usageText(detail.usage)) {
-      recordFacts.textContent = `${detail.omitted_bytes ? "表示範囲の" : ""}トークン ${usageText(detail.usage)}`;
-    }
+    const usage = usageText(detail.usage);
+    recordFacts.textContent = usage ? `${detail.omitted_bytes ? "表示範囲の" : ""}トークン ${usage}` : "";
 
     if (Array.isArray(detail.subagents) && detail.subagents.length > 0) {
-      detailEl.append(renderSubagents(detail, preserved?.subagentsOpen));
+      lead.push(renderSubagents(detail, preserved?.subagentsOpen));
     } else if (detail.subagents_unavailable) {
       const note = document.createElement("div");
       note.className = "secondary-text";
       appendUnavailable(note, sessionDiagnostic(detail, "サブエージェントの一覧を取得できません（リモートホストのdotfilesを更新すると表示されます）"));
-      detailEl.append(note);
+      lead.push(note);
     }
 
     if (detail.broken_lines > 0) {
       const broken = document.createElement("p");
       broken.className = "session-warning secondary-text";
       broken.textContent = `解析できない行が${detail.broken_lines}件あります`;
-      detailEl.append(broken);
+      lead.push(broken);
     }
 
     if (detail.omitted_bytes > 0) {
       const omitted = document.createElement("p");
       omitted.className = "session-omitted secondary-text";
       omitted.textContent = "これより前の記録は省略しています";
-      detailEl.append(omitted);
+      lead.push(omitted);
     }
 
     visibleEvents = detailEvents(detail);
@@ -388,10 +429,14 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       const empty = document.createElement("p");
       empty.className = "empty-state";
       empty.textContent = conversationOnly ? "表示できる会話はありません。" : "表示できる発話や操作はありません。";
-      detailEl.append(empty);
+      lead.push(empty);
     }
     setReadingControlsVisible(true);
-    appendEvents(preserved ? preserved.renderLimit : DETAIL_PAGE_SIZE, preserved);
+    placeNodes(detailEl, [
+      ...equalNodes(detailEl.querySelectorAll(":scope > :not([data-event-index])"), lead),
+      ...eventBlocks(preserved ? preserved.renderLimit : DETAIL_PAGE_SIZE, preserved),
+    ]);
+    updateScrollEdges();
     preserved?.restoreFocus();
     refreshSearch(false, preserved ? searchMatches[searchPosition] : null);
     detailScroller().scrollTop = preserved ? preserved.scrollTop : 0;
@@ -497,11 +542,18 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     if (detail.cost_pending && currentDetail.cost && currentDetail.path === detail.path && currentDetail.host === detail.host) {
       detail.cost = currentDetail.cost;
     }
+    const movedDistance = holdReadingBlock();
     renderDetail(detail, {...captureDetailState(), renderLimit: readingTail ? detail.events.length : renderLimit});
     loadDeferredCost();
     if (readingTail && added) {
       const scroller = detailScroller();
       scroller.scrollTop = scroller.scrollHeight;
+      context.positioned = true;
+      return;
+    }
+    const moved = movedDistance();
+    if (moved) {
+      detailRead.moveTo(detailScroller().scrollTop + moved);
       context.positioned = true;
     }
   }

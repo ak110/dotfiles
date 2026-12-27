@@ -290,8 +290,25 @@ export function placeNodes(container, nodes) {
   }
 }
 
+// 描き直しても内容が同じ要素は、元の要素を残す。 pyfltr: allow-comment(外部制約)
+export function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+export function equalNodes(shown, nodes) {
+  const left = [...shown];
+  return nodes.map(node => {
+    const index = left.findIndex(existing => existing.isEqualNode(node));
+    return index < 0 ? node : left.splice(index, 1)[0];
+  });
+}
+
+export function keepEqualNodes(container, nodes) {
+  placeNodes(container, equalNodes(container.children, nodes));
+}
+
 export function renderWarnings(element, lines) {
-  element.replaceChildren(...lines.map((line) => {
+  keepEqualNodes(element, lines.map((line) => {
     const row = document.createElement("div");
     row.textContent = line;
     return row;

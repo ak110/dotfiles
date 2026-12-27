@@ -1,6 +1,6 @@
-import {bindSearchScopeTooltip, contentShown, formatDisplayTime, identifierElement, readFailure, showKeptLoading} from "./common.js";
+import {bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, identifierElement, keepEqualNodes, readFailure, showKeptLoading} from "./common.js";
 import {
-  BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
+  BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, placeNodes, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
 } from "./common.js";
 import {decorateWiReferences} from "./wi_reference.js";
@@ -126,8 +126,6 @@ function renderSessions() {
     const cwd = document.createElement("div");
     cwd.className = "session-cwd pane-item-title";
     const labelText = entry.label;
-    row.querySelector(":scope > .session-cwd")?.remove();
-    item.removeAttribute("aria-label");
     const directory = (entry.cwd ?? "").split(/[\\/]+/).filter(Boolean).slice(-2).join("/");
     const time = formatDisplayTime(entry.started_at);
     cwd.textContent = labelText || directory || entry.cwd || "作業ディレクトリ不明";
@@ -153,13 +151,12 @@ function renderSessions() {
     } else host.textContent = hostName;
     const startedAt = identifierElement(time);
     meta.append(host, startedAt);
-    item.replaceChildren(cwd, meta);
-
+    const rest = [meta];
     if (entry.warning) {
       const warning = document.createElement("div");
       warning.className = "session-warning";
       warning.textContent = sessionDiagnostic(entry, entry.warning);
-      item.append(warning);
+      rest.push(warning);
     }
     let toggle = row.querySelector(".session-tree-toggle, .session-tree-leaf");
     if (childCount) {
@@ -190,19 +187,28 @@ function renderSessions() {
       toggle.setAttribute("aria-hidden", "true");
       row.append(toggle);
     }
-    if (item.parentNode !== row) row.insertBefore(item, toggle);
+    let separated = false;
+    let placed = false;
+    const place = () => {
+      const action = document.createElement("span");
+      action.className = "pane-item-title session-open-action";
+      action.textContent = "セッションを開く";
+      if (separated) item.setAttribute("aria-label", `${action.textContent}: ${labelText}`);
+      else item.removeAttribute("aria-label");
+      const [name] = equalNodes(row.querySelectorAll(":scope > .session-cwd, .session-item > .session-cwd"), [cwd]);
+      keepEqualNodes(item, [separated ? action : name, ...rest]);
+      placeNodes(row, [...(separated ? [name] : []), item, toggle]);
+      placed = true;
+    };
     if (labelText) {
       decorateWiReferences(cwd, {beforeLink: () => {
+        separated = true;
         cwd.classList.add("pane-item-head");
         if (compact) cwd.dataset.joined = "";
-        item.before(cwd);
-        const action = document.createElement("span");
-        action.className = "pane-item-title session-open-action";
-        action.textContent = "セッションを開く";
-        item.prepend(action);
-        item.setAttribute("aria-label", `${action.textContent}: ${labelText}`);
+        if (placed) place();
       }});
     }
+    place();
     return row;
   });
   document.getElementById("sessions-empty").hidden = !listLoaded || rows.length !== 0;

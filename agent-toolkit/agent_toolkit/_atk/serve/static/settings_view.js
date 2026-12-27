@@ -1,4 +1,4 @@
-import {BASE_PATH, setBusy, valueLabel} from "./common.js";
+import {BASE_PATH, keepEqualNodes, setBusy, setText, valueLabel} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {draftInField, forgetDraft, moveDraft, restoreValues} from "./drafts.js";
 import {createOverrideSections} from "./settings_overrides.js";
@@ -546,7 +546,7 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   function setPeerNotes(record, rows) {
-    record.peerNotes.replaceChildren(...rows);
+    keepEqualNodes(record.peerNotes, rows);
     record.peerNotes.hidden = !rows.length;
   }
 
@@ -667,7 +667,7 @@ export function createSettingsView({content, navigation, actions}) {
     const nodes = lines.map(line => element("p", line));
     if (isProtectionSetting(key) && item.format) nodes[0].id = `settings-format-${key}`;
     if (key === "protected_env_names") nodes.push(...protectedNames());
-    record.details.replaceChildren(...nodes);
+    keepEqualNodes(record.details, nodes);
   }
 
   function holdRowFocus(record, successor) {
@@ -810,7 +810,7 @@ export function createSettingsView({content, navigation, actions}) {
         }
       }
       restoreRowFocus();
-      record.current.textContent = hostSummary(values);
+      setText(record.current, hostSummary(values));
     }
     restoreFocus();
   }
@@ -905,8 +905,8 @@ export function createSettingsView({content, navigation, actions}) {
         group.append(block);
       }
       const values = state.names.filter(host => data(host)?.paths?.[key]).map(host => [hostLabel(host), data(host).paths[key]]);
-      block.querySelector(".settings-current-values").textContent = hostSummary(values);
-      block.querySelector(".settings-row-body").replaceChildren(...values.map(([host, value]) => element("p", `${host}: ${value}`)));
+      setText(block.querySelector(".settings-current-values"), hostSummary(values));
+      keepEqualNodes(block.querySelector(".settings-row-body"), values.map(([host, value]) => element("p", `${host}: ${value}`)));
     }
   }
 
