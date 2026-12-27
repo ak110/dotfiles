@@ -103,6 +103,11 @@ def test_counts_failures_until_the_test_is_seen_to_pass(tmp_path, runs, expected
     assert _failures(tmp_path, *runs) == expected
 
 
+@pytest.mark.parametrize("command", ["$t = pytest a.py; $t", "1..2 | ForEach-Object { pytest a.py }", "$PYTEST a.py"])
+def test_powershell_syntax_does_not_hide_a_run(tmp_path, command) -> None:
+    assert _failures(tmp_path, *[(command, _pytest(1.1, "a.py::t"))] * 2) == {"a.py::t": 2}
+
+
 def test_parameters_with_spaces_name_separate_tests(tmp_path) -> None:
     first, second = "a.py::t[a b]", "a.py::t[a c]"
     runs = [("pytest a.py", _pytest(1.1, first, second)), ("pytest a.py", _pytest(1.2, first))]
@@ -188,6 +193,8 @@ def test_last_lines_of_a_failed_run_keep_the_count(tmp_path, runner) -> None:
         ("e.log", "type e.log"),
         ("e.log", "Get-Content e.log | Select-Object -Last 5"),
         ("e.log", "(gc e.log -Tail 5)"),
+        ("e.log", "Get-Content e.log | ForEach-Object { $_ }"),
+        ("e.log", "$t = Get-Content e.log; $t[-5..-1]"),
         (r".\logs\e.log", r"Get-Content -Path .\logs\e.log"),
         (r".\logs\e.log", r"Select-String -Path '.\logs\e.log' -Pattern failed"),
     ],

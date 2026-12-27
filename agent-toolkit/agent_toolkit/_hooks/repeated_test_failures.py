@@ -42,6 +42,9 @@ _EXPANSION = re.compile(r"[*${]")
 _REDIRECT = re.compile(r">{1,2}\s*[\"']?([^\s\"'&|;>]+)")
 _SEPARATOR = re.compile(r"[;|&\n]+")
 _ASSIGNMENT = re.compile(r"^\w+=")
+_POWERSHELL_ASSIGNMENT = re.compile(r"(?:^|(?<=;))\s*(\$\w+)\s*=\s*", re.MULTILINE)
+_FOREACH = re.compile(r"^\s*(?:foreach-object|foreach|%)\s*\{", re.IGNORECASE)
+_VARIABLE = re.compile(r"\$\w+")
 _DISPLAY = frozenset(
     [
         "awk",
@@ -244,9 +247,15 @@ def _shows_pass(text: str, name: str) -> bool:
 
 
 def _only_displays(command: str) -> bool:
+    variables = set(_POWERSHELL_ASSIGNMENT.findall(command))
     for segment in _SEPARATOR.split(command):
-        words = [word for word in segment.split() if not _ASSIGNMENT.match(word)]
-        if words and words[0].lstrip("(").lower() not in _DISPLAY:
+        # `ForEach-Object { … }`は、波かっこの中の命令で決まる。 pyfltr: allow-comment(外部制約)
+        body = _FOREACH.sub("", _POWERSHELL_ASSIGNMENT.sub("", segment))
+        words = [word for word in body.split() if not _ASSIGNMENT.match(word)]
+        if not words or (first := words[0].lstrip("(")) == "}":
+            continue
+        variable = _VARIABLE.match(first)
+        if first.lower() not in _DISPLAY and not (variable and variable.group() in {"$_", *variables}):
             return False
     return True
 
@@ -259,7 +268,7 @@ def _logged(command: str | None, logs: dict[str, _Logged]) -> _Logged | None:
     except ValueError:
         words = []
     # `shlex`は、Windowsのパスの区切りを消す。 pyfltr: allow-comment(外部制約)
-    words += [word.strip("\"'()") for word in command.split()]
+    words += [word.strip("\"'();") for word in command.split()]
     return next((logs[word] for word in words if word in logs), None)
 
 
