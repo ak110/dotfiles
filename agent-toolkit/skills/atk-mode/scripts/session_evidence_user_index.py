@@ -15,6 +15,23 @@ from session_evidence_extract import (
 )
 from session_evidence_user_events import _query_user_events
 
+_UNRELATED = frozenset(
+    {
+        "agent_toolkit._common.agents_db",
+        "agent_toolkit._common.launch_tree",
+        "session_conversation_arrivals",
+        "session_evidence_extract_runtimes",
+        "session_evidence_records",
+        "session_evidence_tool_calls",
+        "session_evidence_tool_calls_records",
+    }
+)
+"""発話の取り出しが読み込むだけで、索引に残す発話を変えないモジュール。
+
+これらの先にはパッケージのほぼ全体があり、含めると、発話と関係のない更新のたびに数十GBの記録を読み直す。
+ここから名前を借りて発話を選ぶ処理を足す時は、その定義元を直接読み込む。 pyfltr: allow-comment(判断の理由)
+"""
+
 
 def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
     roots = (
@@ -109,7 +126,7 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
         return events
 
     index = state_paths.state_dir() / "session-review" / "user-events.json"
-    code = derived_index.code_version(__name__, script_root=Path(__file__).parent)
+    code = derived_index.code_version(__name__, script_root=Path(__file__).parent, executable_only=True, unrelated=_UNRELATED)
     values = derived_index.refreshed(index, code, listed.values(), derive, list, _decode)
     values.update(relocated)
     tree = launch_tree.current()
