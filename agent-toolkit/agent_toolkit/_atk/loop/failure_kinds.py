@@ -26,7 +26,7 @@ STATE = "state"
 
 _READ_THE_LOG = f"`{LOGS_COMMAND}`（前景で起動した時は起動元の端末）で"
 _CHECK_THE_DATABASE = "ディスクの空き容量と、担当のDBの権限・破損を確かめてください（`{database}`）。"
-_EXCEPTION_LINE = re.compile(r"^[\w.]*(?:Error|Exception|Expired)\b.*$", re.MULTILINE)
+_EXCEPTION_LINE = re.compile(r"^[\w.]*(?:Error|Exception|Expired)\b.*$", re.ASCII | re.MULTILINE)
 _TIMED_OUT = re.compile(r"timed out after ([\d.]+) seconds")
 _WAIT_FOR_THE_HOST = "ホストのCPU・メモリ・ディスクの負荷を確かめ、重い処理が動いていれば、終わるのを待つか止めてください。"
 
