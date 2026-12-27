@@ -52,7 +52,7 @@ class AgentsServerManager(manager_send.ManagerSend):
         await self.close()
 
     async def _process_auto_resume(self) -> None:
-        await effort_control.resume_changed(self.sessions, self._send_with_resources)
+        await effort_control.resume_changed(self.sessions, self._send_auto)
         for session in [session for session in self.sessions.values() if session.awaiting_auto_resume]:
             await self._advance_child_session_wait(session)
 
@@ -86,6 +86,9 @@ class AgentsServerManager(manager_send.ManagerSend):
         if pending is not None:
             operations.add(pending.task)
             pending.prompt.close()
+        if session is not None and session.auto_resume is not None and session.auto_resume.task is not None:
+            session.auto_resume.cancelled = True
+            operations.add(session.auto_resume.task)
         for task in operations:
             task.cancel()
         try:
@@ -181,7 +184,7 @@ class AgentsServerManager(manager_send.ManagerSend):
         else:
             started_terminal = session.terminal
             requested_before_call = session.interrupt_requested
-        if started_terminal:
+        if started_terminal and session.unstarted_auto_resume is None and not session.turn_control_lock.locked():
             return await self._kill_result_response_async(session, kill_requested=False)
 
         requested = requested_before_call
@@ -197,6 +200,9 @@ class AgentsServerManager(manager_send.ManagerSend):
                 next_action=KILL_NOT_DELIVERED_NEXT_ACTION,
             ) from exc
         try:
+            if (resume := session.unstarted_auto_resume) is not None:
+                resume.cancel()
+                requested = True
             if session.terminal:
                 requested = requested or requested_before_call or session.interrupt_requested
             elif session.interrupt_requested:

@@ -626,6 +626,7 @@ class ClaudeServerManager(ClaudeStream):
                     # 待ちの点検も同じ会話を始め直すため、始め直しが終わってから今の状態で届け方を決める。
                     # pyfltr: allow-comment(判断の理由)
                     async with session.turn_control_lock:
+                        resume_waits.require_unchanged_hold(session)
                         delivered = await self._restart_for_reply(session, prompt, child_delivery, unread)
                 else:
                     delivered = await self._restart_for_reply(session, prompt, child_delivery, unread)
@@ -734,6 +735,7 @@ class ClaudeServerManager(ClaudeStream):
         future: asyncio.Future[tuple[str, dict[str, Any] | None]] | None = None
         try:
             async with session.turn_control_lock:
+                resume_waits.require_unchanged_hold(session)
                 if not session.terminal and session.interrupt_requested:
                     raise result_projection.resend_after_wait("the active Claude turn is being interrupted")
                 if self._channels.get(session.session_id, channel) is not channel:

@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import asyncio
+import pathlib
+from typing import Any, override
+
+import pytest
+
+from agent_toolkit._agents_server import manager as server_manager
+from agent_toolkit._agents_server import resume_waits, state, turn_state
+from agent_toolkit._testing.agents_server_support import FakeBackend, _install_backend
+
+pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+_FAILED = {"status": "failed", "agent_message": "", "error": {"message": "中断した"}}
+_WAITING = {"status": "completed", "agent_message": "待機中: child", "error": None}
+_WAITS = {
+    "overload": turn_state.OverloadWait(_FAILED, 0.0),
+    "usage-limit": turn_state.UsageLimitWait(_FAILED, 0.0),
+    "children": turn_state.BackgroundWait(_WAITING, None),
+    "contract": turn_state.ResultContractWait({**_WAITING, "agent_message": "形式の違う返却"}, "形式が違う"),
+    "connection": turn_state.ClaudeConnectionWait(_FAILED),
+    "effort": None,
+}
+
+
+class _Engine(FakeBackend):
+    """`agent-toolkit/agent_toolkit/_agents_server/codex_replies.py`と同じく、保留の引き取りとターンの開始を排他の中で行う。
+    pyfltr: allow-comment(連動先)
+    """
+
+    def __init__(self, manager: server_manager.AgentsServerManager, engine: str) -> None:
+        super().__init__(manager.sessions, engine)
+        self.condition = manager._condition
+        self.opening = asyncio.Event()
+        self.release = asyncio.Event()
+
+    @override
+    async def send_message(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
+        async with session.turn_control_lock:
+            resume_waits.require_unchanged_hold(session)
+            if session.pending_result is not None and not resume_waits.is_observation_preserving_reply(session):
+                resume_waits.finalize_pending_result(session, touch=False)
+            self.opening.set()
+            await self.release.wait()
+            response = await super().send_message(session, prompt)
+            session.record_turn_started("turn")
+            return {"previous_result": {}, **response}
+
+    @override
+    async def resume(self, *args: Any, existing_session: state.SessionState | None = None, **kwargs: Any) -> state.SessionState:
+        if existing_session is None:
+            return await super().resume(*args, **kwargs)
+        self.opening.set()
+        await self.release.wait()
+        existing_session.clear_hold()
+        state.begin_reply(existing_session)
+        return existing_session
+
+    @override
+    async def interrupt(self, session: state.SessionState) -> None:
+        await super().interrupt(session)
+        session.clear_hold()
+        session.status = "interrupted"
+        session.record_turn_completed()
+        session.touch()
+        async with self.condition:
+            self.condition.notify_all()
+
+
+def _waiting(
+    manager: server_manager.AgentsServerManager, tmp_path: pathlib.Path, wait: str
+) -> tuple[state.SessionState, _Engine]:
+    engine = "claude" if wait == "connection" else "codex"
+    backend = _Engine(manager, engine)
+    _install_backend(manager, engine, backend)
+    session = state.SessionState("waiting", str(tmp_path), engine=engine, turn_seq=1, turn_id="turn")
+    manager.sessions[session.session_id] = session
+    if (hold := _WAITS[wait]) is not None:
+        session.hold_result(hold)
+        if wait == "children":
+            session.record_child_completion("child")
+    else:
+        session.status = "completed"
+        session.agent_message = "終えた"
+        session.reserve_effort_resume(session.turn_seq)
+    session.record_turn_completed()
+    session.touch()
+    return session, backend
+
+
+def _pause(monkeypatch: pytest.MonkeyPatch, manager: server_manager.AgentsServerManager, wait: str) -> asyncio.Event:
+    """自動再開が、始めた後で排他を取る前に止まる。 pyfltr: allow-comment(判断の理由)"""
+    name = "_reopen_claude" if wait == "connection" else "_send_with_resources"
+    proceed = getattr(manager, name)
+    reached, release = asyncio.Event(), asyncio.Event()
+
+    async def paused(*args: Any, **kwargs: Any) -> Any:
+        if resume_waits.AUTO_RESUME.get() is not None:
+            reached.set()
+            await release.wait()
+        return await proceed(*args, **kwargs)
+
+    monkeypatch.setattr(manager, name, paused)
+    monkeypatch.setattr(manager, "release_paused", release.set, raising=False)
+    return reached
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait", _WAITS)
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("stage", ["before-lock", "in-lock"])
+async def test_a_kill_during_an_automatic_resume_leaves_no_turn_running(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, wait: str, force: bool, stage: str
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        session, backend = _waiting(manager, tmp_path, wait)
+        reached = _pause(monkeypatch, manager, wait) if stage == "before-lock" else backend.opening
+        resuming = asyncio.create_task(manager._process_auto_resume())
+        await reached.wait()
+        assert not session.result_available
+
+        killing = asyncio.create_task(manager.kill(session.session_id, timeout=5, force=force))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        if stage == "before-lock":
+            vars(manager)["release_paused"]()
+        backend.release.set()
+        killed = await killing
+        await resuming
+        await manager._process_auto_resume()
+
+        assert killed["kill_requested"] is True
+        assert session.result_available and session.auto_resume is None
+        assert session.turn_seq == (2 if stage == "in-lock" and not force else 1), "止めた後に次のターンが始まった"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait", _WAITS)
+async def test_a_message_sent_before_an_automatic_resume_takes_its_place(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, wait: str
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        session, backend = _waiting(manager, tmp_path, wait)
+        backend.release.set()
+        reached = _pause(monkeypatch, manager, wait)
+        resuming = asyncio.create_task(manager._process_auto_resume())
+        await reached.wait()
+
+        await manager.send_message(session.session_id, "追送", timeout=5)
+        vars(manager)["release_paused"]()
+        await resuming
+
+        assert session.status == "running" and session.error is None
+        assert session.turn_seq == 2 and backend.send_calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait", [wait for wait in _WAITS if wait != "connection"])
+async def test_a_message_sent_while_an_automatic_resume_opens_the_turn_reaches_that_turn(
+    tmp_path: pathlib.Path, wait: str
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        session, backend = _waiting(manager, tmp_path, wait)
+        resuming = asyncio.create_task(manager._process_auto_resume())
+        await backend.opening.wait()
+        sending = asyncio.create_task(manager.send_message(session.session_id, "追送", timeout=5))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        backend.release.set()
+
+        assert (await sending)["delivery"] == "steered"
+        await resuming
+        assert session.status == "running" and session.turn_seq == 2
+
+
+@pytest.mark.asyncio
+async def test_a_child_that_ends_while_its_parent_is_resumed_is_kept_for_the_next_turn(tmp_path: pathlib.Path) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        session, backend = _waiting(manager, tmp_path, "children")
+        resuming = asyncio.create_task(manager._process_auto_resume())
+        await backend.opening.wait()
+        session.record_child_completion("late-child")
+        backend.release.set()
+        await resuming
+        assert session.status == "running" and session.terminal_child_session_ids == {"late-child"}

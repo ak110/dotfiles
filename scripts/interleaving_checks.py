@@ -214,6 +214,8 @@ CHECKS = (
             "agent-toolkit/agent_toolkit/_common/agents_db_storage.py",
             "agent-toolkit/agent_toolkit/_common/agents_replacement.py",
             "agent-toolkit/agent_toolkit/_common/agents_replies.py",
+            f"{_SERVER}/manager.py",
+            f"{_SERVER}/manager_resume.py",
             f"{_SERVER}/opening_guard.py",
             f"{_SERVER}/runner.py",
             f"{_SERVER}/runner_answers.py",

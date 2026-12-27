@@ -438,7 +438,8 @@ class RequestHandler:
         session = self.session
         if session is not None:
             session.unstarted_switch_attempted = True
-        if session is None or session.result_available:
+        # 追送が会話を始め直している間は、終わったかを排他の後に決める。 pyfltr: allow-comment(判断の理由)
+        if session is None or session.result_available and not session.turn_control_lock.locked():
             if session is None:
                 status = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])["status"]
             else:
