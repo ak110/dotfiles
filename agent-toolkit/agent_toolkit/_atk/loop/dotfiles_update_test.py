@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
+import datetime
 import io
 import json
 import pathlib
@@ -10,12 +12,14 @@ from typing import Any, cast
 
 import pytest
 
+from agent_toolkit._atk import publisher
 from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.loop import (
     dotfiles_update,
     failure_questions,
     orchestrator_status,
     periodic_commands,
+    runner,
     supervisor,
     supervisor_records,
 )
@@ -748,3 +752,97 @@ def test_periodic_update_repeats_until_the_last_update_on_the_host_finished_alth
         assert result.handoff and ("状態: updated" in result.text) is (ending == "succeeded")
     assert not periodic_commands.execute("dotfiles-update", context).handoff
     assert not remaining and matched.read_text(encoding="utf-8") == head
+
+
+_ELSEWHERE = publisher.Publisher("publisher-host", "publisher", "Linux")
+_HOUR = 3600.0
+
+
+@pytest.fixture(name="periodic_host")
+def _periodic_host(
+    checkout: tuple[pathlib.Path, str, str, str], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> _PeriodicHost:
+    repo, _published, head, _divergent = checkout
+    git(repo, "remote", "add", "origin", "https://github.com/example/dotfiles.git")
+    for branch in ("develop", "master"):
+        git(repo, "update-ref", f"refs/remotes/origin/{branch}", head)
+    git(repo, "branch", "--set-upstream-to=origin/develop")
+    monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
+    host = _PeriodicHost(repo, tmp_path / "supervisor", [])
+    (host.directory / "commands").mkdir(parents=True)
+    host.register(monkeypatch, _ELSEWHERE)
+    real_apply = dotfiles_update.apply_update
+
+    def apply(path: pathlib.Path, **known: Any) -> dotfiles_update.UpdateResult:
+        run = _fixture_ci(repo, head, head, host.updates)
+        return real_apply(path, run=run, command="fixture-update", version_probe=_mismatch, **known)
+
+    monkeypatch.setattr(dotfiles_update, "apply_update", apply)
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda *_args: "記録なし")
+    return host
+
+
+@dataclasses.dataclass
+class _PeriodicHost:
+    repo: pathlib.Path
+    directory: pathlib.Path
+    updates: list[str]
+
+    def register(self, monkeypatch: pytest.MonkeyPatch, owner: publisher.Publisher | None) -> None:
+        owners = {"github.com/example/dotfiles": owner}
+        monkeypatch.setattr(publisher, "get_publisher", owners.__getitem__)
+
+    def last_update(self, status: str, elapsed: float) -> None:
+        started = datetime.datetime.fromtimestamp(NOW - elapsed, datetime.UTC)
+        report = state_paths.state_dir() / "sync-report.json"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(json.dumps({"status": status, "started_at": started.isoformat()}), encoding="utf-8")
+
+    def periodic(self) -> supervisor_records.CommandResult:
+        context = periodic_commands.Context(self.directory, "fixture", NOW - 1800, NOW, self.directory / "private-notes")
+        return periodic_commands.execute("dotfiles-update", context)
+
+
+@pytest.mark.parametrize(
+    ("status", "elapsed", "updated"),
+    [
+        ("succeeded", 3 * _HOUR - 1, False),
+        ("succeeded", 3 * _HOUR, True),
+        ("succeeded", -1.0, True),
+        ("failed", 0.5 * _HOUR, True),
+        ("running", 0.5 * _HOUR, True),
+    ],
+    ids=["within-3-hours", "after-3-hours", "clock-went-back", "failed", "interrupted"],
+)
+def test_a_host_away_from_the_publisher_updates_at_most_every_3_hours_as_the_user_asked_in_20261216_103332_001(
+    periodic_host: _PeriodicHost, status: str, elapsed: float, updated: bool
+) -> None:
+    periodic_host.last_update(status, elapsed)
+    assert periodic_host.periodic().handoff is updated
+    assert len(periodic_host.updates) == updated
+
+
+@pytest.mark.parametrize("place", ["publisher", "unregistered", "unreadable", "master"])
+def test_other_hosts_keep_the_periodic_update_interval(
+    periodic_host: _PeriodicHost, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    periodic_host.last_update("succeeded", 0.5 * _HOUR)
+    if place == "publisher":
+        periodic_host.register(monkeypatch, publisher.here())
+    elif place == "unregistered":
+        periodic_host.register(monkeypatch, None)
+    elif place == "unreadable":
+        record = periodic_host.directory / "publisher.json"
+        record.write_text("{", encoding="utf-8")
+        monkeypatch.setattr(publisher, "get_publisher", lambda _repo: publisher._read(record))  # noqa: SLF001
+    else:
+        git(periodic_host.repo, "branch", "--set-upstream-to=origin/master")
+    assert periodic_host.periodic().handoff
+    assert len(periodic_host.updates) == 1
+
+
+def test_recovery_does_not_wait_for_the_periodic_update_interval(periodic_host: _PeriodicHost) -> None:
+    periodic_host.last_update("succeeded", 0.5 * _HOUR)
+    assert not periodic_host.periodic().handoff
+    assert runner.AgentsOperations(periodic_host.directory).recover_distribution(set()).status == "updated"
+    assert len(periodic_host.updates) == 1
