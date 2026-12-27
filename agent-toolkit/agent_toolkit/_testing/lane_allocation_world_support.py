@@ -31,6 +31,7 @@ from agent_toolkit._atk import (
 from agent_toolkit._atk.wi import assignments, lease
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import state_paths
+from agent_toolkit._git import worktrees as git_worktrees
 from agent_toolkit._testing import git_repository, wi_entry_files
 
 WI_X = "20261207-110000-001.md"
@@ -94,6 +95,7 @@ def instrument_lanes(monkeypatch: pytest.MonkeyPatch, world: World) -> None:
     real_save, real_list, real_retire = lane_records.save, lane_records.list_resources, lane_records.retire_record
     real_report, real_sweep = lane_submit._save, lane_records.sweep
     real_prove, real_remove = lane_cleanup.lane_retirement.prove, lane_worktree_cleanup.remove_registered_worktree
+    real_unchecked = git_worktrees.first_unchecked_path
 
     @contextlib.contextmanager
     def hold(key: tuple[str, str], label: str) -> Generator[None]:
@@ -153,6 +155,10 @@ def instrument_lanes(monkeypatch: pytest.MonkeyPatch, world: World) -> None:
         modelcheck.step(("lane-branch",), write=False, label="prove")
         return real_prove(record, repo)
 
+    def unchecked(worktree: pathlib.Path, *, timeout: float) -> str | None:
+        modelcheck.step(("lane-branch",), write=False, label="inspect-index")
+        return real_unchecked(worktree, timeout=timeout)
+
     def remove(repo: pathlib.Path, worktree: pathlib.Path, data: Any) -> None:
         modelcheck.step(("lane-branch",), write=True, label="remove-worktree")
         real_remove(repo, worktree, data)
@@ -172,6 +178,7 @@ def instrument_lanes(monkeypatch: pytest.MonkeyPatch, world: World) -> None:
     monkeypatch.setattr(lane_records, "sweep", sweep)
     monkeypatch.setattr(lane_cleanup.lane_retirement, "prove", prove)
     monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", remove)
+    monkeypatch.setattr(git_worktrees, "first_unchecked_path", unchecked)
 
 
 def _leases(monkeypatch: pytest.MonkeyPatch, holders: dict[str, str]) -> None:
