@@ -99,6 +99,24 @@ def _with_current_names(data: dict[str, Any]) -> dict[str, Any]:
     return renamed | {key: value for key, value in data.items() if key not in RENAMED_KEYS}
 
 
+class InvalidText(str):
+    pass
+
+
+def editable_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    # 数値をそのまま文字にすると正常な予算と区別できず、同額に直しても保存できない。 pyfltr: allow-comment(判断の理由)
+    return InvalidText("文字列ではありません: " + json.dumps(value, ensure_ascii=False, sort_keys=True))
+
+
+def editable_local_settings(data: Mapping[str, Any]) -> dict[str, str]:
+    local = local_setting_strings(data)
+    for key in (PAYG_BUDGET_KEYS | PAYG_ACCOUNT_KEYS | {"account_settings"}) & data.keys():
+        local[key] = editable_text(data[key])
+    return local
+
+
 def local_setting_strings(data: Mapping[str, Any]) -> dict[str, str]:
     return {key: value for key, value in data.items() if isinstance(value, str)}
 
@@ -168,7 +186,7 @@ def shared_storage_path() -> pathlib.Path | None:
     return path if path is not None and (path.parent / ".git").exists() else None
 
 
-def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
+def load_shared_settings(path: pathlib.Path, *, defer_accounts: bool = False) -> dict[str, str]:
     try:
         if path.is_symlink():
             raise ValueError(Check.DATA.explain("シンボリックリンクは使えません"))
@@ -183,6 +201,9 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
                 del data[key]
         for key, value in data.items():
             if key in MODEL_DEFAULTS:
+                continue
+            if key == "account_settings" and defer_accounts:
+                data[key] = editable_text(value)
                 continue
             if not isinstance(value, str):
                 raise ValueError(Check.MISTAKE.explain(f"{key}は文字列で指定してください"))
@@ -260,6 +281,8 @@ def payg_budget_row(key: str, *, local: Mapping[str, str]) -> str | None:
     if engine is None:
         return None
     account_key = payg_budget.account_setting_key(engine)
+    if isinstance(local.get(account_key), InvalidText):
+        raise ValueError(local[account_key])
     name = payg_budget.parse_account(
         runtime_environment.environment().get(config_env_name(account_key), "") or local.get(account_key, "")
     )
@@ -369,7 +392,7 @@ def _merged_repositories(
     if not isinstance(local, str):
         raise ValueError(Check.MISTAKE.explain("repositoriesの保存値はJSON文字列で指定する"))
     path = shared_settings_path(fetch_if_stale=fetch_if_stale)
-    shared = load_shared_settings(path).get("repositories") if path is not None else None
+    shared = load_shared_settings(path, defer_accounts=True).get("repositories") if path is not None else None
     local_entries = config_repositories.parse_local(local)
     shared_entries = config_repositories.parse_shared(shared or "{}")
     short_names = {}
@@ -402,7 +425,7 @@ def repository_scopes() -> dict[str, str]:
     local = load_config_strict().get("repositories", "{}")
     path = shared_storage_path()
     shared = config_repositories.parse_shared(
-        (load_shared_settings(path).get("repositories") if path is not None else None) or "{}"
+        (load_shared_settings(path, defer_accounts=True).get("repositories") if path is not None else None) or "{}"
     )
     scopes = {}
     for repo_id in config_repositories.merge(
@@ -456,7 +479,7 @@ def raw_mutable_setting(
     if key in SHARED_SETTING_KEYS:
         if shared is None:
             path = shared_settings_path(fetch_if_stale=True)
-            shared = load_shared_settings(path) if path is not None else {}
+            shared = load_shared_settings(path, defer_accounts=True) if path is not None else {}
         if key in shared:
             return shared[key]
     if key in local:

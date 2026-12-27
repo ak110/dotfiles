@@ -55,7 +55,7 @@ def update_account_setting(account: str, key: str, value: str | None) -> bool:
             table.pop(account, None)
         return _config_settings.normalize_setting("account_settings", json.dumps(table))
 
-    return _update_table(updated)
+    return update_table(updated)
 
 
 def save_payg_budgets(updates: dict[str, str]) -> tuple[dict[str, str], bool]:
@@ -70,21 +70,27 @@ def save_payg_budgets(updates: dict[str, str]) -> tuple[dict[str, str], bool]:
     return {key: value for key, value in updates.items() if key not in rows}, any(changed)
 
 
-def _update_table(updated: Callable[[str], str]) -> bool:
+def update_table(updated: Callable[[str], str], *, repair: bool = False) -> bool:
+    def current_table(local: dict[str, str] | None, shared: dict[str, str]) -> str:
+        if not repair:
+            return _config_settings.raw_mutable_setting("account_settings", local=local, shared=shared)
+        if "account_settings" in shared:
+            return shared["account_settings"]
+        saved = local if local is not None else _config_settings.editable_local_settings(_config_settings.load_config_strict())
+        return saved.get("account_settings", "{}")
+
     shared_path = config_shared_migration.shared_write_path()
     if shared_path is not None:
         return config_shared_migration.update_shared_settings(
             shared_path,
-            lambda current: (
-                current
-                | {"account_settings": updated(_config_settings.raw_mutable_setting("account_settings", shared=current))}
-            ),
+            lambda current: current | {"account_settings": updated(current_table(None, current))},
+            read_values=lambda path: _config_settings.load_shared_settings(path, defer_accounts=repair),
         )
     local_path = _config_settings.config_file_path()
     with _config_settings.local_config_lock(local_path):
         saved = _config_settings.load_config_strict()
-        local = _config_settings.local_setting_strings(saved)
-        table = updated(_config_settings.raw_mutable_setting("account_settings", local=local, shared={}))
+        local = _config_settings.editable_local_settings(saved) if repair else _config_settings.local_setting_strings(saved)
+        table = updated(current_table(local, {}))
         if saved.get("account_settings") == table:
             return False
         _config_settings.write_config_locked(local_path, saved | {"account_settings": table})
@@ -130,7 +136,7 @@ def migrate_host_account_settings() -> list[str]:
 
         config_shared_migration.update_shared_settings(shared_path, update)
     else:
-        _update_table(lambda current: normalized(merge(_config_settings.parse_account_settings(current, keep_unknown=True))))
+        update_table(lambda current: normalized(merge(_config_settings.parse_account_settings(current, keep_unknown=True))))
     if local:
         with _config_settings.local_config_lock(local_path):
             saved = _config_settings.load_config_strict()

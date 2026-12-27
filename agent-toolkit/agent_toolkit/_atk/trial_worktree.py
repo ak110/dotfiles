@@ -248,7 +248,17 @@ def _restore_permissions(path: pathlib.Path) -> None:
         permissions.prepare_tree(path)
 
 
-def _recover_missing(file: pathlib.Path, record: registry.Record, repo: pathlib.Path) -> Result:
+def _check_archive(record: registry.Record, detached: tuple[str, ...]) -> None:
+    if record.snapshot is not None and not record.discard and (unsaved := trial_archive.missing(record, detached)):
+        raise trial_git.Retained(
+            Check.DATA.explain(
+                f"処分を決めた後に、試行の中のコミット{', '.join(unsaved)}がどのrefからもたどれなくなった。"
+                "`git branch <名前> <OID>`でブランチを付けてから、同じfinishを再実行する"
+            )
+        )
+
+
+def _recover_missing(file: pathlib.Path, record: registry.Record, repo: pathlib.Path, *, discard: bool) -> Result:
     trial = record.trial
     entry = _verify_entry(record, repo, allow_missing=True)
     if entry is not None and entry.locked and record.phase != "creating":
@@ -258,10 +268,23 @@ def _recover_missing(file: pathlib.Path, record: registry.Record, repo: pathlib.
     else:
         tip = trial_git.registered_head(repo, trial.path) if entry is not None else None
     archive = None
-    if tip is not None and (record.snapshot is None or record.snapshot[0] != tip):
-        name = trial_git.registered_name(repo, trial.path) if entry is not None else None
-        detached = trial_git.detached_commits(record, name, tip) if name is not None else ()
+    detached = ()
+    omitted = frozenset()
+    if entry is not None:
+        name = trial_git.registered_name(repo, trial.path)
+        if tip is None:
+            raise trial_git.Retained(Check.DATA.explain("試行の先端を確認できない"))
+        detached = trial_git.detached_commits(record, name, tip)
+        _check_archive(record, detached)
+        omitted = trial_snapshot.local_submodule_commits(
+            record, repo / "worktrees" / name, [], allow_dirty=discard or record.snapshot is not None
+        )
+        if record.snapshot is not None and not omitted <= (record.contents or frozenset()):
+            raise trial_git.Retained(Check.DATA.explain("処分を決めた後にサブモジュールのコミットが変化した"))
+    if tip is not None and (record.snapshot is None or record.snapshot[0] != tip or (record.discard and detached)):
         archive = trial_archive.archive_tip(file, record, tip, detached)
+        if omitted:
+            archive["omitted"] = "サブモジュール内の変更は控えに含まれない"
     if entry is not None:
         force = ("--force", "--force") if entry.locked else ("--force",)
         trial_git.git(repo, "worktree", "remove", *force, "--", str(trial.path))
@@ -287,7 +310,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         registry.save(file, record)
     repo = _repo(record)
     if missing and (expired or discard):
-        return _recover_missing(file, record, repo)
+        return _recover_missing(file, record, repo, discard=discard)
     archive = None
     entry = _verify_entry(record, repo)
     if entry is None:
@@ -326,19 +349,11 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         else:
             snap = trial_snapshot.take(record, admin, allow_dirty=False, allow_integrated_head=integrated)
         snapshot, dirty = snap.state, snap.dirty
-        if record.snapshot is not None and record.snapshot != snapshot:
-            raise trial_git.Retained(Check.DATA.explain("試行が記録した処分状態から変化した"))
-        if (
-            record.snapshot is not None
-            and not record.discard
-            and (unsaved_commits := trial_archive.missing(record, snap.detached))
-        ):
-            raise trial_git.Retained(
-                Check.DATA.explain(
-                    f"処分を決めた後に、試行の中のコミット{', '.join(unsaved_commits)}がどのrefからもたどれなくなった。"
-                    "`git branch <名前> <OID>`でブランチを付けてから、同じfinishを再実行する"
-                )
-            )
+        if record.snapshot is not None:
+            if record.snapshot != snapshot:
+                raise trial_git.Retained(Check.DATA.explain("試行が記録した処分状態から変化した"))
+            trial_snapshot.require_recorded(record, snap.contents)
+        _check_archive(record, snap.detached)
         if trial.ref is not None:
             trial_git.require_private_ref(repo, trial.ref, own_admin=admin, expected_oid=snapshot[0])
         # 明示の処分は、打ち間違いや失敗の見落としから戻せるよう控えを残す。
@@ -356,12 +371,18 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
                 archive["omitted"] = "サブモジュール内の変更は控えに含まれない"
         if entry.locked:
             if record.snapshot is None and declared:
-                registry.save(file, dataclasses.replace(record, snapshot=snapshot))
+                registry.save(file, dataclasses.replace(record, snapshot=snapshot, contents=snap.contents))
             raise trial_git.Retained(Check.DATA.explain("Gitでロック中"))
         directory = _directory_id(trial.path)
         if record.phase != "removing" or record.directory != directory:
             record = dataclasses.replace(
-                record, phase="removing", owner=None, hold=False, snapshot=snapshot, directory=directory
+                record,
+                phase="removing",
+                owner=None,
+                hold=False,
+                snapshot=snapshot,
+                directory=directory,
+                contents=snap.contents,
             )
             registry.save(file, record)
         _ensure_available(record)
@@ -370,7 +391,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             raise ValueError(Check.DATA.explain("処分前に試行のGit登録が変化した"))
         _ensure_unused(record)
         latest = trial_snapshot.take(record, admin, allow_dirty=True)
-        if (latest.state, latest.detached) != (snapshot, snap.detached):
+        if latest != snap:
             raise ValueError(Check.DATA.explain("処分直前に試行の状態が変化した"))
         if trial.ref is not None and trial_git.ref_oid(repo, trial.ref) != snapshot[0]:
             raise ValueError(Check.DATA.explain("処分直前に専用refが変化した"))
@@ -381,6 +402,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         raise ValueError(Check.DATA.explain(reason))
     elif not missing and record.phase == "removing" and record.directory == _directory_id(trial.path):
         _ensure_caller_outside(trial.path)
+        trial_snapshot.require_recorded(record, trial_snapshot.contents(trial.path))
         removal.remove_tree(trial.path)
     elif not missing and record.phase == "removing":
         raise trial_git.Retained(

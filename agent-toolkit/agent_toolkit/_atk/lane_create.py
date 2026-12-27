@@ -5,7 +5,6 @@ import copy
 import datetime
 import json
 import pathlib
-import shlex
 import subprocess
 import typing
 
@@ -21,6 +20,7 @@ from agent_toolkit._common import private_notes, worktree_hooks
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
+lazy from agent_toolkit._atk import lane_worktree_cleanup
 
 
 def _initial_launch_time() -> str:
@@ -534,28 +534,6 @@ def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> b
     return bool(taken)
 
 
-def _keep_detached_commits(repo: pathlib.Path, existing: dict[str, typing.Any]) -> None:
-    """消えた作業ツリーの登録だけが指すコミットがあれば、残し方を示して止める。
-
-    登録を外すと、どのブランチにも含まれないコミットへ辿れなくなる。 pyfltr: allow-comment(判断の理由)
-    """
-    rows = _lane_records.git(repo, "worktree", "list", "--porcelain", "-z").split("\0\0")
-    fields = [dict(line.partition(" ")[::2] for line in row.split("\0")) for row in rows]
-    head = next(
-        (row["HEAD"] for row in fields if str(pathlib.Path(row.get("worktree", "")).resolve()) == existing["worktree"]), None
-    )
-    if head is None:
-        raise ValueError(f"消えた作業ツリーのHEADを読めないため、登録を外さない: {existing['worktree']}")
-    if _lane_records.git(repo, "for-each-ref", "--count=1", f"--contains={head}", "refs/heads", "refs/remotes"):
-        return
-    kept = shlex.join(["git", "-C", str(repo), "branch", f"{existing['branch']}-detached", head])
-    raise ActionableError(
-        f"作業ツリーが消えたレーンのHEADが、どのブランチにも含まれないコミットを指している: {head}",
-        next_action=f"`{kept}`でコミットを残してから、同じ引数で再実行する。"
-        f"作業ツリーは{existing['branch']}の成果から作り直すため、要る変更は残したブランチから取り込む",
-    )
-
-
 def _reuse(
     args: argparse.Namespace,
     callers: frozenset[str],
@@ -587,8 +565,7 @@ def _reuse(
         and not _lane_records.recovered(existing)
         and _lane_records.path_absent(pathlib.Path(existing["worktree"]))
     ):
-        if not registered:
-            _keep_detached_commits(repo, existing)
+        lane_worktree_cleanup.require_saved_commits(repo, existing)
         _lane_records.git(repo, "worktree", "remove", "--force", existing["worktree"])
         registered = None
     lost_worktree = (

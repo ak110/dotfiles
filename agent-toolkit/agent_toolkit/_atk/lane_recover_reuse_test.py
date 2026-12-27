@@ -148,3 +148,63 @@ def test_resuming_a_recovered_lane_keeps_the_lost_worktree_of_the_lane_reusing_i
     _invoke(capsys, *old_args)
 
     assert lane_records.worktrees(repo)[new["worktree"]] == new["branch"]
+
+
+@pytest.mark.parametrize(
+    ("operation", "ref_format"),
+    [("create", "files"), ("delete", "files"), ("delete-absent", "files"), ("delete-absent", "reftable"), ("suspend", "files")],
+)
+def test_missing_lane_keeps_commits_left_in_its_reflog(tmp_path, monkeypatch, capsys, operation, ref_format):
+    monkeypatch.setenv("GIT_DEFAULT_REF_FORMAT", ref_format)
+    repo = _setup(tmp_path, monkeypatch)
+    args = ("create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _WI_1)
+    if operation == "suspend":
+        args += ("--wi", _WI_2)
+    code, record, stderr = _invoke(capsys, *args)
+    assert code == 0, stderr
+    worktree = pathlib.Path(record["worktree"])
+    if operation != "create":
+        _finalize(repo, record, _WI_1)
+        args = ("delete", "--lane", "lane-01")
+        if operation == "suspend":
+            args += ("--suspend",)
+    git_repository.run_git(worktree, "checkout", "--detach")
+    (worktree / "note").write_text("作業", encoding="utf-8")
+    left = git_repository.commit_all(worktree, "作業")
+    git_repository.run_git(worktree, "checkout", record["branch"])
+    shutil.rmtree(worktree)
+    if operation == "delete-absent":
+        git_repository.run_git(repo, "update-ref", "-d", "refs/heads/" + record["branch"])
+
+    code, result, stderr = _invoke(capsys, *args)
+    assert code != 0 and left in str(result) + stderr
+    assert lane_records.worktrees(repo)[str(worktree)] == record["branch"]
+    assert git_repository.git_output(repo, "show", f"{left}:note") == "作業"
+    git_repository.run_git(repo, "branch", "kept", left)
+    code, result, stderr = _invoke(capsys, *args)
+    assert code == 0, (result, stderr)
+
+
+def test_missing_lane_keeps_submodule_commits(tmp_path, monkeypatch, capsys):
+    repo = _setup(tmp_path, monkeypatch)
+    origin = git_repository.init_repository(tmp_path / "origin", files={"note": "初期"}, commit_message="初期")
+    command = ("-c", "protocol.file.allow=always", "submodule")
+    git_repository.run_git(repo, *command, "add", "--name", "custom", str(origin), "deps/sub")
+    git_repository.commit_all(repo, "依存先")
+    args = ("create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _WI_1)
+    code, record, stderr = _invoke(capsys, *args)
+    assert code == 0, stderr
+    worktree = pathlib.Path(record["worktree"])
+    git_repository.run_git(worktree, *command, "update", "--init")
+    sub = worktree / "deps/sub"
+    admin = pathlib.Path(git_repository.git_output(sub, "rev-parse", "--absolute-git-dir"))
+    (sub / "note").write_text("作業", encoding="utf-8")
+    left = git_repository.commit_all(sub, "作業")
+    shutil.rmtree(worktree)
+
+    code, _, stderr = _invoke(capsys, *args)
+    assert code == 2 and left in stderr, stderr
+    assert git_repository.git_output(admin, "--work-tree=.", "show", f"{left}:note") == "作業"
+    git_repository.run_git(admin, "--work-tree=.", "push", "origin", "HEAD:refs/heads/kept")
+    code, _, stderr = _invoke(capsys, *args)
+    assert code == 0, stderr

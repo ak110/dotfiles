@@ -13,6 +13,7 @@ from agent_toolkit._atk import (
     config_repositories_cli,
     config_stage_models,
     config_usage,
+    config_usage_view,
     config_verify,
     secret_values,
 )
@@ -49,9 +50,9 @@ def _saved_public_value(key: str, local: dict[str, str], shared: dict[str, str],
 
 
 def _setting_sources() -> tuple[dict[str, str], pathlib.Path | None, dict[str, str], bool]:
-    local = _config_settings.local_setting_strings(_config_settings.load_config_strict())
+    local = _config_settings.editable_local_settings(_config_settings.load_config_strict())
     shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
-    shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
+    shared = _config_settings.load_shared_settings(shared_path, defer_accounts=True) if shared_path is not None else {}
     shared_sync = shared_path is not None and _config_settings.shared_storage_path() is not None
     return local, shared_path, shared, shared_sync
 
@@ -84,6 +85,7 @@ class _AccountRow(TypedDict):
 class _Setting(TypedDict):
     effective: str | None
     error: NotRequired[str]
+    read_only: NotRequired[bool]
     saved: str
     default: str
     source: str
@@ -113,6 +115,7 @@ class _Temporary(TypedDict):
     until: object
     claude_weekly_reserve_until: object
     individual: bool
+    errors: NotRequired[dict[str, str]]
 
 
 class SettingsSnapshot(TypedDict):
@@ -141,26 +144,57 @@ class SettingsSnapshot(TypedDict):
 
 def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
     local, shared_path, shared, shared_sync = _setting_sources()
-    state = usage_settings.read_settings()
-    temporary = usage_settings.temporary_settings(state)
+    state = config_usage_view.editable_state(usage_settings.read_settings())
+    temporary, deadline_errors = config_usage_view.temporary_for_edit(state)
     temporary_until, reserve_until = usage_settings.temporary_deadlines(state)
     settings: dict[str, _Setting] = {}
     for key, default in _config_settings.MUTABLE_KEY_DEFAULTS.items():
         shared_key = shared_sync and key in _config_settings.SHARED_SETTING_KEYS
         failure = None
+        account_row: _AccountRowFields = {}
+        source = "不明"
+        saved = ""
         try:
+            saved = _saved_public_value(key, local, shared, shared_sync)
+            account_row = _account_row(key, local, shared)
+            source = config_verify.mutable_source(key, local, shared, temporary)
+            if source == "一時指定" and "until" in deadline_errors:
+                raise ValueError(deadline_errors["until"])
+            if isinstance(saved, _config_settings.InvalidText):
+                raise ValueError(saved)
             effective = resolve_mutable_setting(key, local=local, shared=shared, temporary=temporary)
         except ValueError as error:
             effective = None
-            failure = f"{key}の設定値を読めない: {error}"
-            if isinstance(error, _next_action.ActionableError):
+            repair = key in _config_settings.PAYG_BUDGET_KEYS | _config_settings.PAYG_ACCOUNT_KEYS | {"account_settings"}
+            if (
+                repair
+                and not source.startswith(_config_settings.CONFIG_ENV_PREFIX)
+                and isinstance(error, _next_action.ActionableError)
+                and isinstance(error.__cause__, ValueError)
+            ):
+                cause = error.__cause__
+            else:
+                cause = error
+            reason = str(cause).removesuffix(f"\n{Check.MISTAKE}")
+            if isinstance(temporary.get(key) if source == "一時指定" else saved, _config_settings.InvalidText):
+                reason = "値を文字列で入力し直してください"
+            failure = f"{key}の設定値を読めない: {reason}"
+            if source == "一時指定":
+                failure = f"{key}の一時指定を読めない: {reason.rstrip('。')}。"
+            elif source == "不明":
+                engine = _config_settings.BUDGET_ENGINES[key]
+                failure += f"。{payg_budget.account_setting_key(engine)}とaccount_settingsを確認してください。"
+            elif isinstance(error, _next_action.ActionableError) and (
+                source.startswith(_config_settings.CONFIG_ENV_PREFIX)
+                or key not in _config_settings.PAYG_BUDGET_KEYS | {"account_settings"}
+            ):
                 failure += f"。次の操作: {error.next_action}"
-        source = config_verify.mutable_source(key, local, shared, temporary)
         description = config_descriptions.setting_description(key)
         settings[key] = {
             "effective": env_values.public(key, effective) if isinstance(effective, str) else effective,
             **({"error": failure} if failure else {}),
-            "saved": _saved_public_value(key, local, shared, shared_sync),
+            **({"read_only": True} if source == "不明" else {}),
+            "saved": saved,
             "default": default,
             "source": source,
             **({"pinned": _pinned(key, local, shared)} if config_defaults.follows_default(key) else {}),
@@ -182,10 +216,19 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             "temporary": temporary_key_available(key),
             "host_reason": _config_settings.HOST_SETTING_REASONS.get(key),
             **({"account_setting": True} if key in _config_settings.ACCOUNT_SETTING_ENGINE else {}),
-            **_account_row(key, local, shared),
+            **account_row,
         }
     for row in config_usage.stage_models_view(admissions=False):
         settings[f"{row['stage']}_models"]["stage"] = row
+    budgets = {}
+    for engine in payg_budget.ENGINES:
+        item = settings[payg_budget.budget_setting_key(engine)]
+        if item["effective"] is None or settings[payg_budget.account_setting_key(engine)]["effective"] is None:
+            continue
+        try:
+            budgets[engine] = _payg_display(engine)
+        except ValueError as error:
+            item["error"] = f"{engine}の週予算を読めない: {error}"
     usage = usage_observation.snapshot(include_history=True)
     windows = config_usage.profile_windows(usage)
     raw_repositories = settings["repositories"]["effective"]
@@ -209,6 +252,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             "until": temporary_until,
             "claude_weekly_reserve_until": reserve_until,
             "individual": True,
+            **({"errors": deadline_errors} if deadline_errors else {}),
         },
         "repositories": repositories,
         "publishers": publishers,
@@ -218,7 +262,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
         "migration_notices": config_local_migration.notices(),
         "payg_protocol": payg_budget.WALLET_PROTOCOL,
         "payg_reserved": {engine: payg_spending.default().reserved_usd(engine) for engine in payg_budget.ENGINES},
-        "payg_budget": {engine: _payg_display(engine) for engine in payg_budget.ENGINES},
+        "payg_budget": budgets,
         "provider_warnings": codex_provider_check.provider_warnings(
             {
                 key: value
@@ -232,7 +276,13 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
         "serve_passkeys": auth_store.passkey_list(),
         "reset_editor": config_usage.reset_editor_snapshot(windows, usage["history"], state),
         "codex_account": current_account("codex"),
-        "usage_display": config_usage.usage_display_snapshot(usage, state),
+        "usage_display": config_usage.usage_display_snapshot(
+            usage,
+            state,
+            include_accounts=not any(
+                "error" in settings[key] for key in ("account_settings", *_config_settings.ACCOUNT_SETTING_ENGINE)
+            ),
+        ),
     }
 
 
@@ -327,11 +377,23 @@ def validate_update(payload: dict[str, Any]) -> None:
         raise _malformed("設定の操作が不正です")
 
 
+class SettingConflict(_next_action.ActionableError):
+    pass
+
+
+def check_expected(expected: object, latest: object) -> None:
+    if isinstance(expected, str) and latest is not None and latest != expected:
+        raise SettingConflict(
+            f"保存値が他で変更されました。最新の保存値: {latest or '未指定'}",
+            next_action="最新の値を確かめ、入力した値で上書きするならもう一度保存する",
+        )
+
+
 def update_settings(payload: dict[str, Any]) -> None:
     validate_update(payload)
     action = payload.get("action")
     if action == "temporary-remove":
-        config_usage.update_temporary(operation_text(payload, "key"), None, None)
+        config_usage.update_temporary(operation_text(payload, "key"), None, None, settings_form=True)
         return
     if action == "temporary-clear":
         config_usage.update_temporary(None, None, None)
@@ -376,7 +438,18 @@ def update_settings(payload: dict[str, Any]) -> None:
     value = operation_text(payload, "value") or ""
     if action == "set":
         normalized = _config_settings.normalize_setting(key, value)
-        _config.save_mutable_settings({key: value})
+        if key == "account_settings":
+            expected = operation_text(payload, "expected", optional=True)
+            if expected is None:
+                expected = saved_setting_value(key)
+
+            def replace_table(current: str) -> str:
+                check_expected(expected, current)
+                return normalized
+
+            config_accounts.update_table(replace_table, repair=True)
+        else:
+            _config.save_mutable_settings({key: value})
         if payload.get("confirm_saved"):
             if saved_setting_value(key) != normalized:
                 raise _next_action.ActionableError(
