@@ -23,14 +23,43 @@ def configured_model_changed(session: SessionState) -> bool:
     return configured_model.is_handoff_error(session.error)
 
 
+def unstarted_connection_failed(session: SessionState) -> bool:
+    return engine_availability.is_unstarted_connection_failure(
+        engine=session.engine,
+        status=session.status,
+        error=session.error,
+        turn_seq=session.turn_seq,
+        model_output_observed=session.model_output_observed,
+    )
+
+
+def _unstarted(session: SessionState) -> bool:
+    if not session.has_started_work:
+        return True
+    if not unstarted_connection_failed(session):
+        return False
+    return not (
+        session.model_output_observed
+        or session.turn_seq > 1
+        or session.diff_changed
+        or session.plan
+        or session.followup_prompts
+        or session.live_tasks
+        or session.live_child_session_ids
+        or session.terminal_child_session_ids
+        or session.pending_tool_uses
+        or session.codex_subagent_thread_ids
+    )
+
+
 def applies(session: SessionState) -> bool:
     return (
         not session.unstarted_switch_attempted
         and session.start_request is not None
         and session.model_type is not None
         and state.selected_candidate(session) is not None
-        and not session.has_started_work
-        and (configured_model_changed(session) or session.claude_api_resume_pending)
+        and _unstarted(session)
+        and (configured_model_changed(session) or session.claude_api_resume_pending or unstarted_connection_failed(session))
     )
 
 
@@ -43,7 +72,11 @@ async def switch(manager: ManagerStart, session: SessionState) -> SessionState |
     failed = dict(session.claude_blocks) if session.claude_api_resume_pending else None
     excluded = {**request.excluded_candidates, **session.unstarted_switch_excluded}
     if failed is None:
-        excluded[candidate] = engine_availability.usage_limit_reason(session)
+        excluded[candidate] = (
+            manager._unavailable_reason(session) or "Claude接続候補が全て不成立"
+            if unstarted_connection_failed(session)
+            else engine_availability.usage_limit_reason(session)
+        )
     try:
         with (
             manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(session.claude_quota_new_work),

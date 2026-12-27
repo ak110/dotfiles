@@ -442,6 +442,13 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
             and reason is not None
             and not candidate_exclusions.recovers_by_record(predecessor.engine, reason)
             and not gemini.credits_depleted(predecessor.gemini_connection, reason)
+            and not engine_availability.is_unstarted_connection_failure(
+                engine=predecessor.engine,
+                status=predecessor.status,
+                error=predecessor_error,
+                turn_seq=predecessor.turn_seq,
+                model_output_observed=predecessor.model_output_observed,
+            )
             else {}
         )
         prepare = (
