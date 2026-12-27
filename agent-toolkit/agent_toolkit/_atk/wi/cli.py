@@ -11,6 +11,7 @@ from agent_toolkit._atk.wi.cli_read_parsers import _add_mq_read_parsers, _add_mq
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import git_sync as _atk_git_sync
+lazy from agent_toolkit._atk import git_sync_diagnostics
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk import outcome as _outcome
 lazy from agent_toolkit._atk.wi import add_cli
@@ -424,7 +425,7 @@ def dispatch(
         and bool(getattr(args, "filenames", None) or getattr(args, "filename", None))
     ) and not getattr(args, "dry_run", False)
     try:
-        with _wi_sync.local_save(local_save), _wi_cli_input.editor_drafts():
+        with _wi_sync.local_save(local_save), _wi_cli_input.editor_drafts(), git_sync_diagnostics.combine_sync_warnings():
             exit_code = commands[sub]() or 0
     except (ValueError, _atk_git_sync.RebaseInProgressError) as error:
         _cli_support.report_rejected(args, error)
@@ -434,7 +435,7 @@ def dispatch(
         return 1
     except subprocess.CalledProcessError as error:
         _cli_support.report_git_failure(error, private_notes)
-        _background_sync.warn_if_unhealthy(private_notes)
+        _background_sync.warn_if_unhealthy(private_notes, reported_overlap=isinstance(error, _atk_git_sync.UnsavedChangesError))
         return 1
     if local_save:
         return _background_sync.finish_local_save(private_notes, exit_code, skip=getattr(args, "skip_push", False))

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import dataclasses
 import pathlib
 import shlex
 import subprocess
 import sys
+from collections.abc import Generator
 from typing import Protocol
 
 from agent_toolkit._atk import outcome as _outcome
@@ -58,23 +62,48 @@ def is_reported(error: subprocess.SubprocessError) -> bool:
 UNSAVED_CHANGES_REASON = "共有先で変わったファイルに未保存の変更があるため、取り込めない"
 
 
-def unsaved_overlap(private_notes: pathlib.Path, target: str, *, result_runner: GitResultRunner) -> list[str]:
+@dataclasses.dataclass(frozen=True)
+class Overlap:
+    paths: list[str]
+    ignored: list[str]
+
+    def reason(self, notes: pathlib.Path) -> str:
+        lines = [f"{UNSAVED_CHANGES_REASON}: {notes}"]
+        lines.extend(f"- {name}" for name in self.paths)
+        lines.extend(f"- {name}（Gitの無視対象）" for name in self.ignored)
+        return "\n".join(lines)
+
+    def next_action(self, notes: pathlib.Path, *, retry: bool = False, push: bool = False) -> str:
+        move = "無視対象のファイルをprivate-notesの外へ移してください。" if self.ignored else ""
+        if self.paths:
+            return move + unsaved_changes_next_action(notes, retry=retry)
+        if push:
+            return move + "その後、未コミットの変更もまとめて送るには`atk wi commit`を実行してください。"
+        return move + ("その後、元の操作を再実行してください。" if retry else "`atk wi pull`で取り込んでください。")
+
+
+def unsaved_overlap(private_notes: pathlib.Path, target: str, *, result_runner: GitResultRunner) -> Overlap | None:
     """Gitの診断の文は表示の言語で変わるため、文では判定しない。 pyfltr: allow-comment(外部制約)"""
     incoming = result_runner(["diff", "--name-only", "--no-renames", "-z", "HEAD", target, "--"], private_notes)
     unsaved = result_runner(
         ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignored"], private_notes
     )
     if incoming.returncode != 0 or unsaved.returncode != 0:
-        return []
+        return None
     changed = {pathlib.PurePath(name) for name in incoming.stdout.split("\0") if name}
     parents = {parent for path in changed for parent in path.parents}
-    local = (pathlib.PurePath(row[3:]) for row in unsaved.stdout.split("\0") if row)
-    return [path.as_posix() for path in local if path in changed or path in parents or changed.intersection(path.parents)]
+    overlap = Overlap([], [])
+    for row in unsaved.stdout.split("\0"):
+        if not row:
+            continue
+        path = pathlib.PurePath(row[3:])
+        if path in changed or path in parents or changed.intersection(path.parents):
+            (overlap.ignored if row.startswith("!!") else overlap.paths).append(row[3:])
+    return overlap if overlap.paths or overlap.ignored else None
 
 
-def unsaved_changes_details(
+def _commit_counts(
     private_notes: pathlib.Path,
-    paths: list[str],
     *,
     result_runner: GitResultRunner,
 ) -> str:
@@ -87,11 +116,7 @@ def unsaved_changes_details(
                 count_text = f"ローカルのみ{fields[0]}件、upstreamのみ{fields[1]}件"
     except OSError, subprocess.SubprocessError:
         pass
-    reason_lines = [
-        f"{UNSAVED_CHANGES_REASON}: {private_notes}（未取り込みと未プッシュのコミット: {count_text}）",
-    ]
-    reason_lines += (f"- {name}" for name in paths)
-    return "\n".join(reason_lines)
+    return f"未取り込みと未プッシュのコミット: {count_text}"
 
 
 def _recovery_command(private_notes: pathlib.Path, *args: str) -> str:
@@ -105,18 +130,44 @@ def _recovery_command(private_notes: pathlib.Path, *args: str) -> str:
 def unsaved_changes_next_action(private_notes: pathlib.Path, *, retry: bool = True) -> str:
     return (
         f"{_recovery_command(private_notes, 'status')}で未保存の変更を確認してください。"
-        "重なったファイルがGitの無視対象なら、private-notesの外へ移してください。"
         "残す変更をまとめて保存・同期するには`atk wi commit`を実行してください。"
         + ("その後、元の操作を再実行してください。" if retry else "")
     )
 
 
-def report_unsaved_changes(private_notes: pathlib.Path, paths: list[str], *, result_runner: GitResultRunner) -> None:
-    _outcome.report_failure(
-        unsaved_changes_details(private_notes, paths, result_runner=result_runner),
-        next_action=unsaved_changes_next_action(private_notes),
-        check=Check.DATA,
-    )
+_DEFERRED: contextvars.ContextVar[dict[pathlib.Path, tuple[str, str]] | None] = contextvars.ContextVar(
+    "deferred-push-warnings", default=None
+)
+
+
+@contextlib.contextmanager
+def combine_sync_warnings() -> Generator[None]:
+    """送信の保留と続く受信の失敗が重なったら、最後の診断でまとめて案内する。 pyfltr: allow-comment(判断の理由)"""
+    pending: dict[pathlib.Path, tuple[str, str]] = {}
+    with _DEFERRED.set(pending):
+        try:
+            yield
+        finally:
+            for message, action in pending.values():
+                _outcome.report_warning(message, next_action=action)
+
+
+def report_unsaved_changes(
+    private_notes: pathlib.Path, overlap: Overlap, *, result_runner: GitResultRunner, deferred: bool = False
+) -> None:
+    pending = _DEFERRED.get()
+    held = deferred or (pending is not None and pending.pop(private_notes, None) is not None)
+    reason = overlap.reason(private_notes)
+    if held:
+        reason = f"手元のコミットのプッシュを保留した。{reason}"
+    message = f"{reason}\n{_commit_counts(private_notes, result_runner=result_runner)}"
+    action = overlap.next_action(private_notes, retry=not held, push=held)
+    if not deferred:
+        _outcome.report_failure(message, next_action=action, check=Check.DATA)
+    elif pending is None:
+        _outcome.report_warning(message, next_action=action)
+    else:
+        pending[private_notes] = message, action
 
 
 def rebase_next_action(private_notes: pathlib.Path) -> str:

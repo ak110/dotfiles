@@ -349,13 +349,51 @@ def test_pull_preserves_ignored_files(
     assert blocked.read_bytes() == b"draft"
     assert git_repository.git_output(local, "rev-parse", "HEAD") == before
     message = capsys.readouterr().err
-    assert relative in message and cache.name not in message
+    assert message.count(relative) == 1 and cache.name not in message
+    assert "無視対象" in message and "外へ移" in message and "atk wi commit" not in message
 
     blocked.rename(tmp_path / "saved")
     with _atk_git_sync.repo_lock(local):
         _wi_sync.pull(local)
     assert (local / incoming).read_bytes() == b"remote"
     assert cache.read_bytes() == b"cache"
+
+
+@REAL_GIT_CPU
+def test_cli_reports_one_recovery_then_only_pending_push(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    local, peer = _init_diverged_mq_repos(tmp_path)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(local))
+    (local / "local").write_bytes(b"local")
+    git_repository.commit_all(local, "local")
+    (peer / "report.log").write_bytes(b"remote")
+    git_repository.commit_all(peer, "attach")
+    git_repository.run_git(peer, "push")
+    (local / ".git/info/exclude").write_text("*.log\n", encoding="utf-8")
+    draft = local / "report.log"
+    draft.write_bytes(b"draft")
+
+    assert background_sync.run(local) is False
+    assert background_sync.warn_if_unhealthy(local)
+    warning = capsys.readouterr().err
+    assert "report.log" in warning and "無視対象" in warning and "外へ移" in warning
+    for command in (["list", "--pull"], ["pull"], ["commit"]):
+        with pytest.raises(SystemExit, match="1"):
+            atk.main(["wi", *command], home=tmp_path)
+        message = capsys.readouterr().err
+        assert message.count("report.log") == message.count("次の操作: ") == message.count("失敗: ") == 1
+        assert "ローカルのみ1件" in message
+        if command == ["commit"]:
+            assert "保留" in message
+    assert draft.read_bytes() == b"draft"
+    draft.rename(tmp_path / "saved")
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["wi", "pull"], home=tmp_path)
+    recovered = capsys.readouterr().err
+    assert "未送信" in recovered and "report.log" not in recovered
+    assert not background_sync.warn_if_unhealthy(local)
+    assert draft.read_bytes() == b"remote"
 
 
 @pytest.mark.parametrize("operation", ["pull", "push"])
@@ -452,6 +490,7 @@ def test_pull_names_unsaved_changes_and_commit_recovers_without_local_commits(
     pulled = capsys.readouterr().err
 
     for message in (warned, pulled):
+        assert "無視対象" not in message
         assert "共有先で変わったファイルに未保存の変更がある" in message
         assert f"`{shlex.join(['git', '-C', str(local), 'status'])}`" in message and "`atk wi commit`" in message
         assert "認証" not in message and "通信" not in message

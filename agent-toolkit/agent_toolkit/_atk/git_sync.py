@@ -24,7 +24,6 @@ from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import git_sync_lock as _lock
 from agent_toolkit._atk import interrupted_save as _interrupted_save
 from agent_toolkit._atk import notes_merge as _notes_merge
-from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths
@@ -68,14 +67,9 @@ def _uninterrupted() -> Generator[None]:
 
 
 class UnsavedChangesError(subprocess.CalledProcessError):
-    def __init__(self, error: subprocess.CalledProcessError, paths: list[str]) -> None:
+    def __init__(self, error: subprocess.CalledProcessError, overlap: _diagnostics.Overlap) -> None:
         super().__init__(error.returncode, error.cmd, error.output, error.stderr)
-        self.paths = paths
-
-
-PUSH_DEFERRED_MESSAGE = (
-    "コミットは完了したが、共有先で変わったファイルに未コミットの変更があるため、取り込みとプッシュを保留した"
-)
+        self.overlap = overlap
 
 
 class _GitRunner(Protocol):
@@ -222,8 +216,7 @@ def _pull_impl(
         integrate_upstream(private_notes, run_git=run_git, result_runner=result_runner)
         record_pull(private_notes)
     except UnsavedChangesError as error:
-        _forward_error_output(error)
-        _diagnostics.report_unsaved_changes(private_notes, error.paths, result_runner=result_runner)
+        _diagnostics.report_unsaved_changes(private_notes, error.overlap, result_runner=result_runner)
         mark_reported(error)
         raise
 
@@ -254,8 +247,8 @@ def integrate_upstream(
     except subprocess.CalledProcessError:
         diverged = False
     if not diverged:
-        if paths := _diagnostics.unsaved_overlap(private_notes, "@{u}", result_runner=result_runner):
-            raise UnsavedChangesError(merge_error, paths)
+        if overlap := _diagnostics.unsaved_overlap(private_notes, "@{u}", result_runner=result_runner):
+            raise UnsavedChangesError(merge_error, overlap)
         _forward_error_output(merge_error)
         raise merge_error
     if _recover_matching_tree_divergence(private_notes, run_git=run_git, result_runner=result_runner):
@@ -274,8 +267,8 @@ def integrate_upstream(
             forward_error_output=False,
         )
     except subprocess.CalledProcessError as error:
-        if paths := _diagnostics.unsaved_overlap(private_notes, replayed.head, result_runner=result_runner):
-            raise UnsavedChangesError(error, paths) from None
+        if overlap := _diagnostics.unsaved_overlap(private_notes, replayed.head, result_runner=result_runner):
+            raise UnsavedChangesError(error, overlap) from None
         _forward_error_output(error)
         raise
     replayed.report()
@@ -533,8 +526,8 @@ def _push_pending_commits_impl(
             integrate_upstream(private_notes, run_git=run_git, result_runner=result_runner)
         except UnsavedChangesError as error:
             count = 0
-            _forward_error_output(error)
-            _report_deferred_push(private_notes, error.paths, result_runner=result_runner)
+            _diagnostics.report_unsaved_changes(private_notes, error.overlap, result_runner=result_runner, deferred=True)
+            _SYNC_ATTEMPT.push_deferred.add(private_notes.resolve())
             return False
         count = pending_commit_count(private_notes, result_runner=result_runner)
         return count != 0
@@ -546,17 +539,6 @@ def _push_pending_commits_impl(
         lambda: remote_contains_head(private_notes, run_git=run_git),
     )
     return count
-
-
-def _report_deferred_push(private_notes: pathlib.Path, paths: list[str], *, result_runner: _GitResultRunner) -> None:
-    count = pending_commit_count(private_notes, result_runner=result_runner)
-    count_text = "取得できない" if count is None else f"{count}件"
-    _outcome.report_warning(
-        f"{PUSH_DEFERRED_MESSAGE}。未プッシュのコミット: {count_text}\n"
-        + _diagnostics.unsaved_changes_details(private_notes, paths, result_runner=result_runner),
-        next_action=_diagnostics.unsaved_changes_next_action(private_notes, retry=False),
-    )
-    _SYNC_ATTEMPT.push_deferred.add(private_notes.resolve())
 
 
 def _target_has_staged_changes(

@@ -44,8 +44,13 @@ def read_status(notes: pathlib.Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _report(path: pathlib.Path, state: str, *, last_fetch: float | None, reason: str | None = None) -> None:
-    atomic_write(path, json.dumps({"state": state, "at": time.time(), "last_fetch": last_fetch, "reason": reason}))
+def _report(
+    path: pathlib.Path, state: str, *, last_fetch: float | None, reason: str | None = None, next_action: str | None = None
+) -> None:
+    status = {"state": state, "at": time.time(), "last_fetch": last_fetch, "reason": reason}
+    if next_action:
+        status["next_action"] = next_action
+    atomic_write(path, json.dumps(status))
 
 
 def _syncable(notes: pathlib.Path) -> bool:
@@ -211,8 +216,13 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path, lock: filelock.BaseF
     except git_sync.RebaseInProgressError as error:
         _report(status, "recovery-required", last_fetch=last_fetch, reason=str(error))
     except git_sync.UnsavedChangesError as error:
-        reason = f"{git_sync_diagnostics.UNSAVED_CHANGES_REASON}: {'、'.join(error.paths)}"
-        _report(status, "recovery-required", last_fetch=last_fetch, reason=reason)
+        _report(
+            status,
+            "recovery-required",
+            last_fetch=last_fetch,
+            reason=error.overlap.reason(notes),
+            next_action=error.overlap.next_action(notes),
+        )
     except subprocess.CalledProcessError as error:
         _record_git_failure(status, error, last_fetch)
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
@@ -298,7 +308,7 @@ def _warn_other_copies(notes: pathlib.Path) -> None:
         )
 
 
-def warn_if_unhealthy(notes: pathlib.Path) -> bool:
+def warn_if_unhealthy(notes: pathlib.Path, *, reported_overlap: bool = False) -> bool:
     _warn_other_copies(notes)
     status = read_status(notes)
     if status.get("state") not in {"failed", "recovery-required"}:
@@ -309,7 +319,9 @@ def warn_if_unhealthy(notes: pathlib.Path) -> bool:
     if git_sync.is_rebase_in_progress(notes):
         next_action = git_sync_diagnostics.rebase_next_action(notes)
     elif str(status.get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON):
-        next_action = git_sync_diagnostics.unsaved_changes_next_action(notes, retry=False)
+        if reported_overlap:
+            return True
+        next_action = status.get("next_action") or git_sync_diagnostics.unsaved_changes_next_action(notes, retry=False)
     else:
         next_action = f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください"
     outcome.report_warning(
@@ -359,6 +371,13 @@ def explicit_sync_finished(notes: pathlib.Path) -> None:
         _report(status, "synced", last_fetch=time.time())
     elif isinstance(ahead, int):
         previous = read_status(notes)
+        if str(previous.get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON):
+            _report(status, "pending", last_fetch=time.time())
+            outcome.report_warning(
+                f"取り込みは完了したが、未送信のコミットが{ahead}件残っている",
+                next_action="手元の未コミットの変更もまとめて送るには`atk wi commit`を実行してください。",
+            )
+            return
         _report(status, previous.get("state") or "pending", last_fetch=time.time(), reason=previous.get("reason"))
 
 
