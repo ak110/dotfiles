@@ -83,6 +83,26 @@ def test_audit_query_failing_for_the_same_reason_notifies_once_and_again_after_r
     assert len(_messages(supervisor, ops)) == 2, "止まった後にまた続けば再び通知する"
 
 
+def test_step_failure_opens_one_uwi_even_with_a_running_orchestrator(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+
+    def broken() -> None:
+        raise ValueError("待機記録の破損")
+
+    monkeypatch.setattr(ops, "journal", broken)
+    first = NOW + 30
+    for offset in (0, 1799):
+        supervisor.step(first + offset, "gen-1")
+    assert not ops.notified
+    supervisor.step(first + 1800, "gen-1")
+    assert supervisor.state.orchestrator == orchestrator and len(ops.notified) == 1
+    restarted = sv.Supervisor(supervisor.directory, ops)
+    restarted.step(first + 1830, "gen-1")
+    assert len(ops.notified) == 1 and not restarted.state.pending
+
+
 def test_a_different_reason_restarts_the_count(tmp_path: pathlib.Path) -> None:
     ops = _FailingAudits(tmp_path)
     supervisor, _ = _started(tmp_path, ops)

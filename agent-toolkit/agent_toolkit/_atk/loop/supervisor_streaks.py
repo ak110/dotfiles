@@ -124,7 +124,7 @@ class FailureStreaks:
                         self._save()
             title = f"process-loopの{label}が{minutes}分失敗し続けている" + (f"（{reason}）" if show_reason else "")
             ident = f"failure-{key}-{int(since * 1000)}"
-            if "proposal" in streak or self._without_turn() or key in {"launch", "launch_query", "stops"}:
+            if "proposal" in streak or self._without_turn() or key in {"launch", "launch_query", "stops", "step"}:
                 if "proposal" not in streak:
                     streak.update(proposal=f"{self.state.supervisor_id}/{ident}", title=title)
                     self._save()
