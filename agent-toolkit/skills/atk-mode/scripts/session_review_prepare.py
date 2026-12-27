@@ -151,7 +151,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--conversation-max-bytes",
         type=session_conversation.positive_integer,
-        help="少量表示・発話要約の文書全体のUTF-8上限（省略時は少量表示16000、発話要約30000）。",
+        help="少量表示・発話要約の文書全体のUTF-8上限（省略時は少量表示16000、発話要約30000。省略時の発話要約は、省いても収まらなければ超えて保存する）。",
     )
     return parser
 
@@ -498,6 +498,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
                 detail_command=detail_command,
                 max_bytes=conversation_limit,
                 partial=bool(unresolved),
+                exceed_when_minimal=args.conversation_max_bytes is None,
             )
         elif conversation_text is None:
             continue_arguments = ["--transcript", *session_arguments] if transcript_path else list(session_arguments)
