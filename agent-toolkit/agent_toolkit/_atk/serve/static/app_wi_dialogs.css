@@ -29,6 +29,7 @@ dialog.wi-reference-dialog[data-depth] {
 .detail-dialog .ui-dialog-header h2 > * { font-weight: normal; }
 .detail-dialog:has(.user-comment-panel:not([hidden])) .detail-footer { display: none; }
 .detail-more { min-inline-size: 0; }
+:is(.detail-more, .uwi-post-past-choices) > summary { min-block-size: var(--control-height); align-content: center; color: var(--color-secondary-text); }
 .detail-more[open] { flex-basis: 100%; }
 .detail-footer { align-items: center; }
 /* 選択肢・回答・添付が伸びても、問いを読める高さを本文に残し、入り切らない分は操作欄の中でスクロールする。

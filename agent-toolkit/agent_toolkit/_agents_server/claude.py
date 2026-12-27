@@ -736,7 +736,7 @@ class ClaudeServerManager(ClaudeStream):
                     )
                 )
             )
-            if session.claude_connection == "payg" and (session.terminal or held_without_pending)
+            if session.claude_connection == "payg" and (session.terminal or held_without_pending or child_delivery is not None)
             else None
         )
         future: asyncio.Future[tuple[str, dict[str, Any] | None]] | None = None

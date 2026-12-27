@@ -18,7 +18,7 @@ from agent_toolkit._agents_server import (
     service_transport,
     shared_layout,
 )
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_settings, sync_record
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.loop import lane_presence
 from agent_toolkit._atk.wi import assignments, background_sync, lease, listing, listing_candidates, sync
@@ -855,7 +855,7 @@ def test_status_shows_when_shared_changes_were_last_received(tmp_path):
     os.utime(notes / ".git/FETCH_HEAD", (background + 100, background + 100))
     assert received_at(pull=False) == pytest.approx(background, rel=0, abs=0.01)
     git_repository.run_git(notes, "remote", "set-url", "origin", url)
-    os.utime(sync.sync_path(notes).with_suffix(".received"), (background - 100, background - 100))
+    sync_record.write(notes, "synced", fetched_at=background - 100)
     pulled = received_at(pull=True)
     assert pulled is not None and pulled >= background
     assert not background_sync.fetch_is_stale(notes)
