@@ -438,7 +438,10 @@ async def test_fewer_than_two_places_show_the_stop_without_choosing_a_place(
         await expect(page.get_by_role("combobox", name="表示する場所")).to_have_count(0)
         await page.locator("#process-loop-intervene-button").click()
         await expect(page.locator("#process-loop-drain-button")).to_be_visible(visible=stopped is False)
-        await expect(page.locator("#process-loop-stopped")).to_be_visible(visible=not hosts)
+        reason = "確かめられないため、停止できません" if hosts else "動いていません"
+        unusable = page.locator("#process-loop-drain-unusable")
+        await expect(unusable).to_contain_text("" if stopped is False else reason)
+        await expect(unusable).to_be_visible(visible=stopped is not False)
 
 
 @routed_responses
@@ -544,8 +547,22 @@ async def test_another_place_can_be_chosen_before_the_first_status_is_read(
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         banner = page.locator("#update-status")
         places = page.get_by_role("combobox", name="表示する場所")
-        await page.goto(f"http://127.0.0.1:{port}/process-loop?tab=log&place=stheno")
+        unusable = page.locator("#process-loop-drain-unusable")
+        release = asyncio.Event()
+
+        async def hold(route: playwright.async_api.Route) -> None:
+            await release.wait()
+            await route.continue_()
+
+        await page.route("**/api/process-loop/status?*", hold, times=1)
+        try:
+            await page.goto(f"http://127.0.0.1:{port}/process-loop?tab=intervene&place=stheno")
+            await expect(unusable.get_by_role("progressbar")).to_be_visible()
+        finally:
+            release.set()
         await expect(banner).to_contain_text("sthenoの電源とSSHの接続を確かめてください。")
+        await expect(unusable).to_have_text("process-loopの状況を取得できないため、停止できません。")
+        await page.locator("#process-loop-log-button").click()
         await expect(places).to_have_value("stheno")
         await expect(page.locator("#process-loop-transcript")).to_have_text("発話を取得できません。")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):

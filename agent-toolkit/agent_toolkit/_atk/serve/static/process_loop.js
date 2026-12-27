@@ -1,7 +1,7 @@
 import {SERVE_HOST, contentShown, formatDisplayTime, identifierElement, recoverRead, resyncWhenVisible, setUpdateError, textWithIdentifiers} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {registerScreen, replaceUrl} from "./shell.js";
-import "./process_loop_drain.js";
+import {failDrain} from "./process_loop_drain.js";
 import {failDirectives, refreshDirectives, showDirectivesCount} from "./process_loop_directives.js";
 import {showGlatasks} from "./process_loop_glatasks.js";
 import {BACKGROUND_REFRESH_MS, KEPT_KINDS, READING, SCREEN, UNKNOWN, kept, keptFor, keptLoading, placeFailure, placeUrl, prepare, prepareOtherPlaces, tabTops, view} from "./process_loop_places.js";
@@ -303,6 +303,7 @@ const statusRead = createCurrentRead({
     if (!view.names.size) view.wanted = null;
     failReports();
     failDirectives();
+    failDrain();
     repositoriesUnavailable(host);
     loadIfEmpty();
   },

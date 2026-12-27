@@ -1,10 +1,10 @@
-import {BASE_PATH, setBusy, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, loadingState, setBusy, textWithIdentifiers} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {decorateWiReferences} from "./wi_reference.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
 const section = document.getElementById("process-loop-drain");
-const stopped = document.getElementById("process-loop-stopped");
+const unusable = document.getElementById("process-loop-drain-unusable");
 const placeText = document.getElementById("process-loop-drain-place");
 const button = document.getElementById("process-loop-drain-button");
 const result = document.getElementById("process-loop-drain-result");
@@ -23,12 +23,29 @@ let status = null;
 let confirmed = null;
 let sending = false;
 
-function show() {
+let failed = false;
+let reason = null;
+
+function unusableReason() {
   const known = status !== null && (place === null || status.host === place.host);
-  const usable = known && place !== null && status.stopped === false;
-  stopped.hidden = !known || status.stopped !== true;
-  section.hidden = !usable;
-  if (!usable) return;
+  if (!known) return failed ? "process-loopの状況を取得できないため、停止できません。" : "";
+  if (status.stopped === true) return "この場所のprocess-loopは動いていません。";
+  if (status.stopped === false && place !== null) return null;
+  return "この場所のprocess-loopが動いているかを確かめられないため、停止できません。";
+}
+
+export function failDrain() {
+  failed = true;
+  show();
+}
+
+function show() {
+  const next = unusableReason();
+  section.hidden = next !== null;
+  unusable.hidden = next === null;
+  if (next !== reason) unusable.replaceChildren(next || (next === null ? "" : loadingState("process-loopの状況を取得中")));
+  reason = next;
+  if (next !== null) return;
   placeText.replaceChildren(...textWithIdentifiers(place.label));
   placeText.className = place.name ? "visually-hidden" : "";
   button.textContent = status.drain ? "受け付けを再開" : "受け付けを止めて、終わったら停止";
@@ -140,5 +157,7 @@ document.addEventListener("atk-loop-place", ({detail}) => {
 });
 document.addEventListener("atk-loop-status", ({detail}) => {
   status = detail;
+  failed = false;
   show();
 });
+show();
