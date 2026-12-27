@@ -47,11 +47,13 @@ async def _observe_settings_reads(page: playwright.async_api.Page) -> None:
 
 
 async def _wait_settings_read(page: playwright.async_api.Page) -> None:
-    """設定の画面は、開いた時の応答を出した後に、もう一度読み直す。 pyfltr: allow-comment(判断の理由)"""
+    """設定の画面は、開いた時の応答の後と、隠れたセッションの画面が更新通知を購読した時に、もう一度読み直す。
+    pyfltr: allow-comment(判断の理由)
+    """
     await page.wait_for_function(
         """() => {
-          const {completedByUrl, pending} = window.__screenRequests;
-          return pending === 0 && completedByUrl[new URL("/api/settings", location.href).href] > 1;
+          const {completedByUrl, pending, subscribed} = window.__screenRequests;
+          return subscribed["/api/sessions/events"] > 0 && pending === 0 && completedByUrl[new URL("/api/settings", location.href).href] > 1;
         }"""
     )
 
