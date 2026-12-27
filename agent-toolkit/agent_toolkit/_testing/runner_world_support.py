@@ -479,9 +479,9 @@ class Engine(FakeBackend):
         """
         if self.world.operation != "send-children-ended" or turn_state.AUTO_RESUME.get() is not None:
             return False
-        for _ in range(100):
-            if session.auto_resume is not None or not resume_waits.is_background_completion_wait(session):
-                break
+        # 子は全員終わっているため、巡回は再開を始めるか保留を終える。どちらにも進まなければ、巡回の上限が失敗にする。
+        # pyfltr: allow-comment(判断の理由)
+        while session.auto_resume is None and resume_waits.is_background_completion_wait(session):
             await asyncio.sleep(0.001)
         self.world.overlapped += session.auto_resume is not None
         return session.auto_resume is not None
