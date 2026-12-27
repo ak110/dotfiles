@@ -341,7 +341,7 @@ class CodexNotificationsMixin:
             ):
                 pass
             elif unfinished_inside or (
-                (session.candidate_settled or limit is None and not resume_waits.is_overload_failure(session))
+                (session.candidate_settled or self.unavailable_reason(session) is None)
                 and resume_waits.holds_turn_result(session)
             ):
                 # 未観測の孫セッションが残るターンは、待機表明を完了報告として公開せずに結果を保留する。
