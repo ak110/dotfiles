@@ -176,7 +176,8 @@ class Wakes(Inbox):
         if cutoff_due:
             lines.append(
                 f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。"
-                "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」で、自動便は重ねない。"
+                "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」に従い、"
+                "自動便の対象リポジトリは重ねて起動せず、自動便の対象でない巡回対象リポジトリはそれぞれ未リリース分とCI成功を確かめてリリースするか見送る理由を決める。"
             )
         due = self._due_jobs(now)
         sent_periodic: dict[str, float | None] = {}

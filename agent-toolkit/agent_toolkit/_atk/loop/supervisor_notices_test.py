@@ -56,6 +56,8 @@ def test_each_release_cutoff_wakes_the_orchestrator_just_after_it_passes(
     assert len(ops.sent) == 1
     expected = f"リリースの便（{supervisor_lines.clock(slot)}）の締切（{supervisor_lines.clock(cutoff)}）を過ぎた"
     assert expected in ops.sent[0][1]
+    assert "自動便の対象でない巡回対象リポジトリ" in ops.sent[0][1]
+    assert "リリースするか見送る理由を決める" in ops.sent[0][1]
 
 
 def _rotate(supervisor: sv.Supervisor, now: float, ops: FakeOps) -> str:
