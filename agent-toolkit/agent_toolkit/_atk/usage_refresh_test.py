@@ -18,6 +18,7 @@ from agent_toolkit._atk import (
     claude_usage_refresh,
     config_usage,
     launch_refresh,
+    usage_failures,
     usage_refresh,
     weekly_schedule,
 )
@@ -692,10 +693,64 @@ def test_antigravity_failure_is_recorded_and_does_not_stop_the_claude_refresh(
     assert usage_settings.read_settings()["refresh_failures"] == [recorded]
 
 
+@pytest.mark.parametrize(
+    ("stderr", "kind"),
+    [("Error: authentication required. Run 'agy' to log in.", "sign_in"), ("Error: backend unavailable", "other")],
+)
+def test_only_a_lost_antigravity_sign_in_is_reported_as_one(monkeypatch: pytest.MonkeyPatch, stderr: str, kind: str) -> None:
+    # 標準出力は、ログインが切れた時も時間切れの時も同じ文になる。 pyfltr: allow-comment(外部制約)
+    output = '{"status":"ERROR","error":"authentication failed or timed out"}'
+    monkeypatch.setattr(antigravity_usage.shutil, "which", lambda _name: "agy")
+    monkeypatch.setattr(
+        antigravity_usage.process_tree,
+        "run_with_timeout",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout=output, stderr=stderr),
+    )
+    with pytest.raises(ValueError, match="Antigravity"):
+        antigravity_usage.read_antigravity_usage()
+    (failure,) = usage_failures.received(usage_settings.read_settings())
+    assert (failure["engine"], failure["kind"]) == ("agy", kind)
+
+
+def _failure(engine: str) -> usage_failures.Failure:
+    return usage_failures.from_error(engine, ValueError("失敗"))
+
+
+def test_only_a_lost_codex_sign_in_is_reported_as_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 応答は、codex-cli 0.180.0に偽の認証と401・500を返すサーバーを渡して得た（2026-12-28）。 pyfltr: allow-comment(外部制約)
+    account = {"account": None, "requiresOpenaiAuth": True}
+    signed_in = {"account": {"type": "chatgpt"}}
+    limits = "failed to fetch codex rate limits: GET https://example.test/wham/usage failed: "
+    cases = (
+        ([account], "sign_in"),
+        ([ValueError("Your access token could not be refreshed. Please log out and sign in again.")], "sign_in"),
+        ([signed_in, ValueError(limits + "401 Unauthorized; content-type=application/json; body={}")], "sign_in"),
+        ([signed_in, ValueError(limits + "500 Internal Server Error; content-type=text/plain; body=")], "other"),
+        ([ValueError("workspace routing discovery failed")], "other"),
+    )
+    monkeypatch.setattr(usage_refresh.claude_connection, "observation_connection", lambda: Connection("subscription"))
+    monkeypatch.setattr(claude_usage_refresh, "refresh_claude", lambda *_args, **_kwargs: [])
+    for answers, kind in cases:
+        remaining = iter(answers)
+
+        async def request(_method: str, _params: object, remaining=remaining) -> dict[str, typing.Any]:
+            answer = next(remaining)
+            if isinstance(answer, ValueError):
+                raise answer
+            return answer
+
+        async def app_server(read, request=request) -> None:
+            await read(request)
+
+        monkeypatch.setattr(usage_refresh.codex_models, "with_app_server", app_server)
+        (failure,) = usage_refresh.refresh(quiet=True, antigravity=False).failures
+        assert (failure["engine"], failure["kind"]) == ("codex", kind), answers
+
+
 @pytest.mark.parametrize("antigravity", [False, True])
-@pytest.mark.parametrize(("failures", "fetches"), [([], 1), (["Claude: ValueError: 失敗"], 3)])
+@pytest.mark.parametrize(("failures", "fetches"), [([], 1), ([_failure("claude")], 3)])
 def test_an_antigravity_failure_does_not_refetch_the_other_products(
-    monkeypatch: pytest.MonkeyPatch, failures: list[str], fetches: int, antigravity: bool
+    monkeypatch: pytest.MonkeyPatch, failures: list[usage_failures.Failure], fetches: int, antigravity: bool
 ) -> None:
     clock = [100.0]
     calls = []
@@ -706,11 +761,11 @@ def test_an_antigravity_failure_does_not_refetch_the_other_products(
         return usage_refresh.RefreshResult([*failures, *([agy] if antigravity else [])])
 
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
-    agy = "agy: ValueError: 失敗"
+    agy = _failure("agy")
     usage_refresh.record_antigravity_failure(ValueError("失敗"))
     for _ in range(3):
         state = usage_refresh.refresh_for_display(antigravity=antigravity)
-        assert state["refresh_failures"] == [*failures, agy]
+        assert usage_failures.received(state) == [*failures, agy]
         clock[0] += 2
     assert len(calls) == fetches
 

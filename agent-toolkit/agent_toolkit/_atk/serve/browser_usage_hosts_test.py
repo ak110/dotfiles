@@ -140,7 +140,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         assert await measure(notices, text_left) == await measure(page.locator("#usage-payg-heading"), text_left)
         await expect(notices).to_contain_text("old-host: SSH先のatkを更新してください。最後の観測: 2020-09-13")
         await expect(notices.get_by_text("old-empty: SSH先のatkを更新してください。", exact=True)).to_be_visible()
-        await expect(circe).to_contain_text("Claude: 認証に失敗。claude auth statusで認証状態を確認してください。")
+        await expect(circe).to_contain_text("eco@circeのClaudeのログインが切れています。")
         await expect(content.locator('section[aria-labelledby="usage-claude-old-host"] progress')).to_have_count(0)
         for hidden in ("追加利用分", "前の観測", "未取得", "ローカル", "起動元", "ペース保護", "もつ見込み"):
             await expect(content).not_to_contain_text(hidden)

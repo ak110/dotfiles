@@ -159,17 +159,25 @@ def _connection_levels(engine: str, model: str, requested: str) -> tuple[list[st
     return list(dict.fromkeys(levels)), unknown
 
 
+class MissingCandidatesError(ActionableError):
+    code = "missing_candidates"
+
+
+def missing_engines(key: object, value: object) -> list[str]:
+    if key not in usage_settings.STAGE_MODEL_KEYS or key == "write_models" or not isinstance(value, str) or not value:
+        return []
+    return sorted({"claude", "codex"} - {candidate.partition(":")[0] for candidate in value.split(",")})
+
+
 def check_new_candidates(key: str, value: str, *, temporary: bool = False) -> None:
     if key not in usage_settings.STAGE_MODEL_KEYS or not value:
         return
     candidates = value.split(",")
-    if not temporary and key != "write_models":
-        engines = {candidate.partition(":")[0] for candidate in candidates}
-        if missing := sorted({"claude", "codex"} - engines):
-            raise ActionableError(
-                Check.MISTAKE.explain(f"{key} に{'と'.join(missing)}の候補がありません"),
-                next_action="claudeとcodexを各1つ以上含めるか、空欄で期間配分の判断に任せる",
-            )
+    if not temporary and (missing := missing_engines(key, value)):
+        raise MissingCandidatesError(
+            Check.MISTAKE.explain(f"{key} に{'と'.join(missing)}の候補がありません"),
+            next_action="claudeとcodexを各1つ以上含めるか、空欄で期間配分の判断に任せる",
+        )
     for candidate in candidates:
         engine, model, explicit = parse_stage_model(candidate)
         requested = explicit or "medium"
