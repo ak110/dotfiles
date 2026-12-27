@@ -71,7 +71,7 @@ SCRIPTS = {
         "copy_button.js",
         "confirm_dialog.js",
         "drafts.js",
-        "events_worker.js",
+        "updates_worker.js",
         "wi_state.js",
         "wi_feedback.js",
         "wi_list_render.js",

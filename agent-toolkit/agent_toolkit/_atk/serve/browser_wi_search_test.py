@@ -138,7 +138,7 @@ async def test_create_choices_survive_switching_modes_during_the_initial_load(
         await page.get_by_role("radio", name="通常表示", exact=True).check()
     finally:
         release.set()
-    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _wait_screen_requests_consumed(page, ("wi",))
     await page.get_by_role("button", name="新規追加", exact=True).click()
     await playwright.async_api.expect(page.locator(f'#create-target option[value="{registered}"]')).to_have_count(1)
 
@@ -760,7 +760,7 @@ async def test_work_item_search_ime_and_pending_input_return_to_normal(browser_h
         await page.get_by_role("radio", name="通常表示", exact=True).check()
         await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
         release.set()
-        await _wait_screen_requests_consumed(page, ("/api/events",))
+        await _wait_screen_requests_consumed(page, ("wi",))
         await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
         await playwright.async_api.expect(page.locator("#wi-mode-normal")).to_be_checked()
     finally:

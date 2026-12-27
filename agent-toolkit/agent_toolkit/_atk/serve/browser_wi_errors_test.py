@@ -461,5 +461,5 @@ async def test_refused_notice_lookup_is_reported_only_while_opening(browser_harn
     harness.current_state.publish()
     await page.locator('.entry-select[data-key="added.md"]').wait_for(state="visible")
     await _wait_read_retry(lambda: refused.count, count=before + 1)
-    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _wait_screen_requests_consumed(page, ("wi",))
     await expect(notice).to_be_hidden()

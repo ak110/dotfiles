@@ -20,6 +20,7 @@ from pytools._internal import (
     cleanup_paths,
     cleanup_user_path,
     common,
+    connect_personal_norms,
     external_web_guidance,
     host_roles,
     install_claude_plugins,
@@ -371,6 +372,13 @@ def _codex_link_blocked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     monkeypatch.setattr(setup_codex_links, "_LINKS", {Path("skills/x"): Path("src")})
 
 
+def _personal_rule_unreadable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    rules = tmp_path / connect_personal_norms.RULES
+    rules.mkdir(parents=True)
+    (rules / "broken.md").write_bytes(b"\xff")
+
+
 def _plugin_cache_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     cache = tmp_path / "plugins" / "cache" / "market" / "plugin"
     for index in range(4):
@@ -602,6 +610,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "SendTo ショートカット (Windows)": [(_sendto_shortcut_fails, 1)],
     "メディアリモコン自動起動 (Windows/media_remote)": [(_media_remote_removal_fails, 1)],
     "dotfilesプラグインの反映": [(_dotfiles_plugin_apply_fails, 1), (_dotfiles_plugin_post_apply_fails, 1)],
+    "個人の規範とスキルの接続": [(_personal_rule_unreadable, 1)],
     "Git のバージョンの確認 (Linux)": [(_git_version_fails, 0)],
     "Git の更新 (Windows)": [(_git_listing_fails, 0)],
     "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)": [

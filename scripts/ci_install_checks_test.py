@@ -36,7 +36,7 @@ def test_linux_placement(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("missing", ["", ".vimrc", "path"])
 def test_linux_distribution_check(tmp_path: Path, missing: str) -> None:
-    for name in (".bashrc", ".vimrc", ".claude/rules/myprojects-common.md", ".ssh/config"):
+    for name in (".bashrc", ".vimrc", ".config/agent-toolkit/rules/myprojects-common.md", ".ssh/config"):
         if name == missing:
             continue
         target = tmp_path / name
@@ -134,7 +134,7 @@ def test_windows_placement_copy_boundary(
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 def test_windows_distribution_rejects_directory_instead_of_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    (tmp_path / ".claude/rules/myprojects-common.md").mkdir(parents=True)
+    (tmp_path / ".config/agent-toolkit/rules/myprojects-common.md").mkdir(parents=True)
     result = subprocess.run(["pwsh", "-NoProfile", "-File", "scripts/ci_verify_windows.ps1"], capture_output=True, check=False)
     assert result.returncode == 1
-    assert b"::error::.claude/rules/myprojects-common.md" in result.stdout
+    assert b"::error::.config/agent-toolkit/rules/myprojects-common.md" in result.stdout

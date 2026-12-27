@@ -16,7 +16,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_shell_support import (
-    _SCREEN_STREAMS,
+    _SCREEN_LISTS,
     _open_screen,
     _request_count,
     _resynchronize_visible,
@@ -42,22 +42,18 @@ async def test_browser_tabs_share_event_streams_and_transfer_ownership(screen_ha
     first = screen_harness.page
     context = first.context
     await _open_screen(screen_harness, "wi")
-    lock_names = [f"atk serve SSE: {path}" for path, _ in _SCREEN_STREAMS.values()]
     await _wait_async_condition(
         first,
-        "async names => { const {held} = await navigator.locks.query(); "
-        "return names.every(name => held.some(lock => lock.name === name)); }",
-        arg=lock_names,
+        "async () => (await navigator.locks.query()).held.some(lock => lock.name === 'atk serve updates: /api/updates')",
     )
-    opened_streams: list[str] = []
+    opened_streams = 0
     transferred = asyncio.Event()
     second = await context.new_page()
 
     def observe(request: playwright.async_api.Request) -> None:
-        path = urllib.parse.urlsplit(request.url).path
-        if any(path == stream for stream, _ in _SCREEN_STREAMS.values()) and request.frame.page is second:
-            opened_streams.append(path)
-        if len(opened_streams) == len(lock_names):
+        nonlocal opened_streams
+        if urllib.parse.urlsplit(request.url).path == "/api/updates" and request.frame.page is second:
+            opened_streams += 1
             transferred.set()
 
     context.on("request", observe)
@@ -65,11 +61,12 @@ async def test_browser_tabs_share_event_streams_and_transfer_ownership(screen_ha
         await second.goto(screen_harness.base_url + "/?filename=awi.md")
         await playwright.async_api.expect(second.locator("#detail-filename")).to_have_text("awi.md")
         await _wait_connected(second)
-        assert not opened_streams
+        assert opened_streams == 0
+        assert _request_count(screen_harness, "/api/updates") == 1
         await first.close()
         await transferred.wait()
-        for stream in (path for path, _ in _SCREEN_STREAMS.values()):
-            assert opened_streams.count(stream) == 1
+        await _wait_connected(second)
+        assert opened_streams == 1
     finally:
         await second.close()
 
@@ -104,7 +101,7 @@ async def test_browser_tabs_can_open_work_item_links_on_plain_http(screen_harnes
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("delayed_path", ["/api/events", "/api/entries"])
+@pytest.mark.parametrize("delayed_path", ["/api/updates", "/api/entries"])
 async def test_initial_screen_acquisition_is_consumed_before_observation(
     screen_harness: _ScreenHarness,
     delayed_path: str,
@@ -124,7 +121,7 @@ async def test_initial_screen_acquisition_is_consumed_before_observation(
     try:
         await started.wait()
         if delayed_path == "/api/entries":
-            await page.wait_for_function("window.__screenRequests.opened['/api/events'] > 0")
+            await page.wait_for_function("window.__screenRequests.opened['/api/updates'] > 0")
         assert not ready.done(), "初期処理の消費前に観測区間へ進んだ"
     finally:
         release.set()
@@ -141,7 +138,7 @@ async def test_initial_screen_acquisition_is_consumed_before_observation(
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("screen", tuple(_SCREEN_STREAMS))
+@pytest.mark.parametrize("screen", tuple(_SCREEN_LISTS))
 async def test_visibility_observation_rejects_a_disabled_update_path(
     screen_harness: _ScreenHarness,
     screen: str,
@@ -180,7 +177,7 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     )
     for _, _, ready in targets:
         await expect(page.locator(ready).first).to_be_attached(timeout=10_000)
-    paths = {path for pair in _SCREEN_STREAMS.values() for path in pair}
+    paths = {"/api/updates", *_SCREEN_LISTS.values()}
     paths.update(
         {
             "/api/plans/file",
@@ -291,55 +288,54 @@ async def test_initial_screen_request_does_not_block_other_screen_prefetch(
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("screen", tuple(_SCREEN_STREAMS))
+@pytest.mark.parametrize("screen", tuple(_SCREEN_LISTS))
 async def test_silent_sse_is_reconnected_and_lists_are_refetched(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, screen: str
 ) -> None:
     monkeypatch.setattr(serve_runtime, "SSE_HEARTBEAT_SEC", 3600.0)
     monkeypatch.setattr(serve_runtime, "SSE_STALL_SEC", 1.0)
     await _open_screen(screen_harness, screen)
-    events, listing = _SCREEN_STREAMS[screen]
+    listing = _SCREEN_LISTS[screen]
     page = screen_harness.page
     before = await page.evaluate(
-        "([events, listing]) => [window.__screenRequests.subscribed[events], window.__screenRequests.completed[listing]]",
-        [events, listing],
+        "([screen, listing]) => [window.__screenRequests.subscribed[screen], window.__screenRequests.completed[listing]]",
+        [screen, listing],
     )
     await page.wait_for_function(
-        "([events, listing, subscribed, completed]) => window.__screenRequests.subscribed[events] > subscribed "
+        "([screen, listing, subscribed, completed]) => window.__screenRequests.subscribed[screen] > subscribed "
         "&& window.__screenRequests.completed[listing] > completed",
-        arg=[events, listing, *before],
+        arg=[screen, listing, *before],
     )
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("screen", tuple(_SCREEN_STREAMS))
+@pytest.mark.parametrize("screen", tuple(_SCREEN_LISTS))
 async def test_regular_heartbeat_keeps_sse_without_refetching(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, screen: str
 ) -> None:
     monkeypatch.setattr(serve_runtime, "SSE_HEARTBEAT_SEC", 0.2)
     monkeypatch.setattr(serve_runtime, "SSE_STALL_SEC", 1.0)
     await _open_screen(screen_harness, screen)
-    events, listing = _SCREEN_STREAMS[screen]
     page = screen_harness.page
-    before = {path: _request_count(screen_harness, path) for path in (events, listing)}
-    beats = await page.evaluate("path => window.__screenRequests.heartbeats[path] || 0", events)
+    before = {path: _request_count(screen_harness, path) for path in ("/api/updates", _SCREEN_LISTS[screen])}
+    beats = await page.evaluate("window.__screenRequests.heartbeats['/api/updates'] || 0")
     await page.wait_for_function(
-        "([path, beats]) => window.__screenRequests.heartbeats[path] >= beats + 15",
-        arg=[events, beats],
+        "beats => window.__screenRequests.heartbeats['/api/updates'] >= beats + 15",
+        arg=beats,
     )
     assert {path: _request_count(screen_harness, path) for path in before} == before
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("screen", tuple(_SCREEN_STREAMS))
+@pytest.mark.parametrize("screen", tuple(_SCREEN_LISTS))
 async def test_visible_tab_and_bfcache_restore_resynchronize_screens(screen_harness: _ScreenHarness, screen: str) -> None:
     page = screen_harness.page
     await _open_screen(screen_harness, screen)
     await _resynchronize_visible(page, screen)
-    events, listing = _SCREEN_STREAMS[screen]
+    listing = _SCREEN_LISTS[screen]
     before = await page.evaluate(
-        "([events, listing]) => [window.__screenRequests.subscribed[events], window.__screenRequests.completed[listing]]",
-        [events, listing],
+        "([screen, listing]) => [window.__screenRequests.subscribed[screen], window.__screenRequests.completed[listing]]",
+        [screen, listing],
     )
     await page.evaluate(
         """() => {
@@ -348,9 +344,9 @@ async def test_visible_tab_and_bfcache_restore_resynchronize_screens(screen_harn
         }"""
     )
     await page.wait_for_function(
-        "([events, listing, subscribed, completed]) => window.__screenRequests.subscribed[events] > subscribed "
+        "([screen, listing, subscribed, completed]) => window.__screenRequests.subscribed[screen] > subscribed "
         "&& window.__screenRequests.completed[listing] > completed",
-        arg=[events, listing, *before],
+        arg=[screen, listing, *before],
     )
 
 
@@ -469,7 +465,7 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
 
     await page.clock.install()
     await page.route("**/*", connect)
-    async with page.expect_response(lambda response: response.url.endswith("/events")):
+    async with page.expect_response(lambda response: response.url.endswith("/api/updates")):
         await page.goto(screen_harness.base_url + path)
     status = page.locator("#update-status")
     await page.evaluate(_SET_VISIBILITY, "hidden")
@@ -495,7 +491,7 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
         await expect(status).to_be_hidden()
         return
     offline = False
-    async with page.expect_response(lambda response: response.url.endswith("/events")):
+    async with page.expect_response(lambda response: response.url.endswith("/api/updates")):
         await page.clock.run_for(10_000)
     await expect(status).to_be_hidden()
     await page.clock.run_for(20_000)
@@ -535,7 +531,7 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
     await page.clock.install()
     clock = _AnsweredClock(page)
     await page.route("**/*", connect)
-    async with page.expect_response(lambda response: response.url.endswith("/events")):
+    async with page.expect_response(lambda response: response.url.endswith("/api/updates")):
         await page.goto(screen_harness.base_url + path)
     offline = True
     if search is None:

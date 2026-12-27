@@ -15,8 +15,6 @@ logger = logging.getLogger(__name__)
 CODEX_HOME = Path.home() / ".codex"
 
 _LINKS: dict[str, str] = {
-    "skills/apply-followup-ledger": ".chezmoi-source/dot_claude/skills/apply-followup-ledger",
-    "skills/operate-ak110-projects": ".chezmoi-source/dot_claude/skills/operate-ak110-projects",
     "docs": ".chezmoi-source/dot_claude/docs",
 }
 
@@ -74,13 +72,15 @@ def _process_link(dest: Path, target: Path) -> bool:
     return True
 
 
+def points_to(link: Path, target: Path) -> bool:
+    stored = link.readlink()
+    stored = stored if stored.is_absolute() else link.parent / stored
+    return _normalized_link_path(stored) == _normalized_link_path(target) or link.resolve() == target.resolve()
+
+
 def sync_directory_link(dest: Path, target: Path) -> bool:
     if common.is_link_like(dest):
-        stored = dest.readlink()
-        stored = stored if stored.is_absolute() else dest.parent / stored
-        if _normalized_link_path(stored) == _normalized_link_path(target):
-            return False
-        if dest.resolve() == target.resolve():
+        if points_to(dest, target):
             return False
         common.remove_link_like(dest)
     elif dest.exists():

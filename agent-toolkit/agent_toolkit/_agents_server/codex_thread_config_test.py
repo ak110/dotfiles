@@ -253,6 +253,7 @@ async def test_start_and_resume_pass_the_same_stable_plugin_root_to_all_launch_k
         assert start_params["developerInstructions"] == resume_params["developerInstructions"]
 
 
+@pytest.mark.windows
 def test_developer_instructions_include_user_rules_except_embedded(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -269,23 +270,24 @@ def test_developer_instructions_include_user_rules_except_embedded(
     nested = rules / "team" / "review.md"
     nested.parent.mkdir()
     nested.write_text("# review.md\n\nレビューは日本語で書く。\n", encoding="utf-8")
-    embedded = rules / "myprojects-common.md"
-    embedded.write_text(
-        '<atk-auto source="dotfiles" kind="rules" path=".chezmoi-source/dot_claude/rules/myprojects-common.md">\n'
-        "埋め込み済みの本文\n</atk-auto>\n",
-        encoding="utf-8",
-    )
-    unmatched = rules / "myprojects.md"
-    unmatched.write_text(
-        '<atk-auto source="dotfiles" kind="rules" path=".chezmoi-source/dot_claude/rules/myprojects.md.tmpl">\n'
-        "Claude Code向けの一覧\n</atk-auto>\n",
-        encoding="utf-8",
-    )
+    embedded = rules / "shared.md"
+    embedded.write_text("# shared.md\n\n埋め込み済みの本文\n", encoding="utf-8")
+    for name, target, body in (
+        ("personal", home / ".config/agent-toolkit/rules", "共通の置き場所の本文\n"),
+        ("work", home / "work", "別の場所の本文\n"),
+    ):
+        target.mkdir(parents=True)
+        (target / "linked.md").write_text(body, encoding="utf-8")
+        if sys.platform == "win32":
+            import _winapi  # noqa: PLC0415  # Windows専用
+
+            _winapi.CreateJunction(str(target), str(rules / name))
+        else:
+            (rules / name).symlink_to(target, target_is_directory=True)
     codex_home.mkdir()
     (codex_home / "AGENTS.md").write_text(
         "# 全体指示\n\n"
-        '<atk-auto source="dotfiles" kind="rules" '
-        'path=".chezmoi-source/dot_claude/rules/myprojects-common.md">\n本文\n</atk-auto>\n',
+        '<atk-auto source="dotfiles" kind="rules" path="shared.md">\n# shared.md\n\n埋め込み済みの本文\n</atk-auto>\n',
         encoding="utf-8",
     )
 
@@ -293,15 +295,19 @@ def test_developer_instructions_include_user_rules_except_embedded(
         instructions = subject._developer_instructions(launch_kind)
         assert "GitHubへ書き込まない。" in instructions
         assert "レビューは日本語で書く。" in instructions
-        assert "Claude Code向けの一覧" in instructions
         assert "埋め込み済みの本文" not in instructions
-        for path in (plain, nested, unmatched):
+        assert "共通の置き場所の本文" not in instructions
+        # Linuxの走査はリンクの中へ入らない。 pyfltr: allow-comment(外部制約)
+        assert instructions.count("別の場所の本文") == (1 if sys.platform == "win32" else 0)
+        for path in (plain, nested):
             assert f'kind="user-rules" path="{path}"' in instructions
 
     plain.write_text("# env.local.md\n\n書き換えた制約。\n", encoding="utf-8")
     rewritten = subject._developer_instructions("delegate")
     assert "書き換えた制約。" in rewritten
     assert "GitHubへ書き込まない。" not in rewritten
+    embedded.write_text("# shared.md\n\n更新前に直した本文\n", encoding="utf-8")
+    assert "更新前に直した本文" in subject._developer_instructions("delegate")
 
 
 _BASE_FEATURES = {"context_management": {"experimental_mode": False}, **dict.fromkeys(startup_features.CODEX_DISABLED, False)}
