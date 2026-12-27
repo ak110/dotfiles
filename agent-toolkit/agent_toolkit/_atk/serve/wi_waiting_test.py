@@ -200,45 +200,6 @@ async def test_closing_without_reply_keeps_only_free_text_posts_waiting(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("entry_state", ["processing", "inbox"])
-@pytest.mark.parametrize("follow_up", ["reply", "question"])
-async def test_reply_intake_record_stays_out_of_waiting_until_final_reply_or_question(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, entry_state: str, follow_up: str
-) -> None:
-    _disable_wi_git(monkeypatch)
-    name = "1-intake.md"
-    path = wi_entry_files.entry_path(tmp_path, name)
-    intake_body = "# 報告: 伝言・WIに書かれた発話への返事\n\n2026-12-27 12:50の発話:\n\n> 元の発話\n\n発話の元: 伝言 msg-1"
-    thread = uwi_thread.new_report_thread(intake_body)
-    data = {"state": entry_state, "type": "uwi", "target_repo": "github.com/example/a", "question_type": "report"}
-    path.write_text(frontmatter.serialize_frontmatter(data, thread.render()), encoding="utf-8")
-    client = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path)).test_client()
-
-    async def waiting() -> list[str]:
-        return [item["filename"] for item in (await (await client.get("/api/entries?view=waiting")).get_json())["entries"]]
-
-    assert await waiting() == []
-
-    if follow_up == "reply":
-        transitions.transition_entries(
-            tmp_path,
-            action="adopt",
-            filenames=[name],
-            now=datetime.datetime.now(datetime.UTC),
-            actor_is_agent=True,
-            closing_reply="結論です。",
-        )
-    else:
-        question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
-        updated = thread.with_posts((*thread.posts, uwi_thread.question_post(question)))
-        path.write_text(
-            frontmatter.serialize_frontmatter({**data, "state": "inbox"}, updated.render()),
-            encoding="utf-8",
-        )
-    assert await waiting() == [name]
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["return-to-inbox", "hold"])
 @pytest.mark.parametrize("reply", [None, "表示の順番だけが変わる。"], ids=["unanswered", "unread-reply"])
 async def test_reopening_drops_the_mark_of_an_unanswered_post_but_keeps_an_unread_reply(

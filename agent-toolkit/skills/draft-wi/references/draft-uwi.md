@@ -108,7 +108,7 @@ WIの経緯（`atk wi show <WI> --history`）に残る別のセッションで�
 対象は質問新規・聞き直し・通常返信（`--body-file`）・終了時返信（`--reply` / `--reply-file`）・完了報告（`post-approval`）・操作依頼・`--notice=change`以外の`report`（`now`・`action`・`findings`）・GLATasks方針確認である。
 例外は次の4つだけとする。
 
-- 伝言・WIの着手の記録（固定の題名・時刻と原文の引用・`発話の元:`のみ。書式は`agent-toolkit:delegate/roles/user-reply.subagent.md`手順3）
+- `## 発話の理解`の見出しで始まる最初の返事（ユーザーの発話ごとに1回。書き方は`agent-toolkit:delegate/roles/user-reply.subagent.md`手順3）
 - 通常変更通知（`--question-type=report --notice=change`、省略時を含む）
 - 選択のみ回答への短い進行連絡（この方針で進める旨のみ）
 - 担当を起動できない時の理由付き保存（`question_review: {"status": "unavailable", "reason": "<理由>"}`または`--review-unavailable-reason <理由>`）

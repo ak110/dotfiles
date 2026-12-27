@@ -28,8 +28,8 @@ _REVIEW_NEXT_ACTION = (
     "手順は`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」にある"
 )
 _VERDICT = re.compile(r"^(?:結果: )?判定: (ask_user|agent_decides|rewrite)[ \t]*\n+理由: (.+)", re.MULTILINE | re.DOTALL)
-REPLY_INTAKE_TITLE = "# 報告: 伝言・WIに書かれた発話への返事"
-_REPLY_INTAKE_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:の発話|に書かれた発話)[:：]?$")
+_UNDERSTANDING_HEADING_RE = re.compile(r"^#{1,3}\s+発話の理解$")
+_UNDERSTANDING_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:の発話|に書かれた発話)[:：]?$")
 _PROCEED_SENTENCE_RE = re.compile(
     r"^(?:"
     r"(?:ご回答)?ありがとうございます"
@@ -79,29 +79,43 @@ def _strip_acknowledgment_scaffolding(body: str) -> tuple[str, bool]:
     return "\n".join(kept).strip(), has_other_structure
 
 
-def is_reply_intake_record(body: str) -> bool:
+def is_understanding_post(body: str) -> bool:
     text = body
     parsed = _frontmatter.parse_frontmatter(text)
     if parsed is not None:
         text = parsed[1]
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if len(lines) < 3 or lines[0] != REPLY_INTAKE_TITLE:
+    if not lines:
         return False
-    has_quote = False
-    timestamp_count = 0
-    origin_count = 0
-    for line in lines[1:]:
-        if line.startswith(">"):
-            has_quote = True
-        elif line.startswith("発話の元:"):
-            if not line.removeprefix("発話の元:").strip():
-                return False
-            origin_count += 1
-        elif _REPLY_INTAKE_TIMESTAMP_RE.fullmatch(line):
-            timestamp_count += 1
-        else:
-            return False
-    return has_quote and origin_count == 1 and timestamp_count <= 1
+    index = 0
+    if lines[0].startswith("# ") and not _UNDERSTANDING_HEADING_RE.fullmatch(lines[0]):
+        index = 1
+    while index < len(lines):
+        line = lines[index]
+        if line.startswith(">") or line.startswith("発話の元:") or _UNDERSTANDING_TIMESTAMP_RE.fullmatch(line):
+            index += 1
+            continue
+        break
+    if index >= len(lines) or not _UNDERSTANDING_HEADING_RE.fullmatch(lines[index]):
+        return False
+    rest = [line for line in lines[index + 1 :] if not line.startswith("発話の元:")]
+    return bool(rest)
+
+
+def is_first_understanding_for_turn(thread_text: str | None, reply_body: str) -> bool:
+    if not is_understanding_post(reply_body):
+        return False
+    if not thread_text:
+        return True
+    raw_body = _uwi_thread.body_of(thread_text).lstrip("\n")
+    if not _uwi_thread.is_thread(raw_body):
+        return True
+    thread = _uwi_thread.parse_or_none(raw_body)
+    if thread is None:
+        return False
+    last_user_idx = max((i for i, post in enumerate(thread.posts) if post.is_user), default=-1)
+    after_last_user = thread.posts[last_user_idx + 1 :]
+    return not any(post.is_agent and is_understanding_post(post.body) for post in after_last_user)
 
 
 def is_choice_only_proceed_reply(thread_text: str | None, reply_body: str) -> bool:
@@ -376,7 +390,9 @@ def review_question(
         return None
     if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and notice in (None, NOTICE_CHANGE):
         return None
-    if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and is_reply_intake_record(body):
+    if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and is_understanding_post(body):
+        return None
+    if is_reply and not asking_again and is_first_understanding_for_turn(thread_text, body):
         return None
     if is_reply and not asking_again and is_choice_only_proceed_reply(thread_text, body):
         return None

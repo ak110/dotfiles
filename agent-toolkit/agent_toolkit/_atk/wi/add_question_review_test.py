@@ -284,13 +284,14 @@ def test_closing_reply_to_free_text_answer_requires_review(tmp_path, monkeypatch
     )
 
 
-def test_report_now_intake_record_exception_and_rejects_acknowledgment_prose(tmp_path, monkeypatch):
+def test_report_now_understanding_exception_and_rejects_acknowledgment_prose(tmp_path, monkeypatch):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CODEX_CI", "1")
-    intake_file = tmp_path / "intake.md"
-    intake_file.write_text(
-        "# 報告: 伝言・WIに書かれた発話への返事\n\n2026-12-27 12:50の発話:\n\n> 確認してほしい\n\n発話の元: msg-1\n",
+    understanding_file = tmp_path / "understanding.md"
+    understanding_file.write_text(
+        "# 報告: 週報に集計日を添えるご提案\n\n2026-12-27 12:50の発話:\n\n> 集計日を出してほしい\n\n"
+        "## 発話の理解\n\n- 週報の本文へ集計日を載せる要望と読んだ。\n\n発話の元: msg-1\n",
         encoding="utf-8",
     )
     argv = [
@@ -302,7 +303,7 @@ def test_report_now_intake_record_exception_and_rejects_acknowledgment_prose(tmp
         "--source=user-reply",
         "--target-repo=github.com/example/repo",
         "--body-file",
-        str(intake_file),
+        str(understanding_file),
     ]
     try:
         atk.main(argv, home=tmp_path, now=_FIXED_DT)
@@ -319,26 +320,51 @@ def test_report_now_intake_record_exception_and_rejects_acknowledgment_prose(tmp
     assert rejected.value.code != 0
 
 
-def test_reply_intake_record_accepts_fixed_format_and_rejects_other_bodies():
-    from agent_toolkit._atk.wi import add_question_review
+def test_understanding_post_exception_allows_once_per_user_turn_and_rejects_plain_acknowledgment():
+    from agent_toolkit._atk.wi import add_question_review, uwi_thread
 
-    for allowed in (
-        "# 報告: 伝言・WIに書かれた発話への返事\n\n2026-12-27 12:50の発話:\n\n> 元の発話\n\n発話の元: 伝言 msg-1\n",
-        "# 報告: 伝言・WIに書かれた発話への返事\n\n> 1行目\n> 2行目\n\n発話の元: WI 20261227-125003-591.md\n",
-    ):
-        assert add_question_review.is_reply_intake_record(allowed), allowed
-
+    understanding = "## 発話の理解\n\n- 設定の既定値を変える提案と読んだ。"
+    assert add_question_review.is_understanding_post(understanding)
+    assert add_question_review.is_understanding_post(
+        "# 報告: 設定の既定値の見直し\n\n2026-12-27 12:50の発話:\n\n> 既定値を変えたい\n\n"
+        "## 発話の理解\n\n- 既定値変更の提案と読んだ。\n\n発話の元: 伝言 msg-1\n"
+    )
     for rejected in (
-        "受け取りました、調べます。",
         "受け取りました。調べます。",
         "受け取りました。原因を調べます。",
-        "# 報告: 別の題名\n\n> 元の発話\n\n発話の元: 伝言 msg-1\n",
-        "# 報告: 伝言・WIに書かれた発話への返事\n\n受け取りました。\n\n> 元の発話\n\n発話の元: 伝言 msg-1\n",
-        "# 報告: 伝言・WIに書かれた発話への返事\n\n> 元の発話\n\n調査を始めます。\n\n発話の元: 伝言 msg-1\n",
-        "# 報告: 伝言・WIに書かれた発話への返事\n\n発話の元: 伝言 msg-1\n",
-        "# 報告: 伝言・WIに書かれた発話への返事\n\n> 元の発話\n",
+        "## 発話の理解\n",
+        "本文が先にある。\n\n## 発話の理解\n\n- 箇条書き",
     ):
-        assert not add_question_review.is_reply_intake_record(rejected), rejected
+        assert not add_question_review.is_understanding_post(rejected), rejected
+
+    q, _, _ = uwi_thread.question_input_from_json(
+        '{"title": "確認", "question": "よいか", "question_type": "yes-no", "choices": ["はい", "いいえ"]}'
+    )
+    thread = uwi_thread.new_question_thread(q)
+    thread = thread.with_posts((*thread.posts, uwi_thread.user_post("別の案にしたい")))
+    assert add_question_review.is_first_understanding_for_turn(thread.render(), understanding)
+    thread = thread.with_posts((*thread.posts, uwi_thread.agent_post(understanding, kind=uwi_thread.KIND_REPLY)))
+    assert not add_question_review.is_first_understanding_for_turn(thread.render(), understanding)
+    thread = thread.with_posts((*thread.posts, uwi_thread.user_post("前提が違う")))
+    assert add_question_review.is_first_understanding_for_turn(thread.render(), understanding)
+
+
+def test_report_title_can_be_edited_after_follow_up_posts_without_altering_bodies():
+    from agent_toolkit._atk.wi import uwi_thread
+    from agent_toolkit._atk.wi.mutations import entry_edit
+    from agent_toolkit._atk.wi.web_input import WebInputError
+
+    thread = uwi_thread.new_report_thread("# 報告: 仮の主題\n\n## 発話の理解\n\n- 仮の理解。\n\n発話の元: 伝言 msg-1")
+    thread = thread.with_posts((*thread.posts, uwi_thread.user_post("主題は別の件です")))
+    stored_body = thread.render()
+    stored_data = {"type": "uwi", "question_type": "report"}
+    renamed = stored_body.replace("# 報告: 仮の主題", "# 報告: 正しい主題", 1)
+    updated = entry_edit.normalize_thread_edit(stored_data, stored_data, stored_body, renamed)
+    assert updated.lstrip("\n").startswith("# 報告: 正しい主題\n")
+
+    tampered = renamed.replace("- 仮の理解。", "- 書き換えた理解。", 1)
+    with pytest.raises(WebInputError, match="表題だけ"):
+        entry_edit.normalize_thread_edit(stored_data, stored_data, stored_body, tampered)
 
 
 def test_choice_only_proceed_rejects_substantive_replies(tmp_path):
