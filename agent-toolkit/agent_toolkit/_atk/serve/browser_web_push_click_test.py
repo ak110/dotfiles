@@ -213,3 +213,47 @@ async def test_updated_worker_replaces_old_one_while_page_stays_open(
             }"""
         )
         assert replaced
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(2.0, reason="実ブラウザーでサービスワーカーを登録し、要求を重ねて切り替えを取りやめさせてから更新する。")
+@pytest.mark.parametrize(
+    "transport",
+    ["encrypted", pytest.param("plain", marks=pytest.mark.plain_transport("暗号化なしで使うWeb Pushのワーカーを確かめる"))],
+)
+async def test_updated_worker_replaces_old_one_despite_overlapping_requests(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, transport: str
+) -> None:
+    script = tmp_path / "served_worker.js"
+    script.write_bytes(web_push.WORKER_SCRIPT.read_bytes())
+    monkeypatch.setattr(web_push, "WORKER_SCRIPT", script)
+    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (_context, page, base, publish):
+        await _observe_screen_requests(page)
+        await _open_with_worker(page, base + "/")
+        await page.reload()
+        served = await page.evaluate("navigator.serviceWorker.controller.scriptURL")
+        assert served.endswith("/__transport/sw.js" if transport == "encrypted" else "/wi-push-worker.js")
+        await _wait_wi_initial_load(page)
+        script.write_bytes(script.read_bytes() + b"\nself.updatedForTest = true;\n")
+        replaced = await page.evaluate(
+            """async () => {
+              const registration = await navigator.serviceWorker.getRegistration();
+              const changed = new Promise(resolve => {
+                navigator.serviceWorker.addEventListener('controllerchange', () => resolve(true), {once: true});
+                setTimeout(() => resolve(false), 15000);
+              });
+              registration.addEventListener('updatefound', () => {
+                const worker = registration.installing;
+                worker.addEventListener('statechange', () => {
+                  if (worker.state !== 'installed') return;
+                  for (let i = 0; i < 20; i++) setTimeout(() => fetch('./favicon.svg?' + i), i);
+                });
+              });
+              await registration.update();
+              return changed;
+            }"""
+        )
+        assert replaced
+        wi_entry_files.write_uwi(tmp_path, "20261220-170000-009.md", state="inbox")
+        publish()
+        await expect(page.locator("#entry-list")).to_contain_text("20261220-170000-009")

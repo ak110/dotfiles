@@ -1,4 +1,4 @@
-import {BASE_PATH, ENCRYPTED_TRANSPORT} from "./common.js";
+import {BASE_PATH, ENCRYPTED_TRANSPORT, holdTimings} from "./common.js";
 
 // 端末がページの裏で通信を止めると、開いていた接続は、切断の知らせがないまま応答しなくなることがある。
 // ブラウザーはその接続を使い回し、同時接続の枠（HTTP/1.1では6本）からも外さない。 pyfltr: allow-comment(外部制約)
@@ -62,6 +62,13 @@ function resendReads({once = false} = {}) {
   for (const {resumed, resent} of unanswered) {
     if (!once || !resent) resumed.abort();
   }
+}
+
+// 応答中の読み取りと更新通知を打ち切り、`until`が終わってから送り直す。所要時間の送信も待たせる。 pyfltr: allow-comment(判断の理由)
+export function holdConnections(until) {
+  ready = until;
+  holdTimings(until);
+  releaseConnections();
 }
 
 async function recover() {
