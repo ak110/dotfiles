@@ -121,13 +121,13 @@ def register_error_handlers(app: quart.Quart) -> None:
                 return await sync_incomplete(_wi_operations.SyncIncompleteError(message))
             retry = "操作をやり直してください"
             if quart.request.method == "PUT":
-                retry = "元のタブで再保存してください"
+                retry = "元のタブで再保存"
             elif mutation == "answer":
-                retry = "元のタブで再送してください"
+                retry = "元のタブで再送"
             return quart.jsonify(
                 code="git_interrupted",
-                error="Git中断。保存結果は未確認です。",
-                next_action=f"別タブで「今すぐ同期」を押し、未反映なら{retry}。",
+                error="保存結果は未確認です。",
+                next_action=f"別タブで「今すぐ同期」。未反映なら{retry}。",
             ), 500
         status = 503 if quart.request.method == "GET" else 500
         current_state: serve_state.ServeState = app.config["SERVE_STATE"]
