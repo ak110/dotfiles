@@ -260,3 +260,80 @@ async def test_updated_worker_replaces_old_one_despite_overlapping_requests(
         wi_entry_files.write_uwi(tmp_path, "20261220-170000-009.md", state="inbox")
         publish()
         await expect(page.locator("#entry-list")).to_contain_text("20261220-170000-009")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("order", ["delayed", "silent", "automatic"])
+async def test_worker_replacement_orders_release_before_retry(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, order: str
+) -> None:
+    script = tmp_path / "served_worker.js"
+    script.write_bytes(web_push.WORKER_SCRIPT.read_bytes())
+    monkeypatch.setattr(web_push, "WORKER_SCRIPT", script)
+    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (_context, page, base, publish):
+        await _observe_screen_requests(page)
+        await _open_with_worker(page, base + "/")
+        await page.reload()
+        await _wait_wi_initial_load(page)
+        script.write_bytes(
+            script.read_bytes()
+            + b"""
+            const activate = self.skipWaiting.bind(self);
+            self.skipWaiting = () => Promise.resolve();
+            self.addEventListener('install', () => { self.skipWaiting = activate; });
+        """
+        )
+        await page.evaluate(
+            """async order => {
+              const sw = navigator.serviceWorker;
+              const registration = await sw.getRegistration();
+              window.oldController = sw.controller;
+              window.steps = [];
+              window.openedBeforeRelease = Infinity;
+              const post = ServiceWorker.prototype.postMessage;
+              ServiceWorker.prototype.postMessage = function(data, ...args) {
+                if (data.type === 'pytilpack-transport-release-reads') {
+                  steps.push('release');
+                  window.openedBeforeRelease = window.__screenRequests.opened['/api/events'];
+                  if (order === 'silent') return post.call(this, data);
+                  setTimeout(() => {
+                    const {port1, port2} = new MessageChannel();
+                    port1.onmessage = event => {
+                      port1.close();
+                      if (order === 'automatic') {
+                        steps.push('activate');
+                        post.call(registration.waiting, {type: 'atk-skip-waiting'});
+                      } else {
+                        steps.push('received');
+                        args[0][0].postMessage(event.data);
+                      }
+                    };
+                    post.call(this, data, [port2]);
+                  }, 0);
+                  return;
+                }
+                if (data.type === 'atk-skip-waiting') {
+                  steps.push('retry');
+                  if (order === 'silent') return;
+                }
+                post.call(this, data, ...args);
+              };
+              await registration.update();
+            }""",
+            order,
+        )
+        await page.wait_for_function(
+            "window.__screenRequests.opened['/api/events'] > window.openedBeforeRelease", timeout=15000
+        )
+        assert (
+            await page.evaluate("steps")
+            == {
+                "delayed": ["release", "received", "retry"],
+                "silent": ["release", "retry"],
+                "automatic": ["release", "activate"],
+            }[order]
+        )
+        assert await page.evaluate("navigator.serviceWorker.controller === oldController") == (order == "silent")
+        wi_entry_files.write_uwi(tmp_path, "20261220-170000-009.md", state="inbox")
+        publish()
+        await expect(page.locator("#entry-list")).to_contain_text("20261220-170000-009")
