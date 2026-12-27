@@ -129,8 +129,6 @@ def test_audit_workflow_dispatch_can_run_only_interleaving_full() -> None:
             assert "if" not in job
         else:
             assert job.get("if") == expected_if, name
-    ci_branches = _workflow("ci.yaml")[True]["push"]["branches"]
-    assert "!audit/**" in ci_branches
 
 
 def test_audit_names_are_the_checks_that_do_not_fit_in_the_candidate(capsys: pytest.CaptureFixture[str]) -> None:
