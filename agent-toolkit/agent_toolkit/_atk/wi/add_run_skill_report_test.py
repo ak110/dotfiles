@@ -135,7 +135,18 @@ def test_report_without_source_is_accepted_as_run_skill(notes, monkeypatch, caps
     monkeypatch.setenv("CLAUDECODE", "1")
     body = tmp_path / "report.md"
     body.write_text("# 報告: 処理結果\n\n確認した。", encoding="utf-8")
-    argv = ["wi", "add", "--type=uwi", "--question-type=post-approval", "--target-repo", _REPO, "--body-file", str(body)]
+    argv = [
+        "wi",
+        "add",
+        "--type=uwi",
+        "--question-type=post-approval",
+        "--target-repo",
+        _REPO,
+        "--body-file",
+        str(body),
+        "--review-unavailable-reason",
+        "run-skill報告の単体試験のためレビュー起動を省略",
+    ]
 
     with pytest.raises(SystemExit) as result:
         atk.main([*argv, *(["--dry-run"] if dry_run else [])], home=tmp_path)

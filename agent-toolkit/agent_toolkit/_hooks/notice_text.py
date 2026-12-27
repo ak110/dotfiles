@@ -119,6 +119,12 @@ USER_OUTPUT_CONFLICTING_BODY = NoticeText(
     "`message`と`body_ref`は同時に指定できない。",
     "いずれか一方を指定してください。",
 )
+ASK_USER_REVIEW_REQUIRED = NoticeText(
+    "ユーザーへの確認を出す前に、`uwi-question-review`担当による送信前レビューの合格記録が確認できないため呼び出しを止めた。",
+    "`atk agents start --role uwi-question-review`で原稿と根拠の所在を渡して送信前レビューを受け、"
+    "`判定: ask_user`を得てから出し直してください。"
+    "担当を起動できない時だけ、`atk agents review-unavailable --reason '<理由>'`で理由を残してから出し直してください。",
+)
 BACKUP_COPY_OUTSIDE_TEMP = NoticeText(
     "一時領域（managed-temp）の外へ退避の複製（名前に`.bak`・`.orig`・`backup`を含む書込先）を作ろうとしている。"
     "`ssh`で別ホストへ渡すスクリプトの中の書込も含む。",

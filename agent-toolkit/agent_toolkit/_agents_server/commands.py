@@ -25,7 +25,7 @@ from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._atk import outcome, session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._common import agents_db, effort_requests
+from agent_toolkit._common import agents_db, delegated_session, effort_requests, session_state
 from agent_toolkit._common.next_action import (
     ActionableError,
     for_error,
@@ -70,6 +70,14 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     notification_body.add_argument("message", nargs="?", help="委譲元へ送る本文。")
     notification_body.add_argument("--body", help="委譲元へ送る本文。")
     notification_body.add_argument("--body-file", type=pathlib.Path, help="委譲元へ送る本文を保持するUTF-8ファイルの絶対パス。")
+    review_unavailable = _help.add_command(sub, "review-unavailable", **_help.HELP["atk agents review-unavailable"])
+    review_unavailable.set_defaults(error_parser=review_unavailable)
+    review_unavailable.add_argument("--reason", required=True, help="送信前レビュー担当を起動できない具体的な理由。")
+    review_unavailable.add_argument(
+        "--session-id",
+        default=None,
+        help="理由を記録する会話のセッションID。省略時は環境変数から現在の会話を解決する。",
+    )
     list_ = _help.add_command(sub, "list", **_help.HELP["atk agents list"])
     list_.set_defaults(error_parser=list_)
     list_.add_argument(
@@ -171,6 +179,23 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
         assert body is not None
         return send_notification(body, environment=environment)
     env = os.environ if environment is None else environment
+    if args.agents_subcommand == "review-unavailable":
+        reason = (args.reason or "").strip()
+        if not reason:
+            args.error_parser.error(with_next_action("--reasonには空でない理由を指定する", "--reasonに起動不能の理由を書く"))
+        target_session = (args.session_id or "").strip() or delegated_session.current_conversation_session_id(env)
+        if not target_session:
+            outcome.report_failure(
+                "理由を記録する会話のセッションIDを環境から解決できない",
+                next_action="--session-id <会話ID> を指定して再実行する",
+            )
+            return 1
+        session_state.update_state(
+            target_session,
+            lambda state: {**state, "ask_user_review_unavailable_reason": reason},
+        )
+        outcome.report_success(f"次の1回の対話確認について送信前レビュー起動不能の理由を記録した: {reason}")
+        return 0
     if args.agents_subcommand in tool_commands.TOOLS:
         return tool_commands.dispatch(args, env)
     if args.agents_subcommand == "effort":

@@ -33,7 +33,7 @@ def test_agent_operations_are_offered_only_by_the_cli(capsys: pytest.CaptureFixt
         "compact_conversation",
         "apply_runtime_changes",
     }
-    assert cli == {"wait", "notify", "list", "show", "logs", "effort", *tool_commands.TOOLS}
+    assert cli == {"wait", "notify", "review-unavailable", "list", "show", "logs", "effort", *tool_commands.TOOLS}
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "--help"])
     output = capsys.readouterr()

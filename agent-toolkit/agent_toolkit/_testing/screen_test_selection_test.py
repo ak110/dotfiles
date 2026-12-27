@@ -68,7 +68,7 @@ def pytest_runtestloop():
     output = result.stdout + result.stderr
     if selected is None:
         assert result.returncode == pytest.ExitCode.OK, output
-        assert "5 passed" in result.stdout, output
+        assert "15 passed" in result.stdout, output
     else:
         assert result.returncode == pytest.ExitCode.USAGE_ERROR, output
         assert f"選ばれた試験は{selected}件" in output and "scripts/ci_candidate.py" in output

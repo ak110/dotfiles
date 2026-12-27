@@ -26,6 +26,7 @@ class ResultKind(enum.Enum):
 STATE_CHANGE_COMMANDS = frozenset(
     {
         "atk agents notify",
+        "atk agents review-unavailable",
         "atk setup-project",
         "atk run-skill",
         "atk weekly",

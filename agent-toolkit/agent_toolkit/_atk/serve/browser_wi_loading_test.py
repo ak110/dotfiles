@@ -71,6 +71,14 @@ async def test_external_work_item_refresh_keeps_existing_list(browser_harness: _
     page = harness.page
     await page.goto(harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+    kept = await page.locator(".entry-row", has_text="awi.md").first.evaluate_handle(
+        """row => {
+          const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+          const texts = [];
+          while (walker.nextNode()) texts.push(walker.currentNode);
+          return texts;
+        }"""
+    )
     fetch_started = asyncio.Event()
     release_fetch = asyncio.Event()
 
@@ -92,6 +100,8 @@ async def test_external_work_item_refresh_keeps_existing_list(browser_harness: _
     finally:
         release_fetch.set()
     await page.locator('.entry-select[data-key="background.md"]').wait_for(state="visible")
+    # 作り直すと、押している途中のクリックと選択中の文字が失われる。 pyfltr: allow-comment(外部制約)
+    assert await kept.evaluate("texts => texts.length > 3 && texts.every(text => text.isConnected)")
 
 
 @routed_responses

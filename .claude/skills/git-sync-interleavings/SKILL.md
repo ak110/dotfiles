@@ -12,6 +12,7 @@ description: >
   `_atk/git_sync_lock.py`、
   `_atk/interrupted_save.py`、
   `_atk/loop/message_box.py`、
+  `_atk/message_records.py`、
   `_atk/notes_merge.py`、
   `_atk/wi/archive.py`、
   `_atk/wi/archive_merge.py`、

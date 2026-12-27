@@ -496,8 +496,13 @@ async def test_usage_failure_moves_the_focus_to_the_only_retry_and_back(screen_h
     refresh = page.locator("#usage-refresh")
     await expect(refresh).to_be_enabled()
 
+    pressed = False
+
     async def fail(route: playwright.async_api.Route) -> None:
-        if await retry_pressed(page):
+        nonlocal pressed
+        pressed = pressed or route.request.url.endswith("/refresh")
+        # 押す前に自動の読み直しが失敗すると、帯が先に出て、押すボタンが隠れる。 pyfltr: allow-comment(判断の理由)
+        if not pressed or await retry_pressed(page):
             await route.continue_()
         else:
             await route.fulfill(status=503, json={"error": "一時失敗"})

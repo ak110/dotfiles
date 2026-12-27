@@ -9,7 +9,7 @@ from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import mcp_tools
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import completion_exit, function_hook_requests
+from agent_toolkit._common import completion_exit, function_hook_requests, session_state
 from agent_toolkit._common.send_to_user import COMPLETION_NEXT_ACTION, DELIVERED_NEXT_ACTION
 from agent_toolkit._hooks.pretooluse import dispatch, user_facing_checks
 from agent_toolkit._testing import manager_conversation
@@ -25,17 +25,26 @@ def _input(tool: str, text: str) -> dict:
 
 @pytest.mark.parametrize("tool", sorted(user_facing_checks.USER_FACING_TEXT_TOOL_NAMES))
 def test_language_warns_without_resend(tool: str, capsys) -> None:
+    def allow_ask_user() -> None:
+        if tool == "AskUserQuestion":
+            session_state.update_state(
+                "language-warning",
+                lambda state: {**state, "ask_user_review_unavailable_reason": "テストのため送信前レビューを省略"},
+            )
+
     payload = {
         "session_id": "language-warning",
         "agent_id": "one",
         "tool_name": tool,
         "tool_input": _input(tool, "The plan needs your approval."),
     }
+    allow_ask_user()
     assert dispatch.main(json.dumps(payload)) == 0
     output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
     assert output.get("permissionDecision") != "deny"
     assert "日本語の説明として判定できない" in output["additionalContext"]
 
+    allow_ask_user()
     assert dispatch.main(json.dumps(payload)) == 0
     assert not capsys.readouterr().out
 

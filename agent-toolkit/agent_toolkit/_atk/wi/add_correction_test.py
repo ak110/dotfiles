@@ -12,7 +12,18 @@ from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 
 def _run_public_question(question: pathlib.Path, *, home: pathlib.Path) -> None:
-    argv = ["wi", "add", "--target-repo", "github.com/example/repo", "--type", "uwi", "--source", "intervene"]
+    argv = [
+        "wi",
+        "add",
+        "--target-repo",
+        "github.com/example/repo",
+        "--type",
+        "uwi",
+        "--source",
+        "intervene",
+        "--review-unavailable-reason",
+        "原因分析警告の単体試験のためレビュー起動を省略",
+    ]
     with pytest.raises(SystemExit) as finished:
         atk.main([*argv, "--question-file", str(question)], home=home, now=_FIXED_DT)
     assert finished.value.code == 0

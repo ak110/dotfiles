@@ -43,6 +43,10 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
     ("shell_checks_git", "duplicate_autosquash_subject"): (
         "統合先を一意に決められないfixupを止め、未公開の履歴の誤った統合を防ぐ。`fixup! <完全OID>`の件名で作り直して解消する"
     ),
+    ("user_facing_checks", "_check_ask_user_review"): (
+        "対話確認ツール（AskUserQuestion等）を送信前レビューなしで出すのを止める。"
+        "session_idがない時はフェイルオープンとし、`uwi-question-review`の合格記録か`atk agents review-unavailable`の理由記録で解消する"
+    ),
 }
 
 

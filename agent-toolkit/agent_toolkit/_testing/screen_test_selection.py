@@ -10,6 +10,7 @@ from _pytest.mark.expression import Expression
 
 from agent_toolkit._common import delegated_session, short_pytest
 from agent_toolkit._git import command as _git_command
+from agent_toolkit._testing import screen_order
 
 SLOT_AFTER_COUNT = pytest.StashKey[Callable[[], object]]()
 _NAMED_EXCLUDED = pytest.StashKey[dict[str, dict[str, int]]]()
@@ -124,6 +125,14 @@ def _is_lane_run(config: pytest.Config) -> bool:
     return bool(branch) and branch.strip() not in {"develop", "master", "main"}
 
 
+def choose_orders(config: pytest.Config) -> None:
+    if isinstance(worker := getattr(config, "workerinput", None), dict):
+        config.option.screen_orders = worker[screen_order.WORKER_INPUT]
+    elif config.option.screen_orders is None:
+        chosen = _targets_ci_browser_tests(config) and _is_lane_run(config)
+        config.option.screen_orders = screen_order.ALL_ORDERS if chosen else screen_order.AS_IS
+
+
 def counts_browser_tests(config: pytest.Config) -> bool:
     """ファイルかディレクトリの指定は、試験を集めた後の件数で断るかを決める。
     pyfltr: allow-comment(判断の理由)
@@ -174,6 +183,7 @@ def check_lane_targets(config: pytest.Config) -> None:
 def take_slot_after_count(session: pytest.Session) -> None:
     if (take_slot := session.config.stash.get(SLOT_AFTER_COUNT, None)) is None:
         return
-    if len(session.items) > short_pytest.MAX_TARGETS:
-        raise _whole_browser_refusal(f"選ばれた試験は{len(session.items)}件")
+    count = sum(screen_order.of(item) is None for item in session.items)
+    if count > short_pytest.MAX_TARGETS:
+        raise _whole_browser_refusal(f"選ばれた試験は{count}件")
     take_slot()

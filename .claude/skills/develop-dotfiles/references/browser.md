@@ -75,6 +75,11 @@ CIは`実行レビュー`の後に`atk lane submit`が動かす。
 確かめたコミットのまま`atk lane submit`へ渡すと、CIは同じ結果を使う。
 ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
 
+レーンで動かすと、同じ試験を、操作の直前と操作の間に更新を届ける順序（`update-first`）と、読み取りの応答が遅い順序（`slow-reads`）でも動かす。
+手元で合格してCIでだけ不定期に失敗する試験は、多くがこの順序で再現する。
+足した試験と、変えた操作に当たる試験は、`実行レビュー`の前に3通りとも合格させる。
+レーンの外では`--screen-orders=all`で同じ順序を動かし、元の順序だけを動かす時は`--screen-orders=as-is`を付ける。
+
 操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
 
 ## 試験と代表操作
