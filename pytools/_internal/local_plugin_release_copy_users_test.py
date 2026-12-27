@@ -89,6 +89,37 @@ def test_replaced_release_is_readable_until_the_last_user_of_its_copy_exits(
     assert copy.is_dir()
 
 
+def test_replaced_release_is_kept_for_an_agent_running_directly_from_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local = tmp_path / "marketplace"
+    old, current = _release(local, "old"), _release(local, "current")
+    script = old / "agent-toolkit/agent.py"
+    script.write_text(
+        "import pathlib, sys\nprint('ready', flush=True)\nsys.stdin.read()\n"
+        "print(pathlib.Path(__file__).with_name('skills').joinpath('guide.md').read_text(encoding='utf-8'))\n",
+        encoding="utf-8",
+    )
+    scan = claude_plugin_references.scan
+    agent = subprocess.Popen(  # noqa: S603
+        [sys.executable, str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=tmp_path
+    )
+    monkeypatch.setattr(
+        claude_plugin_references, "scan", lambda: tuple(item for item in scan() if any(str(script) in v for v in item.values))
+    )
+    try:
+        assert agent.stdout is not None
+        assert agent.stdout.readline().strip() == "ready"
+        for _ in range(2):
+            local_plugin_release._remove_unused_releases(local, current)
+    finally:
+        stdout, _ = agent.communicate(timeout=30)
+
+    assert (agent.returncode, stdout.strip()) == (0, "old")
+    local_plugin_release._remove_unused_releases(local, current)
+    assert not old.exists()
+
+
 def test_replaced_release_is_kept_while_its_copy_users_are_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     local = tmp_path / "marketplace"
     old, current = _release(local, "old"), _release(local, "current")

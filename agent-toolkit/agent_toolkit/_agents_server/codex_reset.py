@@ -48,6 +48,9 @@ class CodexResetMixin:
         auto_reset = auto_reset and codex_auto_reset.resettable(limit)
         if session.interrupt_requested or not (wait or auto_reset):
             return False
+        if not wait and resume_waits.has_pending_auto_resume_targets(session):
+            # リセットで枠が回復しなければ失敗を公開するため、子が終わるまで試さない。 pyfltr: allow-comment(判断の理由)
+            return False
         delay = AUTO_RESET_DEADLINE if auto_reset else limit.delay_seconds(time.time())
         hold = turn_state.UsageLimitWait(
             {"status": session.status, "agent_message": session.agent_message, "error": error},
@@ -69,6 +72,25 @@ class CodexResetMixin:
             task = asyncio.create_task(self._auto_reset_after_limit(session, hold, limit, wait=wait))
             self._background_tasks.add(task)
             task.add_done_callback(self._background_tasks.discard)
+        return True
+
+    def _hold_refused_turn(
+        self: CodexManager, session: SessionState, limit: codex_usage_limit.UsageLimitState | None, *, auto_reset: bool
+    ) -> bool:
+        """子を待つより先に見る。先に子の結果を渡すと、また断られるターンに結果を渡してしまう。
+        pyfltr: allow-comment(判断の理由)
+        """
+        if self._hold_usage_limit_failure(session, limit, auto_reset=auto_reset):
+            return True
+        if (
+            not resume_waits.is_overload_failure(session)
+            or not (session.availability_checked or session.turn_seq > 1)
+            or not resume_waits.begin_overload_resume_wait(
+                session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
+            )
+        ):
+            return False
+        session.status = "running"
         return True
 
     async def ended_by_connection(self: CodexManager, session: SessionState) -> bool:

@@ -6,6 +6,7 @@ from agent_toolkit._common.status_reader import EndStatus
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager_types import ExcludedCandidate
+    from agent_toolkit._agents_server.repeated_output import RepeatedOutput
     from agent_toolkit._common import quota_failure, session_registry
     from agent_toolkit._common.runtime_identity import PublicIdentity
     from agent_toolkit._common.task_documents import LaunchKind
@@ -105,3 +106,4 @@ class SessionRow(RetainedSession, TurnStartProjection):
     api_error: NotRequired[dict[str, object]]
     claude_usage_limit_waiting: NotRequired[Literal[True]]
     result_held: NotRequired[Literal[True]]
+    repeated_output: NotRequired[RepeatedOutput]

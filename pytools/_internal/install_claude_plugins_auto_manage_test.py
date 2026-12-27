@@ -65,7 +65,6 @@ def test_run_disables_installed_and_enabled_auto_disabled_plugin(
 ):
     monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
     monkeypatch.setattr(_install_claude_plugins, "_read_target_info", lambda _root: ({}, {"deprecated-sentinel"}))
-    monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
     monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001
     monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
     monkeypatch.setattr(_install_claude_plugins, "_AUTO_DISABLED_PLUGIN_IDS", frozenset({_DISABLE_TARGET}))
@@ -99,7 +98,6 @@ class TestRunNoAutomaticStateChange:
             "_read_target_info",
             lambda _root: ({"agent-toolkit": "0.2.0", "sample-plugin": "1.0.0"}, set()),
         )
-        monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
         monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # 引数注入では到達不能（グローバル状態の差し替え）
         monkeypatch.setattr(
             claude_plugin_settings,
@@ -153,7 +151,6 @@ class TestUnusedPlugins:
         monkeypatch.setattr(_install_claude_plugins, "_remove_unused_plugins", _REAL_REMOVE_UNUSED_PLUGINS)
         monkeypatch.setattr(_claude_common, "list_plugins", _REAL_LIST_PLUGINS)
         monkeypatch.setattr(_install_claude_plugins, "_read_target_info", lambda _root: ({"dummy": "1.0.0"}, set()))
-        monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
         monkeypatch.setattr(_claude_marketplace, "ensure_marketplace", lambda: True)
         monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
         monkeypatch.setattr(_install_claude_plugins, "_auto_disable_plugins", lambda _raw, _enabled: (0, 0))

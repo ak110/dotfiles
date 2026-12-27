@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent_toolkit._agents_server import plugin_root, steward
-from agent_toolkit._atk import config_settings
-from agent_toolkit._common import dotfiles_mode, process_tree, windows_security
+from agent_toolkit._atk import config_settings, managed_temp
+from agent_toolkit._common import dotfiles_mode, plugin_manifest, process_tree, published_distribution, windows_security
 from agent_toolkit._git import command as git
 
 from pytools._internal import (
@@ -24,7 +24,6 @@ from pytools._internal import (
 
 _TAG = "agent-toolkit warmup"
 _SCRIPT_RELATIVE = Path("agent_toolkit") / "agents_server_mcp.py"
-_INSTALLED_PLUGINS_PATH = claude_common.INSTALLED_PLUGINS_PATH
 _STARTUP_TIMEOUT = 30.0
 _REPO_ID = "github.com/ak110/dotfiles"
 _UPDATE_ONLY_PREFIXES = (
@@ -128,8 +127,18 @@ def _replace_steward(roots: Sequence[str]) -> None:
     # 配布先の古いバージョンは次の更新で消えるため、担当と同じく保持する複製から始める。
     # 常駐は次の更新まで動き、担当のシェルへ自分の環境を引き継ぐ。 pyfltr: allow-comment(判断の理由)
     lasting = {name: value for name, value in os.environ.items() if not name.startswith(_UPDATE_ONLY_PREFIXES)}
-    if steward.replace_older(plugin_root.resolve_stable_plugin_root(release), environment=lasting):
-        logger.info(log_format.format_status(_TAG, f"担当を始める常駐を{release.name}へ交代"), extra=log_format.SHOW)
+    try:
+        root = plugin_root.resolve_stable_plugin_root(release, independent=True)
+    except (OSError, ValueError, managed_temp.ManagedTempError) as error:
+        logger.warning(
+            "配布物を複製できないため、担当を始める常駐を%sから直接始める: %s", release, error, extra=log_format.LOG_ONLY
+        )
+        root = release
+    if steward.replace_older(root, environment=lasting):
+        logger.info(
+            log_format.format_status(_TAG, f"担当を始める常駐を{plugin_manifest.required_text(release, 'version')}へ交代"),
+            extra=log_format.SHOW,
+        )
 
 
 @dataclass(frozen=True)
@@ -243,19 +252,23 @@ def _warn_skip(reason: str, registered: Path | None, checkout: Path | None) -> N
 
 
 def _approved_scripts(registered: Path | None, installed: Sequence[Path]) -> set[Path]:
-    marketplace = Path("plugins", "cache", claude_common.MARKETPLACE_NAME, "agent-toolkit")
-    homes = (claude_common.CLAUDE_HOME, install_codex_plugins.CODEX_HOME)
-    caches = {(home / marketplace).resolve() for home in homes}
+    codex_cache = Path(install_codex_plugins.CODEX_HOME, "plugins", "cache", claude_common.MARKETPLACE_NAME, "agent-toolkit")
+    published = _published_root()
     approved = set(_checkout_targets(registered))
     for script in installed:
         try:
             project = script.parents[1].resolve(strict=True)
             physical = script.resolve(strict=True)
-            if project.parent in caches and physical == project / _SCRIPT_RELATIVE:
+            if (project == published or project.parent == codex_cache.resolve()) and physical == project / _SCRIPT_RELATIVE:
                 approved.add(physical)
         except OSError:
             continue
     return approved
+
+
+def _published_root() -> Path | None:
+    checkout = common.find_dotfiles_root()
+    return None if checkout is None else published_distribution.published_root(checkout / "agent-toolkit")
 
 
 def _checkout_targets(checkout: Path | None) -> tuple[Path, ...]:
@@ -265,10 +278,18 @@ def _checkout_targets(checkout: Path | None) -> tuple[Path, ...]:
 
 
 def _targets() -> list[Path]:
-    installed = plugin_warmup.agent_toolkit_targets(
-        _INSTALLED_PLUGINS_PATH,
-        claude_relative=_SCRIPT_RELATIVE,
-        codex_relative=_SCRIPT_RELATIVE,
+    published = _published_root()
+    codex = plugin_warmup.codex_plugin_script(
+        plugin_id=f"agent-toolkit@{claude_common.MARKETPLACE_NAME}",
+        plugin_name="agent-toolkit",
+        relative_path=_SCRIPT_RELATIVE,
         tag=_TAG,
     )
-    return plugin_warmup.existing_targets([*installed, *_checkout_targets(common.find_dotfiles_root())], tag=_TAG)
+    return plugin_warmup.existing_targets(
+        [
+            None if published is None else published / _SCRIPT_RELATIVE,
+            codex,
+            *_checkout_targets(common.find_dotfiles_root()),
+        ],
+        tag=_TAG,
+    )

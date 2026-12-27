@@ -53,8 +53,8 @@ class MultipleBlockAssistantMessage:
 
 
 class StreamEvent:
-    def __init__(self, event_type: str) -> None:
-        self.event = {"type": event_type}
+    def __init__(self, event_type: str, **fields: Any) -> None:
+        self.event = {"type": event_type, **fields}
 
 
 class ErrorAssistantMessage(AssistantMessage):
