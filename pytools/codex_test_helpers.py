@@ -161,6 +161,8 @@ def _proxy() -> None:
                 "sandbox": record["sandbox"],
             }
         elif method == "thread/resume":
+            assert {"approvalPolicy", "approvalsReviewer", "sandbox", "permissions"}.isdisjoint(params)
+            assert {"approval_policy", "sandbox_mode"}.isdisjoint(params.get("config", {}))
             if _MODE == "error":
                 wire.send({"id": identifier, "error": {"code": -32000, "message": "injected resume failure"}})
                 continue
@@ -219,7 +221,8 @@ def _proxy() -> None:
             record = _read(_thread_file(params["threadId"]))
             if record["starts"]:
                 assert params["cwd"] == record["cwd"] and params["effort"] == record["effort"]
-                assert params["approvalPolicy"] == record["policy"] and params["sandboxPolicy"] == record["sandbox"]
+                assert params.get("approvalPolicy", record["policy"]) == record["policy"]
+                assert params.get("sandboxPolicy", record["sandbox"]) == record["sandbox"]
                 assert params["clientUserMessageId"] != record["message_id"]
             else:
                 record["message_id"] = params["clientUserMessageId"]
@@ -335,7 +338,16 @@ def _actor(arguments: list[str]) -> int:
         wire.send({"method": "initialized", "params": {}})
         if resumed:
             thread = arguments[arguments.index("resume") + 1]
-            call("thread/resume", {"threadId": thread, "cwd": cwd})
+            call(
+                "thread/resume",
+                {
+                    "threadId": thread,
+                    "cwd": cwd,
+                    "approvalPolicy": "never",
+                    "sandbox": "danger-full-access",
+                    "config": {"approval_policy": "never", "sandbox_mode": "danger-full-access"},
+                },
+            )
         else:
             result = call(
                 "thread/start",
