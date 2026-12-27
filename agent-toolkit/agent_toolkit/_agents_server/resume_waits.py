@@ -65,6 +65,15 @@ USAGE_LIMIT_ERROR_TYPE = turn_state.USAGE_LIMIT_ERROR_TYPE
 WAITING_CHECK_SECONDS = 60.0
 
 
+CHILD_RESULT_GRACE_SECONDS = 180.0
+"""先に終わった子の結果を、残りの子を待たずに渡すまでの猶予。
+
+再開のたびに会話の読み直しの費用がかかるため、続けて終わる子を1回にまとめる。circeの2026年12月24日から27日の
+記録では、3分なら増える再開が4日で18回に収まり、放置を多い日で175分減らせた。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
 CONNECTION_FAILURE_NOTICE = (
     "直前のターンは接続の失敗で止まったため、接続先を切り替えて同じ会話を再開した。"
     "この会話に残っている操作と成果物が実際の進み具合である。それを確かめて残る作業を続け、所定の返却形式を返してください。"

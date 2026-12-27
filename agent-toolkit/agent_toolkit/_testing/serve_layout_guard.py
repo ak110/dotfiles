@@ -9,6 +9,7 @@ pyfltr: allow-comment(判断の理由)
 """
 
 import collections
+import collections.abc
 import pathlib
 import re
 import sys
@@ -28,6 +29,38 @@ _DECLARATION = re.compile(r"([a-z-]+)\s*:")
 _JS_STYLE = re.compile(r"\.style\b(?!Sheets)|setAttribute\(\s*[\"']style[\"']|\bstyle\s*=\s*\\?[\"']")
 _HTML_STYLE = re.compile(r"\sstyle\s*=")
 _STYLESHEET = re.compile(r"<style\b|createElement\(\s*[\"']style[\"']|\binsertRule\b|adoptedStyleSheets|new\s+CSSStyleSheet")
+
+# 1画面に1つしか置かない画面の骨組み。面と行の余白は、区画（ui-panel）・読む本文（ui-pane-column）・一覧の行（ui-row）・
+# 値の表の行（ui-table-row）から選ぶので、ここへは足さない。 pyfltr: allow-comment(判断の理由)
+FRAME_PARTS = frozenset(
+    {
+        "ui-band",
+        "ui-column",
+        "ui-command-bar",
+        "ui-composer",
+        "ui-dialog",
+        "ui-dialog-body",
+        "ui-dialog-close",
+        "ui-dialog-footer",
+        "ui-dialog-header",
+        "ui-grid-table",
+        "ui-masthead",
+        "ui-page",
+        "ui-pane-beside",
+        "ui-panes",
+        "ui-pinned-status",
+        "ui-segmented",
+        "ui-sidebar",
+        "ui-sidebar-bar",
+        "ui-table-grid",
+        "ui-tabs",
+        "ui-toast",
+        "ui-toast-close",
+        "ui-toast-message",
+    }
+)
+_COMPOUND = re.compile(r"(?:[.\[][\w-]+(?:=\"[^\"]*\")?\]?)+")
+_VARIANT = re.compile(r"\[data-([\w-]+)(?:=\"([^\"]*)\")?\]")
 
 UNLAYERED_RULES_SCRIPT = """() => [...document.styleSheets].flatMap(sheet => [...sheet.cssRules])
   .filter(rule => !(rule instanceof CSSLayerBlockRule || rule instanceof CSSLayerStatementRule))
@@ -176,6 +209,74 @@ def _script_violations(name: str, text: str) -> list[tuple[str, ...]]:
     return found + [("stylesheet", name, " ".join(line.split())) for line in text.splitlines() if _STYLESHEET.search(line)]
 
 
+def _css_rules(text: str) -> collections.abc.Iterator[tuple[str, str]]:
+    prelude = ""
+    selector = ""
+    for token in re.finditer(r"[{}]|[^{}]+", _COMMENT.sub("", text)):
+        part = token.group(0)
+        if part == "{":
+            selector = " ".join(prelude.split(";")[-1].split())
+        elif part == "}":
+            selector = ""
+        else:
+            if selector and not selector.startswith("@"):
+                yield selector, part
+            prelude = part
+
+
+def _uses(sources: str, attribute: str, value: str) -> int:
+    script = "dataset\\." + re.sub(r"-(\w)", lambda match: match.group(1).upper(), attribute)
+    if not value:
+        return len(re.findall(rf"\bdata-{attribute}(?![\w=-])|\b{script}\s*=(?!=)", sources))
+    return len(re.findall(rf"\bdata-{attribute}=\\?\"{value}\\?\"|\b{script}\s*=[^=;]*[\"']{value}[\"']", sources))
+
+
+def _html_sources(static: pathlib.Path) -> str:
+    """画面のHTMLを作る全ファイルの本文を返す。
+
+    サーバーのPythonも、計画や質問の本文に部品のclassを書く。
+    pyfltr: allow-comment(判断の理由)
+    """
+    paths = [path for path in static.iterdir() if path.suffix in {".js", ".html"}]
+    paths += [path for path in static.parent.rglob("*.py") if not path.name.endswith("_test.py")]
+    return "\n".join(path.read_text(encoding="utf-8") for path in paths)
+
+
+def undefined_parts(static: pathlib.Path | None = None) -> list[str]:
+    static = static or STATIC
+    css = "\n".join(_COMMENT.sub("", path.read_text(encoding="utf-8")) for path in static.glob("*.css"))
+    used = set(re.findall(r"(?<![\w-])ui-[a-z][\w-]*", _html_sources(static)))
+    return sorted(used - set(re.findall(r"\.(ui-[\w-]+)", css)))
+
+
+def single_use_parts(static: pathlib.Path | None = None) -> list[str]:
+    """間隔を持つ部品と変種のうち、使う所が1か所以下で、画面の骨組みではないものを返す。
+
+    宣言が共有のファイルにあるかだけを見ると、1つの画面のための余白を共有のファイルへ足す抜け道が残る。
+    pyfltr: allow-comment(判断の理由)
+    """
+    static = static or STATIC
+    sources = _html_sources(static)
+    found: set[str] = set()
+    for path in static.glob("*.css"):
+        if path.name not in SHARED_PART_FILES:
+            continue
+        for selector, body in _css_rules(path.read_text(encoding="utf-8")):
+            if not any(_SPACING.fullmatch(prop) for prop in _DECLARATION.findall(body)):
+                continue
+            for compound in _COMPOUND.findall(re.sub(r":not\([^()]*\)", "", selector)):
+                parts = set(re.findall(r"\.(ui-[\w-]+)", compound))
+                if not parts or parts & FRAME_PARTS:
+                    continue
+                found |= {part for part in parts if len(re.findall(rf"(?<![\w-]){part}(?![\w-])", sources)) < 2}
+                found |= {
+                    f"{'.'.join(sorted(parts))}[data-{attribute}{f'={value}' if value else ''}]"
+                    for attribute, value in _VARIANT.findall(compound)
+                    if _uses(sources, attribute, value) < 2
+                }
+    return sorted(found)
+
+
 def unlayered_rules(css: str) -> list[str]:
     found: list[str] = []
     depth = 0
@@ -233,7 +334,13 @@ def main() -> int:
     found = violations()
     for row in sorted(found.elements()):
         print(row)
-    return 1 if found else 0
+    single = single_use_parts()
+    for row in single:
+        print(f"single-use\t{row}")
+    undefined = undefined_parts()
+    for row in undefined:
+        print(f"undefined\t{row}")
+    return 1 if found or single or undefined else 0
 
 
 if __name__ == "__main__":

@@ -181,3 +181,52 @@ async def test_child_result_is_kept_until_a_turn_is_accepted_again(
         0,
         1,
     ]
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
+@pytest.mark.asyncio
+async def test_children_ending_apart_are_each_delivered_once_across_overloads(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_child("a2-parent", None, status="running", label="親")
+    add_child("a2-first", "a2-parent", status="completed", label="調査")
+    add_child("a2-second", "a2-parent", status="running", label="調査")
+    client = FakeCodexClient()
+    monkeypatch.setattr(resume_waits, "OVERLOAD_RESUME_DELAYS_SECONDS", (0.0, 0.0, 0.0))
+    monkeypatch.setattr(resume_waits, "CHILD_RESULT_GRACE_SECONDS", 0.0)
+    with agents_db.connect() as connection:
+        agent = agents_db.agent(connection, "a2-parent")
+        assert agent is not None
+        async with runner_manager.RunnerManager(agent, connection) as manager:
+            backend: Any = manager._backend("codex")
+            monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
+            session = await backend.start("調査", str(tmp_path))
+            session.availability_checked = True
+            session.record_child_activity("a2-first")
+            session.record_child_activity("a2-second")
+
+            async def end_turn(message: dict[str, Any]) -> None:
+                turn_seq = session.turn_seq
+                await backend._handle_notification(message)
+                await manager._process_auto_resume()
+                assert session.turn_seq == turn_seq + 1
+
+            await end_turn(_overloaded_turn(session))
+            session.agent_message = "待機中: a2-first, a2-second"
+            await end_turn(_completed_turn(session))
+            assert session.live_child_session_ids == {"a2-second"}
+            await end_turn(_overloaded_turn(session))
+            row = {"turn_seq": 1, "status": "completed", "finalized_at": "t"}
+            agents_db.answer(connection, agents_db.opening_request(connection, "a2-second") or 0, {})
+            agents_db.finish_turn(connection, "a2-second", turn_seq=1, row=row, result={**row, "agent_message": "結果2"})
+            await end_turn(_overloaded_turn(session))
+            session.agent_message = "待機中: a2-second"
+            await end_turn(_completed_turn(session))
+            assert not agents_db.pending_reports(connection, ["a2-first", "a2-second"])
+    prompts = [str(params["input"]) for method, params in client.requests if method == "turn/start"]
+    delivered = [
+        [child in line for child in ("a2-first", "a2-second")]
+        for prompt in prompts
+        for line in [prompt.partition(wait_summary.WAIT_BODY_START_PREFIX)[2]]
+    ]
+    assert delivered == [[False, False], [False, False], [True, False], [False, False], [False, False], [False, True]]

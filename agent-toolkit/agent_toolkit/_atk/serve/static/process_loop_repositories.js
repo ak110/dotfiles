@@ -69,6 +69,7 @@ function renderRepositories(rows) {
   const shortName = row => repositoryShortName(row.repo, row.short_name);
   keepEqualNodes(repositoryRows, listed.map(row => {
     const line = document.createElement("tr");
+    line.className = "ui-table-row";
     line.setAttribute("role", "row");
     const shared = listed.some(other => other.repo !== row.repo && shortName(other) === shortName(row));
     const name = shared ? row.repo : shortName(row);

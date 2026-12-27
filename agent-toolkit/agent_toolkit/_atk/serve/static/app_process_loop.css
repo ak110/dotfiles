@@ -33,6 +33,9 @@
 }
 .process-loop-status { flex-shrink: 0; }
 .process-loop-body[aria-busy="true"] > [role="tabpanel"]:not(.process-loop-intervene) { visibility: hidden; }
+.process-loop-summary { font-size: var(--font-size-secondary); }
+.process-loop-summary > div { align-items: baseline; }
+.process-loop-summary dt { color: var(--color-hint-text); }
 .process-loop-summary dd { font-size: var(--font-size-base); font-weight: var(--weight-label); font-variant-numeric: tabular-nums; }
 .process-loop-status-tools { align-items: flex-start; }
 /* タブの続きに見えないよう、稼働状況と集計できない時の文を行末へ寄せ、タブと縦の中央をそろえる。
