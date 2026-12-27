@@ -803,3 +803,59 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
             assert attempts == 1
     finally:
         await page.unroute(pattern, listing)
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [320, 1280])
+async def test_session_search_keeps_focused_result_during_refresh(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 800})
+    records: list[list[str]] = []
+    refresh = asyncio.Event()
+    release = asyncio.Event()
+
+    async def listing(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        data = await response.json()
+        if refresh.is_set():
+            data["sessions"].insert(0, {**data["sessions"][0], "path": "/fixture/new.jsonl", "parent_path": None})
+        records[:] = [[entry["host"], entry["engine"], entry["path"]] for entry in data["sessions"]]
+        await route.fulfill(response=response, json=data)
+
+    async def search(route: playwright.async_api.Route) -> None:
+        if refresh.is_set():
+            await release.wait()
+        payload = route.request.post_data_json
+        assert isinstance(payload, dict)
+        await route.fulfill(json={"matches": records[:2] if payload["query"] == "body-only" else []})
+
+    await page.route("**/api/sessions/list", listing)
+    await page.route("**/api/sessions/search", search)
+    await page.goto(screen_harness.base_url + "/sessions")
+    expect = playwright.async_api.expect
+    items = page.locator("#sessions .session-item")
+    await expect(items).to_have_count(2)
+    box = page.get_by_role("searchbox", name="セッションを検索")
+    async with page.expect_response("**/api/sessions/search"):
+        await box.fill("body-only")
+    status = page.locator("#sessions-search-status")
+    await expect(status).to_be_hidden()
+    focused = page.locator(f'#sessions .session-item[data-path="{records[0][2]}"]')
+    await box.press("Tab")
+    await expect(focused).to_be_focused()
+    refresh.set()
+    try:
+        async with page.expect_request("**/api/sessions/search"):
+            await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await expect(status).to_be_visible()
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=Path(directory) / f"refresh-{width}.png")
+        await expect(focused).to_be_focused()
+    finally:
+        release.set()
+    await expect(items.first).to_have_attribute("data-path", "/fixture/new.jsonl")
+    await expect(focused).to_be_focused()
+    await box.fill("another-query")
+    await expect(page.locator("#sessions-empty")).to_be_visible()
+    await expect(items).to_have_count(0)
