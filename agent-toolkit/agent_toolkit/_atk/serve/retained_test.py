@@ -140,6 +140,39 @@ async def test_reconnect_without_a_reader_preserves_the_previous_value(monkeypat
 
 
 @pytest.mark.asyncio
+async def test_a_slower_host_change_does_not_bring_back_a_removed_host() -> None:
+    store = retained.for_app(quart.Quart(__name__))
+    hosts = ("first",)
+    stopping, release = asyncio.Event(), asyncio.Event()
+
+    async def read(host):
+        if host != "first":
+            return {}
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopping.set()
+            await release.wait()
+
+    store.register("settings", read, 300, lambda: hosts)
+    await store.start()
+    try:
+        while not store.get("settings", "first").reading:
+            await asyncio.sleep(0)
+        hosts = ("second",)
+        slower = asyncio.create_task(store.configure())
+        await stopping.wait()
+        hosts = ("third",)
+        await store.configure()
+        release.set()
+        await slower
+        assert set(store.samples) == {("settings", "third")}
+    finally:
+        release.set()
+        await store.stop()
+
+
+@pytest.mark.asyncio
 async def test_changed_hosts_keep_connections_for_unchanged_hosts(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

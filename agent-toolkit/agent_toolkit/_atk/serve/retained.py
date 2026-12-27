@@ -109,13 +109,19 @@ class Observations:
     async def configure(self) -> None:
         if not self.started:
             return
+        # 対象を読んでから入れ替えるまで待たない。待つと、その間に始まった別の入れ替えを古い対象で戻す。
+        # pyfltr: allow-comment(判断の理由)
         keys = {(kind, host) for kind, (_, _, hosts) in self.sources.items() for host in hosts()}
-        await self._remove(self.samples.keys() - keys)
-        if not self.started:
-            return
+        removed = self.samples.keys() - keys
         for kind, host in sorted(keys - self.samples.keys()):
             sample = self.samples[kind, host] = Sample()
             sample.task = asyncio.create_task(self._observe(kind, host, sample))
+        await self._remove(removed)
+
+    async def follow_hosts(self, kind: str, hosts: tuple[str, ...]) -> None:
+        """`atk config`で変えた接続先は、サーバーに知らせが来ない。 pyfltr: allow-comment(判断の理由)"""
+        if {host for source, host in self.samples if source == kind} != set(hosts):
+            await self.configure()
 
     async def replace_hosts(self, hosts: tuple[str, ...]) -> None:
         from agent_toolkit._atk.serve import plans, sessions  # noqa: PLC0415

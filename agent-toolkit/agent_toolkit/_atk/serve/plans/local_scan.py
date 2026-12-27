@@ -34,12 +34,10 @@ class LocalScans:
 
     def watch(self, roots: typing.Iterable[pathlib.Path]) -> None:
         with self._lock:
+            # 前の保存先を読んでいる途中の走査が、後から結果を残しても使わせない。 pyfltr: allow-comment(判断の理由)
+            self._changes.update(list(self._watched))
             self._results.clear()
             self._watched = {root: identity for root in roots if (identity := _directory_identity(root)) is not None}
-
-    def unwatch(self, root: pathlib.Path) -> None:
-        with self._lock:
-            self._watched.pop(root, None)
 
     def mark_changed(self, root: pathlib.Path) -> None:
         with self._lock:
@@ -91,8 +89,6 @@ class PlansEventHandler(watchdog.events.FileSystemEventHandler):
     @typing.override
     def on_any_event(self, event: watchdog.events.FileSystemEvent) -> None:
         self.scans.mark_changed(self.root)
-        if isinstance(event, watchdog.events.DirDeletedEvent) and pathlib.Path(str(event.src_path)) == self.root:
-            self.scans.unwatch(self.root)
         if not isinstance(event, _WATCHED_EVENT_TYPES):
             return
         if event.is_directory:
@@ -109,17 +105,18 @@ class PlansEventHandler(watchdog.events.FileSystemEventHandler):
                 return
         elif not _viewer_files.is_target_path(src, self.root, self.source_id):
             return
-        self._schedule_change()
+        notify_change(self.state)
 
     @typing.override
     def on_events_lost(self, event: watchdog.events.EventsLostEvent) -> None:
-        self._schedule_change()
+        notify_change(self.state)
 
-    def _schedule_change(self) -> None:
-        loop = self.state.loop
-        if loop is None or self.state.stop_requested.is_set():
-            return
-        asyncio.run_coroutine_threadsafe(schedule_broadcast(self.state), loop)
+
+def notify_change(state: BroadcastState) -> None:
+    loop = state.loop
+    if loop is None or state.stop_requested.is_set():
+        return
+    asyncio.run_coroutine_threadsafe(schedule_broadcast(state), loop)
 
 
 def scan_files(

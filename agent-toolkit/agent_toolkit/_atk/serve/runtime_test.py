@@ -164,7 +164,7 @@ async def test_observer_lifecycle_waits_do_not_stall_event_loop(
     if owner == "wi":
         assert not wi.is_watching()
     elif owner == "plans":
-        assert plan_context.state.local_observer is None
+        assert plan_context.state.local_watches is None
     else:
         assert session_context.state.record_watch is None
 

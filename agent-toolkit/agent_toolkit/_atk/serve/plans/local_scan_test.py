@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import pathlib
+import shutil
 import threading
 import typing
 
@@ -97,28 +98,44 @@ def test_working_root_excludes_removed_attachments(tmp_path: pathlib.Path, name:
     assert plan_viewer_files.is_target_path(path, root, plans.NEW_SOURCE_ID)
 
 
+@pytest.mark.real_observer
 @pytest.mark.asyncio
-async def test_start_local_watchers_schedules_existing_roots(
-    tmp_path: pathlib.Path,
-    index_path: pathlib.Path,
+@pytest.mark.parametrize("parent_exists", [True, False])
+async def test_records_in_a_root_made_after_the_start_are_notified(
+    tmp_path: pathlib.Path, index_path: pathlib.Path, parent_exists: bool
 ) -> None:
     del index_path
-    present = tmp_path / "present"
+    present, late = tmp_path / "present", tmp_path / "home" / "late"
     present.mkdir()
-    absent = tmp_path / "absent"
+    if parent_exists:
+        late.parent.mkdir()
     context = plans.create_context(
-        roots=[
-            plans.RootSpec(source_id="present", path=present, portable_path=str(present)),
-            plans.RootSpec(source_id="absent", path=absent, portable_path=str(absent)),
-        ],
+        roots=[plans.RootSpec(source_id=root.name, path=root, portable_path=str(root)) for root in (present, late)],
         hostname="local-host",
     )
+    context.state.debounce_sec = 0
+    queue = await plans_roots.subscribe(context.state)
+
+    async def notified_until(expected: set[str]) -> None:
+        while {entry.name for entry in await plans_views.all_entries(context)} != expected:
+            while json.loads(await queue.get())["type"] != "refresh":
+                pass
+
+    async def write(name: str) -> None:
+        late.mkdir(parents=True)
+        (late / name).write_text("# 計画\n", encoding="utf-8")
 
     await plans.start_local_watchers_async(context)
     try:
-        observer = context.state.local_observer
-        assert observer is not None
-        assert {emitter.watch.path for emitter in observer.emitters} == {str(present.resolve())}
+        assert not late.exists()
+        await write("01-1200_後から.md")
+        await notified_until({"01-1200_後から.md"})
+        shutil.rmtree(late)
+        await notified_until(set())
+        await write("02-1200_作り直し.md")
+        await notified_until({"02-1200_作り直し.md"})
+        (late / "03-1200_追加.md").write_text("# 計画\n", encoding="utf-8")
+        await notified_until({"02-1200_作り直し.md", "03-1200_追加.md"})
     finally:
         await plans.stop_local_watchers_async(context)
 

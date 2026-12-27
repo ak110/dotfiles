@@ -15,6 +15,7 @@ from pygments.formatters.html import HtmlFormatter
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._common import display_time
+from agent_toolkit._common.root_watches import RootWatches
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._atk.serve.plans.remote import RemoteWatcher
@@ -85,7 +86,7 @@ class BroadcastState:
 
     remote_tasks: list[asyncio.Task[None]] = dataclasses.field(default_factory=list)
 
-    local_observer: watchdog.observers.api.BaseObserver | None = None
+    local_watches: RootWatches | None = None
 
     host_status: dict[str, str] = dataclasses.field(default_factory=dict)
 

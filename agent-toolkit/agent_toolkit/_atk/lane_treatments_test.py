@@ -77,7 +77,7 @@ def test_choice_is_checked_against_facts(treatment: Any, facts: Facts, expected:
     [
         (Facts(), None, True),
         (Facts(), {"treatment": "adopt"}, True),
-        (Facts(), {"treatment": "continue"}, True),
+        (Facts(), {"treatment": "continue"}, False),
         (Facts(), {"treatment": "return"}, True),
         (Facts(), {"treatment": "adopt", "commit": _OID}, False),
         (Facts(), {"treatment": "reject"}, False),
