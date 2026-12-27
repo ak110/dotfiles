@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import pathlib
 
@@ -83,24 +84,39 @@ def test_audit_query_failing_for_the_same_reason_notifies_once_and_again_after_r
     assert len(_messages(supervisor, ops)) == 2, "止まった後にまた続けば再び通知する"
 
 
+@pytest.mark.parametrize("stage", ["journal", "_check_budget_wait", "_reconcile_failure_questions"])
 def test_step_failure_opens_one_uwi_even_with_a_running_orchestrator(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, stage: str
 ) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
+    closed: list[str | None] = []
 
-    def broken() -> None:
-        raise ValueError("待機記録の破損")
+    def close(proposal: str, name: str | None) -> bool:
+        closed.append(name)
+        return True
 
-    monkeypatch.setattr(ops, "journal", broken)
-    first = NOW + 30
-    for offset in (0, 1799):
-        supervisor.step(first + offset, "gen-1")
-    assert not ops.notified
-    supervisor.step(first + 1800, "gen-1")
-    assert supervisor.state.orchestrator == orchestrator and len(ops.notified) == 1
-    restarted = sv.Supervisor(supervisor.directory, ops)
-    restarted.step(first + 1830, "gen-1")
-    assert len(ops.notified) == 1 and not restarted.state.pending
+    monkeypatch.setattr(ops, "close_failure", close)
+    errors = itertools.cycle((OSError, ValueError))
+
+    def broken(*_args: object) -> None:
+        raise next(errors)("点検失敗")
+
+    for index in range(2):
+        first = NOW + 30 + index * 1900
+        with monkeypatch.context() as patch:
+            patch.setattr(ops if stage == "journal" else sv.Supervisor, stage, broken)
+            for offset in (0, 1799):
+                supervisor.step(first + offset, "gen-1")
+            assert len(ops.notified) == index
+            supervisor = sv.Supervisor(supervisor.directory, ops)
+            supervisor.step(first + 1800, "gen-1")
+            assert supervisor.state.orchestrator == orchestrator and len(ops.notified) == index + 1
+            supervisor = sv.Supervisor(supervisor.directory, ops)
+            supervisor.step(first + 1830, "gen-1")
+            assert len(ops.notified) == index + 1 and not supervisor.state.pending
+            assert len(closed) == index
+        supervisor.step(first + 1860, "gen-1")
+        assert len(closed) == index + 1
 
 
 def test_a_different_reason_restarts_the_count(tmp_path: pathlib.Path) -> None:

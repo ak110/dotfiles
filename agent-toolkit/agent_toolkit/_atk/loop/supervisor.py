@@ -175,10 +175,11 @@ class Supervisor(Commands, Drains):
             return "stop" if self._take_stop() else "continue"
         try:
             outcome = self._step(now, distribution)
-            self._failure_ended(STEP)
             if outcome != "stop":
                 self._check_budget_wait(now)
             self._reconcile_failure_questions(now)
+            if proposal := self._failure_ended(STEP):
+                self._close_recovered_failure(proposal)
         except Exception as error:  # noqa: BLE001  # 常駐を終えないため
             print(redact_secrets(traceback.format_exc()), end="", file=sys.stderr, flush=True)
             print(f"ERROR process-loop: 点検が例外で終わった: {type(error).__name__}: {redact_secrets(str(error))}", flush=True)
