@@ -152,31 +152,25 @@ PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi process-loop candidates --pull\n  atk wi process-loop candidates --all",
     },
     "atk wi process-loop tell": {
-        "summary": "オーケストレーターへユーザーの指示か事実の連絡を伝える",
+        "summary": "オーケストレーターへ、エージェントの注記・依頼を伝える",
         "description": (
-            "オーケストレーターへユーザーの指示か、送り手の注記・依頼を伝える。\n\n"
-            "伝言を保存してプッシュし、次のターンの区切りでオーケストレーターへ届ける。"
-            "どのホストから送ってもよい。\n"
-            "使う形: ユーザーの単発の指示は本文に逐語で渡す。"
-            "送り手の事実の連絡と依頼は`--note`に書く（ユーザーに尋ねずに送ってよい）。"
-            "交代の後も続ける指示は、外す条件と一緒に`--keep --until <条件>`で渡し、本文に「要約」と明記する。"
-            "届ける場所を選ぶなら`--to <ユーザー>@<ホスト>`。\n"
+            "オーケストレーターへ、送り手の注記・依頼を伝える。\n\n"
+            "目的: 監査役・オーケストレーター・会話中のエージェントが、事実の連絡と自分の依頼を届ける。"
+            "ユーザーの指示は、`atk wi add`でAWIに登録する（数分でオーケストレーターが読む）。\n"
+            "使う形: 事実の連絡と依頼を`--note`に書く（ユーザーに尋ねずに送ってよい）。"
+            "届ける場所を選ぶなら`--to <ユーザー>@<ホスト>`。どのホストから送ってもよい。\n"
             "届いたかの確認: `--status <ID>`（`--wait <秒数>`で待つ）。"
             "終了コードは、配達の印あり0、上限まで未配達3、取り下げ4、確認不能5。\n"
-            "取り消し: `--release <ID>`で伝言を取り消し、`--replace <ID>`で書き換える。"
-            "エージェントは取り消しの理由を`--note`に書く。\n"
-            "注意: スーパーバイザーが止まっていれば、次に起動した時に届く。"
+            "取り消し: `--release <ID>`。エージェントは理由を`--note`に書く。\n"
+            "注意: 次のターンの区切りで届く。スーパーバイザーが止まっていれば、次に起動した時に届く。"
             "委譲先のセッションから送れるのは、今のオーケストレーターだけで、"
-            "`--to`で指した別の場所への`--note`だけの伝言と、理由付きの`--release`に限る（ほかは終了コード2）。"
+            "`--to`で指した別の場所への伝言と、理由付きの`--release`に限る（ほかは終了コード2）。"
         ),
         "epilog": (
             "実行例:\n\n"
-            "  atk wi process-loop tell 'lane-01を打ち切る'\n"
-            "  atk wi process-loop tell '要約: 2026年12月10日の保護解除までdotfilesのWIだけを選ぶ' --keep --until 2026年12月10日の保護解除 --said-at 2026-12-07T11:19\n"
-            "  atk wi process-loop tell 'このPCの空き容量を確かめる' --to user@example-host\n"
             "  atk wi process-loop tell --note '処理中のWIの本文へ訂正を追記した'\n"
-            "  atk wi process-loop tell --release msg-1765000000000000000-circe-1234\n"
-            "  atk wi process-loop tell --status msg-1765000000000000000-circe-1234\n"
+            "  atk wi process-loop tell --note 'このPCの空き容量を確かめて' --to user@example-host\n"
+            "  atk wi process-loop tell --release msg-1765000000000000000-circe-1234 --note '宛先が誤っていた'\n"
             "  atk wi process-loop tell --status msg-1765000000000000000-circe-1234 --wait 600"
         ),
     },
@@ -266,7 +260,7 @@ PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
             "GLATasksからタスクを取得できない時は1で終わる。"
             "始められなかった時は実施を記録しない。\n"
             "前提: glatasks_urlとglatasks_list_nameを設定し、公開担当の場所のatk serveでGLATasksと連携してある。\n"
-            "復元・後始末: 渡した取り込みをやめるには、`tell`でオーケストレーターに伝える。"
+            "復元・後始末: 渡した取り込みをやめるには、`atk wi add`でその指示をAWIに登録する。"
         ),
         "epilog": "実行例:\n\n  atk wi process-loop glatasks",
     },
@@ -281,7 +275,7 @@ PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
             "スーパーバイザーはオーケストレーターのターンの区切りか、担当の終了などを待って結果を保留した時に止まる。"
             "止まるまでの間は、常駐の側からの新しい`atk lane create`を断り、既存のレーンの続きは通す。"
             "このホストのスーパーバイザーが止まっていれば何もせず終了コード0で終わる（別のホストのスーパーバイザーは止めない。"
-            "止めるには`tell`でオーケストレーターに頼むか、そのホストで`stop`を実行する）。"
+            "止めるには、そのホストで`stop`を実行する）。"
             "サービスとして常駐させている場合、サービスは有効のまま残り、PCの再起動後に再び起動する。"
             "`--drain`は、このホストを終了待ちにする。"
             "新しいWIとレーンを受け付けず、着手済みの仕事が取り込みか受け渡しまで終わり、担当とプッシュの途中のものがなくなったら止まる。"

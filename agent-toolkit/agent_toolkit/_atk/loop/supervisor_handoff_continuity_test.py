@@ -162,7 +162,7 @@ def test_a_long_handoff_keeps_the_ways_to_reach_ids_workers_and_lane_reason(tmp_
     for name in sections:
         found = re.search(rf"^- (\d+)行目: ## {name}$", prompt, re.MULTILINE)
         assert found is not None and lines[int(found[1]) - 1] == f"## {name}"
-    assert "lane-01は取り込まない" in (tmp_path / "supervisor" / "contract.md").read_text(encoding="utf-8")
+    assert "lane-01は取り込まない" in ops.prompts[-1]
 
 
 @pytest.mark.parametrize("size", [supervisor_handoff.HANDOFF_EXCERPT_BYTES + 1, supervisor_handoff.HANDOFF_FULL_BYTES])

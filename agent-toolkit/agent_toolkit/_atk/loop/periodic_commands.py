@@ -51,7 +51,7 @@ lazy from agent_toolkit._atk.loop import lane_presence
 _QUERY_SECONDS = 180.0
 _ALERTS_SECONDS = 1200.0
 _PUBLICATION_ISSUES = frozenset({"publication_pending"})
-_LANE_SUBJECT = ("lane", "repo", "delete_action", "reason", "integration_phase")
+_LANE_SUBJECT = ("lane", "repo", "delete_action", "reason", "stage")
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
 _LEDGER_SKILLS = ("apply-followup-ledger",)
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)

@@ -364,7 +364,6 @@ async def test_forbid_backend_process_rejects_every_supported_backend(
         engine,
         {},
         asyncio.Condition(),
-        expire_session=lambda _session_id: None,
         root_session_id=None,
         log_directory=tmp_path,
     )

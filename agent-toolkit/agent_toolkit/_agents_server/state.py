@@ -6,7 +6,7 @@ import dataclasses
 import logging
 import typing
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any
 
 from agent_toolkit._agents_server import delivery_uncertainty, state_resume, turn_state
 from agent_toolkit._agents_server.result_projection import append_result_next_action
@@ -41,7 +41,6 @@ def __getattr__(name: str) -> Any:
 _LOG = logging.getLogger("agent-toolkit.agents-server.state")
 
 DEFAULT_KILL_TIMEOUT = delivery_uncertainty.DEFAULT_KILL_TIMEOUT
-RESULT_RETENTION_SECONDS = 1800.0
 # CodexのAPI再試行が本値を超えて続くと、`atk agents wait`が委譲元へ1度返す。
 # Codexの応答ストリームの無応答上限300秒の2回分を超えた再試行を、一時的な切断と区別する。
 # pyfltr: allow-comment(判断の理由)
@@ -80,8 +79,6 @@ LaunchKind = task_documents.LaunchKind
 _TOUCH_LISTENERS: set[Callable[[], None]] = set()
 _TOUCH_OWNERS: dict[Callable[[], None], tuple[dict[str, SessionState], Callable[[str], None] | None]] = {}
 _TERMINAL_LISTENERS: set[Callable[[SessionState], None]] = set()
-type LifecycleEvent = Literal["start", "terminal"]
-_LIFECYCLE_LISTENERS: set[Callable[[SessionState, LifecycleEvent], None]] = set()
 
 
 def append_bounded(existing: str, delta: str, limit: int = 4000) -> str:

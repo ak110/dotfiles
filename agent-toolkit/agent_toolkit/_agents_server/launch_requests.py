@@ -65,7 +65,7 @@ from agent_toolkit._common import (
     task_documents,
 )
 from agent_toolkit._common.agents_server_tools import LIGHT_ROLES, StartMode
-from agent_toolkit._common.markdown_headings import h2_section_bodies, parse_headings
+from agent_toolkit._common.markdown_headings import parse_headings
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message
 from agent_toolkit._common.next_action import ActionableError, LaunchInputError
 from agent_toolkit._common.rejection import Check
@@ -663,17 +663,6 @@ def _resolve_whole_contract(whole_contract_path: str | None, launcher_session_id
     return expected if expected.is_file() else None
 
 
-_KEPT_HEADING = "有効なユーザーの指示"
-"""process-loopのスーパーバイザーが契約に書く節（`_atk/loop/supervisor_records.py`の`KEPT_HEADING`）。
-pyfltr: allow-comment(連動先)
-"""
-
-
-def _kept_instructions(contract: str) -> str | None:
-    body = next((lines for heading, lines in h2_section_bodies(contract) if heading == _KEPT_HEADING), None)
-    return "\n".join(body).strip() if body is not None else None
-
-
 def whole_contract_reference(
     *,
     whole_contract_path: str | None = None,
@@ -684,7 +673,7 @@ def whole_contract_reference(
         return None
     try:
         content = path.read_bytes()
-        instructions = _kept_instructions(content.decode("utf-8"))
+        content.decode("utf-8")
     except (OSError, UnicodeError) as error:
         raise ActionableError(
             f"全体作業契約の本文を確認できない: {path}: {error}。委譲先は起動していない。",
@@ -693,18 +682,10 @@ def whole_contract_reference(
     body = (
         f"{delegated_session.WHOLE_CONTRACT_LINE_PREFIX}{path}\n"
         f"{delegated_session.WHOLE_CONTRACT_DIGEST_PREFIX}{hashlib.sha256(content).hexdigest()}\n"
+        "着手前にRead（他のホストではその読み取り手段）でこのファイルを全文読み、"
+        "割当の位置付け、守る成果、検収の証拠を確かめる。"
+        "全体記録の更新は委譲元が所有する。"
     )
-    if instructions is None:
-        body += (
-            "着手前にRead（他のホストではその読み取り手段）でこのファイルを全文読み、"
-            "割当の位置付け、守る成果、検収の証拠を確かめる。"
-        )
-    else:
-        body += (
-            "この契約はprocess-loopのオーケストレーターの記録で、担当が従う分は次の有効なユーザーの指示だけである。"
-            f"ファイルの全文は着手前に読まなくてよい。\n\n{instructions}\n\n"
-        )
-    body += "全体記録の更新は委譲元が所有する。"
     return auto_message(body, source="agents-server", kind=delegated_session.WHOLE_CONTRACT_KIND)
 
 

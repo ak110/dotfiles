@@ -24,7 +24,7 @@ startup_documents:
 - `UWI <ファイル名>`: `atk wi show <ファイル名> --pull`で、スレッドの全文と添付を読む。
   `source: glatasks`なら、次の「手順」でなく「GLATasksの方針を確かめるUWI」に従う。
 - `伝言 msg-<名前>`: private-notesの`process-loop/messages/<名前>.json`の`text`が発話の原文、`note`は送り手の注記である。
-- `WI <ファイル名>`: ユーザーが直接書いた本文のうち、作業の完了を待たずに答える問い・是正だけを扱う。
+- `WI <ファイル名>`: ユーザーが直接書いた本文と`## ユーザーコメント`のうち、作業の完了を待たずに答える問い・是正・提案だけを扱う。
   そのWIには着手せず、実装はレーン担当に任せる。
 
 ## 手順
@@ -53,6 +53,7 @@ startup_documents:
    - 是正は、`agent-basics:bugfix/SKILL.md`を読み、挙げられた全部の問題の原因・対策・再発防止を決める。
    - 既存のWIを探し、なければ`agent-toolkit:draft-wi/SKILL.md`に従って登録する。
      要求の全文を添付する。
+   - 続けて守る指示は、`agent-toolkit:process-loop/SKILL.md`「ユーザーのAWIとコメント」に従い、元のAWIの先行適用に書く。
    - エージェントができる作業は、ユーザーに頼まずWIに入れる。
      ユーザーに尋ねるかは`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。
 6. 最後の返事を書く。

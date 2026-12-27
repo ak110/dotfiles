@@ -256,7 +256,7 @@ def _exhausted(ops: _Ops, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_an_unreadable_state_is_kept_and_read_again(tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    supervisor.state.kept.append({"id": "msg-1", "text": "続けて守る指示", "at": NOW})
+    supervisor.state.pending.append({"id": "msg-1", "note": "届ける前の注記"})
     supervisor._save()  # noqa: SLF001
     path = tmp_path / "supervisor" / "state.json"
     before = path.read_text(encoding="utf-8")
@@ -271,7 +271,7 @@ def test_an_unreadable_state_is_kept_and_read_again(tmp_path: pathlib.Path, ops:
             sv.Supervisor(tmp_path / "supervisor", ops)
     supervisor.step(NOW + 120, "gen-1")
     assert supervisor.supervisor_id == json.loads(before)["supervisor_id"]
-    assert supervisor.state.orchestrator == orchestrator and len(supervisor.state.kept) == 1
+    assert supervisor.state.orchestrator == orchestrator and [item["id"] for item in supervisor.state.pending] == ["msg-1"]
     assert ops.launches == ["orchestrator:0"]
 
 

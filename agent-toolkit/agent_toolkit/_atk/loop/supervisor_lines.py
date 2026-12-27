@@ -9,8 +9,6 @@ from agent_toolkit._atk.loop.periodic_notices import periodic_notice
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_LINE_FINDINGS,
     AUDIT_LINE_QUIET,
-    KEPT_HEADING,
-    KeptInstruction,
     PendingItem,
 )
 from agent_toolkit._common import display_time, message_format, user_utterance
@@ -72,6 +70,20 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
             f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのターンで行う。コマンドの出力 {item.get('body')}"
             + _inlined(item.get("body"), shown, "出力の全文", item)
         )
+    if "awi" in item:
+        what = "にコメントした" if item.get("commented") else "を登録した"
+        return (
+            f"{head} ユーザーがAWI {item['awi']}（{item.get('target_repo') or 'リポジトリ未定'}）{what}。"
+            "atk wi showで読み、`agent-toolkit:process-loop`「ユーザーのAWIとコメント」で対応を決める。"
+            + user_utterance.launch_for_wi(item["awi"])
+        )
+    if "policies" in item:
+        rows = "".join(f"\n  - {label}: {'、'.join(names)}" for label, names in item["policies"].items() if names)
+        return (
+            f"{head} ユーザーの指示による先行適用が変わった。下の一覧に従い、担当へ伝えた指示も合わせる。"
+            "外れたものは、AWIの処理結果でユーザーの取り消しか規範への反映済みかを確かめ、反映済みなら担当への指示を保つ。"
+            + rows
+        )
     if "uwi_answered" in item:
         if item.get("held"):
             guidance = "着手した担当がこの投稿にも返事を書くため、返事も担当の起動もしない（担当が止まれば、候補の表に出る）。"
@@ -97,7 +109,10 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
         if item.get("replaces"):
             line += f"\n  - [{item['id']}]は[{item['replaces']}]を置き換える。前の伝言に基づいて担当へ伝えた指示も直す。"
         if item.get("keep"):
-            line += f"\n  - 続けて守る指示。契約の「{KEPT_HEADING[3:]}」に残り、取り消しまで交代の後も有効である。"
+            line += (
+                "\n  - 前のバージョンが残した続けて守る指示。守り続けるなら、この発話を引用したAWIに先行適用を書く"
+                "（`agent-toolkit:process-loop`「ユーザーのAWIとコメント」）。"
+            )
             if item.get("until"):
                 line += f"外す条件: {item['until']}"
         if item.get("note"):
@@ -242,13 +257,6 @@ def _improvement_note(item: PendingItem) -> str:
     if not (count := item.get("unsaved_improvements")):
         return ""
     return f"\n  改善点{count}件を受付へ保存できなかった。受付（atk run-script improvement-intake）の状態を直してcaptureする。"
-
-
-def kept_line(row: KeptInstruction) -> str:
-    said = f"、{clock(float(row['said_at']))}の発話" if isinstance(row.get("said_at"), (int, float)) else ""
-    text = str(row["text"]).replace("\n", "\n  ")
-    until = f"\n  外す条件: {row['until']}" if row.get("until") else ""
-    return f"- [{row['id']}]（{clock(float(row['at']))}に受付{said}）{text}{until}"
 
 
 def clock(at: float) -> str:

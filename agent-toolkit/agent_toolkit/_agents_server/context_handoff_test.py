@@ -145,7 +145,6 @@ async def test_a_successor_starts_without_waiting_for_the_background_work(
                 self.sessions,
                 self._condition,
                 client_factory=lambda _options: _Claude(clients),
-                expire_session=self._expire_session,
             )
         return self._backends[engine]
 

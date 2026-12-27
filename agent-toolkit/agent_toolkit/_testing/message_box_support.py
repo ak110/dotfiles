@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+from typing import Any
 
 import pytest
 
@@ -47,35 +48,12 @@ def boxed(
 
 
 def put(notes: pathlib.Path, text: str) -> str:
-    posted = message_box.post(notes, {"text": text, "at": NOW})
+    posted = message_box.post(notes, {"note": text, "at": NOW})
     assert posted.pushed
     return f"msg-{posted.stem}"
 
 
-class FakeBox:
-    def __init__(self, *, pushed: bool = True, has_remote: bool = True) -> None:
-        self.posted: list[dict[str, object]] = []
-        self.mark: message_box.Mark | None = None
-        self.pushed = pushed
-        self.has_remote = has_remote
-
-    def post(self, _notes: pathlib.Path, record: dict[str, object], **_kwargs: object) -> message_box.Posted:
-        self.posted.append(dict(record))
-        return message_box.Posted(f"{len(self.posted)}-browser-1", pushed=self.pushed, has_remote=self.has_remote)
-
-    def status(self, _notes: pathlib.Path, ident: str) -> message_box.Observation:
-        index = int(message_box.stem_of(ident).split("-", 1)[0]) - 1
-        record = self.posted[index]
-        destination = record.get("to")
-        return message_box.Observation(
-            record,
-            [self.mark] if self.mark is not None else [],
-            destination if isinstance(destination, str) else None,
-            [],
-            confirmed=True,
-        )
-
-    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(message_box, "available", lambda _notes: True)
-        monkeypatch.setattr(message_box, "post", self.post)
-        monkeypatch.setattr(message_box, "status", self.status)
+def put_former(notes: pathlib.Path, record: dict[str, Any], target: str | None = None) -> str:
+    """前のバージョンのホストが受付へ書く形。 pyfltr: allow-comment(判断の理由)"""
+    posted = message_box.post(notes, {"at": NOW, **record}, target=target)
+    return f"msg-{posted.stem}"

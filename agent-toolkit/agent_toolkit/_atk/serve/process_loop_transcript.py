@@ -195,9 +195,19 @@ def _utterances(engine: str, line: bytes, path: pathlib.Path, offset: int) -> li
     return utterances
 
 
+def _policies(private_notes: pathlib.Path) -> list[dict[str, str]]:
+    from agent_toolkit._atk.wi import provisional
+
+    return [
+        {"wi": pathlib.PurePosixPath(path).name, "target": item.target, "text": item.rule, "release": item.release}
+        for path, item in sorted(provisional.active(private_notes).items())
+    ]
+
+
 def register(
     app: quart.Quart,
     context: SessionsContext,
+    private_notes: pathlib.Path,
     directory: Callable[[], pathlib.Path] = orchestrator_identity.supervisor_directory,
 ) -> None:
     import quart
@@ -256,9 +266,7 @@ def register(
                 if host is not None
                 else await read_thread.run(process_loop_remote.payload, op, {}, root)
             )
-            kept = result["kept"]
-            if not isinstance(kept, list):
-                raise ValueError("指示の形式が不正")
+            policies = await read_thread.run(_policies, private_notes)
         except Exception:  # noqa: BLE001
             return json_no_store({"host": host, "state": "unavailable"})
         reason = result.get("lane_reason")
@@ -268,7 +276,7 @@ def register(
             lane_reason = {"lane_reason_state": "none"}
         else:
             lane_reason = {"lane_reason_state": "unavailable"}
-        return json_no_store({"host": host, "state": "ok", "kept": kept, **lane_reason})
+        return json_no_store({"host": host, "state": "ok", "policies": policies, **lane_reason})
 
     @app.get("/api/process-loop/transcript")
     async def process_loop_transcript() -> quart.Response:

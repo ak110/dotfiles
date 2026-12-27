@@ -151,4 +151,4 @@ async def test_glatasks_oauth_redirect_uri_uses_forwarded_host_through_create_ap
     assert cb.status_code == 200
     body = await cb.get_data(as_text=True)
     assert f'content="2;url={expected_settings_url}"' in body
-    assert f"href='{expected_settings_url}'" in body
+    assert f'href="{expected_settings_url}"' in body

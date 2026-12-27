@@ -67,7 +67,6 @@ class StatusFile:
         if (session := self.manager.sessions.get(session_id)) is None:
             return
         await self.manager._backend(session.engine).release_session(session)
-        self.manager._cancel_retention_timer(session_id)
         self.manager.sessions.pop(session_id)
         self.manager.expired_sessions[session_id] = SessionResumeState.from_session(session)
         legacy_registry.release(session_id, reason=reason, state_root=self.state_root)

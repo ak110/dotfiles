@@ -98,14 +98,14 @@ def test_tell_reaches_the_shared_box_only_from_a_user_conversation(
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", "process-loop", "tell", "lane-01を打ち切る"], home=tmp_path)
+        atk.main(["wi", "process-loop", "tell", "--note", "lane-01を打ち切る"], home=tmp_path)
     assert exc_info.value.code == 0
     assert "private-notesへプッシュした" in capsys.readouterr().out
-    assert [raw["text"] for raw in message_box.read_messages(notes).values()] == ["lane-01を打ち切る"]
+    assert [raw["note"] for raw in message_box.read_messages(notes).values()] == ["lane-01を打ち切る"]
 
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "supervisor")
     with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", "process-loop", "tell", "委譲先からの伝言"], home=tmp_path)
+        atk.main(["wi", "process-loop", "tell", "--note", "委譲先からの伝言"], home=tmp_path)
     assert exc_info.value.code == 2
     assert "委譲元へ伝え" in capsys.readouterr().err
     assert len(message_box.read_messages(notes)) == 1

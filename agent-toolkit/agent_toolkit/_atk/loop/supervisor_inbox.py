@@ -8,14 +8,15 @@ from typing import TYPE_CHECKING, Any
 
 import filelock
 
-from agent_toolkit._atk.loop import intake_status, message_box, retention
+from agent_toolkit._atk.loop import intake_status, message_box, retention, user_awis
 from agent_toolkit._atk.loop.supervisor_audit import Audits
-from agent_toolkit._atk.loop.supervisor_records import KeptInstruction, PendingItem
-from agent_toolkit._atk.wi import uwi_answers
+from agent_toolkit._atk.loop.supervisor_records import PendingItem
+from agent_toolkit._atk.wi import provisional, uwi_answers
 from agent_toolkit._common import agents_db, delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.session_state import read_state
+from agent_toolkit._git import command as git
 
 
 class Inbox(Audits):
@@ -93,7 +94,7 @@ class Inbox(Audits):
                 _capture_improvements(item, item["body"], notices)
                 st.pending.append(item)
             st.ingested = entry["seq"]
-        claimed = self._claim_messages(now)
+        claimed = self._poll_box(now)
         finished, answered, keys = self._settled_uwis()
         for target_repo, filenames in sorted(answered.items()):
             for filename in filenames:
@@ -140,24 +141,88 @@ class Inbox(Audits):
                 return seq, row
         return None
 
-    def _claim_messages(self, now: float) -> bool:
-        st = self.state
+    def _poll_box(self, now: float) -> bool:
         if self.box is None or not message_box.available(self.box):
             return False
         if self._box_polled_at is not None and now - self._box_polled_at < MESSAGE_POLL_SECONDS:
             return False
         self._box_polled_at = now
-        held = frozenset(str(row["id"]) for row in st.kept)
-        leaving = st.drain is not None or (self.directory / "stop.json").exists()
+        leaving = self.state.drain is not None or (self.directory / "stop.json").exists()
+        claimed = self._claim_messages(self.box, now, leaving=leaving)
+        if claimed is None:
+            return False
         try:
-            view = message_box.claim(self.box, st.supervisor_id, now=now, held=held, draining=leaving)
+            return self._find_user_changes(self.box, leaving=leaving) or claimed
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            print(
+                "WARNING process-loop: "
+                f"ユーザーが書いたAWIを確かめられなかった（次の点検で確かめ直す）: {redact_secrets(str(error))}",
+                flush=True,
+            )
+            return claimed
+
+    def _find_user_changes(self, box: pathlib.Path, *, leaving: bool) -> bool:
+        """止まる場所は、答える前に止まりうるため、AWIを受け取らずに見た位置も進めない（続ける時に拾う）。
+        初めて動く場所では、前からあるAWIへ一斉に答えないよう、今の位置から始める。 pyfltr: allow-comment(判断の理由)
+        """
+        st = self.state
+        head = user_awis.head(box)
+        changed = False
+        seen = st.awis_seen
+        if head != seen and not leaving:
+            for found in user_awis.find(box, seen, head) if seen is not None and self._known(box, seen) else ():
+                item: PendingItem = {
+                    "id": f"awi-{pathlib.PurePath(found.name).stem}",
+                    "awi": found.name,
+                    "target_repo": found.repo or "",
+                }
+                if found.commented:
+                    item["id"] += f"-{head[:8]}"
+                    item["commented"] = True
+                st.pending.append(item)
+            st.awis_seen = head
+            changed = True
+        policies = {path: list(policy) for path, policy in provisional.user_instructions(box).items()}
+        if policies == st.user_policies:
+            return changed
+        if (before := st.user_policies) is not None:
+            rows = {
+                "増えた": policies.keys() - before.keys(),
+                "変わった": {path for path in policies.keys() & before.keys() if policies[path] != before[path]},
+                "外れた": before.keys() - policies.keys(),
+            }
+            names = {label: sorted(pathlib.PurePath(path).name for path in paths) for label, paths in rows.items()}
+            st.pending.append({"id": f"policies-{head[:8]}", "policies": names})
+        st.user_policies = policies
+        return True
+
+    @staticmethod
+    def _known(box: pathlib.Path, commit: str) -> bool:
+        return git.optional_stdout(["cat-file", "-e", f"{commit}^{{commit}}"], box) is not None
+
+    def _drop_settled_awis(self) -> None:
+        if self.box is None:
+            return
+        held = self.state.held_wake_items()
+        self.state.pending = [
+            item
+            for item in self.state.pending
+            if "awi" not in item
+            or item["id"] in held
+            or user_awis.waiting(self.box, item["awi"], commented=item.get("commented", False))
+        ]
+
+    def _claim_messages(self, box: pathlib.Path, now: float, *, leaving: bool) -> bool | None:
+        st = self.state
+        try:
+            view = message_box.claim(box, st.supervisor_id, now=now, draining=leaving)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, filelock.Timeout) as error:
             print(
                 "WARNING process-loop: "
                 f"共有の受付の伝言を確かめられなかった（次の点検で確かめ直す）: {redact_secrets(str(error))}",
                 flush=True,
             )
-            return False
+            return None
         if view is None:
             return False
         judgment = view.judge(st.messages_done, now - retention.RETENTION_SECONDS)
@@ -203,14 +268,13 @@ class Inbox(Audits):
         for key in ("text", "note", "said_at", "until"):
             if raw.get(key) is not None:
                 item[key] = raw[key]
-        if view.broadcast(stem):
+        if raw.get("keep"):
             item["keep"] = True
         if revokes:
             item["revokes"] = revokes
             if shown is not None:
                 item["replaces"] = shown
-            kept = {str(row["id"]): row for row in st.kept}
-            conditions = ((view.record(target) or kept.get(target) or {}).get("until") for target in revokes)
+            conditions = ((view.record(target) or {}).get("until") for target in revokes)
             if "until" not in item and (until := next(filter(None, conditions), None)):
                 item["until"] = until
         st.pending.append(item)
@@ -218,30 +282,6 @@ class Inbox(Audits):
     def _drop_superseded(self) -> None:
         held = self.state.held_wake_items()
         self.state.pending = [item for item in self.state.pending if not item.get("superseded") or item["id"] in held]
-
-    def _apply_kept(self, items: list[PendingItem], now: float) -> None:
-        st = self.state
-        before = list(st.kept)
-        for item in items:
-            revoked = {*item.get("revokes", ()), item.get("release"), item.get("replaces")}
-            index = next((i for i, row in enumerate(st.kept) if row["id"] in revoked), len(st.kept))
-            conditions = (row.get("until") for row in st.kept if row["id"] in revoked)
-            replaced_until = next(filter(None, conditions), None)
-            st.kept = [row for row in st.kept if row["id"] not in revoked]
-            if (
-                item.get("keep")
-                and not item.get("superseded")
-                and "text" in item
-                and all(row["id"] != item["id"] for row in st.kept)
-            ):
-                row: KeptInstruction = {"id": item["id"], "text": item["text"], "at": now}
-                if item.get("said_at") is not None:
-                    row["said_at"] = item["said_at"]
-                if until := item.get("until") or replaced_until:
-                    row["until"] = until
-                st.kept.insert(index, row)
-        if st.kept != before:
-            self._write_contract()
 
     def _keep_body(self, seq: int, source: object, suffix: str = "") -> str | None:
         if not isinstance(source, str):

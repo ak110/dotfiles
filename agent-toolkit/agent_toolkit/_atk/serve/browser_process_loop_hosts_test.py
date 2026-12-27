@@ -21,7 +21,6 @@ from agent_toolkit._atk.serve.browser_process_loop_test import (
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing.message_box_support import FakeBox
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
@@ -255,7 +254,7 @@ async def test_kept_place_is_shown_but_not_used_as_a_destination(
 
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         if op == process_loop_remote.STATUS:
-            return {"status": {"at": args["at"]}}
+            return {"status": {"at": args["at"], "actions": {"スーパーバイザーの停止": False}}}
         return process_loop_remote.payload(op, args, directory=hosts[host][0])
 
     monkeypatch.setattr(process_loop_remote, "running_places", running_places)
@@ -271,7 +270,7 @@ async def test_kept_place_is_shown_but_not_used_as_a_destination(
             await statuses.wait()
 
     async with _serve(app, browser) as (_context, page, port):
-        destination = page.locator("#process-loop-tell-destination")
+        destination = page.locator("#process-loop-drain-place")
         try:
             await page.goto(f"http://127.0.0.1:{port}/process-loop?tab=intervene")
             await expect(destination).to_contain_text("host-a")
@@ -279,7 +278,7 @@ async def test_kept_place_is_shown_but_not_used_as_a_destination(
             statuses.clear()
             await page.reload()
             await expect(page.locator("#process-loop-place")).to_have_value("host-a")
-            await expect(destination).to_be_hidden()
+            await expect(page.locator("#process-loop-drain-button")).to_be_hidden()
         finally:
             statuses.set()
         await expect(destination).to_contain_text("host-a")
@@ -518,13 +517,8 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
     for name, (directory, _) in hosts.items():
         report = {"session": name, "at": 123, "text": f"{name}の報告"}
         (directory / "report-history.json").write_text(json.dumps([report]), encoding="utf-8")
-        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
-        state["kept"] = [{"id": "msg-1-x-1", "text": f"{name}の指示", "at": 1}]
-        (directory / "state.json").write_text(json.dumps(state), encoding="utf-8")
     reason = {"lane_reason": {"text": "aki@euryaleの段取り", "at": 1, "lanes": []}}
     (hosts["aki@euryale"][0] / "judgment.json").write_text(json.dumps(reason), encoding="utf-8")
-    box = FakeBox()
-    box.install(monkeypatch)
     running = [RunningPlace("aki@euryale", "aki@euryale"), RunningPlace("stheno", "ms@STHENO")]
 
     async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
@@ -561,7 +555,6 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
             await page.locator("#process-loop-overview-button").click()
             await expect(page.locator("#process-loop-report")).to_have_text(f"{name}の報告")
             await page.locator("#process-loop-directives-button").click()
-            await expect(page.locator("#process-loop-kept-list")).to_contain_text(f"{name}の指示")
             if name == "aki@euryale":
                 await expect(page.locator("#process-loop-lane-reason-list")).to_contain_text(f"{name}の段取り")
             else:
@@ -585,7 +578,7 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
                 await page.screenshot(path=pathlib.Path(directory) / f"process-loop-place-reading-{width}.png")
             tabs = {
                 "overview": "#process-loop-report",
-                "directives": "#process-loop-kept-list",
+                "directives": "#process-loop-directives-body",
                 "log": "#process-loop-transcript",
             }
             for tab, content in tabs.items():
@@ -593,30 +586,17 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
                 await expect(page.locator(content)).to_be_hidden()
             await expect(page.locator("#process-loop-directives-button")).to_have_text("指示")
             await page.locator("#process-loop-intervene-button").click()
-            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: 取得中…")
-            tell = page.locator("#process-loop-tell-submit")
-            await expect(tell).to_be_disabled()
-            keep = page.locator("#process-loop-tell-keep")
-            await keep.check()
-            await expect(page.locator("#process-loop-tell-destination")).to_have_text(
-                "伝言の送り先: 動いている全部の場所と、後から動かし始めた場所"
-            )
-            await page.locator("#process-loop-intervene-text").fill("切り替えを待つ間の全部の場所の指示")
-            await tell.click()
-            await expect(page.locator("#process-loop-intervene-result")).to_contain_text("msg-1-browser-1")
-            await expect(keep).not_to_be_checked()
-            await expect(tell).to_be_disabled()
-            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: 取得中…")
+            await expect(page.locator("#process-loop-drain")).to_have_attribute("inert", "")
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"process-loop-place-switching-{width}.png")
             release.set()
             await expect(places).to_have_value("aki@euryale")
             await expect(page.locator("#update-status")).to_contain_text("sthenoへ切り替えられません。")
             await expect(page.locator("#update-status")).to_contain_text("sthenoの電源とSSHの接続を確かめてください。")
-            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: aki@euryale")
-            await expect(page.locator("#process-loop-tell-submit")).to_be_enabled()
+            await expect(page.locator("#process-loop-drain-place")).to_have_text("aki@euryale")
+            await expect(page.locator("#process-loop-drain")).not_to_have_attribute("inert", "")
             await page.route(status_url, functools.partial(_hold_route, started=started, release=held))
-            await expect(page.locator("#process-loop-directives-button")).to_have_text("指示 (2)")
+            await expect(page.locator("#process-loop-directives-button")).to_have_text("指示 (1)")
             await shows("aki@euryale", "動作中")
         finally:
             release.set()
@@ -638,19 +618,9 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
             await page.screenshot(path=pathlib.Path(directory) / f"process-loop-places-{width}.png")
 
         await page.locator("#process-loop-intervene-button").click()
-        destination = page.locator("#process-loop-tell-destination")
-        await expect(destination).to_have_text("伝言の送り先: stheno")
-        await page.locator("#process-loop-intervene-text").fill("この場所の依頼")
+        await expect(page.locator("#process-loop-drain-place")).to_have_text("stheno")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / f"process-loop-places-tell-{width}.png")
-        await page.locator("#process-loop-tell-submit").click()
-        await expect(page.locator("#process-loop-intervene-result")).to_contain_text("未配達（宛先: stheno）")
-        await page.locator("#process-loop-tell-keep").check()
-        await expect(destination).to_have_text("伝言の送り先: 動いている全部の場所と、後から動かし始めた場所")
-        await page.locator("#process-loop-intervene-text").fill("全部の場所の指示")
-        await page.locator("#process-loop-tell-submit").click()
-        await expect(page.locator("#process-loop-intervene-result")).to_contain_text("msg-3-browser-1")
-        assert [record.get("to") for record in box.posted] == [None, "ms@STHENO", None]
+            await page.screenshot(path=pathlib.Path(directory) / f"process-loop-places-stop-{width}.png")
 
         running.pop()
         store.request("loop-host")

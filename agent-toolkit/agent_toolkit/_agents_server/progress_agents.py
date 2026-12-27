@@ -120,7 +120,7 @@ def _agent(connection: sqlite3.Connection, selected: sqlite3.Row, body: _Body, a
         return agent
     if body.resume is None:
         body.resume = peer_sessions.readable_resume(
-            connection.execute("SELECT id, resume FROM agents WHERE id=?", (agent.session,)).fetchone()
+            connection.execute("SELECT id, resume, row FROM agents WHERE id=?", (agent.session,)).fetchone()
         )
     if (resume := body.resume) is None:
         return agent

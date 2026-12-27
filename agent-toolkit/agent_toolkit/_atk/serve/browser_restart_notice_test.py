@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import datetime
 import pathlib
 import socket
 from collections.abc import AsyncGenerator
@@ -88,6 +89,9 @@ async def test_open_screen_reports_only_a_lasting_stop(
             async with _started(tmp_path, held, port):
                 page = await closing.enter_async_context(_open_page(browser, port))
                 await page.evaluate(_WATCH_NOTICE)
+                # 実時間でも時計が進むと、サーバーの起動が遅れた時に、次のやり直しまで帯の出る秒数を越える。
+                # pyfltr: allow-comment(判断の理由)
+                await page.clock.pause_at(datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=10))
             _change_marker(tmp_path)
             row = page.locator('.entry-select[data-key="awi.md"]')
             await row.click()
@@ -100,6 +104,8 @@ async def test_open_screen_reports_only_a_lasting_stop(
                 await _expect(status).to_contain_text("更新情報を取得できません。")
             async with _started(tmp_path, held, port):
                 await _advance(page, 6)
+                if stopped_seconds == 40:
+                    await _advance_until(page, page.get_by_text("再起動の後の件名"), visible=True)
                 await _expect(page.get_by_text("再起動の後の件名")).to_be_visible(timeout=60_000)
                 await _expect(page.locator("#detail-dialog")).to_be_visible(timeout=60_000)
                 await _advance_until(page, status, visible=False)

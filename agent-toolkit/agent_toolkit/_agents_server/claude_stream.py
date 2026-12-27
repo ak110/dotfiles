@@ -303,15 +303,7 @@ class ClaudeStream(ClaudeTurns):
                     (await self._finalize_pending_result(session))
                     await self._notify_waiters()
                     continue
-                timeout: float | None = None
-                if session is not None and session.retention_deadline is not None:
-                    timeout = session.retention_deadline - now
-                    if timeout <= 0:
-                        self._expire_session(session.session_id)
-                        break
-                if deadline is not None:
-                    auto_resume_timeout = deadline - now
-                    timeout = auto_resume_timeout if timeout is None else min(timeout, auto_resume_timeout)
+                timeout = None if deadline is None else deadline - now
 
                 if iterator is not None and message_task is None:
                     message_task = asyncio.create_task(anext(iterator))
@@ -342,13 +334,7 @@ class ClaudeStream(ClaudeTurns):
                     raise RuntimeError("Claude session has no message stream or command queue")
                 done, _ = await asyncio.wait(pending, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
                 if not done:
-                    if session is not None and resume_waits.auto_resume_wait_deadline(session) is not None:
-                        (await self._finalize_pending_result(session))
-                        await self._notify_waiters()
-                        continue
-                    if session is not None:
-                        self._expire_session(session.session_id)
-                    break
+                    continue
 
                 if command_task is not None and command_task in done:
                     retrieved = command_task.result()
