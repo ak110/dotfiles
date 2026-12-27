@@ -809,7 +809,7 @@
   "agent-toolkit/agent_toolkit/_atk/serve/browser_shell_test.py::test_controls_accept_presses_only_after_scripts_load[no-preference]": 1.45,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_shell_test.py::test_controls_accept_presses_only_after_scripts_load[reduce]": 1.705,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_shell_test.py::test_initial_screen_acquisition_is_consumed_before_observation[/api/entries]": 2.768,
-  "agent-toolkit/agent_toolkit/_atk/serve/browser_shell_test.py::test_initial_screen_acquisition_is_consumed_before_observation[/api/events]": 2.626,
+  "agent-toolkit/agent_toolkit/_atk/serve/browser_shell_test.py::test_initial_screen_acquisition_is_consumed_before_observation[/api/updates]": 2.626,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_shell_test.py::test_read_recovery_does_not_offer_an_action_after_one_failure[agents-**/api/agents/hosts-#agents-hosts section]": 2.364,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_shell_test.py::test_read_recovery_does_not_offer_an_action_after_one_failure[plans-**/api/plans/files-#files .file]": 2.658,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_shell_test.py::test_read_recovery_does_not_offer_an_action_after_one_failure[sessions-**/api/sessions/list-#sessions .session-item]": 2.368,

@@ -560,7 +560,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
 
   async function openSession(host, engine, path, trail = [], updateUrl = true, focusDetail = true) {
-    // ブラウザーの同じホストへの同時接続数は限られ（HTTP/1.1で6本、うち3本はSSEが使う）、  //
+    // ブラウザーの同じホストへの同時接続数は限られ（HTTP/1.1で6本、うち1本は更新通知が使う）、  //
     // 別の記録の算出の長いリクエストを残すと、次の詳細の取得が接続の空きを待つ。  // pyfltr: allow-comment(外部制約)
     if (!isSelected(costRead.target, {host, engine, path})) costRead.leave();
     selected = { host, engine, path };

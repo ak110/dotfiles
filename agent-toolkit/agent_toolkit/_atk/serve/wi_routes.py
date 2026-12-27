@@ -15,7 +15,6 @@ from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import request_parts
 from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import shell_routes as _shell_routes
-from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.ssh.remote import read_failure_status
 from agent_toolkit._atk.wi import add as awi_add
@@ -351,11 +350,6 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
     @app.get("/api/entries/<filename>")
     async def stable_detail(filename: str) -> quart.Response:
         return await detail(wi_constants.WI_STATE_INBOX, filename)
-
-    @app.get("/api/events")
-    async def events() -> quart.Response:
-        current_state: serve_state.ServeState = quart.current_app.config["SERVE_STATE"]
-        return _shell_routes.event_stream(current_state.events(heartbeat=_runtime.SSE_HEARTBEAT_SEC))
 
 
 async def _transition_request(runtime: _runtime.ServeRuntime, action: str, allowed: set[str]) -> quart.Response:

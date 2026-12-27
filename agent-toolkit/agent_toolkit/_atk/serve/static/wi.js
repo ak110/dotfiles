@@ -310,7 +310,7 @@ let resolveFirstSubscription = () => {};
 const firstSubscription = new Promise(resolve => { resolveFirstSubscription = resolve; });
 
 function subscribeEvents() {
-  return connectEvents('/api/events', {
+  connectEvents('wi', {
     subscribed: () => {
       if (!initialLoadStarted) {
         resolveFirstSubscription();

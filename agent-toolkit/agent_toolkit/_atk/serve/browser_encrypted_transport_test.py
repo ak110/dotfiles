@@ -66,17 +66,10 @@ _OBSERVE_SHARED_WORKER = """(() => {
   window.SharedWorker = class extends NativeSharedWorker {
     constructor(...args) {
       super(...args);
-      let stream;
-      const post = this.port.postMessage.bind(this.port);
-      this.port.postMessage = (message, ...rest) => {
-        if (message?.[0] === 'subscribe') stream = message[1];
-        return post(message, ...rest);
-      };
       this.port.addEventListener('message', ({data}) => {
         if (data?.[0] === 'unsupported') window.__workerUnsupported = true;
-        if (data?.[0] === 'subscribed' || data?.[0] === 'available') {
-          window.__workerSubscribed[stream] = (window.__workerSubscribed[stream] || 0) + 1;
-        }
+        const kind = data?.[0] === 'available' ? data[1] : /^(\\w+)\\.subscribed$/.exec(data?.[0])?.[1];
+        if (kind) window.__workerSubscribed[kind] = (window.__workerSubscribed[kind] || 0) + 1;
       });
     }
   };
@@ -226,22 +219,18 @@ async def test_encrypted_screens_and_updates_hide_contents(
                 wi_entry_files.write_uwi(tmp_path, "20261211-000000-001.md", state="inbox")
                 app.config["SERVE_STATE"].publish()
                 await expect(page.locator('.entry-select[data-key="20261211-000000-001.md"]')).to_be_visible()
-                for screen, stream in (("/plans", "/api/plans/events"), ("/sessions", "/api/sessions/events")):
+                for screen, kind in (("/plans", "plans"), ("/sessions", "sessions")):
                     await page.goto(base + screen)
-                    await _wait_screen_requests_consumed(page, (stream,))
+                    await _wait_screen_requests_consumed(page, (kind,))
 
                 await page.close()
                 shared = await context.new_page()
                 await _observe_screen_requests(shared)
                 await shared.add_init_script(_OBSERVE_SHARED_WORKER)
-                for screen, stream in (
-                    ("/plans", "/api/plans/events"),
-                    ("/sessions", "/api/sessions/events"),
-                    ("/", "/api/events"),
-                ):
+                for screen, kind in (("/plans", "plans"), ("/sessions", "sessions"), ("/", "wi")):
                     await shared.goto(base + screen)
                     await _wait_controlled_by(shared, _TRANSPORT_WORKER)
-                    await shared.wait_for_function("stream => window.__workerSubscribed[stream] > 0", arg=stream)
+                    await shared.wait_for_function("kind => window.__workerSubscribed[kind] > 0", arg=kind)
                     assert await shared.evaluate("window.__workerUnsupported") is False
                 await _wait_marker(shared)
                 wi_entry_files.write_uwi(tmp_path, "20261211-000000-002.md", state="inbox")
