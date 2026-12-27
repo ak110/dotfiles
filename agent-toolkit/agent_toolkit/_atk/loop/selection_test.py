@@ -13,7 +13,7 @@ from agent_toolkit._atk.loop import cli, lane_presence, runner, selection, snaps
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import assignments, constants, lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
-from agent_toolkit._common import session_launchers, session_registry
+from agent_toolkit._common import file_lock, session_launchers, session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
@@ -397,3 +397,57 @@ def test_marked_awi_counts_toward_the_lane_limit(notes: pathlib.Path) -> None:
         _write_awi_file(notes, _name(number))
     _change(notes, _name(1), "type: awi\n", "type: awi\npriority: low\n")
     assert cli.listing_candidates.configured_repo_snapshot(notes)[0].lane_limit == 2
+
+
+def test_judgment_and_table_saved_during_each_other_both_remain(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second, added = map(_name, range(1, 4))
+    for name in (first, second):
+        _write_awi_file(notes, name)
+    run("candidates")
+    arrange, mark = selection._arrange, selection.selection_low.mark
+
+    def judged_meanwhile(*args, **kwargs):
+        selection.judge(runner.root(), "first", {first: "lane-01へ入れる", second: "別の場所に任せる"})
+        return arrange(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(selection, "_arrange", judged_meanwhile)
+        run("candidates")
+    record = selection.read(runner.root())
+    assert {name: row.text for name, row in record.judged.items()} == {first: "lane-01へ入れる", second: "別の場所に任せる"}
+    assert record.entrusted[second] > 0
+
+    def listed_meanwhile(*args, **kwargs):
+        _write_awi_file(notes, added)
+        run("candidates")
+        return mark(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(selection.selection_low, "mark", listed_meanwhile)
+        selection.judge(runner.root(), "first", {first: "low。回避できる"}, private_notes=notes)
+    record = selection.read(runner.root())
+    assert added in record.shown and added in record.seen
+    assert (record.judged[first].text, record.judged[second].text) == ("low。回避できる", "別の場所に任せる")
+
+
+def test_every_save_of_the_selection_holds_its_lock(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = _name(1)
+    _write_awi_file(notes, name)
+    write = selection._write
+    saved = []
+
+    def locked(directory: pathlib.Path, record: selection.Record) -> None:
+        with (directory / "selection.lock").open("a+b") as handle, pytest.raises((BlockingIOError, PermissionError)):
+            file_lock.acquire_lock(handle, blocking=False)
+        saved.append(record)
+        write(directory, record)
+
+    monkeypatch.setattr(selection, "_write", locked)
+    run("candidates")
+    _judge(run, tmp_path, {name: "lane-01へ入れる"})
+    selection._complete_mark(runner.root(), {name}, {name: {"text": "low", "at": 0.0, "digest": ""}}, frozenset())
+    assert len(saved) == 3

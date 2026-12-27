@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import datetime
 import hashlib
@@ -7,7 +8,7 @@ import json
 import pathlib
 import re
 import time
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Generator, Mapping
 
 from filelock import Timeout
 
@@ -19,7 +20,7 @@ from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_source
 from agent_toolkit._atk.wi.frontmatter import is_observation
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
-from agent_toolkit._common import display_time, user_utterance
+from agent_toolkit._common import display_time, file_lock, user_utterance
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
@@ -92,6 +93,20 @@ def read(directory: pathlib.Path) -> Record:
         return Record()
 
 
+@contextlib.contextmanager
+def _updating(directory: pathlib.Path) -> Generator[Record]:
+    """判断の保存と表の保存が互いの更新を消さないよう、書き込みの直前に読み直した記録を渡す。
+    private-notesのロックを持ったまま取る経路があるため、この中でprivate-notesのロックを取らない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    with (directory / "selection.lock").open("a+b") as handle:
+        file_lock.acquire_lock(handle)
+        try:
+            yield read(directory)
+        finally:
+            file_lock.release_lock(handle)
+
+
 def _write(directory: pathlib.Path, record: Record) -> None:
     atomic_write(directory / NAME, json.dumps(dataclasses.asdict(record), ensure_ascii=False))
 
@@ -122,22 +137,22 @@ def has_pending_mark(directory: pathlib.Path) -> bool:
 
 
 def _complete_mark(directory: pathlib.Path, names: set[str], updates: dict[str, object], superseded: frozenset[str]) -> None:
-    record = read(directory)
-    judged = dict(record.judged)
-    for name in names:
-        raw = updates[name]
-        if not isinstance(raw, dict):
-            raise ValueError(Check.MISTAKE.explain("lowの判断が不正です"))
-        value = Judged(**raw)
-        existing = judged.get(name)
-        if existing is not None and existing.at > value.at:
-            continue
-        if name in superseded:
-            if value == existing:
-                judged.pop(name, None)
-        else:
-            judged[name] = value
-    _write(directory, dataclasses.replace(record, judged=judged))
+    with _updating(directory) as record:
+        judged = dict(record.judged)
+        for name in names:
+            raw = updates[name]
+            if not isinstance(raw, dict):
+                raise ValueError(Check.MISTAKE.explain("lowの判断が不正です"))
+            value = Judged(**raw)
+            existing = judged.get(name)
+            if existing is not None and existing.at > value.at:
+                continue
+            if name in superseded:
+                if value == existing:
+                    judged.pop(name, None)
+            else:
+                judged[name] = value
+        _write(directory, dataclasses.replace(record, judged=judged))
 
 
 def _settle_marks(directory: pathlib.Path, notes: pathlib.Path) -> frozenset[str]:
@@ -208,16 +223,8 @@ def judge(
             next_action="".join(dict.fromkeys(action for _, action in problems)) + "--fileを直したら再実行する",
         )
     now = time.time()
-    judged = {name: row for name, row in record.judged.items() if name not in values}
     removed = sum(not text and name in record.judged for name, text in values.items())
-    judged.update({name: Judged(text, now, record.seen[name], record.shown[name]) for name, text in values.items() if text})
-    entrusted = {name: 0.0 if name in values and name not in judged else at for name, at in record.entrusted.items()}
-    for name, text in values.items():
-        if text.startswith(ENTRUST):
-            entrusted[name] = record.entrusted.get(name) or now
-        elif name in entrusted:
-            entrusted[name] = 0.0
-    record = dataclasses.replace(record, entrusted=entrusted)
+    judged = {name: Judged(text, now, record.seen[name], record.shown[name]) for name, text in values.items() if text}
     requested = {name: record.revisions.get(name, "") for name, text in values.items() if text.startswith(LOW)}
     reasons: dict[str, str] = {}
     prepared: list[pathlib.Path] = []
@@ -230,7 +237,11 @@ def judge(
                 _write_mark(directory, private_notes, base, token, changes, judged)
             ),
         )
-    _write(directory, dataclasses.replace(record, judged=judged))
+    with _updating(directory) as latest:
+        entrusted = latest.entrusted | {name: 0.0 for name in values if name in latest.entrusted}
+        entrusted |= {name: latest.entrusted.get(name) or now for name, text in values.items() if text.startswith(ENTRUST)}
+        kept = {name: row for name, row in latest.judged.items() if name not in values}
+        _write(directory, dataclasses.replace(latest, judged=kept | judged, entrusted=entrusted))
     for path in prepared:
         path.unlink(missing_ok=True)
     return sum(bool(text) for text in values.values()), removed, reasons
@@ -693,8 +704,9 @@ def table(
         lines += ["", f"元の実装の公開待ち: {len(unreleased)}件（{'、'.join(unreleased)}）"]
     if current is not None:
         rows = [*found.queue, *found.immediate, *found.entrusted, *found.surplus, *found.waiting]
-        judged = {name: row for name, row in record.judged.items() if name in digests}
-        entrusted = {name: at for name, at in record.entrusted.items() if name in digests}
         shown = {row.name: row.labels for row in rows}
-        _write(directory, Record(session_id or "", digests, shown, judged, revisions, entrusted, found.kept))
+        with _updating(directory) as latest:
+            judged = {name: row for name, row in latest.judged.items() if name in digests}
+            entrusted = {name: at for name, at in latest.entrusted.items() if name in digests}
+            _write(directory, Record(session_id or "", digests, shown, judged, revisions, entrusted, found.kept))
     return "\n".join(lines)

@@ -25,6 +25,8 @@ let data;
 function link(text, href) {
   const node = element("a", text);
   node.href = href;
+  node.target = "_blank";
+  node.rel = "noopener noreferrer";
   return node;
 }
 

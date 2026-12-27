@@ -6,7 +6,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import file_times
+from agent_toolkit._common import file_times, session_record_paths
+from agent_toolkit._common.session_record_data import _RecordLoad
 from session_evidence_candidates_failures import classify_failure_candidate
 from session_evidence_extract import (
     _CollectedRecord,
@@ -113,14 +114,46 @@ def scan_failures(args: argparse.Namespace) -> tuple[list[dict[str, Any]], int]:
     code = 0
     candidates = 0
     forms = _written_forms(args.failure_fixed_string)
-    for path in sorted(root.rglob("*.jsonl")):
+
+    def read_candidate(path: Path) -> _RecordLoad | None:
         if not file_times.maybe_written_after(path.stat(), since.timestamp()):
-            continue
+            return None
         raw = path.read_bytes()
         if b"persisted" not in raw and not any(form in raw for form in forms):
+            return None
+        loaded = _load_records_checked(str(path))
+        if loaded.records is None and args.scan_codex_history:
+            # ローダーは移動元の消失も解析失敗と同じ戻り値で返す。 pyfltr: allow-comment(判断の理由)
+            path.stat()
+        return loaded
+
+    sessions, archive = session_record_paths.codex_record_roots(root)
+    paths = set(archive.glob("rollout-*.jsonl")) if args.scan_codex_history else set()
+    paths.update(root.rglob("*.jsonl"))
+    if args.scan_codex_history:
+        # 列挙中に移った記録は両方の一覧に載るか、どちらにも載らない。 pyfltr: allow-comment(外部制約)
+        paths.update(archive.glob("rollout-*.jsonl"))
+        paths = {
+            path
+            for path in paths
+            if not path.is_relative_to(sessions)
+            or not path.name.startswith(session_record_paths.CODEX_ROLLOUT_PREFIX)
+            or archive / path.name not in paths
+        }
+    for path in sorted(paths):
+        try:
+            if args.scan_codex_history:
+                path, loaded = session_record_paths.read_codex_record(path, root, read_candidate)
+            else:
+                loaded = read_candidate(path)
+        except OSError as error:
+            reason = "record-not-found" if isinstance(error, FileNotFoundError) else str(error)
+            output.extend(_unresolved_events([_UnresolvedRecord(str(path), 0, reason=reason)]))
+            code = 2
+            continue
+        if loaded is None:
             continue
         candidates += 1
-        loaded = _load_records_checked(str(path))
         if loaded.records is None:
             failure = loaded.failure
             output.extend(
@@ -161,7 +194,7 @@ def scan_failures(args: argparse.Namespace) -> tuple[list[dict[str, Any]], int]:
         {
             **_tool_call_summary([event for event in output if event["kind"] == "tool-call"]),
             "candidate_record_count": candidates,
-            "partial": any(event.get("partial") for event in output),
+            "partial": code != 0 or any(event.get("partial") for event in output),
         }
     )
     return output, code

@@ -151,6 +151,20 @@ def test_early_delete_preserves_late_changes(
     assert not worktree.exists() and not path.exists()
 
 
+@pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
+def test_early_delete_preserves_hidden_edits(capsys: pytest.CaptureFixture[str], settled: _Settled, flag: str) -> None:
+    git_repository.run_git(settled.worktree, "update-index", flag, "feature.txt")
+    marker = settled.worktree / "feature.txt"
+    marker.write_text("未保存", encoding="utf-8")
+
+    code, result, stderr = _invoke(capsys, "delete", "--early", "--record", str(settled.path))
+
+    assert code == 1 and result["retained"], (result, stderr)
+    assert marker.read_text(encoding="utf-8") == "未保存"
+    assert settled.path.exists()
+    assert lane_records.worktrees(settled.repo)[str(settled.worktree)] == settled.branch
+
+
 @pytest.mark.parametrize("flag", ["--force", "--discard"])
 def test_early_delete_rejects_overrides(
     tmp_path: pathlib.Path,

@@ -28,13 +28,18 @@ function replaceOldWorker(target) {
     const retryLater = () => {
       if (worker.state === 'installed') setTimeout(retry, REPLACE_RETRY_MS);
     };
-    const retry = () => {
+    const retry = async () => {
       if (worker.state !== 'installed') return;
-      holdConnections(new Promise(resolve => {
-        navigator.serviceWorker.addEventListener('controllerchange', resolve, {once: true});
-        setTimeout(resolve, REPLACE_WAIT_MS);
-      }));
-      worker.postMessage({type: 'atk-skip-waiting'});
+      const sw = navigator.serviceWorker;
+      const resumed = Promise.withResolvers();
+      const timer = setTimeout(resumed.resolve, REPLACE_WAIT_MS);
+      sw.addEventListener('controllerchange', resumed.resolve, {once: true});
+      void resumed.promise.then(() => {
+        clearTimeout(timer);
+        sw.removeEventListener('controllerchange', resumed.resolve);
+      });
+      await holdConnections(resumed.promise);
+      if (target.waiting === worker && worker.state === 'installed') worker.postMessage({type: 'atk-skip-waiting'});
     };
     worker.addEventListener('statechange', retryLater);
     retryLater();

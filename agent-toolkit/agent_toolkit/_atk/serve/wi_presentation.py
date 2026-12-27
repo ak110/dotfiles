@@ -12,7 +12,7 @@ import typing
 import markdown_it
 import mdit_py_plugins.footnote
 
-from agent_toolkit._atk.serve import markdown_tables, uwi_thread_view
+from agent_toolkit._atk.serve import markdown_links, markdown_tables, uwi_thread_view
 from agent_toolkit._atk.wi import archive, frontmatter
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
@@ -45,6 +45,7 @@ MARKDOWN = (
     markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify": False})
     .use(mdit_py_plugins.footnote.footnote_plugin)
     .use(markdown_tables.plugin)
+    .use(markdown_links.plugin)
 )
 
 

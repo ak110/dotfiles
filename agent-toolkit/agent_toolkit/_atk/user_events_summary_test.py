@@ -52,3 +52,12 @@ def test_full_listing_boundary_is_measured_in_utf8_bytes(tmp_path: pathlib.Path,
     guide = shortened.splitlines()[-1]
     assert "--user-events-file" in guide and "--user-event-at" in guide
     assert "jq" not in guide and "sed" not in guide
+
+
+def test_empty_scan_reports_scope_and_losses(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    saved = tmp_path / "scan.jsonl"
+    summary = {"kind": "summary", "scan_roots": ["projects", "sessions"], "record_count": 5, "unresolved_record_count": 2}
+    saved.write_text(json.dumps(summary), encoding="utf-8")
+    user_events_summary.summarize_saved_user_events(saved, 4096)
+    output = capsys.readouterr().out
+    assert "projects" in output and "sessions" in output and "欠落: 2件" in output and "unresolved-record" in output

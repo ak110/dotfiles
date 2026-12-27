@@ -1,4 +1,4 @@
-import {formatDisplayTime, loadingState} from "./common.js";
+import {formatDisplayTime, keepEqualNodes, loadingState} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {holdFocus} from "./focus_keeper.js";
 import {keptFor, keptLoading, readPlace} from "./process_loop_places.js";
@@ -11,6 +11,7 @@ const reportBody = document.getElementById("process-loop-report");
 const reportState = document.getElementById("process-loop-report-state");
 let reportIndex = 0;
 let reports = [];
+let shownReport = null;
 
 function titleNodes(title) {
   const parts = title.split("`");
@@ -59,6 +60,9 @@ function renderReport(index) {
   document.getElementById("report-time").textContent = row ? formatDisplayTime(row.at * 1000) : "";
   previousReport.disabled = index >= reports.length - 1;
   nextReport.disabled = latestReport.disabled = index === 0;
+  const key = JSON.stringify(row ?? null);
+  if (key === shownReport) return;
+  shownReport = key;
   reportBody.innerHTML = row?.html ?? "";
   if (row && Object.hasOwn(row, "next_release")) renderReleases(row.next_release);
   decorateWiReferences(reportBody);
@@ -89,13 +93,12 @@ function applyReports(data) {
     schedule.append(title);
     reportState.before(schedule);
   }
-  for (const previous of schedule.querySelectorAll("p")) previous.remove();
   schedule.hidden = !data.scheduled?.length;
-  for (const entry of data.scheduled ?? []) {
+  keepEqualNodes(schedule, [schedule.querySelector("summary"), ...(data.scheduled ?? []).map(entry => {
     const line = document.createElement("p");
     line.textContent = entry;
-    schedule.append(line);
-  }
+    return line;
+  })]);
   reportState.hidden = data.reports.length > 0;
   reportState.textContent = reportState.hidden ? "" : "まだ報告はありません。";
   if (JSON.stringify(reports) === JSON.stringify(data.reports)) return;

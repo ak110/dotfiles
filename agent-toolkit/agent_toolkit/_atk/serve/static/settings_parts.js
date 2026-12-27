@@ -119,6 +119,7 @@ export function createSettingsHostRow(host, caption) {
 
 export function setHostCaption(label, names) {
   label.title = names.join("・");
+  if (label.textContent === label.title && label.childElementCount === (names.length < 2 ? 0 : names.length)) return;
   if (names.length < 2) label.textContent = label.title;
   else label.replaceChildren(...names.flatMap((name, index) => [...(index ? ["・"] : []), element("span", name, "settings-host-name")]));
 }

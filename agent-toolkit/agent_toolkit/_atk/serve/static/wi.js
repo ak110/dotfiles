@@ -26,7 +26,7 @@ import {
 } from "./wi_detail_inputs.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
-  changeCreateKind, clearCreateTargetError, closeCreateDialog, createEntry, openCreateDialog, storeCreateDraft, updateCreateBranchChoices,
+  changeCreateKind, closeCreateDialog, createEntry, openCreateDialog, storeCreateDraft, updateCreateBranchChoices,
   updateCreateChoices, updateCreateFields
 } from "./wi_create.js";
 import {
@@ -212,10 +212,7 @@ function bindEvents() {
   byId('refresh-button').addEventListener('click', synchronizeAndLoad);
   byId('notification-button').addEventListener('click', () => { void enableNotifications(); });
   byId('create-target').addEventListener('input', () => {
-    clearCreateTargetError();
-    const branch = byId('create-branch');
-    delete branch.dataset.wanted;
-    branch.value = '';
+    byId('create-branch').replaceChildren();
     updateCreateBranchChoices();
   });
   byId('create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
@@ -299,7 +296,7 @@ function bindEvents() {
   byId('create-choices').addEventListener('input', updateCreateChoices);
   byId('create-form').addEventListener('submit', createEntry);
   byId('create-form').addEventListener('input', () => { storeCreateDraft(); });
-  byId('create-branch').addEventListener('change', () => { delete byId('create-branch').dataset.wanted; });
+  byId('create-branch').addEventListener('input', updateCreateBranchChoices);
   byId('delete-form').addEventListener('submit', deleteEntry);
   attachDialogCloseHandlers('detail-dialog', 'detail-close-button', () => closeDetailDialog({read: true}));
   attachDialogCloseHandlers('create-dialog', 'create-close-button', closeCreateDialog);

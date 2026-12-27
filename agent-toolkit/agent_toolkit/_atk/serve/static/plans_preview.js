@@ -1,4 +1,4 @@
-import {BASE_PATH, beginOperation, diagnostic, timedFetch} from "./common.js";
+import {BASE_PATH, beginOperation, diagnostic, mergeDocument, timedFetch} from "./common.js";
 import {bindCopyButton, resetCopyButton} from "./copy_button.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";
 import {holdFocus} from "./focus_keeper.js";
@@ -86,11 +86,17 @@ export function createPlanPreview({
     revokePreviewObjectUrls();
     const preview = document.getElementById("preview");
     const restoreFocus = holdFocus(preview, {fallback: () => document.getElementById("plan-title")});
-    preview.innerHTML = html;
-    decorateWiReferences(preview);
-    for (const link of preview.querySelectorAll("a[data-plan-path]")) {
+    const content = document.createElement("div");
+    content.innerHTML = html;
+    decorateWiReferences(content);
+    for (const link of content.querySelectorAll("a[data-plan-path]")) {
       link.href = filePageUrl(selection.host, link.dataset.planPath, selection.source);
     }
+    // 図は描き終わるまで縮むため、段落を残すと、ブラウザーの位置の補正で読んでいる所がずれる。 pyfltr: allow-comment(外部制約)
+    const drawsDiagrams = content.querySelector(".diagram-svg, .mermaid-output") !== null;
+    if (drawsDiagrams || opening && !replacesKept) preview.replaceChildren(...content.childNodes);
+    else mergeDocument(preview, [...content.children]);
+    decorateWiReferences(preview);
     restoreFocus();
     if (opening && !replacesKept) previewRead.moveTo(0);
     renderSvgDiagrams(preview.querySelectorAll(".diagram-svg"));

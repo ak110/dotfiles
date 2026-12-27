@@ -70,11 +70,11 @@ def test_detail_disables_only_bare_address_links(tmp_path: pathlib.Path) -> None
 
     rendered = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"]
 
-    assert '<a href="https://example.com">' not in rendered
-    assert '<a href="http://www.example.com">' not in rendered
-    assert '<a href="mailto:user@example.com">' not in rendered
-    assert '<a href="https://example.net">明示リンク</a>' in rendered
-    assert '<a href="https://example.org">https://example.org</a>' in rendered
+    assert 'href="https://example.com"' not in rendered
+    assert 'href="http://www.example.com"' not in rendered
+    assert 'href="mailto:user@example.com"' not in rendered
+    assert '<a href="https://example.net" target="_blank" rel="noopener noreferrer">明示リンク</a>' in rendered
+    assert '<a href="https://example.org" target="_blank" rel="noopener noreferrer">https://example.org</a>' in rendered
     assert "<s>取消</s>" in rendered
     assert "<table>" in rendered
 
