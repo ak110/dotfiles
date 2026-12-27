@@ -1,7 +1,9 @@
 import asyncio
 import copy
+import json
 import pathlib
 import threading
+import typing
 
 import playwright.async_api
 import pytest
@@ -9,9 +11,11 @@ import pytest
 from agent_toolkit._atk import config_screen, config_settings, config_usage
 from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     _open_setting,
+    add_temporary,
     isolate_observation_refresh,
 )
 from agent_toolkit._atk.ssh import config_access
+from agent_toolkit._common import usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -341,7 +345,7 @@ async def test_failed_refresh_keeps_the_field_being_edited(
         await route.fulfill(json={**data, "hosts": ["remote"]})
 
     group, selector, label = {
-        "temporary": ("temporary", '[data-temporary-host="remote"]', "value"),
+        "temporary": ("temporary", '[data-temporary-host="remote"]', "codex_payg_weekly_budget_usd"),
         "repository": ("repos", f'[data-repository="{repo}"]', "remote path"),
         "not-shared": ("other", '[data-setting="agents_concurrency"]', "remote（共有外）"),
     }[form]
@@ -387,7 +391,7 @@ async def test_entering_a_deadline_scrolls_back_to_the_field_pushed_out_by_failu
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.route("**/api/settings**", settings)
-    async with _at_viewport(page, 320, 640):
+    async with _at_viewport(page, 320, 400):
         await page.goto(screen_harness.base_url + "/settings?group=temporary")
         item = page.locator('[data-temporary-host=""]')
         await _open_setting(item)
@@ -500,8 +504,8 @@ async def test_merged_host_caption_wraps_between_host_names(screen_harness: _Scr
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("failed", [(), (1,), (2,), (1, 2)])
-async def test_consecutive_temporary_removals_show_every_failure(
+@pytest.mark.parametrize("failed", [(), (1,), (1, 2)])
+async def test_consecutive_temporary_removals_show_each_result(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, failed: tuple[int, ...]
 ) -> None:
     values = {"claude_code_mode": config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"], "codex_payg_weekly_budget_usd": "5"}
@@ -509,7 +513,7 @@ async def test_consecutive_temporary_removals_show_every_failure(
         config_usage.update_temporary(key, value, None)
     page = screen_harness.page
     expect = playwright.async_api.expect
-    first, release = asyncio.Event(), asyncio.Event()
+    release = asyncio.Event()
     sent: list[str] = []
 
     async def save(route: playwright.async_api.Route) -> None:
@@ -520,7 +524,7 @@ async def test_consecutive_temporary_removals_show_every_failure(
         assert isinstance(payload, dict)
         sent.append(payload["key"])
         number = len(sent)
-        await (first if number == 1 else release).wait()
+        await release.wait()
         if number in failed:
             await route.fulfill(status=400, json={"error": f"合成の失敗{number}。"})
         else:
@@ -532,21 +536,23 @@ async def test_consecutive_temporary_removals_show_every_failure(
     item = page.locator('[data-temporary-host=""]')
     await _open_setting(item)
     for key in values:
-        await item.get_by_label("key", exact=True).select_option(key)
-        await item.get_by_role("button", name="選択した1件を解除").click()
-    first.set()
-    result = item.locator(".settings-item-result")
-    await expect(item.locator("summary")).to_contain_text(f"{1 + (1 in failed)}件")
-    await expect(result).to_contain_text("合成の失敗1。" if 1 in failed else "解除中")
+        remove = item.get_by_role("button", name=f"{key}を解除", exact=True)
+        await remove.press("Enter")
+        await expect(remove).to_have_attribute("aria-busy", "true")
+        await remove.press("Enter")
     release.set()
     left = len(failed)
     await expect(item.locator("summary")).to_contain_text(f"{left}件" if left else "なし")
-    if not failed:
-        await expect(result).to_have_text("解除しました。")
-    else:
-        await expect(result).to_have_text(" ".join(f"{list(values)[number - 1]}: 合成の失敗{number}。" for number in failed))
-        await expect(result).to_have_attribute("role", "alert")
-        await expect(result).to_be_visible()
+    for number, key in enumerate(values, 1):
+        if number not in failed:
+            await expect(item.locator(f'[data-temporary-key="{key}"]')).to_have_count(0)
+            continue
+        alert = item.locator(f'[data-temporary-key="{key}"]').get_by_role("alert")
+        await expect(alert).to_have_text(f"解除できませんでした: 合成の失敗{number}。")
+    if 2 not in failed:
+        done = item.get_by_text("codex_payg_weekly_budget_usdを解除しました。", exact=True)
+        await expect(done).to_be_visible()
+        await expect(done).to_have_attribute("role", "status")
     assert sent == list(values)
     assert len(config_screen.settings_snapshot(tmp_path)["temporary"]["values"]) == left
     if len(failed) == 2:
@@ -554,80 +560,384 @@ async def test_consecutive_temporary_removals_show_every_failure(
         await page.route(
             "**/api/settings", lambda route: route.abort() if route.request.method == "POST" else route.continue_()
         )
-        await item.get_by_role("button", name="選択した1件を解除").click()
-        await expect(result).to_contain_text("自動で送り直しています")
-        await wait_out_resends(page, result, "もう一度解除してください。")
+        row = item.locator('[data-temporary-key="claude_code_mode"]')
+        await row.get_by_role("button", name="claude_code_modeを解除", exact=True).click()
+        await expect(row).to_contain_text("自動で送り直しています")
+        await wait_out_resends(page, row, "もう一度解除してください。")
 
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("pressed", ["other", "failed", "other-while-reloading"])
-async def test_removal_pressed_while_another_is_pending_keeps_the_earlier_failure(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, pressed: str
-) -> None:
-    keys = ["claude_code_mode", "codex_payg_weekly_budget_usd", "claude_payg_weekly_budget_usd"]
-    for key, value in zip(keys, [config_settings.MUTABLE_KEY_DEFAULTS[keys[0]], "5", "5"], strict=True):
-        config_usage.update_temporary(key, value, None)
+async def test_value_and_deadline_added_together_are_saved_in_one_request(screen_harness: _ScreenHarness) -> None:
+    key = "codex_payg_weekly_budget_usd"
     page = screen_harness.page
     expect = playwright.async_api.expect
-    first, second, reloaded = asyncio.Event(), asyncio.Event(), asyncio.Event()
-    retried = pressed == "failed"
-    sent: list[str] = []
+    sent: list[typing.Any] = []
+
+    def record(request: playwright.async_api.Request) -> None:
+        if request.method == "POST" and request.url.endswith("/api/settings"):
+            sent.append(request.post_data_json)
+
+    page.on("request", record)
+    await page.goto(screen_harness.base_url + "/settings?group=temporary")
+    item = page.locator('[data-temporary-host=""]')
+    await _open_setting(item)
+    until, save = item.get_by_label("until", exact=True), item.get_by_role("button", name="一時指定を保存")
+    await until.fill("2099-01-02T03:04")
+    await save.click()
+    await expect(item.get_by_role("alert")).to_contain_text("「追加」で項目を選んでください")
+    assert not sent
+    await add_temporary(item, key)
+    await item.get_by_label(key, exact=True).fill("7")
+    await save.click()
+    await expect(item.get_by_text("保存しました。", exact=True)).to_be_visible()
+    await expect(item.get_by_role("alert")).to_have_count(0)
+    await expect(item.locator(".settings-draft-state")).to_be_hidden()
+    assert [(payload["action"], payload["key"], payload["value"]) for payload in sent] == [("temporary", key, "7")]
+    assert config_usage.read_settings()["until"]
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_typed_temporary_value_survives_changes_made_elsewhere(screen_harness: _ScreenHarness) -> None:
+    key = "codex_payg_weekly_budget_usd"
+    config_usage.update_temporary(key, "5", "2099-01-02T03:04:05+00:00")
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/settings?group=temporary")
+    item = page.locator('[data-temporary-host=""]')
+    await _open_setting(item)
+    value, until = item.get_by_label(key, exact=True), item.get_by_label("until", exact=True)
+    await value.fill("7")
+    before = await until.input_value()
+    config_usage.update_temporary(key, "5", "2099-02-03T04:05:06+00:00")
+    await page.evaluate(_READ_AGAIN)
+    await expect(until).not_to_have_value(before)
+    await expect(value).to_have_value("7")
+    await expect(value).to_be_focused()
+    config_usage.update_temporary(None, None, None)
+    await page.evaluate(_READ_AGAIN)
+    await expect(item.locator("summary")).to_contain_text("なし")
+    await expect(value).to_have_value("7")
+    await expect(value).to_be_focused()
+    await value.press("Enter")
+    await expect(item.locator("summary")).to_contain_text("1件")
+    assert config_usage.temporary_settings() == {key: "7"}
+
+
+@routed_responses
+@pytest.mark.parametrize("change", ["value", "removed"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_saving_only_the_deadline_never_restores_a_value_changed_elsewhere(
+    screen_harness: _ScreenHarness, change: str
+) -> None:
+    key = "codex_payg_weekly_budget_usd"
+    config_usage.update_temporary(key, "5", None)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    refused, reads = asyncio.Event(), asyncio.Event()
+    reads.set()
+
+    async def settings(route: playwright.async_api.Route) -> None:
+        if route.request.method == "GET":
+            response = await route.fetch()
+            await reads.wait()
+            await route.fulfill(response=response)
+            return
+        response = await route.fetch()
+        refused.set()
+        await route.fulfill(response=response)
+
+    await page.route("**/api/settings", settings)
+    await page.goto(screen_harness.base_url + "/settings?group=temporary")
+    item = page.locator('[data-temporary-host=""]')
+    await _open_setting(item)
+    value, until = item.get_by_label(key, exact=True), item.get_by_label("until", exact=True)
+    await expect(value).to_have_value("5")
+    await until.fill("2099-01-02T03:04:05")
+    reads.clear()
+    config_usage.update_temporary(key, "0" if change == "value" else None, None)
+    try:
+        await item.get_by_role("button", name="一時指定を保存").click()
+        await refused.wait()
+        assert config_usage.temporary_settings() == ({key: "0"} if change == "value" else {})
+    finally:
+        reads.set()
+    await expect(item.get_by_role("alert")).to_contain_text("変更されました" if change == "value" else "解除されました")
+    await expect(until).to_have_value("2099-01-02T03:04:05")
+    if change == "removed":
+        await expect(value).to_have_count(0)
+        return
+    await expect(value).to_have_value("0")
+    await item.get_by_role("button", name="一時指定を保存").click()
+    await expect(item.get_by_text("保存しました。", exact=True)).to_be_visible()
+    assert config_usage.temporary_settings() == {key: "0"}
+    assert config_usage.read_settings()["until"]
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_deadline_changed_while_saving_keeps_its_own_result(screen_harness: _ScreenHarness) -> None:
+    key = "codex_payg_weekly_budget_usd"
+    config_usage.update_temporary(key, "5", None)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    started, allowed = (asyncio.Event(), asyncio.Event()), (asyncio.Event(), asyncio.Event())
+    sent = 0
 
     async def save(route: playwright.async_api.Route) -> None:
+        nonlocal sent
         if route.request.method != "POST":
-            if second.is_set():
-                await reloaded.wait()
             await route.continue_()
             return
-        payload = route.request.post_data_json
-        assert isinstance(payload, dict)
-        sent.append(payload["key"])
-        number = len(sent)
-        if number == 1:
-            await first.wait()
-            await route.fulfill(status=400, json={"error": "合成の失敗1。"})
-            return
-        if number == 2:
-            await second.wait()
-        await route.continue_()
+        number, sent = sent, sent + 1
+        started[number].set()
+        await allowed[number].wait()
+        if number:
+            await route.fulfill(status=400, json={"error": "合成の拒否。"})
+        else:
+            await route.continue_()
 
     await page.route("**/api/settings", save)
     await page.goto(screen_harness.base_url + "/settings?group=temporary")
     item = page.locator('[data-temporary-host=""]')
     await _open_setting(item)
-    result = item.locator(".settings-item-result")
-
-    async def remove(key: str) -> None:
-        await item.get_by_label("key", exact=True).select_option(key)
-        await item.get_by_role("button", name="選択した1件を解除").click()
-
+    value, until = item.get_by_label(key, exact=True), item.get_by_label("until", exact=True)
+    submit = item.get_by_role("button", name="一時指定を保存")
+    done = item.get_by_text("保存しました。", exact=True)
     try:
-        await remove(keys[0])
-        await remove(keys[1])
-        first.set()
-        await expect(result).to_have_text(f"{keys[0]}: 合成の失敗1。 解除中")
-        if pressed == "other-while-reloading":
-            second.set()
-            await expect(result).to_have_text(f"{keys[0]}: 合成の失敗1。")
-        await remove(keys[0] if retried else keys[2])
-        await expect(result).to_have_text("解除中" if retried else f"{keys[0]}: 合成の失敗1。 解除中")
+        await value.fill("7")
+        await until.fill("2099-01-02T03:04:05")
+        await submit.click()
+        await started[0].wait()
+        await until.fill("2099-02-03T04:05:06")
+        await submit.click()
+        allowed[0].set()
+        await started[1].wait()
+        await expect(done).to_have_count(0)
+        await expect(item.get_by_text("保存中", exact=True)).to_be_visible()
     finally:
-        first.set()
-        second.set()
-        reloaded.set()
-    await expect(item.locator("summary")).to_contain_text("1件")
-    if retried:
-        await expect(result).to_have_text("解除しました。")
-        await expect(result).to_have_attribute("role", "status")
-        assert sent == [*keys[:2], keys[0]]
-        return
-    await expect(result).to_have_text(f"{keys[0]}: 合成の失敗1。")
-    await expect(result).to_have_attribute("role", "alert")
-    await expect(result).to_be_visible()
-    assert sent == keys
-    assert list(config_screen.settings_snapshot(tmp_path)["temporary"]["values"]) == keys[:1]
-    await remove(keys[0])
-    await expect(item.locator("summary")).to_contain_text("なし")
-    await expect(result).to_have_text("解除しました。")
-    await expect(result).to_have_attribute("role", "status")
+        for event in allowed:
+            event.set()
+    await expect(item.get_by_role("alert")).to_contain_text("合成の拒否")
+    await expect(done).to_have_count(0)
+    await expect(until).to_have_value("2099-02-03T04:05:06")
+    assert config_usage.temporary_settings() == {key: "7"}
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_cancelling_an_addition_whose_save_is_refused_removes_the_row(screen_harness: _ScreenHarness) -> None:
+    key = "codex_payg_weekly_budget_usd"
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    started, allowed = asyncio.Event(), asyncio.Event()
+
+    async def save(route: playwright.async_api.Route) -> None:
+        if route.request.method == "POST" and not started.is_set():
+            started.set()
+            await allowed.wait()
+            await route.fulfill(status=400, json={"error": "合成の拒否。"})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/settings", save)
+    await page.goto(screen_harness.base_url + "/settings?group=temporary")
+    item = page.locator('[data-temporary-host=""]')
+    await _open_setting(item)
+    await add_temporary(item, key)
+    await item.get_by_label(key, exact=True).fill("7")
+    await item.get_by_role("button", name="一時指定を保存").click()
+    try:
+        await started.wait()
+        await item.get_by_role("button", name=f"{key}の取消").click()
+    finally:
+        allowed.set()
+    await expect(item.get_by_text(f"{key}を解除しました。", exact=True)).to_be_visible()
+    await expect(item.locator(f'[data-temporary-key="{key}"]')).to_have_count(0)
+    await expect(item.locator(".settings-draft-state")).to_be_hidden()
+    assert not config_usage.temporary_settings()
+
+
+@routed_responses
+@pytest.mark.parametrize("order", ["refused", "saved", "cancelled"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_saving_while_a_removal_is_answered_keeps_the_row_and_its_result(
+    screen_harness: _ScreenHarness, order: str
+) -> None:
+    key = "codex_payg_weekly_budget_usd"
+    config_usage.update_temporary(key, "5", None)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    started, allowed = (asyncio.Event(), asyncio.Event()), (asyncio.Event(), asyncio.Event())
+    sent = 0
+
+    async def save(route: playwright.async_api.Route) -> None:
+        nonlocal sent
+        if route.request.method != "POST" or sent == len(started):
+            await route.continue_()
+            return
+        number, sent = sent, sent + 1
+        started[number].set()
+        await allowed[number].wait()
+        if number and order != "saved":
+            await route.fulfill(status=400, json={"error": "合成の拒否。"})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/settings", save)
+    await page.goto(screen_harness.base_url + "/settings?group=temporary")
+    item = page.locator('[data-temporary-host=""]')
+    await _open_setting(item)
+    value, row = item.get_by_label(key, exact=True), item.locator(f'[data-temporary-key="{key}"]')
+    cancel = row.get_by_role("button", name=f"{key}の取消")
+    saving = item.get_by_text("保存中", exact=True)
+    try:
+        await item.get_by_role("button", name=f"{key}を解除").click()
+        await started[0].wait()
+        await value.fill("9")
+        await value.press("Enter")
+        allowed[0].set()
+        await started[1].wait()
+        await expect(item.get_by_text(f"{key}を解除しました。", exact=True)).to_be_visible()
+        await expect(value).to_have_value("9")
+        await expect(saving).to_be_visible()
+        if order == "cancelled":
+            await cancel.click()
+    finally:
+        for event in allowed:
+            event.set()
+    if order == "saved":
+        await expect(item.get_by_text("保存しました。", exact=True)).to_be_visible()
+        await expect(row.get_by_role("button", name=f"{key}を解除")).to_be_visible()
+    elif order == "refused":
+        await expect(row.get_by_role("alert")).to_contain_text("合成の拒否")
+        await expect(cancel).to_be_visible()
+    else:
+        await expect(row).to_have_count(0)
+        await expect(item.locator(".settings-draft-state")).to_be_hidden()
+    await expect(saving).to_have_count(0)
+    if order != "cancelled":
+        await expect(row).to_have_count(1)
+        await expect(value).to_have_value("9")
+    assert config_usage.temporary_settings() == ({key: "9"} if order == "saved" else {})
+
+
+@pytest.mark.parametrize("group", ["temporary", "models"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_line_breaks_in_model_candidates_are_not_sent(screen_harness: _ScreenHarness, group: str) -> None:
+    key, first, second = "write_models", "claude:opus/high", "codex:sol/medium"
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    if group == "temporary":
+        config_usage.update_temporary(key, first, None)
+    await page.goto(f"{screen_harness.base_url}/settings?group={group}")
+    item = page.locator('[data-temporary-host=""]' if group == "temporary" else f'[data-setting="{key}"]')
+    await _open_setting(item)
+    field = item.locator("textarea")
+    await field.fill("")
+    await field.press_sequentially(f"{first},")
+    await field.press("Enter")
+    await field.press_sequentially(second)
+    await field.press("Enter")
+    await item.get_by_role("button", name="一時指定を保存" if group == "temporary" else "保存", exact=True).click()
+    await expect(item.get_by_text("保存しました。", exact=True)).to_be_visible()
+    await expect(item.get_by_role("alert")).to_have_count(0)
+    await expect(field).to_have_value(f"{first},{second}")
+    saved = config_usage.temporary_settings().get(key) if group == "temporary" else config_screen.saved_setting_value(key)
+    assert saved == f"{first},{second}"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_choosing_an_item_with_arrow_keys_adds_only_the_chosen_one(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/settings?group=temporary")
+    item = page.locator('[data-temporary-host=""]')
+    await _open_setting(item)
+    picker, rows = item.get_by_label("追加", exact=True), item.locator("[data-temporary-key]")
+    await picker.focus()
+    for _ in range(2):
+        await page.keyboard.press("ArrowDown")
+    await expect(rows).to_have_count(0)
+    await expect(picker).to_be_focused()
+    chosen = await picker.input_value()
+    assert chosen
+    await page.keyboard.press("Tab")
+    await page.keyboard.press("Enter")
+    await expect(rows).to_have_count(1)
+    await expect(item.get_by_label(chosen, exact=True)).to_be_focused()
+
+
+@routed_responses
+@pytest.mark.cpu_limit(2.0, reason="長い値の行を3つの大きさの実ブラウザーで描き、解除の結果の位置を確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_long_model_candidates_and_a_failure_stay_readable(screen_harness: _ScreenHarness) -> None:
+    key, long = "review_models", "claude:opus[1m]/high,codex:sol/medium,claude:sonnet/medium"
+    settings_path = usage_settings.settings_path()
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    values = {key: long, "codex_payg_weekly_budget_usd": "5", "claude_payg_weekly_budget_usd": "7", "claude_code_mode": "true"}
+    settings_path.write_text(json.dumps({"values": values}), encoding="utf-8")
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+
+    async def save(route: playwright.async_api.Route) -> None:
+        payload = route.request.post_data_json if route.request.method == "POST" else {}
+        if payload and payload["key"] == "codex_payg_weekly_budget_usd":
+            await route.fulfill(status=400, json={"error": "合成の失敗。"})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/settings", save)
+    item = page.locator('[data-temporary-host=""]')
+    for width, height in ((1280, 800), (390, 844), (320, 640)):
+        async with _at_viewport(page, width, height):
+            await page.goto(screen_harness.base_url + "/settings?group=temporary")
+            await _open_setting(item)
+            field = item.get_by_label(key, exact=True)
+            await expect(field).to_have_value(long)
+            assert await measure(
+                field, "node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight"
+            )
+    async with _at_viewport(page, 320, 640):
+        await item.get_by_role("button", name="codex_payg_weekly_budget_usdを解除").press("Enter")
+        await item.get_by_role("button", name="claude_payg_weekly_budget_usdを解除").press("Enter")
+        await expect(item.get_by_text("claude_payg_weekly_budget_usdを解除しました。")).to_be_in_viewport(ratio=1)
+        await expect(item.get_by_role("alert")).to_be_in_viewport(ratio=1)
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_saving_again_clears_the_previous_failure(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    again = asyncio.Event()
+    sent = 0
+
+    async def save(route: playwright.async_api.Route) -> None:
+        nonlocal sent
+        if route.request.method != "POST":
+            await route.continue_()
+            return
+        sent += 1
+        if sent > 1:
+            await again.wait()
+            await route.continue_()
+        else:
+            await route.fulfill(status=400, json={"error": "合成の拒否。"})
+
+    await page.route("**/api/settings", save)
+    await page.goto(screen_harness.base_url + "/settings?group=serve")
+    row = page.locator('[data-setting="serve_port"]')
+    await _open_setting(row)
+    await row.locator("input").first.fill("54003")
+    submit = row.get_by_role("button", name="保存", exact=True)
+    await submit.click()
+    await expect(row.get_by_role("alert")).to_have_text("合成の拒否。")
+    try:
+        await submit.click()
+        await expect(row.get_by_text("保存中", exact=True)).to_be_visible()
+        await expect(row.get_by_role("alert")).to_have_count(0)
+    finally:
+        again.set()
+    await expect(row.get_by_text("保存しました。", exact=True)).to_be_visible()
