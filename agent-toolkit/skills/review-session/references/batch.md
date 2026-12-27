@@ -32,7 +32,7 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
 1. `atk run-script process-loop-quality -- prepare --manifest <batch_manifest> --since <前期開始> --output <候補JSON>`で候補を取り、ユーザーの指摘、UWIの回答、是正候補のAWIと前回の未確定分を調べる。
    候補の`wi`は出典であり、不備のあったAWIとは限らない。
    `atk wi show`で元の要求と採用の結果を比べ、採用時の不備と確かめたものだけを不備とし、新しい要求は除く。
-   確かめていない候補は1件ずつ未確定を書かず、`record`に自動で未確認の件数と対象外とした件数を観測の欠測へ残させる。
+   調べて決められなかったものは未確定とし、手を付けていない候補は判定を省いてよい（`record`が自動で未確定として保存し、未確認の件数と対象外とした件数を観測の欠測へ残す）。
 2. 判定を次のコマンドで保存する。
 
    ```text

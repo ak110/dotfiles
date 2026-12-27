@@ -196,6 +196,7 @@ def summarize(
     incomplete_occurred: set[str] = set()
     uncertain = 0
     unresolved_in_cohort = 0
+    later_unattributed_unknown = 0
     unattributed = 0
     for row in decisions.values():
         by_observed_at = since <= row.observed_at < until
@@ -203,8 +204,11 @@ def summarize(
         if row.status == "unknown":
             if by_observed_at:
                 uncertain += 1
-            if adopted is not None and (row.wi in adopted or (row.wi is None and since <= row.observed_at <= until)):
-                unresolved_in_cohort += 1
+            if adopted is not None:
+                if row.wi in adopted or (row.wi is None and since <= row.observed_at <= until):
+                    unresolved_in_cohort += 1
+                elif row.wi is None and row.observed_at > until:
+                    later_unattributed_unknown += 1
         if row.status != "confirmed":
             continue
         if adopted is not None and row.wi in adopted and "incomplete-wi" in row.axes:
@@ -224,6 +228,8 @@ def summarize(
     occurred["incomplete-wi"] = len(incomplete_occurred)
     follow_up = [row for row in observations.values() if row.until > since]
     rate_gaps = {gap for row in follow_up for gap in row.gaps}
+    if later_unattributed_unknown > 0:
+        rate_gaps.add(f"期間の後に判明した対象WIの無い未確定: {later_unattributed_unknown}件")
     if filtered_unknowns:
         total_filtered = sum(filtered_unknowns.values())
         if total_filtered > 0:

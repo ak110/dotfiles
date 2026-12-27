@@ -93,6 +93,13 @@ def _own_branch(prefix: str) -> str:
     return f"{prefix}{_worktree_key()}"
 
 
+def _current_branch() -> str:
+    try:
+        return _run("git", "symbolic-ref", "--short", "HEAD")
+    except subprocess.CalledProcessError:
+        return ""
+
+
 def _last_failure_path() -> pathlib.Path:
     return state_dir() / "ci-candidate" / f"last-failure-{_worktree_key()}.json"
 
@@ -121,6 +128,25 @@ def _recorded_shown_job_ids(candidate: str, jobs: list[dict[str, typing.Any]]) -
     return sorted(shown)
 
 
+def _write_last_failure(payload: dict[str, typing.Any]) -> None:
+    path = _last_failure_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def _record_pending_run(prefix: str, candidate: str) -> None:
+    _write_last_failure(
+        {
+            "branch": _current_branch(),
+            "candidate": candidate,
+            "prefix": prefix,
+            "run_id": None,
+            "url": "",
+            "shown_job_ids": [],
+        }
+    )
+
+
 def _record_last_failure(repository: str, prefix: str, candidate: str) -> None:
     try:
         runs = _runs(repository, prefix, candidate)
@@ -131,15 +157,16 @@ def _record_last_failure(repository: str, prefix: str, candidate: str) -> None:
     except OSError, ValueError, KeyError, subprocess.SubprocessError:
         return
     jobs = run.get("jobs") or []
-    payload = {
-        "candidate": candidate,
-        "run_id": run_id,
-        "url": run.get("url") or runs[0].get("url", ""),
-        "shown_job_ids": _recorded_shown_job_ids(candidate, jobs),
-    }
-    path = _last_failure_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    _write_last_failure(
+        {
+            "branch": _current_branch(),
+            "candidate": candidate,
+            "prefix": prefix,
+            "run_id": run_id,
+            "url": run.get("url") or runs[0].get("url", ""),
+            "shown_job_ids": _recorded_shown_job_ids(candidate, jobs),
+        }
+    )
 
 
 def _check_previous_failures(repository: str, candidate: str) -> int:
@@ -149,11 +176,37 @@ def _check_previous_failures(repository: str, candidate: str) -> int:
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
         prev_candidate = record["candidate"]
-        run_id = int(record["run_id"])
     except OSError, ValueError, KeyError, TypeError:
+        return 0
+    recorded_branch = record.get("branch")
+    current_branch = _current_branch()
+    if isinstance(recorded_branch, str) and recorded_branch and current_branch and recorded_branch != current_branch:
         return 0
     if prev_candidate == candidate:
         return 0
+    raw_run_id = record.get("run_id")
+    run_id: int | None = None
+    if raw_run_id is not None:
+        try:
+            run_id = int(raw_run_id)
+        except ValueError, TypeError:
+            return 0
+    else:
+        prev_prefix = str(record.get("prefix") or _PREFIX)
+        try:
+            runs = _runs(repository, prev_prefix, prev_candidate)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            print(
+                f"ci-candidate: 前のCI（候補 {prev_candidate}）を照会できなかったため確認を省略: {_error_detail(error)}",
+                flush=True,
+            )
+            return 0
+        if not runs:
+            return 0
+        run_id = int(runs[0]["databaseId"])
+        record["run_id"] = run_id
+        if runs[0].get("url"):
+            record["url"] = runs[0]["url"]
     try:
         run = _fetch_run_jobs(repository, run_id)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
@@ -187,7 +240,7 @@ def _check_previous_failures(repository: str, candidate: str) -> int:
             print(line, flush=True)
         shown.add(job_id)
     record["shown_job_ids"] = sorted(shown)
-    path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    _write_last_failure(record)
     print(
         "次の操作: 上の失敗を確認・修正したうえで、もう一度同じ提出を実行する（確認済みのため次は新しいCIへ進む）。",
         flush=True,
@@ -600,6 +653,8 @@ def verify(
         previous = heads.get(branch, "")
         ref = f"refs/heads/{branch}"
         _run("git", "push", f"--force-with-lease={ref}:{previous}", "origin", f"{candidate}:{ref}")
+        if check_previous_failures:
+            _record_pending_run(prefix, candidate)
         replaced = f"前の候補 {previous} を置き換えた。" if previous else ""
         print(f"ci-candidate: 候補 {candidate} を {branch} へプッシュした。{replaced}{_scope(prefix)}を待つ。", flush=True)
     elif timeout <= 0:

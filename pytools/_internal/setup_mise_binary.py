@@ -162,7 +162,8 @@ def _update_unix_binary_via_installer(
     client: httpx.Client | None,
 ) -> bool:
     script_path: Path | None = None
-    staging_path = mise_bin.with_name(f".{mise_bin.name}.update-{os.getpid()}")
+    # miseは実行ファイル名がmiseまたはmise-で始まらないとshimとして扱い--versionが終了1になるためmise-で始める。 pyfltr: allow-comment(外部制約)
+    staging_path = mise_bin.with_name(f"mise-update-{os.getpid()}")
     with contextlib.ExitStack() as resources:
         try:
             active_client = (

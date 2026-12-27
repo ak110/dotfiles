@@ -238,6 +238,12 @@ def test_unknown_without_wi_does_not_leak_into_earlier_periods() -> None:
     )
     assert earlier["incomplete_rate_unknown"] == 0
     assert earlier["incomplete_rate"] == 0.0
+    assert earlier["incomplete_rate_partial"] is True
+    assert "期間の後に判明した対象WIの無い未確定: 1件" in earlier["incomplete_rate_gaps"]
     assert any("対象外とした保存済み未確定: 12件" in gap for gap in earlier["incomplete_rate_gaps"])
+    earlier_no_filtered = review_quality.summarize([batch], _SINCE, _UNTIL, cohort={"wi"})
+    assert earlier_no_filtered["incomplete_rate_unknown"] == 0
+    assert earlier_no_filtered["incomplete_rate_partial"] is True
+    assert "期間の後に判明した対象WIの無い未確定: 1件" in earlier_no_filtered["incomplete_rate_gaps"]
     with_target = review_quality.QualityBatch(id="target", observations=(week,), decisions=(later_unknown, targeted_unknown))
     assert review_quality.summarize([with_target], _SINCE, _UNTIL, cohort={"wi"})["incomplete_rate_unknown"] == 1

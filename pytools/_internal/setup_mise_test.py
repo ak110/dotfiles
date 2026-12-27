@@ -459,8 +459,10 @@ class TestFastUnixMiseUpdate:
         assert len(installer_envs) == 1
         assert installer_envs[0]["MISE_VERSION"] == expected_version
         assert installer_envs[0]["MISE_INSTALL_HELP"] == "0"
-        assert Path(installer_envs[0]["MISE_INSTALL_PATH"]).parent == tmp_path
-        assert not Path(installer_envs[0]["MISE_INSTALL_PATH"]).exists()
+        staged_path = Path(installer_envs[0]["MISE_INSTALL_PATH"])
+        assert staged_path.parent == tmp_path
+        assert staged_path.name.startswith("mise-")
+        assert not staged_path.exists()
         assert mise_bin.read_bytes() == f"new-{expected_version}".encode()
         assert mise_stub.calls_for("plugins", "update", "-y")
         assert not mise_stub.calls_for("self-update")

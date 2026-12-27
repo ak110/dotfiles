@@ -39,6 +39,9 @@ def test_quality_record_records_unreviewed_and_filtered_candidates_as_gaps(tmp_p
     assert "準備時の欠落" in gaps
     assert "未確認の候補: 1件（uwi-answer 1件）" in gaps
     assert "対象外とした候補: 12件（corrective-awi:source:surplus-improvement 12件）" in gaps
+    assert len(saved["decisions"]) == 1
+    assert saved["decisions"][0]["status"] == "unknown"
+    assert saved["decisions"][0]["evidence"] == ["new-answer"]
     judgments.write_text(
         json.dumps(
             {

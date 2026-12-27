@@ -16,6 +16,22 @@ def _format_counts(counts: dict[str, int]) -> str:
     return "・".join(f"{key} {count}件" for key, count in sorted(counts.items()) if count > 0)
 
 
+def _candidate_reference(item: dict[str, object]) -> str:
+    evidence = item.get("evidence")
+    if isinstance(evidence, str) and evidence:
+        return evidence
+    location = item.get("location")
+    if isinstance(location, dict):
+        record = location.get("record")
+        line = location.get("line")
+        if isinstance(record, str) and record:
+            return f"{record}:{line}" if line is not None else record
+    wi = item.get("wi")
+    if isinstance(wi, str) and wi:
+        return wi
+    return f"candidate:{item['id']}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="atk run-script process-loop-quality", description="保存済みの品質判定を期間で比較する"
@@ -33,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
             "  observations: 観測した区間と、資料ごとの確認範囲・欠測。採用件数は自動で数えるのでadoptedは書かない。\n"
             "  decisions: 判定のidごとの結果。候補のIDをevidenceに入れる。\n"
             "    不備と確かめたものはaxesにincomplete-wiを入れ、wiに元のAWIのファイル名を書く。\n"
-            "    確かめていない候補は判定を省いてよく、未確認の件数と対象外とした件数を自動で観測のgapsへ残す。\n"
+            "    調べて決められなかったものはstatusをunknownにし、手を付けていない候補は判定を省いてよい（自動で未確定として保存し、対象外とした件数は観測のgapsへ残す）。\n"
             "    1つの候補に同じ評価区分の別々の指摘がある時は、判定を分け、partsに{候補のID: 候補の中の位置}を書く。\n"
             "    前回の未確定分（pending）を再判定する時は、idを変えずにatを新しい判定時刻にする。"
         ),
@@ -86,20 +102,45 @@ def main(argv: list[str] | None = None) -> int:
                 if gap not in existing_gaps and gap not in auto_gaps:
                     auto_gaps.append(gap)
             unreviewed = [item for item in prepared["candidates"] if item["id"] not in present]
+            auto_decisions: list[review_quality.Decision] = []
             if unreviewed:
                 by_kind = Counter(str(item.get("kind") or "unknown") for item in unreviewed)
                 note = f"未確認の候補: {len(unreviewed)}件（{_format_counts(dict(by_kind))}）"
                 if note not in existing_gaps:
                     auto_gaps.append(note)
+                stamp = max(obs.until for obs in data.observations)
+                used_ids = {row.id for row in data.decisions}
+                prefix = str(prepared["id"])[:8]
+                for item in unreviewed:
+                    candidate_id = str(item["id"])
+                    decision_id = f"{prefix}-{candidate_id[:16]}"
+                    if decision_id in used_ids:
+                        decision_id = f"{prefix}-{candidate_id}"
+                    used_ids.add(decision_id)
+                    auto_decisions.append(
+                        review_quality.Decision(
+                            id=decision_id,
+                            at=stamp,
+                            observed_at=stamp,
+                            status="unknown",
+                            evidence=(candidate_id,),
+                            references=(_candidate_reference(item),),
+                        )
+                    )
             filtered_out = {k: int(v) for k, v in (prepared.get("filtered_out") or {}).items() if int(v) > 0}
             if filtered_out:
                 note = f"対象外とした候補: {sum(filtered_out.values())}件（{_format_counts(filtered_out)}）"
                 if note not in existing_gaps:
                     auto_gaps.append(note)
-            if auto_gaps:
-                first = data.observations[0]
-                updated_first = first.model_copy(update={"gaps": (*first.gaps, *auto_gaps)})
-                data = data.model_copy(update={"observations": (updated_first, *data.observations[1:])})
+            if auto_gaps or auto_decisions:
+                updates: dict[str, object] = {}
+                if auto_gaps:
+                    first = data.observations[0]
+                    updated_first = first.model_copy(update={"gaps": (*first.gaps, *auto_gaps)})
+                    updates["observations"] = (updated_first, *data.observations[1:])
+                if auto_decisions:
+                    updates["decisions"] = (*data.decisions, *auto_decisions)
+                data = data.model_copy(update=updates)
             review_quality.current_decisions([data])
             if args.output.name != review_quality_sources.ATTACHMENT:
                 raise ValueError(f"報告への添付名を {review_quality_sources.ATTACHMENT} にする")

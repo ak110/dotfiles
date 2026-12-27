@@ -849,3 +849,98 @@ def test_merge_queue_mode_skips_previous_failure_check(tmp_path: pathlib.Path, m
         ci_candidate.verify(None, prefix="ci-candidate/", timeout=10.0, local_check=False, check_previous_failures=False) == 0
     )
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
+
+
+def test_new_lane_branch_ignores_previous_lane_failure_record(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repository, origin, first_sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_CI_FAILED, 0])
+    run_id = 9003
+    _mock_first_failed_run(monkeypatch, first_sha, run_id, calls)
+    monkeypatch.setattr(
+        ci_candidate,
+        "_fetch_run_jobs",
+        lambda _repo, _run_id: {
+            "databaseId": run_id,
+            "url": f"https://example/runs/{run_id}",
+            "jobs": [
+                {"databaseId": 301, "name": "interleaving", "conclusion": "failure"},
+                {"databaseId": 302, "name": "browser-e2e (1/3)", "conclusion": "failure"},
+            ],
+        },
+    )
+
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
+    assert ci_candidate._last_failure_path().is_file()
+
+    run_git(repository, "checkout", "-b", "process-wi-develop-lane-new")
+    (repository / "file").write_text("別レーンの変更\n", encoding="utf-8")
+    commit_all(repository, "別レーンの変更")
+    calls.clear()
+    assert ci_candidate.main([]) == 0
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
+
+
+def test_resubmit_after_timeout_reports_later_failed_jobs_and_proceeds_if_none(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository, origin, first_sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_TIMEOUT, 0])
+    run_id = 9004
+    _mock_first_failed_run(monkeypatch, first_sha, run_id, calls)
+    job_states = iter(
+        [
+            {
+                "databaseId": run_id,
+                "url": f"https://example/runs/{run_id}",
+                "jobs": [{"databaseId": 401, "name": "pytest (2/2)", "conclusion": "failure"}],
+            },
+            {
+                "databaseId": run_id,
+                "url": f"https://example/runs/{run_id}",
+                "jobs": [{"databaseId": 401, "name": "pytest (2/2)", "conclusion": "failure"}],
+            },
+        ]
+    )
+    monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda _repo, _run_id: next(job_states))
+    monkeypatch.setattr(
+        ci_candidate.wait_ci_failed_tests,
+        "fetch_with_gh",
+        lambda _cmd, _timeout: b"FAILED tests/timeout_follow_up_test.py::test_late - assert False\n",
+    )
+
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    assert ci_candidate._last_failure_path().is_file()
+
+    (repository / "file").write_text("時間切れ後の別コミット\n", encoding="utf-8")
+    commit_all(repository, "時間切れ後の別コミット")
+    capsys.readouterr()
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
+    out = capsys.readouterr().out
+    assert "pytest (2/2)" in out
+    assert "tests/timeout_follow_up_test.py::test_late" in out
+
+    assert ci_candidate.main([]) == 0
+    assert not ci_candidate._last_failure_path().is_file()
+
+
+def test_resubmit_after_timeout_with_no_failed_jobs_proceeds_immediately(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, origin, first_sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_TIMEOUT, 0])
+    run_id = 9005
+    _mock_first_failed_run(monkeypatch, first_sha, run_id, calls)
+    monkeypatch.setattr(
+        ci_candidate,
+        "_fetch_run_jobs",
+        lambda _repo, _run_id: {
+            "databaseId": run_id,
+            "url": f"https://example/runs/{run_id}",
+            "jobs": [{"databaseId": 501, "name": "pytest (1/2)", "conclusion": "success"}],
+        },
+    )
+
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    (repository / "file").write_text("失敗なし後の別コミット\n", encoding="utf-8")
+    commit_all(repository, "失敗なし後の別コミット")
+    assert ci_candidate.main([]) == 0
