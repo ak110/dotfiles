@@ -14,7 +14,7 @@
 "		sudo will ask for your password if need be.
 "	Requires:
 "		sudo package installed
-"		GNU coreutils and flock
+"		GNU coreutils, flock and Python 3 with libc renameat2
 "		decent OS (sorry, no windows, unless cygwin has sudo now?)
 "	Provides:
 "		URL handler, sudo: scheme
@@ -152,7 +152,26 @@ let s:commit =<< trim END
 		cp --attributes-only --preserve=mode,ownership,xattr -- "$target" "$tmp";
 		current=$(sha256sum <"$target");
 		[ "$2" = other ] || [ "$current" = "$2" ] || exit 73;
-		mv -T -- "$tmp" "$target";
+		exchange() {
+			python3 -IS -c 'import ctypes, os, sys;
+			rename = ctypes.CDLL(None, use_errno=True).renameat2;
+			rc = rename(-100, os.fsencode(sys.argv[1]), -100, os.fsencode(sys.argv[2]), 2);
+			rc and sys.exit(os.strerror(ctypes.get_errno()))' "$tmp" "$target";
+		};
+		trap 'echo "退避先: $tmp" >&2' EXIT;
+		if ! exchange; then
+			if [ "$(sha256sum <"$tmp")" = "$written" ]; then trap - EXIT; rm -f -- "$tmp"; rmdir -- "$stage"; fi;
+			exit 1;
+		fi;
+		if [ "$2" != other ] && { [ ! -f "$tmp" ] || [ -L "$tmp" ] || [ "$(sha256sum <"$tmp")" != "$2" ]; }; then
+			[ "$(sha256sum <"$target")" = "$written" ] || exit 1;
+			exchange;
+			[ "$(sha256sum <"$tmp")" = "$written" ] || exit 1;
+			trap - EXIT;
+			rm -f -- "$tmp"; rmdir -- "$stage"; exit 73;
+		fi;
+		trap - EXIT;
+		rm -f -- "$tmp"; rmdir -- "$stage";
 	else
 		[ "$2" = missing ] || [ "$2" = other ] || exit 73;
 		ln -T -- "$tmp" "$target";

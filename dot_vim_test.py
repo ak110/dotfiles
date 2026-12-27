@@ -139,6 +139,7 @@ _JAPANESE = "設定の一覧\n値は二つ\n"
         (b"A\nB\n", "partial", b"A\nB\n"),
         (b"A\nB\n", "hardlink", b"A\nB\n"),
         (b"A\nB\n", "changed", b"A\nC\n"),
+        (b"A\nB\n", "after-check", b"A\nC\n"),
         (b"A\nB\n", "deleted", None),
         (None, "created", b""),
     ],
@@ -151,6 +152,17 @@ def test_failed_sudo_write_keeps_buffer_modified(
         target.write_bytes(before)
     if interruption == "hardlink":
         (tmp_path / "alias").hardlink_to(target)
+    if interruption == "after-check":
+        digest = tmp_path / "bin/sha256sum"
+        digest.parent.mkdir()
+        digest.write_text(
+            '#!/bin/sh\n/usr/bin/sha256sum "$@" || exit 1\n'
+            "if [ /proc/self/fd/0 -ef target.conf ] && mkdir once; then\n"
+            '    printf "A\\nC\\n" > other; mv other target.conf\n'
+            "fi\n",
+            encoding="utf-8",
+        )
+        digest.chmod(0o755)
     if interruption == "partial":
         tee = tmp_path / "bin/tee"
         tee.parent.mkdir()
