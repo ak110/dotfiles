@@ -160,20 +160,32 @@ class RecordLocator:
         self._claude_home = claude_home
         self._state_root = state_root
         self._claude: dict[str, list[pathlib.Path]] | None = None
+        self._subagents: dict[str, list[pathlib.Path]] | None = None
         self._bulk_codex = False
         self._codex: dict[str, list[pathlib.Path]] | None = None
 
-    def find(self, session_id: str) -> SessionRecord | None:
+    def find(self, session_id: str, *, refresh_missing: bool = True) -> SessionRecord | None:
         if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
             return None
         if self._claude is None:
             self._claude = self._claude_records()
         if paths := self._claude.get(session_id):
             return SessionRecord("claude", tuple(paths))
+        if not refresh_missing and re.fullmatch(r"agent-[0-9a-fA-F]+", session_id):
+            if self._subagents is None:
+                self._subagents = {}
+                home = self._claude_home if self._claude_home is not None else host_homes.claude_config_dir()
+                for path in sorted((home / "projects").glob(f"*/*/subagents/agent-*{RECORD_SUFFIX}")):
+                    if path.is_file():
+                        self._subagents.setdefault(path.stem, []).append(path)
+            if native := self._subagents.get(session_id):
+                return SessionRecord("claude", tuple(native))
         if paths := self._codex_paths(session_id):
             return SessionRecord("codex", paths)
         if (other := _find_agy_or_opencode_record(session_id, self._state_root)) is not None:
             return other
+        if not refresh_missing:
+            return None
         return find_session_record(
             session_id, codex_home=self._codex_home, claude_home=self._claude_home, state_root=self._state_root
         )

@@ -219,7 +219,7 @@ def _catalog_family_tokens(family: list[_CollectedRecord]) -> dict[str, int] | s
 
 
 def _catalog_agy_child(session_id: str, locator: RecordLocator) -> _CollectedRecord | None:
-    found = locator.find(session_id)
+    found = locator.find(session_id, refresh_missing=False)
     if found is None or found.engine not in {"agy", "opencode"}:
         return None
     meta = _scan_record_metadata(found.paths[0])

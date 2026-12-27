@@ -13,7 +13,7 @@ from agent_toolkit._common.shell_tokens import is_agents_wait_command
 from session_evidence_extract import _CollectedRecord, _parse_timestamp, _record_timestamp
 from session_evidence_tool_calls_records import _record_tool_calls, _recorded_input, _recorded_result
 
-_SHELL_QUOTES = str.maketrans("", "", "\\\"'\n")
+_SHELL_QUOTES = str.maketrans("", "", "\"'")
 _RESULT_FILE = re.compile(rf"(?m)^({'|'.join(renamed_fields.REVIEW_RESULT_FILE_LABELS)}): (.+)$")
 
 
@@ -135,6 +135,8 @@ def _run_outcome(shown: dict[str, Any]) -> str:
 
 
 def _may_wait(source: str) -> bool:
+    if "$" in source or "\\" in source:
+        return True
     if "w" not in source or "a" not in source:
         return False
     words = source.translate(_SHELL_QUOTES)

@@ -97,7 +97,9 @@ def test_missing_verdict_and_focal_run_are_unknown() -> None:
     assert all(row["observed_count"] == 0 and row["first_success_ratio"] is None and row["unknown_count"] == 1 for row in rows)
 
 
-@pytest.mark.parametrize("command", ["atk agents wait", """atk 'agents'  w"ai"t"""])
+@pytest.mark.parametrize(
+    "command", ["atk agents wait", """atk 'agents'  w"ai"t""", "x=wa; atk agents ${x}it", "x=agent; atk ${x}s wait"]
+)
 def test_formal_review_requires_initial_verdict_and_condition_evidence(command: str) -> None:
     header = (
         "状態: completed\nレビューHEAD: "

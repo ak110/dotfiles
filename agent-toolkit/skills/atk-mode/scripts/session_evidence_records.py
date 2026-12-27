@@ -69,7 +69,7 @@ def _collect_records(
         locator = locator or RecordLocator(codex_home=Path(codex_home) if codex_home else None)
 
         def resolve(session_id: str) -> tuple[Path, _Runtime] | None:
-            found = locator.find(session_id)
+            found = locator.find(session_id, refresh_missing=False)
             if found is None or found.engine not in RECORD_ENGINES or (found.engine == "codex" and len(found.paths) > 1):
                 return None
             return found.paths[0], cast(_Runtime, found.engine)

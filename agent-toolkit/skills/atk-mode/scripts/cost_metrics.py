@@ -452,7 +452,7 @@ def _session_metrics(
     def resolve(session_id: str) -> tuple[Path, _Runtime] | None:
         if session_id in candidates:
             return candidates[session_id]
-        found = locator.find(session_id)
+        found = locator.find(session_id, refresh_missing=False)
         if found is not None and found.engine in {"agy", "opencode"} and len(found.paths) == 1:
             runtime: _Runtime = "opencode" if found.engine == "opencode" else "agy"
             cli_resolved[session_id] = runtime

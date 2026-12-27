@@ -73,6 +73,9 @@ def test_detail_opens_only_main_until_a_child_is_requested(tmp_path: pathlib.Pat
     projects = family.home / ".claude/projects"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(projects.parent))
     monkeypatch.setenv("CODEX_HOME", str(family.codex_home))
+    missing = {"11111111-aaaa-4444-8000-111111111111", "22222222-aaaa-4444-8000-222222222222"}
+    for identity in sorted(missing):
+        delegated_threads.append_launch(family, identity)
     opened = set()
     listings = []
     original_open = pathlib.Path.open
@@ -108,6 +111,11 @@ def test_detail_opens_only_main_until_a_child_is_requested(tmp_path: pathlib.Pat
     assert evidence.main([*args, "--detail", f"claude:{delegated_threads.CLAUDE_THREAD_ID}:1"]) == 0
     assert read_jsonl(capsys)[-1]["text"] == "委譲先への依頼"
     assert projects / "repo" / f"{delegated_threads.CLAUDE_THREAD_ID}.jsonl" in opened
+    assert len(listings) <= 1
+    listings.clear()
+    assert evidence.main([main, "--grep", "委譲先"]) == 0
+    events = read_jsonl(capsys, raw=True)
+    assert {row["record"] for row in events if row["kind"] == "unresolved-record"} == missing
     assert len(listings) <= 1
 
 
