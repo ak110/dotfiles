@@ -88,7 +88,11 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         if (failure := config_access.remote_failure(result.stderr)) is not None:
             if failure[1].startswith(GENERIC_ACTION):
                 raise ValueError(failure[0])
-            raise WebInputError(failure[0], next_action=failure[1])
+            refused = WebInputError(failure[0], next_action=failure[1])
+            # SSH先は失敗を文だけで返すため、送った値から決める。 pyfltr: allow-comment(外部制約)
+            if action == "set" and config_stage_models.missing_engines(payload.get("key"), payload.get("value")):
+                refused.code = config_stage_models.MissingCandidatesError.code
+            raise refused
         raise ValueError("SSH先のatkが設定を保存できませんでした。SSH先で設定と値の書式を確認してください")
 
     return (result.stderr or b"").decode("utf-8", errors="replace")

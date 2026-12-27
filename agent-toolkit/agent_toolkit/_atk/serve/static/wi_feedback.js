@@ -179,9 +179,9 @@ function setOperationReferenceText(element, message, filenames) {
   if (names.length) linkWiReferences(element, {referenced_wi_names: [...new Set(names)]}, {allowUnlistedDated: false});
 }
 
-export function setGlobalError(message, key = message) {
+export function setGlobalError(message, key = message, {located = false} = {}) {
   wiState.refreshFocusRequested = false;
-  if (message) reportFailure(withLocation(message), {key, place: 'page'});
+  if (message) reportFailure(located ? message : withLocation(message), {key, place: 'page'});
   else closeOperationNotice();
 }
 

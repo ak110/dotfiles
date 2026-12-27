@@ -120,12 +120,19 @@ async def test_antigravity_five_hour_keeps_an_unknown_reset_row(
 ) -> None:
     now = int(time.time())
     buckets = [
-        {"group": "Gemini Models", "name": name, "remaining_fraction": fraction, "resets_at": resets_at}
-        for name, fraction, resets_at in (
-            ("Weekly Remaining", 0.4, now + 3 * 86400),
-            ("Five Hour Limit Remaining", 0.6, None),
+        {
+            "group": group,
+            "name": "Quota",
+            "duration_seconds": duration,
+            "remaining_fraction": fraction,
+            "resets_at": resets_at,
+        }
+        for group, duration, fraction, resets_at in (
+            ("Gemini Models", 7 * 86400, 0.4, now + 3 * 86400),
+            ("Gemini Models", 5 * 3600, 0.6, None),
+            ("Claude Models", 5 * 3600, 0.5, now - 60),
         )
-    ] + [{"group": "Claude Models", "name": "Five Hour Limit Remaining", "remaining_fraction": 0.5, "resets_at": now - 60}]
+    ]
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
     page = screen_harness.page

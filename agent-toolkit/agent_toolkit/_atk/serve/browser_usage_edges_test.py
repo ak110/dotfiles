@@ -5,7 +5,7 @@ import time
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import antigravity_usage, config_settings, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config_settings, usage_failures, usage_refresh
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing import isolation
@@ -83,12 +83,18 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
 ) -> None:
     now = int(time.time())
     buckets = [
-        {"group": "Gemini Models", "name": name, "remaining_fraction": fraction, "resets_at": resets_at}
-        for name, fraction, resets_at in (
-            ("Weekly Remaining", 0.4, now + 3600),
-            ("Five Hour Limit Remaining", 0.6, now + 3600),
-            ("Missing", None, now + 3600),
-            ("Expired", 0.2, now - 3600),
+        {
+            "group": "Gemini Models",
+            "name": name,
+            "duration_seconds": duration,
+            "remaining_fraction": fraction,
+            "resets_at": resets_at,
+        }
+        for name, duration, fraction, resets_at in (
+            ("Weekly Remaining", 7 * 86400, 0.4, now + 3600),
+            ("Five Hour Limit Remaining", 5 * 3600, 0.6, now + 3600),
+            ("Missing", None, None, now + 3600),
+            ("Expired", None, 0.2, now - 3600),
         )
     ]
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
@@ -125,6 +131,7 @@ async def test_antigravity_follows_the_clock_and_disappears_without_data(screen_
     bucket = {
         "group": "Gemini Models",
         "name": "Five Hour Limit Remaining",
+        "duration_seconds": 5 * 3600,
         "remaining_fraction": 0.4,
         "resets_at": now + 1800,
     }
@@ -175,11 +182,17 @@ async def test_antigravity_shows_forecast_and_reached_like_other_engines(
     now = int(time.time())
     day = 86400
     buckets = [
-        {"group": "Gemini Models", "name": name, "remaining_fraction": fraction, "resets_at": resets_at}
-        for name, fraction, resets_at in (
-            ("Weekly Remaining", 0.2, now + 4 * day),
-            ("Five Hour Limit Remaining", 0.0, now + 3600),
-            ("Daily Requests", 0.0, now + 3600),
+        {
+            "group": "Gemini Models",
+            "name": name,
+            "duration_seconds": duration,
+            "remaining_fraction": fraction,
+            "resets_at": resets_at,
+        }
+        for name, duration, fraction, resets_at in (
+            ("Weekly Remaining", 7 * day, 0.2, now + 4 * day),
+            ("Five Hour Limit Remaining", 5 * 3600, 0.0, now + 3600),
+            ("Daily Requests", None, 0.0, now + 3600),
         )
     ]
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
@@ -376,7 +389,7 @@ async def test_failed_refresh_displays_newer_independent_observation(
 
     def refresh(**_kwargs):
         assert release.wait()
-        return usage_refresh.RefreshResult(["Codex: 接続できない"])
+        return usage_refresh.RefreshResult([usage_failures.without_reason("codex")])
 
     usage_settings.record_metadata("codex", {"account": "fixture"})
     observe(20, now - 7200)
