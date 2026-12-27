@@ -92,7 +92,9 @@ export function createPlanPreview({
     for (const link of content.querySelectorAll("a[data-plan-path]")) {
       link.href = filePageUrl(selection.host, link.dataset.planPath, selection.source);
     }
-    if (opening && !replacesKept) preview.replaceChildren(...content.childNodes);
+    // 図は描き終わるまで縮むため、段落を残すと、ブラウザーの位置の補正で読んでいる所がずれる。 pyfltr: allow-comment(外部制約)
+    const drawsDiagrams = content.querySelector(".diagram-svg, .mermaid-output") !== null;
+    if (drawsDiagrams || opening && !replacesKept) preview.replaceChildren(...content.childNodes);
     else mergeDocument(preview, [...content.children]);
     decorateWiReferences(preview);
     restoreFocus();
