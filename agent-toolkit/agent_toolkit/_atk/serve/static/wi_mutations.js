@@ -1,14 +1,14 @@
 import {
-  MUTABLE_STATES, PROCESSABLE_STATES, TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, pendingDetailButton, repositoryName, wiState
+  EDITABLE_STATES, MUTABLE_STATES, PROCESSABLE_STATES, TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, pendingDetailButton, repositoryName, wiState
 } from "./wi_state.js";
 import {
   api, clearDialogMessages, deliverOperationFailure, deliverOperationMessage, detailFailureMessage,
   dropFailures, firstInvalid, focusBelowAlert, focusWithActions, openDialog, resolveFailure, setFieldError, setTextMessage, showToast
 } from "./wi_feedback.js";
 import {
-  announceDetail, closeDetailDialog, conflictRecovery, detailRead, displayKeepingInput, displaySentAnswer, entryButtonForKey,
+  announceDetail, closeDetailDialog, conflictRecovery, detailRead, displaySentAnswer, entryButtonForKey,
   explainUnavailableAction, failureKey, focusDetail, invalidateDeleteConfirmation, reloadOpenDetailFromExternalChange,
-  revealLatestPost, stopDetail
+  revealLatestPost, showLatest, showMissingEntry, stopDetail
 } from "./wi_detail.js";
 import {
   answerAttachments, answerDraft, answerInputChanged, detailInputs, editAttachments, editDraft, inputStartedSince,
@@ -17,7 +17,7 @@ import {
 import {
   answerWord, answerableEntry, confirmableEntry, setDetailMode
 } from "./wi_detail_view.js";
-import {changedSettings, reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {AWI_SETTINGS, changedSettings, reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {maskedNotice, maskedSentNotice} from "./wi_attachments.js";
 import {commentDraft, decisionDraft} from "./wi_drafts.js";
 import {
@@ -39,49 +39,51 @@ function isCurrentMutationDetail({filename, visit}) {
   return byId('detail-dialog').open && wiState.currentEntry?.filename === filename && detailRead.isCurrent(visit);
 }
 
-async function readCurrentMutationEntry(sent) {
-  if (!isCurrentMutationDetail(sent)) return null;
+async function readLatest({filename}) {
   try {
-    const refreshed = await api(`/api/entries/${encodeURIComponent(sent.filename)}`, {prompt: true});
-    return !pendingDetailButton() && isCurrentMutationDetail(sent) && !inputStartedSince(sent.opened) ? refreshed.entry : null;
-  } catch (_error) {
-    return null;
+    return await api(`/api/entries/${encodeURIComponent(filename)}`, {prompt: true});
+  } catch (error) {
+    return {missing: error.status === 404};
   }
 }
 
 const repliedPost = entry => entry.posts?.findLast(post => post.author === 'agent')?.id;
 
-// 操作ごとに違うのは、`submitDetailMutation`へ渡す値だけである。結果の判定・文・宛先・フォーカス・停止は、次の3つの関数だけで決める。
-// `typed`は書いた内容を持つ欄、`available`は最新の内容でも同じ操作を続けられるか、`moved`はほかで同じ結果になっているか。
-// `available`のない操作（全文の編集と、会話でない回答）は、押し直すとほかの変更を消すため、最新の内容を読めても止める。
+// 操作ごとに違うのは、`submitDetailMutation`へ渡す値だけである。`typed`は書いた内容を持つ欄、`available`は最新の内容でも同じ操作を
+// 続けられるか、`moved`はほかで同じ結果になっているか。最新の内容の描き直しと停止は、更新の通知と同じ`showLatest`が決める。
 // pyfltr: allow-comment(判断の理由)
-async function reportDetailFailure(mutation, error) {
-  const {sent, operation, action, typed, button} = mutation;
+function reportDetailFailure(mutation, error) {
+  const {sent, operation, action, typed, button, available} = mutation;
   const key = sent.filename;
   const code = error.payload?.code;
-  const reads = ['edit_conflict', 'attachment_conflict'].includes(code) || mutation.attaches && error.status === 400;
-  const latest = reads ? await readCurrentMutationEntry(sent) : null;
+  const {entry: latest, missing = false} = error.latest ?? {};
   const failure = {key: failureKey(key, operation), inputMode: mutation.inputMode};
   const refused = `${action}ませんでした。`;
-  const unread = latest ? latest.content !== sent.entry.content : code === 'edit_conflict';
-  if (latest && !unread && mutation.refreshAttachments?.(latest)) {
+  const closed = !isCurrentMutationDetail(sent);
+  const usable = !closed && !pendingDetailButton();
+  const changed = code === 'edit_conflict' || Boolean(latest) && latest.content !== sent.entry.content;
+  if (usable && missing) {
+    showMissingEntry();
+    focusAfterFailure(mutation);
+    return;
+  }
+  if (usable && latest?.content === sent.entry.content && mutation.refreshAttachments?.(latest)) {
     deliverOperationMessage(`${refused}外部で添付が更新されたため、添付の一覧を最新にしました。入力は残っています。` +
       `添付を確認し、もう一度「${button.textContent.trim()}」を押してください。`, true, [], failure);
     focusAfterFailure(mutation);
     return;
   }
-  const changed = code === 'edit_conflict' || latest && unread;
-  if (changed && latest && mutation.available) {
-    showUnreadUpdate(mutation, latest, error, failure);
-    return;
-  }
+  if (usable && changed) invalidateDeleteConfirmation();
+  if (usable && changed && latest && showUnreadUpdate(mutation, latest, error, failure)) return;
   if (wiState.detailMutations.get(key)?.operation === operation) return;
+  if (missing) error.wiReason = 'ほかで削除されています。';
+  else if (latest && latest.state !== sent.entry.state) error.wiReason = `ほかで${stateLabel(latest.state)}へ移っています。`;
   const unknown = error.status === undefined && error.wiReason !== undefined;
-  const closed = !isCurrentMutationDetail(sent);
   const reason = error.wiReason ?? error.message;
   const stop = /[。.]$/.test(reason) ? '' : '。';
-  const draft = typed && code !== 'sync_incomplete'
-    ? '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと続けられます。' : '';
+  const draft = !typed || code === 'sync_incomplete' || missing || latest && !available(latest) ? '' :
+    '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと' +
+      (changed && mutation.inputMode === 'edit' ? '読めます。本文を控えて最新の内容を読み込み、入れ直してください。' : '続けられます。');
   const prefix = code === 'sync_incomplete' || error.outcomeUnknown || code === 'git_interrupted' ? `${key}: ` : `${refused} `;
   const pageMessage = unknown ? unansweredText(`${action}た`, PRESS_AGAIN) + draft :
     detailFailureMessage(error, prefix, stop + draft);
@@ -90,15 +92,13 @@ async function reportDetailFailure(mutation, error) {
     deliverOperationMessage(pageMessage, true, [key], failure);
     return;
   }
-  if (changed) {
-    invalidateDeleteConfirmation();
-    if (latest || wiState.currentEntry.content === sent.entry.content) stopDetail();
-  }
+  if (usable && changed && (latest || wiState.currentEntry.content === sent.entry.content)) stopDetail();
   if (unknown) {
     deliverOperationMessage(unansweredText(`${action}た`, (typed ? '入力は残っています。' : '') + PRESS_AGAIN), true, [key], {...failure, unanswered: true});
   } else {
     // 狭い画面でも退避の手順まで読めるよう、止めた時の診断パスは一覧の通知にだけ残す。 pyfltr: allow-comment(判断の理由)
-    if (wiState.detailRefreshRequired) failure.staleMessage = `${prefix}${reason}${stop}${conflictRecovery(typed)}`;
+    if (wiState.detailRefreshRequired) failure.staleMessage = `${prefix}${reason}${stop}` +
+      (typed && latest && !available(latest) ? '入力は残っています。必要なら控えてください。' : conflictRecovery(typed));
     deliverOperationFailure(error, {prefix: `${refused} `, ...failure});
   }
   focusAfterFailure(mutation);
@@ -106,26 +106,25 @@ async function reportDetailFailure(mutation, error) {
 
 function showUnreadUpdate(mutation, latest, error, failure) {
   const {sent: {filename, entry: before}, typed, available, moved = () => false} = mutation;
-  invalidateDeleteConfirmation();
   const done = moved(latest);
   const settled = done || !available(latest) && latest.state !== before.state && !MUTABLE_STATES.has(latest.state);
   const unsaved = typed && error.payload.note_saved !== true;
-  const lostPost = displayKeepingInput(latest, !settled || unsaved);
+  const {kept, guidance} = showLatest(latest, {keep: !settled || unsaved});
+  if (kept) return false;
   setTextMessage('detail-alert', '');
   if (settled) {
-    if (unsaved) stopDetail();
-    deliverOperationMessage((latest.state === before.state
-      ? `${filename}は、もう確認済みです。` : `${filename}は、もう${stateLabel(latest.state)}へ移っています。`) +
+    deliverOperationMessage(`${filename}は、もう${latest.state === before.state ? mutation.settled : `${stateLabel(latest.state)}へ移っています`}。` +
       (unsaved ? '書いた内容は保存していません。必要なら、欄から控えてください。' : ''), unsaved || !done, [], failure);
   } else {
-    const next = lostPost || (available(latest) ? '読んでから、もう一度操作してください。' :
+    const next = guidance || (available(latest) ? '読んでから、もう一度操作してください。' :
       latest.awaiting_answer === true ? '増えた問いを読んで、回答してください。' :
         latest.state === before.state ? '' : `${stateLabel(latest.state)}へ移動したため、この操作はできません。`);
     deliverOperationMessage(`${filename}は読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。${next}` +
-      (typed && !lostPost ? '書いた内容は残っています。' : ''), true, [], failure);
+      (typed && !guidance ? '書いた内容は残っています。' : ''), true, [], failure);
   }
   revealLatestPost();
   focusAfterFailure(mutation, {reads: true});
+  return true;
 }
 
 function focusAfterFailure({sent, typed, focus = focusWithActions}, {reads = false} = {}) {
@@ -184,7 +183,7 @@ async function submitDetailMutation(mutation) {
           sent, attempted: `${action}た`, write: error.write, key: failureKey(sent.filename, operation), settle: attempt
         };
       }
-      await reportDetailFailure(mutation, error);
+      reportDetailFailure(mutation, error);
       if (error.reloadDeferred || error.write && !isCurrentMutationDetail(sent)) await reloadOpenDetailFromExternalChange();
     } finally {
       syncDetailMutationAvailability();
@@ -228,6 +227,13 @@ async function runDetailMutation({operation: pendingKey, button, request, messag
   try {
     result = await request(operation.timing);
   } catch (error) {
+    // 最新の内容は、操作を止めたまま読む。先に戻すと、読む間の更新の通知や入力が、案内と停止の判断より先に進む。
+    // pyfltr: allow-comment(判断の理由)
+    let deferred = false;
+    if ([400, 404, 409].includes(error.status)) {
+      deferred = takeDeferredReload();
+      error.latest = await readLatest(sent);
+    }
     settle();
     if (error.payload?.code === 'sync_incomplete' &&
         isCurrentMutationDetail(sent)) {
@@ -250,7 +256,7 @@ async function runDetailMutation({operation: pendingKey, button, request, messag
       operation.end('sync-incomplete');
       return;
     }
-    if (error.write) error.reloadDeferred = takeDeferredReload();
+    if (error.write || error.latest) error.reloadDeferred = takeDeferredReload() || deferred && !error.latest?.entry;
     else if (takeDeferredReload()) {
       await (reloadOpenDetailFromExternalChange({timing: operation.timing}));
     }
@@ -296,7 +302,6 @@ export async function saveEntry() {
     return;
   }
   if (!isCurrentMutationDetail(sent) || byId('edit-panel').hidden) return;
-  const changesAttachments = editAttachments.changed();
   const draft = editDraft.sent();
   clearDialogMessages('detail');
   await submitDetailMutation({
@@ -305,7 +310,7 @@ export async function saveEntry() {
     focus: field => focusBelowAlert(field, byId('detail-alert')),
     request: timing => draft.send(() => api(path, {method: 'PUT', body: JSON.stringify(payload), timing})),
     message: result => `${key}を保存しました。${maskedNotice(result)}`,
-    attaches: changesAttachments, refreshAttachments: refreshEditAttachments
+    available: ({state}) => EDITABLE_STATES.has(state), refreshAttachments: refreshEditAttachments
   });
 }
 
@@ -376,8 +381,7 @@ export async function saveAnswer() {
       result.state === 'adopted' ? `${key}の${word}を保存し、採用済みへ移しました。` :
         answer.trim() ? `${key}へ${word}しました。` : `${key}の${word}を削除しました。`,
     onSuccess: showSent,
-    available: thread ? answerableEntry : undefined,
-    attaches: Boolean(payload.attachments),
+    available: answerableEntry,
     refreshAttachments: entry => {
       const refreshed = answerAttachments.refresh(entry);
       return answerAttachments.reviewAnswer(clearing) || refreshed;
@@ -419,7 +423,7 @@ export async function confirmReport() {
     }),
     message: `${key}を確認済みにしました。`,
     onSuccess: showConfirmed,
-    available,
+    available, settled: '確認済みです',
     moved: latest => !available(latest) && (replied ? latest.posts?.length === entry.posts?.length : latest.state === 'adopted')
   });
 }
@@ -507,7 +511,8 @@ export async function changeSettings() {
     button: byId('settings-button'),
     request: timing => api(path, {method: 'POST', body, timing}),
     message: `${shown}にしました。`,
-    available
+    available, settled: '同じ設定に変わっています',
+    moved: latest => Object.entries(changes).every(([name, chosen]) => AWI_SETTINGS[name].saved(latest) === chosen)
   });
 }
 

@@ -28,7 +28,7 @@ pytestmark = [
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_sse_refreshes_open_detail_preserves_input_and_closes_missing_entry(
+async def test_sse_refreshes_open_detail_preserves_input_even_after_removal(
     browser_harness: _BrowserHarness,
 ) -> None:
     harness = browser_harness
@@ -67,8 +67,8 @@ async def test_sse_refreshes_open_detail_preserves_input_and_closes_missing_entr
 
     awi_path.unlink()
     harness.current_state.publish()
-    await detail.wait_for(state="hidden")
-    await playwright.async_api.expect(page.locator("#entry-list .entry-select").first).to_be_focused()
+    await detail.get_by_role("alert").filter(has_text="項目が削除されました。入力は残っています。").wait_for(state="visible")
+    await playwright.async_api.expect(edit_input).to_have_value("ユーザーの未保存本文")
 
 
 @pytest.mark.asyncio(loop_scope="session")

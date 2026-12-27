@@ -471,7 +471,7 @@ async def test_waiting_save_failure_and_external_change_keep_current_input(brows
 
     await page.route("**/api/entries/answer", fail_save)
     await page.locator("#save-answer-button").click()
-    await playwright.async_api.expect(page.locator("#detail-alert")).to_contain_text("外部で更新")
+    await playwright.async_api.expect(page.locator("#detail-alert")).to_contain_text("外部更新。詳細を開き直して")
     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(first.name)
     await playwright.async_api.expect(page.locator("#answer-input")).to_have_value("入力中の回答")
     await page.unroute("**/api/entries/answer", fail_save)

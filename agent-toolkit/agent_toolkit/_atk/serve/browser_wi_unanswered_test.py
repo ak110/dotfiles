@@ -89,7 +89,7 @@ async def test_input_started_after_a_lost_response_stays_open_when_an_update_arr
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-async def test_input_started_while_reading_a_refused_entry_stays_open(browser_harness: _BrowserHarness) -> None:
+async def test_operation_stays_busy_while_reading_the_latest_entry(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write(harness, "target.md", _AGENT_AWI)
     await page.goto(harness.base_url + "/")
@@ -100,13 +100,13 @@ async def test_input_started_while_reading_a_refused_entry_stays_open(browser_ha
     await page.route("**/api/entries/target.md", latest)
     await _submit(page, "adopt")
     await latest.started.wait()
-    await page.locator("#cancel-decision-button").click()
-    field = await _start_input(page, "edit")
+    confirm = page.locator("#confirm-adopt-button")
+    await _expect(confirm).to_have_attribute("aria-busy", "true")
+    await _expect(page.locator("#decision-note")).to_be_disabled()
     latest.release.set()
-    await _expect(detail.locator("#detail-alert")).to_contain_text("target.mdを採用できませんでした。")
-    await _expect(field).to_be_visible()
-    await _expect(field).to_have_value("書いている途中の文")
-    await _expect(field).to_be_focused()
+    await _expect(detail.locator("#detail-alert")).to_contain_text("読んでから、もう一度操作してください。")
+    await _expect(detail.locator("#detail-content")).to_contain_text("追記")
+    await _expect(confirm).to_be_enabled()
     assert wi_entries.entry_state_of(path) == "inbox"
 
 

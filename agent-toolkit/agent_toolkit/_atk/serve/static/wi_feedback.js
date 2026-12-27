@@ -333,7 +333,7 @@ export function deliverOperationFailure(error, {
     return;
   }
   if (error.outcomeUnknown || error.payload?.code === 'git_interrupted') prefix = '';
-  const text = added => ['detail-dialog', 'create-dialog'].includes(topmostDialog()?.id)
+  const text = added => noticeDialogName()
     ? detailFailureMessage(error, prefix, added)
     : `${prefix}${error.message}${added}`;
   deliverOperationMessage(text(recovery), true, [], {staleMessage: text(staleRecovery), ...failure});
@@ -348,6 +348,7 @@ export function deliverOperationMessage(message, isError = false, filenames = []
     if (dialog && (failure.staleMessage ?? message) !== message) setTextMessage(`${dialog}-alert`, '');
     reportFailure(dialog ? message : withLocation(message), {filenames, ...failure});
     if (dialog) revealAlert(byId(`${dialog}-alert`));
+    if (dialog === 'detail') foldMoreForAlert(byId('detail-alert'));
   } else if (dialog) {
     setTextMessage(`${dialog}-alert`, '');
     setTextMessage(`${dialog}-status`, message, {filenames});
@@ -405,6 +406,15 @@ function scrollAreaOf(element) {
 function revealAlert(alert) {
   const area = scrollAreaOf(alert);
   if (area && !alert.hidden) area.scrollTop -= Math.max(0, area.getBoundingClientRect().top - alert.getBoundingClientRect().top);
+}
+
+// 低い画面では、開いた「その他の操作」が本文を狭め、失敗の理由と次の操作が読めない。 pyfltr: allow-comment(判断の理由)
+function foldMoreForAlert(alert) {
+  const more = byId('detail-more');
+  if (!more.open || alert.scrollHeight <= alert.clientHeight + 1) return;
+  const focused = more.contains(document.activeElement);
+  more.open = false;
+  if (focused) more.querySelector('summary').focus({preventScroll: true});
 }
 
 function revealBelowAlert(input, alert) {

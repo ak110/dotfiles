@@ -1408,7 +1408,7 @@
   "agent-toolkit/agent_toolkit/_atk/serve/browser_wi_reconciliation_test.py::test_selecting_deleted_entry_refreshes_list_without_error[delete]": 2.639,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_wi_reconciliation_test.py::test_selecting_deleted_entry_refreshes_list_without_error[move]": 2.342,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_wi_reconciliation_test.py::test_sse_reconciliation_preserves_identity_and_owned_dialogs": 4.731,
-  "agent-toolkit/agent_toolkit/_atk/serve/browser_wi_reconciliation_test.py::test_sse_refreshes_open_detail_preserves_input_and_closes_missing_entry": 2.912,
+  "agent-toolkit/agent_toolkit/_atk/serve/browser_wi_reconciliation_test.py::test_sse_refreshes_open_detail_preserves_input_even_after_removal": 2.912,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_wi_reconciliation_test.py::test_work_item_focus_recovers_change_without_sse_event": 2.049,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_wi_reference_test.py::test_work_item_creation_notice_links_only_registered_names[False]": 2.616,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_wi_reference_test.py::test_work_item_creation_notice_links_only_registered_names[True]": 3.26,

@@ -161,6 +161,7 @@ async def test_browser_recovers_after_priority_conflict(browser_harness: _Browse
     await mark.click()
     await expect(detail.locator("#detail-alert")).to_contain_text("最新の内容を表示しました")
     await expect(detail.locator("#detail-dialog-body")).to_be_focused()
+    assert await detail.locator("#detail-alert").evaluate("alert => alert.scrollHeight <= alert.clientHeight + 1")
     await expect(choice).to_have_value("low")
     await expect(mark).to_be_enabled()
     message = await measured_box(detail.locator("#detail-alert"))
@@ -179,6 +180,14 @@ async def test_browser_recovers_after_priority_conflict(browser_harness: _Browse
     await expect(detail).to_be_hidden()
     assert "priority: low" in target.read_text(encoding="utf-8")
     assert "別の担当が追記した本文。" in target.read_text(encoding="utf-8")
+    await row.click()
+    if await actions.get_attribute("open") is None:
+        await actions.locator("summary").click()
+    await choice.select_option("high")
+    changed = target.read_text(encoding="utf-8").replace("priority: low", "priority: high")
+    injected = False
+    await mark.click()
+    await expect(detail.locator("#detail-status")).to_have_text("minor-conflict.mdは、もう同じ設定に変わっています。")
 
 
 @routed_responses
