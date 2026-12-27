@@ -259,6 +259,7 @@ function screenHeaders(screen) {
 // 画面を切り替えても送った読み取りは接続を使い続けるため、表示中の画面の分も数えて、1本を空けておく。 pyfltr: allow-comment(外部制約)
 const READS_AT_ONCE = 2;
 const readsInTurn = new Set();
+const waitingTurns = new Set();
 let turnChanged = Promise.withResolvers();
 
 function wakeWaitingReads() {
@@ -277,7 +278,9 @@ function isHiddenRead(screen) {
 function mustWaitTurn(screen) {
   const others = [...readsInTurn];
   const full = others.length >= READS_AT_ONCE;
-  if (isHiddenRead(screen)) return full || others.some(other => isHiddenRead(other.screen));
+  if (isHiddenRead(screen)) {
+    return full || others.some(other => isHiddenRead(other.screen)) || [...waitingTurns].some(waiting => !isHiddenRead(waiting.screen));
+  }
   // 前の画面の遅い読み取りが残っていても、表示中の画面の1本目は待たせない。 pyfltr: allow-comment(判断の理由)
   return full && others.some(other => other.screen === screen);
 }
@@ -285,12 +288,17 @@ function mustWaitTurn(screen) {
 async function takeReadTurn(screen, urgency, signal) {
   // 隠れた画面の先読みも「開く」読み取りになるため、表示中の画面の分だけを先に送る。 pyfltr: allow-comment(判断の理由)
   const goesFirst = () => urgency.urgent && !isHiddenRead(screen);
-  while (!goesFirst() && mustWaitTurn(screen)) {
-    await turnChanged.promise;
-    signal?.throwIfAborted();
-  }
   const turn = {screen};
-  readsInTurn.add(turn);
+  try {
+    while (!goesFirst() && mustWaitTurn(screen)) {
+      waitingTurns.add(turn);
+      await turnChanged.promise;
+      signal?.throwIfAborted();
+    }
+    readsInTurn.add(turn);
+  } finally {
+    if (waitingTurns.delete(turn)) wakeWaitingReads();
+  }
   return () => {
     readsInTurn.delete(turn);
     wakeWaitingReads();
