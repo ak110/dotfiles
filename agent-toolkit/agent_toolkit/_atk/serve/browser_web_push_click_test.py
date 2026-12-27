@@ -271,10 +271,12 @@ async def test_worker_replacement_orders_release_before_retry(
     script.write_bytes(web_push.WORKER_SCRIPT.read_bytes())
     monkeypatch.setattr(web_push, "WORKER_SCRIPT", script)
     async with _worker_app(notification_browser, tmp_path, monkeypatch) as (_context, page, base, publish):
+        await page.clock.install()
         await _observe_screen_requests(page)
         await _open_with_worker(page, base + "/")
         await page.reload()
         await _wait_wi_initial_load(page)
+        await page.clock.pause_at(await page.evaluate("Date.now() + 2000"))
         script.write_bytes(
             script.read_bytes()
             + b"""
@@ -318,10 +320,26 @@ async def test_worker_replacement_orders_release_before_retry(
                 }
                 post.call(this, data, ...args);
               };
+              window.changed = new Promise(resolve => sw.addEventListener('controllerchange', resolve, {once: true}));
+              const installed = new Promise(resolve => registration.addEventListener('updatefound', () => {
+                const worker = registration.installing;
+                worker.addEventListener('statechange', () => {
+                  if (worker.state === 'installed') resolve();
+                });
+              }, {once: true}));
               await registration.update();
+              await installed;
             }""",
             order,
         )
+        await page.clock.fast_forward(3000)
+        if order == "silent":
+            await page.clock.fast_forward(500)
+            await page.clock.fast_forward(4500)
+        else:
+            await page.clock.run_for(1)
+            await page.evaluate("window.changed.then(() => true)")
+        await page.clock.resume()
         await page.wait_for_function(
             "window.__screenRequests.opened['/api/events'] > window.openedBeforeRelease", timeout=15000
         )
