@@ -99,7 +99,8 @@ class RunnerManager(AgentsServerManager):
             return
         collected = False
         silent = []
-        for child in [key for key in session.live_child_session_ids if agents_db.is_agent_id(key)]:
+        waits = resume_waits.is_background_completion_wait(session)
+        for child in [key for key in session.live_child_session_ids if waits and agents_db.is_agent_id(key)]:
             with agents_db.snapshot(self._connection):
                 row = agents_db.agent(self._connection, child)
                 working = row is not None and agents_db.working(self._connection, row)
@@ -115,20 +116,20 @@ class RunnerManager(AgentsServerManager):
                 if row is not None and json.loads(row["row"])["status"] == "interrupted":
                     silent.append(child)
         pending = session.pending_result
-        if (
-            collected
-            and pending is not None
-            and not has_pending_auto_resume_targets(session)
-            and not session.terminal_child_session_ids
-        ):
-            if not result_contract.is_session_wait_statement(session, pending.get("agent_message")):
+        if collected and pending is not None:
+            message = pending.get("agent_message")
+            waiting = result_contract.is_session_wait_statement(session, message)
+            others = has_pending_auto_resume_targets(session) or bool(session.terminal_child_session_ids)
+            if not others and not waiting:
                 self._publish_pending_result(session)
                 return
-            if silent:
-                # ほかの会話が中断した子は結果を残さないため、知らせないと担当は待ち続ける。
-                # pyfltr: allow-comment(判断の理由)
-                await self._resume_children(session, silent, set(), set())
-                return
+            # ほかの会話が中断した子は結果を残さない。待つ担当へ伝え終えるまで、終わった子として追跡に残す。
+            # 担当が自分で止めた子を、残りの子を待つ間に知らせないよう、待つ相手に挙げた子に限る。
+            # pyfltr: allow-comment(判断の理由)
+            target = result_contract.wait_statement_target(message) or ""
+            for child in silent:
+                if waiting and (not others or child in target):
+                    session.record_child_completion(child)
         await super()._advance_pending_result(session)
 
     @override
@@ -136,15 +137,19 @@ class RunnerManager(AgentsServerManager):
         if any(task.waits_for_children for task in session.live_tasks.values()) or resume_waits.cli_turn_may_continue(session):
             return set()
         overdue = datetime.datetime.now().astimezone() - datetime.timedelta(seconds=resume_waits.CHILD_RESULT_GRACE_SECONDS)
-        return {
-            report["agent_id"]
-            for report in agents_db.pending_reports(
-                self._connection, session.live_child_session_ids | session.terminal_child_session_ids
-            )
-            if report["kind"] == "notice"
-            or report["agent_id"] in session.terminal_child_session_ids
-            and datetime.datetime.fromisoformat(report["created_at"]) <= overdue
-        }
+        early = set()
+        for child in session.live_child_session_ids | session.terminal_child_session_ids:
+            reports = agents_db.pending_reports(self._connection, [child])
+            ended = [report["created_at"] for report in reports]
+            if child in session.terminal_child_session_ids and not reports:
+                row = agents_db.agent(self._connection, child)
+                ended = [] if row is None else [row["updated_at"]]
+            if any(report["kind"] == "notice" for report in reports) or (
+                child in session.terminal_child_session_ids
+                and any(datetime.datetime.fromisoformat(moment) <= overdue for moment in ended)
+            ):
+                early.add(child)
+        return early
 
     @override
     async def _resume_children(
@@ -176,8 +181,10 @@ class RunnerManager(AgentsServerManager):
                 )
                 summary = wait_summary.render(rows, notices_reference=reference, for_resume=True)
                 other = sorted(set(identifiers).difference(row["session_id"] for row in rows))
-                if summary and other:
-                    summary += f"別に結果を確認するセッション・スレッド: {', '.join(other)}\n"
+                if silent := [child for child in other if agents_db.is_agent_id(child)]:
+                    summary += f"渡す結果のない終わった子（中断されたか、結果を受け取り済み）: {', '.join(silent)}\n"
+                if summary and (threads := [child for child in other if child not in silent]):
+                    summary += f"別に結果を確認するセッション・スレッド: {', '.join(threads)}\n"
                 return batch, summary
 
             batch, summary = await run_file_operation(prepare)

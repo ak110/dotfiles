@@ -345,16 +345,10 @@ def _release_hold_first(_real: Any) -> Any:
     return resume
 
 
-def _track_once(real: Any) -> Any:
+def _track_working_only(real: Any) -> Any:
     def track(self: runner.Runner) -> None:
-        observed = set() if self.session is None else self.session.observed_child_start_ids
-        reports = agents_db.pending_reports
-
-        def unobserved(connection: sqlite3.Connection, children: list[str]) -> list[sqlite3.Row]:
-            return reports(connection, [child for child in children if child not in observed])
-
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(agents_db, "pending_reports", unobserved)
+            patch.setattr(agents_db, "pending_reports", lambda *_arguments: [])
             real(self)
 
     return track
@@ -503,9 +497,9 @@ MUTANTS = Mutants(
         ),
         Mutant(
             "forget-undelivered-children",
-            "終わって渡していない子を、次のターンの追跡へ戻さない。",
+            "担当が追跡する前に終わった子の、渡していない結果をDBから拾わない。",
             CHILD_RESULTS,
-            (Swap(runner.Runner, "_track_children", _track_once),),
+            (Swap(runner.Runner, "_track_children", _track_working_only),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[send-children]",),
         ),
         Mutant(
@@ -514,7 +508,6 @@ MUTANTS = Mutants(
             CHILD_RESULTS,
             (Swap(manager_resume.ManagerResume, "_deliver_child_results", _receive_children_first),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[send-children]",),
-            detail="子の結果が渡らず、未受領でも残らない",
         ),
         Mutant(
             "serve-late-replacement",

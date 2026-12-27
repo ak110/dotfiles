@@ -2,12 +2,23 @@ import contextlib
 import datetime
 import pathlib
 import sqlite3
+import types
 from collections.abc import AsyncGenerator
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import resume_waits, runner_manager, runner_wait, session_handoff, state, wait_summary
+from agent_toolkit._agents_server import (
+    claude,
+    resume_waits,
+    runner,
+    runner_manager,
+    runner_wait,
+    session_handoff,
+    state,
+    wait_summary,
+)
 from agent_toolkit._common import agents_db
 from agent_toolkit._testing.runner_support import add_child, end_child
 
@@ -232,12 +243,109 @@ async def test_an_early_result_wakes_the_parent_while_another_child_runs(
         assert "結果long" in sent.call_args.args[1] and "結果first" not in sent.call_args.args[1]
 
 
+def _end_long_ago(connection: sqlite3.Connection, child: str) -> None:
+    end_child(child, None)
+    connection.execute("UPDATE agents SET updated_at='2026-12-01T00:00:00+09:00' WHERE id=?", (child,))
+
+
+@pytest.mark.parametrize("fails", [None, "reply_failed", "reserved"])
 @pytest.mark.asyncio
-async def test_a_child_stopped_without_a_result_does_not_leave_the_parent_waiting(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+async def test_a_child_stopped_without_a_result_is_told_until_delivered(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fails: str | None
 ) -> None:
     async with _waiting_parent(tmp_path, monkeypatch, ("a2-child",)) as (_connection, session, manager, sent):
         end_child("a2-child", None)
+        if fails == "reserved":
+            with agents_db.hold("report-a2-child"):
+                await manager._advance_child_session_wait(session)
+            sent.assert_not_awaited()
+        elif fails is not None:
+            sent.return_value = {"delivery": fails}
+            await manager._advance_child_session_wait(session)
+            sent.assert_awaited_once()
+            sent.reset_mock()
+            sent.return_value = {"delivery": "reply_started"}
+        assert session.awaiting_auto_resume
+        await manager._advance_child_session_wait(session)
         await manager._advance_child_session_wait(session)
         sent.assert_awaited_once()
         assert "a2-child" in sent.call_args.args[1]
+
+
+@pytest.mark.parametrize("then", ["other-ends", "grace", "command-ends"])
+@pytest.mark.asyncio
+async def test_a_child_stopped_without_a_result_is_told_while_something_else_remains(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, then: str
+) -> None:
+    async with _waiting_parent(tmp_path, monkeypatch, ("a2-stopped", "a2-long")) as (connection, session, manager, sent):
+        if then == "command-ends":
+            session.live_child_session_ids.discard("a2-long")
+            session.live_tasks["task"] = state.LiveTask("local_bash", "ci", "t")
+        end_child("a2-stopped", None)
+        await manager._advance_child_session_wait(session)
+        sent.assert_not_awaited()
+        if then == "other-ends":
+            end_child("a2-long", "結果long")
+        elif then == "grace":
+            _end_long_ago(connection, "a2-stopped")
+        else:
+            session.live_tasks.clear()
+        await manager._advance_child_session_wait(session)
+        await manager._advance_child_session_wait(session)
+        sent.assert_awaited_once()
+        prompt = sent.call_args.args[1]
+        assert "終わった子" in prompt and "a2-stopped" in prompt
+        assert ("結果long" in prompt) == (then == "other-ends")
+        assert session.live_child_session_ids == ({"a2-long"} if then == "grace" else set())
+
+
+@pytest.mark.asyncio
+async def test_an_idle_report_keeps_the_wait_for_a_child_stopped_without_a_result(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with (
+        _waiting_parent(tmp_path, monkeypatch, ("a2-stopped",)) as (_connection, session, manager, sent),
+        claude.ClaudeServerManager(client_factory=lambda _options: None) as backend,
+    ):
+        session.cli_turn_state = "running"
+        end_child("a2-stopped", None)
+        await manager._advance_child_session_wait(session)
+        sent.assert_not_awaited()
+        session.cli_turn_state = "idle"
+        await backend._receive_idle(session)
+        assert session.awaiting_auto_resume, "待機の表明を最終結果にした"
+        await manager._advance_child_session_wait(session)
+        sent.assert_awaited_once()
+        assert "a2-stopped" in sent.call_args.args[1]
+
+
+@pytest.mark.asyncio
+async def test_a_child_the_parent_no_longer_waits_for_does_not_wake_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _waiting_parent(tmp_path, monkeypatch, ("a2-long",)) as (connection, session, manager, sent):
+        add_child("a2-dropped", "a2-parent", status="running", label="調査")
+        session.record_child_activity("a2-dropped")
+        _end_long_ago(connection, "a2-dropped")
+        await manager._advance_child_session_wait(session)
+        await manager._advance_child_session_wait(session)
+        sent.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_followup_before_the_news_keeps_the_stopped_child(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _waiting_parent(tmp_path, monkeypatch, ("a2-stopped", "a2-long")) as (connection, session, manager, sent):
+        pending = session.pending_result
+        assert pending is not None
+        end_child("a2-stopped", None)
+        await manager._advance_child_session_wait(session)
+        parent: Any = types.SimpleNamespace(session=session, connection=connection, agent_id="a2-parent")
+        state.begin_reply(session)
+        runner.Runner._track_children(parent)
+        resume_waits.begin_auto_resume_wait(session, pending)
+        end_child("a2-long", "結果long")
+        await manager._advance_child_session_wait(session)
+        sent.assert_awaited_once()
+        assert "a2-stopped" in sent.call_args.args[1] and "結果long" in sent.call_args.args[1]

@@ -73,7 +73,7 @@ NEXT_RUNNER = Property(
 
 CHILD_RESULTS = Property(
     "子の結果を1回だけ渡す",
-    "先に終わった子の結果は、残りの子を待つ間に担当へ渡り、残りの子の結果は終わった後に渡る。渡す前に追送・中断・強制終了が重なっても、渡るか、未受領で残る。2回渡すのは強制終了がある時だけである",
+    "先に終わった子の結果は、残りの子を待つ間に担当へ渡り、残りの子の結果は終わった後に渡る。渡す前に追送・中断・強制終了が重なっても、渡るか、未受領で残る。2回渡すのは、強制終了がある時と、送達が不明のままターンが進んだ時だけである（後者は、この試験では起きない）",
     "担当が終わった子の結果を受け取らずに止まるか、同じ結果へ2回処置する",
 )
 
@@ -442,11 +442,9 @@ class Engine(FakeBackend):
         async with session.turn_control_lock:
             resume_waits.require_unchanged_hold(session)
             if session.pending_result is not None:
+                live = set(session.live_child_session_ids)
                 resume_waits.finalize_pending_result(session, touch=False)
-            if self.world.operation in CHILDREN:
-                # AntigravityとOpenCodeは、次のターンの始めに追跡を消す。 pyfltr: allow-comment(外部制約)
-                session.live_child_session_ids.clear()
-                session.discard_child_completions(session.terminal_child_session_ids)
+                session.live_child_session_ids |= live
             for _ in range(3):
                 await asyncio.sleep(0)
             return await self._send(session, prompt)
