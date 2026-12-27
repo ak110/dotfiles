@@ -105,7 +105,6 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 
 公開担当を移した後は、手順2で連携する端末を確かめ直す。
 
-やめる時は「連携を解除」を押し、URLかリスト名を空にする。
 取り込みの流れは[process-loopの「GLATasksから取り込む」](process-loop.md#glatasksから取り込む)にある。
 
 ### メールでの回答
