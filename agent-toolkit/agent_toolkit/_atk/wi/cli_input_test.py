@@ -1,3 +1,4 @@
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -103,7 +104,8 @@ def test_saved_editor_content_is_removed(drafts: pathlib.Path, tmp_path: pathlib
 
 
 @pytest.mark.parametrize("argv", [["add"], ["edit", "entry.md"], ["answer"]])
-@pytest.mark.parametrize("mode", ["arguments", "path", "missing"])
+@pytest.mark.parametrize("mode", ["arguments", "path", "missing", "lookup"])
+@pytest.mark.windows
 def test_editor_command(
     argv: list[str],
     mode: str,
@@ -116,16 +118,19 @@ def test_editor_command(
     _write_awi_file(notes, "entry.md", body="編集前")
     _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", answer=f"{uwi_module.ANSWER_MARKER}\n")
     editor = tmp_path / "my editor"
-    editor.touch()
-    command = {"arguments": f'"{editor}" --wait', "path": str(editor), "missing": "missing-editor"}
+    if mode == "lookup":
+        editor = tmp_path / ("code.cmd" if os.name == "nt" else "code")
+        monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    editor.touch(mode=0o700)
+    command = {"arguments": f'"{editor}" --wait', "path": str(editor), "missing": "missing-editor", "lookup": "code --wait"}
     monkeypatch.setenv("EDITOR", command[mode])
     fallback = _make_subprocess_fake([])
 
     def run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[Any]:
         if cmd[0] == "missing-editor":
             raise FileNotFoundError(cmd[0])
-        if cmd[0] == str(editor):
-            assert cmd[1:-1] == (["--wait"] if mode == "arguments" else [])
+        if pathlib.Path(cmd[0]) == editor:
+            assert cmd[1:-1] == ([] if mode == "path" else ["--wait"])
             path = pathlib.Path(cmd[-1])
             with path.open("a", encoding="utf-8") as stream:
                 stream.write("入力結果\n")

@@ -93,7 +93,9 @@ def reject_bare_repo_path_override(
 
 def run_editor(editor: str, path: pathlib.Path, *, next_action: str) -> bool:
     try:
-        if pathlib.Path(editor).is_file() or shutil.which(editor):
+        if executable := shutil.which(editor):
+            command = [executable]
+        elif pathlib.Path(editor).is_file():
             command = [editor]
         else:
             lexer = shlex.shlex(editor, posix=True)
@@ -102,8 +104,9 @@ def run_editor(editor: str, path: pathlib.Path, *, next_action: str) -> bool:
             if os.name == "nt":
                 lexer.escape = ""
             command = list(lexer)
-        if not command or not command[0]:
-            raise ValueError("コマンド名が空です")
+            if not command or not command[0]:
+                raise ValueError("コマンド名が空です")
+            command[0] = shutil.which(command[0]) or command[0]
         result = subprocess.run([*command, str(path)], check=False)
     except (OSError, ValueError) as error:
         _outcome.report_failure(
