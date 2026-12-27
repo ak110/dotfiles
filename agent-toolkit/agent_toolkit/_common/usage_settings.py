@@ -96,8 +96,10 @@ def claude_reserve_release(state: dict[str, Any]) -> ReserveRelease | None:
     return {"until": until, "account": account} if until and account else None
 
 
-def _saved_values(state: dict[str, Any]) -> dict[str, str]:
+def _saved_values(state: dict[str, Any], *, only: str | None = None) -> dict[str, str]:
     values = state.get("values", {})
+    if only is not None and isinstance(values, dict):
+        values = {only: values[only]} if only in values else {}
     if not isinstance(values, dict) or any(
         not isinstance(key, str) or not isinstance(value, str) for key, value in values.items()
     ):
@@ -122,6 +124,18 @@ def temporary_deadlines(state: dict[str, Any]) -> tuple[Any, Any]:
 
 def expired(until: object) -> bool:
     return until is not None and (not isinstance(until, str) or deadline(until) <= time.time())
+
+
+def temporary_for_key(key: str) -> dict[str, str]:
+    if key == CLAUDE_RESERVE_KEY:
+        return temporary_settings()
+    if key not in TEMPORARY_KEYS:
+        return {}
+    state = read_settings()
+    values = _saved_values(state, only=key)
+    if key not in values or expired(state.get("until")):
+        return {}
+    return {key: values[key]}
 
 
 def temporary_settings(state: dict[str, Any] | None = None) -> dict[str, str]:

@@ -27,7 +27,7 @@ import {
   beginOperation, unansweredText
 } from "./common.js";
 import {
-  entryStateText, stateLabel
+  emptyListTarget, entryStateText, stateLabel
 } from "./wi_list_render.js";
 
 const sentFromDetail = () => ({
@@ -41,7 +41,7 @@ function isCurrentMutationDetail({filename, visit}) {
 async function readCurrentMutationEntry(sent) {
   if (!isCurrentMutationDetail(sent)) return null;
   try {
-    const refreshed = await api(`/api/entries/${encodeURIComponent(sent.filename)}`);
+    const refreshed = await api(`/api/entries/${encodeURIComponent(sent.filename)}`, {prompt: true});
     return !pendingDetailButton() && isCurrentMutationDetail(sent) && !inputStartedSince(sent.input) ? refreshed.entry : null;
   } catch (_error) {
     return null;
@@ -143,8 +143,7 @@ function finishDetailMutation(sent, message, timing = {}) {
   if (sameDetail) closeDetailDialog();
   const reloaded = loadEntriesAfterChange({showLoading: false, timing}).then(() => {
     if (!sameDetail || document.activeElement !== document.body) return;
-    (entryButtonForKey(sent.filename) || document.querySelector('.entry-select') ||
-      ['empty-clear-button', 'clear-filters-button', 'search-input'].map(byId).find(control => !control.hidden)).focus();
+    (entryButtonForKey(sent.filename) || document.querySelector('.entry-select') || emptyListTarget()).focus();
   });
   if (sameDetail) deliverOperationMessage(message);
   else showToast(message);
@@ -330,7 +329,7 @@ export async function saveAnswer() {
       return await request(base);
     } catch (error) {
       if (!thread || error.payload?.code !== 'edit_conflict') throw error;
-      const latest = (await api(`/api/entries/${encodeURIComponent(key)}`, {timing}).catch(() => { throw error; })).entry;
+      const latest = (await api(`/api/entries/${encodeURIComponent(key)}`, {timing, prompt: true}).catch(() => { throw error; })).entry;
       const posts = entry => JSON.stringify((entry.posts ?? []).map(post => post.id));
       if (latest.thread !== true || posts(latest) !== posts(base)) throw error;
       return await request(latest);

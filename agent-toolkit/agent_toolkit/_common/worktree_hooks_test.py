@@ -76,7 +76,7 @@ def test_command_hook_uses_the_shell_of_claude_code(
     monkeypatch.setattr(worktree_hooks, "_git_bash", lambda: bash)
     monkeypatch.setattr(worktree_hooks.shutil, "which", lambda name: name)
     hook = {"command": '"a b" c'} | ({"shell": shell} if shell else {})
-    assert worktree_hooks._command_line(hook, windows=windows) == [*expected, '"a b" c']
+    assert worktree_hooks._command_line(hook, pathlib.Path("repo"), windows=windows) == [*expected, '"a b" c']
 
 
 def test_hook_failure_preserves_diagnostic_and_partial_resource(tmp_path: pathlib.Path) -> None:
@@ -176,7 +176,7 @@ def test_http_project_hook_lifecycle(tmp_path: pathlib.Path) -> None:
             del args, kwargs
 
     with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
             hook = {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}
@@ -266,7 +266,7 @@ def test_invalid_http_response_preserves_error_and_partial_resource(tmp_path: pa
             del args, kwargs
 
     with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
             hook = {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}
@@ -304,7 +304,7 @@ def test_truncated_http_response_is_recorded_as_hook_failure(tmp_path: pathlib.P
             del args, kwargs
 
     with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
             hook = {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}
@@ -358,3 +358,62 @@ def test_diagnostic_redacts_http_and_exception(tmp_path, monkeypatch, kind):
             worktree_hooks.create(tmp_path, "fixed", "owner", 1, diagnostics_directory=diagnostics)
     saved = (diagnostics / "WorktreeCreate-0.json").read_text(encoding="utf-8")
     assert "fake-response" not in saved and "fake-exception" not in saved
+
+
+def _configure(path: pathlib.Path, event: str, hook: dict[str, object], **settings: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"hooks": {event: [{"hooks": [hook]}]}, **settings}), encoding="utf-8")
+
+
+@pytest.mark.windows
+def test_command_with_args_runs_without_a_shell(tmp_path: pathlib.Path) -> None:
+    repo = tmp_path / "repo dir"
+    source = (
+        "import json,pathlib,sys\n"
+        "p=json.load(sys.stdin)\n"
+        "assert sys.argv[1:]==['a b','$HOME']\n"
+        "d=pathlib.Path(p.get('worktree_path') or 'made').resolve()\n"
+        "d.mkdir() if p['hook_event_name']=='WorktreeCreate' else d.rmdir()\n"
+        "print(d)\n"
+    )
+    hook: dict[str, object] = {
+        "type": "command",
+        "command": sys.executable,
+        "args": ["${CLAUDE_PROJECT_DIR}/hook.py", "a b", "$HOME"],
+        "shell": "powershell",
+    }
+    _configure(repo / ".claude/settings.json", "WorktreeCreate", hook)
+    _configure(repo / ".claude/settings.local.json", "WorktreeRemove", hook)
+    (repo / "hook.py").write_text(source, encoding="utf-8")
+    created = worktree_hooks.create(repo, "fixed", "owner", diagnostics_directory=tmp_path / "diagnostics")
+    assert created == (repo / "made").resolve()
+    worktree_hooks.remove(repo, created, "owner", diagnostics_directory=tmp_path / "diagnostics")
+    assert not created.exists()
+
+
+def test_http_headers_expand_only_allowed_variables(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MY_TOKEN", "value")
+    monkeypatch.setenv("OTHER", "hidden")
+    sent = {}
+
+    def respond(request, **_kwargs):
+        sent.update(request.header_items())
+        return io.BytesIO(json.dumps({"hookSpecificOutput": {"hookEventName": "WorktreeCreate", "worktreePath": "."}}).encode())
+
+    monkeypatch.setattr(worktree_hooks.urllib.request, "urlopen", respond)
+    headers = {"X-Plain": "Bearer $MY_TOKEN", "X-Braced": "Bearer ${MY_TOKEN}", "X-Other": "Bearer ${OTHER}$OTHER"}
+    hook: dict[str, object] = {"type": "http", "url": "http://127.0.0.1/", "headers": headers, "allowedEnvVars": ["MY_TOKEN"]}
+    _configure(tmp_path / ".claude/settings.json", "WorktreeCreate", hook)
+    worktree_hooks.create(tmp_path, "fixed", "owner", diagnostics_directory=tmp_path / "diagnostics")
+    assert (sent["X-plain"], sent["X-braced"], sent["X-other"]) == ("Bearer value", "Bearer value", "Bearer ")
+
+
+@pytest.mark.parametrize(("shared", "local", "expected"), [(True, None, False), (True, False, True), (False, True, False)])
+def test_disabled_hooks_follow_settings_precedence(
+    tmp_path: pathlib.Path, shared: bool, local: bool | None, expected: bool
+) -> None:
+    hook: dict[str, object] = {"type": "command", "command": "unused"}
+    _configure(tmp_path / ".claude/settings.json", "WorktreeCreate", hook, disableAllHooks=shared)
+    if local is not None:
+        (tmp_path / ".claude/settings.local.json").write_text(json.dumps({"disableAllHooks": local}), encoding="utf-8")
+    assert worktree_hooks.configured(tmp_path) is expected

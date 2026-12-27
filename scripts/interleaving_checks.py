@@ -93,6 +93,7 @@ CHECKS = (
             "agent-toolkit/agent_toolkit/_testing/git_sync_judgment_support.py",
             "agent-toolkit/agent_toolkit/_testing/git_sync_world_support.py",
             f"{_ATK}/loop/message_box.py",
+            f"{_ATK}/message_records.py",
             f"{_ATK}/loop/message_box_interleaving_test.py",
         ),
         candidate=(
@@ -213,7 +214,12 @@ CHECKS = (
             "agent-toolkit/agent_toolkit/_common/agents_db_storage.py",
             "agent-toolkit/agent_toolkit/_common/agents_replacement.py",
             "agent-toolkit/agent_toolkit/_common/agents_replies.py",
+            f"{_SERVER}/manager.py",
+            f"{_SERVER}/manager_resume.py",
             f"{_SERVER}/opening_guard.py",
+            f"{_SERVER}/resume_waits.py",
+            f"{_SERVER}/session_state.py",
+            f"{_SERVER}/turn_state.py",
             f"{_SERVER}/runner.py",
             f"{_SERVER}/runner_answers.py",
             f"{_SERVER}/runner_manager.py",
@@ -265,6 +271,18 @@ def _select_since(base: str) -> list[str]:
     except subprocess.CalledProcessError as error:
         print(f"{base}と比べられないため、全部の総当たり試験を選ぶ: {error.stderr.strip()}", file=sys.stderr)
         return [check.name for check in CHECKS]
+
+
+def skill_notice(base: str) -> str | None:
+    names = _select_since(base)
+    if not names:
+        return None
+    skills = "、".join(f"{name}（.claude/skills/{name}-interleavings/SKILL.md）" for name in names)
+    return (
+        f"変更に当たる総当たり試験: {skills}\n"
+        "次の操作: 順序・ロック・保存の仕方を変えたなら、実行レビューの前に、示したスキルを読んで試験を動かす"
+        "（文面や型だけの変更なら要らない）"
+    )
 
 
 _NO_TESTS = 5

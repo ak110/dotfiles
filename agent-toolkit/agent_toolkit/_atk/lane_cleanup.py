@@ -643,6 +643,7 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
         elif worktree.exists():
             lane_worktree_cleanup.remove_registered_worktree(repo, worktree, data)
         else:
+            lane_worktree_cleanup.require_saved_commits(repo, record)
             _lane_records.git(repo, "worktree", "remove", "--force", str(worktree))
     recovery["phase"] = "done"
     _lane_records.save(path, record)

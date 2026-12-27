@@ -272,6 +272,22 @@ def is_compact_boundary(entry: Mapping[str, typing.Any]) -> bool:
     return entry.get("type") == "system" and entry.get("subtype") == "compact_boundary"
 
 
+def starts_turn(entry: Mapping[str, typing.Any]) -> bool:
+    """Claude Codeがターンの始まりとして記録した入力か（2.1.336〜2.1.358で確認）。
+
+    予約の実行やほかの会話からの伝言は`isMeta`が真で、本文の書き出しでも見分けられない。
+    Stopフックで続いたターンは、`turnOrigin`のない案内か、`turnOrigin`があっても本文のない入力で始まる。
+    pyfltr: allow-comment(外部制約)
+    """
+    message = entry.get("message")
+    return (
+        entry.get("type") == "user"
+        and isinstance(entry.get("turnOrigin"), str)
+        and isinstance(message, dict)
+        and bool(message.get("content"))
+    )
+
+
 def is_codex_item(entry: Mapping[str, typing.Any]) -> bool:
     return entry.get("type") == CODEX_ITEM
 

@@ -119,6 +119,9 @@ def normalize_entries(entries: list[dict[str, Any]], *, hook_view: bool = False)
             if name == "ask_question" and (answer := question_result(args.get("questions"), text)):
                 normalized["toolUseResult"] = answer
         elif kind in {"PLANNER_RESPONSE", "agent_response"}:
+            # 結果に操作のIDはなく、並び順だけで対応を決める。結果は次の応答の前に出そろうため、残りは中断した操作である。
+            # pyfltr: allow-comment(外部制約)
+            pending.clear()
             text = body.get("content", body.get("text", body.get("text_delta")))
             if isinstance(text, str) and text:
                 content.append({"type": "text", "text": text})

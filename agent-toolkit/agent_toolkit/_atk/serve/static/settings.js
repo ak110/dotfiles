@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, resyncWhenVisible, sendRead, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, retryReadsNow, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
 import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
@@ -15,6 +15,7 @@ const entries = new Map([["", {state: "loading"}]]);
 let names = [""];
 const queues = new Map();
 const reads = new Map();
+const follows = new Map();
 let recoveries = 0;
 
 const view = createSettingsView({
@@ -39,7 +40,7 @@ async function send(host, payload, operation = "保存") {
   throw new Error(reason);
 }
 
-async function request(host, {selection, preload = false, wait = false, retry = false} = {}) {
+async function request(host, {selection, preload = false, wait = false, retry = false, prompt = false} = {}) {
   const parameters = new URLSearchParams();
   if (host) parameters.set("host", host);
   if (selection) parameters.set("selection", "1");
@@ -50,8 +51,8 @@ async function request(host, {selection, preload = false, wait = false, retry = 
     throw new Error("設定を取得できません。");
   };
   const url = BASE_PATH + "/api/settings" + query;
-  const response = await sendRead("settings", url, {
-    headers: preload ? {"X-Atk-Preload": "1"} : {},
+  const response = await recoverRead("settings", url, {
+    prompt, headers: preload ? {"X-Atk-Preload": "1"} : {},
   }, wait ? 115_000 : 45_000).then(requireAnswer).catch(unanswered);
   const data = await response.json().catch(() => response.ok ? unanswered() : {error: `サーバーが処理できませんでした（HTTP ${response.status}）。`});
   if (!response.ok) {
@@ -62,9 +63,9 @@ async function request(host, {selection, preload = false, wait = false, retry = 
   return data;
 }
 
-async function readRemote(host, retry) {
+async function readRemote(host, retry, prompt) {
   if (retry) await writeRequest(BASE_PATH + "/api/settings/refresh?host=" + encodeURIComponent(host), {method: "POST"});
-  const data = await request(host, {selection: true, retry});
+  const data = await request(host, {selection: true, retry, prompt});
   if (data.settings_state === "pending") return null;
   if (data.settings_state === "legacy") throw new Error(LEGACY_REASON);
   if (data.settings_state !== "ready") throw new Error(data.automatic_errors?.[host] || "設定を取得できません。");
@@ -80,10 +81,32 @@ function setHosts(hosts) {
   return true;
 }
 
-function loadHost(host, {preload = false, retry = false, background = false, fresh = false} = {}) {
+// 応答が止まっている間に求められた読み直しは、続いている読み取りの後の1回にまとめる。 pyfltr: allow-comment(判断の理由)
+function followRead(host, {retry, background, prompt}) {
+  const waiting = follows.get(host);
+  if (waiting) {
+    waiting.options.retry ||= retry;
+    waiting.options.prompt ||= prompt;
+    waiting.options.background &&= background;
+    return waiting.read;
+  }
+  const options = {fresh: true, retry, background, prompt};
+  const read = reads.get(host).then(() => {
+    follows.delete(host);
+    return loadHost(host, options);
+  });
+  follows.set(host, {options, read});
+  return read;
+}
+
+function loadHost(host, {preload = false, retry = false, background = false, fresh = false, prompt = retry} = {}) {
+  if (prompt) hurryReads("settings");
+  // 自動の読み直しは長く続くため、その間も再取得を押せるように、押した時だけ処理中にする。 pyfltr: allow-comment(判断の理由)
+  if (retry && entries.has(host)) entries.set(host, {...entries.get(host), pressed: true});
   if (reads.has(host)) {
-    const current = reads.get(host);
-    return fresh || retry ? current.then(() => loadHost(host, {fresh, retry})) : current;
+    if (retry) render();
+    if (!fresh && !retry) return reads.get(host);
+    return followRead(host, {retry, background, prompt});
   }
   const entry = entries.get(host);
   if (!entry) return Promise.resolve();
@@ -95,11 +118,11 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
   let again = false;
   const read = (async () => {
     try {
-      const data = host ? await readRemote(host, retry) : await readLocal(background, preload);
+      const data = host ? await readRemote(host, retry, prompt) : await request("", {preload, prompt});
       if (!entries.has(host)) return;
       if (!data) {
         const current = entries.get(host);
-        if (current.retrying) entries.set(host, {...current, state: "error", retrying: false, reason: PENDING_REASON});
+        if (current.retrying) entries.set(host, {...current, state: "error", retrying: false, pressed: false, reason: PENDING_REASON});
         return;
       }
       const recovered = !host && readFailing(entries.get(host));
@@ -114,12 +137,12 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
       }
       return true;
     } catch (error) {
-      if (host) await loadHost("", {background: true});
+      if (host) await loadHost("", {background: true, prompt});
       if (!entries.has(host)) return;
       again = Boolean(host) && began !== recoveries;
       if (again) return;
       const previous = entries.get(host);
-      entries.set(host, {...previous, state: "error", retrying: false, reason: error.message || "設定を取得できません。"});
+      entries.set(host, {...previous, state: "error", retrying: false, pressed: false, reason: error.message || "設定を取得できません。"});
       if (!host) {
         setDisplayedReadError("settings", "refresh", error.message, () => loadHost("", {background: true}),
           {shown: Boolean(previous.data), manual: () => loadHost("", {retry: true})});
@@ -146,7 +169,8 @@ function readFailedHostsAgain() {
 }
 
 async function reloadSaved(hosts, payload, result) {
-  const loaded = await Promise.all(hosts.map(host => loadHost(host, {fresh: true})));
+  if (result) retryReadsNow("settings");
+  const loaded = await Promise.all(hosts.map(host => loadHost(host, {fresh: true, prompt: !result})));
   const stale = result ? hosts.filter((host, index) => !loaded[index] && entries.get(host)?.data) : [];
   if (!stale.length) return;
   for (const host of stale) {
@@ -154,18 +178,6 @@ async function reloadSaved(hosts, payload, result) {
     entries.set(host, {...entry, data: withSaved(entry.data, payload, result.public_value)});
   }
   render();
-}
-
-async function readLocal(background, preload) {
-  try {
-    return await request("", {preload});
-  } catch (error) {
-    if (background || readFailure(error.status) !== "temporary") throw error;
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    const data = await request("");
-    recoveries++;
-    return data;
-  }
 }
 
 function enqueue(host, job) {
@@ -254,7 +266,8 @@ function saveRows(rows) {
       let message, warning, result;
       let failed = false;
       try {
-        result = await send(row.host, {...payload, ...(payload.action === "set" ? {expected: row.expected} : {})});
+        const followPrevious = payload.action === "set" && payload.key !== "account_settings";
+        result = await send(row.host, followPrevious ? {...payload, expected: row.expected} : payload);
         warning = result.warning;
         if (payload.operation === "publisher") result = {...result, public_value: submitted[0]};
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
@@ -365,6 +378,11 @@ function updateUnsaved() {
     for (const row of rows) {
       if (row.candidateError) refreshCandidateError(row);
       else if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
+      if (row.editingError) {
+        const error = [row.otherNotes, !rowDirty(row) && row.editingError].filter(Boolean).join(" ");
+        if (row.note.textContent !== error) row.note.textContent = error;
+        row.note.hidden = !error;
+      }
     }
     if (savable && !rows.some(row => row.pending) && record.outcome.getAttribute("role") === "status") record.outcome.textContent = "";
     record.unsaved.hidden = !unsaved;
@@ -408,7 +426,7 @@ function restoreSettingsFromUrl() {
 
 async function refreshSettings() {
   if (document.hidden) return;
-  await Promise.all(names.map(name => loadHost(name, {background: true})));
+  await Promise.all(names.map(name => loadHost(name, {background: true, fresh: true})));
 }
 
 function init() {

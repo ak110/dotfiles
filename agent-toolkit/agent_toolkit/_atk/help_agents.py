@@ -225,6 +225,19 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
         ),
         "epilog": "実行例:\n\n  atk agents notify 'チェックに使うコマンドが未導入で実行できない'",
     },
+    "atk agents review-unavailable": {
+        "summary": "対話確認の送信前レビュー担当を起動できない理由を1回分だけ記録する",
+        "description": (
+            "対話の確認ツール（`AskUserQuestion`・`ask_question`など）の送信前レビュー担当を起動できない理由を、"
+            "この会話の次の1回分だけ記録する。\n\n"
+            "目的: レビュー担当の起動障害で対話確認が永久に止まる事態を防ぐ。\n"
+            "利用場面: `uwi-question-review`担当を起動できず、ユーザー確認を続ける必要があるとき。\n"
+            "対象と出力: 現在の会話のセッション状態に起動不能理由を保存し、直後の1回の確認呼び出しで消費する。\n"
+            "前提: `--reason`に空でない具体的な理由を指定する。\n"
+            "復元・後始末: 次の確認呼び出しで自動的に消費される。"
+        ),
+        "epilog": "実行例:\n\n  atk agents review-unavailable --reason '利用枠上限のため担当を起動できない'",
+    },
     "atk agents list": {
         "summary": "保持中の委譲セッションを識別・活動情報とともに一覧表示する",
         "description": (

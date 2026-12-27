@@ -30,7 +30,6 @@ def test_compaction_notice_preserves_managed_temp_failure(tmp_path, monkeypatch,
     output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert "起動部分へ`run-script session-review-prepare -- " in output
     assert "--conversation-digest`を続けて実行し" in output
-    assert "上限超過時はコマンドが示す上限で再実行" in output
 
 
 def test_compaction_preserves_repository_failure(monkeypatch, capsys):

@@ -6,8 +6,10 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import lane_records
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.mutations import transitions as wi_transitions
 from agent_toolkit._common import state_paths
+from agent_toolkit._testing import wi_entry_files
 
 _RETURNED = "20261207-133253-001.md"
 _WORKING = "20261207-140920-001.md"
@@ -50,3 +52,17 @@ def test_return_during_integration_warns_and_keeps_the_return(
     assert 'source="lane-return-record"' in error
     assert "--discard" in error, "差し戻しを再発行せずに進められる回収の手段を示す"
     assert lane_records.RETURNED_KEY not in json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(("started", "settled"), [(None, True), (99.0, True), (100.0, False), (101.0, False)])
+def test_a_start_in_the_second_of_the_return_keeps_the_wi_unsettled(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, started: float | None, settled: bool
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path))
+    wi_entry_files.entry_path(tmp_path, _RETURNED, state="inbox").write_text(
+        "---\ntype: awi\nstate: inbox\n---\n\n# 差し戻したWI\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(lease, "starts_since", lambda *_args: {} if started is None else {_RETURNED: started})
+
+    record = {"wis": [_RETURNED], lane_records.RETURNED_KEY: [{"wi": _RETURNED, "at": 100.7}]}
+    assert lane_records.settled_wis(record, {_RETURNED}) == ({_RETURNED} if settled else set())

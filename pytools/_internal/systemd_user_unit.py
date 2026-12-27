@@ -3,7 +3,7 @@ import logging
 import os
 import pathlib
 import subprocess
-import time
+from collections.abc import Callable
 
 from pytools._internal import common, log_format
 
@@ -16,15 +16,6 @@ logger = logging.getLogger(__name__)
 USER_UNIT_PATH_ENVIRONMENT = (
     "Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
 )
-
-# restart直後はActiveStateがactivatingのため、初回観測前に待機する。 pyfltr: allow-comment(外部制約)
-_SETTLE_SECONDS = 2.0
-_POLL_SECONDS = 1.0
-_ACTIVE_TIMEOUT_SECONDS = 30.0
-
-
-_CONFIRM_SECONDS = 6.0
-
 
 _USER_MANAGER_UNREACHABLE_MARKER = "Failed to connect to user scope bus"
 
@@ -159,12 +150,9 @@ def setup(
                         ),
                     )
         commands.append((["systemctl", "--user", "restart", service_name], 30.0, "restart"))
-    # systemctlの失敗は後続の常駐確認を無意味にする（旧プロセスがactiveのまま残るとNRestartsも変化せず成功と誤
-    # 判定するため）。 pyfltr: allow-comment(判断の理由)
     for command, timeout, label in commands:
         _raise_systemctl_failure(service_name, label, common.run_subprocess(command, timeout=timeout, tag=log_tag))
     if needs_restart:
-        _wait_until_running(service_name=service_name, log_tag=log_tag)
         pending.unlink(missing_ok=True)
     _report_linger_status(log_tag)
     return needs_restart
@@ -216,20 +204,14 @@ def _query_service(service_name: str, log_tag: str) -> tuple[str, str]:
     return values.get("ActiveState", ""), values.get("NRestarts", "")
 
 
-def _wait_until_running(*, service_name: str, log_tag: str) -> None:
-    time.sleep(_SETTLE_SECONDS)
-    deadline = time.monotonic() + _ACTIVE_TIMEOUT_SECONDS
-    while True:
+def watch_start(service_name: str, log_tag: str) -> Callable[[], str | None]:
+    _, before = _query_service(service_name, log_tag)
+
+    def failure() -> str | None:
         state, restarts = _query_service(service_name, log_tag)
-        if state == "active":
-            break
-        if time.monotonic() >= deadline:
-            raise SetupError(f"{service_name}が起動しません: ActiveState={state}")
-        time.sleep(_POLL_SECONDS)
-    time.sleep(_CONFIRM_SECONDS)
-    confirmed_state, confirmed_restarts = _query_service(service_name, log_tag)
-    if confirmed_state != "active" or confirmed_restarts != restarts:
-        raise SetupError(
-            f"{service_name}が常駐しません: ActiveState={confirmed_state}, NRestarts={restarts} から {confirmed_restarts}"
-        )
-    logger.info(log_format.format_status(log_tag, f"稼働確認: {service_name}"))
+        # 1回だけ落ちて次に起動することがあるため、続けて落ちるまでは待つ。 pyfltr: allow-comment(判断の理由)
+        if state not in {"failed", "inactive"} and int(restarts or 0) - int(before or 0) < 2:
+            return None
+        return f"{service_name}が起動しません: ActiveState={state}, NRestarts={before} から {restarts}"
+
+    return failure

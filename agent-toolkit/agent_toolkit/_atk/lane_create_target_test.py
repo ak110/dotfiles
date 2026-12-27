@@ -19,7 +19,8 @@ def _candidate_limit(monkeypatch, limit):
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
-def test_integration_worktree_limit_counts_candidates_of_registered_upstream_branch(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("explicit", [False, True], ids=["integration-worktree", "repo-and-base-branch"])
+def test_lane_limit_counts_candidates_of_registered_upstream_branch(tmp_path, monkeypatch, capsys, explicit):
     monkeypatch.setenv(lane.SESSION_ENV, "lane-registered-upstream")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="develop_x", commit_message="初期状態")
     target = tmp_path / "integration"
@@ -37,11 +38,14 @@ def test_integration_worktree_limit_counts_candidates_of_registered_upstream_bra
         return [SimpleNamespace(lane_limit=3 if targets[0].branch == "develop_x" else 1)]
 
     monkeypatch.setattr(listing, "configured_repo_snapshot", snapshot)
+    place = (
+        ("--repo", str(target), "--base-branch", "worktree-process-loop")
+        if explicit
+        else ("--integration-worktree", str(target))
+    )
     for index in range(1, 4):
         wi = f"2026120{index}-100000-001.md"
-        code, record, stderr = _invoke(
-            capsys, "create", "--integration-worktree", str(target), "--lane", f"lane-{wi.removesuffix('.md')}", "--wi", wi
-        )
+        code, record, stderr = _invoke(capsys, "create", *place, "--lane", f"lane-{wi.removesuffix('.md')}", "--wi", wi)
         assert code == 0, stderr
         assert record["base_branch"] == "worktree-process-loop" and record["display_lane"] == f"lane-0{index}"
     assert set(counted) == {"develop_x"}

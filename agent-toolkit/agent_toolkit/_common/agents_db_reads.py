@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import datetime
 import json
 import pathlib
 import sqlite3
@@ -13,9 +12,9 @@ from agent_toolkit._common.agents_db_storage import (
     exists,
     snapshot,
 )
+from agent_toolkit._common.session_ids import is_agent_id
 from agent_toolkit._common.session_registry_state import ACTIVE_PHASES, Phase
 
-ID_PREFIX = "a2-"
 type State = Literal["starting", "active", "done", "closed"]
 type Kind = Literal["start", "replace", "send", "interrupt", "close", "effort", "result", "notice"]
 OPENINGS: tuple[Kind, ...] = ("start", "replace")
@@ -47,10 +46,6 @@ _FAILED_OPENING = (
 pyfltr: allow-comment(判断の理由)
 """
 _LEFT = f"(agents.state<>'closed' OR {_FAILED_OPENING})"
-
-
-def is_agent_id(value: object) -> bool:
-    return isinstance(value, str) and value.startswith(ID_PREFIX)
 
 
 def launched_by(
@@ -589,27 +584,6 @@ def working_environment(launcher: str, name: str, state_root: pathlib.Path | Non
             )
             if row["value"] and working(connection, row)
         ]
-
-
-def working_spans(
-    launcher: str, name: str, value: str, now: float, state_root: pathlib.Path | None = None
-) -> list[tuple[float, float]]:
-    if not exists(state_root):
-        return []
-    with connect(state_root) as connection:
-        rows = connection.execute(
-            """SELECT created_at, state, json_extract(row, '$.finalized_at') AS ended FROM agents
-               WHERE launcher=? AND json_extract(caller, ?)=?""",
-            (launcher, f"$.environment.{name}", value),
-        ).fetchall()
-    return [
-        (
-            datetime.datetime.fromisoformat(row["created_at"]).timestamp(),
-            now if row["state"] == "active" else datetime.datetime.fromisoformat(row["ended"]).timestamp(),
-        )
-        for row in rows
-        if row["state"] == "active" or row["ended"]
-    ]
 
 
 def launch_text(

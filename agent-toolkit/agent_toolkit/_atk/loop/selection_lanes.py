@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import dataclasses
-import pathlib
 import shlex
 from typing import Any
 
@@ -10,11 +9,8 @@ from agent_toolkit._atk.wi import assignments, filters
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._common import private_notes
 from agent_toolkit._common.wi_layout import entry_path
-from agent_toolkit._git import command as git
 lazy from agent_toolkit._atk.config_settings import ConfiguredRepository
 lazy from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
-
-_COMMANDS_FILE = "scripts/lane-commands.json"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -42,10 +38,11 @@ def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> di
             if record.get("ready") is not True:
                 continue
             owner, wis = lane_records.lane_wi_ownership(record, frozenset({supervisor_id}))
+            own = owner == "owned" or (owner == "unleased" and supervisor_id in record.get(lane_records.ASSIGNED_BY, ()))
             state = lane_records.allocation(dict(record))
             submitting = assignments.submitting_since(path)
             lane = assignment.Lane(str(path), frozenset(wis) & set(state["remaining_wis"]), submitting)
-            if owner != "owned" or state["integrated"] or lane.room <= 0 or _only_merges(lane.remaining):
+            if not own or state["integrated"] or lane.room <= 0 or _only_merges(lane.remaining):
                 continue
             if submitting is None:
                 lane_create.require_addable(record, lane_records.caller_sessions() | {supervisor_id})
@@ -75,27 +72,14 @@ def full(snapshot: RepositorySnapshot) -> bool:
     return len(ordinary) >= snapshot.lane_limit
 
 
-def _procedure(worktree: pathlib.Path, branch: str) -> list[str]:
-    listed = git.run(
-        ["-C", str(worktree), "ls-tree", "--name-only", branch, "--", _COMMANDS_FILE],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return ["--commands-file", str(worktree / _COMMANDS_FILE)] if listed.stdout.strip() else []
-
-
 def command(repository: ConfiguredRepository, names: tuple[str, ...], lane: OwnLane | None) -> str:
     if lane is not None:
         target = ["--repo", str(lane.record["repo"]), "--base-branch", str(lane.record["base_branch"])]
         names = (*lane.wis, *(name for name in names if name not in lane.wis))
-        extra: list[str] = []
     elif repository.branch is not None:
         target = ["--repo", str(repository.worktree), "--base-branch", repository.branch]
-        extra = _procedure(repository.worktree, f"refs/heads/{repository.branch}")
     else:
         target = ["--integration-worktree", str(repository.worktree)]
-        extra = _procedure(repository.worktree, "HEAD")
     key = str(lane.record["lane"]) if lane is not None else f"lane-{names[0].removesuffix('.md')}"
     wis = [value for name in names for value in ("--wi", name)]
-    return shlex.join(["atk", "lane", "create", *target, "--lane", key, *wis, *extra])
+    return shlex.join(["atk", "lane", "create", *target, "--lane", key, *wis])

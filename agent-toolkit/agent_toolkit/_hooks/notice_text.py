@@ -119,6 +119,12 @@ USER_OUTPUT_CONFLICTING_BODY = NoticeText(
     "`message`と`body_ref`は同時に指定できない。",
     "いずれか一方を指定してください。",
 )
+ASK_USER_REVIEW_REQUIRED = NoticeText(
+    "ユーザーへの確認を出す前に、`uwi-question-review`担当による送信前レビューの合格記録が確認できないため呼び出しを止めた。",
+    "`atk agents start --role uwi-question-review`で原稿と根拠の所在を渡して送信前レビューを受け、"
+    "`判定: ask_user`を得てから出し直してください。"
+    "担当を起動できない時だけ、`atk agents review-unavailable --reason '<理由>'`で理由を残してから出し直してください。",
+)
 BACKUP_COPY_OUTSIDE_TEMP = NoticeText(
     "一時領域（managed-temp）の外へ退避の複製（名前に`.bak`・`.orig`・`backup`を含む書込先）を作ろうとしている。"
     "`ssh`で別ホストへ渡すスクリプトの中の書込も含む。",
@@ -289,7 +295,7 @@ ASSEMBLY: dict[str, str] = {
     "HOOK_RECORD_FAILURE_RETRY": "二重実行を防ぐため元の操作は再発行せず、記録だけを回復する",
     "TRAILING_TOOL_BOUNDARY_BODY": "warn: `{name}`の末尾にツール境界タグ`</content>`と`</invoke>`が混入している。",
     "TRAILING_TOOL_BOUNDARY_FIX": "末尾のツール境界タグを削除してください。",
-    "POWERSHELL_MISSING_BOM_BODY": "`Write.content`に`ASCII`以外の文字があり、先頭にBOMがない。対象: {name}",
+    "POWERSHELL_MISSING_BOM_BODY": "`Write`で保存したファイルに`ASCII`以外の文字があり、先頭にBOMがない。対象: {name}",
     "POWERSHELL_MISSING_BOM_FIX": "`Windows PowerShell 5.1`で実行する場合は、"
     "文字化けを防ぐため`BOM付きUTF-8`で書き込んでください。",
     "UNQUOTED_HEREDOC_BLOCK": "本文のバッククォートが展開されるため、ファイルの作成や連結した処理を含め、"

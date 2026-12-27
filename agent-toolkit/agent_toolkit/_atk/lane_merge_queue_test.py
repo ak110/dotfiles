@@ -143,15 +143,18 @@ def test_candidate_without_a_pass_does_not_land(queue: _Queue, code: int, word: 
     assert queue.tip() == queue.base and queue.wi(wi)[0]["state"] == "inbox"
 
 
-def test_hand_resolved_conflict_does_not_land(queue: _Queue) -> None:
+def test_unresolved_and_hand_resolved_conflicts_do_not_land(queue: _Queue) -> None:
     first, second = queue.add("first", {"shared": "1\n"}), queue.add("second", {"shared": "2\n"})
     queue.merge(first[2])
-    parent = queue.git("rev-parse", "HEAD")
+    assert git_repository.run_git(queue.repo, "merge", "--no-edit", second[2], check=False).returncode == 1
+    code, _, err = queue.land(first[1], second[1])
+    reason, _, action = err.partition("次の操作: ")
+    assert code == 2 and "競合" in reason and "shared" in reason and second[2] in reason
+    assert "git merge --abort" in action and "atk lane unqueue" in action and "--reason-file" in action
+    assert "同じ引数で再実行" not in action and queue.tip() == queue.base
+
     (queue.repo / "shared").write_text("手で直した\n", encoding="utf-8")
-    queue.git("add", "--all")
-    tree = queue.git("write-tree")
-    resolved = queue.git("commit-tree", tree, "-p", parent, "-p", second[2], "-m", "merge")
-    queue.git("reset", "--quiet", "--hard", resolved)
+    git_repository.commit_all(queue.repo, "merge")
     code, _, err = queue.land(first[1], second[1])
     assert code == 2 and "競合を直した変更は入れず" in err
     assert queue.tip() == queue.base
@@ -315,16 +318,21 @@ def test_changed_entry_is_not_landed(queue: _Queue, change: str) -> None:
     assert queue.tip() == queue.base
 
 
-def test_comment_during_verification_stops_the_push(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("change", ["comment", "wait"])
+def test_change_during_verification_stops_the_push(queue: _Queue, monkeypatch: pytest.MonkeyPatch, change: str) -> None:
     wi, branch, head = queue.add("first", {"a": "1"})
     queue.merge(head)
     verify = lane_merge_queue.verify
 
-    def commented(*args: Any, **options: Any) -> None:
+    def changed(*args: Any, **options: Any) -> None:
         verify(*args, **options)
+        if change == "wait":
+            wait = ("--cooldown-until", "2099-01-01T00:00:00+09:00", "--cooldown-reason", "返事を待つ")
+            queue.flow.ok("wi", "edit", wi, "--target-repo=github.com/test/repo", *wait)
+            return
         _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nやめて\n", pull=False)
 
-    monkeypatch.setattr(lane_merge_queue, "verify", commented)
+    monkeypatch.setattr(lane_merge_queue, "verify", changed)
     assert queue.land(branch)[0] == 2
     assert queue.tip() == queue.base
 
@@ -425,8 +433,12 @@ def test_returned_branch_keeps_the_user_comment_readable(queue: _Queue) -> None:
     comment = user_comment.extract_user_comment(text)
     assert comment and "青にして" in comment
     reason = queue.flow.tmp / "reason"
-    reason.write_text("ユーザーコメントがある", encoding="utf-8")
     argv = ["lane", "unqueue", "--worktree", str(queue.repo), "--target-branch", "main", "--branch", branch]
+    before = queue.wi(wi)
+    with pytest.raises(ActionableError, match="閉じていない"):
+        lane_merge_queue.return_entry(queue.repo, "main", branch=branch, reason="```text\n失敗のログ")
+    assert queue.wi(wi) == before
+    reason.write_text("ユーザーコメントがある\n\n```text\n失敗のログ\n```", encoding="utf-8")
     queue.flow.ok(*argv, "--reason-file", str(reason))
     text = entries.entry_path(queue.flow.notes, wi).read_text(encoding="utf-8")
     assert user_comment.extract_user_comment(text) == comment

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import pathlib
 from collections.abc import Iterator, Mapping, Sequence
 
@@ -15,7 +14,6 @@ from agent_toolkit._common.plugin_roots import (
 _ELEMENT_KIND = "startup-document"
 NOTICE = '次の`kind="startup-document"`の要素は、起動時に入れた資料の全文。読了済みとして扱い、同じ内容を取り直さない。'
 _PATH_PREFIX = "資料: "
-_DIGEST_PREFIX = "本文識別子: "
 
 
 def resolve(
@@ -30,16 +28,14 @@ def resolve(
     return path
 
 
-def render(paths: Sequence[pathlib.Path], *, track_changes: bool = False) -> str:
+def render(paths: Sequence[pathlib.Path]) -> str:
     rendered = []
     for path in dict.fromkeys(paths):
-        raw = path.read_bytes()
         owner = next((parent.parent for parent in path.parents if parent.name == "skills"), path.parent)
-        body = raw.decode("utf-8").replace("${CLAUDE_PLUGIN_ROOT}", str(owner)).rstrip("\n")
-        version = f"{_DIGEST_PREFIX}{hashlib.sha256(raw).hexdigest()}\n" if track_changes else ""
+        body = path.read_bytes().decode("utf-8").replace("${CLAUDE_PLUGIN_ROOT}", str(owner)).rstrip("\n")
         rendered.append(
             auto_message(
-                f"{_PATH_PREFIX}{path}\n{version}相対参照の基点: {path.parent}\n{body}",
+                f"{_PATH_PREFIX}{path}\n相対参照の基点: {path.parent}\n{body}",
                 source="agents-server",
                 kind=_ELEMENT_KIND,
             )
@@ -69,17 +65,6 @@ def compose(
         if document.applies(inputs)
     ]
     return f"{NOTICE}\n\n{render(paths)}" if paths else ""
-
-
-def delivered_versions(prompt: str) -> dict[pathlib.Path, str]:
-    opening = f'source="agents-server" kind="{_ELEMENT_KIND}">\n{_PATH_PREFIX}'
-    versions: dict[pathlib.Path, str] = {}
-    for chunk in prompt.split(opening)[1:]:
-        path_line, _, rest = chunk.partition("\n")
-        digest_line = rest.partition("\n")[0]
-        if digest_line.startswith(_DIGEST_PREFIX):
-            versions[pathlib.Path(path_line)] = digest_line.removeprefix(_DIGEST_PREFIX)
-    return versions
 
 
 def role_startup_reading(toolkit_root: pathlib.Path) -> Iterator[tuple[pathlib.Path, tuple[str, ...]]]:

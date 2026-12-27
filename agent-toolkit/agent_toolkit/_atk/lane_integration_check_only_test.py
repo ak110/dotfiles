@@ -105,7 +105,7 @@ def test_check_only_shows_each_treatment_and_integrate_accepts_the_same_input(
     assert rc == 0 and result["phase"] == "finalized", stderr
     assert len(finalized) == 1 and "adopt" in finalized[0] and _WI in finalized[0]
     note = pathlib.Path(finalized[0][finalized[0].index("--note-file") + 1]).read_text(encoding="utf-8")
-    assert head[:7] in note
+    assert head[:7] in note and f"\nレーン: {record['lane']}\n" in note
 
 
 def test_check_only_reports_target_not_contained(

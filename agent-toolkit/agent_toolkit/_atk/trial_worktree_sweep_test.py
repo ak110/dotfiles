@@ -4,12 +4,13 @@ import os
 import pathlib
 import subprocess
 import sys
+import types
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import managed_temp, trial_git, trial_worktree, worktree_usage
-from agent_toolkit._atk.managed_temp import paths, resources, sweep, trial_registry
+from agent_toolkit._atk.managed_temp import paths, resources, sweep, sweep_lock, trial_registry
 from agent_toolkit._common import commit_hook_environment, process_identity
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees
@@ -516,7 +517,7 @@ def test_finish_handles_overlong_non_shell_process_argument(repo, scan_processes
         _assert_removed(repo, trial)
 
 
-def test_finish_prunes_ignored_directory_walk_and_keeps_change_detection(repo, monkeypatch):
+def test_finish_walks_ignored_directory_only_for_disposal_fingerprints(repo, monkeypatch):
     (repo / ".gitignore").write_text(".venv/\n", encoding="utf-8")
     git_repository.commit_all(repo, "ignore venv")
     trial = trial_worktree.create(repo, _target("ignored-venv"), branch=True)
@@ -546,7 +547,9 @@ def test_finish_prunes_ignored_directory_walk_and_keeps_change_detection(repo, m
     walked.clear()
     removed = trial_worktree.finish(trial.id, discard=True)
     assert removed.removed
-    assert not any(visited.is_relative_to(ignored) for visited in walked)
+    # Gitが示さない項目の探索では無視対象の中を省き、処分の記録時と削除直前だけ内容を照合する。 pyfltr: allow-comment(判断の理由)
+    assert walked.count(ignored) == 2
+    assert all(walked.count(ignored / f"pkg-{index}") == 2 for index in range(20))
     _assert_removed(repo, trial)
 
 
@@ -702,3 +705,47 @@ def test_failed_archive_keeps_content_and_reports_failure(repo, monkeypatch):
     assert note.read_text(encoding="utf-8") == "pending"
     report = json.loads((state / ".sweep" / "last-trial-sweep.json").read_text(encoding="utf-8"))
     assert "控えを保存できない" in report["retained"][trial.id]
+
+
+@pytest.mark.parametrize("operation", ["create", "finish"])
+@pytest.mark.parametrize("released", [True, False], ids=["released", "held"])
+def test_operation_waits_for_a_running_sweep(repo, monkeypatch, capsys, operation, released):
+    trial = trial_worktree.create(repo, _target()) if operation == "finish" else None
+    argv = ["finish", trial.id] if trial else ["create", str(_target()), "--repo", str(repo), "--owner-pid", str(os.getpid())]
+    holder = (
+        "import pathlib, sys\nfrom agent_toolkit._atk.managed_temp.sweep_lock import sweep_access\n"
+        "with sweep_access(*map(pathlib.Path, sys.argv[1:])) as locked:\n"
+        "    print(locked, flush=True)\n    sys.stdin.read()"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", holder, str(paths.temp_root()), str(paths.state_root())],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as sweeping:
+        assert sweeping.stdout is not None
+        assert sweeping.stdout.readline().strip() == "True"
+        started_at = git_repository.git_output(repo, "rev-parse", "HEAD")
+        waits: list[float] = []
+
+        def wait(seconds: float) -> None:
+            waits.append(seconds)
+            if released and sweeping.poll() is None:
+                git_repository.run_git(repo, "commit", "--allow-empty", "-m", "待つ間のコミット")
+                sweeping.communicate()
+
+        clock = types.SimpleNamespace(sleep=wait, monotonic=lambda: len(waits) * 300.0)
+        monkeypatch.setattr(sweep_lock, "time", clock)
+        with pytest.raises(SystemExit) as finished:
+            atk.main(["trial-worktree", *argv])
+        sweeping.communicate()
+    output = capsys.readouterr()
+    assert len(waits) == (1 if released else 2)
+    if operation == "create" and released:
+        assert git_repository.git_output(_target(), "rev-parse", "HEAD") == started_at, "起動した時のコミットから作る"
+    assert "managed-tempの掃引中。終了を最長" in output.err
+    assert finished.value.code == (0 if released else 1)
+    assert _target().exists() is ((operation == "create") is released)
+    assert len(list(trial_registry.files(paths.state_root()))) == int(_target().exists())
+    if not released:
+        assert "同じコマンドを再実行する" in output.out + output.err

@@ -7,6 +7,7 @@ import contextlib
 import datetime
 import json
 import pathlib
+import re
 import sqlite3
 from typing import Any
 
@@ -45,7 +46,7 @@ def _wake_of(usage: _Usage, at: datetime.datetime) -> tuple[int, str]:
 
 
 def _wake_costs(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """契機ごとのターン数・応答数・消費（費用の大きい順）。`mean_context_tokens`は1応答の文脈の平均。
+    """契機ごとのターン数・応答数・消費（費用の大きい順）。`mean_context_tokens`は1応答のコンテキストの平均。
     pyfltr: allow-comment(判断の理由)
     """
     ordered = sorted(rows.items(), key=lambda item: -item[1]["known_usd"])
@@ -80,6 +81,31 @@ def _outside(session_id: str, sessions: dict[str, _Session], anchors: set[str]) 
     return False
 
 
+_NAMED_SHARE = 0.01
+"""名前を示す費用の、合計に対する割合の下限。これより小さい仕事まで並べると、大きい費用が行に埋もれる。
+pyfltr: allow-comment(判断の理由)
+"""
+_NAME_STEM = re.compile(r"[^\s_:/-]+")
+_WITHOUT_ROLE = re.compile(r"(?:delegate|explore|shell|write): ")
+
+
+def _without_role(spent: dict[tuple[str, str], float], total: float) -> dict[str, float]:
+    """役割の文書を使わずに起動した担当の費用を、起動の種類と名前の先頭の語でまとめる。
+
+    同じ仕事を分担する担当の名前は、先頭の語が同じで後ろだけが違うことが多い。 pyfltr: allow-comment(判断の理由)
+    """
+    groups: dict[tuple[str, str], dict[str, float]] = collections.defaultdict(dict)
+    for (kind, label), usd in spent.items():
+        stem = _NAME_STEM.match(label)
+        groups[kind, stem[0] if stem else label][label] = usd
+    rows: dict[str, float] = collections.defaultdict(float)
+    for (kind, stem), labels in groups.items():
+        usd = sum(labels.values())
+        name = "その他" if not stem or usd < total * _NAMED_SHARE else next(iter(labels)) if len(labels) == 1 else f"{stem}…"
+        rows[f"{kind}: {name}"] += usd
+    return rows
+
+
 def period_price(
     sessions: dict[str, _Session],
     homes: _RecordSources,
@@ -88,7 +114,7 @@ def period_price(
     orchestrators: set[str],
     supervisor_ids: set[str],
     processed: list[dict[str, Any]],
-    unassigned: set[str],
+    unassigned: dict[str, str],
     merge_shares: dict[str, float],
     pruned: bool,
     has_wi_data: bool,
@@ -113,6 +139,7 @@ def period_price(
     missing: set[str] = set()
     by_model: dict[str, dict[str, float]] = collections.defaultdict(lambda: collections.defaultdict(int))
     roles: dict[str, float] = collections.defaultdict(float)
+    without_role: dict[tuple[str, str], float] = collections.defaultdict(float)
     methods: dict[str, float] = collections.defaultdict(float)
     by_use: dict[str, dict[str, float]] = {use: collections.defaultdict(float) for use in USES}
     by_document: dict[str, float] = collections.defaultdict(float)
@@ -148,7 +175,7 @@ def period_price(
                     outside_usd += response.usd
                     outside_sessions.add(sid)
             continue
-        role = "オーケストレーター" if sid in roots else (item.role if item else None) or "不明"
+        role = "オーケストレーター" if sid in roots else item.role if item else None
         shares = method_shares(sid, sessions, merge_shares)
         if not usage.responses and (started is None or started >= since):
             missing.add(sid)
@@ -191,7 +218,10 @@ def period_price(
                 group["unpriced"] += 1
             else:
                 group["known_usd"] += response.usd
-                roles[role] += response.usd
+                if role is None and item is not None and item.launch_kind is not None:
+                    without_role[item.launch_kind, item.label] += response.usd
+                else:
+                    roles[role or "不明"] += response.usd
                 for use, part in uses.items():
                     kind, document = split_document(use)
                     by_use[kind][usage.runtime or "不明"] += part
@@ -216,9 +246,10 @@ def period_price(
     unmeasured = incomplete.keys() - counted
     missing.update(incomplete[key] for key in unmeasured)
     adopted = {wi["name"] for wi in processed if wi["counted"] and since <= wi["at"] < until}
-    accepted = adopted - unassigned
-    uncertain = adopted & unassigned
-    known = sum(roles.values())
+    uncertain = adopted & unassigned.keys()
+    accepted = adopted - uncertain
+    known = sum(roles.values()) + sum(without_role.values())
+    roles.update(_without_role(without_role, known))
     complete = bool(counted) and not missing and not pruned
     return {
         "scope": (
@@ -228,6 +259,7 @@ def period_price(
         "pricing": model_pricing.PRICE_TABLE_ID,
         "adopted": len(accepted) if has_wi_data else None,
         "unassigned_adoptions": sorted(uncertain),
+        "unassigned_adoption_reasons": dict(collections.Counter(unassigned[name] for name in uncertain).most_common()),
         "adopted_wis": sorted(accepted),
         "pruned": pruned,
         "responses": len(counted) + len(unmeasured),
@@ -432,6 +464,9 @@ def cost_table(
         f"期間: {display_time.format_display_time(since.timestamp())}〜{display_time.format_display_time(until.timestamp())}",
         f"合計（API換算）: {known:.2f}ドル、採用: {'不明' if adopted is None else adopted}件",
     ]
+    if reasons := api_cost["unassigned_adoption_reasons"]:
+        details = "、".join(f"{reason} {count}件" for reason, count in reasons.items())
+        lines.append(f"うち、この場所のレーンに付かない採用: {sum(reasons.values())}件（{details}）")
     if not api_cost["known_usd_by_role"]:
         lines.append("このホストに、期間内のprocess-loopの記録がない。process-loopを動かしているホストで実行する")
     if api_cost["missing_sessions"] or api_cost["pruned"]:
@@ -458,6 +493,12 @@ def cost_table(
     lines += ["", "| 役割 | ドル | 割合 | 採用1件あたりドル |", "| --- | ---: | ---: | ---: |"]
     for role, usd in sorted(api_cost["known_usd_by_role"].items(), key=lambda item: -item[1]):
         lines.append(f"| {role} | {usd:.2f} | {share(usd)} | {per_adopted(usd)} |")
+    if any(map(_WITHOUT_ROLE.match, api_cost["known_usd_by_role"])):
+        lines += [
+            "",
+            "「delegate: 名前」の形の行は、役割の文書を使わず依頼文だけで起動した担当を、起動の種類と名前の先頭の語でまとめた分。"
+            f"合計の{_NAMED_SHARE:.0%}未満の仕事は「その他」に入れる",
+        ]
     by_use = api_cost["known_usd_by_use"]
     engines = sorted({engine for row in by_use.values() for engine in row})
     lines += ["", f"| {' | '.join(['使い道', 'ドル', '割合', *engines])} |", f"| --- |{' ---: |' * (2 + len(engines))}"]
@@ -467,7 +508,7 @@ def cost_table(
         lines.append(f"| {use} | {' | '.join(cells)} |")
     lines += [
         "",
-        "| オーケストレーターを起こした契機 | ターン | 応答 | 1応答の平均文脈 | ドル | 割合 |",
+        "| オーケストレーターを起こした契機 | ターン | 応答 | 1応答の平均コンテキスト | ドル | 割合 |",
         "| --- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for kind, row in api_cost["orchestrator_wakes"].items():

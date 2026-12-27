@@ -1,4 +1,4 @@
-import {contentShown, orderedRepositories} from "./common.js";
+import {contentShown, hurryReads, orderedRepositories} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {recheckPush, showPageNotifications} from "./wi_push.js";
 import {
@@ -129,7 +129,7 @@ let pageMoved = false;
 // 更新通知の購読より先に読むと、間の変更に気付けない。前回の内容は、購読を待たずに出す。 pyfltr: allow-comment(判断の理由)
 async function readOpening(path, {signal, options, kept}) {
   if (!kept) await wiState.subscribed;
-  return api(path, {signal, timing: options.timing, ...(kept ? {kept} : {})});
+  return api(path, {signal, timing: options.timing, prompt: options.prompt, ...(kept ? {kept} : {})});
 }
 
 const listRead = createCurrentRead({
@@ -255,7 +255,8 @@ export async function loadEntries({announce = false, showLoading = true, timing,
   if (countScope !== countScopeOf(query)) byId('wi-state-counts').hidden = true;
   countScope = countScopeOf(query);
   const target = query.toString();
-  const options = {timing, visibleClearOrigin, ...(showLoading ? {showLoading} : {})};
+  const options = {timing, visibleClearOrigin, ...(showLoading ? {showLoading} : {}), ...(announce ? {prompt: true} : {})};
+  if (announce) hurryReads('wi');
   await (listRead.target === target ? listRead.refresh(options) : listRead.open(target, options));
   return wiState.entries;
 }
@@ -354,9 +355,9 @@ function repositoryOptionNames(values, shortNames = wiState.repoNames) {
   return values.map(value => repositoryName(value, value, shortNames));
 }
 
-function replaceOptions(select, values, firstLabel, getNames = entries => entries, {keepMissing = true} = {}) {
+function replaceOptions(select, values, firstLabel, getNames = entries => entries) {
   const selected = select.value;
-  if (keepMissing && selected && !values.includes(selected)) values = [...values, selected];
+  if (selected && !values.includes(selected)) values = [...values, selected];
   select.replaceChildren();
   const first = document.createElement('option');
   first.value = '';
@@ -383,8 +384,12 @@ function renderBranchFilter() {
 
 const branchesRead = createCurrentRead({
   screen: 'wi', key: 'branches', message: 'ブランチ候補を取得できません。', target: 'branches', kept: true,
-  read: (_target, context) => readOpening('/api/branches', context),
-  show: payload => {
+  read: (_target, context) => {
+    wiState.branchesReady = false;
+    return readOpening('/api/branches', context);
+  },
+  show: (payload, {kept}) => {
+    wiState.branchesReady = !kept;
     wiState.branchRegistry = payload.repositories ?? {};
     renderBranchFilter();
     updateCreateBranchChoices();
@@ -404,11 +409,11 @@ export function renderDestinationOptions(chosen = '') {
   select.value = shown.includes(chosen) ? chosen : saved;
 }
 
-function renderCreateRepoOptions({registered_repos = [], repo_names = {}}) {
-  replaceOptions(byId('create-target'), orderedRepositories(registered_repos), byId('create-kind').value === 'uwi' ? '選択してください' : 'おまかせ',
-    values => repositoryOptionNames(values, repo_names), {keepMissing: false});
+function renderCreateRepoOptions({registered_repos = [], repo_names = {}}, kept) {
+  wiState.registeredRepos = {values: orderedRepositories(registered_repos), names: repo_names, ready: !kept};
+  replaceOptions(byId('create-target'), wiState.registeredRepos.values, byId('create-kind').value === 'uwi' ? '選択してください' : 'おまかせ',
+    values => repositoryOptionNames(values, repo_names));
   updateCreateBranchChoices();
-  wiState.registeredRepos = {values: orderedRepositories(registered_repos), names: repo_names};
   renderDestinationOptions(byId('destination-select').value);
 }
 
@@ -416,9 +421,12 @@ document.addEventListener("atk-repository-order", () => void loadTargetRepos());
 
 const reposRead = createCurrentRead({
   screen: 'wi', key: 'repos', message: 'リポジトリ候補を取得できません。', kept: true,
-  read: (state, context) => readOpening(`/api/repos?status=${encodeURIComponent(state)}`, context),
-  show: payload => {
-    renderCreateRepoOptions(payload);
+  read: (state, context) => {
+    wiState.registeredRepos.ready = false;
+    return readOpening(`/api/repos?status=${encodeURIComponent(state)}`, context);
+  },
+  show: (payload, {kept}) => {
+    renderCreateRepoOptions(payload, kept);
     if (byId('state-filter').value !== reposRead.target) return false;
     const repos = Array.isArray(payload.repos) ? payload.repos : [];
     wiState.repoNames = payload.repo_names ?? {};

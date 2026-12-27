@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import typing
 from collections.abc import Iterable, Mapping
 
@@ -18,8 +19,10 @@ from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._atk.wi import entries, frontmatter, lease
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 from agent_toolkit._common import plugin_manifest, private_notes, registry_index
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees as git_worktrees
+lazy from agent_toolkit._atk import trial_git
 
 _CACHE_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
 
@@ -336,6 +339,9 @@ def inspect_worktree(
     operations = sorted(name for name in _lane_records.GIT_OPERATIONS if os.path.lexists(gitdir / name))
     if operations:
         result.contents.append(f"worktreeでGit操作が中断中: {', '.join(operations)}")
+    unchecked = git_worktrees.first_unchecked_path(worktree, timeout=_lane_records.TIMEOUT)
+    if unchecked is not None:
+        result.contents.append(f"Gitの索引の印により変更の有無を確認できない: {unchecked}")
     if status is None:
         inspect_args = ("--ignored=matching",) if inspect_ignored else ()
         try:
@@ -401,6 +407,25 @@ def remove_registered_worktree(repo: pathlib.Path, worktree: pathlib.Path, data:
         _lane_records.git(repo, "worktree", "remove", "--force", str(worktree))
         return
     _lane_records.git(repo, "worktree", "remove", str(worktree))
+
+
+def require_saved_commits(repo: pathlib.Path, record: dict[str, typing.Any]) -> None:
+    common = pathlib.Path(record["common_dir"])
+    name = trial_git.registered_name(common, pathlib.Path(record["worktree"]))
+    if lost := trial_git.unbranched_commits(common, name):
+        kept = shlex.join(["git", "-C", str(repo), "branch", f"{record['branch']}-detached-{lost[0][:12]}", lost[0]])
+        raise ActionableError(
+            f"作業ツリーが消えたレーンのHEADかその履歴に、どのブランチにも含まれないコミットがある: {', '.join(lost)}",
+            next_action=f"`{kept}`でコミットを残してから、同じ引数で再実行する。"
+            f"作業ツリーは{record['branch']}の成果から作り直すため、要る変更は残したブランチから取り込む",
+        )
+    for directory, relative, commits in trial_git.local_submodules(
+        common, record["initial_head"], common / "worktrees" / name, {}
+    ):
+        raise ActionableError(
+            f"サブモジュール{relative}の取得元にないコミットがある: {', '.join(commits)}",
+            next_action=f"管理ディレクトリ{directory}のコミットを取得元へ保存してから、同じ引数で再実行する",
+        )
 
 
 def protected_worktree(repo: pathlib.Path, worktree: pathlib.Path) -> bool:
@@ -609,6 +634,11 @@ def eligibility(
                         data.reasons.append(f"作業ツリーのブランチが登録と異なり（{checked_out or 'detached'}）、{error}")
                 else:
                     data.switched = {"branch": checked_out or None, "head": head}
+        elif not discard:
+            try:
+                require_saved_commits(repo, record)
+            except ActionableError as error:
+                return WorktreeData([error.message])
     elif state.worktree_path:
         return WorktreeData(["登録の無いworktreeが残っている"])
     if discard:

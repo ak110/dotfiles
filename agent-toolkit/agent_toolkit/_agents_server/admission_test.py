@@ -468,3 +468,73 @@ def test_host_load_is_read_outside_tests_only() -> None:
         assert observed[0] >= 0 and observed[1] >= 1
     else:
         assert observed is None
+
+
+def _refuse(root: pathlib.Path, *keys: str) -> dict[str, admission.Asker]:
+    askers = {key: admission.Asker(key, "root", f"{key}.json") for key in keys}
+    for key, asker in askers.items():
+        with pytest.raises(admission.Full):
+            _ask(root, f"a2-{key}-refused", asker, new_work=True)
+    return askers
+
+
+def _load(monkeypatch: pytest.MonkeyPatch, value: float) -> None:
+    monkeypatch.setattr(admission, "host_load", lambda: (value, 8))
+
+
+@pytest.mark.parametrize(
+    ("load", "waited", "started"),
+    [(12.8, 1.0, True), (13.3, 1.0, False), (28.0, 1.0, False), (12.8, admission.CLAIM_SECONDS, False)],
+    ids=["slightly-over", "over-the-margin", "spike", "claim-expired"],
+)
+def test_first_start_after_a_told_vacancy_survives_a_small_rise_of_the_load(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, load: float, waited: float, started: bool
+) -> None:
+    clock = _busy_host(tmp_path, monkeypatch, 30.0)
+    _write_status(tmp_path, "root", "more", None, {f"working-{index}": "running" for index in range(3)})
+    asker = _refuse(tmp_path, "loop")["loop"]
+    _load(monkeypatch, 11.9)
+    assert _told(tmp_path, "loop")
+    clock.now += waited
+    _load(monkeypatch, load)
+    with contextlib.nullcontext() if started else pytest.raises(admission.Full):
+        _ask(tmp_path, "a2-first", asker, new_work=True)
+    clock.now = time.time()
+    _load(monkeypatch, 12.0)
+    with pytest.raises(admission.Full):
+        _ask(tmp_path, "a2-second", asker, new_work=True)
+
+
+@pytest.mark.parametrize("told_load", [9.5, 10.5, 11.5])
+def test_told_conversations_together_start_no_more_than_fitted_when_they_were_told(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, told_load: float
+) -> None:
+    clock = _busy_host(tmp_path, monkeypatch, 30.0)
+    _write_status(tmp_path, "root", "more", None, {f"working-{index}": "running" for index in range(3)})
+    askers = _refuse(tmp_path, "one", "two", "three", "four")
+    _load(monkeypatch, told_load)
+    told = [key for key in askers if _told(tmp_path, key)]
+    assert len(told) == int(12.0 - told_load) + 1
+    clock.now += 1
+    _load(monkeypatch, 12.1)
+    started = 0
+    for index, key in enumerate(askers):
+        with contextlib.suppress(admission.Full):
+            _ask(tmp_path, f"a2-new-{index}", askers[key], new_work=True)
+            started += 1
+    assert 1 <= started <= len(told)
+
+
+def test_a_vacancy_told_for_finishing_work_does_not_loosen_the_load_check(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _busy_host(tmp_path, monkeypatch, 12.5)
+    _write_status(tmp_path, "root", "more", None, {f"working-{index}": "running" for index in range(3)})
+    asker = admission.Asker("loop", "root", "loop.json")
+    _limit(monkeypatch, 1)
+    with pytest.raises(admission.Full):
+        _ask(tmp_path, "a2-review", asker)
+    _limit(monkeypatch, 32)
+    assert _told(tmp_path, "loop")
+    with pytest.raises(admission.Full, match="ホストの負荷が高い"):
+        _ask(tmp_path, "a2-new", asker, new_work=True)

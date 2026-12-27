@@ -1,4 +1,5 @@
 import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, isTransportWorker, readFailure, setBusy} from "./common.js";
+import {holdConnections} from "./connection_recovery.js";
 import {api, reportFailure, resolveFailure, setGlobalError, showToast} from "./wi_feedback.js";
 import {byId} from "./wi_state.js";
 
@@ -14,6 +15,38 @@ let checks = Promise.resolve();
 let failure = '';
 let withheld = [];
 const subscriptionRetry = 'WI画面を開き直し、購読状態を確認して再試行してください。';
+
+// Chromiumは、古いService Workerに応答中の要求がある間と、止める途中に要求が届いた時に、新しい方へ切り替えない。
+// 暗号化した通信では、更新通知の接続が古い方を通り続けるため、画面を開いている間は替わらない。
+// 同じService Workerに頼み直せるのは1回だけなので、開いた直後の要求が落ち着いてから、要求を止めて頼む。
+// pyfltr: allow-comment(外部制約)
+const REPLACE_RETRY_MS = 3000;
+const REPLACE_WAIT_MS = 5000;
+
+function replaceOldWorker(target) {
+  const watch = worker => {
+    const retryLater = () => {
+      if (worker.state === 'installed') setTimeout(retry, REPLACE_RETRY_MS);
+    };
+    const retry = async () => {
+      if (worker.state !== 'installed') return;
+      const sw = navigator.serviceWorker;
+      const resumed = Promise.withResolvers();
+      const timer = setTimeout(resumed.resolve, REPLACE_WAIT_MS);
+      sw.addEventListener('controllerchange', resumed.resolve, {once: true});
+      void resumed.promise.then(() => {
+        clearTimeout(timer);
+        sw.removeEventListener('controllerchange', resumed.resolve);
+      });
+      await holdConnections(resumed.promise);
+      if (target.waiting === worker && worker.state === 'installed') worker.postMessage({type: 'atk-skip-waiting'});
+    };
+    worker.addEventListener('statechange', retryLater);
+    retryLater();
+  };
+  target.addEventListener('updatefound', () => { if (target.installing) watch(target.installing); });
+  for (const worker of [target.installing, target.waiting]) if (worker) watch(worker);
+}
 
 function request(method, data) {
   return api(route, {method, body: JSON.stringify(data)});
@@ -93,6 +126,12 @@ async function setup() {
 
   if (ENCRYPTED_TRANSPORT) {
     registration = await navigator.serviceWorker.ready;
+    navigator.serviceWorker.addEventListener('controllerchange', async () => {
+      const current = await navigator.serviceWorker.ready;
+      if (current === registration) return;
+      registration = current;
+      replaceOldWorker(current);
+    });
   } else {
     const current = await navigator.serviceWorker.getRegistration();
     if (isTransportWorker(current?.active)) {
@@ -104,6 +143,7 @@ async function setup() {
     if (ready.scope !== installed.scope) return;
     registration = ready;
   }
+  replaceOldWorker(registration);
   if (!subscribe || !unsubscribe || !('Notification' in window) || !('PushManager' in window)) return;
   publicKey = (await api(route)).public_key;
   subscribe.addEventListener('click', () => { startChange(false); });

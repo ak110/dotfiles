@@ -2,6 +2,7 @@ import asyncio
 import datetime
 import json
 import re
+import threading
 from typing import Literal
 from urllib.parse import parse_qs, urlsplit
 
@@ -9,6 +10,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -31,6 +33,7 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
     _open_detail_more_if_needed,
+    _wait_create_candidates,
 )
 
 pytestmark = [
@@ -38,17 +41,12 @@ pytestmark = [
 ]
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_repository_short_names_keep_filter_and_create_identifiers(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    page = browser_harness.page
+@pytest.fixture
+def named_repositories(monkeypatch: pytest.MonkeyPatch) -> tuple[str, str, str]:
     ending = "a-very-long-repository-name"
     first = f"github.com/team-one/{ending}"
     second = f"github.com/team-two/{ending}"
-    third = f"github.com/team-three/{ending}"
     branch_only = "github.com/team-three/branch-only"
-    legacy = f"https://{first}.git"
     repositories = {
         first: {"edit": "awi", "short_name": "運用"},
         second: {"edit": "awi"},
@@ -56,6 +54,18 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     }
     environment_key = config_settings.config_env_name("repositories")
     monkeypatch.setenv(environment_key, json.dumps(repositories))
+    return first, second, branch_only
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_repository_short_names_keep_filter_and_create_identifiers(
+    named_repositories: tuple[str, str, str], browser_harness: _BrowserHarness
+) -> None:
+    page = browser_harness.page
+    first, second, branch_only = named_repositories
+    ending = first.rsplit("/", 1)[1]
+    third = f"github.com/team-three/{ending}"
+    legacy = f"https://{first}.git"
     for name, repo in (
         ("first.md", legacy),
         ("second.md", second),
@@ -66,6 +76,7 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
             f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# {name}\n", encoding="utf-8"
         )
     await page.goto(browser_harness.base_url + "/")
+    await _wait_create_candidates(page)
     expect = playwright.async_api.expect
     displayed = page.locator(".entry-row:has(.entry-select[data-key='first.md']) .target-repo-cell")
     await expect(displayed).to_have_text("運用")
@@ -780,11 +791,7 @@ async def test_empty_list_limited_by_period_offers_all_periods(browser_harness: 
 _ROW_INDEX = "row => [...document.querySelectorAll('#entry-list .entry-select')].indexOf(row)"
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_detail_focus_falls_back_after_answer_filter_and_delete(
-    browser_harness: _BrowserHarness,
-) -> None:
-    harness = browser_harness
+async def _answer_last_question(harness: _BrowserHarness) -> None:
     page = harness.page
     await page.goto(harness.base_url + "/")
     await _wait_connected(page)
@@ -793,14 +800,50 @@ async def test_detail_focus_falls_back_after_answer_filter_and_delete(
     await _open_filters(page)
 
     await page.locator("#answer-filter").select_option("no")
-    question_row = page.locator('#entry-list .entry-select[data-kind="uwi"]')
-    await question_row.click()
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(1)
+    await _open_question(page)
     detail = page.locator("#detail-dialog")
     await detail.locator("#answer-input").fill("回答済みにする")
     await detail.get_by_role("button", name="回答を保存").click()
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
-    await page.keyboard.press("Escape")
+
+
+@pytest.mark.parametrize("move_focus", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_detail_closed_before_empty_list_arrives(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, move_focus: bool
+) -> None:
+    page = browser_harness.page
+    entries = browser_harness.operations.entries_with_warnings
+    release = threading.Event()
+
+    def delay_empty_list(filters: dict[str, str]) -> tuple[list[wi_operations.ListEntry], list[dict[str, str]]]:
+        result = entries(filters)
+        if filters.get("answered") == "no" and not result[0]:
+            release.wait()
+        return result
+
+    monkeypatch.setattr(browser_harness.operations, "entries_with_warnings", delay_empty_list)
+    try:
+        await _answer_last_question(browser_harness)
+        await page.keyboard.press("Escape")
+        await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_be_focused()
+        if move_focus:
+            await page.locator("#state-filter").focus()
+    finally:
+        release.set()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
+    await playwright.async_api.expect(page.locator("#state-filter" if move_focus else "#clear-filters-button")).to_be_focused()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_detail_focus_falls_back_after_answer_filter_and_delete(
+    browser_harness: _BrowserHarness,
+) -> None:
+    page = browser_harness.page
+    await _answer_last_question(browser_harness)
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
+    await page.keyboard.press("Escape")
     await playwright.async_api.expect(page.locator("#clear-filters-button")).to_be_focused()
 
     await page.locator("#clear-filters-button").click()

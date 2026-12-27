@@ -138,6 +138,83 @@ def test_set_dependencies_detects_cycle_through_held_entry(
         mutation_dependencies.set_entry_dependencies(notes, filename="first.md", depends_on=("held.md",))
 
 
+def _write_dependencies(notes: pathlib.Path, name: str, line: str) -> pathlib.Path:
+    path = _write_convert_awi(notes, name)
+    path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", f"type: awi\n{line}\n"), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("option", "expected"), [(["--depends-on", "first.md"], ["first.md"]), (["--add", "first.md"], ["first.md"]), ([], [])]
+)
+def test_set_dependencies_replaces_its_own_broken_value(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    option: list[str],
+    expected: list[str],
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _write_convert_awi(notes, "first.md")
+    broken = _write_dependencies(notes, "broken.md", "depends_on: first.md")
+    _disable_convert_git(monkeypatch)
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(
+            [
+                "wi",
+                "set-dependencies",
+                "broken.md",
+                *option,
+                "--target-repo=github.com/example/foo",
+            ],
+            home=tmp_path,
+        )
+
+    parsed = frontmatter_parser.parse_frontmatter(broken.read_text(encoding="utf-8"))
+    assert parsed is not None and parsed[0].get("depends_on", []) == expected
+    assert "警告: " not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("line", ["depends_on: first.md", "depends_on: [../outside.md]"])
+def test_broken_entry_does_not_block_other_dependencies(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], line: str
+) -> None:
+    notes = _setup_notes(tmp_path)
+    broken = _write_dependencies(notes, "broken.md", line)
+    before = broken.read_bytes()
+    _write_dependencies(notes, "first.md", "depends_on: [second.md]")
+    for name in ("second.md", "other.md"):
+        _write_convert_awi(notes, name)
+    _disable_convert_git(monkeypatch)
+
+    mutation_dependencies.set_entry_dependencies(notes, filename="other.md", depends_on=("first.md",))
+    warning = capsys.readouterr().err
+    with pytest.raises(_wi_web_input.WebInputError, match="循環"):
+        mutation_dependencies.set_entry_dependencies(notes, filename="second.md", depends_on=("first.md",))
+
+    if line == "depends_on: first.md":
+        assert "broken.md" in warning and "`atk wi set-dependencies broken.md --depends-on" in warning
+    assert broken.read_bytes() == before
+
+
+def test_unreadable_entry_is_named_while_other_dependencies_are_updated(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    broken, first, other = (f"20261001-000000-00{number}.md" for number in range(3))
+    path = _write_dependencies(notes, broken, f"depends_on: [{first}")
+    for name in (first, other):
+        _write_convert_awi(notes, name)
+    _disable_convert_git(monkeypatch)
+
+    details = mutation_dependencies.set_entry_dependencies(notes, filename=other, depends_on=(first,))
+
+    assert details["depends_on"] == [first]
+    warning = capsys.readouterr().err
+    assert f"更新した: {broken}" in warning and f"`{path}`" in warning and "`atk wi commit`" in warning
+
+
 def test_cooldown_return_rejects_uwi_without_frontmatter_changes(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

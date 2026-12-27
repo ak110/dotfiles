@@ -4,6 +4,7 @@ import argparse
 import json
 import pathlib
 import subprocess
+import sys
 import time
 import typing
 
@@ -25,6 +26,7 @@ from agent_toolkit._atk.run_command import atk_script as _atk_script
 from agent_toolkit._atk.worktree_usage import process_activity as _process_activity
 from agent_toolkit._atk.worktree_usage import session_activity as _session_activity
 from agent_toolkit._atk.worktree_usage import worktree_activity as _worktree_activity
+from agent_toolkit._common import published_distribution
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
@@ -101,7 +103,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         type=pathlib.Path,
         help=(
             "固有の準備手順（create・prepare・deleteのargvと、任意のprepare_outputs）のJSONの絶対パス。"
-            "基点にscripts/lane-commands.jsonがある新しい割当では必須。"
+            "省略した新しい割当では、基点にscripts/lane-commands.jsonがあればそれを使う。"
         ),
     )
     create_parser.add_argument(
@@ -244,6 +246,12 @@ def _print_result(result: object) -> None:
 
 
 def dispatch(args: argparse.Namespace) -> int:
+    # マージキューの担当は変更が並ぶ間ずっと動き、起動した時の配布物を使い続ける。
+    # 取り込みの修正が次の1回から効くように、この3つだけは公開中の配布物で動かす。 pyfltr: allow-comment(判断の理由)
+    if args.lane_subcommand in {"queue", "land", "unqueue"} and (
+        newer := published_distribution.newer_than_copy(pathlib.Path(__file__).resolve().parents[2])
+    ):
+        return published_distribution.restart_in_foreground(newer, sys.argv[1:])
     if args.lane_subcommand == "list" or (args.lane_subcommand == "delete" and getattr(args, "list", False)):
         try:
             if getattr(args, "summary", False):

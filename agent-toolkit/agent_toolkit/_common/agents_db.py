@@ -17,7 +17,6 @@ from typing import Any
 
 from agent_toolkit._common import agents_replies
 from agent_toolkit._common.agents_db_reads import (
-    ID_PREFIX,
     OPEN_STATES,
     OPENINGS,
     STOPS,
@@ -32,7 +31,6 @@ from agent_toolkit._common.agents_db_reads import (
     conversations,
     current_conversation,
     has_work,
-    is_agent_id,
     is_working,
     last_requests,
     launch_text,
@@ -68,7 +66,6 @@ from agent_toolkit._common.agents_db_reads import (
     with_conversations,
     working,
     working_environment,
-    working_spans,
 )
 from agent_toolkit._common.agents_db_storage import (
     RETENTION,
@@ -89,6 +86,7 @@ from agent_toolkit._common.agents_db_storage import (
     transaction,
     write_turn_missed,
 )
+from agent_toolkit._common.session_ids import ID_PREFIX, is_agent_id, submitted_agent_id
 
 __all__ = [
     "AGENT_ENV",
@@ -184,7 +182,6 @@ __all__ = [
     "unsettled",
     "unsettled_children",
     "working_environment",
-    "working_spans",
     "untake",
     "update",
     "with_conversations",
@@ -347,10 +344,6 @@ def post(
 
 def submission_key(request_id: str) -> str:
     return f"submission:{request_id}"
-
-
-def submitted_agent_id(request_id: str) -> str:
-    return f"{ID_PREFIX}{request_id}"
 
 
 def submission(connection: sqlite3.Connection, request_id: str) -> sqlite3.Row | None:

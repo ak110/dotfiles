@@ -66,7 +66,10 @@ _EDITABLE_STATE_NEXT_ACTION = (
 )
 _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "state": "状態はatk wiの状態遷移コマンドで変更する",
-    "depends_on": "frontmatterからdepends_onを除き、依存は`atk wi set-dependencies`で更新する",
+    "depends_on": (
+        "frontmatterからdepends_onを除き、依存は`atk wi set-dependencies <FILE>`で更新する"
+        "（今ある依存に足す時は`--add <依存先>`。`--depends-on <依存先>`は一覧の全体を置き換える）"
+    ),
     "target_commit": "frontmatterからtarget_commitを除き、調べ直した基点は--draft-base BRANCH OIDで指定する",
     "cooldown_until": "frontmatterからcooldown_untilを除き、期限は`atk wi edit <FILE> --cooldown-until`で設定する",
     "cooldown_reason": (
@@ -101,6 +104,21 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "submitter_session": "frontmatterからsubmitter_sessionを除いて再実行する（submitter_sessionはatkが記録する）",
     "run_skill_run_id": "frontmatterからrun_skill_run_idを除いて再実行する（実行識別子はatkが記録する）",
 }
+
+
+_FIXED_AWI_KEYS = frozenset({"type", "scope", "question_type", "choices"})
+
+
+def append_key_next_action(keys: set[str]) -> str:
+    actions = [action for key, action in _RESERVED_EDIT_KEY_NEXT_ACTIONS.items() if key in keys]
+    if fixed := sorted(keys & _FIXED_AWI_KEYS):
+        actions.append(f"frontmatterから{'・'.join(fixed)}を除く")
+    if editable := sorted(keys - _RESERVED_EDIT_KEY_NEXT_ACTIONS.keys() - _FIXED_AWI_KEYS):
+        actions.append(
+            f"frontmatterから{'・'.join(editable)}を除き、値は`--append`を付けない`atk wi edit <FILE> --body-file <原稿>`で変える"
+            "（原稿には、変えるキーだけのfrontmatterと、今の本文の全体を書く）"
+        )
+    return "。".join([*actions, "追記の原稿を直し、`--append`で再実行する"])
 
 
 def result_heading_offset(content: str) -> int | None:
@@ -154,7 +172,20 @@ def _preserve_agent_user_comment(original: str, updated: str) -> str:
         sys.exit(1)
     if not saved_user_comment:
         return updated
-    return updated.rstrip("\r\n") + "\n\n" + saved_user_comment
+    joined = updated.rstrip("\r\n") + "\n\n" + saved_user_comment
+    require_visible_user_comment(original, joined)
+    return joined
+
+
+def require_visible_user_comment(original: str, updated: str) -> None:
+    if _user_comment.keeps_user_comment(original, updated):
+        return
+    _outcome.report_failure(
+        "原稿のコードブロックが閉じていないため、保存するとユーザーコメントが読めなくなる。何も保存していない",
+        next_action="開始の行（```か~~~）だけがあるコードブロックを原稿の中で閉じて再実行する",
+        check=Check.DATA,
+    )
+    sys.exit(1)
 
 
 def _read_expected_user_comment(path: str) -> str:

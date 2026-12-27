@@ -694,55 +694,6 @@ async def test_remote_detail_session_name_follows_local_rules(tmp_path: pathlib.
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("remote", [False, True])
-async def test_search_retries_only_timed_out_records_and_keeps_other_matches(tmp_path, monkeypatch, remote):
-    helper = _load_remote_helper()
-    host = "peer" if remote else "local-host"
-    paths = [str(tmp_path / f"{name}.jsonl") for name in ("denied", "good", "slow")]
-    entries = [
-        helper.sessions_models.SessionSummary("claude", host, None, "message", str(index), path, None, None, None)
-        for index, path in enumerate(paths)
-    ]
-    calls = []
-    recovered = False
-
-    def matches(path, *_args, **_kwargs):
-        calls.append(path.stem)
-        if path.stem == "denied":
-            raise PermissionError
-        if path.stem == "slow" and not recovered:
-            raise TimeoutError
-        return True
-
-    async def listing(_context):
-        return entries, []
-
-    async def runner(_host, op, args):
-        assert op == "search"
-        return json.dumps(helper._search_payload(args[0], paths_b64=args[1] if len(args) > 1 else ""))
-
-    monkeypatch.setattr(sessions, "list_sessions", listing)
-    monkeypatch.setattr(sessions, "is_local_record_path", lambda *_args: True)
-    monkeypatch.setattr(sessions, "record_matches", matches)
-    monkeypatch.setattr(helper.sessions_models, "record_matches", matches)
-    monkeypatch.setattr(helper, "_is_safe_record_path", lambda _path: True)
-    monkeypatch.setattr(helper, "_list_payload", lambda *_args: {"entries": [entry.to_json() for entry in entries]})
-    context = _context(tmp_path, remote_hosts=[host] if remote else [], ssh_runner=runner)
-
-    result, unavailable, retry = await sessions.search_sessions(context, "match")
-    assert [entry.path for entry in result] == [paths[1]]
-    assert unavailable == [host]
-    assert retry == {host: [paths[2]]}
-    assert calls == ["denied", "good", "slow"]
-    calls.clear()
-    recovered = True
-    result, unavailable, retry = await sessions.search_sessions(context, "match", retry)
-    assert [entry.path for entry in result] == [paths[2]]
-    assert not unavailable and not retry
-    assert calls == ["slow"]
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("rpc", [False, True])
 @pytest.mark.parametrize(
     ("failure", "status", "kind"),

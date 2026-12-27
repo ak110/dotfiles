@@ -5,13 +5,13 @@ import pathlib
 
 import pytest
 import session_evidence_continuations as continuations
-from agent_toolkit._common import session_registry, task_documents
+from agent_toolkit._common import agents_db, session_registry, task_documents
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
-from agent_toolkit._common.message_format import auto_message
-from agent_toolkit._testing import legacy_registry
+from agent_toolkit._common.message_format import auto_message, request_marker
+from agent_toolkit._testing import legacy_registry, runner_review_support
 
 _PLUGIN_ROOT = pathlib.Path(continuations.__file__).resolve().parents[3]
-_EXEC = task_documents.require_role_document(_PLUGIN_ROOT, "exec")
+_RE_REVIEW = "再レビューせよ\nround: 2"
 _TAIL = (
     "成果と残作業を確認し、担当内で補える作業を完遂した上で所定の返却形式を返せ。"
     "取得可能な未読・保存出力・残工程を補い、補えない不足だけを試した手段と再開条件付きで返せ。\n" + FINAL_RESPONSE_NOTICE
@@ -23,11 +23,11 @@ _RECHECK = "直前の不足申告の前提を一度再確認する。形式違�
 def _delegation(
     *turns: continuations.Turn, followups: tuple[str, ...] = (), role: str = "delegate"
 ) -> continuations.Delegation:
-    if role == "exec":
-        declaration = task_documents.read_declaration(_EXEC)
+    if role in {"exec", "exec-review"}:
+        declaration = task_documents.read_declaration(task_documents.require_role_document(_PLUGIN_ROOT, role))
         assert not isinstance(declaration, str)
         resolved = continuations.Role(
-            "exec",
+            role,
             task=True,
             instructions=frozenset(item.instruction for item in declaration.continuations),
             result_heads=declaration.result_heads,
@@ -82,6 +82,27 @@ def _turn(delivery: str | None, final: str | None, effort: str | None = "low") -
         ("続きをやって", "古いバージョンの結果行", ("続きをやって",), "exec", "unidentified"),
         ("あなたが起動した子は終了した。\n終了したセッション・スレッド: x", "作業中", (), "delegate", "after_wait"),
         ("直前のターンはモデルの過負荷（serverOverloaded）で中断した。", "作業中", (), "delegate", "infra_resume"),
+        (
+            "この担当を動かすプロセスが途中で止まったため、同じ会話を続きから再開した。\n残りを進め",
+            "作業中",
+            (),
+            "exec",
+            "infra_resume",
+        ),
+        (
+            "[スーパーバイザーから 2026-12-26 02:00]\n- [end-1] 残りを続けて",
+            "状態: completed",
+            ("[スーパーバイザーから 2026-12-26 02:00]\n- [end-1] 残りを続けて",),
+            "delegate",
+            "supervisor_message",
+        ),
+        (
+            f"{_RE_REVIEW}\n{request_marker(5844)}",
+            "状態: completed\n結果: 指摘1件",
+            (_RE_REVIEW + "\n",),
+            "exec-review",
+            "declared_stage",
+        ),
         ("出所を示さない入力", "作業中", (), "delegate", "unidentified"),
         ("続けて。" + _FORMAT, "作業の途中経過", ("続けて。" + _FORMAT,), "delegate", "unidentified"),
         (
@@ -152,6 +173,9 @@ def _turn(delivery: str | None, final: str | None, effort: str | None = "low") -
         "unmatched-role-head",
         "child-resume",
         "infra-resume",
+        "process-resume",
+        "supervisor-message",
+        "request-marker",
         "unknown-source",
         "owner-quotes-auto",
         "quoted-marker-without-server-end",
@@ -469,6 +493,40 @@ def test_main_counts_registered_records_without_exposing_bodies(
     assert {key[1] for key in rows} == {"model-a", "model-b", None}
 
 
+def test_main_reads_returns_and_followups_of_runner_agents(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    conversation = "019a0000-1111-7222-8333-444444444446"
+    opening = "次の文書の手順を実行せよ。\n入力:\nレビュー基準: WI"
+    answered = _claude_assistant("model-b", "low", [{"type": "text", "text": "返した"}])
+    _write_jsonl(
+        tmp_path / "claude/projects/project" / f"{conversation}.jsonl",
+        [
+            _claude_user(_deliver(f"{opening}\n{request_marker(1)}")),
+            answered,
+            _claude_user(_deliver(f"{_RE_REVIEW}\n{request_marker(2)}")),
+            answered,
+        ],
+    )
+    agent_id = runner_review_support.record_review(
+        str(tmp_path), "状態: completed", "続行できない区分: permission_denied\n続行できない理由: 拒否", name=conversation
+    )
+    failed_start = "019a0000-1111-7222-8333-444444444447"
+    _write_jsonl(tmp_path / "claude/projects/project" / f"{failed_start}.jsonl", [_claude_user(_deliver(opening))])
+    with agents_db.connect() as connection:
+        connection.execute("INSERT INTO conversations(conv_id, agent_id) VALUES(?, ?)", (failed_start, agent_id))
+
+    assert continuations.main(["--since", "2099-01-01", "--until", "2099-01-01"]) == 0
+
+    result = json.loads(capsys.readouterr().out)
+    assert result["registered_in_period"] == result["analyzed_delegations"] == 1
+    assert result["delegations_without_return"] == 0
+    assert result["delegations_incomplete_without_continuation"] == 1
+    assert result["delegations_incomplete_with_unidentified_input"] == 0
+    assert [row["returns"] for row in result["groups"]] == [2]
+
+
 def _end(text: str) -> dict:
     entry = _claude_assistant("model-b", "low", [{"type": "text", "text": text}])
     entry["message"]["stop_reason"] = "end_turn"
@@ -558,6 +616,14 @@ def test_claude_turn_boundaries_follow_observed_ends(tmp_path, entries, turn_seq
     turns = continuations._claude_turns(path, turn_seq)
 
     assert (None if turns is None else [turn.delivery for turn in turns]) == expected
+
+
+def test_message_prefixes_match_their_sources() -> None:
+    for module, prefix in (
+        ("_agents_server/runner.py", continuations.PROCESS_RESUME_PREFIX),
+        ("_atk/loop/supervisor_wakes.py", continuations.SUPERVISOR_PREFIX),
+    ):
+        assert prefix in (_PLUGIN_ROOT / "agent_toolkit" / module).read_text(encoding="utf-8")
 
 
 def test_auto_recovery_prefixes_match_the_server_source() -> None:

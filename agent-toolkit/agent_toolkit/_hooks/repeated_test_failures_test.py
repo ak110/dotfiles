@@ -103,6 +103,17 @@ def test_counts_failures_until_the_test_is_seen_to_pass(tmp_path, runs, expected
     assert _failures(tmp_path, *runs) == expected
 
 
+@pytest.mark.parametrize("command", ["$t = pytest a.py; $t", "1..2 | ForEach-Object { pytest a.py }", "$PYTEST a.py"])
+def test_powershell_syntax_does_not_hide_a_run(tmp_path, command) -> None:
+    assert _failures(tmp_path, *[(command, _pytest(1.1, "a.py::t"))] * 2) == {"a.py::t": 2}
+
+
+def test_parameters_with_spaces_name_separate_tests(tmp_path) -> None:
+    first, second = "a.py::t[a b]", "a.py::t[a c]"
+    runs = [("pytest a.py", _pytest(1.1, first, second)), ("pytest a.py", _pytest(1.2, first))]
+    assert _failures(tmp_path, *runs) == {first: 2}
+
+
 def test_counts_only_after_the_previous_check(tmp_path) -> None:
     runs = [(_RUN_A, _pytest(1 + n / 10, _A)) for n in range(4)]
     assert _failures(tmp_path, *runs, since=2.0) == {_A: 2}
@@ -113,6 +124,12 @@ _RUNNERS = {
     "playwright": (
         "e2e/login.spec.ts:3:1 › ログイン",
         "  ✘  1 [chromium] › e2e/login.spec.ts:3:1 › ログイン ({0}s)\n\n"
+        "  1 failed\n    [chromium] › e2e/login.spec.ts\n  3 passed ({0}s)",
+        "  4 passed ({0}s)",
+    ),
+    "playwright-windows": (
+        "e2e/login.spec.ts:3:1 › ログイン",
+        "  x  1 [chromium] › e2e/login.spec.ts:3:1 › ログイン ({0}s)\n\n"
         "  1 failed\n    [chromium] › e2e/login.spec.ts\n  3 passed ({0}s)",
         "  4 passed ({0}s)",
     ),
@@ -169,10 +186,23 @@ def test_last_lines_of_a_failed_run_keep_the_count(tmp_path, runner) -> None:
     assert _failures(tmp_path, *failures, ("make other", "  1 passed (1.0s)\n   Duration  1.0s")) == {name: 2}
 
 
-def test_logs_without_durations_are_told_apart_by_the_run_that_wrote_them(tmp_path) -> None:
+@pytest.mark.parametrize(
+    ("log", "reader"),
+    [
+        ("e.log", "cat e.log"),
+        ("e.log", "type e.log"),
+        ("e.log", "Get-Content e.log | Select-Object -Last 5"),
+        ("e.log", "(gc e.log -Tail 5)"),
+        ("e.log", "Get-Content e.log | ForEach-Object { $_ }"),
+        ("e.log", "$t = Get-Content e.log; $t[-5..-1]"),
+        (r".\logs\e.log", r"Get-Content -Path .\logs\e.log"),
+        (r".\logs\e.log", r"Select-String -Path '.\logs\e.log' -Pattern failed"),
+    ],
+)
+def test_logs_without_durations_are_told_apart_by_the_run_that_wrote_them(tmp_path, log, reader) -> None:
     name, failed, _passed = _RUNNERS["playwright-all-failed"]
     output = failed.format("1.0")
-    run, read = ("npx playwright test > e.log", ""), ("cat e.log", output)
+    run, read = (f"npx playwright test > {log}", ""), (reader, output)
     assert _failures(tmp_path, run, read, read) == {}
     assert _failures(tmp_path, run, read, run, read) == {name: 2}
 

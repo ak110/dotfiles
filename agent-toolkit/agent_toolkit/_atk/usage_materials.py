@@ -4,12 +4,13 @@ import dataclasses
 import json
 import time
 from collections.abc import Mapping
-from typing import TypedDict, cast
+from typing import Any, TypedDict, cast
 
 from agent_toolkit._atk import (
     config_resolution,
     config_settings,
     config_stage_models,
+    message_records,
     usage_refresh,
 )
 from agent_toolkit._atk.usage_store import digest
@@ -221,6 +222,7 @@ def review_materials(
         "permissions": _fact([_steady_permission(row) for row in snapshot.permissions]),
         "payg gemini": _fact(_gemini_payg_left()),
         "work": _fact(snapshot.work_revision or ""),
+        "instructions": _fact([row["id"] for row in kept_instructions()]),
     }
     if snapshot.cutover is not None and snapshot.cutover.temporary_until is not None:
         facts["temporary"] = _fact(snapshot.cutover.temporary_until <= now)
@@ -426,6 +428,10 @@ def active_wi_rows() -> list[dict[str, str | None]] | None:
         }
         for entry in sorted(entries, key=lambda item: item.path.name)
     ]
+
+
+def kept_instructions() -> list[dict[str, Any]]:
+    return message_records.kept_instructions(private_notes.default_private_notes())
 
 
 def codex_weekly_end(account: str, now: float | None = None) -> float | None:

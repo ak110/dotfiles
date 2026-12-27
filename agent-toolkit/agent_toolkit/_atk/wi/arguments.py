@@ -141,6 +141,25 @@ def add_reply_args(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_review_args(parser: argparse.ArgumentParser) -> None:
+    review = parser.add_mutually_exclusive_group()
+    review.add_argument(
+        "--review-session",
+        metavar="SESSION_ID",
+        default=None,
+        help=(
+            "ユーザー向けUWIの送信前レビュー（`uwi-question-review`）に合格した担当のセッションID。"
+            "`--review-unavailable-reason`とは併用できない。"
+        ),
+    )
+    review.add_argument(
+        "--review-unavailable-reason",
+        metavar="REASON",
+        default=None,
+        help=("送信前レビュー担当を起動できなかった理由（空でない文字列）。`--review-session`とは併用できない。"),
+    )
+
+
 def add_answer_dispositions_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--answer-dispositions",
@@ -242,6 +261,7 @@ def add_adopt_parser(sub: Any) -> None:
     )
     add_answer_dispositions_arg(adopt)
     add_reply_args(adopt)
+    add_review_args(adopt)
     adopt.add_argument(
         "--commit",
         metavar="SHA",

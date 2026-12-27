@@ -1,14 +1,17 @@
 import hashlib
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path, PureWindowsPath
 
 import filelock
 import psutil
-from agent_toolkit._common import private_directory, process_tree
+import pytilpack.pathlib
+from agent_toolkit._common import private_directory, process_tree, windows_job
 
 from pytools._internal import common
 from pytools.desktop_commander_mcp import _launch
@@ -68,7 +71,7 @@ def _verify(directory: Path, paths: tuple[Path, ...]) -> None:
 
 
 def _verify_entry(directory: Path, path: Path) -> None:
-    _run(directory, "node.exe", "--input-type=module", "-e", _LOAD_DEPENDENCIES, str(directory / path))
+    _run(directory, "node.exe", "--input-type=module", "-e", _LOAD_DEPENDENCIES, str(path))
 
 
 def _run(directory: Path, executable: str, *arguments: str) -> None:
@@ -87,37 +90,65 @@ def _run(directory: Path, executable: str, *arguments: str) -> None:
         raise OSError(f"MCPの起動環境を確認できない: {arguments[-1]}: {common.format_cli_error(result)}")
 
 
+def _package(entry: Path) -> Path:
+    modules = _modules(entry)
+    key = hashlib.sha256(str((entry, modules.stat().st_ino, entry.stat().st_ino)).encode())
+    key.update(hashlib.sha256(entry.read_bytes()).digest())
+    for directory in entry.parents:
+        if directory == modules:
+            break
+        manifest = directory / "package.json"
+        if manifest.is_file():
+            key.update(hashlib.sha256(manifest.read_bytes()).digest())
+    return runtime_root() / f"npm-{key.hexdigest()[:20]}"
+
+
 def prepare(node: Path, gateway: Path, commander: Path) -> tuple[Path, Path, Path, Path]:
     # miseは依存をジャンクションの先の隣に置くため、入口も実体のパスで起動する。 pyfltr: allow-comment(外部制約)
-    gateway, commander = gateway.resolve(), commander.resolve()
+    entries = (gateway.resolve(), commander.resolve())
     base = Path(sys.base_prefix)
     source = Path(_launch.__file__).parent
-    key = hashlib.sha256(str((sys.version, base, node, gateway, commander)).encode())
-    for path in sorted(source.glob("*.py")):
+    packages = tuple(_package(entry) for entry in entries)
+    references = "\n".join(package.name for package in packages)
+    node_info = node.stat()
+    key = hashlib.sha256(str((sys.version, base, node, node_info.st_ino, node_info.st_mtime_ns, references)).encode())
+    for path in sorted(source.rglob("*.py")):
         if not path.name.endswith("_test.py"):
-            key.update(path.name.encode())
-            key.update(path.read_bytes())
+            key.update(hashlib.sha256(str(path.relative_to(source)).encode()).digest())
+            key.update(hashlib.sha256(path.read_bytes()).digest())
     root = runtime_root()
     destination = root / key.hexdigest()[:20]
-    entries = (gateway, commander)
-    paths = tuple(Path(str(i)) / "node_modules" / entry.relative_to(_modules(entry)) for i, entry in enumerate(entries))
-    if not destination.exists():
-        root.mkdir(parents=True, exist_ok=True)
-        with private_directory.temporary(root, ".mcp-") as temporary:
+    root.mkdir(parents=True, exist_ok=True)
+    with private_directory.temporary(root, ".mcp-stage-") as temporary:
+        stage = destination
+        if not stage.exists():
             stage = temporary / "runtime"
             stage.mkdir()
             _copy_python(base, stage, source)
             shutil.copy2(node, stage / "node.exe")
-            for i, entry in enumerate(entries):
-                common.copy_tree(_modules(entry), stage / str(i) / "node_modules")
-            for required in ("pythonw.exe", "Lib/os.py", *paths):
-                if not (stage / required).is_file():
-                    raise OSError(f"MCPの起動に必要なファイルがない: {required}")
-            _verify(stage, paths)
+            (stage / "packages").write_text(references, encoding="ascii")
+        elif (stage / "packages").read_text(encoding="ascii") != references:
+            raise OSError(f"MCPの起動環境とパッケージが一致しない: {stage}")
+        pending: dict[Path, Path] = {}
+        launch: list[Path] = []
+        checks: list[Path] = []
+        for entry, package in zip(entries, packages, strict=True):
+            modules = _modules(entry)
+            relative = Path("node_modules") / entry.relative_to(modules)
+            if not package.exists() and package not in pending:
+                pending[package] = temporary / package.name
+                common.copy_tree(modules, pending[package] / "node_modules")
+            checks.append(pending.get(package, package) / relative)
+            launch.append(package / relative)
+        for required in (stage / "pythonw.exe", stage / "Lib/os.py", *checks):
+            if not required.is_file():
+                raise OSError(f"MCPの起動に必要なファイルがない: {required}")
+        _verify(stage, tuple(checks))
+        for package, staged in pending.items():
+            staged.rename(package)
+        if stage != destination:
             stage.rename(destination)
-    else:
-        _verify(destination, paths)
-    return destination / "pythonw.exe", destination / "node.exe", destination / paths[0], destination / paths[1]
+    return destination / "pythonw.exe", destination / "node.exe", launch[0], launch[1]
 
 
 def uses_shared_tools() -> bool:
@@ -142,16 +173,62 @@ def collect(pythonw: Path | None) -> None:
     root = runtime_root()
     if not root.is_dir():
         return
-    live = {PureWindowsPath(pythonw).parent} if pythonw else set()
+    live = {common.windows_comparison_path(pythonw).parent} if pythonw else set()
     for proc in psutil.process_iter(["exe"]):
         if proc.info["exe"]:
-            live.add(PureWindowsPath(proc.info["exe"]).parent)
+            live.add(common.windows_comparison_path(Path(proc.info["exe"])).parent)
+    retained: set[str] = set()
     for path in root.iterdir():
-        if PureWindowsPath(path) in live or not re.fullmatch("[0-9a-f]{20}", path.name) or common.is_link_like(path):
+        if common.is_link_like(path):
             continue
-        if (path / "Lib/site-packages/pytools/desktop_commander_mcp/_launch.py").is_file():
-            with private_directory.temporary(root, ".mcp-") as temporary:
-                try:
-                    path.rename(temporary / "unused")
-                except OSError:
-                    continue
+        if re.fullmatch(r"\.mcp-stage-[a-z0-9_]{8}", path.name):
+            _retire(path)
+            continue
+        if not re.fullmatch("[0-9a-f]{20}", path.name):
+            continue
+        if common.windows_comparison_path(path) not in live:
+            if not (path / "Lib/site-packages/pytools/desktop_commander_mcp/_launch.py").is_file():
+                continue
+            if _retire(path):
+                continue
+        if (path / "0/node_modules").is_dir():
+            continue
+        names = (path / "packages").read_text(encoding="ascii").splitlines()
+        if len(names) != 2 or not all(re.fullmatch("npm-[0-9a-f]{20}", name) for name in names):
+            raise OSError(f"MCPの起動環境の参照が不正: {path}")
+        retained.update(names)
+    for path in root.iterdir():
+        if (
+            re.fullmatch("npm-[0-9a-f]{20}", path.name)
+            and path.name not in retained
+            and not common.is_link_like(path)
+            and (path / "node_modules").is_dir()
+        ):
+            _retire(path)
+    if any(root.glob(".unused-*")):
+        process, _ = windows_job.start_detached_process(
+            [sys.executable, "-I", "-m", "pytools._internal.desktop_commander_runtime"],
+            windows=os.name == "nt",
+            cwd=root,
+        )
+        threading.Thread(target=process.wait, daemon=True).start()
+
+
+def _retire(path: Path) -> bool:
+    try:
+        path.rename(path.with_name(f".unused-{secrets.token_hex(10)}"))
+    except OSError:
+        return False
+    return True
+
+
+def _purge() -> None:
+    root = runtime_root()
+    with filelock.FileLock(str(root / "purge.lock"), preserve_lock_file=True):
+        for path in root.glob(".unused-*"):
+            if re.fullmatch(r"\.unused-[0-9a-f]{20}", path.name) and not common.is_link_like(path):
+                pytilpack.pathlib.rmtree(path, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    _purge()

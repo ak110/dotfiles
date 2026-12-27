@@ -6,7 +6,8 @@
 そのため通常は削除せず、更新から一定期間が経過した他セッションの状態だけを回収する。
 命名の種別と前回設定名も通常状態と同じ寿命で保持する。
 自セッション自身の状態は、記録がないまま期間が経過した場合も回収対象から除く。
-期限による回収は1日1回に限る。SessionEndは委譲先のターンごとにも発火し、回収1回が登録簿や記録の全件を読むためである。
+期限による回収は1日1回に限り、会話のプロセスから切り離して動かす（`_agents_server/expiry_sweep.py`）。
+SessionEndは委譲先のターンごとにも発火し、回収1回が登録簿や記録の全件を読むためである。
 
 例外は終了理由が`clear`の場合とする。この理由は会話が破棄されたことを示し、
 この終了の後に同じ会話へ戻ることはないため、状態を保持する意味がない。
@@ -28,22 +29,14 @@ import contextlib
 import functools
 import json
 import os
-import time
 
-lazy from agent_toolkit._agents_server import shared_roots, shared_sweep
+lazy from agent_toolkit._agents_server import expiry_sweep
 lazy from agent_toolkit._atk.agents_exit_session import sweep_function_hook_files
-lazy from agent_toolkit._atk.managed_temp import creation, finished_sessions, resources, sweep
-lazy from agent_toolkit._common import interval_gate, registry_index, session_activity, state_paths
-lazy from agent_toolkit._common.session_state import (  # noqa: E402
-    STALE_STATE_MAX_AGE_SECONDS,
-    delete_state,
-    sweep_stale_states,
-)
-lazy from agent_toolkit._hooks.background_tasks_entries import sweep_nested_launch_caches
+lazy from agent_toolkit._atk.managed_temp import creation, resources, sweep
+lazy from agent_toolkit._common import registry_index
+lazy from agent_toolkit._common.session_state import delete_state
 
 _DISCARDED_REASON = "clear"
-
-_EXPIRY_SWEEP_INTERVAL_SECONDS = 24 * 60 * 60
 
 
 def main(payload_text: str) -> int:
@@ -60,21 +53,9 @@ def main(payload_text: str) -> int:
     if not isinstance(session_id, str) or not session_id:
         session_id = None
     discarded = payload.get("reason") == _DISCARDED_REASON
-    if interval_gate.claim(state_paths.state_dir() / "sweeps" / "session-end", interval_seconds=_EXPIRY_SWEEP_INTERVAL_SECONDS):
-        keep_root_session_id = (
-            shared_roots.resolve_conversation_root_session_id({"CLAUDE_CODE_SESSION_ID": session_id})
-            if session_id is not None
-            else None
-        )
-        with contextlib.suppress(OSError):
-            shared_sweep.sweep_stale_shared_state(keep_root_session_id=keep_root_session_id)
-        with contextlib.suppress(OSError):
-            sweep_function_hook_files(keep_session_id=session_id, clear=discarded)
-        sweep_stale_states(keep_session_id=session_id, protected_sessions=finished_sessions.protected_state_sessions)
-        with contextlib.suppress(OSError):
-            session_activity.sweep_exited_records()
-        sweep_nested_launch_caches(max_age_seconds=STALE_STATE_MAX_AGE_SECONDS, now=time.time())
-    elif discarded:
+    with contextlib.suppress(OSError):
+        expiry_sweep.launch(session_id)
+    if discarded:
         with contextlib.suppress(OSError):
             sweep_function_hook_files(keep_session_id=session_id, clear=True)
     with contextlib.suppress(OSError, ValueError):

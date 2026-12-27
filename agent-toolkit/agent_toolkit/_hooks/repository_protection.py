@@ -152,10 +152,14 @@ def start_notice(cwd: str) -> str | None:
     restriction = path_restriction(cwd)
     if restriction:
         return f"{restriction.body}\n次の操作: {restriction.fix}"
-    location = config_repositories.locate(pathlib.Path(cwd))
-    if location is None:
+    # 編集の可否は上で決まっている。ここから先の失敗は、検証OSを示せないだけである。 pyfltr: allow-comment(判断の理由)
+    try:
+        location = config_repositories.locate(pathlib.Path(cwd))
+        if location is None:
+            return None
+        item = config_settings.repository_settings(check_paths=False).get(location.repo_id)
+    except OSError, ValueError, subprocess.SubprocessError:
         return None
-    item = config_settings.repository_settings(check_paths=False).get(location.repo_id)
     if not item:
         return None
     return (

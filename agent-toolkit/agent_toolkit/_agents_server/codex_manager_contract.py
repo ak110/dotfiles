@@ -149,20 +149,6 @@ class CodexManager(typing.Protocol):
         wait: bool,
     ) -> None: ...
 
-    async def start(
-        self,
-        prompt: str,
-        cwd: str,
-        model: str | None = None,
-        effort: str | None = None,
-        *,
-        model_type: str | None = None,
-        launch_kind: LaunchKind = "delegate",
-        excluded_candidates: frozenset[ModelCandidate] = frozenset(),
-        request_prompt: str | None = None,
-        result_contract_recovery_consumed: bool = False,
-    ) -> SessionState: ...
-
     async def _start_thread(
         self,
         client: JsonRpcProcess,

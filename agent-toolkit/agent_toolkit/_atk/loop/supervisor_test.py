@@ -121,6 +121,8 @@ class FakeOps(LaunchStops):
                 self.rows[delivery_id] = supervisor_records.Delivery.NOT_DELIVERED
         self._crash("stop")
 
+    discard_ended = stop
+
     def info(self, session_id: str) -> sv.SessionInfo:
         return sv.SessionInfo(
             self.status.get(session_id),

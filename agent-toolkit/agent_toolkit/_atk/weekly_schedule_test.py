@@ -513,6 +513,29 @@ def test_session_hook_uses_same_judgment_as_serve(weekly, monkeypatch, tmp_path,
     assert expected_launch == due[:1]
 
 
+@pytest.mark.parametrize("cause", ["path", "account"])
+def test_reviews_start_while_weekly_work_cannot(weekly, monkeypatch, tmp_path, cause):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_AUTO_START", "false")
+    reports = []
+    if cause == "path":
+        monkeypatch.setattr(run_skill_weekly.config_settings, "repository_settings", lambda **_args: {_REPO: {}})
+        monkeypatch.setattr(
+            run_skill_batch_failures, "save_failure_report", lambda _key, message: reports.append(message()) or True
+        )
+    else:
+        monkeypatch.setattr(weekly_account, "confirm_current_account", lambda: False)
+    monkeypatch.setattr(run_skill_batch_failures, "lines_due", lambda **_args: True)
+    monkeypatch.setattr(run_skill_batch, "_run_batches", lambda *_args, **_kwargs: session_review.launch_result() or 0)
+    launches = []
+    for minute in range(4):
+        _clock(monkeypatch, _at(2026, 11, 22, 15, minute))
+        monkeypatch.delenv(session_review.LAUNCH_ENV, raising=False)
+        launches += _hook_launch(monkeypatch, tmp_path)
+    assert weekly["calls"] == []
+    assert launches == (["meta", "batch", "batch", "batch"] if cause == "path" else ["meta", "batch"] * 2)
+    assert len(reports) == (cause == "path") and all("`atk config repos` で登録する" in report for report in reports)
+
+
 def test_legacy_meta_record_is_migrated_without_interval_judgment(weekly, monkeypatch):
     del weekly
     legacy = session_review.directory() / weekly_schedule.LEGACY_META_RECORD

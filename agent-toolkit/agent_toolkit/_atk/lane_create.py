@@ -5,7 +5,6 @@ import copy
 import datetime
 import json
 import pathlib
-import shlex
 import subprocess
 import typing
 
@@ -16,10 +15,12 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.worktree_procedures import PROJECT_FILE, parse_commands
 from agent_toolkit._common import private_notes, worktree_hooks
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
+lazy from agent_toolkit._atk import lane_worktree_cleanup
 
 
 def _initial_launch_time() -> str:
@@ -252,33 +253,10 @@ def create(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typin
     """準備の前に割当を登録し、準備済み資源を返す。失敗時も登録を保持する。 pyfltr: allow-comment(判断の理由)"""
     if target := _integration_input(args):
         worktree, branch = target
-        limit_branch = _lane_records.registered_branch(worktree, branch)
-        resolved = argparse.Namespace(**(vars(args) | {"repo": worktree, "base_branch": branch, "limit_branch": limit_branch}))
+        resolved = argparse.Namespace(**(vars(args) | {"repo": worktree, "base_branch": branch}))
         result = _create(resolved, callers, bounded=True)
         return {**result, "integration_worktree": str(worktree)}
     return _create(args, callers)
-
-
-def _command_with_procedure(args: argparse.Namespace, procedure: pathlib.Path) -> str:
-    argv = ["atk", "lane", "create"]
-    for name in (
-        "repo",
-        "integration_worktree",
-        "base_branch",
-        "lane",
-        "wi",
-        "branch",
-        "worktree",
-        "subscription_only",
-        "session_id",
-    ):
-        value = getattr(args, name, None)
-        for item in value if isinstance(value, list) else [value]:
-            if item is not None:
-                argv += [f"--{name.replace('_', '-')}", str(item)]
-    if args.timeout != _lane_records.DEFAULT_TIMEOUT:
-        argv += ["--timeout", f"{args.timeout:g}"]
-    return shlex.join([*argv, "--commands-file", str(procedure)])
 
 
 def _require_toplevel(repo: pathlib.Path) -> None:
@@ -291,6 +269,19 @@ def _require_toplevel(repo: pathlib.Path) -> None:
                 f"--repoに作業ツリーの最上位を指定する: {top}（指定は{repo}）。作業ツリーの配下のディレクトリは受け付けない"
             )
         )
+
+
+def _tracked_commands(repo: pathlib.Path, commit: str) -> tuple[dict[str, typing.Any], str] | None:
+    """統合先に入っている手順だけを使い、作業ツリーの未コミットの内容は使わない。 pyfltr: allow-comment(判断の理由)"""
+    if not _lane_records.git(repo, "ls-tree", "--name-only", commit, "--", PROJECT_FILE):
+        return None
+    source = f"{commit}:{PROJECT_FILE}"
+    return parse_commands(_lane_records.git(repo, "show", source)), source
+
+
+def _require_single_creator(project_hook: bool, commands: dict[str, typing.Any]) -> None:
+    if project_hook and commands.get("create"):
+        raise ValueError(Check.MISTAKE.explain("WorktreeCreateフックとcreate手順は同時に指定できない"))
 
 
 def _require_same_subscription(existing: dict[str, typing.Any], requested: str | None) -> None:
@@ -327,10 +318,9 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         raise ValueError(Check.MISTAKE.explain("--wiには割り当てるWIのファイル名（YYYYMMDD-HHMMSS-NNN.md）を指定する"))
     commands = _lane_records.commands(args.commands_file)
     project_hook = worktree_hooks.configured(repo)
-    if project_hook and commands.get("create"):
-        raise ValueError(Check.MISTAKE.explain("WorktreeCreateフックとcreate手順は同時に指定できない"))
+    _require_single_creator(project_hook, commands)
     scope = _lane_records.branch_scope(repo, args.base_branch)
-    limit_branch = getattr(args, "limit_branch", None) or args.base_branch
+    limit_branch = _lane_records.registered_branch(repo, args.base_branch)
     fixed = None if args.worktree or automatic else _lane_records.fixed_worktree(repo, args.lane, scope)
     if fixed is not None and _held_by_other_allocation(common, fixed, args.lane):
         fixed, automatic = None, True
@@ -343,6 +333,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             _require_same_subscription(existing, subscription_only)
             _lane_records.drop_selection_file(existing)
             previous_wis = list(existing.get("wis", []))
+            if set(args.wi) != set(previous_wis):
+                _require_no_unfinished_integration(existing)
             bypass_warnings: list[str] = []
             if _is_wi_shrink(existing, args):
                 wis_only = _validate_wi_shrink(existing, args, callers, force=force, reason=reason, warnings=bypass_warnings)
@@ -359,6 +351,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             with _lane_records.placement_locked(common, scope):
                 reopened = _restarted(existing, callers)
                 _reopen(existing, reopened)
+                _forget_removed(existing)
                 current = _lane_records.allocation(existing)
                 _require_unshared_wis(common, args.base_branch, path, current["lane_wis"])
                 original = json.loads(path.read_text(encoding="utf-8"))
@@ -366,7 +359,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 saved["wis"] = existing["wis"]
                 for key in ("selection_file", _lane_records.RETURNED_KEY):
                     saved.pop(key, None)
+                if set(existing["wis"]) - set(previous_wis):
+                    saved[_lane_records.ASSIGNED_BY] = existing[_lane_records.ASSIGNED_BY] = sorted(callers)
                 _reopen(saved, reopened)
+                _forget_removed(saved)
                 changed = {"wis"} | {key for key in original | saved if original.get(key) != saved.get(key)}
                 _lane_records.save(path, saved)
             try:
@@ -403,6 +399,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 )
             except BaseException as error:
                 _lane_claims.release(claims.started, callers)
+                if _placed_without_worktree(existing, original):
+                    changed |= _PLACEMENT_KEYS
                 notes = [_restore_allocation(common, scope, path, original, changed, existing["wis"])]
                 if not set(previous_wis) <= set(args.wi):
                     notes.append(
@@ -421,14 +419,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         drain.require_new_lane()
         numbers = _numbers(repo, limit_branch, subscription_only, args.wi)
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
-        procedure = "scripts/lane-commands.json"
-        if args.commands_file is None and _lane_records.git(repo, "ls-tree", "--name-only", initial_head, "--", procedure):
-            raise ValueError(
-                Check.MISTAKE.explain(
-                    f"統合先の基点に{procedure}がある。対象の開発手順を確認し、次のコマンドで再実行する: "
-                    + _command_with_procedure(args, repo / procedure)
-                )
-            )
+        commands_source = None if args.commands_file is None else str(args.commands_file)
+        if commands_source is None and (tracked := _tracked_commands(repo, initial_head)) is not None:
+            commands, commands_source = tracked
+            _require_single_creator(project_hook, commands)
         branch = args.branch or _lane_records.resource_name(args.lane, config_repositories.branch_slug(args.base_branch))
         _lane_records.git(repo, "check-ref-format", "--branch", branch)
         if branch in _lane_records.branches(repo):
@@ -483,7 +477,9 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 "worktree": str(worktree),
                 "managed_temp": None,
                 "wis": sorted(set(args.wi)),
+                _lane_records.ASSIGNED_BY: sorted(callers),
                 "commands": commands,
+                **({} if commands_source is None else {"commands_source": commands_source}),
                 "procedure_timeout": args.timeout,
                 "initial_head": initial_head,
                 "record_path": str(path),
@@ -536,6 +532,14 @@ def _reopen(record: dict[str, typing.Any], names: set[str]) -> None:
         del record["treatments"][name]
 
 
+def _forget_removed(record: dict[str, typing.Any]) -> None:
+    """割当から外したWIの処置を消し、足し直した時に処置済みと数えないようにする（保存は呼び出し側が行う）。
+    pyfltr: allow-comment(判断の理由)
+    """
+    for name in record.get("treatments", {}).keys() - set(record["wis"]):
+        del record["treatments"][name]
+
+
 def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> bool:
     """別の会話か場所が所有するWIを割り当てから外し、外したかを返す（保存は呼び出し側が行う）。
     pyfltr: allow-comment(判断の理由)
@@ -544,28 +548,6 @@ def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> b
     if taken:
         record["wis"] = [name for name in record["wis"] if name not in taken]
     return bool(taken)
-
-
-def _keep_detached_commits(repo: pathlib.Path, existing: dict[str, typing.Any]) -> None:
-    """消えた作業ツリーの登録だけが指すコミットがあれば、残し方を示して止める。
-
-    登録を外すと、どのブランチにも含まれないコミットへ辿れなくなる。 pyfltr: allow-comment(判断の理由)
-    """
-    rows = _lane_records.git(repo, "worktree", "list", "--porcelain", "-z").split("\0\0")
-    fields = [dict(line.partition(" ")[::2] for line in row.split("\0")) for row in rows]
-    head = next(
-        (row["HEAD"] for row in fields if str(pathlib.Path(row.get("worktree", "")).resolve()) == existing["worktree"]), None
-    )
-    if head is None:
-        raise ValueError(f"消えた作業ツリーのHEADを読めないため、登録を外さない: {existing['worktree']}")
-    if _lane_records.git(repo, "for-each-ref", "--count=1", f"--contains={head}", "refs/heads", "refs/remotes"):
-        return
-    kept = shlex.join(["git", "-C", str(repo), "branch", f"{existing['branch']}-detached", head])
-    raise ActionableError(
-        f"作業ツリーが消えたレーンのHEADが、どのブランチにも含まれないコミットを指している: {head}",
-        next_action=f"`{kept}`でコミットを残してから、同じ引数で再実行する。"
-        f"作業ツリーは{existing['branch']}の成果から作り直すため、要る変更は残したブランチから取り込む",
-    )
 
 
 def _reuse(
@@ -582,7 +564,13 @@ def _reuse(
     commands: dict[str, typing.Any],
 ) -> dict[str, typing.Any]:
     if args.commands_file is not None:
-        existing["commands"] = commands
+        existing.update(commands=commands, commands_source=str(args.commands_file))
+    elif not existing.get("ready") and str(existing.get("commands_source")).endswith(f":{PROJECT_FILE}"):
+        # 準備に失敗した手順を統合先で直した後は、直した手順でやり直す。 pyfltr: allow-comment(判断の理由)
+        base = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{existing['base_branch']}")
+        if (tracked := _tracked_commands(repo, base)) is not None:
+            _require_single_creator(bool(existing.get("project_hook")), tracked[0])
+            existing.update(commands=tracked[0], commands_source=tracked[1])
     recovery = existing.get("recovery", {})
     if recovery.get("suspended") and recovery.get("phase") == "started":
         raise ValueError("中断でworktreeの解放が未完了。同じ`atk lane delete --suspend`を再実行する")
@@ -593,8 +581,7 @@ def _reuse(
         and not _lane_records.recovered(existing)
         and _lane_records.path_absent(pathlib.Path(existing["worktree"]))
     ):
-        if not registered:
-            _keep_detached_commits(repo, existing)
+        lane_worktree_cleanup.require_saved_commits(repo, existing)
         _lane_records.git(repo, "worktree", "remove", "--force", existing["worktree"])
         registered = None
     lost_worktree = (
@@ -627,7 +614,33 @@ def _reuse(
     raise ValueError(f"レーンの作成が未完了: {path}。記録と残った資源を確認して回復する")
 
 
+_PLACEMENT_KEYS = frozenset({"display_lane", "worktree", "hook_name", "ready", "recovery"})
+
+
+def _placed_without_worktree(record: dict[str, typing.Any], original: dict[str, typing.Any]) -> bool:
+    """中断したレーンへ番号を割り当てた後、作業ツリーができる前に失敗したか。
+    作業ツリーが残る失敗では、番号を戻すと、残った作業ツリーがブランチを使い続けて次の再開も失敗する。
+    作業ツリーを失っただけのレーンは元の登録が番号を持つため、戻すと、その間に番号を取った別のレーンと重なる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if record.get("recovery", {}).get("phase") != "resuming" or not _lane_records.recovered(original):
+        return False
+    try:
+        state = _lane_records.resource_state(record)
+    except OSError, ValueError, subprocess.SubprocessError:
+        return False
+    return not (state.worktree_path or state.worktree_registered)
+
+
 _UNFINISHED_INTEGRATION = frozenset({"prepared", "merging", "verified", "git-integrated"})
+
+
+def _require_no_unfinished_integration(existing: dict[str, typing.Any]) -> None:
+    phase = existing.get("integration", {}).get("phase")
+    if phase in _UNFINISHED_INTEGRATION:
+        raise ValueError(
+            Check.OWNER.explain(f"取り込みの途中（{phase}）のレーンのWIは変えられない。取り込みの完了後に同じ指定で再実行する")
+        )
 
 
 def _is_wi_shrink(existing: dict[str, typing.Any], args: argparse.Namespace) -> bool:
@@ -665,11 +678,6 @@ def _validate_wi_shrink(
             )
         _lane_records.require_writable(existing, callers)
         return False
-    phase = existing.get("integration", {}).get("phase")
-    if phase in _UNFINISHED_INTEGRATION:
-        raise ValueError(
-            Check.OWNER.explain(f"取り込みの途中（{phase}）のレーンからはWIを外せない。取り込みの完了後に同じ指定で再実行する")
-        )
     if local_foreign := _lane_records.foreign_leases_for_wis(removed, callers, local_only=True):
         if not force:
             raise ValueError(
@@ -688,6 +696,7 @@ def _validate_wi_shrink(
             )
         warnings.append(f"同一ホストの別の会話が所有するWI（{', '.join(local_foreign)}）を--forceにより割当から外した")
     worktree = pathlib.Path(existing["worktree"])
+    phase = existing.get("integration", {}).get("phase")
     return bool(existing.get("ready") and not existing.get("recovery") and worktree.is_dir() and phase in (None, "finalized"))
 
 
@@ -695,7 +704,6 @@ def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) ->
     """既存の割当をすべて含めてWIを足すだけの指定かを返す。
 
     取り込み準備中のレーンへ、ブランチを統合先へ進めずに割当だけを足すためにある（再開の経路はfast-forwardを試みる）。
-    `atk lane submit`が統合先を更新し始めてからWIの採否を終えるまでの間は、取り込みの集合が変わるため足さずに止める。
     pyfltr: allow-comment(判断の理由)
     """
     if args.commands_file is not None:
@@ -704,16 +712,11 @@ def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) ->
 
 
 def _keeps_branch(existing: dict[str, typing.Any]) -> bool:
-    """WIを足す時に、ブランチを統合先へ進めずに済むか。取り込みの途中なら断る。 pyfltr: allow-comment(判断の理由)"""
-    phase = existing.get("integration", {}).get("phase")
-    if phase in _UNFINISHED_INTEGRATION:
-        raise ValueError(
-            Check.OWNER.explain(f"取り込みの途中（{phase}）のレーンへはWIを足せない。取り込みの完了後に同じ指定で再実行する")
-        )
+    """WIを足す時に、ブランチを統合先へ進めずに済むか。 pyfltr: allow-comment(判断の理由)"""
     worktree = pathlib.Path(existing["worktree"])
     if not existing.get("ready") or existing.get("recovery") or not worktree.is_dir():
         return False
-    if phase is None:
+    if existing.get("integration", {}).get("phase") is None:
         return True
     head = _lane_records.git(worktree, "rev-parse", "HEAD")
     base = _lane_records.git(pathlib.Path(existing["repo"]), "rev-parse", f"refs/heads/{existing['base_branch']}")
@@ -742,6 +745,7 @@ def _restore_allocation(
 
 def require_addable(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
     """準備を終えたレーンへWIを足せなければ、`atk lane create`と同じ条件で断る。 pyfltr: allow-comment(判断の理由)"""
+    _require_no_unfinished_integration(record)
     if _keeps_branch(record):
         return
     if _lane_records.worktrees(pathlib.Path(record["repo"])).get(record["worktree"]) != record["branch"]:

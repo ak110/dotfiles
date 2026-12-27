@@ -118,7 +118,7 @@ def _answers(config: serve_config.ServeConfig) -> bool:
         return False
 
 
-def _run(argv: list[str], failure: str, next_action: str) -> str:
+def _run(argv: list[str], failure: str, next_action: str, *, timeout: float = _COMMAND_SECONDS) -> str:
     try:
         result = process_tree.run_with_timeout(
             argv,
@@ -127,7 +127,7 @@ def _run(argv: list[str], failure: str, next_action: str) -> str:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=_COMMAND_SECONDS,
+            timeout=timeout,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise OperationFailedError(f"{failure}: {error}", next_action=next_action) from error
@@ -308,11 +308,43 @@ def _systemctl_active() -> bool:
 
 def _start_linux(config: serve_config.ServeConfig) -> None:
     _run(["systemctl", "--user", "start", LINUX_UNIT], "atk serveのサービスを起動できない", _LOGS)
-    deadline = time.monotonic() + _READY_SECONDS
+    next_check = time.monotonic()
+    deadline = next_check + _READY_SECONDS
     while not _answers(config):
-        if time.monotonic() >= deadline:
+        now = time.monotonic()
+        if now >= deadline:
             _raise_not_ready(config)
+        if now >= next_check:
+            _check_linux_start(min(2.0, deadline - now))
+            next_check = time.monotonic() + 1.0
         time.sleep(_POLL_SECONDS)
+
+
+def _check_linux_start(timeout: float) -> None:
+    try:
+        output = _run(
+            ["systemctl", "--user", "show", LINUX_UNIT, "-p", "ActiveState,SubState,Result,ExecMainStatus,InvocationID"],
+            "atk serveの状態を取得できない",
+            _LOGS,
+            timeout=timeout,
+        )
+    except OperationFailedError:
+        return
+    state = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+    if state.get("ActiveState") != "failed" and state.get("SubState") != "auto-restart":
+        return
+    reason = f"atk serveのサービスが異常終了した（{state.get('Result', 'failed')}, status={state.get('ExecMainStatus', '?')}）"
+    if invocation := state.get("InvocationID"):
+        with contextlib.suppress(OperationFailedError):
+            log = _run(
+                ["journalctl", "--user", f"_SYSTEMD_INVOCATION_ID={invocation}", "-n", "10", "-o", "cat", "--no-pager", "-q"],
+                "atk serveの起動ログを取得できない",
+                _LOGS,
+                timeout=2.0,
+            )
+            if detail := log.strip()[-600:]:
+                reason += f": {detail}"
+    raise OperationFailedError(reason, next_action=_LOGS)
 
 
 def _require_enabled() -> None:

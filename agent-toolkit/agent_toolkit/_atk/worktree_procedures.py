@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from agent_toolkit._atk import prepare_outputs, run_command
 from agent_toolkit._common.rejection import Check
 
+PROJECT_FILE = "scripts/lane-commands.json"
 RECEIPT_MEASUREMENTS = ("timing", "argv_digest", "failed_tests", "running")
 
 
@@ -35,7 +36,11 @@ def command_receipt(observed: Mapping[str, object]) -> dict[str, typing.Any]:
 def commands(path: pathlib.Path | None) -> dict[str, list[str]]:
     if path is None:
         return {}
-    value = json.loads(path.read_text(encoding="utf-8"))
+    return parse_commands(path.read_text(encoding="utf-8"))
+
+
+def parse_commands(text: str) -> dict[str, list[str]]:
+    value = json.loads(text)
     if not isinstance(value, dict) or set(value) - {"create", "prepare", "delete", "prepare_outputs"}:
         raise ValueError(
             Check.MISTAKE.explain(

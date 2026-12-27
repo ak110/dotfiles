@@ -206,10 +206,14 @@ def registered_name(repo: pathlib.Path, path: pathlib.Path) -> str:
     raise ValueError(Check.DATA.explain("試行のGit登録を確認できない"))
 
 
-def _lost(repo: pathlib.Path, head_ref: str, *selection: str) -> tuple[str, ...]:
+def _lost(repo: pathlib.Path, head_ref: str, *selection: str, options: tuple[str, ...] = ()) -> tuple[str, ...]:
     # HEADの履歴は、refの保存形式によってはファイルに無いため、Gitに尋ねる。 pyfltr: allow-comment(外部制約)
-    history = git(repo, "rev-list", "--walk-reflogs", head_ref).stdout
-    raw = git(repo, "rev-list", "--parents", "--stdin", *selection, stdin=history).stdout.decode("ascii")
+    history = git(repo, *options, "rev-list", "--walk-reflogs", head_ref, "--").stdout
+    return _uncovered(repo, history, *selection, options=options)
+
+
+def _uncovered(repo: pathlib.Path, history: bytes, *selection: str, options: tuple[str, ...] = ()) -> tuple[str, ...]:
+    raw = git(repo, *options, "rev-list", "--parents", "--stdin", *selection, stdin=history).stdout.decode("ascii")
     commits = [entry.split() for entry in raw.splitlines()]
     covered = {parent for _oid, *parents in commits for parent in parents}
     return tuple(sorted(registry.oid(oid) for oid, *_parents in commits if oid not in covered))
@@ -220,10 +224,73 @@ def detached_commits(record: registry.Record, name: str, head: str) -> tuple[str
     return _lost(record.common, f"worktrees/{name}/HEAD", "--not", own_archive, "--all", head, record.initial)
 
 
-def submodule_commits(record: registry.Record, path: pathlib.Path) -> tuple[str, ...]:
+def unbranched_commits(common_directory: pathlib.Path, name: str) -> tuple[str, ...]:
+    ref = f"worktrees/{name}/HEAD"
+    exclude = ("--not", "--branches", "--remotes")
+    if git(common_directory, "rev-parse", "--verify", "--quiet", ref, allowed=(0, 1)).returncode == 0:
+        return _lost(common_directory, ref, ref, *exclude)
+
+    # ブランチが消えると--walk-reflogsはHEADを辿れない。--reflogは共有refの履歴も含むため、
+    # ファイル形式ではこの登録だけに絞る。 pyfltr: allow-comment(外部制約)
+    git(common_directory, "symbolic-ref", ref)
+    admin = common_directory / "worktrees" / name
+    if line(common_directory, "rev-parse", "--show-ref-format") == "reftable":
+        return _uncovered(admin, b"", "--single-worktree", "--reflog", *exclude, options=("--git-dir=.", "--work-tree=."))
+    history = bytearray()
+    log = admin / "logs" / "HEAD"
+    if registry.exists(log):
+        for entry in log.read_bytes().split(b"\n"):
+            if entry:
+                old, new, _message = entry.split(b" ", 2)
+                for oid in (old, new):
+                    if registry.oid(oid.decode("ascii")).strip("0"):
+                        history.extend(oid + b"\n")
+    return _uncovered(common_directory, bytes(history), *exclude)
+
+
+def _fail_walk(error: OSError) -> None:
+    raise error
+
+
+def local_submodules(
+    common_directory: pathlib.Path, initial_head: str, admin: pathlib.Path, repositories: dict[pathlib.Path, str]
+) -> list[tuple[pathlib.Path, str, tuple[str, ...]]]:
+    modules = admin / "modules"
+    if registry.exists(modules):
+        for parent, dirs, files in modules.walk(on_error=_fail_walk):
+            if "HEAD" not in files:
+                continue
+            dirs[:] = [name for name in dirs if name == "modules"]
+            if parent not in repositories:
+                name = parent.relative_to(modules).as_posix()
+                initial = git(
+                    common_directory,
+                    "config",
+                    "--blob",
+                    initial_head + ":.gitmodules",
+                    "--get",
+                    f"submodule.{name}.path",
+                    allowed=(0, 1),
+                )
+                repositories[parent] = os.fsdecode(initial.stdout).removesuffix("\n") or name
+    return [
+        (directory, relative, lost)
+        for directory, relative in repositories.items()
+        if (lost := _submodule_commits(common_directory, initial_head, directory, relative))
+    ]
+
+
+def _submodule_commits(
+    common_directory: pathlib.Path, initial_head: str, admin: pathlib.Path, relative: str
+) -> tuple[str, ...]:
     # サブモジュールのブランチとstashは、worktreeの削除と一緒に消える。 pyfltr: allow-comment(外部制約)
     local = ("--exclude=refs/remotes/*", "--exclude=refs/tags/*", "--all")
-    relative = path.relative_to(record.trial.path).as_posix()
-    entry = git(record.common, "ls-tree", "-z", record.initial, "--", relative).stdout.split(b"\t")[0].split()
+    entry = (
+        git(common_directory, "--literal-pathspecs", "ls-tree", "-z", initial_head, "--", relative)
+        .stdout.split(b"\t")[0]
+        .split()
+    )
     initial = (entry[2].decode("ascii"),) if entry and entry[0] == b"160000" else ()
-    return _lost(path, "HEAD", *local, "--ignore-missing", "--not", "--remotes", *initial)
+    return _lost(
+        admin, "HEAD", *local, "--ignore-missing", "--not", "--remotes", *initial, options=("--git-dir=.", "--work-tree=.")
+    )

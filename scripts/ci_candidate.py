@@ -23,7 +23,7 @@ from agent_toolkit._common.state_paths import state_dir
 _PREFIX = "ci-candidate/"
 LANE_PREFIX = "ci-lane/"
 """一部のジョブを省く候補のブランチ。`develop`の結果の再利用とマージキューの検証は、`_PREFIX`の成功だけを使う。
-省くジョブは`common-checks.yaml`の`platform`の条件が決める。 pyfltr: allow-comment(連動先)
+省くジョブは、`common-checks.yaml`の`platform`の条件と、`ci_scope.py`のRustの判定が決める。 pyfltr: allow-comment(連動先)
 """
 _RELEASED = "master"
 _REQUIRED_FILE_COUNT = 200
@@ -49,7 +49,8 @@ _DESCRIPTION = (
     "レビューの前に使うのは、CIだけで起きる失敗を直していて結果を見ないと次の直し方を決められない時（レビューと並べて始めない）と、--required-onlyの時に限る。"
     "--required-onlyは、手元で確かめられない変更がある時だけ候補のCIを待つ。"
     "マージキューかリリースの候補のCIに始まっていないジョブがある間は、新しいCIを始めずに最長20分待つ（マージキューの候補は待たない）。"
-    "時間内に終わらない時は終了2、CIの結果を照会できない時は終了3を返し、どちらも一時ブランチを残す。"
+    "順番待ちで時間切れになった時はプッシュせずに終了2を返す。"
+    "プッシュ後に時間内に終わらない時は終了2、CIの結果を照会できない時は終了3を返し、どちらも一時ブランチを残す。"
     "同じ引数で再実行すると同じrunの待機を再開する。"
     "待つ間に新しい候補へ置き換わった時も終了2を返し、再実行すると今のHEADを確かめる。"
     "終了したrunは成否にかかわらず、候補を指したままの一時ブランチだけを消す。"
@@ -58,9 +59,12 @@ _DESCRIPTION = (
 )
 
 
-def _run(*argv: str) -> str:
+def _run(*argv: str, deadline: float | None = None) -> str:
+    timeout = _COMMAND_TIMEOUT if deadline is None else min(_COMMAND_TIMEOUT, deadline - time.monotonic())
+    if timeout <= 0:
+        raise subprocess.TimeoutExpired(argv, 0)
     return process_tree.run_with_timeout(
-        argv, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_COMMAND_TIMEOUT
+        argv, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
     ).stdout.strip()
 
 
@@ -101,7 +105,7 @@ def _runs(repository: str, prefix: str, sha: str) -> list[dict[str, typing.Any]]
     return [run for run in runs if run["headBranch"].startswith(prefix)]
 
 
-def _waiting_priority(repository: str) -> str | None:
+def _waiting_priority(repository: str, deadline: float) -> str | None:
     fields = "databaseId,status,url,headBranch,displayTitle,updatedAt"
     runs = json.loads(
         _run(
@@ -118,6 +122,7 @@ def _waiting_priority(repository: str) -> str | None:
             fields,
             "--limit",
             "50",
+            deadline=deadline,
         )
     )
     queue = [run for run in runs if run["headBranch"].startswith(_PREFIX) and _QUEUE_CANDIDATE.fullmatch(run["displayTitle"])]
@@ -125,7 +130,9 @@ def _waiting_priority(repository: str) -> str | None:
     for run in (*queue, *releases):
         if run["status"] == "completed":
             continue
-        jobs = json.loads(_run("gh", "run", "view", str(run["databaseId"]), "--repo", repository, "--json", "jobs"))["jobs"]
+        jobs = json.loads(
+            _run("gh", "run", "view", str(run["databaseId"]), "--repo", repository, "--json", "jobs", deadline=deadline)
+        )["jobs"]
         # 最初の数件のジョブが終わるまで、残りのジョブは一覧に出ない。 pyfltr: allow-comment(外部制約)
         expanded = any(job["name"].startswith("common-checks / ") for job in jobs)
         if not expanded or any(job["status"] == "queued" for job in jobs):
@@ -133,35 +140,39 @@ def _waiting_priority(repository: str) -> str | None:
     if queue and all(run["status"] == "completed" for run in queue):
         ended = max(datetime.datetime.fromisoformat(run["updatedAt"]) for run in queue)
         elapsed = (datetime.datetime.now(datetime.UTC) - ended).total_seconds()
-        if elapsed < _NEXT_CANDIDATE_SECONDS and _remote_heads("handoff/*"):
+        if elapsed < _NEXT_CANDIDATE_SECONDS and _remote_heads("handoff/*", deadline=deadline):
             return "マージキューの次の候補がもうすぐ始まる"
     return None
 
 
-def _yield_to_priority(repository: str) -> None:
+def _yield_to_priority(repository: str, deadline: float) -> None:
     """マージキューが続いてもいつかは始まるよう、待つ長さに上限を置く。 pyfltr: allow-comment(判断の理由)"""
-    if _QUEUE_CANDIDATE.fullmatch(_run("git", "log", "-1", "--format=%s")):
-        return
-    deadline = time.monotonic() + _YIELD_SECONDS
-    announced = False
-    while True:
-        try:
-            reason = _waiting_priority(repository)
-        except (subprocess.SubprocessError, ValueError, KeyError) as error:
-            print(f"ci-candidate: 先に終わらせるCIを照会できないため、待たずに始める: {_error_detail(error)}", flush=True)
-            return
-        if reason is None:
-            return
+    try:
+        title = _run("git", "log", "-1", "--format=%s", deadline=deadline)
+    except subprocess.TimeoutExpired:
         if time.monotonic() >= deadline:
-            print(f"ci-candidate: 最長{_YIELD_SECONDS / 60:.0f}分待ったため、候補のCIを始める（{reason}）。", flush=True)
+            return
+        raise
+    if _QUEUE_CANDIDATE.fullmatch(title):
+        return
+    announced = False
+    while time.monotonic() < deadline:
+        try:
+            reason = _waiting_priority(repository, deadline)
+        except (subprocess.SubprocessError, ValueError, KeyError) as error:
+            if time.monotonic() < deadline:
+                print(f"ci-candidate: 先に終わらせるCIを照会できないため、待たずに始める: {_error_detail(error)}", flush=True)
+            return
+        if reason is None or time.monotonic() >= deadline:
             return
         if not announced:
             print(
-                f"ci-candidate: マージキューとリリースのCIを先に進めるため、最長{_YIELD_SECONDS / 60:.0f}分待つ（{reason}）。",
+                f"ci-candidate: マージキューとリリースのCIを先に進めるため、残り時間の範囲で最長{_YIELD_SECONDS / 60:.0f}分待つ（{reason}）。",
                 flush=True,
             )
             announced = True
-        time.sleep(_YIELD_POLL_SECONDS)
+        if (rest := deadline - time.monotonic()) > 0:
+            time.sleep(min(_YIELD_POLL_SECONDS, rest))
 
 
 def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
@@ -239,7 +250,7 @@ def _still_running(candidate: str, url: str) -> int:
 
 
 def _scope(prefix: str) -> str:
-    return "CI（Windows・更新・導入のジョブを省く）" if prefix == LANE_PREFIX else "CI全体"
+    return "CI（Windows・更新・導入と、変更に関係のないRustのジョブを省く）" if prefix == LANE_PREFIX else "CI全体"
 
 
 def _passed(candidate: str, url: str, prefix: str) -> int:
@@ -324,8 +335,8 @@ def _needs_platform_job(root: pathlib.Path, path: str) -> bool:
     )
 
 
-def _remote_heads(pattern: str) -> dict[str, str]:
-    lines = _run("git", "ls-remote", "origin", f"refs/heads/{pattern}").splitlines()
+def _remote_heads(pattern: str, *, deadline: float | None = None) -> dict[str, str]:
+    lines = _run("git", "ls-remote", "origin", f"refs/heads/{pattern}", deadline=deadline).splitlines()
     return {ref.removeprefix("refs/heads/"): oid for oid, ref in (line.split("\t") for line in lines)}
 
 
@@ -438,9 +449,15 @@ def verify(
             return code
         # 呼び出し元（`lane_merge_queue.py`の`_VERIFY_SECONDS`）の上限を超えないよう、待った分を差し引く。
         # pyfltr: allow-comment(連動先)
-        started = time.monotonic()
-        _yield_to_priority(repository)
-        timeout = max(timeout - (time.monotonic() - started), 0.0)
+        if timeout > 0:
+            started = time.monotonic()
+            _yield_to_priority(repository, started + min(timeout, _YIELD_SECONDS))
+            timeout -= time.monotonic() - started
+            if timeout <= 0:
+                print(
+                    f"ci-candidate: 順番待ちで時間切れになったため、候補 {candidate} をプッシュしなかった。同じ引数で再実行する。"
+                )
+                return wait_ci.EXIT_TIMEOUT
         # 手元の検査は順番待ちを含めて数分かかりうるので、その間のリリースも見る。 pyfltr: allow-comment(判断の理由)
         if (released := _missing_released(candidate)) is not None:
             # 手元の検査を省くのは列の検証だけである。 pyfltr: allow-comment(判断の理由)
@@ -455,6 +472,8 @@ def verify(
             return wait_ci.EXIT_TIMEOUT
         if share and (code := _rerun_failed(repository, prefix, candidate, timeout)) is not None:
             return code
+        if timeout <= 0:
+            return wait_ci.EXIT_TIMEOUT
         baseline.parent.mkdir(parents=True, exist_ok=True)
         baseline.unlink(missing_ok=True)
         code = wait_ci.main(["--write-baseline", str(baseline), "--sha", candidate, *target])
@@ -465,6 +484,8 @@ def verify(
         _run("git", "push", f"--force-with-lease={ref}:{previous}", "origin", f"{candidate}:{ref}")
         replaced = f"前の候補 {previous} を置き換えた。" if previous else ""
         print(f"ci-candidate: 候補 {candidate} を {branch} へプッシュした。{replaced}{_scope(prefix)}を待つ。", flush=True)
+    elif timeout <= 0:
+        return wait_ci.EXIT_TIMEOUT
     wait = ["--baseline", str(baseline)] if baseline.is_file() else ["--wait-sha", candidate, *target]
     common = ["--timeout", str(timeout), "--poll-interval", str(_POLL_SECONDS), "--registration-grace", "180"]
     with wait_ci_records.EARLY_FAILURE_GUIDANCE.set(

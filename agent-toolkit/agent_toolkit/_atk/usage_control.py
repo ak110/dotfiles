@@ -53,6 +53,7 @@ class PaceView(usage_pacing.Pace):
     engine: str
     account: NotRequired[str]
     account_key: NotRequired[str]
+    family: NotRequired[str]
 
 
 class LimitView(TypedDict):
@@ -142,9 +143,10 @@ def _pacing(*, redact: bool) -> list[PaceView]:
         {
             "engine": engine,
             **({"account_key": digest({"product": engine, "identity": account})} if redact else {"account": account}),
+            **({"family": family} if family is not None else {}),
             **values,
         }
-        for (engine, account), values in usage_pacing.by_account(time.time()).items()
+        for (engine, account, family), values in usage_pacing.by_quota(time.time()).items()
     ]
 
 
@@ -454,10 +456,13 @@ _FIELD_NOTES = {
     "snapshot": "許可と利用枠の観測。observationsのreset_countが、Codexのリセット権の在庫（nullは未観測）",
     "catalogs": "接続ごとのモデル一覧。nullの接続は取得できなかったので候補にしない",
     "model_observations": "接続ごとに観測したモデルの受理と不受理",
+    "pacing": "週の枠ごとの残量（W）と使い残しの見込み。agyはモデルの系統ごとに1件で、familyがgeminiならGemini系、"
+    "3pならClaude・GPT系の枠を示す",
     "demand": "従量課金の週予算の残り（wallets）と、利用枠の使用率・上限到達・リセット時刻（windows）",
     "codex_global_resets": "全体リセットの外部の予測。補助の情報で、必須の観測ではない。"
     "nullは、自動リセットを許可していない（取得しない）か、取得できなかったことを示し、どちらでも判断を保存できる",
     "active_wis": "進行中のWI。空の配列は0件",
+    "user_instructions": "ユーザーが取り消すまで続けて守る指示。untilは指示を外す条件で、満ちていれば従わない",
 }
 
 
@@ -470,6 +475,7 @@ class Claimed(TypedDict):
     gemini_payg_models: list[str]
     codex_global_resets: Mapping[str, Any] | None
     active_wis: list[dict[str, str | None]] | None
+    user_instructions: list[dict[str, Any]]
     decision_draft: dict[str, Any]
     candidate_choices: list[dict[str, Any]]
     decision_schema: dict[str, Any]
@@ -513,6 +519,7 @@ def claim(*, work_revision: str | None = None, reset_check: bool = False) -> Cla
             codex_global_resets.read() if any(row.codex_auto_reset for row in snapshot.permissions) else None
         ),
         "active_wis": usage_materials.active_wi_rows(),
+        "user_instructions": usage_materials.kept_instructions(),
         "decision_draft": decision_draft(snapshot),
         "candidate_choices": candidate_choices(snapshot),
         "decision_schema": _decision_schema(),

@@ -24,7 +24,7 @@ H2見出しは`<索引元のパス>：<節名>：<日付>`の形で書き、索�
 - [CIの状態とログ](audit-records-commit-ci.md)
 - [観測と実行結果](audit-records-investigation.md)
 - [Git識別子と履歴](audit-records-commit-history.md)
-- [委譲の起動と文脈](audit-records-delegation.md)
+- [委譲の起動とコンテキスト](audit-records-delegation.md)
 - [委譲の待機と結果回収](audit-records-delegation-waiting.md)
 - [検索](audit-records-search.md)
 - [規範の文体と配置](audit-records-agent-documents.md)

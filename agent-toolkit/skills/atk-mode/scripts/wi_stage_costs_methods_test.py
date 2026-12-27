@@ -99,6 +99,31 @@ def test_period_splits_costs_and_adoptions_by_method(
     assert api["adopted"] == 2 and api["usd_per_adopted"] is not None
 
 
+def test_agents_started_without_a_role_document_are_named(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    state, claude = homes["state"], homes["claude"]
+    launched: dict[str, Any] = {"engine": "claude", "launcher_session_id": ORCHESTRATOR}
+    names = [f"30000000-0000-4000-8000-00000000000{number}" for number in range(5)]
+    for sid, kind, label, count in zip(
+        names,
+        ("delegate", "delegate", "explore", "delegate", "delegate"),
+        ("survey-ci", "survey-logs", "lookup", "post-release-check", ""),
+        (100, 200, 1, 50, 1),
+        strict=True,
+    ):
+        _register(state, sid, launch_kind=kind, label=label, **launched)
+        _claude(claude, sid, (_at(2), count))
+    api = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)["api_cost"]
+    roles = api["known_usd_by_role"]
+    unit = roles["exec-review"] / 3
+    assert {name: usd / unit for name, usd in roles.items() if ": " in name} == pytest.approx(
+        {"delegate: survey…": 300, "explore: その他": 1, "delegate: post-release-check": 50, "delegate: その他": 1}
+    )
+    assert "不明" not in roles
+    assert sum(roles.values()) == pytest.approx(api["known_usd"])
+
+
 def test_period_table_shows_methods_whose_total_matches_roles(
     homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -214,3 +239,39 @@ def test_handoff_adopted_before_the_period_still_separates_lanes(
     _hand_over(homes, _submitted(_at(3), "submitted", "lane-b", "handoff/new", f"{WI_2}: 採用"), branch="handoff/new")
     report = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)
     assert [OTHER_LANE] in [lane["lane_sessions"] for lane in report["lanes"]]
+
+
+_CUT_LANE = "lane-20261206-000000-002"
+_CUT_OUTPUT = (
+    f'20261206-000000-002.md: 採用（`WI:`の行を持つコミット1件、状態 processing）"], "report": "/r/{_CUT_LANE}.json"}}'
+)
+
+
+@pytest.mark.parametrize("record", ["branch", "note"])
+def test_lane_with_cut_output_gets_its_wis_from_the_record_in_the_wi(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], record: str
+) -> None:
+    prompt = f"所有登録: /state/lanes/x/{_CUT_LANE}.json\n"
+    _register(homes["state"], OTHER_LANE, task_role="exec.subagent.md", launcher_session_id=ORCHESTRATOR, prompt=prompt)
+    cut = {"output": _CUT_OUTPUT}
+    _hand_over(homes, _output(_at(3), cut), branch=f"handoff/{_CUT_LANE}-{'a' * 40}")
+    folder = homes["notes"] / "2026" / "12"
+    if record == "note":
+        text = (folder / WI_2).read_text(encoding="utf-8")
+        text = "".join(line for line in text.splitlines(keepends=True) if not line.startswith("merge_branch:"))
+        (folder / WI_2).write_text(f"{text}- メモ: 取り込んだ\n  レーン: {_CUT_LANE}\n", encoding="utf-8")
+    elsewhere, unnamed = "20261206-000000-008.md", "20261206-000000-009.md"
+    for name in (elsewhere, unnamed):
+        _wi(homes["notes"], name, "adopted", _at(8))
+    text = (folder / elsewhere).read_text(encoding="utf-8")
+    branch = f"merge_branch: handoff/lane-20261206-000000-008-{'b' * 40}\nstate:"
+    (folder / elsewhere).write_text(text.replace("state:", branch, 1), encoding="utf-8")
+
+    report = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)
+
+    assert {lane["lane_sessions"][0]: lane["wis"] for lane in report["lanes"]} == {LANE: [WI_1], OTHER_LANE: [WI_2]}
+    assert report["api_cost"]["unassigned_adoptions"] == [elsewhere, unnamed]
+    reasons = {wi["name"]: wi["reason"] for wi in report["processed_wis_unassigned"]}
+    assert "別の場所" in reasons[elsewhere] and "レーンの記録がない" in reasons[unnamed]
+    assert report["api_cost"]["unassigned_adoption_reasons"] == dict.fromkeys(reasons.values(), 1)
+    assert report["api_cost"]["methods"]["by_method"]["merge"]["adopted"] == 1

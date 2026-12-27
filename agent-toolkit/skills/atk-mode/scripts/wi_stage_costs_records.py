@@ -13,7 +13,7 @@ import os
 import pathlib
 import re
 import stat
-from typing import Any
+from typing import Any, NamedTuple
 
 from agent_toolkit._agents_server import peer_sessions
 from agent_toolkit._atk.lane_records import FINALIZED_TREATMENTS
@@ -50,7 +50,7 @@ _STAGES = {
 }
 """直下の担当の役割から工程を決める。孫以下の担当は直下の担当の工程とラウンドへ含める。
 
-レーン担当の本体は、最初のレビューの起動までを計画・実装・セルフレビュー、最後のレビューの終了までを実行レビュー対応、
+レーン担当の本体は、最初のレビューの起動までを計画・実装・セルフレビュー、最後のレビューの終了までを`_LANE_REVIEW_SPAN`、
 その後を取り込みと推定する。
 過去の会話に`plan_ready`・`integration_ready`の報告があれば、その時刻で計画の終わりとレビュー対応の終わりを分ける。
 レビューも無いレーンは`レーン担当（区切り不明）`とする。
@@ -80,8 +80,26 @@ _TABLE_SUFFIX = ".exec-review.tsv"
 _NAME_BOUNDARY = frozenset(" \t\r\n/\\\"'`<>|:*?")
 
 
-type Adoptions = dict[str, tuple[str, datetime.datetime]]
-"""採用されたWIの名前から、渡したブランチと採用の時刻を引く。 pyfltr: allow-comment(判断の理由)"""
+class Settled(NamedTuple):
+    """処置を終えたWIに、`atk lane submit`が残した記録。 pyfltr: allow-comment(判断の理由)"""
+
+    branch: str | None
+    at: datetime.datetime
+    lanes: frozenset[str]
+    """渡したブランチの名前と処理結果のメモにある、レーンの識別子。 pyfltr: allow-comment(判断の理由)"""
+
+
+type Adoptions = dict[str, Settled]
+_HANDOFF_LANE = re.compile(r"handoff/(lane-\d{8}-\d{6}-\d{3})-[0-9a-f]+", re.ASCII)
+_NOTED_LANE = re.compile(r"^  レーン: (lane-\d{8}-\d{6}-\d{3})$", re.ASCII | re.MULTILINE)
+
+
+def lanes_of(branch: str | None, text: str) -> frozenset[str]:
+    """番号だけの識別子（`lane-01`など）は、別の場所や後の割当と重なるため使わない。 pyfltr: allow-comment(判断の理由)"""
+    handed = _HANDOFF_LANE.fullmatch(branch or "")
+    return frozenset(([handed[1]] if handed else []) + _NOTED_LANE.findall(text)[-1:])
+
+
 type _Layout = dict[pathlib.Path, tuple[int, ...]]
 
 
@@ -196,6 +214,7 @@ class _Session:
     prompts: list[str]
     successor: str | None
     registration: str | None = None
+    launch_kind: str | None = None
 
 
 @dataclasses.dataclass
@@ -236,11 +255,11 @@ class _Usage:
         waiting = []
         for event in self.handoffs:
             adopted = {name: adoptions[name] for name in event["handed"] if name in adoptions}
-            moments = [at for branch, at in adopted.values() if branch == event["branch"]]
+            moments = [settled.at for settled in adopted.values() if settled.branch == event["branch"]]
             if event["branch"] is not None and not moments:
                 waiting.append(event)
                 continue
-            names = {name for name, (branch, _) in adopted.items() if branch == event["branch"]}
+            names = {name for name, settled in adopted.items() if settled.branch == event["branch"]}
             self.integrations.append(
                 {
                     "at": max(moments, default=event["at"]),
@@ -339,6 +358,7 @@ def load_registry(state_dir: pathlib.Path) -> dict[str, _Session]:
             prompts=prompts,
             successor=successor if isinstance(successor, str) else None,
             registration=_turn_inputs(prompts[:1])[0].get("所有登録") if prompts else None,
+            launch_kind=info.get("launch_kind") if isinstance(info.get("launch_kind"), str) else None,
         )
     return sessions
 

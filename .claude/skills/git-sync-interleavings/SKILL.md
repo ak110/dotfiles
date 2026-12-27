@@ -4,12 +4,7 @@ user-invocable: false
 description: >
   private-notesのGit同期（排他、取得、送信、コミット、分岐の合成）、WIの適用直前の照合と保存順序、退避と再開、添付、旧形式の移行、連番の決定、伝言の配送を変える時と、
   対象ファイルの変更を検査せずに取り込んだ後に、並行する複数の実行主体の全ての順序で更新が失われないかを確かめる時に起動する。
-  次のどのファイルを変える時も対象（`agent-toolkit/agent_toolkit/`からの相対パス）: `_atk/git_sync.py`、`_atk/git_sync_lock.py`、`_atk/notes_merge.py`、
-  `_atk/config_shared_merge.py`、`_atk/interrupted_save.py`、`_atk/wi/entry_merge.py`、`_atk/wi/conflict_copy.py`、`_atk/wi/attachments.py`、
-  `_atk/git_sync_diagnostics.py`、`_atk/detached_commit.py`、`_atk/wi/sync.py`、`_atk/wi/background_sync.py`、`_atk/wi/archive.py`、
-  `_atk/wi/archive_merge.py`、`_atk/wi/archive_writer.py`、`_atk/wi/restore.py`、`_atk/wi/bulk_sync.py`、`_atk/wi/mutations/transitions.py`、
-  `_atk/wi/mutations/targets.py`、`_atk/wi/legacy.py`、`_atk/wi/filenames.py`、`_atk/wi/mutations/transition_preflight.py`、
-  `_git/command.py`、`_git/environment.py`、`_atk/loop/message_box.py`。
+  `scripts/interleaving_checks.py select`か`レビュー前チェック`の出力が`git-sync`を示した時も起動する。
 ---
 
 # private-notesのGit同期の総当たり試験

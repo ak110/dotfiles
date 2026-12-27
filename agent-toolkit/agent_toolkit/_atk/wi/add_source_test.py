@@ -16,7 +16,16 @@ from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_note
 
 
 def _question_args(tmp_path: pathlib.Path, *questions: str, source: str | None = None) -> list[str]:
-    argv = ["wi", "add", "--target-repo", "github.com/example/repo", "--type", "uwi"]
+    argv = [
+        "wi",
+        "add",
+        "--target-repo",
+        "github.com/example/repo",
+        "--type",
+        "uwi",
+        "--review-unavailable-reason",
+        "テストのため送信前レビューを省略",
+    ]
     for index, question in enumerate(questions):
         path = tmp_path / f"question-{index}.json"
         path.write_text(question, encoding="utf-8")

@@ -89,7 +89,6 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 先に[X Developer Consoleの支出上限](https://docs.x.com/x-api/getting-started/pricing#spending-limits)を決める。
 週次の作業を動かす端末で`x_api_env`に`X_BEARER_TOKEN=<値>`を保存し、`weekly_research_x_api`を`true`にする。
 資格情報は共有しないため、動かす端末を変えたら、変えた先の端末にも保存する。
-1回に読むのは100投稿・20ユーザーまでである。
 購読するアカウントと検索語は、結果のUWIへの回答かコマンドで変える。
 
 - 足す時は`atk run-script research-sources -- --add-account=<アカウント>`か`--add-query=<検索語>`を使う

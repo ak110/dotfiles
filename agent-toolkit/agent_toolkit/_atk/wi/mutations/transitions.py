@@ -9,6 +9,7 @@ import time
 import typing
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
@@ -19,6 +20,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
+from agent_toolkit._atk.wi.add_question_review import REVIEW_KEY, review_question, review_record_from_args
 from agent_toolkit._atk.wi.constants import (
     WI_NEXT_STEP_KEY,
     WI_NEXT_STEP_MISSING_KEY,
@@ -29,6 +31,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_STATE_REJECTED,
+    WI_TYPE_UWI,
 )
 from agent_toolkit._atk.wi.entries import CommitMetadata
 from agent_toolkit._atk.wi.mutations import transition_preflight as _preflight
@@ -124,6 +127,7 @@ def _apply_transition(
     lease: _lease.Owner | None,
     actor_is_agent: bool,
     closing_reply: str | None = None,
+    closing_review: dict[str, str] | None = None,
     handoff: dict[str, tuple[str, str]] | None = None,
     next_step: str | None = None,
     unassigned: bool = False,
@@ -145,9 +149,12 @@ def _apply_transition(
     _update_transition_metadata(paths, action=action, now=now, cooldown=cooldown, actor_is_agent=actor_is_agent)
     for path in paths:
         if action in {"adopt", "reject"} and closing_reply is not None:
-            _frontmatter.write_entry_text(
-                path, _uwi_thread.add_closing_post(path.read_text(encoding="utf-8"), closing_reply, now=now)
-            )
+            updated_text = _uwi_thread.add_closing_post(path.read_text(encoding="utf-8"), closing_reply, now=now)
+            if closing_review is not None and (parsed_closing := _frontmatter.parse_frontmatter(updated_text)) is not None:
+                updated_text = _frontmatter.serialize_frontmatter(
+                    {**parsed_closing[0], REVIEW_KEY: closing_review}, parsed_closing[1]
+                )
+            _frontmatter.write_entry_text(path, updated_text)
         if action in {"adopt", "reject"}:
             _wi_entries.stamp_result(
                 path,
@@ -165,6 +172,9 @@ def _apply_transition(
         data, body = parsed
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
+            # 閉じた時の、返事のない投稿の印を外す。読まれていないエージェントの返事の印は残す。 pyfltr: allow-comment(判断の理由)
+            if _uwi_thread.leaves_user_post_unanswered(body):
+                data.pop("unconfirmed_reply", None)
             if _wi_entries.entry_state_of(path) == WI_STATE_ADOPTED:
                 _wi_entries.forget_landed_branch(data)
         if handoff and path.name in handoff:
@@ -291,6 +301,9 @@ def transition_entries(
     user_instruction: bool = False,
     force_lease_reason: str | None = None,
     closing_reply: str | None = None,
+    closing_attachment_directory: pathlib.Path | None = None,
+    review_session: str | None = None,
+    review_unavailable_reason: str | None = None,
     unassigned: bool = False,
     handoff: dict[str, tuple[str, str]] | None = None,
     validate_start: collections.abc.Callable[[], bool] | None = None,
@@ -358,9 +371,33 @@ def transition_entries(
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
         )
+        closing_review: dict[str, str] | None = None
+        closing_attachments: dict[pathlib.Path, _attachments.Changes] = {}
         if closing_reply is not None:
+            review_override = review_record_from_args(review_session, review_unavailable_reason)
+            attachment_dir = closing_attachment_directory if closing_attachment_directory is not None else pathlib.Path.cwd()
             for path in paths:
-                _uwi_thread.add_closing_post(path.read_text(encoding="utf-8"), closing_reply)
+                entry_text = path.read_text(encoding="utf-8")
+                _uwi_thread.add_closing_post(entry_text, closing_reply)
+                if actor_is_agent:
+                    parsed_entry = _frontmatter.parse_frontmatter(entry_text)
+                    entry_meta = parsed_entry[0] if parsed_entry is not None else {}
+                    if entry_meta.get("type") == WI_TYPE_UWI:
+                        closing_review = review_question(
+                            entry_meta,
+                            entry_type=WI_TYPE_UWI,
+                            question_type=None,
+                            asking_again=False,
+                            body=closing_reply,
+                            is_reply=True,
+                            thread_text=entry_text,
+                            override_record=review_override,
+                        )
+                attached = _attachment_references.changes(
+                    closing_reply, attachment_dir, saved=_attachments.paths(private_notes, path.name)
+                )
+                if attached is not None:
+                    closing_attachments[path] = attached
         commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None] = (
             commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
             if action in {"adopt", "reject"}
@@ -373,27 +410,33 @@ def transition_entries(
         attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
         originals = _wi_sync.claim_snapshot(private_notes, paths) if exclusive else None
         returned = _returned_from_processing(action, {path: _wi_entries.entry_state_of(path) for path in paths})
-        _apply_transition(
-            private_notes,
-            paths,
-            action=action,
-            now=now,
-            note=note,
-            commit_values=commit_values,
-            local_worktree=local_worktree,
-            cooldown=cooldown,
-            answer_notes=answer_notes,
-            lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
-            actor_is_agent=actor_is_agent,
-            closing_reply=closing_reply,
-            handoff=handoff,
-            next_step=next_step,
-            unassigned=unassigned,
-        )
+        with contextlib.ExitStack() as attachment_stack:
+            for path, attached in closing_attachments.items():
+                attachment_stack.enter_context(attached.applied(private_notes, path.name))
+            _apply_transition(
+                private_notes,
+                paths,
+                action=action,
+                now=now,
+                note=note,
+                commit_values=commit_values,
+                local_worktree=local_worktree,
+                cooldown=cooldown,
+                answer_notes=answer_notes,
+                lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
+                actor_is_agent=actor_is_agent,
+                closing_reply=closing_reply,
+                closing_review=closing_review,
+                handoff=handoff,
+                next_step=next_step,
+                unassigned=unassigned,
+            )
         for path in attachment_paths:
             path.unlink()
         message = _transition_commit_message("unassign" if unassigned else action, len(paths), note)
         changed = restoration.changes((*paths, *attachment_paths))
+        for attached in closing_attachments.values():
+            changed += attached.relative_paths(private_notes)
         if exclusive:
             mutation.commit(message, changed, exclusive_claim=True, claim_originals=originals)
         elif lease_check is not None and not mutation.skip_push:

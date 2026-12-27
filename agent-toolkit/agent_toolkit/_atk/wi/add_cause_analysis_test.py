@@ -125,7 +125,14 @@ def test_add_saves_undetermined_cause_in_uwi(
 
     args = _cmd_add_args(tmp_path, "", source="test", entry_type=WI_TYPE_UWI)
     question = tmp_path / "question.json"
-    question.write_text(question_json("どちらを選ぶか？", body=material), encoding="utf-8")
+    question.write_text(
+        question_json(
+            "どちらを選ぶか？",
+            body=material,
+            frontmatter={"question_review": {"status": "unavailable", "reason": "テストのため送信前レビューを省略"}},
+        ),
+        encoding="utf-8",
+    )
     args.body_file, args.question_file, args.question_type = None, [str(question)], None
     add_cli.cmd_add(args, notes, _FIXED_DT, tmp_path)
 

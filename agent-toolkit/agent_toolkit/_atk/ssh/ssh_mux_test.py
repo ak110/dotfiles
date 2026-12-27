@@ -11,6 +11,7 @@ import typing
 import pytest
 
 from agent_toolkit._atk.ssh import remote, ssh_mux, ssh_mux_server, ssh_transport
+from agent_toolkit._common import process_tree
 from agent_toolkit._testing import process_state
 
 _BOOTSTRAP = remote.MUX_SERVER_BOOTSTRAP
@@ -309,20 +310,31 @@ async def test_closed_transport_rejects_new_connections_and_ends_running_channel
 
 
 @pytest.mark.asyncio
-async def test_close_waits_for_the_connection_given_up_by_the_caller_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_close_waits_for_the_connection_given_up_by_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
     processes: list[asyncio.subprocess.Process] = []
     original = asyncio.create_subprocess_exec
+    grace = ssh_mux._STOP_GRACE
 
     async def start(*args: typing.Any, **kwargs: typing.Any) -> asyncio.subprocess.Process:
         process = await original(*args, **kwargs)
+        terminate = process.terminate
+
+        def terminate_with_full_grace() -> None:
+            monkeypatch.setattr(ssh_mux, "_STOP_GRACE", grace)
+            terminate()
+
+        monkeypatch.setattr(process, "terminate", terminate_with_full_grace)
         processes.append(process)
         return process
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+    monkeypatch.setattr(ssh_mux, "_STOP_GRACE", 0.05)
     silent = _Launches([sys.executable, "-I", "-c", "import time; time.sleep(30)"])
     transport = ssh_mux.MuxTransport(asyncio.get_running_loop(), idle_timeout=600, commands=silent)
-    with pytest.raises(subprocess.TimeoutExpired):
-        await asyncio.to_thread(transport.path, "host", 0.5)
+    # `close`も取り消しを見るため、`path`の間だけ差し替える。 pyfltr: allow-comment(判断の理由)
+    with monkeypatch.context() as cancelled, pytest.raises(process_tree.ProcessCancelled):
+        cancelled.setattr(ssh_mux, "cancellation_requested", lambda: bool(processes))
+        await asyncio.to_thread(transport.path, "host", 600)
     await asyncio.to_thread(transport.close)
     [process] = processes
     assert process.returncode is not None

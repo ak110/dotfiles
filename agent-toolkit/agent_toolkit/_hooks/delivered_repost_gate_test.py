@@ -252,6 +252,7 @@ def test_pretooluse_notifies_once_per_conversation(
         assert body not in context
 
 
+_QUEUED_PEER = {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "照会", "origin": {"kind": "peer"}}}
 _KEPT = [{**_SEND, "uuid": "send"}, {**_result(error=True), "uuid": "result"}]
 
 
@@ -269,6 +270,7 @@ _KEPT = [{**_SEND, "uuid": "send"}, {**_result(error=True), "uuid": "result"}]
         ([_SEND, _result(error=True), _result("unrelated"), _SEND], _text("Now …"), {}, False),
         ([_SEND, _result(error=True), _SEND, _result()], _text("Now …"), {}, True),
         ([_SEND, _result(error=True), _HUMAN], _text("Now …"), {}, True),
+        ([_SEND, _result(error=True), _QUEUED_PEER], _text("Now …"), {}, False),
         ([_SEND, _result(error=True), _TASK_NOTIFICATION], _text("Now …"), {}, True),
         ([_SEND, _result(error=True), *_COMPACT], _text("Now …"), {}, True),
         (
@@ -300,7 +302,24 @@ def test_pretooluse_delivery_state(
 
 _STOP_CONTEXT = {"type": "attachment", "attachment": {"type": "hook_additional_context", "hookEvent": "Stop", "content": []}}
 _TURN_END = {"type": "system", "subtype": "turn_duration"}
-_EMPTY_WAKE = {"type": "user", "message": {"content": []}}
+_EMPTY_WAKE = {"type": "user", "isMeta": True, "turnOrigin": "system", "message": {"content": []}}
+_STOP_FEEDBACK = {"type": "user", "isMeta": True, "message": {"content": "Stop hook feedback:\n続ける"}}
+_SCHEDULED = {"type": "user", "isMeta": True, "turnOrigin": "scheduled", "message": {"content": "予約した点検"}}
+_PLUGIN = {
+    "type": "user",
+    "origin": {"kind": "plugin", "name": "agent-toolkit"},
+    "turnOrigin": "system",
+    "message": {
+        "content": 'The agent-toolkit plugin sent a message:\n<atk-auto source="x" kind="notice">\n続ける\n</atk-auto>'
+    },
+}
+_PEER = {
+    "type": "user",
+    "isMeta": True,
+    "origin": {"kind": "peer"},
+    "turnOrigin": "peer",
+    "message": {"content": "Another Claude session sent a message:\n照会"},
+}
 
 
 @pytest.mark.parametrize(
@@ -308,12 +327,27 @@ _EMPTY_WAKE = {"type": "user", "message": {"content": []}}
     [
         ([_STOP_CONTEXT], [], True),
         ([_TURN_END, _EMPTY_WAKE], [], True),
+        ([_STOP_FEEDBACK], [], True),
+        ([_TURN_END, _SCHEDULED], [], False),
+        ([_TURN_END, _PLUGIN], [], False),
+        ([_TURN_END, _PEER], [], False),
         ([_HUMAN], [], False),
         ([_TASK_NOTIFICATION], [], False),
         ([*_COMPACT], [], False),
         ([_TURN_END, _EMPTY_WAKE], [_call("Read", "earlier", {}), _result("earlier")], False),
     ],
-    ids=["stop-hook-continuation", "wake-without-prompt", "human", "task-notification", "compaction", "not-first-call"],
+    ids=[
+        "stop-hook-continuation",
+        "wake-without-prompt",
+        "stop-hook-feedback",
+        "scheduled",
+        "plugin-message",
+        "peer-message",
+        "human",
+        "task-notification",
+        "compaction",
+        "not-first-call",
+    ],
 )
 def test_pretooluse_notifies_tool_call_after_text_only_response(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, between: list[dict], later: list[dict], expected: bool

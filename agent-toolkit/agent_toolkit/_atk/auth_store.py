@@ -165,7 +165,7 @@ def delete_passkey(passkey: str, confirm: Callable[[Record], None]) -> None:
         record["sessions"] = [item for item in record["sessions"] if item["passkey"] != passkey]
 
 
-def _digest(token: str) -> str:
+def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
@@ -176,19 +176,19 @@ def cookie_name(record: Record) -> str:
 def start_session(record: Record, passkey: str, *, replaces: str | None = None) -> str:
     now = time.time()
     token = secrets.token_urlsafe(32)
-    old = _digest(replaces) if replaces else None
+    old = token_digest(replaces) if replaces else None
     login = next((item["id"] for item in record["sessions"] if item["digest"] == old), None) or secrets.token_hex(8)
     record["sessions"] = [
         item for item in record["sessions"] if item["digest"] != old and now - item["used_at"] < SESSION_SECONDS
     ]
     record["sessions"].append(
-        {"id": login, "digest": _digest(token), "passkey": passkey, "authenticated_at": now, "used_at": now}
+        {"id": login, "digest": token_digest(token), "passkey": passkey, "authenticated_at": now, "used_at": now}
     )
     return token
 
 
 def find_session(record: Record, token: str) -> Session | None:
-    digest = _digest(token)
+    digest = token_digest(token)
     now = time.time()
     return next(
         (
@@ -220,5 +220,5 @@ def touch_session(token: str) -> None:
 
 def end_session(token: str) -> None:
     with editing() as record:
-        digest = _digest(token)
+        digest = token_digest(token)
         record["sessions"] = [item for item in record["sessions"] if item["digest"] != digest]

@@ -264,7 +264,7 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "同じ割当識別子の登録があれば再利用する。"
             "待ちがあって着手しなかったWIはnot_started_wis、別の担当が処理中で外したWIはdropped_wisに示す。\n"
             "前提: レーン数は上限（候補10件につき1本、最大は4か論理CPU数の半分の大きい方）までで、空きがなければ終了2で使用中の割当を示す。"
-            "基点にscripts/lane-commands.jsonがあれば--commands-fileが要る（拒否の文が完成形を示す）。\n"
+            "--commands-fileを省くと、統合先の基点にあるscripts/lane-commands.jsonの手順で準備し、使った手順をcommands_sourceに示す。\n"
             "復元・後始末: 失敗しても資源と登録は残るので、同じコマンドで続ける。"
             "使い終えたらatk lane deleteで回収する。"
         ),

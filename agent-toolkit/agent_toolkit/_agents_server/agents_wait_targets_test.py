@@ -130,20 +130,6 @@ def test_agents_wait_keeps_captured_session_after_projection_disappears(
     assert not captured.err
 
 
-def test_agents_wait_keeps_waiting_for_retained_session(
-    wait_environment: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _write_own_status(wait_environment, [{"session_id": "session-1"}])
-
-    with pytest.raises(SystemExit, match="3"):
-        atk.main(["agents", "wait"])
-
-    captured = capsys.readouterr()
-    assert _running_body(json.loads(captured.out)) == {"session_id": "session-1", "status": "running"}
-    assert not captured.err
-
-
 def test_agents_wait_reports_absence_without_own_status_file(
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],

@@ -151,7 +151,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--conversation-max-bytes",
         type=session_conversation.positive_integer,
-        help="少量表示・発話要約の文書全体のUTF-8上限（省略時は少量表示16000、発話要約30000）。",
+        help="少量表示・発話要約の文書全体のUTF-8上限（省略時は少量表示16000、発話要約30000。省略時の発話要約は、省いても収まらなければ超えて保存する）。",
     )
     return parser
 
@@ -307,6 +307,8 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
                 raise ValueError("登録済みセッションのセッション記録を一意に解決できない")
             if info.engine in {"claude", "agy"}:
                 args.transcript = str(record.paths[0])
+                if info.engine == "agy":
+                    args.agy_session_id = args.agents_session_id
             elif info.engine == "codex":
                 args.codex_thread_id = args.agents_session_id
             elif info.engine == "opencode":
@@ -498,6 +500,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
                 detail_command=detail_command,
                 max_bytes=conversation_limit,
                 partial=bool(unresolved),
+                exceed_when_minimal=args.conversation_max_bytes is None,
             )
         elif conversation_text is None:
             continue_arguments = ["--transcript", *session_arguments] if transcript_path else list(session_arguments)
@@ -546,7 +549,6 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         return 0
     comparison_path.write_text(_comparison_document(comparison, detail_command), encoding="utf-8")
     current = now if now is not None else datetime.datetime.now(datetime.UTC)
-    session_id = transcript_path.stem if transcript_path is not None else str(args.codex_thread_id or args.opencode_session_id)
     candidates, single_failures, summary, ledger_skipped = _select_repeated_failures(candidates, summary, session_id, current)
     similar_targets = [item for item in candidates if item["candidate_kind"] in _SIMILAR_RECORD_KINDS]
     similar_ids = {str(item["candidate_id"]) for item in similar_targets}
@@ -676,6 +678,13 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         "candidate_counts": dict(sorted(collections.Counter(str(item["candidate_kind"]) for item in candidates).items())),
         "excluded_counts": dict(sorted(summary.get("excluded", {}).items())),
         "mandatory_candidates": [str(item["candidate_id"]) for item in candidates if is_mandatory(item)],
+        "touched_wis": [
+            str(name)
+            for row in candidate_rows
+            if row.get("kind") == "touched-wis"
+            for name in row.get("wis", [])
+            if isinstance(name, str)
+        ],
         "similar_records": {
             candidate_id: [filename for filename, _state, _title in records] for candidate_id, records in similar_by_id.items()
         },

@@ -110,9 +110,20 @@ class ClaudeServerManager(ClaudeStream):
         def api_status_reason(status: Any) -> str:
             return str(status) if status != 429 else engine_availability.usage_limit_reason(session)
 
-        return engine_availability.unavailable_reason(
-            session, api_status_reason=api_status_reason, other_reason=engine_availability.model_rejection
-        )
+        def other_reason(error: Mapping[str, Any]) -> str | None:
+            if (rejected := engine_availability.model_rejection(error)) is not None:
+                return rejected
+            if engine_availability.is_unstarted_connection_failure(
+                engine=session.engine,
+                status=session.status,
+                error=error,
+                turn_seq=session.turn_seq,
+                model_output_observed=session.model_output_observed,
+            ):
+                return str(error.get("message") or "Claude接続候補が全て不成立")
+            return None
+
+        return engine_availability.unavailable_reason(session, api_status_reason=api_status_reason, other_reason=other_reason)
 
     async def start(
         self,
@@ -611,12 +622,10 @@ class ClaudeServerManager(ClaudeStream):
             lock = self._reply_locks[session.session_id] = asyncio.Lock()
         async with lock:
             while True:
-                if session.awaiting_auto_resume:
-                    # 待ちの点検も同じ会話を始め直すため、始め直しが終わってから今の状態で届け方を決める。
-                    # pyfltr: allow-comment(判断の理由)
-                    async with session.turn_control_lock:
-                        delivered = await self._restart_for_reply(session, prompt, child_delivery, unread)
-                else:
+                # 待ちの点検も同じ会話を始め直すため、始め直しが終わってから今の状態で届け方を決める。
+                # 始め直す間の中断は、終了済みと答えずに排他を待つ。 pyfltr: allow-comment(判断の理由)
+                async with session.turn_control_lock:
+                    resume_waits.require_unchanged_hold(session)
                     delivered = await self._restart_for_reply(session, prompt, child_delivery, unread)
                 if delivered is not None:
                     return delivered
@@ -698,7 +707,7 @@ class ClaudeServerManager(ClaudeStream):
         if channel is None:
             if retry:
                 previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
-                await self._resume_next_turn(session, prompt, **extra)
+                await self._reopen_for_child(session, prompt, child_delivery)
                 return {"delivery": "reply_started", "previous_result": previous}
             raise SessionOwnerGoneError("the Claude session owner task has ended")
         held_without_pending = session.awaiting_auto_resume and not resume_waits.has_pending_auto_resume_targets(session)
@@ -723,6 +732,7 @@ class ClaudeServerManager(ClaudeStream):
         future: asyncio.Future[tuple[str, dict[str, Any] | None]] | None = None
         try:
             async with session.turn_control_lock:
+                resume_waits.require_unchanged_hold(session)
                 if not session.terminal and session.interrupt_requested:
                     raise result_projection.resend_after_wait("the active Claude turn is being interrupted")
                 if self._channels.get(session.session_id, channel) is not channel:
@@ -738,13 +748,20 @@ class ClaudeServerManager(ClaudeStream):
                 payg.release_unbound()
             if not isinstance(error, SessionOwnerGoneError) or not retry or not not_sent:
                 raise
-            await self._resume_next_turn(session, prompt, child_delivery=child_delivery)
+            await self._reopen_for_child(session, prompt, child_delivery)
             return {"delivery": "reply_started", "previous_result": None}
         if payg is not None:
             payg.release_unbound()
         if actual_delivery in ("reply_started", "reply_failed", "reply_ambiguous"):
             return {"delivery": actual_delivery, "previous_result": previous_result}
         return {"delivery": actual_delivery}
+
+    async def _reopen_for_child(
+        self, session: SessionState, prompt: str, child_delivery: ChildCompletionDelivery | None
+    ) -> None:
+        async with session.turn_control_lock:
+            resume_waits.require_unchanged_hold(session)
+            await self._resume_next_turn(session, prompt, child_delivery=child_delivery)
 
     async def set_effort(self, session: SessionState, value: str) -> None:
         channel = self._channels.get(session.session_id)

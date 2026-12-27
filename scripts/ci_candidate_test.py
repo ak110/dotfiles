@@ -23,7 +23,7 @@ def _candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple
     monkeypatch.chdir(repository)
     monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
     monkeypatch.setattr(ci_candidate, "_runs", lambda _repository, _prefix, _sha: [])
-    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository: None)
+    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository, _deadline: None)
     _fake_local_check(monkeypatch)
     return repository, origin, sha
 
@@ -116,7 +116,7 @@ def test_lane_candidate_starts_after_the_waiting_priority_runs(tmp_path: pathlib
     calls = _fake_ci(monkeypatch, origin, [0])
     slept = _sleeps(monkeypatch)
     answers = iter(["開始待ち", "開始待ち", None])
-    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository: next(answers))
+    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository, _deadline: next(answers))
     assert ci_candidate.verify(None, prefix="ci-candidate/", timeout=1800.0) == 0
     assert len(slept) == 2 and min(slept) >= 180
     # 待った分は、CIを待つ時間から引く。 pyfltr: allow-comment(判断の理由)
@@ -127,11 +127,35 @@ def test_lane_candidate_starts_eventually_while_priority_runs_continue(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, origin, _ = _candidate(tmp_path, monkeypatch)
-    _fake_ci(monkeypatch, origin, [0])
-    slept = _sleeps(monkeypatch)
-    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository: "開始待ち")
+    calls = _fake_ci(monkeypatch, origin, [0])
+    elapsed = _sleeps(monkeypatch)
+
+    def waiting(_repository: str, _deadline: float) -> str:
+        elapsed.append(5.0)
+        return "開始待ち"
+
+    monkeypatch.setattr(ci_candidate, "_waiting_priority", waiting)
     assert ci_candidate.main([]) == 0
-    assert 0 < sum(slept) < 1800
+    assert sum(elapsed) == 1200
+    assert float(calls[-1][calls[-1].index("--timeout") + 1]) == 600
+
+
+@pytest.mark.parametrize("query_seconds", [5.0, 60.0])
+def test_priority_wait_exhausts_the_timeout_before_push(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, query_seconds: float
+) -> None:
+    _, origin, _ = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [0])
+    elapsed = _sleeps(monkeypatch)
+
+    def waiting(_repository: str, _deadline: float) -> str:
+        elapsed.append(query_seconds)
+        return "開始待ち"
+
+    monkeypatch.setattr(ci_candidate, "_waiting_priority", waiting)
+    assert ci_candidate.main(["--timeout", "60"]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    assert sum(elapsed) == 60
+    assert not calls and not _branches(origin)
 
 
 def test_queue_candidate_does_not_wait_for_priority_runs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -140,7 +164,7 @@ def test_queue_candidate_does_not_wait_for_priority_runs(tmp_path: pathlib.Path,
     run_git(repository, "merge", "--no-ff", "--no-edit", sha)
     _fake_ci(monkeypatch, origin, [0])
     slept = _sleeps(monkeypatch)
-    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository: "開始待ち")
+    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository, _deadline: "開始待ち")
     assert ci_candidate.main([]) == 0
     assert slept == []
 
@@ -185,14 +209,14 @@ def test_only_unstarted_or_imminent_priority_runs_are_waited_for(
         "updatedAt": updated.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
 
-    def answer(*argv: str) -> str:
+    def answer(*argv: str, deadline: float) -> str:
         return json.dumps(
             [run] if argv[:3] == ("gh", "run", "list") else {"jobs": [{"name": name, "status": job} for name, job in jobs]}
         )
 
     monkeypatch.setattr(ci_candidate, "_run", answer)
-    monkeypatch.setattr(ci_candidate, "_remote_heads", lambda _pattern: {"handoff/x": "b" * 40} if handoff else {})
-    assert (ci_candidate._waiting_priority("example/dotfiles") is not None) is waits
+    monkeypatch.setattr(ci_candidate, "_remote_heads", lambda _pattern, deadline: {"handoff/x": "b" * 40} if handoff else {})
+    assert (ci_candidate._waiting_priority("example/dotfiles", 1200) is not None) is waits
 
 
 def test_new_candidate_replaces_the_previous_one_of_the_same_worktree(
@@ -294,7 +318,7 @@ class _FakeRun:
         self.finish_after = 0
         run = ci_candidate._run
 
-        def fake(*argv: str) -> str:
+        def fake(*argv: str, **kwargs: typing.Any) -> str:
             if argv[:3] == ("gh", "run", "rerun"):
                 assert argv[3:5] == ("7", "--failed")
                 if self.refuses:
@@ -307,7 +331,7 @@ class _FakeRun:
                     self.row |= {"status": "completed", "conclusion": self.later}
                 self.finish_after -= 1
                 return json.dumps({**self.row, "jobs": [{"name": "browser-e2e (2/3)", "conclusion": self.row["conclusion"]}]})
-            return run(*argv)
+            return run(*argv, **kwargs)
 
         monkeypatch.setattr(ci_candidate, "_run", fake)
         monkeypatch.setattr(ci_candidate, "_runs", lambda *_args: [{**self.row, "headBranch": "ci-candidate/x"}])
@@ -350,11 +374,11 @@ def test_rate_limit_while_waiting_for_the_rerun_is_waited_out_until_the_deadline
     run = _FakeRun(monkeypatch, "failure", "success")
     fake, now, refused = ci_candidate._run, [0.0], [0]
 
-    def limited(*argv: str) -> str:
+    def limited(*argv: str, **kwargs: typing.Any) -> str:
         if argv[:3] == ("gh", "run", "view") and run.reruns and (not recovers or refused[0] < 5):
             refused[0] += 1
             raise subprocess.CalledProcessError(1, argv, stderr="HTTP 403: API rate limit exceeded for user ID 1.")
-        return fake(*argv)
+        return fake(*argv, **kwargs)
 
     monkeypatch.setattr(ci_candidate, "_run", limited)
     monkeypatch.setattr(ci_candidate.time, "monotonic", lambda: now[0])

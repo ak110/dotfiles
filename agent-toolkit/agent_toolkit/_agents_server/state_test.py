@@ -158,7 +158,6 @@ _ALLOWED_CHANGED_AXES = {
     "release": {"hold"},
     "reserve": {"effort"},
     "resume": {"effort"},
-    "finish-resume": {"effort"},
     "overload": {"overload"},
     "reset-overload": {"overload"},
     "usage": {"usage"},
@@ -180,16 +179,12 @@ _TURN_EDGES = {
         ("IN_PROGRESS", "COMPLETED"),
         ("FAILURE_PENDING", "COMPLETED"),
     },
-    "effort": {("none", "pending"), ("pending", "running"), ("pending", "none"), ("running", "none"), ("running", "pending")},
+    "effort": {("none", "pending"), ("pending", "none")},
 }
 
 
 def _observed_axes(session: state.SessionState) -> dict[str, str | int | bool]:
-    effort = "none"
-    if session.effort_resuming:
-        effort = "running"
-    elif session.effort_resume_turn is not None:
-        effort = "pending"
+    effort = "none" if session.effort_resume_turn is None else "pending"
     return {
         "start": session.turn_start.name,
         "end": session.turn_end.name,
@@ -216,7 +211,6 @@ def test_generated_turn_operations_preserve_state_edges(operations: list[str]) -
         "release": session.clear_hold,
         "reserve": lambda: session.reserve_effort_resume(session.turn_seq),
         "resume": session.begin_effort_resume,
-        "finish-resume": session.finish_effort_resume,
         "overload": session.advance_overload_retry,
         "reset-overload": session.reset_overload_retry,
         "usage": session.advance_usage_limit_retry,
@@ -245,17 +239,7 @@ def test_generated_turn_operations_preserve_state_edges(operations: list[str]) -
             assert after["effort"] != "pending" and not after["item"] and not after["hold"]
         elif operation in {"send", "lost"} and before["start"] == "STARTED":
             assert after["start"] == "STARTED"
-        elif operation == "resume" and after["effort"] == "running":
-            assert before["effort"] in {"pending", "running"}
-            assert before["effort"] == "running" or session.turn_completed
-        elif operation == "finish-resume" and before["effort"] == "running":
-            assert after["effort"] == "none"
         assert (session.overload_resume_count > 0) == (session.overload_first_at is not None)
         assert (session.usage_limit_wait_count > 0) == (session.usage_limit_first_at is not None)
-        if (
-            session.hold
-            or session.turn_start_ambiguous
-            or session.effort_resume_turn == session.turn_seq
-            or session.effort_resuming
-        ):
+        if session.hold or session.turn_start_ambiguous or session.effort_resume_turn == session.turn_seq:
             assert not session.result_available
