@@ -226,9 +226,8 @@ async def test_start_aborts_when_init_message_never_arrives(
 
 
 @pytest.mark.asyncio
-async def test_auto_resume_deadline_is_independent_from_result_retention(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_auto_resume_wait_sets_the_configured_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 5.0)
-    monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.0)
     session = state.SessionState("claude-session", "/tmp", engine="claude")
     before = asyncio.get_running_loop().time()
 

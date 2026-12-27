@@ -341,7 +341,6 @@ class ClaudeTurns(ClaudeRuntime):
                 future.set_result(("reply_started", previous_result))
         elif not future.done():
             future.set_result(("steered", None))
-        session.retention_deadline = None
         session.touch()
         await self._notify_waiters()
 

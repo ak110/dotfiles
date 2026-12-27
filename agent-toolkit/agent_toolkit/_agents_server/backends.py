@@ -6,7 +6,6 @@ import pathlib
 import sys
 import sysconfig
 import typing
-from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._agents_server import antigravity as antigravity_backend
@@ -97,7 +96,6 @@ def create_backend(
     sessions: dict[str, SessionState],
     condition: asyncio.Condition,
     *,
-    expire_session: Callable[[str], None],
     root_session_id: str | None,
     log_directory: pathlib.Path | None,
     validate_session_id: IdentityValidator | None = None,
@@ -113,7 +111,6 @@ def create_backend(
         return claude_backend.ClaudeServerManager(
             sessions,
             condition,
-            expire_session=expire_session,
             root_session_id=root_session_id,
             validate_session_id=validate_session_id,
         )

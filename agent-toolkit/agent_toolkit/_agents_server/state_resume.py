@@ -196,7 +196,6 @@ class SessionResumeState:
     error: Any = None
     finalized_at: str | None = None
     result_delivered: bool = False
-    retention_deadline: float | None = None
     result_contract_recovery_consumed: bool = False
     context_deliveries: tuple[tuple[str, str], ...] = ()
     model_output_observed: bool = False
@@ -237,7 +236,6 @@ class SessionResumeState:
             error=session.error,
             finalized_at=session.finalized_at,
             result_delivered=session.result_delivered,
-            retention_deadline=session.retention_deadline,
             result_contract_recovery_consumed=session.result_contract_recovery_consumed,
             context_deliveries=session.context_deliveries.snapshot(),
         )
@@ -314,7 +312,6 @@ def initialize_turn(session: SessionState, *, reset_progress: bool = True, prese
     session.last_action = ""
     session.clear_hold()
     session.finalized_at = None
-    session.retention_deadline = None
     session.started_at = local_now()
     if reset_progress:
         session.reset_progress()
