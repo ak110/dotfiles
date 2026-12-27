@@ -613,3 +613,20 @@ async def test_single_entry_api_rejects_invalid_show_format_without_saving(
     assert response.status_code == 400
     assert await response.get_json() == await batch_response.get_json()
     assert _saved_files(tmp_path / "single") == {}
+
+
+@pytest.mark.parametrize("operation", ["add", "commit"])
+@pytest.mark.asyncio
+async def test_interrupted_git_keeps_draft(tmp_path, monkeypatch, operation):
+    _patch_single_add_operations(monkeypatch)
+    client = _serve_app(tmp_path).test_client()
+
+    def interrupt(*_args, **_kwargs):
+        raise subprocess.CalledProcessError(-9, ["git", operation])
+
+    monkeypatch.setattr(_wi_sync, "commit_and_push", interrupt)
+    response = await client.post(
+        "/api/entries", json={"type": "awi", "messages": ["本文"], "target_repo": "github.com/example/foo"}
+    )
+    assert response.status_code == 500
+    assert (await response.get_json()).get("code") != "sync_incomplete"

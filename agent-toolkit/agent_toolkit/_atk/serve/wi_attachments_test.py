@@ -10,6 +10,7 @@ from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state
 from agent_toolkit._atk.wi import attachments, uwi_thread
+from agent_toolkit._atk.wi.mutations import targets
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.serve_support import _write_detail_entry
 from agent_toolkit._testing.wi_entry_files import write_awi
@@ -365,3 +366,34 @@ async def test_old_format_answer_rejects_attachments_without_writing(tmp_path: p
     assert response.status_code == 400
     assert "以前の形式" in (await response.get_json())["error"]
     assert _snapshot(notes) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["add", "commit"])
+async def test_retry_saved_attachments(tmp_path: pathlib.Path, operation: str) -> None:
+    notes, app, content = _repository(tmp_path)
+    remote = git.init_bare_repository(tmp_path / "remote.git")
+    git.run_git(notes, "remote", "add", "origin", str(remote))
+    git.run_git(notes, "push", "-u", "origin", "main")
+    if operation == "add":
+        refusal = notes / ".git/info/exclude"
+        refusal.write_text("new.txt\n", encoding="utf-8")
+    else:
+        refusal = notes / ".git/hooks/pre-commit"
+        refusal.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        refusal.chmod(0o755)
+    response = await app.test_client().put(
+        f"/api/entries/{_NAME}",
+        json={
+            "content": content + "\n追記 attachment:new.txt\n",
+            "expected_content": content,
+            "attachments": [_item("new.txt", b"new")],
+        },
+    )
+    assert response.status_code == 500
+    assert (await response.get_json())["code"] == "sync_incomplete"
+    wi_save.recover_if_pending(notes)
+    refusal.unlink()
+    targets.cmd_commit(notes)
+    assert "追記" in git.git_output(remote, "show", f"main:2026/12/{_NAME}")
+    assert git.git_output(remote, "show", f"main:attachments/{_STEM}/new.txt") == "new"

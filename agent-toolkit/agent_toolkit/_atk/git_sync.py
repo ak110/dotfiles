@@ -591,6 +591,11 @@ def _usable_pathspecs(
     return usable
 
 
+def index_update_refused(error: subprocess.CalledProcessError) -> bool:
+    command = error.cmd
+    return 0 < error.returncode <= 255 and isinstance(command, list) and command[:2] in (["git", "add"], ["git", "commit"])
+
+
 def commit_and_push(
     private_notes: pathlib.Path,
     message: str,
@@ -622,10 +627,20 @@ def commit_and_push(
     if journal is not None:
         journal.before_add()
 
-    def update_index() -> contextlib.AbstractContextManager:
-        if journal is not None and journal.changes:
-            return _git_command.index_update_scope(journal.update_index)
-        return contextlib.nullcontext()
+    @contextlib.contextmanager
+    def update_index() -> Generator[None]:
+        if journal is None or not journal.changes:
+            yield
+            return
+        try:
+            with _git_command.index_update_scope(journal.update_index):
+                yield
+        except subprocess.CalledProcessError as error:
+            # 通常の拒否なら全件を残して「atk wi commit」で再試行し、強制終了なら次の操作で復旧する。
+            # pyfltr: allow-comment(判断の理由)
+            if index_update_refused(error):
+                journal.finish()
+            raise
 
     if stage_paths:
         with update_index():
@@ -648,10 +663,6 @@ def commit_and_push(
                 forward_error_output=not diagnose_commit_identity,
             )
     except subprocess.CalledProcessError as error:
-        # 全件を書き終えた後のコミット拒否は、画面の案内どおり「atk wi commit」で再試行する。
-        # pyfltr: allow-comment(判断の理由)
-        if journal is not None:
-            journal.finish()
         if not diagnose_commit_identity:
             raise
         if any(

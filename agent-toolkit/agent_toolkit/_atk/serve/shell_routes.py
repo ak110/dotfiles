@@ -113,15 +113,11 @@ def register_error_handlers(app: quart.Quart) -> None:
 
     @app.errorhandler(subprocess.CalledProcessError)
     async def git_error(error: subprocess.CalledProcessError) -> tuple[quart.Response, int]:
-        command = error.cmd
         mutation = quart.request.path.rsplit("/", 1)[-1]
         if (
             quart.request.method in {"POST", "PUT"}
             and quart.request.path.startswith("/api/entries")
-            and isinstance(command, list)
-            and len(command) > 1
-            and command[0] == "git"
-            and command[1] in {"add", "commit"}
+            and _atk_git_sync.index_update_refused(error)
         ):
             state: serve_state.ServeState = app.config["SERVE_STATE"]
             message = _wi_operations.saved_commit_failure_message(state.root, mutation)

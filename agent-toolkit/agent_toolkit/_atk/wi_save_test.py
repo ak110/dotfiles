@@ -150,7 +150,8 @@ def test_keep_replaced_index_lock(tmp_path: Path) -> None:
 @pytest.mark.skipif(os.name != "posix", reason="SIGSTOP")
 @pytest.mark.usefixtures("own_process_tree")
 @pytest.mark.parametrize("operation", ["add", "commit"])
-def test_interrupted_git(tmp_path: Path, operation: str) -> None:
+@pytest.mark.parametrize("parent_first", [True, False])
+def test_interrupted_git(tmp_path: Path, operation: str, parent_first: bool) -> None:
     notes = _repository(tmp_path, "inbox")
     script = notes / (".git/filter" if operation == "add" else ".git/hooks/pre-commit")
     script.write_text(
@@ -174,14 +175,20 @@ def test_interrupted_git(tmp_path: Path, operation: str) -> None:
             assert process.is_alive()
             time.sleep(0.02)
         assert any(child.cmdline()[1] == operation for child in children)
-        process.kill()
-        process.join()
-        assert not process.is_alive()
-        lock = notes / ".git/index.lock"
-        identity = lock.stat()
-        assert background_sync.run(notes) is False
-        assert os.path.samestat(identity, lock.stat())
-        assert b"state: adopted" in (notes / _FIRST).read_bytes()
+        if not parent_first:
+            for child in children:
+                child.kill()
+            process.join()
+            assert process.exitcode == 1
+        else:
+            process.kill()
+            process.join()
+            assert not process.is_alive()
+            lock = notes / ".git/index.lock"
+            identity = lock.stat()
+            assert background_sync.run(notes) is False
+            assert os.path.samestat(identity, lock.stat())
+            assert b"state: adopted" in (notes / _FIRST).read_bytes()
     finally:
         if process.is_alive():
             with contextlib.suppress(psutil.NoSuchProcess):
