@@ -1,4 +1,4 @@
-import {mergeDocument} from "./common.js";
+import {mergeDocument, setText} from "./common.js";
 import {resetCopyButton} from "./copy_button.js";
 import {REFERENCE, attachmentUrl} from "./wi_attachments.js";
 import {detailRead} from "./wi_detail.js";
@@ -74,7 +74,7 @@ function showAnswerEditControl(content, entry) {
 export function renderDetailView(entry, part) {
   const reopened = part('detail-filename').textContent !== entry.filename;
   if (part === byId && reopened) resetCopyButton(byId('detail-copy'));
-  part('detail-filename').textContent = entry.filename;
+  setText(part('detail-filename'), entry.filename);
   const status = part('detail-state');
   status.dataset.state = entry.state;
   status.textContent = entryStateText(entry);
@@ -228,6 +228,9 @@ function renderAnswerChoices(entry) {
   const container = byId('answer-choices');
   const choices = !choicesInUse(entry) ? [] : entry.question_type === 'yes-no' ? ['はい', 'いいえ'] :
     ['choice', 'post-approval'].includes(entry.question_type) && Array.isArray(entry.choices) ? entry.choices : [];
+  const key = JSON.stringify(choices);
+  if (container.dataset.choices === key) return;
+  container.dataset.choices = key;
   const restoreFocus = holdFocus(container, {fallback: () => byId('answer-input')});
   container.replaceChildren(...choices.map(value => {
     const button = document.createElement('button');

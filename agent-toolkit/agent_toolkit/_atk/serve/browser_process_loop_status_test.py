@@ -127,7 +127,12 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         )
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "release.png")
-        await page.clock.fast_forward(11_000)
+        await page.locator("#scheduled-releases p").select_text()
+        chosen = await page.evaluate("getSelection().toString()")
+        async with page.expect_response("**/api/process-loop/reports*"):
+            await page.clock.fast_forward(11_000)
+        await page.evaluate("new Promise(requestAnimationFrame)")
+        assert chosen and await page.evaluate("getSelection().toString()") == chosen
         await expect(summary).to_be_focused()
         history.with_name("scheduled-releases.json").write_text(
             json.dumps({"cut": {"slot": _iso(1, 3), "cutoff": _iso(1, 2), "status": "公開済み"}}), encoding="utf-8"
@@ -222,7 +227,13 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await page.keyboard.press("Escape")
         third = {**second, "at": 1796565600, "text": "新着報告"}
         history.write_text(json.dumps([third, second, first]), encoding="utf-8")
+        await report.get_by_text("Windowsでの検証").select_text()
+        chosen = await page.evaluate("getSelection().toString()")
         await page.clock.fast_forward(11_000)
+        await expect(newer).to_be_enabled()
+        await expect(page.locator("#scheduled-releases p")).to_have_count(1)
+        await page.evaluate("new Promise(requestAnimationFrame)")
+        assert "Windowsでの検証" in chosen and await page.evaluate("getSelection().toString()") == chosen
         await expect(report).to_contain_text("Windowsでの検証")
         await newer.click()
         await expect(report).to_contain_text("dotfiles")

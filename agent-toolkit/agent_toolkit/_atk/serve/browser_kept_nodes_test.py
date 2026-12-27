@@ -9,11 +9,14 @@ import pytest
 
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import sessions_models, usage_routes
+from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
     _ScreenHarness,
+    _valid_diagram_markdown,
 )
+from agent_toolkit._testing.serve_browser_mermaid_support import route_mermaid
 from agent_toolkit._testing.serve_browser_sessions_support import _append_jsonl, _wait_record_notification
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
@@ -361,3 +364,69 @@ async def test_plan_updates_keep_the_unchanged_paragraphs(screen_harness: _Scree
     await screen_harness.notify_file_update("# 計画\n\n足した段落\n\n残る段落\n\n後の段落\n")
     await _expect(preview.locator("p")).to_have_text(["足した段落", "残る段落", "後の段落"])
     assert await _selection(page) == selected
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_question_updates_keep_the_title_and_the_pressed_choice(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "question.md")
+
+    def write(note: str, *choices: str) -> None:
+        value = json.dumps(
+            {"question": "どちらにしますか？", "choices": [{"label": choice} for choice in choices], "body": "背景"}
+        )
+        question, _extra, _type = uwi_thread.question_input_from_json(value)
+        thread = uwi_thread.new_question_thread(question)
+        path.write_text(
+            f"---\ntype: uwi\nstate: inbox\nquestion_type: choice\nnote: {note}\n---\n\n{thread.render()}", encoding="utf-8"
+        )
+
+    async def arrive(note: str, *choices: str) -> None:
+        write(note, *choices)
+        await page.evaluate("window.dispatchEvent(new Event('focus'))")
+        await _expect(page.locator("#detail-metadata")).to_contain_text(note)
+
+    write("最初の値", "左", "右")
+    await page.goto(browser_harness.base_url + "/?filename=question.md")
+    choices = page.locator("#answer-choices button")
+    await _expect(choices).to_have_text(["左", "右"])
+    await page.locator("#detail-filename").select_text()
+    selected = await _selection(page)
+    await arrive("次の値", "左", "右")
+    assert selected == "question.md" and await _selection(page) == selected
+    await _hold(page, choices.first)
+    await arrive("三つ目の値", "左", "右")
+    await page.mouse.up()
+    await _expect(page.locator("#answer-input")).to_have_value("左")
+    await page.locator("#answer-input").fill("")
+    await arrive("四つ目の値", "左", "上")
+    await _expect(choices).to_have_text(["左", "上"])
+    await choices.last.click()
+    await _expect(page.locator("#answer-input")).to_have_value("上")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_plan_updates_below_a_diagram_keep_the_reading_position(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await route_mermaid(page)
+
+    def plan(last: str) -> str:
+        return _valid_diagram_markdown("図") + "\n\n".join(f"段落{number}の本文" for number in range(40)) + f"\n\n{last}\n"
+
+    screen_harness.plan_path.write_text(plan("最初の末尾"), encoding="utf-8")
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    preview = page.locator("#preview")
+    diagram = preview.locator(".diagram-mermaid svg")
+    await _expect(diagram).to_be_visible()
+    reading = preview.get_by_text("段落12の本文")
+    await reading.evaluate("node => node.scrollIntoView({block: 'center'})")
+    before = await reading.bounding_box()
+    for number in range(3):
+        await screen_harness.notify_file_update(plan(f"末尾{number}"))
+        await _expect(preview).to_contain_text(f"末尾{number}")
+        await _expect(diagram).to_be_visible()
+        await _expect(preview.locator(".svg-output")).to_have_js_property("complete", True)
+        await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        after = await reading.bounding_box()
+        assert before is not None and after is not None and abs(after["y"] - before["y"]) <= 1

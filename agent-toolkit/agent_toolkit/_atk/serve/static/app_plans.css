@@ -1,5 +1,8 @@
 @layer screens {
 .plans-screen { overflow-wrap: anywhere; text-autospace: normal; }
+/* 更新のたびに図が一度縮んでから描かれるため、ブラウザーの位置の補正が働くと、読んでいる所がずれる。
+   pyfltr: allow-comment(外部制約) */
+.plans-screen .markdown-body { overflow-anchor: none; }
 /* ヘッダーの実際の高さへ追随させるため、残りの高さをflexで割り当てる。固定値の高さ変数は用いない。
    pyfltr: allow-comment(判断の理由) */
 .browse-workspace { flex: 1 1 auto; min-block-size: 0; }
