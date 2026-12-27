@@ -225,6 +225,8 @@ class World(LaunchStops):
                 self._settle_row(row, self._pick("stopped-row", *_ROW_ENDS[1:]))
         self.sessions[session_id].status = None
 
+    discard_ended = stop
+
     def info(self, session_id: str) -> sv.SessionInfo:
         self.seen_running.discard(session_id)
         if self._pick("info", "ok", "unreachable") == "unreachable":

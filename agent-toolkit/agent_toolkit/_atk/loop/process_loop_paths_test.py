@@ -41,6 +41,8 @@ class _Agents(LaunchStops):
     def stop(self, session_id: str) -> None:
         self.stopped.append(session_id)
 
+    discard_ended = stop
+
     def info(self, session_id: str) -> sv.SessionInfo:
         return sv.SessionInfo("completed", 1000, 1_000_000)
 

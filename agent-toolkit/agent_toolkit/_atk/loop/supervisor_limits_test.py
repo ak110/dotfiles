@@ -19,6 +19,8 @@ class _Ops(FakeOps):
     def stop(self, session_id: str) -> None:
         self.stopped.append(session_id)
 
+    discard_ended = stop
+
 
 @pytest.fixture(name="ops")
 def _ops(tmp_path: pathlib.Path) -> FakeOps:
