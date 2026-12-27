@@ -85,7 +85,14 @@ def test_ended_worker_cannot_run_beside_its_successor(world: _World) -> None:
     order: list[str] = []
     started = world.ops.start.side_effect
     world.ops.start.side_effect = lambda key, arguments: order.append(f"start {key}") or started(key, arguments)
-    world.ops.stop.side_effect = lambda session: order.append(f"stop {session}")
+    refusals = [OSError("追送で再開していた")]
+
+    def discard(session: str) -> None:
+        if refusals:
+            raise refusals.pop()
+        order.append(f"discard {session}")
+
+    world.ops.discard_ended.side_effect = discard
     world.advance()
     world.ops.info.return_value = supervisor_records.SessionInfo("completed", result_waiting=True)
     world.advance()
@@ -95,8 +102,10 @@ def test_ended_worker_cannot_run_beside_its_successor(world: _World) -> None:
     world.waiting = ["handoff/b"]
     world.end()
     world.advance()
+    assert len(order) == 1 and worker.active(world.directory) == [_REPO], "破棄できない間は、後任を起こさず見続ける"
+    world.advance()
     first = order[0].removeprefix("start ")
-    assert order[1] == f"stop session-{first}" and len(order) == 3 and order[2] != order[0]
+    assert order[1] == f"discard session-{first}" and len(order) == 3 and order[2] != order[0]
 
 
 @pytest.mark.parametrize("reason", ["empty", "elsewhere", "unset", "draining"])

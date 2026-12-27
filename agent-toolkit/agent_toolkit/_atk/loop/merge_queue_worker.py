@@ -98,7 +98,7 @@ def _advance_one(
             return
         # 終わった担当は追送で再開でき、残すと後任と並んで同じ変更を取り込む。 pyfltr: allow-comment(判断の理由)
         if status is not None:
-            ops.stop(session)
+            ops.discard_ended(session)
         del row["session"]
         row["attempt"] += 1
         # 引き継ぎを受け取った担当が途中で落ちたら、同じ記録を次の担当へ渡す。 pyfltr: allow-comment(判断の理由)
