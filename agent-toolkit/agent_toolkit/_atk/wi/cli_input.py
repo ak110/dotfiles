@@ -3,6 +3,8 @@ import contextlib
 import contextvars
 import os
 import pathlib
+import shlex
+import shutil
 import subprocess
 import tempfile
 from collections.abc import Generator
@@ -88,6 +90,32 @@ def reject_bare_repo_path_override(
     )
 
 
+def run_editor(editor: str, path: pathlib.Path, *, next_action: str) -> bool:
+    try:
+        if pathlib.Path(editor).is_file() or shutil.which(editor):
+            command = [editor]
+        else:
+            lexer = shlex.shlex(editor, posix=True)
+            lexer.whitespace_split = True
+            lexer.commenters = ""
+            if os.name == "nt":
+                lexer.escape = ""
+            command = list(lexer)
+        if not command or not command[0]:
+            raise ValueError("コマンド名が空です")
+        result = subprocess.run([*command, str(path)], check=False)
+    except (OSError, ValueError) as error:
+        _outcome.report_failure(
+            f"$EDITORのエディターを起動できない: {error}",
+            next_action="$EDITORのコマンド名・パスと引数の引用符を確認して再実行する",
+        )
+        return False
+    if result.returncode:
+        _outcome.report_failure(f"エディターが終了コード{result.returncode}で終了した", next_action=next_action)
+        return False
+    return True
+
+
 def collect_message_via_editor(*, strip: bool = True) -> str | None:
     editor = os.environ.get("EDITOR")
     if not editor:
@@ -97,12 +125,9 @@ def collect_message_via_editor(*, strip: bool = True) -> str | None:
         )
         return None
     tmp_path = copy_to_tempfile(b"")
-    result = subprocess.run([editor, str(tmp_path)], check=False)
-    if result.returncode != 0:
-        _outcome.report_failure(
-            f"エディターが終了コード{result.returncode}で終了した",
-            next_action="本文は保存していない。本文をファイルへ書き、--body-fileで指定して再実行する",
-        )
+    if not run_editor(
+        editor, tmp_path, next_action="本文は保存していない。本文をファイルへ書き、--body-fileで指定して再実行する"
+    ):
         return None
     saved = tmp_path.read_text(encoding="utf-8-sig")
     if not saved.strip():

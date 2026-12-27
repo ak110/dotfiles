@@ -6,7 +6,6 @@ import datetime
 import os
 import pathlib
 import re
-import subprocess
 import sys
 from collections.abc import Callable
 
@@ -296,15 +295,14 @@ def _cmd_edit(
     if message is None and deadline is None:
         assert editor is not None
         tmp_path = _wi_cli_input.copy_to_tempfile(snapshot)
-        editor_result = subprocess.run([editor, str(tmp_path)], check=False)
-        if editor_result.returncode != 0:
-            _outcome.report_failure(
-                f"エディターが終了コード{editor_result.returncode}で終了したため編集を反映しない: {path.name}",
-                next_action=(
-                    "エディターの設定を確かめて再実行するか、"
-                    f"編集した本文のファイルを`atk wi edit {path.name} --body-file <ファイル>`で渡す"
-                ),
-            )
+        if not _wi_cli_input.run_editor(
+            editor,
+            tmp_path,
+            next_action=(
+                "エディターの設定を確かめて再実行するか、"
+                f"編集した本文のファイルを`atk wi edit {path.name} --body-file <ファイル>`で渡す"
+            ),
+        ):
             sys.exit(1)
         edited = tmp_path.read_text(encoding="utf-8")
     elif message is not None:
