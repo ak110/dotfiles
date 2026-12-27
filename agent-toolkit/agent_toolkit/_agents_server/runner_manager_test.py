@@ -603,6 +603,7 @@ async def test_a_limit_only_tried_for_reset_waits_for_undelivered_children_first
         _waiting_parent(tmp_path, monkeypatch, ("a2-child",)) as (connection, session, manager, sent),
         _InspectableAppServerManager({session.session_id: session}) as backend,
     ):
+        session.turn_seq = 1
         limit = codex_usage_limit.UsageLimitState(int(time.time()) + 600, "weekly")
         monkeypatch.setattr(codex_usage_limit, "from_thread", lambda _thread: limit)
         monkeypatch.setattr(codex_reset, "should_wait", lambda *_args: False)

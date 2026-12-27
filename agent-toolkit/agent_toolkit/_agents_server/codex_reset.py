@@ -50,8 +50,9 @@ class CodexResetMixin:
             return False
         if not wait and resume_waits.holds_turn_result(session):
             # リセットで枠が回復しなければ失敗を公開するため、子が終わるまで試さない。 pyfltr: allow-comment(判断の理由)
-            resume_waits.hold_turn_for_children(session)
-            return True
+            if session.candidate_settled:
+                resume_waits.hold_turn_for_children(session)
+            return session.candidate_settled
         delay = AUTO_RESET_DEADLINE if auto_reset else limit.delay_seconds(time.time())
         hold = turn_state.UsageLimitWait(
             {"status": session.status, "agent_message": session.agent_message, "error": error},
@@ -85,7 +86,7 @@ class CodexResetMixin:
             return True
         if (
             not resume_waits.is_overload_failure(session)
-            or not (session.availability_checked or session.turn_seq > 1)
+            or not session.candidate_settled
             or not resume_waits.begin_overload_resume_wait(
                 session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
             )

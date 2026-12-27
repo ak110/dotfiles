@@ -6,9 +6,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import codex_reset, resume_waits, runner_manager, state, turn_state, wait_summary
+from agent_toolkit._agents_server import (
+    codex,
+    codex_auto_reset,
+    codex_reset,
+    resume_waits,
+    runner_manager,
+    state,
+    turn_state,
+    wait_summary,
+)
+from agent_toolkit._atk import config
 from agent_toolkit._common import agents_db, codex_usage_limit
-from agent_toolkit._testing.agents_server_support import FakeCodexClient
+from agent_toolkit._testing.agents_server_support import FakeBackend, FakeCodexClient, install_backend
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _overloaded_turn
 from agent_toolkit._testing.runner_support import add_child
 
@@ -230,3 +240,45 @@ async def test_children_ending_apart_are_each_delivered_once_across_overloads(
         for line in [prompt.partition(wait_summary.WAIT_BODY_START_PREFIX)[2]]
     ]
     assert delivered == [[False, False], [False, False], [True, False], [False, False], [False, False], [False, True]]
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("refused_by", "error"),
+    [("turn/start", "usageLimitExceeded"), ("turn/completed", "usageLimitExceeded"), ("turn/completed", "serverOverloaded")],
+)
+async def test_a_refused_successor_with_children_moves_to_the_next_candidate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, refused_by: str, error: str
+) -> None:
+    add_child("a2-parent", None, status="running", label="親")
+    add_child("a2-child", "a2-parent", status="running", label="調査")
+    candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda _model_type, **_options: candidates)
+    monkeypatch.setattr(codex_reset, "should_wait", lambda *_args: False)
+    monkeypatch.setattr(codex_auto_reset, "enabled", lambda: True)
+    monkeypatch.setattr(codex_auto_reset, "resettable", lambda _limit: True)
+    client = FakeCodexClient()
+    with agents_db.connect() as connection:
+        agent = agents_db.agent(connection, "a2-parent")
+        assert agent is not None
+        async with runner_manager.RunnerManager(agent, connection) as manager:
+            backend = _InspectableAppServerManager(manager.sessions, manager._condition)
+            monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
+            monkeypatch.setattr(backend, "_reset_before_reply", AsyncMock())
+            successor = FakeBackend(manager.sessions, "claude")
+            install_backend(manager, "codex", backend)
+            install_backend(manager, "claude", successor)
+            start_turn = backend._start_turn
+
+            async def refuse(session: state.SessionState, *args: Any, **options: Any) -> Any:
+                manager.track_children(session)
+                if refused_by == "turn/start":
+                    raise codex.JsonRpcResponseError(refused_by, -32600, "上限", {"codexErrorInfo": error})
+                started = await start_turn(session, *args, **options)
+                await backend.handle_notification(_overloaded_turn(session, error))
+                return started
+
+            monkeypatch.setattr(backend, "_start_turn", refuse)
+            response = await manager.start("plan", "残りの工程", str(tmp_path))
+    assert (response["engine"], successor.prompts != []) == ("claude", True), "断られた後任を起動したと返した"
