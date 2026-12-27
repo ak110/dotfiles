@@ -420,3 +420,36 @@ def test_json_attachment_preserves_formatting_special_values_and_all_secret_form
     assert '  "huge": 1e400,\n' in saved_text
     assert '  "precise": 0.12345678901234567890123,\n' in saved_text
     assert ": 1,\n" in saved_text and ": 2\n" in saved_text
+
+
+@pytest.mark.parametrize(
+    ("expr", "raw_text", "secret_parts"),
+    [
+        (r'(?<="pin": )[0-9]{8,}', '{"pin": 123456789012, "a": 1}', ("123456789012",)),
+        (r"[0-9]{12}(?=, )", '{"pin": 123456789012, "a": 1}', ("123456789012",)),
+        (r"[0-9]{12},", '{"pin": 123456789012, "a": 1}', ("123456789012",)),
+        (
+            r'"pin": "[a-z0-9]+","cvv":"[a-z0-9]+"',
+            '{"pin": "abc12345","cvv":"xyz98765","keep": 1}',
+            ("abc12345", "xyz98765"),
+        ),
+    ],
+    ids=["lookbehind", "lookahead", "trailing-comma", "multi-field-span"],
+)
+def test_json_attachment_hides_context_and_multi_token_expressions(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    expr: str,
+    raw_text: str,
+    secret_parts: tuple[str, ...],
+) -> None:
+    catalog = secret_values.Catalog(values=(), expressions=(("CUSTOM_RE", expr),))
+    monkeypatch.setattr(secret_values, "collect", lambda: catalog)
+    source = tmp_path / "expr.json"
+    source.write_text(raw_text, encoding="utf-8")
+    (saved,) = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    saved_text = saved.read_text(encoding="utf-8")
+    parsed = json.loads(saved_text)
+    for part in secret_parts:
+        assert part not in saved_text
+    assert parsed["pin"] == secret_values.marker("CUSTOM_RE")

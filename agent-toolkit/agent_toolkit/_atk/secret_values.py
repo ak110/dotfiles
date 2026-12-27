@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import bisect
 import dataclasses
 import html
 import json
@@ -380,18 +381,20 @@ def _json_escape_marker(name: str) -> str:
     return json.dumps(marker(name), ensure_ascii=False)[1:-1]
 
 
-def _redact_token(token: str, catalog: Catalog, extra: tuple[str, ...], *, is_string: bool) -> str:
+def _is_json_key(text: str, end: int) -> bool:
+    length = len(text)
+    while end < length and text[end] in " \t\r\n":
+        end += 1
+    return end < length and text[end] == ":"
+
+
+def _redact_token_values(token: str, catalog: Catalog, extra: tuple[str, ...], *, is_string: bool) -> str:
     body = token[1:-1] if is_string else token
-    replaced = re.sub(_PRIVATE_KEY, _json_escape_marker(PRIVATE_KEY_NAME) if is_string else marker(PRIVATE_KEY_NAME), body)
+    replaced = body
     for name, value in catalog.values:
         rep = _json_escape_marker(name) if is_string else marker(name)
         for form in _written_forms(value):
             replaced = replaced.replace(form, rep)
-    for name, source in catalog.patterns():
-        rep = _json_escape_marker(name) if is_string else marker(name)
-        replaced = re.sub(
-            source, lambda match, new=rep: new if len(match[0]) >= MINIMUM_LENGTH else match[0], replaced, flags=re.ASCII
-        )
     cred_rep = _json_escape_marker(CREDENTIAL_NAME) if is_string else marker(CREDENTIAL_NAME)
     for value in extra:
         replaced = replaced.replace(value, cred_rep)
@@ -400,30 +403,68 @@ def _redact_token(token: str, catalog: Catalog, extra: tuple[str, ...], *, is_st
     return f'"{replaced}"' if is_string else json.dumps(replaced, ensure_ascii=False)
 
 
+def _apply_span_replacements(token: str, token_start: int, spans: list[tuple[int, int, str]]) -> str:
+    spans.sort(key=lambda item: (item[0], -item[1]))
+    parts: list[str] = []
+    pos = token_start
+    for start, end, replacement in spans:
+        if start < pos:
+            continue
+        parts.append(token[pos - token_start : start - token_start])
+        parts.append(replacement)
+        pos = end
+    parts.append(token[pos - token_start :])
+    return "".join(parts)
+
+
 def _redact_json_preserving_syntax(text: str, catalog: Catalog) -> str:
     tokens = list(_JSON_TOKEN.finditer(text))
-    overrides: dict[tuple[int, int], str] = {}
-    for name, source in catalog.patterns():
+    ends = [tok.end() for tok in tokens]
+    is_key = [tok.lastgroup == "str" and _is_json_key(text, tok.end()) for tok in tokens]
+    overrides: dict[int, str] = {}
+    inner_spans: dict[int, list[tuple[int, int, str]]] = {}
+
+    patterns: tuple[tuple[str, str, int], ...] = (
+        (PRIVATE_KEY_NAME, _PRIVATE_KEY, 0),
+        *((name, source, MINIMUM_LENGTH) for name, source in catalog.patterns()),
+    )
+    for name, source, min_len in patterns:
         quoted = json.dumps(marker(name), ensure_ascii=False)
+        escaped = _json_escape_marker(name)
         for match in re.finditer(source, text, flags=re.ASCII):
-            if len(match[0]) < MINIMUM_LENGTH:
+            if len(match[0]) < min_len:
                 continue
-            overlapping = [tok for tok in tokens if tok.end() > match.start() and tok.start() < match.end()]
-            if len(overlapping) >= 2:
-                # 項目名と値にまたがる正規表現では、後ろの値トークンを伏せてJSONの組を保つ。
-                # pyfltr: allow-comment(判断の理由)
-                target = overlapping[-1]
-                overrides.setdefault((target.start(), target.end()), quoted)
+            idx = bisect.bisect_right(ends, match.start())
+            overlapping: list[int] = []
+            while idx < len(tokens) and tokens[idx].start() < match.end():
+                overlapping.append(idx)
+                idx += 1
+            if not overlapping:
+                continue
+            if len(overlapping) == 1:
+                only = overlapping[0]
+                tok = tokens[only]
+                if tok.lastgroup == "str" and tok.start() + 1 <= match.start() and match.end() <= tok.end() - 1:
+                    inner_spans.setdefault(only, []).append((match.start(), match.end(), escaped))
+                else:
+                    overrides.setdefault(only, quoted)
+                continue
+            # 複数トークンにまたがる一致では、重なる全ての値トークンを伏せてJSONの組を保つ。
+            # pyfltr: allow-comment(判断の理由)
+            targets = [i for i in overlapping if not is_key[i]] or overlapping
+            for target in targets:
+                overrides.setdefault(target, quoted)
+
     extra = tuple(sorted(_written_credentials(redact(text, catalog)), key=len, reverse=True))
     parts: list[str] = []
     pos = 0
-    for tok in tokens:
+    for idx, tok in enumerate(tokens):
         parts.append(text[pos : tok.start()])
-        span = (tok.start(), tok.end())
-        if span in overrides:
-            parts.append(overrides[span])
+        if idx in overrides:
+            parts.append(overrides[idx])
         else:
-            parts.append(_redact_token(tok[0], catalog, extra, is_string=tok.lastgroup == "str"))
+            current = _apply_span_replacements(tok[0], tok.start(), inner_spans[idx]) if idx in inner_spans else tok[0]
+            parts.append(_redact_token_values(current, catalog, extra, is_string=tok.lastgroup == "str"))
         pos = tok.end()
     parts.append(text[pos:])
     return "".join(parts)
