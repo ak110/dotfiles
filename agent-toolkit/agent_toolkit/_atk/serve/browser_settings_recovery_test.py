@@ -857,6 +857,8 @@ async def test_each_temporary_failure_stays_nearer_to_its_own_row(
         async def check(count: int) -> None:
             await expect(alerts).to_have_count(count)
             assert await page.evaluate(serve_layout_guard.GROUP_GAPS_SCRIPT) == []
+            measured = await measure(page.locator("#settings-group-temporary"), serve_layout_guard.FIELD_GRID_SCRIPT)
+            assert measured["inside"] == [4] and not measured["awayFromControl"], measured
 
         await item.get_by_role("button", name=f"{removed}を解除").click()
         await check(1)

@@ -40,9 +40,7 @@ export function createPasskeyCard({getState, data, actions}) {
   input.placeholder = "例: 自宅のノートPC";
   const label = element("label", "新しいパスキーの名前");
   label.htmlFor = input.id;
-  const value = element("div", "", "settings-host-value ui-cluster");
-  value.append(input);
-  field.append(label, value);
+  field.append(label, input);
   rows.append(field);
   const outcome = resultElement("settings-item-result");
   const operation = createOperation(outcome);

@@ -117,6 +117,18 @@ async def test_every_settings_group_uses_one_field_grid(
                 )
                 assert measured["between"] == [16], f"{context}: 組の間の間隔が1通りでない: {measured}"
                 assert set(measured["inside"]) <= {4}, f"{context}: 組の中の間隔が1通りでない: {measured}"
+                assert not measured["awayFromControl"], f"{context}: 文が自分の欄の直後にない: {measured}"
+                if group == "repos":
+                    # 広い幅では1台を1行に並べ、狭い幅では端末どうしを端末の中の組より離す。 pyfltr: allow-comment(判断の理由)
+                    assert measured["betweenNested"] == [16 if width > 768 else 24], f"{context}: {measured}"
+                    paths = section.locator("[role=group][data-host] .settings-field:first-child input")
+                    for value in ("/home/aki/projects/pytilpack", r"C:\Users\ms\dotfiles"):
+                        await paths.evaluate_all("(items, value) => items.forEach(item => { item.value = value; })", value)
+                        clipped = await measure_all(
+                            paths,
+                            "items => items.filter(item => item.scrollWidth > item.clientWidth).map(item => item.clientWidth)",
+                        )
+                        assert await paths.count() == 3 and not clipped, f"{context}: pathの欄で{value}が切れる: {clipped}"
                 assert not await page.evaluate(GROUP_GAPS_SCRIPT), context
                 labels = await measure_all(section.locator(_LABELS), _LABEL_LINES_SCRIPT)
                 broken = [label for label in labels if label["lines"] != 1 or label["clipped"]]

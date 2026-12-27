@@ -167,6 +167,8 @@ export function createSettingsView({content, navigation, actions}) {
     row.inputs = [];
     const value = row.element.querySelector(".settings-host-value");
     value.replaceChildren();
+    for (const control of Object.values(row.stageControls ?? {})) control.remove();
+    row.stageControls = null;
     if (!entry || entry.state === "loading" && !entry.data) {
       value.append(element("span", "取得中", "inline-loading"));
       showNote(row, []);
@@ -285,7 +287,7 @@ export function createSettingsView({content, navigation, actions}) {
           picker.value = "";
         });
         const clear = button("入力を空にする", () => edit(""), "button-secondary");
-        value.append(picker, clear);
+        row.element.append(picker, clear);
         row.stageControls = {picker, clear};
       }
       row.inputs = [input];

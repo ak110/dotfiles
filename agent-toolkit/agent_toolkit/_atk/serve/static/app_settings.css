@@ -123,6 +123,7 @@
 .settings-content .settings-row-body { display: grid; }
 .settings-content .settings-setting-details:empty { display: none; }
 
+.settings-content .settings-host-value { display: grid; grid-template-columns: minmax(0, 1fr); }
 .settings-content .settings-host-value input[inputmode="numeric"] {
   text-align: end;
   font-variant-numeric: tabular-nums;
@@ -174,8 +175,9 @@
   }
 }
 
-.settings-content :is(legend, .ui-field > :first-child) { font-weight: var(--weight-label); }
-.settings-content .ui-field[role="group"] > :first-child { font-weight: normal; color: var(--color-secondary-text); }
+.settings-content .ui-field > :first-child { font-weight: var(--weight-label); }
+.settings-content :is(legend, .ui-field[role="group"] > :first-child) { font-weight: var(--weight-strong); }
+.settings-content .ui-field[role="group"] label { font-weight: normal; }
 .settings-content .settings-form-actions { flex-wrap: nowrap; align-items: center; }
 .settings-content .settings-form-actions > button { flex: none; }
 .settings-content .settings-reserved { visibility: hidden; }

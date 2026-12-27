@@ -46,12 +46,12 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     }
     const removed = resultElement("settings-row-result");
     row.removal = createOperation(removed);
+    row.element.append(removed);
     // SSH先への個別の解除は、サーバーがSSH先で変更できる設定だけを受け付ける。 pyfltr: allow-comment(外部制約)
     if (!host || row.inputs.length) {
       row.remove = button("", () => void remove(row));
-      row.value.append(row.remove);
+      row.element.append(row.remove);
     }
-    row.element.append(removed);
     record.hostRows.set(key, row);
     record.adder.before(row.element);
     return row;
@@ -186,7 +186,8 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       if (record.picker.value) add(record, host, record.picker.value);
     }, "button-secondary");
     record.picker.addEventListener("change", () => showAddable(record));
-    adder.value.append(record.picker, record.addButton);
+    adder.value.append(record.picker);
+    record.adder.append(record.addButton);
     record.removed = resultElement("settings-row-result");
     // 語は`atk config temporary set`の引数にそろえる。 pyfltr: allow-comment(判断の理由)
     record.untilRow = newUntilRow(record, host);

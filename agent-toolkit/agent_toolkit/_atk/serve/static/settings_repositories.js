@@ -211,6 +211,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const [pathTitle, loopTitle] = REPOSITORY_HOST_FIELDS;
     const path = control();
     path.setAttribute("aria-label", `${hostLabel(row.host)} ${pathTitle}`);
+    path.setAttribute("aria-describedby", row.result.id);
     const loop = control(["true", "false"], false);
     loop.setAttribute("aria-label", `${hostLabel(row.host)} ${loopTitle}`);
     fields.append(labeledField(pathTitle, path), labeledField(loopTitle, loop));
