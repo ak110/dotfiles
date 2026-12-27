@@ -150,6 +150,9 @@ class Journal:
                 if os.name != "nt":
                     file_lock.acquire_lock(guard, blocking=False)
                 yield guard
+                # 別スレッドでforkした子が記述子を閉じる前でも、Git終了後はロックを解ける。 pyfltr: allow-comment(判断の理由)
+                if os.name != "nt":
+                    file_lock.release_lock(guard)
             if temporary.exists():
                 atomic_file.replace_file(temporary, index)
         finally:
@@ -166,6 +169,7 @@ class Journal:
         if os.name != "nt":
             with owner.open("rb") as guard:
                 file_lock.acquire_lock(guard, blocking=False)
+                file_lock.release_lock(guard)
         lock.unlink()
 
     def finish(self) -> None:

@@ -10,7 +10,7 @@ from unittest import mock
 import psutil
 import pytest
 
-from agent_toolkit._atk import git_sync
+from agent_toolkit._atk import git_sync, wi_save
 from agent_toolkit._atk.wi import attachments, background_sync, mutations, sync
 from agent_toolkit._common import atomic_file, process_tree
 from agent_toolkit._common.next_action import ActionableError
@@ -312,3 +312,16 @@ def test_restore_entry_and_attachment_after_remove(tmp_path: Path) -> None:
     assert background_sync.run(notes)
     assert attachment.read_bytes() == b"memo"
     assert not git.git_output(notes, "status", "--porcelain")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock")
+def test_finished_git_releases_guard_inherited_by_another_process(tmp_path: Path) -> None:
+    notes = _repository(tmp_path, "inbox")
+    journal = wi_save.Journal(notes)
+    journal.directory.mkdir(parents=True)
+    with contextlib.ExitStack() as stack:
+        with journal.update_index() as guard:
+            stack.callback(os.close, os.dup(guard.fileno()))
+        assert not (notes / ".git/index.lock").exists()
+        with journal.update_index():
+            pass
