@@ -8,7 +8,9 @@ import {
   answerDraftDetail, answerDraftSaved, answerDraftTarget, bindFieldDraft, editDraftSaved,
   offerCommentDraft, offerDecisionDraft
 } from "./wi_drafts.js";
-import {api, clearDetailInputFailure, detailFailureMessage, reportFailure, setFieldError, setTextMessage} from "./wi_feedback.js";
+import {
+  api, clearDetailInputFailure, detailFailureMessage, focusWithActions, reportFailure, revealActions, setFieldError, setTextMessage
+} from "./wi_feedback.js";
 import {MUTABLE_STATES, byId, entryKey, pendingDetailButton, wiState} from "./wi_state.js";
 
 export const editAttachments = createAttachmentInput({
@@ -218,7 +220,7 @@ export function enterUserComment() {
   byId('user-comment-input').value = wiState.currentEntry.user_comment || '';
   setDetailMode('user-comment');
   offerCommentDraft();
-  byId('user-comment-input').focus();
+  focusWithActions(byId('user-comment-input'));
 }
 
 export function enterDecision(action) {
@@ -252,6 +254,7 @@ function cancelDetailEdit() {
   byId(editing ? 'edit-button' : 'user-comment-button').focus();
 }
 
+byId('user-comment-input').addEventListener('input', event => revealActions(event.target));
 byId('cancel-decision-button').addEventListener('click', () => {
   const action = byId('decision-panel').dataset.action;
   clearDetailInputFailure(`decide-${action}`);

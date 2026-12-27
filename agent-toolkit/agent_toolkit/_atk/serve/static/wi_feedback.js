@@ -393,6 +393,15 @@ export function focusBelowAlert(input, alert) {
   revealBelowAlert(input, alert);
 }
 
+export function focusWithActions(input) {
+  input.focus();
+  revealActions(input);
+}
+
+export function revealActions(input) {
+  input.closest('section').scrollIntoView({block: 'nearest', behavior: 'instant'});
+}
+
 function revealBelowAlert(input, alert) {
   const body = input.closest('.dialog-body');
   if (!body || alert.hidden) return;

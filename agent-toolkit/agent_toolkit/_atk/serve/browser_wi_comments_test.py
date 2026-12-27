@@ -112,6 +112,40 @@ async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness
             assert "未保存のコメント" not in path.read_text(encoding="utf-8")
 
 
+@routed_responses
+@pytest.mark.cpu_limit(4.0, reason="保存のボタンが隠れやすい本文の長さを、2つの画面の大きさで順に開く")
+@pytest.mark.parametrize(("width", "height", "lengths"), [(1280, 800, range(6, 11)), (320, 640, range(1, 6))])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_user_comment_save_button_stays_visible(
+    browser_harness: _BrowserHarness, width: int, height: int, lengths: range
+) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    detail = page.locator("#detail-dialog")
+    comment = detail.locator("#user-comment-input")
+    save = detail.get_by_role("button", name="コメントを保存")
+    await page.route(
+        "**/api/entries/user-comment",
+        lambda route: route.fulfill(status=500, json={"error": "コメントを保存できません"}),
+    )
+    async with _at_viewport(page, width, height):
+        for length in lengths:
+            name = f"length-{length}.md"
+            _entry_path(browser_harness.root, name).write_text(
+                "---\ntype: awi\nstate: inbox\nsource: session-review\n---\n\n" + "隔離した段落。\n\n" * length,
+                encoding="utf-8",
+            )
+            await page.goto(f"{browser_harness.base_url}/?filename={name}")
+            await detail.locator("#user-comment-button").click()
+            await expect(save).to_be_in_viewport(ratio=0.95)
+            await comment.press_sequentially("一\n二\n三\n四")
+            await expect(save).to_be_in_viewport(ratio=0.95)
+        await save.click()
+        await expect(detail.locator("#detail-alert")).to_contain_text("コメントを保存できません")
+        await expect(comment).to_be_focused()
+        await expect(save).to_be_in_viewport(ratio=0.95)
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_user_comment_ui_empty_save_removes_section(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -143,6 +177,8 @@ async def test_user_comment_ui_empty_save_removes_section(browser_harness: _Brow
     await playwright.async_api.expect(detail).not_to_contain_text("削除対象のコメント")
     await detail.get_by_role("button", name="ユーザーコメント", exact=True).click()
     await playwright.async_api.expect(comment_input).to_have_value("")
+    await playwright.async_api.expect(detail.locator("#user-comment-input-hint")).to_be_hidden()
+    await playwright.async_api.expect(comment_input).to_have_accessible_description("")
     await detail.get_by_role("button", name="コメントを保存").click()
     await _wait_and_close_operation_notice(page, "ユーザーコメントが無いため、変更していません")
     assert path.read_text(encoding="utf-8") == kept
@@ -229,9 +265,10 @@ async def test_user_comment_ui_appends_replaces_and_recovers_from_external_updat
     await playwright.async_api.expect(detail.locator("#save-user-comment-button")).to_be_enabled()
 
     latest = path.read_text(encoding="utf-8").replace("SSE外部更新本文", "競合後の最新本文")
-    path.write_text(latest, encoding="utf-8")
     await comment_input.fill("競合後も保持する入力")
-    await detail.get_by_role("button", name="コメントを保存").click()
+    await playwright.async_api.expect(detail.locator("#save-user-comment-button")).to_be_enabled()
+    path.write_text(latest, encoding="utf-8")
+    await page.evaluate("document.getElementById('save-user-comment-button').click()")
     await detail.get_by_role("alert").filter(has_text="内容を確認して再度保存してください").wait_for(state="visible")
     await playwright.async_api.expect(comment_input).to_have_value("競合後も保持する入力")
     await playwright.async_api.expect(comment_input).to_be_focused()
