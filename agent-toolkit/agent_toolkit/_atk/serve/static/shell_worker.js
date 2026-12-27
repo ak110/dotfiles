@@ -18,7 +18,7 @@
   const KEEP_COUNT = 60;
   // 詳細は1件が大きく、開き直しで要るのは直前に開いていたものだけである。 pyfltr: allow-comment(判断の理由)
   const KEEP_DETAIL_COUNT = 5;
-  const isDetail = url => /\/api\/(?:sessions\/detail|plans\/file)$/.test(new URL(url).pathname);
+  const isDetail = url => /\/api\/(?:sessions\/detail|review-records\/file)$/.test(new URL(url).pathname);
   const passed = new WeakSet();
   let refreshing = null;
   let leavesNext = false;

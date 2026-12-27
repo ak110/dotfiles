@@ -30,7 +30,7 @@ _LIST_NAME_RE = re.compile(r"(?P<day>[0-9]{2})-.+\.md\Z")
 _LIST_PATH_NEXT_ACTION = "作業先のファイル名（dd-<名称>.md）か、保存先からの相対パス（yyyy/MM/dd-<名称>.md）で指定し直す"
 PLAN_INPUT_NEXT_ACTION = (
     "作業先（既定は`~/.claude/plans`）か保存先（既定は`~/private-notes/plans`）にある記録を絶対パスで指定する。"
-    "作業先に残る記録は`atk wi-processing-lists list`で確認できる"
+    "作業先に残る記録は`atk review-records list`で確認できる"
 )
 
 
@@ -235,7 +235,7 @@ def reject_recreating_saved_table(target: pathlib.Path) -> None:
         if saved:
             raise ActionableError(
                 f"この表は保存済みで、作業先にない: {target}",
-                next_action=f"`atk wi-processing-lists checkout {saved[-1]}`で取り直してから、同じコマンドを再実行する",
+                next_action=f"`atk review-records checkout {saved[-1]}`で取り直してから、同じコマンドを再実行する",
             )
 
 
@@ -260,7 +260,7 @@ def reject_saved_plans_root_write(
     checkout = pathlib.PurePosixPath(*relative.parts)
     checkout = checkout.with_name(_checkout_name(checkout.name))
     next_action = (
-        f"`atk wi-processing-lists checkout <保存元の絶対パス>`で {root / checkout} を取得する。"
-        "更新後は`atk wi-processing-lists commit <取得先の絶対パス>`で取得元へ保存する"
+        f"`atk review-records checkout <保存元の絶対パス>`で {root / checkout} を取得する。"
+        "更新後は`atk review-records commit <取得先の絶対パス>`で取得元へ保存する"
     )
     raise ActionableError(f"保存先（{root}）のファイルは直接更新できない", next_action=next_action)

@@ -2,8 +2,8 @@ import {BASE_PATH, SERVE_HOST} from "./common.js";
 
 // 各画面が最初に出す読み取り。設定の応答は、古い値のまま保存するおそれがあるため控えない。
 // pyfltr: allow-comment(判断の理由)
-const OPENING_READS = /^\/api\/(?:entries|repos|branches|plans\/(?:files|root-info|root-status|host-status)|process-loop\/(?:status|reports|directives|repositories|transcript)|agents\/(?:hosts|list)|sessions\/list|usage)$/;
-const DETAIL_READS = /^\/api\/(?:sessions\/detail|plans\/file)$/;
+const OPENING_READS = /^\/api\/(?:entries|repos|branches|review-records\/(?:files|root-info|root-status|host-status)|process-loop\/(?:status|reports|directives|repositories|transcript)|agents\/(?:hosts|list)|sessions\/list|usage)$/;
+const DETAIL_READS = /^\/api\/(?:sessions\/detail|review-records\/file)$/;
 const KEEP_MS = 7 * 24 * 60 * 60_000;
 const WRITE_INTERVAL_MS = 5000;
 const STORAGE_WAIT_MS = 2000;

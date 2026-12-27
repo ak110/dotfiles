@@ -24,7 +24,7 @@ _NAV_LINK_METRICS = """links => links.map(link => {
 })"""
 
 
-_SCREEN_LISTS = {"wi": "/api/entries", "plans": "/api/plans/files", "sessions": "/api/sessions/list"}
+_SCREEN_LISTS = {"wi": "/api/entries", "plans": "/api/review-records/files", "sessions": "/api/sessions/list"}
 
 
 def _request_count(harness: _ScreenHarness, path: str) -> int:

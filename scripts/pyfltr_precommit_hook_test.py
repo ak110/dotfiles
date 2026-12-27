@@ -246,11 +246,11 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
                 'pytest = true\npytest-fast-targets = ["*_test.py"]\npytest-always-targets = ["*_test.py"]\n'
                 'pytest-args = ["-q", "-p", "no:cacheprovider"]\n'
                 "[tool.pyfltr.custom-commands.dotfiles-comments]\n"
-                'type = "linter"\nfast = true\ntargets = ["*.py"]\n'
+                'type = "linter"\nfast = true\nshort-static = true\ntargets = ["*.py"]\n'
                 f"path = {json.dumps(sys.executable)}\n"
                 f"args = {json.dumps([str(project / 'scripts' / 'check_comments.py'), '--'])}\n"
                 "[tool.pyfltr.custom-commands.dotfiles-test-copies]\n"
-                'type = "linter"\nfast = true\ntargets = ["input.py"]\n'
+                'type = "linter"\nfast = true\nshort-static = true\ntargets = ["input.py"]\n'
                 f"path = {json.dumps(sys.executable)}\nargs = {json.dumps(['-c', mark_short])}\n"
             ),
             "slot_test.py": f"from pathlib import Path\n\ndef test_slot():\n    Path({str(marker)!r}).touch()\n",
@@ -350,6 +350,14 @@ def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
     result = run(timed)
     assert result.returncode == 0, result.stdout + result.stderr
     assert git_output(repo, "show", "HEAD:input.py") == "value = 4"
+    assert not heavy.exists()
+
+    bulk = [f"bulk_{index:02d}.py" for index in range(9)]
+    for index, name in enumerate(bulk):
+        (repo / name).write_text(f"value = {index}\n", encoding="utf-8")
+    run_git(repo, "add", *bulk)
+    result = run(["git", "commit", "-m", "9件以上のコミット"])
+    assert result.returncode == 0, result.stdout + result.stderr
     assert not heavy.exists()
 
 

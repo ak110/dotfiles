@@ -51,8 +51,8 @@ async def test_plan_file_apis_return_plan_file_error_status(tmp_path: pathlib.Pa
     )
     client = app.test_client()
 
-    assert (await client.get(f"/api/plans/{route}?path=missing.md")).status_code == 404
-    assert (await client.get(f"/api/plans/{route}?path=../secret.md&host=remote-host")).status_code == 400
+    assert (await client.get(f"/api/review-records/{route}?path=missing.md")).status_code == 404
+    assert (await client.get(f"/api/review-records/{route}?path=../secret.md&host=remote-host")).status_code == 400
 
 
 @pytest.mark.asyncio
