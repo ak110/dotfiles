@@ -48,5 +48,5 @@ def test_values_left_by_a_newer_version_do_not_outlive_the_text_an_older_version
 def test_older_screens_can_still_name_the_product() -> None:
     names = {"claude": "Claude:", "codex": "Codex:", "agy": "agy:"}
     for engine, prefix in names.items():
-        for failure in (usage_failures.unspecified(engine), usage_failures.from_error(engine, ValueError("失敗"))):
+        for failure in (usage_failures.without_reason(engine), usage_failures.from_error(engine, ValueError("失敗"))):
             assert failure["message"].startswith(prefix)

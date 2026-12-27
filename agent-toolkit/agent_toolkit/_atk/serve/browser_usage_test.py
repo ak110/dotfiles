@@ -99,7 +99,7 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
         release.set()
     await expect(page.locator("#update-status")).to_contain_text("利用枠を取得できません。")
     await expect(page.locator("#update-status")).to_contain_text("表示は最新でないことがあります。")
-    await expect(screen.get_by_text("browser-testの利用枠を取得できません。", exact=True)).to_be_visible()
+    await expect(screen.locator("#usage-content")).not_to_contain_text("取得できません")
     await expect(screen.get_by_text("取得失敗: Codex:", exact=False)).to_have_count(0)
     await expect(screen.get_by_role("progressbar")).to_have_attribute("value", "80")
     await expect(screen.get_by_text("codex:primary", exact=True)).to_have_count(0)
@@ -736,7 +736,7 @@ async def test_antigravity_failure_is_shown_by_the_age_of_its_own_values(screen_
 
     async def usage(route: playwright.async_api.Route) -> None:
         antigravity = {"windows": quotas, "observed_at": observed_at, "stale": True}
-        failures = usage_failures.fields([usage_failures.unspecified("agy")])
+        failures = usage_failures.fields([usage_failures.without_reason("agy")])
         payload = {"windows": [codex], **failures, "manual": False, "antigravity": antigravity}
         response = await route.fetch()
         await route.fulfill(json={**await response.json(), **payload})

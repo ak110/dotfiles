@@ -693,6 +693,25 @@ def test_antigravity_failure_is_recorded_and_does_not_stop_the_claude_refresh(
     assert usage_settings.read_settings()["refresh_failures"] == [recorded]
 
 
+@pytest.mark.parametrize(
+    ("stderr", "kind"),
+    [("Error: authentication required. Run 'agy' to log in.", "sign_in"), ("Error: backend unavailable", "other")],
+)
+def test_only_a_lost_antigravity_sign_in_is_reported_as_one(monkeypatch: pytest.MonkeyPatch, stderr: str, kind: str) -> None:
+    # 標準出力は、ログインが切れた時も時間切れの時も同じ文になる。 pyfltr: allow-comment(外部制約)
+    output = '{"status":"ERROR","error":"authentication failed or timed out"}'
+    monkeypatch.setattr(antigravity_usage.shutil, "which", lambda _name: "agy")
+    monkeypatch.setattr(
+        antigravity_usage.process_tree,
+        "run_with_timeout",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout=output, stderr=stderr),
+    )
+    with pytest.raises(ValueError, match="Antigravity"):
+        antigravity_usage.read_antigravity_usage()
+    (failure,) = usage_failures.received(usage_settings.read_settings())
+    assert (failure["engine"], failure["kind"]) == ("agy", kind)
+
+
 def _failure(engine: str) -> usage_failures.Failure:
     return usage_failures.from_error(engine, ValueError("失敗"))
 

@@ -105,59 +105,64 @@ function failuresOf(usage) {
   return usage?.refresh_failure_details ?? usage?.refresh_failures?.map(message => ({message})) ?? [];
 }
 
-function refreshFailure(usage, engine) {
-  return failuresOf(usage).find(failure => failure.engine === engine);
-}
-
 function observedRecently(usage, engine) {
   const times = (usage?.windows ?? []).filter(window => window.engine === engine).map(window => window.observed_at ?? -Infinity);
   return times.length > 0 && recentlyObserved(Math.max(...times) * 1000);
 }
 
-function quietFailure(usage) {
-  const reported = providers.filter(engine => refreshFailure(usage, engine));
-  if (usage?.antigravity && refreshFailure(usage, "agy")) {
-    if (!recentlyObserved(usage.antigravity.observed_at * 1000)) return false;
-    if (!reported.length) return true;
-  }
-  const engines = reported.length ? reported : providers.filter(engine => usage?.windows?.some(window => window.engine === engine));
-  return engines.length > 0 && engines.every(engine => quietEngine(usage, engine));
+function allObservedRecently(usage) {
+  const observed = providers.filter(engine => usage?.windows?.some(window => window.engine === engine));
+  return observed.length > 0 && observed.every(engine => observedRecently(usage, engine));
 }
 
-function quietEngine(usage, engine) {
-  return observedRecently(usage, engine) && refreshFailure(usage, engine)?.kind !== "sign_in";
+function quietFailure(usage, {engine, kind}) {
+  if (kind === "sign_in") return false;
+  if (engine === "agy") return recentlyObserved(usage.antigravity?.observed_at * 1000);
+  return providers.includes(engine) ? observedRecently(usage, engine) : allObservedRecently(usage);
 }
 
-function hostEntries(payload, reportFailure) {
-  const localFailed = engine => reportFailure &&
-    (Boolean(refreshFailure(payload, engine)) || !failuresOf(payload).length);
-  const entries = [{host: "", usage: payload, failed: localFailed}];
+function shownFailures(usage) {
+  return failuresOf(usage).filter(failure => usage.manual || !quietFailure(usage, failure));
+}
+
+const signInCommands = {claude: "claude auth login", codex: "codex login", agy: "agy"};
+
+function signInText(host, engines) {
+  const names = localQuotas.filter(({engine}) => engines.includes(engine)).map(({name}) => name).join("・");
+  const commands = engines.map(engine => `「${signInCommands[engine]}」`).join("");
+  return `${hostName(host)}の${names}のログインが切れています。${hostName(host)}で${commands}を実行し、ログインしてください。`;
+}
+
+function failureText(host, {engine, kind, message}) {
+  return kind === "sign_in" ? signInText(host, [engine]) : `${hostName(host)}の利用枠を取得できません。${message}`;
+}
+
+function hostEntries(payload) {
+  const entries = [{host: "", usage: payload}];
   for (const host of remoteHostList) {
     const state = remoteUsage.get(host) ?? {pending: true};
-    const failure = engine => state.usage && !state.usage.legacy && (state.manual || !quietEngine(state.usage, engine)) ?
-      refreshFailure(state.usage, engine)?.message : "";
-    const error = state.manual || !quietFailure(state.usage) ? state.error : undefined;
+    const failure = engine => state.usage && !state.usage.legacy &&
+      shownFailures(state.usage).find(item => item.engine === engine);
+    const error = allObservedRecently(state.usage) ? undefined : state.error;
     entries.push({host, usage: state.usage, error, pending: state.pending, failure});
   }
   return entries;
 }
 
-let lastReportFailure = false;
 function latestReportFetch(members) {
   return members.map(member => member.usage.report_fetch)
     .filter(fetch => Number.isFinite(fetch?.at) && Array.isArray(fetch.windows))
     .reduce((latest, fetch) => !latest || fetch.at > latest.at ? fetch : latest, null);
 }
 
-function render(payload, reportFailure = lastReportFailure) {
-  lastReportFailure = reportFailure;
+function render(payload) {
   const now = Date.now() / 1000;
   const url = {
     claude: "https://claude.ai/settings/usage?from=cc_cli_limit_message",
     codex: "https://chatgpt.com/settings/usage?tab=overview",
   };
   const body = document.createDocumentFragment();
-  const entries = hostEntries(payload, reportFailure);
+  const entries = hostEntries(payload);
   const notices = element("div", "", "usage-host-notices ui-stack ui-nested");
   notices.dataset.density = "compact";
   for (const entry of entries) {
@@ -214,9 +219,7 @@ function render(payload, reportFailure = lastReportFailure) {
       }
       for (const member of members) {
         const failure = member.failure?.(engine);
-        if (failure || member.failed?.(engine)) {
-          section.append(element("p", `${hostName(member.host)}の利用枠を取得できません。${failure ?? ""}`, "secondary-text"));
-        }
+        if (failure) section.append(element("p", failureText(member.host, failure), "secondary-text"));
       }
 
       const boundary = engine === "claude" ? latestReportFetch(members) : null;
@@ -322,10 +325,10 @@ const usageRead = createCurrentRead({
     usePaygSnapshot(next.payg_snapshot, requestedAt);
     renderAntigravity(next.antigravity ?? {windows: []});
     data = next;
-    render(data, reportsFailure(data));
+    render(data);
     if (kept) renderBusy();
   },
-  problem: ({next}) => reportsFailure(next) ? quotaFailure(next) : null,
+  problem: ({next}) => quotaFailure(next),
   // 失敗の帯が出ると見出しの再取得は隠れるため、そこにあった操作位置を帯の再取得へ移す。
   // pyfltr: allow-comment(判断の理由)
   beforeNotice: () => {
@@ -345,25 +348,25 @@ function renderBusy() {
   antigravityLoading.hidden = usageBusy.reading ? antigravityLoading.hidden : !data?.antigravity_refreshing;
 }
 
-function reportsFailure(usage) {
-  return failuresOf(usage).length > 0 && (usage.manual || !quietFailure(usage));
-}
-
 function quotaFailure(usage) {
   const {windows = [], antigravity} = usage;
-  const failed = failuresOf(usage).map(failure => localQuotas.find(({engine}) => failure.engine === engine));
-  const unknown = failed.includes(undefined);
-  const quotas = localQuotas.filter(quota => failed.includes(quota));
+  const failures = shownFailures(usage);
+  if (!failures.length) return null;
+  const signedOut = failures.filter(({kind}) => kind === "sign_in").map(({engine}) => engine);
+  const failed = failures.filter(({kind}) => kind !== "sign_in").map(({engine}) => engine);
+  const quotas = localQuotas.filter(({engine}) => failed.includes(engine));
+  const unknown = quotas.length < failed.length;
   const engines = new Set(windows.map(window => window.engine));
   if (antigravity?.windows.length) engines.add("agy");
   const shown = unknown ? engines.size > 0 : quotas.some(quota => engines.has(quota.engine));
-  const error = Object.assign(new Error("利用枠を取得できません。"), {shown});
-  if (unknown) return error;
+  const texts = [];
+  if (signedOut.length) texts.push(signInText("", signedOut));
+  if (failed.length) texts.push(`${unknown ? "" : `${quotas.map(quota => quota.name).join("・")}の`}利用枠を取得できません。`);
   const commands = quotas.map(quota => `「${quota.engine}」`).join("");
-  return Object.assign(error, {
-    quota: `${quotas.map(quota => quota.name).join("・")}の利用枠を取得できません。`,
-    check: `${SERVE_HOST}で${commands}を起動し、利用枠を表示できるか確かめてください。`,
-  });
+  // 空の`check`は、操作を文に含み、待っても直らない失敗を表す。 pyfltr: allow-comment(連動先)
+  const check = !failed.length ? "" : unknown ? undefined :
+    `${SERVE_HOST}で${commands}を起動し、利用枠を表示できるか確かめてください。`;
+  return Object.assign(new Error("利用枠を取得できません。"), {quota: texts.join(" "), shown, check});
 }
 
 function update(force) {

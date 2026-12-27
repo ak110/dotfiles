@@ -7,7 +7,7 @@ import subprocess
 import time
 from typing import Any
 
-from agent_toolkit._atk import launch_refresh
+from agent_toolkit._atk import launch_refresh, usage_failures
 from agent_toolkit._common import antigravity_cli, process_tree, usage_observation
 lazy from agent_toolkit._atk import usage_refresh
 
@@ -34,6 +34,8 @@ def _antigravity_buckets() -> list[dict[str, Any]] | None:
         check=False,
     )
     if result.returncode:
+        if usage_failures.antigravity_sign_in_lost(result.stderr):
+            raise usage_failures.SignInError("Antigravityにログインしていない")
         raise ValueError(f"Antigravityの利用枠を取得できません（終了{result.returncode}）")
     report = json.loads(result.stdout)
     command = report.get("command") if isinstance(report, dict) and report.get("status") == "SUCCESS" else None

@@ -389,7 +389,7 @@ async def test_failed_refresh_displays_newer_independent_observation(
 
     def refresh(**_kwargs):
         assert release.wait()
-        return usage_refresh.RefreshResult([usage_failures.unspecified("codex")])
+        return usage_refresh.RefreshResult([usage_failures.without_reason("codex")])
 
     usage_settings.record_metadata("codex", {"account": "fixture"})
     observe(20, now - 7200)

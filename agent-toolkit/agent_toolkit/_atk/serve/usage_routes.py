@@ -166,7 +166,7 @@ def _legacy_usage(snapshot: dict[str, Any]) -> _LegacyUsage | None:
         },
         "accounts": {engine: {"key": None} for engine in engines},
         **usage_failures.fields(
-            usage_failures.unspecified(engine) for engine in editor.get("failed_engines") or [] if engine in engines
+            usage_failures.without_reason(engine) for engine in editor.get("failed_engines") or [] if engine in engines
         ),
         "legacy": True,
     }
@@ -304,8 +304,8 @@ def register_usage_routes(app: quart.Quart) -> None:
         else:
             # 取り直しに成功した後も、前の`local-usage`の値には古い失敗が残る。 pyfltr: allow-comment(判断の理由)
             failures = usage_failures.split_antigravity(usage_failures.received(display))[0]
-            if store.get("antigravity").error:
-                failures.append(usage_failures.unspecified("agy"))
+            if error := store.get("antigravity").error:
+                failures.append(usage_failures.without_reason("agy", error))
         display.update(usage_failures.fields(failures))
         hosts = await read_thread.run(_payg_remote_hosts)
         if hosts is not None:

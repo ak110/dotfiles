@@ -27,20 +27,31 @@ class SignInError(ValueError):
     pass
 
 
+def _kind(error: Exception | None) -> Literal["sign_in", "other"]:
+    return "sign_in" if isinstance(error, SignInError) else "other"
+
+
 def codex_sign_in_lost(error: Exception) -> bool:
     return any(text in str(error) for text in _CODEX_SIGN_IN_ERRORS)
+
+
+def antigravity_sign_in_lost(stderr: str | None) -> bool:
+    """標準出力のJSONの`authentication failed or timed out`は、時間切れと区別できない（agy 1.6.4で2026-12-28に確認）。
+    pyfltr: allow-comment(外部制約)
+    """
+    return "authentication required" in (stderr or "").lower()
 
 
 def from_error(engine: str, error: Exception) -> Failure:
     return {
         "engine": engine,
-        "kind": "sign_in" if isinstance(error, SignInError) else "other",
+        "kind": _kind(error),
         "message": f"{_NAMES[engine]}: {type(error).__name__}: {error}",
     }
 
 
-def unspecified(engine: str) -> Failure:
-    return {"engine": engine, "kind": "other", "message": f"{_NAMES[engine]}: 取得失敗"}
+def without_reason(engine: str, error: Exception | None = None) -> Failure:
+    return {"engine": engine, "kind": _kind(error), "message": f"{_NAMES[engine]}: 取得失敗"}
 
 
 def fields(failures: Iterable[Failure]) -> Fields:

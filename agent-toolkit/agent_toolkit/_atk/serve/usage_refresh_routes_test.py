@@ -120,9 +120,9 @@ async def test_display_refresh_waits_for_cli_and_reuses_only_matching_context(
             calls.append("cli")
             cli_started.set()
             assert release_cli.wait()
-            return usage_refresh.RefreshResult([usage_failures.unspecified("claude")])
+            return usage_refresh.RefreshResult([usage_failures.without_reason("claude")])
         calls.append("display")
-        return usage_refresh.RefreshResult([usage_failures.unspecified("codex")])
+        return usage_refresh.RefreshResult([usage_failures.without_reason("codex")])
 
     def run_cli():
         local.context = cli_context

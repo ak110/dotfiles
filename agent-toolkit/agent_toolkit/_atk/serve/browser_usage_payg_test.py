@@ -208,7 +208,7 @@ async def test_transient_usage_failures_stay_quiet_while_values_are_recent(scree
     async def observation(route: playwright.async_api.Route) -> None:
         remote_calls.append(healthy)
         error = {} if healthy else {"error": "SSH先が時間内に応答しませんでした。"}
-        payload = usage([] if healthy else [usage_failures.unspecified("codex")])
+        payload = usage([] if healthy else [usage_failures.without_reason("codex")])
         payload["remote_usage"] = {"peer": {"usage": usage([]), **error}}
         await route.fulfill(json=payload)
 
