@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, retryReadsNow, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
 import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
@@ -82,7 +82,10 @@ function setHosts(hosts) {
 
 function loadHost(host, {preload = false, retry = false, background = false, fresh = false, prompt = retry} = {}) {
   if (prompt) hurryReads("settings");
+  // 自動の読み直しは長く続くため、その間も再取得を押せるように、押した時だけ処理中にする。 pyfltr: allow-comment(判断の理由)
+  if (retry && entries.has(host)) entries.set(host, {...entries.get(host), pressed: true});
   if (reads.has(host)) {
+    if (retry) render();
     const current = reads.get(host);
     return fresh || retry ? current.then(() => loadHost(host, {fresh, retry, prompt})) : current;
   }
@@ -100,7 +103,7 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
       if (!entries.has(host)) return;
       if (!data) {
         const current = entries.get(host);
-        if (current.retrying) entries.set(host, {...current, state: "error", retrying: false, reason: PENDING_REASON});
+        if (current.retrying) entries.set(host, {...current, state: "error", retrying: false, pressed: false, reason: PENDING_REASON});
         return;
       }
       const recovered = !host && readFailing(entries.get(host));
@@ -120,7 +123,7 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
       again = Boolean(host) && began !== recoveries;
       if (again) return;
       const previous = entries.get(host);
-      entries.set(host, {...previous, state: "error", retrying: false, reason: error.message || "設定を取得できません。"});
+      entries.set(host, {...previous, state: "error", retrying: false, pressed: false, reason: error.message || "設定を取得できません。"});
       if (!host) {
         setDisplayedReadError("settings", "refresh", error.message, () => loadHost("", {background: true}),
           {shown: Boolean(previous.data), manual: () => loadHost("", {retry: true})});
@@ -147,6 +150,7 @@ function readFailedHostsAgain() {
 }
 
 async function reloadSaved(hosts, payload, result) {
+  if (result) retryReadsNow("settings");
   const loaded = await Promise.all(hosts.map(host => loadHost(host, {fresh: true, prompt: !result})));
   const stale = result ? hosts.filter((host, index) => !loaded[index] && entries.get(host)?.data) : [];
   if (!stale.length) return;
