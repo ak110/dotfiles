@@ -20,6 +20,8 @@ from agent_toolkit._testing import distribution_files
 
 from pytools._internal import common, host_roles, post_apply_outcome, setup_atk_serve, systemd_user_unit
 
+_WATCH_START = systemd_user_unit.watch_start
+
 
 def _run_linux_euryale(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     monkeypatch.setattr(setup_atk_serve.plugin_environment, "native_launcher", lambda: None)
@@ -31,7 +33,13 @@ def _run_linux_euryale(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) 
     distribution_files.write_distribution(tmp_path / "agent-toolkit", "2.1.0")
     monkeypatch.setattr(common, "resolve_executable", lambda _name, **_kwargs: uv)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
-    monkeypatch.setattr(setup_atk_serve, "_serve_address", lambda: None)
+    monkeypatch.setattr(setup_atk_serve, "_serve_address", lambda: ("127.0.0.1", 28766))
+    monkeypatch.setattr(
+        setup_atk_serve.service_versions,
+        "serve_identity",
+        lambda *_args: ServeIdentity("a" * 40, published_distribution.serving_generation(tmp_path / "agent-toolkit")),
+    )
+    monkeypatch.setattr(systemd_user_unit, "watch_start", lambda *_args: lambda: None)
     monkeypatch.setattr(service, "foreground", lambda _config: None)
 
 
@@ -561,7 +569,6 @@ class TestRunCodeGeneration:
     @pytest.fixture(name="prepared")
     def _prepared(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
         _run_linux_euryale(monkeypatch, tmp_path)
-        monkeypatch.setattr(setup_atk_serve, "_serve_address", lambda: self._ADDRESS)
         launcher = tmp_path / ".local" / "bin" / "atk-serve"
         launcher.write_text(
             setup_atk_serve._LAUNCHER_TEMPLATE.format(
@@ -712,6 +719,34 @@ class TestRunCodeGeneration:
         assert outcome.failure is not None
         assert (str(old.generation) if answers else "取得不能") in outcome.failure
         assert outcome.next_action == setup_atk_serve._STALE_NEXT_ACTION
+
+    @pytest.mark.parametrize("states", [["active/0", "activating/0", "activating/1"], ["active/0", "failed/0"]])
+    def test_a_start_that_keeps_failing_is_reported_before_the_deadline(
+        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch, states: list[str]
+    ) -> None:
+        old = self._running(distribution_files.release(prepared, "a"))
+        distribution_files.publish(prepared, "changed")
+
+        def show(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            state, restarts = (states.pop(0) if len(states) > 1 else states[0]).split("/")
+            return subprocess.CompletedProcess(command, 0, f"ActiveState={state}\nNRestarts={restarts}\n", "")
+
+        monkeypatch.setattr(systemd_user_unit, "watch_start", _WATCH_START)
+        monkeypatch.setattr(common, "run_subprocess", show)
+
+        outcome, _setup = self._run(monkeypatch, [old, None])
+
+        assert outcome.failure is not None and "atk-serve.serviceが起動しません" in outcome.failure
+        assert outcome.next_action == setup_atk_serve._STALE_NEXT_ACTION
+
+    def test_a_restart_without_a_readable_address_is_a_failure(
+        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        del prepared
+        monkeypatch.setattr(setup_atk_serve, "_serve_address", lambda: None)
+        monkeypatch.setattr(systemd_user_unit, "setup", lambda **_kwargs: True)
+        outcome = setup_atk_serve.run()
+        assert outcome.failure is not None and "待ち受け先" in outcome.failure and outcome.next_action
 
 
 def test_remote_read_stop_leaves_room_within_the_unit_stop_timeout() -> None:
