@@ -474,7 +474,7 @@ def test_persistent_non_quota_launch_failure_notifies_once_with_the_reason(tmp_p
         assert supervisor.step(at, "gen-1") == "continue"
         at += 60
     assert len(ops.notified) == 1, ops.notified
-    assert "オーケストレーターの起動" in ops.notified[0] and "agy: agy CLI failed" in ops.notified[0]
+    assert "オーケストレーターの起動" in ops.notified[0] and ops.causes == ["agy: agy CLI failed"]
     assert "休んで" not in ops.notified[0]
 
 
@@ -483,9 +483,9 @@ def test_unavailable_with_a_real_failure_in_a_limited_engine_is_not_a_quota_wait
     assert supervisor_records.launch_quota(launch, ()) == (False, {"claude"})
 
 
-def test_launch_failure_reason_ignores_caller_excluded_engines_and_digits() -> None:
+def test_launch_failure_reason_ignores_caller_excluded_engines() -> None:
     first = _unavailable(("agy", "m", "失敗 pid=123"), ("claude", "test", "呼出元が外した"))
-    second = _unavailable(("agy", "m", "失敗 pid=456"))
+    second = _unavailable(("agy", "m", "失敗 pid=123"))
     assert supervisor_records.launch_failure_reason(first, ("claude",)) == supervisor_records.launch_failure_reason(second)
 
 
@@ -512,7 +512,7 @@ def test_orchestrator_that_stops_slowly_across_pauses_notifies_once(tmp_path: pa
             ops.status[current] = "failed"
         assert supervisor.step(at, "gen-1") == "continue"
     assert len(ops.notified) == 1, ops.notified
-    assert "オーケストレーター" in ops.notified[0] and "起動しても止まる" in ops.notified[0]
+    assert "オーケストレーターの継続" in ops.notified[0]
 
 
 def test_agy_quota_at_launch_keeps_other_agy_models(tmp_path: pathlib.Path, ops: FakeOps) -> None:

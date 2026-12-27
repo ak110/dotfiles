@@ -6,7 +6,7 @@ import datetime
 import logging
 import math
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._agents_server import api_credits, codex_quota, engine_availability
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable, redact_diagnostic
@@ -18,6 +18,7 @@ from agent_toolkit._common import (
     codex_weekly,
     connection_limit,
     quota_failure,
+    quota_recovery,
     runtime_environment,
 )
 from agent_toolkit._common.rejection import Check
@@ -26,49 +27,6 @@ if TYPE_CHECKING:
     from agent_toolkit._common.usage_allocation import ResetRight
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
-
-
-def recovered_window(used: object, resets_at: object, observed_at: float) -> bool:
-    return (
-        isinstance(used, (int, float))
-        and not isinstance(used, bool)
-        and 0 <= used < 100
-        and isinstance(resets_at, (int, float))
-        and not isinstance(resets_at, bool)
-        and observed_at < resets_at < float("inf")
-    )
-
-
-class ObservedWindow(NamedTuple):
-    duration_seconds: object
-    used_percent: object
-    resets_at: object
-
-
-def recovered_windows(weekly: ObservedWindow | None, short: ObservedWindow | None, observed_at: float) -> bool:
-    """週の枠だけの契約では、応答に5時間枠がない。 pyfltr: allow-comment(外部制約)"""
-    return (
-        weekly is not None
-        and weekly.duration_seconds == 604800
-        and recovered_window(weekly.used_percent, weekly.resets_at, observed_at)
-        and (
-            short is None
-            or (short.duration_seconds == 18000 and recovered_window(short.used_percent, short.resets_at, observed_at))
-        )
-    )
-
-
-def _response_window(window: dict[str, Any] | None) -> ObservedWindow | None:
-    if window is None:
-        return None
-    minutes = window.get("windowDurationMins")
-    seconds = minutes * 60 if isinstance(minutes, int) else None
-    return ObservedWindow(seconds, codex_usage_limit.used_percent(window), window.get("resetsAt"))
-
-
-def recovered_subscription_windows(bucket: dict[str, Any], weekly_id: str, observed_at: float) -> bool:
-    weekly_name, short_name = ("primary", "secondary") if weekly_id == "codex:primary" else ("secondary", "primary")
-    return recovered_windows(_response_window(bucket.get(weekly_name)), _response_window(bucket.get(short_name)), observed_at)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -84,7 +42,7 @@ class ProviderSelection:
     quota_workspace: str | None = dataclasses.field(default=None, repr=False, compare=False)
     auth_observed_at: datetime.datetime | None = dataclasses.field(default=None, repr=False, compare=False)
     weekly_resets_at: int | None = None
-    ordinary_windows_clear: bool = False
+    quota: quota_recovery.Observation | None = None
 
 
 def has_provider_configuration() -> bool:
@@ -245,7 +203,7 @@ async def select(
     usage_limit_type = None
     usage_limit_resets_at = None
     weekly_resets_at = None
-    ordinary_windows_clear = False
+    quota = None
     prior_binding = client.quota_binding if tracked is not None else None
     if tracked is not None:
         client.quota_binding = None
@@ -282,18 +240,17 @@ async def select(
             buckets = usage.get("rateLimitsByLimitId")
             bucket = buckets.get("codex") if isinstance(buckets, dict) else usage.get("rateLimits")
             limit = codex_usage_limit.from_rate_limits(bucket)
-            if recovery_windows and binding is not None and isinstance(bucket, dict):
+            if recovery_windows and binding is not None:
                 weekly = codex_weekly.select_weekly(usage)
                 if weekly.window is not None:
                     weekly_resets_at = weekly.window.resetsAt
-                    observed_at = binding.completed.observed_at
-                    ordinary_windows_clear = (
-                        allowed is not False
-                        and usage.get("spendControlReached") is not True
-                        and bucket.get("spendControlReached") is not True
-                        and weekly.window_id is not None
-                        and recovered_subscription_windows(bucket, weekly.window_id, observed_at)
-                    )
+                quota = codex_weekly.quota_observation(
+                    usage,
+                    binding.completed.observed_at,
+                    connection=selected,
+                    account=binding.account,
+                    contract=binding.contract,
+                )
             if allowed is None and limit.limit_type is not None:
                 allowed = False
             usage_limit_type, usage_limit_resets_at = limit.limit_type, limit.resets_at
@@ -309,7 +266,7 @@ async def select(
         quota_workspace=quota_workspace,
         auth_observed_at=auth_observed_at,
         weekly_resets_at=weekly_resets_at,
-        ordinary_windows_clear=ordinary_windows_clear,
+        quota=quota,
     )
 
 

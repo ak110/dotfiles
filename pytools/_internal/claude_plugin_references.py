@@ -88,37 +88,26 @@ def _referencing_process(pid: int, info: dict[str, typing.Any]) -> ReferencingPr
     return ReferencingProcess(pid, f"{label} (pid {pid})", claude, values, complete and identified)
 
 
-def holding_reasons(
-    processes: tuple[ReferencingProcess, ...],
-    directory: pathlib.Path,
-    *,
-    sessions_may_reference: bool = True,
-    retired: bool = False,
-) -> list[str]:
+def holding_reasons(processes: tuple[ReferencingProcess, ...], directory: pathlib.Path) -> list[str]:
     with cache_lock(directory.parent):
         targets = _path_strings(directory)
         reasons: list[str] = []
-        if sessions_may_reference and retired:
-            try:
-                reasons.extend(
-                    f"回収対象のキャッシュを参照する可能性のあるPID {identity.pid}が稼働中"
-                    for identity in _retired_holders(directory, processes)
-                    if identity.exists()
-                )
-            except (OSError, ValueError, TypeError, psutil.Error) as error:
-                reasons.append(
-                    f"回収対象のキャッシュの保持者記録を確認できない: {error}。"
-                    "アクセス権と記録を確認してupdate-dotfilesを再実行する"
-                )
+        try:
+            reasons.extend(
+                f"回収対象のキャッシュを参照する可能性のあるPID {identity.pid}が稼働中"
+                for identity in _retired_holders(directory, processes)
+                if identity.exists()
+            )
+        except (OSError, ValueError, TypeError, psutil.Error) as error:
+            reasons.append(
+                f"回収対象のキャッシュの保持者記録を確認できない: {error}。"
+                "アクセス権と記録を確認してupdate-dotfilesを再実行する"
+            )
         for process in processes:
             if any(_refers(value, target) for value in process.values for target in targets):
                 reasons.append(f"{process.label}が参照中")
-            elif not process.claude:
-                continue
-            elif not process.complete:
+            elif process.claude and not process.complete:
                 reasons.append(f"Claude Code {process.label}の参照先を取得できない")
-            elif sessions_may_reference and not retired:
-                reasons.append(f"Claude Code {process.label}が稼働中")
         return reasons
 
 
@@ -127,6 +116,10 @@ def direct_references(processes: tuple[ReferencingProcess, ...], directory: path
     return [
         process.label for process in processes if any(_refers(value, target) for value in process.values for target in targets)
     ]
+
+
+def first_retired_at(directory: pathlib.Path) -> float:
+    return (directory / _RETIRED_HOLDERS).stat().st_mtime
 
 
 def mark_current(directory: pathlib.Path) -> None:

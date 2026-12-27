@@ -12,6 +12,7 @@ from agent_toolkit._agents_server import claude, launch_admission, manager, resu
 from agent_toolkit._agents_server.claude_retry_flow_test import _limit, _retry, _RetryCLI
 from agent_toolkit._agents_server.session_state import SessionState
 from agent_toolkit._atk import claude_connection_plan, launch_refresh, usage_refresh
+from agent_toolkit._common import usage_observation
 from agent_toolkit._testing import connection_checks, isolation, limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import AssistantMessage, ResultMessage, install_backend
 
@@ -30,7 +31,7 @@ async def test_waiting_turn_resumes_after_an_early_reset(
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     monkeypatch.setattr(claude_connection_plan, "CHECK_SECONDS", 0.05)
-    monkeypatch.setattr(launch_admission, "RECOVERY_FRESH_SECONDS", 0.0)
+    monkeypatch.setattr(resume_waits, "RECOVERY_FRESH_SECONDS", 0.0)
     used = 50
     fetched: list[int] = []
 
@@ -124,8 +125,9 @@ async def test_recovery_check_refetches_only_old_observations(
 ) -> None:
     fetched: list[str] = []
     monkeypatch.setattr(launch_admission, "_refresh_claude_quota", lambda role: bool(fetched.append(role)) or True)
-    monkeypatch.setattr(resume_waits, "usage_recovered", lambda *_args: False)
-    monkeypatch.setattr(resume_waits, "usage_observed_at", lambda _limit: time.time() - age)
+    usage_observation.observe(
+        [usage_observation.QuotaWindow("claude", "local-claude", "seven_day", 100.0, None, time.time() - age)]
+    )
     assert not launch_admission.claude_usage_recovered("seven_day", 0.0, "execute")
     assert fetched == ["delegate"] * fetches
     assert launch_refresh.LAUNCH_RETRY_SECONDS < claude_connection_plan.CHECK_SECONDS, "取得に失敗した次の点検では取り直せる"

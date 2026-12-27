@@ -41,7 +41,17 @@ def unsorted_line(count: int) -> str:
 
 
 def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
-    shown = set() if shown is None else shown
+    """別のバージョンが保存した項目が1件あるだけで、残りの配送を止めない。 pyfltr: allow-comment(判断の理由)"""
+    try:
+        return _item_line(item, set() if shown is None else shown)
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        return (
+            f"- [{item['id']}] 今のバージョンでは表示できない項目（{type(error).__name__}）。"
+            f"元の値を読み、要る処置だけを行う: {json.dumps(item, ensure_ascii=False)}"
+        )
+
+
+def _item_line(item: PendingItem, shown: set[str]) -> str:
     head = f"- [{item['id']}]"
     if "drain" in item:
         return f"{head} {_drain_text(item)}"

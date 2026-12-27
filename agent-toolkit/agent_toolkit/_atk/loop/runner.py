@@ -259,17 +259,19 @@ class AgentsOperations:
             result = children.atk(["agents", "show", session_id], session_id=self.supervisor_id, timeout=60)
         except (OSError, subprocess.SubprocessError) as error:
             _report_failure(f"オーケストレーターの状態を照会できない: {error}")
-            return sv.SessionInfo(sv.UNREACHABLE)
+            return sv.SessionInfo(sv.UNREACHABLE, error=str(error))
         if result.returncode != 0:
             if sessions.UNKNOWN in result.stdout + result.stderr:
                 return sv.SessionInfo(None)
-            _report_failure(f"オーケストレーターの状態を照会できない: {children.tail(result, 300)}")
-            return sv.SessionInfo(sv.UNREACHABLE)
+            detail = children.tail(result, 300)
+            _report_failure(f"オーケストレーターの状態を照会できない: {detail}")
+            return sv.SessionInfo(sv.UNREACHABLE, error=detail)
         try:
             value = children.json_output(result)
         except ValueError:
-            _report_failure("オーケストレーターの状態を解釈できない")
-            return sv.SessionInfo(sv.UNREACHABLE)
+            detail = "オーケストレーターの状態を解釈できない"
+            _report_failure(detail)
+            return sv.SessionInfo(sv.UNREACHABLE, error=detail)
         self._report_usage_wait(session_id, value)
         return sv.SessionInfo(
             str(value.get("status") or ""),
