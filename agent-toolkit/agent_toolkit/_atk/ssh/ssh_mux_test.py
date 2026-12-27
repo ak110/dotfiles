@@ -328,11 +328,12 @@ async def test_close_waits_for_the_connection_given_up_by_the_caller(monkeypatch
         return process
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
-    monkeypatch.setattr(ssh_mux, "cancellation_requested", lambda: bool(processes))
     monkeypatch.setattr(ssh_mux, "_STOP_GRACE", 0.05)
     silent = _Launches([sys.executable, "-I", "-c", "import time; time.sleep(30)"])
     transport = ssh_mux.MuxTransport(asyncio.get_running_loop(), idle_timeout=600, commands=silent)
-    with pytest.raises(process_tree.ProcessCancelled):
+    # `close`も取り消しを見るため、`path`の間だけ差し替える。 pyfltr: allow-comment(判断の理由)
+    with monkeypatch.context() as cancelled, pytest.raises(process_tree.ProcessCancelled):
+        cancelled.setattr(ssh_mux, "cancellation_requested", lambda: bool(processes))
         await asyncio.to_thread(transport.path, "host", 600)
     await asyncio.to_thread(transport.close)
     [process] = processes
