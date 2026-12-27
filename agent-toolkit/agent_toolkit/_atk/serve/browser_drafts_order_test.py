@@ -71,7 +71,7 @@ async def test_text_entered_while_the_latest_content_is_read_is_kept(browser_har
     else:
         await content.fill(typed)
     held.release.set()
-    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _wait_screen_requests_consumed(page, ("wi",))
     await _expect(content).to_have_value(typed)
     assert [draft["text"] for draft in await page.evaluate(_DRAFTS)] == [typed]
     await _expect(latest).to_be_visible()

@@ -72,13 +72,13 @@ async def test_initial_load_fetches_list_once_after_subscription(browser_harness
         ".filter(([url]) => new URL(url).pathname === '/api/entries' && new URL(url).searchParams.get('view') === 'normal')"
         ".reduce((total, [, count]) => total + count, 0)"
     )
-    async with _hold_event_subscription(page, "/api/events"):
+    async with _hold_event_subscription(page):
         await page.goto(harness.base_url + "/")
         await page.locator("#entry-list .entry-row").first.wait_for(state="visible")
         await page.wait_for_function("() => window.__screenRequests.pending === 0")
         assert await page.evaluate(count_list_fetches) == 1
     await _wait_connected(page)
-    await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _wait_screen_requests_consumed(page, ("wi",))
     assert await page.evaluate(count_list_fetches) == 2
     _entry_path(harness.root, "after-subscription.md").write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: browser\n---\n\n購読後に追加した項目\n",

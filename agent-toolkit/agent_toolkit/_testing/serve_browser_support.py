@@ -83,9 +83,9 @@ async def _hold_route(
 
 
 @contextlib.asynccontextmanager
-async def _hold_event_subscription(page: playwright.async_api.Page, path: str) -> AsyncGenerator[None]:
+async def _hold_event_subscription(page: playwright.async_api.Page) -> AsyncGenerator[None]:
     started, release = asyncio.Event(), asyncio.Event()
-    await page.route(f"**{path}*", functools.partial(_hold_route, started=started, release=release))
+    await page.route("**/api/updates", functools.partial(_hold_route, started=started, release=release))
     try:
         yield
     finally:
@@ -163,7 +163,11 @@ async def _observe_screen_requests(page: playwright.async_api.Page, *paths: str)
               super(url, options);
               const path = new URL(url, location.href).pathname;
               this.addEventListener('open', () => { probe.opened[path] = (probe.opened[path] || 0) + 1; });
-              this.addEventListener('subscribed', () => { probe.subscribed[path] = (probe.subscribed[path] || 0) + 1; });
+              for (const kind of ['wi', 'plans', 'sessions']) {
+                this.addEventListener(`${kind}.subscribed`, () => {
+                  probe.subscribed[kind] = (probe.subscribed[kind] || 0) + 1;
+                });
+              }
               this.addEventListener('heartbeat', () => {
                 probe.heartbeats[path] = (probe.heartbeats[path] || 0) + 1;
               });
@@ -237,15 +241,13 @@ async def _wait_wi_initial_load(page: playwright.async_api.Page) -> None:
     await page.wait_for_function("() => window.__screenRequests.pending === 0")
 
 
-async def _wait_screen_requests_consumed(page: playwright.async_api.Page, streams: tuple[str, ...]) -> None:
+async def _wait_screen_requests_consumed(page: playwright.async_api.Page, kinds: tuple[str, ...]) -> None:
     await page.wait_for_function(
-        """paths => {
+        """kinds => {
           const probe = window.__screenRequests;
-          // 計画・セッションはヘッダーのopen後に購読を登録する。WIの独立したSSE経路はopenで同期する。
-          return probe && paths.every(path => (path === '/api/events' ? probe.opened : probe.subscribed)[path] > 0)
-            && probe.pending === 0;
+          return probe && kinds.every(kind => probe.subscribed[kind] > 0) && probe.pending === 0;
         }""",
-        arg=list(streams),
+        arg=list(kinds),
     )
 
 

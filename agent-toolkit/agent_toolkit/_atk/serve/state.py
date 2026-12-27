@@ -197,51 +197,10 @@ class ServeState(watchdog.events.FileSystemEventHandler):
         for queue in tuple(self._queues):
             queue.notify("sync" if event.startswith("sync-") else event, event)
 
-    async def events(self, *, heartbeat: float = 15.0):
+    async def subscribe(self) -> NoticeQueue:
         queue = NoticeQueue()
         self._queues.add(queue)
-        try:
-            yield "event: subscribed\ndata: {}\n\n"
-            while True:
-                received = await next_subscription_item(queue, self.shutdown_requested, heartbeat)
-                if received is SHUTDOWN:
-                    return
-                if received is HEARTBEAT:
-                    yield "event: heartbeat\ndata: {}\n\n"
-                else:
-                    yield f'event: {received}\ndata: {{"published_at_ms": {time.time() * 1000:.0f}}}\n\n'
-        finally:
-            self._queues.discard(queue)
+        return queue
 
-
-class _Signal:
-    def __init__(self, name: str) -> None:
-        self.name = name
-
-    def __repr__(self) -> str:
-        return self.name
-
-
-HEARTBEAT = _Signal("HEARTBEAT")
-SHUTDOWN = _Signal("SHUTDOWN")
-
-
-async def next_subscription_item(
-    queue: asyncio.Queue[str],
-    shutdown: asyncio.Event,
-    heartbeat: float,
-) -> str | _Signal:
-    if shutdown.is_set():
-        return SHUTDOWN
-    get_task = asyncio.ensure_future(queue.get())
-    stop_task = asyncio.ensure_future(shutdown.wait())
-    try:
-        done, _ = await asyncio.wait({get_task, stop_task}, timeout=heartbeat, return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        get_task.cancel()
-        stop_task.cancel()
-    if get_task in done:
-        return get_task.result()
-    if stop_task in done:
-        return SHUTDOWN
-    return HEARTBEAT
+    async def unsubscribe(self, queue: NoticeQueue) -> None:
+        self._queues.discard(queue)
