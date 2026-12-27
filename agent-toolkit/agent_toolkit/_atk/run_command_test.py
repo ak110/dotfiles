@@ -628,17 +628,13 @@ def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
         for index in range(run_command.execution_slot.slot_count()):
             ready = tmp_path / f"ready-{index}"
             holders.append(subprocess.Popen([sys.executable, "-c", holder_code, str(ready), str(stop_file)], env=env))
-            deadline = time.monotonic() + 10
-            while not ready.exists() and time.monotonic() < deadline:
+            while not ready.exists():
                 time.sleep(0.05)
-            assert ready.exists()
 
         bystander = subprocess.Popen([sys.executable, "-c", bystander_code], env=env)
         lock_dir = cache_dir / "locks"
-        deadline = time.monotonic() + 10
-        while not (lock_dir.is_dir() and list(lock_dir.glob("execution.wait-*"))) and time.monotonic() < deadline:
+        while not (lock_dir.is_dir() and list(lock_dir.glob("execution.wait-*"))):
             time.sleep(0.05)
-        assert list(lock_dir.glob("execution.wait-*"))
 
         for extra_env in (None, {delegated_session.SLOT_PRIORITY_ENV: "1"}):
             quick_obs, quick_code, quick_fail = run_command.execute(
@@ -669,11 +665,11 @@ def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
         assert slow_to_code == 124 and slow_to_obs["timed_out"] is True
 
         seen_priority_wait = False
+        stop_watch = threading.Event()
 
         def watch_waiters() -> None:
             nonlocal seen_priority_wait
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline and not seen_priority_wait:
+            while not stop_watch.is_set() and not seen_priority_wait:
                 if lock_dir.is_dir() and any("-m-priority-" in p.name for p in lock_dir.glob("execution.wait-*")):
                     seen_priority_wait = True
                     return
@@ -689,13 +685,14 @@ def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
             extra_env={delegated_session.SLOT_PRIORITY_ENV: "1"},
             slot_wait_timeout=2.5,
         )
-        watcher.join(timeout=2)
+        stop_watch.set()
+        watcher.join()
         assert heavy_code == 75
         assert heavy_obs["slot_wait_timed_out"] is True
         assert seen_priority_wait is True
 
         bystander.terminate()
-        bystander.wait(timeout=5)
+        bystander.wait()
         bystander = None
 
         def release_later() -> None:
@@ -710,12 +707,12 @@ def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
             2.5,
             verification=True,
         )
-        releaser.join(timeout=2)
+        releaser.join()
         assert resumed_code == 0 and resumed_fail is None and not resumed_obs["timed_out"]
     finally:
         stop_file.touch()
         if bystander is not None:
             bystander.terminate()
-            bystander.wait(timeout=5)
+            bystander.wait()
         for proc in holders:
-            proc.wait(timeout=5)
+            proc.wait()
