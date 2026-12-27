@@ -22,7 +22,8 @@ X_TOKEN_VARIABLE = env_values.X_TOKEN_VARIABLE
 INITIAL_DAYS = 7
 RELEASE_EXCERPT_CHARS = 4000
 
-X_MIN_RESULTS = {"timeline": 5, "search": 10}
+X_TIMELINE_PAGE_SIZE = 100
+X_SEARCH_MAX_RESULTS = 20
 
 X_SEARCH_WINDOW = datetime.timedelta(days=7) - datetime.timedelta(minutes=5)
 
@@ -130,8 +131,6 @@ class SourceResult:
 
 @dataclasses.dataclass
 class XBudget:
-    max_posts: int
-    max_users: int
     posts: int = 0
     users: int = 0
 
@@ -156,8 +155,16 @@ def _error_title(body: bytes) -> str:
         return ""
     if not isinstance(value, dict):
         return ""
+    raw_errors = value.get("errors")
+    messages = [
+        msg.strip()
+        for item in (raw_errors if isinstance(raw_errors, list) else ())
+        if isinstance(item, dict) and isinstance(msg := item.get("message"), str) and msg.strip()
+    ]
     title = value.get("title") or value.get("message") or value.get("detail")
-    return f"（{str(title)[:120]}）" if isinstance(title, str) and title else ""
+    head = title.strip() if isinstance(title, str) and title.strip() else ""
+    parts = [part for part in (head, "; ".join(messages)) if part]
+    return f"（{' / '.join(parts)[:200]}）" if parts else ""
 
 
 def x_token() -> str | None:
@@ -175,6 +182,10 @@ def _x_time(post_id: str) -> datetime.datetime:
     return datetime.datetime.fromtimestamp(((int(post_id) >> 22) + _X_EPOCH_MS) / 1000, datetime.UTC)
 
 
+def _x_post_id(when: datetime.datetime) -> str:
+    return str((int(when.timestamp() * 1000) - _X_EPOCH_MS) << 22)
+
+
 def api_time_text(value: datetime.datetime) -> str:
     return value.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -184,7 +195,7 @@ class _XPage:
     posts: list[_Post]
     newest: str | None
     oldest: str | None
-    complete: bool
+    next_token: str | None
 
 
 def _x_page(
@@ -193,14 +204,13 @@ def _x_page(
     url: str,
     params: dict[str, str],
     *,
-    available: int,
-    minimum: int,
+    max_results: int,
     link: Callable[[dict[str, Any]], str],
-) -> _XPage | None:
-    maximum = min(100, available)
-    if maximum < minimum:
-        return None
-    query = {**params, "max_results": str(maximum), "tweet.fields": "created_at,author_id"}
+    pagination_token: str | None = None,
+) -> _XPage:
+    query = {**params, "max_results": str(max_results), "tweet.fields": "created_at,author_id"}
+    if pagination_token:
+        query["pagination_token"] = pagination_token
     value = _get_json(fetch, f"{url}?{urllib.parse.urlencode(query)}", {"Authorization": f"Bearer {token}"})
     data = value.get("data", []) if isinstance(value, dict) else []
     meta = value.get("meta", {}) if isinstance(value, dict) else {}
@@ -211,25 +221,65 @@ def _x_page(
             "url": link(post),
             "text": post.get("text", ""),
         }
-        for post in data[:maximum]
+        for post in data[:max_results]
         if isinstance(post, dict) and isinstance(post.get("id"), str) and post["id"].isdigit()
     ]
     ids = sorted((post["id"] for post in posts), key=int)
+    raw_next = meta.get("next_token")
+    next_token = raw_next if isinstance(raw_next, str) and raw_next else None
     return _XPage(
         posts,
         ids[-1] if ids else None,
         ids[0] if ids else None,
-        len(data) <= maximum and not meta.get("next_token"),
+        next_token,
     )
 
 
-_X_LIMIT_REASON = "投稿の読取の件数上限に達したため読まなかった"
+def _x_all_pages(
+    fetch: Fetch,
+    token: str,
+    url: str,
+    params: dict[str, str],
+    *,
+    link: Callable[[dict[str, Any]], str],
+) -> tuple[list[_Post], str | None, str | None, SourceError | None]:
+    posts: list[_Post] = []
+    seen_ids: set[str] = set()
+    seen_tokens: set[str] = set()
+    next_token: str | None = None
+    while True:
+        try:
+            page = _x_page(
+                fetch,
+                token,
+                url,
+                params,
+                max_results=X_TIMELINE_PAGE_SIZE,
+                link=link,
+                pagination_token=next_token,
+            )
+        except SourceError as error:
+            if not posts:
+                raise
+            ids = sorted((post["id"] for post in posts), key=int)
+            return posts, (ids[-1] if ids else None), (ids[0] if ids else None), error
+        for post in page.posts:
+            if post["id"] not in seen_ids:
+                seen_ids.add(post["id"])
+                posts.append(post)
+        if not page.next_token or page.next_token in seen_tokens:
+            ids = sorted((post["id"] for post in posts), key=int)
+            return posts, (ids[-1] if ids else None), (ids[0] if ids else None), None
+        seen_tokens.add(page.next_token)
+        next_token = page.next_token
+
+
 _X_WINDOW_REASON = "検索APIは直近7日だけを読めるため、それより前の分は読めなかった"
-_X_PARTIAL_REASON = "投稿の読取の件数上限か1回の取得の範囲に達し、古い側の投稿を次回へ読み残した"
+_X_SEARCH_TOP_ONLY_REASON = "検索は関連順の上位だけを読み、残りは未読として持ち越さない"
 
 
 def _x_lower(lower: dict[str, str], *, search: bool, now: datetime.datetime) -> tuple[dict[str, str], str]:
-    if not search:
+    if not search or not lower:
         return lower, ""
     floor = now - X_SEARCH_WINDOW
     start = (
@@ -239,7 +289,7 @@ def _x_lower(lower: dict[str, str], *, search: bool, now: datetime.datetime) -> 
     )
     if start >= floor:
         return lower, ""
-    return {"start_time": api_time_text(floor)}, _X_WINDOW_REASON
+    return {"since_id": _x_post_id(floor)}, _X_WINDOW_REASON
 
 
 def _read_x_source(
@@ -250,59 +300,66 @@ def _read_x_source(
     state: ResearchState,
     *,
     params: dict[str, str],
-    post_limit: int,
     search: bool,
     link: Callable[[dict[str, Any]], str],
     now: datetime.datetime,
 ) -> SourceResult:
-    minimum = X_MIN_RESULTS["search" if search else "timeline"]
     position = state["positions"].get(source)
     gap = state["gaps"].get(source)
     items: list[_SourceItem] = []
     reasons: list[str] = []
-    if gap and search and _x_time(gap["until_id"]) <= now - X_SEARCH_WINDOW:
-        reasons.append(_X_WINDOW_REASON)
-        gap = None
-    elif gap:
-        lower, note = _x_lower({key: gap[key] for key in ("since_id", "start_time") if key in gap}, search=search, now=now)
-        reasons += [note] if note else []
+    if search:
+        lower_value = (
+            {"since_id": position} if position else {"start_time": api_time_text(now - datetime.timedelta(days=INITIAL_DAYS))}
+        )
+        lower, note = _x_lower(lower_value, search=True, now=now)
+        if note:
+            reasons.append(note)
         page = _x_page(
             fetch,
             token,
             url,
-            {**params, **lower, "until_id": gap["until_id"]},
-            available=post_limit,
-            minimum=minimum,
+            {**params, **lower, "sort_order": "relevancy"},
+            max_results=X_SEARCH_MAX_RESULTS,
             link=link,
         )
-        if page is None:
-            return SourceResult(source, "skipped", _X_LIMIT_REASON, position=position, gap=gap)
-        items += page.posts
-        if not page.complete and page.oldest is not None:
-            reasons.append(_X_PARTIAL_REASON)
-            return SourceResult(source, "read", "。".join(reasons), items, position, {**lower, "until_id": page.oldest})
+        items.extend(page.posts)
+        reasons.append(_X_SEARCH_TOP_ONLY_REASON)
+        return SourceResult(source, "read", "。".join(reasons), items, page.newest or position, None)
+    if gap:
+        lower, note = _x_lower({key: gap[key] for key in ("since_id", "start_time") if key in gap}, search=False, now=now)
+        if note:
+            reasons.append(note)
+        gap_posts, _newest, gap_oldest, gap_error = _x_all_pages(
+            fetch,
+            token,
+            url,
+            {**params, **lower, "until_id": gap["until_id"]},
+            link=link,
+        )
+        items += gap_posts
+        if gap_error is not None and gap_oldest is not None:
+            reasons.append(f"未読区間の途中で読めなかった: {_scrub(str(gap_error), token)}")
+            return SourceResult(source, "read", "。".join(reasons), items, position, {**lower, "until_id": gap_oldest})
         gap = None
     lower_value = (
         {"since_id": position} if position else {"start_time": api_time_text(now - datetime.timedelta(days=INITIAL_DAYS))}
     )
-    lower, note = _x_lower(lower_value, search=search, now=now)
+    lower, note = _x_lower(lower_value, search=False, now=now)
     if note and note not in reasons:
         reasons.append(note)
     try:
-        page = _x_page(fetch, token, url, {**params, **lower}, available=post_limit - len(items), minimum=minimum, link=link)
+        new_posts, newest, oldest, new_error = _x_all_pages(fetch, token, url, {**params, **lower}, link=link)
     except SourceError as error:
         if source not in state["gaps"]:
             raise
         failure = f"新しい分を読めなかった: {_scrub(str(error), token)}"
         return SourceResult(source, "read", "。".join([*reasons, failure]), items, position, gap)
-    if page is None:
-        status: _Status = "read" if source in state["gaps"] else "skipped"
-        return SourceResult(source, status, "。".join([*reasons, _X_LIMIT_REASON]), items, position, gap)
-    items += page.posts
-    if not page.complete and page.oldest is not None:
-        reasons.append(_X_PARTIAL_REASON)
-        gap = {**lower, "until_id": page.oldest}
-    return SourceResult(source, "read", "。".join(reasons), items, page.newest or position, gap)
+    items += new_posts
+    if new_error is not None and oldest is not None:
+        reasons.append(f"新しい分の途中で読めなかった: {_scrub(str(new_error), token)}")
+        gap = {**lower, "until_id": oldest}
+    return SourceResult(source, "read", "。".join(reasons), items, newest or position, gap)
 
 
 def _account_link(account: str, post: dict[str, Any]) -> str:
@@ -311,18 +368,6 @@ def _account_link(account: str, post: dict[str, Any]) -> str:
 
 def _search_link(post: dict[str, Any]) -> str:
     return f"https://x.com/i/web/status/{post.get('id')}"
-
-
-def _x_source_limit(available: int, minimum: int, *, later_accounts: int, later_queries: int) -> int:
-    if available < minimum:
-        return 0
-    surplus = available - minimum
-    timeline_minimum, search_minimum = X_MIN_RESULTS["timeline"], X_MIN_RESULTS["search"]
-    funded_accounts = min(later_accounts, surplus // timeline_minimum)
-    surplus -= funded_accounts * timeline_minimum
-    funded_queries = min(later_queries, surplus // search_minimum)
-    surplus -= funded_queries * search_minimum
-    return minimum + surplus // (1 + funded_accounts + funded_queries)
 
 
 def read_x(
@@ -350,16 +395,11 @@ def read_x(
     }
     user_ids: dict[str, str] = {}
     results = []
-    cached_accounts = sum(current["user_ids"].get(account) is not None for account in accounts)
-    for index, account in enumerate(accounts):
+    for account in accounts:
         source = f"x:account:{account}"
         user_id = current["user_ids"].get(account)
-        cached_accounts -= user_id is not None
         try:
             if user_id is None:
-                if budget.users >= budget.max_users:
-                    results.append(SourceResult(source, "failed", "アカウントの照会の件数上限に達したため読まなかった"))
-                    continue
                 budget.users += 1
                 found = _get_json(
                     fetch,
@@ -370,14 +410,6 @@ def read_x(
                 if not isinstance(user_id, str):
                     raise SourceError("アカウントが見つからない")
                 user_ids[account] = user_id
-            unresolved = len(accounts) - index - 1 - cached_accounts
-            later_accounts = cached_accounts + min(unresolved, budget.max_users - budget.users)
-            post_limit = _x_source_limit(
-                budget.max_posts - budget.posts,
-                X_MIN_RESULTS["timeline"],
-                later_accounts=later_accounts,
-                later_queries=len(queries),
-            )
             result = _read_x_source(
                 fetch,
                 token,
@@ -385,7 +417,6 @@ def read_x(
                 f"{X_API_BASE}/users/{user_id}/tweets",
                 current,
                 params={},
-                post_limit=post_limit,
                 search=False,
                 link=functools.partial(_account_link, account),
                 now=now,
@@ -394,11 +425,8 @@ def read_x(
             result = SourceResult(source, "failed", _scrub(str(error), token))
         budget.posts += len(result.items)
         results.append(result)
-    for index, query in enumerate(queries):
+    for query in queries:
         source = f"x:search:{query}"
-        post_limit = _x_source_limit(
-            budget.max_posts - budget.posts, X_MIN_RESULTS["search"], later_accounts=0, later_queries=len(queries) - index - 1
-        )
         try:
             result = _read_x_source(
                 fetch,
@@ -407,7 +435,6 @@ def read_x(
                 f"{X_API_BASE}/tweets/search/recent",
                 current,
                 params={"query": query},
-                post_limit=post_limit,
                 search=True,
                 link=_search_link,
                 now=now,
