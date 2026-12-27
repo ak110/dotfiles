@@ -52,6 +52,7 @@ from session_evidence_stats import (
     _stats_events,
 )
 lazy import session_evidence_failures
+lazy import session_evidence_user_index
 lazy from session_evidence_bundle import (
     _bundle_events,
     _conversation_bundle,
@@ -181,6 +182,22 @@ def main(
             )
         except re.error as error:
             return _print_error(f"発話検索の正規表現が不正: {error}", next_action=user_next_action)
+    if args.scan_all:
+        if (
+            user_pattern is None
+            or not user_pattern.pattern
+            or any(
+                value is not None and value is not False
+                for name, value in vars(args).items()
+                if name not in {"scan_all", "user_events", "user_match_fixed", "user_match_regex"}
+            )
+        ):
+            return _print_error(
+                "全会話の発話検索の指定が不正",
+                next_action="`--scan-all --user-events`と`--user-match-fixed <語句>`か`--user-match-regex <正規表現>`だけを指定する",
+            )
+        _print_events(session_evidence_user_index.scan_users(user_pattern))
+        return 0
     summaries = [
         name
         for name, active in (

@@ -29,6 +29,7 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
     _open_detail_more_if_needed,
+    _wait_create_candidates,
 )
 
 pytestmark = [
@@ -272,6 +273,7 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
     harness = browser_harness
     page = harness.page
     await page.goto(harness.base_url + "/")
+    await _wait_create_candidates(page)
     await page.get_by_role("button", name="新規追加").click()
     dialog = page.get_by_role("dialog", name="新規追加")
     await dialog.locator("#create-kind").select_option("uwi")
@@ -453,6 +455,7 @@ async def test_missing_target_repo_moves_focus_to_the_registered_choices(browser
     page = browser_harness.page
     await page.set_viewport_size({"width": 390, "height": 650})
     await page.goto(browser_harness.base_url + "/")
+    await _wait_create_candidates(page)
     await page.get_by_role("button", name="新規追加").click()
     dialog = page.get_by_role("dialog", name="新規追加")
     content = dialog.locator("#create-content")
@@ -515,6 +518,7 @@ async def test_awi_without_a_chosen_repository_waits_for_its_destination(browser
 async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
+    await _wait_create_candidates(page)
 
     async def fail_create(route: playwright.async_api.Route) -> None:
         await route.fulfill(status=500, json={"error": "追加処理に失敗しました"})
@@ -540,6 +544,7 @@ async def test_create_interrupted_by_shutdown_does_not_claim_failure(browser_har
     page = browser_harness.page
     expect = playwright.async_api.expect
     await page.goto(browser_harness.base_url + "/")
+    await _wait_create_candidates(page)
 
     async def interrupt(route: playwright.async_api.Route) -> None:
         if route.request.method == "POST":

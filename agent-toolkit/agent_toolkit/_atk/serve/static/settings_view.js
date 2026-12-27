@@ -279,7 +279,7 @@ export function createSettingsView({content, navigation, actions}) {
       target.setAttribute("aria-labelledby", heading.id);
       const link = element("a", "", "settings-guide ui-corner");
       link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg>';
-      link.href = GUIDE + url;
+      Object.assign(link, {href: GUIDE + url, target: "_blank", rel: "noopener noreferrer"});
       link.setAttribute("aria-label", `${title}のガイド`);
       link.title = `${title}のガイド`;
       header.append(heading, link);

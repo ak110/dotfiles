@@ -382,6 +382,27 @@ def _joined(tree: pathlib.Path, base_branch: str, tip: str, candidate: str) -> s
     return lane_records.git(tree, "commit-tree", contents, "-p", tip, "-p", candidate, "-m", message)
 
 
+def _dirty_candidate(tree: pathlib.Path, base_branch: str) -> ActionableError:
+    conflicts = lane_records.git(tree, "-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U")
+    if not conflicts:
+        return ActionableError(
+            Check.MISTAKE.explain("候補の作業ツリーに未コミットの変更がある"),
+            next_action=f"`git -C {tree} status`で変更の出所を確かめ、なくしてから同じ引数で再実行する",
+        )
+    reason = f"候補の作業ツリーに未解決の競合がある:\n{conflicts}"
+    head = git_command.optional_stdout(["rev-parse", "--verify", "MERGE_HEAD"], tree)
+    if not head:
+        return ActionableError(
+            Check.MISTAKE.explain(reason), next_action=f"`git -C {tree} status`で進行中の操作を確認してください"
+        )
+    return ActionableError(
+        Check.MISTAKE.explain(f"{reason}\nマージ中のブランチの先端: {head.strip()}"),
+        next_action="候補の作業ツリーで`git merge --abort`を実行し、競合相手とファイル名を理由のファイルに書いて、"
+        f"`atk lane unqueue --worktree . --target-branch {base_branch} "
+        "--branch <マージ中だったブランチ名> --reason-file <理由のファイル>`で担当へ戻してください",
+    )
+
+
 def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[str]) -> dict[str, typing.Any]:
     with _checking_place(tree):
         repository = _repository(tree)
@@ -389,10 +410,7 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
     with _checking_place(tree):
         candidate = lane_records.git(tree, "rev-parse", "HEAD")
         if lane_records.git(tree, "status", "--porcelain"):
-            raise ActionableError(
-                Check.MISTAKE.explain("候補の作業ツリーに未コミットの変更がある"),
-                next_action=f"`git -C {tree} status`で変更の出所を確かめ、なくしてから同じ引数で再実行する",
-            )
+            raise _dirty_candidate(tree, base_branch)
     # 通信の失敗や待ちは、このリポジトリのブランチなら場所と関係がない。 pyfltr: allow-comment(判断の理由)
     with _checking_place(tree, suspect=lambda: not set(chosen) <= _read(repository, base_branch).keys()):
         items = _chosen(queue(tree, base_branch), chosen)

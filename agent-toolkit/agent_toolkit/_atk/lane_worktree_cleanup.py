@@ -339,6 +339,9 @@ def inspect_worktree(
     operations = sorted(name for name in _lane_records.GIT_OPERATIONS if os.path.lexists(gitdir / name))
     if operations:
         result.contents.append(f"worktreeでGit操作が中断中: {', '.join(operations)}")
+    unchecked = git_worktrees.first_unchecked_path(worktree, timeout=_lane_records.TIMEOUT)
+    if unchecked is not None:
+        result.contents.append(f"Gitの索引の印により変更の有無を確認できない: {unchecked}")
     if status is None:
         inspect_args = ("--ignored=matching",) if inspect_ignored else ()
         try:
