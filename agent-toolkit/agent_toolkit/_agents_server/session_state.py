@@ -215,6 +215,11 @@ class SessionState:
         return self.hold.deadline if isinstance(self.hold, turn_state.BackgroundWait) else None
 
     @property
+    def candidate_settled(self) -> bool:
+        """偽の間に断られたら、保留せずに失敗を返し、起動側が次の候補へ進む。 pyfltr: allow-comment(判断の理由)"""
+        return self.availability_checked or self.turn_seq > 1
+
+    @property
     def overload_resume_at(self) -> float | None:
         return self.hold.resume_at if isinstance(self.hold, turn_state.OverloadWait) else None
 

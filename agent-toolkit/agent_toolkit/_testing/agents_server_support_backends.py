@@ -195,7 +195,7 @@ class OverloadingBackend(FakeBackend):
             session.status = "failed"
             session.error = dict(_OVERLOAD_ERROR)
             session.record_turn_completed()
-            if (session.availability_checked or session.turn_seq > 1) and resume_waits.begin_overload_resume_wait(
+            if session.candidate_settled and resume_waits.begin_overload_resume_wait(
                 session, {"status": "failed", "agent_message": "", "error": session.error}
             ):
                 session.status = "running"
