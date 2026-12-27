@@ -165,10 +165,6 @@ lint違反は根本修正か必要行除外を基本とし、誤検出反復時�
 ## 開発環境とCIの変更
 
 - gv・lcのLinux作業は`mise.toml`タスクを使い、テスト実行（gvとlcの`dotnet-test`）はWindows CIで判定する（cargo-deny導入Actionはバージョンタグをpinact固定し、短縮ツール名タグ保持時のみ`.pinact.yaml`から除く）。
-- pyfltr・pytilpack・gv・lcで、Windowsで結果が変わりうる変更（パスの扱い、プロセスとパイプ、画面の表示など）は、`master`へ取り込む前に一時ブランチへプッシュし、CIのWindowsの試験に合格させる。
-  手元のLinuxの検証だけで入れると、Windowsだけで落ちた時に取り消しと入れ直しが要る。
-  CIは一時ブランチのプッシュでも動く（所要はpyfltrが5〜13分、lcが4〜6分）。
-  確かめ終えたら、一時ブランチを消す。
 - prekはmise固定で導入して`operate-ak110-projects/references/ci-and-tooling.md`のコマンドから`pyfltr fast`を呼び、公開待機除外は環境汚染を防ぐためグローバルuv設定や推奨ガイドを変えずCLI引数で渡す。
   新規Node系を含む文書lintも二重起動防止のため`package.json`別起動にせずpyfltrへ集約する（`node_modules/.bin/`用のdevDependenciesは保つ）。
 - 通常Linux検証はpyfltr公式イメージ`container:`（追加のuv・pnpm・Node・mise準備を省き`defaults.run.shell: bash`と`UV_PYTHON`を指定、新コマンドは実体確認後に使用）へそろえる。
