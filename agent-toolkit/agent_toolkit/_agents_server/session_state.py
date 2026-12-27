@@ -73,7 +73,8 @@ class SessionState:
     terminal_error: str | None = None
     effort_history: tuple[tuple[str, str, str, str], ...] = ()
     effort_levels: tuple[str, ...] = ()
-    _effort_resume: turn_state.EffortResumePending | turn_state.EffortResumeRunning | None = None
+    _effort_resume: turn_state.EffortResumePending | None = None
+    auto_resume: turn_state.AutoResume | None = dataclasses.field(default=None, repr=False, compare=False)
     claude_applied_effort: str | None = None
     announced: bool = False
 
@@ -313,13 +314,18 @@ class SessionState:
     def phase(self) -> turn_state.TurnPhase:
         if not self.terminal:
             return turn_state.TurnPhase.RUNNING
-        if self.awaiting_auto_resume:
+        if self.awaiting_auto_resume or self.unstarted_auto_resume is not None:
             return turn_state.TurnPhase.AUTO_RESUMING
         if self.turn_start_ambiguous:
             return turn_state.TurnPhase.START_UNCONFIRMED
-        if self.effort_resuming or self.effort_resume_turn == self.turn_seq:
+        if self.effort_resume_turn == self.turn_seq:
             return turn_state.TurnPhase.EFFORT_RESUMING
         return turn_state.TurnPhase.ENDED if self.turn_completed else turn_state.TurnPhase.UNCLOSED
+
+    @property
+    def unstarted_auto_resume(self) -> turn_state.AutoResume | None:
+        resume = self.auto_resume
+        return resume if resume is not None and resume.turn_seq == self.turn_seq else None
 
     @property
     def result_available(self) -> bool:
@@ -344,18 +350,13 @@ class SessionState:
 
     @property
     def effort_resume_turn(self) -> int | None:
-        return self._effort_resume.turn_seq if isinstance(self._effort_resume, turn_state.EffortResumePending) else None
-
-    @property
-    def effort_resuming(self) -> bool:
-        return isinstance(self._effort_resume, turn_state.EffortResumeRunning)
+        return self._effort_resume.turn_seq if self._effort_resume is not None else None
 
     def reserve_effort_resume(self, turn_seq: int) -> None:
         self._effort_resume = turn_state.EffortResumePending(turn_seq)
 
     def cancel_pending_effort_resume(self) -> None:
-        if isinstance(self._effort_resume, turn_state.EffortResumePending):
-            self._effort_resume = None
+        self._effort_resume = None
 
     def begin_effort_resume(self) -> bool:
         requested_turn = self.effort_resume_turn
@@ -366,12 +367,8 @@ class SessionState:
             return False
         if not self.terminal or not self.turn_completed:
             return False
-        self._effort_resume = turn_state.EffortResumeRunning()
+        self.cancel_pending_effort_resume()
         return True
-
-    def finish_effort_resume(self) -> None:
-        if self.effort_resuming:
-            self._effort_resume = None
 
     @property
     def overload_resume_count(self) -> int:

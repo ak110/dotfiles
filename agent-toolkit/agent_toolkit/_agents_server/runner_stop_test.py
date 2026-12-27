@@ -11,10 +11,12 @@ import pytest
 from agent_toolkit._agents_server import (
     agent_operations,
     runner,
+    state,
 )
 from agent_toolkit._common import agents_db, delivery_class
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import runner_support
+from agent_toolkit._testing.agents_server_support import FakeBackend, _complete
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import Hold, Place, conversation, ended, start_explore, until
 from agent_toolkit._testing.runner_support import _hold as _hold
@@ -297,3 +299,32 @@ async def test_send_after_a_kill_during_the_switch_is_delivered(
 def _open_kinds(agent_id: str) -> list[str]:
     with agents_db.connect() as connection:
         return [row["kind"] for row in agents_db.open_requests(connection, agent_id)]
+
+
+@pytest.mark.asyncio
+async def test_a_result_that_ended_before_the_killed_turn_is_kept(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opening = threading.Event()
+
+    async def ends_first(self: runner_support.Engine, session: state.SessionState, prompt: str) -> dict[str, Any]:
+        async with session.turn_control_lock:
+            _complete(session, message="先の結果")
+            opening.set()
+            while not session.turn_control_lock._waiters:
+                await asyncio.sleep(0.001)
+            return await FakeBackend.send_message(self, session, prompt)
+
+    monkeypatch.setattr(runner_support.Engine, "send_message", ends_first)
+    monkeypatch.setattr(FakeBackend, "delivery", "reply_started", raising=False)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        await until(lambda: len(place.prompts) == 1)
+        sending = asyncio.create_task(agent_operations.send_message(agent_id, "続けて"))
+        await until(opening.is_set)
+        assert (await agent_operations.kill(agent_id))["status"] == "interrupted"
+        await sending
+        await ended(agent_id)
+    with agents_db.connect() as connection:
+        rows = connection.execute("SELECT body FROM messages WHERE kind='result'").fetchall()
+    assert [json.loads(row["body"])["agent_message"] for row in rows] == ["先の結果"]

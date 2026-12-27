@@ -148,7 +148,6 @@ async def test_self_change_resumes_only_once_after_turn_end():
     sent = []
 
     async def send(current, body):
-        assert not current.result_available
         sent.append((current.session_id, body))
         return {"delivery": "reply_started"}
 
@@ -186,7 +185,6 @@ async def test_effort_resume_releases_result_after_interrupt_or_send_failure(int
     sent = []
 
     async def unavailable(current, _body):
-        assert not current.result_available
         sent.append(current.session_id)
         raise RuntimeError("再開の送信に失敗")
 
@@ -194,7 +192,7 @@ async def test_effort_resume_releases_result_after_interrupt_or_send_failure(int
     await effort_control.resume_changed({"child": session}, unavailable)
 
     assert sent == ([] if interrupted else ["child"])
-    assert session.effort_resume_turn is None and not session.effort_resuming
+    assert session.effort_resume_turn is None
     assert session.result_available
     assert session.finalized_at is not None
     if not interrupted:
