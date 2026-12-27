@@ -52,6 +52,22 @@ class _Recorded:
 def _timeline(count, *, newest=200):
     def respond(url):
         query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        has_id_bound = "since_id" in query or "until_id" in query
+        has_time_bound = "start_time" in query or "end_time" in query
+        if "/tweets/search/" in url and has_id_bound and has_time_bound:
+            return (
+                400,
+                json.dumps(
+                    {
+                        "title": "Invalid Request",
+                        "errors": [
+                            {
+                                "message": "Invalid use of 'since_id' or 'until_id' in conjunction with 'start_time' or 'end_time'."
+                            }
+                        ],
+                    }
+                ).encode(),
+            )
         since = int(query.get("since_id", ["0"])[0])
         until = int(query.get("until_id", [str(newest + 1)])[0])
         matched = [
@@ -59,13 +75,15 @@ def _timeline(count, *, newest=200):
             for index in range(count)
             if since < newest - index < until
         ]
-        posts = matched[: int(query["max_results"][0])]
+        offset = int(query.get("pagination_token", ["0"])[0])
+        limit = int(query["max_results"][0])
+        posts = matched[offset : offset + limit]
         meta: dict[str, object] = {"result_count": len(posts)}
         if posts:
             meta["newest_id"] = posts[0]["id"]
             meta["oldest_id"] = posts[-1]["id"]
-        if len(matched) > len(posts):
-            meta["next_token"] = "next"
+        if offset + len(posts) < len(matched):
+            meta["next_token"] = str(offset + len(posts))
         return 200, json.dumps({"data": posts, "meta": meta}).encode()
 
     return respond
@@ -83,6 +101,10 @@ def _base_responses():
         f"https://raw.githubusercontent.com/{research_sources.CLAUDE_CODE_REPOSITORY}/{_BASELINE_SHA}/CHANGELOG.md": (
             200,
             b"## 2.2.0\n\n- Faster startup\n\n## 2.1.0\n\n- Old entry\n",
+        ),
+        "https://api.github.com/repos/google-antigravity/antigravity-cli/releases": (
+            200,
+            _releases(("1.6.4", "2026-11-21T00:00:00Z"), ("1.5.30", "2026-11-01T00:00:00Z")),
         ),
         "https://api.github.com/repos/openai/codex/releases": (
             200,
@@ -193,70 +215,117 @@ def _max_results(fetch, path):
     ]
 
 
-@pytest.mark.parametrize(
-    ("max_posts", "timeline_requests", "posts_read"),
-    [(4, [], 0), (5, [5], 5), (12, [12], 10)],
-)
-def test_read_limit_stops_by_kind_without_overrequest(x_settings, monkeypatch, max_posts, timeline_requests, posts_read):
-    del x_settings
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
-    monkeypatch.setattr(research_sources.config_settings, "X_MAX_POSTS", max_posts)
-    monkeypatch.setattr(research_sources.config_settings, "X_MAX_USERS", 1)
-    _subscriptions(accounts=["poteto"])
-    responses = {
-        **_base_responses(),
-        f"{research_sources.X_API_BASE}/users/by/username/poteto": (200, b'{"data": {"id": "11"}}'),
-        f"{research_sources.X_API_BASE}/users/11/tweets": _timeline(10, newest=110),
-        f"{research_sources.X_API_BASE}/tweets/search/recent": _timeline(3, newest=310),
-    }
-    fetch = _Recorded(responses)
-    result = research_sources.collect(_SLOT, fetch=fetch, now=_NOW)
-    sources = _by_source(result)
-    assert _max_results(fetch, "/users/11/tweets") == timeline_requests
-    assert _max_results(fetch, "/tweets/search/recent") == []
-    assert result["x_api"]["posts_read"] == posts_read
-    assert result["x_api"]["users_looked_up"] == (1 if timeline_requests else 0)
-    assert sources["x:account:poteto"]["count"] == posts_read
-    assert sources["x:search:claude code hooks"]["status"] == "skipped"
-    assert "輪番" in sources["x:search:claude code hooks"]["reason"]
-
-
-def test_search_requests_at_least_ten_within_budget(x_settings, monkeypatch):
-    del x_settings
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
-    _subscriptions(accounts=[])
-    monkeypatch.setattr(research_sources.config_settings, "X_MAX_POSTS", 10)
-    responses = {**_base_responses(), f"{research_sources.X_API_BASE}/tweets/search/recent": _timeline(3, newest=310)}
-    fetch = _Recorded(responses)
-    sources = _by_source(research_sources.collect(_SLOT, fetch=fetch, now=_NOW))
-    assert _max_results(fetch, "/tweets/search/recent") == [10]
-    assert sources["x:search:claude code hooks"]["count"] == 3
-
-
-def test_partial_read_keeps_unread_range_for_next_run(x_settings, monkeypatch):
+def test_account_reads_all_pages_beyond_100_and_clears_gap(x_settings, monkeypatch):
     del x_settings
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
     _subscriptions(accounts=["poteto"])
     _subscriptions(queries=[])
-    monkeypatch.setattr(research_sources.config_settings, "X_MAX_POSTS", 5)
+    gap_until = _post_id(_NOW - datetime.timedelta(days=2))
+    pos_id = _post_id(_NOW - datetime.timedelta(days=1))
+    newest_id = _post_id(_NOW)
     session_review.directory().joinpath("weekly").mkdir(parents=True, exist_ok=True)
     session_review.write(
-        research_sources.positions_path(), {"positions": {"x:account:poteto": "100"}, "user_ids": {"poteto": "11"}}
+        research_sources.positions_path(),
+        {
+            "positions": {"x:account:poteto": str(pos_id)},
+            "user_ids": {"poteto": "11"},
+            "gaps": {"x:account:poteto": {"start_time": "2026-11-15T00:00:00Z", "until_id": str(gap_until)}},
+        },
     )
     timeline = f"{research_sources.X_API_BASE}/users/11/tweets"
-    responses = {**_base_responses(), timeline: _timeline(12, newest=110)}
-    read: list[str] = []
-    for run, newest in enumerate((110, 112, 112)):
-        responses[timeline] = _timeline(newest - 100, newest=newest)
-        fetch = _Recorded(responses)
-        slot = f"research@2026-11-{22 + run * 7:02d}" if run < 2 else "research@2026-12-06"
-        sources = _by_source(research_sources.collect(slot, fetch=fetch, now=_NOW))
-        read += [post["id"] for post in sources["x:account:poteto"]["items"]]
-        assert all(size <= 5 for size in _max_results(fetch, "/tweets"))
-        assert research_sources.commit_positions(slot)
-    assert sorted(read, key=int) == [str(post_id) for post_id in range(101, 113)]
+
+    def respond(url):
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        if "until_id" in query:
+            return _timeline(120, newest=gap_until - 1)(url)
+        return _timeline(230, newest=newest_id)(url)
+
+    fetch = _Recorded({**_base_responses(), timeline: respond})
+    result = research_sources.collect(_SLOT, fetch=fetch, now=_NOW)
+    source = _by_source(result)["x:account:poteto"]
+    assert source["status"] == "read"
+    assert source["count"] == 350
+    assert result["x_api"]["posts_read"] == 350
+    assert len(fetch.x_calls()) == 5
+    assert research_sources.commit_positions(_SLOT)
     state = research_sources.load_state()
-    assert state["positions"]["x:account:poteto"] == "112"
+    assert state["positions"]["x:account:poteto"] == str(newest_id)
+    assert not state["gaps"]
+
+
+@pytest.mark.parametrize("phase", ["new", "gap", "gap_then_new"])
+def test_mid_pagination_failure_preserves_read_posts_and_resumes_without_duplicates(x_settings, monkeypatch, phase):
+    del x_settings
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
+    _subscriptions(accounts=["poteto"])
+    _subscriptions(queries=[])
+    session_review.directory().joinpath("weekly").mkdir(parents=True, exist_ok=True)
+    if phase == "new":
+        initial_state: dict[str, Any] = {"positions": {"x:account:poteto": "100"}, "user_ids": {"poteto": "11"}}
+    elif phase == "gap":
+        initial_state = {
+            "positions": {"x:account:poteto": "400"},
+            "user_ids": {"poteto": "11"},
+            "gaps": {"x:account:poteto": {"since_id": "100", "until_id": "351"}},
+        }
+    else:
+        initial_state = {
+            "positions": {"x:account:poteto": "200"},
+            "user_ids": {"poteto": "11"},
+            "gaps": {"x:account:poteto": {"since_id": "100", "until_id": "151"}},
+        }
+    session_review.write(research_sources.positions_path(), initial_state)
+    timeline = f"{research_sources.X_API_BASE}/users/11/tweets"
+
+    fail_third = True
+
+    def respond(url):
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        is_gap = "until_id" in query
+        if (
+            fail_third
+            and query.get("pagination_token") == ["200"]
+            and ((phase == "gap" and is_gap) or (phase in {"new", "gap_then_new"} and not is_gap))
+        ):
+            return 403, json.dumps({"title": "Forbidden", "detail": f"limit {_TOKEN}"}).encode()
+        if phase == "new":
+            return _timeline(250, newest=350)(url)
+        if phase == "gap":
+            return _timeline(250, newest=350)(url) if is_gap else _timeline(20, newest=420)(url)
+        return _timeline(350, newest=450)(url)
+
+    first_fetch = _Recorded({**_base_responses(), timeline: respond})
+    first_result = research_sources.collect(_SLOT, fetch=first_fetch, now=_NOW)
+    first_source = _by_source(first_result)["x:account:poteto"]
+    assert first_source["status"] == "read"
+    expected_first = 200 if phase in {"new", "gap"} else 250
+    assert first_source["count"] == expected_first
+    assert first_result["x_api"]["posts_read"] == expected_first
+    assert "HTTP 403" in first_source["reason"]
+    assert _TOKEN not in first_source["reason"]
+    assert research_sources.commit_positions(_SLOT)
+
+    fail_third = False
+    second_slot = "research@2026-11-29"
+    second_fetch = _Recorded({**_base_responses(), timeline: respond})
+    second_result = research_sources.collect(second_slot, fetch=second_fetch, now=_NOW)
+    second_source = _by_source(second_result)["x:account:poteto"]
+    assert second_source["status"] == "read"
+    assert research_sources.commit_positions(second_slot)
+
+    all_ids = [item["id"] for item in first_source["items"]] + [item["id"] for item in second_source["items"]]
+    assert len(all_ids) == len(set(all_ids))
+    if phase == "new":
+        assert sorted(all_ids, key=int) == [str(i) for i in range(101, 351)]
+        expected_pos = "350"
+    elif phase == "gap":
+        assert sorted(all_ids, key=int) == [str(i) for i in range(101, 351)] + [str(i) for i in range(401, 421)]
+        expected_pos = "420"
+    else:
+        assert sorted(all_ids, key=int) == [str(i) for i in range(101, 151)] + [str(i) for i in range(201, 451)]
+        expected_pos = "450"
+    state = research_sources.load_state()
+    assert state["positions"]["x:account:poteto"] == expected_pos
     assert not state["gaps"]
 
 
@@ -264,36 +333,37 @@ def _post_id(when):
     return (int(when.timestamp() * 1000) - research_sources._X_EPOCH_MS) << 22  # noqa: SLF001
 
 
-@pytest.mark.parametrize(("offset_minutes", "requests"), [(-1, 2), (0, 1), (10, 1)])
-def test_search_resumes_across_gap_expiry(x_settings, monkeypatch, offset_minutes, requests):
+def test_search_reads_top_relevancy_without_carrying_over_gap(x_settings, monkeypatch):
     del x_settings
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
-    monkeypatch.setattr(research_sources.config_settings, "X_MAX_POSTS", 10)
     _subscriptions(accounts=[])
     source = "x:search:claude code hooks"
     endpoint = f"{research_sources.X_API_BASE}/tweets/search/recent"
-    until = _post_id(_NOW)
-    first = _Recorded({**_base_responses(), endpoint: _timeline(11, newest=until + 9)})
-    research_sources.collect(_SLOT, fetch=first, now=_NOW)
+    until = _post_id(_NOW - datetime.timedelta(days=1))
+    session_review.directory().joinpath("weekly").mkdir(parents=True, exist_ok=True)
+    session_review.write(
+        research_sources.positions_path(),
+        {
+            "positions": {source: str(until + 10)},
+            "gaps": {source: {"start_time": "2026-11-10T00:00:00Z", "until_id": str(until)}},
+        },
+    )
+    newest = _post_id(_NOW)
+    fetch = _Recorded({**_base_responses(), endpoint: _timeline(50, newest=newest)})
+    result = _by_source(research_sources.collect(_SLOT, fetch=fetch, now=_NOW))[source]
+    assert len(fetch.x_calls()) == 1
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(fetch.x_calls()[0]).query)
+    assert query["sort_order"] == ["relevancy"]
+    assert query["max_results"] == [str(research_sources.X_SEARCH_MAX_RESULTS)]
+    assert result["count"] == research_sources.X_SEARCH_MAX_RESULTS
+    assert "上位だけ" in result["reason"]
     assert research_sources.commit_positions(_SLOT)
-    assert research_sources.load_state()["gaps"][source]["until_id"] == str(until)
-
-    later = _NOW + research_sources.X_SEARCH_WINDOW + datetime.timedelta(minutes=offset_minutes)
-    newest = _post_id(later)
-    fetch = _Recorded({**_base_responses(), endpoint: _timeline(1, newest=newest)})
-    slot = "research@2026-11-29"
-    result = _by_source(research_sources.collect(slot, fetch=fetch, now=later))[source]
-    assert len(fetch.x_calls()) == requests
-    assert "until_id" not in fetch.x_calls()[-1]
-    assert [post["id"] for post in result["items"]] == [str(newest)]
-    assert result["reason"].count("直近7日") == 1
-    assert research_sources.commit_positions(slot)
     state = research_sources.load_state()
     assert source not in state["gaps"]
     assert state["positions"][source] == str(newest)
 
 
-def test_search_lower_bound_is_kept_within_seven_days(x_settings, monkeypatch):
+def test_search_lower_bound_is_kept_within_seven_days_as_since_id(x_settings, monkeypatch):
     del x_settings
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
     _subscriptions(accounts=[])
@@ -305,9 +375,34 @@ def test_search_lower_bound_is_kept_within_seven_days(x_settings, monkeypatch):
     sources = _by_source(research_sources.collect(_SLOT, fetch=fetch, now=_NOW))
     (url,) = fetch.x_calls()
     query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
-    assert "since_id" not in query
-    assert datetime.datetime.fromisoformat(query["start_time"][0].replace("Z", "+00:00")) > _NOW - datetime.timedelta(days=7)
+    assert "start_time" not in query
+    assert "since_id" in query
+    assert research_sources._x_time(query["since_id"][0]) > _NOW - datetime.timedelta(days=7)  # noqa: SLF001
     assert "直近7日" in sources["x:search:claude code hooks"]["reason"]
+
+
+def test_x_api_error_includes_errors_messages(x_settings, monkeypatch):
+    del x_settings
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
+    _subscriptions(accounts=[])
+    error_body = json.dumps(
+        {
+            "title": "Invalid Request",
+            "errors": [{"message": "Invalid use of 'since_id' or 'until_id' in conjunction with 'start_time' or 'end_time'."}],
+        }
+    ).encode()
+    fetch = _Recorded({**_base_responses(), f"{research_sources.X_API_BASE}/tweets/search/recent": (400, error_body)})
+    source = _by_source(research_sources.collect(_SLOT, fetch=fetch, now=_NOW))["x:search:claude code hooks"]
+    assert source["status"] == "failed"
+    assert "HTTP 400" in source["reason"]
+    assert "Invalid use of 'since_id' or 'until_id'" in source["reason"]
+
+
+def test_fake_timeline_rejects_id_and_time_bounds_together():
+    fake = _timeline(5, newest=200)
+    status, body = fake("https://api.x.com/2/tweets/search/recent?start_time=2026-11-15T00:00:00Z&until_id=199&max_results=10")
+    assert status == 400
+    assert "Invalid use of 'since_id' or 'until_id'" in body.decode()
 
 
 def test_unreadable_sources_keep_position_and_hide_key(x_settings, monkeypatch, caplog):
@@ -478,12 +573,12 @@ def test_model_sources_advance_only_when_marked_read(monkeypatch):
     assert set(since.values()) == {(_NOW - datetime.timedelta(days=7)).astimezone().isoformat()}
     with pytest.raises(ValueError, match="x:account:poteto"):
         research_sources.mark_read(_SLOT, ("x:account:poteto",))
-    assert research_sources.mark_read(_SLOT, ("web:antigravity",)) == ["web:antigravity"]
+    assert research_sources.mark_read(_SLOT, ("web:topics",)) == ["web:topics"]
     assert research_sources.commit_positions(_SLOT)
     later = _NOW + datetime.timedelta(days=8)
     second = research_sources.collect("research@2026-11-29", fetch=_Recorded(_base_responses()), now=later)
     since = {source["source"]: source["since"] for source in second["model_sources"]}
-    assert since["web:antigravity"] == _NOW.astimezone().isoformat()
+    assert since["web:topics"] == _NOW.astimezone().isoformat()
     assert since["web:hacker-news"] == (later - datetime.timedelta(days=7)).astimezone().isoformat()
 
 
@@ -579,7 +674,9 @@ def test_weekly_releases_require_review_of_truncated_versions_before_advancing()
     assert item["truncated"] is True
     assert sources["changelog:mcp-spec"]["status"] == "read"
     assert sources["changelog:mcp-python-sdk"]["status"] == "read"
-    assert next(source for source in result["model_sources"] if source["source"] == "web:antigravity")["url"]
+    assert [item["version"] for item in sources["changelog:antigravity"]["items"]] == ["1.6.4"]
+    assert sources["changelog:antigravity"]["items"][0]["text"] == "notes 1.6.4"
+    assert "web:antigravity" not in {source["source"] for source in result["model_sources"]}
 
     assert research_sources.commit_positions(_SLOT)
     assert (
@@ -596,33 +693,24 @@ def test_weekly_releases_require_review_of_truncated_versions_before_advancing()
     )
 
 
-@pytest.mark.parametrize("first_posts", [0, 100])
-def test_shared_x_budget_reads_all_subscriptions(first_posts):
-    accounts = tuple(f"account{index}" for index in range(8))
-    queries = tuple(f"query {index}" for index in range(5))
+def test_all_accounts_and_queries_are_read_without_rotation():
+    accounts = tuple(f"account{index}" for index in range(22))
+    queries = tuple(f"query {index}" for index in range(12))
     ids = {account: str(index) for index, account in enumerate(accounts, 1)}
-    responses = {
-        f"{research_sources.X_API_BASE}/users/{user_id}/tweets": _timeline(first_posts if user_id == "1" else 100)
-        for user_id in ids.values()
-    }
-    responses[f"{research_sources.X_API_BASE}/tweets/search/recent"] = _timeline(100)
+    responses = {f"{research_sources.X_API_BASE}/users/{user_id}/tweets": _timeline(5, newest=200) for user_id in ids.values()}
+    responses[f"{research_sources.X_API_BASE}/tweets/search/recent"] = _timeline(30, newest=_post_id(_NOW))
     fetch = _Recorded(responses)
-    budget = research_sources.XBudget(max_posts=100, max_users=20)
+    budget = research_sources.XBudget()
 
     results, _ = research_sources.read_x(
         fetch, {"user_ids": ids}, accounts=accounts, queries=queries, budget=budget, now=_NOW, enabled=True, token=_TOKEN
     )
 
-    timelines = _max_results(fetch, "/users/")
-    searches = _max_results(fetch, "/tweets/search/recent")
-    assert results[0].status == "read" and bool(results[0].items) == bool(first_posts)
-    assert len(timelines) == 8 and all(size >= 5 for size in timelines)
-    assert len(searches) == 5 and all(size >= 10 for size in searches)
-    assert all(result.status == "read" and result.items for result in results[1:])
-    assert budget.posts == 100
-    assert sum(timelines[1:] + searches) == (100 if first_posts == 0 else 100 - timelines[0])
-    if first_posts == 0:
-        assert sum(timelines[1:]) > 7 * 5
+    assert len(results) == 34
+    assert all(result.status == "read" for result in results)
+    assert _max_results(fetch, "/users/") == [research_sources.X_TIMELINE_PAGE_SIZE] * 22
+    assert _max_results(fetch, "/tweets/search/recent") == [research_sources.X_SEARCH_MAX_RESULTS] * 12
+    assert budget.posts == 22 * 5 + 12 * research_sources.X_SEARCH_MAX_RESULTS
 
 
 def test_subscription_candidates_use_distinct_posts_and_articles(tmp_path):
@@ -654,38 +742,16 @@ def test_subscription_candidates_use_distinct_posts_and_articles(tmp_path):
     ]
 
 
-def test_initial_subscription_size_fits_one_week():
-    accounts = tuple(f"account{i}" for i in range(8))
-    queries = tuple(f"query {i}" for i in range(5))
-    assert research_sources.select_x_sources(_SLOT, accounts, queries, research_sources.XBudget(100, 20)) == (
-        accounts,
-        queries,
-    )
-
-
-def test_oversized_subscriptions_rotate_both_kinds_within_budget():
-    accounts = tuple(f"account{i}" for i in range(22))
-    queries = tuple(f"query {i}" for i in range(12))
-    budget = research_sources.XBudget(100, 20)
-    weeks = ("research@2026-11-22", "research@2026-11-29", "research@2026-12-06")
-    selections = [research_sources.select_x_sources(slot, accounts, queries, budget) for slot in weeks]
-    for selected_accounts, selected_queries in selections:
-        assert 0 < len(selected_accounts) <= budget.max_users
-        assert selected_queries
-        assert 5 * len(selected_accounts) + 10 * len(selected_queries) <= budget.max_posts
-    assert {account for group, _ in selections for account in group} == set(accounts)
-    assert {query for _, group in selections for query in group} == set(queries)
-
-
 def test_unread_sources_remain_until_read_or_explained(x_settings, monkeypatch):
     del x_settings
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
     _subscriptions(accounts=["poteto"], queries=["claude code hooks"])
+    search_id = _post_id(_NOW)
     responses = {
         **_base_responses(),
         f"{research_sources.X_API_BASE}/users/by/username/": (200, b'{"data": {"id": "11"}}'),
         f"{research_sources.X_API_BASE}/users/11/tweets": _timeline(2, newest=105),
-        f"{research_sources.X_API_BASE}/tweets/search/recent": _timeline(1, newest=305),
+        f"{research_sources.X_API_BASE}/tweets/search/recent": _timeline(1, newest=search_id),
     }
     result = research_sources.collect(_SLOT, fetch=_Recorded(responses), now=_NOW)
     unread = research_sources.unread_sources(_SLOT)
@@ -705,7 +771,7 @@ def test_unread_sources_remain_until_read_or_explained(x_settings, monkeypatch):
     assert research_sources.commit_positions(_SLOT)
     state = research_sources.load_state()
     assert "x:account:poteto" not in state["positions"]
-    assert state["positions"]["x:search:claude code hooks"] == "305"
+    assert state["positions"]["x:search:claude code hooks"] == str(search_id)
     assert state["positions"]["changelog:codex"] == (_NOW - datetime.timedelta(days=7)).astimezone().isoformat()
     assert state["positions"]["changelog:claude-code"] == "2.3.0"
 
