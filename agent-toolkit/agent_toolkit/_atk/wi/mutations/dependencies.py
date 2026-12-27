@@ -56,7 +56,6 @@ def set_entry_dependencies(
 ) -> dict[str, object | None]:
     inbox_dir = private_notes / WI_STATE_INBOX
     processing_dir = private_notes / WI_STATE_PROCESSING
-    hold_dir = private_notes / WI_STATE_HOLD
     _wi_filenames.validate_filenames_only([filename, *depends_on, *add_depends_on, *remove_depends_on], inbox_dir)
     normalized_target_repo = resolve_repo_id(target_repo) if target_repo is not None else None
 
@@ -109,7 +108,7 @@ def set_entry_dependencies(
                 Check.MISTAKE.explain(f"自分自身を依存先へ指定できません: {path.name}"),
                 next_action="--depends-onから自分自身を外して再実行する",
             )
-        dependency_graph = _active_dependency_graph(inbox_dir, processing_dir, hold_dir)
+        dependency_graph = _other_dependencies(private_notes, path.name)
         dependency_graph[path.name] = set(canonical_dependencies)
         cycle = _dependency_cycle(dependency_graph, path.name, canonical_dependencies)
         if cycle is not None:
@@ -136,33 +135,23 @@ def set_entry_dependencies(
         )
 
 
-def _active_dependency_graph(
-    inbox_dir: pathlib.Path,
-    processing_dir: pathlib.Path,
-    hold_dir: pathlib.Path | None = None,
-) -> dict[str, set[str]]:
-    del processing_dir
-    states = (WI_STATE_INBOX, WI_STATE_PROCESSING) if hold_dir is None else (WI_STATE_INBOX, WI_STATE_HOLD, WI_STATE_PROCESSING)
-    entries = {entry[0].name: entry[0] for entry in _wi_entries.iter_entries(inbox_dir.parent, states, None, archive_states=())}
+def _other_dependencies(private_notes: pathlib.Path, updated: str) -> dict[str, set[str]]:
+    states = (WI_STATE_INBOX, WI_STATE_HOLD, WI_STATE_PROCESSING)
     graph: dict[str, set[str]] = {}
-    for name, entry_path in entries.items():
+    for entry_path, *_rest in _wi_entries.iter_entries(private_notes, states, None, archive_states=()):
+        name = entry_path.name
+        if name == updated:
+            continue
         entry_text = entry_path.read_text(encoding="utf-8")
         parsed = _frontmatter.parse_frontmatter(entry_text)
-        if parsed is None:
-            raise WebInputError(
-                Check.MISTAKE.explain(f"active項目のfrontmatterが破損しているため依存を更新できません: {name}"),
-                next_action=_BROKEN_ENTRY_NEXT_ACTION.format(name=name),
-            )
-        data, _body = parsed
-        if _wi_entries.entry_type_of(entry_path, entry_text) != WI_TYPE_AWI:
+        if parsed is None or _wi_entries.entry_type_of(entry_path, entry_text) != WI_TYPE_AWI:
             continue
-        raw_dependencies = data.get("depends_on", [])
-        if not isinstance(raw_dependencies, list) or not all(isinstance(value, str) for value in raw_dependencies):
-            raise WebInputError(
-                Check.MISTAKE.explain(f"active項目のdepends_onが不正なため依存を更新できません: {name}"),
-                next_action=f"`atk wi set-dependencies {name} --depends-on <依存先>`で依存を指定し直してから再実行する",
+        try:
+            graph[name] = {_wi_filenames.normalize_md_filename(value) for value in _entry_dependencies(entry_path, parsed[0])}
+        except WebInputError as error:
+            _outcome.report_warning(
+                f"別のWIの依存を読めないため、循環の検査から外した（{name}）: {error}", next_action=error.next_action
             )
-        graph[name] = {_wi_filenames.validate_filename(value, inbox_dir).name for value in raw_dependencies}
     return graph
 
 
