@@ -707,7 +707,7 @@ class ClaudeServerManager(ClaudeStream):
         if channel is None:
             if retry:
                 previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
-                await self._resume_next_turn(session, prompt, **extra)
+                await self._reopen_for_child(session, prompt, child_delivery)
                 return {"delivery": "reply_started", "previous_result": previous}
             raise SessionOwnerGoneError("the Claude session owner task has ended")
         held_without_pending = session.awaiting_auto_resume and not resume_waits.has_pending_auto_resume_targets(session)
@@ -748,13 +748,20 @@ class ClaudeServerManager(ClaudeStream):
                 payg.release_unbound()
             if not isinstance(error, SessionOwnerGoneError) or not retry or not not_sent:
                 raise
-            await self._resume_next_turn(session, prompt, child_delivery=child_delivery)
+            await self._reopen_for_child(session, prompt, child_delivery)
             return {"delivery": "reply_started", "previous_result": None}
         if payg is not None:
             payg.release_unbound()
         if actual_delivery in ("reply_started", "reply_failed", "reply_ambiguous"):
             return {"delivery": actual_delivery, "previous_result": previous_result}
         return {"delivery": actual_delivery}
+
+    async def _reopen_for_child(
+        self, session: SessionState, prompt: str, child_delivery: ChildCompletionDelivery | None
+    ) -> None:
+        async with session.turn_control_lock:
+            resume_waits.require_unchanged_hold(session)
+            await self._resume_next_turn(session, prompt, child_delivery=child_delivery)
 
     async def set_effort(self, session: SessionState, value: str) -> None:
         channel = self._channels.get(session.session_id)

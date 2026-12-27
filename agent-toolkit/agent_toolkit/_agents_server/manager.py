@@ -111,7 +111,8 @@ class AgentsServerManager(manager_send.ManagerSend):
                 if operations:
                     await asyncio.gather(*operations, return_exceptions=True)
                 session = self.sessions.get(session_id)
-                if session is not None and session is not owned:
+                # 取り消せずに終わった始め直しが、新しいエンジンを残していることがある。 pyfltr: allow-comment(判断の理由)
+                if session is not None and (session is not owned or operations):
                     await self._release_force_target(session)
                 finished = not operations and session is not None and session.status == "completed" and session.turn_completed
                 if requested and session is not None and not finished:

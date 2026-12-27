@@ -263,3 +263,50 @@ async def test_claude_reopens_an_ended_conversation_under_the_turn_lock(
         await sending
         assert (await killing)["kill_requested"] is True
         assert session.turn_seq == 2 and session.status == "interrupted"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("force", [False, True])
+async def test_a_kill_while_claude_reopens_for_a_child_leaves_no_turn_running(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, force: bool
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        session = state.SessionState("parent", str(tmp_path), engine="claude", turn_seq=1, status="completed")
+        session.hold_result(turn_state.BackgroundWait(_WAITING, None))
+        session.record_child_completion("child")
+        session.record_turn_completed()
+        manager.sessions[session.session_id] = session
+        backend = manager._backend("claude")
+        opening, release = asyncio.Event(), asyncio.Event()
+        running: list[str] = []
+
+        async def resume(*_args: Any, **_kwargs: Any) -> state.SessionState:
+            opening.set()
+            await release.wait()
+            session.clear_hold()
+            state.begin_reply(session)
+            running.append("cli")
+            return session
+
+        async def stop(_session: state.SessionState) -> None:
+            running.clear()
+            session.status = "interrupted"
+            session.record_turn_completed()
+            session.touch()
+
+        monkeypatch.setattr(backend, "resume", resume)
+        monkeypatch.setattr(backend, "interrupt", stop)
+        monkeypatch.setattr(backend, "release_session", stop if force else backend.release_session)
+        await manager._process_auto_resume()
+        assert session.claude_child_resume_retry_turn == 1
+        resuming = asyncio.create_task(manager._process_auto_resume())
+        await opening.wait()
+        killing = asyncio.create_task(manager.kill(session.session_id, timeout=5, force=force))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        release.set()
+        assert (await killing)["status"] == "interrupted"
+        await resuming
+        turn = session.turn_seq
+        await manager._process_auto_resume()
+        assert not running and session.turn_seq == turn and session.result_available
