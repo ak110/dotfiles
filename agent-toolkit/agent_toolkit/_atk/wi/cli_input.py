@@ -10,6 +10,7 @@ import tempfile
 from collections.abc import Generator
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 
 _DRAFTS: contextvars.ContextVar[dict[pathlib.Path, bytes]] = contextvars.ContextVar("wi-editor-drafts")
@@ -107,7 +108,7 @@ def run_editor(editor: str, path: pathlib.Path, *, next_action: str) -> bool:
     except (OSError, ValueError) as error:
         _outcome.report_failure(
             f"$EDITORのエディターを起動できない: {error}",
-            next_action="$EDITORのコマンド名・パスと引数の引用符を確認して再実行する",
+            next_action=for_error(error, known="$EDITORのコマンド名・パスと引数の引用符を確認して再実行する"),
         )
         return False
     if result.returncode:
