@@ -133,7 +133,7 @@ def test_help_example_invalid_inputs_are_detected(monkeypatch: pytest.MonkeyPatc
     for epilog in (
         "実行例:\n\n  atk wi list --type unsupported-choice",
         "実行例:\n\n  atk agents show session-1 --unknown-option 16000",
-        "実行例:\n\n  atk plans checkout",
+        "実行例:\n\n  atk review-records checkout",
     ):
         with monkeypatch.context() as patch:
             patch.setitem(_atk_help.HELP["atk wi list"], "epilog", epilog)

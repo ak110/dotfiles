@@ -194,7 +194,7 @@ def test_commit_recovers_checkout_record_without_working_bundle(
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
 
     with pytest.raises(SystemExit, match="0"):
-        atk.main(["plans", "commit", saved_main.name], home=home)
+        atk.main(["review-records", "commit", saved_main.name], home=home)
 
     output = capsys.readouterr().out
     assert "取得記録だけを回収した" in output and "移動" not in output

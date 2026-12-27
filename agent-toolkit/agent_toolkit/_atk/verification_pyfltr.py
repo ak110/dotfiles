@@ -23,7 +23,7 @@ NON_NARROWING_FLAGS = frozenset(
         "--no-always-targets",
     }
 )
-NEUTRAL_VALUE_OPTIONS = frozenset({"--output-format", "--commands", "--short-static"})
+NEUTRAL_VALUE_OPTIONS = frozenset({"--output-format", "--commands"})
 _NEUTRAL_PYTEST_OPTIONS = frozenset({"-n", "--numprocesses", "--maxfail"})
 
 
@@ -66,7 +66,6 @@ class RunOptions(NamedTuple):
     basetemp: str | None
     no_fix: bool
     jsonl: bool
-    short_static: tuple[str, ...]
     commands: tuple[str, ...]
     targets: tuple[str, ...]
     excludes_always_targets: bool
@@ -80,7 +79,6 @@ def run_options(argv: object, *, disable_pytest: bool = False) -> RunOptions:
     pytest_args = None
     commands = []
     targets = []
-    short_static: list[str] = []
     excludes_always_targets = False
     no_fix = jsonl = False
     tokens = iter(argv[1:])
@@ -99,15 +97,11 @@ def run_options(argv: object, *, disable_pytest: bool = False) -> RunOptions:
                 raise ValueError(Check.MISTAKE.explain(f"argv不適合: {token}の値が無い"))
             if token == "--commands":
                 commands.extend(option_value.split(","))
-            if token == "--short-static":
-                short_static.extend(option_value.split(","))
             continue
         if token.startswith("--output-format="):
             jsonl = token == "--output-format=jsonl"
         if token.startswith("--commands="):
             commands.extend(token.partition("=")[2].split(","))
-        if token.startswith("--short-static="):
-            short_static.extend(token.partition("=")[2].split(","))
         if token.split("=", 1)[0] in NEUTRAL_VALUE_OPTIONS and "=" in token:
             continue
         if disable_pytest and token == "--disable=pytest":
@@ -127,4 +121,4 @@ def run_options(argv: object, *, disable_pytest: bool = False) -> RunOptions:
         value = pytest_basetemp(shlex.split(pytest_args or ""))
     except ValueError as error:
         raise ValueError(Check.MISTAKE.explain(f"argv不適合: --pytest-args={pytest_args}: {error}")) from error
-    return RunOptions(value, no_fix, jsonl, tuple(short_static), tuple(commands), tuple(targets), excludes_always_targets)
+    return RunOptions(value, no_fix, jsonl, tuple(commands), tuple(targets), excludes_always_targets)

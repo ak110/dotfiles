@@ -95,8 +95,8 @@ function showDisconnect() {
   failures += 1;
   // `EventSource`は応答の状態コードを渡さないため、ログイン切れで閉じられたかを別の取得で確かめる。
   // pyfltr: allow-comment(外部制約)
-  void sendWhenConnected(resumed => fetch(BASE_PATH + "/static/common.js", {
-    method: "HEAD", cache: "no-store", signal: AbortSignal.any([AbortSignal.timeout(limit), resumed]),
+  void sendWhenConnected((resumed, transportHeaders) => fetch(BASE_PATH + "/static/common.js", {
+    method: "HEAD", cache: "no-store", headers: transportHeaders, signal: AbortSignal.any([AbortSignal.timeout(limit), resumed]),
   })).catch(() => {});
   for (const kind of KINDS) showFailure(kind, "更新情報を取得できません。");
 }

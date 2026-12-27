@@ -176,7 +176,7 @@ class _ScreenHarness:
             if late:
                 # 購読待ちの300msを過ぎると購読時の再同期が失敗時の再試行と重なる。pyfltr: allow-comment(判断の理由)
                 await page.clock.run_for(250)
-                detail = "/api/plans/file?" if screen == "/plans" else "/api/sessions/detail?"
+                detail = "/api/review-records/file?" if screen == "/plans" else "/api/sessions/detail?"
                 assert not any(detail in url for url in self.requests)
             release.set()
             await _wait_screen_requests_consumed(page, (screen.removeprefix("/"),))

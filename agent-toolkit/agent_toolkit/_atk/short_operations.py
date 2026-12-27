@@ -1,4 +1,6 @@
-_SHORT_COMMANDS = frozenset({"info", "plans", "review-audit", "review-table", "status", "wi-processing-lists"})
+_SHORT_COMMANDS = frozenset(
+    {"info", "plans", "review-audit", "review-records", "review-table", "status", "wi-processing-lists"}
+)
 _CONFIRMED_OPERATIONS = frozenset({"adopt", "hold", "reject", "return-to-inbox", "rm", "start-processing", "unhold"})
 _SHORT_OPERATIONS = {
     ("agents",): frozenset({"list", "notify", "review-unavailable", "show", "start-status", "start-submit"}),

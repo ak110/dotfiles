@@ -52,6 +52,7 @@ CASES = (
     "counter-proposal-simpler",
     "counter-proposal-none",
     "counter-proposal-method",
+    "example-name",
     "source-no-fit",
 )
 

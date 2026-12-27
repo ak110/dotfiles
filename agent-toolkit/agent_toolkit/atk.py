@@ -66,7 +66,8 @@ lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: 
 lazy from agent_toolkit._common import runtime_environment as _runtime_environment
 lazy from agent_toolkit._git import command as _git_command
 
-_PROCESSING_LIST_COMMAND = "wi-processing-lists"
+_REVIEW_RECORDS_COMMAND = "review-records"
+_REVIEW_RECORDS_OLD_NAMES = ("wi-processing-lists", "plans")
 
 
 def _build_wi_parser(parser: argparse.ArgumentParser, subcommand: str | None = None) -> None:
@@ -85,7 +86,7 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
     ("wi", lambda parser: _build_wi_parser(parser)),
     ("run-script", lambda parser: _run_script.build_parser(parser)),
     ("run-skill", lambda parser: _run_skill.build_parser(parser)),
-    (_PROCESSING_LIST_COMMAND, lambda parser: _plans.build_parser(parser)),
+    (_REVIEW_RECORDS_COMMAND, lambda parser: _plans.build_parser(parser)),
     ("serve", lambda parser: _serve_command.build_parser(parser)),
     ("config", lambda parser: _config_cmd.build_parser(parser)),
     ("wait-background", lambda parser: _wait_background.build_parser(parser)),
@@ -111,11 +112,13 @@ def _build_parser(command: str | None = None, subcommand: str | None = None) -> 
         show_help_when_missing=True,
     )
     for name, register in _PARSER_REGISTRATIONS:
-        if name == _PROCESSING_LIST_COMMAND:
-            subparser = _atk_help.add_command(top, name, aliases=["plans"], **_atk_help.HELP["atk wi-processing-lists"])
+        if name == _REVIEW_RECORDS_COMMAND:
+            subparser = _atk_help.add_command(
+                top, name, aliases=_REVIEW_RECORDS_OLD_NAMES, **_atk_help.HELP["atk review-records"]
+            )
         else:
             subparser = _atk_help.add_command(top, name, **_atk_help.HELP[f"atk {name}"])
-        if command is None or name == command or (name == _PROCESSING_LIST_COMMAND and command == "plans"):
+        if command is None or name == command or (name == _REVIEW_RECORDS_COMMAND and command in _REVIEW_RECORDS_OLD_NAMES):
             if name == "wi":
                 _build_wi_parser(subparser, subcommand)
             else:
@@ -260,7 +263,7 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
         refresh=_usage_refresh.ensure_fresh,
         observe_usage=_usage_refresh.refresh_for_display,
     ),
-    _PROCESSING_LIST_COMMAND: lambda invocation: _plans.dispatch_command(invocation.args, home=invocation.home),
+    _REVIEW_RECORDS_COMMAND: lambda invocation: _plans.dispatch_command(invocation.args, home=invocation.home),
     "review-table": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _review_table_cli.dispatch),
     "review-audit": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _review_audit.dispatch),
     "wi": _dispatch_wi,
@@ -309,8 +312,7 @@ def _main(
     default_operations = {
         ("config", "repos"): "list",
         ("wi",): "list",
-        ("plans",): "list",
-        (_PROCESSING_LIST_COMMAND,): "list",
+        **{(name,): "list" for name in (_REVIEW_RECORDS_COMMAND, *_REVIEW_RECORDS_OLD_NAMES)},
         ("agents",): "list",
         ("lane",): "--help",
         ("worktree-stash",): "--help",
@@ -334,8 +336,8 @@ def _main(
             main(argv, home=home, now=now, _output_capture_active=True)
         return
     args = parser.parse_args(raw_argv)
-    if args.command == "plans":
-        args.command = _PROCESSING_LIST_COMMAND
+    if args.command in _REVIEW_RECORDS_OLD_NAMES:
+        args.command = _REVIEW_RECORDS_COMMAND
     args._saved_show_fields = _saved_show_fields
     if _is_wi_draft_preview(args):
         # 原文のCRLFがWindowsの標準出力でCRCRLFへ変わるため、原稿表示では改行変換を止める。
@@ -418,7 +420,7 @@ def _skips_managed_temp_sweep(args: argparse.Namespace) -> bool:
             return True
         case "wi":
             return args.wi_subcommand in {"grep", "show", "list"} or _is_wi_draft_preview(args)
-        case "wi-processing-lists":
+        case "review-records":
             return args.plans_subcommand == "list"
         case "review-table":
             return args.review_table_subcommand in {"show", "validate"}

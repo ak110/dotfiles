@@ -25,7 +25,7 @@ from agent_toolkit._atk.help_worktrees import WORKTREES_HELP
 from agent_toolkit._common import skill_modes
 
 ROOT_DESCRIPTION = (
-    "WI、処理対象の一覧、レビュー指摘、委譲を操作する。"
+    "WI、レビューの記録、委譲を操作する。"
     "サブコマンドを省略するとこの一覧を表示する。\n\n"
     "エージェント環境では標準出力と標準エラーの合計が49152バイト（UTF-8）を超える場合、大きい方の全量を保存し、保存先と行数を表示する。"
     "もう一方も単独で上限を超えれば保存する。"

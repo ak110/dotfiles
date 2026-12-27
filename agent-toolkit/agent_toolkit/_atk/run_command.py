@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
+import psutil
 from pyfltr.command import execution_slot
 
 from agent_toolkit._atk import managed_temp, outcome, verification_failures, verification_inputs, verification_pyfltr
@@ -158,36 +159,63 @@ def _pyfltr_run_evidence(argv: list[str], cwd: pathlib.Path, env: dict[str, str]
     return {"schema": "pyfltr-run-v1", "executable": argv_digest([str(executable.resolve())])}
 
 
-_SHORT_STATIC_EXCLUSIVE = ("--changed-since", "--only-failed", "--slot-priority")
-_SHORT_STATIC_MAX_TARGETS = 8
+def _pyfltr_manages_slot(argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> bool:
+    return argv[1:2] == ["run"] and _pyfltr_executable(argv[0], cwd, env) is not None
 
 
-def _short_static_request(argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> tuple[bool, str | None]:
-    if (
-        argv[1:2] != ["run"]
-        or not any(token == "--short-static" or token.startswith("--short-static=") for token in argv[2:])
-        or _pyfltr_executable(argv[0], cwd, env) is None
-    ):
-        return False, None
-    if excluded := [token for token in argv[2:] if token.split("=", 1)[0] in _SHORT_STATIC_EXCLUSIVE]:
-        return True, f"併用できない引数（{', '.join(excluded)}）がある"
+def _pyfltr_run_uses_only_short_static(argv: list[str], cwd: pathlib.Path) -> bool:
+    """`pyfltr run` へ `--slot-priority` を付けると `pyfltr` 側で短い検査の枠外実行が無効になるため、
+    全コマンドが `short-static` かつ枠外対象かだけを `pyfltr` 自身の判定関数で確かめる。
+
+    pyfltr: allow-comment(判断の理由)
+    """
+    if execution_slot.slot_count() <= 1:
+        return False
     try:
-        options = verification_pyfltr.run_options(argv[1:])
-    except ValueError:
-        return True, None
-    requested = {name.strip() for name in options.short_static if name.strip()}
-    commands = {name.strip() for name in options.commands if name.strip()}
-    if not commands:
-        return True, "`--commands`で検査を指定していない（全ての検査が対象になる）"
-    if missing := sorted(commands - requested):
-        return True, f"`--commands`の{', '.join(missing)}が`--short-static`に無い"
-    root = cwd.resolve()
-    paths = [(cwd / target).resolve() for target in options.targets]
-    if not 1 <= len(paths) <= _SHORT_STATIC_MAX_TARGETS or any(
-        not path.is_relative_to(root) or not path.is_file() for path in paths
-    ):
-        return True, f"対象が作業ディレクトリ内の通常ファイル1〜{_SHORT_STATIC_MAX_TARGETS}件でない"
-    return True, None
+        import pyfltr.cli.command_selection
+        import pyfltr.cli.parser
+        import pyfltr.cli.pipeline
+        import pyfltr.cli.pipeline_targets
+        import pyfltr.command.core_
+        import pyfltr.command.stage_runner
+        import pyfltr.config.config
+        import pyfltr.run_options
+
+        config = pyfltr.config.config.load_config(cwd)
+        custom_commands = [name for name, info in config.commands.items() if not info.builtin]
+        parser = pyfltr.cli.parser.build_parser(custom_commands) if custom_commands else pyfltr.cli.parser.build_parser()
+        parsed = parser.parse_args(argv[1:])
+        pyfltr.cli.command_selection.apply_subcommand_defaults(parsed)
+        work_dir = parsed.work_dir.expanduser().resolve() if parsed.work_dir is not None else None
+        parsed.work_dir = work_dir
+        if work_dir is not None:
+            parsed.targets = [cwd / target for target in parsed.targets]
+        if parsed.no_fix:
+            parsed.include_fix_stage = False
+        options = pyfltr.run_options.RunOptions.from_values(vars(parsed))
+        config, commands = pyfltr.cli.pipeline.prepare_run(options, config=config)
+        start_cwd = options.work_dir if options.work_dir is not None else cwd
+        prepared = pyfltr.cli.pipeline_targets.prepare_execution_targets(options, commands, config, start_cwd)
+        if isinstance(prepared, pyfltr.cli.pipeline_targets.TargetPreparationExit) or not prepared.commands:
+            return False
+        base_ctx = pyfltr.command.core_.ExecutionBaseContext(
+            config=config,
+            all_files=prepared.all_files,
+            cache_store=None,
+            cache_run_id=None,
+            start_cwd=start_cwd,
+            subprojects=prepared.subprojects,
+            subproject_files=prepared.subproject_files,
+            subproject_configs=prepared.subproject_configs,
+            external_files=prepared.external_files,
+        )
+        if not pyfltr.cli.pipeline_targets.is_short_static_scope(options, base_ctx):
+            return False
+        base_ctx.short_static_scope = True
+        base_ctx.short_static = pyfltr.cli.pipeline_targets.short_static_commands(options, base_ctx)
+        return all(pyfltr.command.stage_runner._is_short_static_command(cmd, base_ctx) for cmd in prepared.commands)  # noqa: SLF001
+    except SystemExit, OSError, ValueError, RuntimeError:
+        return False
 
 
 class _DescendantWait(TypedDict):
@@ -362,19 +390,18 @@ def execute(
         return slot_wait_deadline is not None and time.monotonic() >= slot_wait_deadline
 
     ownership = contextlib.nullcontext()
+    exec_argv = argv
+    pyfltr_slot = False
     if verification:
         child_env = {**os.environ, **(extra_env or {})}
         priority = delegated_session.slot_priority(child_env)
         strip_inherited_venv(child_env)
         strip_distribution_pythonpath(child_env, keep_under=cwd)
-        short_static, refusal = _short_static_request(argv, cwd, child_env)
-        if refusal is not None:
-            print(
-                f"{_PROG}: --short-staticを指定したが、{refusal}ため、pyfltrは共有実行枠を待って実行する",
-                file=sys.stderr,
-                flush=True,
-            )
-        if not short_static and not short_pytest.takes_slots_by_section(argv):
+        pyfltr_slot = _pyfltr_manages_slot(argv, cwd, child_env)
+        if pyfltr_slot:
+            if priority and "--slot-priority" not in argv[2:] and not _pyfltr_run_uses_only_short_static(argv, cwd):
+                exec_argv = [argv[0], "run", "--slot-priority", *argv[2:]]
+        elif not short_pytest.takes_slots_by_section(argv):
             pytest_arguments = short_pytest.pytest_arguments(argv)
             short_pytest_run = pytest_arguments is not None and short_pytest.arguments_are_short(pytest_arguments, cwd)
             if short_pytest.uses_exhaustive_slot(short_pytest.launches_exhaustive_run(argv, child_env)):
@@ -418,9 +445,12 @@ def execute(
                     cwd,
                     timeout,
                     directory,
+                    exec_argv=exec_argv,
                     capture_inputs=capture_inputs,
                     extra_env=extra_env,
-                    on_descendant_wait=record_descendant_wait if descendant_slot else None,
+                    on_descendant_wait=record_descendant_wait if (descendant_slot or pyfltr_slot) else None,
+                    slot_wait_limit=slot_wait_timeout if pyfltr_slot else None,
+                    require_waiter=pyfltr_slot,
                 )
                 timing["command_finished_at"] = datetime.datetime.now().astimezone().isoformat()
                 timing["command_elapsed"] = time.monotonic() - command_started
@@ -656,8 +686,29 @@ def _slots_held_by_others(pid: int) -> list[execution_slot.SlotOwner] | None:
     return None if any(owner.pid in family for owner in owners) else owners
 
 
+def _family_waiting_for_slot(pid: int) -> bool:
+    """ホスト全体の待機者数ではなく、自分の子孫自身が `execution.wait-*` を開いているかで枠待ちを判定する。
+
+    pyfltr: allow-comment(判断の理由)
+    """
+    family = [pid, *(child.pid for child in process_tree.collect_descendants(pid))]
+    for member in family:
+        try:
+            for opened in psutil.Process(member).open_files():
+                if pathlib.Path(opened.path).name.startswith("execution.wait-"):
+                    return True
+        except psutil.Error, OSError:
+            continue
+    return False
+
+
 def _wait_processing(
-    process: subprocess.Popen[bytes], timeout: float | None, on_wait: Callable[[_DescendantWait], None]
+    process: subprocess.Popen[bytes],
+    timeout: float | None,
+    on_wait: Callable[[_DescendantWait], None],
+    *,
+    slot_wait_limit: float | None = None,
+    require_waiter: bool = False,
 ) -> None:
     """子孫が枠を取る検証では、外側の待機時間に枠の待ちが混ざると、他の検証が枠を持つ間に打ち切られる。
     pyfltr: allow-comment(判断の理由)
@@ -667,16 +718,19 @@ def _wait_processing(
     waiting: tuple[str, float] | None = None
     sequence = 0
     notified = False
+    poll_seconds = 0.2 if slot_wait_limit is not None or require_waiter else _SLOT_POLL_SECONDS
     try:
         while True:
             try:
-                process.wait(timeout=_SLOT_POLL_SECONDS)
+                process.wait(timeout=poll_seconds)
                 return
             except subprocess.TimeoutExpired:
                 pass
             now = time.monotonic()
             try:
                 holders = _slots_held_by_others(process.pid)
+                if holders is not None and require_waiter and not _family_waiting_for_slot(process.pid):
+                    holders = None
             except OSError, ValueError:
                 holders = None
             held = holders is not None
@@ -691,6 +745,10 @@ def _wait_processing(
                 waiting = None
             if waiting is None:
                 processed += now - last
+            elif slot_wait_limit is not None and now - waiting[1] >= slot_wait_limit:
+                on_wait(_descendant_wait(sequence, waiting, now, "ended"))
+                waiting = None
+                raise execution_slot.WaitAborted("実行枠の待ちの上限に達した")
             last = now
             if timeout is not None and processed >= timeout:
                 raise subprocess.TimeoutExpired(process.args, timeout)
@@ -718,9 +776,12 @@ def _execute(
     timeout: float | None,
     directory: pathlib.Path,
     *,
+    exec_argv: list[str] | None = None,
     capture_inputs: bool,
     extra_env: dict[str, str] | None = None,
     on_descendant_wait: Callable[[_DescendantWait], None] | None = None,
+    slot_wait_limit: float | None = None,
+    require_waiter: bool = False,
 ) -> tuple[CommandRecord, int, str | None]:
     child_env = dict(os.environ)
     child_env.update(extra_env or {})
@@ -749,8 +810,9 @@ def _execute(
             try:
                 # Windowsは`atk`を`atk.cmd`へ解決せず、cmd.exeを通すと引数の記号が解釈し直される。
                 # pyfltr: allow-comment(外部制約)
+                launch_argv = argv if exec_argv is None else exec_argv
                 process = subprocess.Popen(  # noqa: S603
-                    atk_script(*argv[1:]) if argv[:1] == ["atk"] else argv,
+                    atk_script(*launch_argv[1:]) if launch_argv[:1] == ["atk"] else launch_argv,
                     cwd=cwd,
                     env=child_env,
                     stdout=stdout_stream,
@@ -767,7 +829,13 @@ def _execute(
                     if on_descendant_wait is None:
                         process.wait(timeout=timeout)
                     else:
-                        _wait_processing(process, timeout, on_descendant_wait)
+                        _wait_processing(
+                            process,
+                            timeout,
+                            on_descendant_wait,
+                            slot_wait_limit=slot_wait_limit,
+                            require_waiter=require_waiter,
+                        )
                 except subprocess.TimeoutExpired:
                     timed_out = True
                     running = verification_failures.save_running(process.pid, stdout_path)

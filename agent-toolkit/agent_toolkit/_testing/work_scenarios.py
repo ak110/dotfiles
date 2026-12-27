@@ -333,7 +333,7 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
         "/api/process-loop/status",
         "/api/entries",
         "/api/sessions/list",
-        "/api/plans/files",
+        "/api/review-records/files",
     )
 
     async def scenario() -> tuple[dict[str, float], dict[str, int], int, int]:

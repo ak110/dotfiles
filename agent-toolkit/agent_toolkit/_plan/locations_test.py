@@ -111,20 +111,20 @@ def test_cli_saves_and_checks_out_month_crossing_bundle_without_creation_time(
     monkeypatch.setattr(_plan_file, "_creation_epoch", unavailable_creation)
 
     with pytest.raises(SystemExit) as saved:
-        atk.main(["plans", "commit", name, "--skip-push"], home=home)
+        atk.main(["review-records", "commit", name, "--skip-push"], home=home)
     assert saved.value.code == 0
     assert all(not (working / filename).exists() for filename in contents)
     assert (notes / "plans" / month / name).is_file()
     assert {path.name: path.read_bytes() for path in (notes / "plans" / month).iterdir()} == contents
 
     with pytest.raises(SystemExit) as checked_out:
-        atk.main(["plans", "checkout", f"{month}/{name}"], home=home)
+        atk.main(["review-records", "checkout", f"{month}/{name}"], home=home)
     assert checked_out.value.code == 0
     assert {filename: (working / filename).read_bytes() for filename in contents} == contents
     edited = datetime.datetime(2028, 3, 31, 12).timestamp()
     os.utime(working / name, (edited, edited))
     with pytest.raises(SystemExit) as resaved:
-        atk.main(["plans", "commit", name, "--skip-push"], home=home)
+        atk.main(["review-records", "commit", name, "--skip-push"], home=home)
     assert resaved.value.code == 0
     assert {path.name: path.read_bytes() for path in (notes / "plans" / month).iterdir()} == contents
 
@@ -137,8 +137,8 @@ def test_reject_saved_plans_root_write_guides_checkout_and_commit(tmp_path: path
     with pytest.raises(ActionableError, match="直接更新できない") as error_info:
         _plan_file.reject_saved_plans_root_write(target, private_notes=private_notes)
 
-    assert "atk wi-processing-lists checkout" in error_info.value.next_action
-    assert "atk wi-processing-lists commit" in error_info.value.next_action
+    assert "atk review-records checkout" in error_info.value.next_action
+    assert "atk review-records commit" in error_info.value.next_action
     assert str(target) in error_info.value.next_action
 
 

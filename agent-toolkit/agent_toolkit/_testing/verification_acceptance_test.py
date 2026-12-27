@@ -439,7 +439,7 @@ def _static_template(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
         f"ruff-format=true\nruff-format-subproject-aware=false\nruff-format-path={json.dumps(str(ruff))}\n"
         "[tool.pyfltr.custom-commands.full-probe]\ntype='linter'\n"
         f"path={json.dumps(sys.executable)}\nargs=['-c','pass']\ntargets=['*.py']\npass-filenames=false\n"
-        "[tool.pyfltr.custom-commands.file-probe]\ntype='linter'\n"
+        "[tool.pyfltr.custom-commands.file-probe]\ntype='linter'\nshort-static=true\n"
         f"path={json.dumps(sys.executable)}\nargs=['-c','pass']\ntargets=['*.py']\n",
         encoding="utf-8",
     )
@@ -467,7 +467,7 @@ def _short_static_environment(tmp_path: pathlib.Path, static_template: pathlib.P
     project = shutil.copytree(static_template, tmp_path / "project")
     executable = str(pathlib.Path(sys.executable).with_name("pyfltr.exe" if os.name == "nt" else "pyfltr"))
     check = ["run", "--no-fix", "--no-clear", "--output-format=jsonl", "--no-cache", "--no-always-targets"]
-    short = [*check, "--commands=ruff-check", "--short-static=ruff-check"]
+    short = [*check, "--commands=ruff-check"]
     verify = [str(_PLUGIN / "agent_toolkit" / "atk.py"), "run-script", "verify-command", "--", "--", executable, *short]
     verification = [*verify[:2], "verification", "--", *short]
     verification_env = {**environment, "UV_PROJECT": str(_PLUGIN.parent), "UV_NO_SYNC": "true"}
@@ -500,7 +500,6 @@ def test_short_static_waiting_checks_wait_until_both_slots_release(
                     "pyfltr",
                     *checks.check,
                     "--commands=ruff-check,full-probe",
-                    "--short-static=ruff-check,full-probe",
                     "sample.py",
                 ],
                 checks.environment,
@@ -525,8 +524,6 @@ def test_short_static_waiting_checks_wait_until_both_slots_release(
             stdout, stderr = probe.output()
             expected = 0 if label == "full-probe" else 1
             assert returncode == expected, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
-            if label == "run-command-directory":
-                assert stderr.count("--short-staticを指定したが") == 1, stderr
             if label == "verification-directory":
                 assert any(json.loads(line).get("source") == "execution-slot" for line in stdout.splitlines())
 
@@ -535,8 +532,8 @@ def test_short_static_waiting_checks_wait_until_both_slots_release(
 def test_short_static_direct_pyfltr_checks_run_while_slots_are_held(tmp_path: pathlib.Path, checks: _StaticChecks) -> None:
     for label, argv in (
         ("direct", ["-m", "pyfltr", *checks.short, "sample.py"]),
-        ("format", ["-m", "pyfltr", *checks.check, "--commands=ruff-format", "--short-static=ruff-format", "sample.py"]),
-        ("custom-file", ["-m", "pyfltr", *checks.check, "--commands=file-probe", "--short-static=file-probe", "sample.py"]),
+        ("format", ["-m", "pyfltr", *checks.check, "--commands=ruff-format", "sample.py"]),
+        ("custom-file", ["-m", "pyfltr", *checks.check, "--commands=file-probe", "sample.py"]),
     ):
         with _process(_driver("entry", tmp_path, label, *argv), checks.environment, checks.project) as process:
             stdout, stderr = process.communicate(timeout=40)
