@@ -25,6 +25,11 @@ def _analysis_ids(targets: list[session_review.PendingGeneration]) -> list[str]:
     return [f"{target.host}:{target.session_id}" if counts[target.session_id] > 1 else target.session_id for target in targets]
 
 
+def _fence(text: str) -> str:
+    longest = max((len(match.group(0)) for match in re.finditer(r"`+", text)), default=0)
+    return "`" * max(3, longest + 1)
+
+
 def _uwi_thread_section(uwi_threads: Sequence[Mapping[str, Any]]) -> list[str]:
     if not uwi_threads:
         return []
@@ -50,13 +55,15 @@ def _uwi_thread_section(uwi_threads: Sequence[Mapping[str, Any]]) -> list[str]:
         rows.append("| " + " | ".join(cell.replace("|", "&#124;") for cell in cells) + " |")
     rows.append("")
     for item in uwi_threads:
+        transcript = str(item.get("transcript") or "")
+        fence = _fence(transcript)
         rows.extend(
             (
                 f"### {item.get('wi_file')}: {item.get('title') or ''}".rstrip(": "),
                 "",
-                "```text",
-                str(item.get("transcript") or ""),
-                "```",
+                f"{fence}text",
+                transcript,
+                fence,
                 "",
             )
         )
@@ -164,7 +171,8 @@ def _unfinished_uwi_threads(text: str) -> list[str]:
         if len(cells) < 2 or cells[0] in ("WIファイル", "---") or cells[0].startswith("---"):
             continue
         wi_file, state = cells[0], cells[1]
-        if not review_batch_observation.TARGET_STATES.get(state, (False, ""))[0]:
+        conclusion = cells[-1] if len(cells) >= 6 else ""
+        if not review_batch_observation.TARGET_STATES.get(state, (False, ""))[0] or conclusion in ("", "なし"):
             unfinished_items.append(wi_file)
     return unfinished_items
 

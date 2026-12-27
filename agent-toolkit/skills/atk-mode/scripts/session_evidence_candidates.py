@@ -38,7 +38,7 @@ from session_evidence_candidates_returns import (
     _is_normal_delegate_return,
 )
 from session_evidence_candidates_users import _initial_request_locator, _initial_skill_input_locators, _user_candidate_exclusion
-from session_evidence_candidates_wi import _adhoc_processing_events, _wi_candidate_events
+from session_evidence_candidates_wi import _adhoc_processing_events, _processed_wi_filenames, _wi_candidate_events
 from session_evidence_delivery import RESPONSE_CANDIDATE
 from session_evidence_extract import _CANDIDATE_VARIABLE, _CANDIDATE_VARIABLE_PLACEHOLDER
 from session_evidence_hook_notices import _normalize_candidate_kind_text, _normalize_hook_candidate_text
@@ -333,6 +333,7 @@ __all__ = [
     "_candidate_evidence_events",
     "_delegate_notice_events",
     "_powershell_inner_args",
+    "_processed_wi_filenames",
     "_wi_candidate_events",
     "_write_candidate_evidence_files",
     "failure_candidate_exclusion",

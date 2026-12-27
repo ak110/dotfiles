@@ -3,11 +3,14 @@ from __future__ import annotations
 import datetime
 import json
 import pathlib
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from agent_toolkit._atk.wi import constants, frontmatter, layout, uwi_thread
+from agent_toolkit._atk.wi import constants, frontmatter, layout, sections, uwi_thread
 from agent_toolkit._common import json_lines
+
+_PROCESSED_AT = re.compile(r"^\s*-\s*処理日時:\s*(.+?)\s*$", re.MULTILINE)
 
 
 def _parse_iso(value: object) -> datetime.datetime | None:
@@ -39,8 +42,13 @@ def _sessions_from_prepared(prepared: Iterable[Mapping[str, Any]]) -> dict[str, 
     by_wi: dict[str, set[str]] = {}
     for item in prepared:
         session_id = str(item.get("session_id") or "").strip()
+        if not session_id:
+            continue
+        for wi_file in item.get("touched_wis") or ():
+            if isinstance(wi_file, str) and wi_file:
+                by_wi.setdefault(wi_file, set()).add(session_id)
         candidates_path = item.get("candidates_path")
-        if not session_id or not isinstance(candidates_path, str):
+        if not isinstance(candidates_path, str):
             continue
         source = pathlib.Path(candidates_path).parent / "bundle" / "candidates.jsonl"
         if not source.is_file():
@@ -54,10 +62,20 @@ def _sessions_from_prepared(prepared: Iterable[Mapping[str, Any]]) -> dict[str, 
                 row = json.loads(raw)
             except ValueError:
                 continue
+            if row.get("kind") == "touched-wis":
+                for wi_file in row.get("wis") or ():
+                    if isinstance(wi_file, str) and wi_file:
+                        by_wi.setdefault(wi_file, set()).add(session_id)
+                continue
             wi_file = row.get("wi_file")
             if isinstance(wi_file, str) and wi_file:
                 by_wi.setdefault(wi_file, set()).add(session_id)
     return by_wi
+
+
+def _result_timestamps(text: str) -> list[datetime.datetime | None]:
+    result_section = sections.h2_sections(text).get("処理結果", "")
+    return [_parse_iso(match.group(1)) for match in _PROCESSED_AT.finditer(result_section)]
 
 
 def format_thread(thread: uwi_thread.Thread) -> str:
@@ -101,7 +119,6 @@ def collect(
         user_posts = [post for post in thread.posts if post.is_user]
         if not user_posts:
             continue
-        agent_replies = [post for post in thread.posts if post.is_agent and post.kind == uwi_thread.KIND_REPLY]
         sessions: set[str] = set(prepared_sessions.get(path.name, ()))
         if isinstance(submitter := metadata.get("submitter_session"), str) and submitter.strip():
             sessions.add(submitter.strip())
@@ -109,14 +126,13 @@ def collect(
         if isinstance(owner, Mapping) and isinstance(owner_session := owner.get("session"), str) and owner_session.strip():
             sessions.add(owner_session.strip())
         multi_session = len(sessions) >= 2
-        multi_round = len(user_posts) >= 2 or len(agent_replies) >= 1
+        multi_round = len(user_posts) >= 2
         if not (multi_session or multi_round):
             continue
         activity_times = [
             *(_parse_iso(post.at) for post in user_posts),
             *(_parse_iso(post.at) for post in thread.posts if post.kind == uwi_thread.KIND_CLOSING),
-            _parse_iso(metadata.get("adopted_at")),
-            _parse_iso(metadata.get("rejected_at")),
+            *_result_timestamps(text),
         ]
         if not any(_in_window(moment, since=since, until=until) for moment in activity_times):
             continue
