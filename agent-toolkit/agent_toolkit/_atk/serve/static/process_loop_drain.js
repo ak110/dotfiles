@@ -1,4 +1,4 @@
-import {BASE_PATH, loadingState, setBusy, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, PRESS_AGAIN, RESENDING, loadingState, setBusy, textWithIdentifiers} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {decorateWiReferences} from "./wi_reference.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
@@ -22,6 +22,7 @@ let place = null;
 let status = null;
 let confirmed = null;
 let sending = false;
+let unknown = "";
 
 let failed = false;
 let reason = null;
@@ -84,16 +85,29 @@ function setSending(busy) {
   for (const element of closeButtons) element.disabled = busy;
 }
 
-async function send(host, operation, action) {
+async function send(host, operation, action, showResending) {
   if (sending) return null;
   setSending(true);
   const {state, message} = await settleAnswer(writeRequest(`${BASE_PATH}/api/process-loop/drain`, {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({place: host, action: operation}),
-  }), {action, check: "この画面で今の状態を確かめてから、必要ならもう一度押してください。"});
+    onResend: showResending,
+  }), {action, check: PRESS_AGAIN});
   setSending(false);
-  return {error: state === "done" ? "" : message};
+  return {error: state === "done" ? "" : message, unknown: state === "unknown"};
+}
+
+function setAlert(message, tone = "error") {
+  alertText.hidden = !message;
+  alertText.dataset.tone = tone;
+  alertText.setAttribute("role", tone === "error" ? "alert" : "status");
+  alertText.replaceChildren(...textWithIdentifiers(message));
+}
+
+function closeConfirmation() {
+  closeDialog(dialog);
+  if (unknown) setResult(unknown, "error");
 }
 
 function changed() {
@@ -105,7 +119,7 @@ button.addEventListener("click", async () => {
   setResult("");
   if (status.drain) {
     const {label, host} = place;
-    const outcome = await send(host, "resume", `${label}の受け付けを再開でき`);
+    const outcome = await send(host, "resume", `${label}の受け付けを再開でき`, () => setResult(RESENDING, "warning"));
     if (outcome === null) return;
     if (outcome.error) setResult(outcome.error, "error");
     else setResult(`${label}の受け付けを再開しました。`, "success");
@@ -119,7 +133,8 @@ button.addEventListener("click", async () => {
   publisher.replaceChildren(...textWithIdentifiers(
     `この場所は${repos.length}件のリポジトリの公開担当です（${repos.join("、")}）。停止後はほかの場所の成果を取り込めません。設定の publisher で担当を変えられます。`
   ));
-  alertText.hidden = true;
+  setAlert("");
+  unknown = "";
   openDialog(dialog, button, closeButtons[0]);
   dialog.scrollTop = 0;
   target.closest(".ui-dialog-body").scrollTop = 0;
@@ -129,12 +144,14 @@ button.addEventListener("click", async () => {
 form.addEventListener("submit", async event => {
   event.preventDefault();
   const asked = confirmed;
-  const outcome = await send(asked.host, "drain", `${asked.label}を終了待ちにでき`);
+  if (!sending) setAlert("");
+  const outcome = await send(asked.host, "drain", `${asked.label}を終了待ちにでき`, () => setAlert(RESENDING, "warning"));
   if (outcome === null) return;
+  setAlert("");
+  unknown = outcome.unknown ? outcome.error : "";
   if (outcome.error) {
     if (dialog.open && confirmed === asked) {
-      alertText.hidden = false;
-      alertText.replaceChildren(...textWithIdentifiers(outcome.error));
+      setAlert(outcome.error);
     } else setResult(outcome.error, "error");
   } else {
     if (confirmed === asked) closeDialog(dialog);
@@ -142,10 +159,10 @@ form.addEventListener("submit", async event => {
   }
   changed();
 });
-for (const element of closeButtons) element.addEventListener("click", () => closeDialog(dialog));
+for (const element of closeButtons) element.addEventListener("click", closeConfirmation);
 dialog.addEventListener("cancel", event => {
   event.preventDefault();
-  if (!sending) closeDialog(dialog);
+  if (!sending) closeConfirmation();
 });
 
 document.addEventListener("atk-loop-place", ({detail}) => {

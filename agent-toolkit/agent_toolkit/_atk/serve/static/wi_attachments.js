@@ -4,6 +4,7 @@ import {
 import {
   byId
 } from "./wi_state.js";
+import {isUnanswered} from "./write_request.js";
 
 const PREVIEW_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const HISTORY_ATTACHMENT = 'history.md';
@@ -157,11 +158,13 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     saved = own.filter(item => !wasRemoved(item)).map(item => ({
       ...item, url: item.image ? attachmentUrl(entry.filename, item.name) : ''
     }));
-    removed = own.filter(wasRemoved);
-    const taken = new Set(latest.map(item => item.name.toLowerCase()));
+    const unanswered = !latestBody && isUnanswered(entry?.filename);
+    removed = [...own.filter(wasRemoved), ...(unanswered ? removed.filter(item => !nameTaken(item, own)) : [])];
     const used = [...latest, ...pending].map(item => item.name);
     const renames = new Map();
-    for (const item of pending.filter(other => taken.has(other.name.toLowerCase()))) {
+    // 結果を確かめていない保存では、同じ名前の添付が、その保存で入ったものでありうる。 pyfltr: allow-comment(判断の理由)
+    const renamed = unanswered ? [] : pending.filter(item => nameTaken(item, latest));
+    for (const item of renamed) {
       const name = safeAttachmentName(item.name, used);
       renames.set(item.name, name);
       item.name = name;
@@ -175,6 +178,8 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     }
     if (renames.size) edited();
   }
+
+  const nameTaken = (item, others) => others.some(({name}) => name.toLowerCase() === item.name.toLowerCase());
 
   function renameReferences(renames) {
     const references = [...content.value.matchAll(REFERENCE)].filter(match => renames.has(match[1]));
@@ -332,7 +337,8 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       render();
     },
     restore(entry, {files = [], removed: names = []}, stored) {
-      removed = split(entry).own.filter(item => names.includes(item.name));
+      const {own} = split(entry);
+      removed = names.map(name => own.find(item => item.name === name) ?? {name});
       const items = files.map(item => ({...item, storedName: item.name, file: null, url: ''}));
       pending = items;
       restoring = items.length ? {items, lost: loadStored(items, stored)} : null;
@@ -355,7 +361,8 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     refresh(entry) {
       const key = items => JSON.stringify(items.map(item => [item.name, item.size]).sort());
       const {own, rest} = split(entry);
-      if (key([...saved, ...removed]) === key(own) && key(others) === key(rest)) return false;
+      const clashes = pending.some(item => nameTaken(item, [...own, ...rest]));
+      if (!clashes && key([...saved, ...removed]) === key(own) && key(others) === key(rest)) return false;
       mergeSaved(entry);
       showError('');
       render();

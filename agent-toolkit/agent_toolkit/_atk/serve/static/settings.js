@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, retryReadsNow, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, RESENDING, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, retryReadsNow, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
 import {changesRepositoryField, focusedField, isProtectionSetting, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
@@ -29,10 +29,10 @@ function render() {
 
 const runningActions = new WeakMap();
 
-async function send(host, payload, operation = "保存") {
+async function send(host, payload, operation = "保存", onResend = undefined) {
   const query = host ? "?" + new URLSearchParams({host}) : "";
   const {state, payload: data, reason, message} = await settleAnswer(writeRequest(BASE_PATH + "/api/settings" + query, {
-    timeoutMs: 400_000,
+    timeoutMs: 400_000, onResend,
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
   }), {action: `${operation}でき`, check: `${operation === "保存" ? "入力は残っています。" : ""}もう一度${operation}してください。`});
   if (state === "done") return data;
@@ -265,20 +265,29 @@ function saveRows(rows) {
     void enqueue(row.host, async () => {
       let message, warning, result;
       let failed = false;
+      let unknown = false;
       try {
         const followPrevious = payload.action === "set" && payload.key !== "account_settings";
-        result = await send(row.host, followPrevious ? {...payload, expected: row.expected} : payload);
+        result = await send(row.host, followPrevious ? {...payload, expected: row.expected} : payload, "保存", () => {
+          if (row.pending === save) row.item.outcome.replaceChildren(progressText(RESENDING));
+        });
         warning = result.warning;
         if (payload.operation === "publisher") result = {...result, public_value: submitted[0]};
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       } catch (error) {
         failed = true;
+        unknown = error.outcomeUnknown === true;
         const names = rows.length > 1 ? row.changedNames?.() : "";
         message = names ? `${names}${error.outcomeUnknown ? ": " : "を保存できません。"}${error.message}` : error.message;
       }
       await reloadSaved(row.peers ?? [row.host], payload, result);
       if (row.pending !== save) return;
       row.pending = null;
+      // 読み直した保存済みの値が、送った値になっている。 pyfltr: allow-comment(判断の理由)
+      if (unknown && !rowDirty(row)) {
+        failed = false;
+        message = undefined;
+      }
       message ??= "保存しました。";
       if (!failed) {
         row.inputs.forEach((input, index) => {
@@ -316,7 +325,7 @@ async function runAction(host, payload, output, operation = "保存") {
   return enqueue(host, async () => {
     let result;
     try {
-      result = await send(host, payload, operation);
+      result = await send(host, payload, operation, () => { output.textContent = RESENDING; });
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       forgetFailures();
     } catch (error) {

@@ -21,7 +21,7 @@ from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_va
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve  # noqa: F401
-from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, routed_responses, server_started_long_ago
 
 pytestmark = [pytest.mark.browser]
 
@@ -62,6 +62,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=True)
+    server_started_long_ago(monkeypatch)
     _steady_status(monkeypatch)
     monkeypatch.setattr(drain, "published_here", lambda: _REPOS)
     cli = _Cli(monkeypatch)
@@ -138,6 +139,27 @@ async def test_drain_is_confirmed_shown_and_resumed(
         await expect(submit).to_be_in_viewport(ratio=1)
         await _shot(page, "failed-1280")
         cli.error = ""
+        attempts = 0
+
+        async def lose(route: playwright.async_api.Route) -> None:
+            nonlocal attempts
+            attempts += 1
+            await route.abort("connectionreset")
+
+        await page.route("**/api/process-loop/drain", lose)
+        await submit.click()
+        alert, result = page.locator("#process-loop-drain-alert"), page.locator("#process-loop-drain-result")
+        await expect(alert).to_contain_text("自動で送り直しています")
+        await expect(alert).to_have_attribute("data-tone", "warning")
+        await expect(result).to_be_hidden()
+        await expect(alert).to_contain_text("確かめられません", timeout=20_000)
+        await expect(alert).to_have_attribute("data-tone", "error")
+        assert attempts == SEND_ATTEMPTS
+        await page.locator("#process-loop-drain-cancel").click()
+        await expect(result).to_contain_text("確かめられません")
+        await expect(result).not_to_contain_text("自動で送り直しています")
+        await page.unroute("**/api/process-loop/drain", lose)
+        await button.click()
         await submit.click()
         await expect(dialog).to_be_hidden()
         await expect(section).to_be_visible()

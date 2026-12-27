@@ -6,7 +6,7 @@ import {
   focusBelowAlert, openDialog, resolveFailure, runPending, setFieldError
 } from "./wi_feedback.js";
 import {
-  SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, markRestored, newRequestId, unansweredText
+  PRESS_AGAIN, RESENDING, SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, markRestored, unansweredText
 } from "./common.js";
 import {
   clearFilters
@@ -257,27 +257,14 @@ function createResultMessage(isBatch, result, filenames, skipped) {
     : summary;
 }
 
-let unansweredCreation = null;
-
 async function sendCreation(path, payload, timing) {
-  const content = JSON.stringify([path, payload]);
   const notice = byId('create-retry');
-  if (unansweredCreation?.content !== content) {
-    unansweredCreation = {
-      content, id: newRequestId(),
-      onResend() {
-        notice.textContent = `${SERVE_HOST}から応答がないため、自動で送り直しています。追加が二重になることはありません。`;
-        notice.hidden = false;
-      }
-    };
-  }
+  const onResend = () => {
+    notice.textContent = RESENDING;
+    notice.hidden = false;
+  };
   try {
-    const result = await api(path, {method: 'POST', body: JSON.stringify(payload), timing, creation: unansweredCreation});
-    unansweredCreation = null;
-    return result;
-  } catch (error) {
-    if (error.status !== undefined) unansweredCreation = null;
-    throw error;
+    return await api(path, {method: 'POST', body: JSON.stringify(payload), timing, onResend});
   } finally {
     notice.hidden = true;
   }
@@ -373,7 +360,7 @@ export async function createEntry(event) {
     deliverOperationFailure(error, {
       key: 'create', target: '', place,
       prefix: '項目を追加できませんでした。 ',
-      unanswered: unansweredText('項目を追加できた', '入力は残っています。一覧にないことを確かめてから、もう一度追加してください。')
+      unanswered: unansweredText('項目を追加できた', `入力は残っています。${PRESS_AGAIN}`)
     });
     if (byId('create-dialog').open) focusBelowAlert(byId('create-content'), byId('create-alert'));
   } finally {

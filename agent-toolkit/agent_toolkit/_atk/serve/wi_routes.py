@@ -1,10 +1,8 @@
-import asyncio
 import base64
 import json
 import logging
 import math
 import re
-import time
 import typing
 
 import quart
@@ -12,16 +10,15 @@ import werkzeug.exceptions
 
 from agent_toolkit._atk.loop import queue_progress
 from agent_toolkit._atk.serve import plans as serve_plans
-from agent_toolkit._atk.serve import request_parts
 from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import shell_routes as _shell_routes
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.ssh.remote import read_failure_status
-from agent_toolkit._atk.wi import add as awi_add
 from agent_toolkit._atk.wi import attachments, history_view
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
+from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi.mutations import awi_settings
 
@@ -358,7 +355,9 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
         return _shell_routes.event_stream(current_state.events(heartbeat=_runtime.SSE_HEARTBEAT_SEC))
 
 
-async def _transition_request(runtime: _runtime.ServeRuntime, action: str, allowed: set[str]) -> quart.Response:
+async def _transition_request(
+    runtime: _runtime.ServeRuntime, action: str, allowed: set[str]
+) -> quart.Response | tuple[quart.Response, int]:
     data = _json_object(await _request_json(), allowed=allowed, required={"filenames"})
     filenames = _strings(data["filenames"], "filenames")
     optional = {name: _optional_string(data, name) for name in ("note", "commit", "target_repo") if name in allowed}
@@ -376,78 +375,32 @@ async def _transition_request(runtime: _runtime.ServeRuntime, action: str, allow
                 f"操作{action}はstate={state_name}を受理しません。明示stateとして受理する状態: {rendered_states}"
             )
     expected_content = _specified_text(data, "expected_content") if "expected_content" in allowed else None
-    if state_name is None and expected_content is None:
+    note = optional.get("note")
+    options = (
+        {} if state_name is None and expected_content is None else {"state": state_name, "expected_content": expected_content}
+    )
+    try:
         result = await runtime.workers.run(
             runtime.operations.transition,
             action,
             filenames,
-            note=optional.get("note"),
+            note=note,
             commit=optional.get("commit"),
             target_repo=optional.get("target_repo"),
             force=force,
+            **options,
         )
-    else:
-        result = await runtime.workers.run(
-            runtime.operations.transition,
-            action,
-            filenames,
-            note=optional.get("note"),
-            commit=optional.get("commit"),
-            target_repo=optional.get("target_repo"),
-            force=force,
-            state=state_name,
-            expected_content=expected_content,
-        )
+    except RuntimeError as error:
+        if str(error) != _wi_operations.EDIT_CONFLICT_MESSAGE or not note or len(filenames) != 1:
+            raise
+        latest = await runtime.read_workers.run(runtime.operations.detail, wi_constants.WI_STATE_INBOX, filenames[0])
+        saved = wi_entries.has_note(latest["content"], note)
+        return quart.jsonify(error=str(error), code="edit_conflict", note_saved=saved), 409
     return quart.jsonify(filenames=result)
-
-
-_CLOCK_MARGIN_SECONDS = 5.0
-
-
-class _Creations:
-    _LIMIT = 200
-
-    def __init__(self) -> None:
-        self._tasks: dict[str, tuple[asyncio.Task[typing.Any], awi_add.CreationProgress]] = {}
-        self._started = time.monotonic()
-
-    async def run[**P, R](
-        self,
-        workers: _runtime.BoundedWorkers,
-        function: typing.Callable[P, R],
-        *args: P.args,
-        **kwargs: P.kwargs,
-    ) -> R:
-        request_id = quart.request.headers.get("X-Atk-Creation-Id")
-        if request_id is None:
-            return await workers.run(function, *args, **kwargs)
-        if (previous := self._tasks.get(request_id)) is None:
-            age = quart.request.headers.get("X-Atk-Creation-Age", type=float)
-            if age is not None and time.monotonic() - self._started < age / 1000 + _CLOCK_MARGIN_SECONDS:
-                raise request_parts.RestartedError
-        else:
-            task, progress = previous
-            if not task.done() or task.cancelled() or progress.written or task.exception() is None:
-                return await asyncio.shield(task)
-            del self._tasks[request_id]
-        progress = awi_add.CreationProgress()
-        with awi_add.CREATION_PROGRESS.set(progress):
-            task = asyncio.create_task(workers.run(function, *args, **kwargs))
-        self._tasks[request_id] = task, progress
-        task.add_done_callback(lambda done: done.cancelled() or done.exception())
-        finished = [key for key, (value, _) in self._tasks.items() if value.done()]
-        for key in finished[: max(0, len(self._tasks) - self._LIMIT)]:
-            del self._tasks[key]
-        return await asyncio.shield(task)
 
 
 def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> None:
     ops, workers = runtime.operations, runtime.workers
-    creations = _Creations()
-
-    @app.errorhandler(request_parts.RestartedError)
-    async def restarted(_error: request_parts.RestartedError) -> tuple[quart.Response, int]:
-        return quart.jsonify(request_parts.RESTARTED), 409
 
     @app.after_request
     async def log_wi_mutation(response: quart.Response) -> quart.Response:
@@ -587,7 +540,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         if raw_text is not None and awi_batch.is_show_batch_format(raw_text):
             if attachment_changes is not None:
                 raise _wi_operations.WebApiInputError("一括登録では添付を保存できません。添付を外してください")
-            result = await creations.run(workers, ops.add_batch, raw_text)
+            result = await workers.run(ops.add_batch, raw_text)
             return quart.jsonify(batch=True, ignored_fields=_ignored_single_fields(data), **result), 201
         messages = _strings(data["messages"], "messages")
         if attachment_changes is not None and len(messages) != 1:
@@ -596,8 +549,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             if key in data and (not isinstance(data[key], str) or not data[key]):
                 raise _wi_operations.WebApiInputError(f"{key}は空でない文字列で指定してください")
         question_type = data.get("question_type")
-        filenames = await creations.run(
-            workers,
+        filenames = await workers.run(
             ops.add,
             messages,
             entry_type=data["type"],
@@ -616,7 +568,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         data = _json_object(await _request_json(), allowed={"text"}, required={"text"})
         if not isinstance(data["text"], str) or not data["text"].strip():
             raise _wi_operations.WebApiInputError("textは空でない文字列で指定してください")
-        result = await creations.run(workers, ops.add_batch, data["text"])
+        result = await workers.run(ops.add_batch, data["text"])
         return quart.jsonify(**result), 201
 
     @app.post("/api/entries/answer")
@@ -683,8 +635,8 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         "remove": {"filenames", "note", "target_repo", "force", "state", "expected_content"},
     }
 
-    def make_transition_handler(action: str, allowed: set[str]) -> typing.Callable[[], typing.Awaitable[quart.Response]]:
-        async def transition_handler() -> quart.Response:
+    def make_transition_handler(action: str, allowed: set[str]) -> typing.Callable[..., typing.Any]:
+        async def transition_handler() -> quart.Response | tuple[quart.Response, int]:
             return await _transition_request(runtime, action, allowed)
 
         return transition_handler

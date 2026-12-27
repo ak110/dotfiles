@@ -42,6 +42,31 @@ async def _wait_for_detail_reload_deferred(page: playwright.async_api.Page) -> N
     await page.wait_for_function("window.__detailRead.pending", timeout=5000)
 
 
+async def _hold_asking(page: playwright.async_api.Page) -> None:
+    await page.evaluate(
+        """async () => {
+          const {wiState} = await import('/static/wi_state.js');
+          let waiting = null;
+          window.__asking = false;
+          Object.defineProperty(wiState, 'unansweredMutation', {
+            get: () => window.__asking ? waiting : null, set: value => { waiting = value; }
+          });
+        }"""
+    )
+
+
+async def _allow_asking(page: playwright.async_api.Page) -> None:
+    await page.evaluate("window.__asking = true")
+
+
+async def _wait_for_asked_answer(harness: _BrowserHarness, shown: playwright.async_api.Locator, text: str) -> None:
+    async with asyncio.timeout(20):
+        while text not in (await shown.text_content() or ""):
+            await harness.page.clock.run_for(5_000)
+            harness.current_state.publish()
+            await asyncio.sleep(0.3)
+
+
 def _state_text(content: str, state: str) -> str:
     parsed = wi_frontmatter.parse_frontmatter(content)
     metadata, body = parsed if parsed is not None else ({}, content)

@@ -13,7 +13,6 @@ from agent_toolkit._atk import git_sync
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state, wi_operations
-from agent_toolkit._atk.wi import add as awi_add
 from agent_toolkit._atk.wi import repo as awi_repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import entry_path
@@ -28,19 +27,18 @@ from agent_toolkit._testing.serve_support import _BATCH_TEXT, _patch_batch_repo_
 
 
 @pytest.mark.asyncio
-async def test_batch_invalid_date_is_correctable_with_same_id(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_batch_invalid_date_is_correctable(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_batch_repo_operations(monkeypatch)
     client = _serve_app(tmp_path).test_client()
-    headers = {"X-Atk-Creation-Id": "invalid-date"}
     invalid = "20260230-000000-001.md"
     text = _BATCH_TEXT + _BATCH_TEXT.replace("keep.md", invalid)
-    response = await client.post("/api/entries/batch", json={"text": text}, headers=headers)
+    response = await client.post("/api/entries/batch", json={"text": text})
     assert response.status_code == 400
     result = await response.get_json()
     assert invalid in result["error"] and result["next_action"]
     assert not _saved_files(tmp_path)
     corrected = text.replace(invalid, "20260228-000000-001.md")
-    response = await client.post("/api/entries/batch", json={"text": corrected}, headers=headers)
+    response = await client.post("/api/entries/batch", json={"text": corrected})
     assert response.status_code == 201
     assert len(_saved_files(tmp_path)) == 2
 
@@ -49,7 +47,7 @@ async def test_batch_invalid_date_is_correctable_with_same_id(tmp_path: pathlib.
 async def test_batch_does_not_replay_after_incomplete_rollback(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_batch_repo_operations(monkeypatch)
     client = _serve_app(tmp_path).test_client()
-    headers = {"X-Atk-Creation-Id": "partial-batch"}
+    headers = {"X-Atk-Write-Id": "partial-batch"}
     text = _BATCH_TEXT + _BATCH_TEXT.replace("keep.md", "later.md")
     original_open, original_unlink = pathlib.Path.open, pathlib.Path.unlink
 
@@ -145,7 +143,7 @@ async def test_add_replaces_half_of_a_cut_emoji(tmp_path: pathlib.Path, monkeypa
 @pytest.mark.parametrize("path", ["/api/entries", "/api/entries/batch"])
 @pytest.mark.parametrize("failure", ["lock", "rebase", "commit", "commit-rebase"])
 @pytest.mark.asyncio
-async def test_resent_creation_retries_only_before_write(tmp_path, monkeypatch, path, failure):
+async def test_resent_creation_returns_the_same_failure_and_a_new_press_runs_again(tmp_path, monkeypatch, path, failure):
     _patch_single_add_operations(monkeypatch)
     client = _serve_app(tmp_path).test_client()
     payload = (
@@ -153,7 +151,7 @@ async def test_resent_creation_retries_only_before_write(tmp_path, monkeypatch, 
         if path == "/api/entries"
         else {"text": _BATCH_TEXT}
     )
-    headers = {"X-Atk-Creation-Id": "retry"}
+    headers = {"X-Atk-Write-Id": "retry"}
 
     def fail(*_args, **_kwargs):
         if failure == "lock":
@@ -169,38 +167,14 @@ async def test_resent_creation_retries_only_before_write(tmp_path, monkeypatch, 
     assert first.status_code == (500 if failure == "commit" else 409)
     assert len(_saved_files(tmp_path)) == int(saved)
 
-    headers["X-Atk-Creation-Age"] = "30000"
+    headers["X-Atk-Write-Age"] = "30000"
     resent = await client.post(path, json=payload, headers=headers)
-    assert resent.status_code == (first.status_code if saved else 201)
-    if saved:
-        assert await resent.get_json() == await first.get_json()
-    else:
-        assert (await resent.get_json())["filenames"] == list(_saved_files(tmp_path))
-    assert len(_saved_files(tmp_path)) == 1
-
-
-@pytest.mark.parametrize("partial", [False, True])
-@pytest.mark.asyncio
-async def test_resent_creation_after_write_denied(tmp_path, monkeypatch, partial):
-    _patch_single_add_operations(monkeypatch)
-    client = _serve_app(tmp_path).test_client()
-    payload = {"type": "awi", "messages": ["先頭", "本文"] if partial else ["本文"], "target_repo": "github.com/example/foo"}
-    headers = {"X-Atk-Creation-Id": "write-denied"}
-    write = awi_add.atomic_write
-
-    def deny(path, content):
-        if "先頭" in content:
-            return write(path, content)
-        raise PermissionError
-
-    with monkeypatch.context() as patch:
-        patch.setattr(awi_add, "atomic_write", deny)
-        first = await client.post("/api/entries", json=payload, headers=headers)
-    assert first.status_code == 403
-    assert len(_saved_files(tmp_path)) == int(partial)
-    resent = await client.post("/api/entries", json=payload, headers=headers)
-    assert resent.status_code == (403 if partial else 201)
-    assert len(_saved_files(tmp_path)) == 1
+    assert resent.status_code == first.status_code
+    assert await resent.get_json() == await first.get_json()
+    assert len(_saved_files(tmp_path)) == int(saved)
+    if not saved:
+        pressed = await client.post(path, json=payload, headers={"X-Atk-Write-Id": "pressed-again"})
+        assert (await pressed.get_json())["filenames"] == list(_saved_files(tmp_path))
 
 
 @pytest.mark.parametrize("path", ["/api/entries", "/api/entries/batch"])
@@ -220,7 +194,7 @@ async def test_resent_creation_adds_only_once(tmp_path: pathlib.Path, monkeypatc
     content = {"type": "awi", "messages": ["本文"]} if path == "/api/entries" else {"text": "本文"}
 
     async def send(creation_id: str) -> list[str]:
-        response = await client.post(path, json=content, headers={"X-Atk-Creation-Id": creation_id})
+        response = await client.post(path, json=content, headers={"X-Atk-Write-Id": creation_id})
         assert response.status_code == 201
         return (await response.get_json())["filenames"]
 
@@ -237,7 +211,7 @@ async def test_resent_creation_adds_only_once(tmp_path: pathlib.Path, monkeypatc
     restarted = (
         await _serve_app(tmp_path)
         .test_client()
-        .post(path, json=content, headers={"X-Atk-Creation-Id": "first", "X-Atk-Creation-Age": "20000"})
+        .post(path, json=content, headers={"X-Atk-Write-Id": "first", "X-Atk-Write-Age": "20000"})
     )
     assert restarted.status_code == 409 and (await restarted.get_json())["code"] == "shutdown"
     assert len(calls) == 2

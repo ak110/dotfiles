@@ -19,15 +19,18 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_connected,
     _wait_screen_requests_consumed,
 )
-from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _AGENT_AWI,
     _DETAIL_MUTATION_CASES,
     _FREE_FORM_UWI,
+    _allow_asking,
     _entry_path,
+    _hold_asking,
     _open_detail_more_if_needed,
     _restore_draft,
     _state_text,
+    _wait_for_asked_answer,
     append_agent_post,
 )
 
@@ -44,7 +47,7 @@ class _Held:
         self.release = asyncio.Event()
 
     async def __call__(self, route: playwright.async_api.Route) -> None:
-        if route.request.method != self.method or self.started.is_set():
+        if route.request.method != self.method or self.started.is_set() and self.respond != _LOST:
             await route.fallback()
             return
         response = None if self.respond is not None else await route.fetch()
@@ -61,14 +64,6 @@ class _Held:
 _LOST: dict[str, typing.Any] = {}
 _REJECTED = {"status": 409, "json": {"error": "編集中に他プロセスが対象を変更しました", "code": "edit_conflict"}}
 _UNSYNCED = {"status": 500, "json": {"error": "保存しましたが、同期を終えていません", "code": "sync_incomplete"}}
-
-
-async def _lose_response(page: playwright.async_api.Page, url: str) -> None:
-    async def lose(route: playwright.async_api.Route) -> None:
-        await route.fetch()
-        await route.abort("connectionreset")
-
-    await page.route(url, lose, times=1)
 
 
 def _write_thread(harness: _BrowserHarness, filename: str, thread: uwi_thread.Thread, *lines: str) -> pathlib.Path:
@@ -150,6 +145,7 @@ async def test_failure_after_closing_the_detail_is_reported(
     harness, page = browser_harness, browser_harness.page
     case = _DETAIL_MUTATION_CASES.get(operation)
     _write(harness, "target.md", case.content if case else _REPORT if operation == "confirm" else _AGENT_AWI)
+    await page.clock.install()
     await page.goto(harness.base_url + "/")
     detail = await _open(page, "target.md")
     route = {"confirm": "**/api/entries/adopt", "priority": "**/api/entries/target.md/settings"}.get(operation)
@@ -163,9 +159,9 @@ async def test_failure_after_closing_the_detail_is_reported(
     held.release.set()
 
     notice = page.locator("#operation-notice")
+    await wait_out_resends(page, notice, reason)
     await _expect(notice).to_have_attribute("data-error", "true")
     await _expect(notice).to_contain_text("target.md")
-    await _expect(notice).to_contain_text(reason)
     draft = _expect(notice).to_contain_text if kept else _expect(notice).not_to_contain_text
     await draft("書きかけは残っています")
     if kept:
@@ -498,40 +494,46 @@ async def _start_input(page: playwright.async_api.Page, name: str) -> playwright
 
 @routed_responses
 @pytest.mark.parametrize(
-    ("operation", "typed", "result"),
+    ("operation", "typed", "state"),
     [
-        ("hold", "edit", "target.mdは、もうholdへ移っています。"),
-        ("hold", "comment", "target.mdは、もうholdへ移っています。"),
-        ("hold", "note", "target.mdは、もうholdへ移っています。"),
-        ("priority", "edit", "target.mdの変更は、もう保存してあります。"),
-        ("adopt", "edit", "target.mdは、もうadoptedへ移っています。"),
-        ("adopt", "note", "target.mdは、もうadoptedへ移っています。"),
-        ("confirm", "edit", "target.mdは、もうadoptedへ移っています。"),
+        ("hold", "edit", "hold"),
+        ("hold", "comment", "hold"),
+        ("hold", "note", "hold"),
+        ("priority", "edit", "inbox"),
+        ("adopt", "edit", "adopted"),
+        ("adopt", "note", "adopted"),
+        ("confirm", "edit", "adopted"),
     ],
 )
 @pytest.mark.asyncio(loop_scope="session")
-async def test_input_started_after_a_lost_response_stays_open_when_the_save_is_found(
-    browser_harness: _BrowserHarness, operation: str, typed: str, result: str
+async def test_input_started_after_a_lost_response_stays_open_when_an_update_arrives(
+    browser_harness: _BrowserHarness, operation: str, typed: str, state: str
 ) -> None:
     harness, page = browser_harness, browser_harness.page
     _write(harness, "target.md", _REPORT if operation == "confirm" else _AGENT_AWI)
+    await page.clock.install()
     await page.goto(harness.base_url + "/")
     await _wait_connected(page)
     detail = await _open(page, "target.md")
-    await _lose_response(
-        page, "**/api/entries/" + {"priority": "target.md/settings", "confirm": "adopt"}.get(operation, operation)
-    )
+    path = {"priority": "target.md/settings", "confirm": "adopt"}.get(operation, operation)
+    await lose_answers(page, f"**/api/entries/{path}", SEND_ATTEMPTS)
+    await _hold_asking(page)
     await _submit(page, operation)
     alert = detail.locator("#detail-alert")
-    await _expect(alert).to_contain_text("確かめられません" if operation != "priority" else "未確認")
+    await wait_out_resends(page, alert, "確かめられません" if operation != "priority" else "未確認")
     if operation == "adopt" and typed != "note":
         await page.locator("#cancel-decision-button").click()
     field = await _start_input(page, typed)
+    await _allow_asking(page)
     harness.current_state.publish()
-    await _expect(alert).to_contain_text(result)
-    await _expect(detail.locator("#detail-status")).to_be_hidden()
-    await _expect(alert).not_to_contain_text("確かめられません")
-    await _expect(alert).not_to_contain_text("未確認")
+    row = page.locator('.entry-row:has([data-key="target.md"])')
+    if state == "adopted":
+        await _expect(row).to_have_count(0)
+    else:
+        await _expect(row).to_contain_text(state)
+    done = {"priority": "にしました", "confirm": "確認済みにしました", "adopt": "採用しました"}.get(operation, "保留しました")
+    await _expect(detail.locator("#detail-status")).to_contain_text(done)
+    await _expect(alert).not_to_contain_text("もう一度")
     await _expect(field).to_be_visible()
     await _expect(field).to_have_value("書いている途中の文")
     await _expect(field).to_be_focused()
@@ -560,30 +562,76 @@ async def test_input_started_while_reading_a_refused_entry_stays_open(browser_ha
     assert wi_entries.entry_state_of(path) == "inbox"
 
 
+_UNANSWERED = ["confirm", "priority", "save", "answer", "user-comment", "adopt", "reject", "hold", "unhold", "return-to-inbox"]
+
+
+async def _submit_unanswered(harness: _BrowserHarness, operation: str, *, handled: bool) -> tuple[pathlib.Path, list[str]]:
+    page = harness.page
+    case = _DETAIL_MUTATION_CASES.get(operation)
+    content = case.content if case else _REPORT if operation == "confirm" else _AGENT_AWI
+    path = _write(harness, "target.md", content, case.state if case else "inbox")
+    await page.clock.install()
+    await page.goto(harness.base_url + "/?filename=target.md")
+    await _expect(page.locator("#detail-dialog")).to_be_visible()
+    await _wait_connected(page)
+    route = {"priority": "**/api/entries/target.md/settings", "confirm": "**/api/entries/adopt"}
+    sent = await lose_answers(page, case.route if case else route[operation], SEND_ATTEMPTS, handled=handled)
+    await _submit(page, operation)
+    return path, sent
+
+
 @routed_responses
-@pytest.mark.parametrize("notified", [False, True])
+@pytest.mark.parametrize("operation", _UNANSWERED)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_retrying_a_confirmation_that_was_saved_shows_that_it_is_done(
-    browser_harness: _BrowserHarness, notified: bool
+async def test_unanswered_operation_shows_its_result_when_an_update_arrives(
+    browser_harness: _BrowserHarness, operation: str
 ) -> None:
     harness, page = browser_harness, browser_harness.page
-    path = _write(harness, "target.md", _REPORT)
+    _path, sent = await _submit_unanswered(harness, operation, handled=True)
+    case = _DETAIL_MUTATION_CASES.get(operation)
+    done = case.message if case else {"confirm": "確認済みにしました", "priority": "highにしました"}[operation]
+    answered = operation == "answer"
+    shown = page.locator("#detail-announcement" if answered else "#operation-notice-message")
+    await _wait_for_asked_answer(harness, shown, done)
+    await _expect(page.locator("#detail-dialog")).to_be_visible(visible=answered)
+    await _expect(page.locator("#detail-alert")).to_be_hidden()
+    assert len(sent) == SEND_ATTEMPTS and len(set(sent)) == 1
+
+
+@routed_responses
+@pytest.mark.parametrize("operation", ["hold", "adopt", "save"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_operation_without_a_record_is_not_run_when_an_update_arrives(
+    browser_harness: _BrowserHarness, operation: str
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path, sent = await _submit_unanswered(harness, operation, handled=False)
+    before = path.read_text(encoding="utf-8")
+    alert = page.locator("#detail-alert")
+    await _wait_for_asked_answer(harness, alert, "今の内容を確かめ、反映されていなければもう一度操作してください。")
+    await _expect(alert).not_to_contain_text("もう一度押すと")
+    assert len(sent) == SEND_ATTEMPTS
+    assert path.read_text(encoding="utf-8") == before
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_press_on_an_entry_moved_elsewhere_is_explained(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness, "target.md", _AGENT_AWI)
     await page.goto(harness.base_url + "/")
     await _wait_connected(page)
     detail = await _open(page, "target.md")
-    await _lose_response(page, "**/api/entries/adopt")
-    await _submit(page, "confirm")
-    alert = detail.locator("#detail-alert")
-    await _expect(alert).to_contain_text("確かめられません")
-    assert wi_entries.entry_state_of(path) == "adopted"
-    if notified:
-        harness.current_state.publish()
-        await _expect(detail.locator("#detail-state")).to_have_attribute("data-state", "adopted")
-    else:
-        await page.locator("#confirm-report-button").click()
-    await _expect(detail.locator("#detail-status")).to_contain_text("target.mdは、もうadoptedへ移っています。")
-    await _expect(alert).to_be_hidden()
-    await _expect(page.locator("#confirm-report-button")).to_be_hidden()
+    await _open_detail_more_if_needed(page, "#hold-button")
+    latest = _Held("GET")
+    await page.route("**/api/entries/target.md", latest)
+    path.write_text(_state_text(_AGENT_AWI, "hold"), encoding="utf-8")
+    harness.current_state.publish()
+    await latest.started.wait()
+    await page.locator("#hold-button").click()
+    latest.release.set()
+    await _expect(detail.locator("#detail-status")).to_contain_text("target.mdは、もうholdへ移っています。")
+    await _expect(page.locator("#unhold-button")).to_be_visible()
 
 
 @pytest.mark.parametrize(("action", "moved_to"), [("adopt", "adopted"), ("adopt", "rejected"), ("reject", "adopted")])
@@ -790,7 +838,7 @@ async def test_conflict_check_ending_after_closing_leaves_the_current_input(
     ],
 )
 @pytest.mark.asyncio(loop_scope="session")
-async def test_note_saved_without_a_response_is_not_reported_as_lost(
+async def test_note_already_saved_elsewhere_is_not_reported_as_lost(
     browser_harness: _BrowserHarness, action: str, moved_to: str, observed: str, note: str
 ) -> None:
     harness, page = browser_harness, browser_harness.page
@@ -798,14 +846,13 @@ async def test_note_saved_without_a_response_is_not_reported_as_lost(
     await page.goto(harness.base_url + "/")
     await _wait_connected(page)
     detail = await _open(page, "target.md")
-    await _lose_response(page, f"**/api/entries/{action}")
     await _open_detail_more_if_needed(page, f"#{action}-button")
     await page.locator(f"#{action}-button").click()
     await page.locator("#decision-note").fill(note)
+    reply = await page.request.post(f"{harness.base_url}/api/entries/{action}", data={"filenames": ["target.md"], "note": note})
+    assert reply.ok
     await page.locator(f"#confirm-{action}-button").click()
-    await _expect(detail.locator("#detail-alert")).to_contain_text("確かめられません")
     assert all(line in path.read_text(encoding="utf-8") for line in note.split("\n"))
-    harness.current_state.publish()
     moved = f"target.mdは、もう{moved_to}へ移っています。"
     await _expect(detail).to_contain_text(moved)
     await _expect(detail).not_to_contain_text("書いたメモは保存していません。")
@@ -847,3 +894,27 @@ async def test_changed_entry_is_listed_before_slow_repository_candidates(browser
     await _expect(page.locator('#target-filter option[value="example/added"]')).to_have_count(1)
     assert len(reads) > before
     assert overlapped == 1
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_same_answer_to_the_next_question_is_sent_after_a_lost_response(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write_thread(harness, "target.md", uwi_thread.new_question_thread(_question("1つ目の問い")))
+    await page.clock.install()
+    await page.goto(harness.base_url + "/")
+    detail = await _open(page, "target.md")
+    await lose_answers(page, "**/api/entries/answer", SEND_ATTEMPTS)
+    await _hold_asking(page)
+    answer = detail.locator("#answer-input")
+    await answer.fill("はい")
+    await answer.press("Control+Enter")
+    await wait_out_resends(page, detail.locator("#detail-alert"), "未確認")
+    await answer.fill("")
+    _add_agent_post(path, "2つ目の問い", question=True)
+    await page.reload()
+    await detail.locator("#answer-input").fill("はい")
+    await answer.press("Control+Enter")
+    await _expect(detail.locator("#detail-announcement")).to_contain_text("回答しました")
+    posts = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).posts
+    assert [post.body for post in posts if post.is_user] == ["はい", "はい"]

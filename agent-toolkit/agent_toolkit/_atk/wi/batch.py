@@ -25,7 +25,6 @@ from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.add import (
     body_is_effectively_empty,
-    mark_creation_written,
     read_body_files,
     validate_report_destination,
 )
@@ -518,14 +517,6 @@ def _referenced_attachments(entries: list[BatchEntry]) -> attachments.Changes | 
     return found[0][1] if found else None
 
 
-def _undo_creation(path: pathlib.Path) -> None:
-    try:
-        path.unlink(missing_ok=True)
-    except OSError:
-        mark_creation_written()
-        raise
-
-
 def _save_batch_entries(
     private_notes: pathlib.Path,
     entries: list[BatchEntry],
@@ -594,11 +585,9 @@ def _save_batch_entries(
                 for path, data in contents:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     with path.open("xb") as file:
-                        rollback.callback(_undo_creation, path)
+                        rollback.callback(path.unlink, missing_ok=True)
                         file.write(data)
             rollback.pop_all()
-        if contents:
-            mark_creation_written()
         warnings = _dependency_warnings(
             imported,
             assignments=assignments,
