@@ -122,13 +122,15 @@ def test_audit_workflow_dispatch_can_run_only_interleaving_full() -> None:
     dispatch_inputs = audit[True]["workflow_dispatch"]["inputs"]
     assert dispatch_inputs["interleaving_full_only"]["type"] == "boolean"
     assert dispatch_inputs["interleaving_full_only"]["default"] is False
-    expected_if = "${{ github.event_name != 'workflow_dispatch' || inputs.interleaving_full_only != true }}"
+    expected_if = "${{ !inputs.interleaving_full_only }}"
     jobs = audit["jobs"]
     for name, job in jobs.items():
         if name in ("interleaving-names", "interleaving-full"):
             assert "if" not in job
         else:
             assert job.get("if") == expected_if, name
+    ci_branches = _workflow("ci.yaml")[True]["push"]["branches"]
+    assert "!audit/**" in ci_branches
 
 
 def test_audit_names_are_the_checks_that_do_not_fit_in_the_candidate(capsys: pytest.CaptureFixture[str]) -> None:

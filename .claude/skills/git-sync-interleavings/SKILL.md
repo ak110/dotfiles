@@ -40,7 +40,7 @@ description: >
 `agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序をすべて列挙して性質を確かめる有界の総当たり試験である。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担い、試験側はGit操作の分類と性質の判定を渡す。
 主体と操作の再現は`agent-toolkit/agent_toolkit/_testing/git_sync_world_support.py`、性質と判定は同じ場所の`git_sync_judgment_support.py`にある。
-変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、提出の条件と全範囲の動かし方、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
@@ -60,15 +60,11 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 ```
 
 - 上のコマンドは候補のCIと同じ短い範囲を動かす。
-  候補のCIの`interleaving`に合格すれば提出でき、全範囲の終わりは提出の条件にしない。
-- 全範囲を動かす場所の既定はGitHubのAuditとする（毎日のAuditの`interleaving-full`）。
-  取り込む前に全範囲の結果が要る時は、一時ブランチをプッシュして`gh workflow run audit.yaml --ref <ブランチ> -f interleaving_full_only=true`で`interleaving-full`だけを動かす。
 - 反例を早く出すには、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first uv run --frozen pytest -s -n0 -p no:cacheprovider '<試験ファイル>::<試験名>[<シナリオ>]'`で1シナリオだけを直接起動する。
   `first`では、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける（登録したら、反例と扱いを本書に書く）。
   変数がなければ、通常のテスト（`make test`、CIのpytest）はこの総当たり試験を省いて進み、このファイルだけの起動は収集0件の終了5になる。
-  対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
-- 全シナリオは約50分かかるため、通常のテストと手元の提出前検証から外している。
+- 全シナリオは約50分かかるため、通常のテストと手元の検証から外している。
   総当たり試験はホスト全体で1つずつ動くため、プロセスを分けて同時に起動しても速くならない。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、終了状態の分布である。
   失敗した時は、破れた性質と害、最初の反例（主体ごとの手順の列）を示す。
