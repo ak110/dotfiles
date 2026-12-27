@@ -139,6 +139,33 @@ async def test_sign_out_of_older_and_newer_hosts_is_shown_with_the_product(
     await _expect(sections.filter(has_text="Codex（slow-host）")).not_to_contain_text("取得できません")
 
 
+async def test_card_of_another_host_alone_is_named_after_that_host(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signed_out = usage_failures.from_error("codex", usage_failures.SignInError("未ログイン"))
+    isolation.allow_usage_refresh(monkeypatch)
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([signed_out]))
+    now = time.time()
+    window = {
+        "engine": "codex",
+        "window_id": "codex:primary",
+        "scope": "all",
+        "used_percent": 20,
+        "observed_at": now - 60,
+        "resets_at": now + 3 * 86400,
+        "duration_seconds": _WEEK,
+    }
+    display = {"windows": [window], "metadata": {}, "accounts": {}, "refresh_failures": []}
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("euryale",))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("euryale",))
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": display}, None))
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/usage")
+    await _expect(page.locator("#update-status")).to_contain_text(_signed_out("browser-test", "Codex", "codex login"))
+    await _expect(page.locator("#usage-content h3").filter(has_text="Codex")).to_have_text("Codex（euryale）")
+
+
 @routed_responses
 @pytest.mark.parametrize("codex_failed", [False, True])
 async def test_antigravity_sign_out_is_shown_with_recent_values(screen_harness: _ScreenHarness, codex_failed: bool) -> None:

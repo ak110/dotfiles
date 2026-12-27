@@ -281,8 +281,8 @@ function render(payload) {
         body.append(section);
       }
     }
-    if (headings.size > 1) {
-      for (const [heading, hosts] of headings) heading.append(`（${hosts.join("・")}）`);
+    for (const [heading, hosts] of headings) {
+      if (headings.size > 1 || !hosts.includes(SERVE_HOST)) heading.append(`（${hosts.join("・")}）`);
     }
   }
   const restoreFocus = holdFocus(view, {fallback: () => refreshButton});
