@@ -436,6 +436,10 @@ async def test_login_from_the_settings_screen(microsoft: FakeMicrosoft, notes: p
     status = await (await client.get("/api/entra/status")).get_json()
     assert status["connected"] and status["address"] == _ME.casefold()
 
+    mail_graph.auth_file_path().rename(mail_graph.auth_file_path().with_name("mail-auth.json"))
+    status = await (await client.get("/api/entra/status")).get_json()
+    assert status["connected"], "改名の前に保存したログインを使えない"
+
     await client.post("/api/entra/oauth/disconnect")
     status = await (await client.get("/api/entra/status")).get_json()
     assert (status["connected"], status["saved"]) == (False, False)

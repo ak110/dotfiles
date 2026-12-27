@@ -23,6 +23,7 @@ from agent_toolkit._common import json_file, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 
 AUTH_FILENAME = "entra-auth.json"
+_OLD_AUTH_FILENAME = "mail-auth.json"
 LOGIN_URL = "https://login.microsoftonline.com"
 GRAPH_URL = "https://graph.microsoft.com/v1.0"
 SCOPE = "https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Mail.Send offline_access"
@@ -78,7 +79,11 @@ def auth_file_path() -> pathlib.Path:
 
 
 def load_auth() -> dict[str, Any] | None:
-    return json_file.read_object(auth_file_path())
+    path = auth_file_path()
+    if not path.exists():
+        with contextlib.suppress(FileNotFoundError):
+            path.with_name(_OLD_AUTH_FILENAME).replace(path)
+    return json_file.read_object(path)
 
 
 def save_auth(data: dict[str, Any]) -> None:

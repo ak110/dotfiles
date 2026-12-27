@@ -193,6 +193,9 @@ class RenamedKey:
 RENAMED_KEYS = {
     "serve_installed": RenamedKey(SERVE_SERVICE_SETTING, datetime.date(2026, 12, 25)),
     "weekly_research_x_env": RenamedKey("x_api_env", datetime.date(2026, 12, 25)),
+    "mail_tenant_id": RenamedKey("entra_tenant_id", datetime.date(2026, 12, 28)),
+    "mail_client_id": RenamedKey("entra_client_id", datetime.date(2026, 12, 28)),
+    "mail_certificate_file": RenamedKey("entra_certificate_file", datetime.date(2026, 12, 28)),
 }
 
 SETTING_CHOICES = {
