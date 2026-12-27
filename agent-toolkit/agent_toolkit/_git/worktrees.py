@@ -28,6 +28,20 @@ class Worktree:
     prunable: bool
 
 
+def first_unchecked_path(worktree: pathlib.Path, *, timeout: float) -> str | None:
+    # git status は assume-unchanged や skip-worktree の編集を見落とす。 pyfltr: allow-comment(外部制約)
+    index = git_command.run(
+        ["ls-files", "-v", "-z"],
+        worktree,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=timeout,
+        recover_stale_lock=False,
+    ).stdout
+    return next((entry[2:] for entry in index.split("\0") if entry and not entry.startswith("H ")), None)
+
+
 def owning_worktree(path: pathlib.Path, entries: Iterable[Worktree]) -> Worktree | None:
     return owning_resolved_worktree(path, resolve_worktrees(entries))
 

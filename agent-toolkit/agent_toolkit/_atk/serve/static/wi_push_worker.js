@@ -22,6 +22,7 @@ self.addEventListener('pushsubscriptionchange', event => {
 });
 
 self.addEventListener('message', event => {
+  if (event.data?.type === 'pytilpack-transport-release-reads') event.ports[0]?.postMessage('received');
   if (event.data?.type === 'atk-skip-waiting') void self.skipWaiting();
   if (event.data?.type !== 'atk-send-timings') return;
   event.waitUntil(postJson(event.data.url, event.data.body));

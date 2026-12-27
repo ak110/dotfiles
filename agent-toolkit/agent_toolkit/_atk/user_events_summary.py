@@ -15,6 +15,10 @@ def summarize_saved_user_events(path: pathlib.Path, remaining: int) -> None:
                 event = json.loads(raw)
             except json.JSONDecodeError:
                 continue
+            if not count and isinstance(event, dict) and event.get("kind") == "summary" and event.get("scan_roots"):
+                print(
+                    f"検索範囲: {event['scan_roots']} 読取: {event['record_count']}件 欠落: {event['unresolved_record_count']}件（保存先の`unresolved-record`）"
+                )
             if not isinstance(event, dict) or event.get("kind") != "user":
                 continue
             count += 1

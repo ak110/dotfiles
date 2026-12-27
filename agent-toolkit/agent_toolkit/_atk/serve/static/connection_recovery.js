@@ -52,9 +52,9 @@ async function connectionsAnswer() {
 }
 
 // ブラウザーは、画面が要求を打ち切ってもService Workerへ伝えないため、別に知らせる。 pyfltr: allow-comment(外部制約)
-function releaseConnections() {
+function releaseConnections(transfer = []) {
   resendReads();
-  if (ENCRYPTED_TRANSPORT) navigator.serviceWorker?.controller?.postMessage({type: "pytilpack-transport-release-reads"});
+  if (ENCRYPTED_TRANSPORT) navigator.serviceWorker?.controller?.postMessage({type: "pytilpack-transport-release-reads"}, transfer);
   document.dispatchEvent(new CustomEvent("atk-connections-lost"));
 }
 
@@ -64,11 +64,25 @@ function resendReads({once = false} = {}) {
   }
 }
 
-// 応答中の読み取りと更新通知を打ち切り、`until`が終わってから送り直す。所要時間の送信も待たせる。 pyfltr: allow-comment(判断の理由)
-export function holdConnections(until) {
+// 受領を返さないService Workerでも切り替えを頼めるようにする。切り替え全体の期限とは別に受領だけを待つ。
+// pyfltr: allow-comment(判断の理由)
+const RELEASE_ACK_MS = 500;
+
+export async function holdConnections(until) {
   ready = until;
   holdTimings(until);
-  releaseConnections();
+  if (!ENCRYPTED_TRANSPORT || !navigator.serviceWorker?.controller) return releaseConnections();
+  const {port1, port2} = new MessageChannel();
+  const received = Promise.withResolvers();
+  port1.onmessage = received.resolve;
+  const timer = setTimeout(received.resolve, RELEASE_ACK_MS);
+  try {
+    releaseConnections([port2]);
+    await Promise.race([received.promise, until]);
+  } finally {
+    clearTimeout(timer);
+    port1.close();
+  }
 }
 
 async function recover() {

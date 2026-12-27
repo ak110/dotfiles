@@ -5,6 +5,9 @@ import re
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.serve.browser_kept_content_test import KEPT
+from agent_toolkit._atk.serve.browser_layout_stability_test import _held
+from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _write_config
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
@@ -15,9 +18,12 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _observe_screen_requests,
+    _wait_async_condition,
+    _wait_connected,
     _wait_wi_initial_load,
 )
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
+from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft, _wait_create_candidates
 
 __all__ = ["_isolate_platformdirs"]
 
@@ -37,12 +43,8 @@ def _write_entry(harness: _BrowserHarness, filename: str, repo: str, *, branch: 
     )
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_registered_repository_shows_branch_filters_by_it_and_creates_with_it(
-    browser_harness: _BrowserHarness, tmp_path: pathlib.Path
-) -> None:
-    harness = browser_harness
-    page = harness.page
+@pytest.fixture
+def branched_repositories(tmp_path: pathlib.Path) -> None:
     _write_config(
         tmp_path,
         {
@@ -54,10 +56,18 @@ async def test_registered_repository_shows_branch_filters_by_it_and_creates_with
             )
         },
     )
+
+
+@pytest.mark.usefixtures("branched_repositories")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_registered_repository_shows_branch_filters_by_it_and_creates_with_it(browser_harness: _BrowserHarness) -> None:
+    harness = browser_harness
+    page = harness.page
     _write_entry(harness, "stored.md", _REGISTERED, branch="maint")
     _write_entry(harness, "legacy.md", _REGISTERED)
     _write_entry(harness, "plain.md", _PLAIN)
     await page.goto(harness.base_url + "/")
+    await _wait_create_candidates(page)
     rows = page.locator("#entry-list .entry-row")
     await rows.filter(has_text="plain.md").wait_for(state="visible")
 
@@ -128,6 +138,141 @@ async def test_switching_repository_after_restoring_uses_its_default_branch(
     await target.select_option(_PLAIN)
     await playwright.async_api.expect(branch).to_have_value("develop")
     await reopen(_PLAIN, "develop")
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_creation_keeps_destination_across_candidate_updates(
+    browser_harness: _BrowserHarness, tmp_path: pathlib.Path
+) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    target = page.locator("#create-target")
+    branch = page.locator("#create-branch")
+    dialog = page.get_by_role("dialog", name="新規追加")
+    submit = dialog.get_by_role("button", name="追加")
+
+    def configure(*branches: str) -> None:
+        repos: dict[str, dict[str, object]] = {_PLAIN: {"edit": "allow"}}
+        if branches:
+            repos[_REGISTERED] = {"edit": "allow", "branches": branches, "default_branch": "develop"}
+        _write_config(tmp_path, {"repositories": json.dumps(repos)})
+
+    configure("develop", "maint")
+    await page.goto(browser_harness.base_url + "/")
+    await _wait_connected(page)
+    await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    await _wait_async_condition(page, KEPT, ["/api/repos", "/api/branches"])
+    async with _held(page, "**/api/repos?*") as repos_started, _held(page, "**/api/branches") as branches_started:
+        await page.reload()
+        await repos_started.wait()
+        await branches_started.wait()
+        await page.get_by_role("button", name="新規追加").click()
+        await target.select_option(_REGISTERED)
+        await branch.select_option("maint")
+        await dialog.get_by_label("本文").fill("候補更新後の登録")
+        await submit.click()
+        await expect(target).to_be_focused()
+        assert not browser_harness.operations.add_calls
+        configure("develop", "maint", "release")
+    await _wait_connected(page)
+    await expect(branch.locator("option[value=release]")).to_have_count(1)
+    await expect(branch).to_have_value("maint")
+    await dialog.press("Escape")
+    await page.get_by_role("button", name="新規追加").click()
+    await _restore_draft(dialog)
+    await expect(branch).to_have_value("maint")
+    refresh = "document.dispatchEvent(new Event('atk-repository-settings-change'))"
+    await page.set_viewport_size({"width": 320, "height": 640})
+    await target.press("Tab")
+    await expect(branch).to_be_focused()
+    configure("develop", "release")
+    async with _held(page, "**/api/repos?*") as repos_started:
+        await page.evaluate(refresh)
+        await repos_started.wait()
+        await expect(branch.locator("option[value=maint]:enabled")).to_have_count(0)
+        await expect(branch).to_have_value("maint")
+        await expect(dialog.locator("#create-branch-error")).to_be_in_viewport(ratio=1)
+        await submit.click()
+        await expect(target).to_be_focused()
+        await expect(dialog.locator("#create-target-error")).to_contain_text("取得後にもう一度追加してください")
+        assert not browser_harness.operations.add_calls
+    await _wait_create_candidates(page)
+    await submit.click()
+    await expect(branch).to_be_focused()
+    await branch.select_option("release")
+    await branch.focus()
+    configure()
+    await page.evaluate(refresh)
+    await expect(target.locator(f'option[value="{_REGISTERED}"]:enabled')).to_have_count(0)
+    await expect(target).to_have_value(_REGISTERED)
+    await expect(target).to_be_focused()
+    await submit.click()
+    await expect(target).to_be_focused()
+    assert not browser_harness.operations.add_calls
+    configure("develop", "release", "stable")
+    await page.evaluate(refresh)
+    await expect(target.locator(f'option[value="{_REGISTERED}"]:enabled')).to_have_count(1)
+    await expect(branch.locator("option[value=stable]")).to_have_count(1)
+    await _wait_create_candidates(page)
+    await submit.click()
+    created = page.locator("#entry-list .entry-row").filter(has_text="候補更新後の登録").locator(".entry-select")
+    filename = await created.get_attribute("data-key")
+    assert filename is not None
+    saved = frontmatter.parse_frontmatter(_entry_path(browser_harness.root, filename).read_text(encoding="utf-8"))
+    assert saved is not None
+    assert saved[0]["target_repo"] == _REGISTERED
+    assert saved[0]["target_branch"] == "release"
+
+
+@pytest.fixture
+def plain_repository(tmp_path: pathlib.Path) -> None:
+    _write_config(tmp_path, {"repositories": json.dumps({_PLAIN: {"edit": "allow"}})})
+
+
+@pytest.mark.usefixtures("plain_repository")
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_creation_waits_for_new_branch_settings(browser_harness: _BrowserHarness, tmp_path: pathlib.Path) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(browser_harness.base_url + "/")
+    await _wait_create_candidates(page)
+    await page.get_by_role("button", name="新規追加").click()
+    target = page.locator("#create-target")
+    branch = page.locator("#create-branch")
+    await target.select_option(_PLAIN)
+    await page.locator("#create-content").fill("ブランチ設定の反映")
+    refresh = "document.dispatchEvent(new Event('atk-repository-settings-change'))"
+    repos = {_PLAIN: {"edit": "allow", "branches": ["maint"], "default_branch": "maint"}, _REGISTERED: {"edit": "allow"}}
+    _write_config(tmp_path, {"repositories": json.dumps(repos)})
+    async with _held(page, "**/api/branches") as started:
+        await page.evaluate(refresh)
+        await started.wait()
+        await expect(target.locator(f'option[value="{_REGISTERED}"]')).to_have_count(1)
+        await expect(branch).to_be_hidden()
+        await page.locator("#create-attachment-input").set_input_files(
+            {"name": "a.txt", "mimeType": "text/plain", "buffer": b"x"}
+        )
+        await page.locator("#create-submit-button").click()
+        await expect(page.locator("#create-target-error")).to_contain_text("取得後にもう一度追加してください")
+        await expect(target).to_be_focused()
+        assert not browser_harness.operations.add_calls
+    await expect(branch).to_have_value("maint")
+    await branch.focus()
+    _write_config(tmp_path, {"repositories": json.dumps({_PLAIN: {"edit": "allow"}})})
+    await page.evaluate(refresh)
+    await expect(branch).to_have_attribute("aria-invalid", "true")
+    await branch.press("Home")
+    await expect(branch).to_be_hidden()
+    await expect(target).to_be_focused()
+    await _wait_create_candidates(page)
+    await expect(target).to_have_value(_PLAIN)
+    await expect(page.locator("#create-content")).to_have_value("ブランチ設定の反映 attachment:a.txt")
+    assert not browser_harness.operations.add_calls
+    await page.locator("#create-submit-button").click()
+    await expect(page.locator("#create-dialog")).to_be_hidden()
+    assert [path.read_bytes() for path in browser_harness.root.glob("attachments/*/a.txt")] == [b"x"]
 
 
 @pytest.mark.asyncio(loop_scope="session")
