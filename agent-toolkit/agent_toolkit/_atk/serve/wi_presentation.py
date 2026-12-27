@@ -13,6 +13,7 @@ import markdown_it
 import mdit_py_plugins.footnote
 
 from agent_toolkit._atk.serve import markdown_links, markdown_tables, uwi_thread_view
+from agent_toolkit._atk.wi import add_question_review as wi_add_question_review
 from agent_toolkit._atk.wi import archive, frontmatter
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
@@ -102,6 +103,7 @@ class _Entry(_Notifications):
     priority: typing.NotRequired[wi_constants.Priority]
     answered: bool | None
     report: bool
+    intake_only_report: typing.NotRequired[bool]
     unconfirmed_reply: typing.NotRequired[bool]
     reply_unfinished: typing.NotRequired[bool]
     awaiting_observation: bool
@@ -197,6 +199,14 @@ def _entry(
     report = kind == wi_constants.WI_TYPE_UWI and wi_uwi_scan.is_report(text)
     answered = wi_uwi_scan.is_uwi_answered(text) if kind == wi_constants.WI_TYPE_UWI and not report else None
     thread = wi_uwi_thread.parse_or_none(body) if kind == wi_constants.WI_TYPE_UWI else None
+    intake_only_report = (
+        report
+        and thread is not None
+        and len(thread.posts) == 1
+        and wi_add_question_review.is_reply_intake_record(
+            f"# {thread.title}\n\n{thread.posts[0].body}" if thread.title else thread.posts[0].body
+        )
+    )
     cooldown = wi_readiness.applicable_cooldown_until(kind, metadata.get("cooldown_until"))
     merge_branch = wi_filters.merge_branch(kind, metadata)
     return {
@@ -208,6 +218,7 @@ def _entry(
         **wi_constants.priority_field(metadata, kind),
         "answered": answered,
         "report": report,
+        **({"intake_only_report": True} if intake_only_report else {}),
         **({"unconfirmed_reply": True} if wi_uwi_thread.has_unconfirmed_reply(metadata) else {}),
         **({"reply_unfinished": True} if report and wi_uwi_scan.reply_unfinished(state, metadata, text) else {}),
         "awaiting_observation": frontmatter.awaiting_observation(kind, state, metadata),

@@ -28,31 +28,8 @@ _REVIEW_NEXT_ACTION = (
     "手順は`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」にある"
 )
 _VERDICT = re.compile(r"^(?:結果: )?判定: (ask_user|agent_decides|rewrite)[ \t]*\n+理由: (.+)", re.MULTILINE | re.DOTALL)
-_ACK_DATETIME = r"(?:\d{4}[-年]\d{1,2}[-月]\d{1,2}日?\s+\d{1,2}:\d{2}に(?:書かれた|登録された|いただいた|届いた))?"
-_ACK_SUBJECT = (
-    r"(?:(?:\d{1,2}件(?:とも)?|次の)?(?:ご指摘|ご意見|ご相談|ご依頼|ご質問|ご要望|問い|要望|相談|指摘|発話|コメント|連絡|件)を"
-    r"|\d{1,2}件(?:とも)?)"
-)
-_ACK_INVESTIGATE_CORE = (
-    r"(?:これから|まず|引き続き)?(?:(?:原因|詳細|内容|状況|対象|影響)を)?"
-    r"(?:調べ(?:ます|る)|調査(?:します|を始めます)|確認します|確かめます)"
-)
-_ACK_RECEIVE_ONLY_RE = re.compile(
-    rf"^{_ACK_DATETIME}(?:{_ACK_SUBJECT})?(?:受け取(?:りました|った)|受領(?:しました|した)|承(?:りました|った)|拝受(?:しました|した))$"
-)
-_ACK_RECEIVE_AND_INVESTIGATE_RE = re.compile(
-    rf"^{_ACK_DATETIME}(?:{_ACK_SUBJECT})?(?:受け取り(?:ました)?|受領し(?:ました)?|承り(?:ました)?)[、,\s]*{_ACK_INVESTIGATE_CORE}$"
-)
-_ACK_INVESTIGATE_ONLY_RE = re.compile(
-    rf"^(?:{_ACK_INVESTIGATE_CORE}"
-    r"|(?:これから|まず|引き続き)?(?:(?:原因|詳細|内容|状況|対象|影響)を)?"
-    r"調べ(?:て|、)[、,\s]*(?:結果を)?(?:この(?:スレッド|項目)(?:で|に)|ここへ)(?:答え(?:ます|る)|書きます|返します|お知らせします|伝えます)"
-    r")$"
-)
-_ACK_RESULT_CHANNEL_RE = re.compile(
-    r"^(?:結果は|調査結果は|調べ終えたら|調査後)[、,\s]*(?:この(?:スレッド|項目)(?:で|に)|ここへ)(?:答え(?:ます|る)|書きます|返します|お知らせします|報告します|伝えます)$"
-)
-_ACK_NO_ACTION_RE = re.compile(r"^(?:今、?していただくことはありません|結果が出るまでお待ちください|少々お待ちください)$")
+REPLY_INTAKE_TITLE = "# 報告: 伝言・WIに書かれた発話への返事"
+_REPLY_INTAKE_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:の発話|に書かれた発話)[:：]?$")
 _PROCEED_SENTENCE_RE = re.compile(
     r"^(?:"
     r"(?:ご回答)?ありがとうございます"
@@ -102,28 +79,29 @@ def _strip_acknowledgment_scaffolding(body: str) -> tuple[str, bool]:
     return "\n".join(kept).strip(), has_other_structure
 
 
-def is_acknowledgment_only(body: str) -> bool:
-    plain, has_other_structure = _strip_acknowledgment_scaffolding(body)
-    if has_other_structure or not plain or len(plain) > 200:
+def is_reply_intake_record(body: str) -> bool:
+    text = body
+    parsed = _frontmatter.parse_frontmatter(text)
+    if parsed is not None:
+        text = parsed[1]
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) < 3 or lines[0] != REPLY_INTAKE_TITLE:
         return False
-    sentences = _split_sentences(plain)
-    if not sentences or len(sentences) > 4:
-        return False
-    has_receive = False
-    has_investigate = False
-    for sentence in sentences:
-        if _ACK_RECEIVE_AND_INVESTIGATE_RE.fullmatch(sentence):
-            has_receive = True
-            has_investigate = True
-        elif _ACK_RECEIVE_ONLY_RE.fullmatch(sentence):
-            has_receive = True
-        elif _ACK_INVESTIGATE_ONLY_RE.fullmatch(sentence):
-            has_investigate = True
-        elif _ACK_RESULT_CHANNEL_RE.fullmatch(sentence) or _ACK_NO_ACTION_RE.fullmatch(sentence):
-            continue
+    has_quote = False
+    timestamp_count = 0
+    origin_count = 0
+    for line in lines[1:]:
+        if line.startswith(">"):
+            has_quote = True
+        elif line.startswith("発話の元:"):
+            if not line.removeprefix("発話の元:").strip():
+                return False
+            origin_count += 1
+        elif _REPLY_INTAKE_TIMESTAMP_RE.fullmatch(line):
+            timestamp_count += 1
         else:
             return False
-    return has_receive and has_investigate
+    return has_quote and origin_count == 1 and timestamp_count <= 1
 
 
 def is_choice_only_proceed_reply(thread_text: str | None, reply_body: str) -> bool:
@@ -398,7 +376,7 @@ def review_question(
         return None
     if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and notice in (None, NOTICE_CHANGE):
         return None
-    if (is_reply or question_type == QUESTION_TYPE_REPORT) and not asking_again and is_acknowledgment_only(body):
+    if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and is_reply_intake_record(body):
         return None
     if is_reply and not asking_again and is_choice_only_proceed_reply(thread_text, body):
         return None

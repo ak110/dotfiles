@@ -248,6 +248,8 @@ class Operations:
                 continue
             if waiting and entry["answered"] is None and not entry["report"]:
                 continue
+            if waiting and entry.get("intake_only_report") is True:
+                continue
 
             filename = indexed.path.name
             repo_id = short_name = None

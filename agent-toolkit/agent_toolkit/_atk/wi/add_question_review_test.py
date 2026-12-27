@@ -190,7 +190,8 @@ def test_reply_and_closing_reply_require_review_except_exceptions(tmp_path, monk
     with pytest.raises(Exception, match="question_review"):
         uwi_reply.reply_uwi(notes, filename=uwi_path.name, body="調査結果を報告します。原因は設定の不足です。")
 
-    uwi_reply.reply_uwi(notes, filename=uwi_path.name, body="ご指摘を受け取りました。原因を調べます。")
+    with pytest.raises(Exception, match="question_review"):
+        uwi_reply.reply_uwi(notes, filename=uwi_path.name, body="ご指摘を受け取りました。原因を調べます。")
 
     with pytest.raises(Exception, match="スレッド全文"):
         uwi_reply.reply_uwi(
@@ -283,13 +284,14 @@ def test_closing_reply_to_free_text_answer_requires_review(tmp_path, monkeypatch
     )
 
 
-def test_report_now_acknowledgment_exception_and_unavailable_reason(tmp_path, monkeypatch):
+def test_report_now_intake_record_exception_and_rejects_acknowledgment_prose(tmp_path, monkeypatch):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CODEX_CI", "1")
-    ack_file = tmp_path / "ack.md"
-    ack_file.write_text(
-        "# 報告: ご指摘の調査開始\n\nご指摘を受け取りました。原因を調べます。\n\n発話の元: msg-1\n", encoding="utf-8"
+    intake_file = tmp_path / "intake.md"
+    intake_file.write_text(
+        "# 報告: 伝言・WIに書かれた発話への返事\n\n2026-12-27 12:50の発話:\n\n> 確認してほしい\n\n発話の元: msg-1\n",
+        encoding="utf-8",
     )
     argv = [
         "wi",
@@ -300,7 +302,7 @@ def test_report_now_acknowledgment_exception_and_unavailable_reason(tmp_path, mo
         "--source=user-reply",
         "--target-repo=github.com/example/repo",
         "--body-file",
-        str(ack_file),
+        str(intake_file),
     ]
     try:
         atk.main(argv, home=tmp_path, now=_FIXED_DT)
@@ -308,37 +310,35 @@ def test_report_now_acknowledgment_exception_and_unavailable_reason(tmp_path, mo
         assert result.code == 0
     assert len(list(notes.glob("2024/01/*.md"))) == 1
 
+    ack_file = tmp_path / "ack.md"
+    ack_file.write_text(
+        "# 報告: ご指摘の調査開始\n\nご指摘を受け取りました。原因を調べます。\n\n発話の元: msg-1\n", encoding="utf-8"
+    )
+    with pytest.raises(SystemExit) as rejected:
+        atk.main([*argv[:-1], str(ack_file)], home=tmp_path, now=_FIXED_DT)
+    assert rejected.value.code != 0
 
-def test_acknowledgment_accepts_user_reply_quote_and_rejects_substantive_replies():
+
+def test_reply_intake_record_accepts_fixed_format_and_rejects_other_bodies():
     from agent_toolkit._atk.wi import add_question_review
 
     for allowed in (
+        "# 報告: 伝言・WIに書かれた発話への返事\n\n2026-12-27 12:50の発話:\n\n> 元の発話\n\n発話の元: 伝言 msg-1\n",
+        "# 報告: 伝言・WIに書かれた発話への返事\n\n> 1行目\n> 2行目\n\n発話の元: WI 20261227-125003-591.md\n",
+    ):
+        assert add_question_review.is_reply_intake_record(allowed), allowed
+
+    for rejected in (
         "受け取りました、調べます。",
         "受け取りました。調べます。",
         "受け取りました。原因を調べます。",
-        "2件とも受け取りました。内容を確認します。",
-        (
-            "2026-12-27 12:50に書かれた次の相談を受け取りました。\n\n"
-            "> UWIの代わりにTeamsを使う機能って追加できないかな？ 決めるべきこととか課題とかある？\n"
-            "> - 確認してください\n\n"
-            "これから詳細を調べて、このスレッドに返します。\n\n"
-            "発話の元: WI 20261227-125003-591.md\n"
-        ),
+        "# 報告: 別の題名\n\n> 元の発話\n\n発話の元: 伝言 msg-1\n",
+        "# 報告: 伝言・WIに書かれた発話への返事\n\n受け取りました。\n\n> 元の発話\n\n発話の元: 伝言 msg-1\n",
+        "# 報告: 伝言・WIに書かれた発話への返事\n\n> 元の発話\n\n調査を始めます。\n\n発話の元: 伝言 msg-1\n",
+        "# 報告: 伝言・WIに書かれた発話への返事\n\n発話の元: 伝言 msg-1\n",
+        "# 報告: 伝言・WIに書かれた発話への返事\n\n> 元の発話\n",
     ):
-        assert add_question_review.is_acknowledgment_only(allowed), allowed
-
-    for substantive in (
-        "ご指摘を受け取りました。設定の期限切れが理由でした。表示だけ直しました。対象は一覧画面だけに限定しました。動作は明日確認します。",
-        "ご指摘を受け取りました。調べて、設定の期限切れと分かりました。",
-        "ご指摘を受け取りました。調べて分かったことは次のとおりです。\n\n- 表示だけを変え、対象は一覧画面に限った\n",
-        "ご指摘を受け取り、対象を一覧画面だけに狭めて対応を済ませました。ほかの画面は必要になったら調べます。",
-        "ご依頼を承りました。一覧画面を対応し、残りは対象外として確認します。",
-        "ご指摘を受け取りました。設定の期限切れと判明したため表示だけを変更し、ほかの画面は対象に含めずに動作を確認します。",
-        "ご指摘を受け取りました。再発の対策は要らないと考え、一覧画面だけを確認します。",
-        "ご指摘を受け取りました。次を調べます。\n\n- 原因は設定漏れで、再発防止は不要",
-        "ご指摘を受け取りました。次を調べます。\n\n- 都合のよい時に更新を実行して結果を教えてください",
-    ):
-        assert not add_question_review.is_acknowledgment_only(substantive), substantive
+        assert not add_question_review.is_reply_intake_record(rejected), rejected
 
 
 def test_choice_only_proceed_rejects_substantive_replies(tmp_path):
