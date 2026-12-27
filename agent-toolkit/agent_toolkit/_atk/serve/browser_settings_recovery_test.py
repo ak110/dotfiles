@@ -16,6 +16,7 @@ from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
 )
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_settings
+from agent_toolkit._testing import serve_layout_guard
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -821,6 +822,53 @@ async def test_saving_while_a_removal_is_answered_keeps_the_row_and_its_result(
         await expect(row).to_have_count(1)
         await expect(value).to_have_value("9")
     assert config_usage.temporary_settings() == ({key: "9"} if order == "saved" else {})
+
+
+@routed_responses
+@pytest.mark.parametrize("wide_font", [False, True])
+@pytest.mark.parametrize("width", [1280, 320])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_each_temporary_failure_stays_nearer_to_its_own_row(
+    screen_harness: _ScreenHarness, width: int, wide_font: bool
+) -> None:
+    saved, removed = "claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"
+    for key in (saved, removed):
+        config_usage.update_temporary(key, "5", None)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+
+    async def refuse(route: playwright.async_api.Route) -> None:
+        if route.request.method == "POST":
+            await route.fulfill(status=400, json={"error": "合成の拒否。"})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/settings", refuse)
+    async with _at_viewport(page, width, 800):
+        await page.goto(screen_harness.base_url + "/settings?group=temporary")
+        if wide_font:
+            # 項目名が折り返すと、欄と結果の文が離れる。 pyfltr: allow-comment(判断の理由)
+            await page.add_style_tag(content=':root { --font-family-base: "Liberation Mono", "DejaVu Sans Mono", monospace; }')
+        item = page.locator('[data-temporary-host=""]')
+        await _open_setting(item)
+        alerts = item.get_by_role("alert")
+        save = item.get_by_role("button", name="一時指定を保存")
+
+        async def check(count: int) -> None:
+            await expect(alerts).to_have_count(count)
+            assert await page.evaluate(serve_layout_guard.GROUP_GAPS_SCRIPT) == []
+
+        await item.get_by_role("button", name=f"{removed}を解除").click()
+        await check(1)
+        await item.get_by_label("until", exact=True).fill("2099-01-02T03:04:05")
+        await save.click()
+        await check(2)
+        await item.get_by_label(saved, exact=True).fill("7")
+        await save.click()
+        await check(3)
+        await item.get_by_role("button", name="一時指定を全解除").click()
+        await page.get_by_role("button", name="全解除する").click()
+        await check(4)
 
 
 @pytest.mark.parametrize("group", ["temporary", "models"])
