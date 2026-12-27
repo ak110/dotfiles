@@ -75,7 +75,7 @@ atk agents wait
 同じ困りごとが別の箇所に残る指摘は`agent-toolkit:exec-review/references/fix.md`「残る箇所の指摘への対応」に従う。
 
 ```sh
-atk review-table respond <表> --row-id=<N> --decision=<採用|不採用|移管>
+atk review-table respond <表> --row-id=<N> --decision=採用  # ほかは不採用・移管
 atk review-table respond <表> --row-id=<N> --response-file=<直した範囲・短縮OID・検証結果>
 atk review-table respond <表> --row-id=<N> --no-response-reason-file=<不採用・移管の根拠>
 atk agents send-message '<レビュー担当>' --instruction 再レビューせよ --param round='<回数>' --param 対象HEAD='<完全OID>'
@@ -95,7 +95,7 @@ atk lane submit
 扱いは`WI:`の行とWIの状態で決まり、違うWIだけを次で指定する。
 指定は`--adopt <WI>[=<commit>]`（コミットのないWIや調査。根拠は`--note <WI>=<文>`）、`--reject '<WI>=<理由>'`、`--continue <WI>`、`--return <WI>[=<上流WI>]`、`--leave <WI>`。
 `--check-only`の`project_verification`に検証が出て今の先端の合格記録がなければ`--run-verification`を足す。
-ブランチで渡す時は`--result <実装・検証・レビューの結果のファイル>`を渡し（省くと取り込みが待たされうる）、コミットのない処理中のWIの全部に扱いを指定する。
+ブランチで渡す時（マージキューか公開担当への引き渡し）は`--result <実装・検証・レビューの結果のファイル>`を渡し（省くと取り込みが待たされうる）、コミットのない処理中のWIの全部に扱いを指定する。
 `WI:`の行を持つWIは指定しない限り終えた扱いになるため、成果を入れないWIはコミットを除いて検証とレビューをやり直す。
 プロジェクトの手順書が自前の取り込みを定める時は`--push`を付ける。
 公開後にしか確かめられない完成条件は`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で分ける。
