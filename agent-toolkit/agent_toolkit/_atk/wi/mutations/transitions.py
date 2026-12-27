@@ -148,6 +148,7 @@ def _apply_transition(
     if action == "adopt" and not actor_is_agent:
         _reject_report_with_pending_reply(paths)
     index = _wi_sync.claim_index(private_notes, paths) if exclusive else {}
+    components = {path: changed_components(local_worktree, commit_values[path]) for path in paths} if action == "adopt" else {}
     originals = {path: path.read_bytes() for path in index} if action == "reject" else {}
     claims: dict[pathlib.Path, _wi_sync.Claim] = {}
     _update_transition_metadata(paths, action=action, now=now, cooldown=cooldown, actor_is_agent=actor_is_agent)
@@ -204,7 +205,7 @@ def _apply_transition(
             data["unconfirmed_reply"] = True
         if action == "adopt" and data.get("type") == "awi":
             data["adopted_at"] = now.astimezone().isoformat(timespec="seconds")
-            data["adopted_components"] = changed_components(local_worktree, commit_values[path])
+            data["adopted_components"] = components[path]
         else:
             data.pop("adopted_at", None)
             data.pop("adopted_components", None)

@@ -821,7 +821,7 @@ def test_lane_targets(
     monkeypatch.setenv("CI", "true" if ci else "")
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner" if delegated else "")
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    monkeypatch.setattr(screen_test_selection._git_command, "optional_stdout", lambda args, cwd: branch + "\n")
+    monkeypatch.setattr(screen_test_selection._git_command, "query", lambda args, cwd, **_kwargs: branch + "\n")
     config = cast(
         pytest.Config,
         SimpleNamespace(
@@ -869,7 +869,7 @@ def test_lane_limits_the_number_of_browser_test_names(
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner" if changes.get("delegated", True) else "")
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.setattr(
-        screen_test_selection._git_command, "optional_stdout", lambda args, cwd: changes.get("branch", "lane") + "\n"
+        screen_test_selection._git_command, "query", lambda args, cwd, **_kwargs: changes.get("branch", "lane") + "\n"
     )
     option = SimpleNamespace(markexpr=marks, keyword=changes.get("keyword", ""), collectonly=changes.get("collectonly", False))
     config = cast(

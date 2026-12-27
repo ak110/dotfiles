@@ -317,7 +317,11 @@ def warn_if_unhealthy(notes: pathlib.Path, *, reported_overlap: bool = False) ->
     timestamp = status.get("at")
     when = display_time.format_display_time(timestamp if isinstance(timestamp, (int, float)) else None)
     problem = "手動回復が必要" if status["state"] == "recovery-required" else "通信または同期に失敗"
-    if git_sync.is_rebase_in_progress(notes):
+    try:
+        rebasing = git_sync.is_rebase_in_progress(notes)
+    except OSError, subprocess.SubprocessError:
+        rebasing = False
+    if rebasing:
         next_action = git_sync_diagnostics.rebase_next_action(notes)
     elif str(status.get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON):
         if reported_overlap:

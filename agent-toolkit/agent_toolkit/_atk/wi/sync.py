@@ -311,21 +311,22 @@ def commit_guarded(
 @dataclasses.dataclass(frozen=True)
 class Claim:
     content: bytes
-    index: str | None
+    index: str
     applied: bytes
 
 
-def claim_index(private_notes: pathlib.Path, paths: Iterable[pathlib.Path]) -> dict[pathlib.Path, str | None]:
+def claim_index(private_notes: pathlib.Path, paths: Iterable[pathlib.Path]) -> dict[pathlib.Path, str]:
     targets = list(paths)
     relative = {path.relative_to(private_notes).as_posix(): path for path in targets}
-    staged = _git_command.optional_stdout(["ls-files", "-s", "-z", "--", *relative], private_notes) if relative else None
-    index: dict[str, str | None] = {} if staged is None else dict.fromkeys(relative, "")
+    tracked = relative and (private_notes / ".git").exists()
+    staged = _git_command.query(["ls-files", "-s", "-z", "--", *relative], private_notes) if tracked else None
+    index = dict.fromkeys(relative, "")
     for record in (staged or "").split("\0"):
         meta, _, name = record.partition("\t")
         if name:
             mode, oid, _stage = meta.split()
             index[name] = f"{mode},{oid}"
-    return {path: index.get(name) for name, path in relative.items()}
+    return {path: index[name] for name, path in relative.items()}
 
 
 type Claims = Mapping[pathlib.Path, Claim]
@@ -364,7 +365,7 @@ def _withdraw_claim(private_notes: pathlib.Path, before: str, claims: Claims) ->
                 index = f"{mode},{blob.stdout.decode().strip()}"
         if index:
             run_git(["update-index", "--cacheinfo", f"{index},{name}"], private_notes)
-        elif index == "":
+        else:
             run_git(["update-index", "--force-remove", "--", name], private_notes)
         try:
             current = path.read_bytes()

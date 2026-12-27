@@ -89,7 +89,7 @@ def _read_mark(path: pathlib.Path, mark: Mark) -> Mark:
 def _confirmed(private_notes: pathlib.Path) -> bool:
     if not wi_sync.has_remote(private_notes):
         return True
-    return git_command.optional_stdout(["merge-base", "--is-ancestor", "HEAD", "@{u}"], private_notes) is not None
+    return git_command.query(["merge-base", "--is-ancestor", "HEAD", "@{u}"], private_notes, absent=(1,)) is not None
 
 
 class Outcome(enum.Enum):
@@ -137,7 +137,10 @@ def post(
         if remote:
             with contextlib.suppress(subprocess.SubprocessError):
                 wi_sync.push_pending_commits(private_notes)
-        confirmed = _confirmed(private_notes)
+        try:
+            confirmed = _confirmed(private_notes)
+        except OSError, subprocess.SubprocessError:
+            confirmed = False
         outcome = None if target is None else _read(private_notes, ident_of(stem, record), confirmed=confirmed).outcome
         return Posted(stem, remote and confirmed, remote, outcome)
 
@@ -213,7 +216,7 @@ def observe(private_notes: pathlib.Path, ident: str) -> Observation:
             wi_sync.pull_remote(private_notes)
             confirmed = _confirmed(private_notes)
         else:
-            confirmed = not git_command.optional_stdout(["remote"], private_notes)
+            confirmed = not git_command.query(["remote"], private_notes)
         return _read(private_notes, ident, confirmed=confirmed)
 
 

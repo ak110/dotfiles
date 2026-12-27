@@ -1,7 +1,11 @@
 import ast
+import collections
+import dataclasses
+import itertools
 import pathlib
 import unicodedata
 from collections import deque
+from collections.abc import Iterable
 
 import pytest
 
@@ -352,3 +356,484 @@ def test_uncaught_timeout_check_reads_the_enclosing_handlers() -> None:
     assert not _uncaught_timeouts(path, source.replace("OSError", "(OSError, subprocess.TimeoutExpired)"))
     assert not _uncaught_timeouts(path, source.replace("OSError", "ValueError"))
     assert not _uncaught_timeouts(path, source.replace("subprocess.run", "process_tree.run_with_timeout"))
+
+
+_GIT_RUN = "agent_toolkit._git.command.run"
+_GIT_FAILURES = _TIMEOUT_HANDLERS | {"CommandTimeoutError", "OSError"}
+_EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
+    (
+        "agent-toolkit/agent_toolkit/_agents_server/codex_start.py",
+        "recovered_quota",
+    ): "利用枠の回復を確かめられない間は、待ちを続ける",
+    (
+        "agent-toolkit/agent_toolkit/_agents_server/configured_model.py",
+        "has_other_pass1_candidate",
+    ): "候補を確かめられない間は、動いている会話を続ける",
+    (
+        "agent-toolkit/agent_toolkit/_agents_server/handoff_next_action.py",
+        "_writing_exhausted",
+    ): "案内の文だけに使い、候補が尽きたと断定しない",
+    (
+        "agent-toolkit/agent_toolkit/_agents_server/progress_evidence_lifecycle.py",
+        "publication_common",
+    ): "進み具合の表示だけに使う",
+    (
+        "agent-toolkit/agent_toolkit/_atk/config_approvals.py",
+        "approved_by",
+    ): "承認を確かめられない操作を許可しない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/config_approvals.py",
+        "consume",
+    ): "承認を消費できない操作を許可しない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/config_local_migration.py",
+        "migrate",
+    ): "設定の移行を見送り、次のコマンドでやり直す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/config_resolution.py",
+        "_legacy_stage_candidates",
+    ): "旧形式の値を使わず、今の設定の読み取りが失敗を伝える",
+    (
+        "agent-toolkit/agent_toolkit/_atk/config_screen.py",
+        "_payg_display",
+    ): "鍵の有無の表示だけに使う",
+    (
+        "agent-toolkit/agent_toolkit/_atk/config_screen.py",
+        "_shared_settings_identity",
+    ): "ホスト間の共有設定をまとめず、別々に示す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/config_settings.py",
+        "repository_choices",
+    ): "選択肢の表示だけに使う",
+    (
+        "agent-toolkit/agent_toolkit/_atk/config_settings.py",
+        "saved_private_terms",
+    ): "語を読めない時は、公開の検査が未検査として伝える",
+    (
+        "agent-toolkit/agent_toolkit/_atk/config_shared_migration.py",
+        "_sync",
+    ): "オフラインを許す移行だけが、共有先へ未達と記録して続ける",
+    (
+        "agent-toolkit/agent_toolkit/_atk/lane_create.py",
+        "_placed_without_worktree",
+    ): "レーンの番号を戻さず、登録を残して回復を案内する",
+    (
+        "agent-toolkit/agent_toolkit/_atk/lane_merge_queue.py",
+        "_shown_commit",
+    ): "失敗の文に添えるコミットの表示だけに使う",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop/message_box.py",
+        "post",
+    ): "保存した伝言を未送信と示し、送り直しによる重複を防ぐ",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop/release_items.py",
+        "collect",
+    ): "None（確認不能）と空の一覧を、表示する側が分ける",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop/replied_wis.py",
+        "find",
+    ): "返事がないものとして、答えのない発話を残さない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop/repository_counts.py",
+        "repositories",
+    ): "失敗をログへ残し、None（確認不能）として示す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop/snapshot.py",
+        "scan_queue",
+    ): "None（確認不能）として示す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop/snapshot_lanes.py",
+        "_stage",
+    ): "1件のレーンの段階を不明とし、ほかのレーンを示す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop/supervisor_payg.py",
+        "available",
+    ): "確かめられない従量課金を使わない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop/throughput.py",
+        "_git_read",
+    ): "None（確認不能）として、処理量の表示を見送る",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop/throughput.py",
+        "read_history",
+    ): "None（確認不能）として、処理量の表示を見送る",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop_state/drain.py",
+        "published_here",
+    ): "公開担当の案内の表示だけに使う",
+    (
+        "agent-toolkit/agent_toolkit/_atk/loop_state/publication_scope.py",
+        "release_due_here",
+    ): "便の判定を見送り、次の点検で確かめ直す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/review_quality_sources.py",
+        "candidates",
+    ): "取得できなかったことを欠けの一覧へ書き、確認済みの位置を進めない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/run_command.py",
+        "capture",
+    ): "作業ツリーの状態を取得できないと警告する",
+    (
+        "agent-toolkit/agent_toolkit/_atk/run_skill_batch_evidence.py",
+        "plugin_source",
+    ): "診断に添える配布元を、特定できないと示す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/run_skill_batch_failures.py",
+        "save_failure_report",
+    ): "失敗をログへ残し、次回の起動で保存し直す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/run_skill_weekly_result.py",
+        "_committed",
+    ): "結果を保存済みとみなさず、やり直しを案内する",
+    (
+        "agent-toolkit/agent_toolkit/_atk/serve/usage_routes.py",
+        "_gemini_key_configured",
+    ): "鍵の有無の表示だけに使う",
+    (
+        "agent-toolkit/agent_toolkit/_atk/serve/usage_routes.py",
+        "_payg_remote_hosts",
+    ): "None（確認不能）として示す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/service_versions.py",
+        "startup_revision",
+    ): "起動したコミットを不明とし、一致とは示さない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/service_versions.py",
+        "_origin_tracking_ref",
+    ): "公開先を不明とし、一致とは示さない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/service_versions.py",
+        "latest_publication",
+    ): "公開先を不明とし、一致とは示さない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/service_versions.py",
+        "revision_version",
+    ): "バージョンを不明と示す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/service_versions.py",
+        "_unfetched",
+    ): "未取得と断定せず、比較の結果を不明のままにする",
+    (
+        "agent-toolkit/agent_toolkit/_atk/service_versions.py",
+        "comparison_checkout",
+    ): "比較する作業ツリーがないとして、比較の表示を見送る",
+    (
+        "agent-toolkit/agent_toolkit/_atk/service_versions.py",
+        "_checkout_status",
+    ): "None（確認不能）として、一致とは示さない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/wait_ci_forge.py",
+        "matches_local_push_target",
+    ): "一致を確認できないとして、記録の作成を断る",
+    (
+        "agent-toolkit/agent_toolkit/_atk/wait_ci_forge.py",
+        "resolve_sha",
+    ): "コミットを解決できないとして、待機を始めずに失敗する",
+    (
+        "agent-toolkit/agent_toolkit/_atk/wi/background_sync.py",
+        "schedule_if_stale",
+    ): "裏の取得を見送り、次の表示でやり直す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/wi/background_sync.py",
+        "warn_if_unhealthy",
+    ): "警告に添える直し方の選択だけに使う",
+    (
+        "agent-toolkit/agent_toolkit/_atk/wi/merge_verification.py",
+        "_github_workflows",
+    ): "None（確認不能）として、検証済みとは扱わない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/wi/operation_permissions.py",
+        "_call",
+    ): "操作の対象を確かめられない拒否を、承認の候補にしない",
+    (
+        "agent-toolkit/agent_toolkit/_atk/wi/operation_permissions.py",
+        "permission_status",
+    ): "`complete`の偽で、照会が終わっていないことを伝える",
+    (
+        "agent-toolkit/agent_toolkit/_atk/wi/process_loop_alerts.py",
+        "cmd_check_alerts",
+    ): "作業ツリーを確認できないと、対象ごとに失敗を示す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/wi/provisional.py",
+        "orchestrator_notice",
+    ): "通知を見送り、次のターンで読み直す",
+    (
+        "agent-toolkit/agent_toolkit/_atk/wi/readiness.py",
+        "_worktrees",
+    ): "確認のWIが候補から消えないよう、公開の待ちがないものとして扱う",
+    (
+        "agent-toolkit/agent_toolkit/_atk/wi/sync.py",
+        "_claim_delivered",
+    ): "拒否された着手を取り消し、着手できなかったと伝える",
+    (
+        "agent-toolkit/agent_toolkit/_git/public_destination.py",
+        "default_repo",
+    ): "公開先を不明として扱う",
+    (
+        "agent-toolkit/agent_toolkit/_git/stale_lock.py",
+        "resolve_target",
+    ): "ロックを消さずに残し、元の失敗を伝える",
+    (
+        "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks_git.py",
+        "_has_single_worktree",
+    ): "作業ツリーが複数あるものとして、退避の警告を残す",
+    (
+        "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks_git.py",
+        "_duplicate_subject",
+    ): "同じ件名の注意だけを見送る",
+    (
+        "agent-toolkit/agent_toolkit/_hooks/process_wi_notifications.py",
+        "build_notice",
+    ): "通知済みの位置を進めず、次のターンで読み直す",
+    (
+        "agent-toolkit/agent_toolkit/_hooks/provisional.py",
+        "changes",
+    ): "停止中と記録済みの間だけ重ねて知らせず、次のターンで読み直す",
+    (
+        "agent-toolkit/agent_toolkit/_hooks/repository_protection.py",
+        "start_notice",
+    ): "検証OSの案内だけを見送る（編集の可否は先に決まっている）",
+    (
+        "agent-toolkit/skills/atk-mode/scripts/run_commit.py",
+        "main",
+    ): "外側の実行枠を省かずに待つ",
+    (
+        "agent-toolkit/skills/atk-mode/scripts/session_review_prepare.py",
+        "_reference_document",
+    ): "振り返りの固有資料を添えない",
+    (
+        "pytools/_internal/setup_atk_serve.py",
+        "_serve_address",
+    ): "待ち受け先の表示だけに使う",
+    (
+        "scripts/_pyfltr_precommit_static.py",
+        "static_inputs",
+    ): "前の静的チェックの記録を使い回さず、実行し直す",
+}
+
+
+@dataclasses.dataclass
+class _GitCalls:
+    """呼び出しごとに、時間切れを最初に受けて外へ出さない節を持つ（なければNone）。 pyfltr: allow-comment(判断の理由)"""
+
+    path: str
+    tree: ast.Module
+    calls: list[tuple[str, ast.Try | None, ast.ExceptHandler | None]] = dataclasses.field(default_factory=list)
+
+
+def _git_module(path: pathlib.PurePath) -> str:
+    parts = path.with_suffix("").parts
+    return ".".join(parts[1:] if parts[:2] == ("agent-toolkit", "agent_toolkit") else parts).removesuffix(".__init__")
+
+
+def _dotted(node: ast.expr) -> str:
+    match node:
+        case ast.Name():
+            return node.id
+        case ast.Attribute() if parent := _dotted(node.value):
+            return f"{parent}.{node.attr}"
+    return ""
+
+
+class _GitCallReader(ast.NodeVisitor):
+    def __init__(self, path: pathlib.PurePath, tree: ast.Module) -> None:
+        self.module = _git_module(path)
+        self.path = path.as_posix()
+        self.tree = tree
+        self.scopes: list[tuple[str, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef]] = []
+        self.owner = ""
+        self.catchers: list[tuple[ast.Try, ast.ExceptHandler]] = []
+        self.functions: dict[str, _GitCalls] = {}
+        self.names: dict[str, str] = {}
+        self.visit(tree)
+
+    def _qualified(self) -> str:
+        return ".".join([self.module, *(name for name, _ in self.scopes)])
+
+    def _resolve(self, name: str, depth: int) -> list[str]:
+        head, dot, rest = name.partition(".")
+        if head in {"self", "cls"} and self.owner:
+            return [f"{self.owner}.{rest}"]
+        for outer in reversed(range(depth)):
+            scope = self.scopes[outer][1]
+            if isinstance(scope, ast.ClassDef):
+                continue
+            arguments = [*scope.args.posonlyargs, *scope.args.args]
+            positional = zip(reversed(arguments), reversed(scope.args.defaults), strict=False)
+            keywords = zip(scope.args.kwonlyargs, scope.args.kw_defaults, strict=True)
+            for argument, value in itertools.chain(positional, keywords):
+                if argument.arg == head and value is not None and (default := _dotted(value)):
+                    return self._resolve(default + dot + rest, outer)
+        if head in self.names:
+            return [self.names[head] + dot + rest]
+        return [".".join([self.module, *(item for item, _ in self.scopes[:outer]), name]) for outer in range(depth + 1)]
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            self.names[alias.asname or alias.name.partition(".")[0]] = (
+                alias.name if alias.asname else alias.name.partition(".")[0]
+            )
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        for alias in node.names:
+            self.names[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        outer = self.owner
+        self.scopes.append((node.name, node))
+        self.owner = self._qualified()
+        self.generic_visit(node)
+        self.scopes.pop()
+        self.owner = outer
+
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self.scopes.append((node.name, node))
+        self.functions[self._qualified()] = _GitCalls(self.path, self.tree)
+        catchers, self.catchers = self.catchers, []
+        for child in node.body:
+            self.visit(child)
+        self.catchers = catchers
+        self.scopes.pop()
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self.visit_FunctionDef(node)
+
+    def visit_Try(self, node: ast.Try) -> None:
+        handler = next(
+            (
+                item
+                for item in node.handlers
+                if any(name in _GIT_FAILURES or name.strip("_*").isupper() for name in _handled([item]))
+            ),
+            None,
+        )
+        caught = handler is not None and not any(
+            isinstance(item, ast.Raise) for part in handler.body for item in ast.walk(part)
+        )
+        if handler is not None and caught:
+            self.catchers.append((node, handler))
+        for child in node.body:
+            self.visit(child)
+        if caught:
+            self.catchers.pop()
+        for child in [*node.handlers, *node.orelse, *node.finalbody]:
+            self.visit(child)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        self.generic_visit(node)
+        if (calls := self.functions.get(self._qualified())) is None:
+            return
+        attempt, handler = self.catchers[-1] if self.catchers else (None, None)
+        direct = any(
+            isinstance(item, ast.List) and item.elts and isinstance(item.elts[0], ast.Constant) and item.elts[0].value == "git"
+            for item in node.args
+        )
+        name = _dotted(node.func)
+        called = [_GIT_RUN] if direct else self._resolve(name, len(self.scopes)) if name else []
+        calls.calls.extend((name, attempt, handler) for name in called)
+
+
+def _is_empty(value: ast.expr | None) -> bool:
+    match value:
+        case None:
+            return True
+        case ast.Constant():
+            return not value.value
+        case ast.Tuple() | ast.List() | ast.Set():
+            return all(map(_is_empty, value.elts))
+        case ast.Dict():
+            return not value.keys
+        case ast.Call(func=ast.Name(id="set" | "dict" | "list" | "tuple" | "frozenset")):
+            return not value.args
+    return False
+
+
+def _returns_empty_after(tree: ast.Module, attempt: ast.Try) -> bool:
+    for node in ast.walk(tree):
+        for _, block in ast.iter_fields(node):
+            if isinstance(block, list) and attempt in block:
+                after = block[block.index(attempt) + 1 :][:1]
+                return bool(after) and isinstance(after[0], ast.Return) and _is_empty(after[0].value)
+    return False
+
+
+def _hides_failure(tree: ast.Module, attempt: ast.Try, handler: ast.ExceptHandler) -> bool:
+    """受けた例外を使う節は、失敗を報告しているとみなす。 pyfltr: allow-comment(判断の理由)"""
+    nodes = [item for part in handler.body for item in ast.walk(part)]
+    if handler.name is not None and any(isinstance(item, ast.Name) and item.id == handler.name for item in nodes):
+        return False
+    if any(isinstance(item, (ast.Return, ast.Assign)) and _is_empty(item.value) for item in nodes):
+        return True
+    return isinstance(handler.body[-1], ast.Pass) and _returns_empty_after(tree, attempt)
+
+
+def _hidden_git_failures(sources: Iterable[tuple[pathlib.PurePath, str]]) -> list[str]:
+    readers = [_GitCallReader(path, ast.parse(source, filename=str(path))) for path, source in sources]
+    exported = {f"{reader.module}.{name}": target for reader in readers for name, target in reader.names.items()}
+    functions = {name: calls for reader in readers for name, calls in reader.functions.items()}
+
+    def original(name: str) -> str:
+        seen: set[str] = set()
+        while name not in functions and name in exported and name not in seen:
+            seen.add(name)
+            name = exported[name]
+        return name
+
+    callers: dict[str, set[str]] = collections.defaultdict(set)
+    for name, item in functions.items():
+        item.calls = [(original(called), attempt, handler) for called, attempt, handler in item.calls]
+        for called, attempt, _ in item.calls:
+            if attempt is None:
+                callers[called].add(name)
+    failing = {_GIT_RUN}
+    pending = [_GIT_RUN]
+    while pending:
+        added = callers[pending.pop()] - failing
+        failing |= added
+        pending.extend(added)
+    return sorted(
+        {
+            f"{item.path}:{handler.lineno}: {name.rpartition('.')[2]}"
+            for name, item in functions.items()
+            for called, attempt, handler in item.calls
+            if called in failing
+            and attempt is not None
+            and handler is not None
+            and (item.path, name.rpartition(".")[2]) not in _EMPTY_ON_GIT_FAILURE
+            and _hides_failure(item.tree, attempt, handler)
+        }
+    )
+
+
+@pytest.mark.cpu_limit(20.0, reason="全追跡製品Pythonの呼び出しをまたいでGitの失敗の行き先をたどる全量走査が必要")
+def test_failed_git_queries_are_not_read_as_empty() -> None:
+    root = pathlib.Path(__file__).resolve().parent
+    failures = _hidden_git_failures((path.relative_to(root), path.read_text("utf-8")) for path in scan_files(__file__))
+    assert not failures, (
+        "`git`に聞けなかった（時間切れ・起動の失敗）ことを、空の値かFalseにして返している。"
+        "例外を呼び出し元へ伝える。空でも呼び出し元が誤らない箇所だけ、理由を`_EMPTY_ON_GIT_FAILURE`へ書いて除く:\n"
+        + "\n".join(failures)
+    )
+
+
+def test_hidden_git_failure_check_follows_calls_between_modules() -> None:
+    helper = "from agent_toolkit._git import command\ndef branch(cwd):\n    return command.run(['branch'], cwd)\n"
+    shared = "from helper import branch\ndef name(cwd, *, ask=branch):\n    return ask(cwd)\n"
+    caller = "import shared\ndef current(cwd):\n    try:\n        return shared.name(cwd)\n    except OSError:\n        return None\n"
+
+    def found(caller: str = caller, helper: str = helper) -> list[str]:
+        sources = {"helper.py": helper, "shared.py": shared, "caller.py": caller}
+        return _hidden_git_failures((pathlib.PurePath(name), source) for name, source in sources.items())
+
+    assert found() == ["caller.py:5: current"]
+    assert found(caller.replace("return None", "pass\n    return False"))
+    assert found(caller.replace("return None", "cwd = []\n    return cwd"))
+    assert found(
+        "def current(cwd):\n    try:\n        subprocess.run(['git', 'log'])\n    except Exception:\n        return ''\n"
+    )
+    assert not found(caller.replace("return None", "raise"))
+    assert not found(
+        caller.replace("except OSError:\n        return None", "except OSError as error:\n        return str(error)")
+    )
+    assert not found(caller.replace("OSError", "ValueError"))
+    assert not found(helper="def branch(cwd):\n    return None\n")

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import subprocess
 from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._atk import (
@@ -478,23 +479,21 @@ def _repository_scopes() -> dict[str, str]:
 
 def _shared_settings_identity(path: pathlib.Path) -> str | None:
     directory = path.parent
-    branch = git_command.optional_stdout(["symbolic-ref", "-q", "HEAD"], directory)
-    if not branch:
-        return None
-    upstream = git_command.optional_stdout(
-        ["for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", branch.strip()], directory
-    )
-    if not upstream:
-        return None
-    remote, _, ref = upstream.rstrip("\n").partition("\0")
-    if not remote or remote == "." or not ref:
-        return None
-    url = git_command.optional_stdout(["remote", "get-url", "--push", "--", remote], directory)
-    if not url:
-        return None
     try:
+        branch = git_command.query(["symbolic-ref", "-q", "HEAD"], directory, absent=(1, 128))
+        if not branch:
+            return None
+        upstream = git_command.query(
+            ["for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", branch.strip()], directory
+        )
+        remote, _, ref = (upstream or "").rstrip("\n").partition("\0")
+        if not remote or remote == "." or not ref:
+            return None
+        url = git_command.query(["remote", "get-url", "--push", "--", remote], directory, absent=(2, 128))
+        if not url:
+            return None
         location = git_remote.parse_remote_location(url)
-    except ValueError:
+    except OSError, ValueError, subprocess.SubprocessError:
         return None
     if not location.hostname or location.protocol not in (None, "http", "https", "ssh"):
         return None

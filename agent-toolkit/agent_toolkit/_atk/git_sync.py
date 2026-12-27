@@ -119,18 +119,11 @@ def push_was_deferred(private_notes: pathlib.Path) -> bool:
     return private_notes.resolve() in _SYNC_ATTEMPT.push_deferred
 
 
-def is_rebase_in_progress(
-    private_notes: pathlib.Path,
-    *,
-    result_runner: _GitResultRunner = _run_git_result,
-) -> bool:
+def is_rebase_in_progress(private_notes: pathlib.Path) -> bool:
     if not (private_notes / ".git").exists():
         return False
-    try:
-        result = result_runner(["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"], private_notes)
-    except OSError, subprocess.SubprocessError:
-        return False
-    return result.returncode == 0 and any((private_notes / path).exists() for path in result.stdout.splitlines() if path)
+    paths = _git_command.output(["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"], private_notes)
+    return any((private_notes / path).exists() for path in paths.splitlines() if path)
 
 
 def ensure_not_rebasing(private_notes: pathlib.Path) -> None:

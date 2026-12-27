@@ -83,27 +83,35 @@ def matches_local_push_target(forge: str, repository: str, timeout: float) -> bo
     target_port = _http_port(target) if target.protocol in _HTTP_PORTS else None
     if forge == "github" and target.protocol is None:
         target_port = target.port or _HTTP_PORTS["https"]
-    names = _git_command.optional_stdout(["remote"], timeout=timeout) or ""
-    for name in names.splitlines():
-        urls = _git_command.optional_stdout(["remote", "get-url", "--push", "--all", "--", name], timeout=timeout) or ""
-        for url in urls.splitlines():
-            try:
-                remote = parse_repository(url)
-            except RunListError:
-                continue
-            if remote.project_path.lower() != target.project_path.lower():
-                continue
-            if _registered_for_push(forge, target, remote):
-                return True
-            if remote.hostname is None or remote.hostname.lower() != hostname.lower():
-                continue
-            if (
-                target_port is not None
-                and (remote.protocol in _HTTP_PORTS or target.port is not None)
-                and (remote.protocol not in _HTTP_PORTS or _http_port(remote) != target_port)
-            ):
-                continue
+    try:
+        names = _git_command.query(["remote"], absent=(128,), timeout=timeout) or ""
+        urls = [
+            url
+            for name in names.splitlines()
+            for url in (
+                _git_command.query(["remote", "get-url", "--push", "--all", "--", name], absent=(2, 128), timeout=timeout) or ""
+            ).splitlines()
+        ]
+    except OSError, subprocess.SubprocessError:
+        return False
+    for url in urls:
+        try:
+            remote = parse_repository(url)
+        except RunListError:
+            continue
+        if remote.project_path.lower() != target.project_path.lower():
+            continue
+        if _registered_for_push(forge, target, remote):
             return True
+        if remote.hostname is None or remote.hostname.lower() != hostname.lower():
+            continue
+        if (
+            target_port is not None
+            and (remote.protocol in _HTTP_PORTS or target.port is not None)
+            and (remote.protocol not in _HTTP_PORTS or _http_port(remote) != target_port)
+        ):
+            continue
+        return True
     return False
 
 
@@ -822,7 +830,11 @@ def _forge_from_hostname(hostname: str) -> str | None:
 
 def _remote_hostnames(project_path: str, cwd: pathlib.Path | None) -> list[str]:
     hostnames: list[str] = []
-    for url in _git_remote.remote_urls(cwd, timeout=30):
+    try:
+        urls = _git_remote.remote_urls(cwd, timeout=30)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RunListError(f"Gitリモートを照会できない: {error}") from error
+    for url in urls:
         try:
             remote = parse_repository(url)
         except RunListError:

@@ -38,18 +38,17 @@ def test_run_quiet_preserves_output_and_failure(monkeypatch, tmp_path, capsys, c
     assert captured.out == "" and captured.err == expected
 
 
-def test_optional_helpers_return_none_on_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(subject, "run", lambda *_args, **_kwargs: subprocess.CompletedProcess(["git"], 128, "", "診断"))
-    assert subject.optional_stdout(["rev-parse", "--verify", "missing"], tmp_path, timeout=30) is None
-    assert subject.optional_output(["rev-parse", "--verify", "missing"], tmp_path, timeout=30) is None
+def test_query_separates_absence_from_a_failed_question(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    missing = ["rev-parse", "--verify", "missing"]
+    monkeypatch.setattr(subject, "_launch", lambda command, **_kwargs: subprocess.CompletedProcess(command, 128, b"", b"fatal"))
+    assert subject.query(missing, tmp_path, absent=(128,)) is None
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        subject.query(missing, tmp_path, absent=(1,))
+    assert raised.value.stderr == "fatal"
 
-    def fail(*_args, **_kwargs):
-        raise OSError("起動できない")
-
-    monkeypatch.setattr(subject, "run", fail)
-    assert subject.optional_stdout(["status"], tmp_path / "missing-directory", timeout=30) is None
-    with pytest.raises(OSError):
-        subject.optional_output(["status"], tmp_path / "missing-directory", timeout=30)
+    git_repository.time_out(monkeypatch, "rev-parse")
+    with pytest.raises(subprocess.TimeoutExpired):
+        subject.query(missing, tmp_path, absent=(1, 128))
 
 
 @pytest.mark.cpu_limit(
