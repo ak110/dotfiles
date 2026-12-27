@@ -70,7 +70,10 @@ description: >
     agyの余りは、クレジットの鍵がある場所でも調査に使う（この指定では枠だけが使われる）。
     従量課金とAPIクレジットは使わない。
     調査・起票・実装は`execute`に任せ、レビューと検証は通常と同じに行う。
-  - 調査は、不具合の多い所、遅いか不安定なCI、規範の食い違いや写しから選ばせ、不具合か手間が減ると記録で示せるものだけを`--source=surplus-improvement`・`priority: low`でWIにする（直す費用との比較では落とさず、なければ0件で終える）。
+  - 調査は、不具合の多い所、遅いか不安定なCI、規範の食い違いや写し、または`agent-basics:improve-agent-readiness/references/latent-bug-audit.md`の6観点の読み取り専用点検から選ぶ。
+    不具合か手間が減ると記録で示せるものだけを`--source=surplus-improvement`・`priority: low`でWIにする（直す費用との比較では落とさず、なければ0件で終える）。
+    6観点点検では、オーケストレーターが第1段の調査担当に当てはまる観点を読み取り専用で調べさせて全候補を記録ファイルへ書かせ、続けて第2段の反証専門の別担当を同じ`--subscription-only <余る製品>`で起動して記録ファイルの候補を検証させる。
+    反証できなかった実害のある候補だけを、過去の発生記録の代わりに到達手順と反証の結果を根拠として`--source=surplus-improvement`・`priority: low`でWIにさせる（観点と反証の手順は同資料に従う）。
     不安定な試験は、負荷をかけた再現でなく、記録と、遅らせる差し替えで確かめさせる。
     GitHub Actionsの失敗調査を頼む時は、同じrun・試行で必要な項目がそろったジョブ一覧とログを再利用し、不足分だけを取らせる。
     ログは`gh api repos/<OWNER>/<REPO>/actions/jobs/<job ID>/logs --allow-escape-sequences`で取らせる。
