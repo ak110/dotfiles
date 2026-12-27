@@ -608,18 +608,6 @@ def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> 
         )
 
 
-def require_integrable_leases(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
-    if foreign := foreign_leases(record, callers, local_only=False):
-        raise ValueError(
-            Check.OWNER.explain(
-                f"割当{record['lane']}のWIは、別の会話が所有して処理中: {', '.join(foreign)}。"
-                f"統合対象から外すには、`atk lane create --repo {record['repo']} --base-branch {record['base_branch']} "
-                f"--lane {record['lane']} --wi <残るWI>`で割当を縮小してから再実行する"
-                "（同一ホストの他の会話が所有するWIを外す場合は、作業ツリーに稼働がないことを確かめて`--force`を付ける）"
-            )
-        )
-
-
 def recovered(record: dict[str, typing.Any]) -> bool:
     recovery = record.get("recovery")
     return isinstance(recovery, dict) and recovery.get("phase") == "done"

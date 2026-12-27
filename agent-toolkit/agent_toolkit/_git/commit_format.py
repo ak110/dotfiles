@@ -144,7 +144,7 @@ def require_candidate_format(
         raise ValueError(
             f"渡すコミットの本文の書式に誤りがある（基点: {base_name}）:\n"
             + "\n".join(found)
-            + "\n先端なら`git commit --amend`、ほかは`git rebase -i <最も古い該当コミット>^`の`reword`で本文を直す"
+            + "\n対処: 先端なら`git commit --amend`、ほかは`git rebase -i <最も古い該当コミット>^`の`reword`で本文を直す"
         )
 
 

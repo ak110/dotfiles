@@ -419,7 +419,7 @@ def _judge(
         state.update(phase="git-integrated", integrated_head=target_head)
     closing: list[str] = []
     if state is not None and state["phase"] == "git-integrated":
-        _lane_records.require_integrable_leases(record, callers)
+        lane_judgment.require_owned(record, callers)
         state["input"]["target"] = str(target)
         state["input"]["wis"], _ = _amended(state, dict(request.chosen), record, worktree)
         _check_finalization(request, record, state, target)
@@ -430,7 +430,7 @@ def _judge(
         closing = lane_treatments.of(rows, _lane_records.SETTLED_TREATMENTS)
         names = [name for name in names if name not in closing]
     if (saved := settled(record, head, request.chosen, allocation["remaining_wis"])) is not None:
-        _lane_records.require_integrable_leases(record, callers)
+        lane_judgment.require_owned(record, callers)
         rows = saved["input"]["wis"]
         return _Judged(target, worktree, target_head, rows, _labels(rows), settled=saved), []
     unverified = unprepared = False

@@ -69,9 +69,7 @@ def _merge_texts(
     if problems:
         raise ActionableError(
             "\n".join(problem.reason for problem in problems),
-            next_action="\n".join(
-                [*(problem.next_action for problem in problems), "直したら、同じ`atk lane submit`を再実行する"]
-            ),
+            next_action="。".join(dict.fromkeys(problem.next_action for problem in problems)),
         )
     return checks
 

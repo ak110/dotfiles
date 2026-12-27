@@ -10,6 +10,7 @@ import dataclasses
 import json
 import pathlib
 import re
+import shlex
 import sys
 from collections.abc import Callable
 
@@ -331,9 +332,10 @@ def _submitted(
 
 
 def _shown(code: int, stderr: str) -> tuple[int, list[str], str]:
-    """比べる基点の名前とコミットは、渡し方で違ってよい。 pyfltr: allow-comment(判断の理由)"""
+    """比べる基点の名前とコミット、検証の設定がない直接の取り込みにだけ出る検証の範囲は、渡し方で違ってよい。 pyfltr: allow-comment(判断の理由)"""
     treatments = [line for line in stderr.splitlines() if line.startswith("情報: 2")]
     problems = stderr.partition("失敗: ")[2].partition("次の操作: ")[0]
+    problems = problems.replace(f"。{lane_judgment.VERIFICATION_SCOPE}", "")
     return code, treatments, re.sub(r"(?:origin/)?main(?:の[0-9a-f]{10})?", "<基点>", problems)
 
 
@@ -384,7 +386,7 @@ _SAME: list[tuple[str, Callable[[_Lane], None], tuple[str, ...], str]] = [
     ("conflict", _clash, _KEEP, "- clash"),
     ("landed", _already_landed, _KEEP, ""),
     ("unlabeled", _unlabeled, ("--leave", "{uwi}", "--adopt", "{second}"), "付け忘れと見分けられない"),
-    ("idle-commit", _queued_elsewhere, _KEEP, "処置を終えていないinbox・hold"),
+    ("idle-commit", _queued_elsewhere, _KEEP, "着手していないか、このレーンの割当から外れたWI"),
     ("dirty", _dirty, _KEEP, "未コミット"),
     ("elsewhere", _elsewhere, _KEEP, "elsewhere"),
     ("unread-answer", _nothing, ("--continue", "{second}", "--adopt", "{uwi}"), "Bでお願いします"),
@@ -442,7 +444,8 @@ def test_a_running_writer_stops_both_routes_until_agreed(flow: _Flow, monkeypatc
     monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
 
     code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=pushes, check_only=False)
-    assert code == 2 and "ほかの担当が稼働中: 1件" in err and "session_id=other-writer," in err, err
+    assert code == 2 and "ほかの担当が1件稼働中" in err and "\n- other-writer" in err, err
+    assert "`--writer-session <ID>`" in err.partition("次の操作: ")[2], err
     assert lane.unchangeable() == before
 
     agreed = ("--writer-session", "other-writer")
@@ -524,3 +527,38 @@ def test_an_ownership_mistake_does_not_hide_the_others(flow: _Flow, monkeypatch:
     for pushes in (True,) if waiting else _BOTH:
         code, _, err = _submitted(lane, monkeypatch, *([] if waiting else _KEEP), pushes=pushes)
         assert code == 2 and "elsewhere" in err and "書式に誤りがある" in err, err
+        items = re.findall(r"(?m)^(\d+)\. ", err)
+        assert items == [str(number) for number in range(1, len(items) + 1)] and f"理由が{len(items)}件ある" in err, err
+        assert err.count("同じ`atk lane submit`を再実行する") == 1, err
+        assert f"--leave {lane.second}" not in err and f"{lane.second}: 割当にあるが" not in err, err
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(8.0, reason="実Gitのレーンで一度渡した後、断りが示すコマンドを順に実行する。")
+@pytest.mark.parametrize("pushes", _BOTH, ids=["branch", "direct"])
+def test_the_shown_commands_assign_a_returned_wi_again_without_releasing_the_others(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, pushes: bool
+) -> None:
+    lane = _Lane(flow, pushes=pushes)
+    monkeypatch.setattr(lane_push, "_send", lambda *_args: None)
+    monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
+    keep = ("--continue", "{uwi}")
+    code, _, err = _submitted(lane, monkeypatch, "--return", "{second}", *keep, pushes=pushes, check_only=False)
+    assert code == 0, err
+    if pushes:
+        git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", str(lane.record["branch"]))
+        flow.ok("wi", "adopt", lane.first, "--target-repo", str(flow.repo))
+    head = lane.commit("again", f"feat: 手放したWI\n\nWI: {lane.second}")
+    code, _, err = _submitted(lane, monkeypatch, *keep, pushes=pushes)
+    assert code == 2 and "渡すWIがない" not in err, err
+
+    monkeypatch.chdir(lane.tree)
+    for command, *arguments in map(shlex.split, re.findall(r"(?m)^  ((?:atk|git) .*)$", err)):
+        if command == "atk":
+            flow.ok(*arguments)
+        else:
+            git_repository.run_git(lane.tree, *arguments)
+
+    assert git_repository.git_output(lane.tree, "rev-parse", "HEAD") == head
+    code, _, err = _submitted(lane, monkeypatch, *keep, pushes=pushes)
+    assert code == 0 and f"{lane.second}: 採用" in err and f"{lane.uwi}: 続ける" in err, err

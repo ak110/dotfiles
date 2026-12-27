@@ -10,9 +10,10 @@ from __future__ import annotations
 import dataclasses
 import enum
 import pathlib
+import shlex
 import sys
 import typing
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
 from agent_toolkit._atk import (
     lane_claims,
@@ -23,13 +24,14 @@ from agent_toolkit._atk import (
     lane_publication,
     lane_records,
     lane_settlement,
+    lane_stage,
     lane_treatments,
     outcome,
     worktree_usage,
 )
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_UWI
-from agent_toolkit._common.next_action import ActionableError, for_error
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import commit_format
 from agent_toolkit._plan import locations
@@ -124,14 +126,83 @@ class _Decided:
     reported: set[str]
 
 
+def _item(problem: ValueError) -> tuple[str, list[Check]]:
+    text = str(problem)
+    checks = [check for check in Check if check.value in text]
+    for check in checks:
+        text = text.replace(check.value, "")
+    fix = f"\n対処: {problem.next_action}" if isinstance(problem, ActionableError) else ""
+    return text.strip() + fix, checks
+
+
 def require(problems: Sequence[ValueError]) -> None:
-    """1つずつ断ると、直した後に次の誤りが分かり、レビューからやり直すことになる。 pyfltr: allow-comment(判断の理由)"""
-    if len(problems) == 1:
-        raise problems[0]
-    if problems:
-        raise ActionableError(
-            "\n".join(map(str, problems)), next_action="。".join(dict.fromkeys(for_error(problem) for problem in problems))
-        )
+    """1つずつ断ると、直した後に次の誤りが分かり、レビューからやり直すことになる。
+    再実行を項目ごとに書くと、残りを直す前に再実行して、もう一度断られる。 pyfltr: allow-comment(判断の理由)
+    """
+    if not problems:
+        return
+    items = [_item(problem) for problem in problems]
+    single = len(items) == 1
+    lines = [] if single else [f"渡せない理由が{len(items)}件ある:"]
+    lines += (
+        [items[0][0]] if single else [f"{number}. " + text.replace("\n", "\n   ") for number, (text, _) in enumerate(items, 1)]
+    )
+    for check in Check:
+        if numbers := [str(number) for number, (_, checks) in enumerate(items, 1) if check in checks]:
+            lines.append(("" if single else f"（{'・'.join(numbers)}）") + check.value)
+    raise ActionableError(
+        "\n".join(lines),
+        next_action=f"{'上の対処' if single else '全件の対処'}を終えてから、同じ`atk lane submit`を再実行する",
+    )
+
+
+def _create_command(record: Mapping[str, typing.Any], names: Iterable[str]) -> str:
+    wis = [argument for name in dict.fromkeys(names) for argument in ("--wi", name)]
+    placed = ["--repo", record["repo"], "--base-branch", record["base_branch"], "--lane", record["lane"]]
+    return shlex.join(["atk", "lane", "create", *map(str, placed), *wis])
+
+
+def _reassign_steps(record: dict[str, typing.Any], tree: pathlib.Path, names: Sequence[str]) -> list[str]:
+    """一度取り込んだレーンの割当は、統合先に無いコミットがあると変えられないため、先端を外してから戻す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    create = _create_command(record, names)
+    current = lane_records.allocation(record)
+    pending = {*current["remaining_wis"], *(set(names) - set(current["lane_wis"]))} & set(names)
+    if lane_stage.finalized(record) is None or not pending:
+        return [create]
+    head, base = (lane_records.git(tree, "rev-parse", name) for name in ("HEAD", f"refs/heads/{record['base_branch']}"))
+    if lane_records.is_ancestor(tree, head, base):
+        return [create]
+    return [f"git reset --keep {lane_records.git(tree, 'merge-base', head, base)}", create, f"git merge {head}"]
+
+
+def _foreign(record: dict[str, typing.Any], callers: frozenset[str]) -> dict[str, str]:
+    return lane_records.foreign_holders(lane_records.allocation(record)["lane_wis"], callers)
+
+
+def _not_owned(
+    record: dict[str, typing.Any], callers: frozenset[str], foreign: Mapping[str, str], commits: Iterable[str] = ()
+) -> ValueError:
+    kept = [name for name in lane_records.allocation(record)["lane_wis"] if name not in foreign]
+    steps = _reassign_steps(record, pathlib.Path(record["worktree"]), kept) if kept else []
+    fix = (
+        f"レーンの作業ツリーで{'、'.join(f'`{step}`' for step in steps)}{'を順に' if len(steps) > 1 else 'を'}実行し、割当から外す"
+        if kept
+        else "割当に残るWIがないため、その会話が終わるのを待つか、このレーンの提出をやめる"
+    )
+    if kept and lane_records.foreign_leases(record, callers):
+        fix += "（同じホストの会話が持つWIは、作業ツリーに稼働がないことを確かめて`--force`を足す）"
+    if held := sorted(set(commits) & foreign.keys()):
+        fix += f"。{'、'.join(held)}のコミットは、除いて再レビューする"
+    return ActionableError(
+        Check.OWNER.explain(f"別の会話が所有して処理中のWIが割当にある: {'、'.join(foreign.values())}"), next_action=fix
+    )
+
+
+def require_owned(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
+    if foreign := _foreign(record, callers):
+        require([_not_owned(record, callers, foreign)])
 
 
 def require_lane(record: dict[str, typing.Any], path: pathlib.Path) -> pathlib.Path:
@@ -144,6 +215,15 @@ def require_lane(record: dict[str, typing.Any], path: pathlib.Path) -> pathlib.P
     return lane_integration_input.assert_lane_tree(record)
 
 
+def _writer_line(writer: worktree_usage.RunningSession, tree: pathlib.Path) -> str:
+    details = [writer.label] if writer.label else []
+    if writer.task_document is not None:
+        details.append(writer.task_document.name)
+    if pathlib.Path(writer.cwd).resolve() != tree.resolve():
+        details.append(f"cwd={writer.cwd}")
+    return f"- {writer.session_id}" + (f"（{'、'.join(details)}）" if details else "")
+
+
 def require_no_writers(
     tree: pathlib.Path, callers: frozenset[str], agreed: Iterable[str], *, force: bool, warnings: list[str]
 ) -> None:
@@ -151,18 +231,17 @@ def require_no_writers(
     writers = worktree_usage.unowned_writers((tree,), frozenset([*callers, *agreed, *worktree_usage.caller_chain()]))
     if not writers:
         return
-    message = f"レーンの作業ツリーで、ほかの担当が稼働中: {len(writers)}件。" + "; ".join(
-        writer.describe() for writer in writers
+    message = f"レーンの作業ツリー（{tree}）で、ほかの担当が{len(writers)}件稼働中:\n" + "\n".join(
+        _writer_line(writer, tree) for writer in writers
     )
     if not force:
-        raise ValueError(
-            Check.MISTAKE.explain(
-                message + "。各担当の担当範囲と取り込みへの合意を確かめ、合意した担当は--writer-sessionへ反復指定し、"
-                "合意しない担当は終了を待ってから同じ`atk lane submit`を再実行する。"
-                "読み取りだけの補助の担当は、作業ディレクトリをレーンの作業ツリーの外にして起動し直してもよい"
-            )
+        raise ActionableError(
+            Check.MISTAKE.explain(message),
+            next_action="担当ごとに担当範囲と、渡すことへの合意を確かめる。合意した担当は`--writer-session <ID>`で足し（反復できる）、"
+            "合意しない担当は終了を待ってから、同じ`atk lane submit`を再実行する。"
+            "読み取りだけの担当は、作業ディレクトリをレーンの作業ツリーの外にして起動し直してもよい",
         )
-    warnings.append(f"{message}（--forceにより続行した）")
+    warnings.append(f"{message}\n（--forceにより続行した）")
 
 
 def _unlabeled(decided: _Decided) -> Iterable[str]:
@@ -172,6 +251,19 @@ def _unlabeled(decided: _Decided) -> Iterable[str]:
         decided.subject.warnings.append(f"{unlabeled}（--forceにより続行した）")
     else:
         yield unlabeled
+
+
+def _other_lane(subject: Subject, name: str) -> str | None:
+    """同じ会話が作った別のレーンのWIは、所有だけでは見分けられない。 pyfltr: allow-comment(判断の理由)"""
+    for entry in lane_records.list_resources()["records"]:
+        other = entry["record"]
+        if (
+            other.get("lane") != subject.record["lane"]
+            and all(other.get(key) == subject.record[key] for key in ("common_dir", "base_branch"))
+            and name in lane_records.allocation(dict(other))["remaining_wis"]
+        ):
+            return str(other["lane"])
+    return None
 
 
 def _idle_commits(decided: _Decided) -> Iterable[str]:
@@ -186,23 +278,51 @@ def _idle_commits(decided: _Decided) -> Iterable[str]:
         )
         if wi.settlement is None
         and wi.name not in subject.handed
+        and wi.name not in decided.reported
         and (wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} or (wi.name in subject.settled and wi.state == WI_STATE_PROCESSING))
     ]
     if not idle:
         return
-    message = "処置を終えていないinbox・holdのWIか、このレーンが手放したWIのコミットが取り込み範囲にある:\n" + "\n".join(
-        f"  - {wi.describe()}" for wi in idle
-    )
     if subject.force:
-        subject.warnings.append(f"{message}（--forceにより続行した）")
+        listed = "、".join(wi.describe() for wi in idle)
+        subject.warnings.append(f"着手していないWIのコミットが取り込み範囲にある: {listed}（--forceにより続行した）")
         return
-    decided.reported.update(wi.name for wi in idle)
-    yield (
-        f"{message}\n  別のレーンが渡した変更を意図して含めたなら、それが統合先に入るまで待つ。"
-        "このレーンで扱うWIは`atk wi start-processing`で着手し（holdのWIの着手にはユーザーの指示が要る）、"
-        "レーンの割当（`atk lane create --wi`）へ加える"
-        "（公開後の確認だけが残るなら、`atk wi check-after-release <AWI>`で分けてから採用する）。"
-        "扱わないWIのコミットは取り込み範囲から外して再レビューする"
+    holders = lane_records.foreign_holders([wi.name for wi in idle], subject.callers)
+    startable = []
+    for wi in idle:
+        text = lane_integration_steps.local_wi_text(wi.name) or ""
+        handed = (frontmatter.parse_frontmatter(text) or ({}, ""))[0].get("merge_branch")
+        other = f"別の会話が処理中（{holders[wi.name]}）" if wi.name in holders else None
+        if other is None and (lane := _other_lane(subject, wi.name)) is not None:
+            other = f"別のレーン（{lane}）が処理中"
+        if other is None and handed:
+            other = f"取り込みを待つ変更（{handed}）"
+        decided.reported.add(wi.name)
+        if other is None:
+            startable.append(wi)
+            continue
+        yield (
+            f"{wi.name}: {other}のコミットが取り込み範囲にある: {', '.join(oid[:12] for oid in sorted(wi.commits))}\n"
+            "対処: 意図して含めたなら、それが統合先に入るまで待つ。誤って含めたなら、除いて再レビューする"
+        )
+    if startable:
+        yield _start_again(subject, startable, [row["name"] for row in decided.judgment.rows])
+
+
+def _start_again(subject: Subject, wis: Sequence[lane_publication.TrailerWi], names: Sequence[str]) -> str:
+    foreign = _foreign(subject.record, subject.callers)
+    steps = []
+    if stopped := [wi.name for wi in wis if wi.state != WI_STATE_PROCESSING]:
+        steps.append(shlex.join(["atk", "wi", "start-processing", *stopped]))
+    if any(wi.name not in names for wi in wis):
+        kept = [name for name in names if name not in foreign]
+        steps += _reassign_steps(subject.record, subject.tree, [*kept, *(wi.name for wi in wis)])
+    held = "（holdのWIの着手にはユーザーの指示が要る）" if any(wi.state == WI_STATE_HOLD for wi in wis) else ""
+    return (
+        "着手していないか、このレーンの割当から外れたWIのコミットが取り込み範囲にある:\n"
+        + "\n".join(f"- {wi.describe()}" for wi in wis)
+        + f"\n対処: このレーンで扱うなら、レーンの作業ツリーで次を実行する{held}。扱わないなら、コミットを除いて再レビューする\n"
+        + "\n".join(f"  {step}" for step in steps)
     )
 
 
@@ -225,8 +345,8 @@ def _not_carried(decided: _Decided) -> Iterable[str]:
         elif (frontmatter.parse_frontmatter(fact.text) or ({}, ""))[0].get("type") == WI_TYPE_UWI:
             yield (
                 f"{name}: UWIのコミットはブランチで渡せない。コミットの`WI:`の行を、このUWIから一緒に渡す通常のAWIへ替え、"
-                f"`--adopt {name}`を足して再実行する（UWIはブランチと別に閉じる）。"
-                "割当にAWIがなければ、変更のAWIを起票し、割当の全件と並べて`atk lane create`の`--wi`へ渡して足す"
+                f"`--adopt {name}`を足す（UWIはブランチと別に閉じる）。"
+                f"割当にAWIがなければ、変更のAWIを起票し、`{_create_command(subject.record, subject.names)} --wi <AWI>`で足す"
             )
     traced = lane_settlement.wi_commits(subject.tree, subject.range_base, subject.head, subject.published)
     if outside := sorted(traced.keys() - {*subject.names, *subject.handed, *decided.reported}):
@@ -241,7 +361,12 @@ def _released_silently(decided: _Decided) -> Iterable[str]:
     # 手放すと決めた場合と、足された割当を担当がまだ知らない場合を見分けられない。 pyfltr: allow-comment(判断の理由)
     for row in decided.judgment.rows:
         name = row["name"]
-        if name in decided.judgment.returned and name not in decided.subject.chosen and not row.get("chosen"):
+        if (
+            name in decided.judgment.returned
+            and name not in decided.reported
+            and name not in decided.subject.chosen
+            and not row.get("chosen")
+        ):
             yield (
                 f"{name}: 割当にあるが、`WI:`の行を持つコミットも指定もない。このレーンで続けるなら`--continue {name}`、"
                 f"手放して`inbox`へ戻すなら`--leave {name}`、コミットなしで終えたなら`--adopt {name}`を足す"
@@ -250,7 +375,10 @@ def _released_silently(decided: _Decided) -> Iterable[str]:
 
 def _without_recipient(decided: _Decided) -> Iterable[str]:
     subject, judgment = decided.subject, decided.judgment
-    if judgment.finished or decided.landed:
+    if judgment.finished or decided.landed or decided.decision.unlabeled is not None:
+        return
+    # `WI:`の行を持つコミットは、ほかの項目が扱いを示す。 pyfltr: allow-comment(判断の理由)
+    if lane_settlement.wi_commits(subject.tree, subject.range_base, subject.head, subject.published):
         return
     excluded = (f"^{commit}" for commit in (subject.range_base, *subject.published))
     merges = ["--no-merges"] if subject.handed else []
@@ -297,13 +425,11 @@ def conflict(
         return None
     prepare = "準備コマンドの実行と" if "prepare" in record.get("commands", {}) else ""
     return ConflictError(
-        f"レーンの変更が、最新の統合先（{base_name}の{target_head[:10]}）と競合する。ぶつかるファイル:\n"
+        f"レーンの変更が、最新の統合先（{base_name}の{target_head[:10]}）と競合する:\n"
         + "\n".join(f"- {name}" for name in names),
         next_action=f"レーンの作業ツリーで`git merge {target_head}`を実行し、競合を解いて{prepare}検証とコミットをする。"
-        "解消が統合先の変更への追随だけなら、実行レビューを取り直さずに"
-        "`atk lane submit --reviewed-head <解いた先端>`を実行する。"
-        "レーン自身の変更の意味を変えたら、変えた箇所の実行レビューを受けてから`atk lane submit`を再実行する"
-        + (f"。{VERIFICATION_SCOPE}" if scope else ""),
+        "解消が統合先の変更への追随だけなら、実行レビューを取り直さずに、再実行に`--reviewed-head <解いた先端>`を足す。"
+        "レーン自身の変更の意味を変えたら、変えた箇所の実行レビューを受ける" + (f"。{VERIFICATION_SCOPE}" if scope else ""),
     )
 
 
@@ -358,7 +484,7 @@ def accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, rows: 
         raise ValueError(
             Check.MISTAKE.explain(
                 f"再レビューしたHEADが、採用するWIの成果を前回検証したHEAD（{previous}）から外している: {lost}。"
-                "外した成果を戻して再レビューするか、`--leave <WI>`を付けて同じ`atk lane submit`を再実行する"
+                "外した成果を戻して再レビューするか、`--leave <WI>`を付ける"
             )
         )
 
@@ -392,10 +518,7 @@ def require_continuable(record: dict[str, typing.Any], rows: Iterable[lane_treat
 def require_claimed(claims: lane_claims.Claims) -> None:
     if blocked := [*(reason for _, reason in claims.taken), *(f"{name}（{reason}）" for name, reason in claims.not_started)]:
         raise ValueError(
-            Check.OWNER.explain(
-                f"`--continue`のWIをこのレーンで続けられない: {'、'.join(blocked)}。"
-                "`--leave <WI>`へ替えて、同じ`atk lane submit`を再実行する"
-            )
+            Check.OWNER.explain(f"`--continue`のWIをこのレーンで続けられない: {'、'.join(blocked)}。`--leave <WI>`へ替える")
         )
 
 
@@ -419,7 +542,7 @@ class _When(enum.Enum):
 
 _CHECKS: tuple[tuple[Callable[[Subject, Judgment], None], _When, Only | None], ...] = (
     (_format, _When.CHANGED, None),
-    (_something_to_do, _When.DECIDED, Only(Route.BRANCH, "直接の取り込みは、コミットだけを入れて全件を続けられる")),
+    (_something_to_do, _When.OWNED, Only(Route.BRANCH, "直接の取り込みは、コミットだけを入れて全件を続けられる")),
     (_answers, _When.DECIDED, None),
     (_merge_groups, _When.CARRYING, Only(Route.DIRECT, "マージ用AWIを採用するのは、統合先へ入れる側だけである")),
     (_verification, _When.CHANGED, Only(Route.DIRECT, "統合先を取り込んだ後の検証は、統合先へ入れる側だけが動かす")),
@@ -431,7 +554,7 @@ _CHECKS: tuple[tuple[Callable[[Subject, Judgment], None], _When, Only | None], .
 )
 
 
-def _decide(subject: Subject, landed: bool, judgment: Judgment) -> list[str]:
+def _decide(subject: Subject, landed: bool, judgment: Judgment, foreign: Collection[str]) -> list[str]:
     if subject.decided is not None:
         judgment.rows, judgment.described = subject.decided.rows, subject.decided.described
         judgment.finished, judgment.returned = subject.decided.finished, subject.decided.returned
@@ -471,8 +594,9 @@ def _decide(subject: Subject, landed: bool, judgment: Judgment) -> list[str]:
         and facts[row["name"]].state == WI_STATE_PROCESSING
         and (landed or not facts[row["name"]].commits)
     ]
-    decided = _Decided(subject, landed, judgment, facts, decision, set())
-    problems = list(decision.problems)
+    # 割当から外すWIへ扱いの指定も案内すると、外した後にその指定で断られる。 pyfltr: allow-comment(判断の理由)
+    decided = _Decided(subject, landed, judgment, facts, decision, set(foreign))
+    problems = [problem for problem in decision.problems if problem.partition(": ")[0] not in foreign]
     for check, only in _TREATMENT_CHECKS:
         if only is None or only.route is subject.route:
             problems.extend(check(decided))
@@ -495,24 +619,24 @@ def judge(subject: Subject) -> Judgment:
     except ValueError as error:
         judgment.problems.append(error)
         return judgment
-    own = [wi for wi in subject.record.get("wis", []) if wi not in subject.handed]
+    foreign = {name: holder for name, holder in _foreign(subject.record, subject.callers).items() if name not in subject.handed}
+    if foreign:
+        traced = lane_settlement.wi_commits(subject.tree, subject.range_base, subject.head, subject.published)
+        judgment.problems.append(_not_owned(subject.record, subject.callers, foreign, traced))
+    landed = subject.landed
+    undecided: list[ValueError]
     try:
-        lane_records.require_integrable_leases({**subject.record, "wis": own}, subject.callers)
+        undecided = [ValueError(Check.MISTAKE.explain(text)) for text in _decide(subject, landed, judgment, foreign)]
     except ValueError as error:
-        judgment.problems.append(error)
-    owned = not judgment.problems
-    landed, decided = subject.landed, True
-    try:
-        lane_treatments.require(_decide(subject, landed, judgment))
-    except ValueError as error:
-        judgment.problems.append(error)
-        decided = False
+        undecided = [error]
+    judgment.problems.extend(undecided)
+    decided = not undecided
     carrying = not landed and (subject.route is Route.DIRECT or bool(judgment.finished) or not decided)
     applied = {
         _When.ANY: True,
         _When.CHANGED: not landed,
         _When.DECIDED: decided,
-        _When.OWNED: owned and decided,
+        _When.OWNED: decided and not foreign,
         _When.CARRYING: carrying,
     }
     for check, when, only in _CHECKS:

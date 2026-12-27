@@ -333,7 +333,7 @@ def _hand_off(
         # CIを待つ間に統合先が進む。採否を実行した後に止めると、渡さないWIだけが先に終わる。 pyfltr: allow-comment(判断の理由)
         latest = published_base(tree, record["base_branch"])
         if (conflict := lane_judgment.conflict(record, tree, f"origin/{record['base_branch']}", latest, head)) is not None:
-            raise conflict
+            lane_judgment.require([conflict])
     # CIを待つ間に書き直された回答を、読まずに閉じない。 pyfltr: allow-comment(判断の理由)
     lane_treatments.check_answers(plan.rows)
     _settle(record, state, plan.rows, tree)
@@ -365,7 +365,7 @@ def _judge_next(subject: lane_judgment.Subject, previous: dict[str, typing.Any])
         )
     )
     if judgment.problems:
-        lane_judgment.require([*judgment.problems, waiting])
+        lane_judgment.require([*judgment.problems, ActionableError(waiting.reason, next_action="取り込まれるまで待つ")])
     return _Judged(judgment, waiting=waiting)
 
 
