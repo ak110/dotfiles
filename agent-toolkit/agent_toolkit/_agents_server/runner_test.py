@@ -94,6 +94,7 @@ def test_start_alerts_only_for_unexpected_failures(
 
 
 def test_leftovers_are_checked_until_they_stop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "_retry_at", lambda _: 0.0)
     residual = ["pid 1"]
     checked: list[str | None] = []
     ran: list[str] = []
@@ -111,7 +112,7 @@ def test_leftovers_are_checked_until_they_stop(tmp_path: pathlib.Path, monkeypat
     assert checked[-1] == "R1" and len(ran) == 1
 
 
-@pytest.mark.parametrize("ending", ["killed", "exception", "reboot"])
+@pytest.mark.parametrize("ending", ["killed", "exception", "reboot", "after-reboot", "send"])
 def test_repeated_runner_exits_before_cleanup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ending: str) -> None:
     class Killed(BaseException):
         pass
@@ -131,6 +132,14 @@ def test_repeated_runner_exits_before_cleanup(tmp_path: pathlib.Path, monkeypatc
     start = _create(tmp_path, state="active", conv_id="conversation")
     with agents_db.connect() as connection:
         agents_db.answer(connection, start, {})
+        if ending == "send":
+            agents_db.update(connection, _AGENT, state="done")
+            agents_db.post(connection, _AGENT, "send", {"prompt": "追加の指示"})
+        if ending == "after-reboot":
+            with pytest.raises(Killed):
+                runner.run(_AGENT)
+            agents_db.update(connection, _AGENT, engine_start=psutil.boot_time() - 60)
+            runs.clear()
         for attempt, delay in enumerate((10, 20, 40, 80, 0), 1):
             if ending == "exception":
                 assert runner.run(_AGENT) == 1
@@ -145,6 +154,8 @@ def test_repeated_runner_exits_before_cleanup(tmp_path: pathlib.Path, monkeypatc
             assert len(runs) == attempt
             if delay:
                 assert _state()["fail_count"] == attempt
+                assert runner.run(_AGENT) == 0
+                assert len(runs) == attempt and _state()["retry_at"] == clock + delay
                 clock += delay
                 assert not agents_db.runnable(connection, clock - 0.1)
                 assert agents_db.runnable(connection, clock)
@@ -157,7 +168,7 @@ def test_repeated_runner_exits_before_cleanup(tmp_path: pathlib.Path, monkeypatc
         (report,) = agents_db.pending_reports(connection, [_AGENT])
         result = json.loads(report["body"])
         assert result["status"] == "failed" and "5回" in result["error"]["message"]
-        assert ("強制終了" if ending == "killed" else "例外で停止") in result["error"]["message"]
+        assert ("強制終了" if ending != "exception" else "例外で停止") in result["error"]["message"]
 
 
 @pytest.mark.parametrize("endless", [False, True])
@@ -200,6 +211,7 @@ def test_start_lost_before_its_input_was_recorded_is_reported(
     path.write_text('{"type": "system"}\n', encoding="utf-8")
     monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: (path,) if record == "empty" else ())
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    monkeypatch.setattr(runner, "_retry_at", lambda _: 0.0)
     message_id = _create(tmp_path, state="active", conv_id="conversation", run_id="R1")
     with agents_db.connect() as connection:
         agents_db.take(connection, message_id, "R1")

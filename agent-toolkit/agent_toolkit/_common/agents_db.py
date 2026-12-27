@@ -430,7 +430,10 @@ def begin_run(
                 (crash_retry_at, now(), agent_id),
             )
             return None
-        connection.execute("UPDATE agents SET run_id=?, retry_at=NULL, updated_at=? WHERE id=?", (run_id, now(), agent_id))
+        connection.execute(
+            "UPDATE agents SET run_id=?, retry_at=NULL, engine_pid=NULL, engine_start=NULL, updated_at=? WHERE id=?",
+            (run_id, now(), agent_id),
+        )
         return selected
 
 

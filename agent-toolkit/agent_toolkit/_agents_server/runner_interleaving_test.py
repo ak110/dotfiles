@@ -639,6 +639,7 @@ def _violations(world: _World) -> list[str]:
 @pytest.fixture(name="simulated")
 def _simulated(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -> None:
     del agents_server_isolation
+    monkeypatch.setattr(runner, "_retry_at", lambda _: 0.0)
     monkeypatch.setattr(runner, "POLL_SECONDS", 0)
     monkeypatch.setattr(runner_requests, "SAVE_SECONDS", 0)
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])

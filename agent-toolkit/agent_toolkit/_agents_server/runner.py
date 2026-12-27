@@ -382,9 +382,13 @@ def _await_previous(agent_id: str) -> None:
 
 def _crashed(agent: sqlite3.Row) -> bool:
     # 例外で失敗を記録した実行にも、残ったプロセスを止めるための印がある。 pyfltr: allow-comment(判断の理由)
-    if agent["run_id"] is None or agent["retry_at"] is not None or agent["state"] not in agents_db.OPEN_STATES:
+    if agent["run_id"] is None or agent["retry_at"] is not None:
         return False
     return not _rebooted(agent["engine_start"] or datetime.datetime.fromisoformat(agent["updated_at"]).timestamp())
+
+
+def _retry_pending(agent: sqlite3.Row) -> bool:
+    return agent["fail_count"] > 0 and agent["retry_at"] is not None and agent["retry_at"] > time.time()
 
 
 def _retry_at(failures: int) -> float:
@@ -401,6 +405,12 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
         while True:
             agent = agents_db.agent(connection, agent_id)
             if agent is None:
+                return 0
+            # 常駐の交代で先に起動していた別のランナーも、ロックを取ってから期限を確かめる。 pyfltr: allow-comment(判断の理由)
+            if _retry_pending(agent) and not any(
+                row["kind"] in agents_db.STOPS or row["kind"] == "replace" and row["taken_by"] is None
+                for row in agents_db.open_requests(connection, agent_id)
+            ):
                 return 0
             run_id = f"{agents_db.FRESH_RUN}{uuid.uuid4().hex}"
             runner: Runner | None = None
@@ -431,6 +441,8 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
 def _record_failure(connection: sqlite3.Connection, agent_id: str, runner: Runner | None, error: Exception) -> None:
     agent = agents_db.agent(connection, agent_id)
     assert agent is not None
+    if not agents_db.has_work(connection, agent):
+        return
     failures = agent["fail_count"] + 1
     if failures >= MAX_FAILURES:
         (runner or Runner(connection, agent, agent["run_id"])).fail(
