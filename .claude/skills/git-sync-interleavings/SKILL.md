@@ -19,13 +19,24 @@ description: >
 ## 実行
 
 裏の同期（`wi/background_sync.py`のワーカーが、WIの操作とは別にリモートと受信・送信する処理）と一括操作で候補が変わっていないかの確認は、停止位置を固定した補助試験も動かす。
-どちらも総当たり試験を代用しない。
+WIの保存は、子プロセスを途中で強制終了させてから、次の操作か裏の同期が未確定分を取り消し、コミット済みの変更と手編集を残すことも確かめる。
+これらの補助試験は総当たり試験と併せて動かす。
 
 ```bash
 uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/wi/{background_sync_test,background_sync_refused_test,bulk_sync_test}.py
+uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/{wi_save_test,wi/restore_test}.py
 ```
 
-補助試験は、指定した停止位置に各主体が1回だけ更新する場合に限る。
+WIの保存は、次の位置で中断して復旧を確かめる。
+
+- 本文の1件目の置換後、全件の書き込み後、`git add`後、`git commit`後、コミット後のインデックスの置換直前に強制終了させる。
+  2件目の置換時に例外が出る場合と、全件の書き込み後に中断してから1件だけを手動でコミットする場合も確かめる。
+- POSIXでは、実際の`git add`と`git commit`の実行中にそれぞれGitを一時停止し、親だけを強制終了させる場合とGitだけを強制終了させる場合を試す。
+  裏の同期がGitの生存中はロックを残し、Gitの終了後に書き残しを取り消すことを確かめる。
+- 添付の削除では退避直後、差し替えでは新しい添付の書き込み後に強制終了させる。
+  退避後に人が同じ名前で作ったファイルを残し、競合を解消してから退避した内容を戻せることも確かめる。
+
+同期と一括操作の補助試験は、指定した停止位置に各主体が1回だけ更新する場合に限る。
 別の停止位置、継続的な書き込み、プロセス停止、認証失敗、Windowsでの子プロセス起動順は列挙しない。
 `atk serve`の定期の同期は、先端を照会し、変化があれば同じワーカーを始めるだけなので列挙しない。
 
@@ -59,7 +70,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   ワーカーを含むときは、リモートへの操作と共有クローンへの操作を独立とせずに列挙する。
   フェッチが同期専用refへ書き、プッシュが通常の追跡refへ及ぶことがあるためである。
 - 停止の上限を超えた主体の終了が確認できない場合は、主体名と手順の列を出力し、そのpytestプロセスで後続のシナリオを実行しない。
-- 主体の更新は`wi/mutations/transitions.py`の状態遷移と同じ`Storage.mutation(push_pending=True)`と`Mutation.commit`で行う。
+- 主体の更新は`wi/mutations/transitions.py`の状態遷移と同じ`Storage.mutation(push_pending=True)`、`wi_save.write`、`Mutation.commit`で行う。
   主体Cは`atk`を使わない別ホストで、取得・コミット・プッシュを1手順で行う。
   非同期のAは`wi_sync.local_save(True)`を使う。
   Wは同じクローンの`background_sync.run`を1回実行する。
@@ -69,6 +80,8 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`ensure_not_rebasing`。
   - どの同期処理からも共通して上流の取り込みを担う`git_sync.integrate_upstream`と、送り直しを担う`git_sync.push_with_retry`。
   - 共有先と分かれた手元のコミットを載せ直す`notes_merge.replay`と、残すバージョンを選ぶ`wi/conflict_copy.py`の`choose`。
+  - `wi_save.py`の`Journal`。
+    ロックを最初に取った時の復旧、ファイルの書き込み前と`git add`前の控えの作成は、同じクローンの排他区間に含める。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`。
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
   - `wi/archive_merge.py`の`merge_month`（退避・再開と重なったWIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（退避済みのWIの再開）。

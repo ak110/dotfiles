@@ -16,7 +16,14 @@ import ci_skipped_tests
 import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import ci_query_failures, commit_ci, lane_records, wait_ci_failed_tests, wait_ci_records
+from agent_toolkit._atk import (
+    ci_query_failures,
+    commit_ci,
+    lane_merge_queue,
+    lane_records,
+    wait_ci_failed_tests,
+    wait_ci_records,
+)
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
@@ -246,7 +253,7 @@ def _waiting_priority(repository: str, deadline: float) -> str | None:
     if queue and all(run["status"] == "completed" for run in queue):
         ended = max(datetime.datetime.fromisoformat(run["updatedAt"]) for run in queue)
         elapsed = (datetime.datetime.now(datetime.UTC) - ended).total_seconds()
-        if elapsed < _NEXT_CANDIDATE_SECONDS and _remote_heads("handoff/*", deadline=deadline):
+        if elapsed < _NEXT_CANDIDATE_SECONDS and lane_merge_queue.waiting_branches(f"github.com/{repository}", "develop"):
             return "マージキューの次の候補がもうすぐ始まる"
     return None
 
@@ -265,7 +272,7 @@ def _yield_to_priority(repository: str, deadline: float) -> None:
     while time.monotonic() < deadline:
         try:
             reason = _waiting_priority(repository, deadline)
-        except (subprocess.SubprocessError, ValueError, KeyError) as error:
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError) as error:
             if time.monotonic() < deadline:
                 print(f"ci-candidate: 先に終わらせるCIを照会できないため、待たずに始める: {_error_detail(error)}", flush=True)
             return
@@ -442,8 +449,8 @@ def _needs_platform_job(root: pathlib.Path, path: str) -> bool:
     )
 
 
-def _remote_heads(pattern: str, *, deadline: float | None = None) -> dict[str, str]:
-    lines = _run("git", "ls-remote", "origin", f"refs/heads/{pattern}", deadline=deadline).splitlines()
+def _remote_heads(pattern: str) -> dict[str, str]:
+    lines = _run("git", "ls-remote", "origin", f"refs/heads/{pattern}").splitlines()
     return {ref.removeprefix("refs/heads/"): oid for oid, ref in (line.split("\t") for line in lines)}
 
 

@@ -9,7 +9,9 @@ import typing
 import ci_candidate
 import pytest
 import verification_records
+from agent_toolkit._plan import locations
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
+from agent_toolkit._testing.wi_entry_files import entry_path
 
 
 def _candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path, str]:
@@ -174,7 +176,7 @@ _LATER = "common-checks / test-linux"
 
 
 @pytest.mark.parametrize(
-    ("branch", "title", "status", "ended_ago", "jobs", "handoff", "waits"),
+    ("branch", "title", "status", "ended_ago", "jobs", "ready", "waits"),
     [
         ("ci-candidate/a", "queue", "in_progress", 0, [(_FIRST, "completed"), (_LATER, "queued")], True, True),
         ("ci-candidate/a", "queue", "queued", 0, [], True, True),
@@ -196,7 +198,7 @@ def test_only_unstarted_or_imminent_priority_runs_are_waited_for(
     status: str,
     ended_ago: int,
     jobs: list[tuple[str, str]],
-    handoff: bool,
+    ready: bool,
     waits: bool,
 ) -> None:
     updated = datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=ended_ago)
@@ -209,13 +211,22 @@ def test_only_unstarted_or_imminent_priority_runs_are_waited_for(
         "updatedAt": updated.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
 
-    def answer(*argv: str, deadline: float) -> str:
+    def answer(*argv: str, deadline: float | None = None) -> str:
+        if argv[:2] == ("git", "ls-remote"):
+            return f"{'b' * 40}\trefs/heads/handoff/x"
         return json.dumps(
             [run] if argv[:3] == ("gh", "run", "list") else {"jobs": [{"name": name, "status": job} for name, job in jobs]}
         )
 
     monkeypatch.setattr(ci_candidate, "_run", answer)
-    monkeypatch.setattr(ci_candidate, "_remote_heads", lambda _pattern, deadline: {"handoff/x": "b" * 40} if handoff else {})
+    config = {"edit": "allow", "branches": ["develop", "master"], "default_branch": "develop"}
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({"github.com/example/dotfiles": config}))
+    state = "inbox" if ready else "adopted"
+    entry_path(locations.private_notes_root(), "20261227-000000-001.md").write_text(
+        f"---\ntarget_repo: github.com/example/dotfiles\ntarget_branch: develop\ntype: awi\nstate: {state}\n"
+        "merge_branch: handoff/x\n---\n\n# 候補\n",
+        encoding="utf-8",
+    )
     assert (ci_candidate._waiting_priority("example/dotfiles", 1200) is not None) is waits
 
 

@@ -7,7 +7,6 @@ import typing
 import pytest
 
 from pytools import rename
-from pytools._internal import file_ops
 
 
 class TestRename:
@@ -149,12 +148,31 @@ class TestCollisionAndScope:
 
     def test_case_only_rename_is_not_a_collision(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         source = tmp_path / "foo.txt"
-        source.touch()
-        monkeypatch.setattr(file_ops, "is_missing", lambda _path: False)
-        monkeypatch.setattr(pathlib.Path, "samefile", lambda _self, _other: True)
+        source.write_bytes(b"original")
 
         assert self._run_main(monkeypatch, "foo", "Foo", str(source)) == 0
         assert [path.name for path in tmp_path.iterdir()] == ["Foo.txt"]
+        assert (tmp_path / "Foo.txt").read_bytes() == b"original"
+
+    @pytest.mark.parametrize("pattern_file", [False, True])
+    def test_case_only_rename_protects_link_target(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, pattern_file: bool
+    ) -> None:
+        source, target = tmp_path / "foo.txt", tmp_path / "Foo.txt"
+        target.write_bytes(b"original")
+        if source.exists():
+            pytest.skip("大小文字の異なる2項目を作れない")
+        source.symlink_to(target.name)
+        args = ["foo", "Foo", str(source)]
+        if pattern_file:
+            rules = tmp_path / "rules"
+            rules.write_text("foo\tFoo\n", encoding="utf-8")
+            args = ["-f", str(rules), "-t", str(tmp_path)]
+
+        assert self._run_main(monkeypatch, *args) == 1
+        assert source.readlink() == pathlib.Path(target.name)
+        assert not target.is_symlink()
+        assert target.read_bytes() == b"original"
 
     def test_recursive_rename_covers_items_under_renamed_directory(self, tmp_path: pathlib.Path) -> None:
         (tmp_path / "foo1/foo2").mkdir(parents=True)

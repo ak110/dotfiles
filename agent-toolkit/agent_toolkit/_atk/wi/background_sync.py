@@ -18,6 +18,7 @@ from agent_toolkit._atk.wi import restore, sync
 from agent_toolkit._common import display_time, module_launch, network_failures, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.windows_job import start_detached_process
 from agent_toolkit._git import command as git
 
@@ -208,7 +209,7 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path, lock: filelock.BaseF
                 _report(status, "synced", last_fetch=last_fetch)
                 return
         _report(status, "pending", last_fetch=last_fetch)
-    except git_sync.RebaseInProgressError as error:
+    except (git_sync.RebaseInProgressError, ActionableError) as error:
         _report(status, "recovery-required", last_fetch=last_fetch, reason=str(error))
     except git_sync.UnsavedChangesError:
         reason = git_sync_diagnostics.UNSAVED_CHANGES_REASON
