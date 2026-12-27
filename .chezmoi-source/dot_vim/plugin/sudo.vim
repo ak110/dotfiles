@@ -14,6 +14,7 @@
 "		sudo will ask for your password if need be.
 "	Requires:
 "		sudo package installed
+"		GNU coreutils and flock
 "		decent OS (sorry, no windows, unless cygwin has sudo now?)
 "	Provides:
 "		URL handler, sudo: scheme
@@ -63,6 +64,13 @@ function! s:Save(content) abort
 	execute 'silent noautocmd keepalt write! '.fnameescape(a:content)
 	return v:errmsg ==# '' && filereadable(a:content)
 endfunction
+function! s:Digest(content) abort
+	let digest = trim(system('sha256sum <'.shellescape(a:content)))
+	if v:shell_error || digest !~# '^\x\{64}  -$'
+		throw 'sudo.vim: 内容を照合できません。sha256sumを確認してください'
+	endif
+	return digest
+endfunction
 function! s:Restorable(content) abort
 	let saved = tempname()
 	try
@@ -87,6 +95,8 @@ function! SudoRead(url) abort
 	let b:sudo_unread = file
 	try
 		let missing = s:Fetch(file, content, 66)
+		let b:sudo_file = file
+		let b:sudo_digest = missing ? 'missing' : s:Digest(content)
 		if getfsize(content) > 0
 			" Exモードの:readは空のバッファーの空行を消すため、目印の行を置いて、どのモードでも同じ1行を消す。
 			call setline(1, 'sudo')
@@ -121,6 +131,33 @@ function! s:Insert(url) abort
 		call delete(content)
 	endtry
 endfunction
+" 置換でファイルの実体が変わるため、sudo.vim同士は親ディレクトリをロックする。
+let s:commit =<< trim END
+	set -e;
+	target=$(readlink -fn -- "$1" && printf .);
+	target=${target%.};
+	dir=${target%/*}/;
+	stage=$(mktemp -d -- "$dir.sudo-vim.XXXXXXXX");
+	tmp=$stage/content;
+	trap 'rm -f -- "$tmp"; rmdir -- "$stage"' EXIT;
+	tee -- "$tmp" >/dev/null;
+	written=$(sha256sum <"$tmp");
+	[ "$written" = "$3" ] || exit 1;
+	exec 9<"$dir";
+	flock -x 9;
+	[ "$(readlink -fn -- "$1" && printf .)" = "$target." ] || exit 73;
+	if [ -e "$target" ]; then
+		[ "$2" != missing ] || exit 73;
+		[ -f "$target" ] && [ "$(stat -c %h -- "$target")" = 1 ] || exit 74;
+		cp --attributes-only --preserve=mode,ownership,xattr -- "$target" "$tmp";
+		current=$(sha256sum <"$target");
+		[ "$2" = other ] || [ "$current" = "$2" ] || exit 73;
+		mv -T -- "$tmp" "$target";
+	else
+		[ "$2" = missing ] || [ "$2" = other ] || exit 73;
+		ln -T -- "$tmp" "$target";
+	fi
+END
 function! SudoWrite(url) abort
 	let file = s:File(a:url)
 	if get(b:, 'sudo_unread', '') ==# file
@@ -132,8 +169,21 @@ function! SudoWrite(url) abort
 		if !s:Save(content)
 			throw 'sudo.vim: 書き込む内容を用意できません。変更はバッファーに残しています: '.file.' '.v:errmsg
 		endif
-		if s:Run('tee -- '.shellescape(file, 1).' <'.shellescape(content, 1).' >/dev/null', errors)
+		let digest = s:Digest(content)
+		let same = get(b:, 'sudo_file', '') ==# file
+		let expected = same ? b:sudo_digest : 'other'
+		let command = 'sh -c '.shellescape(join(s:commit), 1).' sh '.shellescape(file, 1)
+			\ .' '.shellescape(expected, 1).' '.shellescape(digest, 1).' <'.shellescape(content, 1)
+		let status = s:Run(command, errors)
+		if status == 73
+			throw 'sudo.vim: 保存先が変わったため保存を中止しました。:w 別名で編集内容を退避してください: '.file
+		elseif status == 74
+			throw 'sudo.vim: 通常ファイル以外やハードリンクは置換できません。:w 別名で保存してください: '.file
+		elseif status
 			throw 'sudo.vim: 書き込みに失敗しました。変更はバッファーに残しています: '.file.s:Reason(errors)
+		endif
+		if same
+			let b:sudo_digest = digest
 		endif
 	finally
 		call delete(content)

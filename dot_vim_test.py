@@ -110,35 +110,6 @@ qall!
     assert note.read_bytes().decode("cp932") == "設定の一覧\n追記\n"
 
 
-@pytest.mark.parametrize(("sudo_exit", "modified"), [(0, "0"), (1, "1")])
-def test_failed_sudo_write_keeps_buffer_modified(tmp_path: pathlib.Path, sudo_exit: int, modified: str) -> None:
-    stub = tmp_path / "bin/sudo"
-    stub.parent.mkdir()
-    stub.write_text(f'#!/bin/sh\n[ "$1" = tee ] || exec "$@"\n[ {sudo_exit} = 0 ] || exit 1\nexec "$@"\n', encoding="utf-8")
-    stub.chmod(0o755)
-    target = tmp_path / "target.conf"
-    target.write_text("before\n", encoding="utf-8")
-    _vim(
-        tmp_path,
-        "NONE",
-        "-S",
-        str(SOURCE / "dot_vim/plugin/sudo.vim"),
-        "-c",
-        f"edit sudo:{target}",
-        "-c",
-        "call setline(1, 'after')",
-        "-c",
-        "silent! write",
-        "-c",
-        "call writefile([string(&modified)], 'modified')",
-        "-c",
-        "qall!",
-        path=f"{stub.parent}{os.pathsep}{os.environ['PATH']}",
-    )
-    assert (tmp_path / "modified").read_text(encoding="utf-8").strip() == modified
-    assert target.read_text(encoding="utf-8") == ("before\n" if sudo_exit else "after\n")
-
-
 def _edit_with_sudo(
     tmp_path: pathlib.Path, target: pathlib.Path, *commands: str, script: str = "", screen: bool = False
 ) -> subprocess.CompletedProcess[str]:
@@ -159,6 +130,66 @@ def _edit_with_sudo(
 
 
 _JAPANESE = "設定の一覧\n値は二つ\n"
+
+
+@pytest.mark.parametrize(
+    ("before", "interruption", "expected"),
+    [
+        (b"A\nB\n", "denied", b"A\nB\n"),
+        (b"A\nB\n", "partial", b"A\nB\n"),
+        (b"A\nB\n", "hardlink", b"A\nB\n"),
+        (b"A\nB\n", "changed", b"A\nC\n"),
+        (b"A\nB\n", "deleted", None),
+        (None, "created", b""),
+    ],
+)
+def test_failed_sudo_write_keeps_buffer_modified(
+    tmp_path: pathlib.Path, before: bytes | None, interruption: str, expected: bytes | None
+) -> None:
+    target = tmp_path / "target.conf"
+    if before is not None:
+        target.write_bytes(before)
+    if interruption == "hardlink":
+        (tmp_path / "alias").hardlink_to(target)
+    if interruption == "partial":
+        tee = tmp_path / "bin/tee"
+        tee.parent.mkdir()
+        tee.write_text('#!/bin/sh\nhead -c 2 | /usr/bin/tee "$@" > written\nexit 1\n', encoding="utf-8")
+        tee.chmod(0o755)
+    commands = {
+        "denied": "let $DENY_SUDO_WRITE = '1'",
+        "changed": "call writefile(['A', 'C'], 'target.conf')",
+        "deleted": "call delete('target.conf')",
+        "created": "call writefile([], 'target.conf')",
+    }
+    result = _edit_with_sudo(
+        tmp_path,
+        target,
+        "call setline(1, 'edited')",
+        commands.get(interruption, ""),
+        "write",
+        "call writefile([string(&modified)] + getline(1, '$'), 'buffer')",
+        script='[ "$DENY_SUDO_WRITE" = 1 ] && exit 1',
+    )
+    if interruption == "partial":
+        assert (tmp_path / "written").read_bytes() == b"ed"
+    assert (target.read_bytes() if target.exists() else None) == expected
+    assert not list(tmp_path.glob(".sudo-vim.*"))
+    assert (tmp_path / "buffer").read_bytes() == (b"1\nedited\nB\n" if before else b"1\nedited\n")
+    assert result.returncode != 0 and "sudo.vim:" in result.stderr
+
+
+def test_repeated_sudo_write_follows_link_and_preserves_mode(tmp_path: pathlib.Path) -> None:
+    target = tmp_path / "target.conf"
+    target.write_bytes(b"before\n")
+    target.chmod(0o640)
+    link = tmp_path / "link.conf"
+    link.symlink_to(target.name)
+    result = _edit_with_sudo(tmp_path, link, "call setline(1, 'first')", "write", "call setline(1, 'second')", "write", "quit")
+    assert result.returncode == 0, result.stderr
+    assert link.is_symlink()
+    assert target.read_bytes() == b"second\n"
+    assert target.stat().st_mode & 0o777 == 0o640
 
 
 @pytest.mark.parametrize("screen", [False, True], ids=["ex", "screen"])
@@ -213,7 +244,7 @@ def test_sudo_opens_names_with_shell_characters(tmp_path: pathlib.Path) -> None:
 def test_file_that_sudo_could_not_read_is_not_overwritten(tmp_path: pathlib.Path) -> None:
     target = tmp_path / "target.conf"
     target.write_bytes(b"first\nsecond\n")
-    failure = "[ \"$1\" = tee ] || { echo 'sudo: 3 incorrect password attempts' >&2; exit 1; }"
+    failure = "if [ ! -e tried ]; then touch tried; echo 'sudo: 3 incorrect password attempts' >&2; exit 1; fi"
     result = _edit_with_sudo(tmp_path, target, "write", "call setline(1, 'typed')", "write", script=failure)
     assert "読み込みに失敗しました" in result.stderr and "3 incorrect password attempts" in result.stderr
     assert target.read_bytes() == b"first\nsecond\n"
