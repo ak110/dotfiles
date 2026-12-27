@@ -4,6 +4,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import types
 
 import pytest
 
@@ -724,21 +725,25 @@ def test_operation_waits_for_a_running_sweep(repo, monkeypatch, capsys, operatio
     ) as sweeping:
         assert sweeping.stdout is not None
         assert sweeping.stdout.readline().strip() == "True"
-        waits = []
+        started_at = git_repository.git_output(repo, "rev-parse", "HEAD")
+        waits: list[float] = []
 
         def wait(seconds: float) -> None:
             waits.append(seconds)
             if released and sweeping.poll() is None:
+                git_repository.run_git(repo, "commit", "--allow-empty", "-m", "待つ間のコミット")
                 sweeping.communicate()
 
-        monkeypatch.setattr(sweep_lock.time, "sleep", wait)
-        if not released:
-            monkeypatch.setattr(sweep_lock, "_WAIT_SECONDS", 0.05)
+        clock = types.SimpleNamespace(sleep=wait, monotonic=lambda: len(waits) * 300.0)
+        monkeypatch.setattr(sweep_lock, "time", clock)
         with pytest.raises(SystemExit) as finished:
             atk.main(["trial-worktree", *argv])
         sweeping.communicate()
     output = capsys.readouterr()
-    assert waits and "managed-tempの掃引中。終了を最長" in output.err
+    assert len(waits) == (1 if released else 2)
+    if operation == "create" and released:
+        assert git_repository.git_output(_target(), "rev-parse", "HEAD") == started_at, "起動した時のコミットから作る"
+    assert "managed-tempの掃引中。終了を最長" in output.err
     assert finished.value.code == (0 if released else 1)
     assert _target().exists() is ((operation == "create") is released)
     assert len(list(trial_registry.files(paths.state_root()))) == int(_target().exists())

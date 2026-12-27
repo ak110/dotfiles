@@ -172,6 +172,8 @@ def create(
     if owner is None or not owner.exists():
         raise ValueError(Check.OWNER.explain("作成時の所有プロセスを確認できない"))
     repo = pathlib.Path(repo).resolve(strict=True)
+    # 待つ間に進んだコミットから作らない。 pyfltr: allow-comment(判断の理由)
+    initial = registry.oid(trial_git.line(repo, "rev-parse", "--verify", "--end-of-options", base + "^{commit}"))
     with sweep_lock.wait_sweep_access(root, state) as locked:
         if not locked:
             raise ValueError(Check.OWNER.explain(_SWEEPING))
@@ -181,7 +183,6 @@ def create(
         if registry.exists(path) or not path.parent.is_dir():
             raise ValueError(Check.MISTAKE.explain("既存の親ディレクトリ配下に未存在の試行パスを指定する"))
         common = trial_git.common(repo)
-        initial = registry.oid(trial_git.line(repo, "rev-parse", "--verify", "--end-of-options", base + "^{commit}"))
         trial_id = uuid.uuid4().hex
         trial = registry.Trial(trial_id, path, registry.REF_PREFIX + trial_id if branch else None)
         record = registry.Record(trial, common, initial, owner, consumers, hold, discard=discard)
