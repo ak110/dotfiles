@@ -24,6 +24,7 @@ from agent_toolkit._atk.serve import (
     settings_routes,
     usage_routes,
     web_push,
+    write_replay,
 )
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import runtime as _runtime
@@ -144,7 +145,8 @@ def create_app(
         runtime.operations.notification_entries,
         lambda: state.publish("web-push"),
     )
-    parts = request_parts.RequestParts(app.asgi_app, lambda: _wi_routes.upload_body_limit(app.config["MAX_CONTENT_LENGTH"]))
+    writes = write_replay.WriteReplay(app.asgi_app)
+    parts = request_parts.RequestParts(writes, lambda: _wi_routes.upload_body_limit(app.config["MAX_CONTENT_LENGTH"]))
     gate = auth.Gate(parts, plans.hostname)
     auth.register(app, gate)
     app.asgi_app = auth.SiteGuard(gate)  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]

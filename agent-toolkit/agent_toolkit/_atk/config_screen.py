@@ -458,10 +458,22 @@ def update_settings(payload: dict[str, Any]) -> None:
                 )
         else:
             config_verify.verify_saved_setting(key, normalized)
-    elif action == "temporary-value":
-        config_usage.update_temporary(key, value, None, keep_until=True, settings_form=True)
-    elif action == "temporary":
-        config_usage.update_temporary(key, value, operation_text(payload, "until", optional=True), settings_form=True)
+    elif action in ("temporary", "temporary-value"):
+        expected = operation_text(payload, "expected", optional=True)
+
+        def check_current(current: str | None) -> None:
+            if expected is not None and current != expected:
+                changed = "解除されました" if current is None else f"変更されました。最新の値: {current}"
+                raise SettingConflict(f"{key}の一時指定が、ほかで{changed}", next_action="最新の内容を確かめ、もう一度保存する")
+
+        config_usage.update_temporary(
+            key,
+            value,
+            operation_text(payload, "until", optional=True) if action == "temporary" else None,
+            keep_until=action == "temporary-value",
+            settings_form=True,
+            check_current=check_current,
+        )
     else:
         updated = array_setting_update(key, value, remove=action == "array-remove")
         if updated is not None:

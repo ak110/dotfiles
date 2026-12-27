@@ -1,4 +1,5 @@
-import {BASE_PATH, formatDisplayTime, keepEqualNodes, setBusy} from "./common.js";
+import {BASE_PATH, formatDisplayTime, keepEqualNodes} from "./common.js";
+import {createOperation, writeResult} from "./operation.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {button, createRowSummary, element} from "./settings_parts.js";
 import {holdFocus} from "./focus_keeper.js";
@@ -65,7 +66,6 @@ const CONNECTIONS = [
 
 function createConnectionCard(connection, {settings, settingsFailing}) {
   const api = `${BASE_PATH}/api/${connection.id}`;
-  let busy = false;
   let read = null;
   let unset = true;
 
@@ -79,8 +79,7 @@ function createConnectionCard(connection, {settings, settingsFailing}) {
   status.id = `settings-${connection.id}-status`;
   const message = element("p", "", "ui-notice");
   message.id = `settings-${connection.id}-message`;
-  message.setAttribute("role", "status");
-  message.hidden = true;
+  writeResult(message, "");
   const connectButton = button("", connect, "button-primary");
   const disconnectButton = button(connection.remove, disconnect, "button-secondary");
   const retryButton = button("再取得", retry, "button-secondary");
@@ -110,64 +109,47 @@ function createConnectionCard(connection, {settings, settingsFailing}) {
     retryButton.hidden = true;
   }
 
-  function showMessage(text, kind) {
-    message.hidden = !text;
-    if (kind) message.dataset.tone = kind;
-    else delete message.dataset.tone;
-    message.setAttribute("role", kind === "error" ? "alert" : "status");
-    message.textContent = text;
-    if (text && document.activeElement?.matches("button")) message.scrollIntoView({block: "nearest"});
-  }
-
-  function press(pressed) {
-    busy = pressed !== null;
-    for (const control of [connectButton, disconnectButton, retryButton]) {
-      setBusy(control, control === pressed);
-      control.disabled = busy ? control !== pressed : control === connectButton && unset;
-    }
-  }
+  const operation = createOperation(message, {
+    changed(pressed) {
+      for (const control of [connectButton, disconnectButton, retryButton]) {
+        control.disabled = pressed ? control !== pressed : control === connectButton && unset;
+      }
+    },
+  });
 
   const holdCardFocus = () => holdFocus(card, {fallback: () => summary});
 
-  async function connect() {
-    if (busy) return;
-    press(connectButton);
-    showMessage("", "");
-    const {state, payload, message: failure} = await settleAnswer(writeRequest(`${api}/oauth/start`, {
+  function connect() {
+    void operation.run(connectButton, onResend => settleAnswer(writeRequest(`${api}/oauth/start`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({}),
-    }), {action: connection.start, check: "「atk serve」が動いているか確かめて、もう一度押してください。"});
-    if (state === "done") {
-      window.location.assign(payload.authorize_url);
-      return;
-    }
-    showMessage(failure, "error");
-    press(null);
+      onResend,
+    }), {action: connection.start, check: "「atk serve」が動いているか確かめて、もう一度押してください。"}), {
+      done({authorize_url: url}) {
+        window.location.assign(url);
+        return null;
+      },
+    });
   }
 
   async function disconnect() {
-    if (busy) return;
     const restoreFocus = holdCardFocus();
-    press(disconnectButton);
-    showMessage("", "");
-    const {state, message: failure} = await settleAnswer(
-      writeRequest(`${api}/oauth/disconnect`, {method: "POST"}),
+    const outcome = await operation.run(disconnectButton, onResend => settleAnswer(
+      writeRequest(`${api}/oauth/disconnect`, {method: "POST", onResend}),
       {action: connection.removing, check: `上に出る今の${connection.state}を確かめて、残っていればもう一度押してください。`},
-    );
-    if (state === "done") showMessage(connection.removed, "success");
-    else showMessage(failure, "error");
-    press(null);
+    ), {done: () => connection.removed});
+    if (outcome === null) return;
     await refresh();
     restoreFocus();
   }
 
   async function retry() {
-    if (busy) return;
     const restoreFocus = holdCardFocus();
-    press(retryButton);
-    await refresh();
-    press(null);
+    await operation.run(retryButton, async () => {
+      await refresh();
+      return {state: "done"};
+    });
     restoreFocus();
   }
 
@@ -183,13 +165,13 @@ function createConnectionCard(connection, {settings, settingsFailing}) {
       if (read !== own) return;
       const shown = connection.describe(info);
       retryButton.hidden = true;
-      if (info.connected && message.dataset.tone === "success") showMessage("", "");
+      if (info.connected && message.dataset.tone === "success") operation.show("");
       current.textContent = shown.summary;
       showStatus(shown.text, shown.link);
       connectButton.textContent = shown.label;
       disconnectButton.hidden = !shown.removable;
       unset = Boolean(shown.unset);
-      if (!busy) connectButton.disabled = unset;
+      if (!operation.running) connectButton.disabled = unset;
     } catch {
       if (read !== own) return;
       read = null;

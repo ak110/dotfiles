@@ -91,6 +91,9 @@ def _claim_publishers() -> None:
             _report_failure(f"{repo}の公開担当を登録できないため、次の周期で再試行する: {error}")
 
 
+_RECORD_ERRORS = (AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError, subprocess.SubprocessError)
+
+
 def _report_failure(detail: str) -> None:
     print("ERROR process-loop:", redact_secrets(detail), flush=True)
 
@@ -256,17 +259,19 @@ class AgentsOperations:
             result = children.atk(["agents", "show", session_id], session_id=self.supervisor_id, timeout=60)
         except (OSError, subprocess.SubprocessError) as error:
             _report_failure(f"オーケストレーターの状態を照会できない: {error}")
-            return sv.SessionInfo(sv.UNREACHABLE)
+            return sv.SessionInfo(sv.UNREACHABLE, error=str(error))
         if result.returncode != 0:
             if sessions.UNKNOWN in result.stdout + result.stderr:
                 return sv.SessionInfo(None)
-            _report_failure(f"オーケストレーターの状態を照会できない: {children.tail(result, 300)}")
-            return sv.SessionInfo(sv.UNREACHABLE)
+            detail = children.tail(result, 300)
+            _report_failure(f"オーケストレーターの状態を照会できない: {detail}")
+            return sv.SessionInfo(sv.UNREACHABLE, error=detail)
         try:
             value = children.json_output(result)
         except ValueError:
-            _report_failure("オーケストレーターの状態を解釈できない")
-            return sv.SessionInfo(sv.UNREACHABLE)
+            detail = "オーケストレーターの状態を解釈できない"
+            _report_failure(detail)
+            return sv.SessionInfo(sv.UNREACHABLE, error=detail)
         self._report_usage_wait(session_id, value)
         return sv.SessionInfo(
             str(value.get("status") or ""),
@@ -559,8 +564,8 @@ class _Loop:
                             time.time(),
                             draining=drain.read(self.directory) is not None,
                         )
-                    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-                        _report_failure(f"定時便の確認を再試行する: {error}")
+                    except _RECORD_ERRORS as error:
+                        _report_failure(f"定時便の確認を再試行する: {type(error).__name__}: {error}")
                     try:
                         merge_queue_worker.advance(
                             self.directory,
@@ -569,8 +574,8 @@ class _Loop:
                             self.supervisor.add_note,
                             draining=drain.read(self.directory) is not None,
                         )
-                    except (OSError, ValueError) as error:
-                        _report_failure(f"マージキューの確認を再試行する: {error}")
+                    except _RECORD_ERRORS as error:
+                        _report_failure(f"マージキューの確認を再試行する: {type(error).__name__}: {error}")
                 if now - last_generation >= _GENERATION_SECONDS:
                     last_generation = now
                     try:

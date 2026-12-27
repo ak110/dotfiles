@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import (
@@ -294,7 +294,13 @@ def temporary_for_edit(state: dict[str, Any]) -> tuple[dict[str, str], dict[str,
 
 
 def update_temporary(
-    key: str | None, value: str | None, until: str | None, *, keep_until: bool = False, settings_form: bool = False
+    key: str | None,
+    value: str | None,
+    until: str | None,
+    *,
+    keep_until: bool = False,
+    settings_form: bool = False,
+    check_current: Callable[[str | None], None] | None = None,
 ) -> tuple[str | None, tuple[str, ...]] | None:
     validate_temporary(key, value, until, settings_form=settings_form)
     if key is not None and value is not None:
@@ -318,6 +324,8 @@ def update_temporary(
                 else:
                     values = temporary_settings(state)
                 shared_until, _ = usage_settings.temporary_deadlines(state)
+                if check_current is not None:
+                    check_current(values.get(key))
                 release = usage_settings.claude_reserve_release(state) if usage_settings.CLAUDE_RESERVE_KEY in values else None
                 values.pop(usage_settings.CLAUDE_RESERVE_KEY, None)
             if key == usage_settings.CLAUDE_RESERVE_KEY:

@@ -1,5 +1,6 @@
 import {keepEqualNodes, placeNodes, setBusy, setText, valueLabel} from "./common.js";
 import {draftInField, forgetDraft, moveDraft, restoreValues} from "./drafts.js";
+import {resultElement, writeResult} from "./operation.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   SECTION_HEAD, arrayText, button, closeItem, closeRowDrafts, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, onItemClose,
@@ -439,8 +440,7 @@ export function createSettingsView({content, navigation, actions}) {
     summary.setAttribute("aria-describedby", description.id);
     const rows = element("div", "", "settings-host-rows ui-field-grid");
     const form = element("form", "", "settings-item-form");
-    const outcome = element("p", "", "settings-item-result");
-    outcome.setAttribute("role", "status");
+    const outcome = resultElement("settings-item-result");
     const submit = element("button", "保存", "button-primary");
     submit.type = "submit";
     submit.setAttribute("aria-disabled", "true");
@@ -465,7 +465,7 @@ export function createSettingsView({content, navigation, actions}) {
       event.preventDefault();
       const rows = record.collect();
       for (const row of rows) {
-        if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
+        if (!rowDirty(row) && row.result.getAttribute("role") === "alert") writeResult(row.result, "");
       }
       const savable = rows.filter(rowSavable);
       if (savable.length && await confirmPasskeys(savable, data) && await confirmPublisher(savable)) actions.save(savable);
@@ -670,7 +670,7 @@ export function createSettingsView({content, navigation, actions}) {
     sections, repositories, data, ready, getState: () => state, newRecord, reconcileInputs, actions,
   });
   const {renderTemporary} = createOverrideSections({
-    sections, temporaries, data, ready, actions,
+    temporaries, data, ready, newRecord, reconcileInputs, actions,
   });
 
   const passkeyCard = createPasskeyCard({getState: () => state, data, actions});
@@ -787,15 +787,12 @@ export function createSettingsView({content, navigation, actions}) {
     });
     for (const host of [...temporaries.keys()]) if (!state.names.includes(host)) temporaries.delete(host);
     placeNodes(section, [...section.querySelectorAll(SECTION_HEAD),
-      ...state.names.map(host => temporaries.get(host)).filter(Boolean)]);
+      ...state.names.flatMap(host => temporaries.get(host)?.block ?? [])]);
     restoreFocus();
     actions.changed();
   }
 
-  function allRows() {
-    return [...items.values(), ...accounts.values(), ...repositories.values()].flatMap(record =>
-      [record.sharedRow, record.publisherRow, ...record.hostRows.values()].filter(Boolean));
-  }
+  const records = () => [...items.values(), ...accounts.values(), ...repositories.values(), ...temporaries.values()];
 
   function showGroup(searching = false) {
     const controls = [...categoryLinks.querySelectorAll("button")];
@@ -829,8 +826,7 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   return {
-    render, showGroup, allRows, closeItems, syncConnections: connections.sync,
-    records: () => [...items.values(), ...accounts.values(), ...repositories.values()],
+    render, showGroup, records, closeItems, syncConnections: connections.sync,
     setActiveGroup(id) {
       if (GROUPS.some(([group]) => group === id)) selectGroup(id);
     },

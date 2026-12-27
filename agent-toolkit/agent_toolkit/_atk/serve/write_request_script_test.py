@@ -14,7 +14,11 @@ from agent_toolkit._testing.serve_support import _module_body
 _STUBS = """
 const BASE_PATH = "";
 const interruptedByShutdown = payload => payload?.code === "shutdown";
-const newRequestId = () => "id";
+let made = 0;
+const newRequestId = () => `id-${made += 1}`;
+const window = {addEventListener() {}};
+const stored = {};
+const localStorage = {getItem: key => stored[key] ?? null, setItem: (key, value) => { stored[key] = value; }};
 const pause = () => Promise.resolve();
 const recoveryDelay = () => 0;
 """
@@ -83,6 +87,153 @@ def test_every_answer_is_done_refused_or_unknown(name: str) -> None:
     sending, state, message = _CASES[name]
     result = _run(f"return settleAnswer((async () => {sending})(), {_ACTION});")
     assert (result["state"], result.get("message")) == (state, message)
+
+
+_SENDS = """
+const sent = [];
+let answers = [];
+globalThis.fetch = async (url, {headers = {}} = {}) => {
+  sent.push([headers["X-Atk-Write-Id"], "X-Atk-Write-Age" in headers]);
+  const status = answers.shift();
+  if (!status) throw new TypeError("Failed to fetch");
+  return new Response("{}", {status, headers: {"Content-Type": "application/json"}});
+};
+const press = async (text, results, version = 1) => {
+  answers = results;
+  const body = JSON.stringify({filename: "a.md", text, expected_content: `v${version}`});
+  const {status} = await writeRequest("/api/entries/answer", {method: "POST", body}).catch(() => ({}));
+  return status;
+};
+"""
+
+
+def test_only_an_unanswered_write_is_sent_again_with_its_id() -> None:
+    result = _run(
+        _SENDS
+        + """
+      const statuses = [
+        await press("A", [0, 200]), await press("A", [400]),
+        await press("B", []), await press("B", [200], 2),
+        await press("C", []), await press("D", []), await press("C", [200]),
+      ];
+      return {statuses, sent, left: isUnanswered("a.md")};
+    """
+    )
+    assert result["statuses"] == [200, 400, None, 200, None, None, 200]
+    assert result["sent"] == [
+        ["id-1", False], ["id-1", True],
+        ["id-2", False],
+        ["id-3", False], *[["id-3", True]] * 4,
+        ["id-4", False], *[["id-4", True]] * 3,
+        ["id-5", False], *[["id-5", True]] * 3,
+        ["id-4", True],
+    ]  # fmt: skip
+    assert result["left"] is True
+
+
+def test_an_operation_done_again_after_another_one_is_not_answered_from_the_first() -> None:
+    result = _run(
+        _SENDS
+        + """
+      const move = async (action, results) => {
+        answers = results;
+        const body = JSON.stringify({filenames: ["a.md"]});
+        await writeRequest(`/api/entries/${action}`, {method: "POST", body}).catch(() => {});
+      };
+      await move("hold", []);
+      const waiting = isUnanswered("a.md");
+      await move("unhold", [200]);
+      await move("hold", [200]);
+      return {waiting, sent, left: isUnanswered("a.md")};
+    """
+    )
+    assert [ident for ident, _aged in result["sent"]] == ["id-1"] * 4 + ["id-2", "id-3"]
+    assert (result["waiting"], result["left"]) == (True, False)
+
+
+def test_the_same_words_to_another_post_and_an_old_press_are_new_writes() -> None:
+    result = _run(
+        _SENDS
+        + """
+      let now = 0;
+      Date.now = () => now;
+      const send = async (url, payload, context, results) => {
+        answers = results;
+        await writeRequest(url, {method: "POST", body: JSON.stringify(payload), context}).catch(() => {});
+      };
+      const answer = {filename: "a.md", answer: "はい"};
+      await send("/api/entries/answer", answer, "post-1", []);
+      await send("/api/entries/answer", answer, "post-2", [200]);
+      await send("/api/entries/answer", answer, "post-1", [200]);
+      await send("/api/process-loop/glatasks", {}, undefined, []);
+      now = 500_000;
+      await send("/api/process-loop/glatasks", {}, undefined, []);
+      now = 700_000;
+      await send("/api/process-loop/glatasks", {}, undefined, [200]);
+      return {sent, stored: Object.values(stored)};
+    """
+    )
+    pressed = [ident for index, (ident, _aged) in enumerate(result["sent"]) if index in {0, 4, 5, 6, 10, 14}]
+    assert pressed == ["id-1", "id-2", "id-1", "id-3", "id-3", "id-4"]
+    assert result["stored"] == ["{}"]
+
+
+def test_an_answer_cut_off_in_its_body_is_sent_again() -> None:
+    result = _run(
+        _SENDS
+        + """
+      const complete = globalThis.fetch;
+      let cut = true;
+      globalThis.fetch = async (...request) => {
+        const response = await complete(...request);
+        if (!cut) return response;
+        cut = false;
+        return new Response(new ReadableStream({start: stream => stream.error(new TypeError("cut"))}), {status: 200});
+      };
+      return {status: await press("A", [200, 200]), sent};
+    """
+    )
+    assert result == {"status": 200, "sent": [["id-1", False], ["id-1", True]]}
+
+
+def test_a_success_without_a_body_is_an_answer() -> None:
+    result = _run(
+        """
+      const sent = [];
+      globalThis.fetch = async (_url, {headers}) => {
+        sent.push(headers["X-Atk-Write-Id"]);
+        return new Response(null, {status: 204});
+      };
+      const states = [];
+      for (let count = 0; count < 2; count += 1) {
+        states.push((await settleAnswer(writeRequest("/api/plans/retry-host?host=h", {method: "POST"}))).state);
+      }
+      return {states, sent};
+    """
+    )
+    assert result == {"states": ["done", "done"], "sent": ["id-1", "id-2"]}
+
+
+def test_only_a_kept_answer_ends_the_wait() -> None:
+    result = _run(
+        """
+      let kept;
+      globalThis.fetch = async url => {
+        if (kept === undefined) throw new TypeError("Failed to fetch");
+        const headers = {"Content-Type": "application/json", "X-Atk-Write-Answer": kept, "X-Url": url};
+        return new Response("{}", {status: kept === "none" ? 404 : 401, headers});
+      };
+      const write = await writeRequest("/api/entries/hold", {method: "POST", body: '{"filenames":["a.md"]}'})
+        .catch(error => error.write);
+      const outcomes = [];
+      for (kept of [undefined, "", "none", "kept"]) {
+        const answer = await askWrite(write).then(found => found && found.headers.get("X-Url"), () => "failed");
+        outcomes.push([answer, isUnanswered("a.md")]);
+      }
+      return outcomes;
+    """
+    )
+    assert result == [["failed", True], ["failed", True], [None, True], ["/api/write-answers/id-1", False]]
 
 
 def _fetches(source: str) -> list[str]:

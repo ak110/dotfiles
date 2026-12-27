@@ -130,7 +130,7 @@
 .settings-content .settings-setting-details:empty { display: none; }
 
 @media (width > 48rem) {
-  .settings-content .settings-host-row { display: contents; }
+  .settings-content .settings-host-row:not([hidden]) { display: contents; }
 }
 .settings-content .settings-host-row > label {
   grid-column: 1;
@@ -157,20 +157,39 @@
   line-height: var(--field-height);
 }
 .settings-content .settings-item-result > .inline-loading { white-space: nowrap; }
-.settings-content :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
+.settings-content .settings-row-note:empty,
 .settings-content .settings-row-note[hidden] { display: none; }
 .settings-content .settings-temporary-form .settings-row-note[data-notice]:empty {
   display: block;
   visibility: hidden;
 }
 .settings-content .settings-temporary-form .settings-row-note:empty::before { content: attr(data-notice); }
-.settings-content .settings-row-result[role="alert"] { color: var(--color-warning); }
 .settings-content .settings-row-result { scroll-margin-block: var(--space-1); font-size: var(--font-size-secondary); }
 .settings-content .settings-item-form > .form-actions { align-items: baseline; }
-.settings-content .settings-temporary-form > .form-actions-start { justify-self: start; }
+/* 項目名が折り返すと欄と結果の文が離れるため、幅の広いフォントでも、いちばん長い項目名が1行に収まる幅にする。
+   pyfltr: allow-comment(判断の理由) */
+.settings-content .settings-temporary-form { --settings-label-width: max(17rem, 31ch); }
+.settings-content .settings-temporary-form textarea { field-sizing: content; }
+.settings-content .settings-host-rows > .settings-row-result { grid-column: 1 / -1; }
+.settings-content .settings-temporary-form .settings-host-row > label { overflow-wrap: anywhere; white-space: normal; }
+/* 解除のない行も欄の右端をそろえるため、ボタンの列の幅を固定する。 pyfltr: allow-comment(判断の理由) */
+.settings-content .settings-temporary-form .settings-host-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem;
+}
 
 @media (width <= 48rem) {
   .settings-content .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
+  /* 欄に全幅を使って値と期限を全部見せるため、ボタンは項目名の行へ置く。 pyfltr: allow-comment(判断の理由) */
+  .settings-content .settings-temporary-form .settings-host-row:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .settings-content .settings-temporary-form .settings-host-value { display: contents; }
+  .settings-content .settings-temporary-form .settings-host-row > :not(label) { grid-column: 1 / -1; }
+  .settings-content .settings-temporary-form .settings-host-value > :not(button) { grid-column: 1 / -1; }
+  .settings-content .settings-temporary-form .settings-host-value > button { grid-area: 1 / 2; }
 }
 
 @media (width >= 62rem) {
@@ -273,17 +292,15 @@
 .settings-content .settings-item-result {
   flex: 0 1 auto;
   min-inline-size: 0;
-  color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
   text-align: end;
 }
-.settings-content .settings-item-result[role="alert"] { color: var(--color-warning); }
 .settings-content .settings-field > .settings-item-result { scroll-margin-block: var(--space-1); text-align: start; }
 @media (width <= 48rem) {
-  .settings-content .settings-form-actions:has(.settings-long-result:not(:empty)) {
+  .settings-content .settings-form-actions:has(.settings-item-result:is([data-tone="error"], [data-tone="warning"])) {
     flex-wrap: wrap;
   }
-  .settings-content .settings-long-result {
+  .settings-content .settings-item-result:is([data-tone="error"], [data-tone="warning"]) {
     flex-basis: 100%;
     text-align: start;
   }
@@ -296,11 +313,11 @@
   .settings-content .form-actions.settings-form-actions > .settings-form-start { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
   .settings-content .form-actions.settings-form-actions > .settings-item-result { grid-area: 1 / 1; justify-self: end; }
   .settings-content .form-actions.settings-form-actions > button:not(.settings-form-start) { grid-area: 1 / 2; }
-  .settings-content .form-actions.settings-form-actions:has(> .settings-form-start) > .settings-long-result:not(:empty) {
+  .settings-content .form-actions.settings-form-actions:has(> .settings-form-start) > .settings-item-result:is([data-tone="error"], [data-tone="warning"]) {
     grid-area: 1 / 1 / 2 / -1;
     justify-self: start;
   }
-  .settings-content .form-actions.settings-form-actions:has(> .settings-long-result:not(:empty)) > button:not(.settings-form-start) { grid-area: 2 / 2; }
-  .settings-content .form-actions.settings-form-actions:has(> .settings-long-result:not(:empty)) > .settings-form-start { grid-area: 3 / 1 / 4 / -1; }
+  .settings-content .form-actions.settings-form-actions:has(> .settings-item-result:is([data-tone="error"], [data-tone="warning"])) > button:not(.settings-form-start) { grid-area: 2 / 2; }
+  .settings-content .form-actions.settings-form-actions:has(> .settings-item-result:is([data-tone="error"], [data-tone="warning"])) > .settings-form-start { grid-area: 3 / 1 / 4 / -1; }
 }
 }
