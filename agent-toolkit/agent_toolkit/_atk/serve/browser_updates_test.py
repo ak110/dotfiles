@@ -1,14 +1,17 @@
 import asyncio
 import json
+import pathlib
 import re
 import typing
 
 import playwright.async_api
 import pytest
+import quart
 
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import runtime as serve_runtime
 from agent_toolkit._atk.serve import sessions as serve_sessions
+from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -16,12 +19,15 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _BrowserHarness,
     _screen_harness_fixture,
     _ScreenHarness,
+    _write_entries,
 )
 from agent_toolkit._testing.serve_browser_shell_support import _open_screen, _request_count
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _browser_app,
     _browser_fixture,
     _observe_screen_requests,
     _pause_clock,
+    _serve,
     _wait_connected,
     _wait_screen_requests_consumed,
 )
@@ -316,3 +322,66 @@ async def test_pressed_retry_is_visible_and_pressable_again(screen_harness: _Scr
             await asyncio.sleep(0.02)
     finally:
         release.set()
+
+
+@pytest.mark.cpu_limit(2.0, reason="暗号化した通信で、無応答の間の3回の再取得と、その後の回復を続けて確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_repeated_retries_leave_connections_when_encrypted(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path
+) -> None:
+    expect = playwright.async_api.expect
+    _write_entries(tmp_path)
+    state = serve_state.ServeState(tmp_path)
+    app = _browser_app(tmp_path, tmp_path / "plans", current_state=state)
+    answering, arrived, release, saving = "failure", asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    @app.before_request
+    async def respond() -> quart.Response | None:
+        path = quart.request.path
+        if not path.startswith("/api/") or path in ("/api/updates", "/api/shell", "/api/timings"):
+            return None
+        if answering == "failure":
+            return quart.Response('{"error": "一時失敗"}', status=503, content_type="application/json")
+        if answering == "nothing":
+            if path == "/api/entries":
+                arrived.set()
+            await release.wait()
+        return None
+
+    @app.post("/pending-save")
+    async def save() -> str:
+        saving.set()
+        await release.wait()
+        return "保存した"
+
+    async with _serve(app, browser) as (_, page, port):
+        try:
+            await _pause_clock(page)
+            await page.goto(f"http://127.0.0.1:{port}/")
+            status = page.locator("#update-status")
+            retry = status.get_by_role("button", name="再取得")
+            while not await retry.is_visible():
+                await page.clock.run_for(100)
+                await asyncio.sleep(0.02)
+            await page.evaluate("() => { window.saved = fetch('/pending-save', {method: 'POST'}).then(r => r.text()); }")
+            await saving.wait()
+
+            answering = "nothing"
+            for _attempt in range(3):
+                arrived.clear()
+                await retry.press("Enter")
+                await arrived.wait()
+                assert await _wait_ready_again(page, retry) <= 10_100
+
+            # 答えない要求を残したまま、押し直しだけで回復することを見る。 pyfltr: allow-comment(判断の理由)
+            answering = "content"
+            await retry.press("Enter")
+            while await status.is_visible():
+                await page.clock.run_for(100)
+                await asyncio.sleep(0.02)
+            wi_entry_files.write_uwi(tmp_path, _NEW_ENTRY, state="inbox")
+            state.publish()
+            await expect(page.locator(f'.entry-select[data-key="{_NEW_ENTRY}"]')).to_be_visible()
+        finally:
+            release.set()
+        assert await page.evaluate("window.saved") == "保存した"

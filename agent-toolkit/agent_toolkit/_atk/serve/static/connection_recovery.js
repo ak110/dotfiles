@@ -58,8 +58,12 @@ function releaseConnections(transfer = []) {
   document.dispatchEvent(new CustomEvent("atk-connections-lost"));
 }
 
+// 暗号化した通信では、画面の側だけで打ち切ると、答えない要求がService Workerの接続の枠に残り、押すたびに増える。
+// pyfltr: allow-comment(外部制約)
 export function resendUnansweredReads(screen, sinceMs) {
-  for (const read of unanswered) if (read.screen === screen && Date.now() - read.sentAt >= sinceMs) read.resumed.abort();
+  const stale = [...unanswered].filter(read => read.screen === screen && Date.now() - read.sentAt >= sinceMs);
+  if (ENCRYPTED_TRANSPORT && stale.length) releaseConnections();
+  else for (const read of stale) read.resumed.abort();
 }
 
 function resendReads({once = false} = {}) {
