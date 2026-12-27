@@ -272,6 +272,14 @@ def _require_toplevel(repo: pathlib.Path) -> None:
         )
 
 
+def _tracked_commands(repo: pathlib.Path, commit: str) -> tuple[dict[str, typing.Any], str] | None:
+    """統合先に入っている手順だけを使い、作業ツリーの未コミットの内容は使わない。 pyfltr: allow-comment(判断の理由)"""
+    if not _lane_records.git(repo, "ls-tree", "--name-only", commit, "--", PROJECT_FILE):
+        return None
+    source = f"{commit}:{PROJECT_FILE}"
+    return parse_commands(_lane_records.git(repo, "show", source)), source
+
+
 def _require_single_creator(project_hook: bool, commands: dict[str, typing.Any]) -> None:
     if project_hook and commands.get("create"):
         raise ValueError(Check.MISTAKE.explain("WorktreeCreateフックとcreate手順は同時に指定できない"))
@@ -405,10 +413,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         numbers = _numbers(repo, limit_branch, subscription_only, args.wi)
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
         commands_source = None if args.commands_file is None else str(args.commands_file)
-        if commands_source is None and _lane_records.git(repo, "ls-tree", "--name-only", initial_head, "--", PROJECT_FILE):
-            # レーンの中身と一致するよう、作業ツリーの未コミットの内容でなく基点の内容を使う。 pyfltr: allow-comment(判断の理由)
-            commands_source = f"{initial_head}:{PROJECT_FILE}"
-            commands = parse_commands(_lane_records.git(repo, "show", commands_source))
+        if commands_source is None and (tracked := _tracked_commands(repo, initial_head)) is not None:
+            commands, commands_source = tracked
             _require_single_creator(project_hook, commands)
         branch = args.branch or _lane_records.resource_name(args.lane, config_repositories.branch_slug(args.base_branch))
         _lane_records.git(repo, "check-ref-format", "--branch", branch)
@@ -565,6 +571,12 @@ def _reuse(
 ) -> dict[str, typing.Any]:
     if args.commands_file is not None:
         existing.update(commands=commands, commands_source=str(args.commands_file))
+    elif not existing.get("ready") and str(existing.get("commands_source")).endswith(f":{PROJECT_FILE}"):
+        # 準備に失敗した手順を統合先で直した後は、直した手順でやり直す。 pyfltr: allow-comment(判断の理由)
+        base = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{existing['base_branch']}")
+        if (tracked := _tracked_commands(repo, base)) is not None:
+            _require_single_creator(bool(existing.get("project_hook")), tracked[0])
+            existing.update(commands=tracked[0], commands_source=tracked[1])
     recovery = existing.get("recovery", {})
     if recovery.get("suspended") and recovery.get("phase") == "started":
         raise ValueError("中断でworktreeの解放が未完了。同じ`atk lane delete --suspend`を再実行する")

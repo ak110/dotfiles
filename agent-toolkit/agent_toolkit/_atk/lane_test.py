@@ -277,6 +277,19 @@ def test_new_lane_uses_the_procedure_tracked_at_its_base(
     assert not pathlib.Path(created["worktree"]).exists()
 
 
+def test_retry_uses_the_procedure_fixed_at_the_base(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _tracked_procedure(tmp_path, {"prepare": [sys.executable, "-c", "raise SystemExit(3)"]})
+    args = (capsys, monkeypatch, "lane-test-session", repo)
+    code, _created, stderr = _create_in(*args)
+    assert code == 2 and "prepare手順が終了3" in stderr
+    (repo / "scripts/lane-commands.json").write_text(json.dumps({"prepare": [sys.executable, "-c", "pass"]}), encoding="utf-8")
+    git_repository.commit_all(repo, "手順を直す")
+    code, resumed, stderr = _create_in(*args)
+    assert code == 0 and resumed["ready"] and resumed["reused"], stderr
+
+
 def test_a_given_procedure_replaces_the_tracked_one(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
