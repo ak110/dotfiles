@@ -1,7 +1,7 @@
 import {bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, holdWhilePressed, identifierElement, keepEqualNodes, readFailure} from "./common.js";
 import {
   BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, placeNodes, renderList, renderWarnings,
-  resyncWhenVisible, timedFetch, beginOperation, hostCheck, setUpdateError, createReadRecovery
+  resyncWhenVisible, timedFetch, beginOperation, setUpdateError, createReadRecovery
 } from "./common.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";
 import {decorateWiReferences} from "./wi_reference.js";
@@ -272,14 +272,14 @@ let selectionCheck = null;
 
 // 端末1つの短い中断では知らせず、続いた時だけ端末の名前を帯に出す。 pyfltr: allow-comment(判断の理由)
 function unreadHosts({warnings = []}) {
-  const failed = [...new Set(warnings.filter(warning => warning.retryable === "true").map(warning => warning.host))].join("・");
-  if (!failed) return null;
-  const notice = `${failed}のセッション一覧を取得できません。`;
-  return Object.assign(new Error(notice), {notice, check: hostCheck(failed), settle: true, located: true});
+  const failed = new Set(warnings.filter(warning => warning.retryable === "true").map(warning => warning.host));
+  if (!failed.size) return null;
+  const parts = [...failed].map(host => ({key: `host:${host}`, message: `${host}のセッション一覧を取得できません。`}));
+  return Object.assign(new Error("端末の一部を読めません。"), {parts, settle: true});
 }
 
 const listRead = createCurrentRead({
-  screen: "sessions", key: "list", message: error => error.notice ?? "セッション一覧を取得できません。", target: "sessions", kept: true,
+  screen: "sessions", key: "list", message: "セッション一覧を取得できません。", target: "sessions", kept: true,
   keptLoading: () => [filterEl.parentElement, "セッション一覧を読み込み中"],
   read: async (_target, {signal, options, kept}) => {
     if (!kept) await initialLoadStart;
@@ -583,11 +583,12 @@ async function init() {
   if (location.pathname === `${BASE_PATH}/sessions` && restoreSearch(filterEl)) queryText = filterEl.value.trim().toLowerCase();
   subscribeEvents();
   setTimeout(startInitialLoad, INITIAL_SUBSCRIBE_WAIT_MS);
-  const initialList = listRead.refresh();
+  void listRead.refresh();
   await initialLoadStart;
   initialDetail = fromUrl && !selected
     ? openSession(fromUrl.host, fromUrl.engine, fromUrl.path, [], false, false) : null;
-  await initialList;
+  // 最初の読み取りが失敗しても、待っていた読み直しが成功すれば、その一覧の先頭を開く。 pyfltr: allow-comment(判断の理由)
+  await listRead.settled();
   if (queryText && document.body.dataset.screen === "sessions") void applySessionFilter();
   else if (queryText && !sessions.some(matchesFilter)) interruptSearch(queryText);
   const mobile = window.matchMedia("(width <= 48rem)").matches;

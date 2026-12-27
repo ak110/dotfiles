@@ -53,6 +53,7 @@ export function createCurrentRead(spec) {
 
   function change(next) {
     used = true;
+    clearKeptMark();
     visit = next;
     const previous = running;
     const waiting = queued;
@@ -61,6 +62,11 @@ export function createCurrentRead(spec) {
     waiting?.resolve(SUPERSEDED);
     if (key) setUpdateError(screen, key);
     position?.reset();
+  }
+
+  function clearKeptMark() {
+    visit?.keptMark?.remove();
+    if (visit) visit.keptMark = null;
   }
 
   function start(options) {
@@ -100,10 +106,12 @@ export function createCurrentRead(spec) {
     let failure = null;
     let released = false;
     const reading = (async () => spec.read(mine.target, context))().then(result => { value = result; }, error => { failure = {error}; });
-    const mark = spec.kept && !received && request.first ? await showKept(request, context) : null;
+    if (spec.kept && !received && request.first) await showKept(request, context);
     await reading;
-    mark?.remove();
-    received ||= !failure;
+    // サーバーがまだ読み終えていない応答は、成功とも失敗とも扱わず、前の表示と失敗の知らせを残す。
+    // pyfltr: allow-comment(判断の理由)
+    const unread = !failure && Boolean(spec.notYetRead?.(value));
+    received ||= !failure && !unread;
     if (visit !== mine) return SUPERSEDED;
     if (request.outdated) return release(request);
     if (!opening && spec.paused?.()) {
@@ -111,8 +119,13 @@ export function createCurrentRead(spec) {
       release(request);
       return SUPERSEDED;
     }
+    if (unread) {
+      release(request);
+      return {outcome: "waiting"};
+    }
     try {
       if (failure) throw failure.error;
+      clearKeptMark();
       const problem = spec.problem?.(value);
       if (key && !problem) recordUpdateSuccess(screen, key);
       const identity = spec.identity?.(value);
@@ -154,15 +167,13 @@ export function createCurrentRead(spec) {
     const keptContext = {...context, kept: true};
     try {
       const value = await spec.read(mine.target, keptContext);
-      if (visit !== mine || running !== request) return null;
+      if (visit !== mine || running !== request) return;
       drawing = request;
       await spec.show(value, keptContext);
       mine.showsKept = context.replacesKept = true;
-      if (!spec.keptLoading) return null;
-      return showKeptLoading(...spec.keptLoading());
+      if (spec.keptLoading && visit === mine) mine.keptMark = showKeptLoading(...spec.keptLoading());
     } catch {
       // 控えがないか、控えた時と画面のファイルが違って描けない。続く応答で描く。 pyfltr: allow-comment(判断の理由)
-      return null;
     } finally {
       if (drawing === request) drawing = null;
     }
@@ -170,12 +181,17 @@ export function createCurrentRead(spec) {
 
   function fail(mine, error, context) {
     const kind = spec.failureKind?.(error, context) ?? readFailure(error.status, error.kind);
-    if (!spec.refuse && !key) return;
+    if (!spec.refuse && !key) {
+      clearKeptMark();
+      return;
+    }
     if (key && (kind === "temporary" || !spec.refuse)) {
+      clearKeptMark();
       const after = spec.beforeNotice?.(error, context);
       const text = typeof message === "function" ? message(error) : message;
       setDisplayedReadError(screen, key, text, () => refresh(), {
-        shown: error.shown ?? (!mine.opening || Boolean(context.replacesKept)), check: error.check, settle: error.settle, located: error.located,
+        shown: error.shown ?? (!mine.opening || Boolean(context.replacesKept)), check: error.check,
+        settle: error.settle, parts: error.parts,
         manual: spec.retryManually, duringRetry: spec.retryManually,
       });
       after?.();
@@ -186,7 +202,8 @@ export function createCurrentRead(spec) {
     drawing = null;
     mine.opening = false;
     mine.identity = undefined;
-    spec.refuse(error, {...context, failure: kind});
+    // 知らせずにやり直す失敗では、前回の内容の印を残す。 pyfltr: allow-comment(判断の理由)
+    if (spec.refuse(error, {...context, failure: kind}) !== false && visit === mine) clearKeptMark();
     if (visit === mine && kept !== undefined) position.move(kept);
   }
 
@@ -229,7 +246,9 @@ export function createCurrentRead(spec) {
       pending = false;
       return taken;
     },
-    settled: () => running?.finished ?? Promise.resolve(),
+    async settled() {
+      while (running) await running.finished;
+    },
     get visit() { return visit; },
     isCurrent: token => token !== null && token === visit,
     get target() { return visit?.target; },

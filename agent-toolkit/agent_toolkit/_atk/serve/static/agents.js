@@ -324,11 +324,12 @@ function watchHost(content, host, heading, signal) {
     else stopDisplayedRetry("agents", key);
     if (temporary && !error.kind) {
       failure.hide();
-      return;
+      return false;
     }
     clearLoading();
     failure.show(`${shown ? "一覧を更新できません。" : "一覧を取得できません。"} ${error.message}` +
       (temporary ? ` ${hostCheck(host)}` : ""));
+    return true;
   }
   const url = "/api/agents/list" + (host === null ? "" : "?" + new URLSearchParams({host}));
   const read = createCurrentRead({
@@ -337,16 +338,18 @@ function watchHost(content, host, heading, signal) {
       if (!kept) clearTimeout(timer);
       const payload = await fetchJson(url, {signal: reading, kept, preload: host === null && first, prompt: host !== null});
       if (payload.error) throw new Error(payload.error);
-      return payload;
-    },
-    show: (payload, {kept}) => {
       if (!kept) {
         const foreground = document.body.dataset.screen === "agents" && !document.hidden;
         timer = setTimeout(refresh, foreground ? 2000 : 30_000);
+      }
+      return payload;
+    },
+    notYetRead: payload => payload.pending,
+    show: (payload, {kept}) => {
+      if (!kept) {
         stopDisplayedRetry("agents", key);
         failure?.hide();
       }
-      if (payload.pending) return;
       if (host === null) contentShown("agents", {kept});
       renderRoots(content, payload.roots, heading);
       shown = true;
