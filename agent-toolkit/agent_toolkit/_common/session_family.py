@@ -416,6 +416,10 @@ def _conversation_id(item: _CollectedRecord) -> str:
     return item.record_id.partition(":")[2]
 
 
+def _session_id(item: _CollectedRecord) -> str:
+    return item.record_id.partition(":")[2] if item.runtime in {"agy", "opencode"} else item.path.stem
+
+
 def _codex_record_thread_id(item: _CollectedRecord) -> str | None:
     if item.runtime != "codex":
         return None

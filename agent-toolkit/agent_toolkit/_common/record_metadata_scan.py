@@ -72,6 +72,7 @@ def _metadata_records(path: Path, skipped: list[record_rows.Skipped]) -> Iterato
             prefix = [{"step_index": 0, "source": "metadata", "type": "PLANNER_RESPONSE", "tool_calls": [pending.popleft()]}]
         normalized = normalize_entries([*prefix, {**entry, "step_index": entry.get("step_index", index)}])[-1]
         if body.get("type", body.get("step_type")) in {"PLANNER_RESPONSE", "agent_response"}:
+            pending.clear()
             for block in normalized["message"]["content"]:
                 if block.get("type") == "tool_use":
                     pending.append({"id": block["id"], "name": block["name"]})

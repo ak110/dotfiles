@@ -5,6 +5,7 @@ import pytest
 
 from agent_toolkit._common import (
     agy_records,
+    record_metadata_scan,
     runtime_identity,
     session_cost,
     session_record_data,
@@ -114,6 +115,36 @@ def test_native_records_preserve_original_and_hook_view(tmp_path: Path) -> None:
     assert call["name"] == "Bash" and call["input"]["command"] == "pytest -q"
     assert transcript.read_transcript_bytes(str(path)) == raw.encode()
     assert canonical[3]["message"]["content"][0]["text"] == "修正を完了した"
+
+
+def test_result_is_not_given_to_a_call_interrupted_before_it(tmp_path: Path) -> None:
+    def calls(step: int, *commands: str) -> dict[str, object]:
+        tool_calls = [{"name": "run_command", "args": {"CommandLine": command}} for command in commands]
+        return {"step_index": step, "source": "MODEL", "type": "PLANNER_RESPONSE", "tool_calls": tool_calls}
+
+    def result(step: int, content: str) -> dict[str, object]:
+        return {"step_index": step, "source": "MODEL", "type": "GENERIC", "content": content}
+
+    entries = [
+        calls(1, "interrupted"),
+        {"step_index": 2, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "次の依頼"},
+        calls(3, "first", "second"),
+        result(4, "firstの結果"),
+        result(5, "secondの結果"),
+        calls(6, "third"),
+        result(7, "thirdの結果"),
+    ]
+    path = tmp_path / "transcript_full.jsonl"
+    path.write_text("\n".join(json.dumps(entry) for entry in entries), encoding="utf-8")
+    metadata = [record.entry for record in record_metadata_scan._metadata_records(path, [])]
+    for normalized in (agy_records.normalize_entries(entries), metadata):
+        results = [
+            (block["tool_use_id"], block["content"])
+            for entry in normalized
+            for block in entry["message"]["content"]
+            if block["type"] == "tool_result"
+        ]
+        assert results == [("agy-3-0", "firstの結果"), ("agy-3-1", "secondの結果"), ("agy-6-0", "thirdの結果")]
 
 
 def test_native_discovery_prefers_complete_record(tmp_path: Path) -> None:

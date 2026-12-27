@@ -228,6 +228,49 @@ def test_antigravity_resume_uses_its_own_completed_position(tmp_path, monkeypatc
     assert "次の区間" in other and "以前の区間" in other and "いまの新着" not in other
 
 
+def test_the_same_failure_in_two_antigravity_conversations_is_repeated(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    session_ids = ("019a0000-1111-7222-8333-444444444444", "019a0000-1111-7222-8333-555555555555")
+    results = []
+    for option, sid in zip(("--agy-session-id", "--agents-session-id"), session_ids, strict=True):
+        steps = [
+            {"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "<USER_REQUEST>\n依頼\n</USER_REQUEST>"},
+            {
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "atk wi grep"}}],
+            },
+            {"source": "MODEL", "type": "GENERIC", "status": "ERROR", "content": "Exit code 2\n失敗: 検索語がない"},
+        ]
+        support.write_jsonl(
+            home / ".gemini/antigravity-cli/brain" / sid / ".system_generated/logs/transcript_full.jsonl",
+            [{"step_index": step, "created_at": f"2026-09-06T12:00:0{step}Z", **entry} for step, entry in enumerate(steps)],
+        )
+        legacy_registry.publish(
+            sid,
+            state=legacy_registry.PublicationState.RESULT_COMPLETED,
+            engine="agy",
+            cwd=str(tmp_path),
+            model="test",
+            effort="medium",
+        )
+        work = tmp_path / sid
+        work.mkdir()
+        assert prepare.main([option, sid, "--work-dir", str(work)], now=_FIXED_NOW) == 0
+        prepared = json.loads(capsys.readouterr().out)
+        assert (prepared["host"], prepared["session_id"]) == ("agy", sid)
+        timings = json.loads(pathlib.Path(prepared["hook_timings_path"]).read_text(encoding="utf-8"))
+        assert timings["session_id"] == sid
+        results.append(prepared)
+    first, second = results
+    assert first["excluded_counts"]["single-session-failure"] == 1
+    assert "single-session-failure" not in second["excluded_counts"]
+    index = pathlib.Path(second["review_index_path"]).read_text(encoding="utf-8").splitlines()
+    assert [row["failure_session_count"] for row in map(json.loads, index) if row["failure_session_count"]] == [2]
+
+
 def _hook_attachment(line_time: str, tool_use_id: str, notice: str) -> dict[str, object]:
     return {
         "type": "attachment",
