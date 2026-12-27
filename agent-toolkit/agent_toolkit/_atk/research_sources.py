@@ -79,13 +79,13 @@ _USER_AGENT = "agent-toolkit-weekly-research"
 CLAUDE_CODE_REPOSITORY = "anthropics/claude-code"
 CLAUDE_CODE_CHANGELOG = f"https://raw.githubusercontent.com/{CLAUDE_CODE_REPOSITORY}/main/CHANGELOG.md"
 GITHUB_RELEASES = {
+    "antigravity": "google-antigravity/antigravity-cli",
     "claude-agent-sdk": "anthropics/claude-agent-sdk-python",
     "codex": "openai/codex",
     "opencode": "anomalyco/opencode",
     "mcp-spec": "modelcontextprotocol/modelcontextprotocol",
     "mcp-python-sdk": "modelcontextprotocol/python-sdk",
 }
-ANTIGRAVITY_CHANGELOG = "https://antigravity.google/docs/changelog?tab=cli"
 
 
 def _directory() -> pathlib.Path:
@@ -483,7 +483,6 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
     initial = (now - datetime.timedelta(days=INITIAL_DAYS)).astimezone().isoformat()
     baselines = {
         **dict.fromkeys((f"changelog:{name}" for name in GITHUB_RELEASES), initial),
-        "web:antigravity": initial,
         **{result.source: result.baseline for result in read if result.baseline},
     }
     pending: _Pending = {
@@ -517,7 +516,6 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
                 "source": source,
                 "what": what,
                 "since": positions.get(source, initial),
-                **({"url": ANTIGRAVITY_CHANGELOG} if source == "web:antigravity" else {}),
             }
             for source, what in model_sources.items()
         ],

@@ -84,6 +84,10 @@ def _base_responses():
             200,
             b"## 2.2.0\n\n- Faster startup\n\n## 2.1.0\n\n- Old entry\n",
         ),
+        "https://api.github.com/repos/google-antigravity/antigravity-cli/releases": (
+            200,
+            _releases(("1.6.4", "2026-11-21T00:00:00Z"), ("1.5.30", "2026-11-01T00:00:00Z")),
+        ),
         "https://api.github.com/repos/openai/codex/releases": (
             200,
             _releases(("rust-v0.9", "2026-11-20T00:00:00Z"), ("rust-v0.8", "2026-11-01T00:00:00Z")),
@@ -478,12 +482,12 @@ def test_model_sources_advance_only_when_marked_read(monkeypatch):
     assert set(since.values()) == {(_NOW - datetime.timedelta(days=7)).astimezone().isoformat()}
     with pytest.raises(ValueError, match="x:account:poteto"):
         research_sources.mark_read(_SLOT, ("x:account:poteto",))
-    assert research_sources.mark_read(_SLOT, ("web:antigravity",)) == ["web:antigravity"]
+    assert research_sources.mark_read(_SLOT, ("web:topics",)) == ["web:topics"]
     assert research_sources.commit_positions(_SLOT)
     later = _NOW + datetime.timedelta(days=8)
     second = research_sources.collect("research@2026-11-29", fetch=_Recorded(_base_responses()), now=later)
     since = {source["source"]: source["since"] for source in second["model_sources"]}
-    assert since["web:antigravity"] == _NOW.astimezone().isoformat()
+    assert since["web:topics"] == _NOW.astimezone().isoformat()
     assert since["web:hacker-news"] == (later - datetime.timedelta(days=7)).astimezone().isoformat()
 
 
@@ -579,7 +583,9 @@ def test_weekly_releases_require_review_of_truncated_versions_before_advancing()
     assert item["truncated"] is True
     assert sources["changelog:mcp-spec"]["status"] == "read"
     assert sources["changelog:mcp-python-sdk"]["status"] == "read"
-    assert next(source for source in result["model_sources"] if source["source"] == "web:antigravity")["url"]
+    assert [item["version"] for item in sources["changelog:antigravity"]["items"]] == ["1.6.4"]
+    assert sources["changelog:antigravity"]["items"][0]["text"] == "notes 1.6.4"
+    assert "web:antigravity" not in {source["source"] for source in result["model_sources"]}
 
     assert research_sources.commit_positions(_SLOT)
     assert (

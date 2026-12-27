@@ -72,7 +72,6 @@ RESULT_UWI: _ResultUWI = {
 
 MODEL_SOURCES = {
     "web:model-reputation": "指針に載るモデルと新しく選べるようになったモデルの評判を、WebSearchとfetch-sourcesで無料で探す",
-    "web:antigravity": "Antigravityの変更履歴",
     "web:hacker-news": "Hacker Newsの話題",
     "web:topics": "WebSearchで探す話題のトピック",
     "web:engineers": (
@@ -447,7 +446,6 @@ class _ModelSource(TypedDict):
     source: str
     what: str
     since: str
-    url: NotRequired[str]
 
 
 class _Pending(TypedDict):
