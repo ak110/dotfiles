@@ -65,6 +65,8 @@ CHECKS = (
             f"{_ATK}/notes_merge_test.py",
             f"{_ATK}/config_shared_merge.py",
             f"{_ATK}/interrupted_save.py",
+            f"{_ATK}/wi_save.py",
+            f"{_ATK}/wi/frontmatter.py",
             f"{_ATK}/wi/entry_merge.py",
             f"{_ATK}/wi/conflict_copy.py",
             f"{_ATK}/wi/attachments.py",

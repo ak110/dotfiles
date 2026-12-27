@@ -18,7 +18,7 @@ from typing import Any, Self
 from agent_toolkit._agents_server.codex_mcp_recovery import MCP_NOTIFICATIONS, McpRecovery, server_status
 from agent_toolkit._common import startup_features
 
-from pytools._internal.codex_recovery import ConversationRecovery, RunningTurn
+from pytools._internal.codex_recovery import THREAD_METHODS, ConversationRecovery, RunningTurn, recovery_fields
 from pytools._internal.codex_transport import RpcChannel, RpcMessage, accept_tui, native_proxy
 
 _LOG = logging.getLogger(__name__)
@@ -205,10 +205,18 @@ class RecoveryBridge:
             self._connections.discard(task)
 
     def _from_client(self, message: RpcMessage) -> RpcMessage | None:
-        if not self.full and message.get("method") in {"thread/start", "thread/resume", "thread/fork"}:
+        if message.get("method") in THREAD_METHODS:
             params = message.get("params")
             if isinstance(params, dict):
-                message = {**message, "params": startup_features.codex_thread_config(params)}
+                if (
+                    self._resuming_tui is not None
+                    and message["method"] == "thread/resume"
+                    and params.get("threadId") == self._resuming_tui.thread_id
+                ):
+                    params = recovery_fields(params)
+                if not self.full:
+                    params = startup_features.codex_thread_config(params)
+                message = {**message, "params": params}
         if message.get("method") == "turn/start":
             self._user_turn_revision += 1
         self.state.observe_client(message)

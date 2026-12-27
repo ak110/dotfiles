@@ -12,6 +12,7 @@ import typing
 from collections.abc import Callable
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import archive, attachment_references, attachments
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
@@ -157,11 +158,15 @@ def parse_show_batch(text: str, directory: pathlib.Path | None = None) -> list[B
     entries: list[BatchEntry] = []
     for position, start in enumerate(boundaries):
         end = boundaries[position + 1] if position + 1 < len(boundaries) else len(lines)
+        if end < len(lines) and _REPO_HEADING_RE.fullmatch(lines[end - 1]):
+            end -= 1
+            if _TYPE_HEADING_RE.fullmatch(lines[end - 1]):
+                end -= 1
         heading = _ENTRY_HEADING_RE.fullmatch(lines[start])
         assert heading is not None
         entry_lines = lines[start + 1 : end]
         entry_lines[0] = entry_lines[0].removeprefix("\ufeff")
-        while entry_lines and _is_structural_line(entry_lines[-1]):
+        while entry_lines and not entry_lines[-1]:
             entry_lines.pop()
         count = int(heading.group("attachments") or 0)
         if heading.group("attachments") is not None:
@@ -181,7 +186,7 @@ def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> l
                 f"エントリ見出しの` {_show_attachments.COUNT_KEY}=<件数>`と本文の後の添付一覧の行を一緒に削除して再実行する"
             ),
         )
-    while remaining and _is_structural_line(remaining[-1]):
+    while remaining and not remaining[-1]:
         remaining.pop()
     return remaining
 
@@ -593,9 +598,8 @@ def _save_batch_entries(
             with attached.applied(private_notes, contents[0][0].name) if attached is not None else contextlib.nullcontext():
                 for path, data in contents:
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    with path.open("xb") as file:
-                        rollback.callback(_undo_creation, path)
-                        file.write(data)
+                    wi_save.write(path, data, exclusive=True)
+                    rollback.callback(_undo_creation, path)
             rollback.pop_all()
         if contents:
             mark_creation_written()

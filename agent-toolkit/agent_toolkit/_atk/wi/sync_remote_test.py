@@ -235,7 +235,7 @@ class TestPullAndCommitPushSkipWithoutRemote:
         assert calls == [["add", "--all", "--", "inbox"], ["commit", "-m", "chore: test", "--", "inbox"]]
 
 
-_FETCH_MERGE = [["fetch"], ["merge", "--ff-only", "@{u}"]]
+_FETCH_MERGE = [["fetch"], ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "@{u}"]]
 
 
 def _remote_calls(calls: list[list[str]]) -> list[list[str]]:
@@ -344,7 +344,9 @@ class TestPullWithRecentNotice:
         git_repository.run_git(local, "add", "local.md")
         git_repository.run_git(local, "commit", "-m", "local")
         git_repository.run_git(local, "fetch")
-        merge_result = git_repository.run_git(local, "merge", "--ff-only", "@{u}", check=False)
+        merge_result = git_repository.run_git(
+            local, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "@{u}", check=False
+        )
         assert merge_result.returncode != 0
         fetch_head = local / ".git" / "FETCH_HEAD"
         fetch_mtime = fetch_head.stat().st_mtime

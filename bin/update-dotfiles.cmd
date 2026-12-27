@@ -14,14 +14,13 @@ call set "UPDATE_DOTFILES_EXIT=%%ERRORLEVEL%%"
 rem 更新の間に止めた常駐を終わり方によらず再開する。Ctrl+Cでバッチを打ち切る回は本体とbootstrapの終了時の再開が補う。
 dir /b /a-d "%LOCALAPPDATA%\dotfiles\update-stopped\*" >nul 2>nul && powershell -NoLogo -NoProfile -EP Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"
 if defined UPDATE_DOTFILES_BOOTSTRAP_REPORT if exist "%UPDATE_DOTFILES_BOOTSTRAP_REPORT%" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -ReportOnly
-for %%A in (%*) do for %%H in (-h --help) do if "%%~A"=="%%H" set "PRUNE_REQUESTED=0"
 rem 引数とパス内の!を保つため、uv実行と引数走査の後で遅延展開を有効にする。
 setlocal EnableDelayedExpansion
 rem 続行した失敗だけで本体を終えた場合（終了コード1）も、印があれば整理と事前構築へ進む。
 set "RUN_PRUNE=0"
 if "!UPDATE_DOTFILES_EXIT!"=="0" set "RUN_PRUNE=1"
 if defined DOTFILES_PRUNE_READY_FILE if exist "!DOTFILES_PRUNE_READY_FILE!" set "RUN_PRUNE=1"
-if "!RUN_PRUNE!"=="1" if "%DOTFILES_PRUNE_OUTSIDE_UV%"=="1" if "!PRUNE_REQUESTED!"=="1" (
+if "!RUN_PRUNE!"=="1" if "%DOTFILES_PRUNE_OUTSIDE_UV%"=="1" (
     rem 会話のシェルに残った配布物の版と、作業ツリーの版を混ぜて読ませない。整理は利用者のPYTHONPATHも使わない。
     set "PYTHONPATH="
     "!USERPROFILE!\.local\bin\dotfiles-post-apply.exe" --prune-only-if-minimal %*
@@ -70,14 +69,20 @@ set "DOTFILES_PRUNE_OUTSIDE_UV=1"
 rem 前回の更新が始めたuvの全消去は最長600秒キャッシュを排他するため、uvの既定の待機上限（300秒）より長く待つ。
 if not defined UV_LOCK_TIMEOUT set "UV_LOCK_TIMEOUT=900"
 set "DOTFILES_PRUNE_READY_FILE=%LOCALAPPDATA%\agent-toolkit\update-prune-ready-%RANDOM%-%RANDOM%"
-set "PRUNE_REQUESTED=1"
-if "%~1"=="logs" set "PRUNE_REQUESTED=0"
-if "%~1"=="logs" goto run
-for %%A in (%*) do for %%H in (-h --help) do if "%%~A"=="%%H" goto run
+if "%~1"=="logs" goto display
+for %%A in (%*) do for %%H in (-h --help) do if "%%~A"=="%%H" goto display
 set "DOTFILES_SHOW_CACHE_WAIT=1"
 set "UPDATE_RUN_ARGS=run --no-cache --quiet --no-project --script"
 set "UPDATE_SCRIPT_PY=update_script_run.py"
 goto run
+
+:display
+(
+"%UV%" %UPDATE_RUN_ARGS% "%SCRIPT_DIR%\libexec\%UPDATE_SCRIPT_PY%" %*
+call set "UPDATE_DOTFILES_EXIT=%%ERRORLEVEL%%"
+setlocal EnableDelayedExpansion
+exit /b !UPDATE_DOTFILES_EXIT!
+)
 
 :job_route
 for %%A in (%*) do for %%H in (-h --help) do if "%%~A"=="%%H" goto normal

@@ -1,4 +1,5 @@
 import dataclasses
+import hashlib
 import pathlib
 
 import pytest
@@ -45,7 +46,9 @@ async def test_archived_entries_from_synced_repository(tmp_path: pathlib.Path) -
     assert [(row["filename"], row["summary"]) for row in rows] == [(name, "過去の項目")]
     detail = (await (await client.get(f"/api/entries/{name}")).get_json())["entry"]
     assert detail["content"] == text
-    assert detail["attachments"] == [{"name": "log.txt", "image": False, "size": 3}]
+    assert detail["attachments"] == [
+        {"name": "log.txt", "image": False, "size": 3, "sha256": hashlib.sha256(b"log").hexdigest()}
+    ]
     assert await (await client.get(f"/api/wi-attachments/{name}/log.txt")).get_data() == b"log"
     failure = await client.get(f"/api/entries/{other}")
     assert failure.status_code == 500

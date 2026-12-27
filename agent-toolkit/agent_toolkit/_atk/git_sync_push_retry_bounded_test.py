@@ -103,11 +103,11 @@ class _Model:
         elif args == ["merge-base", "--is-ancestor", "HEAD", "@{u}"]:
             if not self.tracking_has_head:
                 raise subprocess.CalledProcessError(1, ["git", *args])
-        elif args == ["merge", "--ff-only", "@{u}"]:
+        elif args == ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "@{u}"]:
             if not self.tracking_has_head:
                 raise subprocess.CalledProcessError(128, ["git", *args])
             self.base = self.tracking
-        elif args[-3:] == ["reset", "--keep", _REPLAYED]:
+        elif args[0] == "switch" and args[-1] == _REPLAYED:
             self.base = self.tracking
             self.integrations += 1
         elif args[:2] == ["reset", "--keep"]:

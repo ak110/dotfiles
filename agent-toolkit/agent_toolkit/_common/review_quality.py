@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 from collections import Counter
+from collections.abc import Mapping
 from typing import Literal, Self, TypedDict
 
 import pydantic
@@ -136,7 +137,12 @@ def current_decisions(batches: list[QualityBatch]) -> dict[str, Decision]:
 
 
 def summarize(
-    batches: list[QualityBatch], since: datetime.datetime, until: datetime.datetime, *, cohort: set[str] | None = None
+    batches: list[QualityBatch],
+    since: datetime.datetime,
+    until: datetime.datetime,
+    *,
+    cohort: set[str] | None = None,
+    filtered_unknowns: Mapping[str, int] | None = None,
 ) -> Summary:
     if since.tzinfo is None or until.tzinfo is None or since >= until:
         raise ValueError("タイムゾーン付きの開始時刻と、それより後の終了時刻を指定する")
@@ -190,6 +196,7 @@ def summarize(
     incomplete_occurred: set[str] = set()
     uncertain = 0
     unresolved_in_cohort = 0
+    later_unattributed_unknown = 0
     unattributed = 0
     for row in decisions.values():
         by_observed_at = since <= row.observed_at < until
@@ -197,8 +204,11 @@ def summarize(
         if row.status == "unknown":
             if by_observed_at:
                 uncertain += 1
-            if adopted is not None and (row.wi in adopted or (row.wi is None and row.observed_at >= since)):
-                unresolved_in_cohort += 1
+            if adopted is not None:
+                if row.wi in adopted or (row.wi is None and since <= row.observed_at <= until):
+                    unresolved_in_cohort += 1
+                elif row.wi is None and row.observed_at > until:
+                    later_unattributed_unknown += 1
         if row.status != "confirmed":
             continue
         if adopted is not None and row.wi in adopted and "incomplete-wi" in row.axes:
@@ -218,6 +228,13 @@ def summarize(
     occurred["incomplete-wi"] = len(incomplete_occurred)
     follow_up = [row for row in observations.values() if row.until > since]
     rate_gaps = {gap for row in follow_up for gap in row.gaps}
+    if later_unattributed_unknown > 0:
+        rate_gaps.add(f"期間の後に判明した対象WIの無い未確定: {later_unattributed_unknown}件")
+    if filtered_unknowns:
+        total_filtered = sum(filtered_unknowns.values())
+        if total_filtered > 0:
+            detail = "・".join(f"{key} {count}件" for key, count in sorted(filtered_unknowns.items()) if count > 0)
+            rate_gaps.add(f"対象外とした保存済み未確定: {total_filtered}件（{detail}）")
     through = max([until, *(row.until for row in follow_up)])
     for channel in ("awi-comment", "uwi-answer"):
         if not _covered([(row.since, row.until) for row in follow_up if row.channels[channel]], since, through):

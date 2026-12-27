@@ -16,6 +16,7 @@ from agent_toolkit._atk import detached_commit, git_sync, git_sync_diagnostics, 
 from agent_toolkit._atk.wi import restore, sync
 from agent_toolkit._common import display_time, module_launch, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.windows_job import start_detached_process
 from agent_toolkit._git import command as git
 
@@ -114,7 +115,7 @@ class _Transfer:
         with sync.repo_lock(self.notes):
             try:
                 yield
-            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            except (OSError, RuntimeError, ActionableError, subprocess.SubprocessError) as error:
                 self._recorded = error, sync_record.failed(self.notes, "fetch", error)
                 raise
 
@@ -200,14 +201,14 @@ def _synchronize(notes: pathlib.Path, lock: filelock.BaseFileLock) -> str:
                 return "synced"
         except _BranchChangedError:
             continue
-        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        except (OSError, RuntimeError, ActionableError, subprocess.SubprocessError) as error:
             return transfer.failed(error)
     return "pending"
 
 
 def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
     if force and not skip:
-        with sync.repo_lock(notes):
+        with sync.repo_lock(notes), telling_unsent_after_overlap(notes):
             sync.pull_with_recent_reuse(notes, force_pull=True)
         warn_if_unhealthy(notes)
         return
@@ -224,6 +225,17 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
     except OSError as error:
         outcome.report_warning(
             f"private-notesの裏の取得を起動できなかった: {error}", next_action="最新の一覧が必要なら --pull を指定する"
+        )
+
+
+@contextlib.contextmanager
+def telling_unsent_after_overlap(notes: pathlib.Path) -> Generator[None]:
+    overlapped = str(read_status(notes).get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON)
+    yield
+    if overlapped and (ahead := git_sync.pending_commit_count(notes)):
+        outcome.report_warning(
+            f"取り込みは完了したが、未送信のコミットが{ahead}件残っている",
+            next_action="手元の未コミットの変更もまとめて送るには`atk wi commit`を実行してください。",
         )
 
 
@@ -283,7 +295,7 @@ def _warn_other_copies(notes: pathlib.Path) -> None:
         )
 
 
-def warn_if_unhealthy(notes: pathlib.Path) -> bool:
+def warn_if_unhealthy(notes: pathlib.Path, *, reported_overlap: bool = False) -> bool:
     _warn_other_copies(notes)
     status = read_status(notes)
     if status.get("state") not in {"failed", "recovery-required"} or sync_record.already_shown(notes, status.get("reason")):
@@ -293,8 +305,10 @@ def warn_if_unhealthy(notes: pathlib.Path) -> bool:
     problem = "手動回復が必要" if status["state"] == "recovery-required" else "通信または同期に失敗"
     if git_sync.is_rebase_in_progress(notes):
         next_action = git_sync_diagnostics.rebase_next_action(notes)
-    elif status.get("reason") == git_sync_diagnostics.UNSAVED_CHANGES_REASON:
-        next_action = git_sync_diagnostics.unsaved_changes_next_action(notes, retry=False)
+    elif str(status.get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON):
+        if reported_overlap:
+            return True
+        next_action = status.get("next_action") or git_sync_diagnostics.unsaved_changes_next_action(notes, retry=False)
     else:
         next_action = f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください"
     outcome.report_warning(

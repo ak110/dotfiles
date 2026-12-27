@@ -2,6 +2,8 @@ import contextlib
 import contextvars
 import dataclasses
 import functools
+import hashlib
+import itertools
 import os
 import pathlib
 import subprocess
@@ -15,13 +17,16 @@ from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import sync_record as _sync_record
+from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.wi import legacy as _atk_wi_legacy
+from agent_toolkit._atk.wi.constants import WI_OWNER_KEY, WI_STATE_PROCESSING
 from agent_toolkit._common import private_notes as _private_notes
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import locations as _plan_locations
-lazy from agent_toolkit._atk.wi import restore
+lazy from agent_toolkit._atk.wi import conflict_copy, entry_merge, frontmatter, restore
 
 _LOCAL_SAVE = contextvars.ContextVar("wi-local-save", default=False)
 
@@ -72,7 +77,7 @@ class Mutation:
         rel_paths: Iterable[str],
         *,
         exclusive_claim: bool = False,
-        claim_originals: Mapping[pathlib.Path, ClaimOriginal] | None = None,
+        claims: Claims | None = None,
         diagnose_commit_identity: bool = False,
     ) -> int | None:
         if exclusive_claim:
@@ -82,7 +87,7 @@ class Mutation:
                 rel_paths,
                 skip_push=self.skip_push,
                 exclusive_claim=True,
-                claim_originals=claim_originals,
+                claims=claims,
                 diagnose_commit_identity=diagnose_commit_identity,
             )
         return commit_and_push(
@@ -136,6 +141,7 @@ def ensure_environment(home: pathlib.Path) -> pathlib.Path:
             )
             sys.exit(1)
         init_local_private_notes_repo(root)
+    wi_save.recover_if_pending(root)
     migrate_legacy_layout(root)
     if _private_notes.private_notes_override() is None and not (home / "private-notes").exists() and _has_no_items(root):
         _outcome.report_warning(
@@ -189,7 +195,11 @@ def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | Non
 
 
 def pull_remote(
-    private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None, fetch_timeout: float | None = None
+    private_notes: pathlib.Path,
+    *,
+    before_update: Callable[[], None] | None = None,
+    fetch_timeout: float | None = None,
+    progress: str | None = None,
 ) -> None:
     assert_repo_lock_held(private_notes)
     _atk_git_sync.pull(
@@ -197,6 +207,7 @@ def pull_remote(
         run_git=run_git,
         before_update=before_update,
         fetch_timeout=fetch_timeout,
+        progress=progress,
     )
 
 
@@ -237,13 +248,13 @@ def commit_and_push(
     *,
     skip_push: bool = False,
     exclusive_claim: bool = False,
-    claim_originals: Mapping[pathlib.Path, ClaimOriginal] | None = None,
+    claims: Claims | None = None,
     diagnose_commit_identity: bool = False,
 ) -> int | None:
     push_pending_fn = push_pending_commits
     if exclusive_claim:
         before = _git_command.output(["rev-parse", "HEAD"], private_notes)
-        push_pending_fn = functools.partial(_push_claim, before=before, originals=claim_originals or {})
+        push_pending_fn = functools.partial(_push_claim, before=before, claims=claims or {})
     return _atk_git_sync.commit_and_push(
         private_notes,
         message,
@@ -296,12 +307,13 @@ def commit_guarded(
 
 
 @dataclasses.dataclass(frozen=True)
-class ClaimOriginal:
+class Claim:
     content: bytes
     index: str | None
+    applied: bytes
 
 
-def claim_snapshot(private_notes: pathlib.Path, paths: Iterable[pathlib.Path]) -> dict[pathlib.Path, ClaimOriginal]:
+def claim_index(private_notes: pathlib.Path, paths: Iterable[pathlib.Path]) -> dict[pathlib.Path, str | None]:
     targets = list(paths)
     relative = {path.relative_to(private_notes).as_posix(): path for path in targets}
     staged = _git_command.optional_stdout(["ls-files", "-s", "-z", "--", *relative], private_notes) if relative else None
@@ -311,21 +323,102 @@ def claim_snapshot(private_notes: pathlib.Path, paths: Iterable[pathlib.Path]) -
         if name:
             mode, oid, _stage = meta.split()
             index[name] = f"{mode},{oid}"
-    return {path: ClaimOriginal(path.read_bytes(), index.get(name)) for name, path in relative.items()}
+    return {path: index.get(name) for name, path in relative.items()}
 
 
-def _withdraw_claim(private_notes: pathlib.Path, before: str, originals: Mapping[pathlib.Path, ClaimOriginal]) -> None:
-    if not originals:
+type Claims = Mapping[pathlib.Path, Claim]
+
+
+class ClaimEditConflict(ActionableError):
+    pass
+
+
+def _withdraw_claim(private_notes: pathlib.Path, before: str, claims: Claims) -> None:
+    if not claims:
         run_git(["reset", "--keep", before], private_notes)
         return
     run_git(["reset", "--soft", before], private_notes)
-    for path, original in originals.items():
-        relative = path.relative_to(private_notes).as_posix()
-        if original.index:
-            run_git(["update-index", "--cacheinfo", f"{original.index},{relative}"], private_notes)
-        elif original.index == "":
-            run_git(["update-index", "--force-remove", "--", relative], private_notes)
-        path.write_bytes(original.content)
+    relative = {path.relative_to(private_notes).as_posix(): path for path in claims}
+    changed = _git_command.output(
+        ["diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "-z", "ORIG_HEAD", "--", *relative], private_notes
+    )
+    staged: dict[str, str] = {}
+    for record, name in itertools.batched(changed.split("\0")[:-1], 2, strict=True):
+        _, mode, _, oid, status = record.split()
+        staged[name] = "" if status == "D" else f"{mode},{oid}"
+    copies: set[str] = set()
+    for name, path in relative.items():
+        original = claims[path]
+        index = original.index
+        if name in staged:
+            index = staged[name]
+            if index:
+                mode, oid = index.split(",")
+                content = _git_command.run(["cat-file", "blob", oid], private_notes, check=True, capture_output=True).stdout
+                restored = _restore_claim_content(private_notes, name, original, content, copies)
+                blob = _git_command.run(
+                    ["hash-object", "-w", "--stdin"], private_notes, input=restored, check=True, capture_output=True
+                )
+                index = f"{mode},{blob.stdout.decode().strip()}"
+        if index:
+            run_git(["update-index", "--cacheinfo", f"{index},{name}"], private_notes)
+        elif index == "":
+            run_git(["update-index", "--force-remove", "--", name], private_notes)
+        try:
+            current = path.read_bytes()
+        except FileNotFoundError:
+            continue
+        atomic_write(path, _restore_claim_content(private_notes, name, original, current, copies))
+    if copies or staged:
+        targets = []
+        actions = []
+        if copies:
+            targets.append("写しを添付したWI: " + "、".join(sorted(copies)))
+            actions.append(conflict_copy.next_action(next(iter(copies)) if len(copies) == 1 else "<WI名>"))
+        if staged:
+            targets.append("ステージに変更があるWI: " + "、".join(sorted(relative[name].name for name in staged)))
+            actions.append(f"`git -C {private_notes} diff --cached`でステージした変更を確認し、残す内容を本文へ反映する")
+        raise ClaimEditConflict(
+            "送信の拒否で状態の変更を取り消した。送信中の編集を確認する。" + "。".join(targets),
+            next_action="。".join(actions) + "。その後、必要な操作をやり直す",
+        )
+
+
+def _restore_claim_content(notes: pathlib.Path, relative: str, original: Claim, current: bytes, copies: set[str]) -> bytes:
+    if current.startswith(original.applied):
+        return original.content + current[len(original.applied) :]
+    merged = _undo_edited_claim(relative, original.content, original.applied, current)
+    if merged is not None:
+        return merged.encode()
+    path = pathlib.PurePosixPath(relative)
+    copy = conflict_copy.copy_path(path.stem, hashlib.sha256(current).hexdigest())
+    atomic_write(notes / copy, current)
+    copies.add(path.name)
+    return original.content
+
+
+def _undo_edited_claim(relative: str, original: bytes, sent: bytes, current: bytes) -> str | None:
+    try:
+        edited = frontmatter.decode_entry_text(current)
+    except UnicodeDecodeError:
+        return None
+    before = frontmatter.decode_entry_text(original)
+    claimed = frontmatter.decode_entry_text(sent)
+    base = frontmatter.parse_frontmatter(claimed)
+    if base is None or base[0].get("state") != WI_STATE_PROCESSING:
+        return entry_merge.merge(relative, claimed, before, edited)
+    previous = frontmatter.parse_frontmatter(before)
+    latest = frontmatter.parse_frontmatter(edited)
+    if previous is None or latest is None:
+        return None
+    data, body = latest
+    for key in previous[0].keys() | base[0].keys():
+        if key == WI_OWNER_KEY or data.get(key) == base[0].get(key):
+            if key in previous[0]:
+                data[key] = previous[0][key]
+            else:
+                data.pop(key, None)
+    return frontmatter.serialize_frontmatter(data, body)
 
 
 def _claim_delivered(private_notes: pathlib.Path) -> bool:
@@ -341,7 +434,7 @@ def _claim_delivered(private_notes: pathlib.Path) -> bool:
         return False
 
 
-def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[pathlib.Path, ClaimOriginal]) -> int | None:
+def _push_claim(private_notes: pathlib.Path, *, before: str, claims: Claims) -> int | None:
     """拒否の後にリベースして送り直すと、取得時にinboxだった根拠を再検証できないので送り直さない。
     拒否された着手のコミットを残すと、後の別の操作のプッシュで公開され、失敗を受け取った担当の知らない処理中の項目になる。
     pyfltr: allow-comment(判断の理由)
@@ -356,7 +449,7 @@ def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[
                 _git_command.forward_output(error)
                 raise
             if not _claim_delivered(private_notes):
-                _withdraw_claim(private_notes, before, originals)
+                _withdraw_claim(private_notes, before, claims)
                 raise _atk_git_sync.ClaimRefusedError(error.returncode, error.cmd, error.output, error.stderr) from error
     _sync_record.sent(private_notes, at_upstream=True)
     return 0

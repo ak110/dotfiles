@@ -80,7 +80,11 @@ CIは`実行レビュー`の後に`atk lane submit`が動かす。
 足した試験と、変えた操作に当たる試験は、`実行レビュー`の前に3通りとも合格させる。
 レーンの外では`--screen-orders=all`で同じ順序を動かし、元の順序だけを動かす時は`--screen-orders=as-is`を付ける。
 
-操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
+1つの入力を3通りで確かめるには、順序を含めずに`'ファイル::試験[True]'`のように指定する。
+`'ファイル::試験[update-first-True]'`のように順序まで指定すると、その順序だけを再現する。
+操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は、同じ指定に`--collect-only --screen-orders=all`を加える。
+`-k`を使う場合も、必要な入力ごとに3通りがそろうことを確認する。
+収集だけの時はレーンでも既定が`as-is`になる。
 
 ## 試験と代表操作
 

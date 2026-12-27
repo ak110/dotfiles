@@ -44,24 +44,23 @@ class TestWorktreeStashDispatch:
 
 
 class TestAgentsWaitParser:
-    @pytest.mark.parametrize("arguments", [[], ["session-1"]])
-    def test_accepts_an_optional_session_id(self, arguments: list[str]) -> None:
+    @pytest.mark.parametrize("arguments", [[], ["session-1"], ["session-1", "session-2"]])
+    def test_accepts_session_ids(self, arguments: list[str]) -> None:
         parser = atk._build_parser()  # noqa: SLF001
         args = parser.parse_args(["agents", "wait", *arguments])
         assert args.command == "agents"
         assert args.agents_subcommand == "wait"
         assert not hasattr(args, "timeout")
-        assert args.session_id == (arguments[0] if arguments else None)
+        assert args.session_id == arguments
 
     @pytest.mark.parametrize(
         "argv",
         [
-            ["agents", "wait", "session-1", "session-2"],
             ["agents", "wait", "session-1", "--timeout=0"],
             ["agents", "wait", "--timeout=12"],
         ],
     )
-    def test_rejects_wait_target_arguments(self, argv: list[str]) -> None:
+    def test_rejects_timeout(self, argv: list[str]) -> None:
         parser = atk._build_parser()  # noqa: SLF001
         with pytest.raises(SystemExit) as exc_info:
             parser.parse_args(argv)

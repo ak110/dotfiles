@@ -1,8 +1,12 @@
 import datetime
+import multiprocessing
+import os
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
+from agent_toolkit._atk import git_sync_lock
 from agent_toolkit._atk.wi import attachments, batch, bulk_sync, mutations, restore, sync, uwi, uwi_thread
 from agent_toolkit._atk.wi.mutations import targets
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -111,13 +115,34 @@ class _Killed(BaseException):
     pass
 
 
+@pytest.mark.parametrize("phase", ["edited", "ledger"])
+def test_retry_reopening_with_journal(notes: Path, phase: str) -> None:
+    target = (restore.Restoration, "changes") if phase == "edited" else (sync, "commit_and_push")
+
+    def reopen() -> None:
+        mutations.transition_entries(
+            notes, action="return-to-inbox", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL
+        )
+
+    with mock.patch.object(*target, side_effect=_Killed), pytest.raises(_Killed):
+        reopen()
+    assert uwi.answer_uwi(notes, filename=_UWI, answer="追伸", storage=_LOCAL)
+    assert set(wi_archive.records(notes)) == {_AWI}
+    assert not (notes / "2026/01" / _AWI).exists()
+    reopen()
+    assert not wi_archive.records(notes)
+    assert "state: inbox" in git_output(notes, "show", f"HEAD:2026/01/{_AWI}")
+    assert not git_output(notes, "status", "--porcelain")
+
+
 @pytest.fixture(name="interrupted", params=["edited", "ledger"])
-def _interrupted(notes: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Path:
+def _interrupted_without_journal(notes: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Path:
     def kill(*_args: object, **_kwargs: object) -> None:
         raise _Killed
 
     target = (restore.Restoration, "changes") if request.param == "edited" else (sync, "commit_and_push")
     with monkeypatch.context() as patch, pytest.raises(_Killed):
+        patch.setattr(git_sync_lock, "journal_for", lambda _path: None)
         patch.setattr(*target, kill)
         mutations.transition_entries(
             notes, action="return-to-inbox", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL
@@ -195,3 +220,41 @@ def test_remove_one(notes: Path) -> None:
     mutations.transition_entries(notes, action="remove", filenames=[_AWI], now=_NOW, storage=_LOCAL)
     assert not attachments.paths(notes, _AWI)
     assert set(wi_archive.records(notes)) == {_UWI}
+
+
+def _stop_reopening(notes: Path) -> None:
+    run = sync.run_git
+
+    def after_add(args: list[str], cwd: Path, *, forward_error_output: bool = True) -> None:
+        run(args, cwd, forward_error_output=forward_error_output)
+        if args[0] == "add":
+            os._exit(9)
+
+    with mock.patch.object(sync, "run_git", after_add):
+        mutations.transition_entries(notes, action="hold", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL)
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_interrupted_reopening_restores_ledger_before_retry(notes: Path, edited: bool) -> None:
+    head = git_output(notes, "rev-parse", "HEAD")
+    process = multiprocessing.get_context("spawn").Process(target=_stop_reopening, args=(notes,))
+    process.start()
+    process.join()
+    assert process.exitcode == 9
+    assert set(wi_archive.records(notes)) == {_UWI}
+    path = notes / "2026/01" / _AWI
+    if edited:
+        text = path.read_bytes() + b"manual"
+        path.write_bytes(text)
+        for _ in range(2):
+            with pytest.raises(ActionableError, match=_AWI):
+                uwi.answer_uwi(notes, filename=_UWI, answer="追伸", storage=_LOCAL)
+            assert git_output(notes, "rev-parse", "HEAD") == head
+            assert set(wi_archive.records(notes)) == {_AWI, _UWI}
+            assert path.read_bytes() == text
+        path.rename(notes.parent / _AWI)
+    mutations.transition_entries(notes, action="hold", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL)
+    assert git_output(notes, "rev-parse", "HEAD^") == head
+    assert set(wi_archive.records(notes)) == {_UWI}
+    assert "state: hold" in path.read_text(encoding="utf-8")
+    assert not git_output(notes, "status", "--porcelain")

@@ -293,7 +293,9 @@ with subprocess.Popen(["cmd.exe", "/d", "/c", sys.argv[1]], stdin=source, stdout
 """
 
 
-@pytest.mark.parametrize("outcome", ["success", "failure", "Y", "N", "retrieval", "job-dispatch", "no-role"])
+@pytest.mark.parametrize(
+    "outcome", ["success", "failure", "Y", "N", "retrieval", "job-dispatch", "no-role", "logs", "--help", "-h"]
+)
 def test_cmd_update_lifecycle(tmp_path: pathlib.Path, body_exe: pathlib.Path, outcome: str) -> None:
     libexec = _libexec(tmp_path, role=outcome != "no-role")
     shutil.copy2(_ROOT / "libexec" / "update_bootstrap.ps1", libexec)
@@ -319,7 +321,8 @@ def test_cmd_update_lifecycle(tmp_path: pathlib.Path, body_exe: pathlib.Path, ou
     shutil.copy2(body_exe, uv.with_name("dotfiles-post-apply.exe"))
     stopped = tmp_path / "local" / "dotfiles" / "update-stopped"
     marker = stopped / "DesktopCommanderBridge"
-    if outcome == "no-role":
+    display = outcome in {"logs", "--help", "-h"}
+    if outcome == "no-role" or display:
         marker.touch()
     if outcome in ("Y", "N"):
         assert sys.platform == "win32"
@@ -335,10 +338,12 @@ def test_cmd_update_lifecycle(tmp_path: pathlib.Path, body_exe: pathlib.Path, ou
         assert _calls(tmp_path) == []
     else:
         args = ["job", "00000000-0000-0000-0000-000000000000"] if outcome == "retrieval" else []
+        if display:
+            args = [outcome]
         result = subprocess.run(
             ["cmd.exe", "/d", "/c", str(launcher), *args], env=environment, capture_output=True, check=False, timeout=60
         )
         assert result.returncode == {"failure": 17, "job-dispatch": 1}.get(outcome, 0), result.stderr
         expected = {"retrieval": ["job"], "job-dispatch": []}.get(outcome, ["body"])
         assert _calls(tmp_path) == expected, result.stderr
-    assert marker.exists() == (outcome == "no-role")
+    assert marker.exists() == (outcome == "no-role" or display)

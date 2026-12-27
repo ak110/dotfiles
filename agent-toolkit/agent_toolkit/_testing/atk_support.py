@@ -103,6 +103,11 @@ def _make_subprocess_fake(
         del args
         calls.append({"cmd": list(cmd), "kwargs": dict(kwargs)})
         empty: Any = "" if kwargs.get("text") else b""
+        if cmd[-4:] == ["rev-list", "--left-right", "--count", "HEAD...@{u}"]:
+            counts = "0\t0\n" if kwargs.get("text") else b"0\t0\n"
+            return subprocess.CompletedProcess(
+                cmd, 0 if has_upstream else 128, stdout=counts if has_upstream else empty, stderr=empty
+            )
         no_upstream = not has_upstream and cmd[-4:] == ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]
         return subprocess.CompletedProcess(cmd, returncode=128 if no_upstream else 0, stdout=empty, stderr=empty)
 

@@ -4,12 +4,32 @@ import pathlib
 import process_loop_quality
 
 
-def test_quality_record_does_not_finalize_unreviewed_candidates(tmp_path: pathlib.Path, capsys) -> None:
+def test_quality_record_records_unreviewed_and_filtered_candidates_as_gaps(tmp_path: pathlib.Path, capsys) -> None:
     prepared = tmp_path / "prepared.json"
     judgments = tmp_path / "judgments.json"
     output = tmp_path / "process-loop-quality.json"
     prepared.write_text(
-        json.dumps({"id": "batch", "notes_revision": None, "gaps": [], "candidates": [{"id": "new-answer"}]}),
+        json.dumps(
+            {
+                "id": "batch",
+                "notes_revision": None,
+                "gaps": ["準備時の欠落"],
+                "filtered_out": {"corrective-awi:source:surplus-improvement": 12},
+                "candidates": [
+                    {
+                        "id": "new-answer",
+                        "kind": "uwi-answer",
+                        "evidence": "private-notes:rev:2026/12/20261210-110000-001.md#p1",
+                    },
+                    {
+                        "id": "conv-completion",
+                        "kind": "completion-review",
+                        "location": {"record": "/rec/session.jsonl", "line": 42},
+                        "evidence": "/tmp/bundle/timeline.jsonl",
+                    },
+                ],
+            }
+        ),
         encoding="utf-8",
     )
     observation = {
@@ -25,9 +45,17 @@ def test_quality_record_does_not_finalize_unreviewed_candidates(tmp_path: pathli
     assert process_loop_quality.main(args) == 1
     assert "件数が0件でも観測した区間" in capsys.readouterr().err
     judgments.write_text(json.dumps({"observations": [observation], "decisions": []}), encoding="utf-8")
-    assert process_loop_quality.main(args) == 1
-    assert "判定・未確定の記録が無い候補" in capsys.readouterr().err
-    assert not output.exists()
+    assert process_loop_quality.main(args) == 0
+    saved = json.loads(output.read_text(encoding="utf-8"))
+    gaps = saved["observations"][0]["gaps"]
+    assert "準備時の欠落" in gaps
+    assert "未確認の候補: 2件（completion-review 1件・uwi-answer 1件）" in gaps
+    assert "対象外とした候補: 12件（corrective-awi:source:surplus-improvement 12件）" in gaps
+    by_evidence = {row["evidence"][0]: row for row in saved["decisions"]}
+    assert set(by_evidence) == {"new-answer", "conv-completion"}
+    assert by_evidence["new-answer"]["status"] == "unknown"
+    assert by_evidence["conv-completion"]["status"] == "unknown"
+    assert by_evidence["conv-completion"]["references"] == ["/rec/session.jsonl:42", "/tmp/bundle/timeline.jsonl"]
     judgments.write_text(
         json.dumps(
             {
@@ -38,8 +66,8 @@ def test_quality_record_does_not_finalize_unreviewed_candidates(tmp_path: pathli
                         "at": "2026-12-10T12:00:00+09:00",
                         "observed_at": "2026-12-10T11:00:00+09:00",
                         "status": "unknown",
-                        "evidence": ["new-answer"],
-                        "references": ["wi:20261210-110000-001.md"],
+                        "evidence": ["new-answer", "conv-completion"],
+                        "references": ["wi:20261210-110000-001.md", "/rec/session.jsonl:42"],
                     }
                 ],
             }
@@ -47,7 +75,9 @@ def test_quality_record_does_not_finalize_unreviewed_candidates(tmp_path: pathli
         encoding="utf-8",
     )
     assert process_loop_quality.main(args) == 0
-    assert json.loads(output.read_text(encoding="utf-8"))["decisions"][0]["status"] == "unknown"
+    saved_with_decision = json.loads(output.read_text(encoding="utf-8"))
+    assert saved_with_decision["decisions"][0]["status"] == "unknown"
+    assert not any("未確認の候補" in gap for gap in saved_with_decision["observations"][0]["gaps"])
 
 
 def test_quality_record_refuses_evidence_shared_by_separate_events(tmp_path: pathlib.Path, capsys) -> None:

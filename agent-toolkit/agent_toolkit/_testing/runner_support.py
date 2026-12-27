@@ -133,6 +133,8 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
     def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         return self._backends.setdefault(engine, Engine(self.sessions, place, engine))  # ty: ignore[no-matching-overload]
 
+    retry_pending = runner._retry_pending
+    monkeypatch.setattr(runner, "_retry_pending", lambda agent: not place.skips_backoff and retry_pending(agent))
     step = runner.Runner._step
 
     async def advance(self: runner.Runner) -> bool:

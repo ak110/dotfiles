@@ -2,20 +2,21 @@ import argparse
 import contextlib
 import dataclasses
 import datetime
+import hashlib
 import os
 import pathlib
 import re
 import stat
 import sys
+import uuid
 import zlib
-from collections.abc import Generator, Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator, Mapping
 
-from agent_toolkit._atk import outcome, secret_values
+from agent_toolkit._atk import git_sync_lock, outcome, secret_values, wi_save
 from agent_toolkit._atk.wi import entries, sync
 from agent_toolkit._atk.wi.constants import HISTORY_NAME as HISTORY_NAME
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import message_format
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
@@ -180,13 +181,6 @@ def read_attachment(private_notes: pathlib.Path, filename: str, name: str) -> tu
     return data, raster_type(data)
 
 
-def previewable(private_notes: pathlib.Path, filename: str, name: str) -> bool:
-    try:
-        return read_attachment(private_notes, filename, name)[1] is not None
-    except FileNotFoundError, ValueError:
-        return False
-
-
 def _contains_secret(data: bytes, catalog: secret_values.Catalog) -> bool:
     """文字でないデータにだけ使う。 pyfltr: allow-comment(判断の理由)"""
     # 秘匿値の名前はASCIIなので、NULのないデータはUTF-16・32の秘匿値を含まない。
@@ -251,10 +245,14 @@ def _rejected(reason: str, *, next_action: str, check: Check = Check.MISTAKE) ->
     return WebInputError(check.explain(reason), next_action=next_action)
 
 
+class AttachmentConflict(RuntimeError):
+    pass
+
+
 @dataclasses.dataclass
 class Changes:
     added: Iterable[tuple[str, bytes]] = ()
-    removed: Iterable[str] = ()
+    removed: Mapping[str, str | None] = dataclasses.field(default_factory=dict)
     reports: bool = True
     paths: list[pathlib.Path] = dataclasses.field(default_factory=list, init=False)
     masked: list[str] = dataclasses.field(default_factory=list, init=False)
@@ -264,29 +262,81 @@ class Changes:
         folder = _directory(private_notes, filename)
         existing = {item.name: item for item in paths(private_notes, filename)}
         removed = [_removable(existing, name) for name in self.removed]
+        originals = {}
+        checked = {}
+        for path in removed:
+            expected = self.removed[path.name]
+            if expected is None:
+                originals[path] = path.read_bytes()
+            else:
+                _verify(path, path, expected)
+                checked[path] = expected
         kept = [item for item in existing.values() if item not in removed]
         stored = _stored(folder.parent) - sum(path.stat().st_size for path in removed)
         pending, self.masked = _checked_additions(folder, kept, self.added, stored=stored)
         self.paths = list(dict.fromkeys([*pending, *removed]))
-        originals = {path: path.read_bytes() for path in removed}
-        try:
-            for path in removed:
-                if path not in pending:
-                    path.unlink()
-            for path, data in pending.items():
-                atomic_write(path, data)
-            yield
-        except BaseException:
-            for path in pending:
-                path.unlink(missing_ok=True)
-            for path, data in originals.items():
-                atomic_write(path, data)
-            raise
+        with contextlib.ExitStack() as stack:
+            for path, expected in checked.items():
+                stack.enter_context(_detached(path, expected))
+            installed = []
+            try:
+                for path in originals:
+                    if path not in pending:
+                        wi_save.remove(path)
+                for path, data in pending.items():
+                    try:
+                        wi_save.write(path, data, exclusive=path in checked)
+                    except FileExistsError as error:
+                        raise AttachmentConflict(f"編集中に添付が変わりました: {path.name}") from error
+                    installed.append(path)
+                for path in checked:
+                    if path not in pending and path.exists():
+                        raise AttachmentConflict(f"編集中に添付が変わりました: {path.name}")
+                yield
+            except BaseException:
+                for path in installed:
+                    if path.is_file() and path.read_bytes() == pending[path]:
+                        wi_save.remove(path, missing_ok=True)
+                for path, data in originals.items():
+                    wi_save.write(path, data)
+                raise
         if self.reports:
             _report_masked(self.masked)
 
     def relative_paths(self, private_notes: pathlib.Path) -> list[str]:
         return [path.relative_to(private_notes).as_posix() for path in self.paths]
+
+
+def _verify(path: pathlib.Path, current: pathlib.Path, expected: str) -> None:
+    if _safe_stat(current) is None or hashlib.sha256(current.read_bytes()).hexdigest() != expected:
+        raise AttachmentConflict(f"編集中に添付が変わりました: {path.name}")
+
+
+@contextlib.contextmanager
+def _detached(path: pathlib.Path, expected: str) -> Generator[None]:
+    journal = git_sync_lock.journal_for(path)
+    if journal:
+        change = journal.remember(path, None)
+        moved = journal.directory / (hashlib.sha256(change.name.encode()).hexdigest() + ".removed")
+    else:
+        moved = path.with_name(f".{uuid.uuid4().hex}.removed")
+    try:
+        path.rename(moved)
+    except FileNotFoundError as error:
+        raise AttachmentConflict(f"編集中に添付が変わりました: {path.name}") from error
+    try:
+        _verify(path, moved, expected)
+        yield
+    except BaseException:
+        try:
+            os.link(moved, path)
+        except FileExistsError as error:
+            raise AttachmentConflict(f"編集中に添付が再作成されました: {path.name}。移動した添付: {moved}") from error
+        if not journal:
+            moved.unlink()
+        raise
+    if not journal:
+        moved.unlink()
 
 
 def _removable(existing: dict[str, pathlib.Path], name: str) -> pathlib.Path:
@@ -381,7 +431,7 @@ def _add(
             f"中身の違う同名の添付がある: {'、'.join(replaced)}",
             next_action="新しい中身に差し替える時は`--replace`を付けて再実行する。両方を残す時は別の名前にして添付し直す",
         )
-    changes = Changes(added=added, removed=replaced)
+    changes = Changes(added=added, removed=dict.fromkeys(replaced))
     with changes.applied(private_notes, filename):
         pass
     return changes.paths
@@ -463,14 +513,14 @@ def write_histories(
         for path, data in pending.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             previous_bytes = path.read_bytes() if path.exists() else None
-            atomic_write(path, data)
+            wi_save.write(path, data)
             originals[path] = previous_bytes
     except OSError:
         for path, saved in reversed(originals.items()):
             if saved is None:
-                path.unlink(missing_ok=True)
+                wi_save.remove(path, missing_ok=True)
             else:
-                atomic_write(path, saved)
+                wi_save.write(path, saved)
         raise
     _report_masked(masked)
     return [path.relative_to(private_notes).as_posix() for path in pending]

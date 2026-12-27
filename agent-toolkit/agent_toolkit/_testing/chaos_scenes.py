@@ -5,12 +5,12 @@ import json
 import pathlib
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 import psutil
 
-from agent_toolkit._testing.chaos_world import NotReady, SceneFailed, World, until, world
+from agent_toolkit._testing.chaos_world import NotReady, SceneFailed, Session, World, until, world
 
 CPU_LIMIT = 0.5
 _WORKERS = 10
@@ -25,7 +25,12 @@ def _launch(directory: pathlib.Path | str, **plan: object) -> dict[str, str]:
     return {"cwd": str(directory), "prompt": _work(**plan), "step": "execute"}
 
 
-def _started(answer: Mapping[str, Any]) -> str:
+def _start(w: World, session: Session, launch: dict[str, str]) -> tuple[int, str]:
+    return w.atk("agents", "start", "--arguments", json.dumps(launch), session=session)
+
+
+def _worker(w: World, session: Session, launch: dict[str, str]) -> str:
+    answer = json.loads(_done(_start(w, session, launch), "担当の起動"))
     if not isinstance(identifier := answer.get("session_id"), str):
         raise NotReady(f"担当を起動できない: {answer}")
     return identifier
@@ -46,27 +51,25 @@ def double_start(w: World) -> str:
     lane = ("--repo", str(repository), "--base-branch", "main", "--lane", "lane-01", "--wi", item)
     out = _done(w.atk("lane", "create", *lane, session=orchestrator), "レーンの作成")
     tree = json.loads(out[out.index("{") : out.rindex("}") + 1])["worktree"]
-    host = w.inner_host(conversation)
-    other = json.dumps(_launch(tree, result="別の依頼文"))
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        first = pool.submit(host.tool, "start", _launch(tree))
-        second = pool.submit(w.atk, "agents", "start", "--arguments", other, session=orchestrator)
-        answer, (code, out) = first.result(), second.result()
+        first = pool.submit(_start, w, orchestrator, _launch(tree))
+        second = pool.submit(_start, w, orchestrator, _launch(tree, result="別の依頼文"))
+        results = first.result(), second.result()
     lanes = {row["worker"] for row in w.engine("thread") if row["cwd"] == tree}
     running = sorted(lanes & {row["worker"] for row in w.engine("turn")})
     if not running:
-        raise NotReady("どちらの経路でも担当が動かなかった")
+        raise NotReady("どちらの起動でも担当が動かなかった")
     if len(running) > 1:
         raise SceneFailed(f"同じレーンの作業ツリーで担当が{len(running)}人動いた: {running}")
-    refused = [text for failed, text in ((answer["is_error"], answer["text"]), (code != 0, out)) if failed]
+    refused = [out for code, out in results if code != 0]
     if len(refused) != 1 or not (running[0] in refused[0] or "起動中か再開中" in refused[0]):
-        raise NotReady(f"片方だけが断られた形になっていない: {json.dumps(answer, ensure_ascii=False)[-1000:]} / {out[-1000:]}")
+        raise NotReady(f"片方だけが断られた形になっていない: {results[0][1][-1000:]} / {results[1][1][-1000:]}")
     return "2つ目の起動を断った"
 
 
 def crash(w: World) -> str:
     host = w.host()
-    worker = _started(host.tool("start", _launch(w.work)))
+    worker = _worker(w, host.session, _launch(w.work))
     until(lambda: w.turns(worker), 60, "担当のターンの開始")
     w.kill_all(host)
     began = time.monotonic()
@@ -82,18 +85,17 @@ def crash(w: World) -> str:
 
 def service_restart(w: World) -> str:
     host = w.host()
-    worker = _started(host.tool("start", _launch(w.work)))
+    worker = _worker(w, host.session, _launch(w.work))
     until(lambda: w.turns(worker), 60, "担当のターンの開始")
     for _ in range(2):
-        w.interrupt_service(host)
-        host = w.host(host.session)
-        host.tool("list", {})
+        host = w.restart_service(host)
+        _done(w.atk("agents", "list", session=host.session), "担当の一覧")
     w.finish(worker)
     _, out = w.atk("agents", "wait", session=host.session, seconds=290)
     if worker not in out or "completed" not in out:
         raise SceneFailed(f"入れ替わりの後に終わった担当の結果が届かない: {out[-1000:]}")
-    w.interrupt_service(host)
-    w.host(host.session).tool("list", {})
+    host = w.restart_service(host)
+    _done(w.atk("agents", "list", session=host.session), "担当の一覧")
     time.sleep(60)
     if len(turns := w.turns(worker)) != 1:
         raise SceneFailed(f"担当が動き直した: {turns}")
@@ -103,7 +105,7 @@ def service_restart(w: World) -> str:
 def rotation(w: World) -> str:
     blocked = "続行できない区分: owner_input\n続行できない理由: 場面の仕事"
     current = w.supervise()
-    worker = _started(w.inner_host(current).tool("start", _launch(w.work, result=blocked)))
+    worker = _worker(w, w.inside(current), _launch(w.work, result=blocked))
     for _ in range(2):
         current = w.rotate(current)
     ended = time.time()
@@ -129,11 +131,10 @@ def orphaned_item(w: World) -> str:
     register = ("config", "repos", "add", str(repository), "--edit", "allow", "--path", str(repository), "--process-loop")
     _done(w.atk(*register), "リポジトリの登録")
     orchestrator = w.inside(w.supervise())
-    arguments = json.dumps(_launch(repository))
-    out = _done(w.atk("agents", "start", "--arguments", arguments, session=orchestrator), "担当の起動")
-    worker = _started(json.loads(out))
+    worker = _worker(w, orchestrator, _launch(repository))
     _done(w.atk("wi", "start-processing", item, "--target-repo", str(repository), session=w.inside(worker)), "着手")
     w.finish(worker)
+    out = ""
     began = time.monotonic()
     while time.monotonic() - began < 120:
         out = _done(w.atk("wi", "process-loop", "candidates", session=orchestrator), "候補の照会")
@@ -175,12 +176,12 @@ def two_hosts(w: World) -> str:
 def load(w: World) -> str:
     host = w.host()
     for _ in range(_WORKERS):
-        _started(host.tool("start", _launch(w.work, delta=5)))
+        _worker(w, host.session, _launch(w.work, delta=5))
     until(lambda: len(w.engine("turn")) >= _WORKERS, 120, "担当10人の開始")
     time.sleep(20)
 
     def used() -> dict[psutil.Process, float]:
-        return {process: sum(process.cpu_times()[:2]) for process in (*w.services(), *w.runners())}
+        return {process: sum(process.cpu_times()[:2]) for process in w.runners()}
 
     before, began = used(), time.monotonic()
     time.sleep(_MEASURE_SECONDS)

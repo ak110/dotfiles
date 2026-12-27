@@ -19,6 +19,7 @@ from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._common import network_failures, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as _git
 
 Step = Literal["fetch", "send"]
@@ -53,9 +54,12 @@ def write(
     fetched_at: float | None,
     reason: str | None = None,
     at: float | None = None,
+    next_action: str | None = None,
     failures: Mapping[Step, Mapping[str, Any]] | None = None,
 ) -> None:
     value = {"state": state, "at": time.time() if at is None else at, "last_fetch": fetched_at, "reason": reason}
+    if next_action is not None:
+        value["next_action"] = next_action
     if failures is not None:
         value["failures"] = failures
     atomic_write(sync_path(notes).with_suffix(".json"), json.dumps(value))
@@ -91,13 +95,17 @@ def failed(
     with _exclusive(notes):
         failures = _failures(notes)
         # 通信の間にほかの同期が取得を終えていれば、残っているのは送信だけである。 pyfltr: allow-comment(判断の理由)
-        if step == "fetch" and known_fetch is not ... and last_fetch(notes) != known_fetch:
+        if _needs_recovery(error):
+            step = "fetch"
+        elif step == "fetch" and known_fetch is not ... and last_fetch(notes) != known_fetch:
             step = "send"
         if step == "send" and _unsent(notes, tip) == 0:
             state = "synced"
         else:
             state = "retry-pending" if retrying else _failure_state(error)
-            failures[step] = {"state": state, "at": time.time(), "reason": _reason(error)}
+            failures[step] = {"state": state, "at": time.time(), "reason": _reason(error, notes)}
+            if isinstance(error, _diagnostics.UnsavedChangesError):
+                failures[step]["next_action"] = error.overlap.next_action(notes)
         _save(notes, failures, last_fetch(notes))
         return state
 
@@ -107,9 +115,9 @@ def showing_failure(notes: pathlib.Path, step: Step) -> Generator[None]:
     try:
         yield
     except subprocess.SubprocessError as error:
-        _shown_reasons[notes.resolve()] = _reason(error)
+        _shown_reasons[notes.resolve()] = _reason(error, notes)
         with contextlib.suppress(OSError):
-            failed(notes, "fetch" if isinstance(error, _diagnostics.UnsavedChangesError) else step, error)
+            failed(notes, step, error)
         raise
 
 
@@ -131,7 +139,7 @@ def _failures(notes: pathlib.Path) -> dict[Step, dict[str, Any]]:
         return failures
     # 前のバージョンは失敗した段を残さないため、未送信が残る間は消えない送信の失敗とみなす。 pyfltr: allow-comment(判断の理由)
     if record.get("state") in UNRESOLVED:
-        return {"send": {key: record.get(key) for key in ("state", "at", "reason")}}
+        return {"send": {key: record.get(key) for key in ("state", "at", "reason", "next_action")}}
     return {}
 
 
@@ -146,6 +154,7 @@ def _save(notes: pathlib.Path, failures: dict[Step, dict[str, Any]], fetched_at:
         fetched_at=fetched_at,
         reason=shown.get("reason"),
         at=shown.get("at"),
+        next_action=shown.get("next_action"),
         failures=failures,
     )
 
@@ -157,8 +166,12 @@ def _unsent(notes: pathlib.Path, tip: str = "HEAD") -> int | None:
     return int(count) if count and count.strip().isdecimal() else None
 
 
+def _needs_recovery(error: Exception) -> bool:
+    return isinstance(error, (_diagnostics.UnsavedChangesError, _diagnostics.RebaseInProgressError, ActionableError))
+
+
 def _failure_state(error: Exception) -> str:
-    if isinstance(error, (_diagnostics.UnsavedChangesError, _diagnostics.RebaseInProgressError)):
+    if _needs_recovery(error):
         return "recovery-required"
     if isinstance(error, subprocess.CalledProcessError) and network_failures.is_transient_process_failure(
         error.returncode, _stderr(error)
@@ -167,9 +180,9 @@ def _failure_state(error: Exception) -> str:
     return "failed"
 
 
-def _reason(error: Exception) -> str:
+def _reason(error: Exception, notes: pathlib.Path) -> str:
     if isinstance(error, _diagnostics.UnsavedChangesError):
-        return _diagnostics.UNSAVED_CHANGES_REASON
+        return error.overlap.reason(notes)
     if isinstance(error, subprocess.CalledProcessError):
         return diagnostic_excerpt(_stderr(error) or str(error), tail_chars=650, collapse_whitespace=True).strip()
     if isinstance(error, subprocess.TimeoutExpired):
