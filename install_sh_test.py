@@ -81,7 +81,7 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
     shutil.copy2(uv_bin, local_bin / "uv")
 
     shutil.copy2(uv_bin.with_name("uvx"), local_bin / "uvx")
-    _write_fake_cli(local_bin / "claude")
+    _write_fake_claude(local_bin / "claude", fake_dotfiles)
     _write_fake_cli(local_bin / "agy")
     _write_fake_cli(local_bin / "herdr")
     _write_fake_codex(local_bin / "codex", fake_home, fake_dotfiles)
@@ -226,23 +226,28 @@ def _write_fake_cli(path: pathlib.Path) -> None:
     path.chmod(0o755)
 
 
-def _write_fake_codex(path: pathlib.Path, fake_home: pathlib.Path, fake_dotfiles: pathlib.Path) -> None:
-    plugin_manifest = fake_dotfiles / "agent-toolkit" / ".codex-plugin" / "plugin.json"
-    version = json.loads(plugin_manifest.read_text(encoding="utf-8"))["version"]
-    plugin_root = fake_home / ".codex" / "plugins" / "cache" / "ak110-dotfiles" / "agent-toolkit" / version
-    plugin_root.parent.mkdir(parents=True)
-    plugin_root.symlink_to(fake_dotfiles / "agent-toolkit", target_is_directory=True)
+def _write_fake_claude(path: pathlib.Path, fake_dotfiles: pathlib.Path) -> None:
+    """`pytools/_internal/install_claude_plugins.py`は、導入後の一覧にないプラグインを工程の失敗にする。 pyfltr: allow-comment(連動先)"""
+    catalog = json.loads((fake_dotfiles / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     payload = json.dumps(
-        {
-            "installed": [
-                {
-                    "pluginId": "agent-toolkit@ak110-dotfiles",
-                    "enabled": True,
-                    "version": version,
-                }
-            ]
-        }
+        [{"id": f"{item['name']}@ak110-dotfiles", "scope": "user", "version": item["version"]} for item in catalog["plugins"]]
     )
+    path.write_text(
+        f"#!/bin/sh\nif [ \"$1 $2\" = 'plugin list' ]; then\n    printf '%s\\n' '{payload}'\nfi\nexit 0\n", encoding="utf-8"
+    )
+    path.chmod(0o755)
+
+
+def _write_fake_codex(path: pathlib.Path, fake_home: pathlib.Path, fake_dotfiles: pathlib.Path) -> None:
+    installed: list[dict[str, object]] = []
+    for name in ("agent-basics", "agent-toolkit"):
+        plugin_manifest = fake_dotfiles / name / ".codex-plugin" / "plugin.json"
+        version = json.loads(plugin_manifest.read_text(encoding="utf-8"))["version"]
+        plugin_root = fake_home / ".codex" / "plugins" / "cache" / "ak110-dotfiles" / name / version
+        plugin_root.parent.mkdir(parents=True)
+        plugin_root.symlink_to(fake_dotfiles / name, target_is_directory=True)
+        installed.append({"pluginId": f"{name}@ak110-dotfiles", "enabled": True, "version": version})
+    payload = json.dumps({"installed": installed})
     path.write_text(f"#!/bin/sh\nprintf '%s\\n' '{payload}'\n", encoding="utf-8")
     path.chmod(0o755)
 

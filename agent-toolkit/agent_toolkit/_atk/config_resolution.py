@@ -485,7 +485,7 @@ def stage_model_candidates(stage: str, *, launch_kind: str | None = None, filter
             ) from error
         return explicit, "explicit"
     setting = f"{key}s"
-    temporary = temporary_settings()
+    temporary = usage_settings.temporary_for_key(setting)
     if value := resolve_mutable_setting(setting, temporary=temporary):
         if runtime_environment.environment().get(config_settings.config_env_name(setting)):
             return value, "explicit"
@@ -761,7 +761,7 @@ def resolve_mutable_setting(
     value = (
         None
         if key in config_settings.SAVED_ONLY_KEYS
-        else (env_value or (temporary_settings() if temporary is None else temporary).get(key))
+        else (env_value or (usage_settings.temporary_for_key(key) if temporary is None else temporary).get(key))
     )
     stored = value is None
     if value is None:

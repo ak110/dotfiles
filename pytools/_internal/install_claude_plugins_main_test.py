@@ -10,7 +10,6 @@ from pytools._internal import claude_common as _claude_common
 from pytools._internal import claude_marketplace as _claude_marketplace
 from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
-from pytools._internal import post_apply_outcome
 
 from ._test_helpers import _disable_auto_managed_plugins as _disable_auto_managed_plugins
 from ._test_helpers import _fake_target_info as _fake_target_info
@@ -291,7 +290,7 @@ class TestRunFlow:
         assert _install_claude_plugins.run().changed is False
         assert not calls
 
-    def test_plugin_list_failure_skips(self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
+    def test_plugin_list_failure_is_a_step_failure(self, monkeypatch: pytest.MonkeyPatch):
         seen: list[list[str]] = []
 
         def fake_run(cmd, **_kwargs):  # noqa: ANN001
@@ -302,12 +301,12 @@ class TestRunFlow:
 
         monkeypatch.setattr(_common, "run_subprocess", fake_run)
 
-        assert _install_claude_plugins.run().changed is False
+        outcome = _install_claude_plugins.run()
+        assert outcome.failure is not None and "一覧を取得できない" in outcome.failure
         plugin_list_index = next(i for i, command in enumerate(seen) if command_matches(command, ["claude", "plugin", "list"]))
         assert not seen[plugin_list_index + 1 :]
-        assert any(record.levelname == "WARNING" and "一覧の取得に失敗" in record.message for record in caplog.records)
 
-    def test_install_failure_is_skipped_after_verification(
+    def test_install_failure_is_a_step_failure_after_verification(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ):
         def fake_run(cmd, **_kwargs):  # noqa: ANN001
@@ -327,8 +326,7 @@ class TestRunFlow:
 
         with caplog.at_level("WARNING"):
             outcome = _install_claude_plugins.run()
-        assert outcome == post_apply_outcome.PostApplyOutcome()
-        assert "未インストール: agent-toolkit" in caplog.text
+        assert outcome.failure is not None and "未インストール: agent-toolkit" in outcome.failure
         assert any(record.levelname == "WARNING" and "インストールに失敗" in record.message for record in caplog.records)
 
     def test_claude_timeout_is_swallowed(self, monkeypatch: pytest.MonkeyPatch):
@@ -477,6 +475,12 @@ class TestRunFlowDirectoryType:
         assert not any(command_matches(c, ["claude", "plugin", "marketplace", "update"]) for c in calls)
 
 
+_COPY_RACE = (
+    '✘ Failed to update plugin "agent-toolkit@ak110-dotfiles": ENOENT: no such file or directory, copyfile '
+    "'/r/agent_toolkit/__pycache__/service_state.cpython-315.pyc.139680338144688' -> '/c/service_state.pyc'"
+)
+
+
 def _drifted_plugins_fake(calls: list[list[str]], *, update_returncode: int) -> typing.Callable[..., _FakeResult]:
     def _extra(cmd: list[str]) -> _FakeResult | None:
         if command_matches(cmd, ["claude", "plugin", "update"]):
@@ -502,7 +506,7 @@ def _drifted_plugins_fake(calls: list[list[str]], *, update_returncode: int) -> 
 
 @pytest.mark.usefixtures("fake_which_present", "fake_target_info", "disable_file_reads", "disable_auto_managed_plugins")
 class TestManagedPluginFailures:
-    def test_update_failure_is_skipped_with_plugin_and_operation(
+    def test_update_failure_is_reported_with_plugin_and_operation(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         calls: list[list[str]] = []
@@ -510,14 +514,11 @@ class TestManagedPluginFailures:
 
         with caplog.at_level("INFO"):
             outcome = _install_claude_plugins.run()
-        assert outcome.failure is None
-        assert "agent-toolkit (update)" in caplog.text
+        assert outcome.failure is not None and "agent-toolkit (update)" in outcome.failure
         assert "失敗 1 件" in caplog.text
         assert any(record.levelname == "WARNING" and "更新に失敗" in record.message for record in caplog.records)
 
-    def test_install_failure_of_installed_plugin_is_skipped(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
+    def test_install_failure_of_installed_plugin_is_reported(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: True)
         _claude_common.SETTINGS_JSON_PATH.write_text('{"enabledPlugins": {}}', encoding="utf-8")
         calls: list[list[str]] = []
@@ -529,14 +530,10 @@ class TestManagedPluginFailures:
 
         monkeypatch.setattr(_common, "run_subprocess", make_installed_two_plugin_fake(calls, _extra))
 
-        with caplog.at_level("WARNING"):
-            outcome = _install_claude_plugins.run()
-        assert outcome.failure is None
-        assert "(install)" in caplog.text
+        outcome = _install_claude_plugins.run()
+        assert outcome.failure is not None and "(install)" in outcome.failure
 
-    def test_version_unchanged_after_successful_update_is_skipped(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
+    def test_version_unchanged_after_successful_update_is_reported(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             _install_claude_plugins,
             "_read_installed_plugins_from_file",
@@ -548,10 +545,39 @@ class TestManagedPluginFailures:
         calls: list[list[str]] = []
         monkeypatch.setattr(_common, "run_subprocess", _drifted_plugins_fake(calls, update_returncode=0))
 
-        with caplog.at_level("WARNING"):
-            outcome = _install_claude_plugins.run()
-        assert outcome.failure is None
-        assert "バージョン不一致: agent-toolkit" in caplog.text
+        outcome = _install_claude_plugins.run()
+        assert outcome.failure is not None and "バージョン不一致: agent-toolkit" in outcome.failure
+
+    @pytest.mark.parametrize(
+        ("errors", "attempts", "succeeds"),
+        [([_COPY_RACE], 2, True), ([_COPY_RACE] * 9, 3, False), (["Plugin not found"] * 9, 1, False)],
+        ids=["raced-once", "always-raced", "other-failure"],
+    )
+    def test_only_a_copy_that_raced_with_bytecode_writes_is_repeated(
+        self, monkeypatch: pytest.MonkeyPatch, errors: list[str], attempts: int, succeeds: bool
+    ) -> None:
+        installed = {"agent-toolkit": "0.1.0", "sample-plugin": "1.0.0"}
+        monkeypatch.setattr(
+            _install_claude_plugins,
+            "_read_installed_plugins_from_file",
+            lambda: [{"id": f"{name}@ak110-dotfiles", "scope": "user", "version": value} for name, value in installed.items()],
+        )
+        updates: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kwargs: object) -> _FakeResult:
+            if not command_matches(cmd, ["claude", "plugin", "update"]):
+                return _FakeResult(stdout="[]")
+            updates.append(cmd)
+            if len(updates) <= len(errors):
+                return _FakeResult(returncode=1, stderr=errors[len(updates) - 1])
+            installed["agent-toolkit"] = "0.2.0"
+            return _FakeResult()
+
+        monkeypatch.setattr(_common, "run_subprocess", fake_run)
+
+        outcome = _install_claude_plugins.run()
+        assert len(updates) == attempts
+        assert (outcome.failure is None, outcome.changed) == (succeeds, succeeds)
 
     def test_auto_disable_failure_is_reported_as_failure(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

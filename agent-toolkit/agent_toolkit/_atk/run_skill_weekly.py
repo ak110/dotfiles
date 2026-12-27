@@ -197,7 +197,8 @@ def run(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespa
         if work_dir is None:
             source = repo.resolve_repo_id_or_raise(research_repo or run_skill_batch_failures.plugin_repository())
             registered = config_settings.repository_settings(check_paths=False).get(source)
-            if registered is None or not (work_dir := pathlib.Path(registered["path"])).is_dir():
+            path = None if registered is None else registered.get("path")
+            if path is None or not (work_dir := pathlib.Path(path)).is_dir():
                 if definition.failure_policy == "sync-before-start":
                     raise ValueError(
                         Check.MISTAKE.explain(f"{definition.title}のGit作業ツリーを `atk config repos` で登録する: {source}")

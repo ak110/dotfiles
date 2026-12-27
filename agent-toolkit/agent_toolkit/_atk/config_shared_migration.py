@@ -49,6 +49,14 @@ def _push_pending(notes: pathlib.Path, *, allow_offline: bool) -> bool:
     return True
 
 
+def _require_clean(notes: pathlib.Path, tracked: str) -> None:
+    if git_command.output(["status", "--porcelain", "--ignored=matching", "--", tracked], notes):
+        raise _next_action.ActionableError(
+            Check.DATA.explain(f"{notes / tracked}に未保存の変更がある"),
+            next_action=interrupted_save.edited_next_action(notes, tracked),
+        )
+
+
 def _verify_committed(notes: pathlib.Path, tracked: str, expected: dict[str, str]) -> None:
     result = git_command.run(["show", f"HEAD:{tracked}"], cwd=notes, capture_output=True, text=True, check=False)
     try:
@@ -77,17 +85,16 @@ def update_shared_settings(
             wi_sync.ensure_mutation_allowed(notes)
             remote = git_sync.has_remote(notes)
             reachable = _sync(notes, path, allow_offline=allow_offline) if remote else False
-            if git_command.output(["status", "--porcelain", "--ignored=matching", "--", tracked], notes):
-                raise _next_action.ActionableError(
-                    Check.DATA.explain(f"{path}に未保存の変更がある"),
-                    next_action=interrupted_save.edited_next_action(notes, tracked),
-                )
+            _require_clean(notes, tracked)
             current = read_values(path)
             changed = update(dict(current))
             if changed.get(_REPOSITORIES) != current.get(_REPOSITORIES):
                 config_repository_readers.require_compatible_readers()
             if changed != current:
                 commit_values(path, changed, "chore: update shared agent settings", notes_root=notes_root)
+            elif not remote:
+                _require_clean(notes, tracked)
+                return False
             if reachable:
                 with git_sync.undisplaced([tracked]):
                     reachable = _push_pending(notes, allow_offline=allow_offline)

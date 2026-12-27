@@ -2,7 +2,7 @@ import os
 import pathlib
 import typing
 
-from agent_toolkit._common import message_format, record_rows
+from agent_toolkit._common import message_format, record_operations, record_rows
 from agent_toolkit._common.agy_records import normalize_entries
 
 SEND_TO_USER_TOOL_SUFFIX = "__send_to_user"
@@ -49,6 +49,29 @@ def queued_message(attachment: object) -> tuple[str, bool] | None:
         return prompt, False
     delivery = queued_delegation_delivery(attachment)
     return None if delivery is None else (delivery, True)
+
+
+_SCHEDULING_TOOLS = frozenset({"CronCreate", "ScheduleWakeup"})
+
+
+def scheduled_prompt(transcript_path: str, prompt: str) -> bool:
+    """`prompt`が、この会話で予約した文か。
+
+    予約の実行の記録（`scheduled_task_fire`）は、`UserPromptSubmit`のフックが動く時点ではまだ書かれていない
+    （2.1.358で確認）。このため、先に記録される予約の呼び出しと比べる。 pyfltr: allow-comment(外部制約)
+    """
+    data = read_transcript_bytes(transcript_path) if prompt.strip() else None
+    if data is None or not any(name.encode() in data for name in _SCHEDULING_TOOLS):
+        return False
+    return any(
+        call.name in _SCHEDULING_TOOLS
+        and isinstance(call.input, dict)
+        and isinstance(planned := call.input.get("prompt"), str)
+        and planned.strip() == prompt.strip()
+        for line in data.split(b"\n")
+        if any(name.encode() in line for name in _SCHEDULING_TOOLS) and (entry := record_rows.decode_row(line)) is not None
+        for call in record_operations.tool_calls(entry)
+    )
 
 
 def read_transcript_bytes(transcript_path: str, *, offset: int = 0) -> bytes | None:

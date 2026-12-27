@@ -516,7 +516,7 @@ def test_finish_handles_overlong_non_shell_process_argument(repo, scan_processes
         _assert_removed(repo, trial)
 
 
-def test_finish_prunes_ignored_directory_walk_and_keeps_change_detection(repo, monkeypatch):
+def test_finish_walks_ignored_directory_only_for_disposal_fingerprints(repo, monkeypatch):
     (repo / ".gitignore").write_text(".venv/\n", encoding="utf-8")
     git_repository.commit_all(repo, "ignore venv")
     trial = trial_worktree.create(repo, _target("ignored-venv"), branch=True)
@@ -546,7 +546,9 @@ def test_finish_prunes_ignored_directory_walk_and_keeps_change_detection(repo, m
     walked.clear()
     removed = trial_worktree.finish(trial.id, discard=True)
     assert removed.removed
-    assert not any(visited.is_relative_to(ignored) for visited in walked)
+    # Gitが示さない項目の探索では無視対象の中を省き、処分の記録時と削除直前だけ内容を照合する。 pyfltr: allow-comment(判断の理由)
+    assert walked.count(ignored) == 2
+    assert all(walked.count(ignored / f"pkg-{index}") == 2 for index in range(20))
     _assert_removed(repo, trial)
 
 

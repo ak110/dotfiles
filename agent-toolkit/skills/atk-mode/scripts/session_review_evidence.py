@@ -25,6 +25,7 @@ from session_evidence_cli import (
     _print_error,
     _print_events,
     _query_option_names,
+    _requested_records,
     _summary_events,
     _write_query_events,
 )
@@ -154,9 +155,9 @@ def main(
         _print_events(events)
         return 0
     active_queries = _active_queries(args)
-    main_only = conversation_main_only or active_queries == ["user_events"]
-    if args.summary_only and (not active_queries or any(not _QUERY_OPTIONS[name][0] for name in active_queries)):
-        supported = _query_option_names([name for name, (summary, _catalog) in _QUERY_OPTIONS.items() if summary])
+    requested = _requested_records(args, active_queries)
+    if args.summary_only and (not active_queries or any(not _QUERY_OPTIONS[name].summary for name in active_queries)):
+        supported = _query_option_names([name for name, query in _QUERY_OPTIONS.items() if query.summary])
         return _print_error(
             f"--summary-onlyの対象外の照会: {_query_option_names(active_queries) or '無指定の時系列表示・親一覧'}",
             next_action=f"要約は{supported}と併用する。詳細照会では`--summary-only`を外して再実行する",
@@ -208,8 +209,12 @@ def main(
     catalog_runtime: _Runtime | None = (
         "claude" if args.catalog_claude_project else "codex" if args.catalog_codex_history else None
     )
-    if catalog_root is not None and active_queries and (len(active_queries) != 1 or not _QUERY_OPTIONS[active_queries[0]][1]):
-        supported = _query_option_names([name for name, (_summary, catalog) in _QUERY_OPTIONS.items() if catalog])
+    if (
+        catalog_root is not None
+        and active_queries
+        and (len(active_queries) != 1 or not _QUERY_OPTIONS[active_queries[0]].catalog)
+    ):
+        supported = _query_option_names([name for name, query in _QUERY_OPTIONS.items() if query.catalog])
         return _print_error(
             "カタログ走査と照会の指定の組が不正",
             next_action=f"カタログ走査は{supported}のいずれか1つと併用する。他の照会は単一記録で実行する",
@@ -343,7 +348,9 @@ def main(
             opencode_collected, opencode_unresolved = opencode_records.collect_records(
                 args.opencode_session_id,
                 Path(args.opencode_db) if args.opencode_db is not None else None,
-                main_only=main_only,
+                main_only=conversation_main_only
+                or requested is not None
+                and requested <= {"main", f"opencode:{args.opencode_session_id}"},
             )
         except (OSError, UnicodeError, ValueError) as error:
             return _print_error(
@@ -432,7 +439,8 @@ def main(
             records,
             delegate_codex_home,
             boundary,
-            main_only=main_only,
+            main_only=conversation_main_only,
+            requested_records=requested,
             main_recoveries=main_recoveries,
         )
     compaction_record_dir = _state_paths.state_dir() / "agents-server" / "compaction"

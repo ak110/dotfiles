@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.wi import frontmatter, uwi_thread
+from agent_toolkit._atk.wi import frontmatter, user_comment, uwi_thread
 from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
@@ -37,6 +37,13 @@ class _Version:
     def user_posts(self) -> set[str]:
         thread = uwi_thread.parse_or_none(self.body) if uwi_thread.is_thread(self.body) else None
         return set() if thread is None else {post.id for post in thread.posts if post.is_user}
+
+    @property
+    def user_comment(self) -> str | None:
+        try:
+            return user_comment.extract_user_comment(self.body)
+        except user_comment.UserCommentError:
+            return None
 
     def closed_content(self) -> tuple[dict[str, Any], str] | None:
         if self.active:
@@ -67,12 +74,14 @@ def choose(base: bytes | None, upstream: bytes, local: bytes) -> bytes:
     comparable = current is not None and new is not None
     if comparable and (current.active or new.active or current.metadata["state"] == new.metadata["state"]):
         seen = set() if old is None else old.user_posts()
+        known = {None, None if old is None else old.user_comment}
         kept = max(
             (current, new),
             key=lambda side: (
                 side.active,
                 bool(side.user_posts() - seen - (new if side is current else current).user_posts()),
                 uwi_thread.has_unconfirmed_reply(side.metadata),
+                side.user_comment not in known | {(new if side is current else current).user_comment},
             ),
         )
     elif old is not None and old.active:

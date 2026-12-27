@@ -27,7 +27,7 @@ _MAX_FAMILIES = 4000
 
 _FLUSH_INTERVAL_SEC = 30.0
 
-_CACHE_VERSION = 3
+_CACHE_VERSION = 4
 """同じ記録から出る費用が変わる時に上げ、前のバージョンの結果を算出し直す。 pyfltr: allow-comment(判断の理由)"""
 
 _Stamp = tuple[str, int, int] | tuple[str, None, None]

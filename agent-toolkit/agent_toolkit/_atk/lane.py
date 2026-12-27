@@ -101,7 +101,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         type=pathlib.Path,
         help=(
             "固有の準備手順（create・prepare・deleteのargvと、任意のprepare_outputs）のJSONの絶対パス。"
-            "基点にscripts/lane-commands.jsonがある新しい割当では必須。"
+            "省略した新しい割当では、基点にscripts/lane-commands.jsonがあればそれを使う。"
         ),
     )
     create_parser.add_argument(

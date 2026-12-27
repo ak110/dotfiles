@@ -8,6 +8,7 @@ from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._atk.wi import readiness, uwi
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import content as mutation_content
+from agent_toolkit._atk.wi.mutations import entry_edit
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args, _next_action_lines
@@ -322,3 +323,50 @@ def test_append_keeps_metadata_of_removed_features(tmp_path: pathlib.Path, monke
     assert removed in saved and "旧記録" in saved and record in saved and "新しい記録" in saved
     assert path.name in readiness.calculate_readiness(notes, None).ready, "期限が値にだけあるWIも候補に出る"
     assert saved.endswith("## ユーザーコメント\n\nユーザーの記入\n")
+
+
+@pytest.mark.parametrize("key", [*entry_edit._RESERVED_EDIT_KEY_NEXT_ACTIONS, "priority", "kind", "question_type"])  # noqa: SLF001
+def test_append_with_metadata_shows_how_to_set_each_key(
+    key: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "fb-001.md")
+    original = path.read_text(encoding="utf-8")
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+    def next_action(*extra: str) -> str:
+        with pytest.raises(SystemExit) as result:
+            atk.main([*_edit_body_args(tmp_path, path.name, f"---\n{key}: 値\n---\n\n追記の本文"), *extra], home=tmp_path)
+        assert result.value.code == 1
+        [action] = _next_action_lines(capsys.readouterr().err)
+        return action
+
+    appended = next_action("--append")
+    assert path.read_text(encoding="utf-8") == original
+    if (shared := entry_edit._RESERVED_EDIT_KEY_NEXT_ACTIONS.get(key)) is not None:  # noqa: SLF001
+        assert shared in appended and shared in next_action()
+    elif key == "question_type":
+        assert "question_typeを除く" in appended and "変える" not in appended
+    else:
+        assert f"{key}を除き" in appended and "`--append`を付けない`atk wi edit <FILE> --body-file <原稿>`" in appended
+
+
+def test_guided_command_adds_a_dependency_and_keeps_the_existing_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    old, new, name = (f"20260930-00000{index}-001.md" for index in range(3))
+    for filename in (old, new, name):
+        path = _write_awi_file(notes, filename)
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("type: awi\n", f"type: awi\ndepends_on:\n- {old}\n"), encoding="utf-8"
+    )
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    with pytest.raises(SystemExit):
+        atk.main([*_edit_body_args(tmp_path, name, f"---\ndepends_on: [{new}]\n---\n\n追記"), "--append"], home=tmp_path)
+    assert "`atk wi set-dependencies <FILE>`" in (err := capsys.readouterr().err) and "`--add <依存先>`" in err
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "set-dependencies", name, "--add", new], home=tmp_path)
+    assert result.value.code == 0, capsys.readouterr().err
+    saved = path.read_text(encoding="utf-8")
+    assert old in saved and new in saved

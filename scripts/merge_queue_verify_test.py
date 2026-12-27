@@ -196,7 +196,7 @@ def test_both_checks_show_the_same_action_for_a_missing_release(
     monkeypatch.chdir(repository)
     monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
     monkeypatch.setattr(ci_candidate, "_succeeded", lambda *_args: None)
-    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository: None)
+    monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository, _deadline: None)
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
 
     assert verify.main([candidate]) == verify.REBUILD

@@ -6,11 +6,11 @@ import re
 import subprocess
 from typing import Any
 
-from agent_toolkit._atk import git_sync, outcome
+from agent_toolkit._atk import git_sync, git_sync_diagnostics, outcome
 from agent_toolkit._atk.wi import sync
 from agent_toolkit._common import storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.next_action import for_error
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._git import remote
 
 FOLLOWUP_RECORDS = "process-loop/followup-records"
@@ -82,7 +82,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(record, ensure_ascii=False, indent=2))
                 return 0
             if git_sync.is_worktree_dirty(notes):
-                raise ValueError("private-notesに未保存の変更がある")
+                raise ActionableError(
+                    "private-notesに未保存の変更がある",
+                    next_action=git_sync_diagnostics.unsaved_changes_next_action(notes),
+                )
             for ident, item in updates.items():
                 previous = record["items"].get(ident, {})
                 if not isinstance(previous, dict) or str(previous.get("checked_on", "")) > item["checked_on"]:
@@ -100,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("共有先への到達を確認できない")
             outcome.report_success(f"確認記録を{'共有先へ同期した' if shared else 'ローカルだけに保存した'}: {path}")
             return 0
-    except (ValueError, OSError, subprocess.SubprocessError, git_sync.GitSyncError) as error:
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
         if saved:
             outcome.report_failure(
                 f"確認記録はローカル保存済み。同期未確認: {error}",

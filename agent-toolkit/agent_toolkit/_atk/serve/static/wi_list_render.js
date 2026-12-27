@@ -307,6 +307,11 @@ function showEmptyClear() {
   button.hidden = !emptyClearable || !byId('wi-filter-options').hidden && document.activeElement !== button;
 }
 
+export function emptyListTarget() {
+  return ['empty-clear-button', 'clear-filters-button', 'empty-all-states-button', 'empty-all-periods-button', 'empty-create-button']
+    .map(byId).find(button => !button.hidden) || byId('search-input');
+}
+
 function renderEmptyState() {
   const empty = byId('empty-state');
   const message = byId('empty-state-message');
@@ -354,6 +359,9 @@ export function renderEntries(warnings = [], announce = false) {
   const list = byId('entry-list');
   const shown = wiState.entryStateDisplays;
   wiState.entryStateDisplays = new Map();
+  const emptyClear = byId('empty-clear-button');
+  const emptyClearWasFocused = document.activeElement === emptyClear;
+  renderEmptyState();
   const lowCount = wiState.entries.filter(entry => entry.priority === 'low').length;
   const firstLow = wiState.entries.findIndex(entry => entry.priority === 'low');
   const rows = lowCount ? [
@@ -368,7 +376,7 @@ export function renderEntries(warnings = [], announce = false) {
     cell.setAttribute('role', 'cell');
     cell.textContent = `priority: low（このページ ${lowCount}件）`;
     return heading;
-  }, {whenEmpty: () => byId('search-input')});
+  }, {whenEmpty: rows.length ? () => byId('search-input') : emptyListTarget});
   refreshCooldownDisplays();
   renderPagination();
   renderEffectiveConditions();
@@ -376,9 +384,6 @@ export function renderEntries(warnings = [], announce = false) {
     'WI', SERVE_HOST, item.path || `${WI_ROOT} / ${item.state}/${item.filename}`,
     withNextAction(`一覧から除外したファイル: ${item.reason}`, item.next_action)
   )));
-  const emptyClear = byId('empty-clear-button');
-  const emptyClearWasFocused = document.activeElement === emptyClear;
-  renderEmptyState();
   if (emptyClearWasFocused && emptyClear.hidden) byId('search-input').focus();
   if (announce) {
     byId('result-status').textContent = wiState.entries.length ? `${wiState.entries.length}件を表示` : '一致する項目はありません';

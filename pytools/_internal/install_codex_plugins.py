@@ -513,95 +513,57 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         root = codex_plugin_manifests.local_marketplace(root)
         targets = tuple(_target(root, name) for name in _MANAGED_PLUGINS)
         if any(target is None for target in targets):
-            logger.warning(
-                log_format.format_status(
-                    "codex plugins",
-                    "Codexプラグインマニフェストが不正なためスキップ。update-dotfilesを再実行し、解消しない場合は"
-                    f"{root / '.agents/plugins/marketplace.json'}と同ファイルのsourceが指すplugin.jsonの内容を"
-                    "dotfilesの作者へ報告してください。",
-                )
+            raise RuntimeError(
+                "Codexプラグインマニフェストが不正。update-dotfilesを再実行しても解消しない場合は"
+                f"{root / '.agents/plugins/marketplace.json'}と同ファイルのsourceが指すplugin.jsonの内容を"
+                "dotfilesの作者へ報告してください"
             )
-            return progress.outcome()
         resolved_targets = tuple(target for target in targets if target is not None)
         marketplace_name = resolved_targets[0][0]
         if marketplace_name.endswith(codex_plugin_manifests.DEVELOPMENT_MARKETPLACE_SUFFIX):
-            logger.warning(
-                log_format.format_status(
-                    "codex plugins",
-                    "正規のローカル配布物がないため、開発用マーケットプレイスからの導入を中止。"
-                    "update-dotfilesを再実行して正規の配布物を生成してください。",
-                )
+            raise RuntimeError(
+                "正規のローカル配布物がないため、開発用マーケットプレイスからの導入を中止した。"
+                "update-dotfilesを再実行して正規の配布物を生成してください"
             )
-            return progress.outcome()
         marketplace_data = _codex_json(["plugin", "marketplace", "list", "--json"])
         if marketplace_data is None:
-            logger.warning(
-                log_format.format_status(
-                    "codex plugins",
-                    "マーケットプレイスの一覧を取得できないため、プラグインを更新せずに導入済みのバージョンを保持した。"
-                    "codex plugin marketplace list --jsonで原因を確認し、解消後にupdate-dotfilesを再実行してください。",
-                )
+            raise RuntimeError(
+                "マーケットプレイスの一覧を取得できないため、プラグインを更新せずに導入済みのバージョンを保持した。"
+                "codex plugin marketplace list --jsonで原因を確認してください"
             )
-            return progress.outcome()
         registered_root = _marketplace_root(marketplace_data, marketplace_name)
         if registered_root is None:
             if not _command(["plugin", "marketplace", "add", str(root)]):
-                logger.warning(
-                    log_format.format_status(
-                        "codex plugins",
-                        "マーケットプレイスを登録できないため、プラグインを更新せずに導入済みのバージョンを保持した。"
-                        f'codex plugin marketplace add "{root}"で原因を確認し、解消後にupdate-dotfilesを再実行してください。',
-                    )
+                raise RuntimeError(
+                    "マーケットプレイスを登録できないため、プラグインを更新せずに導入済みのバージョンを保持した。"
+                    f'codex plugin marketplace add "{root}"で原因を確認してください'
                 )
-                return progress.outcome()
             progress.changed = True
         elif registered_root != root.resolve():
-            if _migrate_cached_marketplace(root, marketplace_name, registered_root):
-                progress.changed = True
-            else:
-                logger.error(
-                    log_format.format_status(
-                        "codex plugins",
-                        f"マーケットプレイス登録先が異なるため、現在の登録を保持した: {registered_root}。"
-                        "更新担当は、ユーザーがこの作業ツリーへの変更を選んだ場合に限り、"
-                        f'codex plugin marketplace remove "{marketplace_name}"を実行し、'
-                        f'codex plugin marketplace add "{root}"で登録してupdate-dotfilesを再実行する。',
-                    )
+            if not _migrate_cached_marketplace(root, marketplace_name, registered_root):
+                raise RuntimeError(
+                    f"マーケットプレイス登録先が異なるため、現在の登録を保持した: {registered_root}。"
+                    "更新担当は、ユーザーがこの作業ツリーへの変更を選んだ場合に限り、"
+                    f'codex plugin marketplace remove "{marketplace_name}"を実行し、'
+                    f'codex plugin marketplace add "{root}"で登録してupdate-dotfilesを再実行する'
                 )
-                return progress.outcome()
+            progress.changed = True
 
         before = _codex_json(plugin_list_args(marketplace_name))
-        if before is None:
-            logger.error(
-                log_format.format_status(
-                    "codex plugins",
-                    "更新前のプラグイン状態を取得できないため中止。codex plugin list --jsonで状態を確認し、"
-                    "取得できる状態にしてからupdate-dotfilesを再実行してください。",
-                )
-            )
-            return progress.outcome()
-        if not all(_installed(before, f"{plugin}@{marketplace_name}")[0] for _name, plugin, _version in resolved_targets):
-            logger.error(
-                log_format.format_status(
-                    "codex plugins",
-                    "更新前のプラグイン状態を取得できないため中止。codex plugin list --jsonで状態を確認し、"
-                    "取得できる状態にしてからupdate-dotfilesを再実行してください。",
-                )
-            )
-            return progress.outcome()
+        if before is None or not all(
+            _installed(before, f"{plugin}@{marketplace_name}")[0] for _name, plugin, _version in resolved_targets
+        ):
+            raise RuntimeError("更新前のプラグイン状態を取得できないため中止した")
         for _name, plugin_name, version in resolved_targets:
             _known, current = _installed(before, f"{plugin_name}@{marketplace_name}")
             _sync_local_plugin(root, marketplace_name, plugin_name, version, current, progress)
         return progress.outcome()
     except RuntimeError as error:
-        logger.warning(
-            log_format.format_status(
-                "codex plugins",
-                f"導入または更新に失敗: {error}。codex plugin list --jsonで状態を確認し、"
-                "表示された原因を解消してからupdate-dotfilesを再実行してください。",
-            )
+        return dataclasses.replace(
+            progress.outcome(),
+            failure=f"Codexプラグインの導入または更新に失敗: {error}",
+            next_action="codex plugin list --jsonで状態を確認し、表示された原因を解消してからupdate-dotfilesを再実行してください。",
         )
-        return progress.outcome()
     except Exception as error:
         _append_notices_to_exception(error, progress.notices)
         raise

@@ -28,12 +28,13 @@ lazy from agent_toolkit._common import (
 lazy from agent_toolkit._common.delegated_session import (
     is_delegated,  # noqa: E402
 )
-lazy from agent_toolkit._common.runtime_inserted import is_subagent_hand_back
+lazy from agent_toolkit._common.runtime_inserted import is_machine_turn
 lazy from agent_toolkit._common.session_state import (  # noqa: E402
     COMPLETION_DIALOGUE_KEY,
     set_process_wi_invoked,
     update_state,
 )
+lazy from agent_toolkit._common.transcript import scheduled_prompt
 lazy from agent_toolkit._hooks import (
     notice_render,
     provisional,
@@ -60,14 +61,15 @@ def _is_harness_message(prompt: str) -> bool:
 def _is_machine_injected(payload: dict, prompt: str) -> bool:
     """ユーザーが発話していないターンかを判定する。
 
-    判定入力は次の4系統とし、いずれかが成立したターンを機械注入とする。
+    判定入力は次の5系統とし、いずれかが成立したターンを機械注入とする。
 
     1. ペイロードの`source`が存在し、値が`user`以外であること
     2. 委譲先として起動されていること
     3. `prompt`がハーネスの挿入する包みで始まること
     4. `prompt`の1行目が機械生成の本文を示す`atk-auto`（旧形式を含む）の開始タグを含むこと
+    5. `prompt`が、この会話で予約した文であること
 
-    Claude Code 2.1.274の時点で`source`は配送されないため、残る3系統で判定する。
+    Claude Code 2.1.274の時点で`source`は配送されないため、残る4系統で判定する。
     監査記録は`docs/development/audit-records-hooks-lifecycle.md`の
     「agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py：UserPromptSubmitの出所欄：2026年9月17日」にある。
     出所を判定入力に持たないと、機械が投入したターンが通常発話として処理され、
@@ -83,7 +85,10 @@ def _is_machine_injected(payload: dict, prompt: str) -> bool:
         return True
     if automated_prompt.contains(prompt):
         return True
-    return _is_harness_message(prompt) or is_subagent_hand_back(prompt)
+    if _is_harness_message(prompt) or is_machine_turn(prompt):
+        return True
+    path = payload.get("transcript_path")
+    return isinstance(path, str) and bool(path) and not is_codex_payload(payload) and scheduled_prompt(path, prompt)
 
 
 def _emit_hook_output(*, additional_context: str | None, title: str | None = None) -> None:

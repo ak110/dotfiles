@@ -83,7 +83,7 @@ def _tree(tmp_path: pathlib.Path) -> session_tree.SessionTree:
         parent,
         _usage("msg-1", 1000),
         {"type": "attachment", "timestamp": "2026-09-10T00:00:06Z", "content": "<task-notification>無関係</task-notification>"},
-        {"type": "cost-state", "timestamp": "2026-09-10T00:00:07Z", "totalCostUSD": 0.5},
+        session_tree.cost_state(0.5, "2026-09-10T00:00:00Z"),
         _usage("msg-2", 2000),
     )
     _append(tree.paths[session_tree.SUBAGENT_ID], _usage("sub-1", 300))
@@ -119,6 +119,19 @@ def test_slim_family_cost_matches_full_parse(tmp_path: pathlib.Path, tree: sessi
     assert ("event_msg", "item_completed") not in kinds
     turn = next(record.entry for record in child if record.entry.get("type") == "turn_context")
     assert turn["payload"] == {"model": "gpt-5.5"}
+
+
+def test_slim_keeps_cutoff_across_restart(tmp_path: pathlib.Path, tree: session_tree.SessionTree) -> None:
+    homes = _homes(tmp_path)
+    parent = tree.paths[session_tree.CLAUDE_PARENT_ID]
+    _append(parent, {"type": "system", "timestamp": "2026-09-10T00:00:09Z"})
+    _append(tree.paths[session_tree.SUBAGENT_ID], {**_usage("late", 300), "timestamp": "2026-09-10T00:00:08Z"})
+    directory = tmp_path / "slim"
+    _slim(parent, homes, session_cost_slim.SlimRecordStore(directory))
+    _append(parent, session_tree.cost_state(1, "2026-09-10T00:00:00Z"))
+    expected = _full(parent, homes)
+    assert expected.cost["breakdown"]["claude_subagents"]["estimated_usd"] == 0
+    _same(_slim(parent, homes, session_cost_slim.SlimRecordStore(directory)), expected)
 
 
 def test_appended_lines_are_parsed_incrementally(

@@ -242,30 +242,62 @@ def test_reuse_rejects_record_whose_worktree_and_branch_are_missing(
     assert pathlib.Path(record["record_path"]).is_file()
 
 
-def test_new_lane_requires_explicit_commands_tracked_at_base(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def _tracked_procedure(tmp_path: pathlib.Path, commands: dict[str, list[str]]) -> pathlib.Path:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="基準")
     procedure = repo / "scripts/lane-commands.json"
     procedure.parent.mkdir()
-    procedure.write_text('{"prepare": ["unexpected"]}', encoding="utf-8")
+    (repo / ".gitignore").write_text("deps/\n", encoding="utf-8")
+    procedure.write_text(json.dumps(commands), encoding="utf-8")
     git_repository.commit_all(repo, "固有手順")
-    procedure.unlink()
-    args = (capsys, monkeypatch, "lane-test-session", repo)
-    code, _, stderr = _create_in(*args)
-    assert code == 2 and "scripts/lane-commands.json" in stderr and "--commands-file" in stderr
-    suggested = shlex.split(stderr.partition("再実行する: ")[2].splitlines()[0])
-    assert suggested[:3] == ["atk", "lane", "create"] and suggested[-2:] == ["--commands-file", str(procedure)]
-    code, listed, stderr = _invoke(capsys, "delete", "--list", "--repo", str(repo))
-    assert code == 0 and not listed["records"] and not listed["orphan_candidates"], stderr
-    assert not _fixed(repo, "lane-01").exists()
+    return repo
 
+
+def test_new_lane_uses_the_procedure_tracked_at_its_base(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = "import pathlib, sys; pathlib.Path(sys.argv[1], 'deps').mkdir(); pathlib.Path(sys.argv[1], 'deps/a').touch()"
+    prepare = [sys.executable, "-c", script, "{worktree}"]
+    repo = _tracked_procedure(tmp_path, {"prepare": prepare, "prepare_outputs": ["deps"]})
+    (repo / "scripts/lane-commands.json").write_text('{"prepare": ["uncommitted"]}', encoding="utf-8")
+    args = (capsys, monkeypatch, "lane-test-session", repo)
+    code, created, stderr = _create_in(*args)
+    assert code == 0 and created["ready"], stderr
+    assert created["commands"]["prepare"] == prepare
+    assert created["commands_source"].endswith(":scripts/lane-commands.json")
+    prepared = pathlib.Path(created["worktree"], "deps/a")
+    assert prepared.is_file()
+
+    prepared.unlink()
+    code, resumed, stderr = _create_in(*args)
+    assert code == 0 and resumed["reused"] and not prepared.exists(), stderr
+
+    settle(resumed)
+    code, deleted, stderr = _invoke(capsys, "delete")
+    assert code == 0 and deleted["removed"] == ["lane-01"], stderr
+    assert not pathlib.Path(created["worktree"]).exists()
+
+
+def test_retry_uses_the_procedure_fixed_at_the_base(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _tracked_procedure(tmp_path, {"prepare": [sys.executable, "-c", "raise SystemExit(3)"]})
+    args = (capsys, monkeypatch, "lane-test-session", repo)
+    code, _created, stderr = _create_in(*args)
+    assert code == 2 and "prepare手順が終了3" in stderr
+    (repo / "scripts/lane-commands.json").write_text(json.dumps({"prepare": [sys.executable, "-c", "pass"]}), encoding="utf-8")
+    git_repository.commit_all(repo, "手順を直す")
+    code, resumed, stderr = _create_in(*args)
+    assert code == 0 and resumed["ready"] and resumed["reused"], stderr
+
+
+def test_a_given_procedure_replaces_the_tracked_one(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _tracked_procedure(tmp_path, {"prepare": ["unexpected"]})
     alternate = tmp_path / "alternate.json"
     alternate.write_text(json.dumps({"prepare": [sys.executable, "-c", "pass"]}), encoding="utf-8")
-    code, created, stderr = _invoke(capsys, *suggested[2:-1], str(alternate))
-    assert code == 0 and created["ready"] and not created["reused"], stderr
-    code, resumed, stderr = _create_in(*args)
-    assert code == 0 and resumed["reused"] and resumed["commands"] == created["commands"], stderr
+    code, created, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, "--commands-file", str(alternate))
+    assert code == 0 and created["ready"] and created["commands_source"] == str(alternate), stderr
 
 
 @pytest.mark.parametrize("phase", ["create", "prepare"])

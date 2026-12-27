@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from agent_toolkit._atk import commit_ci
 from agent_toolkit._atk.loop import children
-from agent_toolkit._common import loop_cgroup, process_tree
+from agent_toolkit._common import json_file, loop_cgroup, process_tree, state_paths
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._git.environment import repository_environment
@@ -358,6 +358,15 @@ def saved_log(repo: pathlib.Path, request: str | None, *, run: CommandRunner = _
     return redact_secrets(completed.stdout.strip()) or f"{unidentified}: 出力がない"
 
 
+def _last_update_unfinished() -> bool:
+    """`update-dotfiles`は、誰が実行した回でも、開始と結果を`sync-report.json`（`pytools/_internal/sync_report.py`）に残す。
+    配布物のバージョンの照合は、後続の工程の失敗（プラグインの導入など）を示さないため、この記録で補う。
+    開始のままの記録は、途中で止められた回を示す。 pyfltr: allow-comment(判断の理由)
+    """
+    report = json_file.read_object(state_paths.state_dir() / "sync-report.json") or {}
+    return report.get("status") in {"running", "failed"}
+
+
 def apply_update(
     repo: pathlib.Path,
     *,
@@ -368,20 +377,23 @@ def apply_update(
     version_probe: VersionProbe = _versions_up_to_date,
 ) -> UpdateResult:
     selected = select_candidate(repo, run=run, version_probe=version_probe)
+    retry = _last_update_unfinished()
+    if retry and selected.status == "up_to_date":
+        selected = dataclasses.replace(selected, status="update", reason="")
     if selected.status == "up_to_date":
         return UpdateResult("up_to_date", candidate=selected.candidate, branch=selected.branch, reason=selected.reason)
     if selected.status != "update" or selected.candidate is None or selected.branch is None:
         return UpdateResult(
             "no_candidate", branch=selected.branch, reason=selected.reason or "公開候補なし", selection=selected.status
         )
-    if selected.reason and selected.candidate == applied:
+    if selected.reason and selected.candidate == applied and not retry:
         return UpdateResult(
             "up_to_date",
             candidate=selected.candidate,
             branch=selected.branch,
             reason=f"反映を確かめ済みの候補のため更新しない（今回は{selected.reason}）",
         )
-    if selected.candidate in attempted:
+    if selected.candidate in attempted and not retry:
         return UpdateResult(
             "failed",
             candidate=selected.candidate,

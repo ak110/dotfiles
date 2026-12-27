@@ -453,3 +453,44 @@ def test_git_timeout_is_not_reported_as_lock_failure(
     assert result == 1
     assert "gitが時間上限の30秒に達した" in error and "ロック" not in error
     assert (repo / "untracked.txt").read_text(encoding="utf-8") == "kept-untracked\n"
+
+
+@pytest.mark.parametrize("operation", ["save", "drop"])
+@pytest.mark.parametrize(
+    "error", [process_tree.CommandTimeoutError(["git"], 30), OSError("起動できない")], ids=["timeout", "launch"]
+)
+def test_unconfirmed_queue_repository_is_left_unchanged(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    operation: str,
+    error: OSError,
+) -> None:
+    repo = _make_repository(tmp_path, "private-notes")
+    ref = "refs/worktree/kept"
+    _make_changes(repo, "kept")
+    if operation == "drop":
+        assert stash.save("kept", cwd=repo, clear=False) == 0
+        capsys.readouterr()
+    state = (git_repository.git_output(repo, "status", "--short"), git_repository.git_output(repo, "for-each-ref"))
+    launch = git_command._launch
+    failed = False
+
+    def stalled_once(command: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[bytes]:
+        nonlocal failed
+        if "--git-common-dir" in command and not failed:
+            failed = True
+            raise error
+        return launch(command, **kwargs)
+
+    monkeypatch.setattr(git_command, "_launch", stalled_once)
+    result = (
+        stash.save("kept", cwd=repo, private_notes=repo)
+        if operation == "save"
+        else stash.drop(ref, cwd=repo, private_notes=repo)
+    )
+
+    assert failed and result == 1
+    message = capsys.readouterr().err
+    assert "対象がprivate-notesかを確かめられない" in message and "次の操作: " in message
+    assert (git_repository.git_output(repo, "status", "--short"), git_repository.git_output(repo, "for-each-ref")) == state

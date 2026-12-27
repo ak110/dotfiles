@@ -13,6 +13,7 @@ from agent_toolkit._common.shell_tokens import is_agents_wait_command
 from session_evidence_extract import _CollectedRecord, _parse_timestamp, _record_timestamp
 from session_evidence_tool_calls_records import _record_tool_calls, _recorded_input, _recorded_result
 
+_SHELL_QUOTES = str.maketrans("", "", "\"'")
 _RESULT_FILE = re.compile(rf"(?m)^({'|'.join(renamed_fields.REVIEW_RESULT_FILE_LABELS)}): (.+)$")
 
 
@@ -133,6 +134,15 @@ def _run_outcome(shown: dict[str, Any]) -> str:
     )
 
 
+def _may_wait(source: str) -> bool:
+    if "$" in source or "\\" in source:
+        return True
+    if "w" not in source or "a" not in source:
+        return False
+    words = source.translate(_SHELL_QUOTES)
+    return "agents" in words and "wait" in words
+
+
 def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     reviewed_heads: dict[tuple[str, str], str] = {}
@@ -221,7 +231,10 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                         }
                     )
             waits = any(
-                is_agents_wait_command(tokens) for source in command_inputs(tool, command) for tokens in bash_commands(source)
+                is_agents_wait_command(tokens)
+                for source in command_inputs(tool, command)
+                if _may_wait(source)
+                for tokens in bash_commands(source)
             )
             if waits or "agents_server" in call.tool and call.tool.endswith("wait"):
                 mapped_tables = {table for session in result_sessions for table in review_sessions.get(session, [])}

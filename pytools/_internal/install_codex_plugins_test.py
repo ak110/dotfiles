@@ -37,9 +37,7 @@ from pytools._internal.install_codex_plugins_test_helpers import plugin_env_fixt
 from ._test_helpers import ResidentProcesses, _FakeResult
 
 
-def test_development_catalog_is_not_registered_as_an_install_source(
-    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_development_catalog_is_not_registered_as_an_install_source(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     manifest = plugin_env / ".agents/plugins/marketplace.json"
     catalog = json.loads(manifest.read_text(encoding="utf-8"))
     catalog["name"] = "ak110-dotfiles-development"
@@ -51,12 +49,24 @@ def test_development_catalog_is_not_registered_as_an_install_source(
 
     assert not outcome.changed
     assert calls == []
-    assert "開発用マーケットプレイスからの導入を中止" in caplog.text
+    assert outcome.failure is not None and "開発用マーケットプレイスからの導入を中止" in outcome.failure
 
 
-def test_source_outside_worktree_is_skipped_with_warning(
-    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_marketplace_registered_elsewhere_is_kept_and_reported(
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    registered = tmp_path / "other-checkout"
+    _set_json_responses(monkeypatch, [{"marketplaces": [{"name": "ak110-dotfiles", "root": str(registered)}]}])
+    calls: list[list[str]] = []
+    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
+
+    outcome = install_codex_plugins.run()
+
+    assert not outcome.changed and not calls
+    assert outcome.failure is not None and str(registered) in outcome.failure and str(plugin_env) in outcome.failure
+
+
+def test_source_outside_worktree_is_a_step_failure(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (plugin_env / "agent-toolkit-codex").rename(plugin_env.parent / "outside")
     manifest = plugin_env / ".agents/plugins/marketplace.json"
     catalog = json.loads(manifest.read_text(encoding="utf-8"))
@@ -67,9 +77,8 @@ def test_source_outside_worktree_is_skipped_with_warning(
 
     outcome = install_codex_plugins.run()
 
-    assert not outcome.changed and outcome.failure is None
-    assert not calls
-    assert "マニフェストが不正なためスキップ" in caplog.text
+    assert not outcome.changed and not calls
+    assert outcome.failure is not None and "マニフェストが不正" in outcome.failure
 
 
 @pytest.mark.parametrize(
@@ -81,10 +90,9 @@ def test_source_outside_worktree_is_skipped_with_warning(
     ],
     ids=["list-fails", "not-json", "add-fails"],
 )
-def test_marketplace_failure_shows_a_warning_with_the_next_action(
+def test_marketplace_failure_is_reported_with_the_next_action(
     plugin_env: Path,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
     listed: tuple[int, str],
     command: str,
 ) -> None:
@@ -97,8 +105,8 @@ def test_marketplace_failure_shows_a_warning_with_the_next_action(
     outcome = install_codex_plugins.run()
 
     assert not outcome.changed
-    (warning,) = (record.getMessage() for record in caplog.records if record.levelname == "WARNING")
-    assert command in warning and "update-dotfilesを再実行" in warning
+    assert outcome.failure is not None and command in outcome.failure
+    assert outcome.next_action is not None and "update-dotfilesを再実行" in outcome.next_action
 
 
 def test_empty_codex_home_updates_default_directory(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -616,11 +624,10 @@ def test_plugin_add_failure_guides_to_existing_diagnostic(
     )
 
     with caplog.at_level("INFO"):
-        install_codex_plugins.run()
+        reason = install_codex_plugins.run().failure
 
-    warning = next(record.getMessage() for record in caplog.records if "plugin addに失敗" in record.getMessage())
-    assert "update-dotfiles logs" in warning
-    assert "`codex: exit`" not in warning
+    assert reason is not None and "plugin addに失敗" in reason and "update-dotfiles logs" in reason
+    assert "`codex: exit`" not in reason
     assert any(
         record.getMessage().lstrip().startswith("codex: ") and "plugin add agent-toolkit@ak110-dotfiles" in record.getMessage()
         for record in caplog.records

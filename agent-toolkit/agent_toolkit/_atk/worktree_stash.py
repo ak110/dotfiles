@@ -46,14 +46,22 @@ def _common_dir(cwd: pathlib.Path) -> pathlib.Path | None:
     return found
 
 
-def _is_queue_repository(worktree: pathlib.Path, private_notes: pathlib.Path | None) -> bool:
+def refuse_queue_repository(worktree: pathlib.Path, private_notes: pathlib.Path | None) -> int | None:
     if private_notes is None or not private_notes.exists():
-        return False
+        return None
     try:
         found, notes = (_resolve_common_dir(repository)[0] for repository in (worktree, private_notes))
-    except OSError, RuntimeError:
-        return False
-    return found is not None and found == notes
+    except OSError as error:
+        reason = _diagnostics.git_timeout_reason(error) if isinstance(error, subprocess.TimeoutExpired) else str(error)
+        _outcome.report_failure(
+            f"対象がprivate-notesかを確かめられないため、何も変えずに止めた: {reason}",
+            next_action="動作中のGitの処理が終わるのを待つか、Gitを起動できない原因を解消してから再実行する",
+        )
+        return 1
+    if found is None or found != notes:
+        return None
+    _outcome.report_failure(_QUEUE_REPOSITORY_ERROR, next_action=_QUEUE_REPOSITORY_NEXT_ACTION, check=Check.DATA)
+    return 2
 
 
 def _ref_exists(ref: str, cwd: pathlib.Path) -> bool | None:
@@ -149,9 +157,8 @@ def save(
     clear: bool = True,
 ) -> int:
     worktree = (cwd or pathlib.Path.cwd()).resolve()
-    if _is_queue_repository(worktree, private_notes):
-        _outcome.report_failure(_QUEUE_REPOSITORY_ERROR, next_action=_QUEUE_REPOSITORY_NEXT_ACTION, check=Check.DATA)
-        return 2
+    if (refused := refuse_queue_repository(worktree, private_notes)) is not None:
+        return refused
     ref = _worktree_ref(label, worktree)
     if ref is None:
         return 2
@@ -288,9 +295,8 @@ def drop(
     private_notes: pathlib.Path | None = None,
 ) -> int:
     worktree = (cwd or pathlib.Path.cwd()).resolve()
-    if _is_queue_repository(worktree, private_notes):
-        _outcome.report_failure(_QUEUE_REPOSITORY_ERROR, next_action=_QUEUE_REPOSITORY_NEXT_ACTION, check=Check.DATA)
-        return 2
+    if (refused := refuse_queue_repository(worktree, private_notes)) is not None:
+        return refused
     if identifier.startswith("refs/worktree/"):
         check = _run_git(["check-ref-format", identifier], worktree)
         is_worktree_ref = check.returncode == 0

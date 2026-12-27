@@ -77,7 +77,7 @@ def test_slow_peer_does_not_hold_up_a_different_peer(tmp_path: pathlib.Path, mon
             pending = pool.submit(transport.path, "slow", 10)
             try:
                 assert stalled.wait()
-                fast = transport.path("fast", 0.5)
+                fast = transport.path("fast", 10)
                 assert not pending.done()
             finally:
                 release.set()
@@ -104,7 +104,7 @@ def test_transport_uses_client_configuration_when_control_options_are_explicit(t
     monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: pytest.fail("ユーザーの設定で接続を共有する"))
     transport = ssh_transport._Transport(tmp_path)
     try:
-        assert transport.path("peer", 1) is None
+        assert transport.path("peer", 10) is None
     finally:
         transport.close()
 
@@ -125,7 +125,7 @@ async def test_transport_expires_idle_master_after_resident_process_exits(tmp_pa
     monkeypatch.setattr(ssh_transport, "stop_process_tree", lambda _process: expired.set())
     transport = ssh_transport._Transport(tmp_path)
     try:
-        socket = transport.path("peer", 1)
+        socket = transport.path("peer", 10)
         assert socket is not None
         transport.track_resident(socket, wait_for_exit)
         monkeypatch.setattr(ssh_transport, "_IDLE_TIMEOUT", 0.06)

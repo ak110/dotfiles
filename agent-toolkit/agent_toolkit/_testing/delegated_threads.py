@@ -100,6 +100,15 @@ def write_delegated_threads(directory: pathlib.Path) -> DelegatedThreads:
     return DelegatedThreads(transcript, home, codex_home)
 
 
+def append_launch(threads: DelegatedThreads, session_id: str) -> None:
+    with threads.transcript.open("a", encoding="utf-8") as stream:
+        for entry in (
+            _tool_call("2026-09-06T00:11:00Z", session_id, "mcp__agents_server__start", {"engine": "claude"}),
+            _tool_result("2026-09-06T00:11:01Z", session_id, {"engine": "claude", "threadId": session_id}),
+        ):
+            stream.write(json.dumps(entry) + "\n")
+
+
 def append_return(threads: DelegatedThreads, body: str, delivery: str) -> None:
     if delivery == "codex":
         child = next(threads.codex_home.rglob("*.jsonl"))

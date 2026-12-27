@@ -1,23 +1,29 @@
-from agent_toolkit._common.session_family import (
+from pathlib import Path
+from typing import cast
+
+from agent_toolkit._common.record_metadata_scan import (
     _agents_server_call_ids,
     _codex_mcp_start_item,
-    _codex_record_thread_id,
     _codex_thread_id_from_records,
-    _CollectedRecord,
-    _delegation_output_call_id,
-    _load_records_checked,
     _native_agent_thread_ids,
     _physical_record_id,
-    _Record,
-    _resolve_claude_transcript,
-    _session_path,
-    _subagent_records,
     _thread_id_from_mapping,
     _thread_ids_from_record,
 )
 from agent_toolkit._common.session_family import (
+    _codex_record_thread_id,
+    _CollectedRecord,
+    _delegation_output_call_id,
+    _load_records_checked,
+    _Record,
+    _resolve_claude_transcript,
+    _Runtime,
+    _subagent_records,
+)
+from agent_toolkit._common.session_family import (
     _collect_records as _collect_family_records,
 )
+from agent_toolkit._common.session_record_paths import RECORD_ENGINES, RecordLocator
 
 __all__ = [
     "_thread_id_from_mapping",
@@ -27,7 +33,6 @@ __all__ = [
     "_delegation_output_call_id",
     "_native_agent_thread_ids",
     "_resolve_claude_transcript",
-    "_session_path",
     "_subagent_records",
     "_collect_records",
     "_codex_thread_id_from_records",
@@ -59,11 +64,24 @@ def _fork_context(records: list[_Record], parent: list[_Record] | None) -> tuple
     return (tuple(matched), True) if matched else (tuple(child_rows), False)
 
 
-def _collect_records(transcript_path, main_records, codex_home=None, boundary=None, **options):
-    collected, unresolved = _collect_family_records(transcript_path, main_records, codex_home, boundary, **options)
+def _collect_records(
+    transcript_path, main_records, codex_home=None, boundary=None, *, locator=None, session_resolver=None, **options
+):
+    if session_resolver is None:
+        locator = locator or RecordLocator(codex_home=Path(codex_home) if codex_home else None)
+
+        def resolve(session_id: str) -> tuple[Path, _Runtime] | None:
+            found = locator.find(session_id, refresh_missing=False)
+            if found is None or found.engine not in RECORD_ENGINES or (found.engine == "codex" and len(found.paths) > 1):
+                return None
+            return found.paths[0], cast(_Runtime, found.engine)
+
+        session_resolver = resolve
+    collected, unresolved = _collect_family_records(
+        transcript_path, main_records, boundary, session_resolver=session_resolver, **options
+    )
     by_id = {item.record_id: item.records for item in collected}
     loader = options.get("record_loader", _load_records_checked)
-    resolver = options.get("session_resolver")
     result: list[_CollectedRecord] = []
     for item in collected:
         parent = _fork_parent(item.records) if item.runtime == "codex" else None
@@ -72,7 +90,7 @@ def _collect_records(transcript_path, main_records, codex_home=None, boundary=No
             continue
         parent_rows = by_id.get(f"codex:{parent}")
         if parent_rows is None:
-            resolved = _session_path(parent, codex_home, resolver)
+            resolved = session_resolver(parent)
             if resolved is not None and resolved[1] == "codex" and resolved[0] != item.path:
                 parent_rows = loader(str(resolved[0])).records
         context, known = _fork_context(item.records, parent_rows)

@@ -1,7 +1,9 @@
+import contextlib
 import json
 import os
 import pathlib
 import shutil
+import socket
 import subprocess
 import sys
 
@@ -92,16 +94,20 @@ def test_commit_kept_by_a_ref_does_not_hold_the_trial(repo: pathlib.Path) -> Non
     assert result.removed and result.archive is None
 
 
-def test_commit_left_after_discard_was_recorded_is_kept(repo: pathlib.Path) -> None:
+@pytest.mark.parametrize("missing", [False, True])
+def test_commit_left_after_discard_was_recorded_is_kept(repo: pathlib.Path, missing: bool) -> None:
     trial = trial_worktree.create(repo, target())
     first = _commit_and_leave(trial, "捨てる")
     git_repository.run_git(repo, "worktree", "lock", str(trial.path))
     assert "ロック" in trial_worktree.finish(trial.id, discard=True).reason
     later = _commit_and_leave(trial, "後から作った")
     git_repository.run_git(repo, "worktree", "unlock", str(trial.path))
+    if missing:
+        shutil.rmtree(trial.path)
+        _age(trial, 8 * 86400)
     result = one_retry()
     assert not result.removed and later in result.reason and first not in result.reason
-    assert git_repository.git_output(trial.path, "show", f"{later}:tracked.txt") == "後から作った"
+    assert git_repository.git_output(repo, "show", f"{later}:tracked.txt") == "後から作った"
     git_repository.run_git(repo, "branch", "kept", later)
     assert one_retry().removed
     assert _archived_content(repo, trial, first) == "捨てる"
@@ -175,6 +181,40 @@ def test_commit_only_in_a_submodule_is_kept_until_discarded(repo: pathlib.Path, 
     assert result.removed and result.archive is not None and "omitted" in result.archive
 
 
+@pytest.mark.parametrize("case", ["clean", "changed", "missing", "recorded"])
+def test_deinitialized_submodule_keeps_local_history(repo: pathlib.Path, tmp_path: pathlib.Path, case: str) -> None:
+    trial = _with_submodule(repo, tmp_path / "origin")
+    sub = trial.path / "sub"
+    admin = pathlib.Path(git_repository.git_output(sub, "rev-parse", "--absolute-git-dir"))
+    start = git_repository.git_output(sub, "rev-parse", "HEAD")
+    left = None
+    if case != "clean":
+        (sub / "sub.txt").write_text("成果", encoding="utf-8")
+        left = git_repository.commit_all(sub, "成果")
+        git_repository.run_git(sub, "checkout", "--detach", start)
+    git_repository.run_git(trial.path, *_SUBMODULE, "deinit", "sub")
+    result = trial_worktree.finish(trial.id)
+    if left is not None:
+        assert not result.removed and left in result.reason
+        if case == "recorded":
+            git_repository.run_git(repo, "worktree", "lock", str(trial.path))
+            assert "ロック" in trial_worktree.finish(trial.id, discard=True).reason
+            git_repository.run_git(repo, "worktree", "unlock", str(trial.path))
+            shutil.rmtree(trial.path)
+            _age(trial, 8 * 86400)
+            assert one_retry().removed
+            assert_removed(repo, trial)
+            return
+        if case == "missing":
+            shutil.rmtree(trial.path)
+        _age(trial, 8 * 86400)
+        assert not one_retry().removed
+        assert git_repository.git_output(admin, "show", f"{left}:sub.txt") == "成果"
+        result = trial_worktree.finish(trial.id, discard=True)
+        assert result.archive and "omitted" in result.archive
+    assert result.removed, result.reason
+
+
 @_posix
 @pytest.mark.parametrize("mode", [0o555, 0o000])
 @pytest.mark.parametrize("name", ["output.ignored", "output.txt"])
@@ -218,6 +258,21 @@ def test_retry_removes_what_a_failed_git_removal_left(repo: pathlib.Path, monkey
     assert result.removed, result.reason
     assert_removed(repo, trial)
     assert not trial_registry.files(paths.state_root())
+
+
+@pytest.mark.parametrize("name", ["new.txt", "tracked.txt", "cache/output.ignored"])
+def test_retry_preserves_changes_in_leftover(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    trial = trial_worktree.create(repo, target(), branch=True)
+    _fail_midway(monkeypatch, repo, trial)
+    (trial.path / ".gitignore").unlink()
+    item = trial.path / name
+    item.write_text("後発", encoding="utf-8")
+    assert not one_retry().removed
+    assert not trial_worktree.finish(trial.id, discard=True).removed
+    assert item.read_text(encoding="utf-8") == "後発"
+    item.unlink()
+    assert one_retry().removed
+    assert_removed(repo, trial)
 
 
 def test_directory_put_in_place_of_the_leftover_is_kept(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -266,3 +321,99 @@ def test_held_disposable_trial_is_removed_only_after_seven_days(repo: pathlib.Pa
     result = one_retry()
     assert result.removed and result.archive is None
     assert_removed(repo, trial)
+
+
+@pytest.mark.parametrize("sweep", [False, True])
+@pytest.mark.parametrize("case", ["unchanged", "overwrite", "nested"])
+def test_retry_checks_deinitialized_submodule_files(repo, tmp_path, sweep, case):
+    trial = _with_submodule(repo, tmp_path / "origin")
+    git_repository.run_git(trial.path, *_SUBMODULE, "deinit", "sub")
+    sub = trial.path / "sub"
+    (sub / "dir").mkdir()
+    note = sub / "note"
+    note.write_text("処分対象", encoding="utf-8")
+    git_repository.run_git(repo, "worktree", "lock", str(trial.path))
+    assert "ロック" in trial_worktree.finish(trial.id, discard=True).reason
+    item = sub / "dir" / "new" if case == "nested" else note
+    if case != "unchanged":
+        item.write_text("後発", encoding="utf-8")
+    git_repository.run_git(repo, "worktree", "unlock", str(trial.path))
+
+    result = one_retry() if sweep else trial_worktree.finish(trial.id, discard=True)
+    if case == "unchanged":
+        assert result.removed, result.reason
+        assert_removed(repo, trial)
+    else:
+        assert not result.removed
+        assert item.read_text(encoding="utf-8") == "後発"
+
+
+@pytest.mark.parametrize("sweep", [False, True])
+@pytest.mark.parametrize("case", ["unchanged", "overwrite", "new"])
+def test_retry_checks_ignored_directory_after_git_registration_and_ignore_rules_are_lost(repo, monkeypatch, sweep, case):
+    (repo / ".gitignore").write_text("cache/\n", encoding="utf-8")
+    git_repository.commit_all(repo, "ignore cache")
+    trial = trial_worktree.create(repo, target(), branch=True)
+    _fail_midway(monkeypatch, repo, trial)
+    (trial.path / ".gitignore").unlink()
+    item = trial.path / "cache" / ("new" if case == "new" else "output.ignored")
+    if case != "unchanged":
+        item.write_text("後発", encoding="utf-8")
+
+    result = one_retry() if sweep else trial_worktree.finish(trial.id, discard=True)
+    if case == "unchanged":
+        assert result.removed, result.reason
+        assert_removed(repo, trial)
+    else:
+        assert not result.removed
+        assert item.read_text(encoding="utf-8") == "後発"
+
+
+def test_ignored_junction_keeps_its_target(repo, tmp_path):
+    if sys.platform != "win32":
+        pytest.skip("Windowsのジャンクションを調べる")
+    import _winapi  # noqa: PLC0415
+
+    trial = trial_worktree.create(repo, target())
+    cache = trial.path / "cache.ignored"
+    cache.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    kept = outside / "kept"
+    kept.write_text("outside", encoding="utf-8")
+    _winapi.CreateJunction(str(outside), str(cache / "link"))
+    assert "ジャンクション" in trial_worktree.finish(trial.id, discard=True).reason
+    assert kept.read_text(encoding="utf-8") == "outside"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="UnixソケットとFIFOを使う")
+@pytest.mark.parametrize("sweep", [False, True])
+@pytest.mark.parametrize("case", ["unchanged", "replace", "new"])
+def test_ignored_special_files(repo, sweep, case):
+    trial = trial_worktree.create(repo, target())
+    cache = trial.path / "cache.ignored"
+    cache.mkdir()
+
+    def generate(name):
+        os.mkfifo(cache / f"{name}.fifo")
+        with contextlib.chdir(cache), socket.socket(socket.AF_UNIX) as server:
+            server.bind(f"{name}.sock")
+
+    generate("closed")
+    git_repository.run_git(repo, "worktree", "lock", str(trial.path))
+    assert "ロック" in trial_worktree.finish(trial.id, discard=True).reason
+    if case == "replace":
+        generate("other")
+        for suffix in ("fifo", "sock"):
+            (cache / f"other.{suffix}").replace(cache / f"closed.{suffix}")
+    if case == "new":
+        generate("new")
+    git_repository.run_git(repo, "worktree", "unlock", str(trial.path))
+    result = one_retry() if sweep else trial_worktree.finish(trial.id, discard=True)
+    if case == "unchanged":
+        assert result.removed, result.reason
+        assert_removed(repo, trial)
+    else:
+        assert not result.removed
+        assert (cache / "closed.sock").is_socket()
+        assert (cache / "closed.fifo").is_fifo()

@@ -23,6 +23,7 @@ UNOBSERVABLE_LIMIT_SECONDS = 1800.0
 
 _LIMITED_KINDS = frozenset({"subscription", "inherit"})
 _PAYG_PREFIX = "payg:"
+SUBSCRIPTION_HELD_DIAGNOSTIC = "subscription: Claudeの週の利用枠の保護により抑止した"
 
 
 class Detail(TypedDict):
@@ -186,9 +187,10 @@ def decide(situation: Situation) -> Decision:
         assert limited[1].limit is not None
         routes = usage_limit_policy.routes("claude", limited[1].limit.limit_type) or ("connection", "wait")
     payg_reason = "" if "connection" in routes else "期間配分の方針が、別の接続へ移らずに解除を待つ"
+    subscription_held = False
     for route in routes:
         if route == "connection":
-            following, payg_reason = _following(situation)
+            following, payg_reason, subscription_held = _following(situation)
             if following is not None:
                 return Move(following)
         elif route == "candidate" and limited is not None and situation.other_candidate():
@@ -204,7 +206,8 @@ def decide(situation: Situation) -> Decision:
         # 課金先の観測を取り直せない間は、ほかの接続が候補に出ない。 pyfltr: allow-comment(判断の理由)
         unconfirmed = "サブスクリプションの課金先を確認できない。確認できれば残高を待たずに続ける"
         return Wait(situation.current, own, unconfirmed)
-    return Fail(payg_reason, situation.diagnostics)
+    diagnostics = (*situation.diagnostics, SUBSCRIPTION_HELD_DIAGNOSTIC) if subscription_held else situation.diagnostics
+    return Fail(payg_reason, diagnostics)
 
 
 def _released_subscription(situation: Situation) -> claude_connection.Connection | None:
@@ -233,7 +236,7 @@ def _awaited_limit(situation: Situation) -> tuple[str, Block] | None:
     return kind, block
 
 
-def _following(situation: Situation) -> tuple[claude_connection.Connection | None, str]:
+def _following(situation: Situation) -> tuple[claude_connection.Connection | None, str, bool]:
     reason = next((text for text in situation.diagnostics if text.startswith(_PAYG_PREFIX)), "")
     held = False
     for item in situation.order:
@@ -242,14 +245,14 @@ def _following(situation: Situation) -> tuple[claude_connection.Connection | Non
         if item.kind == "subscription" and situation.current == "credits" and situation.subscription_held():
             held = True
         elif item.kind != "payg":
-            return item, ""
+            return item, "", held
         elif held and situation.other_candidate():
             reason = "同じ工程に従量課金なしで起動できる別候補がある"
         elif not situation.payg_fits():
             reason = "従量課金の見込み額が週予算の残りに収まらない"
         else:
-            return item, ""
+            return item, "", held
     block = situation.blocks.get("payg")
     if block is not None and block.active(situation.now):
         reason = block.text if block.reason == "payg_budget" else "従量課金の接続も失敗した"
-    return None, reason or "許可済みの従量課金接続が候補にない"
+    return None, reason or "許可済みの従量課金接続が候補にない", held

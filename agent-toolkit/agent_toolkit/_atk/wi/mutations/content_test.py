@@ -8,6 +8,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import batch as wi_batch
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
+from agent_toolkit._atk.wi import user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._atk.wi.mutations import dependencies as mutation_dependencies
@@ -514,6 +515,36 @@ def test_human_append_keeps_user_comment_last_for_later_agent_edits(
         text = path.read_text(encoding="utf-8")
         assert message in text
         assert text.endswith(f"\n\n{comment}\n")
+
+
+@pytest.mark.parametrize("append", [False, True], ids=["replace", "append"])
+@pytest.mark.parametrize("dry_run", [False, True], ids=["save", "dry-run"])
+def test_agent_draft_that_hides_the_user_comment_is_rejected_until_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    append: bool,
+    dry_run: bool,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "fb.md", body=f"{AGENT_AWI_BODY}\n\n## ユーザーコメント\n\n要求", source="test")
+    before = path.read_bytes()
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    opening = "```text\nログ"
+    draft = opening if append else f"{AGENT_AWI_BODY}\n\n{opening}"
+    options = ["--dry-run"] if dry_run else []
+
+    with pytest.raises(SystemExit) as rejected:
+        atk.main([*_edit_body_args(tmp_path, "fb.md", draft, append=append), *options], home=tmp_path)
+    assert rejected.value.code == 1
+    assert "ユーザーコメントが読めなくなる" in capsys.readouterr().err
+    assert path.read_bytes() == before
+
+    with pytest.raises(SystemExit) as accepted:
+        atk.main([*_edit_body_args(tmp_path, "fb.md", draft + "\n```", append=append), *options], home=tmp_path)
+    assert accepted.value.code == 0
+    assert user_comment.extract_user_comment(path.read_text(encoding="utf-8")) == "要求"
 
 
 def test_agent_environment_rejects_malformed_user_comment_structure(

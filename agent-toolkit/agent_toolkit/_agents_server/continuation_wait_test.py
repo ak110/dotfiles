@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import datetime
 import pathlib
-import types
 
 import pytest
 
-from agent_toolkit._agents_server import continuation_wait, launch_prompts
-from agent_toolkit._common import agents_db, task_documents
+from agent_toolkit._agents_server import continuation_wait
+from agent_toolkit._common import agents_db
+from agent_toolkit._testing import runner_review_support
 
 _ASKING = "続行できない区分: owner_input\n続行できない理由: 対象HEADが要る"
 
@@ -24,16 +23,12 @@ _ASKING = "続行できない区分: owner_input\n続行できない理由: 対�
         (f"状態: completed\n{_ASKING}", False),
     ],
 )
-def test_reply_wait_is_noticed_in_any_layout(monkeypatch: pytest.MonkeyPatch, message: str, waits: bool) -> None:
-    document = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "exec-review")
-    info = types.SimpleNamespace(turn_seq=3, session_updated_at=datetime.datetime.now(datetime.UTC).isoformat())
-    monkeypatch.setattr(
-        continuation_wait, "_current_waiting_response", lambda *_args: (info, document, message.strip().splitlines())
-    )
+def test_reply_wait_is_noticed_in_any_layout(message: str, waits: bool) -> None:
+    agent_id = runner_review_support.record_review("/work", _ASKING, message)
 
-    snapshot = continuation_wait.continuation_wait_snapshot("child")
+    snapshot = continuation_wait.continuation_wait_snapshot(agent_id)
 
-    assert (snapshot is not None and snapshot[0] == 3) is waits
+    assert (snapshot is not None and snapshot[0] == 2) is waits
 
 
 def test_reply_notice_follows_the_receipt_of_the_result(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

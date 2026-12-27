@@ -15,6 +15,7 @@ from agent_toolkit._atk.serve import runtime as serve_runtime
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_app,
     _browser_fixture,
     _hold_route,
@@ -81,6 +82,27 @@ async def _other_site(route: playwright.async_api.Route, *, port: int, policy: s
         body=f"{form}<script>document.forms[0].submit()</script>",
         headers={"Content-Type": "text/html", "Referrer-Policy": policy},
     )
+
+
+async def _reads_the_recovery_command(page: playwright.async_api.Page) -> None:
+    command = page.locator("#login-recovery code")
+    for height in (320, 240):
+        async with _at_viewport(page, 667, height):
+            await page.wait_for_function(
+                "() => { const area = document.querySelector('.login-page'); return area.scrollHeight >= area.clientHeight"
+                " && area.clientHeight === innerHeight; }"
+            )
+            await page.mouse.move(300, 100)
+            if height == 240:
+                await page.mouse.wheel(0, -1000)
+                await playwright.async_api.expect(command).not_to_be_in_viewport(ratio=1)
+            await page.mouse.wheel(0, 1000)
+            await playwright.async_api.expect(command).to_be_in_viewport(ratio=1)
+    async with _at_viewport(page, 1280, 800):
+        await playwright.async_api.expect(command).to_be_in_viewport(ratio=1)
+        panel = await measured_box(page.locator(".login-panel"))
+        assert panel is not None
+        assert abs(panel["y"] * 2 + panel["height"] - 800) < 2 and abs(panel["x"] * 2 + panel["width"] - 1280) < 2
 
 
 async def _sign_in(page: playwright.async_api.Page) -> None:
@@ -291,6 +313,24 @@ async def test_other_address_shows_the_registered_host(browser: playwright.async
         await page.goto("http://192.0.2.1/")
         await playwright.async_api.expect(page.locator("#login-guide")).to_contain_text("登録した時のホスト名（localhost）")
         await playwright.async_api.expect(page.locator("#login-recovery")).to_be_visible()
+        await _reads_the_recovery_command(page)
+
+
+@routed_responses
+@pytest.mark.cpu_limit(1.5, reason="登録とログインの失敗を実サーバーとブラウザーで通す。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_login_guidance_is_readable_on_a_low_screen(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path
+) -> None:
+    async with _screen(tmp_path, browser) as (_context, page, port):
+        card = await _open_settings(page, port)
+        await _register(card, "端末")
+        await _require_login(page)
+        await page.route("**/api/auth/login/**", lambda route: route.abort())
+        await page.goto(f"http://localhost:{port}/")
+        await page.get_by_role("button", name="パスキーでログイン").click()
+        await playwright.async_api.expect(page.locator("#login-recovery")).to_be_visible()
+        await _reads_the_recovery_command(page)
 
 
 @routed_responses

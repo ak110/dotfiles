@@ -212,18 +212,46 @@ content.py:574: TypeError</failure>
     )
 
 
+def test_junit_names_identify_tests_without_a_frame_in_the_test_file() -> None:
+    xml = """
+    <testsuite>
+      <testcase classname="scripts.entry_test" name="test_load">
+        <error message="failed on teardown">CPU gross上限: scripts/entry_test.py::test_load: 12秒</error>
+      </testcase>
+      <testcase classname="" name="pytools._internal.install_test">
+        <error message="collection failure">pytools\\_internal\\install_test.py:11: in &lt;module&gt;</error>
+      </testcase>
+      <testcase classname="agent-toolkit.serve.browser_test.TestPage" name="test_reload[a.b]">
+        <failure message="TimeoutError">page = 1</failure>
+      </testcase>
+      <testcase classname="agent-toolkit.serve.browser_test.TestPage" name="test_reload[a.b]">
+        <error message="failed on teardown">item = 1</error>
+      </testcase>
+      <testcase classname=".claude.skills.test_sample" name="test_hidden"><failure>E</failure></testcase>
+    </testsuite>"""
+    assert evidence._junit_nodes(_archive(xml)) == (
+        [
+            ".claude/skills/test_sample.py::test_hidden",
+            "agent-toolkit/serve/browser_test.py::TestPage::test_reload[a.b]",
+            "pytools/_internal/install_test.py",
+            "scripts/entry_test.py::test_load",
+        ],
+        0,
+    )
+
+
 def test_exception_group_uses_only_frames_matching_the_module() -> None:
     xml = """
     <testsuite>
-      <testcase classname="agent-toolkit.pkg.sample_test.TestMove" name="test_move[a]">
-        <failure>  |   File "/__w/repo/repo/agent-toolkit/pkg/sample_test.py", line 126, in test_move
-      |   File "/__w/repo/repo/agent-toolkit/pkg/sample_test.py", line 149, in test_move</failure>
+      <testcase classname="agent-toolkit.pkg.sample.TestMove" name="test_move[a]">
+        <failure>  |   File "/__w/repo/repo/agent-toolkit/pkg/sample.py", line 126, in test_move
+      |   File "/__w/repo/repo/agent-toolkit/pkg/sample.py", line 149, in test_move</failure>
       </testcase>
-      <testcase classname="pkg.other_test" name="test_other">
-        <error>  |   File "/__w/repo/repo/other_test.py", line 10, in test_other</error>
+      <testcase classname="pkg.other" name="test_other">
+        <error>  |   File "/__w/repo/repo/other.py", line 10, in test_other</error>
       </testcase>
     </testsuite>"""
-    assert evidence._junit_nodes(_archive(xml)) == (["agent-toolkit/pkg/sample_test.py::TestMove::test_move[a]"], 1)
+    assert evidence._junit_nodes(_archive(xml)) == (["agent-toolkit/pkg/sample.py::TestMove::test_move[a]"], 1)
 
 
 @pytest.mark.parametrize("declaration", ["<!DOCTYPE testsuite>", '<!ENTITY x "y">'])

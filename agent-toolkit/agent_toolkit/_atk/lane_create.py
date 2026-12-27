@@ -5,7 +5,6 @@ import copy
 import datetime
 import json
 import pathlib
-import shlex
 import subprocess
 import typing
 
@@ -16,10 +15,12 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.worktree_procedures import PROJECT_FILE, parse_commands
 from agent_toolkit._common import private_notes, worktree_hooks
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
+lazy from agent_toolkit._atk import lane_worktree_cleanup
 
 
 def _initial_launch_time() -> str:
@@ -259,28 +260,6 @@ def create(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typin
     return _create(args, callers)
 
 
-def _command_with_procedure(args: argparse.Namespace, procedure: pathlib.Path) -> str:
-    argv = ["atk", "lane", "create"]
-    for name in (
-        "repo",
-        "integration_worktree",
-        "base_branch",
-        "lane",
-        "wi",
-        "branch",
-        "worktree",
-        "subscription_only",
-        "session_id",
-    ):
-        value = getattr(args, name, None)
-        for item in value if isinstance(value, list) else [value]:
-            if item is not None:
-                argv += [f"--{name.replace('_', '-')}", str(item)]
-    if args.timeout != _lane_records.DEFAULT_TIMEOUT:
-        argv += ["--timeout", f"{args.timeout:g}"]
-    return shlex.join([*argv, "--commands-file", str(procedure)])
-
-
 def _require_toplevel(repo: pathlib.Path) -> None:
     if _lane_records.git(repo, "rev-parse", "--is-bare-repository") == "true":
         return
@@ -291,6 +270,19 @@ def _require_toplevel(repo: pathlib.Path) -> None:
                 f"--repoに作業ツリーの最上位を指定する: {top}（指定は{repo}）。作業ツリーの配下のディレクトリは受け付けない"
             )
         )
+
+
+def _tracked_commands(repo: pathlib.Path, commit: str) -> tuple[dict[str, typing.Any], str] | None:
+    """統合先に入っている手順だけを使い、作業ツリーの未コミットの内容は使わない。 pyfltr: allow-comment(判断の理由)"""
+    if not _lane_records.git(repo, "ls-tree", "--name-only", commit, "--", PROJECT_FILE):
+        return None
+    source = f"{commit}:{PROJECT_FILE}"
+    return parse_commands(_lane_records.git(repo, "show", source)), source
+
+
+def _require_single_creator(project_hook: bool, commands: dict[str, typing.Any]) -> None:
+    if project_hook and commands.get("create"):
+        raise ValueError(Check.MISTAKE.explain("WorktreeCreateフックとcreate手順は同時に指定できない"))
 
 
 def _require_same_subscription(existing: dict[str, typing.Any], requested: str | None) -> None:
@@ -327,8 +319,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         raise ValueError(Check.MISTAKE.explain("--wiには割り当てるWIのファイル名（YYYYMMDD-HHMMSS-NNN.md）を指定する"))
     commands = _lane_records.commands(args.commands_file)
     project_hook = worktree_hooks.configured(repo)
-    if project_hook and commands.get("create"):
-        raise ValueError(Check.MISTAKE.explain("WorktreeCreateフックとcreate手順は同時に指定できない"))
+    _require_single_creator(project_hook, commands)
     scope = _lane_records.branch_scope(repo, args.base_branch)
     limit_branch = getattr(args, "limit_branch", None) or args.base_branch
     fixed = None if args.worktree or automatic else _lane_records.fixed_worktree(repo, args.lane, scope)
@@ -421,14 +412,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         drain.require_new_lane()
         numbers = _numbers(repo, limit_branch, subscription_only, args.wi)
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
-        procedure = "scripts/lane-commands.json"
-        if args.commands_file is None and _lane_records.git(repo, "ls-tree", "--name-only", initial_head, "--", procedure):
-            raise ValueError(
-                Check.MISTAKE.explain(
-                    f"統合先の基点に{procedure}がある。対象の開発手順を確認し、次のコマンドで再実行する: "
-                    + _command_with_procedure(args, repo / procedure)
-                )
-            )
+        commands_source = None if args.commands_file is None else str(args.commands_file)
+        if commands_source is None and (tracked := _tracked_commands(repo, initial_head)) is not None:
+            commands, commands_source = tracked
+            _require_single_creator(project_hook, commands)
         branch = args.branch or _lane_records.resource_name(args.lane, config_repositories.branch_slug(args.base_branch))
         _lane_records.git(repo, "check-ref-format", "--branch", branch)
         if branch in _lane_records.branches(repo):
@@ -484,6 +471,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 "managed_temp": None,
                 "wis": sorted(set(args.wi)),
                 "commands": commands,
+                **({} if commands_source is None else {"commands_source": commands_source}),
                 "procedure_timeout": args.timeout,
                 "initial_head": initial_head,
                 "record_path": str(path),
@@ -546,28 +534,6 @@ def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> b
     return bool(taken)
 
 
-def _keep_detached_commits(repo: pathlib.Path, existing: dict[str, typing.Any]) -> None:
-    """消えた作業ツリーの登録だけが指すコミットがあれば、残し方を示して止める。
-
-    登録を外すと、どのブランチにも含まれないコミットへ辿れなくなる。 pyfltr: allow-comment(判断の理由)
-    """
-    rows = _lane_records.git(repo, "worktree", "list", "--porcelain", "-z").split("\0\0")
-    fields = [dict(line.partition(" ")[::2] for line in row.split("\0")) for row in rows]
-    head = next(
-        (row["HEAD"] for row in fields if str(pathlib.Path(row.get("worktree", "")).resolve()) == existing["worktree"]), None
-    )
-    if head is None:
-        raise ValueError(f"消えた作業ツリーのHEADを読めないため、登録を外さない: {existing['worktree']}")
-    if _lane_records.git(repo, "for-each-ref", "--count=1", f"--contains={head}", "refs/heads", "refs/remotes"):
-        return
-    kept = shlex.join(["git", "-C", str(repo), "branch", f"{existing['branch']}-detached", head])
-    raise ActionableError(
-        f"作業ツリーが消えたレーンのHEADが、どのブランチにも含まれないコミットを指している: {head}",
-        next_action=f"`{kept}`でコミットを残してから、同じ引数で再実行する。"
-        f"作業ツリーは{existing['branch']}の成果から作り直すため、要る変更は残したブランチから取り込む",
-    )
-
-
 def _reuse(
     args: argparse.Namespace,
     callers: frozenset[str],
@@ -582,7 +548,13 @@ def _reuse(
     commands: dict[str, typing.Any],
 ) -> dict[str, typing.Any]:
     if args.commands_file is not None:
-        existing["commands"] = commands
+        existing.update(commands=commands, commands_source=str(args.commands_file))
+    elif not existing.get("ready") and str(existing.get("commands_source")).endswith(f":{PROJECT_FILE}"):
+        # 準備に失敗した手順を統合先で直した後は、直した手順でやり直す。 pyfltr: allow-comment(判断の理由)
+        base = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{existing['base_branch']}")
+        if (tracked := _tracked_commands(repo, base)) is not None:
+            _require_single_creator(bool(existing.get("project_hook")), tracked[0])
+            existing.update(commands=tracked[0], commands_source=tracked[1])
     recovery = existing.get("recovery", {})
     if recovery.get("suspended") and recovery.get("phase") == "started":
         raise ValueError("中断でworktreeの解放が未完了。同じ`atk lane delete --suspend`を再実行する")
@@ -593,8 +565,7 @@ def _reuse(
         and not _lane_records.recovered(existing)
         and _lane_records.path_absent(pathlib.Path(existing["worktree"]))
     ):
-        if not registered:
-            _keep_detached_commits(repo, existing)
+        lane_worktree_cleanup.require_saved_commits(repo, existing)
         _lane_records.git(repo, "worktree", "remove", "--force", existing["worktree"])
         registered = None
     lost_worktree = (

@@ -8,7 +8,7 @@ import subprocess
 from collections.abc import Generator, Iterator
 from typing import Any, Literal
 
-from agent_toolkit._atk import config_repositories, config_settings, outcome
+from agent_toolkit._atk import config_repositories, config_settings, git_sync, outcome
 from agent_toolkit._atk.wi import add, alerts, branches, entries, sync, uwi_thread
 from agent_toolkit._atk.wi.constants import QUESTION_TYPE_CHOICE, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -270,7 +270,13 @@ def check_and_submit(
             if changed:
                 mutation.commit_guarded("chore: import GitHub submissions", changed, verify_unchanged_upstream)
                 submitted = len(changed)
-    except (alerts.AlertCollectError, OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (
+        alerts.AlertCollectError,
+        git_sync.RebaseInProgressError,
+        OSError,
+        ValueError,
+        subprocess.CalledProcessError,
+    ) as error:
         outcome.report_failure(
             f"GitHubのIssueとPRを取り込めません（{repo_id}）: {redact_secrets(str(error))}",
             next_action=redact_secrets(for_error(error, known=_SAVE_ACTION)),

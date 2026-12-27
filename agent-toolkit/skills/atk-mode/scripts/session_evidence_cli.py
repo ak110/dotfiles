@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 from agent_toolkit._agents_server import record_paths as _record_paths
 from agent_toolkit._common import host_homes as _host_homes
@@ -46,18 +46,35 @@ def _summary_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return selected
 
 
+class _Query(NamedTuple):
+    summary: bool
+    catalog: bool
+    scope: Literal["family", "main", "selected"]
+
+
 _QUERY_OPTIONS = {
-    "grep": (True, True),
-    "fixed_string": (True, False),
-    "context_at": (True, False),
-    "tool_calls": (True, True),
-    "bundle": (True, False),
-    "stats": (True, False),
-    "user_events": (False, True),
-    "detail": (False, False),
-    "hook_notices": (False, False),
-    "delivery_reposts": (True, True),
+    "grep": _Query(True, True, "family"),
+    "fixed_string": _Query(True, False, "family"),
+    "context_at": _Query(True, False, "family"),
+    "tool_calls": _Query(True, True, "family"),
+    "bundle": _Query(True, False, "family"),
+    "stats": _Query(True, False, "family"),
+    "user_events": _Query(False, True, "main"),
+    "detail": _Query(False, False, "selected"),
+    "hook_notices": _Query(False, False, "family"),
+    "delivery_reposts": _Query(True, True, "family"),
 }
+
+
+def _requested_records(args: argparse.Namespace, queries: list[str]) -> set[str] | None:
+    if not queries or any(_QUERY_OPTIONS[name].scope == "family" for name in queries):
+        return None
+    return {
+        locator.rsplit(":", 1)[0] if ":" in locator else "main"
+        for name in queries
+        if _QUERY_OPTIONS[name].scope == "selected"
+        for locator in getattr(args, name)
+    }
 
 
 def _active_queries(args: argparse.Namespace) -> list[str]:

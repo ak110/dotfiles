@@ -269,14 +269,21 @@ def test_every_junit_xml_is_annotated_on_failure() -> None:
     assert found == {"common-checks.yaml", "python-lint.yaml", "ci-test-linux", "ci-test-windows", "ci-browser-e2e"}
 
 
-def test_root_pytest_uses_job_local_memory_for_dependencies(workflow_data: dict[str, object]) -> None:
-    root = workflow_mapping(workflow_jobs(workflow_data)["pytest-root"])
-    mount = str(workflow_mapping(root["container"])["options"])
-    assert "--tmpfs /opt/pytest-env:exec,size=3g" in mount
-    steps = workflow_steps(root)
-    link = next(i for i, step in enumerate(steps) if step.get("run") == "ln -s /opt/pytest-env .venv")
-    sync = next(i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/prepare-python-check")
-    assert link < sync
+def test_container_jobs_keep_dependencies_in_job_local_memory(workflow_data: dict[str, object]) -> None:
+    lint = yaml.load((REPO_ROOT / ".github/workflows/python-lint.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    jobs = {**workflow_jobs(workflow_data), **workflow_jobs(lint)}
+    installs = {"./.github/actions/prepare-python-check", "./.github/actions/ci-browser-e2e"}
+    found = set()
+    for name, value in jobs.items():
+        job = workflow_mapping(value)
+        steps = workflow_steps(job) if "steps" in job else []
+        sync = next((i for i, step in enumerate(steps) if step.get("uses") in installs), None)
+        if sync is None:
+            continue
+        found.add(name)
+        assert "--tmpfs /opt/pytest-env:exec,size=3g" in str(workflow_mapping(job["container"])["options"]), name
+        assert "ln -s /opt/pytest-env .venv" in [step.get("run") for step in steps[:sync]], name
+    assert found == {"pytest-root", "pytest-toolkit", "browser-e2e-shards", "interleaving", "python-lint-other"}
 
 
 def test_root_pytest_runs_every_shard(workflow_data: dict[str, object]) -> None:

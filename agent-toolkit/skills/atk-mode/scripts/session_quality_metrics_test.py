@@ -97,7 +97,10 @@ def test_missing_verdict_and_focal_run_are_unknown() -> None:
     assert all(row["observed_count"] == 0 and row["first_success_ratio"] is None and row["unknown_count"] == 1 for row in rows)
 
 
-def test_formal_review_requires_initial_verdict_and_condition_evidence() -> None:
+@pytest.mark.parametrize(
+    "command", ["atk agents wait", """atk 'agents'  w"ai"t""", "x=wa; atk agents ${x}it", "x=agent; atk ${x}s wait"]
+)
+def test_formal_review_requires_initial_verdict_and_condition_evidence(command: str) -> None:
     header = (
         "状態: completed\nレビューHEAD: "
         + "a" * 40
@@ -106,9 +109,7 @@ def test_formal_review_requires_initial_verdict_and_condition_evidence() -> None
         + "\n前回確認版の開始時点: なし\n前回確認版HEAD: なし\n"
     )
     good = next(
-        row
-        for row in _metrics([("atk agents wait", header + "完成条件1: 達成 — 根拠: 保存試験成功\n")])
-        if row["stage"] == "review"
+        row for row in _metrics([(command, header + "完成条件1: 達成 — 根拠: 保存試験成功\n")]) if row["stage"] == "review"
     )
     assert good["first_success_count"] == 1
     unknown = next(row for row in _metrics([("atk agents wait", header + "完成条件1: 根拠不足\n")]) if row["stage"] == "review")

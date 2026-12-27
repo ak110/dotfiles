@@ -425,8 +425,12 @@ def test_returned_branch_keeps_the_user_comment_readable(queue: _Queue) -> None:
     comment = user_comment.extract_user_comment(text)
     assert comment and "青にして" in comment
     reason = queue.flow.tmp / "reason"
-    reason.write_text("ユーザーコメントがある", encoding="utf-8")
     argv = ["lane", "unqueue", "--worktree", str(queue.repo), "--target-branch", "main", "--branch", branch]
+    before = queue.wi(wi)
+    with pytest.raises(ActionableError, match="閉じていない"):
+        lane_merge_queue.return_entry(queue.repo, "main", branch=branch, reason="```text\n失敗のログ")
+    assert queue.wi(wi) == before
+    reason.write_text("ユーザーコメントがある\n\n```text\n失敗のログ\n```", encoding="utf-8")
     queue.flow.ok(*argv, "--reason-file", str(reason))
     text = entries.entry_path(queue.flow.notes, wi).read_text(encoding="utf-8")
     assert user_comment.extract_user_comment(text) == comment

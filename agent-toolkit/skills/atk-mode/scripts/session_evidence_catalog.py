@@ -6,16 +6,16 @@ import re
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from agent_toolkit._agents_server import record_paths as _record_paths
 from agent_toolkit._common import agents_server_tools as _agents_server_tool_names
 from agent_toolkit._common import display_time, launch_tree
 from agent_toolkit._common import record_metadata_index as _record_metadata_index
 from agent_toolkit._common import shell_tokens as _shell_tokens_module
 from agent_toolkit._common import skill_modes as _skill_modes
 from agent_toolkit._common.next_action import for_error
+from agent_toolkit._common.record_metadata_scan import _scan_record_metadata
 from agent_toolkit._common.record_operations import codex_call, codex_result, completed_item
 from agent_toolkit._common.record_rows import is_codex_event
-from agent_toolkit._common.session_family import _scan_record_metadata
+from agent_toolkit._common.session_record_paths import RecordLocator
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
 from session_evidence_detail import _grep_collection_events
 from session_evidence_extract import (
@@ -218,8 +218,8 @@ def _catalog_family_tokens(family: list[_CollectedRecord]) -> dict[str, int] | s
     return total if found else "unknown"
 
 
-def _catalog_agy_child(session_id: str) -> _CollectedRecord | None:
-    found = _record_paths.find_session_record(session_id)
+def _catalog_agy_child(session_id: str, locator: RecordLocator) -> _CollectedRecord | None:
+    found = locator.find(session_id, refresh_missing=False)
     if found is None or found.engine not in {"agy", "opencode"}:
         return None
     meta = _scan_record_metadata(found.paths[0])
@@ -231,6 +231,7 @@ def _catalog_agy_child(session_id: str) -> _CollectedRecord | None:
 
 
 class _CatalogParent(NamedTuple):
+    locator: RecordLocator
     item: _CollectedRecord
     family: list[_CollectedRecord]
     start_text: str | None
@@ -292,10 +293,11 @@ def _catalog_scan(
     by_directory: dict[Path, list[_CollectedRecord]] = {}
     for path, child in path_items.items():
         by_directory.setdefault(path.parent, []).append(child)
+    locator = RecordLocator()
     tree = launch_tree.current()
     for session_id, item in list(loaded.items()):
         for child_id, source_line in launch_tree.child_references(tree, session_id, metadata[session_id].child_references):
-            if child_id not in loaded and (agy_child := _catalog_agy_child(child_id)) is not None:
+            if child_id not in loaded and (agy_child := _catalog_agy_child(child_id, locator)) is not None:
                 loaded[child_id] = agy_child
                 children[child_id] = []
             if child_id in loaded:
@@ -343,6 +345,7 @@ def _catalog_scan(
             queue.extend(children.get(child_id, ()))
         parents.append(
             _CatalogParent(
+                locator,
                 parent,
                 [parent, *(loaded[child_id] for child_id in descendant_ids)],
                 start_text if isinstance(start_text, str) else None,
@@ -479,7 +482,7 @@ def _catalog_grep_family(
     seen: set[str],
 ) -> tuple[list[dict[str, Any]], dict[str, int], list[_UnresolvedRecord], set[str], int]:
     main = _catalog_read_item(parent.item)
-    collected, missing = _collect_records(str(main.path), main.records, None, boundary)
+    collected, missing = _collect_records(str(main.path), main.records, None, boundary, locator=parent.locator)
     events: list[dict[str, Any]] = []
     counts: dict[str, int] = {}
     identities = {
@@ -576,7 +579,7 @@ def _catalog_tool_family(
     since: datetime.datetime,
 ) -> tuple[list[dict[str, Any]], list[_UnresolvedRecord], list[tuple[_CollectedRecord, dict[str, Any]]]]:
     main = _catalog_read_item(parent.item)
-    collected, unresolved = _collect_records(str(main.path), main.records, None, boundary)
+    collected, unresolved = _collect_records(str(main.path), main.records, None, boundary, locator=parent.locator)
     events: list[dict[str, Any]] = []
     for item in collected:
         for event in _tool_call_events(item, tools, pattern):

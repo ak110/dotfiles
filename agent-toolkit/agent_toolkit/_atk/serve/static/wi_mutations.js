@@ -27,7 +27,7 @@ import {
   beginOperation, unansweredText
 } from "./common.js";
 import {
-  entryStateText, stateLabel
+  emptyListTarget, entryStateText, stateLabel
 } from "./wi_list_render.js";
 
 const sentFromDetail = () => ({
@@ -143,8 +143,7 @@ function finishDetailMutation(sent, message, timing = {}) {
   if (sameDetail) closeDetailDialog();
   const reloaded = loadEntriesAfterChange({showLoading: false, timing}).then(() => {
     if (!sameDetail || document.activeElement !== document.body) return;
-    (entryButtonForKey(sent.filename) || document.querySelector('.entry-select') ||
-      ['empty-clear-button', 'clear-filters-button', 'search-input'].map(byId).find(control => !control.hidden)).focus();
+    (entryButtonForKey(sent.filename) || document.querySelector('.entry-select') || emptyListTarget()).focus();
   });
   if (sameDetail) deliverOperationMessage(message);
   else showToast(message);

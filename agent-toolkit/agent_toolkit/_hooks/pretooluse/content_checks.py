@@ -43,19 +43,8 @@ def _collect_edit_operation_warnings(
                 trailing_tool_boundary(path=display_path),
                 tag=_WARN_TAG,
             )
-    content = operation.whole_after_text
-    bom_warning = None
-    if (
-        tool_name == "Write"
-        and display_path.lower().endswith((".ps1", ".ps1.tmpl"))
-        and content is not None
-        and not content.isascii()
-        and not content.startswith("\ufeff")
-    ):
-        bom_warning = _llm_notice(notice_render.powershell_missing_bom(path=display_path), tag=_WARN_TAG)
     candidates = [
         _warn_mojibake(tool_name, fields, subject=display_path),
-        bom_warning,
         boundary_warning,
     ]
     warnings = [warning for warning in candidates if warning is not None]

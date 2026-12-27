@@ -31,6 +31,10 @@ def _fail_walk(error: OSError) -> None:
 
 
 def _content_digest(target: pathlib.Path, metadata: os.stat_result) -> bytes:
+    if stat.S_ISSOCK(metadata.st_mode) or stat.S_ISFIFO(metadata.st_mode):
+        return f"{metadata.st_dev}:{metadata.st_ino}:{metadata.st_ctime_ns}".encode("ascii")
+    if stat.S_ISDIR(metadata.st_mode) and target.is_junction():
+        raise ValueError(Check.DATA.explain("試行の中にジャンクションがある"))
     if stat.S_ISLNK(metadata.st_mode):
         return hashlib.sha256(os.fsencode(os.readlink(target))).digest()
     if stat.S_ISREG(metadata.st_mode) and not paths.is_link(metadata):
@@ -39,9 +43,33 @@ def _content_digest(target: pathlib.Path, metadata: os.stat_result) -> bytes:
     raise ValueError(Check.DATA.explain(f"ファイルの実体が不明: {target}"))
 
 
+def contents(path: pathlib.Path) -> frozenset[str]:
+    entries: set[str] = set()
+    for parent, dirs, files in path.walk(on_error=_fail_walk):
+        descend = []
+        for name in (*dirs, *files):
+            item = parent / name
+            metadata = item.lstat()
+            digest = hashlib.sha256(os.fsencode(item.relative_to(path)) + b"\0")
+            digest.update(f"{metadata.st_mode:06o}".encode("ascii"))
+            if stat.S_ISDIR(metadata.st_mode) and not paths.is_link(metadata):
+                descend.append(name)
+            else:
+                digest.update(_content_digest(item, metadata))
+            entries.add(digest.hexdigest())
+        dirs[:] = descend
+    return frozenset(entries)
+
+
+def require_recorded(record: registry.Record, current: frozenset[str]) -> None:
+    if record.contents is None or not current <= record.contents:
+        raise trial_git.Retained(Check.DATA.explain(f"試行が記録した処分状態から変化した: {record.trial.path}"))
+
+
 @dataclasses.dataclass(frozen=True)
 class Snapshot:
     state: tuple[str, str]
+    contents: frozenset[str]
     dirty: bool
     changed: bool = False
     has_submodules: bool = False
@@ -49,9 +77,29 @@ class Snapshot:
     detached: tuple[str, ...] = ()
 
 
-def _inspect_submodule(
-    record: registry.Record, sub_path: pathlib.Path, expected_oid: str, *, allow_dirty: bool
-) -> tuple[bytes, bool]:
+def local_submodule_commits(
+    record: registry.Record, admin: pathlib.Path, submodules: list[tuple[pathlib.Path, str]], *, allow_dirty: bool
+) -> frozenset[str]:
+    repositories = {}
+    for path, _ in submodules:
+        if registry.exists(path / ".git"):
+            directory = pathlib.Path(trial_git.line(path, "rev-parse", "--absolute-git-dir"))
+            repositories[directory.resolve(strict=True)] = path.relative_to(record.trial.path).as_posix()
+    commits = set()
+    for directory, relative, lost in trial_git.local_submodules(record.common, record.initial, admin, repositories):
+        if not allow_dirty:
+            raise trial_git.Retained(
+                Check.DATA.explain(
+                    f"サブモジュール{relative}の中のコミット{', '.join(lost)}が、サブモジュールの取得元にない。"
+                    "残すなら取得元へプッシュし、要らなければ`--discard`を付けて回収する（控えには入らない）"
+                )
+            )
+        for oid in lost:
+            commits.add(hashlib.sha256(b"\0" + os.fsencode(directory) + b"\0" + oid.encode("ascii")).hexdigest())
+    return frozenset(commits)
+
+
+def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty: bool) -> tuple[bytes, bool]:
     if not registry.exists(sub_path):
         if not allow_dirty:
             raise trial_git.Retained(
@@ -64,17 +112,13 @@ def _inspect_submodule(
     if not stat.S_ISDIR(metadata.st_mode):
         raise ValueError(Check.DATA.explain(f"サブモジュールの実体がディレクトリではない: {sub_path}"))
     if not registry.exists(sub_path / ".git"):
-        entries = sorted(entry.name for entry in sub_path.iterdir())
-        if not entries:
+        if not any(sub_path.iterdir()):
             return b"uninit\0", False
         if not allow_dirty:
             raise trial_git.Retained(
                 Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分の明示または終了確認から7日後の退避を待つ")
             )
-        digest = hashlib.sha256()
-        for name in entries:
-            digest.update(os.fsencode(name) + b"\0")
-        return b"uninit-nonempty\0" + digest.digest(), True
+        return b"uninit-nonempty\0", True
     sub_head = registry.oid(trial_git.line(sub_path, "rev-parse", "--verify", "HEAD"))
     sub_status = trial_git.git(
         sub_path,
@@ -87,15 +131,7 @@ def _inspect_submodule(
         "--ignore-submodules=none",
         "--no-renames",
     ).stdout
-    lost = trial_git.submodule_commits(record, sub_path)
-    if lost and not allow_dirty:
-        raise trial_git.Retained(
-            Check.DATA.explain(
-                f"サブモジュール{sub_path}の中のコミット{', '.join(lost)}が、サブモジュールの取得元にない。"
-                "残すなら取得元へプッシュし、要らなければ`--discard`を付けて回収する（控えには入らない）"
-            )
-        )
-    sub_dirty = sub_head != expected_oid or bool(sub_status) or bool(lost)
+    sub_dirty = sub_head != expected_oid or bool(sub_status)
     if sub_dirty and not allow_dirty:
         raise trial_git.Retained(
             Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分の明示または終了確認から7日後の退避を待つ")
@@ -103,21 +139,8 @@ def _inspect_submodule(
     digest = hashlib.sha256()
     digest.update(sub_head.encode("ascii") + b"\0")
     digest.update(sub_status + b"\0")
-    for oid in lost:
-        digest.update(oid.encode("ascii") + b"\0")
     if sub_dirty:
         digest.update(trial_git.git(sub_path, "diff", "HEAD").stdout + b"\0")
-        for entry in filter(None, sub_status.split(b"\0")):
-            if entry[:2] == b"??":
-                item = sub_path / os.fsdecode(entry[3:]).rstrip("/")
-                try:
-                    item_meta = item.lstat()
-                except FileNotFoundError:
-                    digest.update(b"M")
-                else:
-                    if not stat.S_ISDIR(item_meta.st_mode):
-                        digest.update(f"{item_meta.st_mode:06o}".encode("ascii"))
-                        digest.update(_content_digest(item, item_meta))
     return b"init\0" + digest.digest(), sub_dirty
 
 
@@ -156,7 +179,7 @@ def take(
         "--ignore-submodules=none",
         "--no-renames",
     ).stdout
-    untracked: list[pathlib.Path] = []
+    untracked: set[pathlib.Path] = set()
     covered: list[pathlib.Path] = []
     changed = False
     for entry in filter(None, status.split(b"\0")):
@@ -164,7 +187,7 @@ def take(
         if code in (b"??", b"!!"):
             covered.append(name)
             if code == b"??":
-                untracked.append(name)
+                untracked.add(name)
         else:
             changed = True
     head = registry.oid(trial_git.line(path, "rev-parse", "--verify", "HEAD"))
@@ -183,9 +206,13 @@ def take(
     submodule_digests: list[bytes] = []
     submodule_dirty = False
     for sub_path, expected_oid in submodules:
-        sub_digest, sub_is_dirty = _inspect_submodule(record, sub_path, expected_oid, allow_dirty=allow_dirty)
+        sub_digest, sub_is_dirty = _inspect_submodule(sub_path, expected_oid, allow_dirty=allow_dirty)
         submodule_digests.append(os.fsencode(sub_path.relative_to(path)) + b"\0" + sub_digest)
         submodule_dirty = submodule_dirty or sub_is_dirty
+    lost = local_submodule_commits(record, admin, submodules, allow_dirty=allow_dirty)
+    if lost:
+        submodule_dirty = True
+        submodule_digests.extend(b"\0" + fingerprint.encode("ascii") for fingerprint in lost)
     tracked_paths = set(tracked)
     submodule_paths = {sub_path for sub_path, _oid in submodules}
     tracked_dirs = {parent for item in (*tracked, *submodule_paths) for parent in item.parents if parent.is_relative_to(path)}
@@ -204,6 +231,8 @@ def take(
             is_dir = name in subdir_set
             if is_dir and child.is_junction():
                 raise ValueError(Check.DATA.explain("試行の中にジャンクションがある"))
+            if is_dir and (child in tracked_paths or child in untracked) and not paths.is_link(child.lstat()):
+                raise trial_git.Retained(Check.DATA.explain(f"Gitがファイルとして示す場所にディレクトリがある: {child}"))
             if child in submodule_paths:
                 continue
             if child in tracked_dirs:
@@ -229,16 +258,9 @@ def take(
         digest.update(name + b"\0")
     for sub_digest in sorted(submodule_digests):
         digest.update(sub_digest + b"\0")
-    for item in (*tracked, *untracked):
-        try:
-            metadata = item.lstat()
-        except FileNotFoundError:
-            digest.update(b"M")
-            continue
-        digest.update(f"{metadata.st_mode:06o}".encode("ascii"))
-        digest.update(_content_digest(item, metadata))
     return Snapshot(
         (head, digest.hexdigest()),
+        contents(path) | lost,
         bool(status) or submodule_dirty,
         changed or bool(untracked),
         bool(submodules),

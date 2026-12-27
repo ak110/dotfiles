@@ -18,8 +18,9 @@ REPEATED = 2
 _MARKERS = (b'"tool_use"', b'"tool_result"', b'_call"', b'_call_output"')
 _ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 _FAILED = (
-    re.compile(r"^(?:FAILED|ERROR)\s+(\S+::\S+)", re.MULTILINE),
-    re.compile(r"^\s*(?:\d+:)?\s*✘\s+\d+\s+(?:\[[^\]]+\]\s+›\s+)?(.+?)(?:\s+\([\d.]+m?s?\))?\s*$", re.MULTILINE),
+    re.compile(r"^(?:FAILED|ERROR)\s+(\S+?::[^\s\[]+\[.*?\](?=\s+- |\s*$)|\S+::\S+)", re.MULTILINE),
+    # Windowsの端末では、失敗の印が`x`になる（`playwright`の`lib/reporters/list.js`）。 pyfltr: allow-comment(外部制約)
+    re.compile(r"^\s*(?:\d+:)?\s*(?:✘|x(?=.* › ))\s+\d+\s+(?:\[[^\]]+\]\s+›\s+)?(.+?)(?:\s+\([\d.]+m?s?\))?\s*$", re.MULTILINE),
     re.compile(r"^\s*FAIL\s+(?:(?:\|[^|\n]+\||[\w-]+)\s+)?(\S+\.(?:test|spec)\.\S+(?:\s+>\s+.+)?)$", re.MULTILINE),
     re.compile(r"^test (\S+) \.\.\. FAILED", re.MULTILINE),
 )
@@ -41,6 +42,9 @@ _EXPANSION = re.compile(r"[*${]")
 _REDIRECT = re.compile(r">{1,2}\s*[\"']?([^\s\"'&|;>]+)")
 _SEPARATOR = re.compile(r"[;|&\n]+")
 _ASSIGNMENT = re.compile(r"^\w+=")
+_POWERSHELL_ASSIGNMENT = re.compile(r"(?:^|(?<=;))\s*(\$\w+)\s*=\s*", re.MULTILINE)
+_FOREACH = re.compile(r"^\s*(?:foreach-object|foreach|%)\s*\{", re.IGNORECASE)
+_VARIABLE = re.compile(r"\$\w+")
 _DISPLAY = frozenset(
     [
         "awk",
@@ -70,6 +74,32 @@ _DISPLAY = frozenset(
         "until",
         "wait",
         "wc",
+        # PowerShellのコマンドと別名。大文字と小文字を区別しない。 pyfltr: allow-comment(外部制約)
+        "dir",
+        "findstr",
+        "format-list",
+        "format-table",
+        "gc",
+        "gci",
+        "get-childitem",
+        "get-content",
+        "get-item",
+        "measure-object",
+        "more",
+        "out-host",
+        "out-string",
+        "select",
+        "select-object",
+        "select-string",
+        "set-location",
+        "sls",
+        "sort-object",
+        "start-sleep",
+        "test-path",
+        "type",
+        "where-object",
+        "write-host",
+        "write-output",
     ]
 )
 
@@ -217,9 +247,15 @@ def _shows_pass(text: str, name: str) -> bool:
 
 
 def _only_displays(command: str) -> bool:
+    variables = set(_POWERSHELL_ASSIGNMENT.findall(command))
     for segment in _SEPARATOR.split(command):
-        words = [word for word in segment.split() if not _ASSIGNMENT.match(word)]
-        if words and words[0] not in _DISPLAY:
+        # `ForEach-Object { … }`は、波かっこの中の命令で決まる。 pyfltr: allow-comment(外部制約)
+        body = _FOREACH.sub("", _POWERSHELL_ASSIGNMENT.sub("", segment))
+        words = [word for word in body.split() if not _ASSIGNMENT.match(word)]
+        if not words or (first := words[0].lstrip("(")) == "}":
+            continue
+        variable = _VARIABLE.match(first)
+        if first.lower() not in _DISPLAY and not (variable and variable.group() in {"$_", *variables}):
             return False
     return True
 
@@ -230,7 +266,9 @@ def _logged(command: str | None, logs: dict[str, _Logged]) -> _Logged | None:
     try:
         words = shlex.split(command)
     except ValueError:
-        words = command.split()
+        words = []
+    # `shlex`は、Windowsのパスの区切りを消す。 pyfltr: allow-comment(外部制約)
+    words += [word.strip("\"'();") for word in command.split()]
     return next((logs[word] for word in words if word in logs), None)
 
 

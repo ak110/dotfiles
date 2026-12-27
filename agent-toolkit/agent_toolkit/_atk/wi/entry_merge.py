@@ -4,6 +4,7 @@
 
 - 本文と経緯: 片方だけが変えたか、両方が末尾に足しただけか（上流の分、手元の分の順に残す）、離れた行を変えた。
   上流が足したユーザーコメント節は末尾に保つ（節の中へ入った追記は、ユーザーの発話と見分けられない）。
+  閉じていないコードブロックの後ろに入って読めなくなる時は、合成しない。
 - frontmatter: キーごとに、片方だけが変えたか、両方が同じ値にした。
   未確認の返事の印は、ユーザーの確認と同時に別の側で投稿が増えたら、その投稿がまだ読まれていないため残す。
 
@@ -47,7 +48,7 @@ def _merge_entry(base: str, upstream: str, local: str) -> str | None:
     (old, old_body), (current, current_body), (new, new_body) = parsed[0], parsed[1], parsed[2]
     metadata = _merge_metadata(old, current, new)
     body = _merge_body(old_body, current_body, new_body)
-    if metadata is None or body is None:
+    if metadata is None or body is None or _hides_user_comment(old_body, current_body, new_body, body):
         return None
     if old_body not in (current_body, new_body) and normalized_wi_type(old.get("type")) != WI_TYPE_AWI:
         return None
@@ -57,6 +58,14 @@ def _merge_entry(base: str, upstream: str, local: str) -> str | None:
         if _UNCONFIRMED in old and _UNCONFIRMED not in confirmed and _UNCONFIRMED in posted and posted_body != old_body:
             metadata[_UNCONFIRMED] = posted[_UNCONFIRMED]
     return frontmatter.serialize_frontmatter(metadata, body)
+
+
+def _hides_user_comment(old: str, current: str, new: str, merged: str) -> bool:
+    try:
+        before, theirs, ours, kept = (user_comment.extract_user_comment(text) for text in (old, current, new, merged))
+    except user_comment.UserCommentError:
+        return False
+    return kept is None and (ours if theirs == before else theirs) is not None
 
 
 def _merge_body(old: str, current: str, new: str) -> str | None:

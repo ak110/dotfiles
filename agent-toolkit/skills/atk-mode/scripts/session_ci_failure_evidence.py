@@ -22,6 +22,8 @@ _HOOK_FIELDS = ("id", "entry", "args", "files", "exclude", "types", "types_or", 
 _MAX_JUNIT_BYTES = 8 * 1024 * 1024
 _MAX_XML_BYTES = 64 * 1024 * 1024
 _NODE_ID = re.compile(r"(?m)^(?:CPU上限: |FAILED |ERROR )?([^\n :]+\.py::.+?)(?=: | - |\r?$)")
+_TEST_MODULE = re.compile(r"(?:.*\.)?(?:test_[^.]*|[^.]*_test)(?=\.|$)")
+_PATH_SEPARATOR = re.compile(r"(?<!^)(?<!\.)\.")
 _PYTEST_TRACE = re.compile(r"(?m)^([\w./-]+\.py):[0-9]+:")
 _PYTHON_TRACE = re.compile(r'(?m)^[ |]*File "([^"\n]+\.py)", line [0-9]+, in ')
 
@@ -162,7 +164,19 @@ def _normalize_node(node: str) -> str:
     return path.replace("\\", "/") + "::" + test
 
 
+def _named_node(case: ET.Element) -> str | None:
+    classname, name = case.get("classname", ""), case.get("name", "")
+    if not classname and any(item.get("message") == "collection failure" for item in case):
+        return _PATH_SEPARATOR.sub("/", name) + ".py"
+    if not name or (module := _TEST_MODULE.match(classname)) is None:
+        return None
+    classes = classname[module.end() :].replace(".", "::")
+    return f"{_PATH_SEPARATOR.sub('/', module[0])}.py{classes}::{name}"
+
+
 def _case_nodes(case: ET.Element) -> set[str]:
+    if (named := _named_node(case)) is not None:
+        return {named}
     texts = [item.text or "" for item in case if item.tag in {"failure", "error"}]
     found = {_normalize_node(node) for text in texts for node in _NODE_ID.findall(text)}
     for prop in case.findall("properties/property"):

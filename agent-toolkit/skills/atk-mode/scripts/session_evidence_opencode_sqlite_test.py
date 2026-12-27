@@ -213,6 +213,20 @@ def test_prepare_opencode_sqlite_family_and_queries(
     assert database.read_bytes() == before
 
 
+def test_main_detail_does_not_fetch_child_sessions(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "opencode.db"
+    _database(path)
+    args = ["session-review-evidence", "--", "--opencode-session-id", "ses_main", "--opencode-db", str(path), "--detail"]
+    assert _invoke([*args, "opencode:ses_child:1"]) == 0
+    assert "子セッションへの依頼" in capsys.readouterr().out
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        connection.execute("UPDATE session SET directory = CAST(x'ff' AS TEXT) WHERE id = 'ses_child'")
+        connection.commit()
+    for locator in ("main:1", "1", "opencode:ses_main:1"):
+        assert _invoke([*args, locator]) == 0
+        assert "初期要求の全文" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("failure", ["missing-database", "missing-session", "schema", "json"])
 def test_opencode_sqlite_input_failure_is_actionable_and_read_only(
     tmp_path: Path,
