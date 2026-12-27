@@ -25,6 +25,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _AnsweredClock,
     _browser_fixture,
     _hold_route,
+    _UnansweredReads,
     _wait_async_condition,
     _wait_connected,
     _wait_read_retry,
@@ -166,6 +167,7 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     harness = screen_harness
     page = harness.page
     expect = playwright.async_api.expect
+    reads = _UnansweredReads(page)
     await _open_screen(harness, "wi")
     targets = (
         ("plans", "レビューの記録", "#preview :text-is('本文-初回')"),
@@ -190,7 +192,7 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
             "/api/sync",
         }
     )
-    await page.wait_for_function("window.__screenRequests.pending === 0")
+    await reads.wait_followed()
     before = {path: _request_count(harness, path) for path in paths}
     for _ in range(2):
         for screen, label, ready in targets:

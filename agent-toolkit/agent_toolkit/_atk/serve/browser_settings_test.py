@@ -53,7 +53,7 @@ async def _wait_settings_read(page: playwright.async_api.Page) -> None:
     await page.wait_for_function(
         """() => {
           const {completedByUrl, pending, subscribed} = window.__screenRequests;
-          return subscribed["/api/sessions/events"] > 0 && pending === 0 && completedByUrl[new URL("/api/settings", location.href).href] > 1;
+          return subscribed.sessions > 0 && pending === 0 && completedByUrl[new URL("/api/settings", location.href).href] > 1;
         }"""
     )
 

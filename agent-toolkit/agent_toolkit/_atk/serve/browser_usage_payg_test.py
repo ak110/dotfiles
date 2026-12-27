@@ -260,7 +260,8 @@ async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
     monkeypatch.setattr(usage_routes, "_payg_budgets", budget)
     await page.clock.install(time=datetime.datetime(2026, 12, 4, tzinfo=datetime.UTC))
     await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/")
+    async with page.expect_response("**/api/usage"):
+        await page.goto(screen_harness.base_url + "/")
     section = page.get_by_role("region", name="従量課金", exact=True)
     message = page.locator("#usage-payg-budget-status")
     await expect(message).to_contain_text("browser-testの従量課金の額を取得できません")

@@ -125,6 +125,9 @@ async def test_sse_reconciliation_preserves_identity_and_owned_dialogs(
     await delete_dialog.wait_for(state="hidden")
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("processing")
     await playwright.async_api.expect(detail.locator("#detail-dialog-body")).to_be_focused()
+    # 状態は一覧の応答で先に変わる。本文が届く前に開いた削除の確認は、届いた時にもう一度閉じる。
+    # pyfltr: allow-comment(判断の理由)
+    await playwright.async_api.expect(detail.locator("#detail-alert")).to_contain_text("削除操作をやり直してください")
 
     await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()

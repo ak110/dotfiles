@@ -803,6 +803,7 @@ async def test_conflict_check_ending_after_closing_leaves_the_current_input(
     assert [path.read_text(encoding="utf-8") for path in written] == before
 
 
+@lost_answer
 @routed_responses
 @pytest.mark.parametrize(
     ("action", "moved_to", "observed", "note"),

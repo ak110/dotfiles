@@ -693,6 +693,7 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     page = screen_harness.page
     records: list[dict] = []
     changed = False
+    updated = asyncio.Event()
     attempts = 0
 
     async def listing(route: playwright.async_api.Route) -> None:
@@ -704,6 +705,8 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
             data["sessions"].append({**records[0], "path": "/fixture/new-record.jsonl"})
             data["warnings"] = [{"host": records[0]["host"], "reason": "一覧の更新を確認"}]
         await route.fulfill(response=response, json=data)
+        if changed:
+            updated.set()
 
     async def search(route: playwright.async_api.Route) -> None:
         nonlocal attempts
@@ -723,6 +726,7 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     await page.route("**/api/sessions/search", search)
     await page.goto(screen_harness.base_url + "/sessions")
     await page.clock.install()
+    await playwright.async_api.expect(page.locator(".session-item").first).to_be_visible()
     await page.locator("#sessions-filter").fill("not-in-fixture-metadata")
     expect = playwright.async_api.expect
     status = page.locator("#sessions-search-status")
@@ -732,6 +736,7 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     await expect(status).to_have_text("検索を中断しました。")
     changed = True
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    await updated.wait()
     await expect(page.locator("#warnings")).to_contain_text("一覧の更新を確認")
     await nav.get_by_role("link", name="セッション").click()
     await expect(status).to_have_text("検索を中断しました。")
@@ -794,12 +799,13 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
         assert await measure(notice, "(el) => el.scrollWidth <= el.clientWidth")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=Path(directory) / f"093627-session-list-{failure}-{width}.png")
-        await page.clock.run_for(3_500)
         if failure == "temporary":
+            await _step_read_retry(page, lambda: attempts, count=3)
             await expect(page.locator('.session-item[data-path="/records/recovered-list.jsonl"]')).to_be_visible()
             await expect(notice).to_be_hidden()
             assert attempts == 3
         else:
+            await page.clock.run_for(3_500)
             assert attempts == 1
 
 

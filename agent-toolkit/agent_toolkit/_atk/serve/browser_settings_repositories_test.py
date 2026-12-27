@@ -481,7 +481,7 @@ async def test_repository_display_order(screen_harness: _ScreenHarness, width: i
         await expect(rows.first).to_have_attribute("data-repository", expected[0])
         assert await rows.evaluate_all("rows => rows.map(row => row.dataset.repository)") == expected
         for selector in ("#create-target", "#target-filter"):
-            await expect(page.locator(selector + " option").nth(1)).to_have_attribute("value", expected[0])
+            await page.locator(f'{selector} option:nth-child(2)[value="{expected[0]}"]').wait_for(state="attached")
             assert await page.locator(selector).evaluate("s => [...s.options].slice(1,4).map(o => o.value)") == expected
     await _wait_settings_read(page)
     await page.locator("#create-target").evaluate("(s, value) => s.value = value", repos[0])

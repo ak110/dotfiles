@@ -598,6 +598,7 @@ async def test_removal_pressed_while_another_is_pending_keeps_the_earlier_failur
     page = screen_harness.page
     expect = playwright.async_api.expect
     first, second, reloaded = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    second_sent = asyncio.Event()
     retried = pressed == "failed"
     sent: list[str] = []
 
@@ -616,6 +617,7 @@ async def test_removal_pressed_while_another_is_pending_keeps_the_earlier_failur
             await route.fulfill(status=400, json={"error": "合成の失敗1。"})
             return
         if number == 2:
+            second_sent.set()
             await second.wait()
         await route.continue_()
 
@@ -635,6 +637,7 @@ async def test_removal_pressed_while_another_is_pending_keeps_the_earlier_failur
         first.set()
         await expect(result).to_have_text(f"{keys[0]}: 合成の失敗1。 解除中")
         if pressed == "other-while-reloading":
+            await second_sent.wait()
             second.set()
             await expect(result).to_have_text(f"{keys[0]}: 合成の失敗1。")
         await remove(keys[0] if retried else keys[2])
