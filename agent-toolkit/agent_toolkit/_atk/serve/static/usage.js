@@ -283,8 +283,8 @@ function render(payload, reportFailure = lastReportFailure) {
 
 async function request(path, {body, kept, prompt} = {}) {
   const url = BASE_PATH + path;
-  const response = await (kept ? keptResponse(url) : body ? sendWhenConnected(resumed => fetch(url, {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+  const response = await (kept ? keptResponse(url) : body ? sendWhenConnected((resumed, transportHeaders) => fetch(url, {
+    method: "POST", headers: {"Content-Type": "application/json", ...transportHeaders}, body: JSON.stringify(body),
     signal: AbortSignal.any([AbortSignal.timeout(90_000), resumed]),
   }), undefined, "usage") : recoverRead("usage", url, {prompt}, 90_000));
   const result = await response.json();

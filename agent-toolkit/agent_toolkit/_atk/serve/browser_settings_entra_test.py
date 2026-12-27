@@ -15,10 +15,10 @@ _expect = playwright.async_api.expect
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-async def test_mail_card_shows_what_to_do_in_each_state(screen_harness: _ScreenHarness) -> None:
+async def test_entra_card_shows_what_to_do_in_each_state(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await screen_harness.prepare_values()
-    redirect = "https://atk.example.com/api/mail/oauth/callback"
+    redirect = "https://atk.example.com/api/entra/oauth/callback"
     status: dict[str, Any] = {"configured": False, "connected": False, "saved": False, "redirect_uri": redirect}
 
     async def respond(route: playwright.async_api.Route) -> None:
@@ -27,14 +27,14 @@ async def test_mail_card_shows_what_to_do_in_each_state(screen_harness: _ScreenH
     async def refuse(route: playwright.async_api.Route) -> None:
         await route.fulfill(status=400, json={"error": "証明書のファイルを読めません: /home/me/atk.pem"})
 
-    await page.route("**/api/mail/status", respond)
-    await page.route("**/api/mail/oauth/start", refuse)
+    await page.route("**/api/entra/status", respond)
+    await page.route("**/api/entra/oauth/start", refuse)
     await page.goto(screen_harness.base_url + "/settings?group=automation")
-    card = page.locator("#settings-mail-oauth")
+    card = page.locator("#settings-entra-oauth")
     current = card.locator(".settings-current-values")
     await _expect(current).to_have_text("未設定")
     await _open_setting(card)
-    shown = card.locator("#settings-mail-status")
+    shown = card.locator("#settings-entra-status")
     login = card.get_by_role("button", name="ログイン", exact=True)
     await _expect(shown).not_to_contain_text(redirect)
     await _expect(login).to_be_disabled()

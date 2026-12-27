@@ -63,7 +63,7 @@ function reflection(key, item, data) {
 
 function groupId(key) {
   if (key.endsWith("_models")) return "models";
-  return key.startsWith("weekly_") || key === "session_review_auto_start" || /^(glatasks|mail)_/.test(key) ? "automation" :
+  return key.startsWith("weekly_") || key === "session_review_auto_start" || /^(glatasks|entra)_/.test(key) ? "automation" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
     key === repairTable || /usage|reset|_payg_account$|_payg_weekly_budget_usd$/.test(key) ? "usage" :
     /provider|_env(?:_file)?$|^protected_|^gemini_(credits|payg)_api_key$/.test(key) ? "connections" : "other";

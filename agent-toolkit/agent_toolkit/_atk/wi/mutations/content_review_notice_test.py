@@ -78,8 +78,9 @@ def test_merge_update_does_not_print_review_notice(
     assert _NOTICE not in out
 
 
-def test_detail_does_not_print_review_notice(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], notes: pathlib.Path
+@pytest.mark.parametrize("dry_run", [False, True], ids=["save", "dry-run"])
+def test_only_replacing_a_detailed_awi_with_detail_prints_review_notice(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], notes: pathlib.Path, dry_run: bool
 ) -> None:
     path = _write_awi_file(notes, "entry.md", body="元の要求")
     path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
@@ -88,6 +89,12 @@ def test_detail_does_not_print_review_notice(
 
     assert "detailed: true" in path.read_text(encoding="utf-8")
     assert _NOTICE not in out
+
+    revised = _REPLACEMENT.replace("改めた要求", "さらに改めた要求")
+    argv = [*_edit_body_args(tmp_path, path.name, revised), "--detail", *(["--dry-run"] if dry_run else [])]
+    out = _edit(tmp_path, capsys, argv)
+
+    assert [path.name in line for line in out.splitlines() if line.startswith(_NOTICE)] == [True], out
 
 
 def test_uwi_replacement_does_not_print_review_notice(

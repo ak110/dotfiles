@@ -149,8 +149,8 @@ def test_ci_review_name_errors_guide_series_head_format(
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
 
     for argv, prefix in (
-        (["plans", "commit", "ci-zz.exec-review.tsv", "--skip-push"], "ci-<"),
-        (["plans", "checkout", "ci/ci-zz.exec-review.tsv"], "ci/ci-<"),
+        (["review-records", "commit", "ci-zz.exec-review.tsv", "--skip-push"], "ci-<"),
+        (["review-records", "checkout", "ci/ci-zz.exec-review.tsv"], "ci/ci-<"),
     ):
         with pytest.raises(SystemExit) as exc_info:
             atk.main(argv, home=tmp_path / "home")
