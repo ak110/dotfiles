@@ -150,8 +150,12 @@ def test_resuming_a_recovered_lane_keeps_the_lost_worktree_of_the_lane_reusing_i
     assert lane_records.worktrees(repo)[new["worktree"]] == new["branch"]
 
 
-@pytest.mark.parametrize("operation", ["create", "delete", "suspend"])
-def test_missing_lane_keeps_commits_left_in_its_reflog(tmp_path, monkeypatch, capsys, operation):
+@pytest.mark.parametrize(
+    ("operation", "ref_format"),
+    [("create", "files"), ("delete", "files"), ("delete-absent", "files"), ("delete-absent", "reftable"), ("suspend", "files")],
+)
+def test_missing_lane_keeps_commits_left_in_its_reflog(tmp_path, monkeypatch, capsys, operation, ref_format):
+    monkeypatch.setenv("GIT_DEFAULT_REF_FORMAT", ref_format)
     repo = _setup(tmp_path, monkeypatch)
     args = ("create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _WI_1)
     if operation == "suspend":
@@ -169,6 +173,8 @@ def test_missing_lane_keeps_commits_left_in_its_reflog(tmp_path, monkeypatch, ca
     left = git_repository.commit_all(worktree, "作業")
     git_repository.run_git(worktree, "checkout", record["branch"])
     shutil.rmtree(worktree)
+    if operation == "delete-absent":
+        git_repository.run_git(repo, "update-ref", "-d", "refs/heads/" + record["branch"])
 
     code, result, stderr = _invoke(capsys, *args)
     assert code != 0 and left in str(result) + stderr

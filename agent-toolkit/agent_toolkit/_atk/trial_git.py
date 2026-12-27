@@ -209,6 +209,10 @@ def registered_name(repo: pathlib.Path, path: pathlib.Path) -> str:
 def _lost(repo: pathlib.Path, head_ref: str, *selection: str, options: tuple[str, ...] = ()) -> tuple[str, ...]:
     # HEADの履歴は、refの保存形式によってはファイルに無いため、Gitに尋ねる。 pyfltr: allow-comment(外部制約)
     history = git(repo, *options, "rev-list", "--walk-reflogs", head_ref, "--").stdout
+    return _uncovered(repo, history, *selection, options=options)
+
+
+def _uncovered(repo: pathlib.Path, history: bytes, *selection: str, options: tuple[str, ...] = ()) -> tuple[str, ...]:
     raw = git(repo, *options, "rev-list", "--parents", "--stdin", *selection, stdin=history).stdout.decode("ascii")
     commits = [entry.split() for entry in raw.splitlines()]
     covered = {parent for _oid, *parents in commits for parent in parents}
@@ -222,7 +226,26 @@ def detached_commits(record: registry.Record, name: str, head: str) -> tuple[str
 
 def unbranched_commits(common_directory: pathlib.Path, name: str) -> tuple[str, ...]:
     ref = f"worktrees/{name}/HEAD"
-    return _lost(common_directory, ref, ref, "--not", "--branches", "--remotes")
+    exclude = ("--not", "--branches", "--remotes")
+    if git(common_directory, "rev-parse", "--verify", "--quiet", ref, allowed=(0, 1)).returncode == 0:
+        return _lost(common_directory, ref, ref, *exclude)
+
+    # ブランチが消えると--walk-reflogsはHEADを辿れない。--reflogは共有refの履歴も含むため、
+    # ファイル形式ではこの登録だけに絞る。 pyfltr: allow-comment(外部制約)
+    git(common_directory, "symbolic-ref", ref)
+    admin = common_directory / "worktrees" / name
+    if line(common_directory, "rev-parse", "--show-ref-format") == "reftable":
+        return _uncovered(admin, b"", "--single-worktree", "--reflog", *exclude, options=("--git-dir=.", "--work-tree=."))
+    history = bytearray()
+    log = admin / "logs" / "HEAD"
+    if registry.exists(log):
+        for entry in log.read_bytes().split(b"\n"):
+            if entry:
+                old, new, _message = entry.split(b" ", 2)
+                for oid in (old, new):
+                    if registry.oid(oid.decode("ascii")).strip("0"):
+                        history.extend(oid + b"\n")
+    return _uncovered(common_directory, bytes(history), *exclude)
 
 
 def _fail_walk(error: OSError) -> None:
