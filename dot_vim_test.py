@@ -110,6 +110,35 @@ qall!
     assert note.read_bytes().decode("cp932") == "設定の一覧\n追記\n"
 
 
+@pytest.mark.parametrize(("extension", "function", "command"), [("php", "PHPLint", "php -l"), ("rb", "RubyLint", "ruby -c")])
+def test_lint_functions_can_be_called_by_name(tmp_path: pathlib.Path, extension: str, function: str, command: str) -> None:
+    shutil.copytree(SOURCE / "dot_vim/ftplugin", tmp_path / "ftplugin")
+    program = tmp_path / "bin" / command.split()[0]
+    program.parent.mkdir()
+    program.write_text(f'#!/bin/sh\necho "{command.split()[0]} $*" >> calls\n', encoding="utf-8")
+    program.chmod(0o755)
+    result = _vim(
+        tmp_path,
+        "NONE",
+        "-V1",
+        "-c",
+        "set runtimepath=.,$VIMRUNTIME",
+        "-c",
+        "filetype plugin on",
+        "-c",
+        f"edit sample.{extension}",
+        "-c",
+        f"call {function}()",
+        "-c",
+        "normal ,l",
+        "-c",
+        "qall!",
+        path=f"{program.parent}{os.pathsep}{os.environ['PATH']}",
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "calls").read_text(encoding="utf-8").splitlines() == [f"{command} sample.{extension}"] * 2
+
+
 @pytest.mark.parametrize(("sudo_exit", "modified"), [(0, "0"), (1, "1")])
 def test_failed_sudo_write_keeps_buffer_modified(tmp_path: pathlib.Path, sudo_exit: int, modified: str) -> None:
     stub = tmp_path / "bin/sudo"
