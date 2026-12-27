@@ -32,12 +32,15 @@ export function placeFailure(response, host, message) {
   return Object.assign(new Error(message), host && answered ? {check: hostCheck(view.names.get(host) ?? host)} : {});
 }
 
-export async function readPlace(kind, host, options = {}) {
-  const response = await recoverRead(SCREEN, placeUrl(kind, host), options);
+// 選んでいない場所の先読みは、隠れた画面と同じ順番で送り、押した操作と表示中の場所を待たせない。 pyfltr: allow-comment(判断の理由)
+const OTHER_PLACES = `${SCREEN}-other`;
+
+export async function readPlace(kind, host, {screen = SCREEN, ...options} = {}) {
+  const response = await recoverRead(screen, placeUrl(kind, host), options);
   const data = await response.json();
   const ready = {
     reports: () => Array.isArray(data.reports),
-    directives: () => data.state === "ok" && Array.isArray(data.kept),
+    directives: () => data.state === "ok" && Array.isArray(data.policies),
     repositories: () => data.state === "reading" || (data.state === "ok" && Array.isArray(data.repositories)),
   }[kind] ?? (() => true);
   if (!response.ok || (data.host ?? "") !== host || !ready()) throw new Error(`${kind}を取得できません（HTTP ${response.status}）。`);
@@ -63,11 +66,11 @@ export function keepOpeningTranscript(host) {
 export async function prepare(kind, host, options) {
   try {
     if (kind !== "transcript") {
-      await readPlace(kind, host, options);
+      await readPlace(kind, host, {...options, screen: OTHER_PLACES});
       return;
     }
     const newest = keptFor(kind, host)?.events.at(-1)?.position;
-    const page = await fetchPage(null, {limit: newest ? REFRESH_SIZE : PAGE_SIZE, after: newest, place: host});
+    const page = await fetchPage(null, {limit: newest ? REFRESH_SIZE : PAGE_SIZE, after: newest, place: host, screen: OTHER_PLACES});
     if ((page.host ?? "") === host && host !== view.wanted) keepTranscript(host, page);
   } catch {}
 }
@@ -95,8 +98,8 @@ function transcriptUrl({cursor, limit = PAGE_SIZE, after, host, place}) {
   return `${BASE_PATH}/api/process-loop/transcript?${query}`;
 }
 
-export async function fetchPage(cursor, {limit, after, host = "", place = decidedHost() ?? view.selected, ...options} = {}) {
-  const response = await recoverRead(SCREEN, transcriptUrl({cursor, limit, after, host, place}), options);
+export async function fetchPage(cursor, {limit, after, host = "", place = decidedHost() ?? view.selected, screen = SCREEN, ...options} = {}) {
+  const response = await recoverRead(screen, transcriptUrl({cursor, limit, after, host, place}), options);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw placeFailure(response, cursor ? host : place, body?.error ?? `オーケストレーターの発話を取得できません（HTTP ${response.status}）。`);

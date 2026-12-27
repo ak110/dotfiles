@@ -221,28 +221,6 @@ async def test_secret_stays_in_the_field_because_it_cannot_be_restored(screen_ha
     await _expect(_offer(item)).to_have_count(0)
 
 
-@pytest.mark.cpu_limit(2.0, reason="依頼文を、タブの往復と画面の移動の前後で実ブラウザーで確かめる。")
-@pytest.mark.asyncio(loop_scope="session")
-async def test_request_stays_between_tabs_and_starts_empty_after_leaving(screen_harness: _ScreenHarness) -> None:
-    page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/process-loop")
-    navigation = page.get_by_role("navigation", name="画面")
-    panel, text = page.locator("#process-loop-intervene"), page.locator("#process-loop-intervene-text")
-    await page.locator("#process-loop-intervene-button").click()
-    await text.fill("レーン2を止めて")
-    await page.locator("#process-loop-log-button").click()
-    await _expect(text).to_be_hidden()
-    await page.locator("#process-loop-intervene-button").click()
-    await _expect(text).to_have_value("レーン2を止めて")
-    await navigation.get_by_role("link", name="利用枠").click()
-    await navigation.get_by_role("link", name="process-loop").click()
-    await page.locator("#process-loop-intervene-button").click()
-    await _expect(text).to_have_value("")
-    await _restore_draft(panel)
-    await _expect(text).to_have_value("レーン2を止めて")
-    await _expect(text).to_be_focused()
-
-
 @pytest.mark.cpu_limit(4.0, reason="WIの5つの欄を、読み直さずに閉じて開き、実ブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_wi_fields_start_clean_after_closing_without_a_reload(browser_harness: _BrowserHarness) -> None:

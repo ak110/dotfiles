@@ -37,8 +37,7 @@ async def test_pending_resume_does_not_block_another_session(tmp_path: pathlib.P
         expired = state.SessionState("claude-expired", str(tmp_path), engine="claude")
         active = state.SessionState("claude-active", str(tmp_path), engine="claude")
         _complete(expired)
-        expired.retention_deadline = asyncio.get_running_loop().time() - 1
-        manager.sessions[expired.session_id] = expired
+        manager.expired_sessions[expired.session_id] = state.SessionResumeState.from_session(expired)
         manager.sessions[active.session_id] = active
 
         pending = asyncio.create_task(manager.send_message(expired.session_id, "再開"))
@@ -61,8 +60,7 @@ async def test_send_message_timeout_covers_resume(tmp_path: pathlib.Path) -> Non
         install_backend(manager, "claude", backend)
         session = state.SessionState("claude-expired", str(tmp_path), engine="claude")
         _complete(session)
-        session.retention_deadline = asyncio.get_running_loop().time() - 1
-        manager.sessions[session.session_id] = session
+        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
 
         manager._start_resume(state.SessionResumeState.from_session(session), "準備指示", None)
         await backend.resume_started.wait()
@@ -88,8 +86,7 @@ async def test_kill_cancels_pending_resume_without_followup_message(
         install_backend(manager, "claude", backend)
         session = state.SessionState(session_id, str(tmp_path), engine="claude")
         _complete(session)
-        session.retention_deadline = asyncio.get_running_loop().time() - 1
-        manager.sessions[session.session_id] = session
+        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
 
         manager._start_resume(state.SessionResumeState.from_session(session), "準備指示", None)
         await backend.resume_started.wait()
@@ -261,7 +258,7 @@ async def test_claude_kill_cleans_owned_pending_resume(
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("subscription_only_backend")
-async def test_claude_pending_resume_retains_previous_result_after_retention_deadline(
+async def test_claude_pending_resume_retains_previous_result(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
@@ -271,10 +268,8 @@ async def test_claude_pending_resume_retains_previous_result_after_retention_dea
         session = state.SessionState(session_id, str(tmp_path), engine="claude")
         session.status = "completed"
         session.record_turn_completed()
-        session.agent_message = "期限付き結果"
+        session.agent_message = "前の結果"
         session.touch()
-        session.retention_deadline = asyncio.get_running_loop().time() + 0.04
-        original_deadline = session.retention_deadline
         manager.sessions[session_id] = session
 
         try:
@@ -285,16 +280,14 @@ async def test_claude_pending_resume_retains_previous_result_after_retention_dea
             )
             await client.query_started.wait()
             with pytest.raises(TimeoutError, match="send_message timed out: claude-pending"):
-                await manager.send_message(session_id, "期限前指示", timeout=0.01)
+                await manager.send_message(session_id, "取り消す指示", timeout=0.01)
 
             pending.prompt.cancel(initial_ticket)
             await client.query_cancelled.wait()
-            with monkeypatch.context() as clock_patch:
-                clock_patch.setattr(asyncio.get_running_loop(), "time", lambda: original_deadline + 0.01)
-                response = await manager.send_message(session_id, "期限後指示", timeout=1)
-            assert response["previous_result"]["agent_message"] == "期限付き結果"
+            response = await manager.send_message(session_id, "次の指示", timeout=1)
+            assert response["previous_result"]["agent_message"] == "前の結果"
             assert client.connect_calls == 1
-            assert [delivery_payload(value) for value in client.queries] == ["期限後指示"]
+            assert [delivery_payload(value) for value in client.queries] == ["次の指示"]
         finally:
             client.release_query.set()
             client.stop_stream.set()

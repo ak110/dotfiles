@@ -82,6 +82,22 @@ async def test_plan_copy_feedback_preserves_toolbar_positions(screen_harness: _S
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_tools_sit_below_the_title_and_stay_while_reading(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    title = page.locator("#plan-title")
+    tools = page.locator("#screen-plans .plan-actions")
+    async with _at_viewport(page, 1280, 800):
+        await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+        await page.locator("#preview h1").wait_for(state="visible")
+        bottom = await measure(title, "element => element.parentElement.getBoundingClientRect().bottom")
+        assert await measure(tools, "element => element.getBoundingClientRect().top") >= bottom
+        await page.locator("#preview p").last.scroll_into_view_if_needed()
+        await playwright.async_api.expect(title).not_to_be_in_viewport()
+        await playwright.async_api.expect(tools).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_copy_failure_is_visible_after_reading_on(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
@@ -119,7 +135,7 @@ async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarn
     harness = screen_harness
     page = harness.page
 
-    await page.route("**/api/plans/events", lambda route: route.abort())
+    await page.route("**/api/updates", lambda route: route.abort())
     body_delivered = asyncio.Event()
     release_body = asyncio.Event()
     if delay_auto_opened_body:
@@ -161,7 +177,7 @@ async def test_deleted_plan_status_remains_visible_while_choosing_next_on_mobile
     next_plan = harness.root / "next-plan.md"
     next_plan.write_text("# 次の計画\n", encoding="utf-8")
     await page.set_viewport_size({"width": 320, "height": 720})
-    await page.route("**/api/plans/events", lambda route: route.abort())
+    await page.route("**/api/updates", lambda route: route.abort())
     await page.goto(harness.base_url + "/plans")
     first = page.locator('#files .file[href*="path=plan.md"]')
     await first.wait_for(state="visible")
@@ -523,7 +539,7 @@ async def test_late_subscription_resync_does_not_delay_body_failure(screen_harne
 
     started, release = asyncio.Event(), asyncio.Event()
     await page.route("**/api/plans/file?*", fail_body)
-    await page.route("**/api/plans/events", functools.partial(_hold_route, started=started, release=release))
+    await page.route("**/api/updates", functools.partial(_hold_route, started=started, release=release))
     await page.goto(screen_harness.base_url + "/plans")
     await requested.wait()
     release.set()
@@ -656,7 +672,7 @@ async def test_plan_text_recovers_without_a_missing_notice(screen_harness: _Scre
     page = screen_harness.page
     preview = page.locator("#preview")
     expect = playwright.async_api.expect
-    async with _hold_event_subscription(page, "/api/plans/events"):
+    async with _hold_event_subscription(page):
         if warm:
             await page.goto(screen_harness.base_url + "/plans")
             await expect(preview).to_contain_text("本文-初回")
@@ -819,7 +835,7 @@ async def test_permission_denied_does_not_offer_retry(screen_harness: _ScreenHar
         await route.fulfill(status=403)
 
     await page.route("**/api/plans/file?*", forbidden)
-    async with _hold_event_subscription(page, "/api/plans/events"):
+    async with _hold_event_subscription(page):
         await page.goto(screen_harness.base_url + "/plans")
         await playwright.async_api.expect(page.locator("#plans-selection-status")).to_contain_text("読む権限がありません")
         await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
@@ -925,7 +941,7 @@ async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness:
             new_calls += 1
             await route.continue_()
 
-    await page.route("**/api/plans/events", hold_events)
+    await page.route("**/api/updates", hold_events)
     await page.route("**/api/plans/file?*", fail_old)
     await _pause_clock(page)
     try:

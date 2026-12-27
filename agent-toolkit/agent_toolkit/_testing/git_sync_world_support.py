@@ -13,7 +13,7 @@ from typing import Any, Literal
 import pytest
 from pytilpack import modelcheck
 
-from agent_toolkit._atk import git_sync, git_sync_lock
+from agent_toolkit._atk import git_sync, git_sync_lock, wi_save
 from agent_toolkit._atk.wi import archive_writer, attachments, background_sync, filenames, restore
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._git import command as git_command
@@ -303,10 +303,10 @@ def atk_update(repositories: Repositories, run: Run, update: Update) -> str:
                 paths = changes.relative_paths(clone)
         elif update.kind == "reopen":
             with restore.restored(clone, [pathlib.PurePosixPath(path).name]) as restoration:
-                (clone / path).write_text(update.content, encoding="utf-8")
+                wi_save.write(clone / path, update.content)
                 paths = restoration.changes([clone / path])
         else:
-            (clone / path).write_text(update.content, encoding="utf-8")
+            wi_save.write(clone / path, update.content)
         mutation.commit(f"chore: update by {update.actor}", paths)
     if update.local_only:
         return "local"

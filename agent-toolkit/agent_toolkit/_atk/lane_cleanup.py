@@ -18,6 +18,7 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import (
     lane_result,
     lane_retirement,
+    lane_stage,
     lane_workers,
     lane_worktree_cleanup,
     managed_temp,
@@ -339,7 +340,7 @@ def _finish(
     if record["managed_temp"]:
         managed_temp.cleanup_managed_temp(pathlib.Path(record["managed_temp"]))
     integration = record.get("integration")
-    if not record.get("ready") or (isinstance(integration, dict) and integration.get("phase") != "finalized"):
+    if not record.get("ready") or lane_stage.stage(record) is lane_stage.Stage.INTEGRATING:
         result.setdefault("unfinalized", []).append(
             {
                 "lane": record["lane"],
@@ -577,11 +578,8 @@ def exit_orphan_target(explicit: pathlib.Path | None) -> tuple[pathlib.Path, str
 
 def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     """部分取り込み済みの割当の成果と登録を保ち作業ツリーを外す。 pyfltr: allow-comment(判断の理由)"""
-    if record.get("recovery") is None:
-        current = _lane_records.allocation(record)
-        finalized = record.get("integration", {}).get("phase") == "finalized"
-        if not finalized or current["remaining_wis"] == current["lane_wis"] or current["integrated"]:
-            raise ValueError(Check.MISTAKE.explain("一部の取り込みを終え、未処置WIが残るレーンだけを中断できる"))
+    if record.get("recovery") is None and not lane_stage.suspendable(record):
+        raise ValueError(Check.MISTAKE.explain("一部の取り込みを終え、未処置WIが残るレーンだけを中断できる"))
     repo = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
     if _lane_records.common(repo) != record["common_dir"]:
@@ -673,7 +671,7 @@ def summarize_resources(
                 "base_branch": None,
                 "wis_count": None,
                 "processed_count": None,
-                "integration_phase": None,
+                "stage": None,
                 "recovered": False,
                 "delete_action": "indeterminate",
                 "reason": str(error_item["reason"]),
@@ -689,8 +687,6 @@ def summarize_resources(
         if target_repo is not None and (not isinstance(rec_repo, str) or pathlib.Path(rec_repo).resolve() != target_repo):
             continue
         alloc = _lane_records.allocation(dict(raw)) if isinstance(raw.get("lane"), str) else None
-        integration = raw.get("integration")
-        phase = integration.get("phase") if isinstance(integration, dict) else None
         is_recovered = _lane_records.recovered(raw)
         base_entry: dict[str, typing.Any] = {
             "lane": raw.get("lane") or path.stem,
@@ -701,7 +697,7 @@ def summarize_resources(
             "delegate_sessions": _lane_records.delegate_agents(alloc["lane_wis"]) if alloc else [],
             "wis_count": len(alloc["lane_wis"]) if alloc is not None else None,
             "processed_count": len(alloc["lane_wis"]) - len(alloc["remaining_wis"]) if alloc is not None else None,
-            "integration_phase": phase,
+            "stage": str(lane_stage.stage(raw)) if alloc is not None else None,
             "recovered": is_recovered,
             "record_path": str(path),
         }
@@ -754,13 +750,7 @@ def summarize_resources(
                 "reason": data.reason,
                 "worker_running": worker_running,
             }
-            if (
-                not is_recovered
-                and phase == "finalized"
-                and alloc is not None
-                and alloc["remaining_wis"] != alloc["lane_wis"]
-                and not alloc["integrated"]
-            ):
+            if not is_recovered and lane_stage.suspendable(raw):
                 entry["can_recover"] = True
             entries.append(entry)
         else:

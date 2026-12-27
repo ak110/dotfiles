@@ -101,7 +101,6 @@ async def _finished_failed_claude_session(
             manager.sessions,
             manager._condition,
             client_factory=client_factory,
-            expire_session=manager._expire_session,
         ) as backend:
             install_backend(manager, "claude", backend)
             session = await backend.start("調査", str(tmp_path))

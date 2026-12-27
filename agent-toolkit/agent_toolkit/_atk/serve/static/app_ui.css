@@ -408,10 +408,8 @@
   @media (height <= 30rem) {
     .ui-notice[data-pinned="end"] { max-block-size: 30svh; }
     :has(> .ui-notice[data-pinned="end"]:not([hidden])) { scroll-padding-block-end: 30svh; }
-    .ui-notice[data-pinned]:not([data-pinned="end"]) {
-      position: static;
-      max-block-size: none;
-    }
+    /* ダイアログ全体をスクロールするため、留めないと、失敗の知らせが押した操作の画面外に出る。 pyfltr: allow-comment(判断の理由) */
+    .ui-notice[data-pinned]:not([data-pinned="end"]) { max-block-size: 30svh; }
     .ui-dialog-body > .ui-notice[data-pinned]:not(.ui-notice[data-pinned]:not([hidden]) ~ *) { box-shadow: none; }
   }
 
@@ -477,6 +475,7 @@
   .ui-dialog-footer > * { flex: none; margin: 0; }
   .ui-dialog-footer > .ui-actions:not([data-end]) { display: contents; }
   .ui-dialog-footer > [data-end] { margin-inline-start: auto; }
+  .ui-dialog-footer > [data-end]:not([hidden]) + [data-end] { margin-inline-start: 0; }
   .ui-dialog-footer > [data-start] { margin-inline-end: auto; }
   /* 閉じる操作。見出しの行末に置く枠なしのアイコンのボタン。 pyfltr: allow-comment(判断の理由) */
   .ui-dialog-close {
@@ -518,5 +517,9 @@
   @media (height <= 30rem) {
     dialog.ui-dialog[open] { display: block; overflow-y: auto; scrollbar-gutter: stable; scroll-padding-block: var(--space-2); }
     dialog.ui-dialog .ui-dialog-body { overflow-y: visible; }
+    /* 書く位置へ送る時に、上端に留めた通知の下へ出す。 pyfltr: allow-comment(判断の理由) */
+    dialog.ui-dialog[open]:has(.ui-dialog-body > .ui-notice[data-pinned]:not([data-pinned="end"], [hidden])) {
+      scroll-padding-block-start: calc(30svh + var(--space-2));
+    }
   }
 }

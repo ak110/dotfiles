@@ -309,7 +309,7 @@ async def test_api_returns_pages_and_supervisor_state(tmp_path: pathlib.Path) ->
     app = quart.Quart(__name__)
     context = _context(tmp_path)
     shell_routes.register_error_handlers(app)
-    process_loop_transcript.register(app, context, directory=lambda: supervisor)
+    process_loop_transcript.register(app, context, tmp_path / "private-notes", directory=lambda: supervisor)
     client = app.test_client()
 
     first = await (await client.get("/api/process-loop/transcript?limit=2")).get_json()

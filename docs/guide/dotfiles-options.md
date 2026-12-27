@@ -33,29 +33,17 @@ npm install --min-release-age=0 <package>
 pnpm install --config.minimum-release-age=0 <package>
 ```
 
-## 容量を調べる
-
-次のコマンドで、HTMLのレポートと前回からの増減の履歴を保存する。
-
-```bash
-dirsize --report-dir ./capacity-report --exclude ./private-data .
-```
-
-レポートでuvのキャッシュ全体を選ぶと、整理用のスクリプトをダウンロードできる。
-整理した後は次の導入の時に取得し直すため、ネットワークを使えなくなる前は避ける。
-
 ## Antigravity CLI
 
 `update-dotfiles`が`agy`を入れる。
 最初に`agy`を起動してブラウザーで認証すると、工程別モデルの候補として使える。
 
-- モデルの名前は`agy models`で確かめる
 - statuslineをClaude Codeとそろえるには、statuslineのコマンドに`claude-statusline agy-statusline`を設定する
 - Gemini APIを使う時は[Gemini APIを使う](connections.md#gemini-apiを使う)を参照する
 
 ## OpenCode
 
-`update-dotfiles`が入れる。
+`update-dotfiles`が入れ、対話でもagent-toolkitのスキルを使える。
 
 ### 委譲先として使う
 
@@ -77,18 +65,28 @@ dirsize --report-dir ./capacity-report --exclude ./private-data .
 
 依頼の中で`opencode:local/qwen3.8-27b`のように指定するか、工程別モデルの候補に入れる（`orchestrate_models`のほかで使える）。
 
-### 対話に使う
-
-`update-dotfiles`の後に開いたOpenCodeのセッションから、agent-toolkitのスキルを使える。
-
 ## 自分用のファイルを足す
 
 dotfilesの`plugins/<名前>/`に置く（Gitの管理から外れている）。
 `update-dotfiles`のたびに、`.chezmoi-source/`の中身をホームへ配り、`post_apply.py`を実行する。
-どちらも任意で、dotfiles本体と同じファイルはこちらの内容が使われる。
+どちらも任意で、本体と同じファイルはこちらが使われる。
 
 `.git/`があれば上流も取り込む。
-取り込みに失敗したら、手元の変更をコミットしてプッシュし、`update-dotfiles`をやり直す。
+失敗したら、手元の変更をコミットしてプッシュし、やり直す。
+
+### エージェントの規範とスキルを足す
+
+次の場所（Windowsも同じ）に置いて`update-dotfiles`を実行すると、次の会話からClaude Code・Codex・Antigravity CLI・OpenCodeに届く（直す・消す時も同じ）。
+
+- いつも守らせる規範: `~/.config/agent-toolkit/rules/<名前>.md`（下のフォルダーは対象外）
+- スキル: `~/.agents/skills/<名前>/SKILL.md`
+
+複数の端末で使うなら、`plugins/<名前>/.chezmoi-source/`の`dot_config/agent-toolkit/rules/`と`dot_agents/skills/`に置く。
+直す時も`plugins/`の側を直し、消す時は各端末のホームのファイルも消す。
+自分か環境に固有のものだけを置き、汎用のものはagent-toolkitかagent-basicsに入れる。
+
+- Antigravity CLIに届くのは、1ファイルの先頭24,000バイトまで
+- 規範の`paths`での絞り込みは、Claude Codeでだけ働く
 
 ## 端末ごとの切り替え
 

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import dataclasses
 import json
 import logging
 import pathlib
@@ -519,9 +518,6 @@ class RequestHandler:
         agent = agents_db.agent(self.connection, self.agent_id) or self.agent
         resume = peer_sessions.decode_resume(agent)
         assert resume is not None
-        row = json.loads(agent["row"])
-        ended = {"status": row["status"], "turn_seq": row["turn_seq"], "finalized_at": row.get("finalized_at")}
-        resume = dataclasses.replace(resume, **ended, result_delivered=True, retention_deadline=None)
         self.manager.expired_sessions[self.conv_id] = resume
 
     def _opening(self) -> bool:

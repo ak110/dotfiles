@@ -30,9 +30,7 @@
   - UWIの回答: `docs/guide/requests.md`「UWIに答える」。
   - process-loopの起動・常駐・指示・停止: `docs/guide/process-loop.md`「始める」「常駐させる」「指示を伝える」「止める」。
   - 確認のコマンド、期待する結果、復旧の手順: `docs/guide/index.md`の表から選んだ機能のページの該当する節と「困った時」。
-- `.chezmoi-source/dot_codex/AGENTS.md`は`.chezmoi-source/dot_claude/rules/myprojects-common.md`から生成する。
-  Codexのメインへは最初に読むスキル`agent-toolkit:atk-mode`をSessionStartのフック案内で届ける。
-  `uv run --frozen python scripts/sync_generated_files.py`で同期し、計画では生成物として扱う。
+- Codexのメインへは最初に読むスキル`agent-toolkit:atk-mode`をSessionStartのフック案内で届ける。
 - 最初に読むスキル`agent-toolkit/skills/atk-mode/SKILL.md`と`agent-toolkit/skills/delegate/references/subagent.md`の編集は生成物を変えないが、リリース時の採番の対象となる。
   各起動の区分へ届く文書は`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」で確かめる。
   `agent-toolkit/skills/delegate/references/subagent.md`は、`agents_server`が全modeの委譲先の起動の本文へ組み立てる元のファイルであり、`Agent`ツールの委譲先はSubagentStartの通知の案内で読む。

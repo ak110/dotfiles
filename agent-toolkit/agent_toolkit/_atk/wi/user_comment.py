@@ -7,7 +7,7 @@ from agent_toolkit._atk.wi import headings as _headings
 from agent_toolkit._common import markdown_headings as _markdown_headings
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 
-_COMMENT_HEADING = "ユーザーコメント"
+COMMENT_HEADING = "ユーザーコメント"
 _QUOTE_MARKER = re.compile(r"^ {0,3}> ?")
 _AGENT_USER_COMMENT_PREFIX = "ユーザーコメントはユーザーだけが書き込みます。"
 AGENT_USER_COMMENT_ADD_ERROR = (
@@ -73,7 +73,7 @@ def _heading_tokens(text: str) -> list[tuple[Token, str]]:
 
 
 def _reserved_heading(token: Token, content: str) -> bool:
-    return token.level == 0 and token.markup == "##" and content == _COMMENT_HEADING
+    return token.level == 0 and token.markup == "##" and content == COMMENT_HEADING
 
 
 def _find_reserved_heading(body: str) -> Token | None:
@@ -189,7 +189,7 @@ def update_user_comment(text: str, comment: str) -> str:
             end -= 1
         base = "".join(lines[:end]).rstrip("\r\n")
         separator = "\n\n" if base else ""
-        updated = f"{base}{separator}## {_COMMENT_HEADING}\n\n{normalized}\n"
+        updated = f"{base}{separator}## {COMMENT_HEADING}\n\n{normalized}\n"
         if not has_reserved_heading(updated):
             raise UserCommentError("本文のコードブロックが閉じていません。本文を編集して閉じてから、もう一度保存してください")
         return updated

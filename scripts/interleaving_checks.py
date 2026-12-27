@@ -51,7 +51,7 @@ _SHORT_GIT_SYNC = (
     "attach-reopen",
 )
 _MESSAGE_BOX = f"{_ATK}/loop/message_box_interleaving_test.py::test_every_interleaving_delivers_each_message_to_its_places"
-_SHORT_MESSAGE_BOX = ("tell-two-supervisors", "addressed-two-supervisors", "keep-two-supervisors")
+_SHORT_MESSAGE_BOX = ("tell-two-supervisors", "addressed-two-supervisors")
 
 CHECKS = (
     Check(
@@ -63,6 +63,8 @@ CHECKS = (
             f"{_ATK}/notes_merge_test.py",
             f"{_ATK}/config_shared_merge.py",
             f"{_ATK}/interrupted_save.py",
+            f"{_ATK}/wi_save.py",
+            f"{_ATK}/wi/frontmatter.py",
             f"{_ATK}/wi/entry_merge.py",
             f"{_ATK}/wi/conflict_copy.py",
             f"{_ATK}/wi/attachments.py",

@@ -47,7 +47,7 @@ async def test_initial_resync_preserves_earlier_selection_and_scroll(screen_harn
         await route.fulfill(response=response)
 
     await page.route(
-        "**/api/sessions/events",
+        "**/api/updates",
         functools.partial(_hold_route, started=subscription_started, release=subscription_release),
     )
     await page.route("**/api/sessions/list", held_list)
@@ -55,11 +55,13 @@ async def test_initial_resync_preserves_earlier_selection_and_scroll(screen_harn
         await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
         await first_started.wait()
         subscription_release.set()
-        await page.wait_for_function("window.__screenRequests.subscribed['/api/sessions/events'] > 0")
+        await page.wait_for_function("window.__screenRequests.subscribed.sessions > 0")
         first_release.set()
         await second_started.wait()
         await page.locator("#sessions .session-item").last.click()
         await page.locator("#detail .event").first.wait_for(state="visible")
+        # 費用が後から届くと行が折り返し、読んでいる位置を保つために送り位置も変わる。 pyfltr: allow-comment(判断の理由)
+        await playwright.async_api.expect(page.locator("#detail-usage")).not_to_contain_text("算出中")
         selected_url = page.url
 
         await page.add_style_tag(content="#detail .event { min-height: 1000px; }")
@@ -84,7 +86,7 @@ async def test_late_subscription_resynchronizes_the_initial_session_list(screen_
     started = asyncio.Event()
     release = asyncio.Event()
     hold_subscription = functools.partial(_hold_route, started=started, release=release)
-    await page.route("**/api/sessions/events", hold_subscription)
+    await page.route("**/api/updates", hold_subscription)
     try:
         async with page.expect_response("**/api/sessions/list") as initial:
             await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
@@ -123,10 +125,8 @@ async def test_observation_waits_for_registered_subscription(
     await _observe_screen_requests(page)
     await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
     await started.wait()
-    await page.wait_for_function(
-        "window.__screenRequests.opened['/api/sessions/events'] > 0 && window.__screenRequests.pending === 0"
-    )
-    waiting = asyncio.create_task(_wait_screen_requests_consumed(page, ("/api/sessions/events",)))
+    await page.wait_for_function("window.__screenRequests.opened['/api/updates'] > 0 && window.__screenRequests.pending === 0")
+    waiting = asyncio.create_task(_wait_screen_requests_consumed(page, ("sessions",)))
     try:
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(asyncio.shield(waiting), timeout=0.1)

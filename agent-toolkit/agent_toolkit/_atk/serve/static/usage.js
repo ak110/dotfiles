@@ -1,4 +1,5 @@
-import {contentShown, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, hurryReads, recoverRead, runUpdateRetry} from "./common.js";
+import {contentShown, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, hurryReads, recoverRead} from "./common.js";
+import {sendWhenConnected} from "./connection_recovery.js";
 import {createCurrentRead} from "./current_read.js";
 import {keptResponse} from "./kept_reads.js";
 import {holdFocus} from "./focus_keeper.js";
@@ -292,11 +293,12 @@ function render(payload, reportFailure = lastReportFailure) {
   restoreFocus();
 }
 
-async function request(path, body, kept) {
+async function request(path, {body, kept, prompt} = {}) {
   const url = BASE_PATH + path;
-  const response = await (kept ? keptResponse(url) : body ? fetch(url, {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000),
-  }) : recoverRead("usage", url, {}, 90_000));
+  const response = await (kept ? keptResponse(url) : body ? sendWhenConnected(resumed => fetch(url, {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+    signal: AbortSignal.any([AbortSignal.timeout(90_000), resumed]),
+  }), undefined, "usage") : recoverRead("usage", url, {prompt}, 90_000));
   const result = await response.json();
   if (!response.ok) throw new Error([result.error, result.next_action].filter(Boolean).join(" "));
   return result;
@@ -307,9 +309,10 @@ const usageRead = createCurrentRead({
   screen: "usage", key: "refresh", message: error => error.quota ?? "利用枠を取得できません。", target: "usage", kept: true,
   read: async (_target, {options, kept}) => {
     // 前回の換算の率は、いつまで使えるか分からないため使わない。 pyfltr: allow-comment(判断の理由)
-    if (kept) return {next: {...await request("/api/usage", undefined, kept), refreshing: false, antigravity_refreshing: false, earlier: true}, requestedAt: -Infinity};
+    if (kept) return {next: {...await request("/api/usage", {kept}), refreshing: false, antigravity_refreshing: false, earlier: true}, requestedAt: -Infinity};
     const requestedAt = Date.now();
-    const next = options.force ? await request("/api/usage/refresh", {force: true}) : await request("/api/usage");
+    const next = options.force ? await request("/api/usage/refresh", {body: {force: true}}) :
+      await request("/api/usage", {prompt: options.prompt});
     return {next, requestedAt};
   },
   show: ({next, requestedAt}, {kept}) => {
@@ -333,7 +336,7 @@ const usageRead = createCurrentRead({
   // pyfltr: allow-comment(判断の理由)
   beforeNotice: () => {
     const pressed = document.activeElement === refreshButton;
-    return () => { if (pressed) document.querySelector("#update-status button").focus({preventScroll: true}); };
+    return () => { if (pressed) document.querySelector("#update-status button").focus(); };
   },
   retryManually: retryFromNotice,
   onBusy: state => {
@@ -421,7 +424,10 @@ function renderAntigravity(result) {
 }
 
 function retryFromNotice() {
-  return runUpdateRetry("usage", refreshProviders);
+  if (refreshRequested()) return usageRead.settled();
+  if (!data?.refreshing) return refreshProviders();
+  hurryReads("usage");
+  return usageRead.refresh({prompt: true});
 }
 
 function refreshRequested() {

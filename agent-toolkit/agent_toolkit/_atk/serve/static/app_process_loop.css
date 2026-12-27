@@ -52,10 +52,6 @@
   .process-loop-summary dd { font-size: inherit; }
 }
 .process-loop-panel { overflow-wrap: anywhere; min-block-size: 0; }
-.process-loop-intervene label { font-weight: var(--weight-label); }
-.process-loop-intervene-option { flex-wrap: nowrap; }
-.process-loop-intervene-option > input { flex: none; }
-.process-loop-intervene-option label { font-weight: normal; }
 .process-loop-directive-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -80,6 +80,7 @@ def _list_payload(
 ) -> dict[str, typing.Any]:
     if index is None:
         index = session_watch.RecordSummaryIndex()
+    prime = tracker.begin_listing() if tracker is not None else None
     index.begin_scan()
     entries: list[dict[str, typing.Any]] = []
     for path in session_record_format.claude_session_records(host_homes.claude_config_dir()):
@@ -93,8 +94,8 @@ def _list_payload(
     kept: list[dict[str, typing.Any]] = []
     for entry in entries:
         has_user = entry.pop("has_user_message")
-        if tracker is not None and has_user is not None and isinstance(entry.get("path"), str):
-            tracker.prime(entry["path"], has_user)
+        if prime is not None and has_user is not None and isinstance(entry.get("path"), str):
+            prime(entry["path"], has_user)
 
         if has_user is not False:
             kept.append(entry)

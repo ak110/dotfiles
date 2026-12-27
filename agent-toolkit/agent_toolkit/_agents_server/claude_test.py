@@ -264,11 +264,10 @@ async def test_claude_failed_or_empty_result_is_not_completed(
 
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
-async def test_claude_retention_expiry_disconnects_and_retains_result_record(
+async def test_released_claude_conversation_disconnects_and_retains_its_result(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.01)
     client = FakeClaudeClient([[SystemMessage("claude-expired"), ResultMessage("状態: completed\n結果: 完了")]])
     sessions: dict[str, state.SessionState] = {}
     async with server_manager.AgentsServerManager() as manager:
@@ -277,11 +276,12 @@ async def test_claude_retention_expiry_disconnects_and_retains_result_record(
             sessions,
             manager._condition,
             client_factory=lambda _options: client,
-            expire_session=manager._expire_session,
         ) as backend:
             monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
             session = await backend.start("調査", str(tmp_path))
-            await _until(lambda: client.disconnected and session.session_id not in sessions)
+            install_backend(manager, "claude", backend)
+            await _until(lambda: session.result_available)
+            await manager_conversation.release(manager, session.session_id)
             assert client.disconnected is True
             assert session.session_id not in sessions
             assert session.last_model_response_at is not None
@@ -307,7 +307,6 @@ async def test_claude_retention_expiry_disconnects_and_retains_result_record(
                     final_responses=((1, "状態: completed\n結果: 完了"),),
                     finalized_at=session.finalized_at,
                     result_delivered=False,
-                    retention_deadline=session.retention_deadline,
                 )
             }
             response = await manager_conversation.wait(manager)

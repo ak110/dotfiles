@@ -8,7 +8,7 @@ import json
 import logging
 import pathlib
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import service_state, state
@@ -40,19 +40,25 @@ def _warn_unreadable(agent_id: str, detail: str) -> None:
     _LOG.warning("resume_unreadable agent=%s error=%s", agent_id, detail)
 
 
-def _decode(agent_id: str, saved: Any) -> SessionResumeState:
+def _decode(agent_id: str, saved: Any, row: Mapping[str, Any]) -> SessionResumeState:
     try:
         resume = _CODEC.decode(json.loads(saved) if isinstance(saved, str) else saved)
         if not isinstance(resume, SessionResumeState):
             raise TypeError(f"保存した再開情報の型が違う: {type(resume).__name__}")
+        return dataclasses.replace(
+            resume,
+            status=row["status"],
+            turn_seq=row["turn_seq"],
+            finalized_at=row.get("finalized_at"),
+            result_delivered=True,
+        )
     except (ValueError, KeyError, TypeError) as error:
         _warn_unreadable(agent_id, f"{type(error).__name__}: {error}")
         raise
-    return resume
 
 
 def decode_resume(agent: sqlite3.Row) -> SessionResumeState | None:
-    return None if agent["resume"] is None else _decode(agent["id"], agent["resume"])
+    return None if agent["resume"] is None else _decode(agent["id"], agent["resume"], json.loads(agent["row"]))
 
 
 def readable_resume(agent: sqlite3.Row) -> SessionResumeState | None:
@@ -149,9 +155,13 @@ def launch_records(state_root: pathlib.Path | None = None) -> dict[str, dict[str
             replaced = connection.execute(
                 "SELECT body FROM messages WHERE agent_id=? AND kind='replace' ORDER BY id", (agent["id"],)
             ).fetchall()
-            versions = [json.loads(row["body"])["previous"]["resume"] for row in replaced] + [agent["resume"]]
+            previous = [json.loads(replacement["body"])["previous"] for replacement in replaced]
             try:
-                chain = {resume.session_id: resume for resume in (_decode(agent["id"], saved) for saved in versions)}
+                versions = [
+                    *((saved["resume"], saved["row"]) for saved in previous),
+                    (agent["resume"], json.loads(agent["row"])),
+                ]
+                chain = {resume.session_id: resume for resume in (_decode(agent["id"], *version) for version in versions)}
             except ValueError, KeyError, TypeError:
                 continue
             for (conversation, resume), successor in zip(chain.items(), [*list(chain)[1:], None], strict=True):

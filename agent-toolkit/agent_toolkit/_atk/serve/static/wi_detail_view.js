@@ -122,6 +122,12 @@ function renderSettings(hidden) {
   }
 }
 
+// 読み上げは、隠した要素の文も入力欄の説明として読むため、出さない時は文も消す。 pyfltr: allow-comment(外部制約)
+function setHint(id, text) {
+  byId(id).textContent = text;
+  byId(id).hidden = !text;
+}
+
 export function setDetailMode(mode) {
   const editing = mode === 'edit';
   const commenting = mode === 'user-comment';
@@ -150,10 +156,9 @@ export function setDetailMode(mode) {
   byId('save-answer-button').textContent = thread ? '送信' : `${word}を保存`;
   const answered = wiState.currentEntry?.answered === true;
   byId('answer-input').required = !answered && !report;
-  byId('answer-clear-hint').hidden = thread ? !editingAnswer : !answered;
-  byId('answer-clear-hint').textContent = thread
-    ? `最後の${word}を書き換えています。空にして送信すると取り消せます。`
-    : '空にして保存すると未回答に戻ります。';
+  setHint('answer-clear-hint', thread
+    ? editingAnswer ? `最後の${word}を書き換えています。空にして送信すると取り消せます。` : ''
+    : answered ? '空にして保存すると未回答に戻ります。' : '');
   byId('answer-attachment-button').hidden = !thread;
   byId('cancel-answer-edit-button').hidden = !editingAnswer;
   const editAnswer = byId('edit-answer-button');
@@ -165,11 +170,11 @@ export function setDetailMode(mode) {
   const choices = byId('answer-choices');
   choices.hidden = Array.from(choices.children).every(button => button.hidden);
   const waitText = answering && mutable ? reportWaitText(wiState.currentEntry) : '';
-  byId('confirm-report-hint').textContent = waitText;
-  byId('confirm-report-hint').hidden = !waitText;
+  setHint('confirm-report-hint', waitText);
   document.querySelector('.detail-footer-left').hidden = waiting;
   document.querySelector('.detail-footer-right').hidden = waiting;
   byId('user-comment-panel').hidden = !commenting;
+  setHint('user-comment-input-hint', wiState.currentEntry?.user_comment == null ? '' : '空にして保存すると、ユーザーコメント節を削除する。');
   byId('decision-panel').hidden = decisionAction === '';
   byId('decision-panel').dataset.action = decisionAction;
   if (decisionAction) byId('decision-heading').textContent = decisionAction === 'adopt' ? '採用' : '却下';

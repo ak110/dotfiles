@@ -248,5 +248,5 @@ def lane_wis() -> dict[str, frozenset[str]] | None:
             for row in registrations["records"]
             if row["record"].get("ready") is True and not allocation(dict(row["record"]))["integrated"]
         }
-    except OSError, ValueError, AttributeError:
+    except OSError, ValueError, AttributeError, TypeError:
         return None

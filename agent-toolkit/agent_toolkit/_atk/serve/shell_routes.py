@@ -6,10 +6,10 @@ import html
 import json
 import re
 import subprocess
+import time
 import typing
 
 import filelock
-import pytilpack.sse
 import quart
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
@@ -18,8 +18,8 @@ from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
+from agent_toolkit._atk.serve import updates as serve_updates
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
-from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._atk.ssh.remote import read_failure_payload, read_failure_status
 from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import web_input as wi_web_input
@@ -96,6 +96,10 @@ def register_error_handlers(app: quart.Quart) -> None:
         message = f"WIの保存リポジトリが{error}。次の操作: {error.next_action}"
         return quart.jsonify(error=message, code="rebase_in_progress"), 409
 
+    @app.errorhandler(attachments.AttachmentConflict)
+    async def attachment_conflict(error: attachments.AttachmentConflict) -> tuple[quart.Response, int]:
+        return quart.jsonify(error=str(error), code="attachment_conflict"), 409
+
     @app.errorhandler(RuntimeError)
     async def edit_conflict(error: RuntimeError) -> tuple[quart.Response, int]:
         if str(error) != _wi_operations.EDIT_CONFLICT_MESSAGE:
@@ -109,19 +113,22 @@ def register_error_handlers(app: quart.Quart) -> None:
 
     @app.errorhandler(subprocess.CalledProcessError)
     async def git_error(error: subprocess.CalledProcessError) -> tuple[quart.Response, int]:
-        command = error.cmd
         mutation = quart.request.path.rsplit("/", 1)[-1]
-        if (
-            quart.request.method in {"POST", "PUT"}
-            and quart.request.path.startswith("/api/entries")
-            and isinstance(command, list)
-            and len(command) > 1
-            and command[0] == "git"
-            and command[1] in {"add", "commit"}
-        ):
-            state: serve_state.ServeState = app.config["SERVE_STATE"]
-            message = _wi_operations.saved_commit_failure_message(state.root, mutation)
-            return await sync_incomplete(_wi_operations.SyncIncompleteError(message))
+        if quart.request.method in {"POST", "PUT"} and quart.request.path.startswith("/api/entries"):
+            if _atk_git_sync.index_update_refused(error):
+                state: serve_state.ServeState = app.config["SERVE_STATE"]
+                message = _wi_operations.saved_commit_failure_message(state.root, mutation)
+                return await sync_incomplete(_wi_operations.SyncIncompleteError(message))
+            retry = "操作をやり直してください"
+            if quart.request.method == "PUT":
+                retry = "元のタブで再保存"
+            elif mutation == "answer":
+                retry = "元のタブで再送"
+            return quart.jsonify(
+                code="git_interrupted",
+                error="保存結果は未確認です。",
+                next_action=f"別タブで「今すぐ同期」。未反映なら{retry}。",
+            ), 500
         status = 503 if quart.request.method == "GET" else 500
         current_state: serve_state.ServeState = app.config["SERVE_STATE"]
         next_action = _wi_operations.git_failure_next_action(current_state.root)
@@ -384,40 +391,6 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
         content_type = "text/plain; charset=utf-8" if serve_plans.is_review_table_path(rel) else "text/markdown; charset=utf-8"
         return no_store(text, content_type)
 
-    @app.get("/api/plans/events")
-    async def plans_events() -> quart.Response:
-        return _subscription_stream(
-            functools.partial(serve_plans.subscribe, context.state),
-            functools.partial(serve_plans.unsubscribe, context.state),
-        )
-
-
-def _subscription_stream(
-    subscribe: typing.Callable[[], typing.Awaitable[NoticeQueue]],
-    unsubscribe: typing.Callable[[NoticeQueue], typing.Awaitable[None]],
-) -> quart.Response:
-
-    current_state: serve_state.ServeState = quart.current_app.config["SERVE_STATE"]
-    shutdown = current_state.shutdown_requested
-
-    @pytilpack.sse.generator()
-    async def generate() -> typing.AsyncGenerator[pytilpack.sse.SSE]:
-        queue = await subscribe()
-        try:
-            yield pytilpack.sse.SSE(event="subscribed", data="{}")
-            while True:
-                received = await serve_state.next_subscription_item(queue, shutdown, _runtime.SSE_HEARTBEAT_SEC)
-                if received is serve_state.SHUTDOWN:
-                    return
-                if received is serve_state.HEARTBEAT:
-                    yield pytilpack.sse.SSE(event="heartbeat", data="{}")
-                    continue
-                yield pytilpack.sse.SSE(data=typing.cast("str", received))
-        finally:
-            await unsubscribe(queue)
-
-    return event_stream(generate())
-
 
 _STREAM_LIMIT = 128
 
@@ -550,9 +523,31 @@ def register_session_routes(
     async def sessions_host_status() -> quart.Response:
         return json_no_store({"hosts": await serve_sessions.host_status(context)})
 
-    @app.get("/api/sessions/events")
-    async def sessions_events() -> quart.Response:
-        return _subscription_stream(
-            functools.partial(serve_sessions.subscribe, context.state),
-            functools.partial(serve_sessions.unsubscribe, context.state),
+
+def _render_wi_notice(event: str) -> tuple[str, str]:
+    return event, json.dumps({"published_at_ms": round(time.time() * 1000)})
+
+
+def register_update_routes(
+    app: quart.Quart,
+    plans_context: serve_plans.PlansContext,
+    sessions_context: serve_sessions.SessionsContext,
+) -> None:
+
+    @app.get("/api/updates")
+    async def updates() -> quart.Response:
+        state: serve_state.ServeState = quart.current_app.config["SERVE_STATE"]
+        kinds = (
+            serve_updates.Kind("wi", state.subscribe, state.unsubscribe, _render_wi_notice),
+            serve_updates.Kind(
+                "plans",
+                functools.partial(serve_plans.subscribe, plans_context.state),
+                functools.partial(serve_plans.unsubscribe, plans_context.state),
+            ),
+            serve_updates.Kind(
+                "sessions",
+                functools.partial(serve_sessions.subscribe, sessions_context.state),
+                functools.partial(serve_sessions.unsubscribe, sessions_context.state),
+            ),
         )
+        return event_stream(serve_updates.stream(kinds, state.shutdown_requested))

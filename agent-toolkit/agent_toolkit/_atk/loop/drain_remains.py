@@ -5,7 +5,7 @@ import subprocess
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from agent_toolkit._atk import lane_records, place
+from agent_toolkit._atk import lane_records, lane_stage, place
 from agent_toolkit._atk.loop import children, merge_queue_worker, periodic_commands, scheduled_release, snapshot
 from agent_toolkit._atk.loop.supervisor_records import ACTIVE_STATUSES, Remains
 from agent_toolkit._atk.loop_state import drain, state_file
@@ -15,7 +15,6 @@ from agent_toolkit._common import agents_db
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 _LIST_SECONDS = 60
-_INTEGRATING = frozenset({"prepared", "merging", "verified", "git-integrated"})
 
 
 def _left(title: str, row: Mapping[str, Any], parent: str | None) -> str:
@@ -102,7 +101,7 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
 
     def lanes() -> None:
         for record in _lanes(notes, residents):
-            if (record.get("integration") or {}).get("phase") in _INTEGRATING:
+            if lane_stage.stage(record) is lane_stage.Stage.INTEGRATING:
                 judgments.append(f"取り込みの途中のレーン: {lane_records.display_lane(record)}")
 
     def releases() -> None:

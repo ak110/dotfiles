@@ -30,7 +30,6 @@ class Drains(Handoffs):
             )
             st.pending.append({"id": f"drain-{int(now)}", "drain": "start"})
             print("終了待ちに入る。新しい仕事を受け付けず、動いている仕事が終わったら止まる", flush=True)
-        self._write_contract()
         self._save()
 
     def _withdraw_drain_items(self, kind: str | None = None) -> set[str]:
@@ -128,7 +127,6 @@ class Drains(Handoffs):
         st.handoff_retry_at = st.failure_pause_until = None
         st.failure_pause_cause = st.launch_wait_engines = None
         st.wake_attempts = {}
-        self._write_contract()
         self._save()
         drain.clear(self.directory)
         print("終了待ちの仕事が全て終わった。スーパーバイザーを止める", flush=True)

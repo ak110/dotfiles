@@ -10,7 +10,7 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.loop import orchestrator_status, supervisor_records, throughput
+from agent_toolkit._atk.loop import orchestrator_status, supervisor_lines, supervisor_records, throughput
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.message_format import auto_message
@@ -316,6 +316,24 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         await expect(audits.first.locator("summary .event-kind")).to_have_text("自動挿入")
         await expect(audits.last).to_have_class(re.compile(r"\bevent-audit-findings\b"))
         await expect(audits.last.locator("summary .event-input-summary")).to_have_text("監査: 伝言あり")
+        items = [
+            supervisor_lines.item_line({"id": "awi-1", "awi": "20261227-113107-118.md", "target_repo": "github.com/a/b"}),
+            supervisor_lines.item_line({"id": "awi-2", "awi": "20261227-113107-119.md", "commented": True}),
+            supervisor_lines.item_line({"id": "uwi-3", "uwi_answered": "20261227-113107-120.md"}),
+        ]
+        append(auto_message("\n".join(["[スーパーバイザーから 03:05]", *items]), source="agents-server", kind="delivery"))
+        await page.clock.fast_forward(11_000)
+        said = transcript.locator(".kind-user pre").filter(has_text="WI 2026")
+        await expect(said).to_have_text(
+            [
+                "AWI 20261227-113107-118.mdを登録した",
+                "AWI 20261227-113107-119.mdにコメントした",
+                "UWI 20261227-113107-120.mdに回答した",
+            ]
+        )
+        await expect(said.locator("a")).to_have_count(3)
+        if directory := os.environ.get("PROCESS_LOOP_EVIDENCE"):
+            await page.screenshot(path=pathlib.Path(directory) / "log-user-awi.png")
         await page.set_viewport_size({"width": 320, "height": 640})
         await expect(audits.first.locator("summary .event-kind")).to_be_hidden()
         preview = audits.first.locator("summary .event-input-summary")

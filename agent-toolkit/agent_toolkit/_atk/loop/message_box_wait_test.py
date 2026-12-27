@@ -12,6 +12,7 @@ from agent_toolkit._atk.loop.message_box_test import NOW, _hosts, _poll_every_st
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import storage_locations
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.message_box_support import put_former
 
 pytestmark = [
     pytest.mark.cpu_limit(
@@ -32,7 +33,7 @@ def _ahead(notes: pathlib.Path) -> int:
 def test_returns_the_mark_written_by_the_supervisor_between_queries(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
     sender, receiver = hosts("circe", "euryale")
     supervisor = receiver.start()
-    sent = message_id(sender.tell("lane-01を先に取り込む")[1])
+    sent = message_id(sender.tell("--note", "lane-01を先に取り込む")[1])
     real_sleep = tell_cli.time.sleep
     delivered: list[str | None] = []
 
@@ -54,7 +55,7 @@ def test_returns_the_mark_written_by_the_supervisor_between_queries(hosts, monke
 @pytest.mark.usefixtures("wait_clock")
 def test_reports_undelivered_only_after_confirming_the_shared_history(hosts) -> None:
     sender = hosts("circe")[0]
-    sent = message_id(sender.tell("lane-02を止める")[1])
+    sent = message_id(sender.tell("--note", "lane-02を止める")[1])
 
     code, out = sender.tell("--status", sent, "--wait", "3")
 
@@ -66,7 +67,7 @@ def test_reports_undelivered_only_after_confirming_the_shared_history(hosts) -> 
 def test_reports_withdrawn(hosts) -> None:
     sender, receiver = hosts("circe", "euryale")
     receiver.start()
-    sent = message_id(sender.tell("lane-03を見直す")[1])
+    sent = message_id(sender.tell("--note", "lane-03を見直す")[1])
     sender.tell("--release", sent)
     receiver.deliver(NOW + 10)
 
@@ -79,7 +80,7 @@ def test_reports_withdrawn(hosts) -> None:
 
 def test_a_failed_sync_is_unconfirmed_not_undelivered(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
     sender = hosts("circe")[0]
-    sent = message_id(sender.tell("lane-04を見直す")[1])
+    sent = message_id(sender.tell("--note", "lane-04を見直す")[1])
 
     def fail(*_args: object, **_kwargs: object) -> message_box.Observation:
         raise OSError("リモートへ接続できない")
@@ -94,7 +95,7 @@ def test_a_failed_sync_is_unconfirmed_not_undelivered(hosts, monkeypatch: pytest
 
 def test_unpushed_local_history_is_unconfirmed_and_waiting_does_not_push_it(hosts) -> None:
     sender = hosts("circe")[0]
-    sent = message_id(sender.tell("lane-05を見直す")[1])
+    sent = message_id(sender.tell("--note", "lane-05を見直す")[1])
     (sender.notes / "local.txt").write_text("未送信\n", encoding="utf-8")
     git_repository.run_git(sender.notes, "add", "local.txt")
     git_repository.run_git(sender.notes, "commit", "-q", "-m", "local")
@@ -108,7 +109,7 @@ def test_unpushed_local_history_is_unconfirmed_and_waiting_does_not_push_it(host
 
 
 def test_status_rejects_a_release_condition(hosts) -> None:
-    code, out = hosts("circe")[0].tell("--status", "msg-1765000000000000000-circe-1", "--until", "解除の条件")
+    code, out = hosts("circe")[0].tell("--status", "msg-1765000000000000000-circe-1", "--to", "euryale")
     assert code == tell_cli.USAGE_ERROR and "--wait以外の指定を渡さない" in out
 
 
@@ -121,7 +122,7 @@ def test_unknown_id_and_wait_without_status_keep_the_usage_error(hosts) -> None:
     code, out = sender.tell("--status", "audit-2197")
     assert code == tell_cli.USAGE_ERROR and "セッション記録で確かめる" in out
 
-    code, out = sender.tell("lane-06を見直す", "--wait", "1")
+    code, out = sender.tell("--note", "lane-06を見直す", "--wait", "1")
     assert code == tell_cli.USAGE_ERROR and "--waitは--statusと一緒に渡す" in out
 
 
@@ -205,7 +206,7 @@ def test_a_query_cut_off_by_the_deadline_keeps_the_last_finished_result(
 
 def test_a_remote_without_an_upstream_is_unconfirmed(hosts) -> None:
     sender = hosts("circe")[0]
-    sent = message_id(sender.tell("lane-07を見直す")[1])
+    sent = message_id(sender.tell("--note", "lane-07を見直す")[1])
     git_repository.run_git(sender.notes, "branch", "--unset-upstream")
 
     code, out = sender.tell("--status", sent, "--wait", "1")
@@ -230,7 +231,7 @@ def test_an_unknown_id_is_a_usage_error_only_when_the_history_is_confirmed(hosts
 @pytest.mark.usefixtures("wait_clock")
 def test_the_wait_limit_counts_from_the_command_entry(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
     sender = hosts("circe")[0]
-    sent = message_id(sender.tell("lane-09を見直す")[1])
+    sent = message_id(sender.tell("--note", "lane-09を見直す")[1])
     locate = tell_cli.notes_location.default_private_notes
 
     def slow_locate(home: pathlib.Path) -> pathlib.Path | None:
@@ -277,7 +278,7 @@ def test_a_query_finished_after_the_deadline_is_not_counted(monkeypatch: pytest.
 @pytest.mark.parametrize("unreadable", ["missing", "file"])
 def test_an_unreadable_explicit_private_notes_is_unconfirmed_not_an_unknown_id(hosts, unreadable: str) -> None:
     sender = hosts("circe")[0]
-    sent = message_id(sender.tell("lane-11を見直す")[1])
+    sent = message_id(sender.tell("--note", "lane-11を見直す")[1])
     target = sender.root / "unmounted-private-notes"
     if unreadable == "file":
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -334,7 +335,7 @@ def _no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures("no_waiting")
 def test_a_release_before_any_mark_is_final_for_the_message_and_its_notice(hosts) -> None:
     sender, receiver = hosts("circe", "euryale")
-    sent = message_id(sender.tell("lane-12を止める", "--to", "euryale")[1])
+    sent = message_id(sender.tell("--note", "lane-12を止める", "--to", "euryale")[1])
     receipt = sender.tell("--release", sent)[1]
     notice = _release_id(receipt)
     outputs = [receipt]
@@ -361,9 +362,9 @@ def test_a_release_before_any_mark_is_final_for_the_message_and_its_notice(hosts
 @pytest.mark.usefixtures("wait_clock")
 def test_a_replacement_before_any_mark_points_to_the_message_that_will_arrive(hosts) -> None:
     sender, receiver = hosts("circe", "euryale")
-    sent = message_id(sender.tell("lane-12を止める", "--to", "euryale")[1])
-    second = message_id(sender.tell("lane-13を止める", "--replace", sent)[1])
-    last = message_id(sender.tell("lane-14を止める", "--replace", second)[1])
+    sent = message_id(sender.tell("--note", "lane-12を止める", "--to", "euryale")[1])
+    second = put_former(sender.notes, {"text": "lane-13を止める", "replaces": sent}, sent)
+    last = put_former(sender.notes, {"text": "lane-14を止める", "replaces": second}, second)
     for ident in (sent, second):
         code, out = sender.tell("--status", ident, "--wait", "20")
         assert code == tell_cli.WAIT_WITHDRAWN and out.splitlines()[0] == "結果: 取り下げ"
@@ -379,9 +380,9 @@ def test_a_replacement_before_any_mark_points_to_the_message_that_will_arrive(ho
 def test_a_release_of_a_received_message_is_waited_for_until_it_arrives(hosts, replaced: bool) -> None:
     sender, receiver = hosts("circe", "euryale")
     receiver.start()
-    sent = message_id(sender.tell("lane-12を止める")[1])
+    sent = message_id(sender.tell("--note", "lane-12を止める")[1])
     receiver.deliver(NOW + 10)
-    target = message_id(sender.tell("lane-13を止める", "--replace", sent)[1]) if replaced else sent
+    target = put_former(sender.notes, {"text": "lane-13を止める", "replaces": sent}, sent) if replaced else sent
     receipt = sender.tell("--release", target)[1]
     notice = _release_id(receipt)
     assert "対象を受け取ったスーパーバイザーが届ける" in receipt
@@ -394,7 +395,7 @@ def test_a_release_of_a_received_message_is_waited_for_until_it_arrives(hosts, r
 def test_the_final_wording_stays_true_when_a_release_crosses_a_mark(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
     sender, receiver = hosts("circe", "euryale")
     receiver.start()
-    sent = message_id(sender.tell("lane-12を止める")[1])
+    sent = message_id(sender.tell("--note", "lane-12を止める")[1])
     real = message_box.read_messages
     shown: list[str] = []
 

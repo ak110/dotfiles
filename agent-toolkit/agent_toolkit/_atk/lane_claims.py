@@ -164,6 +164,8 @@ def claim(
                 lease=owner,
                 validate_start=lambda expected=plan: _snapshot(notes, targets, callers, handed) == expected,
             )
+        except _wi_sync.ClaimEditConflict:
+            raise
         except (subprocess.CalledProcessError, ValueError, SystemExit) as error:
             if attempt == _ATTEMPTS:
                 if isinstance(error, git_sync.ClaimRefusedError):

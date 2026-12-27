@@ -69,6 +69,9 @@ _SETTING_USES = {
     "weekly_research_x_api": ("research_sourcesのX取得判定", "料金の掛かるX APIの利用を明示する"),
     "glatasks_url": ("glatasksとserve.glatasks_routesの接続先", "タスクを取り込むGLATasksサーバーのURLを指定する"),
     "glatasks_list_name": ("glatasksの対象リスト取得", "取り込んで方針をUWIで確かめるリスト名を指定する"),
+    "mail_tenant_id": ("mail_graphのログイン先", "確認事項へ自分宛てのメールで答える時に、組織を指定する"),
+    "mail_client_id": ("mail_graphのログイン", "確認事項へ自分宛てのメールで答える時に、許可を付けたアプリを指定する"),
+    "mail_certificate_file": ("mail_graphのログイン", "確認事項へ自分宛てのメールで答える時に、アプリの証明書を指定する"),
     "agents_concurrency": ("_agents_server.admission.configured_limit", "ホストの利用可能な資源に同時稼働数を合わせる"),
     "dotfiles_mode": ("_common.dotfiles_modeとpost_apply", "端末の用途に応じて導入範囲を変える"),
     "process_loop_service": (

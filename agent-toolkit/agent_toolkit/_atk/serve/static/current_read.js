@@ -175,7 +175,8 @@ export function createCurrentRead(spec) {
       const after = spec.beforeNotice?.(error, context);
       const text = typeof message === "function" ? message(error) : message;
       setDisplayedReadError(screen, key, text, () => refresh(), {
-        shown: error.shown ?? (!mine.opening || Boolean(context.replacesKept)), manual: spec.retryManually, check: error.check,
+        shown: error.shown ?? (!mine.opening || Boolean(context.replacesKept)), check: error.check,
+        manual: spec.retryManually, duringRetry: spec.retryManually,
       });
       after?.();
       return;

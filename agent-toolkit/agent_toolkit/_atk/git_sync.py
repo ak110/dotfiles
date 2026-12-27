@@ -24,7 +24,6 @@ from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import git_sync_lock as _lock
 from agent_toolkit._atk import interrupted_save as _interrupted_save
 from agent_toolkit._atk import notes_merge as _notes_merge
-from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths
@@ -68,12 +67,9 @@ def _uninterrupted() -> Generator[None]:
 
 
 class UnsavedChangesError(subprocess.CalledProcessError):
-    pass
-
-
-PUSH_DEFERRED_MESSAGE = (
-    "コミットは完了したが、共有先で変わったファイルに未コミットの変更があるため、取り込みとプッシュを保留した"
-)
+    def __init__(self, error: subprocess.CalledProcessError, overlap: _diagnostics.Overlap) -> None:
+        super().__init__(error.returncode, error.cmd, error.output, error.stderr)
+        self.overlap = overlap
 
 
 class _GitRunner(Protocol):
@@ -123,16 +119,6 @@ def push_was_deferred(private_notes: pathlib.Path) -> bool:
     return private_notes.resolve() in _SYNC_ATTEMPT.push_deferred
 
 
-def _git_path(private_notes: pathlib.Path, name: str, *, result_runner: _GitResultRunner) -> pathlib.Path | None:
-    result = result_runner(["rev-parse", "--git-path", name], private_notes)
-    if result.returncode != 0 or not result.stdout.strip():
-        return None
-    path = pathlib.Path(result.stdout.strip())
-    if not path.is_absolute():
-        path = private_notes / path
-    return path
-
-
 def is_rebase_in_progress(
     private_notes: pathlib.Path,
     *,
@@ -140,14 +126,11 @@ def is_rebase_in_progress(
 ) -> bool:
     if not (private_notes / ".git").exists():
         return False
-    for name in ("rebase-merge", "rebase-apply"):
-        try:
-            path = _git_path(private_notes, name, result_runner=result_runner)
-        except OSError, subprocess.SubprocessError:
-            path = None
-        if path is not None and path.exists():
-            return True
-    return False
+    try:
+        result = result_runner(["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"], private_notes)
+    except OSError, subprocess.SubprocessError:
+        return False
+    return result.returncode == 0 and any((private_notes / path).exists() for path in result.stdout.splitlines() if path)
 
 
 def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
@@ -177,6 +160,7 @@ def pull(
     result_runner: _GitResultRunner = _run_git_result,
     before_update: Callable[[], None] | None = None,
     fetch_timeout: float | None = None,
+    progress: str | None = None,
 ) -> None:
     try:
         _pull_impl(
@@ -185,6 +169,7 @@ def pull(
             result_runner=result_runner,
             before_update=before_update,
             fetch_timeout=fetch_timeout,
+            progress=progress,
         )
     except subprocess.CalledProcessError as error:
         if not is_reported(error):
@@ -203,6 +188,7 @@ def _pull_impl(
     result_runner: _GitResultRunner,
     before_update: Callable[[], None] | None = None,
     fetch_timeout: float | None = None,
+    progress: str | None = None,
 ) -> None:
     assert_repo_lock_held(private_notes)
     ensure_not_rebasing(private_notes)
@@ -210,7 +196,7 @@ def _pull_impl(
         _report_missing_upstream(private_notes)
         return
     if is_human_terminal():
-        print(f"リモートから取得・統合して同期中: {private_notes}", file=sys.stderr, flush=True)
+        print(f"{progress or 'リモートから取得・統合して同期中'}: {private_notes}", file=sys.stderr, flush=True)
     # 取り込みまで短い期限に含めると、作業ツリーを書き換える途中で止まりうる。 pyfltr: allow-comment(判断の理由)
     with contextlib.nullcontext() if fetch_timeout is None else _git_command.timeout_scope(fetch_timeout):
         run_git(["fetch"], private_notes)
@@ -220,8 +206,7 @@ def _pull_impl(
         integrate_upstream(private_notes, run_git=run_git, result_runner=result_runner)
         record_pull(private_notes)
     except UnsavedChangesError as error:
-        _forward_error_output(error)
-        _diagnostics.report_unsaved_changes(private_notes, result_runner=result_runner)
+        _diagnostics.report_unsaved_changes(private_notes, error.overlap, result_runner=result_runner)
         mark_reported(error)
         raise
 
@@ -241,7 +226,9 @@ def integrate_upstream(
     """
     assert_repo_lock_held(private_notes)
     try:
-        run_git(["merge", "--ff-only", "@{u}"], private_notes, forward_error_output=False)
+        run_git(
+            ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "@{u}"], private_notes, forward_error_output=False
+        )
         return
     except subprocess.CalledProcessError as error:
         merge_error = error
@@ -250,8 +237,8 @@ def integrate_upstream(
     except subprocess.CalledProcessError:
         diverged = False
     if not diverged:
-        if _diagnostics.unsaved_overlap(private_notes, result_runner=result_runner):
-            raise UnsavedChangesError(merge_error.returncode, merge_error.cmd, merge_error.output, merge_error.stderr)
+        if overlap := _diagnostics.unsaved_overlap(private_notes, "@{u}", result_runner=result_runner):
+            raise UnsavedChangesError(merge_error, overlap)
         _forward_error_output(merge_error)
         raise merge_error
     if _recover_matching_tree_divergence(private_notes, run_git=run_git, result_runner=result_runner):
@@ -262,10 +249,18 @@ def integrate_upstream(
             f"送信の間に別の場所で変更されたため、今回の変更を取り消した: {'、'.join(sorted(lost))}",
             next_action="`atk wi show <WI>`で最新の内容を読んでから、同じ操作をやり直す",
         )
+    branch = _git_command.output(["branch", "--show-current"], private_notes)
     try:
-        run_git(["-c", "submodule.recurse=false", "reset", "--keep", replayed.head], private_notes, forward_error_output=False)
+        run_git(
+            ["switch", "--no-track", "--no-recurse-submodules", "--no-overwrite-ignore", "-C", branch, replayed.head],
+            private_notes,
+            forward_error_output=False,
+        )
     except subprocess.CalledProcessError as error:
-        raise UnsavedChangesError(error.returncode, error.cmd, error.output, error.stderr) from None
+        if overlap := _diagnostics.unsaved_overlap(private_notes, replayed.head, result_runner=result_runner):
+            raise UnsavedChangesError(error, overlap) from None
+        _forward_error_output(error)
+        raise
     replayed.report()
     _SYNC_ATTEMPT.displaced |= replayed.displaced
 
@@ -521,8 +516,8 @@ def _push_pending_commits_impl(
             integrate_upstream(private_notes, run_git=run_git, result_runner=result_runner)
         except UnsavedChangesError as error:
             count = 0
-            _forward_error_output(error)
-            _report_deferred_push(private_notes, result_runner=result_runner)
+            _diagnostics.report_unsaved_changes(private_notes, error.overlap, result_runner=result_runner, deferred=True)
+            _SYNC_ATTEMPT.push_deferred.add(private_notes.resolve())
             return False
         count = pending_commit_count(private_notes, result_runner=result_runner)
         return count != 0
@@ -534,17 +529,6 @@ def _push_pending_commits_impl(
         lambda: remote_contains_head(private_notes, run_git=run_git),
     )
     return count
-
-
-def _report_deferred_push(private_notes: pathlib.Path, *, result_runner: _GitResultRunner) -> None:
-    count = pending_commit_count(private_notes, result_runner=result_runner)
-    count_text = "取得できない" if count is None else f"{count}件"
-    _outcome.report_warning(
-        f"{PUSH_DEFERRED_MESSAGE}。未プッシュのコミット: {count_text}\n"
-        + _diagnostics.unsaved_changes_details(private_notes, result_runner=result_runner),
-        next_action=_diagnostics.unsaved_changes_next_action(private_notes, retry=False),
-    )
-    _SYNC_ATTEMPT.push_deferred.add(private_notes.resolve())
 
 
 def _target_has_staged_changes(
@@ -604,6 +588,11 @@ def _usable_pathspecs(
     return usable
 
 
+def index_update_refused(error: subprocess.CalledProcessError) -> bool:
+    command = error.cmd
+    return 0 < error.returncode <= 255 and isinstance(command, list) and command[:2] in (["git", "add"], ["git", "commit"])
+
+
 def commit_and_push(
     private_notes: pathlib.Path,
     message: str,
@@ -631,8 +620,28 @@ def commit_and_push(
         for path in paths
         if path not in stage_paths and _target_has_staged_changes(private_notes, [path], result_runner=result_runner)
     ]
+    journal = _lock.journal_for(private_notes)
+    if journal is not None:
+        journal.before_add()
+
+    @contextlib.contextmanager
+    def update_index() -> Generator[None]:
+        if journal is None or not journal.changes:
+            yield
+            return
+        try:
+            with _git_command.index_update_scope(journal.update_index):
+                yield
+        except subprocess.CalledProcessError as error:
+            # 通常の拒否なら全件を残して「atk wi commit」で再試行し、強制終了なら次の操作で復旧する。
+            # pyfltr: allow-comment(判断の理由)
+            if index_update_refused(error):
+                journal.finish()
+            raise
+
     if stage_paths:
-        run_git(["add", "--all", "--", *stage_paths], private_notes)
+        with update_index():
+            run_git(["add", "--all", "--", *stage_paths], private_notes)
     stage_paths += removed
     if not stage_paths:
         if not skip_push:
@@ -644,11 +653,12 @@ def commit_and_push(
             return push_fn(private_notes)
         return 0
     try:
-        run_git(
-            ["commit", "-m", message, "--", *stage_paths],
-            private_notes,
-            forward_error_output=not diagnose_commit_identity,
-        )
+        with update_index():
+            run_git(
+                ["commit", "-m", message, "--", *stage_paths],
+                private_notes,
+                forward_error_output=not diagnose_commit_identity,
+            )
     except subprocess.CalledProcessError as error:
         if not diagnose_commit_identity:
             raise
@@ -659,6 +669,8 @@ def commit_and_push(
             raise CommitIdentityError(error.returncode, error.cmd) from None
         _forward_error_output(error)
         raise
+    if journal is not None:
+        journal.finish()
     if skip_push:
         return 0
     with undisplaced(paths):

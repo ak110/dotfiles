@@ -5,13 +5,15 @@ import dataclasses
 import pathlib
 import re
 import time
-from typing import Any
+from typing import Any, assert_never
 
 from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import snapshot
 from agent_toolkit._atk.wi import assignments, frontmatter, lease_owner, listing_candidates
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 from agent_toolkit._common import private_notes, session_registry
+lazy from agent_toolkit._atk import lane_stage
+lazy from agent_toolkit._atk.lane_stage import Stage
 lazy from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 
 RUNNING = "担当が動作中"
@@ -39,7 +41,11 @@ def classify(rows: list[dict[str, Any]], ready: set[str]) -> tuple[list[str], li
         found = state(row)
         if found == RUNNING:
             running.append(name)
-        elif found == STOPPED and (remaining := sorted(ready.intersection(row["remaining_wis"]))):
+        elif (
+            found == STOPPED
+            and row.get("stage") != Stage.SUBMITTED
+            and (remaining := sorted(ready.intersection(row["remaining_wis"])))
+        ):
             idle.append(f"{name}（{row['lane']}）は担当停止。再開を判断する: {', '.join(remaining)}")
     return running, idle
 
@@ -71,13 +77,19 @@ class Usage:
 def usage(scope: RepositorySnapshot, rows: list[dict[str, Any]]) -> Usage:
     # lane_createはWIのCLIを通じてこのモジュールの呼び出し元へ戻るため、使う時に読み込む。
     # pyfltr: allow-comment(判断の理由)
-    from agent_toolkit._atk import lane_create, lane_records  # noqa: PLC0415
+    from agent_toolkit._atk import lane_create  # noqa: PLC0415
 
     by_path = {str(row.get("record_path")): row for row in rows}
     ordinary: list[str] = []
     surplus: list[str] = []
     for path, record in lane_create.slot_records(scope.repository):
-        found = RECOVERY if lane_records.allocation(dict(record))["integrated"] else state(by_path.get(str(path), {}))
+        match lane_stage.stage(record):
+            case Stage.INTEGRATED | Stage.REMOVED | Stage.SUBMITTED:
+                found = RECOVERY
+            case Stage.WORKING | Stage.SUBMITTING | Stage.RETURNED | Stage.INTEGRATING | Stage.SUSPENDED:
+                found = state(by_path.get(str(path), {}))
+            case unhandled:
+                assert_never(unhandled)
         (surplus if assignments.is_surplus(record) else ordinary).append(found)
     return Usage(tuple(ordinary), scope.lane_limit, Usage(tuple(surplus), scope.surplus_lane_limit()) if surplus else None)
 

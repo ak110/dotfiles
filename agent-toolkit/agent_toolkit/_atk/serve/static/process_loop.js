@@ -1,10 +1,9 @@
 import {SERVE_HOST, contentShown, formatDisplayTime, identifierElement, recoverRead, resyncWhenVisible, setUpdateError, textWithIdentifiers} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {registerScreen, replaceUrl} from "./shell.js";
-import "./process_loop_drain.js";
+import {failDrain} from "./process_loop_drain.js";
 import {failDirectives, refreshDirectives, showDirectivesCount} from "./process_loop_directives.js";
 import {showGlatasks} from "./process_loop_glatasks.js";
-import "./process_loop_intervene.js";
 import {BACKGROUND_REFRESH_MS, KEPT_KINDS, READING, SCREEN, UNKNOWN, kept, keptFor, keptLoading, placeFailure, placeUrl, prepare, prepareOtherPlaces, tabTops, view} from "./process_loop_places.js";
 import {failReports, refreshReports} from "./process_loop_reports.js";
 import {refreshRepositories, repositoriesUnavailable} from "./process_loop_repositories.js";
@@ -60,7 +59,7 @@ function showPlaces(places, host, switched, guessed = false) {
     placeSelect.replaceChildren(...listed.map(place => new Option(`${placeName(place)}${place.answered ? "" : "（応答なし）"}`, place.host)));
   }
   placeSelect.value = host;
-  // 控えた場所は、もう動いていないことがあるため、伝言や停止の宛先にしない。 pyfltr: allow-comment(判断の理由)
+  // 控えた場所は、もう動いていないことがあるため、停止の宛先にしない。 pyfltr: allow-comment(判断の理由)
   if (guessed) return;
   const key = JSON.stringify([places, host]);
   if (key === announcedKey && !switched) return;
@@ -174,8 +173,7 @@ function displayStatus(data) {
   if (data.earlier) return;
   document.dispatchEvent(new CustomEvent("atk-loop-status", {detail: {
     host: data.host ?? "",
-    running: data.actions[SUPERVISOR_STOPPED] === false,
-    stopped: stopped === true,
+    stopped: data.actions[SUPERVISOR_STOPPED],
     drain: data.drain ?? null,
     publishes: data.publishes ?? [],
   }}));
@@ -269,7 +267,7 @@ const statusRead = createCurrentRead({
   screen: SCREEN, key: "status", message: error => error.message, target: null, kept: true, keptLoading: keptLoading("process-loopの状況を取得中"),
   read: async (_target, {signal, opening, kept}) => {
     const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {
-      signal, fresh: !opening, kept, prompt: view.switching !== null,
+      signal, fresh: !opening, kept, urgent: opening, prompt: view.switching !== null,
     });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
@@ -305,6 +303,7 @@ const statusRead = createCurrentRead({
     if (!view.names.size) view.wanted = null;
     failReports();
     failDirectives();
+    failDrain();
     repositoriesUnavailable(host);
     loadIfEmpty();
   },

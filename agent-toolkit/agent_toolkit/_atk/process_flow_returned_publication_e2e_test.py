@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import pathlib
 import threading
+import time
 from typing import Any
 
 import pytest
@@ -125,7 +126,10 @@ def test_diagnosed_body_settles_partial_result_without_record(flow: _Flow, stopp
 def test_return_during_summary_leaves_lane_removable(flow: _Flow, monkeypatch: pytest.MonkeyPatch, restarted: bool) -> None:
     adopted, returned = (_add_awi(flow, title) for title in ("採用", "差し戻し"))
     lane = _publication_lane(flow, adopted, returned)
-    _start(flow, adopted, returned)
+    # Gitの時刻は秒単位で、返却と同じ秒の着手は回収を保留する。 pyfltr: allow-comment(外部制約)
+    with monkeypatch.context() as patch:
+        patch.setenv("GIT_COMMITTER_DATE", f"@{int(time.time()) - 1} +0000")
+        _start(flow, adopted, returned)
     head = _implement(flow, lane, adopted)
     code, _, err = _integrate(flow, lane, head)
     assert code == 0, err
@@ -147,6 +151,8 @@ def test_return_during_summary_leaves_lane_removable(flow: _Flow, monkeypatch: p
             resume.set()
             summary.join()
     assert code == 0 and "返却として残せなかった" not in out + err, out + err
+    record = json.loads(pathlib.Path(lane["record_path"]).read_text(encoding="utf-8"))
+    assert [entry["wi"] for entry in record[lane_records.RETURNED_KEY]] == [returned]
     if restarted:
         flow.ok("wi", "commit")
         _edit_elsewhere(flow, returned, _claim)

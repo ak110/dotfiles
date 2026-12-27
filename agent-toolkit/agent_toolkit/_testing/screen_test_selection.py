@@ -1,5 +1,6 @@
 import ast
 import os
+import pathlib
 import shlex
 from collections.abc import Callable, Generator
 from typing import Any
@@ -24,25 +25,18 @@ def configured_markexpr(config: pytest.Config) -> str:
     return ""
 
 
-def _names_only_screen_tests(config: pytest.Config) -> bool:
-    if config.args_source is not pytest.Config.ArgsSource.ARGS or not config.args:
+def _screen_module(path: pathlib.Path) -> bool:
+    if not path.is_file() or path.suffix != ".py":
         return False
-    for arg in config.args:
-        path = config.invocation_params.dir / arg.partition("::")[0]
-        if not path.is_file() or path.suffix != ".py":
-            return False
-        try:
-            tree = ast.parse(path.read_bytes())
-        except SyntaxError, ValueError:
-            return False
-        marks = [
-            ast.unparse(node.value)
-            for node in tree.body
-            if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "pytestmark"
-        ]
-        if not any("pytest.mark.browser" in value for value in marks):
-            return False
-    return True
+    try:
+        tree = ast.parse(path.read_bytes())
+    except SyntaxError, ValueError:
+        return False
+    return any(
+        "pytest.mark.browser" in ast.unparse(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "pytestmark"
+    )
 
 
 def _applies_default_marks(config: pytest.Config) -> bool:
@@ -59,8 +53,27 @@ def _applies_default_marks(config: pytest.Config) -> bool:
 
 
 def select_named_screen_tests(config: pytest.Config) -> None:
-    if _applies_default_marks(config) and _names_only_screen_tests(config):
+    if (
+        _applies_default_marks(config)
+        and config.args_source is pytest.Config.ArgsSource.ARGS
+        and config.args
+        and all(_screen_module(config.invocation_params.dir / arg.partition("::")[0]) for arg in config.args)
+    ):
         config.option.markexpr = "browser"
+
+
+def pytest_collection(session: pytest.Session) -> None:
+    config = session.config
+    if config.option.screen_orders != screen_order.ALL_ORDERS:
+        return
+    # pytestは角括弧付きの指定を完全一致で探すため、件数制限の判定後に順序ごとの名前を渡す。 pyfltr: allow-comment(外部制約)
+    targets = []
+    for arg in config.args:
+        if arg.endswith("]") and _screen_module(config.invocation_params.dir / arg.partition("::")[0]):
+            targets.extend(screen_order.case_targets(arg))
+        else:
+            targets.append(arg)
+    config.args[:] = targets
 
 
 def pytest_deselected(items: list[pytest.Item]) -> None:

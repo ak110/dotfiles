@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import dataclasses
 import shlex
-from typing import Any
+from typing import Any, assert_never
 
 from agent_toolkit._atk.loop import assignment
 from agent_toolkit._atk.wi import assignments, filters
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._common import private_notes
 from agent_toolkit._common.wi_layout import entry_path
+lazy from agent_toolkit._atk import lane_stage
 lazy from agent_toolkit._atk.config_settings import ConfiguredRepository
+lazy from agent_toolkit._atk.lane_stage import Stage
 lazy from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 
 
@@ -42,7 +44,7 @@ def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> di
             state = lane_records.allocation(dict(record))
             submitting = assignments.submitting_since(path)
             lane = assignment.Lane(str(path), frozenset(wis) & set(state["remaining_wis"]), submitting)
-            if not own or state["integrated"] or lane.room <= 0 or _only_merges(lane.remaining):
+            if not own or _delivered(record) or lane.room <= 0 or _only_merges(lane.remaining):
                 continue
             if submitting is None:
                 lane_create.require_addable(record, lane_records.caller_sessions() | {supervisor_id})
@@ -50,6 +52,16 @@ def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> di
             continue
         found[lane] = OwnLane(record, tuple(wis))
     return found
+
+
+def _delivered(record: dict[str, Any]) -> bool:
+    match lane_stage.stage(record):
+        case Stage.INTEGRATED | Stage.REMOVED | Stage.SUBMITTED:
+            return True
+        case Stage.WORKING | Stage.SUBMITTING | Stage.RETURNED | Stage.INTEGRATING | Stage.SUSPENDED:
+            return False
+        case unhandled:
+            assert_never(unhandled)
 
 
 def _only_merges(names: frozenset[str]) -> bool:

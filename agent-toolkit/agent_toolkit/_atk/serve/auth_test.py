@@ -164,7 +164,7 @@ async def test_replaced_login_still_reads_for_a_moment(monkeypatch: pytest.Monke
         await gate({"type": "http", "method": method, "path": path, "headers": [(b"cookie", cookie.encode())]}, None, send)
         return statuses.pop()
 
-    now = time.monotonic()
+    now = 1000.0
     monkeypatch.setattr(auth.time, "monotonic", lambda: now)
     old = cookie.partition("=")[2]
     with auth_store.editing() as record:
@@ -308,8 +308,8 @@ async def test_open_event_stream_stops_before_the_next_event(tmp_path: pathlib.P
         "http_version": "1.1",
         "method": "GET",
         "scheme": "http",
-        "path": "/api/events",
-        "raw_path": b"/api/events",
+        "path": "/api/updates",
+        "raw_path": b"/api/updates",
         "query_string": b"",
         "root_path": "",
         "headers": [(b"host", b"localhost"), (b"cookie", cookie.encode())],
@@ -332,9 +332,9 @@ async def test_open_event_stream_stops_before_the_next_event(tmp_path: pathlib.P
 
     request = asyncio.create_task(app(scope, receive, send))
     assert (await sent.get())["status"] == 200
-    app.config["SERVE_STATE"].publish()
-    while b"data:" not in (await sent.get())["body"]:
-        pass
+    subscribed = b""
+    while subscribed.count(b".subscribed\n") < 3:
+        subscribed += (await sent.get())["body"]
     with auth_store.editing() as record:
         record["sessions"].clear()
     app.config["SERVE_STATE"].publish()

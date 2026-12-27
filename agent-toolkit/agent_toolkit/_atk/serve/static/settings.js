@@ -431,10 +431,10 @@ async function refreshSettings() {
 
 function init() {
   document.addEventListener("atk-screen-change", ({detail}) => {
-    if (detail === "settings") view.syncGlatasksStatus({fresh: true});
+    if (detail === "settings") view.syncConnections({fresh: true});
     else view.closeItems();
   });
-  resyncWhenVisible(() => view.syncGlatasksStatus({fresh: true}));
+  resyncWhenVisible(() => view.syncConnections({fresh: true}));
   document.addEventListener("atk-observation", ({detail}) => {
     if (detail.kind === "settings") void loadHost(detail.host, {background: true, fresh: true});
     if (detail.kind === "hosts" || detail.kind === "resync") void refreshSettings();

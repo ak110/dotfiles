@@ -10,12 +10,14 @@ import pathlib
 import re
 import signal
 import sys
+import time
 from collections.abc import Callable, Generator
 from typing import NoReturn
 
 from agent_toolkit._atk import commit_ci
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
+from agent_toolkit._atk.ci_query_failures import QueryFailures
 from agent_toolkit._atk.managed_temp import creation as _managed_temp_creation
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError as _ManagedTempError
 from agent_toolkit._atk.wait_ci_forge import (
@@ -319,17 +321,13 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
             print(f"[wait_ci] {revision}のコミット解決に失敗（git rev-parse）", file=sys.stderr)
             return finish(EXIT_GH_ERROR, _NEXT_ACTION_SHA_RESOLUTION)
         try:
-            discover_runs = commit_ci.run_list_fn(forge, args.repo, args.ref, args.subprocess_timeout, allow_unpublished=True)
-            discovery = commit_ci.as_discovery(discover_runs(sha))
-            if problems := discovery.issues + discovery.pending_registration:
-                raise RunListError("run候補の取得が不完全: " + "; ".join(problems))
             baseline = CiBaseline(
                 forge=forge,
                 repository=args.repo,
                 ref=args.ref,
                 source_ref=args.source_ref,
                 sha=sha,
-                run_ids=frozenset(commit_ci.run_ids(discovery.runs)),
+                run_ids=_baseline_ids(args, forge, sha),
                 inferred_from=inferred_from,
             )
             write_baseline(args.write_baseline, baseline)
@@ -381,6 +379,32 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
         print(f"[wait_ci] baseline検証に失敗: {exc}", file=sys.stderr)
         return finish(EXIT_GH_ERROR, _NEXT_ACTION_BASELINE_MISMATCH)
     return _wait_from_record(args, baseline, args.baseline)
+
+
+def _baseline_ids(args: argparse.Namespace, forge: str, sha: str) -> frozenset[int]:
+    deadline = time.monotonic() + args.timeout
+    remaining = args.timeout
+    failures = QueryFailures()
+    while True:
+        timeout = min(args.subprocess_timeout, remaining)
+        discover = commit_ci.run_list_fn(forge, args.repo, args.ref, timeout, allow_unpublished=True)
+        try:
+            discovery = commit_ci.as_discovery(discover(sha))
+            if problems := discovery.issues + discovery.pending_registration:
+                raise RunListError("run候補の取得が不完全: " + "; ".join(problems))
+        except RunListError as exc:
+            failures.add(str(exc))
+            remaining = deadline - time.monotonic()
+            if forge != "github" or not failures.limited or remaining <= 0:
+                raise
+            time.sleep(failures.pause(args.poll_interval, remaining))
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            continue
+        if time.monotonic() >= deadline:
+            raise RunListError("プッシュ前のCIの照会期限を超過")
+        return frozenset(commit_ci.run_ids(discovery.runs))
 
 
 def _failure_log_dir(path: pathlib.Path | None) -> Callable[[], pathlib.Path]:

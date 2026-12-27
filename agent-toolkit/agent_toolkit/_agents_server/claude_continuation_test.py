@@ -509,7 +509,6 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
             manager.sessions,
             manager._condition,
             client_factory=factory,
-            expire_session=manager._expire_session,
         ) as backend,
     ):
         install_backend(manager, "claude", backend)

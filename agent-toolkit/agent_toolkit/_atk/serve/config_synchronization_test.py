@@ -60,28 +60,19 @@ async def test_state_publishes_only_markdown_change_events(
 @pytest.mark.asyncio
 async def test_sse_multiple_subscribers_and_cleanup(tmp_path: pathlib.Path) -> None:
     current = state.ServeState(tmp_path)
-    first = current.events(heartbeat=1)
-    second = current.events(heartbeat=1)
-
-    assert "event: subscribed" in await anext(first)
-    assert "event: subscribed" in await anext(second)
-    first_next = asyncio.create_task(anext(first))
-    second_next = asyncio.create_task(anext(second))
-    await asyncio.sleep(0)
+    first, second = await current.subscribe(), await current.subscribe()
     current.publish()
-    assert "event: changed" in await first_next
-    assert "event: changed" in await second_next
-    await first.aclose()
-    await second.aclose()
+    assert [first.get_nowait(), second.get_nowait()] == ["changed", "changed"]
+    await current.unsubscribe(first)
+    current.publish()
+    assert first.empty()
+    assert second.get_nowait() == "changed"
 
 
 @pytest.mark.asyncio
 async def test_sync_results_do_not_push_out_a_change_notice(tmp_path: pathlib.Path) -> None:
     current = state.ServeState(tmp_path)
-    events = current.events(heartbeat=30)
-    await anext(events)
+    queue = await current.subscribe()
     for event in ("changed", "sync-error", "sync-ok"):
         current.publish(event)
-    assert "event: changed" in await anext(events)
-    assert "event: sync-ok" in await anext(events)
-    await events.aclose()
+    assert [queue.get_nowait(), queue.get_nowait()] == ["changed", "sync-ok"]
