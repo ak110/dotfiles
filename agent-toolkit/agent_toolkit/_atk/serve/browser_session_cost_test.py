@@ -9,6 +9,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import sessions as serve_sessions
+from agent_toolkit._testing import session_tree
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -62,7 +63,8 @@ def _priced_records(root: Path) -> None:
                     },
                     "toolUseResult": {"session_id": identity},
                 },
-                {"type": "cost-state", "timestamp": "2026-09-01T00:00:05Z", "totalCostUSD": 3},
+                {"type": "system", "timestamp": "2026-09-01T00:00:05Z"},
+                session_tree.cost_state(3, "2026-09-01T00:00:00Z"),
             ],
         ),
         (
@@ -143,6 +145,7 @@ async def test_parent_child_and_delegate_cost_scope(screen_harness: _ScreenHarne
     await page.goto(harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').first.click()
     await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 3.0007")
+    await playwright.async_api.expect(page.locator("#detail-usage")).not_to_contain_text("一部未算出")
     await playwright.async_api.expect(page.locator("#session-record-meta")).not_to_contain_text("料金表基準日")
     await playwright.async_api.expect(page.locator("#session-record-meta")).to_contain_text("子孫を含む")
     await page.locator("#detail .subagents > summary").click()
