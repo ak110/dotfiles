@@ -45,7 +45,7 @@ async def test_remote_missing_attachments_do_not_warn_or_fallback_but_explicit_r
     client = app.test_client()
     caplog.set_level("WARNING")
     for _ in range(2):
-        response = await client.get("/api/plans/file", query_string={"host": "remote-host", "path": "p.md"})
+        response = await client.get("/api/review-records/file", query_string={"host": "remote-host", "path": "p.md"})
         assert response.status_code == 200
         html = await response.get_data(as_text=True)
         assert 'data-plan-path="p.bugs.md"' in html
@@ -54,7 +54,7 @@ async def test_remote_missing_attachments_do_not_warn_or_fallback_but_explicit_r
     assert not caplog.records
     assert not calls
 
-    response = await client.get("/api/plans/raw", query_string={"host": "remote-host", "path": "p.exec-review.tsv"})
+    response = await client.get("/api/review-records/raw", query_string={"host": "remote-host", "path": "p.exec-review.tsv"})
     assert response.status_code == 404
     assert len(caplog.records) == 1
     assert "リモートファイル取得失敗" in caplog.records[0].message
@@ -62,7 +62,7 @@ async def test_remote_missing_attachments_do_not_warn_or_fallback_but_explicit_r
 
     existing.pop("p.md")
     caplog.clear()
-    response = await client.get("/api/plans/file", query_string={"host": "remote-host", "path": "p.bugs.md"})
+    response = await client.get("/api/review-records/file", query_string={"host": "remote-host", "path": "p.bugs.md"})
     assert response.status_code == 200
     assert "data-plan-path" not in await response.get_data(as_text=True)
     assert not caplog.records
@@ -412,14 +412,14 @@ async def test_remote_plan_timeout_is_not_a_confirmed_empty_result(tmp_path: pat
     shell_routes.register_plan_routes(app, context)
     client = app.test_client()
     query = {"host": "remote-host", "path": "p.md"} if route == "file" else {"q": "keyword"}
-    response = await client.get(f"/api/plans/{route}", query_string=query)
+    response = await client.get(f"/api/review-records/{route}", query_string=query)
     if route == "file":
         assert response.status_code == 503
     else:
         assert response.status_code == 200
         assert await response.get_json() == {"entries": [], "failures": {"remote-host": 503}}
     fail = False
-    response = await client.get(f"/api/plans/{route}", query_string=query)
+    response = await client.get(f"/api/review-records/{route}", query_string=query)
     if route == "file":
         assert response.status_code == 404
     else:
@@ -447,13 +447,13 @@ async def test_remote_search_partial_results_and_targeted_recovery(tmp_path: pat
     app = quart.Quart(__name__)
     shell_routes.register_plan_routes(app, context)
     client = app.test_client()
-    answer = await (await client.get("/api/plans/search", query_string={"q": "needle"})).get_json()
+    answer = await (await client.get("/api/review-records/search", query_string={"q": "needle"})).get_json()
     assert {entry["path"] for entry in answer["entries"]} == {"local.md", "healthy.md"}
     assert answer["failures"] == {"offline": 503}
     assert set(calls) == set(hosts)
     calls.clear()
     broken = False
-    answer = await (await client.get("/api/plans/search", query_string={"q": "needle", "host": "offline"})).get_json()
+    answer = await (await client.get("/api/review-records/search", query_string={"q": "needle", "host": "offline"})).get_json()
     assert [entry["path"] for entry in answer["entries"]] == ["offline.md"]
     assert answer["failures"] == {}
     assert calls == ["offline"]
@@ -485,7 +485,7 @@ async def test_remote_read_error_type_reaches_api(tmp_path: pathlib.Path, rpc: b
     app = quart.Quart(__name__)
     shell_routes.register_plan_routes(app, context)
     client = app.test_client()
-    response = await client.get("/api/plans/raw", query_string={"host": "remote-host", "path": "p.md"})
+    response = await client.get("/api/review-records/raw", query_string={"host": "remote-host", "path": "p.md"})
     assert response.status_code == status
     assert calls == (0 if rpc else 1)
 

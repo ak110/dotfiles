@@ -1,7 +1,7 @@
 from agent_toolkit._review import table_inputs
 
 REVIEWS_HELP: dict[str, dict[str, str]] = {
-    "atk wi-processing-lists": {
+    "atk review-records": {
         "summary": "レビュー指摘管理表を保存・取得・一覧表示する",
         "description": (
             "レビュー指摘管理表を保存・取得・一覧表示する。\n\n"
@@ -10,12 +10,12 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "対象と出力: WI単独の表とCI対応の表を扱う。"
             "以前のバージョンで作った処理対象WI一覧も、付属の表と一緒に同じ操作で保存・取得できる。"
             "サブコマンドを指定しない場合は`list`と同じく、作業先に残る記録を表示する。\n"
-            "前提: 旧名の `atk plans` でも同じ操作を実行できる。\n"
+            "前提: 旧名の `atk wi-processing-lists` と `atk plans` でも同じ操作を実行できる。\n"
             "復元・後始末: 保存結果はprivate-notesのGit履歴から復元できる。"
         ),
-        "epilog": "実行例:\n\n  atk wi-processing-lists list",
+        "epilog": "実行例:\n\n  atk review-records list",
     },
-    "atk wi-processing-lists checkout": {
+    "atk review-records checkout": {
         "summary": "保存済みのレビュー指摘管理表を作業先へ取得する",
         "description": (
             "保存済みのレビュー指摘管理表を作業先へ取得する。\n\n"
@@ -25,11 +25,11 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "以前のバージョンで作った処理対象WI一覧も取得できる。\n"
             "前提: 新旧に同じ相対パスがある場合は絶対パスで指定する。"
             "同名の作業ファイルは上書きしない。\n"
-            "復元・後始末: 更新後は `atk wi-processing-lists commit` で取得元へ保存する。"
+            "復元・後始末: 更新後は `atk review-records commit` で取得元へ保存する。"
         ),
-        "epilog": "実行例:\n\n  atk wi-processing-lists checkout <保存済みの表の絶対パス>",
+        "epilog": "実行例:\n\n  atk review-records checkout <保存済みの表の絶対パス>",
     },
-    "atk wi-processing-lists commit": {
+    "atk review-records commit": {
         "summary": "レビュー指摘管理表をprivate-notesへ保存する",
         "description": (
             "レビュー指摘管理表をprivate-notesへ保存する。\n\n"
@@ -44,9 +44,9 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "前提: ローカルだけに保存する場合は --skip-push を指定する。\n"
             "復元・後始末: 保存に失敗した場合は作業ファイルを保持する。"
         ),
-        "epilog": "実行例:\n\n  atk wi-processing-lists commit <表の絶対パス>",
+        "epilog": "実行例:\n\n  atk review-records commit <表の絶対パス>",
     },
-    "atk wi-processing-lists list": {
+    "atk review-records list": {
         "summary": "作業先に残るレビュー指摘管理表を表示する",
         "description": (
             "作業先に残るレビュー指摘管理表を表示する。\n\n"
@@ -57,7 +57,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "前提: 旧作業先と新作業先の両方が対象。\n"
             "復元・後始末: 記録の本文は変更しない。"
         ),
-        "epilog": "実行例:\n\n  atk wi-processing-lists list",
+        "epilog": "実行例:\n\n  atk review-records list",
     },
     "atk review-table": {
         "summary": "レビュー指摘管理表（7列TSV）を操作する",
@@ -70,7 +70,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "保存済みの旧レビュー結果を参照するとき。\n"
             "対象と出力: 現行のレビュー指摘管理表を読み書きし、保存済みの旧形式のレビュー指摘管理表は読み取り専用で扱う。"
             "private-notesの新旧の保存先にある表は直接更新できない。"
-            "更新する場合は、`atk wi-processing-lists checkout <保存元の絶対パス>`で取得し、出力された表を更新してから`atk wi-processing-lists commit <取得先の絶対パス>`で保存する。"
+            "更新する場合は、`atk review-records checkout <保存元の絶対パス>`で取得し、出力された表を更新してから`atk review-records commit <取得先の絶対パス>`で保存する。"
             "サブコマンドを指定しない場合はサブコマンド一覧を標準出力へ書き、何も変更しない。\n"
             "前提: 表のパスは呼び出し元が指定する。"
             "同時更新は本コマンドが排他制御する。\n"
