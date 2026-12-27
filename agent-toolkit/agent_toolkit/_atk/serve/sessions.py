@@ -39,6 +39,7 @@ from agent_toolkit._atk.serve.sessions_models import (
     REMOTE_LIST_LATE_REUSE_SEC,
     REMOTE_LIST_SAVE_SEC,
     REMOTE_LIST_WAIT_SEC,
+    SEARCH_SCAN_SEC,
     STDERR_EXCERPT_MAX_CHARS,
     HostSessions,
     RemoteList,
@@ -206,7 +207,7 @@ def _search_local(context: SessionsContext, entries: list[SessionSummary], query
     found: set[str] = set()
     unavailable = False
     retry: list[str] = []
-    deadline = time.monotonic() + OPERATION_TIMEOUT_SEC["search"]
+    deadline = time.monotonic() + SEARCH_SCAN_SEC
     for entry in entries:
         if not is_local_record_path(context, entry.path):
             unavailable = True
