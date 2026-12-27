@@ -234,14 +234,14 @@ def invalidate_repo_bound_metadata(original: str, updated: str) -> str:
 @dataclasses.dataclass(frozen=True)
 class CommitEntriesResult:
     changed: bool
-    has_remote: bool
+    shared: bool
     pushed_commits: int | None
 
 
 def commit_entries(private_notes: pathlib.Path) -> CommitEntriesResult:
     with _wi_sync.repo_lock(private_notes):
-        _atk_git_sync.ensure_not_rebasing(private_notes)
-        has_remote = _atk_git_sync.has_remote(private_notes)
+        _wi_sync.ensure_mutation_allowed(private_notes)
+        shared = _atk_git_sync.sharing_target(private_notes) is not None
         with contextlib.suppress(ActionableError):
             restore.resolve_duplicates(private_notes)
         changed = _atk_git_sync.unsaved_paths(private_notes)
@@ -254,7 +254,7 @@ def commit_entries(private_notes: pathlib.Path) -> CommitEntriesResult:
             else _wi_sync.push_pending_commits(private_notes)
         )
         _wi_sync.pull(private_notes)
-        return CommitEntriesResult(bool(changed), has_remote, pushed)
+        return CommitEntriesResult(bool(changed), shared, pushed)
 
 
 def resolve_editable_targets(
@@ -306,7 +306,7 @@ def _git_head(private_notes: pathlib.Path) -> str:
 def cmd_commit(private_notes: pathlib.Path) -> None:
     result = commit_entries(private_notes)
     edited = "外部編集分をコミットした" if result.changed else "外部編集の差分は無い"
-    if not result.has_remote:
+    if not result.shared:
         push = "リモートかupstreamが無いためプッシュしていない"
     elif result.pushed_commits is None:
         push = "プッシュを完了した（送信件数は取得できない）"

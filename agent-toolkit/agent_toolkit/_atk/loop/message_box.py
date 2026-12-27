@@ -87,8 +87,8 @@ def _read_mark(path: pathlib.Path, mark: Mark) -> Mark:
 
 
 def _confirmed(private_notes: pathlib.Path) -> bool:
-    if not wi_sync.has_remote(private_notes):
-        return True
+    if git_sync.sharing_target(private_notes) is None:
+        return not git_command.query(["remote"], private_notes)
     return git_command.query(["merge-base", "--is-ancestor", "HEAD", "@{u}"], private_notes, absent=(1,)) is not None
 
 
@@ -103,9 +103,13 @@ class Outcome(enum.Enum):
 @dataclasses.dataclass(frozen=True)
 class Posted:
     stem: str
-    pushed: bool
-    has_remote: bool
+    shared: bool
+    confirmed: bool
     outcome: Outcome | None = None
+
+    @property
+    def pushed(self) -> bool:
+        return self.shared and self.confirmed
 
 
 class Message(TypedDict, total=False):
@@ -125,7 +129,7 @@ def post(
     relative = f"{MESSAGES}/{stem}.json"
     with wi_sync.repo_lock(private_notes):
         wi_sync.ensure_mutation_allowed(private_notes)
-        remote = wi_sync.has_remote(private_notes)
+        shared = git_sync.sharing_target(private_notes) is not None
         with contextlib.suppress(subprocess.SubprocessError):
             wi_sync.pull(private_notes)
         if target is not None:
@@ -134,15 +138,16 @@ def post(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(dict(record), ensure_ascii=False) + "\n", encoding="utf-8")
         wi_sync.commit_and_push(private_notes, f"process-loop: 伝言{ident_of(stem, record)}", [relative], skip_push=True)
-        if remote:
-            with contextlib.suppress(subprocess.SubprocessError):
+        # 保存した後の失敗を返すと、送り手が同じ伝言を送り直す。 pyfltr: allow-comment(判断の理由)
+        if shared:
+            with contextlib.suppress(subprocess.SubprocessError, git_sync.SharingUndecidedError):
                 wi_sync.push_pending_commits(private_notes)
         try:
             confirmed = _confirmed(private_notes)
-        except OSError, subprocess.SubprocessError:
+        except OSError, subprocess.SubprocessError, git_sync.SharingUndecidedError:
             confirmed = False
         outcome = None if target is None else _read(private_notes, ident_of(stem, record), confirmed=confirmed).outcome
-        return Posted(stem, remote and confirmed, remote, outcome)
+        return Posted(stem, shared, confirmed, outcome)
 
 
 def _check_target(messages: Mapping[str, Mapping[str, Any]], target: str) -> None:
@@ -205,19 +210,18 @@ class Observation:
 
 
 def status(private_notes: pathlib.Path, ident: str) -> Observation:
-    with wi_sync.Storage().mutation(private_notes, push_pending=True):
+    with git_sync.continue_undecided(), wi_sync.Storage().mutation(private_notes, push_pending=True):
         return _read(private_notes, ident, confirmed=_confirmed(private_notes))
+    with wi_sync.repo_lock(private_notes):
+        return _read(private_notes, ident, confirmed=False)
 
 
 def observe(private_notes: pathlib.Path, ident: str) -> Observation:
     with wi_sync.repo_lock(private_notes):
         wi_sync.ensure_mutation_allowed(private_notes)
-        if wi_sync.has_remote(private_notes):
+        if git_sync.sharing_target(private_notes) is not None:
             wi_sync.pull_remote(private_notes)
-            confirmed = _confirmed(private_notes)
-        else:
-            confirmed = not git_command.query(["remote"], private_notes)
-        return _read(private_notes, ident, confirmed=confirmed)
+        return _read(private_notes, ident, confirmed=_confirmed(private_notes))
 
 
 def _read(private_notes: pathlib.Path, ident: str, *, confirmed: bool) -> Observation:

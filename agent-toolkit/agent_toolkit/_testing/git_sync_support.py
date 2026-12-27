@@ -1,12 +1,14 @@
 import json
 import pathlib
-import subprocess
 import sys
 
 import pytest
 
 from agent_toolkit._atk import git_sync, git_sync_lock
+from agent_toolkit._atk.detached_commit import Upstream
 from agent_toolkit._testing import git_repository
+
+UPSTREAM = Upstream("origin", "refs/heads/main", "refs/remotes/origin/main")
 
 REAL_GIT_CPU = pytest.mark.cpu_limit(
     2.0,
@@ -26,14 +28,7 @@ def _agent_output_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(name="remote_sync")
 def _remote_sync_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = git_sync._run_git_result
-
-    def query(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        if args == ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]:
-            return subprocess.CompletedProcess(args, 0, "origin/main\n", "")
-        return original(args, cwd)
-
-    monkeypatch.setattr(git_sync, "_run_git_result", query)
+    monkeypatch.setattr(git_sync, "_local_sharing", lambda _notes: UPSTREAM)
 
 
 _PROC_RECEIVE = """\

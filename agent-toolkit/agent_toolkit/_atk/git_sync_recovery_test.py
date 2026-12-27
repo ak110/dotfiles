@@ -11,6 +11,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import git_sync as _atk_git_sync
+from agent_toolkit._atk.detached_commit import Upstream
 from agent_toolkit._atk.wi import background_sync, frontmatter
 from agent_toolkit._atk.wi import mutations as _atk_wi_mutations
 from agent_toolkit._atk.wi import sync as _wi_sync
@@ -397,8 +398,8 @@ def test_sync_preserves_a_later_background_conflict(
         if operation == "periodic":
             differs = background_sync._differs_from_remote
 
-            def delay_result(notes: pathlib.Path) -> bool:
-                changed = differs(notes)
+            def delay_result(notes: pathlib.Path, target: Upstream) -> bool:
+                changed = differs(notes, target)
                 assert not changed
                 wait_for_conflict()
                 return changed

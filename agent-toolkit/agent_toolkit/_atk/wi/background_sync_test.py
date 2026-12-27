@@ -18,6 +18,7 @@ from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._common import windows_job
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.git_sync_support import UPSTREAM
 from agent_toolkit._testing.wi_entry_files import write_awi
 
 
@@ -123,7 +124,7 @@ def test_worker_pushes_locally_committed_changes_without_holding_git_lock_during
 @pytest.mark.parametrize(("age", "told"), [(60, False), (1800, True), (None, True)])
 def test_read_of_unsynced_notes_tells_that_other_places_are_missing(tmp_path, monkeypatch, capsys, skip, age, told):
     received = None if age is None else time.time() - age
-    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync.git_sync, "_local_sharing", lambda _notes: UPSTREAM)
     monkeypatch.setattr(sync, "last_pull_time", lambda _notes: received)
     monkeypatch.setattr(background_sync, "schedule", lambda _notes: None)
     background_sync.prepare_read(tmp_path, skip=skip, force=False)
@@ -134,7 +135,7 @@ def test_read_of_unsynced_notes_tells_that_other_places_are_missing(tmp_path, mo
 
 def test_default_read_schedules_and_explicit_modes_do_not(tmp_path, monkeypatch):
     requests: list[pathlib.Path] = []
-    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync.git_sync, "_local_sharing", lambda _notes: UPSTREAM)
     monkeypatch.setattr(background_sync, "read_status", lambda _notes: {})
     monkeypatch.setattr(background_sync, "schedule", requests.append)
     background_sync.prepare_read(tmp_path, skip=True, force=False)
@@ -329,7 +330,7 @@ def test_shared_settings_read_schedules_fetch_only_when_last_fetch_is_old(tmp_pa
     notes.mkdir()
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setattr(background_sync, "_quiet_checks", {})
-    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync.git_sync, "_local_sharing", lambda _notes: UPSTREAM)
     now = 1_800_000_000.0
     monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=lambda: now, monotonic=lambda: 100.0))
     last_fetch = now - age
@@ -343,7 +344,7 @@ def test_shared_settings_read_schedules_fetch_only_when_last_fetch_is_old(tmp_pa
         config_settings.shared_settings_path(fetch_if_stale=True) == notes.resolve() / config_settings.SHARED_SETTINGS_FILENAME
     )
     assert requests == ([notes] if scheduled else [])
-    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: pytest.fail("間隔内に再判定した"))
+    monkeypatch.setattr(background_sync.git_sync, "_local_sharing", lambda _notes: pytest.fail("間隔内に再判定した"))
     config_settings.shared_settings_path(fetch_if_stale=True)
     assert requests == ([notes] if scheduled else [])
 
@@ -353,7 +354,7 @@ def test_shared_settings_read_continues_when_schedule_fails(tmp_path, monkeypatc
     notes.mkdir()
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setattr(background_sync, "_quiet_checks", {})
-    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync.git_sync, "_local_sharing", lambda _notes: UPSTREAM)
     monkeypatch.setattr(background_sync, "read_status", lambda _notes: {})
     monkeypatch.setattr(background_sync.sync, "pulled_recently", lambda _notes: False)
 
@@ -369,7 +370,7 @@ def test_shared_settings_read_continues_when_schedule_fails(tmp_path, monkeypatc
 def test_worker_resumes_recovery_after_explicit_sync_releases_lock(tmp_path, monkeypatch):
     notes = tmp_path / "notes"
     notes.mkdir()
-    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync.git_sync, "_local_sharing", lambda _notes: UPSTREAM)
     attempts = []
     holding, released = threading.Event(), threading.Event()
 
@@ -400,7 +401,7 @@ def test_waiting_schedule_syncs_after_running_worker(tmp_path, monkeypatch):
     notes = tmp_path / "notes"
     notes.mkdir()
     monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV, raising=False)
-    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync.git_sync, "_local_sharing", lambda _notes: UPSTREAM)
     synchronized = threading.Event()
 
     def synchronize(_notes, status, _lock):

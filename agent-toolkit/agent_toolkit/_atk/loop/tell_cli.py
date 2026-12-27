@@ -10,7 +10,7 @@ import time
 
 import filelock
 
-from agent_toolkit._atk import outcome, place
+from agent_toolkit._atk import git_sync, outcome, place
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop import message_box, runner
 from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, state_file
@@ -163,6 +163,8 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     target = args.release
     try:
         posted = message_box.post(private_notes, record, target=target)
+    except git_sync.SharingUndecidedError:
+        raise
     except ValueError as error:
         outcome.report_failure(
             str(error),
@@ -178,12 +180,17 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     hint = _STATUS_HINT.format(ident=ident)
     if posted.outcome is message_box.Outcome.SETTLED:
         outcome.report_success(f"{accepted}。{_RELEASED_BEFORE_DELIVERY}。確かめ直しは要らない")
-    elif not posted.has_remote:
+    elif not posted.shared and not posted.confirmed:
+        outcome.report_warning(
+            f"{accepted}。private-notesのupstreamが無いので、どのスーパーバイザーにもまだ届かない{local}",
+            next_action=f"private-notesのブランチを`git push -u <remote> <branch>`で送信すると届く。{hint}",
+        )
+    elif not posted.shared:
         outcome.report_warning(
             f"{accepted}。private-notesにリモートが無いので、このホストのスーパーバイザーにしか届かない{local}",
             next_action=f"他のホストのprocess-loopへ届けるにはprivate-notesのリモートを設定する。{hint}",
         )
-    elif not posted.pushed:
+    elif not posted.confirmed:
         outcome.report_warning(
             f"{accepted}。private-notesへプッシュできていないので、他のホストのスーパーバイザーへはまだ届かない{local}",
             next_action=f"リモートとの通信を回復した後の同期（atk wi commitなど）でプッシュされる。{hint}",
@@ -230,6 +237,11 @@ def _tell_status(private_notes: pathlib.Path, ident: str) -> int:
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         outcome.report_failure(f"private-notesを取得できない: {error}", next_action=for_error(error))
         return 1
+    if seen.record is None and not seen.confirmed:
+        outcome.report_failure(
+            f"伝言{ident}は手元に無く、共有先の受付は確かめられない", next_action="`atk wi pull`で同期してから照会し直す"
+        )
+        return 1
     if seen.record is None:
         outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action=_UNKNOWN_IDENT, check=Check.MISTAKE)
         return USAGE_ERROR
@@ -239,7 +251,9 @@ def _tell_status(private_notes: pathlib.Path, ident: str) -> int:
 
 def _status_lines(ident: str, seen: message_box.Observation) -> list[str]:
     lines = [f"伝言: {ident}"]
-    if not seen.marks:
+    if not seen.confirmed:
+        lines.append("状態: 確認不能（共有側の履歴を確かめられず、配達の印の有無が分からない）")
+    elif not seen.marks:
         settled = _settled_text(seen)
         text = "未配達（届けるスーパーバイザーが、まだ配達の印をプッシュしていない）" if settled is None else "。".join(settled)
         lines.append(f"状態: {text}")
@@ -332,7 +346,8 @@ def _tell_wait(private_notes: pathlib.Path, ident: str, deadline: float) -> int:
                 break
             unconfirmed = (
                 f"private-notesを取得できない: {error}",
-                "理由の同期の失敗を解消してから同じ--status --waitを再実行する。未配達とは報告しない",
+                f"{for_error(error, known='理由の同期の失敗を解消する')}。"
+                "その後、同じ--status --waitを再実行する。未配達とは報告しない",
             )
         else:
             if time.monotonic() > deadline:

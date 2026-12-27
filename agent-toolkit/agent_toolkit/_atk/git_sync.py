@@ -24,6 +24,7 @@ from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import git_sync_lock as _lock
 from agent_toolkit._atk import interrupted_save as _interrupted_save
 from agent_toolkit._atk import notes_merge as _notes_merge
+from agent_toolkit._atk.detached_commit import Upstream
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths
@@ -99,8 +100,154 @@ class _SyncAttempt(threading.local):
 _SYNC_ATTEMPT = _SyncAttempt()
 
 
-def has_remote(private_notes: pathlib.Path) -> bool:
-    return _run_git_result(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], private_notes).returncode == 0
+class SharingUndecidedError(_next_action.ActionableError):
+    def __init__(self, reason: str, *, next_action: str, untracked: Upstream | None = None) -> None:
+        super().__init__(reason, next_action=next_action)
+        self.untracked = untracked
+
+
+_BRANCHES = "refs/heads/"
+_UNSENT_RECHECK_SECONDS = 30.0
+
+
+def sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | None:
+    """共有しないならNone、共有するなら送受信先、決められないなら理由と戻し方を、通信せずに返す。
+
+    決められない時に「共有しない」と答えると、変更が共有先へ届かないまま成功になる。 pyfltr: allow-comment(判断の理由)
+    """
+    decided = _local_sharing(private_notes)
+    if isinstance(decided, SharingUndecidedError) and decided.untracked and _unsent_record(private_notes).exists():
+        return None
+    return decided
+
+
+def resolve_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | None:
+    """追跡先のrefを消すとその履歴も消え、一度も送信していない状態と手元では見分けられないため、その時だけ共有先に聞く。
+    pyfltr: allow-comment(外部制約)
+    """
+    decided = _local_sharing(private_notes)
+    if decided is None:
+        return None
+    unsent = _unsent_record(private_notes)
+    if not isinstance(decided, SharingUndecidedError):
+        unsent.unlink(missing_ok=True)
+        return decided
+    if decided.untracked is None:
+        return decided
+    with contextlib.suppress(FileNotFoundError):
+        if 0 <= time.time() - unsent.stat().st_mtime < _UNSENT_RECHECK_SECONDS:
+            return None
+    remote, ref = decided.untracked.remote, decided.untracked.ref
+    try:
+        sent = _git_command.output(["ls-remote", "--refs", "--", remote, ref], private_notes)
+    except (OSError, subprocess.SubprocessError) as error:
+        if unsent.exists():
+            return None
+        return _undecided(
+            private_notes,
+            f"追跡先のrefが無く、共有先に聞けない: {error}",
+            next_action=_diagnostics.unreachable_next_action(private_notes, remote),
+        )
+    if sent:
+        unsent.unlink(missing_ok=True)
+        return decided
+    unsent.parent.mkdir(parents=True, exist_ok=True)
+    unsent.touch()
+    return None
+
+
+def _unsent_record(private_notes: pathlib.Path) -> pathlib.Path:
+    return sync_path(private_notes).with_suffix(".unsent")
+
+
+def _local_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | None:
+    try:
+        decided = _read_sharing(private_notes)
+        if isinstance(decided, SharingUndecidedError) and not _git_command.output(["remote"], private_notes):
+            return None
+        return decided
+    except (OSError, subprocess.SubprocessError) as error:
+        if not (private_notes / ".git").exists():
+            return None
+        return _unreadable(private_notes, error)
+
+
+def _undecided(
+    private_notes: pathlib.Path, cause: str, *, next_action: str, untracked: Upstream | None = None
+) -> SharingUndecidedError:
+    return SharingUndecidedError(
+        f"private-notesの共有先を決められない（{cause}）: {private_notes}", next_action=next_action, untracked=untracked
+    )
+
+
+def _unreadable(private_notes: pathlib.Path, error: Exception) -> SharingUndecidedError:
+    return _undecided(
+        private_notes, f"`git`で調べられない: {error}", next_action=_diagnostics.unreadable_next_action(private_notes)
+    )
+
+
+def _read_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | None:
+    # HEADを2回読むと、間に人がブランチへ戻した時に、離れた状態とブランチの状態が混ざる。 pyfltr: allow-comment(判断の理由)
+    branch = _git_command.query(["symbolic-ref", "--quiet", "HEAD"], private_notes, absent=(1,))
+    # 消えた追跡先は`%(upstream:track)`にも出るが、表示の言語で変わる。 pyfltr: allow-comment(外部制約)
+    listed = _git_command.output(
+        [
+            "for-each-ref",
+            "--format=%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)%09%(upstream)",
+            _BRANCHES,
+            "refs/remotes/",
+        ],
+        private_notes,
+    )
+    refs = {name: upstream for name, *upstream in (line.split("\t") for line in listed.splitlines())}
+    if branch is None:
+        branches = [name.removeprefix(_BRANCHES) for name in refs if name.startswith(_BRANCHES)]
+        return _undecided(
+            private_notes,
+            "HEADがブランチから離れている",
+            next_action=_diagnostics.rebase_next_action(private_notes)
+            if is_rebase_in_progress(private_notes)
+            else _diagnostics.detached_next_action(private_notes, branches[0] if len(branches) == 1 else "<branch>"),
+        )
+    branch = branch.strip()
+    remote, ref, tracking = refs.get(branch) or ("", "", "")
+    if not remote:
+        return None
+    if remote == ".":
+        return _undecided(
+            private_notes,
+            "追跡先がリモートのブランチでない",
+            next_action=_diagnostics.local_upstream_next_action(private_notes),
+        )
+    target = Upstream(remote, ref, tracking)
+    if tracking not in refs:
+        return _undecided(
+            private_notes,
+            f"設定した追跡先のrefが無い: {tracking or ref}",
+            next_action=_diagnostics.untracked_next_action(private_notes, remote, branch.removeprefix(_BRANCHES)),
+            untracked=target,
+        )
+    return target
+
+
+def sharing_target(private_notes: pathlib.Path) -> Upstream | None:
+    decided = resolve_sharing(private_notes)
+    if isinstance(decided, SharingUndecidedError):
+        raise decided
+    return decided
+
+
+def report_undecided(error: SharingUndecidedError) -> None:
+    _next_action.report(f"注記: {error.reason}。手元の内容で続ける。", next_action=error.next_action)
+
+
+@contextlib.contextmanager
+def continue_undecided() -> Generator[None]:
+    """手元の内容を読むだけの操作で使う。 pyfltr: allow-comment(判断の理由)"""
+    try:
+        yield
+    except SharingUndecidedError as error:
+        report_undecided(error)
 
 
 def _report_missing_upstream(private_notes: pathlib.Path) -> None:
@@ -130,7 +277,11 @@ def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
     """同期は`git rebase`を使わないため、途中のリベースは旧バージョンか人の操作が残したもので、直しかけの内容があり得る。
     pyfltr: allow-comment(判断の理由)
     """
-    if is_rebase_in_progress(private_notes):
+    try:
+        rebasing = is_rebase_in_progress(private_notes)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise _unreadable(private_notes, error) from error
+    if rebasing:
         raise RebaseInProgressError("リベース中のため新しい更新を開始できない", private_notes)
     _interrupted_save.settle(private_notes)
 
@@ -154,9 +305,9 @@ def pull(
     before_update: Callable[[], None] | None = None,
     fetch_timeout: float | None = None,
     progress: str | None = None,
-) -> None:
+) -> bool:
     try:
-        _pull_impl(
+        return _pull_impl(
             private_notes,
             run_git=run_git,
             result_runner=result_runner,
@@ -182,12 +333,12 @@ def _pull_impl(
     before_update: Callable[[], None] | None = None,
     fetch_timeout: float | None = None,
     progress: str | None = None,
-) -> None:
+) -> bool:
     assert_repo_lock_held(private_notes)
     ensure_not_rebasing(private_notes)
-    if not has_remote(private_notes):
+    if sharing_target(private_notes) is None:
         _report_missing_upstream(private_notes)
-        return
+        return False
     if is_human_terminal():
         print(f"{progress or 'リモートから取得・統合して同期中'}: {private_notes}", file=sys.stderr, flush=True)
     # 取り込みまで短い期限に含めると、作業ツリーを書き換える途中で止まりうる。 pyfltr: allow-comment(判断の理由)
@@ -198,6 +349,7 @@ def _pull_impl(
     try:
         integrate_upstream(private_notes, run_git=run_git, result_runner=result_runner)
         record_pull(private_notes)
+        return True
     except UnsavedChangesError as error:
         _diagnostics.report_unsaved_changes(private_notes, error.overlap, result_runner=result_runner)
         mark_reported(error)
@@ -321,8 +473,11 @@ def pending_commit_count(
     *,
     result_runner: _GitResultRunner = _run_git_result,
 ) -> int | None:
-    if not has_remote(private_notes):
+    decided = sharing(private_notes)
+    if decided is None:
         return 0
+    if isinstance(decided, SharingUndecidedError):
+        return None
     result = result_runner(["rev-list", "--count", "@{u}..HEAD"], private_notes)
     if result.returncode != 0:
         return None
@@ -496,7 +651,7 @@ def _push_pending_commits_impl(
 ) -> int | None:
     assert_repo_lock_held(private_notes)
     ensure_not_rebasing(private_notes)
-    if not has_remote(private_notes):
+    if sharing_target(private_notes) is None:
         _report_missing_upstream(private_notes)
         return 0
     if is_human_terminal():

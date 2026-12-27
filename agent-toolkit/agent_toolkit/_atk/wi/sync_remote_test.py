@@ -11,6 +11,7 @@ from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.git_sync_support import UPSTREAM
 from agent_toolkit._testing.user_directories import replace_user_directories
 from agent_toolkit._testing.wi_sync_support import _remote_sync as _remote_sync
 
@@ -207,17 +208,17 @@ class TestExplicitUpstreamIntegration:
         assert _wi_sync.pulled_recently(repo) is False  # noqa: SLF001
 
 
-class TestHasRemote:
+class TestSharing:
     def test_legacy_marker_does_not_override_upstream(self, tmp_path: pathlib.Path) -> None:
         notes, remote = tmp_path / "notes", tmp_path / "remote.git"
         git_repository.init_repository(notes, initial_branch="main", files={"entry.md": "本文\n"}, commit_message="initial")
         marker = notes / ".agent-toolkit-local-only"
         marker.touch()
-        assert not _wi_sync.has_remote(notes)
+        assert git_sync.sharing(notes) is None
         git_repository.init_bare_repository(remote)
         git_repository.run_git(notes, "remote", "add", "origin", str(remote))
         git_repository.run_git(notes, "push", "-u", "origin", "main")
-        assert _wi_sync.has_remote(notes) and marker.exists()
+        assert git_sync.sharing(notes) == UPSTREAM and marker.exists()
 
 
 class TestPullAndCommitPushSkipWithoutRemote:

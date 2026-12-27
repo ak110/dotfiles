@@ -116,9 +116,10 @@ def checkout_plan(
         return plans_wi_review.checkout_wi_review(private_notes, path, home, directory=directory)
     relative = _plans_bundle.validate_record_path(path.as_posix(), saved_only=True)
     with _atk_git_sync.repo_lock(private_notes):
-        if _atk_git_sync.has_remote(private_notes):
-            _atk_git_sync.push_pending_commits(private_notes)
-            _atk_git_sync.pull(private_notes)
+        with _atk_git_sync.continue_undecided():
+            if _atk_git_sync.sharing_target(private_notes) is not None:
+                _atk_git_sync.push_pending_commits(private_notes)
+                _atk_git_sync.pull(private_notes)
         directory = _plans_bundle.saved_source_directory(private_notes, relative, directory)
         working = _plan_file.working_lists_root(home, directory) / relative.name
         duplicate_error = _wi_web_input.WebInputError(

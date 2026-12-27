@@ -14,6 +14,7 @@ from agent_toolkit._atk import git_sync, notes_merge
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._git import command
+from agent_toolkit._testing.git_sync_support import UPSTREAM
 
 _RETRY_LIMIT = 3
 _STEP_SECONDS = 0.5
@@ -32,6 +33,7 @@ _HISTORY = (
     " ! [remote rejected] main -> main (failed to update ref)\n",
     _LOCK_CONFLICT.format("2" * 40, "1" * 40),
 )
+
 _PEERS = ("other", "wi", "head")
 _SECOND_PEERS = ("other", "wi")
 _AUTH = "git@example.invalid: Permission denied (publickey).\nfatal: Could not read from remote repository.\n"
@@ -159,7 +161,7 @@ class _Model:
 
 @pytest.fixture(name="model_environment")
 def _model_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(git_sync, "has_remote", lambda _path: True)
+    monkeypatch.setattr(git_sync, "_local_sharing", lambda _path: UPSTREAM)
     monkeypatch.setattr(git_sync, "assert_repo_lock_held", lambda _path: None)
     monkeypatch.setattr(git_sync, "ensure_not_rebasing", lambda _path: None)
     monkeypatch.setattr(git_sync, "_recover_matching_tree_divergence", lambda _path, **_kwargs: False)

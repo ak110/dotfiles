@@ -566,7 +566,7 @@ def test_pending_rebase_defers_stage_model_migration(hosts, capsys, monkeypatch)
     def refuse(*_args, **_kwargs):
         raise config_shared_migration.git_sync.RebaseInProgressError("リベース中", hosts.tmp_path)
 
-    monkeypatch.setattr(config_shared_migration.git_sync, "has_remote", lambda _: False)
+    monkeypatch.setattr(config_shared_migration.git_sync, "_local_sharing", lambda _: None)
     monkeypatch.setattr(sync, "ensure_mutation_allowed", refuse)
     assert _main(hosts.tmp_path, "config", "get", "execute_models") == 0
     out, err = capsys.readouterr()

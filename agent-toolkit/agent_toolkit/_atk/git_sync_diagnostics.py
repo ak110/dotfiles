@@ -179,6 +179,40 @@ def rebase_next_action(private_notes: pathlib.Path) -> str:
     )
 
 
+def detached_next_action(private_notes: pathlib.Path, branch: str) -> str:
+    return (
+        f"{_recovery_command(private_notes, 'log', '--oneline', f'{branch}..HEAD')}で、離れている間のコミットを控える。"
+        f"{_recovery_command(private_notes, 'switch', branch)}でブランチへ戻し、控えたコミットのうち要るものを"
+        "`cherry-pick`で入れてから、元の`atk`操作を再実行してください。"
+    )
+
+
+def untracked_next_action(private_notes: pathlib.Path, remote: str, branch: str) -> str:
+    return (
+        f"{_recovery_command(private_notes, 'fetch', remote)}で追跡先を取得し直す。共有先にブランチがまだ無ければ"
+        f"{_recovery_command(private_notes, 'push', '-u', remote, branch)}で作る。その後、元の`atk`操作を再実行してください。"
+    )
+
+
+def unreachable_next_action(private_notes: pathlib.Path, remote: str) -> str:
+    return (
+        f"{_recovery_command(private_notes, 'fetch', remote)}が通るように、接続と認証を直してから、元の`atk`操作を"
+        "再実行してください。まだ一度も送信しておらず手元だけで使うなら、"
+        f"{_recovery_command(private_notes, 'branch', '--unset-upstream')}でも続けられます。"
+    )
+
+
+def local_upstream_next_action(private_notes: pathlib.Path) -> str:
+    return (
+        f"{_recovery_command(private_notes, 'branch', '--set-upstream-to=<remote>/<branch>')}で、リモートのブランチを"
+        "追跡先に設定してから、元の`atk`操作を再実行してください。"
+    )
+
+
+def unreadable_next_action(private_notes: pathlib.Path) -> str:
+    return f"{_recovery_command(private_notes, 'status')}で失敗の原因を確かめて直してから、元の`atk`操作を再実行してください。"
+
+
 def _sync_failure_next_action(resolved: pathlib.Path, error: subprocess.CalledProcessError) -> tuple[str, str]:
     outputs = [output for output in (error.output, error.stderr) if isinstance(output, str)]
     text = "\n".join(outputs)

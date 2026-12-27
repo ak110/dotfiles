@@ -1,0 +1,301 @@
+from __future__ import annotations
+
+import pathlib
+import subprocess
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk import git_sync, plans_checkout
+from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._atk.wi import sync as wi_sync
+from agent_toolkit._common import process_tree
+from agent_toolkit._git import command as git_command
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU
+from agent_toolkit._testing.wi_entry_files import entry_path, write_awi
+
+pytestmark = REAL_GIT_CPU
+
+_TARGET = "20261226-100000-001.md"
+_REPO = "--target-repo=github.com/example/repo"
+_START = ("start-processing", _TARGET, _REPO)
+_ADOPT = ("adopt", _TARGET, _REPO)
+_TELL = ("process-loop", "tell", "--note", "連絡")
+_UNDECIDED = {
+    "detached": "switch main",
+    "tracking-gone": "fetch",
+    "git-failed": "status",
+    "git-stalled": "status",
+}
+_SETTLED = ["no-remote", "shared", "no-upstream"]
+
+
+def _hook_git(
+    monkeypatch: pytest.MonkeyPatch, hook: Callable[[list[str], object], subprocess.CompletedProcess[bytes] | None]
+) -> None:
+    launch = git_command._launch
+
+    def launched(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        replaced = hook(command, kwargs.get("cwd"))
+        return launch(command, **kwargs) if replaced is None else replaced
+
+    monkeypatch.setattr(git_command, "_launch", launched)
+
+
+class _Place:
+    def __init__(self, root: pathlib.Path, capsys: pytest.CaptureFixture[str], configuration: str) -> None:
+        self.capsys = capsys
+        self.remote = git_repository.init_bare_repository(root / "remote.git")
+        self.notes = git_repository.init_repository(root / "private-notes", initial_branch="main")
+        write_awi(self.notes, _TARGET)
+        git_repository.commit_all(self.notes, "inbox")
+        if configuration != "no-remote":
+            git_repository.run_git(self.notes, "remote", "add", "origin", str(self.remote))
+            git_repository.run_git(self.notes, "push", "--quiet", "-u", "origin", "main")
+        if configuration == "no-upstream":
+            git_repository.run_git(self.notes, "branch", "--unset-upstream")
+
+    def undecide(self, configuration: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        if configuration == "detached":
+            git_repository.run_git(self.notes, "checkout", "--quiet", "--detach")
+        elif configuration == "tracking-gone":
+            git_repository.run_git(self.notes, "update-ref", "-d", "refs/remotes/origin/main")
+        elif configuration == "git-failed":
+            config = self.notes / ".git" / "config"
+            config.write_text(config.read_text(encoding="utf-8") + "[broken", encoding="utf-8")
+        else:
+
+            def stall(command: list[str], cwd: object) -> subprocess.CompletedProcess[bytes] | None:
+                if "--git-common-dir" in command or str(self.notes) not in (str(cwd), *command):
+                    return None
+                raise process_tree.CommandTimeoutError(command, 10)
+
+            _hook_git(monkeypatch, stall)
+
+    def wi(self, *arguments: str) -> tuple[Any, str]:
+        self.capsys.readouterr()
+        with pytest.raises(SystemExit) as result:
+            atk.main(["wi", *arguments], home=self.notes.parent)
+        captured = self.capsys.readouterr()
+        return result.value.code, captured.out + captured.err
+
+    def state(self) -> tuple[dict[str, bytes], str]:
+        files = {
+            path.relative_to(self.notes).as_posix(): path.read_bytes()
+            for path in self.notes.rglob("*")
+            if path.is_file() and ".git" not in path.parts
+        }
+        return files, self.shared()
+
+    def local(self) -> str:
+        return git_repository.git_output(self.notes, "rev-parse", "HEAD")
+
+    def shared(self) -> str:
+        return git_repository.git_output(self.remote, "for-each-ref", "--format=%(objectname)", "refs/heads/main")
+
+
+@pytest.fixture(name="place")
+def _place(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> Callable[[str], _Place]:
+    return lambda configuration: _Place(tmp_path, capsys, configuration)
+
+
+@pytest.mark.parametrize("operation", [_START, _ADOPT, _TELL], ids=["start", "adopt", "tell"])
+@pytest.mark.parametrize("configuration", _UNDECIDED)
+def test_mutation_stops_before_writing_when_the_shared_branch_is_undecided(
+    place: Callable[[str], _Place], monkeypatch: pytest.MonkeyPatch, configuration: str, operation: tuple[str, ...]
+) -> None:
+    here = place("shared")
+    ident = _sent(here)
+    here.undecide(configuration, monkeypatch)
+    before = here.state()
+
+    code, shown = here.wi(*operation)
+
+    assert code == 1, shown
+    assert here.state() == before
+    assert "成功:" not in shown and "共有先を決められない" in shown
+    action = shown.partition("次の操作: ")[2]
+    assert f"git -C {here.notes} {_UNDECIDED[configuration]}" in action
+
+    for reading in (("list", _REPO), ("list", _REPO, "--pull"), ("attachments", _TARGET), ("show", _TARGET, "--pull")):
+        code, shown = here.wi(*reading)
+        assert code == 0, shown
+        assert "注記: private-notesの共有先を決められない" in shown and "失敗: " not in shown
+        assert f"git -C {here.notes} {_UNDECIDED[configuration]}" in shown.partition("次の操作: ")[2]
+
+    code, shown = here.wi("process-loop", "tell", "--status", ident)
+    assert code == 0 and "状態: 確認不能" in shown and "未配達" not in shown and "次の操作: " in shown
+    assert here.state() == before
+
+
+def _sent(here: _Place) -> str:
+    code, shown = here.wi(*_TELL)
+    assert code == 0, shown
+    return shown.partition("伝言")[2].partition("を受け付けた")[0]
+
+
+@pytest.mark.parametrize("configuration", _SETTLED)
+def test_operations_reach_the_shared_branch_only_when_it_is_set(place: Callable[[str], _Place], configuration: str) -> None:
+    here = place(configuration)
+    start = here.shared()
+
+    for operation in (_START, _ADOPT):
+        before = here.local()
+        code, shown = here.wi(*operation)
+        assert code == 0, shown
+        assert here.local() != before
+    code, shown = here.wi("commit")
+    assert code == 0, shown
+    assert here.shared() == (here.local() if configuration == "shared" else start)
+    assert "state: adopted" in entry_path(here.notes, _TARGET).read_text(encoding="utf-8")
+
+    code, sent = here.wi(*_TELL)
+    ident = sent.partition("伝言")[2].partition("を受け付けた")[0]
+    assert code == 0
+    assert here.shared() == (here.local() if configuration == "shared" else start)
+    code, status = here.wi("process-loop", "tell", "--status", ident)
+    assert code == 0
+    expected = {
+        "no-remote": ("リモートが無いので、このホスト", "状態: 未配達"),
+        "shared": ("private-notesへプッシュした", "状態: 未配達"),
+        "no-upstream": ("upstreamが無いので、どのスーパーバイザーにもまだ届かない", "状態: 確認不能"),
+    }[configuration]
+    assert expected[0] in sent and expected[1] in status
+
+
+def _cloned_empty(root: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> _Place:
+    here = _Place.__new__(_Place)
+    here.capsys = capsys
+    here.remote = git_repository.init_bare_repository(root / "remote.git")
+    here.notes = root / "private-notes"
+    git_repository.run_git(root, "clone", "--quiet", str(here.remote), str(here.notes))
+    return here
+
+
+def test_saves_continue_locally_until_the_first_push(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = _cloned_empty(tmp_path, capsys)
+    write_awi(here.notes, _TARGET)
+    assert here.wi("commit")[0] == 0
+    contacted: list[list[str]] = []
+    _hook_git(monkeypatch, lambda command, _cwd: contacted.append(command) if "ls-remote" in command else None)
+
+    for operation in (_START, _ADOPT, ("commit",)):
+        code, shown = here.wi(*operation)
+        assert code == 0 and "失敗: " not in shown, shown
+    assert "リモートと同期していない" in here.wi("pull")[1]
+    assert here.shared() == ""
+
+    contacted.clear()
+    assert background_sync.read_status(here.notes) == {}
+    assert "共有先を決められない" not in here.wi("list", _REPO)[1]
+    assert contacted == []
+
+    git_repository.run_git(here.notes, "push", "--quiet", "-u", "origin", "main")
+    assert here.wi("commit")[0] == 0
+    git_repository.run_git(here.notes, "update-ref", "-d", "refs/remotes/origin/main")
+    code, shown = here.wi(*_TELL)
+    assert code == 1 and "追跡先のref" in shown
+
+
+def test_mutation_stops_when_the_unsent_state_cannot_be_confirmed(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    here = _cloned_empty(tmp_path, capsys)
+    write_awi(here.notes, _TARGET)
+    git_repository.commit_all(here.notes, "inbox")
+    here.remote.rename(tmp_path / "unreachable.git")
+
+    code, shown = here.wi(*_START)
+
+    assert code == 1 and "共有先に聞けない" in shown and "--unset-upstream" in shown
+
+
+def test_sharing_does_not_mix_two_states_of_head(place: Callable[[str], _Place], monkeypatch: pytest.MonkeyPatch) -> None:
+    here = place("shared")
+    here.undecide("detached", monkeypatch)
+    moved: list[bool] = []
+
+    def switch_after(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        result = launch(command, **kwargs)
+        if not moved and ("for-each-ref" in command or "symbolic-ref" in command):
+            moved.append(True)
+            git_repository.run_git(here.notes, "switch", "--quiet", "main")
+        return result
+
+    launch = git_command._launch
+    monkeypatch.setattr(git_command, "_launch", switch_after)
+
+    assert git_sync.sharing(here.notes) is not None
+    assert moved
+
+
+def test_reading_without_a_fetch_does_not_record_one(place: Callable[[str], _Place], monkeypatch: pytest.MonkeyPatch) -> None:
+    here = place("shared")
+    here.undecide("detached", monkeypatch)
+    pull = wi_sync.pull_with_recent_reuse
+
+    def recovered(notes: pathlib.Path, **kwargs: Any) -> bool:
+        received = pull(notes, **kwargs)
+        git_repository.run_git(notes, "switch", "--quiet", "main")
+        return received
+
+    monkeypatch.setattr(wi_sync, "pull_with_recent_reuse", recovered)
+    background_sync.prepare_read(here.notes, skip=False, force=True)
+    assert background_sync.read_status(here.notes) == {}
+
+    monkeypatch.setattr(wi_sync, "pull_with_recent_reuse", pull)
+    background_sync.prepare_read(here.notes, skip=False, force=True)
+    assert background_sync.read_status(here.notes)["state"] == "synced"
+
+
+def test_recorded_problem_is_not_guided_after_it_is_solved(
+    place: Callable[[str], _Place], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    here = place("shared")
+    here.undecide("detached", monkeypatch)
+    background_sync.run(here.notes)
+    assert background_sync.read_status(here.notes)["state"] == "recovery-required"
+    capsys.readouterr()
+    assert background_sync.warn_if_unhealthy(here.notes)
+    assert "switch main" in capsys.readouterr().err
+
+    git_repository.run_git(here.notes, "switch", "--quiet", "main")
+    assert background_sync.warn_if_unhealthy(here.notes)
+    shown = capsys.readouterr().err
+    assert "switch main" not in shown and "atk wi pull" in shown
+
+
+@pytest.mark.parametrize("configuration", _UNDECIDED)
+@pytest.mark.parametrize("name", ["28-計画-d4f9.md", "wi-0123456789-20261226-100000-001.exec-review.tsv"])
+def test_saved_records_are_taken_out_when_the_shared_branch_is_undecided(
+    place: Callable[[str], _Place],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    configuration: str,
+    name: str,
+) -> None:
+    here = place("shared")
+    saved = here.notes / "plans" / "2026" / "12" / name
+    saved.parent.mkdir(parents=True)
+    saved.write_text("# 記録\n", encoding="utf-8")
+    git_repository.commit_all(here.notes, "記録")
+    here.undecide(configuration, monkeypatch)
+
+    copied = plans_checkout.checkout_plan(here.notes, f"2026/12/{name}", home=here.notes.parent / "home")
+
+    assert [path.read_text(encoding="utf-8") for path in copied] == ["# 記録\n"]
+    assert "注記: private-notesの共有先を決められない" in capsys.readouterr().err
+
+
+def test_requested_fetch_still_fails_while_rebasing(place: Callable[[str], _Place]) -> None:
+    here = place("shared")
+    (here.notes / ".git" / "rebase-merge").mkdir()
+
+    assert here.wi("list", _REPO)[0] == 0
+    code, shown = here.wi("list", _REPO, "--pull")
+    assert code == 1 and "リベース中" in shown and "--abort" in shown

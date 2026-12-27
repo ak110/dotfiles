@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import add as add_module
 from agent_toolkit._atk.wi import background_sync, cli, uwi_thread
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
@@ -17,6 +18,7 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes_with_pending_commit
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT
 from agent_toolkit._testing.git_fakes import fake_git_worktree_remote_response as _fake_git_worktree_remote_response
+from agent_toolkit._testing.git_sync_support import UPSTREAM
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_add_support import _patch_add_editor, _patch_add_git, _prepare_notes
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
@@ -135,6 +137,7 @@ class TestAddOrderEditorFirst:
         _patch_add_git(monkeypatch, myrepo, failing_prefix=["git", "merge"])
         scheduled: list[pathlib.Path] = []
         monkeypatch.setattr(background_sync, "schedule", scheduled.append)
+        monkeypatch.setattr(git_sync, "_local_sharing", lambda _notes: UPSTREAM)
         _patch_add_editor(monkeypatch, "消失させたくない本文")
 
         with pytest.raises(SystemExit) as exc_info:

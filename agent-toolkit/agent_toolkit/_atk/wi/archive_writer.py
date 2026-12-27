@@ -95,7 +95,8 @@ def _candidate(notes: Path, path: str, head: str, blob: str, history: _History) 
 def _publish(notes: Path, head: str, month: str, additions: dict[str, Record]) -> str | None:
     ledger = wi_archive.ledger_path(notes, month).relative_to(notes).as_posix()
     with git_sync.repo_lock(notes):
-        if _shared(notes) != head or ledger in _dirty(notes):
+        target = git_sync.sharing_target(notes)
+        if target is None or _shared(notes) != head or ledger in _dirty(notes):
             return None
         existing = {k: v for k, v in wi_archive.records(notes).items() if k.startswith(month)}
         if additions.keys() & existing.keys():
@@ -105,7 +106,7 @@ def _publish(notes: Path, head: str, month: str, additions: dict[str, Record]) -
         if _shared(notes) != head or changes.keys() & _dirty(notes):
             return None
         try:
-            detached_commit.send(notes, commit, detached_commit.upstream(notes))
+            detached_commit.send(notes, commit, target)
         except subprocess.CalledProcessError:
             logger.warning("完了WIの退避を送信できませんでした。次の同期後に判定し直します: %s", month)
             commit = None

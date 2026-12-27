@@ -107,21 +107,21 @@ def _save(settings: Path, repo: str, owner: Publisher, *, initial: bool) -> Publ
     tracked = path.relative_to(notes).as_posix()
     with background_sync.exclusive(notes), sync.repo_lock(notes):
         sync.ensure_mutation_allowed(notes)
-        remote = git_sync.has_remote(notes)
-        if remote:
+        target = git_sync.sharing_target(notes)
+        if target:
             git_sync.pull(notes)
         if git.output(["status", "--porcelain", "--ignored=matching", "--", tracked], notes):
             raise ValueError(Check.DATA.explain(f"未保存の変更を確認する: {path}"))
         current = _read(path)
-        if remote and git.output(["diff", "--name-only", "@{u}", "HEAD", "--", tracked], notes):
+        if target and git.output(["diff", "--name-only", "@{u}", "HEAD", "--", tracked], notes):
             raise ValueError(Check.DATA.explain("公開担当に未送信の変更がある。private-notesを同期してからやり直す"))
         if current and (initial or current == owner):
             return current
-        if not remote:
+        if target is None:
             config_shared_migration.commit_values(path, dataclasses.asdict(owner), "公開担当を設定", notes_root=notes)
             return owner
         try:
-            _send(notes, path, current, owner)
+            _send(notes, target, path, current, owner)
         except subprocess.SubprocessError as error:
             raise ValueError(Check.DATA.explain("公開担当を送信できない。private-notesの同期を確認する")) from error
         git_sync.pull(notes)
@@ -131,8 +131,7 @@ def _save(settings: Path, repo: str, owner: Publisher, *, initial: bool) -> Publ
         return saved
 
 
-def _send(notes: Path, path: Path, current: Publisher | None, owner: Publisher) -> None:
-    target = detached_commit.upstream(notes)
+def _send(notes: Path, target: detached_commit.Upstream, path: Path, current: Publisher | None, owner: Publisher) -> None:
     content = json.dumps(dataclasses.asdict(owner), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     changes = {path.relative_to(notes).as_posix(): content.encode()}
 

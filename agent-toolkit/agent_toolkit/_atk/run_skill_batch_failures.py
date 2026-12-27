@@ -147,6 +147,7 @@ def save_failure_report(failure_key: str, message: Callable[[], str], *, defer_p
                 relative = report_path.relative_to(notes).as_posix()
                 if defer_push:
                     return git_command.query(["show", f"@{{u}}:{relative}"], notes, absent=(128,)) is not None
+                sync.ensure_mutation_allowed(notes)
                 sync.commit_and_push(notes, "chore: 振り返りの失敗報告を同期", [relative])
             saved = True
         except OSError, ValueError, RuntimeError, subprocess.SubprocessError:
