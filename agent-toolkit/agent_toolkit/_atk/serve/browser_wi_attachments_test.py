@@ -23,7 +23,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft, _wait_create_candidates
 
 pytestmark = [pytest.mark.browser]
 
@@ -92,6 +92,7 @@ async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
 async def _open_create(page: playwright.async_api.Page, base_url: str) -> playwright.async_api.Locator:
     await page.goto(base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+    await _wait_create_candidates(page)
     await page.get_by_role("button", name="新規追加").click()
     dialog = page.locator("#create-dialog")
     await dialog.locator("#create-target").select_option("github.com/example/repo")

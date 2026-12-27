@@ -23,7 +23,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft, _wait_create_candidates
 
 __all__ = ["_isolate_platformdirs"]
 
@@ -43,12 +43,8 @@ def _write_entry(harness: _BrowserHarness, filename: str, repo: str, *, branch: 
     )
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_registered_repository_shows_branch_filters_by_it_and_creates_with_it(
-    browser_harness: _BrowserHarness, tmp_path: pathlib.Path
-) -> None:
-    harness = browser_harness
-    page = harness.page
+@pytest.fixture
+def branched_repositories(tmp_path: pathlib.Path) -> None:
     _write_config(
         tmp_path,
         {
@@ -60,10 +56,18 @@ async def test_registered_repository_shows_branch_filters_by_it_and_creates_with
             )
         },
     )
+
+
+@pytest.mark.usefixtures("branched_repositories")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_registered_repository_shows_branch_filters_by_it_and_creates_with_it(browser_harness: _BrowserHarness) -> None:
+    harness = browser_harness
+    page = harness.page
     _write_entry(harness, "stored.md", _REGISTERED, branch="maint")
     _write_entry(harness, "legacy.md", _REGISTERED)
     _write_entry(harness, "plain.md", _PLAIN)
     await page.goto(harness.base_url + "/")
+    await _wait_create_candidates(page)
     rows = page.locator("#entry-list .entry-row")
     await rows.filter(has_text="plain.md").wait_for(state="visible")
 
@@ -213,14 +217,19 @@ async def test_creation_keeps_destination_across_candidate_updates(
     assert saved[0]["target_branch"] == "release"
 
 
+@pytest.fixture
+def plain_repository(tmp_path: pathlib.Path) -> None:
+    _write_config(tmp_path, {"repositories": json.dumps({_PLAIN: {"edit": "allow"}})})
+
+
+@pytest.mark.usefixtures("plain_repository")
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_creation_waits_for_new_branch_settings(browser_harness: _BrowserHarness, tmp_path: pathlib.Path) -> None:
     page = browser_harness.page
     expect = playwright.async_api.expect
-    _write_config(tmp_path, {"repositories": json.dumps({_PLAIN: {"edit": "allow"}})})
     await page.goto(browser_harness.base_url + "/")
-    await _wait_connected(page)
+    await _wait_create_candidates(page)
     await page.get_by_role("button", name="新規追加").click()
     target = page.locator("#create-target")
     branch = page.locator("#create-branch")
@@ -234,7 +243,11 @@ async def test_creation_waits_for_new_branch_settings(browser_harness: _BrowserH
         await started.wait()
         await expect(target.locator(f'option[value="{_REGISTERED}"]')).to_have_count(1)
         await expect(branch).to_be_hidden()
+        await page.locator("#create-attachment-input").set_input_files(
+            {"name": "a.txt", "mimeType": "text/plain", "buffer": b"x"}
+        )
         await page.locator("#create-submit-button").click()
+        await expect(page.locator("#create-target-error")).to_contain_text("取得後にもう一度追加してください")
         await expect(target).to_be_focused()
         assert not browser_harness.operations.add_calls
     await expect(branch).to_have_value("maint")
@@ -245,6 +258,13 @@ async def test_creation_waits_for_new_branch_settings(browser_harness: _BrowserH
     await branch.press("Home")
     await expect(branch).to_be_hidden()
     await expect(target).to_be_focused()
+    await _wait_create_candidates(page)
+    await expect(target).to_have_value(_PLAIN)
+    await expect(page.locator("#create-content")).to_have_value("ブランチ設定の反映 attachment:a.txt")
+    assert not browser_harness.operations.add_calls
+    await page.locator("#create-submit-button").click()
+    await expect(page.locator("#create-dialog")).to_be_hidden()
+    assert [path.read_bytes() for path in browser_harness.root.glob("attachments/*/a.txt")] == [b"x"]
 
 
 @pytest.mark.asyncio(loop_scope="session")
