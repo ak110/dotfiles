@@ -334,12 +334,18 @@ def execute(
         return slot_wait_deadline is not None and time.monotonic() >= slot_wait_deadline
 
     ownership = contextlib.nullcontext()
+    exec_argv = argv
+    pyfltr_slot = False
     if verification:
         child_env = {**os.environ, **(extra_env or {})}
         priority = delegated_session.slot_priority(child_env)
         strip_inherited_venv(child_env)
         strip_distribution_pythonpath(child_env, keep_under=cwd)
-        if not _pyfltr_manages_slot(argv, cwd, child_env) and not short_pytest.takes_slots_by_section(argv):
+        pyfltr_slot = _pyfltr_manages_slot(argv, cwd, child_env)
+        if pyfltr_slot:
+            if priority and "--slot-priority" not in argv[2:]:
+                exec_argv = [argv[0], "run", "--slot-priority", *argv[2:]]
+        elif not short_pytest.takes_slots_by_section(argv):
             pytest_arguments = short_pytest.pytest_arguments(argv)
             short_pytest_run = pytest_arguments is not None and short_pytest.arguments_are_short(pytest_arguments, cwd)
             if short_pytest.uses_exhaustive_slot(short_pytest.launches_exhaustive_run(argv, child_env)):
@@ -383,9 +389,12 @@ def execute(
                     cwd,
                     timeout,
                     directory,
+                    exec_argv=exec_argv,
                     capture_inputs=capture_inputs,
                     extra_env=extra_env,
-                    on_descendant_wait=record_descendant_wait if descendant_slot else None,
+                    on_descendant_wait=record_descendant_wait if (descendant_slot or pyfltr_slot) else None,
+                    slot_wait_deadline=slot_wait_deadline if pyfltr_slot else None,
+                    require_waiter=pyfltr_slot,
                 )
                 timing["command_finished_at"] = datetime.datetime.now().astimezone().isoformat()
                 timing["command_elapsed"] = time.monotonic() - command_started
@@ -622,7 +631,12 @@ def _slots_held_by_others(pid: int) -> list[execution_slot.SlotOwner] | None:
 
 
 def _wait_processing(
-    process: subprocess.Popen[bytes], timeout: float | None, on_wait: Callable[[_DescendantWait], None]
+    process: subprocess.Popen[bytes],
+    timeout: float | None,
+    on_wait: Callable[[_DescendantWait], None],
+    *,
+    slot_wait_deadline: float | None = None,
+    require_waiter: bool = False,
 ) -> None:
     """子孫が枠を取る検証では、外側の待機時間に枠の待ちが混ざると、他の検証が枠を持つ間に打ち切られる。
     pyfltr: allow-comment(判断の理由)
@@ -632,16 +646,19 @@ def _wait_processing(
     waiting: tuple[str, float] | None = None
     sequence = 0
     notified = False
+    poll_seconds = 0.2 if slot_wait_deadline is not None else _SLOT_POLL_SECONDS
     try:
         while True:
             try:
-                process.wait(timeout=_SLOT_POLL_SECONDS)
+                process.wait(timeout=poll_seconds)
                 return
             except subprocess.TimeoutExpired:
                 pass
             now = time.monotonic()
             try:
                 holders = _slots_held_by_others(process.pid)
+                if holders is not None and require_waiter and execution_slot.waiter_count() == 0:
+                    holders = None
             except OSError, ValueError:
                 holders = None
             held = holders is not None
@@ -656,6 +673,10 @@ def _wait_processing(
                 waiting = None
             if waiting is None:
                 processed += now - last
+            elif slot_wait_deadline is not None and now >= slot_wait_deadline:
+                on_wait(_descendant_wait(sequence, waiting, now, "ended"))
+                waiting = None
+                raise execution_slot.WaitAborted("実行枠の待ちの上限に達した")
             last = now
             if timeout is not None and processed >= timeout:
                 raise subprocess.TimeoutExpired(process.args, timeout)
@@ -683,9 +704,12 @@ def _execute(
     timeout: float | None,
     directory: pathlib.Path,
     *,
+    exec_argv: list[str] | None = None,
     capture_inputs: bool,
     extra_env: dict[str, str] | None = None,
     on_descendant_wait: Callable[[_DescendantWait], None] | None = None,
+    slot_wait_deadline: float | None = None,
+    require_waiter: bool = False,
 ) -> tuple[CommandRecord, int, str | None]:
     child_env = dict(os.environ)
     child_env.update(extra_env or {})
@@ -714,8 +738,9 @@ def _execute(
             try:
                 # Windowsは`atk`を`atk.cmd`へ解決せず、cmd.exeを通すと引数の記号が解釈し直される。
                 # pyfltr: allow-comment(外部制約)
+                launch_argv = argv if exec_argv is None else exec_argv
                 process = subprocess.Popen(  # noqa: S603
-                    atk_script(*argv[1:]) if argv[:1] == ["atk"] else argv,
+                    atk_script(*launch_argv[1:]) if launch_argv[:1] == ["atk"] else launch_argv,
                     cwd=cwd,
                     env=child_env,
                     stdout=stdout_stream,
@@ -732,7 +757,13 @@ def _execute(
                     if on_descendant_wait is None:
                         process.wait(timeout=timeout)
                     else:
-                        _wait_processing(process, timeout, on_descendant_wait)
+                        _wait_processing(
+                            process,
+                            timeout,
+                            on_descendant_wait,
+                            slot_wait_deadline=slot_wait_deadline,
+                            require_waiter=require_waiter,
+                        )
                 except subprocess.TimeoutExpired:
                     timed_out = True
                     running = verification_failures.save_running(process.pid, stdout_path)

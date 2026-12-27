@@ -9,6 +9,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import psutil
@@ -145,12 +146,27 @@ def test_verification_requests_priority_only_with_ci_fix_mark(
         monkeypatch.setenv(delegated_session.SLOT_PRIORITY_ENV, inherited)
     pyfltr = _fake_pyfltr(tmp_path / "bin", 0)
     held = []
-    monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: tmp_path / "output")
-    (tmp_path / "output").mkdir()
+    outputs = iter((tmp_path / "output-1", tmp_path / "output-2"))
+    for directory in (tmp_path / "output-1", tmp_path / "output-2"):
+        directory.mkdir()
+    monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: next(outputs))
     monkeypatch.setattr(run_command.execution_slot, "hold", lambda **kwargs: held.append(kwargs) or contextlib.nullcontext())
     environment = {delegated_session.SLOT_PRIORITY_ENV: extra} if extra is not None else None
     run_command.execute([str(pyfltr), "ci"], tmp_path, 30, verification=True, extra_env=environment)
     assert [kwargs["priority"] for kwargs in held] == [expected]
+
+    seen_args = tmp_path / "seen-args.json"
+    recorder = tmp_path / "bin-run" / "pyfltr"
+    recorder.parent.mkdir(parents=True, exist_ok=True)
+    recorder.write_text(
+        f"#!{sys.executable}\nimport json, pathlib, sys\n"
+        f"pathlib.Path({str(seen_args)!r}).write_text(json.dumps(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    recorder.chmod(0o755)
+    run_command.execute([str(recorder), "run", "--no-fix"], tmp_path, 30, verification=True, extra_env=environment)
+    passed = json.loads(seen_args.read_text(encoding="utf-8"))
+    assert ("--slot-priority" in passed) is expected
 
 
 @pytest.mark.skipif(os.name != "posix", reason="ホストからのプロセスグループSIGINTを再現する")
@@ -563,3 +579,105 @@ def test_success_in_the_short_pytest_slot_is_reusable(tmp_path: pathlib.Path, mo
     assert code == 0 and failure is None
     assert observed["record_path"] is not None
     assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is not None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="実行枠の複数プロセス保持とPOSIXのpyfltr実行を使う")
+@pytest.mark.timeout(60)
+def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_dir = tmp_path / "pyfltr-cache"
+    monkeypatch.setenv("PYFLTR_CACHE_DIR", str(cache_dir))
+    monkeypatch.setenv("PYFLTR_EXECUTION_SLOTS", "2")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "sample.py").write_text("value = 1\n", encoding="utf-8")
+    (repo / "pyproject.toml").write_text(
+        "[tool.pyfltr]\n"
+        "[tool.pyfltr.custom-commands.heavy]\n"
+        'type = "linter"\nfast = true\nshort-static = false\ntargets = ["sample.py"]\n'
+        f"path = {json.dumps(sys.executable)}\n"
+        f"args = {json.dumps(['-c', 'print("ok")'])}\n"
+        "[tool.pyfltr.custom-commands.quick]\n"
+        'type = "linter"\nfast = true\nshort-static = true\ntargets = ["sample.py"]\n'
+        f"path = {json.dumps(sys.executable)}\n"
+        f"args = {json.dumps(['-c', 'print("quick")'])}\n",
+        encoding="utf-8",
+    )
+    pyfltr_bin = str(pathlib.Path(sys.executable).parent / "pyfltr")
+    holder_code = (
+        "import pathlib, sys, time\n"
+        "from pyfltr.command import execution_slot\n"
+        "ready = pathlib.Path(sys.argv[1])\n"
+        "stop = pathlib.Path(sys.argv[2])\n"
+        "with execution_slot.hold(label='holder'):\n"
+        "    ready.touch()\n"
+        "    while not stop.exists():\n"
+        "        time.sleep(0.05)\n"
+    )
+    stop_file = tmp_path / "stop"
+    holders: list[subprocess.Popen[bytes]] = []
+    env = {**os.environ, "PYFLTR_CACHE_DIR": str(cache_dir)}
+    try:
+        for index in range(run_command.execution_slot.slot_count()):
+            ready = tmp_path / f"ready-{index}"
+            holders.append(subprocess.Popen([sys.executable, "-c", holder_code, str(ready), str(stop_file)], env=env))
+            deadline = time.monotonic() + 10
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert ready.exists()
+
+        quick_obs, quick_code, quick_fail = run_command.execute(
+            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=quick", "sample.py"],
+            repo,
+            10,
+            verification=True,
+            slot_wait_timeout=2,
+        )
+        assert quick_code == 0 and quick_fail is None and not quick_obs["slot_wait_timed_out"]
+
+        seen_priority_wait = False
+
+        def watch_waiters() -> None:
+            nonlocal seen_priority_wait
+            lock_dir = cache_dir / "locks"
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not seen_priority_wait:
+                if lock_dir.is_dir() and any("-m-priority-" in p.name for p in lock_dir.glob("execution.wait-*")):
+                    seen_priority_wait = True
+                    return
+                time.sleep(0.05)
+
+        watcher = threading.Thread(target=watch_waiters, daemon=True)
+        watcher.start()
+        heavy_obs, heavy_code, _ = run_command.execute(
+            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=heavy", "sample.py"],
+            repo,
+            10,
+            verification=True,
+            extra_env={delegated_session.SLOT_PRIORITY_ENV: "1"},
+            slot_wait_timeout=2.5,
+        )
+        watcher.join(timeout=2)
+        assert heavy_code == 75
+        assert heavy_obs["slot_wait_timed_out"] is True
+        assert seen_priority_wait is True
+
+        def release_later() -> None:
+            time.sleep(3.5)
+            stop_file.touch()
+
+        releaser = threading.Thread(target=release_later, daemon=True)
+        releaser.start()
+        resumed_obs, resumed_code, resumed_fail = run_command.execute(
+            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=heavy", "sample.py"],
+            repo,
+            2.5,
+            verification=True,
+        )
+        releaser.join(timeout=2)
+        assert resumed_code == 0 and resumed_fail is None and not resumed_obs["timed_out"]
+    finally:
+        stop_file.touch()
+        for proc in holders:
+            proc.wait(timeout=5)

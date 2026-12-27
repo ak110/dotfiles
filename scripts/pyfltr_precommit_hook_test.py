@@ -352,6 +352,14 @@ def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
     assert git_output(repo, "show", "HEAD:input.py") == "value = 4"
     assert not heavy.exists()
 
+    bulk = [f"bulk_{index:02d}.py" for index in range(9)]
+    for index, name in enumerate(bulk):
+        (repo / name).write_text(f"value = {index}\n", encoding="utf-8")
+    run_git(repo, "add", *bulk)
+    result = run(["git", "commit", "-m", "9件以上のコミット"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not heavy.exists()
+
 
 @pytest.mark.skipif(os.name != "posix", reason="実Gitフックと仮想環境のシンボリックリンクを使用する")
 @pytest.mark.parametrize("branch", ["lane", "develop", "master", "main", None])
