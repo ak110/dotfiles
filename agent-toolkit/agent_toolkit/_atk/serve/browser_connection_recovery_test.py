@@ -156,6 +156,7 @@ async def test_repeated_brief_absences_restart_a_slow_read_only_once(browser, tm
     hold_extra = False
     extra_held = asyncio.Event()
     extra_release = asyncio.Event()
+    second_held = asyncio.Event()
 
     @app.before_request
     async def record_initial() -> None:
@@ -165,8 +166,8 @@ async def test_repeated_brief_absences_restart_a_slow_read_only_once(browser, tm
             sse_connections[quart.request.path] = sse_connections.get(quart.request.path, 0) + 1
         elif slow_identity and quart.request.path == "/api/runtime-identity":
             await asyncio.sleep(0.5)
-        elif hold_extra and quart.request.path == "/api/entries" and quart.request.args.get("page") == "2":
-            extra_held.set()
+        elif hold_extra and quart.request.path == "/api/entries" and (page := quart.request.args.get("page")) in {"2", "3"}:
+            (extra_held if page == "2" else second_held).set()
             await extra_release.wait()
 
     listing = _HeldList(app, body_started=False)
@@ -210,6 +211,16 @@ async def test_repeated_brief_absences_restart_a_slow_read_only_once(browser, tm
             await page.evaluate(_SHOW, "visible")
             await listing.held.wait()
             listing.held.clear()
+            # 1つの画面は、`READS_AT_ONCE`の本数まで遅い読み取りを同時に送る。 pyfltr: allow-comment(連動先)
+            await page.evaluate(
+                """async () => {
+                    const {sendWhenConnected} = await import("/static/connection_recovery.js");
+                    void sendWhenConnected((signal, headers) => fetch(
+                        "/api/entries?view=waiting&page=3", {cache: "no-store", headers, signal},
+                    ));
+                }"""
+            )
+            await second_held.wait()
             await page.evaluate(_SHOW, "hidden")
             await page.evaluate(_SHOW, "visible")
             await listing.held.wait()
