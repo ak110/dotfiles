@@ -621,8 +621,15 @@ def commit_and_push(
     journal = _lock.journal_for(private_notes)
     if journal is not None:
         journal.before_add()
+
+    def update_index() -> contextlib.AbstractContextManager:
+        if journal is not None and journal.changes:
+            return _git_command.index_update_scope(journal.update_index)
+        return contextlib.nullcontext()
+
     if stage_paths:
-        run_git(["add", "--all", "--", *stage_paths], private_notes)
+        with update_index():
+            run_git(["add", "--all", "--", *stage_paths], private_notes)
     stage_paths += removed
     if not stage_paths:
         if not skip_push:
@@ -634,11 +641,12 @@ def commit_and_push(
             return push_fn(private_notes)
         return 0
     try:
-        run_git(
-            ["commit", "-m", message, "--", *stage_paths],
-            private_notes,
-            forward_error_output=not diagnose_commit_identity,
-        )
+        with update_index():
+            run_git(
+                ["commit", "-m", message, "--", *stage_paths],
+                private_notes,
+                forward_error_output=not diagnose_commit_identity,
+            )
     except subprocess.CalledProcessError as error:
         if not diagnose_commit_identity:
             raise
@@ -646,6 +654,8 @@ def commit_and_push(
             result_runner(["var", identity], private_notes).returncode != 0
             for identity in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT")
         ):
+            if journal is not None:
+                journal.finish()
             raise CommitIdentityError(error.returncode, error.cmd) from None
         _forward_error_output(error)
         raise

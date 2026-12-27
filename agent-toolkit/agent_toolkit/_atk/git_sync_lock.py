@@ -12,6 +12,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable
+from types import TracebackType
 from typing import Protocol
 
 import filelock
@@ -226,6 +227,13 @@ class _RepoLock(filelock.FileLock):
             self._observer = observer
             self._acquired_at = acquired_at
         return result
+
+    def __exit__(
+        self, exc_type: type[BaseException] | None, exc_value: BaseException | None, traceback: TracebackType | None
+    ) -> None:
+        if exc_type is not None and self.lock_counter == 1:
+            self.journal = None
+        super().__exit__(exc_type, exc_value, traceback)
 
     def release(self, force: bool = False) -> None:
         if self.is_locked and (force or self.lock_counter == 1):

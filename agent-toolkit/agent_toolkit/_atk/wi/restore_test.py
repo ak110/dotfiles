@@ -6,6 +6,7 @@ from unittest import mock
 
 import pytest
 
+from agent_toolkit._atk import git_sync_lock
 from agent_toolkit._atk.wi import attachments, batch, bulk_sync, mutations, restore, sync, uwi, uwi_thread
 from agent_toolkit._atk.wi.mutations import targets
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -114,13 +115,34 @@ class _Killed(BaseException):
     pass
 
 
+@pytest.mark.parametrize("phase", ["edited", "ledger"])
+def test_retry_reopening_with_journal(notes: Path, phase: str) -> None:
+    target = (restore.Restoration, "changes") if phase == "edited" else (sync, "commit_and_push")
+
+    def reopen() -> None:
+        mutations.transition_entries(
+            notes, action="return-to-inbox", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL
+        )
+
+    with mock.patch.object(*target, side_effect=_Killed), pytest.raises(_Killed):
+        reopen()
+    assert uwi.answer_uwi(notes, filename=_UWI, answer="追伸", storage=_LOCAL)
+    assert set(wi_archive.records(notes)) == {_AWI}
+    assert not (notes / "2026/01" / _AWI).exists()
+    reopen()
+    assert not wi_archive.records(notes)
+    assert "state: inbox" in git_output(notes, "show", f"HEAD:2026/01/{_AWI}")
+    assert not git_output(notes, "status", "--porcelain")
+
+
 @pytest.fixture(name="interrupted", params=["edited", "ledger"])
-def _interrupted(notes: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Path:
+def _interrupted_without_journal(notes: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Path:
     def kill(*_args: object, **_kwargs: object) -> None:
         raise _Killed
 
     target = (restore.Restoration, "changes") if request.param == "edited" else (sync, "commit_and_push")
     with monkeypatch.context() as patch, pytest.raises(_Killed):
+        patch.setattr(git_sync_lock, "journal_for", lambda _path: None)
         patch.setattr(*target, kill)
         mutations.transition_entries(
             notes, action="return-to-inbox", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL

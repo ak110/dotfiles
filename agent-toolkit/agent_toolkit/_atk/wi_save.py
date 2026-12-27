@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import dataclasses
 import hashlib
 import json
 import os
 import shutil
 import stat
+from collections.abc import Generator
 from pathlib import Path
+from typing import BinaryIO
 
-from agent_toolkit._common import atomic_file, wi_archive
+from agent_toolkit._common import atomic_file, file_lock, wi_archive
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._git import command
+from agent_toolkit._git import command, environment
 lazy from agent_toolkit._atk import git_sync_lock
 
 _DIRECTORY = "agent-toolkit-wi-save"
@@ -75,6 +78,9 @@ class Journal:
         name = path.relative_to(self.notes).as_posix()
         if path.is_symlink() or ".." in Path(name).parts:
             raise ValueError(f"WIの保存先が不正です: {path}")
+        if not self.changes:
+            head = command.output(["rev-parse", "--revs-only", "HEAD"], self.notes)
+            atomic_file.atomic_write(self.directory / "head", head, fsync=True)
         if name not in self.changes:
             mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
             original = base64.b64encode(path.read_bytes()).decode() if mode is not None else None
@@ -90,6 +96,9 @@ class Journal:
         temporary = self.directory / "next"
         atomic_file.atomic_write(temporary, data, mode=mode)
         if exclusive:
+            key = hashlib.sha256(path.relative_to(self.notes).as_posix().encode()).hexdigest()
+            if (self.directory / f"{key}.removed").exists():
+                os.link(temporary, self.directory / f"{key}.installed")
             os.link(temporary, path)
             temporary.unlink()
         else:
@@ -120,12 +129,44 @@ class Journal:
             if os.name == "nt":
                 executable = before.get(name, "").startswith("100755,")
             after[name] = f"{'100755' if executable else '100644'},{oid}"
-        stage = {
-            "head": command.output(["rev-parse", "--revs-only", "HEAD"], self.notes),
-            "before": before,
-            "after": after,
-        }
+        stage = {"before": before, "after": after}
         atomic_file.atomic_write(self.directory / "stage", json.dumps(stage), fsync=True)
+
+    @contextlib.contextmanager
+    def update_index(self) -> Generator[BinaryIO]:
+        index = self.directory.parent / "index"
+        lock = index.with_suffix(".lock")
+        owner = self.directory / "owner"
+        temporary = self.directory / "index"
+        owner.touch()
+        os.link(owner, lock)
+        try:
+            if index.exists():
+                shutil.copyfile(index, temporary)
+            else:
+                temporary.unlink(missing_ok=True)
+            # Gitが標準入力に継承した記述子は親だけが終了しても残る。 pyfltr: allow-comment(外部制約)
+            with owner.open("rb") as guard, environment.index_scope(temporary.absolute()):
+                if os.name != "nt":
+                    file_lock.acquire_lock(guard, blocking=False)
+                yield guard
+            if temporary.exists():
+                atomic_file.replace_file(temporary, index)
+        finally:
+            self._release_index()
+
+    def _release_index(self) -> None:
+        owner = self.directory / "owner"
+        lock = self.directory.parent / "index.lock"
+        if not lock.exists():
+            return
+        if not owner.exists() or not owner.samefile(lock):
+            raise FileExistsError(lock)
+        # Windowsでは子が標準入力を閉じるまで同じファイルの削除が拒否される。 pyfltr: allow-comment(外部制約)
+        if os.name != "nt":
+            with owner.open("rb") as guard:
+                file_lock.acquire_lock(guard, blocking=False)
+        lock.unlink()
 
     def finish(self) -> None:
         if self.directory.exists():
@@ -142,10 +183,26 @@ class Journal:
             change = _Change(**json.loads(record.read_bytes()))
             self.changes[change.name] = change
         conflicts: set[str] = set()
-        if (self.directory / "stage").exists():
-            self._restore_index(conflicts)
+        self._release_index()
+        stage_path = self.directory / "stage"
+        stage = json.loads(stage_path.read_bytes()) if stage_path.exists() else None
+        head_path = self.directory / "head"
+        head = head_path.read_text(encoding="utf-8") if head_path.exists() else (stage or {}).get("head")
+        if self.changes and head is not None and head != command.output(["rev-parse", "--revs-only", "HEAD"], self.notes):
+            compare = ["diff", "--no-renames", head] if head else ["ls-tree", "-r"]
+            paths = command.output([*compare, "--name-only", "-z", "HEAD", "--", *self.changes], self.notes)
+            for name in paths.split("\0"):
+                self.changes.pop(name, None)
+        if stage and self.changes:
+            self._restore_index(stage, conflicts)
+        retained = []
         for name, change in self.changes.items():
             path = self.notes / name
+            removed = self.directory / (hashlib.sha256(name.encode()).hexdigest() + ".removed")
+            if removed.exists():
+                if not self._restore_removed(path, removed, change):
+                    retained.append(name)
+                continue
             if path.is_symlink() or path.is_dir():
                 conflicts.add(name)
                 continue
@@ -159,6 +216,11 @@ class Journal:
                 path.unlink()
             else:
                 self.install(path, original, change.mode)
+        if retained:
+            raise ActionableError(
+                f"中断した添付の削除後に同名のファイルが作られた: {'、'.join(retained)}",
+                next_action=f"{self.notes} の同名のファイルを別の場所へ移し、操作をやり直して元の添付を復元する",
+            )
         if conflicts and (
             any(name.startswith("wi-archive/") for name in conflicts)
             or wi_archive.records(self.notes, (Path(name).name for name in conflicts))
@@ -174,18 +236,25 @@ class Journal:
                 next_action=f"`git -C {self.notes} status`で残った変更を確認してから操作をやり直す",
             )
 
-    def _restore_index(self, conflicts: set[str]) -> None:
-        # 親だけの強制終了ではgit addやcommitがまだインデックスを更新中のことがある。 pyfltr: allow-comment(外部制約)
-        if (self.directory.parent / "index.lock").exists():
-            command.run_quiet(["update-index", "--force-write-index"], self.notes)
-        stage = json.loads((self.directory / "stage").read_bytes())
-        if stage["head"] != command.output(["rev-parse", "--revs-only", "HEAD"], self.notes):
-            compare = ["diff", "--no-renames", stage["head"]] if stage["head"] else ["ls-tree", "-r"]
-            paths = command.output([*compare, "--name-only", "-z", "HEAD", "--", *self.changes], self.notes)
-            for name in paths.split("\0"):
-                self.changes.pop(name, None)
-        if not self.changes:
-            return
+    @staticmethod
+    def _restore_removed(path: Path, removed: Path, change: _Change) -> bool:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        installed = removed.with_suffix(".installed")
+        if (
+            installed.exists()
+            and not path.is_symlink()
+            and path.exists()
+            and installed.samefile(path)
+            and hashlib.sha256(path.read_bytes()).hexdigest() in change.written
+        ):
+            path.unlink()
+        try:
+            os.link(removed, path)
+        except FileExistsError:
+            return not path.is_symlink() and removed.samefile(path)
+        return True
+
+    def _restore_index(self, stage: dict[str, dict[str, str]], conflicts: set[str]) -> None:
         index = self._index()
         for name in self.changes:
             previous = stage["before"].get(name)
