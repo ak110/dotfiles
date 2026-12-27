@@ -16,6 +16,7 @@ import typing
 import zlib
 
 from agent_toolkit._common import display_time, record_rows
+from agent_toolkit._common import record_metadata_scan as _scan
 from agent_toolkit._common import session_family as _family
 from agent_toolkit._common.agy_records import is_agy_entry, normalize_entries
 from agent_toolkit._common.atomic_file import atomic_write
@@ -40,7 +41,7 @@ pyfltr: allow-comment(判断の理由)
 
 _MAX_MEMORY_ENTRIES = 400_000
 
-_LAUNCH_TOOL_NAMES = _family._AGENTS_SERVER_TOOL_NAMES | _family._ASYNC_START_TOOLS.keys() | {"invoke_subagent"}
+_LAUNCH_TOOL_NAMES = _scan._AGENTS_SERVER_TOOL_NAMES | _scan._ASYNC_START_TOOLS.keys() | {"invoke_subagent"}
 _KEPT_TYPES = frozenset({"cost-state", "queue-operation"})
 _DETECTED_TYPES = frozenset({record_rows.CODEX_EVENT, record_rows.CODEX_ITEM, "user", "assistant"})
 
@@ -65,7 +66,7 @@ def _launch_block(block: typing.Any, *, may_launch: bool) -> dict[str, typing.An
     kept = {"type": "tool_use", "id": block.get("id"), "name": block.get("name")}
     if block.get("name") in _LAUNCH_TOOL_NAMES:
         return kept
-    if may_launch and _family._start_operations(ToolCall(block.get("id"), block.get("name"), block.get("input"), block)):
+    if may_launch and _scan._start_operations(ToolCall(block.get("id"), block.get("name"), block.get("input"), block)):
         return {**kept, "input": block["input"]}
     return None
 
@@ -85,7 +86,7 @@ def _slim_entry(raw: bytes, entry: dict[str, typing.Any], calls: set[str]) -> di
     content = message.get("content")
     texts = _notification_texts(raw, content)
     if kind == "assistant":
-        may_launch = _family.CLI_START.encode() in raw
+        may_launch = _scan.CLI_START.encode() in raw
         blocks = [
             kept
             for block in (content if isinstance(content, list) else ())
@@ -120,12 +121,12 @@ def _slim_codex(entry: dict[str, typing.Any], payload: dict[str, typing.Any], ca
             info = {key: info[key] for key in ("last_token_usage", "total_token_usage") if key in info}
         return {**_base(entry), "payload": {"type": payload["type"], "info": info}}
     if is_codex_event(entry) and completed_item(payload) is not None:
-        return entry if _family._codex_mcp_start_item(entry) is not None else None
+        return entry if _scan._codex_mcp_start_item(entry) is not None else None
     call = codex_call(payload)
     if (
         call is not None
         and call.identifier is not None
-        and (call.name in _family._AGENTS_SERVER_TOOL_NAMES or _family._start_operations(call))
+        and (call.name in _scan._AGENTS_SERVER_TOOL_NAMES or _scan._start_operations(call))
     ):
         calls.add(call.identifier)
         return entry

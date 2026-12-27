@@ -12,9 +12,9 @@ from agent_toolkit._common.agents_db_storage import (
     exists,
     snapshot,
 )
+from agent_toolkit._common.session_ids import is_agent_id
 from agent_toolkit._common.session_registry_state import ACTIVE_PHASES, Phase
 
-ID_PREFIX = "a2-"
 type State = Literal["starting", "active", "done", "closed"]
 type Kind = Literal["start", "replace", "send", "interrupt", "close", "effort", "result", "notice"]
 OPENINGS: tuple[Kind, ...] = ("start", "replace")
@@ -46,10 +46,6 @@ _FAILED_OPENING = (
 pyfltr: allow-comment(判断の理由)
 """
 _LEFT = f"(agents.state<>'closed' OR {_FAILED_OPENING})"
-
-
-def is_agent_id(value: object) -> bool:
-    return isinstance(value, str) and value.startswith(ID_PREFIX)
 
 
 def launched_by(

@@ -3,11 +3,12 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shutil
 import time
 
 import pytest
 
-from agent_toolkit._common import record_metadata_index, session_family
+from agent_toolkit._common import derived_index, record_metadata_index, record_metadata_scan
 from agent_toolkit._testing.session_evidence_support import (
     codex_tool_result_entry,
     codex_tool_use_entry,
@@ -35,7 +36,7 @@ def _record(root: pathlib.Path, name: str, *, child: str | None = None) -> pathl
 
 
 def _expected(path: pathlib.Path) -> record_metadata_index.RecordSummary:
-    meta = session_family._scan_record_metadata(path)
+    meta = record_metadata_scan._scan_record_metadata(path)
     return record_metadata_index.RecordSummary(
         meta.runtime,
         meta.record_id,
@@ -50,13 +51,13 @@ def _expected(path: pathlib.Path) -> record_metadata_index.RecordSummary:
 
 def _count_scans(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     scanned: list[str] = []
-    scan = record_metadata_index._scan_record_metadata
+    scan = record_metadata_scan._scan_record_metadata
 
-    def counting(path: pathlib.Path) -> session_family._RecordMetadata:
+    def counting(path: pathlib.Path) -> record_metadata_scan._RecordMetadata:
         scanned.append(path.stem)
         return scan(path)
 
-    monkeypatch.setattr(record_metadata_index, "_scan_record_metadata", counting)
+    monkeypatch.setattr(record_metadata_scan, "_scan_record_metadata", counting)
     return scanned
 
 
@@ -92,18 +93,41 @@ def test_unchanged_records_are_not_scanned_again(tmp_path: pathlib.Path, monkeyp
     assert summaries[paths[0]] == _expected(paths[0]) and summaries[paths[0]].child_references
 
 
-def test_records_are_scanned_again_after_the_scanning_code_changes(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("module", "addition", "rescanned"),
+    [
+        *((module, "\nCHANGED = True\n", False) for module in ("agents_db", "storage_locations", "diagnostic_redaction")),
+        ("session_family", "\nCHANGED = True\n", False),
+        ("record_metadata_scan", "\n# 説明だけの変更\n", False),
+        *((module, "\nCHANGED = True\n", True) for module in ("record_metadata_scan", "session_record_data", "session_ids")),
+        *((module, "\nCHANGED = True\n", True) for module in ("agents_server_tools", "bash_invocations", "derived_index")),
+    ],
+)
+def test_only_changes_to_the_scanning_code_scan_unchanged_records_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, module: str, addition: str, rescanned: bool
 ) -> None:
+    package = tmp_path / "package"
+    shutil.copytree(
+        pathlib.Path(derived_index.__file__).parent,
+        package / "agent_toolkit" / "_common",
+        ignore=shutil.ignore_patterns("__pycache__", "*_test.py"),
+    )
+    monkeypatch.setattr(derived_index, "_PACKAGE_ROOT", package)
+    derived_index.code_version.cache_clear()
     root = tmp_path / "records"
     paths = [_record(root, f"session-{index}") for index in range(3)]
     _settle(*paths)
     scanned = _count_scans(monkeypatch)
-    record_metadata_index.summaries(root, "claude", paths)
-    monkeypatch.setattr(record_metadata_index.derived_index, "code_version", lambda _module: "edited")
-    scanned.clear()
-    record_metadata_index.summaries(root, "claude", paths)
-    assert sorted(scanned) == ["session-0", "session-1", "session-2"]
+    try:
+        first = record_metadata_index.summaries(root, "claude", paths)
+        scanned.clear()
+        with (package / "agent_toolkit" / "_common" / f"{module}.py").open("a", encoding="utf-8") as file:
+            file.write(addition)
+        derived_index.code_version.cache_clear()
+        assert record_metadata_index.summaries(root, "claude", paths) == first
+    finally:
+        derived_index.code_version.cache_clear()
+    assert sorted(scanned) == (["session-0", "session-1", "session-2"] if rescanned else [])
 
 
 @pytest.mark.parametrize("content", ["{", '{"version": 2, "code": "x", "entries": {}}', "short-values"])
@@ -117,8 +141,9 @@ def test_broken_index_is_ignored(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
         saved = json.loads(index.read_text(encoding="utf-8"))
         content = json.dumps({**saved, "entries": {key: value[:5] for key, value in saved["entries"].items()}})
     index.write_text(content, encoding="utf-8")
+    expected = {paths[0]: _expected(paths[0])}
     scanned = _count_scans(monkeypatch)
-    assert record_metadata_index.summaries(root, "claude", paths) == {paths[0]: _expected(paths[0])}
+    assert record_metadata_index.summaries(root, "claude", paths) == expected
     assert scanned == ["parent"]
 
 

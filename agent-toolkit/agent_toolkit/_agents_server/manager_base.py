@@ -256,6 +256,14 @@ def _record_carried_over(session: SessionState, candidate: ModelCandidate, reaso
     assert session.model_type is not None
     if gemini.credits_depleted(session.gemini_connection, reason):
         return
+    if engine_availability.is_unstarted_connection_failure(
+        engine=session.engine,
+        status=session.status,
+        error=session.error,
+        turn_seq=session.turn_seq,
+        model_output_observed=session.model_output_observed,
+    ):
+        return
     now = datetime.datetime.now(datetime.UTC)
     stop_reasons.record(
         session.model_type,

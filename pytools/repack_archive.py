@@ -5,7 +5,6 @@ import contextlib
 import fnmatch
 import functools
 import logging
-import os
 import pathlib
 import re
 import shutil
@@ -456,9 +455,12 @@ def _process_target(
     if not dry_run:
         bk_root.mkdir(parents=True, exist_ok=True)
 
+    links: dict[pathlib.Path, pathlib.Path | None] = {}
     if dry_run:
         logger.info("[dry-run] backup: %s -> %s", target, bk_entry)
     else:
+        if not is_archive:
+            links = _link_destinations(target)
         shutil.move(str(target), str(bk_entry))
 
     source_for_extract = bk_entry
@@ -477,7 +479,7 @@ def _process_target(
             logger.info("[dry-run] %s %s -> %s", label, source_for_extract, work_dir)
         else:
             entry_failures.extend(
-                _fill_work_dir(source_for_extract, work_dir, compiled, config, is_pdf=is_pdf, is_archive=is_archive)
+                _fill_work_dir(source_for_extract, work_dir, compiled, config, links, is_pdf=is_pdf, is_archive=is_archive)
             )
             entry_failures.extend(_convert_work_dir(work_dir, config, log_root=target.parent))
             if compiled.ignore_dir_patterns and not is_pdf and not any(file_ops.is_file(p) for p in _work_entries(work_dir)):
@@ -485,7 +487,7 @@ def _process_target(
                     compiled.ignore_file_patterns, [], compiled.conditional_ignore_dirs, compiled.rename_rules
                 )
                 entry_failures = _fill_work_dir(
-                    source_for_extract, work_dir, deferred, config, is_pdf=False, is_archive=is_archive
+                    source_for_extract, work_dir, deferred, config, links, is_pdf=False, is_archive=is_archive
                 )
                 entry_failures.extend(_convert_work_dir(work_dir, config, log_root=target.parent))
                 _flatten_single_root(work_dir)
@@ -519,6 +521,7 @@ def _fill_work_dir(
     work_dir: pathlib.Path,
     compiled: _CompiledRules,
     config: RepackConfig,
+    links: dict[pathlib.Path, pathlib.Path | None],
     *,
     is_pdf: bool,
     is_archive: bool,
@@ -527,7 +530,7 @@ def _fill_work_dir(
         return _render_pdf(source, work_dir, config.image)
     if is_archive:
         return _extract_archive(source, work_dir, compiled)
-    return _copy_filtered(source, work_dir, compiled)
+    return _copy_filtered(source, work_dir, compiled, links)
 
 
 def _convert_work_dir(work_dir: pathlib.Path, config: RepackConfig, *, log_root: pathlib.Path) -> list[EntryFailure]:
@@ -830,19 +833,34 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
     return failures
 
 
-def _links_outside(path: pathlib.Path, root: pathlib.Path) -> bool:
-    """原本はバックアップ先へ動かした後に読むため、フォルダの外を指す相対リンクは別のファイルを指す。
-    pyfltr: allow-comment(判断の理由)
+def _link_destinations(root: pathlib.Path) -> dict[pathlib.Path, pathlib.Path | None]:
+    """原本はバックアップ先へ動かした後に読むため、相対リンクは途中のどこかで別のファイルを指しうる。
+    動かす前と後の最終的なリンク先を比べて見分ける。 pyfltr: allow-comment(判断の理由)
     """
-    if not path.is_symlink() or (link := path.readlink()).is_absolute():
-        return False
-    return os.path.normpath(path.parent.relative_to(root) / link).split(os.sep)[0] == os.pardir
+    base = root.resolve()
+    found: dict[pathlib.Path, pathlib.Path | None] = {}
+    for path in file_ops.scan(root, file_ops.Failures(), ignore=lambda _path: True):
+        if not path.is_symlink():
+            continue
+        try:
+            destination = path.resolve(strict=True)
+        except OSError:
+            found[path.relative_to(root)] = None
+            continue
+        found[path.relative_to(root)] = destination.relative_to(base) if destination.is_relative_to(base) else destination
+    return found
 
 
-def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRules) -> list[EntryFailure]:
+def _copy_filtered(
+    src: pathlib.Path,
+    dest: pathlib.Path,
+    compiled: _CompiledRules,
+    links: dict[pathlib.Path, pathlib.Path | None],
+) -> list[EntryFailure]:
     dest.mkdir(parents=True, exist_ok=True)
     scan_errors = file_ops.Failures()
     target_count = file_count = 0
+    moved_links = _link_destinations(src)
     candidates = []
     for item in file_ops.scan(src, scan_errors):
         with scan_errors.keep_going(item):
@@ -863,8 +881,8 @@ def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRul
                 if (src / rel).is_symlink():
                     raise OSError("フォルダを指すリンクはコピーできません")
                 target.mkdir(parents=True, exist_ok=True)
-            elif _links_outside(src / rel, src):
-                raise OSError("フォルダの外を指す相対リンクはコピーできません")
+            elif moved_links.get(rel) != links.get(rel):
+                raise OSError("フォルダの外などを指し、バックアップ先へ移すと元の内容を読めなくなるリンクはコピーできません")
             elif not file_ops.is_file(src / rel):
                 raise OSError("リンク先がないか、通常のファイルではないためコピーできません")
             else:

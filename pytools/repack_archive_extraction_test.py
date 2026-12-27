@@ -187,6 +187,41 @@ def test_relative_link_outside_the_folder_does_not_take_another_file(
     assert any("outside.txt" in message and "フォルダの外" in message for message in caplog.messages)
 
 
+@pytest.mark.parametrize("excluded", [False, True])
+def test_link_through_another_link_does_not_take_another_file(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    trashed: list[str],
+    excluded: bool,
+) -> None:
+    folder = tmp_path / "sample"
+    folder.mkdir()
+    (folder / "ok.txt").write_bytes(b"ok")
+    for directory, content in ((tmp_path, b"right"), (tmp_path / "bk", b"wrong")):
+        (directory / "other").mkdir(parents=True)
+        (directory / "x").write_bytes(content)
+        (directory / "other" / "y.txt").write_bytes(content)
+    try:
+        (folder / "link").symlink_to(pathlib.Path("..", "x"))
+        (folder / "visible.txt").symlink_to("link")
+        (folder / "dir").symlink_to(pathlib.Path("..", "other"), target_is_directory=True)
+        (folder / "inner.txt").symlink_to(pathlib.Path("dir", "y.txt"))
+        (folder / "again.txt").symlink_to("same.txt")
+        (folder / "same.txt").symlink_to("ok.txt")
+    except OSError as error:
+        pytest.skip(f"シンボリックリンクを作れない: {error}")
+    config = tmp_path / "config.yaml"
+    config.write_text("ignore_files:\n  - link\n" if excluded else "{}", encoding="utf-8")
+
+    assert _run_main(monkeypatch, ["--config", str(config), str(folder)]) == 1
+
+    assert not trashed
+    assert _read(tmp_path / "sample.zip") == {"ok.txt": b"ok", "again.txt": b"ok", "same.txt": b"ok"}
+    failed = {name for name in ("link", "visible.txt", "dir", "inner.txt") if any(f":: {name}:" in m for m in caplog.messages)}
+    assert failed == {"visible.txt", "dir", "inner.txt"} | (set() if excluded else {"link"})
+
+
 def test_unnamed_entry_keeps_the_original(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, trashed: list[str]
 ) -> None:

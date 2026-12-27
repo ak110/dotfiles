@@ -23,7 +23,7 @@ from agent_toolkit._common.state_paths import state_dir
 _PREFIX = "ci-candidate/"
 LANE_PREFIX = "ci-lane/"
 """一部のジョブを省く候補のブランチ。`develop`の結果の再利用とマージキューの検証は、`_PREFIX`の成功だけを使う。
-省くジョブは`common-checks.yaml`の`platform`の条件が決める。 pyfltr: allow-comment(連動先)
+省くジョブは、`common-checks.yaml`の`platform`の条件と、`ci_scope.py`のRustの判定が決める。 pyfltr: allow-comment(連動先)
 """
 _RELEASED = "master"
 _REQUIRED_FILE_COUNT = 200
@@ -239,7 +239,7 @@ def _still_running(candidate: str, url: str) -> int:
 
 
 def _scope(prefix: str) -> str:
-    return "CI（Windows・更新・導入のジョブを省く）" if prefix == LANE_PREFIX else "CI全体"
+    return "CI（Windows・更新・導入と、変更に関係のないRustのジョブを省く）" if prefix == LANE_PREFIX else "CI全体"
 
 
 def _passed(candidate: str, url: str, prefix: str) -> int:

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 import session_review_evidence
 from agent_toolkit._atk import run_script
-from agent_toolkit._common import display_time, record_metadata_index, session_family
+from agent_toolkit._common import display_time, record_metadata_scan
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository, session_tree
 from agent_toolkit._testing.launch_records_support import add_agent
@@ -647,8 +647,7 @@ def test_repeated_weekly_metrics_reuse_record_index(
     def unexpected(path: Path) -> None:
         raise AssertionError(f"変わらない記録を解析し直した: {path}")
 
-    monkeypatch.setattr(session_family, "_scan_record_metadata", unexpected)
-    monkeypatch.setattr(record_metadata_index, "_scan_record_metadata", unexpected)
+    monkeypatch.setattr(record_metadata_scan, "_scan_record_metadata", unexpected)
     assert _run(dataset, capsys, *period) == first
 
 

@@ -12,9 +12,9 @@ from agent_toolkit._common import record_metadata_index as _record_metadata_inde
 from agent_toolkit._common import shell_tokens as _shell_tokens_module
 from agent_toolkit._common import skill_modes as _skill_modes
 from agent_toolkit._common.next_action import for_error
+from agent_toolkit._common.record_metadata_scan import _scan_record_metadata
 from agent_toolkit._common.record_operations import codex_call, codex_result, completed_item
 from agent_toolkit._common.record_rows import is_codex_event
-from agent_toolkit._common.session_family import _scan_record_metadata
 from agent_toolkit._common.session_record_paths import RecordLocator
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
 from session_evidence_detail import _grep_collection_events

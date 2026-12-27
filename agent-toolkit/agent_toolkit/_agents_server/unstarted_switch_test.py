@@ -263,3 +263,113 @@ async def test_late_subscription_leaves_the_wait_to_the_usual_continuation(
         await manager._advance_pending_result(session)
     assert resumed.await_args is not None
     assert "接続先を切り替えて" in resumed.await_args.args[1] and "従量課金" not in resumed.await_args.args[1]
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize("observed", ["none", "text", "tool"])
+async def test_delayed_credit_shortage_after_start_timeout_switches_only_before_work(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, observed: str
+) -> None:
+    from types import SimpleNamespace
+
+    from agent_toolkit._agents_server import claude_quota_guard_test, manager_start
+    from agent_toolkit._atk import config as atk_config
+    from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
+
+    claude_quota_guard_test._record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=round(0.70 * 7 * 86400))
+    atk_config.save_mutable_settings(
+        {
+            "claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n",
+            "claude_payg_weekly_budget_usd": "0",
+        }
+    )
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
+    monkeypatch.setattr(
+        atk_config,
+        "parse_unresolved_model_candidates",
+        lambda *_a, **_kw: [("claude", "sonnet[1m]", "low"), ("codex", "gpt-6.3-astra", "medium")],
+    )
+    api_credits.clear()
+    release = asyncio.Event()
+
+    class _DelayedClient(FakeClaudeClient):
+        async def receive_messages(self) -> Any:
+            yield SystemMessage("delayed-claude")
+            await release.wait()
+            if observed == "text":
+                yield AssistantMessage("着手")
+            elif observed == "tool":
+                tool_message = AssistantMessage("")
+                tool_message.content = [SimpleNamespace(type="tool_use", name="Bash", input={"command": "true"})]
+                yield tool_message
+            yield ResultMessage(
+                "Credit balance is too low · Add funds: clau.de/add-funds",
+                is_error=True,
+                api_error_status=400,
+            )
+
+    async with claude_manager(monkeypatch, None, client_factory=lambda _options: _DelayedClient([])) as (manager, _backend):
+        codex = FakeBackend(manager.sessions, "codex", "reply_started")
+        install_backend(manager, "codex", codex)
+        monkeypatch.setattr(manager_start, "quota_new_work", lambda _launcher: True)
+        orig_await = manager._await_start_outcome
+        monkeypatch.setattr(manager, "_await_start_outcome", lambda s, timeout=0.05: orig_await(s, timeout=0.05))
+        started = await manager.start("chores", _REQUEST, str(tmp_path))
+        assert started["engine"] == "claude" and started["status"] == "running"
+        session = manager.sessions[started["session_id"]]
+        release.set()
+        async with manager._condition:
+            await manager._condition.wait_for(lambda: session.result_available or session.claude_api_resume_pending)
+        if observed == "none":
+            assert session.status == "failed"
+            assert not session.model_output_observed
+            assert unstarted_switch.applies(session)
+            successor = await unstarted_switch.switch(manager, session)
+            assert successor is not None and successor.engine == "codex"
+            assert "delayed-claude" not in manager.sessions
+        else:
+            assert session.has_started_work
+            assert not unstarted_switch.applies(session)
+
+
+async def test_delayed_credit_shortage_in_runner_restarts_on_codex_and_returns_one_result(
+    caller: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, place: Place
+) -> None:
+    from agent_toolkit._atk import claude_connection_plan as plan_mod
+    from agent_toolkit._atk import config as atk_config
+
+    monkeypatch.setattr(
+        atk_config,
+        "parse_unresolved_model_candidates",
+        lambda *_a, **_kw: [("claude", "haiku", "low"), ("codex", "gpt-6.3-astra", "medium")],
+    )
+    run = runner_support.Engine._run
+    engines: list[str] = []
+
+    def fail_late_credits(self: runner_support.Engine, session: state.SessionState) -> None:
+        engines.append(session.engine)
+        if len(place.prompts) > 1:
+            run(self, session)
+            return
+        session.engine = "claude"
+        session.claude_connection = "credits"
+        session.agent_message = "Credit balance is too low · Add funds: clau.de/add-funds"
+        session.status = "failed"
+        session.error = {
+            "message": f"Claude接続候補が全て不成立。{plan_mod.SUBSCRIPTION_HELD_DIAGNOSTIC}",
+            "connectionDetails": {"credits": {"reason": "api_credits", "waits": False, "apiErrorStatus": 400}},
+        }
+        session.record_turn_completed()
+        session.touch()
+
+    monkeypatch.setattr(runner_support.Engine, "_run", fail_late_credits)
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch) as asker:
+        started = await runner_client.start(asker, "explore", _REQUEST, str(caller), label="遅延切替", model_type="chores")
+        await ended(started["session_id"])
+    assert engines == ["claude", "codex"]
+    assert len(place.prompts) == 2 and all(_REQUEST in text for text in place.prompts)
+    with agents_db.connect() as connection:
+        reports = agents_db.pending_reports(connection, [started["session_id"]])
+        assert [report["kind"] for report in reports] == ["result"]
+        assert "依頼2件" in reports[0]["body"]
