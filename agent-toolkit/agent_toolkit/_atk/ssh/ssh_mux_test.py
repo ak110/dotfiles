@@ -6,6 +6,8 @@ import json
 import subprocess
 import sys
 import threading
+import time
+import types
 import typing
 
 import pytest
@@ -312,17 +314,30 @@ async def test_closed_transport_rejects_new_connections_and_ends_running_channel
 async def test_close_waits_for_the_connection_given_up_by_the_caller_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     processes: list[asyncio.subprocess.Process] = []
     original = asyncio.create_subprocess_exec
+    grace = ssh_mux._STOP_GRACE
+    elapsed = 0.0
 
     async def start(*args: typing.Any, **kwargs: typing.Any) -> asyncio.subprocess.Process:
+        nonlocal elapsed
         process = await original(*args, **kwargs)
+        terminate = process.terminate
+
+        def terminate_with_full_grace() -> None:
+            monkeypatch.setattr(ssh_mux, "_STOP_GRACE", grace)
+            terminate()
+
+        monkeypatch.setattr(process, "terminate", terminate_with_full_grace)
         processes.append(process)
+        elapsed = 600.0
         return process
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+    monkeypatch.setattr(ssh_mux, "time", types.SimpleNamespace(monotonic=lambda: time.monotonic() + elapsed))
+    monkeypatch.setattr(ssh_mux, "_STOP_GRACE", 0.05)
     silent = _Launches([sys.executable, "-I", "-c", "import time; time.sleep(30)"])
     transport = ssh_mux.MuxTransport(asyncio.get_running_loop(), idle_timeout=600, commands=silent)
     with pytest.raises(subprocess.TimeoutExpired):
-        await asyncio.to_thread(transport.path, "host", 0.5)
+        await asyncio.to_thread(transport.path, "host", 600)
     await asyncio.to_thread(transport.close)
     [process] = processes
     assert process.returncode is not None
