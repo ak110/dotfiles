@@ -63,3 +63,42 @@ async def test_shown_screen_loads_while_every_hidden_screen_waits_for_slow_answe
             assert len(set(held)) == 1
         finally:
             release.set()
+
+
+@pytest.mark.parametrize("switched", [True, False])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_pressed_item_opens_while_reads_started_on_shown_screens_are_slow(browser, tmp_path, monkeypatch, switched: bool):
+    app = _app(tmp_path, monkeypatch)
+    release = asyncio.Event()
+    held: list[str] = []
+
+    @app.before_request
+    async def hold() -> None:
+        if "slow" in quart.request.args:
+            held.append(quart.request.args["slow"])
+            await release.wait()
+
+    async with _serve(app, browser) as (_, page, port):
+        try:
+            await page.goto(f"http://127.0.0.1:{port}/")
+            await _expect(page.get_by_text("表示する項目")).to_be_visible()
+            if switched:
+                await page.locator('.app-nav a[href$="/process-loop"]:visible').click()
+                await _expect(page.locator("body")).to_have_attribute("data-screen", "process-loop")
+            await page.evaluate(
+                """async screen => {
+                    const {sendRead} = await import("/static/common.js");
+                    for (let i = 0; i < 6; i++) void sendRead(screen, `/api/runtime-identity?slow=${i}`).catch(() => {});
+                }""",
+                "process-loop" if switched else "wi",
+            )
+            async with asyncio.timeout(10):
+                while len(held) < 2:
+                    await asyncio.sleep(0.05)
+            if switched:
+                await page.locator('.app-nav a[href$="/"]:visible').click()
+            await page.locator(".entry-select").first.click()
+            await _expect(page.locator("#detail-dialog")).to_be_visible()
+            assert len(held) == 2
+        finally:
+            release.set()

@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import threading
+import time
 import typing
 
 import pytest
@@ -297,6 +298,44 @@ async def test_reads_respond_while_updates_wait_for_lock(
     raw = timing_log.read_text(encoding="utf-8")
     assert "変更0" not in raw
     assert "秘匿語" not in raw
+
+
+@pytest.mark.asyncio
+async def test_request_record_names_the_page_and_screen(tmp_path: pathlib.Path) -> None:
+    timing_log = tmp_path / "timings.jsonl"
+    app = serve_app.create_app(
+        tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path), timing_log_path=timing_log
+    )
+    client = app.test_client()
+    shown = {"X-Atk-Page": "page1", "X-Atk-Screen": "wi"}
+    await client.get("/api/repos", headers=shown)
+    await client.get("/api/repos", headers={**shown, "X-Atk-Screen": "usage", "X-Atk-Hidden-Screen": "1"})
+    await client.get("/api/repos", headers={"X-Atk-Page": "不正 な値".encode().decode("latin-1")})
+
+    records = [json.loads(line) for line in timing_log.read_text(encoding="utf-8").splitlines()]
+    assert [(record.get("page"), record.get("screen"), record.get("hidden")) for record in records] == [
+        ("page1", "wi", None),
+        ("page1", "usage", True),
+        (None, None, None),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_stall_is_recorded_only_when_processing_stops(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    log = tmp_path / "timings.jsonl"
+    monkeypatch.setattr(timings, "_STALL_CHECK_SECONDS", 0.01)
+    monkeypatch.setattr(timings, "_STALL_SECONDS", 0.3)
+    task = asyncio.create_task(timings.record_stalls(timings.TimingLog(log)))
+    await asyncio.sleep(0.03)
+    time.sleep(0.4)  # noqa: ASYNC251  # イベントループの停止を作る
+    async with asyncio.timeout(10):
+        while not log.exists():
+            await asyncio.sleep(0.01)
+    task.cancel()
+    record = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
+    assert record["kind"] == "stall"
+    assert record["total_ms"] >= 300
+    assert record["cpu_ms"] < record["total_ms"]
 
 
 @pytest.mark.asyncio

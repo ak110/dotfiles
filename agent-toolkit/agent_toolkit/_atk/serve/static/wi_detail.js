@@ -20,7 +20,7 @@ import {byId, deleteEntrySnapshot, entryKey, pendingDetailButton, wiState} from 
 configureWiReferences(renderDetailView, entry => {
   closeDetailDialog({read: true});
   if (!byId("detail-dialog").open) void selectEntry(entry);
-}, filename => api(`/api/entries/${encodeURIComponent(filename)}`));
+}, filename => api(`/api/entries/${encodeURIComponent(filename)}`, {urgent: true}));
 
 const FOLLOW_END_PX = 48;
 
@@ -174,7 +174,7 @@ export const detailRead = createCurrentRead({
     const marksRow = opening && pendingKey;
     if (marksRow) markDetailPending(pendingKey, 1);
     try {
-      return (await api(`/api/entries/${encodeURIComponent(filename)}`, {signal, timing: options.timing})).entry;
+      return (await api(`/api/entries/${encodeURIComponent(filename)}`, {signal, urgent: opening, timing: options.timing})).entry;
     } finally {
       if (marksRow) markDetailPending(pendingKey, -1);
     }

@@ -1,6 +1,6 @@
 import {childItems, firstControl, holdFocus} from "./focus_keeper.js";
 import {forgetKept} from "./kept_reads.js";
-import {markShown, recoverRead} from "./read_status.js";
+import {PAGE_ID, markShown, recoverRead} from "./read_status.js";
 import {writeRequest} from "./write_request.js";
 
 export * from "./event_stream.js";
@@ -430,7 +430,7 @@ export function holdTimings(until) {
 }
 
 export function recordTiming(record) {
-  pendingTimings.push(record);
+  pendingTimings.push({page: PAGE_ID, ...record});
   if (pendingTimings.length >= TIMING_BUFFER_LIMIT) flushTimings();
   else if (timingTimer === null) timingTimer = setTimeout(() => timingsHeld.then(() => flushTimings()), TIMING_FLUSH_MS);
 }
