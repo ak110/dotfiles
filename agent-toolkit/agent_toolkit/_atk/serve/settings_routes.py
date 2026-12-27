@@ -88,7 +88,11 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         if (failure := config_access.remote_failure(result.stderr)) is not None:
             if failure[1].startswith(GENERIC_ACTION):
                 raise ValueError(failure[0])
-            raise WebInputError(failure[0], next_action=failure[1])
+            refused = WebInputError(failure[0], next_action=failure[1])
+            # SSH先は失敗を文だけで返すため、送った値から決める。 pyfltr: allow-comment(外部制約)
+            if action == "set" and config_stage_models.missing_engines(payload.get("key"), payload.get("value")):
+                refused.code = config_stage_models.MissingCandidatesError.code
+            raise refused
         raise ValueError("SSH先のatkが設定を保存できませんでした。SSH先で設定と値の書式を確認してください")
 
     return (result.stderr or b"").decode("utf-8", errors="replace")
@@ -245,7 +249,9 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                 raise WebInputError("一時指定の対象外です", next_action="一覧から一時指定できる項目を選ぶ")
         elif payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
             raise WebInputError("アカウントの指定が必要です", next_action="設定画面の「利用枠」で対象のアカウントを選ぶ")
-        expected = payload.get("expected") if payload.get("key") == "account_settings" else payload.pop("expected", None)
+        # 書き込みと同じ排他の中で照合する操作には、照合する値を残す。 pyfltr: allow-comment(判断の理由)
+        checked_on_write = payload.get("key") == "account_settings" or payload.get("action") in ("temporary", "temporary-value")
+        expected = payload.get("expected") if checked_on_write else payload.pop("expected", None)
         warnings: list[str] = []
         try:
             host = await read_thread.run(_request_host)

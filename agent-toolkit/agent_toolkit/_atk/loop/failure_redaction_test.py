@@ -16,7 +16,6 @@ from agent_toolkit._atk.loop import (
     supervisor_budget,
     supervisor_inbox,
     supervisor_records,
-    supervisor_streaks,
 )
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_commands_test import _DUE
@@ -154,10 +153,11 @@ def test_failure_streak_reason_detail_and_journal_are_redacted(
 ) -> None:
     supervisor = _supervisor(tmp_path, ops)
     capsys.readouterr()
-    for at in (NOW, NOW + supervisor_streaks.FAILURE_NOTICE_SECONDS):
-        supervisor._failure_continues(at, "probe", "点検の試験", f"OSError {_LEAK}", f"詳細 {_LEAK}")  # noqa: SLF001
-    _clean(json.dumps(supervisor.state.failure_streaks["probe"], ensure_ascii=False))
+    for at in (NOW, NOW + supervisor_records.FAILURE_NOTICE_SECONDS):
+        supervisor._failure_continues(at, "info", f"OSError {_LEAK}", f"詳細 {_LEAK}")  # noqa: SLF001
+    _clean(json.dumps(supervisor.state.failure_streaks["info"], ensure_ascii=False))
     _clean(capsys.readouterr().out)
+    _clean(ops.causes[0])
 
 
 def test_step_and_launch_query_errors_are_redacted_in_the_journal(

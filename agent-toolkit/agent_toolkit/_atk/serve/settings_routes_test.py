@@ -8,7 +8,7 @@ import threading
 import pytest
 import quart
 
-from agent_toolkit._atk import config_screen, git_sync
+from agent_toolkit._atk import config_screen, config_stage_models, git_sync
 from agent_toolkit._atk.loop_state import service as loop_service
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve_config import ServeConfig
@@ -207,6 +207,35 @@ def test_remote_process_loop_service_save_waits_for_the_service_and_returns_its_
     assert caught.value.reason == "process-loopが既に端末から稼働している（PID 7）"
     assert caught.value.next_action == "atk wi process-loop stopで止める"
     assert calls[1] > loop_service.SAVE_SECONDS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["", "host"])
+@pytest.mark.parametrize(("value", "code"), [("claude:haiku", "missing_candidates"), ("claude:haiku,codex:luna", None)])
+async def test_refused_stage_models_say_whether_a_candidate_is_missing(monkeypatch, host, value, code):
+    def run(command, **_kwargs):
+        if command[-1] == "uname -s":
+            return subprocess.CompletedProcess(command, 0, b"Linux\n", b"")
+        if command[-1] == "atk config snapshot":
+            return subprocess.CompletedProcess(command, 0, b'{"settings":{"execute_models":{}}}', b"")
+        return subprocess.CompletedProcess(command, 2, b"", "失敗: 言い換えた理由\n次の操作: 直す\n".encode())
+
+    def refuse(payload):
+        config_stage_models.check_new_candidates(payload["key"], payload["value"])
+        raise WebInputError("ほかの理由", next_action="直す")
+
+    monkeypatch.setattr(config_stage_models, "_connection_levels", lambda *_args: (["medium"], ""))
+    monkeypatch.setattr(config_screen, "update_settings", refuse)
+    monkeypatch.setattr(config_access, "run_with_timeout", run)
+    monkeypatch.setattr(config_access, "remote_hosts", lambda **_: ("host",))
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    response = await app.test_client().post(
+        f"/api/settings?host={host}", json={"action": "set", "key": "execute_models", "value": value}
+    )
+    assert response.status_code == 400
+    assert (await response.get_json()).get("code") == code
 
 
 @pytest.mark.parametrize("supported", [True, False])
@@ -814,3 +843,23 @@ async def test_table_repair_checks_expected_at_destination(monkeypatch, remote):
     assert response.status_code == (400 if remote else 409)
     assert "保存値が他で変更" in (await response.get_json())["error"]
     assert settings_routes.config_settings.load_config()[key] == "{}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["temporary", "temporary-value"])
+@pytest.mark.parametrize("latest", ["7", None])
+async def test_temporary_save_is_refused_when_the_shown_value_was_changed_elsewhere(monkeypatch, action, latest):
+    key = "codex_payg_weekly_budget_usd"
+    usage = config_screen.config_usage
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ())
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    client = app.test_client()
+    usage.update_temporary(key, latest, None)
+    payload = {"action": action, "key": key, "value": "5"}
+    response = await client.post("/api/settings", json={**payload, "expected": "5"})
+    assert response.status_code == 409
+    assert usage.temporary_settings() == ({key: latest} if latest else {})
+    assert (await client.post("/api/settings", json=payload)).status_code == 200
+    assert usage.temporary_settings() == {key: "5"}

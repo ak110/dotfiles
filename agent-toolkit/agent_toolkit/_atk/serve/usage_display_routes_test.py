@@ -345,11 +345,12 @@ async def test_remote_usage_reads_each_host_and_keeps_failures_per_host(usage_cl
         assert response.status_code == 200
         return (await response.get_json())["remote_usage"][host]
 
-    assert (await read("new-host"))["usage"] == current
+    assert (await read("new-host"))["usage"] == {**current, "refresh_failure_details": []}
     legacy = (await read("old-host"))["usage"]
     assert legacy["legacy"] and legacy["accounts"] == {"claude": {"key": None}, "codex": {"key": None}}
     assert [row["window_id"] for row in legacy["windows"]] == ["weekly_all", "seven_day_overage_included"]
     assert legacy["refresh_failures"] == ["Codex: 取得失敗"]
+    assert legacy["refresh_failure_details"] == [{"engine": "codex", "kind": "other", "message": "Codex: 取得失敗"}]
     down = await read("down-host")
     assert "usage" not in down and down["error"]
     view = await (await usage_client.get("/api/usage")).get_json()

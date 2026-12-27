@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import (
@@ -11,6 +11,7 @@ from agent_toolkit._atk import (
     config_settings,
     config_stage_models,
     launch_admission_port,
+    usage_failures,
 )
 from agent_toolkit._common import (
     claude_usage_limit,
@@ -107,6 +108,7 @@ class UsageDisplay(TypedDict):
     account_settings: dict[str, list[AccountSetting]]
     last_refresh_at: NotRequired[float | None]
     refresh_failures: NotRequired[list[str]]
+    refresh_failure_details: NotRequired[list[usage_failures.Failure]]
     refresh_due: NotRequired[bool]
 
 
@@ -294,7 +296,13 @@ def temporary_for_edit(state: dict[str, Any]) -> tuple[dict[str, str], dict[str,
 
 
 def update_temporary(
-    key: str | None, value: str | None, until: str | None, *, keep_until: bool = False, settings_form: bool = False
+    key: str | None,
+    value: str | None,
+    until: str | None,
+    *,
+    keep_until: bool = False,
+    settings_form: bool = False,
+    check_current: Callable[[str | None], None] | None = None,
 ) -> tuple[str | None, tuple[str, ...]] | None:
     validate_temporary(key, value, until, settings_form=settings_form)
     if key is not None and value is not None:
@@ -318,6 +326,8 @@ def update_temporary(
                 else:
                     values = temporary_settings(state)
                 shared_until, _ = usage_settings.temporary_deadlines(state)
+                if check_current is not None:
+                    check_current(values.get(key))
                 release = usage_settings.claude_reserve_release(state) if usage_settings.CLAUDE_RESERVE_KEY in values else None
                 values.pop(usage_settings.CLAUDE_RESERVE_KEY, None)
             if key == usage_settings.CLAUDE_RESERVE_KEY:
@@ -474,7 +484,7 @@ def display_windows(windows: Sequence[StoredWindow], history: Sequence[StoredWin
 def reset_editor_snapshot(windows: list[StoredWindow], history: Sequence[StoredWindow], state: dict[str, Any]) -> ResetEditor:
     claude = read_metadata("claude")
     codex = read_metadata("codex")
-    failures = state.get("refresh_failures", []) if state.get("refresh_context") == usage_settings.context_id() else []
+    failures = usage_failures.received(state) if state.get("refresh_context") == usage_settings.context_id() else []
     return {
         "accounts": {
             "claude": {"account": claude.get("account"), "plan": claude.get("contract")},
@@ -483,7 +493,7 @@ def reset_editor_snapshot(windows: list[StoredWindow], history: Sequence[StoredW
         "codex_weekly": codex.get("weekly_window"),
         "refresh_failed": bool(failures),
         "failed_engines": [
-            engine for engine in ("codex", "claude") if any(failure.lower().startswith(f"{engine}:") for failure in failures)
+            engine for engine in ("codex", "claude") if any(failure["engine"] == engine for failure in failures)
         ],
         "windows": display_windows(windows, history),
     }
@@ -626,7 +636,10 @@ def usage_display_snapshot(
         "account_settings": account_settings_view(profiles) if include_accounts else {},
     }
     if state.get("refresh_context") == usage_settings.context_id():
-        result.update(last_refresh_at=state.get("last_refresh_at"), refresh_failures=state.get("refresh_failures", []))
+        result["last_refresh_at"] = state.get("last_refresh_at")
+        failures = usage_failures.fields(usage_failures.received(state))
+        result["refresh_failures"] = failures["refresh_failures"]
+        result["refresh_failure_details"] = failures["refresh_failure_details"]
     return result
 
 

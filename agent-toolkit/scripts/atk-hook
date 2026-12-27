@@ -106,10 +106,6 @@ def _usable_root(root: Path, *, version: str | None = None) -> bool:
     return version is None or _plugin_version(root) == version
 
 
-def _claude_cache_root(version: str) -> Path:
-    return Path.home() / ".claude" / _CACHE_RELATIVE / version
-
-
 def select_claude_plugin(installed: object, plugin_id: str, project: Path) -> Path:
     """公開のプラグイン一覧の候補から、実効projectとスコープが一致する有効ルートを返す。
 
@@ -207,12 +203,14 @@ def _expected_codex_root(root: Path) -> bool:
     return root.parent.resolve(strict=False) == expected_parent.resolve(strict=False) and root.name not in {"", ".", ".."}
 
 
-def _restore_from_claude_cache(root: Path) -> Path | None:
-    """同じバージョンのClaude Codeキャッシュを欠落したCodexキャッシュへ原子的に復旧する。"""
+def _restore_from_release(root: Path, published: Path) -> Path | None:
+    """公開中か保持中の同じバージョンの配布物を、欠落したCodexキャッシュへ原子的に復旧する。"""
     if not _expected_codex_root(root):
         return None
-    source = _claude_cache_root(root.name)
-    if not _usable_root(source, version=root.name):
+    # `.`で始まる名前は、作りかけか消しかけの配布物である。
+    releases = published.parents[1].glob(f"[!.]*/{published.name}")
+    source = next((release for release in releases if _usable_root(release, version=root.name)), None)
+    if source is None:
         return None
     root.parent.mkdir(parents=True, exist_ok=True)
     # 単独配布のshimは旧バージョンのキャッシュも復旧するため、パッケージをインポートせずにprivate_directory.MODEと同じ権限で作る。
@@ -243,13 +241,11 @@ def _restore_from_claude_cache(root: Path) -> Path | None:
 
 def _external_root() -> Path:
     """個人binから、保持したバージョンまたは独立した配布キャッシュを解決する。"""
-    pinned_value = os.environ.get("PLUGIN_ROOT")
-    if pinned_value:
-        pinned = Path(pinned_value)
-        if _usable_root(pinned) or _restore_from_claude_cache(pinned) is not None:
-            return pinned
+    pinned = Path(value) if (value := os.environ.get("PLUGIN_ROOT")) else None
+    if pinned is not None and _usable_root(pinned):
+        return pinned
     if (claude := _current_claude_root()) is not None:
-        return claude
+        return pinned if pinned is not None and _restore_from_release(pinned, claude) is not None else claude
     return _installed_root()
 
 

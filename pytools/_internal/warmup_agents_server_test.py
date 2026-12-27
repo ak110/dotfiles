@@ -19,6 +19,7 @@ from pytools._internal.warmup_agents_server_test_support import (
     _codex_script,
     _main_checkout_config,
     _prepared,
+    _publish_release,
     _setup,
     _warmed,
     _write_script,
@@ -153,17 +154,7 @@ class TestTargets:
         warmed = _warmed(calls)
         assert sorted(warmed) == sorted(
             [
-                str(
-                    tmp_path
-                    / "claude"
-                    / "plugins"
-                    / "cache"
-                    / "ak110-dotfiles"
-                    / "agent-toolkit"
-                    / "1.0.0"
-                    / "agent_toolkit"
-                    / "agents_server_mcp.py"
-                ),
+                str(tmp_path / ".local-plugin-marketplace/releases/current/agent-toolkit/agent_toolkit/agents_server_mcp.py"),
                 str(codex_script),
             ]
         )
@@ -183,25 +174,8 @@ class TestTargets:
         assert launcher_calls
         assert {call[0] for call in launcher_calls} == {str(tmp_path / "python")}
 
-    def test_missing_paths_are_excluded(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        calls = _setup(
-            monkeypatch,
-            tmp_path,
-            installed_plugins={"version": 2, "plugins": {_PLUGIN_ID: [{"installPath": str(tmp_path / "missing")}]}},
-        )
-
-        assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
-        assert not _warmed(calls)
-
-    def test_broken_installed_plugins_json_is_excluded(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        calls = _setup(monkeypatch, tmp_path, installed_plugins="{ broken")
-
-        assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
-        assert not _warmed(calls)
-
-    def test_absent_installed_plugins_file_is_excluded(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        calls = _setup(monkeypatch, tmp_path)
-        monkeypatch.setattr(_warmup, "_INSTALLED_PLUGINS_PATH", tmp_path / "absent.json")
+    def test_absent_release_is_excluded(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+        calls = _setup(monkeypatch, tmp_path, published=False)
 
         assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
         assert not _warmed(calls)
@@ -211,9 +185,7 @@ class TestTargets:
     ) -> None:
         _setup(monkeypatch, tmp_path)
         _write_script(_codex_script(tmp_path / "codex", "1.0.0"))
-        claude_cache = tmp_path / "claude" / "plugins" / "cache" / "ak110-dotfiles" / "agent-toolkit"
-        legacy = claude_cache / "0.9.0"
-        _write_script(legacy / "agent_toolkit" / "agents_server_mcp.py")
+        legacy = _publish_release(tmp_path, "legacy")
         (legacy / "scripts" / "launch.py.lock").unlink()
         (legacy / "pyproject.toml").write_text('[project]\nname = "agent-toolkit"\n', encoding="utf-8")
         (legacy / "uv.lock").write_text("version = 1\n", encoding="utf-8")
@@ -223,16 +195,10 @@ class TestTargets:
         (legacy_environment / "bin").mkdir(parents=True)
         (legacy_environment / ".agent-toolkit-sources.json").write_text(json.dumps({str(legacy): "0.9.0"}), encoding="utf-8")
 
-        def register(root: pathlib.Path) -> None:
-            (tmp_path / "installed_plugins.json").write_text(
-                json.dumps({"version": 2, "plugins": {_PLUGIN_ID: [{"installPath": str(root)}]}}), encoding="utf-8"
-            )
-
-        register(legacy)
         assert _warmup.run().failure is None
         assert legacy_environment.is_dir()
 
-        register(claude_cache / "1.0.0")
+        _publish_release(tmp_path)
         assert _warmup.run().failure is None
         assert not legacy_environment.exists()
 
@@ -263,7 +229,9 @@ class TestCodexResolution:
         assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
         assert str(codex_script) not in _warmed(calls)
 
-    def test_custom_codex_home_is_excluded(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    def test_custom_codex_home_is_excluded(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         calls = _setup(monkeypatch, tmp_path)
         custom_home = tmp_path / "custom-codex"
         monkeypatch.setenv("CODEX_HOME", str(custom_home))
@@ -271,6 +239,7 @@ class TestCodexResolution:
 
         assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
         assert str(script) not in _warmed(calls)
+        assert f"{script}: 通常のプラグイン配布先と一致しません" in caplog.text
 
     def test_missing_codex_cli_excludes_codex_target(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         calls = _setup(monkeypatch, tmp_path)
@@ -385,14 +354,19 @@ class TestCoverage:
 def test_replaced_steward_does_not_keep_values_of_the_update(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     received: list[dict[str, str]] = []
     monkeypatch.setattr(_warmup.windows_security, "is_elevated_above_user_processes", lambda: False)
-    monkeypatch.setattr(_warmup.steward, "newest_release", lambda _roots: tmp_path)
-    monkeypatch.setattr(_warmup.plugin_root, "resolve_stable_plugin_root", lambda root: root)
+    release = _publish_release(tmp_path)
+    (release / ".claude-plugin").mkdir()
+    (release / ".claude-plugin/plugin.json").write_text('{"name": "agent-toolkit", "version": "1.0.0.1"}', encoding="utf-8")
+    roots: list[pathlib.Path] = []
     monkeypatch.setattr(
-        _warmup.steward, "replace_older", lambda _root, *, environment: received.append(dict(environment)) or False
+        _warmup.steward,
+        "replace_older",
+        lambda root, *, environment: received.append(dict(environment)) or roots.append(root) or False,
     )
     for name in ("UPDATE_DOTFILES_STAGE_DEADLINE", "DOTFILES_PRUNE_READY_FILE", "CHEZMOI_SOURCE_DIR"):
         monkeypatch.setenv(name, "1")
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid")
-    _warmup._replace_steward([str(tmp_path)])
+    _warmup._replace_steward([str(release)])
+    assert roots[0].is_dir() and not roots[0].is_relative_to(tmp_path / ".local-plugin-marketplace"), "次の更新で消える配布物"
     assert received[0]["HTTPS_PROXY"] == "http://proxy.invalid"
     assert not [name for name in received[0] if name.startswith(("UPDATE_DOTFILES_", "DOTFILES_PRUNE_", "CHEZMOI"))]

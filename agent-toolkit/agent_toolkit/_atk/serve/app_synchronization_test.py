@@ -49,17 +49,18 @@ async def test_sync_api_git_failure_returns_check_and_retry_action(tmp_path: pat
         def sync(self) -> bool:
             raise subprocess.CalledProcessError(1, ["git", "pull"])
 
-    response = await _sync_app(root, _FailingSyncOperations(root)).test_client().post("/api/sync", json={})
+    app = _sync_app(root, _FailingSyncOperations(root))
+    response = await app.test_client().post("/api/sync", json={})
 
     assert response.status_code == 500
     body = await response.get_json()
-    assert set(body) == {"error", "next_action"}
+    assert set(body) == {"error", "next_action", "code"}
+    assert body["code"] == "git_sync_failed"
     assert body["error"] == "Git同期に失敗しました"
-    assert body["next_action"] == wi_operations.git_failure_next_action(root)
+    assert body["next_action"] == wi_operations.git_failure_next_action(root, app.config["PLANS_CONTEXT"].hostname)
     quoted_root = subprocess.list2cmdline([str(root.resolve())]) if os.name == "nt" else f"'{root.resolve()}'"
     assert f"`git -C {quoted_root} status`" in body["next_action"]
-    assert "「今すぐ同期」で再試行する" in body["next_action"]
-    assert "dotfilesの作者へ報告する" in body["next_action"]
+    assert "「今すぐ同期」" in body["next_action"]
 
 
 @pytest.mark.asyncio

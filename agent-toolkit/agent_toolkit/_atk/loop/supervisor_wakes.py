@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 import uuid
 from typing import TYPE_CHECKING
 
 from agent_toolkit._atk.loop import intake_status, periodic, scheduled_release
+from agent_toolkit._atk.loop.failure_kinds import SEND, VACANCY
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import (
     clock,
@@ -33,7 +35,6 @@ from agent_toolkit._atk.wi import process_loop_release, provisional
 from agent_toolkit._common import context_policy
 from agent_toolkit._common.atomic_file import atomic_write
 
-SEND = "send"
 _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
 
 
@@ -124,17 +125,18 @@ class Wakes(Inbox):
         return bool(stamps) and now - min(stamps) >= DELIVERY_DEADLINE_SECONDS
 
     def _settle_wakes(self, now: float) -> None:
+        failed = False
         for ident, attempt in list(self.state.wake_attempts.items()):
             try:
                 delivery = self.ops.deliver(attempt["session"], ident, attempt["text"])
             except OSError as error:
-                self._failure_continues(
-                    now, SEND, "オーケストレーターへの送信", type(error).__name__, str(error), show_reason=False
-                )
+                failed = True
+                self._failure_continues(now, SEND, type(error).__name__, str(error))
                 continue
-            self._failure_ended(SEND)
             if delivery != Delivery.WAITING:
                 self._settle_wake(ident, attempt, delivery, now)
+        if not failed:
+            self._failure_ended(SEND)
 
     def _settle_wake(self, ident: str, attempt: WakeAttempt, delivery: Delivery, now: float) -> None:
         st = self.state
@@ -269,10 +271,15 @@ class Wakes(Inbox):
         if now - self._vacancy_checked_at < VACANCY_SECONDS or any("vacancy" in item for item in self.state.pending):
             return
         self._vacancy_checked_at = now
-        with self.ops.vacancy() as vacant:
-            if vacant:
-                self.state.pending.append({"id": f"vacancy-{int(now)}", "vacancy": True, "queued_at": now})
-                self._save()
+        try:
+            with self.ops.vacancy() as vacant:
+                if vacant:
+                    self.state.pending.append({"id": f"vacancy-{int(now)}", "vacancy": True, "queued_at": now})
+                    self._save()
+        except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+            self._failure_continues(now, VACANCY, type(error).__name__, str(error))
+        else:
+            self._failure_ended(VACANCY)
 
     def _accept_wake(self, attempt: WakeAttempt) -> None:
         st = self.state

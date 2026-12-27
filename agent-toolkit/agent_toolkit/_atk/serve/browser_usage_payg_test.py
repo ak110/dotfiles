@@ -7,7 +7,7 @@ from collections.abc import Callable
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_screen, usage_refresh
+from agent_toolkit._atk import config_screen, usage_failures, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import payg_budget, payg_spending, usage_settings
@@ -164,8 +164,8 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="一時指定", exact=True).click()
     temporary = page.locator('[data-temporary-host=""]')
     await temporary.locator(":scope > summary").click()
-    for provider in payg_budget.ENGINES:
-        await expect(temporary.locator(f'option[value="{provider}_payg_weekly_budget_usd"]')).to_have_count(1)
+    for key in (f"{provider}_payg_weekly_budget_usd" for provider in payg_budget.ENGINES):
+        await expect(temporary.locator(f'option[value="{key}"], [data-temporary-key="{key}"]')).to_have_count(1)
 
 
 async def _until(condition: Callable[[], bool]) -> None:
@@ -182,7 +182,7 @@ async def test_transient_usage_failures_stay_quiet_while_values_are_recent(scree
     healthy = True
     observed = start.timestamp()
 
-    def usage(engine_failures: list[str]) -> dict[str, object]:
+    def usage(engine_failures: list[usage_failures.Failure]) -> dict[str, object]:
         window = {
             "engine": "codex",
             "window_id": "codex:primary",
@@ -196,7 +196,7 @@ async def test_transient_usage_failures_stay_quiet_while_values_are_recent(scree
             "windows": [window],
             "metadata": {},
             "accounts": {"codex": {"key": "shared"}},
-            "refresh_failures": engine_failures,
+            **usage_failures.fields(engine_failures),
             "last_refresh_at": observed,
             "refresh_due": True,
             "payg_remote_hosts": ["peer"],
@@ -208,7 +208,7 @@ async def test_transient_usage_failures_stay_quiet_while_values_are_recent(scree
     async def observation(route: playwright.async_api.Route) -> None:
         remote_calls.append(healthy)
         error = {} if healthy else {"error": "SSH先が時間内に応答しませんでした。"}
-        payload = usage([] if healthy else ["Codex: 接続できない"])
+        payload = usage([] if healthy else [usage_failures.without_reason("codex")])
         payload["remote_usage"] = {"peer": {"usage": usage([]), **error}}
         await route.fulfill(json=payload)
 
