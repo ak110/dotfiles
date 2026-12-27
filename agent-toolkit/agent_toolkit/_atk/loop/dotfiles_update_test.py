@@ -21,7 +21,7 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.loop.message_box_test import NOW, _hosts, _poll_every_step  # noqa: F401
 from agent_toolkit._atk.wi import layout
-from agent_toolkit._common import loop_cgroup, process_tree, storage_locations
+from agent_toolkit._common import loop_cgroup, process_tree, state_paths, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_loop_snapshot_support import git
 
@@ -693,3 +693,58 @@ def test_an_updated_candidate_is_not_updated_again_while_an_unpushed_integration
         for _ in range(3)
     ]
     assert results == ["updated", "up_to_date", "up_to_date"] and updates == [published]
+
+
+@pytest.mark.parametrize(
+    ("last_update", "endings"),
+    [
+        ("succeeded", []),
+        ("failed", ["succeeded"]),
+        ("running", ["succeeded"]),
+        ("failed", ["failed", "timeout", "succeeded"]),
+    ],
+    ids=["finished", "failed", "interrupted", "failed-again"],
+)
+def test_periodic_update_repeats_until_the_last_update_on_the_host_finished_although_the_versions_match(
+    checkout: tuple[pathlib.Path, str, str, str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    last_update: str,
+    endings: list[str],
+) -> None:
+    repo, _old, head, _divergent = checkout
+    monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
+    context = periodic_commands.Context(tmp_path / "supervisor", "fixture", NOW - 1800, NOW, tmp_path / "private-notes")
+    (context.directory / "commands").mkdir(parents=True)
+    matched = context.directory / "commands" / "dotfiles-matched"
+    # 前にバージョンの不一致で終わった候補でも、やり直しは止めない。 pyfltr: allow-comment(判断の理由)
+    (context.directory / "commands" / "dotfiles-mismatch").write_text(head, encoding="utf-8")
+    report = state_paths.state_dir() / "sync-report.json"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps({"status": last_update}), encoding="utf-8")
+    real_apply = dotfiles_update.apply_update
+    remaining = list(endings)
+
+    def run(argv: list[str], cwd: pathlib.Path, timeout: float, **_options: Any) -> subprocess.CompletedProcess[str]:
+        if argv[0] != "fixture-update":
+            return _fixture_ci(repo, head, head)(argv, cwd, timeout)
+        ending = remaining.pop(0)
+        report.write_text(json.dumps({"status": "running" if ending == "timeout" else ending}), encoding="utf-8")
+        if ending == "timeout":
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return _completed(argv, int(ending == "failed"))
+
+    def probe(*_args: object) -> dotfiles_update._VersionResult:  # noqa: SLF001
+        return dotfiles_update._VersionResult("match", 0, "一致")  # noqa: SLF001
+
+    def apply(path: pathlib.Path, **known: Any) -> dotfiles_update.UpdateResult:
+        return real_apply(path, run=run, command="fixture-update", version_probe=probe, **known)
+
+    monkeypatch.setattr(dotfiles_update, "apply_update", apply)
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda *_args: "記録なし")
+    for ending in endings:
+        assert not matched.exists(), "終わらなかった候補を反映済みにしない"
+        result = periodic_commands.execute("dotfiles-update", context)
+        assert result.handoff and ("状態: updated" in result.text) is (ending == "succeeded")
+    assert not periodic_commands.execute("dotfiles-update", context).handoff
+    assert not remaining and matched.read_text(encoding="utf-8") == head

@@ -13,7 +13,7 @@ import session_review_evidence
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import display_time, record_metadata_index, session_family
 from agent_toolkit._git import command as git_command
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, session_tree
 from agent_toolkit._testing.launch_records_support import add_agent
 from agent_toolkit._testing.session_evidence_support import agy_step, write_agy_log, write_jsonl
 from cost_metrics import _root_sessions, _scan_sessions
@@ -199,7 +199,7 @@ def test_session_usd_rows_use_reported_parent_and_priced_delegate(
     claude, codex, _ = dataset
     parent = _claude("2026-10-06T12:00:00Z", child=_CHILD)
     parent[0]["cwd"] = "/work"
-    parent.append({"type": "cost-state", "timestamp": "2026-10-06T12:01:00Z", "totalCostUSD": 14.5})
+    parent.append(session_tree.cost_state(14.5, "2026-10-06T12:00:00Z"))
     parent.extend(
         [
             {

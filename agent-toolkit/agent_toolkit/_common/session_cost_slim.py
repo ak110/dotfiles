@@ -15,7 +15,7 @@ import threading
 import typing
 import zlib
 
-from agent_toolkit._common import record_rows
+from agent_toolkit._common import display_time, record_rows
 from agent_toolkit._common import session_family as _family
 from agent_toolkit._common.agy_records import is_agy_entry, normalize_entries
 from agent_toolkit._common.atomic_file import atomic_write
@@ -24,7 +24,7 @@ from agent_toolkit._common.record_rows import is_codex_event
 
 logger = logging.getLogger(__name__)
 
-_VERSION = 3
+_VERSION = 4
 """残す項目を変えたら上げ、前のバージョンの縮約記録を作り直す。 pyfltr: allow-comment(判断の理由)"""
 
 _HEAD_BYTES = 4096
@@ -144,6 +144,7 @@ class _StoredSlim(typing.TypedDict):
     head: str
     tail: str
     lines: int
+    last_timestamp: str | None
     calls: list[str]
     seen: list[str]
     entries: list[tuple[int, dict[str, typing.Any]]]
@@ -157,6 +158,7 @@ class _Slim:
     head: bytes
     tail: bytes
     lines: int
+    last_timestamp: str | None
     calls: set[str]
     seen: set[str]
     entries: list[tuple[int, dict[str, typing.Any]]]
@@ -171,6 +173,7 @@ class _Slim:
             "head": self.head.hex(),
             "tail": self.tail.hex(),
             "lines": self.lines,
+            "last_timestamp": self.last_timestamp,
             "calls": sorted(self.calls),
             "seen": sorted(self.seen),
             "entries": self.entries,
@@ -194,6 +197,7 @@ class _Slim:
                 head=bytes.fromhex(payload["head"]),
                 tail=bytes.fromhex(payload["tail"]),
                 lines=payload["lines"],
+                last_timestamp=payload["last_timestamp"],
                 calls=set(payload["calls"]),
                 seen=set(payload["seen"]),
                 entries=[(int(line), entry) for line, entry in payload["entries"]],
@@ -293,13 +297,17 @@ class SlimRecordStore:
         slim = (
             dataclasses.replace(previous, calls=set(previous.calls), seen=set(previous.seen), entries=list(previous.entries))
             if previous is not None
-            else _Slim(0, 0, 0, b"", b"", 0, set(), set(), [])
+            else _Slim(0, 0, 0, b"", b"", 0, None, set(), set(), [])
         )
         skipped: list[record_rows.Skipped] = []
         for row in record_rows.rows(data, skipped=skipped):
             entry = _family._analysis_entry(row.entry)
             kept = _slim_entry(row.raw, entry, slim.calls)
             kind = entry.get("type")
+            if "timestamp" in entry and display_time.parse_or_utc(entry["timestamp"]) is not None:
+                slim.last_timestamp = entry["timestamp"]
+            elif kind == "cost-state" and slim.last_timestamp is not None:
+                kept = {**entry, "timestamp": slim.last_timestamp}
             if kept is None and (not slim.entries or (kind in _DETECTED_TYPES and kind not in slim.seen)):
                 kept = _base(entry)
             if isinstance(kind, str):

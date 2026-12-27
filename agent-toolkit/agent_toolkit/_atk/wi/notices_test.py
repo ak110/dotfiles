@@ -139,10 +139,20 @@ def test_images_over_the_limit_do_not_stop_the_notice(
     (tmp_path / "1").mkdir()
     (tmp_path / "1/after.gif").write_bytes(_GIF)
     _add(tmp_path / "1", "# 報告: 見た目\n\n変更後: attachment:after.gif")
-    monkeypatch.setitem(attachments.SCREEN_LIMITS, "item", 10)
+    (held,) = _held(notes)
+    (original,) = attachments.paths(notes, held.name)
+    (tmp_path / "2").mkdir()
+    (tmp_path / "2/after.gif").write_bytes(_GIF)
+    assert _add(tmp_path / "2", "# 報告: 先着\n\nattachment:after.gif", at=_YESTERDAY - _MINUTE) == 0
+    monkeypatch.setitem(attachments.SCREEN_LIMITS, "item", len(_GIF))
     filename = notices.deliver(notes, _MORNING)
-    assert filename is not None and not attachments.paths(notes, filename)
-    assert "after.gif（容量の上限のため省略" in _delivered(notes)[0][1].posts[0].body
+    assert filename is not None
+    (included,) = attachments.paths(notes, filename)
+    body = _delivered(notes)[0][1].posts[0].body
+    assert "after.gif（容量の上限のため省略" in body
+    assert f"attachment:{included.name}" in body
+    assert original.relative_to(notes).as_posix() in body
+    assert original.read_bytes() == included.read_bytes() == _GIF
 
 
 @pytest.mark.parametrize("reason", ["now", "no-loop", "person", "run-skill"])

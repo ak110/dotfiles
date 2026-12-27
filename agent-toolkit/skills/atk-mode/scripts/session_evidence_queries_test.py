@@ -1,5 +1,6 @@
 import json
 import pathlib
+from typing import Any
 
 import pytest
 import session_review_evidence as evidence
@@ -65,6 +66,57 @@ def test_compatible_queries_preserve_results(tmp_path: pathlib.Path, capsys, lef
     assert len(provenance) == len({event["record"] for event in provenance})
     unresolved = [event for event in actual if event["kind"] == "unresolved-record"]
     assert len(unresolved) == len({(event["record"], event["line"]) for event in unresolved})
+
+
+def test_detail_opens_only_main_until_a_child_is_requested(tmp_path: pathlib.Path, capsys, monkeypatch) -> None:
+    family = delegated_threads.write_delegated_threads(tmp_path)
+    projects = family.home / ".claude/projects"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(projects.parent))
+    monkeypatch.setenv("CODEX_HOME", str(family.codex_home))
+    missing = {"11111111-aaaa-4444-8000-111111111111", "22222222-aaaa-4444-8000-222222222222"}
+    for identity in sorted(missing):
+        delegated_threads.append_launch(family, identity)
+    opened = set()
+    listings = []
+    original_open = pathlib.Path.open
+    original_iterdir = pathlib.Path.iterdir
+
+    def track(path: pathlib.Path, *args: Any, **kwargs: Any) -> Any:
+        if path.suffix == ".jsonl":
+            opened.add(path)
+        return original_open(path, *args, **kwargs)
+
+    def listing(path):
+        if path == projects:
+            listings.append(path)
+        return original_iterdir(path)
+
+    monkeypatch.setattr(pathlib.Path, "open", track)
+    monkeypatch.setattr(pathlib.Path, "iterdir", listing)
+    main = str(family.transcript)
+    args = [
+        main,
+        "--detail",
+        "main:1-2",
+        "--detail",
+        "3",
+        "--detail",
+        f"claude:{family.transcript.stem}:4",
+        "--detail",
+        f"{main}:5",
+    ]
+    assert evidence.main(args) == 0
+    assert [row["line"] for row in read_jsonl(capsys)] == [1, 2, 3, 4, 5]
+    assert opened == {family.transcript}
+    assert evidence.main([*args, "--detail", f"claude:{delegated_threads.CLAUDE_THREAD_ID}:1"]) == 0
+    assert read_jsonl(capsys)[-1]["text"] == "委譲先への依頼"
+    assert projects / "repo" / f"{delegated_threads.CLAUDE_THREAD_ID}.jsonl" in opened
+    assert len(listings) <= 1
+    listings.clear()
+    assert evidence.main([main, "--grep", "委譲先"]) == 0
+    events = read_jsonl(capsys, raw=True)
+    assert {row["record"] for row in events if row["kind"] == "unresolved-record"} == missing
+    assert len(listings) <= 1
 
 
 def test_combined_query_preserves_error(tmp_path: pathlib.Path, capsys) -> None:

@@ -1,4 +1,5 @@
 import dataclasses
+import datetime
 import json
 import pathlib
 import typing
@@ -22,6 +23,15 @@ TOTAL_ENTRIES = 11
 class SessionTree:
     paths: dict[str, pathlib.Path]
     expected_parents: dict[str, str]
+
+
+def cost_state(amount: float, start: str) -> dict[str, typing.Any]:
+    """Claude Code 2.1.358のセッション記録から費用に必要な欄だけを残した。 pyfltr: allow-comment(外部制約)"""
+    return {
+        "type": "cost-state",
+        "startTime": int(datetime.datetime.fromisoformat(start).timestamp() * 1000),
+        "totalCostUSD": amount,
+    }
 
 
 def _write(path: pathlib.Path, records: typing.Iterable[typing.Any]) -> pathlib.Path:

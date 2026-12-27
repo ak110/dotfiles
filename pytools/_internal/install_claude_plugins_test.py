@@ -188,12 +188,13 @@ class TestReadTargetInfo:
         assert any("agent-toolkit@ak110-dotfiles" in c for c in install_calls)
         assert len(install_calls) == 1
 
-    def test_missing_file_skips_without_cli_calls(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        caplog: pytest.LogCaptureFixture,
+    @pytest.mark.parametrize("content", [None, "{", '{"plugins": {}}'], ids=["missing", "broken", "no-list"])
+    def test_unreadable_manifest_is_a_step_failure_without_cli_calls(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, content: str | None
     ):
+        if content is not None:
+            (tmp_path / ".claude-plugin").mkdir()
+            (tmp_path / ".claude-plugin/marketplace.json").write_text(content, encoding="utf-8")
         monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
         monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
         monkeypatch.setattr(_common, "find_dotfiles_root", lambda: tmp_path)
@@ -205,9 +206,6 @@ class TestReadTargetInfo:
 
         monkeypatch.setattr(_common, "run_subprocess", fake_run)
 
-        changed = _install_claude_plugins.run().changed
-        assert changed is False
-        assert not calls
-        assert any(
-            record.levelname == "WARNING" and "marketplace.json の読み込みに失敗" in record.message for record in caplog.records
-        )
+        outcome = _install_claude_plugins.run()
+        assert not outcome.changed and not calls
+        assert outcome.failure is not None and "marketplace.json" in outcome.failure and outcome.next_action
