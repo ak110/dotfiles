@@ -4,6 +4,7 @@ import shlex
 import stat
 import sys
 import time
+from collections.abc import Callable
 
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk import config_settings, serve_config, service_versions
@@ -23,7 +24,7 @@ _LAUNCHER_RELATIVE = pathlib.PurePath(".local") / "bin" / "atk-serve"
 _UNIT_PATH_RELATIVE = pathlib.PurePath(".config") / "systemd" / "user" / _SERVICE_UNIT
 _LEGACY_UNIT_PATH_RELATIVE = pathlib.PurePath(".config") / "systemd" / "user" / _LEGACY_SERVICE_UNIT
 _IDENTITY_WAIT_SECONDS = 60.0
-_IDENTITY_POLL_SECONDS = 1.0
+_IDENTITY_POLL_SECONDS = 0.5
 _STALE_NEXT_ACTION = (
     "`systemctl --user status atk-serve.service`と`journalctl --user -u atk-serve.service`で起動の失敗を確かめ、"
     "直してから`update-dotfiles`を再実行する。"
@@ -224,14 +225,21 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
     try:
         unit_changed = _apply_unit(launcher, reasons)
         changed |= unit_changed
-        if address is not None and (unit_changed or running is None):
-            running = _wait_for_generation(address, generation, accept_other=not reasons)
+        if address is None:
+            if unit_changed:
+                stale = "atk serveの待ち受け先を設定から決められず、起動を確かめられない"
+        elif unit_changed or running is None:
+            crash = systemd_user_unit.watch_start(_SERVICE_UNIT, "atk-serve")
+            running = _wait_for_generation(address, generation, accept_other=not reasons, crash=crash)
             if not reasons and running is not None and running.generation != generation:
                 # 起動の途中で上の照会に答えなかったサーバーが、公開前のバージョンだった。 pyfltr: allow-comment(判断の理由)
                 changed |= _apply_unit(launcher, ["コード更新"])
-                running = _wait_for_generation(address, generation)
+                crash = systemd_user_unit.watch_start(_SERVICE_UNIT, "atk-serve")
+                running = _wait_for_generation(address, generation, crash=crash)
             if running is None or running.generation != generation:
-                stale = _stale_message(running, generation)
+                stale = (running is None and crash()) or _stale_message(running, generation)
+            else:
+                logger.info(log_format.format_status("atk-serve", f"稼働確認: {_SERVICE_UNIT}"))
     except systemd_user_unit.UserManagerUnavailableError as error:
         failure = str(error) if legacy_failure is None else f"{legacy_failure} / {error}"
         return post_apply_outcome.PostApplyOutcome(changed=changed, failure=failure, next_action=error.next_action)
@@ -274,11 +282,15 @@ def _apply_unit(launcher: pathlib.Path, reasons: list[str]) -> bool:
 
 
 def _wait_for_generation(
-    address: tuple[str, int], generation: str, *, accept_other: bool = False
+    address: tuple[str, int],
+    generation: str,
+    *,
+    accept_other: bool = False,
+    crash: Callable[[], str | None] | None = None,
 ) -> service_versions.ServeIdentity | None:
     deadline = time.monotonic() + _IDENTITY_WAIT_SECONDS
     while (running := service_versions.serve_identity(*address)) is None or running.generation != generation:
-        if time.monotonic() >= deadline or (accept_other and running is not None):
+        if time.monotonic() >= deadline or (accept_other and running is not None) or (crash is not None and crash()):
             break
         time.sleep(_IDENTITY_POLL_SECONDS)
     return running

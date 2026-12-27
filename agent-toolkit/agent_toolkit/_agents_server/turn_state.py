@@ -1,5 +1,6 @@
 """再開の消費履歴・接続選択・外部CLIの状態は別の寿命を持つため、ここへ複製しない。 pyfltr: allow-comment(判断の理由)"""
 
+import asyncio
 import dataclasses
 import enum
 from collections import deque
@@ -16,11 +17,6 @@ HELD_RESULT_FINALIZED_KEY = "heldResultFinalized"
 @dataclasses.dataclass(frozen=True)
 class EffortResumePending:
     turn_seq: int
-
-
-@dataclasses.dataclass(frozen=True)
-class EffortResumeRunning:
-    pass
 
 
 class TurnStart(enum.Enum):
@@ -86,6 +82,19 @@ class ResultContractWait:
 @dataclasses.dataclass(frozen=True)
 class InterruptedWait:
     result: dict[str, Any]
+
+
+@dataclasses.dataclass(eq=False)
+class AutoResume:
+    turn_seq: int
+    result: dict[str, Any] | None
+    task: asyncio.Task[Any] | None = None
+    cancelled: bool = False
+
+    def cancel(self) -> None:
+        self.cancelled = True
+        if self.task is not None:
+            self.task.cancel()
 
 
 type ResultHold = BackgroundWait | OverloadWait | UsageLimitWait | ClaudeConnectionWait | ResultContractWait | InterruptedWait
