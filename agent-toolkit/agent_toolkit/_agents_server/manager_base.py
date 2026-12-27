@@ -19,14 +19,13 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.state import (
-    LifecycleEvent,
     ModelCandidate,
     ResumePrompt,
     SessionResumeState,
     SessionState,
     selected_candidate,
 )
-from agent_toolkit._agents_server.state_publication import add_lifecycle_listener, add_terminal_listener
+from agent_toolkit._agents_server.state_publication import add_terminal_listener
 from agent_toolkit._atk import claude_connection_plan
 from agent_toolkit._common import (
     record_rows,
@@ -80,51 +79,16 @@ class ManagerBase:
         ] = {}
         self._waiting_checks: dict[str, float] = {}
         self._connection_waits: dict[str, float] = {}
-        self._retention_timers: dict[str, asyncio.TimerHandle] = {}
         self._resource_release_tasks: dict[str, asyncio.Task[None]] = {}
         self._active_sends: dict[str, set[asyncio.Task[Any]]] = {}
         self._force_stopping: set[str] = set()
         self._candidate_tasks: set[asyncio.Task[None]] = set()
         self._validate_session_id = session_identity.identity_validator(self.sessions, None, self.expired_sessions)
         add_terminal_listener(self._carry_over_unavailable_candidate)
-        add_terminal_listener(self._schedule_session_expiry)
-        add_lifecycle_listener(self._cancel_expiry_on_start)
-
-    def _cancel_retention_timer(self, session_id: str) -> None:
-        timer = self._retention_timers.pop(session_id, None)
-        if timer is not None:
-            timer.cancel()
-
-    def _cancel_expiry_on_start(self, session: SessionState, event: LifecycleEvent) -> None:
-        if event == "start" and self.sessions.get(session.session_id) is session:
-            self._cancel_retention_timer(session.session_id)
-
-    def _schedule_session_expiry(self, session: SessionState) -> None:
-        if self.sessions.get(session.session_id) is not session or session.retention_deadline is None:
-            return
-        self._cancel_retention_timer(session.session_id)
-        self._retention_timers[session.session_id] = asyncio.get_running_loop().call_at(
-            session.retention_deadline, self._expire_retained_session, session
-        )
-
-    def _expire_retained_session(self, session: SessionState) -> None:
-        if self.sessions.get(session.session_id) is not session:
-            return
-        if session.reply_start_pending:
-            self._retention_timers[session.session_id] = asyncio.get_running_loop().call_later(
-                1.0, self._expire_retained_session, session
-            )
-            return
-        if session.retention_deadline is None:
-            return
-        if asyncio.get_running_loop().time() < session.retention_deadline:
-            self._schedule_session_expiry(session)
-            return
-        self._expire_session(session.session_id)
 
     def _finish_resource_release(self, session_id: str, task: asyncio.Task[None]) -> None:
         if not task.cancelled() and (error := task.exception()) is not None:
-            _LOG.error("保持期限に到達したセッションの資源解放に失敗しました: %s", error, exc_info=error)
+            _LOG.error("手放したセッションの資源解放に失敗しました: %s", error, exc_info=error)
         elif self._resource_release_tasks.get(session_id) is task:
             del self._resource_release_tasks[session_id]
 
@@ -144,7 +108,6 @@ class ManagerBase:
                 engine,
                 self.sessions,
                 self._condition,
-                expire_session=self._expire_session,
                 root_session_id=self._root_session_id,
                 log_directory=self._log_directory,
                 validate_session_id=self._validate_session_id,
@@ -158,7 +121,6 @@ class ManagerBase:
         return None if backend_type is None else backend_type.unavailable_reason(session)
 
     def _expire_session(self, session_id: str) -> None:
-        self._cancel_retention_timer(session_id)
         session = self.sessions.pop(session_id, None)
         if session is not None:
             resume_state = SessionResumeState.from_session(session)
@@ -173,13 +135,12 @@ class ManagerBase:
             if session.engine != "codex" and session.executor_process is not None and session.executor_process.exists():
                 failure = await run_file_operation(recorded_process.stop_recorded_executor, session.executor_process)
                 if failure is not None:
-                    raise RuntimeError(f"保持期限に到達した委譲先CLIを停止できない: {failure}")
+                    raise RuntimeError(f"手放した委譲先CLIを停止できない: {failure}")
             if self.expired_sessions.get(session.session_id) is resume_state:
                 self.expired_sessions[session.session_id] = SessionResumeState.from_session(session)
         except BaseException:
             if self.expired_sessions.get(session.session_id) is resume_state:
                 self.expired_sessions.pop(session.session_id)
-                session.retention_deadline = None
                 self.sessions[session.session_id] = session
             raise
 
@@ -217,7 +178,7 @@ class ManagerBase:
 
     def _carry_over_unavailable_candidate(self, session: SessionState) -> None:
         """終了時の結果が確定した時点の通知として`SessionState.touch`から呼ぶ。
-        結果本文の受領、`stop`による破棄、保持期限切れのいずれの場合も記録を保存できるよう、記録の契機を終了の確定点
+        結果本文の受領、`stop`による破棄のどちらの場合も記録を保存できるよう、記録の契機を終了の確定点
         だけに置く。 pyfltr: allow-comment(判断の理由)
         """
         if self.sessions.get(session.session_id) is not session:

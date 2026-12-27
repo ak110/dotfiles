@@ -5,28 +5,7 @@ description: >
   レーンの番号・上限・割当・排他、WIの着手と返却、取り込み、公開前の照合、統合工程と入力の差し替え、マージキュー、作業ツリーの使用判定と回収を変える時と、
   対象ファイルの変更を検査せずに取り込んだ後に、並行する作成・取り込み・回収・持ち主の交代の全ての順序で、
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違い、マージキューの変更の喪失や二重の採用が起きないかを確かめる時に起動する。
-  次のどのファイルを変える時も対象（`agent-toolkit/agent_toolkit/`からの相対パス）:
-  `_atk/lane_claims.py`、
-  `_atk/lane_cleanup.py`、
-  `_atk/lane_create.py`、
-  `_atk/lane_integration.py`、
-  `_atk/lane_integration_input.py`、
-  `_atk/lane_integration_steps.py`、
-  `_atk/lane_merge_groups.py`、
-  `_atk/lane_merge_queue.py`、
-  `_atk/lane_publication.py`、
-  `_atk/lane_records.py`、
-  `_atk/lane_retirement.py`、
-  `_atk/lane_settlement.py`、
-  `_atk/lane_submit.py`、
-  `_atk/lane_treatments.py`、
-  `_atk/lane_worktree_cleanup.py`、
-  `_atk/loop/retired_lane_metrics.py`、
-  `_atk/publisher.py`、
-  `_atk/publisher_gate.py`、
-  `_atk/wi/assignments.py`、
-  `_atk/wi/partial_record.py`、
-  `_atk/worktree_usage.py`。
+  `scripts/interleaving_checks.py select`か`レビュー前チェック`の出力が`lane-allocation`を示した時も起動する。
 ---
 
 # レーンの割当・取り込み・回収の総当たり試験

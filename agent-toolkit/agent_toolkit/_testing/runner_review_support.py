@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pathlib
 
-from agent_toolkit._agents_server import peer_sessions, service_state, state_resume
+from agent_toolkit._agents_server import peer_sessions, service_state, state_resume, status_rows
 from agent_toolkit._common import agents_db, task_documents
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -32,10 +32,7 @@ def record_review(tree: str, *bodies: str, name: str = "conversation", active: s
             name,
             caller={},
             resume=service_state._StateCodec().encode(resume),  # pylint: disable=protected-access
-            row={
-                name: getattr(resume, name)
-                for name in ("engine", "cwd", "model", "effort", "model_type", "launch_kind", "prompt", "turn_seq", "status")
-            },
+            row={**status_rows._serialize_session(resume)},  # pylint: disable=protected-access
             owner_root="root",
             owner_writer="writer",
             launcher=None,

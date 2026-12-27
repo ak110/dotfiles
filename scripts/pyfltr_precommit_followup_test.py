@@ -87,6 +87,26 @@ def test_followup_without_own_changes_is_finished(tmp_path: pathlib.Path, monkey
     assert not verification_records.review_static_unfinished(repo, git_output(repo, "rev-parse", "HEAD"))
 
 
+def test_every_run_names_the_interleaving_skills_of_the_whole_change(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, base = _reviewed_lane(tmp_path, monkeypatch)
+    skill = ".claude/skills/lane-allocation-interleavings/SKILL.md"
+    assert skill not in capsys.readouterr().out
+    target = repo / "agent-toolkit/agent_toolkit/_atk/lane_records.py"
+    target.parent.mkdir(parents=True)
+    target.write_text("x = 1\n", encoding="utf-8")
+    commit_all(repo, "対象の変更")
+    _record_pyfltr(monkeypatch)
+    assert pyfltr_precommit.main(["--review-static", base]) == 0
+    assert skill in capsys.readouterr().out
+    (repo / "src" / "a.py").write_text("x = 3\n", encoding="utf-8")
+    commit_all(repo, "対象外の修正")
+    _record_pyfltr(monkeypatch, pytest_code=1)
+    assert pyfltr_precommit.main(["--review-static", base]) == 0
+    assert skill in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("case", ["other-branch", "integrated", "failed"])
 def test_first_check_of_a_change_covers_everything(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     repo, base = _reviewed_lane(tmp_path, monkeypatch)

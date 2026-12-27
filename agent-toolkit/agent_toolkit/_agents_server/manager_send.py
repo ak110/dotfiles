@@ -173,7 +173,7 @@ class ManagerSend(manager_start.ManagerStart):
         current = (
             pending.state
             if pending is not None
-            else (self._resolve_expired_session(session_id) or await self._get_session(session_id))
+            else (self.expired_sessions.get(session_id) or await self._get_session(session_id))
         )
         prompt = await run_file_operation(
             launch_requests.continuation_prompt,
@@ -324,7 +324,7 @@ class ManagerSend(manager_start.ManagerStart):
                     else:
                         await asyncio.shield(pending.task)
                     continue
-                if (resume_state := self._resolve_expired_session(session_id)) is not None:
+                if (resume_state := self.expired_sessions.get(session_id)) is not None:
                     previous_result = cast(manager_types.StoppedResult | None, self._stopped_result_response(resume_state))
                     return await self._resume_and_reply(
                         resume_state,

@@ -5,7 +5,8 @@ import re
 from collections.abc import Iterable, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._atk import lane_records, lane_result
+from agent_toolkit._atk import lane_records, lane_result, lane_stage
+from agent_toolkit._atk.lane_stage import Stage
 from agent_toolkit._atk.loop import (
     lane_handoffs,
     lane_review_rounds,
@@ -28,6 +29,7 @@ class LaneRow(TypedDict):
     repo: str
     base_branch: object
     registration: NotRequired[Literal["retired"]]
+    stage: NotRequired[str]
     wi_count: int | None
     age_seconds: int | None
     latest_report_phase: str | None
@@ -56,16 +58,21 @@ def _active_wis(record: dict[str, Any], callers: frozenset[str], worker_lanes: s
         return None
     if ownership != "unleased":
         return wis if ownership == "owned" else None
-    integration = record.get("integration")
-    integrating = isinstance(integration, dict) and integration.get("phase") != "finalized"
+    integrating = _stage(record) is Stage.INTEGRATING
     return wis if integrating or record.get("lane") in worker_lanes else None
 
 
-def _fully_processed(record: dict[str, Any]) -> bool:
+def _stage(record: dict[str, Any]) -> Stage | None:
     try:
-        return bool(lane_records.allocation(dict(record))["integrated"])
-    except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主も判定できないため、取り込み段階で振り分ける
-        return (record.get("integration") or {}).get("phase") == "finalized"
+        return lane_stage.stage(record)
+    except Exception:  # noqa: BLE001  # 読めない登録かWIが1件あっても、ほかのレーンの状況は示す
+        return None
+
+
+def _fully_processed(record: dict[str, Any]) -> bool:
+    if (stage := _stage(record)) is None:
+        return lane_stage.finalized(record) is not None
+    return stage in lane_stage.INTEGRATED_STAGES
 
 
 def _integrated_at(record: dict[str, Any], record_path: pathlib.Path, now: float) -> float | None:
@@ -90,6 +97,7 @@ def _lane_row(
         "display_lane": record.get("display_lane"),
         "repo": pathlib.Path(repo_raw).name if repo_raw else "",
         "base_branch": record.get("base_branch"),
+        "stage": str(_stage(record) or "段階を読めない"),
         "wi_count": len(lane_wis) if isinstance(lane_wis, list) else None,
         "age_seconds": _age_seconds(record.get("lane_started_at"), now),
         "latest_report_phase": latest_phase,

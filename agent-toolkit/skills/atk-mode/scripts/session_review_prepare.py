@@ -678,6 +678,13 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         "candidate_counts": dict(sorted(collections.Counter(str(item["candidate_kind"]) for item in candidates).items())),
         "excluded_counts": dict(sorted(summary.get("excluded", {}).items())),
         "mandatory_candidates": [str(item["candidate_id"]) for item in candidates if is_mandatory(item)],
+        "touched_wis": [
+            str(name)
+            for row in candidate_rows
+            if row.get("kind") == "touched-wis"
+            for name in row.get("wis", [])
+            if isinstance(name, str)
+        ],
         "similar_records": {
             candidate_id: [filename for filename, _state, _title in records] for candidate_id, records in similar_by_id.items()
         },

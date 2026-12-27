@@ -27,7 +27,6 @@ async def test_backends_satisfy_protocol(tmp_path: pathlib.Path) -> None:
             engine,
             sessions,
             condition,
-            expire_session=lambda _session_id: None,
             root_session_id=None,
             log_directory=tmp_path,
         )
@@ -65,7 +64,6 @@ def test_unsupported_engine_has_no_backend() -> None:
             "other",
             {},
             asyncio.Condition(),
-            expire_session=lambda _session_id: None,
             root_session_id=None,
             log_directory=None,
         )

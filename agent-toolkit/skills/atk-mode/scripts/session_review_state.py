@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import pathlib
@@ -12,7 +13,13 @@ import time
 from typing import Any
 
 import filelock
-from agent_toolkit._atk import config, review_quality_sources, run_skill_batch, run_skill_batch_lines
+from agent_toolkit._atk import (
+    config,
+    review_quality_sources,
+    run_skill_batch,
+    run_skill_batch_lines,
+    session_review_uwi_threads,
+)
 from agent_toolkit._atk.wi import add_reports
 from agent_toolkit._common import next_action, session_review, session_review_analysis, session_review_lines
 from agent_toolkit._common.next_action import for_error
@@ -152,6 +159,50 @@ def _decide_lines(prepared: dict[str, Any]) -> None:
     session_review_lines.settle(analysis, line_ids, now=time.time())
 
 
+def _parse_batch_time(value: object) -> datetime.datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=datetime.UTC)
+
+
+def _previous_batch_window_and_prepared(
+    current_run_id: str, until: datetime.datetime
+) -> tuple[datetime.datetime, list[dict[str, Any]]]:
+    runs_dir = session_review.directory() / "runs"
+    previous_completed: datetime.datetime | None = None
+    past_prepared: list[dict[str, Any]] = []
+    if runs_dir.is_dir():
+        for path in sorted(runs_dir.glob("*.json")):
+            try:
+                other = session_review.BatchWriter(path).load()
+            except OSError, ValueError:
+                continue
+            if other.run_id == current_run_id or not other.analysis_succeeded:
+                continue
+            past_prepared.extend(other.prepared)
+            started = _parse_batch_time((other.model_extra or {}).get("started_at"))
+            if started is not None and started <= until and (previous_completed is None or started > previous_completed):
+                previous_completed = started
+    since = previous_completed if previous_completed is not None else until - datetime.timedelta(days=7)
+    return since, past_prepared
+
+
+def _uwi_threads_for_batch(writer: session_review.BatchWriter) -> list[dict[str, Any]]:
+    batch = writer.load()
+    if not batch.report_notes:
+        return []
+    notes = session_review.resolve_report_notes(batch.report_notes)
+    until = _parse_batch_time((batch.model_extra or {}).get("started_at")) or datetime.datetime.now(datetime.UTC)
+    since, past_prepared = _previous_batch_window_and_prepared(batch.run_id, until)
+    return session_review_uwi_threads.collect(
+        notes, since=since, until=until, prepared=past_prepared, current_prepared=batch.prepared
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="atk run-script session-review-state", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True, help="待ちの照会、範囲の成功確定、バッチ分析完了の記録。")
@@ -178,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
                     next_action="同じバッチ内でprepare-analysisを実行する",
                 )
             writer = session_review.BatchWriter(pathlib.Path(value))
-            result = {"batch_analysis": str(session_review_analysis.ensure(writer))}
+            result = {"batch_analysis": str(session_review_analysis.ensure(writer, uwi_threads=_uwi_threads_for_batch(writer)))}
         elif args.command == "complete":
             prepared = session_review.read(pathlib.Path(args.prepared))
             _decide_lines(prepared)

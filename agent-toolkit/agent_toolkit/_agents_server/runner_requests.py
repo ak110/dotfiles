@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import dataclasses
 import json
 import logging
 import pathlib
@@ -412,6 +411,14 @@ class RequestHandler:
         if response.get("delivery") == "reply_handoff_required":
             response["handoff_from"] = self.agent_id
         previous = response.pop("previous_result", None)
+        if (
+            self.session is not None
+            and turn == self.returned_turn != self.session.turn_seq
+            and any(map(self._busy, agents_db.STOPS))
+        ):
+            # 中断は、この追送が始めたターンを止めて答えるため、先に終わったターンの結果は別に残す。
+            # pyfltr: allow-comment(判断の理由)
+            self.returned_turn = self.session.turn_seq
         if self.session is None:
             agents_db.update(self.connection, self.agent_id, state="done", answers={message_id: response})
             return
@@ -438,7 +445,8 @@ class RequestHandler:
         session = self.session
         if session is not None:
             session.unstarted_switch_attempted = True
-        if session is None or session.result_available:
+        # 追送が会話を始め直している間は、終わったかを排他の後に決める。 pyfltr: allow-comment(判断の理由)
+        if session is None or session.result_available and not session.turn_control_lock.locked():
             if session is None:
                 status = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])["status"]
             else:
@@ -464,6 +472,8 @@ class RequestHandler:
             agents_db.answer(self.connection, message_id, {"error": runner_answers.error_payload(error)})
             return
         self.closing |= close
+        if session.result_available:
+            self.returned_turn = session.turn_seq
         if response["status"] not in state.TERMINAL_STATUSES:
             self.returned_turn = None
             agents_db.acknowledge(self.connection, message_id, response)
@@ -508,9 +518,6 @@ class RequestHandler:
         agent = agents_db.agent(self.connection, self.agent_id) or self.agent
         resume = peer_sessions.decode_resume(agent)
         assert resume is not None
-        row = json.loads(agent["row"])
-        ended = {"status": row["status"], "turn_seq": row["turn_seq"], "finalized_at": row.get("finalized_at")}
-        resume = dataclasses.replace(resume, **ended, result_delivered=True, retention_deadline=None)
         self.manager.expired_sessions[self.conv_id] = resume
 
     def _opening(self) -> bool:

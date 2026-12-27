@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -13,14 +12,6 @@ lazy from agent_toolkit._agents_server import state
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.state import SessionState
-
-
-def add_lifecycle_listener(listener: Callable[[SessionState, state.LifecycleEvent], None]) -> None:
-    state._LIFECYCLE_LISTENERS.add(listener)
-
-
-def remove_lifecycle_listener(listener: Callable[[SessionState, state.LifecycleEvent], None]) -> None:
-    state._LIFECYCLE_LISTENERS.discard(listener)
 
 
 def add_touch_listener(
@@ -88,22 +79,7 @@ def touch(self: SessionState) -> None:
         )
         if self.finalized_at is None:
             self.finalized_at = local_now()
-        if self.retention_deadline is None:
-            self.retention_deadline = asyncio.get_running_loop().time() + state.RESULT_RETENTION_SECONDS
-    else:
-        self.retention_deadline = None
-    ended = self.result_available
-    event: state.LifecycleEvent | None = None
-    if self.status == "running" and not self._lifecycle_running:
-        self._lifecycle_running = True
-        event = "start"
-    elif ended and self._lifecycle_running:
-        self._lifecycle_running = False
-        event = "terminal"
-    if event is not None:
-        for lifecycle_listener in tuple(state._LIFECYCLE_LISTENERS):
-            lifecycle_listener(self, event)
-    if not ended:
+    if not self.result_available:
         self._terminal_notified = False
     elif not self._terminal_notified:
         self._terminal_notified = True
