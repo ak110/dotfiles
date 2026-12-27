@@ -109,6 +109,8 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
     for width in [320, 1280]:
         async with _at_viewport(page, width, 900):
             await page.goto(screen_harness.base_url + "/sessions")
+            # 英数字の幅が広いフォントしかない環境でも、名前の末尾が切れないことを確かめる。 pyfltr: allow-comment(判断の理由)
+            await page.add_style_tag(content=':root { --font-family-base: "Liberation Mono", "DejaVu Sans Mono", monospace; }')
             await page.locator('#sessions .session-item[data-engine="claude"]').click()
             await _show_all_events(page)
             labels = page.locator("#detail > details.kind-tool_call:not([open]) .event-name")
