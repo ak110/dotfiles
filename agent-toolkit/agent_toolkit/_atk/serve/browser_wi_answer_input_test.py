@@ -6,7 +6,6 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.wi import attachments, uwi_thread
-from agent_toolkit._testing.screen_order import lost_answer
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -239,7 +238,6 @@ async def test_replaced_answer_attachment_requires_a_new_choice(browser_harness:
     assert _names(harness.root) == ["agent.txt"]
 
 
-@lost_answer
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unsaved_attachment_survives_closing_and_lost_response_is_not_posted_twice(
@@ -314,7 +312,7 @@ async def test_answer_controls_keep_alignment_focus_and_errors(browser_harness: 
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("lost", [False, pytest.param(True, marks=lost_answer)], ids=["saved", "lost-response"])
+@pytest.mark.parametrize("lost", [False, True], ids=["saved", "lost-response"])
 async def test_hidden_secret_is_shown_after_answering(browser_harness: _BrowserHarness, lost: bool) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write(harness.root)

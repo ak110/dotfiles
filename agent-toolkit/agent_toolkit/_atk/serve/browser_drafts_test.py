@@ -10,14 +10,13 @@ from agent_toolkit._atk import config_usage
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes, isolate_observation_refresh  # noqa: F401
 from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.wi import attachments, uwi_thread
-from agent_toolkit._testing.screen_order import lost_answer
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
@@ -279,7 +278,6 @@ async def test_unsent_file_survives_matching_external_text_and_masked_name(
     assert "attachment:server.log" in saved and "attachment:server-2.log" in saved
 
 
-@lost_answer
 @routed_responses
 @pytest.mark.parametrize("reply", [True, False], ids=["answer", "edit"])
 @pytest.mark.asyncio(loop_scope="session")
@@ -292,6 +290,7 @@ async def test_unanswered_masked_attachment_is_saved_once_after_reload(browser_h
         path.write_text(_AWI, encoding="utf-8")
     await page.clock.install()
     detail = await _open_target(browser_harness)
+    await _wait_connected(page)
     if reply:
         control = detail.locator("#answer-input")
         await control.fill("これで進めて ")

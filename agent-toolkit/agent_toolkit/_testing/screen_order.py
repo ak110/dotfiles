@@ -35,9 +35,6 @@ MARKER = "without_screen_order"
 stale_screen = pytest.mark.without_screen_order(
     UPDATE_FIRST, "変更に気付く前の古い画面での操作を確かめる。先に更新を届けると、画面が最新になってから押す"
 )
-lost_answer = pytest.mark.without_screen_order(
-    UPDATE_FIRST, "応答を失った直後の案内と操作を確かめる。先に更新を届けると、保存済みと分かって案内が消える"
-)
 counted_reads = pytest.mark.without_screen_order(
     UPDATE_FIRST, "送った要求の数か種類を確かめる。更新を届けると、その読み直しの分も数に入る"
 )

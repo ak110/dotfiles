@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import attachments
-from agent_toolkit._testing.screen_order import lost_answer, stale_screen
+from agent_toolkit._testing.screen_order import stale_screen
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -386,7 +386,6 @@ async def test_conflicting_attachment_survives_restoring_the_latest_body(
     assert (folder / "new-2.txt").read_bytes() == b"mine"
 
 
-@lost_answer
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_retry_after_a_lost_response_reports_the_saved_input(browser_harness: _BrowserHarness) -> None:
@@ -394,6 +393,7 @@ async def test_retry_after_a_lost_response_reports_the_saved_input(browser_harne
     _write_target(harness.root)
     await page.clock.install()
     dialog = await _open_edit(page, harness.base_url)
+    await _wait_connected(page)
     await dialog.locator("#edit-attachment-input").set_input_files(
         {"name": "a.txt", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"}
     )
