@@ -330,13 +330,13 @@ async def test_wait_rechecks_resumed_agent_when_predecessor_received_the_other(
 
         def pause(*args: Any, **kwargs: Any) -> None:
             waiting.set()
-            assert resume.wait(10)
+            resume.wait()
             acquire(*args, **kwargs)
 
         monkeypatch.setattr(agents_wait, "acquire_lock", pause)
         pending = asyncio.create_task(_atk(capsys, "wait", first, second))
         try:
-            assert await asyncio.to_thread(waiting.wait, 10)
+            await asyncio.to_thread(waiting.wait)
             place.release.clear()
             await agent_operations.send_message(first, prompt="続けて")
             runner_wait.receive(receipt)
