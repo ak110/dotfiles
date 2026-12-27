@@ -133,7 +133,7 @@ def test_usage_recovery_requires_a_newer_measured_window_of_the_same_limit(
     monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "fixture", "contract": "max"})
     usage_refresh.record_claude_report({"rate_limits": {"limits": [row]}}, account=account or "fixture", contract="max")
     observed = max(window["observed_at"] for window in usage_observation.latest_windows("claude", account or "fixture"))
-    assert resume_waits.usage_recovered(limit_type, observed - observed_offset) is expected
+    assert resume_waits.usage_recovery(limit_type, observed - observed_offset).recovered is expected
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -142,7 +142,7 @@ def test_usage_recovery_ignores_a_rejected_window(monkeypatch) -> None:
     usage_refresh.record_claude_event(
         {"status": "rejected", "rateLimitType": "seven_day", "utilization": 0.5, "resetsAt": 2000000000}
     )
-    assert not resume_waits.usage_recovered("seven_day", 0.0)
+    assert not resume_waits.usage_recovery("seven_day", 0.0).recovered
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -151,9 +151,9 @@ def test_usage_recovery_is_not_hidden_by_a_later_notice_without_usage(monkeypatc
     rows = [{"kind": "session", "percent": 0}]
     usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, account="fixture", contract="max")
     usage_refresh.record_claude_event({"status": "allowed", "rateLimitType": "five_hour", "resetsAt": 2000000000})
-    assert resume_waits.usage_recovered("five_hour", 0.0)
+    assert resume_waits.usage_recovery("five_hour", 0.0).recovered
     usage_refresh.record_claude_event({"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 2000000000})
-    assert not resume_waits.usage_recovered("five_hour", 0.0)
+    assert not resume_waits.usage_recovery("five_hour", 0.0).recovered
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -177,8 +177,7 @@ def test_usage_recovery_of_an_unknown_limit_needs_both_windows(
     rows = [{"kind": kind, "percent": used} for kind, used in values.items() if used is not None]
     usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, account="fixture", contract="max")
     observed = max(window["observed_at"] for window in usage_observation.latest_windows("claude", "fixture"))
-    assert resume_waits.usage_recovered(None, observed - offset) is expected
-    assert (resume_waits.usage_observed_at(None) is None) is (weekly is None)
+    assert resume_waits.usage_recovery(None, observed - offset).recovered is expected
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -192,4 +191,4 @@ def test_unknown_limit_ignores_session_usage_seen_before_the_wait(monkeypatch, o
         "seven_day": {"used_percent": 50.0, "observed_at": now - 10, "resets_at": now + 86400},
     }
     monkeypatch.setattr(resume_waits, "_latest_window", windows.get)
-    assert resume_waits.usage_recovered(None, now - 300) is expected
+    assert resume_waits.usage_recovery(None, now - 300).recovered is expected

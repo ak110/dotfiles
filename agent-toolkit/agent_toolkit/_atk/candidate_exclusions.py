@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import contextlib
 import datetime
 
 from agent_toolkit._common import (
     antigravity_cli,
     claude_quota_guard,
     codex_reserve,
+    quota_recovery,
     stop_reasons,
-    usage_forecast,
     usage_observation,
     usage_settings,
 )
@@ -85,10 +86,10 @@ def _recovered(candidate: stop_reasons.Candidate, stop: stop_reasons.Stop, now: 
     engine, model, _ = candidate
     if not recovers_by_record(engine, stop.reason):
         return False
-    return observed_recovery(engine, model, stop.recorded_at.timestamp(), now.timestamp())
+    return observed_recovery(engine, model, stop.recorded_at.timestamp(), now.timestamp()).recovered
 
 
-def limit_observed(engine: str, model: str | None, recorded_at: float) -> bool:
+def _limit_observed(engine: str, model: str | None, recorded_at: float) -> bool:
     history = usage_observation.recent_history(engine, recorded_at - usage_observation.HISTORY_SLOT_SECONDS)
     if engine == "codex":
         profile = usage_settings.read_metadata(engine)
@@ -111,23 +112,33 @@ def limit_observed(engine: str, model: str | None, recorded_at: float) -> bool:
     return any(window["rejected"] or (window["used_percent"] or 0.0) >= 100 for window in (*at_refusal.values(), *later))
 
 
-def observed_recovery(engine: str, model: str | None, recorded_at: float, now: float) -> bool:
+def observed_recovery(
+    engine: str, model: str | None, recorded_at: float, now: float, *, unseen_limit_seconds: float = 0.0
+) -> quota_recovery.Verdict:
+    refusal = quota_recovery.Refusal(engine, recorded_at, limit_seen=lambda: _limit_observed(engine, model, recorded_at))
+    rules = quota_recovery.Rules(required_kind=None, unseen_limit_seconds=unseen_limit_seconds)
+    return quota_recovery.judge(refusal, _observation(engine, model), rules, now=now)
+
+
+def _observation(engine: str, model: str | None) -> quota_recovery.Observation:
     if engine == "codex":
-        return codex_reserve.recovered_since(recorded_at, now=now)
-    if engine != "agy":
-        return False
-    try:
-        observed = usage_observation.latest_windows(engine, antigravity_cli.USAGE_ACCOUNT)
-    except OSError, ValueError:
-        return False
-    windows = [window for window in observed if antigravity_cli.in_group(model, window)]
-    return bool(windows) and all(
-        window["observed_at"] > recorded_at
-        and (
-            (used := usage_forecast.finite_number(window["used_percent"])) is not None
-            and used < 100
-            or (end := usage_forecast.finite_number(window["resets_at"])) is not None
-            and end <= now
+        return codex_reserve.recovery_observation()
+    rows: list[usage_observation.StoredWindow] = []
+    if engine == "agy":
+        with contextlib.suppress(OSError, ValueError):
+            rows = usage_observation.latest_windows(engine, antigravity_cli.USAGE_ACCOUNT)
+    # 起動の失敗から記録した枠は、取り直しても変わらない。 pyfltr: allow-comment(外部制約)
+    expiry = quota_recovery.Expiry.RECOVERED_IF_SEEN_AFTER_REFUSAL
+    windows = tuple(
+        quota_recovery.window(
+            quota_recovery.kind_of(row["duration_seconds"]),
+            row["used_percent"],
+            row["resets_at"],
+            row["observed_at"],
+            expiry,
+            rejected=row["rejected"],
         )
-        for window in windows
+        for row in rows
+        if antigravity_cli.in_group(model, row)
     )
+    return quota_recovery.Observation(engine, windows)
