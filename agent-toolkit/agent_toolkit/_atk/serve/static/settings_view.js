@@ -375,8 +375,8 @@ export function createSettingsView({content, navigation, actions}) {
     const hosts = budgetHosts(key, row.host);
     row.expected = item?.saved;
     row.peers = hosts;
-    const repair = key === repairTable || /_payg_(account|weekly_budget_usd)$/.test(key);
-    row.editingError = repair && item?.error && !overridden(item) && hosts.length === 1 && !item.read_only ? item.error : null;
+    row.repair = key === repairTable || /_payg_(account|weekly_budget_usd)$/.test(key);
+    row.editingError = row.repair && item?.error && !overridden(item) && hosts.length === 1 && !item.read_only ? item.error : null;
     return hosts.length > 1 ? {...item, saved: budgetItem(key, hosts, "saved").saved} : item;
   }
 
@@ -416,7 +416,7 @@ export function createSettingsView({content, navigation, actions}) {
       if (key === "serve_port") input.inputMode = "numeric";
       row.element.querySelector("label").htmlFor = input.id;
       const format = isProtectionSetting(key) ? row.item.details.firstElementChild : null;
-      input.setAttribute("aria-describedby", [row.item.description.id, format?.id, row.note.id, row.result.id].filter(Boolean).join(" "));
+      input.setAttribute("aria-describedby", [row.item.description.id, format?.id, row.repair && row.note.id, row.result.id].filter(Boolean).join(" "));
       value.append(input);
       if (item.stage) {
         const picker = control([]);
