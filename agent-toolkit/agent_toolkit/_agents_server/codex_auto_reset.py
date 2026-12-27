@@ -23,7 +23,7 @@ from typing import Any, Literal
 
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import config_resolution, usage_refresh
-from agent_toolkit._common import codex_usage_limit, codex_weekly
+from agent_toolkit._common import codex_usage_limit, codex_weekly, quota_recovery
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
@@ -73,19 +73,11 @@ def resettable(limit: codex_usage_limit.UsageLimitState) -> bool:
     return limit.limit_type != "five_hour"
 
 
-def _usable(raw: dict[str, Any], selected: codex_weekly.Weekly) -> bool:
-    """週次枠と、同じ利用枠の他の窓（5時間枠）がどれも上限未満で、通常の利用を拒まれていない。
-    pyfltr: allow-comment(判断の理由)
-    """
-    by_id = raw.get("rateLimitsByLimitId")
-    bucket = by_id.get("codex") if isinstance(by_id, dict) else raw.get("rateLimits")
-    others = (bucket.get(name) for name in ("primary", "secondary")) if isinstance(bucket, dict) else ()
-    return (
-        selected.window is not None
-        and selected.window.usedPercent < 100
-        and raw.get("ordinaryUsageAllowed") is not False
-        and not any(isinstance(window, dict) and (codex_usage_limit.used_percent(window) or 0) >= 100 for window in others)
-    )
+def _reread_recovery(raw: dict[str, Any], *, needs_permission: bool = False) -> quota_recovery.Verdict:
+    now = time.time()
+    observation = codex_weekly.quota_observation(raw, now, expiry=quota_recovery.Expiry.UNUSED)
+    rules = quota_recovery.Rules(needs_permission=needs_permission)
+    return quota_recovery.judge(quota_recovery.Refusal("codex"), observation, rules, now=now)
 
 
 def _available_credit(selected: codex_weekly.Weekly) -> tuple[int, str | None]:
@@ -156,7 +148,7 @@ async def reset_if_exhausted(request: Request, *, verify_permission: bool = Fals
             return Result(False, diagnostic=f"週の利用枠を確認できないため自動リセットを見送った: {selected.diagnostic}")
         if not reached:
             await _record(auth, raw)
-            usable = _usable(raw, selected)
+            usable = _reread_recovery(raw).recovered
             return Result(
                 usable,
                 diagnostic="取り直した週の利用枠は上限に届いていない" + ("" if usable else "が、通常の利用を拒まれている"),
@@ -189,11 +181,9 @@ async def reset_if_exhausted(request: Request, *, verify_permission: bool = Fals
         raw = await _rpc(request, "account/rateLimits/read", {})
         if raw.get("accountId", identity) != identity:
             return Result(False, diagnostic="再取得した利用枠のアカウントが異なる")
-        refreshed = codex_weekly.select_weekly(raw)
         await _record(auth, raw)
-        recovered = _usable(raw, refreshed) and refreshed.window_id == selected.window_id
-        if outcome is None:
-            recovered = recovered and raw.get("ordinaryUsageAllowed") is True
+        # 消費の成否が分からない時は、利用できるという明示の値を要する。 pyfltr: allow-comment(判断の理由)
+        recovered = _reread_recovery(raw, needs_permission=outcome is None).recovered
         _LOG.info("Codexの自動リセット: outcome=%s recovered=%s", outcome, recovered)
         return Result(recovered, outcome, "" if recovered else "リセット後の週の利用枠の回復を確認できない")
     except (OSError, RuntimeError, ValueError, TimeoutError) as error:
