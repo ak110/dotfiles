@@ -245,7 +245,8 @@ async def test_failed_retries_keep_the_reading_position_in_the_last_content(brow
         answered = False
         await _reload(page)
         reading = page.locator("#plans-app main")
-        await reading.evaluate("element => { element.scrollTop = 1500; }")
+        await _expect(reading.get_by_text("段落", exact=True).last).to_be_visible()
+        assert await reading.evaluate("element => { element.scrollTop = 1500; return element.scrollTop; }") == 1500
         failure = page.locator("#update-status")
         await _expect(failure).to_contain_text("表示は最新でないことがあります")
         async with page.expect_response("**/api/plans/file?*") as retried:
