@@ -87,13 +87,18 @@ def _advance_one(
 ) -> None:
     base = pathlib.Path(row["record"]) if "record" in row else None
     if session := row.get("session"):
-        status = ops.info(session).status
-        if status in supervisor_records.ACTIVE_STATUSES:
+        info = ops.info(session)
+        status = info.status
+        # 先に破棄すると、読まれる前の結果がオーケストレーターへ届かない。 pyfltr: allow-comment(外部制約)
+        if status in supervisor_records.ACTIVE_STATUSES or info.result_waiting:
             assert base is not None
             _check_stall(row, name, base / "progress.log", now, notify)
             return
         if status not in {None, "failed", "completed", "interrupted"}:
             return
+        # 終わった担当は追送で再開でき、残すと後任と並んで同じ変更を取り込む。 pyfltr: allow-comment(判断の理由)
+        if status is not None:
+            ops.stop(session)
         del row["session"]
         row["attempt"] += 1
         # 引き継ぎを受け取った担当が途中で落ちたら、同じ記録を次の担当へ渡す。 pyfltr: allow-comment(判断の理由)

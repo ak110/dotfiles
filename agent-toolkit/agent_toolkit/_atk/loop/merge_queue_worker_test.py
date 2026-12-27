@@ -81,6 +81,24 @@ def test_handoff_is_given_until_a_worker_that_received_it_completes(world: _Worl
     assert [("4本は判定が出るまで取り込まない" in prompt) for prompt in prompts] == [False, True, True, False]
 
 
+def test_ended_worker_cannot_run_beside_its_successor(world: _World) -> None:
+    order: list[str] = []
+    started = world.ops.start.side_effect
+    world.ops.start.side_effect = lambda key, arguments: order.append(f"start {key}") or started(key, arguments)
+    world.ops.stop.side_effect = lambda session: order.append(f"stop {session}")
+    world.advance()
+    world.ops.info.return_value = supervisor_records.SessionInfo("completed", result_waiting=True)
+    world.advance()
+    world.ops.info.return_value = supervisor_records.SessionInfo("running")
+    world.advance()
+    assert len(order) == 1
+    world.waiting = ["handoff/b"]
+    world.end()
+    world.advance()
+    first = order[0].removeprefix("start ")
+    assert order[1] == f"stop session-{first}" and len(order) == 3 and order[2] != order[0]
+
+
 @pytest.mark.parametrize("reason", ["empty", "elsewhere", "unset", "draining"])
 def test_no_worker_starts_without_a_reason_to(world: _World, reason: str) -> None:
     if reason == "empty":

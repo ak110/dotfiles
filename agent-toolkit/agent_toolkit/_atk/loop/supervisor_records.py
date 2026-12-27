@@ -55,6 +55,7 @@ class SessionInfo:
     connection: str | None = None
     authentication_failed: bool = False
     error: str = ""
+    result_waiting: bool = False
 
 
 def quota(value: Mapping[str, Any]) -> quota_failure.Failure | None:

@@ -270,6 +270,7 @@ class AgentsOperations:
             None if value.get("status") in supervisor_records.ACTIVE_STATUSES else _connection(session_id),
             supervisor_records.authentication_failed(value),
             supervisor_records.error_excerpt(value) if value.get("status") == "failed" else "",
+            value.get("result_available") is True,
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
