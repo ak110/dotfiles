@@ -88,6 +88,10 @@ async def _reads_the_recovery_command(page: playwright.async_api.Page) -> None:
     command = page.locator("#login-recovery code")
     for height in (320, 240):
         async with _at_viewport(page, 667, height):
+            await page.wait_for_function(
+                "() => { const area = document.querySelector('.login-page'); return area.scrollHeight >= area.clientHeight"
+                " && area.clientHeight === innerHeight; }"
+            )
             await page.mouse.move(300, 100)
             if height == 240:
                 await page.mouse.wheel(0, -1000)
