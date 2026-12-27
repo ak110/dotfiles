@@ -18,8 +18,9 @@ REPEATED = 2
 _MARKERS = (b'"tool_use"', b'"tool_result"', b'_call"', b'_call_output"')
 _ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 _FAILED = (
-    re.compile(r"^(?:FAILED|ERROR)\s+(\S+::\S+)", re.MULTILINE),
-    re.compile(r"^\s*(?:\d+:)?\s*✘\s+\d+\s+(?:\[[^\]]+\]\s+›\s+)?(.+?)(?:\s+\([\d.]+m?s?\))?\s*$", re.MULTILINE),
+    re.compile(r"^(?:FAILED|ERROR)\s+(\S+?::[^\s\[]+\[.*?\](?=\s+- |\s*$)|\S+::\S+)", re.MULTILINE),
+    # Windowsの端末では、失敗の印が`x`になる（`playwright`の`lib/reporters/list.js`）。 pyfltr: allow-comment(外部制約)
+    re.compile(r"^\s*(?:\d+:)?\s*(?:✘|x(?=.* › ))\s+\d+\s+(?:\[[^\]]+\]\s+›\s+)?(.+?)(?:\s+\([\d.]+m?s?\))?\s*$", re.MULTILINE),
     re.compile(r"^\s*FAIL\s+(?:(?:\|[^|\n]+\||[\w-]+)\s+)?(\S+\.(?:test|spec)\.\S+(?:\s+>\s+.+)?)$", re.MULTILINE),
     re.compile(r"^test (\S+) \.\.\. FAILED", re.MULTILINE),
 )
@@ -70,6 +71,32 @@ _DISPLAY = frozenset(
         "until",
         "wait",
         "wc",
+        # PowerShellのコマンドと別名。大文字と小文字を区別しない。 pyfltr: allow-comment(外部制約)
+        "dir",
+        "findstr",
+        "format-list",
+        "format-table",
+        "gc",
+        "gci",
+        "get-childitem",
+        "get-content",
+        "get-item",
+        "measure-object",
+        "more",
+        "out-host",
+        "out-string",
+        "select",
+        "select-object",
+        "select-string",
+        "set-location",
+        "sls",
+        "sort-object",
+        "start-sleep",
+        "test-path",
+        "type",
+        "where-object",
+        "write-host",
+        "write-output",
     ]
 )
 
@@ -219,7 +246,7 @@ def _shows_pass(text: str, name: str) -> bool:
 def _only_displays(command: str) -> bool:
     for segment in _SEPARATOR.split(command):
         words = [word for word in segment.split() if not _ASSIGNMENT.match(word)]
-        if words and words[0] not in _DISPLAY:
+        if words and words[0].lstrip("(").lower() not in _DISPLAY:
             return False
     return True
 
@@ -230,7 +257,9 @@ def _logged(command: str | None, logs: dict[str, _Logged]) -> _Logged | None:
     try:
         words = shlex.split(command)
     except ValueError:
-        words = command.split()
+        words = []
+    # `shlex`は、Windowsのパスの区切りを消す。 pyfltr: allow-comment(外部制約)
+    words += [word.strip("\"'()") for word in command.split()]
     return next((logs[word] for word in words if word in logs), None)
 
 
