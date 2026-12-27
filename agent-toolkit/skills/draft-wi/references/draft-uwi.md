@@ -1,6 +1,6 @@
-# UWIの本文の書式と質問の事前判定
+# UWIの本文の書式と送信前レビュー
 
-ユーザーが他ファイルを開かずに回答でき、同一スレッドで往復できるUWI書式と、自律モードでの質問保存前判定を示す。
+ユーザーが他ファイルを開かずに回答でき、同一スレッドで往復できるUWI書式と、保存・送信前のレビュー手順を示す。
 
 ## 構成
 
@@ -65,7 +65,7 @@ WIの経緯（`atk wi show <WI> --history`）に残る別のセッションで�
 そのWIを名指しした決定は、それを含む一群への完了依頼より優先し、どちらが今の意向かを聞き直さない。
 後からそのWIの再開を指示された場合は、再開の指示に従う。
 
-`質問の事前判定`は、作業の経緯を知らないユーザーが画面に出る質問・本文・理由・選択肢だけで次のことが分かるかも見る。
+送信前レビュー（`uwi-question-review`）は、作業の経緯を知らないユーザーが画面に出る質問・本文・理由・選択肢だけで次のことが分かるかも見る。
 尋ねている対象が何で何に使われているか、今どうなっているか、ユーザーにしか決められない理由（決めた一案の`方針確認`では、追加の提案を受けること）、選択肢ごとに何が変わり取り消せるかである。
 決めた一案の`方針確認`では、`根拠の所在`の資料に、足す機能と同じ目的を果たす既存の仕組みがあれば、それをどうするかも見る。
 内部の項目ID・ファイル名・仕組みの呼び名は、何を指すかを添える。
@@ -77,43 +77,52 @@ WIの経緯（`atk wi show <WI> --history`）に残る別のセッションで�
 依頼するかは`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。
 端末操作を依頼する時はそのまま貼り付けて実行できるコマンドと期待出力を添える。
 
-## 自律モードの質問を保存する前に
+## 保存前の送信前レビュー
 
 ```text
 起動対象: uwi-question-review.subagent.md
 ```
 
-GLATasksの取り込みで方針を確かめるUWIは、`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で尋ねると決まっているため、この役割を起動せず、`status: ask_user`とその旨の`reason`を書いて保存する。
-
 ### 入力
 
 <!-- input-contract:uwi-question-review:start -->
 <!-- 生成元: skills/delegate/roles/uwi-question-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
-- 必須入力名: `質問原稿`、`根拠の所在`
+- 必須入力名: `原稿`、`根拠の所在`
+- 任意入力名: `スレッド全文`、`過去の要求`
 
 - 定型の継続指示（`atk agents send-message`）:
   - この役割自身への定型の継続指示はない。
 
 <!-- input-contract:uwi-question-review:end -->
 
-- `質問原稿`: 保存予定の質問JSONの絶対パス。
-- `根拠の所在`: 前提となる操作・制約・認可の参照箇所。
+- `原稿`: 保存・送信予定の質問JSON、返信本文、報告本文、または対話確認原稿の絶対パス。
+- `根拠の所在`: 調査の根拠、前提となる操作・制約・認可の参照箇所。
   機能や仕組みを足す`方針確認`では、同じ目的を果たす既存の仕組みを調べた資料の所在を含める。
   承認を求める質問では、承認を求める条文かユーザーの指示の所在と、その計画で実際に誰に何が起きるかを含める。
+- `スレッド全文`・`過去の要求`: 既存のUWIへの返信・聞き直しでは必須（`atk`が起動入力に含まれていることをコードで確認する）。
+  新規質問・報告でも過去のユーザー要求・回答がある時は渡す。
 
-`process-wi`・`process-loop`・`atk run-skill`で質問UWIを新しく保存する前と聞き直す前（`atk wi reply --question-file`）は、GLATasksの`方針確認`を除いて質問ごとに`uwi-question-review`を起動する。
+モードを問わず、次のUWI保存・投稿（`atk wi add --type=uwi`、`atk wi reply`、`atk wi adopt --reply`、`atk wi reject --reply`）の前に`uwi-question-review`を起動する。
+対象は質問新規・聞き直し・通常返信（`--body-file`）・終了時返信（`--reply` / `--reply-file`）・完了報告（`post-approval`）・操作依頼・`--notice=change`以外の`report`（`now`・`action`・`findings`）・GLATasks方針確認である。
+例外は次の4つだけとする。
+
+- 受領と調査開始だけを伝える短い受領連絡（そのまま写せる文例は`agent-toolkit:delegate/roles/user-reply.subagent.md`手順3）
+- 通常変更通知（`--question-type=report --notice=change`、省略時を含む）
+- 選択のみ回答への短い進行連絡（この方針で進める旨のみ）
+- 担当を起動できない時の理由付き保存（`question_review: {"status": "unavailable", "reason": "<理由>"}`または`--review-unavailable-reason <理由>`）
+
 認可の状態が違う対象（ホストや操作）は、起動の前に別の質問へ分ける。
-まとめて判定すると、認可済みの対象まで`ask_user`になるためである。
 返った判定に応じて次を行う。
 
-- `ask_user`: 質問JSONの`frontmatter`に`"question_review": {"session": "<判定担当のsession_id>"}`を書いて保存する。
+- `ask_user`: 質問JSONの`frontmatter`に`"question_review": {"session": "<判定担当のsession_id>"}`を書くか、`--review-session <session_id>`を付けて保存・投稿する。
   判定と理由は`atk`が担当のセッションの記録から取り込むため、自分では書かない。
-- `agent_decides`: 保存せず、理由に沿って自分で決める。
+- `agent_decides`: 原稿の全体が不要な判定。
+  保存・投稿せず、理由に沿って自分で決めるか実行する（見送る案は見送る）。
   確かめる事項が書かれていれば操作の前に確かめ、承認が要る操作に当たると分かれば、根拠を足して判定し直す。
-- `rewrite`: 理由が示す箇所を直し、同じ担当へ`atk agents send-message`で直した原稿の判定を頼む。
+- `rewrite`: 必要な質問・返信・報告に余計な依頼・問いの混入や不足がある判定。
+  理由が示す箇所を直し、同じ担当へ`atk agents send-message`で直した原稿の再判定を頼む。
 
-`question_review`は判定した原稿にだけ書く。
-判定の後に質問・対象・選択肢を変えた時は、変えた質問ごとに判定し直す（1件を分けた時は、分けた質問の全部）。
-担当を起動できない時は必須の問いだけ、`question_review`に`status: unavailable`と、`reason`に起動できない理由を書いて保存する。
+`question_review`は判定した原稿にだけ使う。
+判定の後に質問・対象・選択肢・本文を変えた時は、変えた原稿ごとに判定し直す（1件を分けた時は、分けた質問の全部）。
 
 報告の「要判断」の項目は、質問の原稿ではなく判断の材料として扱い、先に`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で分け、自分で決められるものは決めて進める。

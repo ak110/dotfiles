@@ -23,11 +23,13 @@ from agent_toolkit._testing.wi_bodies import question_json
         (True, {"session": "reviewer"}, "rewrite", False),
         (True, {"session": "reviewer"}, "ask_user", True),
         (True, {"status": "unavailable", "reason": "判定担当を起動できない"}, None, True),
-        (False, None, None, True),
+        (False, None, None, False),
+        (False, {"session": "reviewer"}, "ask_user", True),
         ("orchestrator", None, None, False),
         ("lane", None, None, False),
         ("lane", {"session": "reviewer"}, "ask_user", True),
-        ("dialog", None, None, True),
+        ("dialog", None, None, False),
+        ("dialog", {"session": "reviewer"}, "ask_user", True),
     ],
 )
 def test_asking_again_needs_the_recorded_verdict(
@@ -56,7 +58,11 @@ def test_asking_again_needs_the_recorded_verdict(
             monkeypatch.setenv(delegated_session.OWNER_SESSION_ENV, supervisor)
     elif autonomous:
         monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "synthetic-run")
-    monkeypatch.setattr(add_question_review, "_recorded_verdict", lambda _session: (verdict, "理由"))
+    monkeypatch.setattr(
+        add_question_review,
+        "_recorded_verdict",
+        lambda _session, *, require_thread_context=False: (verdict, "理由", 1),
+    )
     question, _extra, _type = uwi_thread.question_input_from_json(question_json("止めますか？", ("止める", "続ける")))
     data = {"state": "inbox", "type": "uwi", "target_repo": "github.com/example/a", "source": "process-loop"}
     path = wi_entry_files.entry_path(tmp_path, "1-q.md")

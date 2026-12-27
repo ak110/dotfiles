@@ -222,6 +222,7 @@ def _transition(
 
 
 def _closing_options(args: argparse.Namespace, *, resolve_worktree: bool) -> dict[str, typing.Any]:
+    reply_file = getattr(args, "reply_file", None)
     return {
         "note": args.note,
         "commit": args.commit,
@@ -229,6 +230,11 @@ def _closing_options(args: argparse.Namespace, *, resolve_worktree: bool) -> dic
         "skip_push": args.skip_push,
         "answer_dispositions": getattr(args, "answer_dispositions", None),
         "closing_reply": getattr(args, "reply", None),
+        "closing_attachment_directory": reply_file.expanduser().absolute().parent
+        if reply_file is not None
+        else pathlib.Path.cwd(),
+        "review_session": getattr(args, "review_session", None),
+        "review_unavailable_reason": getattr(args, "review_unavailable_reason", None),
         "force_lease_reason": getattr(args, "force_lease", None),
     }
 

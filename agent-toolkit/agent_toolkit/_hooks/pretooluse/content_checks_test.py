@@ -55,6 +55,11 @@ class TestLanguageRewrite:
             "session_id": sid,
         }
         for attempt in range(2):
+            _write_session_state(
+                tmp_path,
+                sid,
+                {**legacy, "ask_user_review_unavailable_reason": "言語チェック単体試験のためレビュー起動を省略"},
+            )
             result = _run(payload, env_overrides=_plan_file_state_env(tmp_path))
             assert result.returncode == 0
             assert not result.stderr
