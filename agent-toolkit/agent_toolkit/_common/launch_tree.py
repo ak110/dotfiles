@@ -12,7 +12,7 @@ import threading
 from collections.abc import Iterable, Sequence
 from typing import NamedTuple
 
-from agent_toolkit._common import agents_db_reads, agents_db_storage
+from agent_toolkit._common import agents_db_reads, agents_db_storage, session_ids
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +87,7 @@ def may_resolve(identifier: str) -> bool:
 
     保持期間を過ぎてDBから消えた担当は戻らない。 pyfltr: allow-comment(判断の理由)
     """
-    return not agents_db_reads.is_agent_id(identifier)
+    return not session_ids.is_agent_id(identifier)
 
 
 def _launching_conversation(
@@ -103,12 +103,12 @@ def _launching_conversation(
     """
     launcher = place.rerun_caller or place.launcher
     if place.rerun_caller is not None:
-        owner = place.rerun_caller if agents_db_reads.is_agent_id(place.rerun_caller) else seats.get(place.rerun_caller)
+        owner = place.rerun_caller if session_ids.is_agent_id(place.rerun_caller) else seats.get(place.rerun_caller)
     else:
         owner = place.parent_id or seats.get(place.launcher or "")
     held = conversations.get(owner or "", ())
     if not held:
-        return place.launcher if agents_db_reads.is_agent_id(launcher) else launcher
+        return place.launcher if session_ids.is_agent_id(launcher) else launcher
     if started := [conversation for conversation, opened in held if opened <= place.created_at]:
         return started[-1]
     known = [conversation for conversation, _opened in held]

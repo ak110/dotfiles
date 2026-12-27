@@ -7,13 +7,12 @@ import pytest
 
 from agent_toolkit._common import session_family as family
 from agent_toolkit._common import session_record_data
-from agent_toolkit._common.session_family import (
+from agent_toolkit._common.record_metadata_scan import (
     _agents_server_call_ids,
-    _collect_records,
-    _load_records_checked,
     _scan_record_metadata,
     _thread_ids_from_record,
 )
+from agent_toolkit._common.session_family import _collect_records, _load_records_checked
 from agent_toolkit._testing.session_evidence_support import (
     agy_step,
     codex_tool_result_entry,

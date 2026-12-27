@@ -43,7 +43,7 @@ from agent_toolkit._common import (
     state_paths,
 )
 from agent_toolkit._common.next_action import ActionableError, for_error, next_action_line
-from agent_toolkit._common.session_family import _scan_record_metadata
+from agent_toolkit._common.record_metadata_scan import _scan_record_metadata
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
 from agent_toolkit._review import review_table_format

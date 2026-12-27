@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from agent_toolkit._common import session_layout
+from agent_toolkit._common import session_ids
 
 MCP_NAMESPACES: tuple[str, ...] = (
     "mcp__plugin_agent-toolkit_agents_server__",
@@ -48,7 +48,7 @@ ASYNC_START_RESULT_OPERATIONS = frozenset({"start_submit", "start_status"})
 
 def async_started_child_id(result: Mapping[str, object]) -> str | None:
     child = result.get("session_id")
-    if result.get("request_status") == "started" and isinstance(child, str) and session_layout.valid_session_id(child):
+    if result.get("request_status") == "started" and isinstance(child, str) and session_ids.valid_session_id(child):
         return child
     return None
 

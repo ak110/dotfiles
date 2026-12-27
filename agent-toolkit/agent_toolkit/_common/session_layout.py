@@ -4,9 +4,7 @@ import pathlib
 import re
 
 from agent_toolkit._common import state_paths as _state_paths
-
-_SESSION_ID_PATTERN = re.compile(r"^[0-9A-Za-z_-]+$")
-
+from agent_toolkit._common.session_ids import valid_session_id
 
 CODEX_AUTO_RESET_DIRECTORY_NAME = "codex-auto-reset"
 """今の実装は使わないが、旧バージョンが残した領域を会話のディレクトリと取り違えないよう予約名に残す。
@@ -80,10 +78,6 @@ def list_root_session_ids(state_root: pathlib.Path | None = None, *, strict: boo
 def aliases_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
     root = _state_paths.state_dir() if state_root is None else state_root
     return root / "agents-server" / "aliases"
-
-
-def valid_session_id(session_id: str) -> bool:
-    return bool(session_id and _SESSION_ID_PATTERN.fullmatch(session_id))
 
 
 def results_directory(root_session_id: str, state_root: pathlib.Path | None = None) -> pathlib.Path:
