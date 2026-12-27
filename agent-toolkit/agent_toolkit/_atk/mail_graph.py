@@ -22,7 +22,7 @@ from agent_toolkit._atk import config, oauth
 from agent_toolkit._common import json_file, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 
-AUTH_FILENAME = "mail-auth.json"
+AUTH_FILENAME = "entra-auth.json"
 LOGIN_URL = "https://login.microsoftonline.com"
 GRAPH_URL = "https://graph.microsoft.com/v1.0"
 SCOPE = "https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Mail.Send offline_access"
@@ -66,7 +66,10 @@ class Settings:
 
 def configured_settings() -> Settings:
     return Settings(
-        *(config.resolve_mutable_setting(key).strip() for key in ("mail_tenant_id", "mail_client_id", "mail_certificate_file"))
+        *(
+            config.resolve_mutable_setting(key).strip()
+            for key in ("entra_tenant_id", "entra_client_id", "entra_certificate_file")
+        )
     )
 
 
@@ -151,7 +154,7 @@ def _client_assertion(settings: Settings) -> str:
 
 def start_login(settings: Settings, redirect_uri: str) -> tuple[str, dict[str, Any]]:
     if not settings.complete:
-        raise MailConfigError("mail_tenant_id・mail_client_id・mail_certificate_fileを全部保存してください")
+        raise MailConfigError("entra_tenant_id・entra_client_id・entra_certificate_fileを全部保存してください")
     _read_certificate(settings.certificate)
     verifier, challenge = oauth.pkce_pair()
     state = secrets.token_urlsafe(32)
