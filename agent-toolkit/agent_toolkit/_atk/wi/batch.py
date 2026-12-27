@@ -12,6 +12,7 @@ import typing
 from collections.abc import Callable
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import archive, attachment_references, attachments
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
@@ -593,9 +594,8 @@ def _save_batch_entries(
             with attached.applied(private_notes, contents[0][0].name) if attached is not None else contextlib.nullcontext():
                 for path, data in contents:
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    with path.open("xb") as file:
-                        rollback.callback(_undo_creation, path)
-                        file.write(data)
+                    wi_save.write(path, data, exclusive=True)
+                    rollback.callback(_undo_creation, path)
             rollback.pop_all()
         if contents:
             mark_creation_written()

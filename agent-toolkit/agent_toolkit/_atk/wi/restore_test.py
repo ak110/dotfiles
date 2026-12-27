@@ -1,5 +1,8 @@
 import datetime
+import multiprocessing
+import os
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -195,3 +198,41 @@ def test_remove_one(notes: Path) -> None:
     mutations.transition_entries(notes, action="remove", filenames=[_AWI], now=_NOW, storage=_LOCAL)
     assert not attachments.paths(notes, _AWI)
     assert set(wi_archive.records(notes)) == {_UWI}
+
+
+def _stop_reopening(notes: Path) -> None:
+    run = sync.run_git
+
+    def after_add(args: list[str], cwd: Path, *, forward_error_output: bool = True) -> None:
+        run(args, cwd, forward_error_output=forward_error_output)
+        if args[0] == "add":
+            os._exit(9)
+
+    with mock.patch.object(sync, "run_git", after_add):
+        mutations.transition_entries(notes, action="hold", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL)
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_interrupted_reopening_restores_ledger_before_retry(notes: Path, edited: bool) -> None:
+    head = git_output(notes, "rev-parse", "HEAD")
+    process = multiprocessing.get_context("spawn").Process(target=_stop_reopening, args=(notes,))
+    process.start()
+    process.join()
+    assert process.exitcode == 9
+    assert set(wi_archive.records(notes)) == {_UWI}
+    path = notes / "2026/01" / _AWI
+    if edited:
+        text = path.read_bytes() + b"manual"
+        path.write_bytes(text)
+        for _ in range(2):
+            with pytest.raises(ActionableError, match=_AWI):
+                uwi.answer_uwi(notes, filename=_UWI, answer="追伸", storage=_LOCAL)
+            assert git_output(notes, "rev-parse", "HEAD") == head
+            assert set(wi_archive.records(notes)) == {_AWI, _UWI}
+            assert path.read_bytes() == text
+        path.rename(notes.parent / _AWI)
+    mutations.transition_entries(notes, action="hold", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL)
+    assert git_output(notes, "rev-parse", "HEAD^") == head
+    assert set(wi_archive.records(notes)) == {_UWI}
+    assert "state: hold" in path.read_text(encoding="utf-8")
+    assert not git_output(notes, "status", "--porcelain")

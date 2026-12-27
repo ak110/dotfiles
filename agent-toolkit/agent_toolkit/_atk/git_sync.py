@@ -631,6 +631,9 @@ def commit_and_push(
         for path in paths
         if path not in stage_paths and _target_has_staged_changes(private_notes, [path], result_runner=result_runner)
     ]
+    journal = _lock.journal_for(private_notes)
+    if journal is not None:
+        journal.before_add()
     if stage_paths:
         run_git(["add", "--all", "--", *stage_paths], private_notes)
     stage_paths += removed
@@ -659,6 +662,8 @@ def commit_and_push(
             raise CommitIdentityError(error.returncode, error.cmd) from None
         _forward_error_output(error)
         raise
+    if journal is not None:
+        journal.finish()
     if skip_push:
         return 0
     with undisplaced(paths):

@@ -10,12 +10,11 @@ import sys
 import zlib
 from collections.abc import Generator, Iterable, Iterator
 
-from agent_toolkit._atk import outcome, secret_values
+from agent_toolkit._atk import outcome, secret_values, wi_save
 from agent_toolkit._atk.wi import entries, sync
 from agent_toolkit._atk.wi.constants import HISTORY_NAME as HISTORY_NAME
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import message_format
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
@@ -272,15 +271,15 @@ class Changes:
         try:
             for path in removed:
                 if path not in pending:
-                    path.unlink()
+                    wi_save.remove(path)
             for path, data in pending.items():
-                atomic_write(path, data)
+                wi_save.write(path, data)
             yield
         except BaseException:
             for path in pending:
-                path.unlink(missing_ok=True)
+                wi_save.remove(path, missing_ok=True)
             for path, data in originals.items():
-                atomic_write(path, data)
+                wi_save.write(path, data)
             raise
         if self.reports:
             _report_masked(self.masked)
@@ -463,14 +462,14 @@ def write_histories(
         for path, data in pending.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             previous_bytes = path.read_bytes() if path.exists() else None
-            atomic_write(path, data)
+            wi_save.write(path, data)
             originals[path] = previous_bytes
     except OSError:
         for path, saved in reversed(originals.items()):
             if saved is None:
-                path.unlink(missing_ok=True)
+                wi_save.remove(path, missing_ok=True)
             else:
-                atomic_write(path, saved)
+                wi_save.write(path, saved)
         raise
     _report_masked(masked)
     return [path.relative_to(private_notes).as_posix() for path in pending]

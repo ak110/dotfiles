@@ -13,7 +13,7 @@ from agent_toolkit._atk import git_sync
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state, wi_operations
-from agent_toolkit._atk.wi import add as awi_add
+from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi import repo as awi_repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import entry_path
@@ -186,7 +186,7 @@ async def test_resent_creation_after_write_denied(tmp_path, monkeypatch, partial
     client = _serve_app(tmp_path).test_client()
     payload = {"type": "awi", "messages": ["先頭", "本文"] if partial else ["本文"], "target_repo": "github.com/example/foo"}
     headers = {"X-Atk-Creation-Id": "write-denied"}
-    write = awi_add.atomic_write
+    write = frontmatter.write_entry_text
 
     def deny(path, content):
         if "先頭" in content:
@@ -194,7 +194,7 @@ async def test_resent_creation_after_write_denied(tmp_path, monkeypatch, partial
         raise PermissionError
 
     with monkeypatch.context() as patch:
-        patch.setattr(awi_add, "atomic_write", deny)
+        patch.setattr(frontmatter, "write_entry_text", deny)
         first = await client.post("/api/entries", json=payload, headers=headers)
     assert first.status_code == 403
     assert len(_saved_files(tmp_path)) == int(partial)

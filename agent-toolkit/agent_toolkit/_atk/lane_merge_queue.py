@@ -556,7 +556,7 @@ def _edit(
             updated[path] = frontmatter.serialize_frontmatter(data, body)
         # 途中の1件で止まっても一部だけを書き換えないよう、全件を確かめてから書く。 pyfltr: allow-comment(判断の理由)
         for path, text in updated.items():
-            path.write_text(text, encoding="utf-8")
+            frontmatter.write_entry_text(path, text)
         mutation.commit(subject, [str(path.relative_to(notes)) for path in updated])
 
 

@@ -19,7 +19,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_PROCESSING,
     WI_TYPE_AWI,
 )
-from agent_toolkit._atk.wi.mutations.targets import atomic_write_text, resolve_active_targets
+from agent_toolkit._atk.wi.mutations.targets import resolve_active_targets
 from agent_toolkit._atk.wi.repo import (
     resolve_repo_id,
 )
@@ -130,7 +130,7 @@ def set_entry_dependencies(
             data.pop("depends_on", None)
         updated_text = _frontmatter.serialize_frontmatter(data, body)
         if updated_text != text:
-            atomic_write_text(path, updated_text)
+            _frontmatter.write_entry_text(path, updated_text)
             relative_path = str(path.relative_to(private_notes))
             _wi_sync.commit_and_push(private_notes, "chore: update awi dependencies", [relative_path])
         return _add.read_saved_entry_details(

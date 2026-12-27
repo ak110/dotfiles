@@ -22,6 +22,7 @@ from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import process_identity
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._git import command as _git_command
+lazy from agent_toolkit._atk import wi_save
 
 LOCK_HOLD_TIMEOUT_SECONDS = 120.0
 """1つの保持区間ではフェッチ・マージ・コミット・プッシュと、プッシュ拒否時の再試行まで続くため、操作ごとの上限だけでは保持が数
@@ -166,6 +167,7 @@ def _describe_holder(lock_file: str, *, observed_at: float) -> _HolderObservatio
 class _RepoLock(filelock.FileLock):
     def __init__(self, repo_path: pathlib.Path, *, timeout: float) -> None:
         self._repo_path = repo_path
+        self.journal: wi_save.Journal | None = None
         self._target = _lock_key(repo_path)
         self._observer: LockObserver | None = None
         self._acquired_at: float | None = None
@@ -212,6 +214,12 @@ class _RepoLock(filelock.FileLock):
 
             self._hold_scope = contextlib.ExitStack()
             self._hold_scope.enter_context(_git_command.timeout_scope(LOCK_HOLD_TIMEOUT_SECONDS))
+            try:
+                if (self._repo_path / ".git").exists():
+                    self.journal = wi_save.Journal(self._repo_path)
+            except BaseException:
+                self.release()
+                raise
         if observer is not None and self._acquired_at is None:
             acquired_at = time.perf_counter()
             observer.add_lock_wait(acquired_at - wait_started)
@@ -227,7 +235,12 @@ class _RepoLock(filelock.FileLock):
                 with contextlib.suppress(ValueError):
                     self._hold_scope.close()
                 self._hold_scope = None
-        super().release(force)
+        try:
+            if self.journal is not None and (force or self.lock_counter == 1):
+                journal, self.journal = self.journal, None
+                journal.finish()
+        finally:
+            super().release(force)
         if not self.is_locked and _LOCK_HELD_PATHS.paths.get(self._target) is self:
             del _LOCK_HELD_PATHS.paths[self._target]
             if self._observer is not None and self._acquired_at is not None:
@@ -238,6 +251,13 @@ class _RepoLock(filelock.FileLock):
 
 def repo_lock(repo_path: pathlib.Path, *, timeout: float | None = None) -> filelock.FileLock:
     return _RepoLock(repo_path, timeout=LOCK_WAIT_TIMEOUT_SECONDS if timeout is None else timeout)
+
+
+def journal_for(path: pathlib.Path) -> wi_save.Journal | None:
+    for lock in _LOCK_HELD_PATHS.paths.values():
+        if lock.journal is not None and path.is_relative_to(lock.journal.notes):
+            return lock.journal
+    return None
 
 
 def assert_repo_lock_held(repo_path: pathlib.Path) -> None:

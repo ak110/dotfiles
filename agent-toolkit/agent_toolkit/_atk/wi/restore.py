@@ -3,7 +3,7 @@ import re
 from collections.abc import Generator, Iterable
 from pathlib import Path
 
-from agent_toolkit._atk import git_sync, outcome
+from agent_toolkit._atk import git_sync, outcome, wi_save
 from agent_toolkit._atk.wi import archive, filenames, frontmatter, sync
 from agent_toolkit._common import wi_archive
 from agent_toolkit._common.atomic_file import atomic_write
@@ -125,7 +125,7 @@ class Restoration:
             if ledger.read_bytes() != original:
                 raise _conflict(ledger)
         for ledger, (_, updated) in self.ledgers.items():
-            atomic_write(ledger, updated)
+            wi_save.write(ledger, updated)
             changed.append(str(ledger.relative_to(self.notes)))
         self.saved = True
         return changed
@@ -144,9 +144,9 @@ def restored(notes: Path, names: Iterable[str]) -> Generator[Restoration]:
             path = notes / items[name].path
             path.parent.mkdir(parents=True, exist_ok=True)
             try:
-                with path.open("xb") as file:
-                    created[path] = text.encode()
-                    file.write(created[path])
+                data = text.encode()
+                wi_save.write(path, data, exclusive=True)
+                created[path] = data
             except FileExistsError as error:
                 raise _conflict(path) from error
         yield restore
