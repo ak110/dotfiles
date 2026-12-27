@@ -268,7 +268,6 @@ def test_boundary_leaves_out_later_agents_and_conversations(tmp_path: pathlib.Pa
     family, unresolved = session_family._collect_records(
         str(paths["parent"]),
         records,
-        None,
         boundary,
         session_resolver=lambda name: (paths[name], "claude"),
         state_root=state,

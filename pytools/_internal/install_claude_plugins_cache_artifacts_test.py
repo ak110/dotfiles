@@ -244,21 +244,20 @@ def test_missing_required_file_is_repaired_by_reinstall(
 
 
 @pytest.mark.parametrize("second_returncode", [0, 1])
-def test_unrepaired_cache_is_skipped_with_reason(
+def test_unrepaired_cache_is_a_step_failure_with_reason(
     tmp_path: pathlib.Path,
     install_into: typing.Callable[..., list[list[str]]],
-    caplog: pytest.LogCaptureFixture,
     second_returncode: int,
 ) -> None:
     cache_dir = _cache_dir(tmp_path)
     calls = install_into(cache_dir, _incomplete("scripts/launch.py"), install_returncodes=iter([0, second_returncode, 0]))
 
-    with caplog.at_level(logging.WARNING):
-        outcome = _install_claude_plugins.run()
+    outcome = _install_claude_plugins.run()
 
     assert not outcome.changed
     assert len(calls) == 2
-    assert ("修復インストールに失敗" if second_returncode else "scripts/launch.py") in caplog.text
+    assert outcome.failure is not None
+    assert ("修復インストールに失敗" if second_returncode else "scripts/launch.py") in outcome.failure
 
 
 def test_repair_defers_if_install_path_moves_to_another_plugin(

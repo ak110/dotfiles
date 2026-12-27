@@ -18,6 +18,7 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 def _hooks(repo: pathlib.Path, event: str) -> list[dict[str, typing.Any]]:
     result = []
     environment = {}
+    disabled = False
     for path in claude_settings_sources.paths(repo):
         if not path.exists():
             continue
@@ -30,6 +31,7 @@ def _hooks(repo: pathlib.Path, event: str) -> list[dict[str, typing.Any]]:
         ):
             raise ValueError(f"設定envは文字列のオブジェクトで指定する: {path}")
         environment.update(configured_env)
+        disabled = settings.get("disableAllHooks", disabled)
         hooks = settings.get("hooks", {})
         if not isinstance(hooks, dict) or not isinstance(hooks.get(event, []), list):
             raise ValueError(f"hooksと{event}の設定形式が不正である: {path}")
@@ -42,20 +44,24 @@ def _hooks(repo: pathlib.Path, event: str) -> list[dict[str, typing.Any]]:
                 if hook.get("type") not in {"command", "http"} or hook.get("async"):
                     raise ValueError(f"{event}は同期commandまたはHTTPフックで指定する: {path}")
                 result.append(hook)
-    return [dict(hook, _environment=environment) for hook in result]
+    return [] if disabled is True else [dict(hook, _environment=environment) for hook in result]
 
 
 def configured(repo: pathlib.Path, event: str = "WorktreeCreate") -> bool:
     return bool(_hooks(repo, event))
 
 
-def _command_line(hook: dict[str, typing.Any], *, windows: bool) -> list[str]:
-    """コマンドフックを、Claude Codeと同じシェルで動かす命令を返す。
+def _command_line(hook: dict[str, typing.Any], repo: pathlib.Path, *, windows: bool) -> list[str]:
+    """コマンドフックを、Claude Codeと同じ方法で動かす命令を返す。
 
-    同じ設定をClaude Codeも実行する。Windowsの既定はGit Bashで、見つからなければPowerShellになる
-    （https://code.claude.com/docs/en/hooks 、2026-12-24に確認）。 pyfltr: allow-comment(外部制約)
+    同じ設定をClaude Codeも実行する。`args`があればシェルを通さない。Windowsの既定はGit Bashで、見つからなければPowerShellになる
+    （https://code.claude.com/docs/en/hooks 、2026-12-27に確認）。 pyfltr: allow-comment(外部制約)
     """
     command = hook["command"]
+    if (args := hook.get("args")) is not None:
+        if not isinstance(args, list) or not all(isinstance(value, str) for value in args):
+            raise ValueError("フックのargsは文字列の配列で指定する")
+        return [value.replace("${CLAUDE_PROJECT_DIR}", str(repo)) for value in (command, *args)]
     powershell = hook.get("shell") == "powershell"
     if windows and not powershell:
         if (bash := _git_bash()) is not None:
@@ -76,6 +82,16 @@ def _git_bash() -> pathlib.Path | None:
     )
     candidates = (parent / "bin" / "bash.exe" for parent in pathlib.Path(result.stdout.strip()).parents)
     return next((path for path in candidates if path.is_file()), None)
+
+
+def _expand(value: str, hook: dict[str, typing.Any]) -> str:
+    environment = {**os.environ, **hook["_environment"]}
+    allowed = {name: environment.get(name, "") for name in hook.get("allowedEnvVars", [])}
+    return re.sub(
+        r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))",
+        lambda match: allowed.get(match[1] or match[2], ""),
+        value,
+    )
 
 
 def _execute(
@@ -102,7 +118,7 @@ def _execute(
             if not math.isfinite(seconds) or seconds <= 0:
                 raise ValueError("フックのtimeoutは有限の正の値で指定する")
             if hook["type"] == "command":
-                argv = _command_line(hook, windows=os.name == "nt")
+                argv = _command_line(hook, repo, windows=os.name == "nt")
                 env = {**os.environ, **hook["_environment"], "CLAUDE_PROJECT_DIR": str(repo)}
                 completed = process_tree.run_with_timeout(
                     argv, cwd=repo, env=env, input=body, capture_output=True, timeout=seconds, check=False
@@ -117,10 +133,7 @@ def _execute(
                 value = clean.splitlines()[-1] if clean else ""
             else:
                 headers = {"Content-Type": "application/json", **hook.get("headers", {})}
-                for key, value in headers.items():
-                    for name in hook.get("allowedEnvVars", []):
-                        value = value.replace("${" + name + "}", hook["_environment"].get(name, os.environ.get(name, "")))
-                    headers[key] = value
+                headers = {key: _expand(value, hook) for key, value in headers.items()}
                 request = urllib.request.Request(hook["url"], data=body, headers=headers, method="POST")
                 with urllib.request.urlopen(request, timeout=seconds) as response:
                     stdout = response.read().decode("utf-8")

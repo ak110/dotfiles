@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import update_dotfiles_stash
 from agent_toolkit._atk import worktree_stash
+from agent_toolkit._common import process_tree
 from agent_toolkit._git import command
 from agent_toolkit._testing import git_repository
 
@@ -129,6 +130,27 @@ def test_queue_repository_is_not_changed(tmp_path: pathlib.Path, monkeypatch: py
 
     assert update_dotfiles_stash.sweep(cwd=repository, now=_NOW) == 2
     assert ref in _refs(repository)
+
+
+def test_unconfirmed_queue_repository_is_not_swept(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repository = _repository(tmp_path / "repo")
+    ref = _save(repository, datetime.timedelta(days=30))
+    assert update_dotfiles_stash.sweep(cwd=repository, now=_NOW - datetime.timedelta(days=8)) == 0
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(repository))
+    launch = command._launch
+    failed = False
+
+    def stalled_once(arguments: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        nonlocal failed
+        if "--git-common-dir" in arguments and not failed:
+            failed = True
+            raise process_tree.CommandTimeoutError(arguments, 30)
+        return launch(arguments, **kwargs)
+
+    monkeypatch.setattr(command, "_launch", stalled_once)
+
+    assert update_dotfiles_stash.sweep(cwd=repository, now=_NOW) == 1
+    assert failed and ref in _refs(repository)
 
 
 def test_changed_ref_aborts_entire_deletion(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

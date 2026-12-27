@@ -107,3 +107,8 @@ def test_same_user_comment_ignores_only_newline_style_and_outer_blank_lines(righ
 )
 def test_has_user_comment(body: str, expected: bool) -> None:
     assert user_comment.has_user_comment(f"---\ntype: awi\n---\n\n{body}") is expected
+
+
+def test_comment_that_an_unclosed_block_would_hide_is_not_accepted() -> None:
+    with pytest.raises(user_comment.UserCommentError, match="閉じていません"):
+        user_comment.update_user_comment("---\ntype: awi\n---\n\n```text\nログ\n", "要求")

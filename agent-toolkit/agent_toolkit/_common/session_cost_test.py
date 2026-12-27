@@ -4,14 +4,18 @@ from typing import Any
 import pytest
 
 from agent_toolkit._common import model_pricing, session_cost
+from agent_toolkit._testing import session_tree
 
 
 def _claude(identity: str, model: str, usage: dict[str, Any], *, timestamp: str = "2026-10-20T01:00:00Z") -> dict[str, Any]:
     return {"type": "assistant", "timestamp": timestamp, "message": {"id": identity, "model": model, "usage": usage}}
 
 
-def _state(amount: float, timestamp: str = "2026-10-20T02:00:00Z") -> dict[str, Any]:
-    return {"type": "cost-state", "timestamp": timestamp, "totalCostUSD": amount}
+def _state(amount: float, start: str = "2026-10-20T00:00:00Z") -> dict[str, Any]:
+    return session_tree.cost_state(amount, start)
+
+
+_END = {"type": "system", "timestamp": "2026-10-20T02:00:00Z"}
 
 
 def test_latest_claude_cost_state_covers_native_children_and_keeps_other_processes() -> None:
@@ -21,7 +25,7 @@ def test_latest_claude_cost_state_covers_native_children_and_keeps_other_process
         [
             _claude("old", "unknown-model", {"input_tokens": 99, "output_tokens": 11}),
             _state(3),
-            _state(7.25),
+            _state(7.25, "2026-10-20T02:00:00Z"),
             _claude(
                 "new", "claude-opus-5-5", {"input_tokens": 1_000_000, "output_tokens": 0}, timestamp="2026-10-20T03:00:00Z"
             ),
@@ -36,7 +40,7 @@ def test_latest_claude_cost_state_covers_native_children_and_keeps_other_process
         "subagent",
         "root",
     )
-    delegate = session_cost.CostRecord("delegate", "claude", [_state(2.5)], parent_id="root")
+    delegate = session_cost.CostRecord("delegate", "claude", [_END, _state(2.5)], parent_id="root")
     delegated_native = session_cost.CostRecord(
         "delegated-native",
         "claude",
@@ -55,7 +59,7 @@ def test_latest_claude_cost_state_covers_native_children_and_keeps_other_process
 
 
 def test_cost_state_only_parent_equals_reported_amount() -> None:
-    root = session_cost.CostRecord("root", "claude", [_state(1), _state(9.125)])
+    root = session_cost.CostRecord("root", "claude", [_state(1), _END, _state(9.125)])
     child = session_cost.CostRecord(
         "sub",
         "claude",
@@ -68,6 +72,20 @@ def test_cost_state_only_parent_equals_reported_amount() -> None:
     result = session_cost.estimate_family([root, child])
     assert result["estimated_usd"] == 9.125
     assert result["usage_estimate_usd"] == 0
+
+
+def test_claude_resumption_prices_only_uncovered_responses() -> None:
+    def response(hour: int) -> dict[str, Any]:
+        return _claude(str(hour), "claude-opus-5-5", {"input_tokens": 1_000_000}, timestamp=f"2026-10-20T0{hour}:00:00Z")
+
+    root = session_cost.CostRecord(
+        "root", "claude", [response(0), response(1), _END, _state(3, "2026-10-20T01:00:00Z"), _state(5, "2026-10-20T02:00:00Z")]
+    )
+    child = session_cost.CostRecord("child", "claude", [response(i) for i in range(4)], "subagent", "root")
+    cost = session_cost.estimate_family([root, child])
+    assert cost["estimated_usd"] == 17
+    assert cost["breakdown"]["self"]["usage_estimate_usd"] == 4
+    assert cost["breakdown"]["claude_subagents"]["usage_estimate_usd"] == 8
 
 
 def test_claude_latest_message_usage_and_cache_ttl() -> None:

@@ -43,7 +43,7 @@ def test_a_normal_run_shows_no_new_lines_and_drops_the_applied_changes() -> None
     assert "終了0" in ended and "完了: 更新 13 件 / スキップ 37 件 / 失敗 0 件" in ended
     assert fresh.endswith("なかった行\n\nなし\n\n"), "時刻・識別子・数字・列挙の数だけの違いと、変更の中身は載せない"
     assert continuing.endswith("なし\n\n")
-    assert "- mise 管理ツールの更新: 2.0 | 2.0\n" in timing
+    assert "- mise 管理ツールの更新: 2.0 | 2.0\n" in timing and "- 更新した工程の件数: 13 | 12\n" in timing
 
 
 def test_an_abnormal_run_shows_what_changed() -> None:
@@ -60,6 +60,25 @@ def test_a_warning_is_new_only_when_no_kept_run_had_it() -> None:
     assert "claude-statusline" in fresh and "claude-statusline" not in continuing
     _, fresh, continuing, _ = _sections(digest(_output(4, _WARNING, _WARNING), [_output(3), _output(2, _WARNING)]))
     assert "claude-statusline" not in fresh and "（同じ形が2行）" in continuing
+
+
+@pytest.mark.parametrize(
+    ("line", "shown"),
+    [
+        ("期限で打ち切り、Codex CLIの更新を次回へ見送った（上の秒数は打ち切るまでの時間）", True),
+        ("git: Git 2.52への更新を、gitかGit Bashを使用中のため見送った。閉じてから再実行する。", True),
+        ("codex: 導入と移行を次回へ延期: Codex PID 101が稼働中。Codexを終了して再実行する", True),
+        ("Herdrセッション内では自己更新できないため、更新を保留しました。", True),
+        ("mise: gcloudだけ導入・更新を見送り（miseでは未導入のまま）。gcloudを使わなければ対応不要。", True),
+        ("mise: mise外のgcloudを使えるため、gcloudの導入・更新を見送り。対応不要", False),
+        ("prune: uvキャッシュが使用中のため整理を保留しました。整理は次回の更新時に再試行します。", False),
+        (_KEPT, False),
+    ],
+)
+def test_a_postponed_tool_update_is_shown_again_while_it_continues(line: str, shown: bool) -> None:
+    _, fresh, continuing, _ = _sections(digest(_output(4, line), [_output(3, line), _output(2, line)]))
+    assert line not in fresh and (line in continuing) is shown
+    assert line in _sections(digest(_output(4, line), [_output(3), _output(2)]))[1], "新しい延期は、前の回になかった行に出る"
 
 
 @pytest.mark.parametrize("failed", [0, 2])

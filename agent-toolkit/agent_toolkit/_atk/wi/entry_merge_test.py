@@ -73,6 +73,24 @@ def test_append_stays_out_of_a_user_comment(added: str, comment_first: bool, not
 
 
 @pytest.mark.parametrize("comment_first", [True, False])
+@pytest.mark.parametrize("unclosed", ["\n# 本文\n\n```text\nログ\n", "\n```text\n\n# 本文\n"], ids=["append", "rewrite"])
+def test_user_comment_stays_readable_beside_an_unclosed_block(comment_first: bool, unclosed: str) -> None:
+    pair = (user_comment.update_user_comment(_BASE, "ユーザーの要求"), _entry("state: inbox", unclosed))
+    upstream, local = pair if comment_first else reversed(pair)
+    assert entry_merge.merge(_PATH, _BASE, upstream, local) is None
+    kept = conflict_copy.choose(_BASE.encode(), upstream.encode(), local.encode()).decode()
+    assert user_comment.extract_user_comment(kept) == "ユーザーの要求"
+
+
+def test_removed_user_comment_is_merged_with_a_change_elsewhere() -> None:
+    base = user_comment.update_user_comment(_entry("state: inbox", "\n# 本文\n\n一\n\n二\n\n三\n"), "ユーザーの要求")
+    removed = user_comment.update_user_comment(base, "")
+    assert entry_merge.merge(_PATH, base, removed, base.replace("# 本文", "# 直した題")) == removed.replace(
+        "# 本文", "# 直した題"
+    )
+
+
+@pytest.mark.parametrize("comment_first", [True, False])
 @pytest.mark.parametrize(
     ("rewritten", "merged"),
     [("\n# 直した題\n\n末尾\n", True), ("\n# 本文\n\n直した末尾\n", False), ("\n# 本文\n", False)],

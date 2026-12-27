@@ -22,6 +22,7 @@ from agent_toolkit._common import host_homes, payg_ledgers, record_rows, session
 from agent_toolkit._common.correction_evidence import latest_turn, source_lines_match
 from agent_toolkit._common.session_record_data import _load_records_checked
 from agent_toolkit._common.transcript import read_transcript_entries
+from agent_toolkit._testing import session_tree
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(registered_script_path("session-review-evidence").parent):
@@ -374,7 +375,7 @@ def _itemized_usd(path: pathlib.Path) -> float:
 
 @pytest.mark.parametrize("cost_state", ["none", "before-compaction", "end"])
 def test_rewritten_responses_do_not_erase_their_cost(tmp_path: pathlib.Path, cost_state: str) -> None:
-    state = {"type": "cost-state", "totalCostUSD": 0.7}
+    state = session_tree.cost_state(0.7, "2026-12-23T20:28:00Z")
     before = [*_SPLIT_RESPONSE, *([state] if cost_state == "before-compaction" else [])]
     after = [_NEXT_RESPONSE, *([state] if cost_state == "end" else [])]
     projects = host_homes.claude_config_dir() / "projects" / "-cost"

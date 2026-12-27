@@ -44,6 +44,13 @@ Claude Code 2.1.274の実行ファイルは、UserPromptSubmitの入力スキー
 再検証は対象バージョンの実行ファイルから`hook_event_name:"UserPromptSubmit"`の前後の文字列を取得する。
 `prompt`直後に`source`の代入が現れるか、`hook_event_name:"SessionStart"`の同じ箇所と対にして確認する。
 
+2026年12月27日に、予約の実行の見分け方を確認した。
+Claude Code 2.1.358で`CronCreate`の1回だけの予約を動かすと、`UserPromptSubmit`の入力に`source`はなく、`prompt`は予約した文と同じだった。
+フックが読んだ会話の記録の末尾は前のターンの`turn_duration`で、画面に出る「Running scheduled task」の行（`scheduled_task_fire`）はまだなかった。
+circeに残る記録では、予約の実行で始まったターン93件の全部で、同じ会話の先にある`CronCreate`か`ScheduleWakeup`の`prompt`が本文と一致した。
+このため、機械注入ターンの判定へ、予約の呼び出しとの一致を5つ目の系統として足した。
+別の会話で予約した文が書き出しの目印なしで届く場合は、この方法では見分けられない（観測はない）。
+
 ## agent-toolkit/hooks/hooks.json：SessionEndの非同期化：2026年9月24日
 
 Claude Code 2.1.281を`--plugin-dir`で作業ツリーのプラグインから起動すると、デバッグログは`SessionEnd:other`を非同期フックとして登録し、予算を`600000ms`と記録した。

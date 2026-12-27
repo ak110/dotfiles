@@ -44,20 +44,24 @@ _RUNTIME_INSERTED_PREFIXES = (
     "<codex_internal_context",
     "<hook_prompt",
     "<subagent_notification>",
-    "Another Claude session sent a message:",
 )
-_SUBAGENT_HAND_BACK = re.compile(r'^\s*<agent-message from="[^"\r\n]+">\s*\[Subagent hand-back\]')
+# 前置きの文は、フックの`prompt`には付かず会話の記録にだけ付くことがある。 pyfltr: allow-comment(外部制約)
+_MACHINE_TURN = re.compile(
+    r"\s*(?:Another Claude session sent a message:|<(?:cross-session|agent)-message from=\"|\[Cross-session idle notice\]"
+    r"|\[SCHEDULED TASK - AUTOMATED FIRING OF A CONFIGURED PROMPT\]|The \S+ plugin sent a message:\n)"
+)
 
 
-def is_subagent_hand_back(text: str) -> bool:
-    return _SUBAGENT_HAND_BACK.match(text) is not None
+def is_machine_turn(text: str) -> bool:
+    """予約の実行、プラグインの文、ほかの会話からの伝言で始まるターンの本文か。 pyfltr: allow-comment(判断の理由)"""
+    return _MACHINE_TURN.match(text) is not None
 
 
 def is_runtime_inserted_text(text: str) -> bool:
     stripped = text.lstrip()
     if stripped.startswith("<skill>") and "</skill>" in stripped:
         return True
-    return stripped.startswith(_RUNTIME_INSERTED_PREFIXES) or is_subagent_hand_back(stripped)
+    return stripped.startswith(_RUNTIME_INSERTED_PREFIXES) or is_machine_turn(stripped)
 
 
 def is_runtime_generated(entry: dict[str, Any]) -> bool:

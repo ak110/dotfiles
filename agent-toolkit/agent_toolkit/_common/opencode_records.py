@@ -176,7 +176,9 @@ def collect_records(
             connection.row_factory = sqlite3.Row
             connection.execute("BEGIN")
             sessions = connection.execute(
-                "WITH RECURSIVE family(id) AS (SELECT id FROM session WHERE id = ? "
+                "SELECT id, parent_id, directory, time_created FROM session WHERE id = ?"
+                if main_only
+                else "WITH RECURSIVE family(id) AS (SELECT id FROM session WHERE id = ? "
                 "UNION SELECT s.id FROM session s JOIN family f ON s.parent_id = f.id) "
                 "SELECT id, parent_id, directory, time_created FROM session WHERE id IN (SELECT id FROM family) "
                 "ORDER BY time_created, id",
@@ -185,7 +187,7 @@ def collect_records(
             main = next((row for row in sessions if row["id"] == session_id), None)
             if main is None:
                 raise ValueError(f"OpenCodeセッションがSQLiteに無い: {session_id}: {path}")
-            selected = [main] if main_only else [main, *(row for row in sessions if row["id"] != session_id)]
+            selected = [main, *(row for row in sessions if row["id"] != session_id)]
             collected: list[_CollectedRecord] = []
             unresolved: list[_UnresolvedRecord] = []
             for row in selected:
