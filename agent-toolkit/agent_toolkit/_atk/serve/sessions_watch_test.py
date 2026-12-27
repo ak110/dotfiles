@@ -1,6 +1,7 @@
 import asyncio
 import json
 import pathlib
+import queue as queues
 import threading
 
 import pytest
@@ -17,7 +18,7 @@ from agent_toolkit._atk.serve import (
     state,
     wi_operations,
 )
-from agent_toolkit._testing.serve_sessions_support import _context, _write
+from agent_toolkit._testing.serve_sessions_support import _context, _load_remote_helper, _write
 
 
 @pytest.mark.asyncio
@@ -143,12 +144,14 @@ async def test_burst_of_session_notices_keeps_other_screens_notices(tmp_path: pa
     assert len(received) < 20
 
 
+@pytest.mark.real_observer
 @pytest.mark.asyncio
 async def test_local_watch_notifies_new_records_and_appends(tmp_path: pathlib.Path) -> None:
 
     (tmp_path / "state").mkdir()
     context = _context(tmp_path, state_dir=tmp_path / "state")
-    (tmp_path / "claude" / "projects").mkdir(parents=True)
+    root = tmp_path / "claude" / "projects"
+    root.mkdir(parents=True)
     await sessions.start_local_watch_async(context)
     queue = await sessions.subscribe(context.state)
     try:
@@ -163,7 +166,47 @@ async def test_local_watch_notifies_new_records_and_appends(tmp_path: pathlib.Pa
 
         message = json.loads(await queue.get())
         assert message == {"type": "record", "host": "local-host", "engine": "claude", "path": str(path)}
+
+        root.rename(root.with_name("old"))
+        root.mkdir()
+        async with asyncio.timeout(10):
+            assert json.loads(await queue.get()) == {"type": "refresh"}
+            new = _write(root / "repo" / "next.jsonl", [{"type": "user", "message": {"content": "c"}}])
+            assert json.loads(await queue.get()) == {"type": "refresh"}
+            record = {**message, "path": str(new)}
+            assert json.loads(await queue.get()) == record
+            with new.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps({"type": "assistant", "message": {"content": "d"}}) + "\n")
+            assert json.loads(await queue.get()) == record
     finally:
         await sessions.unsubscribe(context.state, queue)
         await sessions.stop_local_watch_async(context)
     assert context.state.record_watch is None
+
+
+@pytest.mark.real_observer
+def test_remote_watch_follows_replaced_archive(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    helper = _load_remote_helper()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    archive = tmp_path / "codex" / "archived_sessions"
+    archive.mkdir(parents=True)
+    replacement = tmp_path / "incoming"
+    name = "rollout-00000000-0000-4000-8000-000000000001.jsonl"
+    _write(replacement / name, [{"type": "response_item", "payload": {"role": "user", "content": []}}])
+    events: queues.Queue[dict] = queues.Queue()
+    monkeypatch.setattr(helper, "_emit", events.put)
+    watch, tracker = helper._start_watch()
+    assert watch is not None
+    try:
+        archive.rmdir()
+        assert events.get(timeout=10) == {"type": "refresh"}
+        replacement.rename(archive)
+        assert events.get(timeout=10) == {"type": "refresh"}
+        path = archive / name
+        assert [entry["path"] for entry in helper._list_payload(tracker)["entries"]] == [str(path)]
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"type": "response_item", "payload": {"role": "assistant", "content": []}}) + "\n")
+        assert events.get(timeout=10) == {"type": "record", "engine": "codex", "path": str(path)}
+    finally:
+        watch.stop()
