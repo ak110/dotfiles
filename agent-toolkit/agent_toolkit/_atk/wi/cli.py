@@ -279,7 +279,7 @@ def _validate_add_args(args: argparse.Namespace) -> None:
 
 
 def _pull_command(private_notes: pathlib.Path) -> None:
-    with _wi_sync.repo_lock(private_notes):
+    with _wi_sync.repo_lock(private_notes), _background_sync.telling_unsent_after_overlap(private_notes):
         _wi_sync.pull(private_notes)
         has_remote = _atk_git_sync.has_remote(private_notes)
     result = "リモートと同期した" if has_remote else "リモートかupstreamが無いため同期していない"
@@ -427,8 +427,6 @@ def dispatch(
             exit_code = commands[sub]() or 0
     except (ValueError, _atk_git_sync.RebaseInProgressError) as error:
         _cli_support.report_rejected(args, error)
-        if isinstance(error, _atk_git_sync.DisplacedError):
-            _background_sync.explicit_sync_finished(private_notes)
         _background_sync.warn_if_unhealthy(private_notes)
         return 1
     except subprocess.CalledProcessError as error:
@@ -437,8 +435,6 @@ def dispatch(
         return 1
     if local_save:
         return _background_sync.finish_local_save(private_notes, exit_code, skip=getattr(args, "skip_push", False))
-    if exit_code == 0 and sub in {"pull", "commit"}:
-        _background_sync.explicit_sync_finished(private_notes)
     if sub in {"list", "show", "grep"}:
         return exit_code
     _background_sync.warn_if_unhealthy(private_notes)

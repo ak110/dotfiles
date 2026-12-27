@@ -53,7 +53,7 @@ def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]
         described = any(choice.description for choice in post.choices)
         if post.kind == uwi_thread.KIND_QUESTION and post.choices and (index != current or described):
             if index != current:
-                parts.append('<details class="uwi-post-past-choices"><summary class="ui-summary">選択肢</summary>')
+                parts.append('<details class="uwi-post-past-choices"><summary>選択肢</summary>')
             parts.append('<ul class="uwi-post-choices" aria-label="選択肢">')
             for choice in post.choices:
                 description = (

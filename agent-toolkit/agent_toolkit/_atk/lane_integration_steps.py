@@ -182,7 +182,6 @@ def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typ
     try:
         with background_sync.exclusive(notes), wi_sync.repo_lock(notes), git_sync.undisplaced([key.split(":")[1]]):
             wi_sync.push_pending_commits(notes)
-        background_sync.explicit_sync_finished(notes)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         message = (
             f"取り込みの{key}: ローカルで済んだWIの状態変更をprivate-notesへ送れなかった: {error}。原因を解消し、{_RESUME}"

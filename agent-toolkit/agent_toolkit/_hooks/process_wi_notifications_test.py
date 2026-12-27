@@ -171,7 +171,7 @@ def test_other_clone_is_notified_after_detached_fetch(tmp_path: pathlib.Path, mo
     git_repository.run_git(writer, "push", "-u", "origin", "main")
     notes = tmp_path / "reader"
     git_repository.run_git(tmp_path, "clone", str(remote), str(notes))
-    background_sync.explicit_sync_finished(notes)
+    assert background_sync.run(notes)
     fetched = background_sync.read_status(notes)["last_fetch"]
     assert isinstance(fetched, (float, int))
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))

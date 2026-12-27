@@ -1,5 +1,5 @@
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, setBusy, timedFetch
+  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, placeNodes, setBusy, timedFetch
 } from "./common.js";
 import {
   byId, entryKey, wiState
@@ -120,15 +120,6 @@ function messageNode(owner, region, className, message, filenames = []) {
   return nodes[region].node;
 }
 
-function arrangeNodes(container, nodes) {
-  for (const child of [...container.children]) {
-    if (!nodes.includes(child)) child.remove();
-  }
-  nodes.forEach((node, index) => {
-    if (container.children[index] !== node) container.insertBefore(node, container.children[index] ?? null);
-  });
-}
-
 export function setTextMessage(id, message, {inputMode = '', filenames = []} = {}) {
   if (message) wiState.dialogMessages.set(id, {message, inputMode, filenames});
   else wiState.dialogMessages.delete(id);
@@ -150,7 +141,7 @@ export function renderDialogMessages(id) {
     element.replaceChildren();
     return;
   }
-  arrangeNodes(element, [element.querySelector('.ui-notice-dismiss') ?? dismissButton(id, name), ...nodes]);
+  placeNodes(element, [element.querySelector('.ui-notice-dismiss') ?? dismissButton(id, name), ...nodes]);
 }
 
 function dismissButton(id, name) {
@@ -268,7 +259,7 @@ function renderOperationNotice() {
   }
   if (result) nodes.unshift(messageNode(result, 'page', 'ui-toast-item ui-toast-result', result.message, result.filenames));
   const first = output.firstChild;
-  arrangeNodes(output, nodes);
+  placeNodes(output, nodes);
   if (first !== nodes[0]) output.scrollTop = 0;
   const isError = failures.length > 0;
   notice.dataset.error = String(isError);
