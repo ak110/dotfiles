@@ -15,6 +15,7 @@ from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.wi import sync
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
+from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU, reject_pushes
@@ -331,3 +332,137 @@ def test_set_dependencies_outside_a_worktree_needs_no_target_repo(
 
     assert (result.value.code == 0) is not inside
     assert (_OTHER in entry_path(notes, _TARGET).read_text(encoding="utf-8")) is not inside
+
+
+@pytest.mark.parametrize("targets", [(_TARGET,), _ALL])
+def test_edits_after_transition_before_commit_survive_refusal(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    waited: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    targets: tuple[str, ...],
+) -> None:
+    remote, notes, _peer = places
+    if targets == _ALL:
+        write_awi(notes, _OTHER)
+        git_repository.commit_all(notes, "2件目")
+        git_repository.run_git(notes, "push", "--quiet")
+    reject_pushes(remote, "cannot lock ref 'refs/heads/main'")
+    paths = [entry_path(notes, name) for name in ((_TARGET, _OTHER) if targets == _ALL else targets)]
+    write = transitions.atomic_write_text
+    edited = False
+
+    def edit_after_write(path: pathlib.Path, content: str) -> None:
+        nonlocal edited
+        write(path, content)
+        if not edited:
+            edited = True
+            for target in paths:
+                target.write_bytes(target.read_bytes() + b"before-commit\n")
+
+    monkeypatch.setattr(transitions, "atomic_write_text", edit_after_write)
+    assert _start(notes, *targets) == 0
+    assert waited == [2.0]
+    for target in paths:
+        assert target.read_bytes().endswith(b"before-commit\n")
+    assert _shared(remote)["state"] == ("inbox" if targets == _ALL else "processing")
+
+
+def test_refused_reject_if_inbox_keeps_conflicting_note_without_publishing_rejection(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path], waited: list[float]
+) -> None:
+    remote, notes, _peer = places
+    target = entry_path(notes, _TARGET)
+    hook = remote / "hooks" / "pre-receive"
+    hook.write_text(
+        "#!/bin/sh\nset -e\ntest ! -f first || exit 0\ntouch first\n"
+        f"sed -i 's/original-note/edited-note/' {shlex.quote(target.as_posix())}\nexit 1\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    hook.chmod(0o755)
+
+    with pytest.raises(SystemExit) as result:
+        atk.main(
+            ["wi", "reject", _TARGET, "--if-inbox", "--note=original-note", "--target-repo=github.com/example/repo"],
+            home=notes.parent,
+        )
+    assert result.value.code != 0
+    assert waited == []
+    with pytest.raises(SystemExit) as committed:
+        atk.main(["wi", "commit"], home=notes.parent)
+    assert committed.value.code == 0
+    assert _shared(remote)["state"] == "inbox"
+    assert "採否: rejected" not in target.read_text(encoding="utf-8")
+    (copy,) = (notes / "attachments" / target.stem).glob("conflict-*.md")
+    assert "edited-note" in copy.read_text(encoding="utf-8")
+    assert "edited-note" in git_repository.git_output(remote, "show", f"main:{copy.relative_to(notes).as_posix()}")
+
+
+@pytest.mark.parametrize("targets", [(_TARGET,), _ALL])
+@pytest.mark.parametrize("stage", [False, True])
+@pytest.mark.parametrize("rewrite", [False, True])
+def test_refused_claim_separates_staged_and_worktree_edits(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    waited: list[float],
+    targets: tuple[str, ...],
+    stage: bool,
+    rewrite: bool,
+) -> None:
+    remote, notes, _peer = places
+    target = entry_path(notes, _TARGET)
+    relative = target.relative_to(notes).as_posix()
+    hook = remote / "hooks" / "pre-receive"
+    hook.write_text(
+        '#!/bin/sh\nset -e\ntest ! -f first || exit 0\nread old new ref\necho "$new" > first\n'
+        f"unset $(git rev-parse --local-env-vars)\ncd {shlex.quote(notes.as_posix())}\necho draft >> {relative}\n"
+        + (f"git add -- {relative}\n" if stage else "")
+        + (f"sed -i 's/draft/final/' {relative}\n" if rewrite else "")
+        + "exit 1\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    hook.chmod(0o755)
+    code = _start(notes, *targets)
+    local = target.read_text(encoding="utf-8")
+    assert local.endswith("final\n" if rewrite else "draft\n")
+    if stage:
+        index = git_repository.git_output(notes, "show", f":{relative}")
+        assert index.endswith("draft")
+        assert "state: inbox" in index and "owner:" not in index
+        assert code != 0 and waited == []
+    else:
+        assert code == 0 and waited == [2.0]
+    with pytest.raises(SystemExit) as committed:
+        atk.main(["wi", "commit"], home=notes.parent)
+    assert committed.value.code == 0
+    assert _shared(remote)["state"] == ("processing" if not stage and targets == (_TARGET,) else "inbox")
+    first = (remote / "first").read_text(encoding="utf-8").strip()
+    assert first not in git_repository.git_output(remote, "rev-list", "main").splitlines()
+
+
+@pytest.mark.parametrize("targets", [(_TARGET,), _ALL])
+def test_refused_claim_keeps_unparsable_edit_for_recovery(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    waited: list[float],
+    targets: tuple[str, ...],
+) -> None:
+    remote, notes, _peer = places
+    target = entry_path(notes, _TARGET)
+    hook = remote / "hooks" / "pre-receive"
+    hook.write_text(
+        "#!/bin/sh\nset -e\ntest ! -f first || exit 0\ntouch first\n"
+        f"sed -i '2i foo: [' {shlex.quote(target.as_posix())}\necho draft >> {shlex.quote(target.as_posix())}\nexit 1\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    hook.chmod(0o755)
+    code = _start(notes, *targets)
+    with pytest.raises(SystemExit) as committed:
+        atk.main(["wi", "commit"], home=notes.parent)
+    assert committed.value.code == 0
+    assert _shared(remote)["state"] == "inbox"
+    assert "owner" not in _shared(remote)
+    (copy,) = (notes / "attachments" / target.stem).glob("conflict-*.md")
+    recovered = copy.read_text(encoding="utf-8")
+    assert "foo: [" in recovered and recovered.endswith("draft\n")
+    assert code != 0 and waited == []
