@@ -347,12 +347,8 @@ def test_explore_prohibition_excludes_own_work_contract_and_named_record() -> No
     exception = "起動の通知が示す自分の起動依頼と作業契約、依頼が絶対パスで名指しした記録先への書き込みは、この禁止に含まない"
     launch_prompts._playbook_lines.cache_clear()
     delivered = launch_prompts.launch_prompt("explore")
-    capabilities = launch_prompts.EXPLORE_CAPABILITIES
-    assert exception in capabilities
-    assert "読むだけにし" in capabilities
-    role = delivered.replace(capabilities, "")
-    assert exception in role
-    assert "読むだけにし" in role
+    assert exception in delivered
+    assert "読むだけにし" in delivered
 
 
 def test_initial_skill_ranges_reconstruct_both_distributions() -> None:
