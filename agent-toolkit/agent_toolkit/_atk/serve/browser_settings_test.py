@@ -58,6 +58,11 @@ async def _wait_settings_read(page: playwright.async_api.Page) -> None:
     )
 
 
+async def add_temporary(item: playwright.async_api.Locator, key: str) -> None:
+    await item.get_by_label("追加", exact=True).select_option(key)
+    await item.get_by_role("button", name="追加する").click()
+
+
 async def _open_setting(row: playwright.async_api.Locator) -> None:
     summary = row.locator(":scope > summary")
     await playwright.async_api.expect(summary).to_be_visible()
@@ -174,7 +179,9 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
         await expect(field).to_be_focused()
         await expect(field).to_be_in_viewport(ratio=1)
         await expect(alert).to_be_in_viewport(ratio=1)
-        await expect(field).to_have_accessible_description(f"{description} {await alert.inner_text()}")
+        # 結果の文の識別子は折り返しの単位の要素になり、読み上げの文ではその前後に空白が入る。 pyfltr: allow-comment(外部制約)
+        shown = "".join(f"{description}{await alert.inner_text()}".split())
+        await expect(field).to_have_accessible_description(re.compile(r"\s*".join(map(re.escape, shown))))
         if missing == "codex":
             await execute.get_by_label("候補を追加").select_option(index=1)
             await expect(execute.get_by_role("alert")).to_have_count(0)
@@ -621,12 +628,14 @@ async def test_settings_temporary_repository_and_array_operations(
     await existing.get_by_role("button", name="登録を削除").click()
     await page.get_by_role("dialog", name="登録の削除の確認").get_by_role("button", name="削除する").click()
     await playwright.async_api.expect(existing).to_have_count(0)
+    done = repos.get_by_text("github.com/example/projectの登録を削除しました。", exact=True)
+    await playwright.async_api.expect(done).to_be_visible()
 
     await nav.get_by_text("一時指定", exact=True).click()
     temporary = page.locator('[data-temporary-host=""]')
     await _open_setting(temporary)
-    await temporary.get_by_label("key", exact=True).select_option("claude_code_mode")
-    value = temporary.get_by_label("value", exact=True)
+    await add_temporary(temporary, "claude_code_mode")
+    value = temporary.get_by_label("claude_code_mode", exact=True)
     await value.select_option("false")
     await temporary.get_by_label("until", exact=True).fill("2099-01-01T00:00")
     await temporary.get_by_role("button", name="一時指定を保存").click()

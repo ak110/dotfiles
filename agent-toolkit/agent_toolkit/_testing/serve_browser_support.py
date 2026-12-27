@@ -454,6 +454,7 @@ class _BrowserHarness:
     current_state: serve_state.ServeState
     operations: _BrowserOperations
     base_url: str
+    restart: Callable[[], Awaitable[None]]
 
 
 async def _wait_for_server(port: int) -> None:
@@ -607,6 +608,39 @@ def _isolate_screen_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(session_costs, "_start_worker", lambda: contextlib.nullcontext(_InlineCostWorker()))
 
 
+class _Server:
+    def __init__(self, app: Any, held: Any, port: int) -> None:
+        self._held = held
+        self._port = port
+        self._start(app)
+
+    def _start(self, app: Any) -> None:
+        self.app = app
+        app.extensions["browser_server"] = self
+        self._shutdown = asyncio.Event()
+
+        async def shutdown_trigger() -> None:
+            await self._shutdown.wait()
+
+        self._task = asyncio.create_task(
+            hypercorn.asyncio.serve(app, serve_cli.server_config(_bind_target(self._held)), shutdown_trigger=shutdown_trigger)
+        )
+
+    async def stop(self) -> None:
+        try:
+            await _finish_reads(self.app)
+        finally:
+            self._shutdown.set()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+
+    async def restart(self, app: Any) -> None:
+        self.app.config["SERVE_STATE"].request_shutdown()
+        await self.stop()
+        self._start(app)
+        await _wait_for_server(self._port)
+
+
 @contextlib.asynccontextmanager
 async def _serve(
     app: Any,
@@ -616,14 +650,7 @@ async def _serve(
     if base_path:
         app.asgi_app = _behind_proxy(app.asgi_app, base_path)
     with _held_port() as (held, port):
-        shutdown = asyncio.Event()
-
-        async def shutdown_trigger() -> None:
-            await shutdown.wait()
-
-        server_task = asyncio.create_task(
-            hypercorn.asyncio.serve(app, serve_cli.server_config(_bind_target(held)), shutdown_trigger=shutdown_trigger)
-        )
+        server = _Server(app, held, port)
         context = None
         try:
             await _wait_for_server(port)
@@ -654,12 +681,7 @@ async def _serve(
                 if context is not None:
                     await context.close()
             finally:
-                try:
-                    await _finish_reads(app)
-                finally:
-                    shutdown.set()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await server_task
+                await server.stop()
 
 
 async def _finish_reads(app: Any) -> None:

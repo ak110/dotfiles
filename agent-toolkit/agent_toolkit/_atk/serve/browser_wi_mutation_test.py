@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import entries as wi_entries
-from agent_toolkit._testing.screen_order import counted_reads, lost_answer
+from agent_toolkit._testing.screen_order import counted_reads
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -21,17 +21,25 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_filters,
     _wait_connected,
 )
-from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_transport import (
+    SEND_ATTEMPTS,
+    lose_answers,
+    routed_responses,
+    server_started_long_ago,
+    wait_out_resends,
+)
 from agent_toolkit._testing.serve_browser_wi_support import (
     _DETAIL_MUTATION_CASES,
     _FREE_FORM_UWI,
     _assert_detail_notice_and_controls_reachable,
     _entry_path,
+    _hold_asking,
     _open_detail_more_if_needed,
     _record_self_write_warnings,
     _restore_draft,
     _saved_mutation_commit_failure,
     _state_text,
+    _wait_for_asked_answer,
     _wait_for_detail_reload_deferred,
 )
 
@@ -543,107 +551,81 @@ async def test_save_failure_message_stays_at_scrolled_dialog_top(browser_harness
 @routed_responses
 @pytest.mark.cpu_limit(1.0, reason="隔離サーバーで応答切断と再読込を一つのブラウザーで検証する。")
 @pytest.mark.parametrize("operation", ["save", "answer", "user-comment"])
-@pytest.mark.parametrize(
-    "recovery",
-    [
-        pytest.param("reload", marks=lost_answer),
-        pytest.param("retry", marks=lost_answer),
-        "retry-unsent",
-        "watch-during",
-        pytest.param("watch-after", marks=lost_answer),
-    ],
-)
+@pytest.mark.parametrize("recovery", ["resend", "watch-during", "reload", "press", "press-unsent", "watch-after"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_detail_save_response_lost(browser_harness: _BrowserHarness, operation: str, recovery: str) -> None:
+async def test_detail_save_response_lost(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, operation: str, recovery: str
+) -> None:
+    server_started_long_ago(monkeypatch)
     harness = browser_harness
     page = harness.page
     case = _DETAIL_MUTATION_CASES[operation]
     path = _entry_path(harness.root, "target.md")
     initial = _state_text(case.content, case.state)
     path.write_text(initial, encoding="utf-8")
+    await page.clock.install()
     await page.goto(f"{harness.base_url}/?filename=target.md")
     detail = page.locator("#detail-dialog")
     await detail.wait_for(state="visible")
+    await _wait_connected(page)
+    await _record_self_write_warnings(page)
     if case.mode_button is not None:
         await _open_detail_more_if_needed(page, case.mode_button)
         await page.locator(case.mode_button).click()
     assert case.field is not None
+    field, submit = page.locator(case.field[0]), page.locator(case.submit)
     marker = "応答を受け取れなかった保存内容"
     new_value = initial.replace("変更操作の対象", marker) if operation == "save" else marker
-    await page.locator(case.field[0]).fill(new_value)
+    await field.fill(new_value)
 
-    requests: list[int | None] = []
-    watcher = recovery.startswith("watch-")
-    result = page.locator("#detail-announcement" if operation == "answer" else "#operation-notice-message")
-    watched = detail.locator("#detail-announcement" if operation == "answer" else "#detail-status")
-    if watcher:
-        await _wait_connected(page)
-        await _record_self_write_warnings(page)
+    resent = recovery in {"resend", "watch-during"}
 
-    async def lose_first_response(route: playwright.async_api.Route) -> None:
-        if route.request.method != case.method or requests:
-            await route.continue_()
-            return
-        if recovery == "retry-unsent":
-            requests.append(None)
-        else:
-            response = await route.fetch()
-            requests.append(response.status)
-        try:
-            if recovery == "watch-during":
-                harness.current_state.publish()
-                await _wait_for_detail_reload_deferred(page)
-        finally:
-            await route.abort("connectionreset")
+    async def update_while_waiting() -> None:
+        if recovery == "watch-during":
+            harness.current_state.publish()
+            await _wait_for_detail_reload_deferred(page)
 
-    await page.route(case.route, lose_first_response)
-    submit = page.locator(case.submit)
+    sent = await lose_answers(
+        page,
+        case.route,
+        1 if resent else SEND_ATTEMPTS,
+        handled=recovery != "press-unsent",
+        before_loss=update_while_waiting,
+    )
+    if recovery != "watch-after":
+        await _hold_asking(page)
     await submit.click()
     alert = detail.locator("#detail-alert")
-    if recovery != "watch-during":
-        await playwright.async_api.expect(alert).to_contain_text("保存結果は未確認です")
+    result = page.locator("#detail-announcement" if operation == "answer" else "#operation-notice-message")
+    done = "回答しました" if operation == "answer" else "保存しました"
+    if not resent:
+        await playwright.async_api.expect(detail.locator("#detail-status")).to_have_attribute("data-tone", "warning")
+    if recovery == "watch-after":
+        await _wait_for_asked_answer(harness, result, done)
+    elif not resent:
+        await wait_out_resends(page, alert, "保存結果は未確認です")
         await playwright.async_api.expect(alert).to_contain_text("同じ入力のまま")
         link = alert.get_by_role("link", name="target.md", exact=True)
         await playwright.async_api.expect(link).to_have_attribute("href", "/?filename=target.md")
-        await playwright.async_api.expect(submit).to_be_enabled()
-        await playwright.async_api.expect(page.locator(case.field[0])).to_have_value(new_value)
+        assert (path.read_text(encoding="utf-8") == initial) == (recovery == "press-unsent")
         if recovery == "reload":
             await link.click()
             reference = page.locator(".wi-reference-dialog[open]")
             await playwright.async_api.expect(reference).to_contain_text(marker)
             await reference.get_by_role("button", name="閉じる", exact=True).click()
-            await playwright.async_api.expect(page.locator(case.field[0])).to_have_value(new_value)
-
-    if recovery == "watch-during":
-        await playwright.async_api.expect(watched).to_contain_text("入力は保存済み")
-    if recovery == "retry-unsent":
-        assert requests == [None]
-        assert path.read_text(encoding="utf-8") == initial
+        await playwright.async_api.expect(submit).to_be_enabled()
+        await playwright.async_api.expect(field).to_have_value(new_value)
+    if recovery in {"press", "press-unsent"}:
         await submit.click()
-        await playwright.async_api.expect(result).to_contain_text("回答しました" if operation == "answer" else "保存しました")
+    if recovery != "reload":
+        await playwright.async_api.expect(result).to_contain_text(done)
         await playwright.async_api.expect(detail).to_be_visible(visible=operation == "answer")
-    else:
-        assert requests == [200]
+        assert len(sent) == (2 if resent else SEND_ATTEMPTS + (recovery != "watch-after"))
+    assert len(set(sent)) == 1
+    assert await page.evaluate("window.__selfWriteWarnings") == []
 
     saved = path.read_text(encoding="utf-8")
     assert saved.count(marker) == 1
-    assert saved != initial
-
-    if recovery == "retry":
-        async with page.expect_response(
-            lambda result: result.request.method == case.method and result.url.endswith(case.route.removeprefix("**"))
-        ) as retry_response:
-            await submit.click()
-        assert (await retry_response.value).status == 409
-        await playwright.async_api.expect(result).to_contain_text("入力は保存済み")
-        assert path.read_text(encoding="utf-8") == saved
-    if watcher:
-        if recovery == "watch-after":
-            harness.current_state.publish()
-        await playwright.async_api.expect(watched).to_contain_text("入力は保存済み")
-        await playwright.async_api.expect(alert).to_be_hidden()
-        await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(marker)
-        assert await page.evaluate("window.__selfWriteWarnings") == []
 
     await page.reload()
     row = page.locator('.entry-select[data-key="target.md"]')
@@ -758,3 +740,28 @@ async def test_failed_deletion_is_explained_in_the_confirmation(browser_harness:
     await expect(detail.locator("#detail-alert")).to_be_hidden()
     await expect(page.locator("#operation-notice")).to_be_hidden()
     assert _entry_path(browser_harness.root, "awi.md").exists()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_unanswered_delete_is_told_in_its_dialog_and_after_closing_it(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    expect = playwright.async_api.expect
+    _entry_path(harness.root, "target.md").write_text(_DETAIL_MUTATION_CASES["delete"].content, encoding="utf-8")
+    await page.clock.install()
+    await page.goto(f"{harness.base_url}/?filename=target.md")
+    await expect(page.locator("#detail-dialog")).to_be_visible()
+    await _wait_connected(page)
+    await lose_answers(page, "**/api/entries/remove", SEND_ATTEMPTS, handled=False)
+    await _open_detail_more_if_needed(page, "#delete-button")
+    await page.locator("#delete-button").click()
+    await page.locator("#delete-submit-button").click()
+    status, alert = page.locator("#delete-status"), page.locator("#delete-alert")
+    await expect(status).to_contain_text("自動で送り直しています")
+    await expect(status).to_have_attribute("data-tone", "warning")
+    await expect(page.locator("#detail-status")).to_be_hidden()
+    await wait_out_resends(page, alert, "削除できたか確かめられません")
+    await expect(status).to_be_hidden()
+    await page.locator("#delete-close-button").click()
+    await expect(page.locator("#detail-alert")).to_contain_text("削除できたか確かめられません")
+    await expect(page.locator("#detail-status")).to_be_hidden()

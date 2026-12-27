@@ -18,9 +18,10 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
-from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
+    _hold_asking,
     _open_detail_more_if_needed,
     _restore_draft,
     _wait_create_candidates,
@@ -282,19 +283,15 @@ async def test_unsent_file_survives_matching_external_text_and_masked_name(
 @routed_responses
 @pytest.mark.parametrize("reply", [True, False], ids=["answer", "edit"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_saved_draft_with_masked_attachment_does_not_come_back(browser_harness: _BrowserHarness, reply: bool) -> None:
+async def test_unanswered_masked_attachment_is_saved_once_after_reload(browser_harness: _BrowserHarness, reply: bool) -> None:
     page = browser_harness.page
     path = _entry_path(browser_harness.root, "target.md")
     if reply:
         _thread(path)
     else:
         path.write_text(_AWI, encoding="utf-8")
+    await page.clock.install()
     detail = await _open_target(browser_harness)
-
-    async def lose(route: playwright.async_api.Route) -> None:
-        await route.fetch()
-        await route.abort()
-
     if reply:
         control = detail.locator("#answer-input")
         await control.fill("これで進めて ")
@@ -308,21 +305,27 @@ async def test_saved_draft_with_masked_attachment_does_not_come_back(browser_har
         {"name": "server.log", "mimeType": "", "buffer": secret}
     )
     await _expect(control).to_have_attribute("data-draft-kept", "")
-    await page.route("**/api/entries/answer" if reply else "**/api/entries/target.md", lose, times=1)
-    await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
-    await _expect(detail.locator("#detail-alert")).to_be_visible()
+    sent = await lose_answers(page, "**/api/entries/" + ("answer" if reply else "target.md"), SEND_ATTEMPTS)
+    await _hold_asking(page)
+    submit = detail.locator("#save-answer-button" if reply else "#save-entry-button")
+    await submit.click()
+    await wait_out_resends(page, detail.locator("#detail-alert"), "未確認")
     saved = (browser_harness.root / "attachments/target/server.log").read_bytes()
     assert secret not in saved and len(saved) != len(secret)
-    keys = "Object.keys(localStorage).filter(key => key.includes(':draft:'))"
-    assert await page.evaluate(keys)
+    text = path.read_text(encoding="utf-8")
     await page.reload()
-    if reply:
-        await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
-        await _expect(control).to_have_value("")
-    else:
+    if not reply:
         await detail.locator("#edit-button").click()
-        await _expect(control).to_have_value(re.compile("attachment:server.log"))
-    await _expect(_offer(detail)).to_have_count(0)
+    await _restore_draft(detail)
+    await submit.click()
+    if reply:
+        await _expect(detail.locator("#detail-announcement")).to_contain_text("回答しました")
+        await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
+    else:
+        await _expect(detail).to_be_hidden()
+    assert len(sent) == SEND_ATTEMPTS + 1 and len(set(sent)) == 1
+    assert path.read_text(encoding="utf-8") == text
+    keys = "Object.keys(localStorage).filter(key => key.includes(':draft:'))"
     assert await page.evaluate(keys) == []
 
 
@@ -440,9 +443,9 @@ async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _Br
     await page.route(lambda url: url.endswith("/api/entries"), lose)
     await dialog.get_by_role("button", name="追加", exact=True).click()
     alert = dialog.locator("#create-alert")
-    await _wait_out_retries(page, alert)
+    await wait_out_resends(page, alert, "確かめられません。")
     await _expect(alert).to_contain_text("項目を追加できたか確かめられません。")
-    await _expect(alert).to_contain_text("一覧にないことを確かめてから")
+    await _expect(alert).to_contain_text("もう一度押すと、結果を確かめられます。")
     await _expect(alert).not_to_contain_text("できませんでした")
     await _expect(dialog.locator("#create-content")).to_have_value("---\ntarget_repo: example/repo\n---\n\n本文")
     await page.reload()
@@ -451,12 +454,6 @@ async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _Br
     await _expect(_notice(dialog)).to_contain_text("追加できたか確かめられていません。")
     await _restore_draft(dialog)
     await _expect(_notice(dialog)).to_contain_text("追加できたか確かめられていません。")
-
-
-async def _wait_out_retries(page: playwright.async_api.Page, alert: playwright.async_api.Locator) -> None:
-    async with asyncio.timeout(20):
-        while not await alert.is_visible():
-            await page.clock.run_for(5_000)
 
 
 @routed_responses
@@ -471,7 +468,7 @@ async def test_creation_on_a_stalled_line_is_resent_or_gives_up(browser_harness:
         if route.request.method != "POST":
             await route.fallback()
             return
-        sent.append(route.request.headers["x-atk-creation-id"])
+        sent.append(route.request.headers["x-atk-write-id"])
         if recovers and len(sent) == 1:
             await route.fetch()
         if recovers and len(sent) > 1:
@@ -498,7 +495,7 @@ async def test_creation_on_a_stalled_line_is_resent_or_gives_up(browser_harness:
         assert len(saved) == 1
     else:
         alert = dialog.locator("#create-alert")
-        await _wait_out_retries(page, alert)
+        await wait_out_resends(page, alert, "確かめられません。")
         await _expect(alert).to_contain_text("項目を追加できたか確かめられません。")
         await _expect(dialog.locator("#create-retry")).to_be_hidden()
         await _expect(dialog.locator("#create-content")).to_have_value(content)
@@ -511,13 +508,14 @@ async def test_creation_on_a_stalled_line_is_resent_or_gives_up(browser_harness:
 async def test_proxy_error_leaves_adoption_unconfirmed(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     _entry_path(browser_harness.root, "target.md").write_text(_AWI, encoding="utf-8")
+    await page.clock.install()
     detail = await _open_target(browser_harness)
     await page.route("**/api/entries/adopt", _fail_at_proxy)
     await detail.locator("#detail-more").evaluate("node => node.open = true")
     await detail.locator("#adopt-button").click()
     await detail.locator("#confirm-adopt-button").click()
-    await _expect(detail.locator("#detail-alert")).to_contain_text("採用できたか確かめられません。")
-    await _expect(detail.locator("#detail-alert")).to_contain_text("一覧でいまの状態を確かめてから")
+    await wait_out_resends(page, detail.locator("#detail-alert"), "採用できたか確かめられません。")
+    await _expect(detail.locator("#detail-alert")).to_contain_text("もう一度押すと、結果を確かめられます。")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -620,7 +618,7 @@ async def test_temporary_draft_reports_values_changed_elsewhere(screen_harness: 
     await screen_harness.prepare_values()
     row = page.locator('[data-temporary-host=""]')
     until = row.locator("input[type=datetime-local]")
-    value = row.locator(".settings-temporary-form input:not([type=datetime-local])").first
+    value = row.get_by_label(key, exact=True)
 
     async def show() -> None:
         await page.goto(screen_harness.base_url + "/settings?group=temporary")
@@ -640,16 +638,16 @@ async def test_temporary_draft_reports_values_changed_elsewhere(screen_harness: 
     await _restore_draft(row)
     await _expect(until if changed == "until" else value).to_have_value("2099-03-04T05:06:07" if changed == "until" else "7")
     if changed:
-        latest = "value: 20" if changed == "value" else "until: 2099-02-03 "
-        await _expect(_notice(row)).to_contain_text(f"保存値が変わりました（最新: {latest}")
-        await _expect(_notice(row)).to_contain_text("保存すると入力した値で上書きします。")
+        latest = "20" if changed == "value" else "2099-02-03 "
+        await _expect(row.locator(".settings-row-result:visible")).to_contain_text(f"保存値が変わりました（最新: {latest}")
+        await _expect(row.locator(".settings-row-result:visible")).to_contain_text("保存すると入力した値で上書きします。")
     else:
         await _expect(_notice(row)).to_have_count(0)
         await row.locator(":scope > summary").focus()
         config_usage.update_temporary(key, "20", before)
         await screen_harness.prepare_values()
         await page.evaluate("() => document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'resync'}}))")
-        await _expect(_notice(row)).to_contain_text("保存値が変わりました（最新: value: 20）")
+        await _expect(row.locator(".settings-row-result:visible")).to_contain_text("保存値が変わりました（最新: 20）")
         await _expect(value).to_have_value("7")
 
 
@@ -710,13 +708,14 @@ async def test_new_repository_starts_empty_until_the_draft_is_restored(screen_ha
 async def test_settings_explain_a_proxy_error(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await screen_harness.prepare_values()
+    await page.clock.install()
     await page.goto(screen_harness.base_url + "/settings?group=serve")
     port = page.locator('[data-setting="serve_port"]')
     await _open_setting(port)
     await port.locator("input").first.fill("54003")
     await page.route("**/api/settings*", _fail_at_proxy)
     await port.get_by_role("button", name="保存", exact=True).click()
-    await _expect(port.locator(".settings-row-result")).to_contain_text("保存できたか確かめられません。")
+    await wait_out_resends(page, port.locator(".settings-row-result"), "保存できたか確かめられません。")
     await page.reload()
     await _expect(page.locator("#update-status")).to_contain_text("設定を取得できません。")
     await _expect(page.locator("body")).not_to_contain_text("Unexpected token")

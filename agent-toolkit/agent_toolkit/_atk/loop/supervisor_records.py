@@ -5,7 +5,6 @@ import datetime
 import enum
 import json
 import pathlib
-import re
 import sys
 import time
 import uuid
@@ -129,7 +128,7 @@ def launch_failure_reason(launch: Launch, excluded: Iterable[str] = ()) -> str:
     for item in launch_exclusions(launch):
         if item.engine not in skipped and not item.quota:
             other.setdefault(item.engine, item.reason.splitlines()[0] if item.reason else "理由なし")
-    return "; ".join(f"{engine}: {re.sub(r'[0-9]+', '#', reason)}" for engine, reason in sorted(other.items())) or launch.state
+    return "; ".join(f"{engine}: {reason}" for engine, reason in sorted(other.items())) or launch.state
 
 
 def launch_failure_auth(launch: Launch, excluded: Iterable[str] = ()) -> dict[str, Any]:
@@ -425,19 +424,7 @@ class DrainState(TypedDict):
     reminded_at: float | None
 
 
-class FailureDisplay(TypedDict):
-    stale_after: float
-    label: str
-    show_reason: bool
-    hint: str
-    auth: NotRequired[dict[str, Any]]
-
-
-class _FailureUpdate(TypedDict, total=False):
-    update: dict[str, str]
-
-
-class FailureStreak(FailureDisplay, _FailureUpdate):
+class FailureStreak(TypedDict):
     reason: str
     since: float
     notified: bool
@@ -446,6 +433,8 @@ class FailureStreak(FailureDisplay, _FailureUpdate):
     distribution_checked: NotRequired[bool]
     proposal: NotRequired[str]
     title: NotRequired[str]
+    context: NotRequired[dict[str, Any]]
+    update: NotRequired[dict[str, str]]
     uwi: NotRequired[str]
 
 

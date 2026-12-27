@@ -28,6 +28,18 @@ def _write_script(path: pathlib.Path) -> pathlib.Path:
     return path
 
 
+def _publish_release(repository: pathlib.Path, name: str = "current") -> pathlib.Path:
+    marketplace = repository / ".local-plugin-marketplace"
+    root = marketplace / "releases" / name / "agent-toolkit"
+    for relative in ("agent_toolkit/agents_server_mcp.py", "agent_toolkit/atk.py", "scripts/atk.cmd"):
+        _write_script(root / relative)
+    catalogue = marketplace / ".claude-plugin" / "marketplace.json"
+    catalogue.parent.mkdir(parents=True, exist_ok=True)
+    source = f"./{root.relative_to(marketplace).as_posix()}"
+    catalogue.write_text(json.dumps({"plugins": [{"name": "agent-toolkit", "source": source}]}), encoding="utf-8")
+    return root
+
+
 def _main_checkout_config(path: pathlib.Path) -> dict[str, str]:
     return {"repositories": json.dumps({"github.com/ak110/dotfiles": {"path": str(path), "edit": "allow"}})}
 
@@ -42,13 +54,12 @@ def _setup(
     *,
     codex_entries: tuple[dict[str, object], ...] = ({"pluginId": _PLUGIN_ID, "version": "1.0.0", "enabled": True},),
     codex_returncode: int = 0,
-    installed_plugins: object | str | None = None,
+    published: bool = True,
     warmup_returncode: int | None = 0,
 ) -> list[list[str]]:
     monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
     monkeypatch.setattr(_common, "find_dotfiles_root", lambda: tmp_path)
     monkeypatch.setattr(_warmup.config_settings, "load_config_strict", lambda: _main_checkout_config(tmp_path))
-    monkeypatch.setattr(_warmup.claude_common, "CLAUDE_HOME", tmp_path / "claude")
     monkeypatch.setattr(plugin_environment_cleanup, "_process_references", lambda: ([], []))
 
     async def ready(_command):
@@ -58,17 +69,8 @@ def _setup(
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     monkeypatch.setattr(_warmup.install_codex_plugins, "CODEX_HOME", tmp_path / "codex")
 
-    plugin_cache = tmp_path / "claude" / "plugins" / "cache" / "ak110-dotfiles" / "agent-toolkit" / "1.0.0"
-    _write_script(plugin_cache / "agent_toolkit" / "agents_server_mcp.py")
-    _write_script(plugin_cache / "scripts" / "launch.py")
-    installed_path = tmp_path / "installed_plugins.json"
-    if installed_plugins is None:
-        installed_plugins = {"version": 2, "plugins": {_PLUGIN_ID: [{"installPath": str(plugin_cache)}]}}
-    if isinstance(installed_plugins, str):
-        installed_path.write_text(installed_plugins, encoding="utf-8")
-    else:
-        installed_path.write_text(json.dumps(installed_plugins, ensure_ascii=False), encoding="utf-8")
-    monkeypatch.setattr(_warmup, "_INSTALLED_PLUGINS_PATH", installed_path)
+    if published:
+        _publish_release(tmp_path)
 
     python = tmp_path / "python"
     python.write_text("", encoding="utf-8")

@@ -33,7 +33,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     retry_pressed,
     watch_retry_presses,
 )
-from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_transport import routed_responses, wait_out_resends
 
 pytestmark = [pytest.mark.browser]
 
@@ -507,6 +507,7 @@ async def test_saving_a_host_while_the_server_is_down_shows_one_cause(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await _observe_settings_reads(page)
+    await page.clock.install()
     await page.goto(screen_harness.base_url + "/settings?group=serve")
     await _wait_settings_read(page)
     item = page.locator('[data-setting="serve_host"]')
@@ -520,6 +521,8 @@ async def test_saving_a_host_while_the_server_is_down_shows_one_cause(
     await page.route("**/api/**", lambda route: route.abort())
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_role("button", name="保存", exact=True).click()
+    await expect(item).to_contain_text("自動で送り直しています")
+    await wait_out_resends(page, item, "確かめられません")
     await expect(page.get_by_role("button", name=re.compile(r"^(?:.+の設定を)?再取得$"))).to_have_count(1)
     await expect(page.locator("#settings-glatasks-oauth button", has_text="再取得")).to_be_hidden()
     await expect(oauth).to_have_text(before)

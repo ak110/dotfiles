@@ -24,7 +24,7 @@ async def _call(
 async def _echo(scope: dict[str, typing.Any], receive: typing.Any, send: typing.Any) -> None:
     body = (await receive())["body"].decode()
     length = dict(scope["headers"])[b"content-length"].decode()
-    await request_parts._respond(send, 200, {"body": body, "length": length})
+    await request_parts.respond(send, 200, {"body": body, "length": length})
 
 
 @pytest.mark.asyncio
