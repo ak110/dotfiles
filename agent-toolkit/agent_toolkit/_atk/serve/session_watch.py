@@ -11,7 +11,7 @@ from agent_toolkit._atk import session_scan
 from agent_toolkit._atk.session_record_format import CODEX_ROLLOUT_PREFIX, RECORD_SUFFIX
 from agent_toolkit._common import file_times
 from agent_toolkit._common.atomic_file import atomic_write
-lazy from agent_toolkit._common import watch_observer
+lazy from agent_toolkit._common import root_watches, watch_observer
 
 logger = logging.getLogger(__name__)
 
@@ -273,9 +273,16 @@ class RecordChangeTracker:
             else:
                 self._list_appended.add(appended)
 
-    def prime(self, path: str, listed: bool) -> None:
+    def begin_listing(self) -> typing.Callable[[str, bool], None]:
+        # 保存先の入れ替えをまたぐ走査の結果は、入れ替え前の表だけに反映する。 pyfltr: allow-comment(判断の理由)
         with self._lock:
-            self._listed[path] = listed
+            table = self._listed
+
+        def prime(path: str, listed: bool) -> None:
+            with self._lock:
+                table[path] = listed
+
+        return prime
 
     def engine_of(self, path: pathlib.Path) -> str | None:
         for root, engine in self.roots:
@@ -334,8 +341,12 @@ class RecordChangeTracker:
         self._schedule(refresh=True)
 
     def structure_changed(self) -> None:
-        self._note_path(None)
-        self._note_list_change()
+        with self._lock:
+            self._listed = {}
+            self._seen_paths.clear()
+            self._paths_generation += 1
+            self._list_invalid = True
+            self._list_appended.clear()
         self._schedule(refresh=True)
 
     def _schedule(self, *, refresh: bool = False, record: tuple[str, str] | None = None) -> None:
@@ -377,117 +388,56 @@ class RecordChangeTracker:
 class RecordWatch:
     def __init__(self, tracker: RecordChangeTracker) -> None:
         self.tracker = tracker
-        self._observer: typing.Any = None
-        self._handler: typing.Any = None
-        self._event_types: typing.Any = None
-        self._lock = threading.Lock()
-        self._watches: dict[str, typing.Any] = {}
-        self._recursive: set[str] = set()
-        self._stopping = False
+        self._watches: root_watches.RootWatches | None = None
 
     def start(self) -> None:
         import watchdog.events
 
-        watch = self
+        tracker = self.tracker
 
         class Handler(watchdog.events.FileSystemEventHandler):
             @typing.override
-            def on_any_event(self, event: typing.Any) -> None:
-                watch.handle(event)
+            def on_any_event(self, event: watchdog.events.FileSystemEvent) -> None:
+                if event.is_directory:
+                    return
+                src = pathlib.Path(str(event.src_path))
+                if isinstance(event, watchdog.events.FileMovedEvent):
+                    tracker.record_removed(src)
+                    tracker.record_changed(pathlib.Path(str(event.dest_path)))
+                elif isinstance(event, watchdog.events.FileDeletedEvent):
+                    tracker.record_removed(src)
+                else:
+                    tracker.record_changed(src)
 
-        self._handler = Handler()
-        self._event_types = watchdog.events
-        self._observer = watch_observer.new_observer()
+        def changed() -> None:
+            for path, error in watches.failures().items():
+                logger.warning("セッション記録の監視を次の保存先の確認時に再試行します: %s: %s", path, error)
+            tracker.structure_changed()
+
+        watches = root_watches.RootWatches({root: Handler() for root, _ in tracker.roots}, changed)
+        polling: list[OSError] = []
         try:
-            self._schedule_roots()
-            self._observer.start()
+            watch_observer.start_observer(watches.attach, on_fallback=polling.append)
+            self._watches = watches
+            if polling:
+                logger.warning("%s", watch_observer.fallback_message(polling[0], restart="`atk serve`"))
+            watches.recheck()
         except BaseException:
             self.stop()
             raise
 
     def stop(self) -> None:
-        with self._lock:
-            self._stopping = True
-            self._watches.clear()
-            self._recursive.clear()
         errors: list[BaseException] = []
         try:
             self.tracker.stop()
         except BaseException as error:  # noqa: BLE001  # 停止の失敗を集めてまとめて再送出する
             errors.append(error)
-        observer = self._observer
-        if observer is not None:
-            observer_errors = watch_observer.stop_observer(observer)
+        if self._watches is not None:
+            observer_errors = self._watches.stop()
             if not observer_errors:
-                self._observer = None
+                self._watches = None
             errors.extend(observer_errors)
         if len(errors) == 1:
             raise errors[0]
         if errors:
             raise BaseExceptionGroup("セッション記録の監視資源の回収に失敗した", errors)
-
-    def _schedule_roots(self) -> None:
-        with self._lock:
-            if self._stopping:
-                return
-            ancestors: set[str] = set()
-            for root, _engine in self.tracker.roots:
-                key = str(root)
-                if key in self._recursive:
-                    continue
-                if root.is_dir():
-                    self._add_watch(key, recursive=True)
-                    self._recursive.add(key)
-                    continue
-                ancestor = root.parent
-                while not ancestor.is_dir() and ancestor != ancestor.parent:
-                    ancestor = ancestor.parent
-                if ancestor.is_dir():
-                    self._add_watch(str(ancestor), recursive=False)
-                    ancestors.add(str(ancestor))
-            for path, watch in list(self._watches.items()):
-                if watch.is_recursive or path in self._recursive or path in ancestors:
-                    continue
-                self._observer.unschedule(watch)
-                del self._watches[path]
-
-    def _add_watch(self, path: str, *, recursive: bool) -> None:
-        existing = self._watches.get(path)
-        if existing is not None:
-            if not recursive or existing.is_recursive:
-                return
-            self._observer.unschedule(existing)
-        try:
-            self._watches[path] = self._observer.schedule(self._handler, path, recursive=recursive)
-        except OSError:
-            self._watches.pop(path, None)
-
-    def _in_watched_root(self, path: pathlib.Path) -> bool:
-        with self._lock:
-            recursive = list(self._recursive)
-        return any(path.is_relative_to(root) for root in recursive)
-
-    def handle(self, event: typing.Any) -> None:
-        events = self._event_types
-        if isinstance(event, (events.FileOpenedEvent, events.FileClosedNoWriteEvent)):
-            return
-        if isinstance(event, events.EventsLostEvent):
-            self._schedule_roots()
-            self.tracker.structure_changed()
-            return
-        if event.is_directory:
-            if isinstance(event, (events.DirCreatedEvent, events.DirMovedEvent)) and not self._in_watched_root(
-                pathlib.Path(str(event.src_path))
-            ):
-                self._schedule_roots()
-                self.tracker.structure_changed()
-            return
-        src = pathlib.Path(str(event.src_path))
-        if isinstance(event, events.FileMovedEvent):
-            self.tracker.record_removed(src)
-            self.tracker.record_changed(pathlib.Path(str(event.dest_path)))
-            return
-        if isinstance(event, events.FileDeletedEvent):
-            self.tracker.record_removed(src)
-            return
-        self.tracker.record_changed(src)

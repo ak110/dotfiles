@@ -6,9 +6,9 @@ import sys
 import typing
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.wi.constants import WI_STATES, unrepairable_entry_next_action
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths, unique_dated_entry_path
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import for_error, recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
@@ -346,7 +346,7 @@ def edit_entry(
             changed = restoration.changes([path])
         else:
             with attachment_changes.applied(private_notes, path.name):
-                atomic_write(path, _frontmatter.normalize_newlines(content))
+                _frontmatter.write_entry_text(path, content)
                 changed = restoration.changes([path])
             changed += attachment_changes.relative_paths(private_notes)
         mutation.commit(commit_message, changed)
@@ -421,7 +421,7 @@ def append_entry(
         if not history:
             if not changed or dry_run:
                 return []
-            path.write_bytes(content)
+            wi_save.write(path, content)
             return [str(path.relative_to(private_notes))]
         try:
             return attachments.write_histories(

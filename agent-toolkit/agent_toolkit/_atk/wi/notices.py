@@ -6,6 +6,7 @@ import re
 import typing
 import uuid
 
+from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
 from agent_toolkit._atk.wi import add, attachments, frontmatter, sync, uwi_thread
 from agent_toolkit._atk.wi import entries as wi_entries
@@ -182,7 +183,7 @@ def deliver(private_notes: pathlib.Path, now: datetime.datetime, *, stopping: bo
         )
         removed = [*(notice.path for notice in notices), *sources]
         for path in removed:
-            path.unlink()
+            wi_save.remove(path)
         written = [wi_entries.entry_path(private_notes, filename), *removed, *(changes.paths if changes else ())]
         mutation.commit(
             f"chore: deliver {len(notices)} notices", [path.relative_to(private_notes).as_posix() for path in written]
