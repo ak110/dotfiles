@@ -391,6 +391,37 @@ async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _S
 
 
 @routed_responses
+@pytest.mark.parametrize("width", [800, 1024, 1280])
+@pytest.mark.parametrize("length", [55, 74, 111])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_cost_arrival_keeps_the_search_in_place(screen_harness: _ScreenHarness, width: int, length: int) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+
+    async def detail(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        tokens = {"input_tokens": 1_234_567, "output_tokens": 45_678}
+        changed = {
+            "session_name": "題のある会話",
+            "cwd": "/home/aki/".ljust(length, "a"),
+            "usage": tokens,
+            "cost_pending": True,
+        }
+        await route.fulfill(response=response, json={**await response.json(), **changed})
+
+    await page.route("**/api/sessions/detail?*", detail)
+    usage = page.locator("#detail-usage")
+    fixed = page.locator("#session-record-meta, #session-reading, #detail")
+    async with _held(page, "**/api/sessions/cost?*") as held:
+        await page.goto(screen_harness.base_url + "/sessions")
+        await playwright.async_api.expect(usage).to_have_text("推定費用: 算出中")
+        await held.wait()
+        pending = await element_boxes(fixed, key_attribute="id")
+    await playwright.async_api.expect(usage).to_contain_text("子孫を含む")
+    assert_unmoved(pending, await element_boxes(fixed, key_attribute="id"), context=f"推定費用が届いた時（{length}文字）")
+
+
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_wi_reference_loading_keeps_the_frame(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page

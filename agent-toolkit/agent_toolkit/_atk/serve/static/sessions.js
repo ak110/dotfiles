@@ -220,7 +220,7 @@ function renderSessions() {
   const empty = document.getElementById("sessions-empty");
   const searchStatus = document.getElementById("sessions-search-status");
   searchStatus.textContent = fullTextStatus;
-  searchStatus.hidden = !fullTextStatus;
+  document.getElementById("sessions-search-state").hidden = !fullTextStatus;
   document.getElementById("sessions-restart-search").hidden = !searchInterrupted;
   if (fullTextStatus) empty.hidden = true;
   empty.querySelector("p").textContent = sessions.length === 0
