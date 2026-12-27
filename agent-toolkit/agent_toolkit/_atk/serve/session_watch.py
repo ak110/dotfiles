@@ -1,16 +1,18 @@
 import dataclasses
 import json
 import logging
+import math
 import os
 import pathlib
 import threading
 import time
 import typing
 
-from agent_toolkit._atk import session_scan
+from agent_toolkit._atk import session_record_format, session_scan
 from agent_toolkit._atk.session_record_format import CODEX_ROLLOUT_PREFIX, RECORD_SUFFIX
 from agent_toolkit._common import file_times
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.session_record_paths import codex_record_roots
 lazy from agent_toolkit._common import root_watches, watch_observer
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,26 @@ class _IndexedRecord:
     delegated_ids: frozenset[str]
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class CollectedRecord:
+    path: str
+    engine: str
+    session_id: str
+    subagent_parent_path: str | None
+    fields: session_scan.SummaryFields
+    stat: os.stat_result | OSError
+
+
+class _Collection(typing.NamedTuple):
+    """ひとまとまりは、親の会話とその下のサブエージェントか、Codexの記録（保管と解除で移るため、鍵はファイル名）。
+    pyfltr: allow-comment(判断の理由)
+    """
+
+    source: tuple[RecordChangeTracker | None, pathlib.Path, pathlib.Path]
+    groups: dict[str, list[CollectedRecord]]
+    listed_at: float
+
+
 class RecordSummaryIndex:
     """固定の上限を置くと、巡回する記録数が上限を超えた時点でLRUが全件を順に破棄し、再利用が止まる。
     pyfltr: allow-comment(判断の理由)
@@ -51,6 +73,7 @@ class RecordSummaryIndex:
         self._dirty = False
         self._saved_at = time.monotonic()
         self._save_warned = False
+        self._collection: _Collection | None = None
         if cache_path is not None:
             self._load_cache(cache_path)
 
@@ -112,6 +135,72 @@ class RecordSummaryIndex:
                     error,
                 )
                 self._save_warned = True
+
+    @property
+    def listed_at(self) -> float:
+        return self._collection.listed_at if self._collection is not None else -math.inf
+
+    def collect(
+        self,
+        claude_home: pathlib.Path,
+        codex_home: pathlib.Path,
+        tracker: RecordChangeTracker | None = None,
+        *,
+        full_every: float,
+        check: typing.Callable[[], None] = lambda: None,
+    ) -> list[CollectedRecord]:
+        """前回の収集の後に通知のあった会話だけを読み直し、全件の列挙は通知の取りこぼしを直す間隔でだけ行う。
+        呼び出しは1つずつ行う。 pyfltr: allow-comment(判断の理由)
+        """
+        previous, self._collection = self._collection, None
+        # 読んでいる間の変更を次の収集へ残すため、記録を読む前に取り出す。 pyfltr: allow-comment(判断の理由)
+        changed = tracker.take_changed_paths() if tracker is not None else None
+        prime = tracker.begin_listing() if tracker is not None else None
+        now = time.monotonic()
+        source = (tracker, claude_home, codex_home)
+        if previous is None or changed is None or previous.source != source or now - previous.listed_at >= full_every:
+            current = _Collection(source, {}, now)
+            self.begin_scan()
+            for path in session_record_format.claude_session_records(claude_home):
+                check()
+                current.groups[str(path)] = self._claude_group(path)
+            for path in session_record_format.codex_session_records(codex_home):
+                check()
+                current.groups.setdefault(path.name, []).append(self._codex_record(path))
+            read = list(current.groups.values())
+        else:
+            current, read = previous, []
+            for key, paths in _changed_groups(previous, changed).items():
+                check()
+                group = (
+                    [self._codex_record(path) for path in paths]
+                    if key.startswith(CODEX_ROLLOUT_PREFIX)
+                    else [record for path in paths for record in self._claude_group(path)]
+                )
+                if group:
+                    current.groups[key] = group
+                    read.append(group)
+                else:
+                    current.groups.pop(key, None)
+        if prime is not None:
+            for group in read:
+                for record in group:
+                    if record.fields[2] is not None:
+                        prime(record.path, record.fields[2])
+        self._collection = current
+        # 列挙の順はOS次第なので、部分の収集でも全件の列挙でも、同じ開始時刻の並びと親の選び方をそろえる。
+        # pyfltr: allow-comment(判断の理由)
+        return sorted((record for group in current.groups.values() for record in group), key=lambda record: record.path)
+
+    def _claude_group(self, path: pathlib.Path) -> list[CollectedRecord]:
+        group = [CollectedRecord(str(path), "claude", path.stem, None, *self.summary(path, "claude"))]
+        for agent_id, child, parent in session_record_format.claude_subagent_records(path):
+            group.append(CollectedRecord(str(child), "claude", agent_id, parent, *self.summary(child, "claude")))
+        return group
+
+    def _codex_record(self, path: pathlib.Path) -> CollectedRecord:
+        session_id = session_record_format.codex_session_id(path)
+        return CollectedRecord(str(path), "codex", session_id, None, *self.summary(path, "codex"))
 
     def begin_scan(self) -> None:
         with self._lock:
@@ -217,6 +306,28 @@ def _cached_record(item: typing.Any) -> _IndexedRecord | None:
     )
 
 
+def _changed_groups(previous: _Collection, changed: frozenset[pathlib.Path]) -> dict[str, list[pathlib.Path]]:
+    """対象にする置き場所は、全件を列挙する`claude_session_records`と`codex_session_records`にそろえる。
+    pyfltr: allow-comment(連動先)
+    """
+    _, claude_home, codex_home = previous.source
+    projects = claude_home / "projects"
+    sessions, archive = codex_record_roots(codex_home)
+    groups: dict[str, set[pathlib.Path]] = {}
+    for path in changed:
+        if path.is_relative_to(projects):
+            project, *below = path.relative_to(projects).parts
+            if below:
+                main = projects / project / (below[0] if len(below) == 1 else f"{below[0]}{RECORD_SUFFIX}")
+                if main.name.endswith(RECORD_SUFFIX):
+                    groups[str(main)] = {main}
+        elif path.parent == archive or path.is_relative_to(sessions) and len(path.relative_to(sessions).parts) == 4:
+            # 保管と解除の移動元と移動先の通知は、別々に届く。 pyfltr: allow-comment(外部制約)
+            known = (pathlib.Path(record.path) for record in previous.groups.get(path.name, []))
+            groups.setdefault(path.name, set(known)).add(path)
+    return {key: sorted(path for path in paths if path.is_file()) for key, paths in groups.items()}
+
+
 class RecordChangeTracker:
     """一覧に載っている記録への追記では記録1件の更新だけを通知する。
     一覧の応答は大きく、進行中のセッションの追記ごとに再取得させると転送量が増えるためである。
@@ -243,6 +354,7 @@ class RecordChangeTracker:
         self._list_invalid = True
 
         self._list_appended: set[str] = set()
+        self._changed_paths: set[pathlib.Path] | None = None
         self._paths_generation = 0
         self._seen_paths: set[str] = set()
 
@@ -265,6 +377,24 @@ class RecordChangeTracker:
             self._list_invalid = False
             self._list_appended = set()
         return invalid, appended
+
+    def take_changed_paths(self) -> frozenset[pathlib.Path] | None:
+        """`None`は、どの記録が変わったかを限れないことを示す。 pyfltr: allow-comment(判断の理由)"""
+        with self._lock:
+            changed = None if self._changed_paths is None else frozenset(self._changed_paths)
+            self._changed_paths = set()
+        return changed
+
+    def _note_changed_path(self, path: pathlib.Path | None) -> None:
+        with self._lock:
+            if path is None:
+                self._changed_paths = None
+            elif self._changed_paths is not None:
+                self._changed_paths.add(path)
+
+    def directory_removed(self) -> None:
+        """監視の外へ移したディレクトリの下の記録には、削除の通知が来ない。 pyfltr: allow-comment(外部制約)"""
+        self._note_changed_path(None)
 
     def _note_list_change(self, appended: str | None = None) -> None:
         with self._lock:
@@ -303,6 +433,7 @@ class RecordChangeTracker:
         engine = self.engine_of(path)
         if engine is None:
             return
+        self._note_changed_path(path)
         if not path.name.endswith(RECORD_SUFFIX):
             self._note_path(None)
             self._note_list_change()
@@ -329,7 +460,11 @@ class RecordChangeTracker:
     def record_removed(self, path: pathlib.Path) -> None:
         engine = self.engine_of(path)
         if engine is None:
+            # Windowsでは、ディレクトリの削除もファイルの削除として届く。 pyfltr: allow-comment(外部制約)
+            if not path.suffix:
+                self.directory_removed()
             return
+        self._note_changed_path(path)
         key = str(path)
         with self._lock:
             self._seen_paths.discard(key)
@@ -347,6 +482,7 @@ class RecordChangeTracker:
             self._paths_generation += 1
             self._list_invalid = True
             self._list_appended.clear()
+            self._changed_paths = None
         self._schedule(refresh=True)
 
     def _schedule(self, *, refresh: bool = False, record: tuple[str, str] | None = None) -> None:
@@ -399,6 +535,8 @@ class RecordWatch:
             @typing.override
             def on_any_event(self, event: watchdog.events.FileSystemEvent) -> None:
                 if event.is_directory:
+                    if isinstance(event, watchdog.events.DirDeletedEvent | watchdog.events.DirMovedEvent):
+                        tracker.directory_removed()
                     return
                 src = pathlib.Path(str(event.src_path))
                 if isinstance(event, watchdog.events.FileMovedEvent):

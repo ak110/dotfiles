@@ -157,6 +157,31 @@ def test_record_watch_detects_records_under_roots_created_after_start(tmp_path: 
         watch.stop()
 
 
+def test_record_watch_reports_a_directory_moved_out_of_the_roots(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tracker = _tracker(tmp_path, _Collector())
+    project = tmp_path / "claude" / "projects" / "p"
+    _write(project / "s.jsonl", [{"type": "user", "message": {"content": "a"}}])
+    removed = threading.Event()
+    original = tracker.directory_removed
+
+    def directory_removed() -> None:
+        original()
+        removed.set()
+
+    monkeypatch.setattr(tracker, "directory_removed", directory_removed)
+    watch = session_watch.RecordWatch(tracker)
+    watch.start()
+    try:
+        tracker.take_changed_paths()
+        project.rename(tmp_path / "moved")
+        assert removed.wait(30)
+        assert tracker.take_changed_paths() is None
+    finally:
+        watch.stop()
+
+
 def test_record_watch_refreshes_list_when_events_are_lost(tmp_path: pathlib.Path) -> None:
     collector = _Collector()
     tracker = _tracker(tmp_path, collector)
