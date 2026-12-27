@@ -89,7 +89,7 @@ PATTERNS = (
     ),
 )
 
-_NUMBER = re.compile(r"[+-]?[0-9][0-9.,:_-]*")
+_NUMBER = re.compile(r"[+-]?[0-9][0-9.,:_-]*(?:[eE][+-]?[0-9]+)?")
 _WORDS = re.compile(r"[A-Za-z]{1,19}(?:[ ._-][A-Za-z]{1,19})*")
 _EMAIL = re.compile(r"[^@\s:/]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _REFERENCE = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?")
@@ -356,12 +356,53 @@ def _written_credentials(text: str) -> set[str]:
     return {value for value in diagnostic_redaction.credential_values(text) if _irregular(value)}
 
 
-def redact_for_storage(text: str, catalog: Catalog) -> str:
+def _redact_plain_for_storage(text: str, catalog: Catalog) -> str:
     text = redact(text, catalog)
     while found := _written_credentials(text):
         for value in sorted(found, key=len, reverse=True):
             text = text.replace(value, marker(CREDENTIAL_NAME))
     return text
+
+
+def _redact_json_value(value: Any, catalog: Catalog, *, parent_key: str = "") -> tuple[Any, bool]:
+    if isinstance(value, str):
+        masked = _redact_plain_for_storage(value, catalog)
+        if parent_key:
+            probe = f"{json.dumps(parent_key, ensure_ascii=False)}: {json.dumps(masked, ensure_ascii=False)}"
+            for found in sorted(_written_credentials(probe), key=len, reverse=True):
+                masked = masked.replace(found, marker(CREDENTIAL_NAME))
+        return masked, masked != value
+    if isinstance(value, dict):
+        changed = False
+        result: dict[str, Any] = {}
+        for key, item in value.items():
+            masked_key = _redact_plain_for_storage(key, catalog)
+            masked_item, item_changed = _redact_json_value(item, catalog, parent_key=key)
+            changed |= masked_key != key or item_changed
+            result[masked_key] = masked_item
+        return result, changed
+    if isinstance(value, list):
+        changed = False
+        items: list[Any] = []
+        for item in value:
+            masked_item, item_changed = _redact_json_value(item, catalog, parent_key=parent_key)
+            changed |= item_changed
+            items.append(masked_item)
+        return items, changed
+    return value, False
+
+
+def redact_for_storage(text: str, catalog: Catalog) -> str:
+    bom = "\ufeff" if text.startswith("\ufeff") else ""
+    body = text[len(bom) :]
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, (dict, list)):
+        masked, changed = _redact_json_value(parsed, catalog)
+        return bom + json.dumps(masked, ensure_ascii=False) if changed else text
+    return _redact_plain_for_storage(text, catalog)
 
 
 def redact_tree(value: Any, catalog: Catalog) -> Any:

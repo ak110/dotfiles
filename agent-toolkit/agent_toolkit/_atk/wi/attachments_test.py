@@ -1,3 +1,4 @@
+import json
 import pathlib
 import re
 import time
@@ -337,3 +338,37 @@ def test_unusable_items_do_not_hide_attachments(tmp_path: pathlib.Path) -> None:
 
     assert [path.name for path in attachments.paths(tmp_path, _NAME)] == ["log.txt"]
     assert attachments.skipped_names(tmp_path, _NAME) == ["__pycache__", "work", "メモ.txt"]
+
+
+def test_json_attachment_preserves_syntax_and_measurements_while_hiding_secrets(tmp_path: pathlib.Path) -> None:
+    measured = 5.535362750458535e-06
+    payload = {
+        "token": measured,
+        "docker buildx history ls": measured,
+        "api_key": _SECRET,
+        "nested": {"note": f"Bearer {_SECRET}", "quoted": 'fx"&91-secret'},
+    }
+    raw = json.dumps(payload).encode("utf-8")
+    catalog = secret_values.Catalog(values=(("QUOTED_KEY", 'fx"&91-secret'),))
+
+    only_metrics = json.dumps({"token": measured, "docker buildx history ls": measured}).encode("utf-8")
+    assert attachments.mask(only_metrics, secret_values.Catalog(())) == only_metrics
+
+    masked_bytes = attachments.mask(raw, catalog)
+    parsed = json.loads(masked_bytes.decode("utf-8"))
+    assert parsed["token"] == measured
+    assert parsed["docker buildx history ls"] == measured
+    assert parsed["api_key"] == secret_values.marker(secret_values.CREDENTIAL_NAME)
+    assert _SECRET not in parsed["nested"]["note"]
+    assert parsed["nested"]["quoted"] == secret_values.marker("QUOTED_KEY")
+    assert _SECRET.encode() not in masked_bytes
+
+    source = tmp_path / "metrics.json"
+    source.write_bytes(
+        json.dumps({"token": measured, "docker buildx history ls": measured, "password": _SECRET}).encode("utf-8")
+    )
+    (saved,) = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    saved_data = json.loads(saved.read_text(encoding="utf-8"))
+    assert saved_data["token"] == measured
+    assert saved_data["docker buildx history ls"] == measured
+    assert saved_data["password"] == secret_values.marker(secret_values.CREDENTIAL_NAME)
