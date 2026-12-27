@@ -172,6 +172,8 @@ class ManagerResume(responses.ManagerResponses):
             session.auto_resume = None
             if session.result_available:
                 session.touch()
+            if resume.cancelled:
+                self._schedule_archive(session)
             await self._notify_waiters()
 
     async def _send_auto(self, session: SessionState, prompt: str, **options: Any) -> manager_types.BackendReply:
@@ -461,6 +463,9 @@ class ManagerResume(responses.ManagerResponses):
 
     def _publish_pending_result(self, session: SessionState, *, unobserved_sessions: set[str] | None = None) -> None:
         finalize_pending_result(session, unobserved_sessions=unobserved_sessions or ())
+        self._schedule_archive(session)
+
+    def _schedule_archive(self, session: SessionState) -> None:
         if session.engine == "codex":
             backend = self._backend("codex")
             if isinstance(backend, codex.AppServerManager):

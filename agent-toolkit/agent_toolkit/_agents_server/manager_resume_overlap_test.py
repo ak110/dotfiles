@@ -115,6 +115,8 @@ async def test_a_kill_during_an_automatic_resume_leaves_no_turn_running(
 ) -> None:
     async with server_manager.AgentsServerManager() as manager:
         session, backend = _waiting(manager, tmp_path, wait)
+        archived: list[bool] = []
+        monkeypatch.setattr(manager, "_schedule_archive", lambda ended: archived.append(ended.result_available))
         reached = _pause(monkeypatch, manager, wait) if stage == "before-lock" else backend.opening
         resuming = asyncio.create_task(manager._process_auto_resume())
         await reached.wait()
@@ -132,6 +134,7 @@ async def test_a_kill_during_an_automatic_resume_leaves_no_turn_running(
 
         assert killed["kill_requested"] is True
         assert session.result_available and session.auto_resume is None
+        assert force or archived == ([True] if stage == "before-lock" else []), "取り消した会話を片付けていない"
         assert session.turn_seq == (2 if stage == "in-lock" and not force else 1), "止めた後に次のターンが始まった"
 
 
@@ -156,7 +159,7 @@ async def test_a_message_sent_before_an_automatic_resume_takes_its_place(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("wait", [wait for wait in _WAITS if wait != "connection"])
+@pytest.mark.parametrize("wait", _WAITS)
 async def test_a_message_sent_while_an_automatic_resume_opens_the_turn_reaches_that_turn(
     tmp_path: pathlib.Path, wait: str
 ) -> None:
@@ -165,8 +168,9 @@ async def test_a_message_sent_while_an_automatic_resume_opens_the_turn_reaches_t
         resuming = asyncio.create_task(manager._process_auto_resume())
         await backend.opening.wait()
         sending = asyncio.create_task(manager.send_message(session.session_id, "追送", timeout=5))
-        for _ in range(20):
-            await asyncio.sleep(0)
+        async with asyncio.timeout(5):
+            while not session.turn_control_lock._waiters:
+                await asyncio.sleep(0.001)
         backend.release.set()
 
         assert (await sending)["delivery"] == "steered"
@@ -184,3 +188,78 @@ async def test_a_child_that_ends_while_its_parent_is_resumed_is_kept_for_the_nex
         backend.release.set()
         await resuming
         assert session.status == "running" and session.terminal_child_session_ids == {"late-child"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait", _WAITS)
+@pytest.mark.parametrize("force", [False, True])
+async def test_a_kill_before_an_automatic_resume_leaves_nothing_to_start(
+    tmp_path: pathlib.Path, wait: str, force: bool
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        session, backend = _waiting(manager, tmp_path, wait)
+        backend.release.set()
+        await manager.kill(session.session_id, timeout=5, force=force)
+        await manager._process_auto_resume()
+        assert session.turn_seq == 1 and session.result_available, "止めた後に次のターンが始まった"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ends", ["by-itself", "by-the-kill"])
+async def test_a_kill_of_a_running_turn_drops_the_resume_that_the_turn_reserved(tmp_path: pathlib.Path, ends: str) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        session, backend = _waiting(manager, tmp_path, "effort")
+        backend.release.set()
+        session.status = "running"
+        session.record_turn_running()
+        await session.turn_control_lock.acquire()
+        killing = asyncio.create_task(manager.kill(session.session_id, timeout=5))
+        async with asyncio.timeout(5):
+            while not session.turn_control_lock._waiters:
+                await asyncio.sleep(0.001)
+        session.reserve_effort_resume(session.turn_seq)
+        if ends == "by-itself":
+            session.status = "completed"
+            session.record_turn_completed()
+            session.touch()
+        session.turn_control_lock.release()
+        await killing
+        session.interrupt_requested = False
+        await manager._process_auto_resume()
+        assert session.turn_seq == 1 and session.result_available, "止めた後に次のターンが始まった"
+
+
+@pytest.mark.asyncio
+async def test_claude_reopens_an_ended_conversation_under_the_turn_lock(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        session = state.SessionState("ended", str(tmp_path), engine="claude", turn_seq=1, status="completed")
+        session.record_turn_completed()
+        manager.sessions[session.session_id] = session
+        backend = manager._backend("claude")
+        opening, release = asyncio.Event(), asyncio.Event()
+
+        async def restart(*_args: Any) -> dict[str, Any]:
+            opening.set()
+            await release.wait()
+            state.begin_reply(session)
+            return {"delivery": "reply_started", "previous_result": None}
+
+        async def interrupt(_session: state.SessionState) -> None:
+            session.status = "interrupted"
+            session.record_turn_completed()
+            session.touch()
+
+        monkeypatch.setattr(backend, "_restart_for_reply", restart)
+        monkeypatch.setattr(backend, "interrupt", interrupt)
+        sending = asyncio.create_task(backend.send_message(session, "追送"))
+        await opening.wait()
+        killing = asyncio.create_task(manager.kill(session.session_id, timeout=5))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert not killing.done(), "始め直す間に、終了済みと答えた"
+        release.set()
+        await sending
+        assert (await killing)["kill_requested"] is True
+        assert session.turn_seq == 2 and session.status == "interrupted"

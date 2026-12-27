@@ -627,7 +627,7 @@ def _violations(world: _World) -> list[str]:
         lost = Counter(world.finished) - Counter(result["agent_message"] for result in results)
         # 受け取った追送を渡す前に止まると、直前に終わったターンの結果は、追送のターンの結果だけに含まれる。
         # pyfltr: allow-comment(判断の理由)
-        if lost and not replaced and world.operation != "send-overloaded":
+        if lost and not replaced and not (world.operation == "send-overloaded" and world.kill_at is not None):
             found.append(_RESULT_ONCE.violated(f"次のターンの前に終わったターンの結果が届かない {sorted(lost)}"))
     if agent["state"] not in {"done", "closed"}:
         found.append(_FINISHES.violated(f"ランナーなしで{agent['state']}のまま残った"))

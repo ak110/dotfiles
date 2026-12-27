@@ -42,6 +42,13 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 START_AVAILABILITY_TIMEOUT = state.START_AVAILABILITY_TIMEOUT
 
 
+def _drop_reserved_resume(session: SessionState) -> None:
+    """残すと、止めた後に次のターンを始める。 pyfltr: allow-comment(判断の理由)"""
+    if session.effort_resume_turn is not None:
+        session.cancel_pending_effort_resume()
+        session.touch()
+
+
 class AgentsServerManager(manager_send.ManagerSend):
     _close_task: asyncio.Task[None] | None = None
 
@@ -99,6 +106,7 @@ class AgentsServerManager(manager_send.ManagerSend):
                     owned = SessionState(session_id, pending.state.cwd, engine=pending.state.engine)
                 if owned is not None:
                     owned.interrupt_requested = True
+                    _drop_reserved_resume(owned)
                     await self._release_force_target(owned)
                 if operations:
                     await asyncio.gather(*operations, return_exceptions=True)
@@ -184,6 +192,7 @@ class AgentsServerManager(manager_send.ManagerSend):
         else:
             started_terminal = session.terminal
             requested_before_call = session.interrupt_requested
+        _drop_reserved_resume(session)
         if started_terminal and session.unstarted_auto_resume is None and not session.turn_control_lock.locked():
             return await self._kill_result_response_async(session, kill_requested=False)
 
@@ -200,6 +209,7 @@ class AgentsServerManager(manager_send.ManagerSend):
                 next_action=KILL_NOT_DELIVERED_NEXT_ACTION,
             ) from exc
         try:
+            _drop_reserved_resume(session)
             if (resume := session.unstarted_auto_resume) is not None:
                 resume.cancel()
                 requested = True

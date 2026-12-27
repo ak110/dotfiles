@@ -622,13 +622,10 @@ class ClaudeServerManager(ClaudeStream):
             lock = self._reply_locks[session.session_id] = asyncio.Lock()
         async with lock:
             while True:
-                if session.awaiting_auto_resume:
-                    # 待ちの点検も同じ会話を始め直すため、始め直しが終わってから今の状態で届け方を決める。
-                    # pyfltr: allow-comment(判断の理由)
-                    async with session.turn_control_lock:
-                        resume_waits.require_unchanged_hold(session)
-                        delivered = await self._restart_for_reply(session, prompt, child_delivery, unread)
-                else:
+                # 待ちの点検も同じ会話を始め直すため、始め直しが終わってから今の状態で届け方を決める。
+                # 始め直す間の中断は、終了済みと答えずに排他を待つ。 pyfltr: allow-comment(判断の理由)
+                async with session.turn_control_lock:
+                    resume_waits.require_unchanged_hold(session)
                     delivered = await self._restart_for_reply(session, prompt, child_delivery, unread)
                 if delivered is not None:
                     return delivered
