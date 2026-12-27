@@ -308,7 +308,8 @@ async def test_local_and_remote_detail_use_same_family_cost(tmp_path: pathlib.Pa
             "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "launch", "content": "完了"}]},
             "toolUseResult": {"session_id": identity},
         },
-        {"type": "cost-state", "timestamp": "2026-10-20T12:01:00Z", "totalCostUSD": 5},
+        {"type": "system", "timestamp": "2026-10-20T12:01:00Z"},
+        session_tree.cost_state(5, "2026-10-20T12:00:00Z"),
     ]
     records.extend(
         [

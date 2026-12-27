@@ -83,10 +83,15 @@ class _Snapshot:
     line: int
     amount: float
     timestamp: datetime.datetime | None
+    start: datetime.datetime | None
+
+    def before_start(self, moment: datetime.datetime | None) -> bool:
+        return self.start is not None and moment is not None and moment < self.start
 
 
 def _snapshot(entries: list[dict[str, Any]]) -> _Snapshot | None:
     latest = None
+    start = None
     for line, entry in enumerate(entries):
         value = entry.get("totalCostUSD")
         if (
@@ -96,8 +101,21 @@ def _snapshot(entries: list[dict[str, Any]]) -> _Snapshot | None:
             and math.isfinite(value)
             and value >= 0
         ):
-            latest = _Snapshot(line, float(value), display_time.parse_or_utc(entry.get("timestamp")))
-    return latest
+            if latest is None:
+                # 再開時にはそれまでの累積額を引き継ぐため、最初の累積額の開始時刻だけを使う。 pyfltr: allow-comment(外部制約)
+                millis = entry.get("startTime")
+                if type(millis) is int and 0 <= millis < 253_402_300_800_000:
+                    start = datetime.datetime.fromtimestamp(millis / 1000, datetime.UTC)
+            latest = (line, float(value))
+    if latest is None:
+        return None
+    line, amount = latest
+    timestamp = None
+    for index in range(line, -1, -1):
+        timestamp = display_time.parse_or_utc(entries[index].get("timestamp"))
+        if timestamp is not None:
+            break
+    return _Snapshot(line, amount, timestamp, start)
 
 
 def _claude_usages(
@@ -266,15 +284,16 @@ def estimate_record(record: CostRecord, *, covered_by: _Snapshot | None = None) 
         else _other_usages(record.entries, record.engine)
     )
     for line, entry, model, usage in samples:
-        if snapshot is not None and line <= snapshot.line:
+        if snapshot is not None and line <= snapshot.line and not snapshot.before_start(_moment(record.engine, entry)):
             continue
         if covered_by is not None:
             moment = _moment(record.engine, entry)
-            if moment is None or covered_by.timestamp is None:
-                result.incomplete = True
-                continue
-            if moment <= covered_by.timestamp:
-                continue
+            if not covered_by.before_start(moment):
+                if moment is None or covered_by.timestamp is None:
+                    result.incomplete = True
+                    continue
+                if moment <= covered_by.timestamp:
+                    continue
         if usage is None:
             continue
         tokens, amount = _price_usage(model, usage)

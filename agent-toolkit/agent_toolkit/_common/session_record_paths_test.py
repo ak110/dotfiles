@@ -52,7 +52,9 @@ def test_locator_matches_find_session_record(tmp_path: pathlib.Path, session_id:
     locator = session_record_paths.RecordLocator(**homes)
     assert locator.find(_CLAUDE_ID) is not None
     _touch(claude_home / "projects/a-project/late-created.jsonl")
-    assert locator.find(session_id) == session_record_paths.find_session_record(session_id, **homes)
+    expected = session_record_paths.find_session_record(session_id, **homes)
+    assert locator.find(session_id) == expected
+    assert locator.find(session_id, refresh_missing=False) == (None if session_id == "late-created" else expected)
 
 
 def test_locator_finds_antigravity_record_without_rescanning_claude_and_codex(
