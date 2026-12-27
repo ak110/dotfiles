@@ -68,6 +68,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   セッション記録もClaudeの形だけである。
   ほかのエンジンのセッション記録と比べる判定に、この総当たり試験の成功は根拠にならない。
 - 強制終了は、以後の書き込みとエンジンの操作をしない例外で表す。
+  再開を延期する書き込みも数え、待ち時間は0秒に置き換える。
+  期限前の再起動の抑止、追送を含む失敗回数の上限、ホストの再起動との区別は`runner_test.py`の`test_repeated_runner_exits_before_cleanup`で確かめる。
   ディスクへの同期はこの総当たり試験では省くため、電源断は扱わない。
 - 前のランナーが残したCLIは止まったものとする（`runner.stop_leftovers`は差し替える）。
   残りを確かめ直す順序と、停止が期限を過ぎて残りも止まらない時の扱いは、範囲の外である。

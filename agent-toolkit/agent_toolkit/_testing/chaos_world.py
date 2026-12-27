@@ -95,16 +95,6 @@ class Host:
         except queue.Empty:
             raise NotReady(f"{method}の応答が{seconds:.0f}秒届かない") from None
 
-    def tool(self, name: str, arguments: Mapping[str, Any], seconds: float = 120) -> dict[str, Any]:
-        answer = self.request("tools/call", {"name": name, "arguments": arguments}, seconds)
-        if "error" in answer:
-            return {"is_error": True, "text": json.dumps(answer["error"], ensure_ascii=False)}
-        result = answer["result"]
-        text = "\n".join(part.get("text", "") for part in result.get("content", []))
-        structured = result.get("structuredContent")
-        body = structured if isinstance(structured, dict) else {}
-        return {**body, "is_error": bool(result.get("isError")), "text": text}
-
     def close(self) -> None:
         with contextlib.suppress(OSError):
             assert self.process.stdin is not None
@@ -283,12 +273,6 @@ class World:
         latest = self.turns(worker)[-1]
         return {**psutil.Process(latest["pid"]).environ(), "CODEX_CI": "1", "CODEX_THREAD_ID": latest["thread"]}
 
-    def inner_host(self, worker: str) -> Host:
-        """Codexは会話IDを渡さず、起動の依頼で指定された環境変数を足す。 pyfltr: allow-comment(外部制約)"""
-        environment = psutil.Process(self.turns(worker)[-1]["pid"]).environ()
-        added = next(row["env"] for row in reversed(self.engine("mcp")) if row["worker"] == worker)
-        return self.host({**environment, **added})
-
     def supervise(self, *, quick_checks: bool = False) -> str:
         self._supervisor_entry = "_testing/quick_checks_atk.py" if quick_checks else "atk.py"
         (self.faults / "plan").write_text('{"sleep": 900}', encoding="utf-8")
@@ -356,11 +340,24 @@ class World:
                     process.kill()
             time.sleep(_SCAN_SECONDS)
 
-    def interrupt_service(self, host: Host) -> None:
-        for process in self.services():
+    def restart_service(self, host: Host) -> Host:
+        services = until(self.services, 60, "常駐の起動")
+        for process in services:
             process.send_signal(signal.SIGINT)
-        until(lambda: not self.services(), 60, "管理サービスの終了")
+        until(lambda: not self.services(), 60, "常駐の終了")
         host.kill()
+        replacement = self.host(host.session)
+        result = subprocess.run(
+            [sys.executable, "-c", "from agent_toolkit._agents_server import steward; steward.ensure()"],
+            cwd=self.plugin,
+            env=self.environment(host.session),
+            capture_output=True,
+            timeout=120,
+        )
+        if result.returncode:
+            raise NotReady(f"常駐の再起動に失敗した: {result.stderr[-1000:]!r}")
+        until(self.services, 60, "常駐の再起動")
+        return replacement
 
     def git(self, *arguments: str, at: pathlib.Path) -> str:
         command = ["git", "-C", str(at), *arguments]
@@ -405,7 +402,7 @@ class World:
         return found
 
     def services(self) -> list[psutil.Process]:
-        return self._running(lambda command: "/services/agents-server" in command and "--agents-service" not in command)
+        return self._running(lambda command: "agent_toolkit._agents_server.steward" in command)
 
     def runners(self) -> list[psutil.Process]:
         modules = ("agent_toolkit._agents_server.runner", "agent_toolkit._agents_server.steward")
