@@ -423,19 +423,37 @@ _CLAUDE_GREP = """grep () {
 """
 
 
+_CLAUDE_FIND = """find () {
+    ( exec -a bfs printf '%s\\n' -S dfs -regextype findutils-default ${1+"$@"} )
+}
+"""
+
+
 @pytest.mark.parametrize(
-    ("delegated", "definition", "arguments", "expected"),
+    ("delegated", "definition", "command", "expected"),
     [
-        ("1", _CLAUDE_GREP, "-r word", "-G -J2 --ignore-files --hidden -I -r word"),
-        ("1", _CLAUDE_GREP, "-q word", "-G -J2 --ignore-files --hidden -I -J1 -q word"),
-        ("1", "grep () { printf '%s\\n' --changed \"$@\"; }\n", "-r word", "--changed -r word"),
-        ("1", "", "--version", "native"),
-        ("", _CLAUDE_GREP, "-r word", "-G --ignore-files --hidden -I -r word"),
+        ("1", _CLAUDE_GREP, "grep -r word", "-G -J2 --ignore-files --hidden -I -r word"),
+        ("1", _CLAUDE_GREP, "grep -q word", "-G -J2 --ignore-files --hidden -I -J1 -q word"),
+        ("1", "grep () { printf '%s\\n' --changed \"$@\"; }\n", "grep -r word", "--changed -r word"),
+        ("1", "", "grep --version", "native"),
+        ("", _CLAUDE_GREP, "grep -r word", "-G --ignore-files --hidden -I -r word"),
+        ("1", _CLAUDE_FIND, "find / -name word", "-S dfs -j2 -regextype findutils-default / -name word"),
+        ("1", "find () { printf '%s\\n' --changed \"$@\"; }\n", "find / -name word", "--changed / -name word"),
+        ("", _CLAUDE_FIND, "find / -name word", "-S dfs -regextype findutils-default / -name word"),
     ],
-    ids=["search", "explicit-threads-come-later", "unknown-function", "no-function", "user-session"],
+    ids=[
+        "search",
+        "explicit-threads-come-later",
+        "unknown-function",
+        "no-function",
+        "user-session",
+        "find",
+        "unknown-find",
+        "user-session-find",
+    ],
 )
 def test_delegated_claude_searches_with_two_threads(
-    tmp_path: Path, delegated: str, definition: str, arguments: str, expected: str
+    tmp_path: Path, delegated: str, definition: str, command: str, expected: str
 ) -> None:
     bash = shutil.which("bash")
     assert bash is not None
@@ -451,9 +469,9 @@ def test_delegated_claude_searches_with_two_threads(
     snapshot = tmp_path / "snapshot.sh"
     snapshot.write_text(definition, encoding="utf-8", newline="\n")
     # 会話の再開では、同じ内容が後ろの断片にも足されて2回読まれる。 pyfltr: allow-comment(外部制約)
-    command = f'set -eu; source "$1"; source "$2"; source "$2"; grep {arguments}'
+    script = f'set -eu; source "$1"; source "$2"; source "$2"; {command}'
     observed = subprocess.run(
-        [bash, "--noprofile", "--norc", "-c", command, "bash", snapshot.as_posix(), env_file.as_posix()],
+        [bash, "--noprofile", "--norc", "-c", script, "bash", snapshot.as_posix(), env_file.as_posix()],
         capture_output=True,
         text=True,
         encoding="utf-8",

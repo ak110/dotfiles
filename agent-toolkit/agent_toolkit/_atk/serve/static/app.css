@@ -52,7 +52,6 @@
   --page-gutter: clamp(var(--space-3), 3vw, var(--space-7));
   --workspace-width: 64rem;
   --reading-width: 52rem;
-  --reading-tools-width: 15rem;
   --icon-size: 1.125rem;
   --icon-size-button: 1rem;
   --disclosure-mark-size: 0.625rem;
@@ -65,7 +64,6 @@
   --shadow-overlay: 0 0.5rem 2rem rgb(0 0 0 / 0.2);
   --layer-raised: 1;
   --layer-toolbar: 2;
-  --layer-reading-title: 3;
   --layer-tooltip: 4;
   --layer-header: 10;
   --layer-notice: 30;

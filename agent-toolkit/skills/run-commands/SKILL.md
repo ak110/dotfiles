@@ -38,6 +38,10 @@ managed-tempと一時ディレクトリの扱いは`agent-toolkit:run-commands/r
 
 - 専用待機コマンド（`atk agents wait`・`atk run-script wait-ci`・`atk wi wait`等）はそれ自体が適切な待機上限を持つため外側の短いタイムアウトを重ねない。
 - 一般コマンドはコマンド側のタイムアウトを内側、ホストツールのタイムアウトを外側に設定し、常駐サービス（`atk serve`・`atk wi process-loop run`等）以外の安易なバックグラウンド放置を避ける。
+- SSHの接続先で動かす検索・集計・待機には、接続先の側で期限を付ける。
+  Linuxの例は`ssh <接続先> 'timeout 300 python3 -I -' < <スクリプト>`である。
+  Windowsの`timeout`は待つだけの別のコマンドなので、ホスト別の接続手順にある期限の指定を使い、なければスクリプト自身に期限で終わる処理を入れる。
+  手元のコマンドを止めても接続先の処理は最後まで動き、CPUを使い続けるためである。
 
 - 他の担当の監視は`agent-toolkit:delegate/references/wait.md`に従い、期限だけでなく完了・失敗・停滞でも終える。
 

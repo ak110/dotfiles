@@ -3,7 +3,7 @@ import {
 } from "./wi_state.js";
 import {
   api, clearDialogMessages, deliverOperationFailure, deliverOperationMessage, detailFailureMessage,
-  dropFailures, firstInvalid, focusBelowAlert, openDialog, resolveFailure, setFieldError, showToast
+  dropFailures, firstInvalid, focusBelowAlert, focusWithActions, openDialog, resolveFailure, setFieldError, showToast
 } from "./wi_feedback.js";
 import {
   DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, DETAIL_REOPEN_RECOVERY, EDIT_CONFLICT_RECOVERY, announceDetail, closeDetailDialog, detailRead,
@@ -464,7 +464,7 @@ export async function saveUserComment() {
     if (!reportUnconfirmedSave(key, error, byId('save-user-comment-button'), failure)) {
       deliverOperationFailure(error, {...failure, prefix: `${failed} `});
     }
-    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) input.focus();
+    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusWithActions(input);
   }
 }
 

@@ -8,7 +8,7 @@ import {
 } from "./wi_detail_inputs.js";
 import {answerableEntry, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
-  api, clearDialogMessages, closeDialog, deliverOperationMessage, detailFailureMessage, openDetailDialog,
+  api, clearDialogMessages, closeDialog, deliverOperationMessage, detailFailureMessage, focusWithActions, openDetailDialog,
   renderDialogMessages, resolveFailure, setGlobalError, setTextMessage
 } from "./wi_feedback.js";
 import {loadEntries, renderListLoading} from "./wi_list.js";
@@ -20,7 +20,7 @@ import {byId, deleteEntrySnapshot, entryKey, pendingDetailButton, wiState} from 
 configureWiReferences(renderDetailView, entry => {
   closeDetailDialog({read: true});
   if (!byId("detail-dialog").open) void selectEntry(entry);
-}, filename => api(`/api/entries/${encodeURIComponent(filename)}`));
+}, filename => api(`/api/entries/${encodeURIComponent(filename)}`, {urgent: true}));
 
 const FOLLOW_END_PX = 48;
 
@@ -174,7 +174,7 @@ export const detailRead = createCurrentRead({
     const marksRow = opening && pendingKey;
     if (marksRow) markDetailPending(pendingKey, 1);
     try {
-      return (await api(`/api/entries/${encodeURIComponent(filename)}`, {signal, timing: options.timing})).entry;
+      return (await api(`/api/entries/${encodeURIComponent(filename)}`, {signal, urgent: opening, timing: options.timing})).entry;
     } finally {
       if (marksRow) markDetailPending(pendingKey, -1);
     }
@@ -330,7 +330,7 @@ export function refreshUserCommentMode(entry, message) {
   input.value = value;
   setDetailMode('user-comment');
   setTextMessage('detail-alert', message, {inputMode: 'user-comment'});
-  input.focus();
+  focusWithActions(input);
 }
 
 export async function reloadOpenDetailFromExternalChange({timing} = {}) {
