@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     resume_waits,
     shared_roots,
     state,
+    turn_state,
 )
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
@@ -378,7 +379,9 @@ async def _follow_up(
     channel = claude._CommandChannel()
     backend.sessions[session.session_id] = session
     backend._channels[session.session_id] = channel
-    sending = asyncio.create_task(backend.send_message(session, "続行", child_delivery=child_delivery))
+    resume = None if child_delivery is None else turn_state.AutoResume(session.turn_seq, session.pending_result)
+    with resume_waits.AUTO_RESUME.set(resume):
+        sending = asyncio.create_task(backend.send_message(session, "続行", child_delivery=child_delivery))
     await backend._handle_command(client, session, await channel.get(), None)
     return (await sending)["delivery"]
 

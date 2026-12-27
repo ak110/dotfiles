@@ -113,6 +113,7 @@ class RunnerManager(AgentsServerManager):
         if (
             collected
             and pending is not None
+            and resume_waits.is_background_completion_wait(session)
             and not has_pending_auto_resume_targets(session)
             and not session.terminal_child_session_ids
             and not result_contract.is_session_wait_statement(session, pending.get("agent_message"))

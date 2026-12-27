@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import pathlib
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import resume_waits, state
+from agent_toolkit._agents_server import codex_reset, resume_waits, runner_manager, state, turn_state, wait_summary
+from agent_toolkit._common import agents_db, codex_usage_limit
 from agent_toolkit._testing.agents_server_support import FakeCodexClient
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _overloaded_turn
+from agent_toolkit._testing.runner_support import add_child
 
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 
@@ -135,3 +138,46 @@ async def test_send_message_during_overload_wait_delivers_instruction_as_reply(
         assert session.overload_resume_count == 0
         assert session.overload_resume_at is None
         await manager.close()
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait", [turn_state.OverloadWait, turn_state.UsageLimitWait])
+async def test_child_result_is_kept_until_a_turn_is_accepted_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: type[turn_state.ResultHold]
+) -> None:
+    add_child("a2-parent", None, status="running", label="親")
+    add_child("a2-child", "a2-parent", status="completed", label="調査")
+    client = FakeCodexClient()
+    monkeypatch.setattr(resume_waits, "OVERLOAD_RESUME_DELAYS_SECONDS", (0.0, 0.0, 0.0))
+    monkeypatch.setattr(codex_usage_limit, "RECHECK_SECONDS", 0.0)
+    monkeypatch.setattr(codex_reset, "should_wait", lambda *_args: True)
+    with agents_db.connect() as connection:
+        agent = agents_db.agent(connection, "a2-parent")
+        assert agent is not None
+        async with runner_manager.RunnerManager(agent, connection) as manager:
+            backend: Any = manager._backend("codex")
+            monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
+            limit = codex_usage_limit.UsageLimitState(None, "five_hour") if wait is turn_state.UsageLimitWait else None
+            session = await backend.start("調査", str(tmp_path))
+            session.availability_checked = True
+            session.record_child_activity("a2-child")
+            with monkeypatch.context() as failing:
+                failing.setattr(backend, "_read_usage_limit_failure", AsyncMock(return_value=limit))
+                for turn_seq in (1, 2):
+                    await backend._handle_notification(_overloaded_turn(session))
+                    assert (type(session.hold), session.turn_seq) == (wait, turn_seq)
+                    await manager._process_auto_resume()
+            assert agents_db.pending_reports(connection, ["a2-child"])
+            session.agent_message = "待機中: a2-child"
+            await backend._handle_notification(_completed_turn(session))
+            assert (type(session.hold), session.overload_resume_count) == (turn_state.BackgroundWait, 0)
+            await manager._process_auto_resume()
+            assert not agents_db.pending_reports(connection, ["a2-child"])
+    prompts = [str(params["input"]) for method, params in client.requests if method == "turn/start"]
+    assert [prompt.count(wait_summary.body_block("a2-child", "結果").strip().splitlines()[0]) for prompt in prompts] == [
+        0,
+        0,
+        0,
+        1,
+    ]
