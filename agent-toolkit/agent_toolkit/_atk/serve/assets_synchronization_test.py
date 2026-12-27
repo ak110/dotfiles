@@ -33,8 +33,7 @@ async def test_state_publishes_once_after_last_change(
         timer_factory=_make_timer,
     )
     current._loop = asyncio.get_running_loop()
-    events = current.events(heartbeat=0)
-    assert (await anext(events)).startswith("event: subscribed")
+    queue = await current.subscribe()
     event = watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md"))
 
     current.on_modified(event)
@@ -46,12 +45,11 @@ async def test_state_publishes_once_after_last_change(
     for timer in timers[:-1]:
         timer.function(*timer.args)
     await asyncio.sleep(0)
-    assert (await anext(events)).startswith("event: heartbeat")
+    assert queue.empty()
     timers[-1].function(*timers[-1].args)
     await asyncio.sleep(0)
-    assert (await anext(events)).startswith("event: changed")
-    assert (await anext(events)).startswith("event: heartbeat")
-    await events.aclose()
+    assert queue.get_nowait() == "changed"
+    assert queue.empty()
     current.stop()
 
 
@@ -69,8 +67,7 @@ async def test_state_discards_pending_notification_when_stopped(
 
     current = state.ServeState(tmp_path, debounce_seconds=0.02, monotonic=lambda: clock[0], timer_factory=make_timer)
     current._loop = asyncio.get_running_loop()
-    events = current.events(heartbeat=0)
-    assert (await anext(events)).startswith("event: subscribed")
+    queue = await current.subscribe()
 
     current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md")))
     published: list[str] = []
@@ -81,8 +78,7 @@ async def test_state_discards_pending_notification_when_stopped(
     await asyncio.sleep(0)
 
     assert not published
-    assert (await anext(events)).startswith("event: heartbeat")
-    await events.aclose()
+    assert queue.empty()
 
 
 @pytest.mark.asyncio

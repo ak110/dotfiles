@@ -6,10 +6,10 @@ import html
 import json
 import re
 import subprocess
+import time
 import typing
 
 import filelock
-import pytilpack.sse
 import quart
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
@@ -18,8 +18,8 @@ from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
+from agent_toolkit._atk.serve import updates as serve_updates
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
-from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._atk.ssh.remote import read_failure_payload, read_failure_status
 from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import web_input as wi_web_input
@@ -391,40 +391,6 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
         content_type = "text/plain; charset=utf-8" if serve_plans.is_review_table_path(rel) else "text/markdown; charset=utf-8"
         return no_store(text, content_type)
 
-    @app.get("/api/plans/events")
-    async def plans_events() -> quart.Response:
-        return _subscription_stream(
-            functools.partial(serve_plans.subscribe, context.state),
-            functools.partial(serve_plans.unsubscribe, context.state),
-        )
-
-
-def _subscription_stream(
-    subscribe: typing.Callable[[], typing.Awaitable[NoticeQueue]],
-    unsubscribe: typing.Callable[[NoticeQueue], typing.Awaitable[None]],
-) -> quart.Response:
-
-    current_state: serve_state.ServeState = quart.current_app.config["SERVE_STATE"]
-    shutdown = current_state.shutdown_requested
-
-    @pytilpack.sse.generator()
-    async def generate() -> typing.AsyncGenerator[pytilpack.sse.SSE]:
-        queue = await subscribe()
-        try:
-            yield pytilpack.sse.SSE(event="subscribed", data="{}")
-            while True:
-                received = await serve_state.next_subscription_item(queue, shutdown, _runtime.SSE_HEARTBEAT_SEC)
-                if received is serve_state.SHUTDOWN:
-                    return
-                if received is serve_state.HEARTBEAT:
-                    yield pytilpack.sse.SSE(event="heartbeat", data="{}")
-                    continue
-                yield pytilpack.sse.SSE(data=typing.cast("str", received))
-        finally:
-            await unsubscribe(queue)
-
-    return event_stream(generate())
-
 
 _STREAM_LIMIT = 128
 
@@ -557,9 +523,31 @@ def register_session_routes(
     async def sessions_host_status() -> quart.Response:
         return json_no_store({"hosts": await serve_sessions.host_status(context)})
 
-    @app.get("/api/sessions/events")
-    async def sessions_events() -> quart.Response:
-        return _subscription_stream(
-            functools.partial(serve_sessions.subscribe, context.state),
-            functools.partial(serve_sessions.unsubscribe, context.state),
+
+def _render_wi_notice(event: str) -> tuple[str, str]:
+    return event, json.dumps({"published_at_ms": round(time.time() * 1000)})
+
+
+def register_update_routes(
+    app: quart.Quart,
+    plans_context: serve_plans.PlansContext,
+    sessions_context: serve_sessions.SessionsContext,
+) -> None:
+
+    @app.get("/api/updates")
+    async def updates() -> quart.Response:
+        state: serve_state.ServeState = quart.current_app.config["SERVE_STATE"]
+        kinds = (
+            serve_updates.Kind("wi", state.subscribe, state.unsubscribe, _render_wi_notice),
+            serve_updates.Kind(
+                "plans",
+                functools.partial(serve_plans.subscribe, plans_context.state),
+                functools.partial(serve_plans.unsubscribe, plans_context.state),
+            ),
+            serve_updates.Kind(
+                "sessions",
+                functools.partial(serve_sessions.subscribe, sessions_context.state),
+                functools.partial(serve_sessions.unsubscribe, sessions_context.state),
+            ),
         )
+        return event_stream(serve_updates.stream(kinds, state.shutdown_requested))

@@ -173,7 +173,7 @@ async def test_returning_to_the_records_reads_the_list_once(screen_harness: _Scr
     await _observe_screen_requests(page)
     await page.goto(screen_harness.base_url + "/plans")
     await _expect(page.locator("#preview h1")).to_have_text("初回")
-    await _wait_screen_requests_consumed(page, ("/api/plans/events",))
+    await _wait_screen_requests_consumed(page, ("plans",))
     names = iter(("first.md", "second.md", "third.md", "fourth.md"))
 
     async def list_files(route: playwright.async_api.Route) -> None:

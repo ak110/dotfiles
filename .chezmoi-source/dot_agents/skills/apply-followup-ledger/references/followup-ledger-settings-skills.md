@@ -73,3 +73,25 @@
 - 参照先: `github.com/ak110/dotfiles`の`agent-toolkit/skills/publish-changes/SKILL.md`「取り込みからリリースまでの流れ」「ローカルの開発環境への反映」
 - 適用済みの見分け方: 固有の規範に残る取り込み・反映・リリースの記述が、共通と違う点とその理由か、固有のコマンドと確認方法だけになっている。
   手元で開発環境が動くプロジェクトでは、反映の起点が手元の統合先への取り込みになっているか、違う理由が書かれている
+
+## 個人の規範とスキルの配布先を、全部のCLIに届く共通の場所へ移す
+
+- 項目ID: personal-norms-common-location
+- 実施日: 2026年12月
+- 内容: 個人の規範は`~/.config/agent-toolkit/rules/`へ、個人のスキルは`~/.agents/skills/`へ1つずつ配り、CLIごとの配布をやめる
+- 理由: `~/.claude/`・`~/.codex/`へ別々に配ると、届かないCLIが残り、同じ内容の写しがずれる
+- 当てはまる条件: `~/dotfiles/plugins/<名前>/`のリポジトリが、個人の規範かスキルを`~/.claude/`か`~/.codex/`へ配っている
+- 適用方法: 先に`update-dotfiles`を実行し、新しい場所をつなぐ処理が入ったdotfilesにする。
+  配布元の規範を`.chezmoi-source/dot_config/agent-toolkit/rules/`（直下の`*.md`だけが対象）へ、スキルを`.chezmoi-source/dot_agents/skills/`へ移す。
+  CLIごとに配る処理（`post_apply.py`など）は、要らなくなった分を外す。
+  chezmoiは配布元から消したファイルを配布先に残すため、旧い配備を消す処理を`post_apply.py`に書き、同じリポジトリを使うLinuxとWindowsの別のPCでも、更新だけで片付くようにする。
+  消すのは移した名前だけにし、新しい場所に同じ名前のファイルがあることを確かめてから、次を消す。
+  - `~/.claude/rules/`の旧い規範
+  - `~/.codex/AGENTS.md`のうち、旧い配布が書いた部分（`agent-toolkit-personal`の標識の区間とユーザーの記述は残す）
+  - `~/.claude/skills/<名前>`と`~/.codex/skills/<名前>`。
+    リンク（Windowsはジャンクション）はリンクだけを消し、先の実体は残す。
+    `~/.agents/skills/<名前>`を指す`~/.claude/skills/<名前>`は、dotfilesが作ったリンクなので残す
+
+  `~/.claude/skills`か`~/.codex/skills`自体が`~/.agents/skills`を指すリンクのPCでは、本体を消さないよう、その下を消さない
+- 参照先: `github.com/ak110/dotfiles`の`docs/guide/dotfiles-options.md`「エージェントの規範とスキルを足す」と`pytools/_internal/connect_personal_norms.py`
+- 適用済みの見分け方: `update-dotfiles`を2回実行した後、移した規範とスキルがClaude Code・Codex・Antigravity CLI・OpenCodeのそれぞれに1回だけ届き、旧い場所に実体が残らない
