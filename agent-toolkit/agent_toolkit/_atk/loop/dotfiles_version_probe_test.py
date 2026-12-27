@@ -92,7 +92,7 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
 
     with HTTPServer(("127.0.0.1", 0), Identity) as server:
         environment["AGENT_TOOLKIT_SERVE_PORT"] = str(server.server_port)
-        worker = threading.Thread(target=server.serve_forever)
+        worker = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         worker.start()
         try:
             for status, reason in [

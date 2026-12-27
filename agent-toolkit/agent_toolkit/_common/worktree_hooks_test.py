@@ -176,7 +176,7 @@ def test_http_project_hook_lifecycle(tmp_path: pathlib.Path) -> None:
             del args, kwargs
 
     with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
             hook = {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}
@@ -266,7 +266,7 @@ def test_invalid_http_response_preserves_error_and_partial_resource(tmp_path: pa
             del args, kwargs
 
     with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
             hook = {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}
@@ -304,7 +304,7 @@ def test_truncated_http_response_is_recorded_as_hook_failure(tmp_path: pathlib.P
             del args, kwargs
 
     with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
             hook = {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}

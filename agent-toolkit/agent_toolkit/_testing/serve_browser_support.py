@@ -3,6 +3,7 @@ import contextlib
 import dataclasses
 import datetime
 import functools
+import itertools
 import json
 import os
 import shutil
@@ -635,7 +636,13 @@ def _behind_proxy(inner: Any, base_path: str) -> Any:
 async def _start_transport(context: playwright.async_api.BrowserContext, port: int, base_path: str) -> None:
     """初回だけ出る読み込み用のページで、試験の操作が始まらないようにする。 pyfltr: allow-comment(判断の理由)"""
     page = await context.new_page()
-    await page.goto(f"http://127.0.0.1:{port}{base_path}/favicon.svg")
+    # 準備のページは、登録が済んだかを0.1秒おきに確かめてから読み直す。ほぼ全部の画面の試験が通るため、間隔を詰める。
+    # 読み直しの前から制御を待つと、Playwrightが確かめ直す間隔（約0.1秒）も加わる。
+    # pyfltr: allow-comment(判断の理由)
+    await page.add_init_script("const wait = setTimeout; window.setTimeout = run => wait(run, 1);")
+    loads = itertools.count(1)
+    async with page.expect_event("load", lambda _page: next(loads) == 2):
+        await page.goto(f"http://127.0.0.1:{port}{base_path}/favicon.svg")
     await page.wait_for_function(
         "() => document.contentType === 'image/svg+xml' && navigator.serviceWorker.controller !== null"
     )

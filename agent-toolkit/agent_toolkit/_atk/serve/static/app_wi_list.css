@@ -88,7 +88,7 @@
   white-space: nowrap;
 }
 .wi-screen .target-repo-cell { white-space: nowrap; }
-.wi-screen .entry-row:hover .state-badge {
+.wi-screen .entry-row:hover .status-chip {
   outline: 1px solid currentColor;
   outline-offset: -1px;
 }

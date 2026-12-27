@@ -4,7 +4,9 @@ user-invocable: false
 description: >
   WIの操作承認の照合、消費、取消、保存を変える時と、
   対象ファイルの変更を検査せずに取り込んだ後に、並行する要求と取消の全ての順序で、承認の範囲を超える許可と承認済みの操作の拒否が起きないかを確かめる時に起動する。
-  次のどのファイルを変える時も対象（`agent-toolkit/agent_toolkit/`からの相対パス）: `_atk/wi/operation_permissions.py`、`_common/operation_approvals.py`、
+  次のどのファイルを変える時も対象（`agent-toolkit/agent_toolkit/`からの相対パス）:
+  `_atk/wi/operation_permissions.py`、
+  `_common/operation_approvals.py`、
   `_common/session_state.py`。
 ---
 

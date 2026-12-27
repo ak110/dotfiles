@@ -24,6 +24,7 @@ _RETRY_SECONDS = 120
 _RETRY_MAX_SECONDS = 1800
 _NOTICE_FAILURES = 3
 _FILE = "merge-queue.json"
+_HANDOFF = "handoff.md"
 
 
 def read(directory: pathlib.Path) -> dict[str, dict[str, Any]]:
@@ -86,15 +87,25 @@ def _advance_one(
 ) -> None:
     base = pathlib.Path(row["record"]) if "record" in row else None
     if session := row.get("session"):
-        status = ops.info(session).status
-        if status in supervisor_records.ACTIVE_STATUSES:
+        info = ops.info(session)
+        status = info.status
+        # 先に破棄すると、読まれる前の結果がオーケストレーターへ届かない。 pyfltr: allow-comment(外部制約)
+        if status in supervisor_records.ACTIVE_STATUSES or info.result_waiting:
             assert base is not None
             _check_stall(row, name, base / "progress.log", now, notify)
             return
         if status not in {None, "failed", "completed", "interrupted"}:
             return
+        # 終わった担当は追送で再開でき、残すと後任と並んで同じ変更を取り込む。 pyfltr: allow-comment(判断の理由)
+        if status is not None:
+            ops.discard_ended(session)
         del row["session"]
         row["attempt"] += 1
+        # 引き継ぎを受け取った担当が途中で落ちたら、同じ記録を次の担当へ渡す。 pyfltr: allow-comment(判断の理由)
+        if base is not None and (base / _HANDOFF).exists():
+            row["handoff"] = str(base / _HANDOFF)
+        elif status == "completed":
+            row.pop("handoff", None)
         if row.pop("queue", None) == _signature(name):
             _failed(row, name, f"担当がマージキューを進めずに終わった（{status}）。記録 {base}", now, notify)
         else:
@@ -108,7 +119,8 @@ def _advance_one(
             return
         if (found := publication_scope.merge_queue_of(name)) is None:
             return
-        row.update(since=now, launch=_launch_arguments(directory, _key(name, row), pathlib.Path(item["path"]), *found))
+        launch = _launch_arguments(directory, _key(name, row), pathlib.Path(item["path"]), *found, handoff=row.get("handoff"))
+        row.update(since=now, launch=launch)
     base = pathlib.Path(row["launch"]["record"])
     base.mkdir(exist_ok=True)
     signature = _signature(name)
@@ -142,13 +154,23 @@ def _key(name: str, row: Mapping[str, Any]) -> str:
 
 
 def _launch_arguments(
-    directory: pathlib.Path, key: str, repo: pathlib.Path, branch: str, config: merge_queue_settings.Settings
+    directory: pathlib.Path,
+    key: str,
+    repo: pathlib.Path,
+    branch: str,
+    config: merge_queue_settings.Settings,
+    *,
+    handoff: str | None,
 ) -> dict[str, Any]:
     base = directory / key
     prompt = (
         f"{repo / config.guide}に従い、マージキューの変更を{branch}へ取り込む。マージキューが空になったら終える。\n"
         f"統合先のリポジトリ: {repo}\n記録先: {base}（進むたびに`progress.log`へ1行追記する）\n"
+        f"引き継ぎ記録先: {base / _HANDOFF}\n"
     )
+    # 後任が記録を探して読む前に取り込みを始めないように、内容を起動の本文へ入れる。 pyfltr: allow-comment(判断の理由)
+    if handoff and pathlib.Path(handoff).exists():
+        prompt += f"前任の引き継ぎ記録（{handoff}）の全文:\n\n{pathlib.Path(handoff).read_text(encoding='utf-8')}"
     arguments = {
         "cwd": str(repo),
         "mode": "delegate",

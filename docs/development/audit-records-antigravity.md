@@ -51,7 +51,7 @@ agy -p 'reply with OK only' --model gemini-3.8-flash --effort medium --output-fo
 ## 委譲先のACP切替
 
 2026年12月2日、LinuxでAntigravity ACP Server 1.5.22に接続し、認証方式は上書きしなかった。
-`initialize`は`loadSession`と、`_meta.antigravity.systemPrompt.append`、画像と組み込み文脈の対応を返した。
+`initialize`は`loadSession`と、`_meta.antigravity.systemPrompt.append`、画像と組み込みコンテキストの対応を返した。
 `session/new`は`model`・`thought_level`・`mode`の設定を返した。
 `gemini-4-hydrogen`・`low`で短い異なる返却を2回要求し、`session/load`で同じ会話IDに続く結果を受けた。
 2回とも`end_turn`と使用量を観測した。

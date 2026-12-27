@@ -68,6 +68,29 @@ def test_a_predecessor_that_cannot_change_conversations_is_closed_before_the_suc
     assert len(calls) == 4
 
 
+def test_an_ended_worker_resumed_before_its_discard_keeps_running(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    info = session_registry.ResumeInfo("codex", str(tmp_path), None, None, None, "delegate", 2, "running")
+    running = session_registry.SessionResolution(session_registry.Resolution.RUNNING, info)
+    stopped = dataclasses.replace(running, state=session_registry.Resolution.RELEASED, released_reason="stopped")
+    rows = iter((running, stopped))
+    monkeypatch.setattr(runner.session_registry, "resolve", lambda _: next(rows))
+    results = iter((1, 0))
+    calls: list[str] = []
+
+    def atk(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args[1])
+        return subprocess.CompletedProcess(args, next(results), "", "")
+
+    monkeypatch.setattr(runner.children, "atk", atk)
+    ops = runner.AgentsOperations(tmp_path)
+    with pytest.raises(OSError, match="確かめられない"):
+        ops.discard_ended("worker")
+    ops.discard_ended("worker")
+    assert calls == ["stop", "stop"], "配送済みの指示を失わせないため、中断しない"
+
+
 def _orchestrator_arguments(root: pathlib.Path) -> supervisor_records.OrchestratorArguments:
     return {
         "cwd": str(root),
