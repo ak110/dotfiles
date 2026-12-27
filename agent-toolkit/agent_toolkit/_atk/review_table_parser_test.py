@@ -145,8 +145,8 @@ def test_cli_rejects_writes_under_saved_plans_root(
         assert exc_info.value.code == 1
         error = capsys.readouterr().err
         assert str(saved_dir / checkout) in error
-        assert "atk wi-processing-lists checkout" in error
-        assert "atk wi-processing-lists commit" in error
+        assert "atk review-records checkout" in error
+        assert "atk review-records commit" in error
 
     assert saved.read_bytes() == original
     assert not missing.exists()

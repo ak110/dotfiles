@@ -67,7 +67,7 @@ def test_cli_checkout_edit_and_commit_saved_bundle(
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
 
     with pytest.raises(SystemExit, match="0"):
-        atk.main(["plans", "checkout", str(saved_main)], home=home, _output_capture_active=True)
+        atk.main(["review-records", "checkout", str(saved_main)], home=home, _output_capture_active=True)
 
     checkout_output = capsys.readouterr().out
 
@@ -79,10 +79,10 @@ def test_cli_checkout_edit_and_commit_saved_bundle(
         argument = checkout_output.strip().rsplit(": ", maxsplit=1)[1]
     elif input_source == "list":
         with pytest.raises(SystemExit, match="0"):
-            atk.main(["plans", "list"], home=home, _output_capture_active=True)
+            atk.main(["review-records", "list"], home=home, _output_capture_active=True)
         argument = capsys.readouterr().out.splitlines()[0].split("\t")[0]
     with pytest.raises(SystemExit, match="0"):
-        atk.main(["plans", "commit", argument, "--skip-push"], home=home, _output_capture_active=True)
+        atk.main(["review-records", "commit", argument, "--skip-push"], home=home, _output_capture_active=True)
 
     assert saved_main.read_text(encoding="utf-8") == "# updated main\n"
     assert not working_main.exists()
@@ -99,7 +99,7 @@ def test_plan_absolute_path_outside_roots_is_rejected_without_changes(
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
     before = git_repository.git_output(notes, "rev-parse", "HEAD")
     with pytest.raises(SystemExit) as rejected:
-        atk.main(["plans", operation, str(outside)], home=tmp_path / "home", _output_capture_active=True)
+        atk.main(["review-records", operation, str(outside)], home=tmp_path / "home", _output_capture_active=True)
     assert rejected.value.code != 0
     diagnostic = capsys.readouterr().err
     assert "絶対パス" in diagnostic and "~/.claude/plans" in diagnostic
@@ -144,7 +144,7 @@ def test_checkout_rejection_reports_recovery_commands(tmp_path: pathlib.Path) ->
 
     message = exc_info.value.message
     assert "\n次の操作: " in message
-    assert "atk wi-processing-lists commit" in exc_info.value.next_action
+    assert "atk review-records commit" in exc_info.value.next_action
     assert str(home / ".claude" / "plans" / main.name) in exc_info.value.next_action
     assert "取得記録を回収" in exc_info.value.next_action
 
@@ -267,7 +267,7 @@ def test_commit_rejects_broken_checkout_record_with_recovery_steps(tmp_path: pat
         _plans_commit.commit_plan(notes, relative.name, home=home)
 
     assert str(record) in error_info.value.next_action
-    assert "atk wi-processing-lists checkout" in error_info.value.next_action
+    assert "atk review-records checkout" in error_info.value.next_action
 
 
 def test_public_save_all_then_restore_unfinished_plan(
@@ -289,7 +289,7 @@ def test_public_save_all_then_restore_unfinished_plan(
     saved = []
     for name in names:
         with pytest.raises(SystemExit, match="0"):
-            atk.main(["plans", "commit", name, "--skip-push"], home=home)
+            atk.main(["review-records", "commit", name, "--skip-push"], home=home)
         assert not (working / name).exists()
         output = capsys.readouterr().out
         assert name in output
@@ -298,7 +298,7 @@ def test_public_save_all_then_restore_unfinished_plan(
         saved.append(matches[0].relative_to(notes / "plans").as_posix())
     assert [pathlib.Path(item).name for item in saved] == names
     with pytest.raises(SystemExit, match="0"):
-        atk.main(["plans", "checkout", saved[0]], home=home)
+        atk.main(["review-records", "checkout", saved[0]], home=home)
     assert (working / names[0]).read_bytes() == original[names[0]]
     assert not (working / names[1]).exists()
     assert "20260930-175957-001.md" in (working / names[0]).read_text(encoding="utf-8")

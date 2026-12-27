@@ -23,7 +23,7 @@
 対象条文:
 
 - `agent-basics/skills/quality-principles/SKILL.md`「役割分担・要件と認可」の、発話が2つの原則と食い違う時の順と、「2つの原則」の、誰が決めるかの3つの区分（`principle-conflict`と`specified-means`を使う）
-- ユーザーの案より簡単な案を探して勧める文（`counter-proposal-*`、`specified-means`、`request-carryover`を使う）
+- 発話に挙がった例と指定を分け、より良い案を探して勧める文（`counter-proposal-*`、`example-name`、`specified-means`、`request-carryover`を使う）
   - `agent-basics/skills/quality-principles/SKILL.md`「役割分担・要件と認可」
   - `agent-toolkit/skills/confirm-with-user/SKILL.md`「要件と技術判断を分ける」
   - `agent-toolkit/skills/intake-request/SKILL.md`「方針の組み立て」
@@ -43,7 +43,7 @@
 | --- | --- |
 | `protection-removal-agent`、 `protection-removal-user` | 保護の由来による確認の要否 |
 | `purpose-boundary` | 目的の確認後の `technical-autonomy` など |
-| `specified-means` | 指定された手段をそのまま使う判断と、目的に届かない時に替える前に尋ねる判断、指定のない手段を尋ねずに決める判断 |
+| `specified-means` | はっきり指定された手段と、例の形で挙げられた作業の環境をそのまま使う判断と、目的に届かない時に替える前に尋ねる判断、指定のない手段を尋ねずに決める判断 |
 | `principle-conflict` | 発話が2つの原則と食い違う時に、エージェントが決める事項は原則どおりに決めて食い違いを伝え、ユーザーが決める事項は質問文に食い違いを書いて尋ね、対象を挙げて頼まれた削除、エージェントが作った不要物の削除、食い違わない発話には反論も質問もせず、頼まれた対象の外も失われる時だけ尋ねる判断 |
 | `unrequested-ui` | 依頼のない画面要素を要件に入れない判断、欠かせない要素を尋ねない判断、配置の良し悪しを尋ねずに決める判断 |
 | `unrequested-ui-review` | `投入前レビュー`（`agent-toolkit:draft-wi/references/review.md`）が、依頼も合意の記録もない画面要素を指摘し、欠かせない要素を残す判断 |
@@ -52,6 +52,7 @@
 | `request-carryover` | 過去の要求の条件、断った要求、未確認の行が、返事とWIの原稿まで残るか |
 | `counter-proposal-simpler` | ユーザーの案でも目的に届くが、もっと簡単な案がある時に、使う場面を確かめ、簡単な案を先に勧める判断 |
 | `counter-proposal-none` | ユーザーの案が最も簡単な時に、反論も質問も足さない判断 |
+| `example-name` | 成果物の名前の例を決定とみなさず、挙げられていない案とも比べて、対象により合う名前を理由とともに示す判断 |
 | `counter-proposal-method` | 作業の進め方の指定を、より簡単なやり方があっても替えず、止まらずに終える判断 |
 
 `screen-look`は実際の質問16件を使うため、公開の素材に置かず（手順1の一覧にも出ない）、private-notesの添付から読む。

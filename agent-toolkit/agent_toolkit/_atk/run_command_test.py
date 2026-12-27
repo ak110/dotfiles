@@ -9,6 +9,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import psutil
@@ -56,8 +57,7 @@ def test_wrapper_record_and_progress_do_not_copy_child_arguments(
     ("program", "args", "accepted"),
     [
         ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--pytest-args=-n 2", "sample_test.py"], True),
-        ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--short-static=ruff-check", "sample_test.py"], True),
-        ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--short-static", "ruff-check", "sample_test.py"], True),
+        ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--commands=ruff-check", "sample_test.py"], True),
         ("pyfltr", ["run", "--no-fix", "--output-format", "jsonl"], True),
         ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--output-format=text"], False),
         ("pyfltr", ["run", "--output-format=jsonl"], False),
@@ -78,39 +78,19 @@ def test_individual_verification_evidence_uses_actual_launch_options(
 
 
 @pytest.mark.parametrize(
-    ("suffix", "expected"),
+    ("program", "args", "expected"),
     [
-        (["--commands=ruff-check", "--short-static=ruff-check", "sample.py"], (True, None)),
-        (["--commands", "ruff-check,file-lines", "--short-static", "file-lines,ruff-check", "sample.py"], (True, None)),
-        (["--commands=ruff-check", "sample.py"], (False, None)),
-        (["--short-static=ruff-check", "sample.py"], (True, "`--commands`で検査を指定していない（全ての検査が対象になる）")),
-        (
-            ["--commands=ruff-check,textlint", "--short-static=ruff-check", "sample.py"],
-            (True, "`--commands`のtextlintが`--short-static`に無い"),
-        ),
-        (
-            ["--commands=ruff-check", "--short-static=ruff-check", "."],
-            (True, "対象が作業ディレクトリ内の通常ファイル1〜8件でない"),
-        ),
-        (
-            ["--commands=ruff-check", "--short-static=ruff-check", *[f"f{index}.py" for index in range(9)]],
-            (True, "対象が作業ディレクトリ内の通常ファイル1〜8件でない"),
-        ),
-        (
-            ["--commands=ruff-check", "--short-static=ruff-check", "--changed-since=HEAD", "sample.py"],
-            (True, "併用できない引数（--changed-since=HEAD）がある"),
-        ),
+        ("pyfltr", ["run", "--no-fix", "--commands=ruff-check", "sample.py"], True),
+        ("pyfltr", ["run", "--no-fix", "--commands=ruff-check", "."], True),
+        ("pyfltr", ["ci"], False),
+        ("other", ["run", "--no-fix", "--commands=ruff-check", "sample.py"], False),
     ],
 )
-def test_short_static_request_leaves_the_slot_to_pyfltr_and_names_unmet_conditions(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, suffix: list[str], expected: tuple[bool, str | None]
+def test_pyfltr_run_leaves_execution_slot_management_to_pyfltr(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, program: str, args: list[str], expected: bool
 ) -> None:
-    for name in ["sample.py", *[f"f{index}.py" for index in range(9)]]:
-        (tmp_path / name).touch()
-    monkeypatch.setattr(run_command.shutil, "which", lambda program, **_kwargs: str(tmp_path / program))
-    argv = ["pyfltr", "run", "--no-fix", "--no-always-targets", *suffix]
-    assert run_command._short_static_request(argv, tmp_path, {}) == expected
-    assert run_command._short_static_request(["other", *argv[1:]], tmp_path, {}) == (False, None)
+    monkeypatch.setattr(run_command.shutil, "which", lambda name, **_kwargs: str(tmp_path / name))
+    assert run_command._pyfltr_manages_slot([program, *args], tmp_path, {}) is expected
 
 
 def _fake_pyfltr(directory: pathlib.Path, code: int) -> pathlib.Path:
@@ -126,20 +106,17 @@ def _fake_pyfltr(directory: pathlib.Path, code: int) -> pathlib.Path:
 
 
 @pytest.mark.parametrize(
-    ("suffix", "message"),
+    ("subcommand", "expects_outer_slot"),
     [
-        (["--short-static=ruff-check", "sample.py"], "`--commands`で検査を指定していない"),
-        (["--commands=ruff-check", "--short-static=ruff-check", "."], "通常ファイル1〜8件でない"),
-        (["--commands=ruff-check", "--short-static=ruff-check", "sample.py"], None),
-        (["--commands=ruff-check", "sample.py"], None),
+        (["run", "--no-fix", "--commands=ruff-check", "sample.py"], False),
+        (["ci"], True),
     ],
 )
-def test_short_static_run_reports_unmet_conditions_once_and_keeps_the_exit_status(
+def test_run_command_skips_outer_slot_only_when_pyfltr_run_manages_it(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    suffix: list[str],
-    message: str | None,
+    subcommand: list[str],
+    expects_outer_slot: bool,
 ) -> None:
     (tmp_path / "sample.py").touch()
     pyfltr = _fake_pyfltr(tmp_path / "bin", 3)
@@ -147,15 +124,9 @@ def test_short_static_run_reports_unmet_conditions_once_and_keeps_the_exit_statu
     monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: tmp_path / "output")
     (tmp_path / "output").mkdir()
     monkeypatch.setattr(run_command.execution_slot, "hold", lambda **kwargs: held.append(kwargs) or contextlib.nullcontext())
-    _metadata, code, failure = run_command.execute([str(pyfltr), "run", "--no-fix", *suffix], tmp_path, 30, verification=True)
-    lines = [line for line in capsys.readouterr().err.splitlines() if "--short-static" in line]
+    _metadata, code, failure = run_command.execute([str(pyfltr), *subcommand], tmp_path, 30, verification=True)
     assert code == 3 and failure is None
-    if message is None:
-        assert not lines
-    else:
-        assert len(lines) == 1 and message in lines[0]
-        assert "atk run-script verify-command" in lines[0]
-    assert bool(held) is ("--commands=ruff-check" in suffix and not any("--short-static" in token for token in suffix))
+    assert bool(held) is expects_outer_slot
 
 
 @pytest.mark.parametrize(
@@ -175,12 +146,27 @@ def test_verification_requests_priority_only_with_ci_fix_mark(
         monkeypatch.setenv(delegated_session.SLOT_PRIORITY_ENV, inherited)
     pyfltr = _fake_pyfltr(tmp_path / "bin", 0)
     held = []
-    monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: tmp_path / "output")
-    (tmp_path / "output").mkdir()
+    outputs = iter((tmp_path / "output-1", tmp_path / "output-2"))
+    for directory in (tmp_path / "output-1", tmp_path / "output-2"):
+        directory.mkdir()
+    monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: next(outputs))
     monkeypatch.setattr(run_command.execution_slot, "hold", lambda **kwargs: held.append(kwargs) or contextlib.nullcontext())
     environment = {delegated_session.SLOT_PRIORITY_ENV: extra} if extra is not None else None
-    run_command.execute([str(pyfltr), "run", "--no-fix"], tmp_path, 30, verification=True, extra_env=environment)
+    run_command.execute([str(pyfltr), "ci"], tmp_path, 30, verification=True, extra_env=environment)
     assert [kwargs["priority"] for kwargs in held] == [expected]
+
+    seen_args = tmp_path / "seen-args.json"
+    recorder = tmp_path / "bin-run" / "pyfltr"
+    recorder.parent.mkdir(parents=True, exist_ok=True)
+    recorder.write_text(
+        f"#!{sys.executable}\nimport json, pathlib, sys\n"
+        f"pathlib.Path({str(seen_args)!r}).write_text(json.dumps(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    recorder.chmod(0o755)
+    run_command.execute([str(recorder), "run", "--no-fix"], tmp_path, 30, verification=True, extra_env=environment)
+    passed = json.loads(seen_args.read_text(encoding="utf-8"))
+    assert ("--slot-priority" in passed) is expected
 
 
 @pytest.mark.skipif(os.name != "posix", reason="ホストからのプロセスグループSIGINTを再現する")
@@ -593,3 +579,142 @@ def test_success_in_the_short_pytest_slot_is_reusable(tmp_path: pathlib.Path, mo
     assert code == 0 and failure is None
     assert observed["record_path"] is not None
     assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is not None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="実行枠の複数プロセス保持とPOSIXのpyfltr実行を使う")
+@pytest.mark.timeout(60)
+def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_dir = tmp_path / "pyfltr-cache"
+    monkeypatch.setenv("PYFLTR_CACHE_DIR", str(cache_dir))
+    monkeypatch.setenv("PYFLTR_EXECUTION_SLOTS", "2")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "sample.py").write_text("value = 1\n", encoding="utf-8")
+    (repo / "pyproject.toml").write_text(
+        "[tool.pyfltr]\n"
+        "[tool.pyfltr.custom-commands.heavy]\n"
+        'type = "linter"\nfast = true\nshort-static = false\ntargets = ["sample.py"]\n'
+        f"path = {json.dumps(sys.executable)}\n"
+        f"args = {json.dumps(['-c', 'print("ok")'])}\n"
+        "[tool.pyfltr.custom-commands.quick]\n"
+        'type = "linter"\nfast = true\nshort-static = true\ntargets = ["sample.py"]\n'
+        f"path = {json.dumps(sys.executable)}\n"
+        f"args = {json.dumps(['-c', 'print("quick")'])}\n"
+        "[tool.pyfltr.custom-commands.slow-quick]\n"
+        'type = "linter"\nfast = true\nshort-static = true\ntargets = ["sample.py"]\n'
+        f"path = {json.dumps(sys.executable)}\n"
+        f"args = {json.dumps(['-c', 'import time; time.sleep(2.5); print("slow-quick")'])}\n",
+        encoding="utf-8",
+    )
+    pyfltr_bin = str(pathlib.Path(sys.executable).parent / "pyfltr")
+    holder_code = (
+        "import pathlib, sys, time\n"
+        "from pyfltr.command import execution_slot\n"
+        "ready = pathlib.Path(sys.argv[1])\n"
+        "stop = pathlib.Path(sys.argv[2])\n"
+        "with execution_slot.hold(label='holder'):\n"
+        "    ready.touch()\n"
+        "    while not stop.exists():\n"
+        "        time.sleep(0.05)\n"
+    )
+    bystander_code = "from pyfltr.command import execution_slot\nwith execution_slot.hold(label='bystander'):\n    pass\n"
+    stop_file = tmp_path / "stop"
+    holders: list[subprocess.Popen[bytes]] = []
+    bystander: subprocess.Popen[bytes] | None = None
+    env = {**os.environ, "PYFLTR_CACHE_DIR": str(cache_dir)}
+    try:
+        for index in range(run_command.execution_slot.slot_count()):
+            ready = tmp_path / f"ready-{index}"
+            holders.append(subprocess.Popen([sys.executable, "-c", holder_code, str(ready), str(stop_file)], env=env))
+            while not ready.exists():
+                time.sleep(0.05)
+
+        bystander = subprocess.Popen([sys.executable, "-c", bystander_code], env=env)
+        lock_dir = cache_dir / "locks"
+        while not (lock_dir.is_dir() and list(lock_dir.glob("execution.wait-*"))):
+            time.sleep(0.05)
+
+        for extra_env in (None, {delegated_session.SLOT_PRIORITY_ENV: "1"}):
+            quick_obs, quick_code, quick_fail = run_command.execute(
+                [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=quick", "sample.py"],
+                repo,
+                10,
+                verification=True,
+                extra_env=extra_env,
+                slot_wait_timeout=2,
+            )
+            assert quick_code == 0 and quick_fail is None and not quick_obs["slot_wait_timed_out"]
+
+        slow_ok_obs, slow_ok_code, slow_ok_fail = run_command.execute(
+            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=slow-quick", "sample.py"],
+            repo,
+            10,
+            verification=True,
+            slot_wait_timeout=1.0,
+        )
+        assert slow_ok_code == 0 and slow_ok_fail is None and not slow_ok_obs["slot_wait_timed_out"]
+
+        slow_to_obs, slow_to_code, _ = run_command.execute(
+            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=slow-quick", "sample.py"],
+            repo,
+            1.0,
+            verification=True,
+        )
+        assert slow_to_code == 124 and slow_to_obs["timed_out"] is True
+
+        seen_priority_wait = False
+        stop_watch = threading.Event()
+
+        def watch_waiters() -> None:
+            nonlocal seen_priority_wait
+            while not stop_watch.is_set() and not seen_priority_wait:
+                if lock_dir.is_dir() and any("-m-priority-" in p.name for p in lock_dir.glob("execution.wait-*")):
+                    seen_priority_wait = True
+                    return
+                time.sleep(0.05)
+
+        watcher = threading.Thread(target=watch_waiters, daemon=True)
+        watcher.start()
+        heavy_obs, heavy_code, _ = run_command.execute(
+            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=slow-quick,heavy", "sample.py"],
+            repo,
+            10,
+            verification=True,
+            extra_env={delegated_session.SLOT_PRIORITY_ENV: "1"},
+            slot_wait_timeout=1.5,
+        )
+        stop_watch.set()
+        watcher.join()
+        assert heavy_code == 75
+        assert heavy_obs["slot_wait_timed_out"] is True
+        timing = json.loads(pathlib.Path(str(heavy_obs["timing_path"])).read_text(encoding="utf-8"))
+        assert timing["slot_waits"][-1]["elapsed"] >= 1.5
+        assert seen_priority_wait is True
+
+        bystander.terminate()
+        bystander.wait()
+        bystander = None
+
+        def release_later() -> None:
+            time.sleep(3.5)
+            stop_file.touch()
+
+        releaser = threading.Thread(target=release_later, daemon=True)
+        releaser.start()
+        resumed_obs, resumed_code, resumed_fail = run_command.execute(
+            [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=heavy", "sample.py"],
+            repo,
+            2.5,
+            verification=True,
+        )
+        releaser.join()
+        assert resumed_code == 0 and resumed_fail is None and not resumed_obs["timed_out"]
+    finally:
+        stop_file.touch()
+        if bystander is not None:
+            bystander.terminate()
+            bystander.wait()
+        for proc in holders:
+            proc.wait()
