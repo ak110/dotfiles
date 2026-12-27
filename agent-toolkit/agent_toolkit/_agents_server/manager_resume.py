@@ -149,7 +149,7 @@ class ManagerResume(responses.ManagerResponses):
         pyfltr: allow-comment(判断の理由)
         """
         resume = session.auto_resume = turn_state.AutoResume(session.turn_seq, session.pending_result)
-        with resume_waits.AUTO_RESUME.set(resume):
+        with turn_state.AUTO_RESUME.set(resume):
             resume.task = asyncio.create_task(send())
         try:
             return await resume.task

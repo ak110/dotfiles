@@ -296,6 +296,7 @@ class ClaudeTurns(ClaudeRuntime):
                     begin_reply(session, preserve_waits=held is not None)
                 if child_delivery is not None:
                     child_delivery.reply_key = (session.turn_seq, session.started_at)
+                    session.auto_resumed_turn = session.turn_seq
             if payg is not None:
                 payg.bind(session)
             if child_delivery is None:

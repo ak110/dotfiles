@@ -37,7 +37,7 @@ AGENT = "a2-model"
 UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
 TAKEN_BACK = ("send-taken-back", "send-taken-back-late")
 OVERLOADED = ("send-overloaded", "interrupt-overloaded", "stop-overloaded")
-CHILDREN = ("send-children", "interrupt-children", "receive-children")
+CHILDREN = ("send-children", "interrupt-children", "receive-children", "send-children-ended")
 EARLY, LATE = "a2-early", "a2-late"
 WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
 TOKENS = ("依頼その1", "依頼その2", "依頼その3", "依頼その4")
@@ -108,6 +108,7 @@ class World:
     shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
     children: Counter[str] = dataclasses.field(default_factory=Counter)
     collected: bool = False
+    late_ended: bool = False
     rounds: int = 0
     held_rounds: int = 0
 
@@ -173,6 +174,7 @@ class World:
             "send": ("send", {"prompt": TOKENS[1]}),
             "send-overloaded": ("send", {"prompt": TOKENS[1]}),
             "send-children": ("send", {"prompt": TOKENS[1]}),
+            "send-children-ended": ("send", {"prompt": TOKENS[1]}),
             "interrupt-children": ("interrupt", {"timeout": 1.0}),
             "interrupt-overloaded": ("interrupt", {"timeout": 1.0}),
             "stop-overloaded": ("interrupt", {"timeout": 1.0, "stop": True}),
@@ -182,8 +184,16 @@ class World:
             "stop": ("interrupt", {"timeout": 1.0, "stop": True}),
             "close": ("close", {}),
         }[self.operation]
+        if self.operation == "send-children-ended":
+            self.end_late()
         with writes_uncounted(), agents_db.connect() as connection:
             self.posted = agents_db.post(connection, AGENT, kind, body)
+
+    def end_late(self) -> None:
+        if not self.late_ended:
+            self.late_ended = True
+            with writes_uncounted():
+                end_child(LATE, f"{LATE}の結果")
 
     def wait(self, operation: str = "wait") -> list[str]:
         def show(rows: list[dict[str, Any]]) -> None:
@@ -206,7 +216,7 @@ class World:
             if runner_wait.collect([EARLY], lambda _agent, result, _notices: result, lambda _items: None):
                 self.collected = True
                 self.children[EARLY] += 1
-                end_child(LATE, f"{LATE}の結果")
+                self.end_late()
 
     def deliver(self, prompt: str) -> None:
         self.alive()
@@ -224,8 +234,7 @@ class World:
             self.wrong.append(CHILD_RESULTS.violated("裏の待機が受け取った子を、再開の本文に挙げた"))
         self.children.update(received)
         if EARLY in received and self.children[EARLY] == 1:
-            with writes_uncounted():
-                end_child(LATE, f"{LATE}の結果")
+            self.end_late()
 
     def open(self, prompt: str) -> Conversation:
         head, _, inherited = prompt.partition(INHERITED)
@@ -455,13 +464,27 @@ class Engine(FakeBackend):
             await asyncio.sleep(0)
         async with session.turn_control_lock:
             resume_waits.require_unchanged_hold(session)
+            overlapped = await self._overlaps_resume(session)
             if session.pending_result is not None:
                 resume_waits.finalize_pending_result(session, touch=False)
             for _ in range(3):
                 await asyncio.sleep(0)
-            return await self._send(session, prompt)
+            return await self._send(session, prompt, ends_at_once=overlapped)
 
-    async def _send(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
+    async def _overlaps_resume(self, session: state.SessionState) -> bool:
+        """追送が排他を持つ間に、自動再開が子の結果の本文を作り終えて排他を待つまで進める。
+        実際の`turn/start`の応答待ちに当たる。 pyfltr: allow-comment(外部制約)
+        """
+        if self.world.operation != "send-children-ended" or turn_state.AUTO_RESUME.get() is not None:
+            return False
+        for _ in range(100):
+            if session.auto_resume is not None or not resume_waits.is_background_completion_wait(session):
+                break
+            await asyncio.sleep(0.001)
+        self.world.overlapped += session.auto_resume is not None
+        return session.auto_resume is not None
+
+    async def _send(self, session: state.SessionState, prompt: str, *, ends_at_once: bool = False) -> dict[str, Any]:
         steered = not session.terminal and self.world.operation in (*UNREAD, "renew-unread")
         if steered:
             self.world.alive()
@@ -471,7 +494,10 @@ class Engine(FakeBackend):
             self.world.deliver(prompt)
             self._received(session.session_id, prompt)
         response = await super().send_message(session, prompt)
-        if not steered:
+        if ends_at_once:
+            _complete(session, message=f"待機中: {EARLY}, {LATE}")
+            cli_turn.hold_for_children(session)
+        elif not steered:
             self._run_turn(session)
         return response
 

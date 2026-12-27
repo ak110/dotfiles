@@ -1,6 +1,7 @@
 """再開の消費履歴・接続選択・外部CLIの状態は別の寿命を持つため、ここへ複製しない。 pyfltr: allow-comment(判断の理由)"""
 
 import asyncio
+import contextvars
 import dataclasses
 import enum
 from collections import deque
@@ -96,6 +97,9 @@ class AutoResume:
         self.cancelled = True
         if self.task is not None:
             self.task.cancel()
+
+
+AUTO_RESUME: contextvars.ContextVar[AutoResume | None] = contextvars.ContextVar("auto_resume", default=None)
 
 
 type ResultHold = BackgroundWait | OverloadWait | UsageLimitWait | ClaudeConnectionWait | ResultContractWait | InterruptedWait

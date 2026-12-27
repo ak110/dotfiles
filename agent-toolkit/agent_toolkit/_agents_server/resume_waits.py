@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import dataclasses
 import datetime
 import logging
@@ -252,9 +251,6 @@ def is_final_response_with_unobserved_children(session: SessionState) -> bool:
     )
 
 
-AUTO_RESUME: contextvars.ContextVar[turn_state.AutoResume | None] = contextvars.ContextVar("auto_resume", default=None)
-
-
 class HeldResultTakenError(RuntimeError):
     pass
 
@@ -263,7 +259,7 @@ def require_unchanged_hold(session: SessionState) -> None:
     """送信が排他を取った後に呼ぶ。待つ間に、中断か先に届いた追送が会話を進めていることがある。
     pyfltr: allow-comment(判断の理由)
     """
-    resume = AUTO_RESUME.get()
+    resume = turn_state.AUTO_RESUME.get()
     if resume is not None and (
         resume.cancelled or session.turn_seq != resume.turn_seq or session.pending_result is not resume.result
     ):

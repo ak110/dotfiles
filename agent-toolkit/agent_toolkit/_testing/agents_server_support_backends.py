@@ -4,7 +4,7 @@ import asyncio
 from typing import Any
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import resume_waits, session_errors, state
+from agent_toolkit._agents_server import resume_waits, session_errors, state, turn_state
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
 
@@ -179,7 +179,7 @@ class OverloadingBackend(FakeBackend):
     async def send_message(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
         if session.pending_result is not None:
             resume_waits.finalize_pending_result(
-                session, touch=False, keep_resume_chain=resume_waits.AUTO_RESUME.get() is not None
+                session, touch=False, keep_resume_chain=turn_state.AUTO_RESUME.get() is not None
             )
         result = await super().send_message(session, prompt)
         self.pending.append(asyncio.create_task(self._finish_turn(session, initial=False)))

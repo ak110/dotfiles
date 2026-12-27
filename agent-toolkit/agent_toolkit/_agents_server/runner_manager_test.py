@@ -1,4 +1,6 @@
+import asyncio
 import contextlib
+import contextvars
 import datetime
 import pathlib
 import sqlite3
@@ -20,7 +22,7 @@ from agent_toolkit._agents_server import (
     wait_summary,
 )
 from agent_toolkit._common import agents_db, codex_usage_limit
-from agent_toolkit._testing.codex_backend_support import _InspectableAppServerManager, _overloaded_turn
+from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _overloaded_turn
 from agent_toolkit._testing.runner_support import add_child, end_child
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -585,3 +587,33 @@ async def test_a_turn_failing_before_the_receipt_waits_to_retry(
         assert isinstance(session.hold, hold)
         assert not agents_db.pending_reports(connection, ["a2-child"])
         assert not session.read_children().ended
+
+
+@pytest.mark.parametrize("result", ["結果", None])
+@pytest.mark.asyncio
+async def test_a_followup_turn_ending_ahead_of_the_resume_keeps_the_undelivered_child(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, result: str | None
+) -> None:
+    async with (
+        _waiting_parent(tmp_path, monkeypatch, ("a2-child",)) as (_connection, session, manager, sent),
+        _InspectableAppServerManager({session.session_id: session}) as backend,
+    ):
+        outside = contextvars.copy_context()
+        end_child("a2-child", result)
+
+        async def followup() -> None:
+            state.begin_reply(session)
+            session.turn_id, session.agent_message = "turn", "待機中: a2-child"
+            await backend.handle_notification(_completed_turn(session))
+
+        async def lose_the_lock(current: state.SessionState, _prompt: str) -> dict[str, str]:
+            await asyncio.create_task(followup(), context=outside)
+            resume_waits.require_unchanged_hold(current)
+            pytest.fail("先に届いた追送のターンへ、再開の本文を重ねて送った")
+
+        sent.side_effect = lose_the_lock
+        await manager._advance_child_session_wait(session)
+        assert session.awaiting_auto_resume, "渡していない子が残るのに、待機の表明を最終結果にした"
+        sent.side_effect = None
+        await manager._advance_child_session_wait(session)
+        assert sent.await_count == 2 and "a2-child" in sent.call_args.args[1]

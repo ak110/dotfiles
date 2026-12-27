@@ -283,6 +283,8 @@ NEW_INSTRUCTION: contextvars.ContextVar[tuple[str, int] | None] = contextvars.Co
 def initialize_turn(session: SessionState, *, reset_progress: bool = True, preserve_waits: bool = False) -> None:
     if NEW_INSTRUCTION.get() == (session.session_id, session.turn_seq):
         session.result_contract_recovery_consumed = False
+    if session.auto_resume is not None and turn_state.AUTO_RESUME.get() is session.auto_resume:
+        session.auto_resumed_turn = session.turn_seq
     session.turn_id = ""
     session.status = "running"
     session.plan = []

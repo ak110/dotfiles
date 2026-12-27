@@ -75,6 +75,7 @@ class SessionState:
     effort_levels: tuple[str, ...] = ()
     _effort_resume: turn_state.EffortResumePending | None = None
     auto_resume: turn_state.AutoResume | None = dataclasses.field(default=None, repr=False, compare=False)
+    auto_resumed_turn: int | None = dataclasses.field(default=None, repr=False, compare=False)
     claude_applied_effort: str | None = None
     announced: bool = False
 

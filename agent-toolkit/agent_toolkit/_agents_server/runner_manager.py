@@ -121,11 +121,16 @@ class RunnerManager(AgentsServerManager):
     def _read_children(self, session: SessionState, message: object) -> agents_db.Children:
         """結果のない終わりは、担当が待つ相手に挙げた子に限って数え、自分で止めた子では起こさない。
         ほかに待つものがなければ、このターンの間に終わった子も数え、担当が待ち続けないようにする。
-        渡した結果のターンが受領の印より先に終わりうるため、次のターンでは、渡したものを印を待たずに除く。
+        子の結果を渡して始めたターンは受領の印より先に終わりうるため、渡したものを印を待たずに除く。
         残すと、そのターンの過負荷や利用上限の失敗を子を待つ保留にし、解除を待つ自動再開をしない。
+        送信が排他を待つ間に別の追送がターンを始めうるため、自動再開が始めたターンに限る。
         pyfltr: allow-comment(判断の理由)
         """
-        sent = self._sent if self._sent is not None and self._sent.turn_seq != session.turn_seq else None
+        sent = (
+            self._sent
+            if self._sent is not None and self._sent.turn_seq != session.turn_seq == session.auto_resumed_turn
+            else None
+        )
         with agents_db.snapshot(self._connection):
             found = agents_db.child_view(self._connection, self._agent_id, sent=() if sent is None else sent.reports)
         if sent is not None:

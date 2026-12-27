@@ -69,7 +69,7 @@ class CodexRepliesMixin:
                 and session.pending_result is not None
             ):
                 resume_waits.finalize_pending_result(
-                    session, touch=False, keep_resume_chain=resume_waits.AUTO_RESUME.get() is not None
+                    session, touch=False, keep_resume_chain=turn_state.AUTO_RESUME.get() is not None
                 )
             if session.awaiting_auto_resume and session.pending_result is not None:
                 delivery, status, _ = await self._start_reply_locked(session, prompt)
