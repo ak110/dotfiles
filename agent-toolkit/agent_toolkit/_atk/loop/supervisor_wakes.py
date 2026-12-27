@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 import uuid
 from typing import TYPE_CHECKING
 
@@ -34,6 +35,7 @@ from agent_toolkit._common import context_policy
 from agent_toolkit._common.atomic_file import atomic_write
 
 SEND = "send"
+VACANCY = "vacancy"
 _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
 
 
@@ -241,10 +243,23 @@ class Wakes(Inbox):
         if now - self._vacancy_checked_at < VACANCY_SECONDS or any("vacancy" in item for item in self.state.pending):
             return
         self._vacancy_checked_at = now
-        with self.ops.vacancy() as vacant:
-            if vacant:
-                self.state.pending.append({"id": f"vacancy-{int(now)}", "vacancy": True, "queued_at": now})
-                self._save()
+        try:
+            with self.ops.vacancy() as vacant:
+                if vacant:
+                    self.state.pending.append({"id": f"vacancy-{int(now)}", "vacancy": True, "queued_at": now})
+                    self._save()
+        except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+            self._failure_continues(
+                now,
+                VACANCY,
+                "担当を始められる空きの確認",
+                type(error).__name__,
+                str(error),
+                show_reason=False,
+                hint="agent-toolkitの設定ファイルと担当のDBを読めるかを確かめる",
+            )
+        else:
+            self._failure_ended(VACANCY)
 
     def _accept_wake(self, attempt: WakeAttempt) -> None:
         st = self.state

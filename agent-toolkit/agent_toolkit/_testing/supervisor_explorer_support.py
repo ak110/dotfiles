@@ -192,6 +192,7 @@ class Explorer:
         self.supervisor._codex_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._budget_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._hold_until = 0.0  # noqa: SLF001
+        self.supervisor._vacancy_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._refused_engines = set(node.world.refused)  # noqa: SLF001
         waits = node.world.claude_waits()
         outcome = self.supervisor.step(node.world.now, "gen")

@@ -149,6 +149,14 @@ def _uncaught_query(_real: Any) -> Any:
     return query_launch
 
 
+def _uncaught_vacancy(_real: Any) -> Any:
+    def offer(supervisor: sv.Supervisor, _now: float) -> None:
+        with supervisor.ops.vacancy():
+            pass
+
+    return offer
+
+
 def _forget_predecessor(real: Any) -> Any:
     return lambda supervisor, now, key, arguments, _replaces: real(supervisor, now, key, arguments, None)
 
@@ -565,6 +573,13 @@ MUTANTS = Mutants(
             "起動の照会の例外を捕まえない。",
             supervisor_explorer_support.ALIVE,
             (Swap(sv.Supervisor, "_query_launch", _uncaught_query),),
+            detail="点検が想定外の例外を出した",
+        ),
+        Mutant(
+            "vacancy-query-uncaught",
+            "空きの確認の例外を捕まえない。",
+            supervisor_explorer_support.ALIVE,
+            (Swap(sv.Supervisor, "_offer_vacancy", _uncaught_vacancy),),
             detail="点検が想定外の例外を出した",
         ),
         Mutant(

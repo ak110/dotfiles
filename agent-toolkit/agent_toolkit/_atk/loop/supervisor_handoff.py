@@ -21,6 +21,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     HANDOFF_DISTRIBUTION,
     HANDOFF_REQUEST,
     HANDOFF_RETRY_SECONDS,
+    HANDOFF_USAGE,
     LANE_REASON_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
     Outcome,
@@ -331,7 +332,6 @@ class Handoffs(Wakes):
             return launch, None
         quota, rejected = supervisor_records.launch_quota(launch, skipped)
         if quota:
-            self._failure_ended(LAUNCH)
             st.launch_attempt += 1
             st.launch_since = None
             self._save()
@@ -382,12 +382,14 @@ class Handoffs(Wakes):
         failure: bool = False,
         info: SessionInfo | None = None,
         kind: str = "",
+        limited: bool = False,
     ) -> Outcome:
         st = self.state
         assert st.orchestrator is not None
         note = self._handoff_note()
         if not failure:
-            self._failure_ended(STOPS)
+            if not limited and kind != HANDOFF_USAGE:
+                self._failure_ended(STOPS)
         elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, self.ops, now):
             cause = supervisor_limits.cause(st)
             self._failure_continues(

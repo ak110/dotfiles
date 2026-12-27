@@ -352,6 +352,8 @@ class World(LaunchStops):
             self.claude_unchecked_since = self.now
 
     def vacancy(self) -> contextlib.AbstractContextManager[bool]:
+        if self._pick("vacancy", "none", "failed") == "failed":
+            raise OSError("担当のDBを読めない")
         return contextlib.nullcontext(False)
 
     def publishing_place(self) -> bool:

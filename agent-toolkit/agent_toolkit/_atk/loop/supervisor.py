@@ -101,6 +101,8 @@ USAGE_LIMIT_RESUME_GRACE_SECONDS = 600
 LAUNCH_QUERY = "launch_query"
 """成否が分からないため試行番号を進めず、次の点検で同じ起動を照会する。 pyfltr: allow-comment(判断の理由)"""
 LAUNCH_QUERY_LABEL = "オーケストレーターの起動照会"
+LAUNCH_WITHDRAW = "launch_withdraw"
+LAUNCH_WITHDRAW_LABEL = "オーケストレーターの起動の取り下げ"
 INFO = "info"
 INFO_LABEL = "オーケストレーターの状態の照会"
 STEP = "step"
@@ -168,32 +170,38 @@ class Supervisor(Commands, Drains):
         self._save()
 
     def step(self, now: float, distribution: str) -> Outcome:
-        if self._reload and not self._reload_state():
+        if self._reload and not self._reload_state(now):
             return "stop" if self._take_stop() else "continue"
         try:
             outcome = self._step(now, distribution)
             if outcome != "stop":
                 self._check_budget_wait(now)
+            self._outage_ended()
             self._reconcile_failure_questions(now)
             if proposal := self._failure_ended(STEP):
                 self._close_recovered_failure(proposal)
         except Exception as error:  # noqa: BLE001  # 常駐を終えないため
             print(redact_secrets(traceback.format_exc()), end="", file=sys.stderr, flush=True)
             print(f"ERROR process-loop: 点検が例外で終わった: {type(error).__name__}: {redact_secrets(str(error))}", flush=True)
-            if not self._reload_state():
+            if not self._reload_state(now):
                 return "stop" if self._take_stop() else "continue"
-            self._failure_continues(
-                now,
-                STEP,
-                STEP_LABEL,
-                type(error).__name__,
-                str(error),
-                hint=f"{LOGS_COMMAND}（前景起動では起動元の端末）で例外の内容を確かめる",
-            )
+            try:
+                self._failure_continues(
+                    now,
+                    STEP,
+                    STEP_LABEL,
+                    type(error).__name__,
+                    str(error),
+                    hint=f"{LOGS_COMMAND}（前景起動では起動元の端末）で例外の内容を確かめる",
+                )
+                self._outage_ended()
+            except OSError as unsaved:
+                print(f"ERROR process-loop: 点検の失敗を保存できない: {redact_secrets(str(unsaved))}", flush=True)
+                self._outage_continues(now, unsaved)
             return "stop" if self._take_stop() else "continue"
         return outcome
 
-    def _reload_state(self) -> bool:
+    def _reload_state(self, now: float) -> bool:
         try:
             self.state = load(self.directory)
         except OSError as error:
@@ -203,6 +211,7 @@ class Supervisor(Commands, Drains):
                 file=sys.stderr,
                 flush=True,
             )
+            self._outage_continues(now, error)
             return False
         self._reload = False
         return True
@@ -240,7 +249,7 @@ class Supervisor(Commands, Drains):
         supervisor_budget.reconcile(st, self.ops, self._save, now, waiting=waiting)
 
     def retries_at_check_interval(self) -> bool:
-        return any(key in self.state.failure_streaks for key in (LAUNCH_QUERY, STEP))
+        return any(key in self.state.failure_streaks for key in (LAUNCH_QUERY, LAUNCH_WITHDRAW, STEP))
 
     def _take_stop(self) -> bool:
         path = self.directory / "stop.json"
@@ -375,12 +384,14 @@ class Supervisor(Commands, Drains):
         label = "利用上限" if quota.kind == quota_failure.USAGE_LIMIT else "残高不足"
         if quota.engine in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
             print(f"オーケストレーターが{label}で止まった（{quota.engine}の一部のモデル）。後任を起動する", flush=True)
-            return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
+            return self._begin_handoff(
+                now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）", limited=True
+            )
         if quota.waits or quota.engine is None:
             connection = supervisor_payg.failed_connections(quota)[-1]
             self._record_stop(now, ConnectionStop(quota.engine or "", connection, _reason(quota), until, now, waits=True))
             print(f"オーケストレーターが{label}で止まった。{clock(until)}まで待ってから後任を起動する", flush=True)
-            return self._begin_handoff(now, distribution, "利用上限の解除を待った後の再開")
+            return self._begin_handoff(now, distribution, "利用上限の解除を待った後の再開", limited=True)
         self._reject(now, quota.engine, quota, until)
         usable = supervisor_payg.usable(self.ops.connection_stops(now))
         kept = "従量課金の接続だけを残して" if quota.engine in usable else "外して"
@@ -388,7 +399,7 @@ class Supervisor(Commands, Drains):
             f"オーケストレーターが{label}で止まった（{quota.engine}）。{clock(until)}まで{quota.engine}を{kept}後任を起動する",
             flush=True,
         )
-        return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
+        return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）", limited=True)
 
     def _usage_wait_handoff(self, now: float, distribution: str, info: SessionInfo) -> Outcome | None:
         """2026-12-13、Claudeの週次上限でCodexを使えるのにprocess-loopが84分止まった。 pyfltr: allow-comment(判断の理由)"""
@@ -523,20 +534,21 @@ class Supervisor(Commands, Drains):
         return self._launch_operation(now, key, lambda: self.ops.start(key, arguments, replaces))
 
     def _withdraw_launch(self, now: float, key: str, reason: str) -> bool | None:
-        return self._launch_operation(now, key, lambda: self.ops.withdraw(key, reason))
+        return self._launch_operation(now, key, lambda: self.ops.withdraw(key, reason), LAUNCH_WITHDRAW, LAUNCH_WITHDRAW_LABEL)
 
-    def _launch_operation[T](self, now: float, key: str, operation: Callable[[], T]) -> T | None:
+    def _launch_operation[T](
+        self, now: float, key: str, operation: Callable[[], T], streak: str = LAUNCH_QUERY, label: str = LAUNCH_QUERY_LABEL
+    ) -> T | None:
         try:
             result = operation()
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
-                "WARNING process-loop: "
-                f"オーケストレーターの起動（{key}）を照会できない: {redact_secrets(str(error))}。次の点検で照会し直す",
+                f"WARNING process-loop: {label}（{key}）ができない: {redact_secrets(str(error))}。次の点検でやり直す",
                 flush=True,
             )
-            self._failure_continues(now, LAUNCH_QUERY, LAUNCH_QUERY_LABEL, type(error).__name__, str(error), show_reason=False)
+            self._failure_continues(now, streak, label, type(error).__name__, str(error), show_reason=False)
             return None
-        self._failure_ended(LAUNCH_QUERY)
+        self._failure_ended(streak)
         return result
 
     def _retire_legacy_launches(self, now: float) -> None:

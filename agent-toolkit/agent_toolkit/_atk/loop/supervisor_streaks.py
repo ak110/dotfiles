@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from agent_toolkit._atk.loop.supervisor_lines import clock
 from agent_toolkit._atk.loop.supervisor_records import (
@@ -22,6 +22,7 @@ FAILURE_STALE_SECONDS = FAILURE_NOTICE_SECONDS + LAUNCH_TIMEOUT_SECONDS
 LAUNCH_FAILURE_STALE_SECONDS = FAILURE_WINDOW_SECONDS + FAILURE_PAUSE_SECONDS
 STOPS_FAILURE_STALE_SECONDS = 2 * (FAILURE_WINDOW_SECONDS + FAILURE_PAUSE_SECONDS)
 SAVE_INTERVAL_SECONDS = 60
+_TOLD_TO_THE_ORCHESTRATOR = "audit_query"
 
 
 def alive(streak: FailureStreak, now: float) -> bool:
@@ -30,9 +31,17 @@ def alive(streak: FailureStreak, now: float) -> bool:
     return isinstance(last, (int, float)) and isinstance(limit, (int, float)) and now - float(last) <= float(limit)
 
 
+class Outage(TypedDict):
+    since: float
+    proposal: str
+    asked: bool
+    uwi: NotRequired[str]
+
+
 class FailureStreaks:
     ops: Operations
     state: State
+    _outage: Outage | None = None
 
     if TYPE_CHECKING:
 
@@ -59,7 +68,8 @@ class FailureStreaks:
         shown: FailureDisplay = {"stale_after": stale_after, "label": label, "show_reason": show_reason, "hint": hint}
         if auth is not None:
             shown["auth"] = dict(auth)
-        if streak is None or (key != "step" and streak.get("reason") != reason) or not alive(streak, now):
+        # 理由が変わっても成功した証拠にはならないため、数え続ける。 pyfltr: allow-comment(判断の理由)
+        if streak is None or not alive(streak, now):
             if streak is not None:
                 self._failure_ended(key)
             streak = streaks[key] = {"reason": reason, "since": now, "notified": False, "last": now, **shown}
@@ -72,8 +82,13 @@ class FailureStreaks:
         since = float(streak["since"])
         if streak.get("notified") or now - since < FAILURE_NOTICE_SECONDS:
             return
+        # 新しい操作の失敗が、届かない伝言のまま残らないよう、オーケストレーターに任せる操作だけを名指しする。
+        # pyfltr: allow-comment(判断の理由)
+        asks_user = "proposal" in streak or self._without_turn() or key != _TOLD_TO_THE_ORCHESTRATOR
         notify = notify_user and not any(
-            other.get("notified") and alive(other, now) for name, other in streaks.items() if name != key
+            other.get("notified") and alive(other, now) and ("proposal" in other or not asks_user)
+            for name, other in streaks.items()
+            if name != key
         )
         if not notify and streak.get("logged"):
             return
@@ -124,7 +139,7 @@ class FailureStreaks:
                         self._save()
             title = f"process-loopの{label}が{minutes}分失敗し続けている" + (f"（{reason}）" if show_reason else "")
             ident = f"failure-{key}-{int(since * 1000)}"
-            if "proposal" in streak or self._without_turn() or key in {"launch", "launch_query", "stops", "step"}:
+            if asks_user:
                 if "proposal" not in streak:
                     streak.update(proposal=f"{self.state.supervisor_id}/{ident}", title=title)
                     self._save()
@@ -153,10 +168,46 @@ class FailureStreaks:
 
     def _reconcile_failure_questions(self, now: float) -> None:
         for key, streak in list(self.state.failure_streaks.items()):
-            if "proposal" in streak and not alive(streak, now):
+            if "proposal" not in streak:
+                continue
+            if key in {"launch", "stops"} and self._without_turn():
+                # 解除を待って起動を試さない時間は、失敗が止んだ時間に含めない。 pyfltr: allow-comment(判断の理由)
+                if now - float(streak.get("last", streak["since"])) >= SAVE_INTERVAL_SECONDS:
+                    streak["last"] = now
+                    self._save()
+            elif not alive(streak, now):
                 self._failure_ended(key)
         for proposal in list(self.state.recovered_failures):
             self._close_recovered_failure(proposal)
+
+    def _outage_continues(self, now: float, error: OSError) -> None:
+        """状態を読み書きできない間は、読み直すたびに失敗の記録も失うため、プロセスの中だけで数える。
+        pyfltr: allow-comment(判断の理由)
+        """
+        if self._outage is None:
+            proposal = f"{self.state.supervisor_id}/failure-state-{int(now * 1000)}"
+            self._outage = {"since": now, "proposal": proposal, "asked": False}
+        outage = self._outage
+        if "uwi" in outage or now - outage["since"] < FAILURE_NOTICE_SECONDS:
+            return
+        minutes = int((now - outage["since"]) // 60)
+        title = f"process-loopの状態の読み書きが{minutes}分失敗し続けている（{type(error).__name__}）"
+        outage["asked"] = True
+        try:
+            outage["uwi"] = self.ops.open_failure(outage["proposal"], title)
+        except (Exception, SystemExit) as unsaved:  # noqa: BLE001
+            print(
+                f"WARNING process-loop: 失敗のUWIを保存できない。次の点検で再試行する: {redact_secrets(str(unsaved))}",
+                flush=True,
+            )
+
+    def _outage_ended(self) -> None:
+        if self._outage is None:
+            return
+        if self._outage["asked"]:
+            self.state.recovered_failures[self._outage["proposal"]] = self._outage.get("uwi")
+            self._save()
+        self._outage = None
 
     def _close_recovered_failure(self, proposal: str) -> None:
         try:

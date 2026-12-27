@@ -119,7 +119,7 @@ def test_step_failure_opens_one_uwi_even_with_a_running_orchestrator(
         assert len(closed) == index + 1
 
 
-def test_a_different_reason_restarts_the_count(tmp_path: pathlib.Path) -> None:
+def test_a_different_reason_continues_the_count(tmp_path: pathlib.Path) -> None:
     ops = _FailingAudits(tmp_path)
     supervisor, _ = _started(tmp_path, ops)
     first = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
@@ -127,10 +127,9 @@ def test_a_different_reason_restarts_the_count(tmp_path: pathlib.Path) -> None:
     supervisor.step(first, "gen-1")
     ops.error = ValueError("起動の記録を照会できない")
     supervisor.step(first + LIMIT - 30, "gen-1")
+    assert not _messages(supervisor, ops)
     supervisor.step(first + LIMIT, "gen-1")
-    assert not _messages(supervisor, ops), "理由が変われば、変わった時から数える"
-    supervisor.step(first + 2 * LIMIT - 30, "gen-1")
-    assert len(_messages(supervisor, ops)) == 1
+    assert len(_messages(supervisor, ops)) == 1, "理由が変わっても成功していないため、最初の失敗から数える"
 
 
 def test_an_unsaved_message_notifies_once_and_again_after_a_delivery(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -172,14 +171,14 @@ def test_failures_of_other_operations_are_not_notified_while_one_is_notified(
     supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
     ops = supervisor.ops
     assert isinstance(ops, FakeOps)
-    operations = (("audit_query", "監査役の起動照会"), ("send", "オーケストレーターへの送信"))
+    operations = (("info", "オーケストレーターの状態の照会"), ("send", "オーケストレーターへの送信"))
     for at in (NOW, NOW + LIMIT, NOW + LIMIT + 60):
         for key, label in operations:
             supervisor._failure_continues(at, key, label, "FileNotFoundError")
-    assert len(_messages(supervisor, ops)) == 1 and "監査役の起動照会" in _messages(supervisor, ops)[0]
+    assert len(_messages(supervisor, ops)) == 1 and "状態の照会" in _messages(supervisor, ops)[0]
     assert capsys.readouterr().out.count("失敗し続けている") == 2, "ジャーナルには両方を1回ずつ書く"
 
-    supervisor._failure_ended("audit_query")
+    supervisor._failure_ended("info")
     supervisor._failure_continues(NOW + LIMIT + 120, "send", "オーケストレーターへの送信", "FileNotFoundError")
     assert len(_messages(supervisor, ops)) == 2 and "オーケストレーターへの送信" in _messages(supervisor, ops)[1], (
         "通知済みの失敗が止んでも続けば通知する"
