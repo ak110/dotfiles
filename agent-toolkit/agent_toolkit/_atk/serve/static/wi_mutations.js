@@ -130,7 +130,7 @@ function failureInDetail({sent, operation, failed, unanswered = '', draft = fals
     pageMessage = (unanswered || `${key}の保存結果は未確認です。${error.wiReason}`) + recovery;
   } else {
     const stop = /[。.]$/.test(error.wiReason ?? error.message) ? '' : '。';
-    pageMessage = detailFailureMessage(error, unsynced || error.outcomeUnknown ? `${key}: ` : `${failed} `, stop + recovery);
+    pageMessage = detailFailureMessage(error, unsynced || error.outcomeUnknown || error.payload?.code === 'git_interrupted' ? `${key}: ` : `${failed} `, stop + recovery);
   }
   const failure = {key: failureKey(key, operation), target: key, pageMessage};
   if (isCurrentMutationDetail(sent)) return failure;

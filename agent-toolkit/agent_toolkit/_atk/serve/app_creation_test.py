@@ -630,5 +630,5 @@ async def test_interrupted_git_keeps_draft(tmp_path, monkeypatch, operation):
     )
     assert response.status_code == 500
     body = await response.get_json()
-    assert body.get("code") != "sync_incomplete"
+    assert body["code"] == "git_interrupted"
     assert "未反映なら" in body["next_action"]
