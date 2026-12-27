@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 import session_evidence_continuations as continuations
-from agent_toolkit._common import session_registry, task_documents
+from agent_toolkit._common import agents_db, session_registry, task_documents
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.message_format import auto_message, request_marker
 from agent_toolkit._testing import legacy_registry, runner_review_support
@@ -509,14 +509,18 @@ def test_main_reads_returns_and_followups_of_runner_agents(
             answered,
         ],
     )
-    runner_review_support.record_review(
+    agent_id = runner_review_support.record_review(
         str(tmp_path), "状態: completed", "続行できない区分: permission_denied\n続行できない理由: 拒否", name=conversation
     )
+    failed_start = "019a0000-1111-7222-8333-444444444447"
+    _write_jsonl(tmp_path / "claude/projects/project" / f"{failed_start}.jsonl", [_claude_user(_deliver(opening))])
+    with agents_db.connect() as connection:
+        connection.execute("INSERT INTO conversations(conv_id, agent_id) VALUES(?, ?)", (failed_start, agent_id))
 
     assert continuations.main(["--since", "2099-01-01", "--until", "2099-01-01"]) == 0
 
     result = json.loads(capsys.readouterr().out)
-    assert result["analyzed_delegations"] == 1
+    assert result["registered_in_period"] == result["analyzed_delegations"] == 1
     assert result["delegations_without_return"] == 0
     assert result["delegations_incomplete_without_continuation"] == 1
     assert result["delegations_incomplete_with_unidentified_input"] == 0

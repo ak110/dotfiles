@@ -481,7 +481,14 @@ def main(argv: list[str] | None = None) -> int:
     registered = undated = 0
     runner_records = peer_sessions.launch_records()
     registered_ids = {path.stem for path in session_registry.registry_directory().glob("*.json")}
-    for session_id in sorted(registered_ids | registry_index.runner_conversations().keys()):
+    conversations = registry_index.runner_conversations()
+    # 起動に失敗してやり直した会話は記録がなく、同じ担当の記録のある会話が代表する。 pyfltr: allow-comment(判断の理由)
+    abandoned = {
+        session_id
+        for session_id, agent in conversations.items()
+        if session_id not in runner_records and not runner_records.keys().isdisjoint(agent.conversations)
+    }
+    for session_id in sorted((registered_ids | conversations.keys()) - abandoned):
         info, launched = launched_at(session_id, runner_records)
         if launched is None:
             undated += 1
