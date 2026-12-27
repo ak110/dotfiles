@@ -133,8 +133,7 @@ class ManagerResume(responses.ManagerResponses):
             session.cwd,
         )
         body = prefix.apply(prompt)
-        switches = isinstance(session.hold, turn_state.UsageLimitWait | turn_state.ClaudeConnectionWait)
-        if child_delivery is None and switches and isinstance(backend, claude.ClaudeServerManager):
+        if child_delivery is None and resume_waits.reopens_engine(session) and isinstance(backend, claude.ClaudeServerManager):
             unread = functools.partial(self._unread_followups, session)
             result = await backend.send_message(session, body, unread=unread)
         elif child_delivery is None:
@@ -149,7 +148,9 @@ class ManagerResume(responses.ManagerResponses):
         """自動再開は、理由によらずここだけで始める。別に始めると、途中の中断が終了済みと答え、担当が後から動く。
         pyfltr: allow-comment(判断の理由)
         """
-        resume = session.auto_resume = turn_state.AutoResume(session.turn_seq, session.pending_result)
+        resume = session.auto_resume = turn_state.AutoResume(
+            session.turn_seq, session.pending_result, resume_waits.undelivered_children(session)
+        )
         with resume_waits.AUTO_RESUME.set(resume):
             resume.task = asyncio.create_task(send())
         try:

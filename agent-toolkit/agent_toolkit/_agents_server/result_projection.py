@@ -130,7 +130,7 @@ def stopped_next_action(result: Mapping[str, Any]) -> str | None:
         return None
     return {
         CLAUDE_REFUSAL_ERROR: CLAUDE_REFUSAL_NEXT_ACTION,
-        repeated_output.ERROR_TYPE: repeated_output.NEXT_ACTION,
+        repeated_output.ERROR_TYPE: repeated_output.next_action(str(result.get("session_id") or "<session_id>")),
     }.get(str(error.get("type")))
 
 

@@ -570,7 +570,8 @@ class ClaudeStream(ClaudeTurns):
                     resume_waits.clear_usage_limit_wait(session)
                 session.observe_model_output()
                 session.record_turn_started()
-                session.repeated_lines.next_message()
+                if getattr(message, "parent_tool_use_id", None) is None:
+                    session.repeated_lines.next_message()
                 await self._notify_waiters()
             elif isinstance(event, dict) and event.get("type") == "content_block_delta":
                 delta = event.get("delta")

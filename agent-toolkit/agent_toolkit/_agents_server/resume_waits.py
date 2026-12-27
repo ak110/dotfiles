@@ -178,6 +178,18 @@ def is_observation_preserving_reply(session: SessionState) -> bool:
     return isinstance(session.hold, turn_state.BackgroundWait | turn_state.ResultContractWait | turn_state.RepeatedOutputWait)
 
 
+def reopens_engine(session: SessionState) -> bool:
+    return isinstance(session.hold, turn_state.UsageLimitWait | turn_state.ClaudeConnectionWait | turn_state.RepeatedOutputWait)
+
+
+def undelivered_children(session: SessionState) -> frozenset[str]:
+    """この自動再開では結果を渡さない子。次のターンの終わりに渡す。
+    子を待つ保留からの再開は、終わった子の結果を自分で渡す。 pyfltr: allow-comment(判断の理由)
+    """
+    ended = set[str]() if is_background_completion_wait(session) else session.terminal_child_session_ids
+    return frozenset(session.live_child_session_ids | ended)
+
+
 def auto_resume_wait_deadline(session: SessionState) -> float | None:
     """子セッション・Codexの子スレッド・Claude背景エージェントの寿命にはBashの上限を適用できない。
     pyfltr: allow-comment(判断の理由)

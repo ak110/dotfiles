@@ -400,7 +400,8 @@ class CodexNotificationsMixin:
                 session.commentary = session.progress_items[item_id]
                 repeated = session.repeated_lines.feed(delta)
                 session.set_progress(session.commentary)
-                if repeated and not session.interrupt_requested:
+                if repeated and not session.interrupt_requested and not session.repeated_lines.stopping:
+                    session.repeated_lines.stopping = True
                     self._stop_repeated_output(session)
         elif method in {"item/fileChange/outputDelta", "item/fileChange/patchUpdated"}:
             session.diff_changed = True

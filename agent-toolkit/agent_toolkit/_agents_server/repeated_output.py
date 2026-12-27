@@ -19,11 +19,14 @@ STOP_LINES = 200
 ERROR_TYPE = "repeated_output"
 RESUME_NOTICE = (
     f"直前の応答は、同じ行を{STOP_LINES}行続けて書いたため、途中で止めて同じ会話を再開した。"
-    "裏で動いていたコマンドも止まっている。\n"
+    "裏で動いていたコマンドは止まっていることがあるため、始め直す前に、まだ動いているかを確かめてください。\n"
     "裏の処理の結果と成果物を確かめ、済んだ操作を繰り返さずに残りを進め、所定の返却形式を返してください。\n"
     "裏の処理を待つ時は、待機の宣言を1回だけ書いて応答を終えてください。"
 )
-NEXT_ACTION = "成果物を確かめてから、`atk agents start --handoff-from <session_id> --step <別のモデルの候補>`で後任を起動する"
+
+
+def next_action(session_id: str) -> str:
+    return f"成果物を確かめてから、`atk agents start --handoff-from {session_id} --step <別のモデルの候補>`で後任を起動する"
 
 
 class RepeatedOutputError(RuntimeError):
@@ -45,15 +48,16 @@ class RepeatedLines:
         return self.stopping or self._count >= SHOWN_LINES
 
     def feed(self, text: str) -> bool:
-        """止める行数に達した時に1回だけ真を返す。 pyfltr: allow-comment(判断の理由)"""
+        """止める行数に達した後は、行が続く限り真を返す。止める直前の中断が失敗したら、次の行で止める。
+        pyfltr: allow-comment(判断の理由)
+        """
+        reached = False
         *lines, self._rest = (self._rest + text).split("\n")
         for line in filter(None, map(str.strip, lines)):
             self._count = self._count + 1 if line == self.line else 1
             self.line = line
-            if self._count >= STOP_LINES and not self.stopping:
-                self.stopping = True
-                return True
-        return False
+            reached |= self._count >= STOP_LINES
+        return reached
 
 
 def public_state(session: SessionState) -> RepeatedOutput | None:
