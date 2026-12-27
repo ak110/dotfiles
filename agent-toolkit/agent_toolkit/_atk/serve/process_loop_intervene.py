@@ -8,7 +8,6 @@ lazy from agent_toolkit._common import native_launch
 if typing.TYPE_CHECKING:
     from agent_toolkit._atk.serve.sessions_models import SessionsContext
 
-MAX_TEXT_CHARS = 8000
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
 

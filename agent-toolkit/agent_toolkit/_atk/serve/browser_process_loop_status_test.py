@@ -83,7 +83,7 @@ def _iso(day: int, hour: int) -> str:
     return scheduled_release._iso(datetime.datetime(2026, 12, day, hour).timestamp())
 
 
-@pytest.mark.cpu_limit(1.0, reason="3幅の概要を描画し、履歴と介入をキーボードで切り替える")
+@pytest.mark.cpu_limit(1.0, reason="3幅の概要を描画し、履歴と停止のタブをキーボードで切り替える")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_overview_shows_the_latest_report_and_keeps_history_separate(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -202,17 +202,17 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             status = page.locator("#process-loop-status")
             summary = status.locator("#process-loop-status-summary")
             await expect(summary.locator("dt")).to_have_text(["スーパーバイザー", "オーケストレーター"])
-            await expect(page.get_by_role("tab", name="介入・停止")).to_be_visible()
+            await expect(page.get_by_role("tab", name="停止", exact=True)).to_be_visible()
             excluded = "稼働中のレーン|採用（通常AWI・30分）|要打ち手|回答待ちのUWI|期間別実績|マージ用AWI|診断"
             assert not re.search(excluded, await status.text_content() or "")
             await previous.press("Shift+Tab")
             await expect(overview).to_be_focused()
             await overview.press("ArrowLeft")
             await expect(page.locator("#process-loop-intervene-button")).to_be_focused()
-            await expect(page.locator("#process-loop-intervene-form")).to_be_visible()
+            await expect(page.locator("#process-loop-intervene")).to_be_visible()
             await page.keyboard.press("ArrowRight")
             await expect(overview).to_be_focused()
-            await expect(page.locator("#process-loop-intervene-form")).to_be_hidden()
+            await expect(page.locator("#process-loop-intervene")).to_be_hidden()
         await expect(newer).to_be_disabled()
         await expect(latest).to_be_disabled()
         await previous.press("Enter")
@@ -288,7 +288,7 @@ async def test_empty_tabs_look_the_same(
                 for tab, text in (
                     ("overview", "まだ報告はありません。"),
                     ("log", "オーケストレーターの発話はまだありません。"),
-                    ("directives", "登録されている指示はありません。"),
+                    ("directives", "続けて守る指示はありません。"),
                 ):
                     await page.locator(f"#process-loop-{tab}-button").click()
                     empty = page.get_by_text(text, exact=True)
@@ -427,7 +427,7 @@ async def test_every_tab_fits_the_width_of_the_body(
             over, document = await measure(body, fits)
             assert over <= 0 and document <= 0, width
         spoken = page.locator("#process-loop-transcript .event-markdown").last
-        for tab in ("概要", "指示", "ログ", "介入・停止"):
+        for tab in ("概要", "指示", "ログ", "停止"):
             await page.get_by_role("tab", name=tab, exact=True).click()
             if tab == "ログ":
                 await expect(spoken).to_contain_text(word)
@@ -473,7 +473,7 @@ async def test_status_is_limited_to_the_running_states_and_leaves_room_for_the_b
                 await expect(body).to_be_in_viewport()
                 assert await measure(body, "el => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)")
                 await page.locator("#process-loop-intervene-button").click()
-                submit = page.locator("#process-loop-tell-submit")
+                submit = page.locator("#process-loop-drain-button")
                 await expect(submit).to_be_enabled()
                 await submit.focus()
                 await submit.scroll_into_view_if_needed()

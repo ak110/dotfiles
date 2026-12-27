@@ -83,8 +83,6 @@ class Audits(FailureStreaks):
 
         def _periodic_done(self) -> dict[str, float]: ...
 
-        def _write_contract(self) -> pathlib.Path: ...
-
         def _claim_early_end(self, session_id: str) -> tuple[int, Mapping[str, Any]] | None: ...
 
     def _due_jobs(self, now: float) -> list[periodic.Due]:
@@ -260,7 +258,6 @@ class Audits(FailureStreaks):
         arguments: AuditArguments = {
             "cwd": str(directory),
             "role": AUDIT_ROLE,
-            "whole_contract_path": str(self._write_contract()),
             "label": AUDIT_LABEL,
             "claude_quota_override": FINISHING_REASON,
             "params": {

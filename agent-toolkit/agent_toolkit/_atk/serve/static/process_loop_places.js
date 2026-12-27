@@ -37,7 +37,7 @@ export async function readPlace(kind, host, options = {}) {
   const data = await response.json();
   const ready = {
     reports: () => Array.isArray(data.reports),
-    directives: () => data.state === "ok" && Array.isArray(data.kept),
+    directives: () => data.state === "ok" && Array.isArray(data.policies),
     repositories: () => data.state === "reading" || (data.state === "ok" && Array.isArray(data.repositories)),
   }[kind] ?? (() => true);
   if (!response.ok || (data.host ?? "") !== host || !ready()) throw new Error(`${kind}を取得できません（HTTP ${response.status}）。`);

@@ -244,7 +244,7 @@ async def test_confirmed_place_that_stopped_is_not_replaced_by_another(
             return {
                 "status": {"at": 1_796_562_000, "windows": [{}], "actions": {"スーパーバイザーの停止": False}, "drain": None}
             }
-        return {"events": [], "before": None, "reports": [], "kept": [], "lane_reason_state": "none"}
+        return {"events": [], "before": None, "reports": [], "policies": [], "lane_reason_state": "none"}
 
     monkeypatch.setattr(process_loop_remote, "running_places", running_places)
     monkeypatch.setattr(process_loop_remote, "read", read)
@@ -276,7 +276,7 @@ async def test_waiting_reasons_leave_the_status_as_low_as_a_single_reason(
         return tuple(places)
 
     async def read(*_args: object) -> dict[str, typing.Any]:
-        return {"events": [], "before": None, "reports": [], "kept": [], "lane_reason_state": "none"}
+        return {"events": [], "before": None, "reports": [], "policies": [], "lane_reason_state": "none"}
 
     monkeypatch.setattr(process_loop_remote, "running_places", running_places)
     monkeypatch.setattr(process_loop_remote, "read", read)
@@ -317,7 +317,7 @@ async def test_waiting_reasons_leave_the_status_as_low_as_a_single_reason(
                 assert heights[width, 1] - heights[width, 0] < 70, heights
 
         await page.set_viewport_size({"width": 390, "height": 844})
-        await page.get_by_role("tab", name="介入・停止").click()
+        await page.get_by_role("tab", name="停止", exact=True).click()
         link = reasons.get_by_role("link", name=many[20].removeprefix("処理中のWI: "))
         await link.focus()
         waiting[:] = many[:5] + many[6:]

@@ -94,7 +94,6 @@ def test_an_ended_worker_resumed_before_its_discard_keeps_running(
 def _orchestrator_arguments(root: pathlib.Path) -> supervisor_records.OrchestratorArguments:
     return {
         "cwd": str(root),
-        "whole_contract_path": str(root / "contract.md"),
         "label": "orchestrator",
         "claude_quota_override": "試験",
         "step": "orchestrate",

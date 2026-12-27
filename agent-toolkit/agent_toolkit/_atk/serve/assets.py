@@ -98,7 +98,6 @@ SCRIPTS = {
         "process_loop_directives.js",
         "process_loop_drain.js",
         "process_loop_glatasks.js",
-        "process_loop_intervene.js",
         "process_loop_places.js",
         "process_loop_reports.js",
         "process_loop_repositories.js",

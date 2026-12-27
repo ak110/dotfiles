@@ -8,7 +8,6 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.loop import message_box
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.serve import process_loop_remote, retained
 from agent_toolkit._atk.serve.browser_process_loop_hosts_test import (  # noqa: F401
@@ -26,7 +25,6 @@ from agent_toolkit._atk.serve.browser_process_loop_test import (
 )
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._common import host_homes
-from agent_toolkit._testing.message_box_support import FakeBox
 from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
@@ -55,9 +53,8 @@ async def test_switching_places_shows_prepared_content_without_waiting(
 
     for name, (directory, _) in hosts.items():
         write(name, "報告")
-        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
-        state["kept"] = [{"id": "msg-1-x-1", "text": f"{name}の指示", "at": 1}]
-        (directory / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        reason = {"lane_reason": {"text": f"{name}の段取り", "at": 1, "lanes": []}}
+        (directory / "judgment.json").write_text(json.dumps(reason), encoding="utf-8")
 
     async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
         return _places(*hosts)
@@ -106,13 +103,13 @@ async def test_switching_places_shows_prepared_content_without_waiting(
             await page.locator("#process-loop-repositories-button").click()
             await expect(page.locator("#process-loop-repositories-body")).to_contain_text("stheno-repo")
             await page.locator("#process-loop-directives-button").click()
-            await expect(page.locator("#process-loop-kept-list")).to_contain_text("sthenoの指示")
+            await expect(page.locator("#process-loop-lane-reason-list")).to_contain_text("sthenoの段取り")
             await page.locator("#process-loop-log-button").click()
             await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["stheno"][1]))
             await page.locator("#process-loop-intervene-button").click()
-            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: stheno")
+            await expect(page.locator("#process-loop-drain-place")).to_have_text("stheno")
             await places.select_option("euryale")
-            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: euryale")
+            await expect(page.locator("#process-loop-drain-place")).to_have_text("euryale")
             await page.locator("#process-loop-log-button").click()
             await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["euryale"][1]))
         finally:
@@ -307,7 +304,7 @@ async def test_the_reading_notice_names_the_place_as_its_option_does(
             await places.select_option("eco@circe")
             await expect(transcript).to_have_text("eco@circeの発話を読み込んでいます。")
             await page.locator("#process-loop-intervene-button").click()
-            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: eco@circe")
+            await expect(page.locator("#process-loop-drain-place")).to_have_text("eco@circe")
         finally:
             release.set()
 
@@ -404,22 +401,28 @@ async def test_status_changes_keep_the_tabs_in_place_and_show_the_whole_text(
         await page.unroute_all(behavior="wait")
 
 
-@pytest.mark.parametrize("hosts", [(), ("",), ("euryale",)], ids=["none", "serve", "remote"])
+@pytest.mark.parametrize(
+    ("hosts", "stopped"),
+    [((), None), (("",), False), (("euryale",), False), (("euryale",), None)],
+    ids=["none", "serve", "remote", "unknown"],
+)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_fewer_than_two_places_keep_the_message_form_without_places(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, hosts: tuple[str, ...]
+async def test_fewer_than_two_places_show_the_stop_without_choosing_a_place(
+    browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    hosts: tuple[str, ...],
+    stopped: bool | None,
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=hosts == ("",))
     directory, _texts = _host_records(tmp_path, "host-a", 7, 2)
-    box = FakeBox()
-    box.install(monkeypatch)
 
     async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
         return _places(*hosts)
 
     async def read(_context: object, _host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         if op == process_loop_remote.STATUS:
-            return {"status": {"at": args["at"], "actions": {"スーパーバイザーの停止": False}}}
+            return {"status": {"at": args["at"], "actions": {"スーパーバイザーの停止": stopped}}}
         return process_loop_remote.payload(op, args, directory=directory)
 
     monkeypatch.setattr(process_loop_remote, "running_places", running_places)
@@ -430,24 +433,12 @@ async def test_fewer_than_two_places_keep_the_message_form_without_places(
     async with _serve(app, browser) as (_context, page, port):
         await store.samples["loop-host", ""].ready.wait()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        state = "稼働中" if hosts else "停止"
+        state = ("未確認" if stopped is None else "稼働中") if hosts else "停止"
         await expect(_summary_value(page.locator("#process-loop-status"), "スーパーバイザー")).to_have_text(state)
         await expect(page.get_by_role("combobox", name="表示する場所")).to_have_count(0)
         await page.locator("#process-loop-intervene-button").click()
-        destination = page.locator("#process-loop-tell-destination")
-        result = page.locator("#process-loop-intervene-result")
-        for number, keep in enumerate((False, True), start=1):
-            await page.locator("#process-loop-tell-keep").set_checked(keep)
-            await expect(destination).to_be_hidden()
-            await expect(destination).to_have_text("")
-            await page.locator("#process-loop-intervene-text").fill("依頼")
-            await page.locator("#process-loop-tell-submit").click()
-            release = f"解除: atk wi process-loop tell --release msg-{number}-browser-1" if keep else ""
-            await expect(result).to_have_text(f"伝言msg-{number}-browser-1を送りました。状態: 未配達。{release} 配達を確認")
-        assert all("to" not in record for record in box.posted)
-        box.mark = message_box.Mark(message_box.DELIVERED, "supervisor-1", host="euryale", user="aki", at=1_796_562_000)
-        await result.get_by_role("button", name="配達を確認").click()
-        await expect(result).to_contain_text("配達の印あり（euryaleのスーパーバイザー、")
+        await expect(page.locator("#process-loop-drain-button")).to_be_visible(visible=stopped is False)
+        await expect(page.locator("#process-loop-stopped")).to_be_visible(visible=not hosts)
 
 
 @routed_responses

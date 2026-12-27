@@ -23,7 +23,6 @@ from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redac
 if TYPE_CHECKING:
     from agent_toolkit._atk.loop import launches
 
-KEPT_HEADING = "## 有効なユーザーの指示"
 LANE_REASON_HEADING = "## この場所の段取り"
 
 
@@ -240,7 +239,6 @@ class WakeAttempt(TypedDict):
 
 class _StartArguments(TypedDict):
     cwd: str
-    whole_contract_path: str
     label: str
     claude_quota_override: NotRequired[str]
     payg_only_engines: NotRequired[list[str]]
@@ -411,6 +409,9 @@ class PendingItem(TypedDict, total=False):
     drain: Literal["start", "resumed", "remains"]
     remains: list[str]
     vacancy: bool
+    awi: str
+    commented: bool
+    policies: dict[str, list[str]]
 
 
 class DrainState(TypedDict):
@@ -422,14 +423,6 @@ class DrainState(TypedDict):
     own: list[str]
     idle_since: float | None
     reminded_at: float | None
-
-
-class KeptInstruction(TypedDict):
-    id: str
-    text: str
-    at: float
-    said_at: NotRequired[float]
-    until: NotRequired[str]
 
 
 class FailureDisplay(TypedDict):
@@ -504,7 +497,8 @@ class State:
     periodic_origin: float | None = None
     orchestrators_pruned_until: float | None = None
     messages_done: list[str] = dataclasses.field(default_factory=list)
-    kept: list[KeptInstruction] = dataclasses.field(default_factory=list)
+    awis_seen: str | None = None
+    user_policies: dict[str, list[Any]] | None = None
     recovered_failures: dict[str, str | None] = dataclasses.field(default_factory=dict)
     failure_streaks: dict[str, FailureStreak] = dataclasses.field(default_factory=dict)
     undelivered: int = 0
@@ -558,11 +552,27 @@ def load(directory: pathlib.Path) -> State:
         if delivered := notice.get("delivered"):
             text += f"。前任の最後のターンへ届けた伝言: {delivered}"
         state.pending.insert(0, {"id": f"rotation-{state.generation}", "note": text})
+    revoked = {
+        ident for item in state.pending for ident in (*item.get("revokes", ()), item.get("release"), item.get("replaces"))
+    }
+    state.pending += [_former_kept(row) for row in raw.get("kept") or () if row["id"] not in revoked]
     for attempt in state.wake_attempts.values():
         # 前のバージョンは、マージ待ちの知らせを含む伝言だけに本文を残した。 pyfltr: allow-comment(判断の理由)
         attempt.setdefault("text", None)
         attempt.setdefault("idle_since", None)
     return state
+
+
+def _former_kept(row: Mapping[str, Any]) -> PendingItem:
+    """前のバージョンが契約に残した続けて守る指示は、外す操作がなくなるため、一度だけ届けて先行適用へ移させる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    item: PendingItem = {"id": f"kept-{row['id']}", "text": str(row["text"]), "keep": True}
+    if row.get("said_at") is not None:
+        item["said_at"] = row["said_at"]
+    if row.get("until"):
+        item["until"] = row["until"]
+    return item
 
 
 def record_exhaustion(state: State, now: float, causes: list[str]) -> None:

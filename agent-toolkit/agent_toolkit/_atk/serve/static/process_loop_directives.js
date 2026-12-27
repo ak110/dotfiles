@@ -1,13 +1,11 @@
-import {BASE_PATH, formatDisplayTime, setBusy, textWithIdentifiers, loadingState} from "./common.js";
-import {confirmAction} from "./confirm_dialog.js";
+import {formatDisplayTime, textWithIdentifiers, loadingState} from "./common.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
-import {settleAnswer, writeRequest} from "./write_request.js";
 import {createCurrentRead} from "./current_read.js";
 import {keptFor, keptLoading, readPlace, tabTops, view} from "./process_loop_places.js";
+import {wiLink} from "./wi_reference.js";
 
 const directivesButton = document.getElementById("process-loop-directives-button");
 const directivesState = document.getElementById("process-loop-directives-state");
-const directivesResult = document.getElementById("process-loop-directives-result");
 const directivesBody = document.getElementById("process-loop-directives-body");
 const keptEmpty = document.getElementById("process-loop-kept-empty");
 const keptList = document.getElementById("process-loop-kept-list");
@@ -30,95 +28,61 @@ export function showDirectivesCount() {
   directivesButton.textContent = directivesCount && !view.switching ? `指示 (${directivesCount})` : "指示";
 }
 
-function setDirectivesResult(text, kind) {
-  directivesResult.hidden = !text;
-  if (kind) directivesResult.dataset.tone = kind;
-  else delete directivesResult.dataset.tone;
-  directivesResult.setAttribute("role", kind === "error" ? "alert" : "status");
-  directivesResult.textContent = text;
-  if (text && directivesBody.contains(document.activeElement)) directivesResult.scrollIntoView({block: "nearest"});
-}
-
-async function releaseKeptDirective(id, button) {
-  setBusy(button, true);
-  setDirectivesResult("", "");
-  const {state, payload, message} = await settleAnswer(
-    writeRequest(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-    }),
-    {action: `指示 ${id} の解除を送れ`, check: "一覧を見て、指示が残り続けるならもう一度押してください。"},
-  );
-  setBusy(button, false);
-  if (state !== "done") {
-    button.focus();
-    setDirectivesResult(message, "error");
-    return;
-  }
-  setDirectivesResult(`指示 ${id} の解除を送信しました（伝言ID: ${payload.id}）。スーパーバイザーへ届くと一覧から外れます。`, "success");
-  button.setAttribute("aria-disabled", "true");
-  directivesResult.focus();
-  void refreshDirectives(view.wanted);
-}
-
-function renderDirectiveRow(row, {releasable, waiting = false}) {
+function directiveRow(meta, text) {
   const item = document.createElement("li");
   item.className = "process-loop-directive-item ui-stack";
   item.dataset.density = "compact";
-  item.dataset.directiveId = row.id ?? "";
   const header = document.createElement("div");
   header.className = "process-loop-directive-meta ui-actions";
-  if (typeof row.at === "number") {
-    const time = document.createElement("span");
-    time.className = "secondary-text";
-    time.textContent = formatDisplayTime(row.at * 1000);
-    header.append(time);
-  }
-  if (releasable && row.id) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "button-danger process-loop-directive-release";
-    button.dataset.end = "";
-    button.textContent = "解除";
-    button.disabled = waiting;
-    button.setAttribute("aria-label", `解除: ${row.id}`);
-    button.addEventListener("click", async () => {
-      if (button.getAttribute("aria-disabled") === "true") return;
-      if (await confirmAction({title: "指示の解除の確認", text: `次の指示を解除しますか？守られなくなり、一覧からも消えます。\n\n${row.text ?? ""}`,
-        action: "解除する", danger: true})) void releaseKeptDirective(row.id, button);
-    });
-    header.append(button);
-  }
+  header.append(...meta);
   const body = document.createElement("p");
   body.className = "process-loop-directive-text";
-  body.replaceChildren(...textWithIdentifiers(String(row.text ?? "")));
+  body.replaceChildren(...textWithIdentifiers(text));
   item.append(header, body);
   return item;
 }
 
-function renderDirectives(kept, laneReasonState, laneReason, waiting) {
+function secondaryText(text) {
+  const element = document.createElement("span");
+  element.className = "secondary-text";
+  element.append(...textWithIdentifiers(text));
+  return element;
+}
+
+function renderPolicy({wi, target, text, release}) {
+  const item = directiveRow([wiLink(wi), secondaryText(`対象: ${target}`)], text);
+  item.dataset.directiveId = wi;
+  item.append(secondaryText(`解除: ${release}`));
+  return item;
+}
+
+function renderLaneReason({at, text}) {
+  return directiveRow(typeof at === "number" ? [secondaryText(formatDisplayTime(at * 1000))] : [], String(text ?? ""));
+}
+
+function renderDirectives(policies, laneReasonState, laneReason) {
   directivesBody.hidden = false;
-  keptEmpty.hidden = kept.length > 0;
+  keptEmpty.hidden = policies.length > 0;
   const restoreFocus = holdFocus(keptList, {items: itemsWith("data-directive-id"), fallback: (_item, near) => [...near(), directivesButton]});
-  keptList.replaceChildren(...kept.map(row => renderDirectiveRow(row, {releasable: true, waiting})));
+  keptList.replaceChildren(...policies.map(renderPolicy));
   restoreFocus();
   const recorded = laneReasonState === "ok" && laneReason !== null && typeof laneReason === "object";
   laneReasonEmpty.hidden = recorded;
   laneReasonEmpty.textContent = laneReasonState === "none"
     ? "記録されている段取りはありません。"
     : "段取りを読み取れません。このホストのatkが古い場合は、更新すると表示されます。";
-  laneReasonList.replaceChildren(...(recorded ? [renderDirectiveRow(laneReason, {releasable: false})] : []));
-  directivesCount = kept.length + (recorded ? 1 : 0);
+  laneReasonList.replaceChildren(...(recorded ? [renderLaneReason(laneReason)] : []));
+  directivesCount = policies.length + (recorded ? 1 : 0);
   showDirectivesCount();
 }
 
-function applyDirectives(data, {kept: earlier = false} = {}) {
+function applyDirectives(data) {
   directivesState.hidden = true;
   directivesState.textContent = "";
-  const key = JSON.stringify({kept: data.kept, laneReasonState: data.lane_reason_state, laneReason: data.lane_reason, earlier});
+  const key = JSON.stringify([data.policies, data.lane_reason_state, data.lane_reason]);
   if (key === lastDirectivesKey) return;
   lastDirectivesKey = key;
-  renderDirectives(data.kept, data.lane_reason_state, data.lane_reason ?? null, earlier);
+  renderDirectives(data.policies, data.lane_reason_state, data.lane_reason ?? null);
 }
 
 const directivesRead = createCurrentRead({
@@ -136,7 +100,6 @@ export function refreshDirectives(host) {
   }
   lastDirectivesKey = null;
   tabTops.directives = 0;
-  setDirectivesResult("", "");
   const data = keptFor("directives", host);
   if (data) applyDirectives(data);
   else {

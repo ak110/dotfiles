@@ -217,7 +217,7 @@ def test_inbox_and_budget_errors_are_redacted_in_the_journal(
     monkeypatch.setattr(supervisor_inbox.message_box, "claim", broken)
     supervisor.box = tmp_path / "box"
     supervisor._box_polled_at = None  # noqa: SLF001
-    supervisor._claim_messages(NOW)  # noqa: SLF001
+    supervisor._poll_box(NOW)  # noqa: SLF001
     out = capsys.readouterr().out
     assert out.count(REDACTED) >= 3
     assert _TOKEN not in out and _NAMED not in out

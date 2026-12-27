@@ -11,7 +11,7 @@ from agent_toolkit._atk.loop.supervisor_records import Launch, Remains
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._common import quota_failure
-from agent_toolkit._testing.message_box_support import boxed, put
+from agent_toolkit._testing.message_box_support import boxed, put, put_former
 
 _BUSY = Remains(1, ("動いている担当: レーン",), ("処理中のWI: a.md",))
 _IDLE = Remains(0)
@@ -35,7 +35,7 @@ def test_drain_finishes_the_running_work_and_then_stops(tmp_path: pathlib.Path, 
     assert supervisor.step(NOW + 10, "gen-1") == "continue"
     (told,) = ops.sent
     assert "終了待ちにした" in told[1] and "未着手のWIに着手しない" in told[1]
-    assert "## 終了待ち" in (supervisor.directory / "contract.md").read_text(encoding="utf-8")
+    assert "## 終了待ち" in supervisor._boot_prompt()  # noqa: SLF001
 
     ops.status[orchestrator] = "completed"
     ops.end("worker")
@@ -50,12 +50,12 @@ def test_drain_finishes_the_running_work_and_then_stops(tmp_path: pathlib.Path, 
     assert ops.stopped == [orchestrator]
     assert drain.read(supervisor.directory) is None
     assert supervisor.state.orchestrator is None and supervisor.state.drain is None
-    assert "## 終了待ち" not in (supervisor.directory / "contract.md").read_text(encoding="utf-8")
+    assert "## 終了待ち" not in supervisor._boot_prompt()  # noqa: SLF001
 
     resumed = sv.Supervisor(supervisor.directory, ops)
     resumed.step(NOW + 400, "gen-1")
     assert resumed.state.orchestrator not in (None, orchestrator), "次の起動は通常の処理を始める"
-    assert "## 終了待ち" not in ops.contracts[-1]
+    assert "## 終了待ち" not in ops.prompts[-1]
 
 
 def test_drain_does_not_stop_while_the_remaining_work_is_unknown(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -199,7 +199,7 @@ def test_restart_and_rotation_keep_the_drain(tmp_path: pathlib.Path, ops: FakeOp
     ops.status[orchestrator] = "failed"
     restarted.step(NOW + 20, "gen-1")
     assert restarted.state.generation == 2
-    assert "## 終了待ち" in ops.contracts[-1], "後任も終了待ちを引き継ぐ"
+    assert "## 終了待ち" in ops.prompts[-1], "後任も終了待ちを引き継ぐ"
     assert restarted.state.drain is not None
 
 
@@ -242,14 +242,13 @@ def test_open_messages_stay_for_other_places(tmp_path: pathlib.Path, ops: FakeOp
     ops.remains = _BUSY
     once = put(notes, "どこかで行う")
     here = str(place.current())
-    kept = message_box.ident_of(message_box.post(notes, {"text": "続けて守る", "keep": True, "at": NOW}).stem, {})
-    addressed = message_box.ident_of(message_box.post(notes, {"text": "この場所で行う", "to": here, "at": NOW}).stem, {})
+    addressed = message_box.ident_of(message_box.post(notes, {"note": "この場所で行う", "to": here, "at": NOW}).stem, {})
 
     def queued() -> set[str]:
-        return {item["id"] for item in supervisor.state.pending if "text" in item}
+        return {item["id"] for item in supervisor.state.pending if "note" in item}
 
     supervisor.step(NOW + 100, "gen-1")
-    assert queued() == {kept, addressed}
+    assert queued() == {addressed}
     assert not message_box.status(notes, once).delivered, "続けて動く場所が受け取れるよう、印を付けない"
 
     drain.resume(supervisor.directory, running=True)
@@ -283,6 +282,6 @@ def test_replacement_of_a_received_message_still_arrives(
     supervisor.step(NOW + 10, "gen-1")
     drain.request(supervisor.directory, NOW + 11, ())
     ops.remains = _BUSY
-    message_box.post(notes, {"text": "直した指示", "replaces": first, "at": NOW}, target=first)
+    put_former(notes, {"text": "直した指示", "replaces": first}, first)
     supervisor.step(NOW + 100, "gen-1")
     assert [item["text"] for item in supervisor.state.pending if "text" in item] == ["直した指示"]

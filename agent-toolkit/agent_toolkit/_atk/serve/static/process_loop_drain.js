@@ -4,6 +4,7 @@ import {decorateWiReferences} from "./wi_reference.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
 const section = document.getElementById("process-loop-drain");
+const stopped = document.getElementById("process-loop-stopped");
 const placeText = document.getElementById("process-loop-drain-place");
 const button = document.getElementById("process-loop-drain-button");
 const result = document.getElementById("process-loop-drain-result");
@@ -23,7 +24,9 @@ let confirmed = null;
 let sending = false;
 
 function show() {
-  const usable = place !== null && status !== null && status.host === place.host && status.running;
+  const known = status !== null && (place === null || status.host === place.host);
+  const usable = known && place !== null && status.stopped === false;
+  stopped.hidden = !known || status.stopped !== true;
   section.hidden = !usable;
   if (!usable) return;
   placeText.replaceChildren(...textWithIdentifiers(place.label));

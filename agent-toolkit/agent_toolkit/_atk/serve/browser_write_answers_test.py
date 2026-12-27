@@ -9,7 +9,6 @@ from agent_toolkit._atk import glatasks
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
-from agent_toolkit._testing.message_box_support import FakeBox
 from agent_toolkit._testing.serve_browser_harness_support import _screen_harness_fixture, _ScreenHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
@@ -54,15 +53,9 @@ async def test_process_loop_buttons_explain_a_refusal_and_a_lost_answer(
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     _steady_status(monkeypatch)
-    FakeBox().install(monkeypatch)
     monkeypatch.setattr(glatasks, "configured_settings", lambda: ("https://tasks.example.com", "AI依頼"))
 
-    async def directives(route: playwright.async_api.Route) -> None:
-        kept = [{"id": f"msg-9-x-{number}", "text": "残す指示", "at": 1} for number in range(1, 13)]
-        await route.fulfill(json={"state": "ok", "kept": kept, "lane_reason_state": "none"})
-
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.route("**/api/process-loop/directives*", directives)
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-intervene-button").click()
         await _press_through_failures(
@@ -71,34 +64,6 @@ async def test_process_loop_buttons_explain_a_refusal_and_a_lost_answer(
             page.locator("#process-loop-glatasks-button"),
             page.locator("#process-loop-glatasks-result"),
             "取り込みを始められ",
-        )
-        text = page.locator("#process-loop-intervene-text")
-        submit = page.locator("#process-loop-tell-submit")
-        result = page.locator("#process-loop-intervene-result")
-        await text.fill("残る依頼文")
-        await _press_through_failures(page, "**/api/process-loop/tell", submit, result, "伝言を送れ")
-        await _expect(text).to_have_value("残る依頼文")
-        await submit.click()
-        await _expect(result).to_contain_text("伝言msg-1-browser-1を送りました")
-
-        async def lost(route: playwright.async_api.Route) -> None:
-            await route.abort()
-
-        await page.route("**/api/process-loop/tell/msg-1-browser-1", lost)
-        check = result.get_by_role("button", name="配達を確認")
-        await check.click()
-        await _expect(result).to_contain_text("から応答がありませんでした。もう一度押してください。", timeout=15_000)
-        await _expect(result).not_to_contain_text("fetch")
-        await _expect(check).not_to_have_attribute("aria-busy", "true")
-
-        await page.locator("#process-loop-directives-button").click()
-        await _press_through_failures(
-            page,
-            "**/api/process-loop/tell/*/release",
-            page.get_by_role("button", name="解除: msg-9-x-12"),
-            page.locator("#process-loop-directives-result"),
-            "指示 msg-9-x-12 の解除を送れ",
-            confirm="解除する",
         )
 
 
