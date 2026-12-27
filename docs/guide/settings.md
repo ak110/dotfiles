@@ -101,7 +101,7 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 連携情報は端末ごとなので、その端末で連携する。
 
 1. `glatasks_url`にベースURL、`glatasks_list_name`にリスト名を保存する
-2. 「process-loop」画面の「介入・停止」タブで「GLATasks連携」を押す。
+2. 「process-loop」画面の「停止」タブで「GLATasks連携」を押す。
    未連携なら、連携する端末が`<ユーザー>@<ホスト>`で出る
 3. その端末の`atk serve`で「設定」を開き、「GLATasks OAuth連携」カードの「GLATasksと連携」を押し、GLATasksの画面で許可する
 

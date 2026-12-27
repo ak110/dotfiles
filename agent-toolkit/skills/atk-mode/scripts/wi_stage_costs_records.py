@@ -525,7 +525,7 @@ def _read_calls(record: _Record, runtime: str) -> list[tuple[object, str]]:
 
 _WAKE_HEADER = "[スーパーバイザーから "
 _WAKE_KINDS = (
-    ("ユーザーの伝言・回答", re.compile(r"^- \[(?:msg|release|uwi)-", re.MULTILINE)),
+    ("ユーザーの指示・回答", re.compile(r"^- \[(?:awi|policies|uwi|kept-msg|msg|release)-", re.MULTILINE)),
     ("担当の通知", re.compile(r"^- \[notice-", re.MULTILINE)),
     ("担当の終了だけ", re.compile(r"^- \[(?:end|lost)-", re.MULTILINE)),
     ("監査役の伝言だけ", re.compile(r"^- \[audit-\d+\] (?!.*伝言は無い。$)", re.MULTILINE)),

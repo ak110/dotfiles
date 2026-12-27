@@ -203,7 +203,9 @@ UWIの回答・ユーザーコメント・ユーザーが直接書いたWIの本
 | 会話 | 同じ会話 | 変更の要望と不具合の指摘は「手段の選び方」、ほかはその場の作業 |
 | UWIの回答 | 同じUWIのスレッド | `agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」 |
 | AWIの`## ユーザーコメント` | 会話で頼まれた時はその会話、それ以外は報告用UWI | `agent-toolkit:process-user-comments/SKILL.md` |
-| ユーザーが直接書いたWIの本文（画面でもCLIでも） | 同上 | `agent-toolkit:intake-request/SKILL.md`（process-loopでは、先に`agent-toolkit:process-loop/SKILL.md`「ユーザーのAWIとコメント」で対応を決める） |
+| ユーザーが直接書いたWIの本文（画面でもCLIでも） | 同上 | `agent-toolkit:intake-request/SKILL.md` |
+
+process-loopのオーケストレーターは、AWIのユーザーコメントとWIの本文への対応を、先に`agent-toolkit:process-loop/SKILL.md`「ユーザーのAWIとコメント」で決める。
 
 ### 原文の保持と取り込み
 

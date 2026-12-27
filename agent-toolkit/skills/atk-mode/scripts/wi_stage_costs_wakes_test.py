@@ -6,6 +6,7 @@ import pathlib
 from typing import Any
 
 import pytest
+from agent_toolkit._atk.loop.supervisor_lines import item_line
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs import main
 from wi_stage_costs_period import cost_table
@@ -26,10 +27,10 @@ _REPEATED = (
         (["- [end-2] 担当 a", "    - [notice-9] 本文の引用"], "担当の終了だけ"),
         (["- 定期: queue", "- [audit-3] 監査役の結果。伝言は無い。"], "定期の仕事だけ"),
         (["- [audit-3] 監査役の伝言。処置する"], "監査役の伝言だけ"),
-        (["- 交代: 前任", "- [msg-1] ユーザー"], "ユーザーの伝言・回答"),
+        (["- 交代: 前任", "- [msg-1] ユーザー"], "ユーザーの指示・回答"),
         (["- 交代: 前任"], "引き継ぎの受領だけ"),
-        (["- [msg-1] ユーザー", "- [end-2] 担当 a"], "ユーザーの伝言・回答"),
-        (["- [release-1] ユーザーが伝言を取り消した", "- 定期: queue"], "ユーザーの伝言・回答"),
+        (["- [msg-1] ユーザー", "- [end-2] 担当 a"], "ユーザーの指示・回答"),
+        (["- [release-1] ユーザーが伝言を取り消した", "- 定期: queue"], "ユーザーの指示・回答"),
         (["- 定期: queue", _REPEATED], "定期の仕事だけ"),
         (["- [periodic-queue-1800000000] 定期: queue", "- [audit-3] 監査役の結果。伝言は無い。"], "定期の仕事だけ"),
         (["- リリースの便", _REPEATED], "リリースの締切だけ"),
@@ -37,6 +38,9 @@ _REPEATED = (
         ([_REPEATED], "担当の終了だけ"),
         ([_REPEATED, "- [end-9] 担当 b のターンが終わった。"], "担当の終了だけ"),
         (["- 確認: 起こした"], "その他"),
+        ([item_line({"id": "awi-1", "awi": "a.md"}), "- [end-2] 担当 a"], "ユーザーの指示・回答"),
+        ([item_line({"id": "policies-1", "policies": {"外れた": ["a.md"]}}), "- 定期: queue"], "ユーザーの指示・回答"),
+        ([item_line({"id": "kept-msg-1", "text": "控えて", "keep": True})], "ユーザーの指示・回答"),
     ],
 )
 def test_a_wake_is_named_by_its_most_important_item(lines: list[str], expected: str) -> None:
