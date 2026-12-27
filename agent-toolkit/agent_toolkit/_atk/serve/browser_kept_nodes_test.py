@@ -16,6 +16,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
     _valid_diagram_markdown,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL, route_mermaid
 from agent_toolkit._testing.serve_browser_sessions_support import _append_jsonl, _wait_record_notification
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
@@ -132,16 +133,16 @@ async def test_other_session_changes_keep_the_selection_and_press(screen_harness
     add("first")
     await _expect(added("first")).to_have_count(1)
     assert await _selection(page) == selected
-    box = await item.bounding_box()
+    box = await measured_box(item)
     await _hold(page, item.locator(".session-cwd"))
     async with page.expect_response("**/api/sessions/list"):
         add("second")
     await _wait_screen_requests_consumed(page, ())
-    assert await item.bounding_box() == box, "新しい会話が上に届いても、押している行は動かない"
+    assert await measured_box(item) == box, "新しい会話が上に届いても、押している行は動かない"
     await page.mouse.up()
     await _expect(page.locator("#detail")).to_contain_text("残る会話")
     await _expect(added("second")).to_have_count(1)
-    after = await item.bounding_box()
+    after = await measured_box(item)
     assert box is not None and after is not None and after["y"] > box["y"]
 
 
@@ -271,7 +272,7 @@ async def test_reading_the_tail_follows_speech_that_pushes_out_the_oldest(
         _append_jsonl(path, [_speech("user", f"発話{number}" + "。" * 40)])
         await _expect(events.last).to_contain_text(f"発話{number}。")
         assert await events.count() == count
-        assert await scroller.evaluate("node => node.scrollHeight - node.scrollTop - node.clientHeight") <= 1
+        assert await measure(scroller, "node => node.scrollHeight - node.scrollTop - node.clientHeight") <= 1
     assert "発話39。" in selected and await _selection(page) == selected
 
 
@@ -428,7 +429,7 @@ async def test_plan_updates_below_a_diagram_keep_the_reading_position(screen_har
     diagram = preview.locator(".diagram-mermaid svg")
     reading = preview.get_by_text("段落12の本文")
     await reading.evaluate("node => node.scrollIntoView({block: 'center'})")
-    before = await reading.bounding_box()
+    before = await measured_box(reading)
     assert await diagram.count() == 0
     drawable.set()
     for last in ("最初の末尾", "末尾0", "末尾1", "末尾2"):
@@ -438,5 +439,5 @@ async def test_plan_updates_below_a_diagram_keep_the_reading_position(screen_har
         await _expect(diagram).to_be_visible()
         await _expect(preview.locator(".svg-output")).to_have_js_property("complete", True)
         await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
-        after = await reading.bounding_box()
+        after = await measured_box(reading)
         assert before is not None and after is not None and abs(after["y"] - before["y"]) <= 1
