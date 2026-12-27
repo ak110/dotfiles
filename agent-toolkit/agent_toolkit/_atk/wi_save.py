@@ -12,7 +12,7 @@ from pathlib import Path
 from agent_toolkit._common import atomic_file, wi_archive
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command
-lazy from agent_toolkit._atk import git_sync, git_sync_lock
+lazy from agent_toolkit._atk import git_sync_lock
 
 _DIRECTORY = "agent-toolkit-wi-save"
 
@@ -134,6 +134,8 @@ class Journal:
             shutil.rmtree(self.finished)
 
     def _recover(self) -> None:
+        from agent_toolkit._atk import git_sync  # noqa: PLC0415
+
         if git_sync.is_rebase_in_progress(self.notes):
             raise git_sync.RebaseInProgressError("リベース中のため新しい更新を開始できない", self.notes)
         for record in self.directory.glob("*.json"):

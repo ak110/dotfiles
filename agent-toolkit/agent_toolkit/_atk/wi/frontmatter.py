@@ -1,7 +1,6 @@
 import pathlib
 import typing
 
-from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.wi.constants import (
     CONFIRM_PLAN_KEY,
     WI_ACTIVE_STATES,
@@ -111,6 +110,8 @@ def write_entry_text(path: pathlib.Path, content: str) -> None:
     """テキストモードは指定がなければプラットフォームの改行へ変換するため、Windowsで保存した本文がCRLFとなり、bytesで読
     み直す処理がfrontmatterを解析できなくなる。 pyfltr: allow-comment(外部制約)
     """
+    from agent_toolkit._atk import wi_save  # noqa: PLC0415
+
     wi_save.write(path, normalize_newlines(content))
 
 
