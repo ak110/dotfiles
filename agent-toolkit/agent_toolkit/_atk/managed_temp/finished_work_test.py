@@ -80,6 +80,36 @@ def test_sweep_unregisters_finished_worktrees_and_reclaims_verification(
     assert not managed_temp.sweep_managed_temp(now=_NOW, force=force).deleted
 
 
+@pytest.mark.parametrize("force", [False, True], ids=["space-pressure", "daily"])
+def test_sweep_preserves_tracked_edits(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, force: bool) -> None:
+    monkeypatch.setattr(sweep, "_disk_usage", lambda _root: SimpleNamespace(total=100, free=20))
+    assert not managed_temp.sweep_managed_temp(now=_NOW, force=True, retry_trials=lambda _: []).failed
+    repo = init_repository(tmp_path / "repo", files={"file": "base"}, commit_message="base")
+    area = managed_temp.resolve_session_temp("tracked")
+    (area / sweep.OWNER_FILE).write_text(managed_temp_support.ended_owner_token(monkeypatch), encoding="ascii")
+    edits = {"assume-unchanged": "h", "skip-worktree": "S", "ordinary": "H"}
+    for name in [*edits, "clean"]:
+        tree = area / name
+        run_git(repo, "worktree", "add", "--detach", str(tree))
+        if name in {"assume-unchanged", "skip-worktree"}:
+            run_git(tree, "update-index", f"--{name}", "file")
+        if name in edits:
+            (tree / "file").write_text("edited", encoding="utf-8")
+    _age(area)
+    monkeypatch.setattr(resources, "process_references", lambda: [])
+    monkeypatch.setattr(sweep, "_disk_usage", lambda _root: SimpleNamespace(total=100, free=20 if force else 8))
+
+    result = managed_temp.sweep_managed_temp(now=_NOW, force=force)
+
+    assert not result.failed
+    assert set(result.deleted) == {area / "clean"}
+    assert not (area / "clean").exists()
+    assert git_output(repo, "worktree", "list", "--porcelain").count("worktree ") == 4
+    for name, tag in edits.items():
+        assert (area / name / "file").read_text(encoding="utf-8") == "edited"
+        assert git_output(area / name, "ls-files", "-v", "file") == f"{tag} file"
+
+
 @pytest.mark.parametrize(
     "keep", ["live-owner", "unknown-owner", "pending", "live-reference", "locked", "dirty", "ignored", "unique-detached"]
 )

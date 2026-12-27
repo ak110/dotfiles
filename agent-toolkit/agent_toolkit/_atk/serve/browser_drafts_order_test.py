@@ -1,5 +1,3 @@
-import json
-
 import playwright.async_api
 import pytest
 
@@ -7,6 +5,7 @@ from agent_toolkit._atk import config_settings, config_usage
 from agent_toolkit._atk.serve.browser_asset_reload_test import _assert_kept, _serve_newer_assets
 from agent_toolkit._atk.serve.browser_drafts_test import _offer
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
+from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.serve.browser_wi_order_test import _Held, _open, _reopen_while_answering, _write
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
@@ -25,6 +24,7 @@ from agent_toolkit._testing.serve_browser_wi_support import (
     _AGENT_AWI,
     _open_detail_more_if_needed,
     _restore_draft,
+    _wait_create_candidates,
 )
 
 pytestmark = [pytest.mark.browser]
@@ -96,12 +96,8 @@ async def test_offer_is_withdrawn_when_the_reopened_answer_turns_out_to_be_saved
 
 @pytest.mark.cpu_limit(4.0, reason="添付の保存を止めた間に書きかけを置き換え、実ブラウザーで読み直して確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_attachment_of_the_replacing_draft_outlives_the_removal_of_the_old_one(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv(
-        config_settings.config_env_name("repositories"), json.dumps({"github.com/example/repo": {"edit": "awi"}})
-    )
+@pytest.mark.usefixtures("registered_create_targets")
+async def test_attachment_of_the_replacing_draft_outlives_the_removal_of_the_old_one(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     opener = page.get_by_role("button", name="新規追加")
@@ -131,6 +127,7 @@ async def test_attachment_of_the_replacing_draft_outlives_the_removal_of_the_old
     await page.evaluate("window.releaseFiles = true")
     await _expect(content).to_have_attribute("data-draft-kept", "")
     await page.reload()
+    await _wait_create_candidates(page)
     await opener.click()
     await _restore_draft(dialog)
     await _expect(names).to_have_text(["same.txt"])

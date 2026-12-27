@@ -16,7 +16,7 @@ from agent_toolkit._atk.wi import entry_index, uwi_thread
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _wait_connected
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _wait_async_condition, _wait_connected
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 
 
@@ -24,6 +24,17 @@ def _entry_path(root: pathlib.Path, filename: str) -> pathlib.Path:
     path = wi_entries.entry_path(root, filename, fallback_date=datetime.date(2026, 10, 1))
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
+
+
+async def _wait_create_candidates(page: playwright.async_api.Page) -> None:
+    await _wait_connected(page)
+    await _wait_async_condition(
+        page,
+        """async () => {
+          const {wiState} = await import('/static/wi_state.js');
+          return wiState.registeredRepos.ready && wiState.branchesReady;
+        }""",
+    )
 
 
 async def _wait_for_detail_reload_deferred(page: playwright.async_api.Page) -> None:

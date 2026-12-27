@@ -354,9 +354,9 @@ function repositoryOptionNames(values, shortNames = wiState.repoNames) {
   return values.map(value => repositoryName(value, value, shortNames));
 }
 
-function replaceOptions(select, values, firstLabel, getNames = entries => entries, {keepMissing = true} = {}) {
+function replaceOptions(select, values, firstLabel, getNames = entries => entries) {
   const selected = select.value;
-  if (keepMissing && selected && !values.includes(selected)) values = [...values, selected];
+  if (selected && !values.includes(selected)) values = [...values, selected];
   select.replaceChildren();
   const first = document.createElement('option');
   first.value = '';
@@ -383,8 +383,12 @@ function renderBranchFilter() {
 
 const branchesRead = createCurrentRead({
   screen: 'wi', key: 'branches', message: 'ブランチ候補を取得できません。', target: 'branches', kept: true,
-  read: (_target, context) => readOpening('/api/branches', context),
-  show: payload => {
+  read: (_target, context) => {
+    wiState.branchesReady = false;
+    return readOpening('/api/branches', context);
+  },
+  show: (payload, {kept}) => {
+    wiState.branchesReady = !kept;
     wiState.branchRegistry = payload.repositories ?? {};
     renderBranchFilter();
     updateCreateBranchChoices();
@@ -404,11 +408,11 @@ export function renderDestinationOptions(chosen = '') {
   select.value = shown.includes(chosen) ? chosen : saved;
 }
 
-function renderCreateRepoOptions({registered_repos = [], repo_names = {}}) {
-  replaceOptions(byId('create-target'), orderedRepositories(registered_repos), byId('create-kind').value === 'uwi' ? '選択してください' : 'おまかせ',
-    values => repositoryOptionNames(values, repo_names), {keepMissing: false});
+function renderCreateRepoOptions({registered_repos = [], repo_names = {}}, kept) {
+  wiState.registeredRepos = {values: orderedRepositories(registered_repos), names: repo_names, ready: !kept};
+  replaceOptions(byId('create-target'), wiState.registeredRepos.values, byId('create-kind').value === 'uwi' ? '選択してください' : 'おまかせ',
+    values => repositoryOptionNames(values, repo_names));
   updateCreateBranchChoices();
-  wiState.registeredRepos = {values: orderedRepositories(registered_repos), names: repo_names};
   renderDestinationOptions(byId('destination-select').value);
 }
 
@@ -416,9 +420,12 @@ document.addEventListener("atk-repository-order", () => void loadTargetRepos());
 
 const reposRead = createCurrentRead({
   screen: 'wi', key: 'repos', message: 'リポジトリ候補を取得できません。', kept: true,
-  read: (state, context) => readOpening(`/api/repos?status=${encodeURIComponent(state)}`, context),
-  show: payload => {
-    renderCreateRepoOptions(payload);
+  read: (state, context) => {
+    wiState.registeredRepos.ready = false;
+    return readOpening(`/api/repos?status=${encodeURIComponent(state)}`, context);
+  },
+  show: (payload, {kept}) => {
+    renderCreateRepoOptions(payload, kept);
     if (byId('state-filter').value !== reposRead.target) return false;
     const repos = Array.isArray(payload.repos) ? payload.repos : [];
     wiState.repoNames = payload.repo_names ?? {};
