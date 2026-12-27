@@ -343,8 +343,8 @@ async def test_repeated_retries_leave_connections_when_encrypted(
         if answering == "failure":
             return quart.Response('{"error": "一時失敗"}', status=503, content_type="application/json")
         if answering == "nothing":
-            if path == "/api/entries":
-                arrived.set()
+            # どの読み取りが先に接続を使うかは決まらない。残りは、答えのない2本が終わるまで送られない。 pyfltr: allow-comment(判断の理由)
+            arrived.set()
             await release.wait()
         return None
 
@@ -368,9 +368,9 @@ async def test_repeated_retries_leave_connections_when_encrypted(
 
             answering = "nothing"
             for _attempt in range(3):
-                arrived.clear()
                 await retry.press("Enter")
                 await arrived.wait()
+                arrived.clear()
                 assert await _wait_ready_again(page, retry) <= 10_100
 
             # 答えない要求を残したまま、押し直しだけで回復することを見る。 pyfltr: allow-comment(判断の理由)
