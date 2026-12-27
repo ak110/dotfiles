@@ -126,6 +126,7 @@
    button-secondary: 補助の操作。元に戻せる変更（保留、連携や通知の解除、1つの値を入れ直せば戻る解除、外す）、移動、再取得、キャンセル。
    button-danger: 取り消せない操作の入口。記録・登録・書いた文を消すか、この画面の操作では元に戻せない（WIの削除、受け付けの停止、一時指定の全解除、守る指示の解除）。押したら確認のダイアログを開く。
    button-danger-confirm: その確認のダイアログで実行する側。confirm_dialog.jsのconfirmActionならdanger: trueで選ぶ。
+   続けて押した2回目が確認の側へ届いても、shell.jsが捨てる。
    失うものがある時だけ確認のダイアログを開く入口（入力した本文がある時だけ開く「最新の内容を読み込む」）は、button-secondaryにする。確認で実行する側はbutton-danger-confirmのまま。
    button-text: 一覧の行の中に繰り返し並ぶ軽い操作（button-iconと組み合わせる）。
    button-icon: アイコンだけのボタンとリンク。形と大きさはこの部品だけが持ち、色の役割（button-secondaryなど）と組み合わせる。JavaScriptではcommon.jsのappIconでアイコンを作る。

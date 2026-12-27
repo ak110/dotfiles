@@ -1,3 +1,30 @@
+// 続けて押した2回目が、1回目で同じ位置に出た別のボタン（「採用」に重なる「採用を確定」など）へ届くと、確認を読まずに確定する。
+// 1つずつ離す配置では、画面を足すたびに漏れるため、全部の画面で、名前の違うボタンへ届いた2回目以降を捨てる。
+// 指で続けて押した時は、ブラウザーがclickのdetailを増やさないことがあるため、押した間隔と位置で見分ける。
+// 間に入力やキーの操作があれば続けた押下とみなさない。 pyfltr: allow-comment(外部制約)
+const REPEATED_TAP_MS = 500;
+const REPEATED_TAP_PX = 24;
+const pressName = control => control.getAttribute("aria-label") || control.textContent.trim();
+let press = null;
+let touching = false;
+addEventListener("pointerdown", event => { touching = event.pointerType === "touch"; }, true);
+for (const kind of ["keydown", "input"]) addEventListener(kind, () => { press = null; }, true);
+for (const kind of ["mousedown", "click"]) {
+  addEventListener(kind, event => {
+    if (!event.isTrusted || event.detail === 0) return;
+    const control = event.target.closest?.("button, a, summary") ?? event.target;
+    const repeated = press !== null && (event.detail > 1 || touching && event.timeStamp - press.at < REPEATED_TAP_MS &&
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) < REPEATED_TAP_PX);
+    const refused = repeated && control !== press.control && control.matches("button") && pressName(control) !== press.name;
+    if (refused) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    if (kind !== "click") return;
+    press = {...(refused ? press : {control, name: pressName(control)}), at: event.timeStamp, x: event.clientX, y: event.clientY};
+  }, true);
+}
+
 const screens = new Map();
 
 export function registerScreen(name, screen) {
