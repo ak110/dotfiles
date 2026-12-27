@@ -1,4 +1,5 @@
 import pathlib
+import subprocess
 from collections.abc import Mapping
 from typing import Any
 
@@ -145,7 +146,7 @@ def test_question_tells_the_impact_cause_and_first_operation_in_order(hosts, key
         "回答は不要",
         "失敗の理由: `",
         "空き容量がない`",
-        kind.first_step(),
+        kind.explain("")[1],
     ]
     positions = [text.index(part) for part in parts]
     assert positions == sorted(positions)
@@ -166,14 +167,26 @@ def test_question_tells_the_impact_cause_and_first_operation_in_order(hosts, key
     ],
 )
 def test_cause_keeps_only_the_last_exception_line(reason: str, detail: str, expected: str) -> None:
-    assert failure_kinds.cause(reason, detail) == expected
+    assert failure_kinds.KINDS["info"].explain(reason, detail)[0] == expected
 
 
 def test_a_database_failure_names_the_database_and_what_to_check() -> None:
     for key in ("launch_query", "launch_withdraw", "info", "send", "vacancy", "audit_query"):
-        step = failure_kinds.KINDS[key].first_step()
+        step = failure_kinds.KINDS[key].explain("DatabaseError", "file is not a database")[1]
         assert str(agents_db.database_path()) in step and ".log" not in step
         assert all(word in step for word in ("空き容量", "権限", "破損"))
+
+
+@pytest.mark.parametrize("key", ["info", "launch_query", "launch_withdraw", "audit_query"])
+def test_a_timeout_is_told_without_the_command_and_asks_to_check_the_load(hosts, key: str) -> None:
+    (host,) = hosts("local")
+    kind = failure_kinds.KINDS[key]
+    error = subprocess.TimeoutExpired(["python", "-c", "import runpy; " * 40], 60)
+    context = {"kind": key, "cause": f"TimeoutExpired: {error}"}
+    name = failure_questions.open_question(host.notes, f"sup/{key}", kind.title(30), context=context)
+    text = layout.entry_path(host.notes, name).read_text(encoding="utf-8")
+    assert f"失敗の理由: `{kind.label}が60秒で終わらなかった`" in text
+    assert "負荷" in text and "破損" not in text and "runpy" not in text
 
 
 def test_titles_show_the_failure_within_the_list_column() -> None:

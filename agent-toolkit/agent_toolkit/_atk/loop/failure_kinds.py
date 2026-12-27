@@ -27,12 +27,8 @@ STATE = "state"
 _READ_THE_LOG = f"`{LOGS_COMMAND}`（前景で起動した時は起動元の端末）で"
 _CHECK_THE_DATABASE = "ディスクの空き容量と、担当のDBの権限・破損を確かめてください（`{database}`）。"
 _EXCEPTION_LINE = re.compile(r"^[\w.]*(?:Error|Exception|Expired)\b.*$", re.MULTILINE)
-
-
-def cause(reason: str, detail: str = "") -> str:
-    """子のコマンドの出力はトレースバックを含みうるため、最後の例外の行だけを残す。 pyfltr: allow-comment(判断の理由)"""
-    text = f"{reason}: {detail}" if detail else reason
-    return (_EXCEPTION_LINE.findall(text) or [text])[-1]
+_TIMED_OUT = re.compile(r"timed out after ([\d.]+) seconds")
+_WAIT_FOR_THE_HOST = "ホストのCPU・メモリ・ディスクの負荷を確かめ、重い処理が動いていれば、終わるのを待つか止めてください。"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -43,8 +39,14 @@ class Kind:
     halts: bool = True
     stale_after: float = FAILURE_NOTICE_SECONDS + LAUNCH_TIMEOUT_SECONDS
 
-    def first_step(self) -> str:
-        return self.action.format(database=agents_db.database_path())
+    def explain(self, reason: str, detail: str = "") -> tuple[str, str]:
+        """子のコマンドの失敗は、内部のコマンドやトレースバックを含みうるため、そのまま見せない。
+        pyfltr: allow-comment(判断の理由)
+        """
+        text = f"{reason}: {detail}" if detail else reason
+        if timed_out := _TIMED_OUT.search(text):
+            return f"{self.label}が{float(timed_out[1]):g}秒で終わらなかった", _WAIT_FOR_THE_HOST
+        return (_EXCEPTION_LINE.findall(text) or [text])[-1], self.action.format(database=agents_db.database_path())
 
     def title(self, minutes: int) -> str:
         """一覧の題名の欄（幅393px）で切れても、種類と失敗が見える順に並べる。 pyfltr: allow-comment(判断の理由)"""

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
-from agent_toolkit._atk.loop.failure_kinds import AUDIT_QUERY, KINDS, LAUNCH, STATE, STOPS, cause
+from agent_toolkit._atk.loop.failure_kinds import AUDIT_QUERY, KINDS, LAUNCH, STATE, STOPS
 from agent_toolkit._atk.loop.supervisor_lines import clock
 from agent_toolkit._atk.loop.supervisor_records import FAILURE_NOTICE_SECONDS, FailureStreak, Operations, SessionInfo, State
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -46,6 +46,7 @@ class FailureStreaks:
     ) -> None:
         kind = KINDS[key]
         reason, detail = redact_secrets(reason), redact_secrets(detail)
+        cause, first_step = kind.explain(reason, detail)
         streaks = self.state.failure_streaks
         streak: FailureStreak | None = streaks.get(key)
         # 理由が変わっても、間が空いても、成功した証拠にはならないため、数え続ける。 pyfltr: allow-comment(判断の理由)
@@ -76,7 +77,7 @@ class FailureStreaks:
             streak["logged"] = True
             print(
                 "ERROR process-loop: "
-                f"{kind.label}が{clock(since)}から{minutes}分失敗し続けている。{kind.first_step()}"
+                f"{kind.label}が{clock(since)}から{minutes}分失敗し続けている。{first_step}"
                 f"最後の失敗: {reason}" + (f": {detail}" if detail else ""),
                 flush=True,
             )
@@ -121,10 +122,15 @@ class FailureStreaks:
             if asks_user:
                 if "proposal" not in streak:
                     # 保存をやり直す時に本文が変わると、同じ提案の別の原稿として断られる。 pyfltr: allow-comment(判断の理由)
-                    context = {"kind": key, "cause": cause(reason, detail), "auth": auth, "update": streak.get("update")}
+                    context = {
+                        "kind": key,
+                        "cause": f"{reason}: {detail}" if detail else reason,
+                        "auth": auth,
+                        "update": streak.get("update"),
+                    }
                     streak.update(proposal=f"{self.state.supervisor_id}/{ident}", title=title, context=context)
                     self._save()
-                context = streak.get("context") or {"kind": key, "cause": cause(reason, detail)}
+                context = streak.get("context") or {"kind": key, "cause": f"{reason}: {detail}" if detail else reason}
                 try:
                     streak["uwi"] = self.ops.open_failure(str(streak["proposal"]), str(streak["title"]), context=context)
                 except (Exception, SystemExit) as error:  # noqa: BLE001
@@ -137,7 +143,7 @@ class FailureStreaks:
                 self.state.pending.append(
                     {
                         "id": ident,
-                        "note": f"{title}。失敗の理由: {cause(reason, detail)}。{kind.first_step()}現在も続いていれば対処する。",
+                        "note": f"{title}。失敗の理由: {cause}。{first_step}現在も続いていれば対処する。",
                     }
                 )
             streak["notified"] = True
@@ -185,9 +191,7 @@ class FailureStreaks:
         if "uwi" in outage or now - outage["since"] < FAILURE_NOTICE_SECONDS:
             return
         title = outage.setdefault("title", KINDS[STATE].title(int((now - outage["since"]) // 60)))
-        context = outage.setdefault(
-            "context", {"kind": STATE, "cause": redact_secrets(cause(type(error).__name__, str(error)))}
-        )
+        context = outage.setdefault("context", {"kind": STATE, "cause": redact_secrets(f"{type(error).__name__}: {error}")})
         try:
             outage["uwi"] = self.ops.open_failure(outage["proposal"], title, context=context)
         except (Exception, SystemExit) as unsaved:  # noqa: BLE001

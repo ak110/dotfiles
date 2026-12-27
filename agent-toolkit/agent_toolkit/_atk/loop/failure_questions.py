@@ -19,7 +19,7 @@ def _repository() -> str:
     return plugin_manifest.required_text(children.PLUGIN_ROOT, "repository")
 
 
-def _action_lines(kind: failure_kinds.Kind, ctx: Mapping[str, Any]) -> str:
+def _action_lines(first_step: str, ctx: Mapping[str, Any]) -> str:
     raw_auth = ctx.get("auth")
     auth: Mapping[str, Any] = raw_auth if isinstance(raw_auth, Mapping) else {}
     auth_kind = auth.get("kind") or "none"
@@ -34,7 +34,7 @@ def _action_lines(kind: failure_kinds.Kind, ctx: Mapping[str, Any]) -> str:
             "認証の失敗以外の理由も残っています。"
         )
     else:
-        lines.append(kind.first_step())
+        lines.append(first_step)
     update = ctx.get("update") if isinstance(ctx.get("update"), Mapping) else None
     if update is not None:
         status = update.get("status")
@@ -78,7 +78,8 @@ def open_question(
         return _store(notes, proposal, message)
     ctx = context or {}
     kind = failure_kinds.KINDS[ctx["kind"]]
-    cause = diagnostic_excerpt(str(ctx.get("cause") or "不明"), collapse_whitespace=True, prefix_chars=_CAUSE_CHARS)
+    cause, first_step = kind.explain(str(ctx.get("cause") or "不明"))
+    cause = diagnostic_excerpt(cause, collapse_whitespace=True, prefix_chars=_CAUSE_CHARS)
     question = uwi_thread.QuestionInput(
         question=f"{kind.impact}伝えたい状況はありますか？",
         choices=(
@@ -86,7 +87,9 @@ def open_question(
             uwi_thread.Choice("いいえ", "追加の対応は不要と伝えます。"),
         ),
         reason="ログに残らない状況を知るためです。回答は不要で、自動の再試行で復旧すれば閉じます。",
-        verification=(f"失敗の理由: `{cause.strip().replace('`', "'")}`\n\n最初の操作（{host}で）: {_action_lines(kind, ctx)}"),
+        verification=(
+            f"失敗の理由: `{cause.strip().replace('`', "'")}`\n\n最初の操作（{host}で）: {_action_lines(first_step, ctx)}"
+        ),
         title=title,
     )
     return _store(notes, proposal, uwi_thread.question_message(question, frontmatter={"proposal_id": proposal}))
