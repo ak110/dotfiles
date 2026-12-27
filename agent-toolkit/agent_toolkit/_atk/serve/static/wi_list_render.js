@@ -71,6 +71,7 @@ export function refreshCooldownDisplays() {
     updateEntryStateDisplay(entry, button, badge, title, repository);
   }
   if (wiState.currentEntry) {
+    byId('detail-state').dataset.state = wiState.currentEntry.state;
     byId('detail-state').textContent = entryStateText(wiState.currentEntry);
     if (byId('delete-dialog').open) byId('delete-state').textContent = entryStateText(wiState.currentEntry);
   }

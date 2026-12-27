@@ -164,8 +164,8 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="一時指定", exact=True).click()
     temporary = page.locator('[data-temporary-host=""]')
     await temporary.locator(":scope > summary").click()
-    for provider in payg_budget.ENGINES:
-        await expect(temporary.locator(f'option[value="{provider}_payg_weekly_budget_usd"]')).to_have_count(1)
+    for key in (f"{provider}_payg_weekly_budget_usd" for provider in payg_budget.ENGINES):
+        await expect(temporary.locator(f'option[value="{key}"], [data-temporary-key="{key}"]')).to_have_count(1)
 
 
 async def _until(condition: Callable[[], bool]) -> None:

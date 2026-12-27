@@ -161,6 +161,18 @@ def _commands(node: Node) -> Iterator[str]:
         yield COMMAND_RESULT.violated("コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した")
 
 
+QUESTION_KEPT = Property(
+    "復旧していない失敗のUWIを閉じない",
+    "空きの確認の失敗を知らせたUWIは、その確認が成功するまで閉じない",
+    "直っていない失敗が直ったと伝わり、ユーザーが原因を残したまま離れる",
+)
+
+
+def _questions(node: Node) -> Iterator[str]:
+    if node.world.closed_unrecovered:
+        yield QUESTION_KEPT.violated("成功していない空きの確認のUWIを閉じた")
+
+
 STOPPABLE = Property(
     "停止要求に従う",
     "モデルのターンが進む間と1回目の照会の失敗を除き、停止要求に次の点検で従う",
@@ -192,6 +204,7 @@ class Explorer:
         self.supervisor._codex_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._budget_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._hold_until = 0.0  # noqa: SLF001
+        self.supervisor._vacancy_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._refused_engines = set(node.world.refused)  # noqa: SLF001
         waits = node.world.claude_waits()
         outcome = self.supervisor.step(node.world.now, "gen")
@@ -231,7 +244,7 @@ class Explorer:
             self.violations[name] = node.trace
 
     def judge(self, node: Node) -> None:
-        for judged in (_conversations, _waits, _deliveries, _commands):
+        for judged in (_conversations, _waits, _deliveries, _commands, _questions):
             for found in judged(node):
                 self.violate(found, node)
 
@@ -429,6 +442,8 @@ def fingerprint(node: Node) -> str:
             relative(world.periodic_done),
             undelivered,
             world.overlapping_command,
+            relative(world.vacancy_failing_since),
+            world.closed_unrecovered,
         ],
         sort_keys=True,
         default=str,

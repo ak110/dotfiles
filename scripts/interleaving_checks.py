@@ -173,6 +173,7 @@ CHECKS = (
         targets=(
             f"{_ATK}/loop/audit_requests.py",
             f"{_ATK}/loop_state/drain.py",
+            f"{_ATK}/loop/failure_kinds.py",
             f"{_ATK}/loop/glatasks_request.py",
             f"{_ATK}/loop/neglect.py",
             f"{_ATK}/loop/periodic.py",

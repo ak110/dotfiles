@@ -1,4 +1,6 @@
+import asyncio
 import contextlib
+import math
 import re
 import sys
 from collections.abc import Awaitable, Callable, Generator
@@ -8,11 +10,51 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import runtime as serve_runtime
+from agent_toolkit._atk.serve import write_replay
 
 plain = False
+SEND_ATTEMPTS = 4
 routed_responses = pytest.mark.plain_transport(
     "ブラウザーの要求をrouteで差し替えて、応答の遅れや失敗を作る。暗号化すると要求が1つの宛先への暗号文になり、差し替えが一致しない"
 )
+
+
+async def lose_answers(
+    page: playwright.async_api.Page,
+    url: str,
+    count: int,
+    *,
+    handled: bool = True,
+    before_loss: Callable[[], Awaitable[None]] | None = None,
+) -> list[str]:
+    sent: list[str] = []
+
+    async def lose(route: playwright.async_api.Route) -> None:
+        if route.request.method == "GET":
+            await route.fallback()
+            return
+        sent.append(route.request.headers["x-atk-write-id"])
+        if len(sent) > count:
+            await route.fallback()
+            return
+        if handled:
+            await route.fetch()
+        if before_loss is not None and len(sent) == 1:
+            await before_loss()
+        await route.abort("connectionreset")
+
+    await page.route(url, lose)
+    return sent
+
+
+def server_started_long_ago(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(write_replay, "_CLOCK_MARGIN_SECONDS", -math.inf)
+
+
+async def wait_out_resends(page: playwright.async_api.Page, shown: playwright.async_api.Locator, text: str) -> None:
+    async with asyncio.timeout(20):
+        while text not in (await shown.text_content() or ""):
+            await page.clock.run_for(5_000)
 
 
 @contextlib.contextmanager

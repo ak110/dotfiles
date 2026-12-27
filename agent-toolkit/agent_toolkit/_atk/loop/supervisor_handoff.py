@@ -13,14 +13,15 @@ from agent_toolkit._atk.loop import (
     supervisor_limits,
     supervisor_payg,
     supervisor_records,
-    supervisor_streaks,
 )
+from agent_toolkit._atk.loop.failure_kinds import INFO, LAUNCH, LAUNCH_QUERY, LAUNCH_WITHDRAW, STOPS
 from agent_toolkit._atk.loop.supervisor_lines import clock
 from agent_toolkit._atk.loop.supervisor_records import (
     FINISHING_REASON,
     HANDOFF_DISTRIBUTION,
     HANDOFF_REQUEST,
     HANDOFF_RETRY_SECONDS,
+    HANDOFF_USAGE,
     LANE_REASON_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
     Outcome,
@@ -29,7 +30,6 @@ from agent_toolkit._atk.loop.supervisor_records import (
 from agent_toolkit._atk.loop.supervisor_wakes import Wakes
 from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
-from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
 from agent_toolkit._common import session_launchers
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.stop_reasons import PAYG, SUBSCRIPTION, USAGE_LIMIT, ConnectionStop
@@ -43,10 +43,6 @@ DISTRIBUTION_MIN_AGE_SECONDS = 7200
 """
 USAGE_LIMIT_WAIT_SECONDS = 1800
 LABEL = session_launchers.SUPERVISOR_LABEL
-LAUNCH = "launch"
-LAUNCH_LABEL = "オーケストレーターの起動"
-STOPS = "stops"
-STOPS_LABEL = "オーケストレーター"
 
 BOOT_PROMPT = "`agent-toolkit:process-loop`スキルを読み、その手順に従ってオーケストレーターとして動く。"
 HANDOFF_HEADING = "## 前任からの引き継ぎ"
@@ -322,8 +318,7 @@ class Handoffs(Wakes):
             self._failure_ended(LAUNCH)
             st.orchestrator_payg = st.launch_payg["engines"] if st.launch_payg is not None else []
             st.launch_payg = None
-            st.launch_attempt += 1
-            st.launch_since = None
+            self._advance_launch()
             supervisor_records.record_exhaustion(st, now, [])
             if st.launch_wait_engines is not None:
                 st.launch_wait_engines = None
@@ -331,9 +326,7 @@ class Handoffs(Wakes):
             return launch, None
         quota, rejected = supervisor_records.launch_quota(launch, skipped)
         if quota:
-            self._failure_ended(LAUNCH)
-            st.launch_attempt += 1
-            st.launch_since = None
+            self._advance_launch()
             self._save()
             self._record_refusal(now, launch, rejected, payg)
             admissions = self._admissions(now)
@@ -351,21 +344,23 @@ class Handoffs(Wakes):
             if now - st.launch_since < LAUNCH_TIMEOUT_SECONDS or not self._withdraw_launch(now, key, reason):
                 return None, None
             launch = supervisor_records.Launch("failed", detail=reason)
-        st.launch_attempt += 1
-        st.launch_since = None
+        self._advance_launch()
+        reason = supervisor_records.launch_failure_reason(launch, skipped)
         self._failure_continues(
             now,
             LAUNCH,
-            LAUNCH_LABEL,
-            supervisor_records.launch_failure_reason(launch, skipped),
-            launch.detail,
-            hint="理由のエンジンを使えるかと、状態ディレクトリのagents-runner/runner.logとsteward.logを確かめる",
-            stale_after=supervisor_streaks.LAUNCH_FAILURE_STALE_SECONDS,
+            launch.detail if reason == launch.state and launch.detail else reason,
             auth=supervisor_records.launch_failure_auth(launch, skipped),
         )
         if self._record_failure(now):
             return None, self._failed(now, f"オーケストレーターを起動できない（{launch.state}）: {launch.detail}")
         return None, None
+
+    def _advance_launch(self) -> None:
+        self.state.launch_attempt += 1
+        self.state.launch_since = None
+        self._failure_ended(LAUNCH_QUERY)
+        self._failure_ended(LAUNCH_WITHDRAW)
 
     def _start(self, now: float, distribution: str) -> Outcome:
         launch, stopped = self._launch(now)
@@ -382,23 +377,22 @@ class Handoffs(Wakes):
         failure: bool = False,
         info: SessionInfo | None = None,
         kind: str = "",
+        limited: bool = False,
     ) -> Outcome:
         st = self.state
         assert st.orchestrator is not None
         note = self._handoff_note()
         if not failure:
-            self._failure_ended(STOPS)
+            if not limited and kind != HANDOFF_USAGE:
+                self._failure_ended(STOPS)
         elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, self.ops, now):
             cause = supervisor_limits.cause(st)
             self._failure_continues(
                 now,
                 STOPS,
-                STOPS_LABEL,
                 "起動しても止まる",
                 cause or reason,
                 notify_user=cause is None,
-                hint=f"{LOGS_COMMAND}（前景起動では起動元の端末）で止まった理由を確かめる",
-                stale_after=supervisor_streaks.STOPS_FAILURE_STALE_SECONDS,
                 auth=supervisor_records.stops_failure_auth(st),
             )
             return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}", cause)
@@ -486,6 +480,7 @@ class Handoffs(Wakes):
         # pyfltr: allow-comment(判断の理由)
         self._accepted_policies = None
         self._refused_engines = set()
+        self._failure_ended(INFO)
         st.orchestrator = session_id
         st.generation += 1
         st.distribution = distribution
