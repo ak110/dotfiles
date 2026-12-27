@@ -202,7 +202,7 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
     if needs_ci:
         # ブランチをまとめた候補には成功記録がない。CIと同じ検査を手元でも待つと、マージキューの全員が遅れる。
         # pyfltr: allow-comment(判断の理由)
-        code = ci_candidate.verify(None, prefix=prefix, timeout=_CI_SECONDS, local_check=False)
+        code = ci_candidate.verify(None, prefix=prefix, timeout=_CI_SECONDS, local_check=False, check_previous_failures=lane)
         if (result := _CI_RESULTS.get(code, UNKNOWN)) != PASSED:
             # リリースを含まない候補は、更新の試験が変更と関係なく落ちる。 pyfltr: allow-comment(判断の理由)
             stale = result == FAILED or (result == PENDING and not _ci_usable(candidate, prefix))

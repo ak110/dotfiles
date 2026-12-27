@@ -266,3 +266,115 @@ def test_merge_compares_replies_with_all_parents(tmp_path: pathlib.Path) -> None
         items = list(sources._wi_entries(notes, head, parent, "", gaps))
         assert not gaps
         assert sorted(item["evidence"].split("#")[-1] for item in items) == sorted(p.id for p in posts if p.id != post.id)
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_wi_entries_git_invocations_do_not_scale_with_commit_count(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes = git.init_repository(tmp_path / "notes", files={"README.md": "init\n"}, commit_message="init")
+    previous = git.git_output(notes, "rev-parse", "HEAD")
+
+    def count_calls(commit_count: int) -> int:
+        for idx in range(commit_count):
+            wi_name = f"20261227-1000{idx:02d}-001.md"
+            path = notes / "2026" / "12" / wi_name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                f"---\ntype: awi\nkind: bug\nsource: process-loop\n---\n# Bug {idx}\n",
+                encoding="utf-8",
+            )
+            git.commit_all(notes, f"add {wi_name}")
+        head = git.git_output(notes, "rev-parse", "HEAD")
+        real_run = sources.git.run
+        calls = 0
+
+        def counting_run(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return real_run(*args, **kwargs)
+
+        monkeypatch.setattr(sources.git, "run", counting_run)
+        try:
+            gaps: list[str] = []
+            items = list(sources._wi_entries(notes, head, previous, "", gaps))
+            assert not gaps
+            assert len(items) == commit_count
+            return calls
+        finally:
+            monkeypatch.setattr(sources.git, "run", real_run)
+
+    small_calls = count_calls(3)
+    large_calls = count_calls(20)
+    assert small_calls <= 2
+    assert large_calls == small_calls
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_corrective_awi_filters_non_corrective_sources_and_saved_unknowns(tmp_path: pathlib.Path) -> None:
+    files = {
+        "2026/12/20261227-100001-001.md": "---\ntype: awi\nkind: bug\nsource: process-loop\n---\n# Real bug\n",
+        "2026/12/20261227-100002-001.md": "---\ntype: awi\nkind: bug\nsource: surplus-improvement\n---\n# Surplus\n",
+        "2026/12/20261227-100003-001.md": "---\ntype: awi\nkind: bug\nsource: session-review\n---\n# Review\n",
+        "2026/12/20261227-100004-001.md": "---\ntype: awi\nkind: bug\nobserves: 20261227-100001-001.md\n---\n# Obs\n",
+        "2026/12/20261227-100005-001.md": "---\ntype: awi\nkind: bug\nsource: implement\nmerge_branch: feat/x\n---\n# Bundle\n",
+    }
+    notes = git.init_repository(tmp_path / "notes", files=files, commit_message="add bug awis")
+    output = sources.candidates(notes, [], [], "2026-12-26T00:00:00+00:00")
+    assert [(row["kind"], row["wi"]) for row in output["candidates"] if row["kind"] == "corrective-awi"] == [
+        ("corrective-awi", "20261227-100001-001.md")
+    ]
+    assert len(output["candidates"]) == 1
+    assert output["filtered_out"] == {
+        "corrective-awi:source:session-review": 1,
+        "corrective-awi:source:surplus-improvement": 1,
+    }
+
+    now = datetime.datetime(2026, 12, 27, 12, 0, tzinfo=datetime.UTC)
+    old_time = datetime.datetime(2026, 12, 20, 12, 0, tzinfo=datetime.UTC)
+    saved_batch = review_quality.QualityBatch(
+        id="prev",
+        notes_revision=output["notes_revision"],
+        observations=(),
+        decisions=(
+            review_quality.Decision(
+                id="unk-surplus",
+                at=now,
+                observed_at=now,
+                status="unknown",
+                evidence=("e1",),
+                references=("private-notes:rev:2026/12/20261227-100002-001.md",),
+            ),
+            review_quality.Decision(
+                id="unk-real",
+                at=now,
+                observed_at=now,
+                status="unknown",
+                evidence=("e2",),
+                references=("private-notes:rev:2026/12/20261227-100001-001.md",),
+            ),
+            review_quality.Decision(
+                id="unk-old",
+                at=old_time,
+                observed_at=old_time,
+                status="unknown",
+                evidence=("e3",),
+                references=("private-notes:rev:2026/12/20261227-100001-001.md",),
+            ),
+        ),
+    )
+    filtered_batches, filtered_unknowns = sources.filter_saved_batches(
+        notes, [saved_batch], since=datetime.datetime(2026, 12, 26, tzinfo=datetime.UTC), until=now
+    )
+    assert filtered_unknowns == {"corrective-awi:source:surplus-improvement": 1}
+    summary = review_quality.summarize(
+        filtered_batches,
+        datetime.datetime(2026, 12, 26, tzinfo=datetime.UTC),
+        now,
+        cohort={"20261227-100001-001.md"},
+        filtered_unknowns=filtered_unknowns,
+    )
+    assert summary["incomplete_rate_unknown"] == 1
+    next_cand = sources.candidates(notes, [], [saved_batch], "2026-12-26T00:00:00+00:00")
+    assert [row["id"] for row in next_cand["pending"]] == ["unk-real"]
+    assert next_cand["carried_over_unknown"] == 1

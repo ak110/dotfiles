@@ -209,3 +209,41 @@ def test_late_unknown_or_missing_observation_limits_earlier_rate() -> None:
     gap = week.model_copy(update={"id": "later", "since": _UNTIL, "until": later, "gaps": ("missing",)})
     missing = review_quality.QualityBatch(id="missing", observations=(gap,), decisions=())
     assert review_quality.summarize([first, second, missing], _SINCE, _UNTIL, cohort={"wi"})["incomplete_rate_partial"]
+
+
+def test_unknown_without_wi_does_not_leak_into_earlier_periods() -> None:
+    later = _UNTIL + datetime.timedelta(days=1)
+    week = review_quality.Observation(
+        id="week",
+        since=_SINCE,
+        until=_UNTIL,
+        channels=_ALL_CHANNELS,
+        checkpoints={channel: ("notes",) for channel in review_quality.CHANNELS},
+    )
+    later_unknown = review_quality.Decision(
+        id="later-unknown", at=later, observed_at=later, status="unknown", evidence=("later",), references=("notes",)
+    )
+    targeted_unknown = review_quality.Decision(
+        id="targeted-unknown",
+        at=later,
+        observed_at=later,
+        wi="wi",
+        status="unknown",
+        evidence=("targeted",),
+        references=("notes",),
+    )
+    batch = review_quality.QualityBatch(id="batch", observations=(week,), decisions=(later_unknown,))
+    earlier = review_quality.summarize(
+        [batch], _SINCE, _UNTIL, cohort={"wi"}, filtered_unknowns={"corrective-awi:source:surplus-improvement": 12}
+    )
+    assert earlier["incomplete_rate_unknown"] == 0
+    assert earlier["incomplete_rate"] == 0.0
+    assert earlier["incomplete_rate_partial"] is True
+    assert "期間の後に判明した対象WIの無い未確定: 1件" in earlier["incomplete_rate_gaps"]
+    assert any("対象外とした保存済み未確定: 12件" in gap for gap in earlier["incomplete_rate_gaps"])
+    earlier_no_filtered = review_quality.summarize([batch], _SINCE, _UNTIL, cohort={"wi"})
+    assert earlier_no_filtered["incomplete_rate_unknown"] == 0
+    assert earlier_no_filtered["incomplete_rate_partial"] is True
+    assert "期間の後に判明した対象WIの無い未確定: 1件" in earlier_no_filtered["incomplete_rate_gaps"]
+    with_target = review_quality.QualityBatch(id="target", observations=(week,), decisions=(later_unknown, targeted_unknown))
+    assert review_quality.summarize([with_target], _SINCE, _UNTIL, cohort={"wi"})["incomplete_rate_unknown"] == 1

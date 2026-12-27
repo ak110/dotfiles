@@ -51,7 +51,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     missing = setup_mise_tools.missing_tools(mise_bin, cwd=cwd)
     if missing is None:
         # 古いmiseは設定の`min_version`を満たさず、一覧も返さない。 pyfltr: allow-comment(外部制約)
-        changed |= _maintain(mise_bin)
+        changed |= _maintain(mise_bin, require_latest=True)
     else:
         if not dotfiles_mode.is_minimal():
             changed |= setup_mise_tools.ensure_global_node(mise_bin)
@@ -116,8 +116,8 @@ def is_usable() -> bool:
     return missing is not None and not missing.outdated
 
 
-def _maintain(mise_bin: Path) -> bool:
-    changed = setup_mise_binary.ensure_mise_up_to_date(mise_bin)
+def _maintain(mise_bin: Path, *, require_latest: bool = False) -> bool:
+    changed = setup_mise_binary.ensure_mise_up_to_date(mise_bin, require_latest=require_latest)
     if not dotfiles_mode.is_minimal():
         changed |= setup_mise_tools.ensure_global_node(mise_bin)
         changed |= setup_mise_binary.ensure_gcloud_plugin_usable(mise_bin)
