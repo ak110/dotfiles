@@ -508,7 +508,7 @@ def _finalize(
         row["name"]: (
             _lane_integration_legacy.commands(record, state, row)
             if "commands" in row
-            else lane_treatments.commands(row, _lane_records.integration_directory(record), note)
+            else lane_treatments.commands(row, _lane_records.integration_directory(record), note, record["lane"])
         )
         for row in rows
     }
