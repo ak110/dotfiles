@@ -21,6 +21,8 @@ DEFAULT_PATHS = ("agent-toolkit", "agent-basics")
 NO_TRAILER = "記録なし"
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? ")
 _BLAME_HEADER = re.compile(r"^([0-9a-f]{40}) \d+ \d+", re.MULTILINE)
+_SEPARATORS = re.compile(r"[\s._-]+")
+_VERSION_SEPARATOR = re.compile(r"(?<=\d)-(?=\d)")
 _FIELD = "\x1f"
 _RECORD = "\x1e"
 _WORKERS = 8
@@ -48,7 +50,7 @@ def model_name(trailers: str) -> str:
     if not first:
         return NO_TRAILER
     name = first.split("<", 1)[0].split(" / ", 1)[0].strip()
-    return name or NO_TRAILER
+    return _VERSION_SEPARATOR.sub(".", _SEPARATORS.sub("-", name.casefold())) or NO_TRAILER
 
 
 def _commits(repository: pathlib.Path, since: int, until: int, paths: list[str]) -> list[_Commit]:
