@@ -9,7 +9,7 @@ from typing import Any, Final, Literal
 
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import codex_reserve, usage_settings
+from agent_toolkit._common import codex_reserve, quota_failure, usage_settings
 
 type _UnavailableInfo = Literal["usageLimitExceeded", "rateLimitExceeded", "serverOverloaded"]
 ENGINE_UNAVAILABLE_ERROR_INFO: Final[frozenset[_UnavailableInfo]] = frozenset(
@@ -88,6 +88,19 @@ def model_rejection(error: Mapping[str, Any]) -> Literal["modelRejected"] | None
         ):
             return ENGINE_MODEL_REJECTED_REASON
     return None
+
+
+def is_unstarted_connection_failure(
+    *, engine: str, status: str, error: object, turn_seq: int, model_output_observed: bool
+) -> bool:
+    if engine != "claude" or status != "failed" or not isinstance(error, Mapping):
+        return False
+    if turn_seq > 1 or model_output_observed:
+        return False
+    if unavailable_api_status(error) is not None or model_rejection(error) is not None:
+        return False
+    details = error.get(quota_failure.CONNECTION_DETAILS_KEY)
+    return isinstance(details, Mapping) and bool(details)
 
 
 def unavailable_reason(

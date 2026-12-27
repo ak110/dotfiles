@@ -126,3 +126,23 @@ def test_next_try_is_decided_by_the_reason() -> None:
         assert "応答の本文" not in str(saved)
         restored = Block.restored(saved)
         assert (restored.reason, restored.retry_at, restored.limit) == (block.reason, block.retry_at, block.limit)
+
+
+@pytest.mark.parametrize(
+    ("order", "held", "other", "fits"),
+    [
+        (("credits", "subscription"), True, False, False),
+        (("credits", "subscription", "payg"), True, True, True),
+        (("credits", "subscription", "payg"), True, False, False),
+        (("credits", "subscription"), False, False, False),
+    ],
+)
+def test_fail_records_when_subscription_was_held_by_weekly_guard(
+    order: tuple[claude_connection.ConnectionKind, ...], held: bool, other: bool, fits: bool
+) -> None:
+    blocks = {"credits": _failed("credits")}
+    if not held:
+        blocks["subscription"] = claude_connection_plan.refused("subscription", "authentication", _NOW)
+    decision = _decide("credits", blocks, order=order, fits=fits, other=other, held=held, started=False)
+    assert isinstance(decision, Fail)
+    assert (claude_connection_plan.SUBSCRIPTION_HELD_DIAGNOSTIC in decision.diagnostics) is held

@@ -110,9 +110,20 @@ class ClaudeServerManager(ClaudeStream):
         def api_status_reason(status: Any) -> str:
             return str(status) if status != 429 else engine_availability.usage_limit_reason(session)
 
-        return engine_availability.unavailable_reason(
-            session, api_status_reason=api_status_reason, other_reason=engine_availability.model_rejection
-        )
+        def other_reason(error: Mapping[str, Any]) -> str | None:
+            if (rejected := engine_availability.model_rejection(error)) is not None:
+                return rejected
+            if engine_availability.is_unstarted_connection_failure(
+                engine=session.engine,
+                status=session.status,
+                error=error,
+                turn_seq=session.turn_seq,
+                model_output_observed=session.model_output_observed,
+            ):
+                return str(error.get("message") or "Claude接続候補が全て不成立")
+            return None
+
+        return engine_availability.unavailable_reason(session, api_status_reason=api_status_reason, other_reason=other_reason)
 
     async def start(
         self,

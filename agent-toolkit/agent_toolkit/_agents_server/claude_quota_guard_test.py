@@ -654,3 +654,225 @@ def test_limit_reached_reset_reads_only_reached_windows(
 
 def test_limit_reached_reset_without_an_observation_is_unknown() -> None:
     assert claude_quota_guard.limit_reached_reset(now=2_000_000_000) is None
+
+
+def _prepare_weekly_guarded_credits(monkeypatch: pytest.MonkeyPatch, candidates: list[tuple[str, str, str]]) -> None:
+    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=round(0.70 * 7 * 86400))
+    atk_config.save_mutable_settings(
+        {
+            "claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n",
+            "claude_payg_weekly_budget_usd": "0",
+        }
+    )
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
+    monkeypatch.setattr(claude_connection, "apply_current_settings", lambda connection, **_kw: connection)
+    monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_a, **_kw: list(candidates))
+    api_credits.clear()
+
+
+@pytest.mark.asyncio
+async def test_unobserved_claude_credit_shortage_during_weekly_guard_switches_to_next_candidate(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._agents_server import claude, manager, manager_start_lifecycle
+    from agent_toolkit._atk import claude_connection_plan
+    from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
+    from agent_toolkit._testing.agents_server_support_claude import (
+        AssistantMessage,
+        FakeClaudeClient,
+        ResultMessage,
+        SystemMessage,
+    )
+
+    _prepare_weekly_guarded_credits(monkeypatch, [("claude", "sonnet[1m]", "low"), ("codex", "gpt-6.3-astra", "medium")])
+    credit_failed = FakeClaudeClient(
+        [
+            [
+                SystemMessage("claude-credits-failed"),
+                ResultMessage("Credit balance is too low · Add funds: clau.de/add-funds", is_error=True, api_error_status=400),
+            ]
+        ]
+    )
+    finishing_ok = FakeClaudeClient([[SystemMessage("claude-sub-ok"), AssistantMessage("完了"), ResultMessage("完了")]])
+    clients = [credit_failed, finishing_ok]
+    async with manager.AgentsServerManager() as owner:
+        claude_backend = claude.ClaudeServerManager(
+            owner.sessions,
+            owner._condition,
+            client_factory=lambda _options: clients.pop(0),
+        )
+        codex_backend = FakeBackend(owner.sessions, "codex", "reply_started")
+        install_backend(owner, "claude", claude_backend)
+        install_backend(owner, "codex", codex_backend)
+
+        with manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(True):
+            started = await owner.start("chores", "公開作業", str(tmp_path))
+
+        assert started["engine"] == "codex"
+        assert started["model"] == "gpt-6.3-astra"
+        assert started["status"] != "failed"
+        assert "claude-credits-failed" not in owner.sessions
+        excluded = started.get("excluded_candidates", [])
+        claude_excluded = [item for item in excluded if item["engine"] == "claude"]
+        assert len(claude_excluded) == 1
+        assert claude_connection_plan.SUBSCRIPTION_HELD_DIAGNOSTIC in claude_excluded[0]["reason"]
+
+        with manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(False):
+            finishing = await owner.start("chores", "仕上げ作業", str(tmp_path))
+
+        assert finishing["engine"] == "claude"
+        assert owner.sessions[finishing["session_id"]].claude_connection == "subscription"
+
+
+@pytest.mark.asyncio
+async def test_claude_all_connections_failed_reports_weekly_guard_and_keeps_started_session_unaffected(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._agents_server import claude, manager, manager_start_lifecycle
+    from agent_toolkit._atk import claude_connection_plan
+    from agent_toolkit._testing.agents_server_support import install_backend
+    from agent_toolkit._testing.agents_server_support_claude import FakeClaudeClient, ResultMessage, SystemMessage
+
+    _prepare_weekly_guarded_credits(monkeypatch, [("claude", "sonnet[1m]", "low")])
+    credit_failed = FakeClaudeClient(
+        [
+            [
+                SystemMessage("claude-only-failed"),
+                ResultMessage("Credit balance is too low · Add funds: clau.de/add-funds", is_error=True, api_error_status=400),
+            ]
+        ]
+    )
+    async with manager.AgentsServerManager() as owner:
+        claude_backend = claude.ClaudeServerManager(
+            owner.sessions,
+            owner._condition,
+            client_factory=lambda _options: credit_failed,
+        )
+        install_backend(owner, "claude", claude_backend)
+
+        with manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(True):
+            result = await owner.start("chores", "公開作業", str(tmp_path))
+
+        assert result["status"] == "failed"
+        session = owner.sessions[result["session_id"]]
+        assert isinstance(session.error, dict)
+        assert claude_connection_plan.SUBSCRIPTION_HELD_DIAGNOSTIC in session.error["message"]
+        assert "試した接続: credits" in session.error["message"]
+        assert claude.ClaudeServerManager.unavailable_reason(session) is not None
+
+        session.model_output_observed = True
+        assert claude.ClaudeServerManager.unavailable_reason(session) is None
+        session.model_output_observed = False
+        session.turn_seq = 2
+        assert claude.ClaudeServerManager.unavailable_reason(session) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_codex", [False, True], ids=["claude-only", "claude-and-codex"])
+async def test_handoff_from_credit_shortage_uses_subscription_while_auth_error_still_excludes(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, with_codex: bool
+) -> None:
+    from agent_toolkit._agents_server import claude, manager, manager_start_lifecycle, session_handoff
+    from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
+    from agent_toolkit._testing.agents_server_support_claude import (
+        AssistantMessage,
+        FakeClaudeClient,
+        ResultMessage,
+        SystemMessage,
+    )
+
+    candidates = [("claude", "sonnet[1m]", "low")]
+    if with_codex:
+        candidates.append(("codex", "gpt-6.3-astra", "medium"))
+    _prepare_weekly_guarded_credits(monkeypatch, [("claude", "sonnet[1m]", "low")])
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor, **_options: predecessor.prompt)
+
+    credit_failed = FakeClaudeClient(
+        [
+            [
+                SystemMessage("first"),
+                ResultMessage("Credit balance is too low · Add funds: clau.de/add-funds", is_error=True, api_error_status=400),
+            ]
+        ]
+    )
+    sub_ok = FakeClaudeClient(
+        [[SystemMessage("second"), AssistantMessage("完了"), ResultMessage("状態: completed\n結果: 完了")]]
+    )
+    clients = [credit_failed, sub_ok]
+    async with manager.AgentsServerManager() as owner:
+        claude_backend = claude.ClaudeServerManager(
+            owner.sessions,
+            owner._condition,
+            client_factory=lambda _options: clients.pop(0),
+        )
+        install_backend(owner, "claude", claude_backend)
+        if with_codex:
+            install_backend(owner, "codex", FakeBackend(owner.sessions, "codex", "reply_started"))
+
+        with manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(True):
+            failed = await owner.start("chores", "公開作業", str(tmp_path))
+        assert failed["status"] == "failed"
+
+        monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_a, **_kw: list(candidates))
+        handed = await owner.start_handoff(failed["session_id"])
+        assert handed["engine"] == "claude"
+        assert owner.sessions[handed["session_id"]].claude_connection == "subscription"
+
+        if with_codex:
+            sub_session = owner.sessions[handed["session_id"]]
+            async with owner._condition:
+                await owner._condition.wait_for(lambda: sub_session.result_available)
+            for status_code in (401, 403):
+                sub_session.status = "failed"
+                sub_session.error = {"message": "authentication_error", "apiErrorStatus": status_code}
+                sub_session.record_turn_completed()
+                next_handed = await owner.start_handoff(sub_session.session_id)
+                assert next_handed["engine"] == "codex"
+
+
+@pytest.mark.asyncio
+async def test_followup_to_retained_credit_shortage_session_continues_on_subscription(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._agents_server import claude, manager, manager_start_lifecycle
+    from agent_toolkit._testing.agents_server_support import install_backend
+    from agent_toolkit._testing.agents_server_support_claude import (
+        AssistantMessage,
+        FakeClaudeClient,
+        ResultMessage,
+        SystemMessage,
+    )
+
+    _prepare_weekly_guarded_credits(monkeypatch, [("claude", "sonnet[1m]", "low")])
+    credit_failed = FakeClaudeClient(
+        [
+            [
+                SystemMessage("first"),
+                ResultMessage("Credit balance is too low · Add funds: clau.de/add-funds", is_error=True, api_error_status=400),
+            ]
+        ]
+    )
+    sub_followup = FakeClaudeClient(
+        [[SystemMessage("first"), AssistantMessage("完了"), ResultMessage("状態: completed\n結果: 完了")]]
+    )
+    clients = [credit_failed, sub_followup]
+    async with manager.AgentsServerManager() as owner:
+        claude_backend = claude.ClaudeServerManager(
+            owner.sessions,
+            owner._condition,
+            client_factory=lambda _options: clients.pop(0),
+        )
+        install_backend(owner, "claude", claude_backend)
+
+        with manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(True):
+            failed = await owner.start("chores", "公開作業", str(tmp_path))
+        assert failed["status"] == "failed"
+
+        reply = await owner.send_message(failed["session_id"], "続けて")
+        assert reply["delivery"] == "reply_started"
+        session = owner.sessions[failed["session_id"]]
+        async with owner._condition:
+            await owner._condition.wait_for(lambda: session.result_available and session.turn_seq == 2)
+        assert session.status == "completed"
+        assert session.claude_connection == "subscription"
+        assert "完了" in session.agent_message
