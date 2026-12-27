@@ -150,6 +150,7 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
         return agents
 
     monkeypatch.setattr(runner, "AgentsOperations", operations)
+    monkeypatch.setattr(runner.signal, "signal", lambda *_args: None)
     monkeypatch.setenv(_private_notes.PRIVATE_NOTES_ENV, str(clone(tmp_path, "host")))
     monkeypatch.setattr(runner.sessions, "Waiter", _Waiter)
     monkeypatch.setattr(published_distribution, "generation", lambda root: "gen-1")
