@@ -26,10 +26,7 @@ from agent_toolkit._agents_server.state import (
     DEFAULT_KILL_TIMEOUT,
     SessionState,
 )
-from agent_toolkit._agents_server.state_publication import (
-    remove_lifecycle_listener,
-    remove_terminal_listener,
-)
+from agent_toolkit._agents_server.state_publication import remove_terminal_listener
 from agent_toolkit._common import (
     process_tree,
     recorded_process,
@@ -185,7 +182,7 @@ class AgentsServerManager(manager_send.ManagerSend):
             if interrupt_requested:
                 return await self._kill_result_response_async(session, kill_requested=True)
         else:
-            if self._resolve_expired_session(session_id) is not None:
+            if self.expired_sessions.get(session_id) is not None:
                 return {"status": "expired", "kill_requested": False, "next_action": responses.EXPIRED_KILL_NEXT_ACTION}
             session = await self._get_session(session_id)
         if observed_session is session and observed_turn is not None and observed_turn[0] == session.turn_seq:
@@ -300,11 +297,6 @@ class AgentsServerManager(manager_send.ManagerSend):
         await finish_task(task)
 
     async def _close(self) -> None:
-        remove_terminal_listener(self._schedule_session_expiry)
-        remove_lifecycle_listener(self._cancel_expiry_on_start)
-        for timer in self._retention_timers.values():
-            timer.cancel()
-        self._retention_timers.clear()
         for _, check in self._recovery_checks.values():
             check.cancel()
         backend_tasks = [asyncio.create_task(backend.close()) for backend in tuple(self._backends.values())]

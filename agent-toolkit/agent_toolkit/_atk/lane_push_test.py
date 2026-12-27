@@ -12,6 +12,7 @@ from agent_toolkit._atk import (
     lane_merge_queue,
     lane_push,
     lane_records,
+    lane_stage,
     lane_treatments,
     merge_queue_settings,
     place,
@@ -309,6 +310,51 @@ def test_assigning_the_lane_again_leaves_the_handed_off_wi_in_the_queue(flow: _F
         )
     assert assign()["started_wis"] == [wi], "マージキューから戻ったWIには着手する"
     assert _states(flow, [wi, added]) == ["processing", "processing"]
+
+
+@pytest.mark.parametrize("claimant", ["nobody", "elsewhere", "lane"])
+def test_only_the_lane_itself_reopens_a_handoff_by_claiming_a_released_wi(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, claimant: str
+) -> None:
+    released = _add_awi(flow, "second")
+    first = _add_awi(flow, "first")
+    record = _create_lane(flow, "lane-01", first, released)
+    _bare_origin(flow, monkeypatch)
+    head = _implement(flow, record, first)
+    monkeypatch.setattr(merge_verification, "check", lambda _text, *, head: merge_verification.Verification(f"CI成功: {head}"))
+    report = flow.tmp / "result"
+    report.write_text("検証と実行レビューに合格した。", encoding="utf-8")
+    flow.ok(*_submit(flow, head, "--result", str(report), "--leave", released))
+    path = pathlib.Path(record["record_path"])
+    if claimant == "elsewhere":
+        owner = {
+            "id": "0" * 32,
+            "host": "another-host",
+            "user": "other",
+            "system": "Linux",
+            "kind": "agent",
+            "session": "other",
+        }
+        entry = entries.entry_path(flow.notes, released)
+        data, body = frontmatter.parse_frontmatter(entry.read_text(encoding="utf-8")) or ({}, "")
+        with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(flow.notes, push_pending=True) as mutation:
+            entry.write_text(
+                frontmatter.serialize_frontmatter(dict(data) | {"state": "processing", "owner": owner}, body), encoding="utf-8"
+            )
+            mutation.commit("test: 着手", [str(entry.relative_to(flow.notes))])
+    elif claimant == "lane":
+        names = [value for name in (first, released) for value in ("--wi", name)]
+        flow.ok("lane", "create", "--integration-worktree", str(flow.repo), "--lane", "lane-01", *names)
+
+    stage = lane_stage.stage(json.loads(path.read_text(encoding="utf-8")))
+
+    code, out, err = flow.atk("lane", "delete", "--record", str(path))
+    if claimant == "lane":
+        assert stage is lane_stage.Stage.WORKING
+        assert code != 0 and path.is_file(), (out, err)
+    else:
+        assert stage is lane_stage.Stage.SUBMITTED
+        assert code == 0 and json.loads(out)["removed"] == ["lane-01"], (out, err)
 
 
 def test_a_returned_change_whose_new_handoff_stops_is_not_taken_as_finished(

@@ -8,7 +8,7 @@ import pathlib
 import subprocess
 import typing
 
-from agent_toolkit._atk import config_repositories, config_settings, prepare_outputs
+from agent_toolkit._atk import config_repositories, config_settings, lane_stage, prepare_outputs
 from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_records as _lane_records
@@ -375,6 +375,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 saved["wis"] = existing["wis"]
                 _lane_records.save(path, saved)
                 current = _lane_records.allocation(existing)
+            if _take_back(existing, claims):
+                saved["handoff"] = existing["handoff"]
+                changed.add("handoff")
+                _lane_records.save(path, saved)
             removed = set(previous_wis) - set(current["lane_wis"])
             if wis_only:
                 result = dict(saved, record_path=str(path), reused=True, **claims.result())
@@ -550,6 +554,19 @@ def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> b
     return bool(taken)
 
 
+def _take_back(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> bool:
+    """前の受け渡しで手放し、着手し直したWIを受け渡しから外し、外したかを返す（保存は呼び出し側が行う）。
+    pyfltr: allow-comment(判断の理由)
+    """
+    handoff = record.get("handoff") or {}
+    waiting = {name for name, _reason in (*claims.not_started, *claims.taken)}
+    left = [name for name in handoff.get("unfinished", []) if name in waiting or name not in record["wis"]]
+    if left == handoff.get("unfinished", []):
+        return False
+    record["handoff"] = handoff | {"unfinished": left}
+    return True
+
+
 def _reuse(
     args: argparse.Namespace,
     callers: frozenset[str],
@@ -632,14 +649,12 @@ def _placed_without_worktree(record: dict[str, typing.Any], original: dict[str, 
     return not (state.worktree_path or state.worktree_registered)
 
 
-_UNFINISHED_INTEGRATION = frozenset({"prepared", "merging", "verified", "git-integrated"})
-
-
 def _require_no_unfinished_integration(existing: dict[str, typing.Any]) -> None:
-    phase = existing.get("integration", {}).get("phase")
-    if phase in _UNFINISHED_INTEGRATION:
+    if lane_stage.stage(existing) is lane_stage.Stage.INTEGRATING:
         raise ValueError(
-            Check.OWNER.explain(f"取り込みの途中（{phase}）のレーンのWIは変えられない。取り込みの完了後に同じ指定で再実行する")
+            Check.OWNER.explain(
+                f"取り込みの途中（{existing['integration'].get('phase')}）のレーンのWIは変えられない。取り込みの完了後に同じ指定で再実行する"
+            )
         )
 
 
@@ -696,8 +711,8 @@ def _validate_wi_shrink(
             )
         warnings.append(f"同一ホストの別の会話が所有するWI（{', '.join(local_foreign)}）を--forceにより割当から外した")
     worktree = pathlib.Path(existing["worktree"])
-    phase = existing.get("integration", {}).get("phase")
-    return bool(existing.get("ready") and not existing.get("recovery") and worktree.is_dir() and phase in (None, "finalized"))
+    integrating = lane_stage.stage(existing) is lane_stage.Stage.INTEGRATING
+    return bool(existing.get("ready") and not existing.get("recovery") and worktree.is_dir() and not integrating)
 
 
 def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) -> bool:
@@ -716,7 +731,7 @@ def _keeps_branch(existing: dict[str, typing.Any]) -> bool:
     worktree = pathlib.Path(existing["worktree"])
     if not existing.get("ready") or existing.get("recovery") or not worktree.is_dir():
         return False
-    if existing.get("integration", {}).get("phase") is None:
+    if not existing.get("integration"):
         return True
     head = _lane_records.git(worktree, "rev-parse", "HEAD")
     base = _lane_records.git(pathlib.Path(existing["repo"]), "rev-parse", f"refs/heads/{existing['base_branch']}")
@@ -762,8 +777,7 @@ def _forward_base(record: dict[str, typing.Any], current: dict[str, typing.Any],
     """最終化したレーンをfast-forwardする先の統合先のコミット。fast-forwardが要らなければNoneを返す。
     pyfltr: allow-comment(判断の理由)
     """
-    integration = record.get("integration", {})
-    if integration.get("phase") != "finalized" or current["integrated"]:
+    if lane_stage.finalized(record) is None or not current["remaining_wis"]:
         return None
     worktree = pathlib.Path(record["worktree"])
     head = _lane_records.git(worktree, "rev-parse", "HEAD")
