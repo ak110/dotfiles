@@ -87,9 +87,7 @@ def test_partial_main_and_prepare(tmp_path: pathlib.Path, capsys):
     assert path.read_bytes() == original
 
 
-def test_scan_codex_and_persisted(tmp_path: pathlib.Path, capsys):
-    codex = tmp_path / "codex"
-    codex.mkdir()
+def _codex_failure():
     records = [
         {
             "type": "response_item",
@@ -102,7 +100,57 @@ def test_scan_codex_and_persisted(tmp_path: pathlib.Path, capsys):
             "payload": {"type": "function_call_output", "call_id": "c", "output": "Process exited with code 2\n失敗文言"},
         },
     ]
-    (codex / "rollout.jsonl").write_text("\n".join(json.dumps(row) for row in records), encoding="utf-8")
+    return "\n".join(json.dumps(row) for row in records)
+
+
+@pytest.mark.parametrize(
+    ("operation", "archive"),
+    [(op, move) for op in ("stat", "read_bytes", "_load_records_checked") for move in (True, False)]
+    + [("both", True), ("neither", True)],
+)
+def test_scan_codex_during_move(tmp_path: pathlib.Path, capsys, monkeypatch: pytest.MonkeyPatch, operation, archive):
+    source = tmp_path / "sessions/2026/11/01/rollout-2026-11-01T01-00-00-12345678-1234-1234-1234-123456789abc.jsonl"
+    source.parent.mkdir(parents=True)
+    target = tmp_path / "archived_sessions" / source.name
+    target.parent.mkdir()
+    other = source.with_name("rollout-other.jsonl")
+    for path in (source, other):
+        path.write_text(_codex_failure(), encoding="utf-8")
+    owner = session_evidence_failures if operation == "_load_records_checked" else pathlib.Path
+    method = "rglob" if operation in ("both", "neither") else operation
+    original = getattr(owner, method)
+    moved = False
+
+    def interrupt(self, *args, **kwargs):
+        nonlocal moved
+        if method == "rglob":
+            source.rename(target)
+            moved = True
+            return iter([source, target, other] if operation == "both" else [other])
+        if pathlib.Path(self) == source and not moved:
+            moved = True
+            if archive:
+                source.rename(target)
+            else:
+                source.unlink()
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(owner, method, interrupt)
+    args = ["--scan-codex-history", str(tmp_path), "--tool-calls", "--failure-fixed-string", "失敗文言"]
+    assert evidence.main([*args, "--since", "2026-11-01", "--observation-boundary", "2026-11-02"]) == (0 if archive else 2)
+    assert moved
+    rows = _rows(capsys)
+    calls = [row["record"] for row in rows if row["kind"] == "tool-call"]
+    assert sorted(calls) == sorted([str(other), str(target)] if archive else [str(other)])
+    assert [row["record"] for row in rows if row["kind"] == "unresolved-record"] == ([] if archive else [str(source)])
+    assert rows[-1]["count"] == rows[-1]["candidate_record_count"] == len(calls)
+    assert rows[-1]["partial"] is not archive
+
+
+def test_scan_codex_and_persisted(tmp_path: pathlib.Path, capsys):
+    codex = tmp_path / "codex"
+    codex.mkdir()
+    (codex / "rollout.jsonl").write_text(_codex_failure(), encoding="utf-8")
     window = [
         "--tool-calls",
         "--failure-fixed-string",
