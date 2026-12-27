@@ -47,6 +47,7 @@ Codexでは先頭の`/`を`$`に替える。
 | `/agent-toolkit:atk-mode add-awi-by-user <要求>` | 要件を会話で詰めたい |
 | `atk serve`の「新規追加」 | 画面で書きたい。対象リポジトリを「おまかせ」にすると、関係のない話をまとめて書いても、process-loopが話ごとに行き先を決めて分ける |
 | `atk wi add --body-file <本文>` | 書き終えた本文がある |
+| 件名が`AWI: <題名>`の[自分宛てのメール](settings.md#メールでの回答) | `atk serve`を開けない |
 
 ### 開始条件と優先度
 

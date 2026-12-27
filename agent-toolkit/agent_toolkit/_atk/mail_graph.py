@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import secrets
+import threading
 import time
 import urllib.parse
 from collections.abc import Iterator, Mapping
@@ -29,6 +30,7 @@ REQUEST_TIMEOUT_SECONDS = 15.0
 _ASSERTION_SECONDS = 300
 _ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 SENT_MESSAGES = "/me/mailFolders/sentitems/messages"
+_AUTH_LOCK = threading.RLock()
 
 
 class MailError(Exception):
@@ -79,18 +81,20 @@ def load_auth() -> dict[str, Any] | None:
 def save_auth(data: dict[str, Any]) -> None:
     path = auth_file_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-    if os.name != "nt":
-        with contextlib.suppress(OSError):
-            path.chmod(0o600)
+    with _AUTH_LOCK:
+        atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        if os.name != "nt":
+            with contextlib.suppress(OSError):
+                path.chmod(0o600)
 
 
 def clear_auth() -> bool:
-    try:
-        auth_file_path().unlink()
-    except FileNotFoundError:
-        return False
-    return True
+    with _AUTH_LOCK:
+        try:
+            auth_file_path().unlink()
+        except FileNotFoundError:
+            return False
+        return True
 
 
 def usable_auth(settings: Settings) -> dict[str, Any] | None:
@@ -255,6 +259,10 @@ class Mailbox:
     def since(self) -> float:
         return float(self._auth["since"])
 
+    def logged_in(self) -> bool:
+        auth = load_auth()
+        return auth is not None and auth.get("refresh_token") == self._auth["refresh_token"]
+
     def _refresh(self) -> None:
         try:
             payload = _request_token(
@@ -271,9 +279,10 @@ class Mailbox:
         used = self._auth["refresh_token"]
         self._auth.update(changes)
         # 待つ間に解除か別のログインが済んでいれば、その結果を古い値で戻さない。 pyfltr: allow-comment(判断の理由)
-        current = load_auth()
-        if current is not None and current.get("refresh_token") == used:
-            save_auth(self._auth)
+        with _AUTH_LOCK:
+            current = load_auth()
+            if current is not None and current.get("refresh_token") == used:
+                save_auth(self._auth)
 
     def _send(self, method: str, url: str, **options: Any) -> httpx.Response:
         if self._auth["expires_at"] - 60 <= time.time():

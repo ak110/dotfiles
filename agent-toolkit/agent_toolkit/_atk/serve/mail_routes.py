@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 import typing
 
@@ -27,13 +28,13 @@ def _status(sync: mail_sync.MailSync) -> dict[str, typing.Any]:
         "connected": usable is not None,
         "saved": auth is not None,
         "address": usable["address"] if usable is not None else None,
-        "last": sync.last() if usable is not None else None,
+        "last": sync.last(usable["since"]) if usable is not None else None,
     }
 
 
-def register(app: quart.Quart, operations: wi_operations.Operations) -> None:
+def register(app: quart.Quart, operations: wi_operations.Operations, stopping: threading.Event) -> None:
     pending_logins: dict[str, dict[str, typing.Any]] = {}
-    sync = mail_sync.MailSync(operations, mail_sync.default_path())
+    sync = mail_sync.MailSync(operations, mail_sync.default_path(), stopping)
     mail_sync.register(app, sync)
 
     @app.get("/api/mail/status")

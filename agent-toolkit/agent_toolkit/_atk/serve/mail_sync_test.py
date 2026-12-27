@@ -4,6 +4,7 @@ import base64
 import datetime
 import json
 import pathlib
+import threading
 import time
 import urllib.parse
 from typing import Any
@@ -19,6 +20,7 @@ from cryptography.x509.oid import NameOID
 from agent_toolkit._atk import config, mail_graph
 from agent_toolkit._atk.serve import mail_routes, mail_sync, wi_operations
 from agent_toolkit._atk.wi import frontmatter, uwi_thread
+from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_bodies import question_message
 from agent_toolkit._testing.wi_entry_files import entry_path
@@ -41,6 +43,8 @@ class FakeMicrosoft:
         self.login_expired = False
         self.lost_links: set[int] = set()
         self.token_requests = 0
+        self.refuse_sending = False
+        self.deleted: set[str] = set()
         self.write("以前のメール", "本文")
 
     def write(self, subject: str, text: str, *, to: tuple[str, ...] = (_ME,), attached: bool = False) -> str:
@@ -65,11 +69,15 @@ class FakeMicrosoft:
         assert request.headers["Authorization"] == "Bearer access"
         path = urllib.parse.unquote(request.url.path.removeprefix("/v1.0"))
         if request.method == "POST":
+            if self.refuse_sending:
+                return httpx.Response(503, json={"error": {"code": "serviceNotAvailable", "message": "busy"}})
             return self._send(path, json.loads(request.content)["message"])
         if path.endswith("/delta"):
             return self._delta(request.url.params)
         if path.endswith("/sentitems/messages"):
             return httpx.Response(200, json={"value": [{"id": "m", "sender": _recipients(_ME)[0]}]})
+        if path.removeprefix("/me/messages/") in self.deleted:
+            return httpx.Response(404, json={"error": {"code": "ErrorItemNotFound", "message": "gone"}})
         mail = next(mail for mail in self.mails if mail["id"] == path.removeprefix("/me/messages/"))
         return httpx.Response(200, json={"uniqueBody": {"contentType": "text", "content": mail["text"]}})
 
@@ -155,7 +163,7 @@ def _sync_fixture(microsoft: FakeMicrosoft, notes: pathlib.Path) -> mail_sync.Ma
     _url, pending = mail_graph.start_login(settings, "http://localhost/callback")
     mail_graph.finish_login(settings, pending, "code")
     assert microsoft.token_requests == 1
-    return mail_sync.MailSync(wi_operations.Operations(notes), mail_sync.default_path())
+    return mail_sync.MailSync(wi_operations.Operations(notes), mail_sync.default_path(), threading.Event())
 
 
 def _thread(notes: pathlib.Path) -> uwi_thread.Thread:
@@ -237,7 +245,7 @@ def test_reply_to_a_replaced_question_is_returned_instead_of_answering_the_new_o
     microsoft.write(f"RE: {old}", "1")
     sync.run()
     assert not _thread(notes).has_user_post()
-    returned, asked = microsoft.received[1:]
+    asked, returned = microsoft.received[1:]
     assert "新しい問い" in returned["text"] and returned["reply_to"]
     assert "消してよいですか？" in asked["text"]
 
@@ -262,7 +270,7 @@ def test_expired_login_stops_the_exchange_until_the_next_login(microsoft: FakeMi
     mail_graph.save_auth({**auth, "expires_at": time.time()})
     microsoft.login_expired = True
     sync.run()
-    last = sync.last()
+    last = sync.last(0)
     assert last is not None and "AADSTS70008" in last["error"]
     assert mail_graph.usable_auth(mail_graph.configured_settings()) is None
     requests = microsoft.token_requests
@@ -270,11 +278,144 @@ def test_expired_login_stops_the_exchange_until_the_next_login(microsoft: FakeMi
     assert microsoft.token_requests == requests and not microsoft.received
 
 
+def test_mail_is_taken_in_once_while_the_notice_about_it_cannot_be_sent(
+    microsoft: FakeMicrosoft, notes: pathlib.Path, sync: mail_sync.MailSync
+) -> None:
+    sync.run()
+    microsoft.write("AWI: 依頼", "", attached=True)
+    microsoft.write(f"RE: {microsoft.received[0]['subject']}", "1", attached=True)
+    microsoft.write("AWI:", "")
+    microsoft.refuse_sending = True
+    sync.run()
+    _agent_post(notes, uwi_thread.agent_post("A案で進める。", kind=uwi_thread.KIND_REPLY))
+    sync.run()
+    microsoft.refuse_sending = False
+    sync.run()
+    sync.run()
+    assert len(_awis(notes)) == 1
+    assert len([post for post in _thread(notes).posts if post.is_user]) == 1
+    notices = [mail["text"] for mail in microsoft.received if "お知らせ" in mail["text"]]
+    assert len(notices) == 3 and "新しいメールで送ってください" in notices[2]
+
+
+def test_corrected_answer_stays_last_when_saving_the_first_reply_fails_once(
+    microsoft: FakeMicrosoft, notes: pathlib.Path, sync: mail_sync.MailSync, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync.run()
+    subject = f"RE: {microsoft.received[0]['subject']}"
+    microsoft.write(subject, "1")
+    microsoft.write(subject, "2")
+    with monkeypatch.context() as patch:
+        answer = wi_operations.Operations.answer_uwi
+        failures = iter([RuntimeError("別の操作と競合しました")])
+
+        def answer_after_a_conflict(*args: Any, **options: Any) -> bool:
+            if (failure := next(failures, None)) is not None:
+                raise failure
+            return answer(*args, **options)
+
+        patch.setattr(wi_operations.Operations, "answer_uwi", answer_after_a_conflict)
+        sync.run()
+    sync.run()
+    assert [post.body.strip() for post in _thread(notes).posts if post.is_user] == ["A案", "B案"]
+
+
+def test_reply_and_question_wait_while_git_rewrites_the_uwi(
+    microsoft: FakeMicrosoft, notes: pathlib.Path, sync: mail_sync.MailSync
+) -> None:
+    sync.run()
+    path = entry_path(notes, _UWI)
+    text = path.read_text(encoding="utf-8")
+    path.write_text("", encoding="utf-8")
+    sync.run()
+    path.write_text(text, encoding="utf-8")
+    sync.run()
+    assert len(microsoft.received) == 1
+
+    microsoft.write(f"RE: {microsoft.received[0]['subject']}", "1")
+    path.unlink()
+    received = threading.Event()
+
+    def rewrite() -> None:
+        with wi_sync.repo_lock(notes):
+            received.set()
+            time.sleep(0.2)
+            path.write_text(text, encoding="utf-8")
+
+    writer = threading.Thread(target=rewrite)
+    writer.start()
+    received.wait()
+    sync.run()
+    writer.join()
+    assert _thread(notes).has_user_post()
+    assert len(microsoft.received) == 1
+
+
+def test_mail_deleted_after_it_was_listed_does_not_stop_the_exchange(
+    microsoft: FakeMicrosoft, notes: pathlib.Path, sync: mail_sync.MailSync
+) -> None:
+    microsoft.deleted.add(microsoft.write("AWI: 消した依頼", "本文"))
+    microsoft.write("AWI: 残した依頼", "本文")
+    sync.run()
+    assert len(_awis(notes)) == 1
+    assert len(microsoft.received) == 1
+
+
+@pytest.mark.parametrize("ending", ["logout", "stop"])
+def test_exchange_ends_before_the_next_change_after_logout_or_stop(
+    microsoft: FakeMicrosoft, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sync: mail_sync.MailSync, ending: str
+) -> None:
+    microsoft.write("AWI: 依頼", "本文")
+    read = mail_graph.Mailbox.new_text
+
+    def end_while_reading(mailbox: mail_graph.Mailbox, message: str) -> str:
+        text = read(mailbox, message)
+        if ending == "logout":
+            mail_graph.clear_auth()
+        else:
+            sync.stopping.set()
+        return text
+
+    monkeypatch.setattr(mail_graph.Mailbox, "new_text", end_while_reading)
+    sync.run()
+    assert not _awis(notes) and not microsoft.received
+    assert (mail_graph.load_auth() is None) == (ending == "logout")
+
+
+def test_request_sent_while_the_login_was_expired_is_taken_in_after_the_next_login(
+    microsoft: FakeMicrosoft, notes: pathlib.Path, sync: mail_sync.MailSync, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync.run()
+    before = json.loads(mail_sync.default_path().read_text(encoding="utf-8"))["since"]
+    auth = mail_graph.load_auth()
+    assert auth is not None
+    mail_graph.save_auth({**auth, "expired": True})
+    microsoft.write("AWI: 依頼", "本文")
+    settings = mail_graph.configured_settings()
+    clock = time.time
+    monkeypatch.setattr(time, "time", lambda: clock() + 86400)
+    _url, pending = mail_graph.start_login(settings, "http://localhost/callback")
+    mail_graph.finish_login(settings, pending, "code")
+    login = mail_graph.load_auth()
+    assert login is not None
+    assert sync.last(login["since"]) is None
+
+    microsoft.lost_links = {len(microsoft.mails) - 1}
+    starts: list[str] = []
+    changes = mail_graph.Mailbox.changes
+    monkeypatch.setattr(
+        mail_graph.Mailbox, "changes", lambda self, link, since: starts.append(since) or changes(self, link, since)
+    )
+    sync.run()
+    assert datetime.datetime.fromisoformat(starts[-1]).timestamp() <= before
+    assert len(_awis(notes)) == 1
+
+
 @pytest.mark.asyncio
 async def test_login_from_the_settings_screen(microsoft: FakeMicrosoft, notes: pathlib.Path) -> None:
     del microsoft
     app = quart.Quart(__name__)
-    mail_routes.register(app, wi_operations.Operations(notes))
+    mail_routes.register(app, wi_operations.Operations(notes), threading.Event())
     client = app.test_client()
     status = await (await client.get("/api/mail/status")).get_json()
     assert (status["configured"], status["connected"]) == (True, False)

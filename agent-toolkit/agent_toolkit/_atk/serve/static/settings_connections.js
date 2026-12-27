@@ -2,6 +2,7 @@ import {BASE_PATH, formatDisplayTime, keepEqualNodes, setBusy} from "./common.js
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {button, createRowSummary, element} from "./settings_parts.js";
 import {holdFocus} from "./focus_keeper.js";
+import {localhostUrl} from "./passkey.js";
 
 const MAIL_KEYS = ["mail_tenant_id", "mail_client_id", "mail_certificate_file"];
 
@@ -31,17 +32,22 @@ function describeMail(info) {
       label: "ログインし直す", removable: true,
     };
   }
-  const redirect = `アプリに登録する戻り先のURL: ${info.redirect_uri}`;
+  // Entra IDは、localhost以外のHTTPのURLを登録させない。 pyfltr: allow-comment(外部制約)
+  const registrable = location.protocol === "https:" || location.hostname === "localhost";
+  const link = registrable ? "" : localhostUrl();
+  const redirect = registrable ? `アプリに登録する戻り先のURL: ${info.redirect_uri}` :
+    `今のURLはアプリの戻り先に登録できません。ログインするには、${link ? "次のURL" : "localhostかHTTPSのURL"}で開き直してください。`;
+  const common = {link, unset: !registrable || !info.configured, removable: info.saved};
   if (!info.configured) {
-    return {summary: "未設定", text: `未設定（${MAIL_KEYS.join("・")}を保存してください）\n${redirect}`, label: "ログイン", unset: true, removable: info.saved};
+    return {...common, summary: "未設定", text: `未設定（${MAIL_KEYS.join("・")}を保存してください）\n${redirect}`, label: "ログイン"};
   }
   if (info.saved) {
     return {
-      summary: "要再ログイン", text: `ログインの期限が切れたか、IDの設定が変わりました。ログインし直してください。\n${redirect}`,
-      label: "ログインし直す", removable: true,
+      ...common, summary: "要再ログイン", label: "ログインし直す",
+      text: `ログインの期限が切れたか、IDの設定が変わりました。ログインし直してください。\n${redirect}`,
     };
   }
-  return {summary: "未ログイン", text: `未ログイン\n${redirect}`, label: "ログイン"};
+  return {...common, summary: "未ログイン", text: `未ログイン\n${redirect}`, label: "ログイン"};
 }
 
 const CONNECTIONS = [
@@ -88,8 +94,14 @@ function createConnectionCard(connection, {settings, settingsFailing}) {
   connectButton.textContent = connection.describe({}).label;
   showReading();
 
-  function showStatus(text) {
-    keepEqualNodes(status, text.split("\n").map(line => element("p", line)));
+  function showStatus(text, link = "") {
+    const lines = text.split("\n").map(line => element("p", line));
+    if (link) {
+      const anchor = element("a", link);
+      anchor.href = link;
+      lines.push(anchor);
+    }
+    keepEqualNodes(status, lines);
   }
 
   function showReading() {
@@ -173,7 +185,7 @@ function createConnectionCard(connection, {settings, settingsFailing}) {
       retryButton.hidden = true;
       if (info.connected && message.dataset.tone === "success") showMessage("", "");
       current.textContent = shown.summary;
-      showStatus(shown.text);
+      showStatus(shown.text, shown.link);
       connectButton.textContent = shown.label;
       disconnectButton.hidden = !shown.removable;
       unset = Boolean(shown.unset);

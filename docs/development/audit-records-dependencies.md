@@ -43,7 +43,8 @@ fix: 3.15用wheelのあるpydantic-coreへ依存を更新し、CIの3.15でソ�
 
 2026年12月24日に、`agent-toolkit/agent_toolkit/`と`pytools/`が実行時の動きを任せる仕組みを、当日の公式ガイドの推奨と既定の制限に照らした。
 バージョンは`uv.lock`の導入結果である。
-SQLiteだけは`uv.lock`になく、プロジェクトのPython 3.15.3に付属するバージョン（`sqlite3.sqlite_version`）である。
+SQLiteは`uv.lock`になく、プロジェクトのPython 3.15.3に付属するバージョン（`sqlite3.sqlite_version`）である。
+Microsoft Graphはサービスなので、呼び出すAPIのバージョンを書く。
 害のある違いは見つからなかった。
 
 | 仕組みとバージョン | 主な使用箇所 | 公式ガイド | 推奨・既定の制限と、違いの扱い |

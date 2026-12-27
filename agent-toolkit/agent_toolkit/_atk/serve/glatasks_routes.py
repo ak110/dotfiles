@@ -24,12 +24,17 @@ def callback_html(title: str, message: str, settings_url: str, *, ok: bool) -> s
     escaped_title = html.escape(title)
     escaped_message = html.escape(message)
     escaped_url = html.escape(settings_url, quote=True)
+    base_path = html.escape(safe_base_path(quart.request.root_path), quote=True)
     refresh = f'<meta http-equiv="refresh" content="2;url={escaped_url}">' if ok else ""
     return (
-        f"<!doctype html><html lang='ja'><head><meta charset='utf-8'>{refresh}"
-        f"<title>{escaped_title}</title></head><body>"
-        f"<h1>{escaped_title}</h1><p>{escaped_message}</p>"
-        f"<p><a href='{escaped_url}'>設定画面へ戻る</a></p></body></html>"
+        f'<!doctype html><html lang="ja"><head><meta charset="utf-8">{refresh}'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<title>{escaped_title} - atk serve</title><link rel="icon" type="image/svg+xml" href="{base_path}/favicon.svg">'
+        f'<link rel="stylesheet" href="{base_path}/static/app.css"></head><body><main class="login-page">'
+        '<section class="login-panel ui-panel ui-stack" data-plain data-size="page" aria-labelledby="result-heading">'
+        f'<h1 id="result-heading" class="page-heading">{escaped_title}</h1>'
+        f'<p class="ui-notice" data-tone="{"success" if ok else "error"}">{escaped_message}</p>'
+        f'<p><a href="{escaped_url}">設定画面へ戻る</a></p></section></main></body></html>'
     )
 
 

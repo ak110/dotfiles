@@ -36,6 +36,12 @@ async def test_mail_card_shows_what_to_do_in_each_state(screen_harness: _ScreenH
     await _open_setting(card)
     shown = card.locator("#settings-mail-status")
     login = card.get_by_role("button", name="ログイン", exact=True)
+    await _expect(shown).not_to_contain_text(redirect)
+    await _expect(login).to_be_disabled()
+    await shown.get_by_role("link", name="http://localhost").click()
+    await _expect(current).to_have_text("未設定")
+    if not await shown.is_visible():
+        await _open_setting(card)
     await _expect(shown).to_contain_text(redirect)
     await _expect(login).to_be_disabled()
     await _expect(card.get_by_role("button", name="ログアウト")).to_be_hidden()

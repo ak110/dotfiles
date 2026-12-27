@@ -17,12 +17,13 @@ import quart
 
 from agent_toolkit._atk import mail_graph
 from agent_toolkit._atk.serve import shell_routes, wi_operations
-from agent_toolkit._atk.wi import constants, uwi_thread
+from agent_toolkit._atk.wi import constants, sync, uwi_thread
 from agent_toolkit._common import json_file, next_action, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
 _LOGGER = logging.getLogger(__name__)
 SYNC_INTERVAL_SECONDS = 300.0
+_LOCK_SECONDS = 30.0
 _KEEP_SECONDS = 30 * 86400
 _REPLAY_SECONDS = 3600
 _OWN = "atkからの"
@@ -80,21 +81,27 @@ def repository_of(text: str, repositories: Iterable[str], short_names: Mapping[s
     return found[0] if len(found) == 1 else None
 
 
+class _HaltedError(Exception):
+    pass
+
+
 class MailSync:
-    def __init__(self, operations: wi_operations.Operations, path: pathlib.Path) -> None:
+    def __init__(self, operations: wi_operations.Operations, path: pathlib.Path, stopping: threading.Event) -> None:
         self._operations = operations
         self._path = path
         self._state: dict[str, Any] = {}
-        self.stopping = threading.Event()
+        self.stopping = stopping
         self.wake: Callable[[], object] = lambda: None
 
-    def last(self) -> dict[str, Any] | None:
-        return (json_file.read_object(self._path) or {}).get("last")
+    def last(self, login: float) -> dict[str, Any] | None:
+        last = (json_file.read_object(self._path) or {}).get("last")
+        return last if last is not None and last["at"] >= login else None
 
     def run(self) -> None:
         settings = mail_graph.configured_settings()
         if mail_graph.usable_auth(settings) is None:
             return
+        started = time.time()
         error = None
         with httpx.Client(timeout=mail_graph.REQUEST_TIMEOUT_SECONDS) as client:
             mailbox = mail_graph.open_mailbox(settings, client)
@@ -102,50 +109,67 @@ class MailSync:
                 return
             stored = json_file.read_object(self._path) or {}
             self._state = stored if stored.get("address") == mailbox.address else {"address": mailbox.address}
-            for key, empty in (("sent", []), ("processed", {}), ("threads", {})):
+            for key, empty in (("since", mailbox.since), ("sent", {}), ("processed", {}), ("threads", {}), ("notes", [])):
                 self._state.setdefault(key, empty)
             try:
-                self._exchange(mailbox)
+                self._exchange(mailbox, started)
+            except _HaltedError:
+                return
             except mail_graph.MailError as failure:
                 error = str(failure)
                 _LOGGER.warning("メールを送受信できませんでした: %s", failure)
-        self._state["last"] = {"at": time.time(), "error": error}
+        self._state["last"] = {"at": started, "error": error}
         self._save()
 
-    def _exchange(self, mailbox: mail_graph.Mailbox) -> None:
-        started = time.time()
+    def _exchange(self, mailbox: mail_graph.Mailbox, started: float) -> None:
         try:
-            self._receive(mailbox)
+            complete = self._receive(mailbox)
         except mail_graph.SyncLostError:
             self._state["link"] = None
-            self._receive(mailbox)
-        self._state["received"] = started
-        self._state["processed"] = {key: at for key, at in self._state["processed"].items() if started - at < _KEEP_SECONDS}
-        self._save()
+            complete = self._receive(mailbox)
+        if complete:
+            self._state["since"] = max(self._state["since"], started - _REPLAY_SECONDS)
+            self._state["processed"] = {key: at for key, at in self._state["processed"].items() if started - at < _KEEP_SECONDS}
+            self._save()
         self._ask(mailbox)
         self._report(mailbox)
+        for note in list(self._state["notes"]):
+            self._proceed(mailbox)
+            mailbox.send(note["subject"], note["text"], reply_to=note["reply_to"])
+            self._state["notes"].remove(note)
+            self._save()
+
+    def _proceed(self, mailbox: mail_graph.Mailbox) -> None:
+        if self.stopping.is_set() or not mailbox.logged_in():
+            raise _HaltedError
 
     def _save(self) -> None:
         atomic_write(self._path, json.dumps(self._state, ensure_ascii=False), fsync=True)
 
-    def _receive(self, mailbox: mail_graph.Mailbox) -> None:
-        since = max(mailbox.since, self._state.get("received", 0) - _REPLAY_SECONDS)
-        moment = datetime.datetime.fromtimestamp(since, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        failed = False
+    def _receive(self, mailbox: mail_graph.Mailbox) -> bool:
+        moment = datetime.datetime.fromtimestamp(self._state["since"], datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        complete = True
+        # 同じ問いへの返信を順番どおりに保存しないと、訂正する前の答えが最後の答えになる。 pyfltr: allow-comment(判断の理由)
+        held: set[str] = set()
         for messages, link in mailbox.changes(self._state.get("link"), moment):
             for message in messages:
-                if self.stopping.is_set():
-                    return
+                marker = _MARKER.search(str(message.get("subject") or ""))
+                if marker and marker[1] in held:
+                    continue
+                self._proceed(mailbox)
                 try:
                     self._read(mailbox, message)
-                except mail_graph.MailError:
+                except mail_graph.MailError, _HaltedError:
                     raise
                 except Exception:  # noqa: BLE001  # 1通の失敗で、ほかのメールと確認事項の送信を止めない
-                    failed = True
+                    complete = False
+                    if marker:
+                        held.add(marker[1])
                     _LOGGER.exception("メールの1通を取り込めませんでした。次の回でやり直します")
-            if link is not None and not failed:
+            if link is not None and complete:
                 self._state["link"] = link
                 self._save()
+        return complete
 
     def _read(self, mailbox: mail_graph.Mailbox, message: Mapping[str, Any]) -> None:
         ident, subject = str(message.get("id")), str(message.get("subject") or "")
@@ -158,11 +182,15 @@ class MailSync:
         # 他人へ転送した確認事項の文を、回答や承認として扱わない。 pyfltr: allow-comment(判断の理由)
         if not shown or not all((address := mail_graph.addresses([item])) and address <= own for item in shown):
             return
-        text = mailbox.new_text(ident)
+        try:
+            text = mailbox.new_text(ident)
+        except mail_graph.NotFoundError:
+            return
         if text.lstrip().startswith(_OWN):
             if marker:
-                self._state["sent"] = sorted({*self._state["sent"], f"{marker[1]}#{marker[2]}"})
+                self._state["sent"].setdefault(f"{marker[1]}#{marker[2]}", time.time())
         else:
+            self._proceed(mailbox)
             try:
                 note = (
                     self._answer(f"{marker[1]}.md", marker[2], ident, text)
@@ -178,7 +206,10 @@ class MailSync:
                 if note is None and message.get("hasAttachments"):
                     note = f"{_OWN}お知らせです。本文は取り込みました。添付は取り込んでいません。"
             if note is not None:
-                mailbox.send(subject if marker else f"RE: {subject}", note, reply_to=ident)
+                self._state["notes"].append(
+                    {"subject": subject if marker else f"RE: {subject}", "text": note, "reply_to": ident}
+                )
+        # 送信に失敗しても同じメールを取り込み直さないように、お知らせを送る前に控える。 pyfltr: allow-comment(判断の理由)
         self._state["processed"][ident] = time.time()
         self._save()
 
@@ -189,8 +220,13 @@ class MailSync:
             raise FileNotFoundError(f"確認事項を読めません: {filename}")
         return content, thread
 
+    def _settled_thread(self, filename: str) -> tuple[str, uwi_thread.Thread]:
+        # Gitの受信はファイルを消してから書き直す。その途中を「ない」と読まない。 pyfltr: allow-comment(判断の理由)
+        with sync.repo_lock(self._operations.private_notes, timeout=_LOCK_SECONDS):
+            return self._thread(filename)
+
     def _answer(self, filename: str, post: str, ident: str, text: str) -> str | None:
-        content, thread = self._thread(filename)
+        content, thread = self._settled_thread(filename)
         index = thread.latest_question_index()
         if index is None or thread.posts[index].id != post:
             return f"{_OWN}お知らせです。この確認事項には後から新しい問いが出たため、返信を取り込みませんでした。新しい問いのメールへ返信してください。"
@@ -199,7 +235,7 @@ class MailSync:
         # 保存の後に止まると、同じ返信をもう一度読む。 pyfltr: allow-comment(判断の理由)
         if not last.is_user or last.body.strip() != answer.strip():
             self._operations.answer_uwi(filename, answer, expected_content=content, edit_latest=False)
-            last = self._thread(filename)[1].posts[-1]
+            last = self._settled_thread(filename)[1].posts[-1]
         self._state["threads"][filename] = {"message": ident, "post": last.id, "at": time.time()}
         return None
 
@@ -223,20 +259,25 @@ class MailSync:
             if entry["state"] in constants.WI_PROCESSABLE_STATES
             for post in entry.get("notify_posts") or ()
         }
-        self._state["sent"] = [key for key in self._state["sent"] if key in waiting]
+        # 書きかけや保留で一時的に外れた問いを、戻った時にもう一度送らない。 pyfltr: allow-comment(判断の理由)
+        self._state["sent"] = {
+            key: at for key, at in self._state["sent"].items() if key in waiting or time.time() - at < _KEEP_SECONDS
+        }
         for key, filename in sorted(waiting.items()):
             if key in self._state["sent"]:
                 continue
-            if self.stopping.is_set():
-                return
-            thread = self._thread(filename)[1]
-            posts = thread.notifiable_agent_posts()
-            if not posts:
+            stem, _, ident = key.partition("#")
+            try:
+                thread = self._thread(filename)[1]
+            except FileNotFoundError:
                 continue
-            stem, _, _post = key.partition("#")
+            post = next((post for post in thread.notifiable_agent_posts() if post.id == ident), None)
+            if post is None:
+                continue
+            self._proceed(mailbox)
             # 返信（reply）では件名を替えられると公式文書にないため、目印が要る問いは新しいメールで送る。 pyfltr: allow-comment(外部制約)
-            mailbox.send(f"{thread.title[:_SUBJECT_LIMIT]} [atk {stem} {posts[0].id}]", question_text(posts[0]))
-            self._state["sent"].append(key)
+            mailbox.send(f"{thread.title[:_SUBJECT_LIMIT]} [atk {stem} {ident}]", question_text(post))
+            self._state["sent"][key] = time.time()
             self._save()
 
     def _report(self, mailbox: mail_graph.Mailbox) -> None:
@@ -252,9 +293,8 @@ class MailSync:
             if record["post"] not in identifiers or (index := thread.latest_question_index()) is None:
                 continue
             for post in thread.posts[identifiers.index(record["post"]) + 1 :]:
-                if self.stopping.is_set():
-                    return
                 if post.is_agent and post.kind != uwi_thread.KIND_QUESTION:
+                    self._proceed(mailbox)
                     stem = pathlib.PurePath(filename).stem
                     mailbox.send(
                         f"RE: {thread.title[:_SUBJECT_LIMIT]} [atk {stem} {thread.posts[index].id}]",
@@ -265,21 +305,21 @@ class MailSync:
                     self._save()
 
 
-def register(app: quart.Quart, sync: MailSync) -> None:
+def register(app: quart.Quart, mail: MailSync) -> None:
     @app.while_serving
     async def exchange_mail():
         wanted = asyncio.Event()
         loop = asyncio.get_running_loop()
-        sync.wake = lambda: loop.call_soon_threadsafe(wanted.set)
+        mail.wake = lambda: loop.call_soon_threadsafe(wanted.set)
 
         def run_once() -> None:
             try:
-                sync.run()
+                mail.run()
             except Exception:  # noqa: BLE001  # 定期の処理の境界。失敗を記録して次の回でやり直す
                 _LOGGER.exception("メールの送受信に失敗しました")
 
         async def run() -> None:
-            while not sync.stopping.is_set():
+            while not mail.stopping.is_set():
                 wanted.clear()
                 await asyncio.to_thread(run_once)
                 with contextlib.suppress(TimeoutError):
@@ -287,6 +327,6 @@ def register(app: quart.Quart, sync: MailSync) -> None:
 
         task = asyncio.create_task(run())
         yield
-        sync.stopping.set()
+        mail.stopping.set()
         wanted.set()
         await task

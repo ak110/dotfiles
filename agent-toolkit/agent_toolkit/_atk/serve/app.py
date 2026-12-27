@@ -136,7 +136,7 @@ def create_app(
     process_loop_glatasks.register(app, sessions)
     settings_routes.register_settings_routes(app, config)
     glatasks_routes.register(app)
-    mail_routes.register(app, runtime.operations)
+    mail_routes.register(app, runtime.operations, state.stop_requested)
     usage_routes.register_usage_routes(app)
     web_push.register(
         app,

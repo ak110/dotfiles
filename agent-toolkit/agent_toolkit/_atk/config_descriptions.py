@@ -56,11 +56,11 @@ _SETTING_DESCRIPTIONS = {
         "セッションに入る前に伏せる値。この端末だけに保存し、セッションでは[伏せた秘匿値: 名前]と表示する。"
         "保存済みの値は[REDACTED]と表示し、[REDACTED]のまま保存すると元の値を保つ"
     ),
-    "glatasks_url": "タスクを取り込むGLATasksのベースURL（空欄で無効）",
+    "glatasks_url": "タスクを取り込むGLATasksのベースURL",
     "glatasks_list_name": "GLATasksから取り込み、方針をUWIで確かめる対象のリスト名",
-    "mail_tenant_id": "確認事項のメールでの回答に使う、Entra IDのテナントID（空欄で無効）",
-    "mail_client_id": "確認事項のメールでの回答に使う、Entra IDのアプリケーションID（空欄で無効）",
-    "mail_certificate_file": "同じアプリへ登録した証明書と、パスフレーズのない秘密鍵を入れたPEMファイル（空欄で無効）",
+    "mail_tenant_id": "確認事項のメールでの回答に使う、Entra IDのテナントID",
+    "mail_client_id": "確認事項のメールでの回答に使う、Entra IDのアプリケーションID",
+    "mail_certificate_file": "同じアプリへ登録した証明書と、パスフレーズのない秘密鍵を入れたPEMファイル",
     "private_terms": "公開先への送信前と投稿後に照合する非公開の語",
     "agents_concurrency": "委譲先の同時実行数の上限",
     "dotfiles_mode": "dotfilesの配布範囲",
