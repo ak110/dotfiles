@@ -388,33 +388,73 @@ def _is_json_key(text: str, end: int) -> bool:
     return end < length and text[end] == ":"
 
 
-def _redact_token_values(token: str, catalog: Catalog, extra: tuple[str, ...], *, is_string: bool) -> str:
-    body = token[1:-1] if is_string else token
-    replaced = body
+def _trailing_backslashes(text: str, pos: int) -> int:
+    count = 0
+    idx = pos - 1
+    while idx >= 0 and text[idx] == "\\":
+        count += 1
+        idx -= 1
+    return count
+
+
+def _align_json_string_span(body: str, start: int, end: int) -> tuple[int, int]:
+    if start > 0 and _trailing_backslashes(body, start) % 2 == 1:
+        start -= 1
+    if end < len(body) and _trailing_backslashes(body, end) % 2 == 1:
+        end += 5 if body[end] == "u" and end + 5 <= len(body) else 1
+    return start, end
+
+
+def _collect_literal_spans(
+    body: str, offset: int, catalog: Catalog, extra: tuple[str, ...], *, is_string: bool
+) -> list[tuple[int, int, str]]:
+    spans: list[tuple[int, int, str]] = []
     for name, value in catalog.values:
         rep = _json_escape_marker(name) if is_string else marker(name)
         for form in _written_forms(value):
-            replaced = replaced.replace(form, rep)
+            pos = 0
+            while (found := body.find(form, pos)) != -1:
+                spans.append((offset + found, offset + found + len(form), rep))
+                pos = found + len(form)
     cred_rep = _json_escape_marker(CREDENTIAL_NAME) if is_string else marker(CREDENTIAL_NAME)
     for value in extra:
-        replaced = replaced.replace(value, cred_rep)
+        pos = 0
+        while (found := body.find(value, pos)) != -1:
+            spans.append((offset + found, offset + found + len(value), cred_rep))
+            pos = found + len(value)
+    return spans
+
+
+def _apply_merged_spans(token: str, token_start: int, spans: list[tuple[int, int, str]], *, is_string: bool) -> str:
+    if not spans:
+        return token
+    body = token[1:-1] if is_string else token
+    body_start = token_start + 1 if is_string else token_start
+    aligned: list[tuple[int, int, str]] = []
+    for start, end, replacement in spans:
+        rel_start, rel_end = start - body_start, end - body_start
+        if is_string:
+            rel_start, rel_end = _align_json_string_span(body, rel_start, rel_end)
+        aligned.append((rel_start, rel_end, replacement))
+    aligned.sort(key=lambda item: (item[0], -item[1]))
+    merged: list[tuple[int, int, str]] = []
+    for start, end, replacement in aligned:
+        if merged and start < merged[-1][1]:
+            prev_start, prev_end, prev_rep = merged[-1]
+            merged[-1] = (prev_start, max(prev_end, end), prev_rep)
+        else:
+            merged.append((start, end, replacement))
+    parts: list[str] = []
+    pos = 0
+    for start, end, replacement in merged:
+        parts.append(body[pos:start])
+        parts.append(replacement)
+        pos = end
+    parts.append(body[pos:])
+    replaced = "".join(parts)
     if replaced == body:
         return token
     return f'"{replaced}"' if is_string else json.dumps(replaced, ensure_ascii=False)
-
-
-def _apply_span_replacements(token: str, token_start: int, spans: list[tuple[int, int, str]]) -> str:
-    spans.sort(key=lambda item: (item[0], -item[1]))
-    parts: list[str] = []
-    pos = token_start
-    for start, end, replacement in spans:
-        if start < pos:
-            continue
-        parts.append(token[pos - token_start : start - token_start])
-        parts.append(replacement)
-        pos = end
-    parts.append(token[pos - token_start :])
-    return "".join(parts)
 
 
 def _redact_json_preserving_syntax(text: str, catalog: Catalog) -> str:
@@ -463,8 +503,11 @@ def _redact_json_preserving_syntax(text: str, catalog: Catalog) -> str:
         if idx in overrides:
             parts.append(overrides[idx])
         else:
-            current = _apply_span_replacements(tok[0], tok.start(), inner_spans[idx]) if idx in inner_spans else tok[0]
-            parts.append(_redact_token_values(current, catalog, extra, is_string=tok.lastgroup == "str"))
+            is_string = tok.lastgroup == "str"
+            body = tok[0][1:-1] if is_string else tok[0]
+            offset = tok.start() + 1 if is_string else tok.start()
+            spans = [*inner_spans.get(idx, ()), *_collect_literal_spans(body, offset, catalog, extra, is_string=is_string)]
+            parts.append(_apply_merged_spans(tok[0], tok.start(), spans, is_string=is_string))
         pos = tok.end()
     parts.append(text[pos:])
     return "".join(parts)

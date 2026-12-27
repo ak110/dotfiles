@@ -453,3 +453,46 @@ def test_json_attachment_hides_context_and_multi_token_expressions(
     for part in secret_parts:
         assert part not in saved_text
     assert parsed["pin"] == secret_values.marker("CUSTOM_RE")
+
+
+@pytest.mark.parametrize(
+    ("values", "expr", "raw_text", "forbidden"),
+    [
+        (
+            (("NUM_V", "123456789012"), ("VAL", "pw-aaaa1111-tail99")),
+            r"aaaa1111",
+            '{"id":123456789012,"s":"pw-aaaa1111-tail99"}',
+            ("123456789012", "pw-", "aaaa1111", "tail99"),
+        ),
+        (
+            (("NUM_V", "123456789012"), ("VAL", "secretXYZ1111")),
+            r"1111bbbb",
+            '{"id":123456789012,"s":"secretXYZ1111bbbb"}',
+            ("123456789012", "secretXYZ", "1111", "bbbb"),
+        ),
+        (
+            (),
+            r'pin=[^"]{3,}',
+            r'{"s":"pin=abcd\"defghi"}',
+            ("pin=abcd",),
+        ),
+    ],
+    ids=["value-contains-regex", "value-overlaps-regex", "regex-ends-at-escape"],
+)
+def test_json_attachment_merges_overlapping_spans_and_keeps_escapes_valid(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    values: tuple[tuple[str, str], ...],
+    expr: str,
+    raw_text: str,
+    forbidden: tuple[str, ...],
+) -> None:
+    catalog = secret_values.Catalog(values=values, expressions=(("CUSTOM_RE", expr),))
+    monkeypatch.setattr(secret_values, "collect", lambda: catalog)
+    source = tmp_path / "edge.json"
+    source.write_text(raw_text, encoding="utf-8")
+    (saved,) = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    saved_text = saved.read_text(encoding="utf-8")
+    json.loads(saved_text)
+    for part in forbidden:
+        assert part not in saved_text
