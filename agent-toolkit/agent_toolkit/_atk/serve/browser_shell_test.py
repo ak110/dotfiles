@@ -486,6 +486,9 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
         await expect(status).to_be_hidden()
         await page.clock.run_for(5_000)
         await expect(status).to_contain_text(_UPDATE_FAILED)
+        await page.evaluate(_SET_VISIBILITY, "hidden")
+        await page.evaluate(_SET_VISIBILITY, "visible")
+        await expect(status).to_be_hidden()
         return
     offline = False
     async with page.expect_response(lambda response: response.url.endswith("/events")):

@@ -82,7 +82,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   const now = Date.now();
   for (const errors of updateErrors.values()) {
-    for (const item of errors.values()) if (item.noticeAt) item.noticeAt = now + NOTICE_DELAY_MS;
+    for (const item of errors.values()) item.noticeAt = now + NOTICE_DELAY_MS;
   }
   renderUpdateStatus();
   for (const history of readFailures.values()) {
@@ -234,6 +234,16 @@ export function retryReadsNow(screen) {
   }
 }
 
+// 押した操作が、自動のやり直しの後ろに並ばないよう、続いている読み取りを次の1回で終える。 pyfltr: allow-comment(判断の理由)
+export function hurryReads(screen) {
+  for (const [key, read] of reads) {
+    if (read.screen !== screen) continue;
+    read.hurried = true;
+    const history = readFailures.get(key);
+    if (history) retryReadNow(history);
+  }
+}
+
 export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function hiddenScreenHeaders(screen) {
@@ -295,13 +305,14 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
   if (signal?.aborted) return Promise.reject(signal.reason);
   const headers = new Headers(options.headers);
   headers.delete("X-Atk-Request-Id");
-  const key = JSON.stringify([screen, url, options.method ?? "GET", options.body, [...headers], timeoutMs]);
+  // ユーザーの操作の読み取り（`prompt`）は、長くやり直している自動の読み取りを待たない。 pyfltr: allow-comment(判断の理由)
+  const key = JSON.stringify([screen, url, options.method ?? "GET", options.body, [...headers], timeoutMs, Boolean(prompt)]);
   let read = reads.get(key);
   if (read && fresh) {
     return read.finished.then(() => recoverRead(screen, url, {...requestOptions, prompt, signal}, timeoutMs));
   }
   if (!read) {
-    read = {clients: new Set(), controller: new AbortController()};
+    read = {screen, clients: new Set(), controller: new AbortController()};
     reads.set(key, read);
     const deliver = (error, response) => {
       if (reads.get(key) === read) reads.delete(key);
@@ -311,6 +322,8 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
     };
     const perform = async () => {
       let failure;
+      // やめた読み取りの失敗を、後の別の中断の続きとして数えない。 pyfltr: allow-comment(判断の理由)
+      if (prompt || readFailures.get(key)?.next < Date.now() - NOTICE_DELAY_MS) readFailures.delete(key);
       for (let attempt = 1; ; attempt += 1) {
         const history = readFailures.get(key);
         const wait = (history?.next ?? 0) - Date.now();
@@ -341,7 +354,7 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
         if (readFailures.size >= 256 && !latest) readFailures.delete(readFailures.keys().next().value);
         readFailures.set(key, {screen, count, since, next: now < noticeAt ? Math.min(next, noticeAt) : next});
         // ユーザーの操作への応答（`prompt`）は、短いやり直しだけで失敗を知らせる。 pyfltr: allow-comment(判断の理由)
-        if (attempt > 1 && (prompt || (!document.hidden && now >= noticeAt))) break;
+        if (read.hurried || attempt > 1 && (prompt || (!document.hidden && now >= noticeAt))) break;
         void failure.response?.text().catch(() => {});
       }
       if (failure.response) return failure.response;

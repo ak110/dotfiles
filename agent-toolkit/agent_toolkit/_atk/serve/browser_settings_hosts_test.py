@@ -26,6 +26,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure_all, mea
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    _wait_read_retry,
     press_when_ready,
     retry_pressed,
     watch_retry_presses,
@@ -165,6 +166,34 @@ async def test_an_older_failed_save_does_not_replace_the_newer_input(
     await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(row.get_by_role("alert")).to_have_count(0)
     await expect(field).to_have_value("fixed")
+
+
+@routed_responses
+@pytest.mark.lasting_failures
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_save_does_not_wait_for_the_retried_read(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+    item = page.locator('[data-setting="serve_port"]')
+    await _open_setting(item)
+    field = item.get_by_label("browser-test", exact=True)
+    await field.fill("54003")
+    reads = 0
+
+    async def fail(route: playwright.async_api.Route) -> None:
+        nonlocal reads
+        reads += route.request.method == "GET"
+        await route.fulfill(status=503, json={"error": "一時的な失敗"})
+
+    await page.route("**/api/settings*", fail)
+    await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'settings', host: ''}}))")
+    await _wait_read_retry(lambda: reads)
+    await item.get_by_role("button", name="保存", exact=True).click()
+    await expect(item.get_by_role("alert").filter(has_text="一時的な失敗")).to_be_visible()
+    await expect(field).to_have_value("54003")
 
 
 @routed_responses

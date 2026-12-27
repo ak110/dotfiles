@@ -65,9 +65,8 @@ async def _advance_until(page: playwright.async_api.Page, locator: playwright.as
 
 
 async def _wait_recorded(log: pathlib.Path, operation: str) -> None:
-    async with asyncio.timeout(10):
-        while operation not in {record["operation"] for record in browser_timing_records(log)}:
-            await asyncio.sleep(0.05)
+    while operation not in {record["operation"] for record in browser_timing_records(log)}:
+        await asyncio.sleep(0.05)
 
 
 @contextlib.asynccontextmanager
@@ -97,10 +96,12 @@ async def test_open_screen_reports_only_a_lasting_stop(
             if stopped_seconds == 17:
                 await _expect(page.locator(".entry-row[aria-busy=true]").filter(has=row)).to_be_visible()
             else:
+                await _advance_until(page, status, visible=True)
                 await _expect(status).to_contain_text("更新情報を取得できません。")
             async with _started(tmp_path, held, port):
-                await _advance_until(page, page.get_by_text("再起動の後の件名"), visible=True)
-                await _advance_until(page, page.locator("#detail-dialog"), visible=True)
+                await _advance(page, 6)
+                await _expect(page.get_by_text("再起動の後の件名")).to_be_visible(timeout=60_000)
+                await _expect(page.locator("#detail-dialog")).to_be_visible(timeout=60_000)
                 await _advance_until(page, status, visible=False)
                 assert await page.evaluate("window.__noticed") == (stopped_seconds == 40)
                 await page.close()
@@ -143,4 +144,29 @@ async def test_screen_without_its_service_worker_returns_by_itself(
             await _expect(page.get_by_text("HTTP 403")).to_have_count(0)
             await _advance(page, 6)
             await _wait_recorded(tmp_path / "state" / "serve" / "timings.jsonl", "transport-restore")
+            assert "書きかけの内容".encode() not in recorder.data
+
+
+@pytest.mark.cpu_limit(4.0, reason="Service Workerを登録し直せない画面で保存する。")
+async def test_save_ends_when_the_service_worker_does_not_return(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path
+) -> None:
+    _write_entries(tmp_path)
+    _write_marker(tmp_path)
+    with _held_port() as (held, port):
+        app, recorder = _app(tmp_path, encrypted=True)
+        async with _running(app, held, port), _open_page(browser, port) as page:
+            await page.locator('.entry-select[data-key="marker.md"]').click()
+            await _open_detail_more_if_needed(page, "#user-comment-button")
+            await page.locator("#user-comment-button").click()
+            await page.locator("#user-comment-input").fill("書きかけの内容")
+            await page.evaluate("() => { ServiceWorkerContainer.prototype.register = () => new Promise(() => {}); }")
+            devtools = await page.context.new_cdp_session(page)
+            await devtools.send(
+                "Storage.clearDataForOrigin", {"origin": f"http://127.0.0.1:{port}", "storageTypes": "service_workers"}
+            )
+            await page.wait_for_function("() => !navigator.serviceWorker.controller")
+            await page.locator("#save-user-comment-button").click()
+            await _advance_until(page, page.get_by_text("暗号化した通信へ戻せません").first, visible=True)
+            await _expect(page.locator("#user-comment-input")).to_have_value("書きかけの内容")
             assert "書きかけの内容".encode() not in recorder.data

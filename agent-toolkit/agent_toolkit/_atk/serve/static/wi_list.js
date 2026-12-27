@@ -1,4 +1,4 @@
-import {contentShown, orderedRepositories} from "./common.js";
+import {contentShown, hurryReads, orderedRepositories} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {recheckPush, showPageNotifications} from "./wi_push.js";
 import {
@@ -129,7 +129,7 @@ let pageMoved = false;
 // 更新通知の購読より先に読むと、間の変更に気付けない。前回の内容は、購読を待たずに出す。 pyfltr: allow-comment(判断の理由)
 async function readOpening(path, {signal, options, kept}) {
   if (!kept) await wiState.subscribed;
-  return api(path, {signal, timing: options.timing, ...(kept ? {kept} : {})});
+  return api(path, {signal, timing: options.timing, prompt: options.prompt, ...(kept ? {kept} : {})});
 }
 
 const listRead = createCurrentRead({
@@ -255,7 +255,8 @@ export async function loadEntries({announce = false, showLoading = true, timing,
   if (countScope !== countScopeOf(query)) byId('wi-state-counts').hidden = true;
   countScope = countScopeOf(query);
   const target = query.toString();
-  const options = {timing, visibleClearOrigin, ...(showLoading ? {showLoading} : {})};
+  const options = {timing, visibleClearOrigin, ...(showLoading ? {showLoading} : {}), ...(announce ? {prompt: true} : {})};
+  if (announce) hurryReads('wi');
   await (listRead.target === target ? listRead.refresh(options) : listRead.open(target, options));
   return wiState.entries;
 }

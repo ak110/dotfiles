@@ -17,15 +17,19 @@ async function restoreTransport() {
   const {serviceWorker} = navigator;
   const started = performance.now();
   const scope = `${BASE_PATH}/`;
-  const left = await serviceWorker.getRegistration(scope);
   const {promise, resolve} = Promise.withResolvers();
   const timer = setTimeout(resolve, RESTORE_TIMEOUT_MS);
   serviceWorker.addEventListener("controllerchange", resolve);
-  try {
+  let left;
+  const claim = async () => {
+    left = await serviceWorker.getRegistration(scope);
     const registration = await serviceWorker.register(`${BASE_PATH}/__transport/sw.js`, {scope});
     // 入れたばかりのService Workerは自分から画面を受け持つ。前からあるものには頼む。 pyfltr: allow-comment(外部制約)
     registration.active?.postMessage({type: "atk-claim"});
     if (!controlled()) await promise;
+  };
+  try {
+    await Promise.race([claim(), promise]);
   } finally {
     clearTimeout(timer);
     serviceWorker.removeEventListener("controllerchange", resolve);
