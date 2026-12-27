@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import derived_index, host_homes, session_record_paths, state_paths
+from agent_toolkit._common import derived_index, host_homes, launch_tree, session_record_paths, state_paths
 from session_evidence_extract import (
     _CollectedRecord,
     _is_subagent_record,
@@ -22,11 +22,12 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
         *session_record_paths.codex_record_roots(host_homes.codex_home().absolute()),
     )
     missing: list[_UnresolvedRecord] = []
-    listed = []
+    listed = {}
 
     def unreadable(error: OSError) -> None:
         missing.append(_UnresolvedRecord(str(error.filename), 0, reason=str(error)))
 
+    codex_home = roots[1].parent
     for root in roots:
         for directory, _, names in root.walk(on_error=unreadable):
             for name in names:
@@ -34,17 +35,25 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
                     continue
                 path = directory / name
                 try:
-                    stat = path.stat()
+                    if root == roots[0]:
+                        stat = path.stat()
+                    else:
+                        path, stat = session_record_paths.read_codex_record(path, codex_home, Path.stat)
                 except OSError as error:
-                    unreadable(error)
+                    missing.append(_UnresolvedRecord(str(path), 0, reason=str(error)))
                     continue
                 if not os.access(path, os.R_OK):
                     missing.append(_UnresolvedRecord(str(path), 0, reason="読取権限がない"))
                     continue
-                listed.append((str(path), path, derived_index.identity(stat)))
+                listed[str(path) if root == roots[0] else name] = (str(path), path, derived_index.identity(stat))
 
     def derive(key: str, path: Path) -> list[dict[str, Any]] | None:
         loaded = _load_records_checked(key)
+        if loaded.records is None and not path.is_relative_to(roots[0]) and not path.exists():
+            moved = session_record_paths.moved_codex_record(path, codex_home)
+            if moved is not None and moved != path:
+                key, path = str(moved), moved
+                loaded = _load_records_checked(key)
         if loaded.records is None:
             failure = loaded.failure
             missing.append(
@@ -62,8 +71,12 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
             or any(
                 row.entry.get("type") == "session_meta"
                 and isinstance(payload := row.entry.get("payload"), dict)
-                and isinstance(source := payload.get("source"), dict)
-                and "subagent" in source
+                and (
+                    payload.get("originator") in ("codex_exec", "codex-exec")
+                    or payload.get("source") == "exec"
+                    or isinstance(source := payload.get("source"), dict)
+                    and "subagent" in source
+                )
                 for row in loaded.records
             )
         ):
@@ -74,15 +87,18 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
         ]
 
     index = state_paths.state_dir() / "session-review" / "user-events.json"
-    code = derived_index.code_version(__name__, script_root=Path(__file__).parent, executable_only=True)
-    values = derived_index.refreshed(index, code, listed, derive, list, _decode)
+    code = derived_index.code_version(__name__, script_root=Path(__file__).parent)
+    values = derived_index.refreshed(index, code, listed.values(), derive, list, _decode)
+    tree = launch_tree.current()
     matches = []
     diagnostics = _unresolved_events(missing)
     for events in values.values():
         for event in events:
             if event["kind"] != "user":
                 diagnostics.append(event)
-            elif pattern.search(event["text"]):
+            elif pattern.search(event["text"]) and (
+                tree is None or "user_response" in event or tree.parent(event["session_id"]) is None
+            ):
                 matches.append(event)
     matches.sort(key=lambda event: (event.get("timestamp") or "", event["record"], event["line"]))
     summary = {
@@ -106,6 +122,7 @@ def _decode(events: list[Any]) -> list[dict[str, Any]]:
                     event.get("kind") != "user"
                     or not isinstance(event.get("text"), str)
                     or not isinstance(event.get("line"), int)
+                    or not isinstance(event.get("session_id"), str)
                 )
             )
         ):

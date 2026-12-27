@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import background_priority, launch_tree, opencode_records
+from agent_toolkit._common import background_priority, opencode_records
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.session_family import _RecordRecovery, _started_after_boundary
@@ -196,15 +196,7 @@ def main(
                 "全会話の発話検索の指定が不正",
                 next_action="`--scan-all --user-events`と`--user-match-fixed <語句>`か`--user-match-regex <正規表現>`だけを指定する",
             )
-        *events, summary = session_evidence_user_index.scan_users(user_pattern)
-        if tree := launch_tree.current():
-            events = [
-                event
-                for event in events
-                if event["kind"] != "user" or "user_response" in event or tree.parent(event["session_id"]) is None
-            ]
-            summary["count"] = sum(event["kind"] == "user" for event in events)
-        _print_events([*events, summary])
+        _print_events(session_evidence_user_index.scan_users(user_pattern))
         return 0
     summaries = [
         name

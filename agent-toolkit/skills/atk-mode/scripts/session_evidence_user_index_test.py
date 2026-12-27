@@ -13,7 +13,6 @@ _ARGS = ["--scan-all", "--user-events", "--user-match-fixed", "候補"]
 
 
 def test_scan_users(capsys, monkeypatch):
-    monkeypatch.setattr(session_evidence_user_index.derived_index, "code_version", lambda *args, **kwargs: "test")
     projects = host_homes.claude_config_dir() / "projects"
     home = host_homes.codex_home()
     first = projects / "one/a.jsonl"
@@ -38,6 +37,10 @@ def test_scan_users(capsys, monkeypatch):
     message = codex_item(_TIME, {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "候補3"}]})
     write_jsonl(archived, [message, codex_item(_TIME, {"type": "function_call_output", "output": "候補の出力"})])
     write_jsonl(active, [{"type": "session_meta", "payload": {"source": {"subagent": {}}}}, message])
+    write_jsonl(
+        home / "sessions/rollout-exec.jsonl",
+        [{"type": "session_meta", "payload": {"source": "exec", "originator": "codex_exec"}}, message],
+    )
     os.utime(first, (0, 0))
     assert evidence.main(_ARGS) == 0
     events = read_jsonl(capsys, raw=True)
@@ -75,3 +78,23 @@ def test_scan_users(capsys, monkeypatch):
 def test_invalid_scan_args(args, capsys):
     assert evidence.main(args) == 2
     assert read_jsonl(capsys)[0]["kind"] == "error"
+
+
+def test_scan_tracks_archiving(capsys, monkeypatch):
+    home = host_homes.codex_home()
+    path = home / "sessions/2026/11/01/rollout-2026-11-01T01-00-00-12345678-1234-1234-1234-123456789abc.jsonl"
+    moved = home / "archived_sessions" / path.name
+    moved.parent.mkdir(exist_ok=True, parents=True)
+    write_jsonl(
+        path, [codex_item(_TIME, {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "候補"}]})]
+    )
+    load = session_evidence_user_index._load_records_checked
+
+    def move(key):
+        if key == str(path):
+            path.rename(moved)
+        return load(key)
+
+    monkeypatch.setattr(session_evidence_user_index, "_load_records_checked", move)
+    assert evidence.main(_ARGS) == 0
+    assert [e["record"] for e in read_jsonl(capsys, raw=True) if e["kind"] == "user"] == [str(moved)]
