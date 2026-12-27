@@ -83,9 +83,11 @@ def test_uwi_threads_section_renders_and_blocks_unfinished(tmp_path: pathlib.Pat
     line_id = line_ids[0]
     text = text.replace(f"| {line_id} |  |  |", f"| {line_id} | 見送り | 理由 |")
     path.write_text(text, encoding="utf-8")
-    assert session_review_analysis.unfinished(manifest, batch) == ("20261227-100000-001.md",)
+    assert session_review_analysis.unfinished(manifest, batch) == ("20261227-100000-001.md（状態が未完了）",)
     path.write_text(text.replace("| 20261227-100000-001.md | 未着手 |", "| 20261227-100000-001.md | 完了 |"), encoding="utf-8")
-    assert session_review_analysis.unfinished(manifest, batch) == ("20261227-100000-001.md",)
+    assert session_review_analysis.unfinished(manifest, batch) == (
+        "20261227-100000-001.md（結論が空か「なし」。問題と対策か「問題なし」を書く）",
+    )
     completed = text.replace(
         "| 20261227-100000-001.md | 未着手 | github.com/example/repo | 2往復 | sess-a、sess-b | なし |",
         "| 20261227-100000-001.md | 完了 | github.com/example/repo | 2往復 | sess-a、sess-b | 問題なし |",

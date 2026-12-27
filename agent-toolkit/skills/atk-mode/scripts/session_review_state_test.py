@@ -281,7 +281,7 @@ def test_prepare_analysis_uwi_window_advances_only_on_completed_batch(tmp_path, 
             "started_at": "2026-12-27T10:00:00+09:00",
         }
     )
-    first.fail("failure", "失敗")
+    first.resolve()
 
     second = session_review.BatchWriter(runs / "run-2.json")
     second.create(
@@ -331,3 +331,71 @@ def test_prepare_analysis_uwi_window_advances_only_on_completed_batch(tmp_path, 
     monkeypatch.setenv(session_review.BATCH_ENV, str(fourth.path))
     assert session_review_state.main(["prepare-analysis"]) == 0
     assert "20261227-100000-001.md" in session_review.batch_analysis_path(fourth.path).read_text(encoding="utf-8")
+
+
+def test_prepare_analysis_includes_uwi_when_second_session_arrives_in_later_batch(tmp_path, monkeypatch):
+    notes = tmp_path / "notes"
+    uwi_path = notes / "2026" / "12" / "20261227-100000-009.md"
+    uwi_path.parent.mkdir(parents=True)
+    choice = (uwi_thread.Choice("進める"),)
+    thread = uwi_thread.Thread(
+        title="遅延セッション確認",
+        posts=(
+            uwi_thread.Post(
+                id="p1", author="agent", kind="question", at="2026-12-27T09:50:00+09:00", question="Q", choices=choice
+            ),
+            uwi_thread.Post(id="p2", author="user", kind="answer", at="2026-12-27T10:00:00+09:00", body="進める"),
+            uwi_thread.Post(id="p3", author="agent", kind="closing", at="2026-12-27T10:05:00+09:00", body="完了"),
+        ),
+    )
+    uwi_path.write_text(
+        "---\ntype: uwi\nstate: adopted\ntarget_repo: github.com/example/repo\nsubmitter_session: sess-a\n---\n"
+        + thread.render(),
+        encoding="utf-8",
+    )
+
+    runs = session_review.directory() / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    b1 = session_review.BatchWriter(runs / "b1.json")
+    b1.create(
+        {
+            "run_id": "b1",
+            "targets": [],
+            "prepared": [{"session_id": "sess-a", "touched_wis": []}],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T10:30:00+09:00",
+        }
+    )
+    monkeypatch.setenv(session_review.BATCH_ENV, str(b1.path))
+    assert session_review_state.main(["prepare-analysis"]) == 0
+    assert "20261227-100000-009.md" not in session_review.batch_analysis_path(b1.path).read_text(encoding="utf-8")
+    b1.analyze()
+
+    b2 = session_review.BatchWriter(runs / "b2.json")
+    b2.create(
+        {
+            "run_id": "b2",
+            "targets": [],
+            "prepared": [{"session_id": "sess-b", "touched_wis": ["20261227-100000-009.md"]}],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T16:30:00+09:00",
+        }
+    )
+    monkeypatch.setenv(session_review.BATCH_ENV, str(b2.path))
+    assert session_review_state.main(["prepare-analysis"]) == 0
+    assert "20261227-100000-009.md" in session_review.batch_analysis_path(b2.path).read_text(encoding="utf-8")
+    b2.analyze()
+
+    b3 = session_review.BatchWriter(runs / "b3.json")
+    b3.create(
+        {
+            "run_id": "b3",
+            "targets": [],
+            "prepared": [{"session_id": "sess-c", "touched_wis": []}],
+            "report_notes": str(notes),
+            "started_at": "2026-12-27T22:30:00+09:00",
+        }
+    )
+    monkeypatch.setenv(session_review.BATCH_ENV, str(b3.path))
+    assert session_review_state.main(["prepare-analysis"]) == 0
+    assert "20261227-100000-009.md" not in session_review.batch_analysis_path(b3.path).read_text(encoding="utf-8")

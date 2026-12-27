@@ -184,11 +184,7 @@ def _previous_batch_window_and_prepared(
             if other.run_id == current_run_id:
                 continue
             past_prepared.extend(other.prepared)
-            completed = (
-                other.status in {session_review.BatchStatus.COMPLETED, session_review.BatchStatus.RESOLVED}
-                or other.analysis_succeeded
-            )
-            if not completed:
+            if not other.analysis_succeeded:
                 continue
             started = _parse_batch_time((other.model_extra or {}).get("started_at"))
             if started is not None and started <= until and (previous_completed is None or started > previous_completed):
@@ -204,7 +200,9 @@ def _uwi_threads_for_batch(writer: session_review.BatchWriter) -> list[dict[str,
     notes = session_review.resolve_report_notes(batch.report_notes)
     until = _parse_batch_time((batch.model_extra or {}).get("started_at")) or datetime.datetime.now(datetime.UTC)
     since, past_prepared = _previous_batch_window_and_prepared(batch.run_id, until)
-    return session_review_uwi_threads.collect(notes, since=since, until=until, prepared=[*past_prepared, *batch.prepared])
+    return session_review_uwi_threads.collect(
+        notes, since=since, until=until, prepared=past_prepared, current_prepared=batch.prepared
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

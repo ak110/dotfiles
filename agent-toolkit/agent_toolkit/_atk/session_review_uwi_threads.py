@@ -97,10 +97,12 @@ def collect(
     since: datetime.datetime | None,
     until: datetime.datetime | None,
     prepared: Iterable[Mapping[str, Any]] = (),
+    current_prepared: Iterable[Mapping[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     if not notes.is_dir():
         return []
-    prepared_sessions = _sessions_from_prepared(prepared)
+    past_sessions = _sessions_from_prepared(prepared)
+    current_sessions = _sessions_from_prepared(current_prepared)
     results: list[dict[str, Any]] = []
     for path in layout.iter_entry_paths(notes):
         try:
@@ -119,7 +121,9 @@ def collect(
         user_posts = [post for post in thread.posts if post.is_user]
         if not user_posts:
             continue
-        sessions: set[str] = set(prepared_sessions.get(path.name, ()))
+        prior_wi_sessions = set(past_sessions.get(path.name, ()))
+        new_wi_sessions = set(current_sessions.get(path.name, ())) - prior_wi_sessions
+        sessions = prior_wi_sessions | new_wi_sessions
         if isinstance(submitter := metadata.get("submitter_session"), str) and submitter.strip():
             sessions.add(submitter.strip())
         owner = metadata.get("owner")
@@ -134,7 +138,11 @@ def collect(
             *(_parse_iso(post.at) for post in thread.posts if post.kind == uwi_thread.KIND_CLOSING),
             *_result_timestamps(text),
         ]
-        if not any(_in_window(moment, since=since, until=until) for moment in activity_times):
+        in_window = any(_in_window(moment, since=since, until=until) for moment in activity_times)
+        newly_discovered = bool(new_wi_sessions) and any(
+            _in_window(moment, since=None, until=until) for moment in activity_times
+        )
+        if not (in_window or newly_discovered):
             continue
         results.append(
             {

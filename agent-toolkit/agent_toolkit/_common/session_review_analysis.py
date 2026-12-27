@@ -172,8 +172,10 @@ def _unfinished_uwi_threads(text: str) -> list[str]:
             continue
         wi_file, state = cells[0], cells[1]
         conclusion = cells[-1] if len(cells) >= 6 else ""
-        if not review_batch_observation.TARGET_STATES.get(state, (False, ""))[0] or conclusion in ("", "なし"):
-            unfinished_items.append(wi_file)
+        if not review_batch_observation.TARGET_STATES.get(state, (False, ""))[0]:
+            unfinished_items.append(f"{wi_file}（状態が未完了）")
+        elif conclusion in ("", "なし"):
+            unfinished_items.append(f"{wi_file}（結論が空か「なし」。問題と対策か「問題なし」を書く）")
     return unfinished_items
 
 
