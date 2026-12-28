@@ -24,7 +24,7 @@ import re
 import subprocess
 import time
 from collections.abc import Mapping
-from typing import Any, Required, TypedDict
+from typing import Any, Literal, Required, TypedDict
 
 from agent_toolkit._atk import git_sync, place
 from agent_toolkit._atk.message_records import (
@@ -47,6 +47,7 @@ MARKS = "process-loop/marks"
 _MARK = re.compile(rf"{re.escape(MARKS)}/(?P<stem>[^/]+)/(?P<kind>{DELIVERED}|{WITHDRAWN})-(?P<owner>[^/]+)\.json")
 LOCK_TIMEOUT_SECONDS = 30.0
 _DISCARD_TIMEOUT_SECONDS = 10.0
+type _Remains = Literal["nothing", "committed", "file"]
 
 
 def new_stem(now: float | None = None) -> str:
@@ -109,6 +110,7 @@ class Posted:
     shared: bool
     confirmed: bool
     outcome: Outcome | None = None
+    committed: bool = True
 
     @property
     def pushed(self) -> bool:
@@ -140,16 +142,17 @@ def post(
         if target is not None:
             _check_target(read_messages(private_notes), target)
         path = private_notes / relative
-        atomic_write(path, json.dumps(dict(record), ensure_ascii=False) + "\n")
         try:
+            atomic_write(path, json.dumps(dict(record), ensure_ascii=False) + "\n")
             message = f"process-loop: 伝言{ident_of(stem, record)}"
             wi_sync.commit_and_push(private_notes, message, [relative], skip_push=True)
         except Exception, KeyboardInterrupt:
-            # コミットの成立後にも失敗が返る。残る伝言は次の同期で届くため、片付けた時だけ失敗を返す。
+            # コミットの成立後にも失敗が返る。伝言が残る時に失敗を返すと、送り直しで2通になる。
             # pyfltr: allow-comment(外部制約)
-            if _discarded(private_notes, relative):
+            remains = _discard(private_notes, relative)
+            if remains == "nothing":
                 raise
-            return Posted(stem, shared, confirmed=False)
+            return Posted(stem, shared, confirmed=False, committed=remains == "committed")
         # 保存した後の失敗を返すと、送り手が同じ伝言を送り直す。 pyfltr: allow-comment(判断の理由)
         if shared:
             with contextlib.suppress(
@@ -164,19 +167,21 @@ def post(
         return Posted(stem, shared, confirmed, outcome)
 
 
-def _discarded(private_notes: pathlib.Path, relative: str) -> bool:
-    def discard() -> bool:
+def _discard(private_notes: pathlib.Path, relative: str) -> _Remains:
+    def discard() -> _Remains:
+        path = private_notes / relative
         try:
             if git_command.query(["rev-parse", "--verify", "--quiet", f"HEAD:{relative}"], private_notes, absent=(1,)):
-                return False
-            wi_sync.run_git(["reset", "--quiet", "--", relative], private_notes)
-            (private_notes / relative).unlink(missing_ok=True)
+                return "committed"
+            if path.exists():
+                wi_sync.run_git(["reset", "--quiet", "--", relative], private_notes)
+                path.unlink()
         except OSError, subprocess.SubprocessError:
-            return False
-        return True
+            return "file" if path.exists() else "nothing"
+        return "nothing"
 
     # ロックの期限を使い切った後も片付けられるよう、期限を引き継がない。 pyfltr: allow-comment(判断の理由)
-    def bounded() -> bool:
+    def bounded() -> _Remains:
         with git_command.timeout_scope(_DISCARD_TIMEOUT_SECONDS):
             return discard()
 

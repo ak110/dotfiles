@@ -180,6 +180,11 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     hint = _STATUS_HINT.format(ident=ident)
     if posted.outcome is message_box.Outcome.SETTLED:
         outcome.report_success(f"{accepted}。{_RELEASED_BEFORE_DELIVERY}。確かめ直しは要らない")
+    elif not posted.committed:
+        outcome.report_warning(
+            f"{accepted}。コミットできずファイルだけが手元に残ったため、裏の同期では送られず、どこにもまだ届かない{local}",
+            next_action=f"`atk wi commit`を実行すると届く。\n{hint}",
+        )
     elif not posted.confirmed and (problem := git_sync.sync_problem(private_notes)) is not None:
         outcome.report_warning(
             f"{accepted}。手元だけに保存し、どのスーパーバイザーにもまだ届かない{local}。{problem.reason}",

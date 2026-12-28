@@ -10,6 +10,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import git_sync, git_sync_diagnostics, plans_checkout, sync_record
+from agent_toolkit._atk.loop import message_box
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import process_tree
@@ -303,6 +304,24 @@ def test_message_is_not_left_when_the_shared_branch_disappears_while_sending(pla
     assert git_repository.git_output(here.notes, "status", "--porcelain") == ""
 
 
+def test_message_is_not_left_when_interrupted_right_after_writing(
+    place: Callable[[str], _Place], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = place("shared")
+
+    def interrupted(path: pathlib.Path, content: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(message_box, "atomic_write", interrupted)
+
+    with pytest.raises(KeyboardInterrupt):
+        atk.main(["wi", *_TELL], home=here.notes.parent)
+    assert _messages(here) == []
+    assert git_repository.git_output(here.notes, "status", "--porcelain") == ""
+
+
 def test_message_is_not_left_when_its_commit_fails(place: Callable[[str], _Place], monkeypatch: pytest.MonkeyPatch) -> None:
     here = place("shared")
 
@@ -340,6 +359,7 @@ def test_message_is_kept_when_its_commit_was_made_before_the_failure(
     monkeypatch.setattr(git_command, "_launch", launch)
 
     assert code == 0 and "を受け付けた" in shown and "まだ届かない" in shown, shown
+    assert "`atk wi commit`を実行すると届く" not in shown
     assert len(_messages(here)) == 1
     assert git_repository.git_output(here.notes, "status", "--porcelain") == ""
     assert here.wi("commit")[0] == 0
@@ -368,7 +388,7 @@ def test_message_is_not_left_only_in_the_index_after_the_lock_time_is_used_up(
 
     status = git_repository.git_output(here.notes, "status", "--porcelain")
     if reset_fails:
-        assert code == 0 and "まだ届かない" in shown, shown
+        assert code == 0 and "まだ届かない" in shown and "`atk wi commit`を実行すると届く" in shown, shown
         assert len(_messages(here)) == 1 and status.startswith("A ")
         assert here.wi("commit")[0] == 0 and here.shared() == here.local()
     else:
