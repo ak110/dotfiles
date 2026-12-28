@@ -36,6 +36,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 
 AUDIT_MODEL_TYPE = "review"
+_REMOTE_START_MARGIN = 120
 
 _REPORT_FIELD = re.compile(r"(?![-|\s])([^:：（(]+)(?:（[^）]*）|\([^)]*\))?[:：]")
 _NEXT_AUDIT_FIELDS = frozenset({"点検できた場所", "次回比べる値", "前回の指摘の処置", "点検できなかった範囲"})
@@ -125,7 +126,11 @@ class Audits(FailureStreaks):
                 and local in audit["places"]
             ):
                 st.audit_deferred_to = key
-                st.audit_retry_at = now + min(600, AUDIT_INTERVAL_SECONDS - age)
+                remaining = AUDIT_INTERVAL_SECONDS - age
+                delay = remaining + _REMOTE_START_MARGIN
+                if delay > 600:
+                    delay = min(600, remaining - _REMOTE_START_MARGIN)
+                st.audit_retry_at = now + delay
                 self._save()
                 return False
         st.audit_deferred_to = None
