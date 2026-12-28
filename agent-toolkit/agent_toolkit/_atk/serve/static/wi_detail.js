@@ -60,7 +60,9 @@ export function focusLatestPost() {
   const first = post === post.parentElement?.firstElementChild;
   const title = first ? post.closest('.uwi-thread')?.previousElementSibling : null;
   const target = title?.matches('h1') ? title : post;
-  body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  const history = byId('request-history');
+  const inset = history && !history.open ? history.offsetHeight : 0;
+  body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top - inset;
   post.focus({preventScroll: true});
   return true;
 }

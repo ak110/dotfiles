@@ -335,6 +335,36 @@ def _has_inline_value(inline: str) -> bool:
     return bool(split.group("scalar").strip())
 
 
+def _transfer_sources(entry: BatchEntry, supplied: set[str], renames: dict[str, str], warnings: list[str]) -> BatchEntry:
+    from agent_toolkit._atk.wi import origins
+
+    data = entry.frontmatter.copy()
+    removed: set[str] = set()
+    if roots := origins.names(data):
+        removed.update(set(roots) - supplied)
+        if retained := [name for name in roots if name in supplied]:
+            data[origins.KEY] = retained
+        else:
+            del data[origins.KEY]
+    for field in ("observes", "observed_by", "proposal_id"):
+        value = data.get(field)
+        if not isinstance(value, str):
+            continue
+        if field == "proposal_id" and not value.startswith("answer/"):
+            continue
+        name = value.split("/", 2)[1] if field == "proposal_id" else value
+        if name not in supplied:
+            removed.add(name)
+            del data[field]
+        elif name in renames:
+            data[field] = value.replace(name, renames[name], 1)
+    if removed:
+        warnings.append(f"{entry.original_name}: 一緒に移さないWIへの参照を外しました: {'、'.join(sorted(removed))}")
+    if data == entry.frontmatter:
+        return entry
+    return dataclasses.replace(entry, frontmatter=data, raw_text=_frontmatter.serialize_frontmatter(data, entry.body))
+
+
 def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sensitive: bool) -> str:
     content = entry.raw_text
     for field in ("depends_on", "origin_awi"):
@@ -578,16 +608,8 @@ def _save_batch_entries(
             resolutions=resolutions,
         )
         imported = [entry for entry in entries if entry.original_name not in skipped]
-        from agent_toolkit._atk.wi import origins
-
         supplied = {entry.original_name for entry in entries}
-        for entry in imported:
-            for parent in origins.names(entry.frontmatter):
-                if parent not in supplied:
-                    raise WebInputError(
-                        Check.MISTAKE.explain(f"{entry.original_name}の元のAWI {parent} が取り込み対象にありません"),
-                        next_action="別の依頼との混同を防ぐため、元のAWIも一緒に取り込む",
-                    )
+        origin_warnings: list[str] = []
         assignments = _assign_filenames(
             private_notes,
             imported,
@@ -602,6 +624,7 @@ def _save_batch_entries(
                 path = _wi_entries.entry_path(private_notes, assignments[entry.original_name], fallback_date=now.date())
             except ActionableError as error:
                 raise WebInputError(error.reason, next_action=error.next_action) from error
+            entry = _transfer_sources(entry, supplied, renames, origin_warnings)
             content = _rewrite_depends_on(entry, renames, case_sensitive=case_sensitive)
             contents.append((path, _frontmatter.normalize_newlines(_inbox_content(content)).encode("utf-8")))
         attached = _referenced_attachments(imported)
@@ -618,6 +641,7 @@ def _save_batch_entries(
             existing=existing,
             case_sensitive=case_sensitive,
         )
+        warnings.extend(origin_warnings)
         count = len(imported)
         if count:
             mutation.commit(

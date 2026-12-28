@@ -84,7 +84,11 @@ function requestHistory(entry) {
     body.textContent = "元の依頼と続きの取得中";
     try {
       const {sections} = await api("/api/request-thread/" + encodeURIComponent(entry.filename));
-      details.hidden = !sections.length;
+      details.hidden = !sections.length && !details.open;
+      if (!sections.length) {
+        body.textContent = "この本文が最初の依頼です。続きはありません。";
+        return;
+      }
       body.replaceChildren(...sections.map(({title, html, filename, attachments}) => {
         const item = document.createElement("section");
         const heading = document.createElement("h2");
@@ -101,6 +105,7 @@ function requestHistory(entry) {
         return item;
       }));
     } catch {
+      details.hidden = false;
       body.textContent = "元の依頼と続きを取得できません。閉じてもう一度開いてください。";
     } finally {
       body.removeAttribute("aria-busy");
@@ -108,7 +113,7 @@ function requestHistory(entry) {
   }
   details.addEventListener("toggle", () => {
     if (details.open) {
-      details.scrollIntoView({block: "start"});
+      if (document.activeElement === label) details.scrollIntoView({block: "start"});
       if (!details.hidden && !body.children.length) void load();
     } else body.replaceChildren();
   });
@@ -129,11 +134,9 @@ export function renderDetailView(entry, part) {
   part('detail-view').hidden = false;
   if (part === byId) {
     const previous = document.getElementById("request-history");
-    if (reopened || !previous || previous.requestText !== entry.content || previous.requestState !== entry.state) {
+    if (reopened || !previous || (!previous.open && previous.requestText !== entry.content)) {
       const history = requestHistory(entry);
       history.requestText = entry.content;
-      history.requestState = entry.state;
-      history.open = !reopened && previous?.open === true;
       previous?.remove();
       part("detail-content").before(history);
     }
