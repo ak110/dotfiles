@@ -243,6 +243,7 @@ def _validate_add_args(args: argparse.Namespace) -> None:
                 ("--question-type", args.question_type),
                 ("--question-file", getattr(args, "question_file", None)),
                 ("--notice", args.notice),
+                ("--from-wi", args.from_wi),
                 ("--depends-on", args.depends_on),
                 ("--cooldown-until", args.cooldown_until),
                 ("--cooldown-reason", args.cooldown_reason),

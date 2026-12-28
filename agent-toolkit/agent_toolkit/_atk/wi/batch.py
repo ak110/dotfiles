@@ -48,7 +48,6 @@ _ENTRY_HEADING_RE = re.compile(
 
 _TYPE_HEADING_RE = re.compile("# (?:" + "|".join(WI_TYPES) + ")")
 _REPO_HEADING_RE = re.compile(r"## target_repo: .*")
-_DEPENDS_ON_HEADING_RE = re.compile(r"depends_on:(?P<inline>.*)")
 _DEPENDS_ON_ELEMENT_RE = re.compile(r"(?P<indent>[ \t]*)- (?P<value>.*)")
 _DEPENDS_ON_VALUE_RE = re.compile(r"(?P<scalar>.*?)(?P<trailing>\s+#.*|\s*)")
 """YAMLでは空白に続く`#`だけがコメントの開始となるため、最初の「空白＋`#`」以降と末尾の空白を`trailing`へ分離する。
@@ -337,17 +336,24 @@ def _has_inline_value(inline: str) -> bool:
 
 
 def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sensitive: bool) -> str:
+    content = entry.raw_text
+    for field in ("depends_on", "origin_awi"):
+        content = _rewrite_references(
+            dataclasses.replace(entry, raw_text=content), renames, case_sensitive=case_sensitive, field=field
+        )
+    return content
+
+
+def _rewrite_references(entry: BatchEntry, renames: dict[str, str], *, case_sensitive: bool, field: str) -> str:
     key = functools.partial(_wi_filenames.comparison_key, case_sensitive=case_sensitive)
     renames_by_key = {key(original): saved for original, saved in renames.items()}
-    raw_dependencies = entry.frontmatter.get("depends_on")
+    raw_dependencies = entry.frontmatter.get(field)
     dependencies: list[typing.Any] = raw_dependencies if isinstance(raw_dependencies, list) else []
     renamed = [value for value in dependencies if isinstance(value, str) and key(value) in renames_by_key]
     if not renamed:
         if isinstance(raw_dependencies, str) and key(raw_dependencies) in renames_by_key:
             raise WebInputError(
-                Check.MISTAKE.explain(
-                    f"depends_onがブロック形式シーケンスではないため読み替えできません: {entry.original_name}"
-                ),
+                Check.MISTAKE.explain(f"{field}がブロック形式シーケンスではないため読み替えできません: {entry.original_name}"),
                 next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
             )
         return entry.raw_text
@@ -355,21 +361,19 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sens
     frontmatter_end = lines.index("---", 1)
     heading_index: int | None = None
     for index in range(1, frontmatter_end):
-        heading = _DEPENDS_ON_HEADING_RE.fullmatch(lines[index])
+        heading = re.fullmatch(field + r":(?P<inline>.*)", lines[index])
         if heading is None:
             continue
         if _has_inline_value(heading.group("inline")):
             raise WebInputError(
-                Check.MISTAKE.explain(
-                    f"depends_onがブロック形式シーケンスではないため読み替えできません: {entry.original_name}"
-                ),
+                Check.MISTAKE.explain(f"{field}がブロック形式シーケンスではないため読み替えできません: {entry.original_name}"),
                 next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
             )
         heading_index = index
         break
     if heading_index is None:
         raise WebInputError(
-            Check.MISTAKE.explain(f"depends_onのブロックを特定できないため読み替えできません: {entry.original_name}"),
+            Check.MISTAKE.explain(f"{field}のブロックを特定できないため読み替えできません: {entry.original_name}"),
             next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
         )
     elements: list[tuple[int, str, str]] = []
@@ -380,9 +384,9 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sens
         elements.append((index, element.group("indent"), element.group("value")))
     block = "---\n" + "\n".join(lines[heading_index : heading_index + 1 + len(elements)]) + "\n---\n"
     parsed_block = _frontmatter.parse_frontmatter(block)
-    if parsed_block is None or parsed_block[0].get("depends_on") != dependencies:
+    if parsed_block is None or parsed_block[0].get(field) != dependencies:
         raise WebInputError(
-            Check.MISTAKE.explain(f"depends_onの要素行を一意に特定できないため読み替えできません: {entry.original_name}"),
+            Check.MISTAKE.explain(f"{field}の要素行を一意に特定できないため読み替えできません: {entry.original_name}"),
             next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
         )
     for (index, indent, value), dependency in zip(elements, dependencies, strict=True):
@@ -396,7 +400,7 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sens
                     "depends_onの要素行で値とコメントの境界を特定できないため読み替えできません: "
                     f"{entry.original_name}（{value}）"
                 ),
-                next_action=f"depends_onの要素行から行末のコメントを除き、{_DEPENDS_ON_BLOCK_NEXT_ACTION}",
+                next_action=f"{field}の要素行から行末のコメントを除き、{_DEPENDS_ON_BLOCK_NEXT_ACTION}",
             )
 
         lines[index] = f"{indent}- {renames_by_key[key(dependency)]}{split.group('trailing')}"
