@@ -17,8 +17,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit import atk
-from agent_toolkit._atk import agents_exit_session, lane, managed_temp, worktree_usage
+from agent_toolkit._atk import lane, managed_temp, worktree_usage
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, partially_integrated, settle
 
@@ -30,7 +29,6 @@ def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
 
 
-@pytest.mark.parametrize("operation", ["delete", "exit"])
 @pytest.mark.parametrize("output", ["data", "build/data"])
 @pytest.mark.cpu_limit(
     2.0,
@@ -42,7 +40,6 @@ def test_delete_runs_project_teardown_before_preparing_foreign_ignored_output(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    operation: str,
     output: str,
 ) -> None:
     commands = tmp_path / "commands.json"
@@ -80,15 +77,7 @@ def test_delete_runs_project_teardown_before_preparing_foreign_ignored_output(
 
     with monkeypatch.context() as patch:
         patch.setattr(os, "scandir", foreign_owner_entries)
-        if operation == "exit":
-            patch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
-            with pytest.raises(SystemExit) as ended:
-                atk.main(["agents-exit-session"])
-            code = ended.value.code
-            observed = capsys.readouterr()
-            deleted, stderr = json.loads(observed.out)["lane_cleanup"], observed.err
-        else:
-            code, deleted, stderr = _invoke(capsys, "delete")
+        code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0, stderr
     assert deleted["removed"] == ["lane-01"]
     assert not foreign.exists() and not pathlib.Path(record["record_path"]).exists()
@@ -102,7 +91,7 @@ def test_delete_runs_project_teardown_before_preparing_foreign_ignored_output(
         "実Gitの履歴・所有作業先・公開CLIでしか判定できない状態を最小構成" + "で確認する。同群Linux CI所有CPU最大0.426秒。"
     ),
 )
-def test_delete_discards_git_content_of_integrated_lane_after_project_teardown(
+def test_delete_keeps_unreadable_work_of_integrated_lane_after_project_teardown(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -130,12 +119,11 @@ def test_delete_discards_git_content_of_integrated_lane_after_project_teardown(
     folder.chmod(0)
     try:
         code, result, stderr = _invoke(capsys, "delete")
-        assert code == 0 and result["removed"] == ["lane-01"], stderr
-        assert marker.exists()
-        assert not worktree.exists() and not pathlib.Path(record["record_path"]).exists()
+        assert code == 1 and result["retained"] and not result["removed"], stderr
+        assert pathlib.Path(record["record_path"]).exists()
     finally:
-        if folder.exists():
-            folder.chmod(0o700)
+        folder.chmod(0o700)
+    assert payload.read_text(encoding="utf-8") == "未保存の成果"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXの所有者保護を検証する")

@@ -22,7 +22,6 @@ from agent_toolkit._atk import (
     lane_workers,
     lane_worktree_cleanup,
     managed_temp,
-    outcome,
 )
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST as PROJECTION_MANIFEST
@@ -31,7 +30,7 @@ from agent_toolkit._atk.lane_worktree_cleanup import _matches_projection_file as
 from agent_toolkit._atk.lane_worktree_cleanup import _projection_fingerprints as _projection_fingerprints
 from agent_toolkit._atk.lane_worktree_cleanup import projection_manifest as projection_manifest
 from agent_toolkit._atk.loop import retired_lane_metrics
-from agent_toolkit._common import delegated_session, registry_index, worktree_hooks
+from agent_toolkit._common import registry_index, worktree_hooks
 from agent_toolkit._common.rejection import Check
 
 
@@ -105,8 +104,6 @@ def cleanup(
     callers: frozenset[str],
     *,
     target: pathlib.Path | None = None,
-    wait_release: bool = True,
-    early: bool = False,
     discard: bool = False,
     force: bool = False,
     reason: str | None = None,
@@ -115,7 +112,6 @@ def cleanup(
 
     持ち主の会話に依らず、割当のWIの処理状態とGitの事実で判定するため、終了した会話の割当も回収できる。
     targetを指定すると、その1つの登録だけを同じ条件で判定・回収する。
-    自動終了ではwait_release=Falseを渡し、終了資源の解放が未確認なら理由付きで保持する。
     discardは不要の明示で、未取り込みの成果と作業ツリーの中身を退避せずに捨てる。利用中と共有の資源は保持する。
     forceは誤検出・破損登録などで回収が停止したときのバイパス。取り返しのつかない害を防ぐチェック（主・統合先worktree、共有ブランチ、他会話の所有）は維持する。
     pyfltr: allow-comment(判断の理由)
@@ -123,8 +119,6 @@ def cleanup(
     result: dict[str, typing.Any] = {"removed": [], "retained": [], "recovered": [], "missing": [], "discard": discard}
     judge = functools.partial(
         lane_worktree_cleanup.eligibility,
-        wait_release=wait_release,
-        early=early,
         callers=callers,
         discard=discard,
         force=force,
@@ -162,7 +156,7 @@ def cleanup(
                         )
                         continue
                     raise ValueError(Check.MISTAKE.explain("登録のファイル名と割当識別子が異なる"))
-                if not early and _lane_records.repository_gone(record):
+                if _lane_records.repository_gone(record):
                     records.append((path, record, lock))
                     continue
                 repo = _lane_records.cleanup_repository(record)
@@ -176,8 +170,7 @@ def cleanup(
                     result["retained"].append({"record_path": str(path), "lane": record["lane"], "reason": reason_text})
                     continue
                 if (
-                    not early
-                    and not _lane_records.recovered(record)
+                    not _lane_records.recovered(record)
                     and not state.worktree_path
                     and (repo == pathlib.Path(record["repo"]) or state.absent)
                 ):
@@ -298,16 +291,11 @@ def _remove(
     elif state.worktree_registered:
         if state.worktree_path:
             lane_worktree_cleanup.remove_registered_worktree(repo, pathlib.Path(record["worktree"]), data)
-            if data.early_head is not None:
-                record["early_removed_head"] = data.early_head
-                _lane_records.save(path, record)
         else:
             _lane_records.git(repo, "worktree", "remove", "--force", record["worktree"])
     if data.switched is not None and (kept := _delete_switched_branch(repo, record, data.switched)):
         result.setdefault("kept_branches", []).append({"lane": record["lane"], **kept})
     remaining = _cleanup_state(record, repo)
-    if "early_removed_head" in record and (remaining.worktree_registered or remaining.worktree_path):
-        raise ValueError(Check.DATA.explain("早期回収の途中で作業ツリーが再出現した"))
     if remaining.branch:
         if repo != pathlib.Path(record["repo"]) and record["base_branch"] not in _lane_records.branches(repo):
             raise ValueError(Check.DATA.explain("登録の統合先ブランチを確認できない"))
@@ -318,14 +306,9 @@ def _remove(
             proof = lane_retirement.prove(record, repo)
             result.setdefault("proofs", {})[record["lane"]] = proof
             head = proof["head"]
-            if "early_removed_head" in record and record["early_removed_head"] != head:
-                raise ValueError(Check.DATA.explain("早期回収の途中でブランチの先端が変わった"))
         if record["branch"] in _lane_records.worktrees(repo).values():
             raise ValueError(Check.DATA.explain(lane_worktree_cleanup.CHECKED_OUT_REASON))
         _lane_records.git(repo, "update-ref", "-d", f"refs/heads/{record['branch']}", head)
-        if "early_removed_head" in record:
-            record["early_removed_head"] = None
-            _lane_records.save(path, record)
     _finish(path, record, lock, result, metrics)
 
 
@@ -518,19 +501,35 @@ def classify_orphans(
         return list(pool.map(classify, candidates))
 
 
-def cleanup_orphans(repo: pathlib.Path, base: str, caller: pathlib.Path) -> dict[str, typing.Any]:
-    result: dict[str, typing.Any] = {"removed": [], "retained": [], "user_confirmation": []}
+def cleanup_orphans(repo: pathlib.Path, targets: list[str], caller: pathlib.Path) -> dict[str, typing.Any]:
+    """指定された登録外のworktree（絶対パス）とブランチ（名前）だけを、安全を確かめて回収する。
+
+    どれを片付けるかは手順書に従って呼び出し側が選ぶ。 pyfltr: allow-comment(判断の理由)
+    """
+    if repository_at(repo) != repo:
+        raise ValueError(Check.MISTAKE.explain("--repoには確認済みの統合先worktreeのルートを指定する"))
+    base = _lane_records.git(repo, "symbolic-ref", "HEAD")
     registered = _lane_records.list_resources()
     if registered["errors"]:
-        result["retained"].extend(registered["errors"])
-        return result
-    candidates = lane_retirement.orphan_candidates(repo, registered["records"], caller=caller)
-    for candidate in candidates:
+        paths = "、".join(str(item["record_path"]) for item in registered["errors"])
+        raise ValueError(Check.OWNER.explain(f"所有登録を確認できないため登録外の資源を回収しない: {paths}"))
+    candidates = {
+        item["worktree"] or item["branch"]: item
+        for item in lane_retirement.orphan_candidates(repo, registered["records"], caller=caller)
+    }
+    names = [str(path.resolve()) if (path := pathlib.Path(target)).is_absolute() else target for target in targets]
+    if unknown := [name for name in names if name not in candidates]:
+        raise ValueError(
+            Check.MISTAKE.explain(
+                f"登録外の候補にない: {'、'.join(unknown)}。`atk lane list --repo {repo}`のorphan_candidatesから、"
+                "worktreeの絶対パスか、worktreeのないブランチの名前を指定する"
+            )
+        )
+    result: dict[str, typing.Any] = {"removed": [], "retained": []}
+    for candidate in map(candidates.__getitem__, dict.fromkeys(names)):
         branch = candidate["branch"]
-        reason = candidate["reason"]
-        if reason:
-            key = "user_confirmation" if candidate["origin"] == "unknown" else "retained"
-            result[key].append(candidate)
+        if candidate["reason"]:
+            result["retained"].append(candidate)
             continue
         try:
             worktree, ref, head, proof = _orphan_cleanup_input(repo, base, candidate, read_only=False)
@@ -544,36 +543,6 @@ def cleanup_orphans(repo: pathlib.Path, base: str, caller: pathlib.Path) -> dict
         except _lane_records.record_errors() as error:
             result["retained"].append({**candidate, "reason": str(error)})
     return result
-
-
-def exit_orphan_target(explicit: pathlib.Path | None) -> tuple[pathlib.Path, str] | None:
-    """終了時に登録外資源を回収する統合先。
-
-    明示がなければ、呼出元の作業ツリーが統合先ブランチを持つときだけ使う。 pyfltr: allow-comment(判断の理由)
-    """
-    repo = repository_at(pathlib.Path.cwd() if explicit is None else explicit.resolve(strict=True))
-    if repo is None:
-        if explicit is not None:
-            raise ValueError(Check.MISTAKE.explain("--repoには確認済みの統合先worktreeのルートを指定する"))
-        return None
-    if explicit is not None and repo != explicit.resolve():
-        raise ValueError(Check.MISTAKE.explain("--repoには確認済みの統合先worktreeのルートを指定する"))
-    try:
-        base = _lane_records.git(repo, "symbolic-ref", "HEAD")
-    except ValueError:
-        if explicit is None:
-            return None
-        raise
-    if not base.startswith("refs/heads/"):
-        raise ValueError(Check.MISTAKE.explain("--repoの統合先ブランチを確認できない"))
-    if explicit is None and not any(
-        entry["record"].get("common_dir") == _lane_records.common(repo)
-        and entry["record"].get("base_branch") == base.removeprefix("refs/heads/")
-        for entry in _lane_records.list_resources()["records"]
-    ):
-        return None
-    _lane_records.git(repo, "rev-parse", "--verify", f"{base}^{{commit}}")
-    return repo, base
 
 
 def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
@@ -717,7 +686,6 @@ def summarize_resources(
                 lookup,
                 state,
                 record_path=path,
-                wait_release=False,
                 callers=callers,
                 read_only=True,
                 results=results,
@@ -776,39 +744,4 @@ def recover(callers: frozenset[str], lane: str, repo: pathlib.Path | None = None
             result["recovered"].append({"record_path": str(path), "worktree": value["worktree"], **value["recovery"]})
     except _lane_records.record_errors() as error:
         result["retained"].append(retained_resource(path, error))
-    return result
-
-
-def cleanup_for_exit(repo: pathlib.Path | None) -> dict[str, typing.Any]:
-    if delegated_session.is_delegated(os.environ):
-        return {"removed": [], "retained": [], "recovered": [], "missing": []}
-    orphan_target = None
-    orphan_error = None
-    try:
-        orphan_target = exit_orphan_target(repo)
-    except _lane_records.record_errors() as error:
-        orphan_error = str(error)
-    result = cleanup(_lane_records.caller_sessions(), wait_release=False)
-    if orphan_target is not None:
-        try:
-            result["orphans"] = cleanup_orphans(*orphan_target, pathlib.Path.cwd())
-            _lane_records.save(pathlib.Path(result["result_path"]), result)
-        except _lane_records.record_errors() as error:
-            orphan_error = str(error)
-    if orphan_error is not None:
-        result["orphan_cleanup_error"] = orphan_error
-        outcome.report_warning(
-            f"終了時に登録外資源の回収を確認できない: {orphan_error}",
-            next_action="`atk lane delete --list --repo <統合先worktree>`で残る資源と理由を確認してください",
-        )
-    if result["retained"]:
-        outcome.report_warning(
-            "終了時に回収できない登録済みレーン資源を保持した",
-            next_action=f"{result.get('result_path')}の理由を解消し、`atk lane delete`を実行してください",
-        )
-    if result.get("orphans", {}).get("retained"):
-        outcome.report_warning(
-            "終了時に回収できない登録外資源を保持した",
-            next_action="`atk lane delete --list --repo <統合先worktree>`で保持理由と残る資源を確認してください",
-        )
     return result

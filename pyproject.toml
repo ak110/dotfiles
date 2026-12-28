@@ -133,6 +133,18 @@ precheck = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", 
 carry = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--carry"]
 guide = ".claude/skills/develop-dotfiles/references/merge-queue.md"
 
+[tool.agent-toolkit.scheduled-release]
+# この設定があると、公開担当の場所の常駐が、便の締切のたびにguideの手順でリリースの担当を起動する。
+# 時刻はホストのローカル時刻。変えたら .claude/skills/release-dotfiles/SKILL.md「便」の表も直す。
+slots = [03:00:00, 08:00:00, 12:00:00, 17:00:00, 22:00:00]
+cutoff-minutes = 60
+guide = ".claude/skills/release-dotfiles/scheduled.md"
+# sourceのCIが成功したコミットをtargetへリリースする。
+source = "develop"
+target = "master"
+# 便のブランチ名（strftimeの書式）。targetにこのブランチのマージがあれば、常駐はその便を公開済みとみなす。
+branch = "release/%Y-%m-%d-%H"
+
 [tool.pyfltr]
 preset = "latest"
 python = true

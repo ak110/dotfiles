@@ -10,7 +10,15 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import cli, intake_status, orchestrator_status, runner, supervisor_drain, supervisor_records
+from agent_toolkit._atk.loop import (
+    cli,
+    intake_status,
+    orchestrator_status,
+    runner,
+    supervisor_drain,
+    supervisor_records,
+    supervisor_wakes,
+)
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, publication_scope
 from agent_toolkit._common import delegated_session, published_distribution, status_reader
@@ -329,7 +337,7 @@ def test_a_passed_release_cutoff_wakes_the_orchestrator(
 ) -> None:
     agents.entries.clear()
     monkeypatch.setattr(publication_scope, "release_due_here", lambda: True)
-    monkeypatch.setattr(sv.process_loop_release, "release_cutoff", lambda now: (now, now + 3600))
+    monkeypatch.setattr(supervisor_wakes.scheduled_release, "last_cutoff", lambda now: (now, now + 3600))
     agents.turns.append(lambda session_id: _atk(["wi", "process-loop", "stop"], capsys))
 
     code, out = _atk(["wi", "process-loop", "run"], capsys)

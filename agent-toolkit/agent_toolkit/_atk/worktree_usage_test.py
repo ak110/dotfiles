@@ -6,16 +6,14 @@ import os
 import pathlib
 import subprocess
 import sys
-import time
-import typing
 from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import agents_exit_session, lane
+from agent_toolkit._atk import lane
 from agent_toolkit._atk import worktree_usage as _lane_activity
-from agent_toolkit._common import session_layout, session_registry, session_release, state_paths
+from agent_toolkit._common import session_layout, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
 from agent_toolkit._testing import git_repository, legacy_registry
@@ -30,7 +28,7 @@ from agent_toolkit._testing.lane_support import (
     partially_integrated,
     settle,
 )
-from agent_toolkit._testing.session_release_support import held_registry_lock, retained_executor
+from agent_toolkit._testing.session_release_support import retained_executor
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -308,83 +306,6 @@ def test_lane_skips_owner_release_only_for_exited_and_collected_session(
     else:
         assert activity is not None and "reviewer" in activity and "解放応答" in activity
         assert len(requests) == 1
-
-
-@pytest.mark.cpu_limit(
-    1.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大0.640秒。"
-)
-def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    allow_lanes(monkeypatch, 2)
-    repo, first = _create(tmp_path, monkeypatch, capsys)
-    code, second, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, lane_id="lane-02")
-    assert code == 0, stderr
-    owner = session_registry.owner_process()
-    assert owner is not None
-    for index, record in enumerate((first, second)):
-        legacy_registry.publish(
-            f"unresponsive-{index}",
-            state=legacy_registry.PublicationState.RESULT_COMPLETED,
-            cwd=record["worktree"],
-            processes=(owner,),
-        )
-
-    original_request = session_release.request_release
-
-    def immediate(*args: typing.Any, deadline: float, **kwargs: typing.Any) -> str | None:
-        assert deadline <= time.monotonic(), "自動終了が終了資源の解放待機へ進んだ"
-        return original_request(*args, deadline=deadline, **kwargs)
-
-    monkeypatch.setattr(session_release, "request_release", immediate)
-    with held_registry_lock("unresponsive-0"):
-        monkeypatch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
-        with pytest.raises(SystemExit) as ended:
-            atk.main(["agents-exit-session"])
-        assert ended.value.code == 0
-        observed = json.loads(capsys.readouterr().out)
-        assert observed["exit_session_invoked"] is True
-        result = observed["lane_cleanup"]
-    assert not result["removed"] and len(result["retained"]) == 2
-    for index, (record, held) in enumerate(zip((first, second), result["retained"], strict=True)):
-        assert f"unresponsive-{index}" in held["reason"] and "解放応答" in held["reason"]
-        assert held["next_action"] and pathlib.Path(record["record_path"]).is_file()
-        assert pathlib.Path(record["worktree"]).is_dir()
-        assert record["branch"] in git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
-    assert pathlib.Path(result["result_path"]).is_file()
-    requests = list(session_registry.registry_directory().glob("*.release-*"))
-    assert len(requests) == 2
-    sessions = set()
-    for request in requests:
-        assert request.suffix == ".release-request"
-        packet = json.loads(request.read_text(encoding="utf-8"))
-        assert packet["request_id"] == request.stem
-        assert "result" not in packet
-        sessions.add(packet["session_id"])
-    assert sessions == {"unresponsive-0", "unresponsive-1"}
-
-
-@pytest.mark.cpu_limit(
-    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.685秒。"
-)
-def test_exit_entrypoint_cleans_resources_even_when_interactive_host_is_unidentified(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _repo, record = _create(tmp_path, monkeypatch, capsys)
-    settle(record)
-
-    def unsupported(**_kwargs: Any) -> tuple[str, None]:
-        return "unsupported", None
-
-    monkeypatch.setattr(agents_exit_session, "request_termination", unsupported)
-    with pytest.raises(SystemExit) as ended:
-        atk.main(["agents-exit-session"])
-    assert ended.value.code == 0
-    observed = json.loads(capsys.readouterr().out)
-    assert observed["status"] == "unsupported" and observed["lane_cleanup"]["removed"] == ["lane-01"]
-    assert not pathlib.Path(record["worktree"]).exists()
 
 
 @pytest.mark.parametrize("location", ["target-root", "target-direct", "nested-worktree"])

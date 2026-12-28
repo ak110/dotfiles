@@ -12,7 +12,7 @@ import pytest
 
 from agent_toolkit._atk import lane_merge_queue, lane_records, place
 from agent_toolkit._atk.help_text import HELP
-from agent_toolkit._atk.wi import entries, frontmatter, readiness, rework, sync, user_comment
+from agent_toolkit._atk.wi import entries, frontmatter, partial_record, readiness, rework, sync, user_comment
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import _add_awi, _edit_elsewhere, _Flow
@@ -227,6 +227,49 @@ def test_commit_of_another_wi_inside_a_branch_does_not_land(queue: _Queue) -> No
     code, _, err = queue.land(upper[1])
     assert code == 2 and lower[0] in err
     assert queue.tip() == base
+
+
+@pytest.mark.parametrize("record", ["covering", "older", "before-return", "after-return", "removed-during-check"])
+def test_only_a_valid_partial_record_lets_the_commit_of_another_wi_land(
+    queue: _Queue, monkeypatch: pytest.MonkeyPatch, record: str
+) -> None:
+    lower = queue.add("lower", {"a": "1"})
+    base, queue.base = queue.base, lower[2]
+    upper = queue.add("upper", {"b": "1"})
+    queue.base = base
+    reason = queue.flow.tmp / "reason.md"
+    reason.write_text("外す\n", encoding="utf-8")
+
+    def unqueue() -> None:
+        argv = ("--worktree", str(queue.repo), "--target-branch", "main", "--branch", lower[1], "--reason-file", str(reason))
+        queue.flow.ok("lane", "unqueue", *argv)
+
+    if record == "after-return":
+        unqueue()
+    draft = queue.flow.tmp / "partial.md"
+    draft.write_text(partial_record.body(base if record == "older" else upper[2]), encoding="utf-8")
+    queue.flow.ok("wi", "edit", lower[0], "--target-repo=github.com/test/repo", "--append", "--body-file", str(draft))
+    if record == "before-return":
+        unqueue()
+    if record == "removed-during-check":
+        verify = lane_merge_queue.verify
+
+        def removed(*args: Any, **options: Any) -> None:
+            verify(*args, **options)
+            _edit_elsewhere(
+                queue.flow, lower[0], lambda _data, body: body.replace("- 統合commit: ", "- 取り消し: "), pull=False
+            )
+
+        monkeypatch.setattr(lane_merge_queue, "verify", removed)
+    candidate = queue.merge(upper[2])
+    code, _, err = queue.land(upper[1])
+    if record in {"covering", "after-return"}:
+        assert code == 0, err
+        assert queue.tip() == candidate
+        assert queue.wi(upper[0])[0]["state"] == "adopted" and queue.wi(lower[0])[0]["state"] == "inbox"
+    else:
+        assert code == 2 and lower[0] in err
+        assert queue.tip() == base
 
 
 def test_moved_base_needs_a_new_candidate(queue: _Queue) -> None:

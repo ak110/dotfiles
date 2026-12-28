@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from typing import NotRequired, TypedDict
 
 from agent_toolkit._atk import config_repositories, lane_records, lane_settlement
-from agent_toolkit._atk.outcome import report_failure, report_warning
+from agent_toolkit._atk.outcome import report_failure
 from agent_toolkit._atk.wi import branches, entries, partial_record
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -37,27 +37,9 @@ class TrailerWi:
 def _settlement(
     work: pathlib.Path, commits: frozenset[str], state: str, text: str, planned: lane_settlement.Disposition | None
 ) -> lane_settlement.Disposition | None:
-    def recorded(heads: set[str]) -> bool:
-        rest = lane_records.git(work, "rev-list", "--ignore-missing", *sorted(commits), *(f"^{head}" for head in sorted(heads)))
-        return commits.isdisjoint(rest.splitlines())
-
-    return lane_settlement.disposition(state, text, planned=planned, recorded=recorded)
-
-
-def _publication_names(traced: dict[str, set[str]]) -> dict[str, set[str]]:
-    result: dict[str, set[str]] = {}
-    annotated: set[str] = set()
-    for name, commits in traced.items():
-        if match := re.fullmatch(r"([0-9]{8}-[0-9]{6}-[0-9]{3}\.md)（[^（）]+）", name):
-            name = match[1]
-            annotated.add(name)
-        result.setdefault(name, set()).update(commits)
-    for name in sorted(annotated):
-        report_warning(
-            f"WI: トレーラーの全角括弧の注記は規範外です。注記を除いた {name} で公開前の照合を行います。",
-            next_action="次のコミットではWI: にファイル名だけを書き、注記は本文に書いてください。",
-        )
-    return result
+    return lane_settlement.disposition(
+        state, text, planned=planned, recorded=lambda heads: lane_settlement.covered(work, commits, heads)
+    )
 
 
 def trailer_wis(
@@ -69,9 +51,7 @@ def trailer_wis(
     for_publication: bool = False,
     planned: Mapping[str, lane_settlement.Disposition | None] | None = None,
 ) -> list[TrailerWi]:
-    traced = lane_settlement.wi_commits(work, base, head, published)
-    if for_publication:
-        traced = _publication_names(traced)
+    traced = lane_settlement.wi_commits(work, base, head, published, warn=for_publication)
     notes = locations.private_notes_root()
     found = entries.read_named_entries(notes, [(wi, wi) for wi in traced], target_repo=None)[0] if notes.is_dir() else []
     texts = {path.name: (state, text) for path, _, text, state, _ in found}
@@ -239,9 +219,7 @@ def check(args: argparse.Namespace) -> Publication:
             ),
             next_action=(
                 "終えるWIは、そのレーンを`atk lane submit`で終えるか、`atk wi adopt`などで処置する。"
-                "途中成果として送って処理を続けるWIは、次の本文を`atk wi edit <WI> --append --body-file <原稿>`で保存する。"
-                "ファイルなしのWIは、`atk wi pull`で取得する。"
-                "それでも見つからなければ、トレーラーのファイル名の誤記を直して取り込みからやり直す。"
+                f"{lane_settlement.RECORD_PARTIAL}"
                 f"全て済んだら同じコマンドを再実行する\n\n{partial_record.body(args.candidate)}"
             ),
         )

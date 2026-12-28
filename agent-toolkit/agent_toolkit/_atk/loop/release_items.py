@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from typing import TypedDict
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.wi import sections
+from agent_toolkit._atk.wi import process_loop_release, sections
 from agent_toolkit._atk.wi.entry_index import IndexedEntry
 from agent_toolkit._git import command
 
@@ -14,15 +14,9 @@ def _pending_commits() -> dict[str, list[str]]:
     settings = config_settings.repository_settings(read_only=True)
     repos = {repo.repo_id: repo.worktree for repo in config_settings.resolve_configured_repositories(settings=settings)}
     for repo, directory in repos.items():
-        refs = command.run(
-            ["for-each-ref", "--format=%(refname)", "refs/remotes/origin"],
-            cwd=directory,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        if not {"refs/remotes/origin/develop", "refs/remotes/origin/master"}.issubset(refs.stdout.splitlines()):
+        if (release := process_loop_release.settings(directory)) is None:
             continue
+        source, target = (f"refs/remotes/origin/{branch}" for branch in (release.source, release.target))
         command.run(
             [
                 "fetch",
@@ -31,8 +25,8 @@ def _pending_commits() -> dict[str, list[str]]:
                 "--no-tags",
                 "--no-recurse-submodules",
                 "origin",
-                "refs/heads/master:refs/remotes/origin/master",
-                "refs/heads/develop:refs/remotes/origin/develop",
+                f"refs/heads/{release.target}:{target}",
+                f"refs/heads/{release.source}:{source}",
             ],
             cwd=directory,
             check=True,
@@ -40,7 +34,7 @@ def _pending_commits() -> dict[str, list[str]]:
             timeout=15,
         )
         commits = command.run(
-            ["rev-list", "refs/remotes/origin/master..refs/remotes/origin/develop"],
+            ["rev-list", f"{target}..{source}"],
             cwd=directory,
             check=True,
             capture_output=True,

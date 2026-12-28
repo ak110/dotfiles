@@ -14,6 +14,8 @@
 ## 公開前チェックとCIだけが実行するチェック
 
 次の3つを実行し、成功の行を確かめてから公開する（省ける条件は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」）。
+2と3は`atk run-script verify-command`で実行し、それぞれの`record_path`を`publish-candidate`の`--verification`へ渡す。
+書き方は`.claude/skills/develop-dotfiles/references/verification-execution.md`「操作例1」にある。
 公開担当の返却の「実行した公開工程」には、それぞれの結果か、再利用した成功記録の所在を書く。
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
@@ -44,14 +46,45 @@ CIの領域選択を変えるときは、選ばずに成功とした結果と判
 
 ## CI試験の初回結果を確認する
 
-`develop`へプッシュしたCIの待機は、プッシュ前に保存したbaselineを使い、`atk run-script wait-ci -- --baseline <baselineの絶対パス> --sha <実際にプッシュした完全SHA> --timeout 1200`とする。
-12分かかった実績（run 49299098729）と順番待ちの余裕を見込んだ待機の上限で、CIの所要の改善判断値とは別の値である。
-呼び出し元の実行上限が短い時はバックグラウンドで待機を起動し、終了の通知を待つ。
+`develop`へ送ったCIは、送り方によらず`agent-toolkit:publish-changes/SKILL.md`「CIの待機」のとおり、baselineと`--timeout 1200`で待つ。
+1200秒は、12分かかった実績（run 49299098729）と順番待ちの余裕を見込んだ待機の上限で、CIの所要の改善判断値とは別の値である。
 
 所要の記録と改善判断には `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」を使う。
 CIへの対策の効果を確かめる時は、対策を含む最初のOIDと反映日時を起点に、その後のプッシュ（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分けて数える。
 各runは集約ジョブでなく、初回（`attempts/1`）のジョブとステップで見て、直下とtoolkitの両方のpytestステップが実行されたrunだけを対象にする。
 失敗の原因（製品、無関係な試験、原因不明）、時間切れ、取消、試験未実行、証拠の欠落を分け、不足や原因不明があれば無関係な失敗0件を確認済みとしない（公開は止めない）。
+
+## 一時ブランチの片付け
+
+`agent-toolkit:publish-changes/SKILL.md`「公開後の片付け」を、公開担当は公開（`master`への便を含む）のたびに、マージキュー担当は会話を終える前に行う。
+一時ブランチはどれも`develop`へ入るため、`--branch`には`develop`を渡す。
+続けて、次の「残ったCI用のブランチ」も行う。
+
+### 残ったCI用のブランチ
+
+`ci-candidate/*`と`ci-lane/*`は、作った`scripts/ci_candidate.py`がCIの結果を受けて消す。
+途中で止まった時に残ったものは`clean-published-branches`の結果に出ないので、ここで消す。
+`REPO`は`develop`の作業ツリーとする。
+
+```sh
+git -C <REPO> fetch origin
+git -C <REPO> ls-remote origin 'refs/heads/ci-candidate/*' 'refs/heads/ci-lane/*'
+# 1件ずつ確かめる
+git -C <REPO> merge-base --is-ancestor <先端の完全OID> origin/develop; echo "終了$?"
+gh run list --repo ak110/dotfiles --branch <ブランチ> --limit 100 --json headSha,status
+gh pr list --repo ak110/dotfiles --state open --limit 1000 --json headRefName,baseRefName
+# 条件を全部満たすものだけを消す
+git -C <REPO> push --force-with-lease=refs/heads/<ブランチ>:<先端の完全OID> origin :refs/heads/<ブランチ>
+```
+
+消すのは、次の全部を確かめたものだけとする。
+
+- 先端が`develop`に入っている（`merge-base`が終了0）。
+- `headSha`が先端と同じrunがあり、そのブランチのrunが全部`completed`である。
+- 開いているPRの送り元でも宛先でもない。
+
+ほかは、CIの待機を再開する担当が使うか、成果が未取り込みなので残し、次の片付けで見直す。
+先端が変わって削除を断られたものも、新しい候補が使っているので残す。
 
 ## 公開した変更でCIが失敗したとき
 

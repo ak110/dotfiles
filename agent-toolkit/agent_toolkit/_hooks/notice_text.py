@@ -17,7 +17,8 @@ ANSWERED_UWIS_FIX = (
     "`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従って扱ってください。"
 )
 ORPHAN_WORKTREES_FIX = (
-    "`atk lane delete --list --repo <統合先worktree>`で残っている理由を確かめ、要らないものを片付けてください。"
+    "`atk lane delete --list --repo <統合先worktree>`で残っている理由を確かめ、"
+    "要らないものを`atk lane delete --repo <統合先worktree> --orphan <作業ツリー>`で片付けてください。"
 )
 TRUNCATED_OUTPUT_GUIDANCE = (
     "この出力は省略された。二重作用を防ぐため状態を変えるコマンドは再実行せず、欠けた範囲だけを取り直して作業を続けてください"

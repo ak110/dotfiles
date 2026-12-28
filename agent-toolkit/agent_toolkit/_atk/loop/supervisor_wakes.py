@@ -31,7 +31,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
 )
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
-from agent_toolkit._atk.wi import process_loop_release, provisional
+from agent_toolkit._atk.wi import provisional
 from agent_toolkit._common import context_policy
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -202,12 +202,11 @@ class Wakes(Inbox):
         lines = [item_line(item, shown) for item in items if "audit" not in item and item not in waiting]
         audits = [item_line(item) for item in items if "audit" in item]
         loud = any("audit" in item and not item.get("quiet") and item not in waiting for item in items)
-        cutoff, slot = process_loop_release.release_cutoff(now)
-        cutoff_due = st.drain is None and (st.cutoff_delivered or 0.0) < cutoff <= now
-        if cutoff_due:
-            cutoff_due = publication_scope.release_due_here()
-        if cutoff_due:
-            lines.append(_cutoff_line(cutoff, slot))
+        passed = scheduled_release.last_cutoff(now) if st.drain is None else None
+        cutoff = None
+        if passed and (st.cutoff_delivered or 0.0) < passed[0] and publication_scope.release_due_here():
+            cutoff = passed[0]
+            lines.append(_cutoff_line(*passed))
         due = self._due_jobs(now)
         sent_periodic: dict[str, float | None] = {}
         if due and (lines or loud or any(item.standalone for item in due)):
@@ -248,7 +247,7 @@ class Wakes(Inbox):
             items=[item["id"] for item in items],
             at=now,
             periodic=sent_periodic,
-            cutoff=cutoff if cutoff_due else None,
+            cutoff=cutoff,
             token_notice=token_notice,
             idle_since=None,
         )

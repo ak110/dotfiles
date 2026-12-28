@@ -55,11 +55,12 @@ def _ancestor(repo: pathlib.Path, commit: str, head: str) -> bool:
     return result.returncode == 0
 
 
-def verdict(repo: pathlib.Path, cutoff: str, evidence: dict[str, Any], result: dict[str, Any]) -> str | None:
+def verdict(repo: pathlib.Path, target: str, cutoff: str, evidence: dict[str, Any], result: dict[str, Any]) -> str | None:
     if evidence.get("cutoff") != cutoff:
         return None
     if evidence.get("exit") == 1 and "candidate" in evidence and evidence["candidate"] is None and evidence.get("reason"):
         return f"候補なし（{evidence['reason']}）"
+    released = f"origin/{target}"
     candidate = evidence.get("candidate")
     ci = evidence.get("ci_run")
     if evidence.get("exit") != 0 or not candidate or not ci:
@@ -69,7 +70,7 @@ def verdict(repo: pathlib.Path, cutoff: str, evidence: dict[str, Any], result: d
     detail = f"候補 {candidate}、CI {ci}"
     if (
         result.get("outcome") == "released"
-        and _ancestor(repo, result["head"], "origin/master")
+        and _ancestor(repo, result["head"], released)
         and _ancestor(repo, candidate, result["head"])
     ):
         return f"公開済み {result['head']}。{detail}"
@@ -85,7 +86,7 @@ def verdict(repo: pathlib.Path, cutoff: str, evidence: dict[str, Any], result: d
                     and _ancestor(repo, safe, candidate)
                     and not _ancestor(repo, result["cause"], safe)
                     and _ancestor(repo, safe, result["head"])
-                    and _ancestor(repo, result["head"], "origin/master")
+                    and _ancestor(repo, result["head"], released)
                     and not _ancestor(repo, result["cause"], result["head"])
                 ):
                     return None
@@ -119,17 +120,17 @@ def _busy(supervisor_id: str, repo: pathlib.Path, key: str) -> list[str]:
     return [item.name for item in publication_workers.covering(publication_workers.running(rows), repo)]
 
 
-def _published(repo: pathlib.Path, slot: str) -> str | None:
-    branch = f"release/{slot[:10]}-{slot[11:13]}"
+def _published(repo: pathlib.Path, release: process_loop_release.Settings, slot: str) -> str | None:
+    branch = datetime.datetime.fromisoformat(slot).strftime(release.branch)
     log = git.run(
-        ["log", "--first-parent", "--merges", "-50", "--format=%H %s", "origin/master"],
+        ["log", "--first-parent", "--merges", "-50", "--format=%H %s", f"origin/{release.target}"],
         cwd=repo,
         capture_output=True,
         text=True,
         timeout=10,
     )
     if log.returncode:
-        raise ValueError("masterの履歴を確認できない")
+        raise ValueError(f"{release.target}の履歴を確認できない")
     for line in log.stdout.splitlines():
         head, _, subject = line.partition(" ")
         if re.search(rf"{re.escape(branch)}(?![\w-])", subject, re.ASCII):
@@ -149,36 +150,54 @@ def active(directory: pathlib.Path) -> list[str]:
     ]
 
 
-def is_auto_release_repo(name: str, repo_path: pathlib.Path) -> bool:
-    marker = repo_path / ".claude/skills/release-dotfiles/scheduled.md"
-    return marker.is_file() and publisher.get_publisher(name) == publisher.here()
+def _automatic() -> tuple[str, pathlib.Path, process_loop_release.Settings] | None:
+    failure: OSError | ValueError | None = None
+    for name, item in publication_scope.repositories().items():
+        repo = pathlib.Path(item["path"])
+        try:
+            release = process_loop_release.settings(repo)
+        except (OSError, ValueError) as error:
+            failure = failure or error
+            continue
+        if release is not None and publisher.get_publisher(name) == publisher.here():
+            return name, repo, release
+    if failure is not None:
+        raise failure
+    return None
 
 
 def cutoff_repositories() -> tuple[list[str], list[str]]:
-    auto: list[str] = []
-    manual: list[str] = []
-    for name, item in sorted(publication_scope.repositories().items()):
-        if not publication_scope.responsible(name):
-            continue
-        if is_auto_release_repo(name, pathlib.Path(item["path"])):
-            auto.append(name)
-        else:
-            manual.append(name)
-    return auto, manual
+    found = _automatic()
+    auto = [found[0]] if found else []
+    manual = [name for name in sorted(publication_scope.repositories()) if name not in auto]
+    return auto, [name for name in manual if publication_scope.responsible(name)]
+
+
+def last_cutoff(now: float) -> tuple[float, float] | None:
+    """便を自分で判断するリポジトリの分も含めて起こすため、公開担当が別の場所の設定も使う。
+    pyfltr: allow-comment(判断の理由)
+    """
+    found = []
+    try:
+        paths = [pathlib.Path(item["path"]) for item in publication_scope.repositories().values()]
+    except OSError, ValueError, RuntimeError:
+        return None
+    for path in paths:
+        with contextlib.suppress(OSError, ValueError):
+            if release := process_loop_release.settings(path):
+                found.append(release.last_cutoff(now))
+    return max(found, default=None)
 
 
 def advance(
     directory: pathlib.Path, ops: supervisor_records.Operations, supervisor_id: str, now: float, *, draining: bool = False
 ) -> None:
-    for name, item in publication_scope.repositories().items():
-        repo = pathlib.Path(item["path"])
-        if is_auto_release_repo(name, repo):
-            break
-    else:
+    if (found := _automatic()) is None:
         return
+    _name, repo, release = found
     path = directory / "scheduled-releases.json"
     rows = _read(path)
-    cutoff, slot = process_loop_release.release_cutoff(now)
+    cutoff, slot = release.last_cutoff(now)
     key = str(int(cutoff))
     if key not in rows and not draining:
         rows[key] = {"slot": _iso(slot), "cutoff": _iso(cutoff), "status": "未処理", "attempt": 0}
@@ -195,7 +214,7 @@ def advance(
             continue
         row["retry"] = now + 60
         try:
-            _advance_one(directory, repo, ops, supervisor_id, stamp, row, now)
+            _advance_one(directory, repo, release, ops, supervisor_id, stamp, row, now)
         except (KeyError, TypeError, ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
             row["status"] = f"未処理（{type(error).__name__}: {_brief(str(error))}、担当の記録を確認）"
         atomic_write(path, json.dumps(rows, ensure_ascii=False))
@@ -217,7 +236,7 @@ def _backoff(failures: int) -> int:
     return min(_RETRY_SECONDS * 2 ** (failures - 1), _RETRY_MAX_SECONDS)
 
 
-def _launch_failed(row: dict[str, Any], launch: supervisor_records.Launch, now: float) -> None:
+def _launch_failed(row: dict[str, Any], guide: str, launch: supervisor_records.Launch, now: float) -> None:
     reason = supervisor_records.launch_failure_reason(launch)
     detail = _brief(launch.detail)
     row["failure"] = f"{reason}: {detail}" if detail and detail != reason else reason
@@ -232,7 +251,7 @@ def _launch_failed(row: dict[str, Any], launch: supervisor_records.Launch, now: 
         row["stopped"] = True
         row["status"] = (
             f"未処理（起動に{failures}回失敗したため再試行を止めた。理由: {row['failure']}。"
-            "次の便まで待てなければrelease-dotfilesの手順で公開担当を起動する）"
+            f"次の便まで待てなければ{guide}の手順で公開担当を起動する）"
         )
         return
     row["retry"] = now + _backoff(failures)
@@ -242,6 +261,7 @@ def _launch_failed(row: dict[str, Any], launch: supervisor_records.Launch, now: 
 def _advance_one(
     directory: pathlib.Path,
     repo: pathlib.Path,
+    release: process_loop_release.Settings,
     ops: supervisor_records.Operations,
     supervisor_id: str,
     stamp: str,
@@ -256,13 +276,13 @@ def _advance_one(
             if status not in supervisor_records.ACTIVE_STATUSES:
                 row["status"] = "未処理（担当の稼働を照会できない）"
             return
-        _finish(repo, base, row, status, now)
+        _finish(repo, base, release, row, status, now)
         return
     if wait_for := row.get("wait_for"):
-        if not _ancestor(repo, wait_for, "origin/develop"):
+        if not _ancestor(repo, wait_for, f"origin/{release.source}"):
             return
         row.pop("wait_for")
-    if "previous" not in row and (head := _published(repo, row["slot"])):
+    if "previous" not in row and (head := _published(repo, release, row["slot"])):
         _launch_ended(directory, supervisor_id, key)
         row["done"] = True
         row["status"] = f"公開済み {head}（別の担当が公開した）"
@@ -271,14 +291,11 @@ def _advance_one(
         row["status"] = f"未処理（公開担当の終了待ち: {'、'.join(names)}）"
         return
     base.mkdir(exist_ok=True)
-    guide = repo / ".claude/skills/release-dotfiles/scheduled.md"
+    guide = repo / release.guide
     task = f"定時便。開始時に{guide}に従う。締切 {row['cutoff']}。記録先 {base}"
-    task += (
-        "。developへの取り込みの許可: 取り込みの直前に取得したorigin/developと、"
-        "同書「developへの取り込みの許可」の照合を通った統合先HEAD（完全OIDを--accepted-headへ渡す）。範囲外なら止めて返す"
-    )
+    task += f"。同書が定める条件の範囲で、{release.source}への取り込みとプッシュを許可する。範囲外なら止めて返す"
     if source := row.get("source"):
-        task += f"。工程1の確定済みの根拠 {source} を引き継ぐ。今回もcandidate --receiptで試行を確認する"
+        task += f"。候補の確定済みの根拠 {source} を引き継ぐ。今回も同書の手順で試行を確認する"
     if previous := row.get("previous"):
         task += f"。前回の記録先 {previous}。{row['resume']}。前回の引き継ぎと公開状態を照合し、済んだ工程を繰り返さない"
     row.setdefault("since", now)
@@ -290,7 +307,7 @@ def _advance_one(
             "claude_quota_override": "取り込み済みの変更を定時便で公開する起動",
             "label": f"定時公開-{row['slot'][:10]}-{row['slot'][11:13]}",
             "params": {
-                "bump種別": "工程1の候補から判定",
+                "bump種別": "手順書で決めた候補から判定",
                 "引き継ぎ記録先": str(base / "handoff.md"),
                 "プロジェクト固有の公開後の操作": task,
             },
@@ -314,16 +331,23 @@ def _advance_one(
         _launch_ended(directory, supervisor_id, key)
         row["attempt"] += 1
         row.pop("since")
-        _launch_failed(row, launch, now)
+        _launch_failed(row, release.guide, launch, now)
 
 
-def _finish(repo: pathlib.Path, base: pathlib.Path, row: dict[str, Any], status: str | None, now: float) -> None:
+def _finish(
+    repo: pathlib.Path,
+    base: pathlib.Path,
+    release: process_loop_release.Settings,
+    row: dict[str, Any],
+    status: str | None,
+    now: float,
+) -> None:
     row.pop("session")
     ended_before = row.get("ended")
     row["attempt"] += 1
     row["previous"] = str(base)
     row["done"] = False
-    row.setdefault("resume", f"{status}、再開: 工程1と公開状況の照合")
+    row.setdefault("resume", f"{status}、再開: 候補と公開状況の照合")
     try:
         progress = _read(base / "progress.json")
         if progress.get("step"):
@@ -349,7 +373,7 @@ def _finish(repo: pathlib.Path, base: pathlib.Path, row: dict[str, Any], status:
                 row["source"] = str(receipt)
         else:
             evidence = row["evidence"]
-        if decision := verdict(repo, row["cutoff"], evidence, _read(base / "result.json")):
+        if decision := verdict(repo, release.target, row["cutoff"], evidence, _read(base / "result.json")):
             row["done"] = True
             row["status"] = decision
             return
@@ -364,7 +388,7 @@ def _finish(repo: pathlib.Path, base: pathlib.Path, row: dict[str, Any], status:
         row["stopped"] = True
         row["status"] = (
             f"未処理（公開担当が同じ理由で{failures}回終わったため再試行を止めた。理由: {detail}。"
-            "理由を解消し、次の便まで待てなければrelease-dotfilesの手順で公開担当を起動する）"
+            f"理由を解消し、次の便まで待てなければ{release.guide}の手順で公開担当を起動する）"
         )
         return
     row["retry"] = now + _backoff(failures)

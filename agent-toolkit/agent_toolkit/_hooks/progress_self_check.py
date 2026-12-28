@@ -67,11 +67,13 @@ def _orphan_worktree_notice(cwd: object, now: float) -> str:
     except lane_records.record_errors() as error:
         return notice_render.orphan_worktrees_unknown(error=f"{type(error).__name__}: {error}")
     trees = [row for row in rows if row["worktree"] and not caller.is_relative_to(row["worktree"])]
-    removable = [row["worktree"] for row in trees if row["removable"]]
+    removable = [row["worktree"] for row in trees if row["removable"] and row["origin"] == "agent"]
     retained = [
         row["worktree"]
         for row in trees
-        if not row["removable"] and row["age_seconds"] is not None and row["age_seconds"] > _ORPHAN_KEEP_NOTICE_SECONDS
+        if row["worktree"] not in removable
+        and row["age_seconds"] is not None
+        and row["age_seconds"] > _ORPHAN_KEEP_NOTICE_SECONDS
     ]
     return notice_render.orphan_worktrees(removable=removable, retained=retained) if removable or retained else ""
 

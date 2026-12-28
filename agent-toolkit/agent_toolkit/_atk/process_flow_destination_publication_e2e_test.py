@@ -126,7 +126,7 @@ def test_destination_options_require_observed_state(flow: _Flow) -> None:
         assert code == 2 and "--destination" in error
 
 
-@pytest.mark.parametrize(("main", "own"), [(lane_publication.main, []), (lane_publish.main, ["--record", "publication.json"])])
+@pytest.mark.parametrize(("main", "own"), [(lane_publication.main, []), (lane_publish.main, ["--verification", "record.json"])])
 def test_same_branch_guidance_in_rejection_and_help(
     main: typing.Callable[[list[str]], int], own: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -40,6 +40,8 @@
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor.py",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_handoff.py",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_wakes.py",
+        "agent-toolkit/agent_toolkit/_atk/loop/scheduled_release.py",
+        "agent-toolkit/agent_toolkit/_atk/loop/release_items.py",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_commands.py",
         "agent-toolkit/agent_toolkit/_atk/loop/periodic_commands.py",
         "agent-toolkit/agent_toolkit/_atk/loop/cli.py",
@@ -57,6 +59,7 @@
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_handoff_from_the_orchestrator_starts_a_successor_with_the_note",
         "agent-toolkit/agent_toolkit/_atk/loop_state/orchestrator_identity_test.py::test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath",
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_a_passed_release_cutoff_wakes_the_orchestrator",
+        "agent-toolkit/agent_toolkit/_atk/loop/scheduled_release_test.py::test_publication_retries_after_busy_and_failure",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_delivery_test.py::test_a_crash_after_delivery_recovers_the_receipt_without_repeating_items",
         "agent-toolkit/agent_toolkit/_atk/loop/retention_test.py::test_records_past_the_retention_are_removed_but_pending_and_current_handoff_stay",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit_test.py::test_audit_findings_reach_the_orchestrator_and_the_next_audit",
@@ -84,8 +87,8 @@
     },
     "process-loop-lanes": {
       "summary": "オーケストレーターがレーンを作り、レーン担当が仕上がりを統合先へ取り込むかマージキューへ渡し、リリースを取り込み、片付ける",
-      "entry": "atk lane create / submit / queue / land / delete、atk run-script merge-release（オーケストレーターの呼び出しはスーパーバイザーの会話IDで動く）",
-      "state": "レーンの記録、worktreeとブランチ、選定ファイルの統合状態、統合先ブランチ、WIの状態",
+      "entry": "atk lane create / submit / queue / land / delete、atk run-script merge-release / publish-candidate / clean-published-branches",
+      "state": "レーンの記録、worktreeとブランチ、統合先と公開先の先端、検証の記録、WIの状態",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/lane*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/assignments.py",
@@ -101,6 +104,9 @@
         "agent-toolkit/agent_toolkit/_atk/lane_submit_test.py::test_submit_without_arguments_uses_the_worktree_it_runs_in",
         "agent-toolkit/agent_toolkit/_atk/lane_release_test.py::test_merge_release_keeps_integrations_and_adds_release",
         "agent-toolkit/agent_toolkit/_atk/lane_merge_queue_test.py::test_batch_lands_together_and_adopts_every_wi",
+        "agent-toolkit/agent_toolkit/_atk/lane_publish_test.py::test_publication_sends_only_the_checked_candidate_once",
+        "agent-toolkit/agent_toolkit/_atk/lane_publish_test.py::test_publication_requires_passed_verification_of_the_candidate",
+        "agent-toolkit/agent_toolkit/_atk/lane_published_branches_test.py::test_listing_deletes_nothing_and_named_candidates_are_deleted",
         "scripts/pyfltr_precommit_test.py::test_integration_gives_pytest_the_integration_timeout_unless_configured"
       ],
       "formal_verification": [

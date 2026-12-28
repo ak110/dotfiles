@@ -21,7 +21,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 以後のコマンドには、例のとおり場所を指定する。
 候補を作る・取り込む・戻すコマンドで`<記録先>/tree`を省くと、統合先の作業ツリーを動かすか、正しい候補が断られる。
 マージキューを読む`atk lane queue`だけは、候補用の作業ツリーがなくても読めるように`REPO`を指定する。
-終わる時に`git -C <REPO> worktree remove --force <記録先>/tree`で消す。
+終わる時に、本書「終わる時の片付け」で消す。
 1つ進むたびに（候補を作った、検証の結果が出た、取り込んだ、戻した）、記録先の`progress.log`へ時刻と結果を1行足す。
 1時間足されないと、止まったとみなされて知らせが出る。
 
@@ -35,7 +35,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
    - 変更を入れてよいかをオーケストレーターへ尋ねる時は、先にそのブランチのWIの1件へ、2時間後の冷却期限（`atk wi edit <WI> --cooldown-until <日時> --cooldown-reason <尋ねた内容>`）を付ける。
      付けたブランチは`waiting`へ移り、担当が替わっても候補に入らない。
      知らせに付けたWIの名前を書き、残りのブランチを続ける。
-   - `entries`が空なら終える。
+   - `entries`が空なら、本書「終わる時の片付け」を行って終える。
 2. `entries`の先頭から最大8本を選ぶ。
    `revert`が`true`のブランチ（不具合のある変更の取り消し）があれば、その1本だけを選び、入るまでほかを混ぜない。
    `returns`が2以上のブランチは1本だけで試す。
@@ -69,6 +69,16 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 - Claude Codeでは、Bashツールの`run_in_background`で始め（途中で止められないよう`timeout`を`4500000`にする）、ほかにすることがなければ、最終行を`待機中: <実行識別子>`としてターンを終える。
   終わると通知が届き、同じ会話が再開する。
 - 完了の通知で再開されない環境では、前景で実行し、ツールの上限に達したら、そのコマンドの終了を待つ操作を繰り返す。
+
+## 終わる時の片付け
+
+`atk lane land`は、入れたブランチだけを消す。
+以前から残っている一時ブランチもたまらないよう、この会話で1件でも取り込んだ時は、`agent-toolkit:publish-changes/SKILL.md`「公開後の片付け」の手順3〜5を`REPO`で、`--branch develop`を渡して1回行う。
+続けて、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「残ったCI用のブランチ」を行う。
+失敗しても取り込みは済んでいるので、やり直さずに続ける。
+原因の調査が要るブランチだけを`atk agents notify`で知らせる。
+
+最後に`git -C <REPO> worktree remove --force <記録先>/tree`で候補用の作業ツリーを消す。
 
 ## `atk lane land`の結果
 
