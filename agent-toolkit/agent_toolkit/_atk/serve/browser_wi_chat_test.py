@@ -221,6 +221,10 @@ async def test_interrupted_edit_becomes_a_new_post(browser_harness: _BrowserHarn
     elif arrival == "while-writing":
         harness.current_state.publish()
         await _expect(detail.locator("#detail-status")).to_contain_text("直すことも取り消すこともできません")
+        _agent_posts(path, "続けて届いた返事。")
+        harness.current_state.publish()
+        await _expect(detail.locator("#detail-status")).to_contain_text("新しい投稿が届きました")
+        await _expect(detail.locator("#detail-status")).to_contain_text("直すことも取り消すこともできません")
     else:
         await save.click()
         await _expect(detail.locator("#detail-alert")).to_contain_text("直すことも取り消すこともできません")
@@ -229,7 +233,7 @@ async def test_interrupted_edit_becomes_a_new_post(browser_harness: _BrowserHarn
     await _expect(detail.locator("#cancel-answer-edit-button")).to_be_hidden()
     assert _own(path) == ["日付順"]
     await save.click()
-    await _expect(detail.locator(".uwi-post")).to_have_count(4)
+    await _expect(detail.locator(".uwi-post")).to_have_count(5 if arrival == "while-writing" else 4)
     assert _own(path) == ["日付順", "やはり名前順"]
     await page.keyboard.press("Escape")
     await _expect(detail).to_be_hidden()

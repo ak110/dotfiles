@@ -1,3 +1,4 @@
+import re
 import typing
 
 import playwright.async_api
@@ -88,7 +89,7 @@ _OPERATIONS = {
         _AGENT_AWI,
         "#settings-button",
         "**/api/entries/target.md/settings",
-        after_move="processingへ移動したため、この操作はできません。",
+        after_move="processingへ移動したため、この操作はできません。選んだ設定（priorityをhigh）は反映していません。",
     ),
     "delete": _Operation("を削除でき", _AGENT_AWI, "#delete-submit-button", "**/api/entries/remove"),
 }
@@ -238,6 +239,7 @@ _WAIT = "target.mdは読んだ後に更新されたため、まだ処理して�
 _RETRY = _WAIT + "最新の内容を表示しました。読んでから、もう一度操作してください。"
 _KEEP = "入力は残っています。必要なら控えてください。"
 _UNSAVED = "書いた内容は保存していません。必要なら、欄から控えてください。"
+_UNAPPLIED = "選んだ設定（priorityをhigh）は反映していません。"
 _EVACUATE = "本文をコピーして退避してください。最新の本文を読み込んでも添付の変更は残ります。"
 
 
@@ -290,10 +292,25 @@ _STANDINGS = {
     ),
     "priority": _Standing(
         "processing",
-        ("", "processingへ移動したため、選んだ設定（priorityをhigh）は反映していません。", ""),
-        (_RETRY, f"{_WAIT}最新の内容を表示しました。processingへ移動したため、この操作はできません。", _RETRY),
+        ("", f"processingへ移動したため、{_UNAPPLIED}", ""),
+        (
+            _RETRY,
+            f"{_WAIT}最新の内容を表示しました。processingへ移動したため、この操作はできません。{_UNAPPLIED}",
+            _RETRY,
+        ),
     ),
 }
+
+
+# 知らせが前の段と同じ文でも次の段へ先に進まないように、画面がこの段の内容で案内を決め終えるのを待つ。 pyfltr: allow-comment(判断の理由)
+async def _wait_for_latest(page: playwright.async_api.Page, content: str | None) -> None:
+    await page.wait_for_function(
+        """async content => {
+          const {wiState: {currentEntry, detailLatest: {latest, missing}}} = await import('/static/wi_state.js');
+          return content === null ? !currentEntry || missing : !missing && latest?.content === content;
+        }""",
+        arg=content,
+    )
 
 
 @routed_responses
@@ -347,12 +364,12 @@ async def test_notice_and_stop_follow_the_latest_entry(browser_harness: _Browser
         else:
             path.write_text(content, encoding="utf-8")
         harness.current_state.publish()
+        await _wait_for_latest(page, content)
         if content is None and not typed:
             await _expect(detail).to_be_hidden()
-            lost = "選んだ設定（priorityをhigh）は反映していません。"
-            notice = page.locator("#operation-notice")
-            await _expect(notice).to_contain_text(
-                "target.mdは削除されたため表示できません。" + (lost if outcome != "lost" else "")
+            await _expect(page.locator("#operation-notice")).to_contain_text("target.mdは削除されたため表示できません。")
+            await _expect(page.locator("#operation-notice")).to_contain_text(
+                _UNAPPLIED if outcome != "lost" else "選んだ設定（priorityをhigh）が反映されたかは確かめられていません。"
             )
             return
         if outcome == "lost":
@@ -360,8 +377,10 @@ async def test_notice_and_stop_follow_the_latest_entry(browser_harness: _Browser
             await (_expect(alert).to_contain_text if content is None else _expect(alert).not_to_contain_text)(
                 "項目が削除されました"
             )
-            if content is None:
-                await _expect(alert).not_to_contain_text("もう一度")
+            moved = standing.moved_to in (content or "") and name != "save"
+            await (_expect(alert).not_to_contain_text if moved or content is None else _expect(alert).to_contain_text)(
+                "もう一度"
+            )
             stopped = content is None
         elif text:
             await _expect(alert).to_have_text(text)
@@ -371,11 +390,129 @@ async def test_notice_and_stop_follow_the_latest_entry(browser_harness: _Browser
             await _expect(page.locator(operation.field)).to_have_value(typed)
         if name == "priority" and standing.moved_to in (content or ""):
             await _expect(button).to_be_hidden()
+            await _expect(page.locator("#detail-dialog :focus")).to_have_count(1)
         elif name == "priority":
             await _expect(page.locator("#priority-select")).to_have_value("high")
             await _expect(button).to_be_enabled()
         elif not (outcome == "lost" and name == "user-comment" and standing.moved_to in (content or "")):
             await (_expect(button).to_be_disabled if stopped else _expect(button).to_be_enabled)()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_only_the_last_operation_is_judged_in_the_open_detail(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness, "target.md", _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    alert, notices = detail.locator("#detail-alert"), detail.locator("#detail-alert .ui-notice-text")
+    for operation in ("hold", "user-comment"):
+        route = _OPERATIONS[operation].route
+        await page.route(route, lambda route: route.fulfill(**_CONFLICT), times=1)
+        await _submit(page, operation)
+        await _expect(alert).to_contain_text("まだ処理していません")
+        await _expect(notices).to_have_count(1)
+    path.write_text(_state_text(_AGENT_AWI, "processing"), encoding="utf-8")
+    harness.current_state.publish()
+    await _expect(alert).to_contain_text("ユーザーコメントを保存できません")
+    await _expect(alert).not_to_contain_text("もう一度")
+    await _expect(notices).to_have_count(1)
+    await page.locator("#cancel-detail-comment-button").click()
+    await _expect(alert).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_setting_changed_elsewhere_is_not_taken_for_a_choice(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness, "target.md", _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    changed = _state_text(_AGENT_AWI.replace("変更操作の対象", "ほかで変えた対象"), "inbox")
+    changed = re.sub(r"(?m)^target_repo: .*$", "target_repo: github.com/example/moved", changed)
+    path.write_text(changed, encoding="utf-8")
+    harness.current_state.publish()
+    await _expect(detail.locator("#detail-content")).to_contain_text("ほかで変えた対象")
+    await _expect(page.locator("#destination-select")).to_have_value("github.com/example/moved")
+    await _expect(page.locator("#settings-button")).to_be_disabled()
+    path.write_text(_state_text(changed, "processing"), encoding="utf-8")
+    harness.current_state.publish()
+    await _expect(page.locator("#settings-button")).to_be_hidden()
+    await _expect(detail.locator("#detail-alert")).to_be_hidden()
+
+
+# 最後の操作・開いている入力・届いた内容の全部の組で`decideDetail`を呼び、(組, 止めたか, 警告, 知らせ, 続けられるか, 確かか)を返す。
+# pyfltr: allow-comment(判断の理由)
+_DECIDE_ALL = """async () => {
+  const {decideDetail, inputOf} = await import('/static/wi_detail_standing.js');
+  const read = {filename: 'target.md', kind: 'awi', state: 'inbox', content: '前', priority: 'normal', user_comment_editable: true};
+  const settable = ({state}) => state === 'inbox';
+  const same = latest => latest.priority === 'high';
+  const text = '合成の失敗。もう一度押してください。';
+  const failed = {fact: '合成の失敗。', text, before: read};
+  const results = {
+    none: null, dropped: null, conflict: {...failed, kind: 'conflict', reason: '合成の競合。'},
+    'conflict-again': {...failed, kind: 'conflict', reason: '合成の競合。', uncertain: true},
+    refused: failed, interrupted: {...failed, uncertain: true},
+    lost: {...failed, kind: 'lost', uncertain: true}, checked: {...failed, kind: 'lost', uncertain: true, checked: true},
+    same: {...failed, kind: 'conflict', reason: '合成の競合。', moved: same, settled: '同じ設定に変わっています'}
+  };
+  const inputs = {none: [], edit: ['edit', 'processing'], comment: ['user-comment', 'processing'],
+    note: ['decide-adopt', 'adopted'], settings: []};
+  const rows = [];
+  for (const [operation, result] of Object.entries(results)) {
+    for (const [name, [mode, movedTo = 'processing']] of Object.entries(inputs)) {
+      const input = mode ? inputOf(mode, read) : null;
+      const available = input?.sendable ?? settable;
+      const priority = operation === 'same' ? 'high' : 'normal';
+      const unchanged = {...read, priority}, changed = {...unchanged, content: '後'};
+      const moved = {...changed, state: movedTo, user_comment_editable: false};
+      for (const [arrived, latest] of Object.entries({unchanged, changed, moved, deleted: unchanged, unread: unchanged})) {
+        const entry = input?.rewrites ? read : latest;
+        const asking = ['dropped', 'lost', 'checked'].includes(operation);
+        const decided = decideDetail({
+          entry, latest, missing: arrived === 'deleted', unread: arrived === 'unread', input, typed: Boolean(input), asking,
+          chosen: name === 'settings' ? {priority: 'high'} : {}, chosenSent: false,
+          result: result && {...result, available, typed: Boolean(input)}
+        });
+        rows.push([[operation, name, arrived], decided.stopped, decided.alert, decided.info,
+          arrived !== 'deleted' && available(latest), !asking && !result?.uncertain]);
+      }
+    }
+  }
+  return rows;
+}"""
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_every_combination_gets_one_consistent_guide(browser_harness: _BrowserHarness) -> None:
+    await browser_harness.page.goto(browser_harness.base_url + "/")
+    rows = await browser_harness.page.evaluate(_DECIDE_ALL)
+    assert len(rows) == 9 * 5 * 5
+    problems = []
+    for case, stopped, alert, info, possible, certain in rows:
+        operation, name, arrived = case
+        shown = alert + info
+        sentences = [item for item in shown.split("。") if item]
+        chosen = name == "settings" and operation != "same"
+        rules = {
+            "できないのに押し直す案内": possible or not any(word in shown for word in ("もう一度", "やり直して")),
+            "止めたのに押し直す案内": not stopped or "もう一度" not in shown,
+            "止めた理由がない": not stopped or any(word in alert for word in ("削除されました", "へ移", "更新", "競合")),
+            "書いた内容の控え方がない": not stopped
+            or name in ("none", "settings")
+            or any(word in alert for word in ("控え", "コピー", "書きかけ")),
+            "選んだ設定に触れない": not chosen or possible and not stopped or "設定" in alert,
+            "不確かなのに言い切る": certain
+            or not any(word in shown for word in ("まだ処理していません", "保存していません", "反映していません")),
+            "同じ設定なのに反映していないと示す": operation != "same" or "反映していません" not in shown,
+            "一致しないか重なる知らせ": len(sentences) == len(set(sentences))
+            and not ("できません" in shown and "もう一度" in shown)
+            and not ("もう" in info and "まだ" in alert),
+        }
+        problems += [(case, rule, alert, info) for rule, kept in rules.items() if not kept]
+    assert not problems
 
 
 @pytest.mark.parametrize(("action", "label", "state"), [("adopt", "採用", "adopted"), ("reject", "却下", "rejected")])

@@ -20,9 +20,16 @@ export const AWI_SETTINGS = {
   confirm_plan: {saved: entry => entry?.confirm_plan === true, control: 'confirm-plan-input', property: 'checked'}
 };
 
-export const changedSettings = () => Object.fromEntries(Object.entries(AWI_SETTINGS)
-  .map(([key, {saved, control, property}]) => [key, byId(control)[property], saved(wiState.currentEntry)])
-  .filter(([, chosen, saved]) => chosen !== saved).map(([key, chosen]) => [key, chosen]));
+// 欄の値と読んだ内容の差から推測すると、ほかの担当の変更を、選んだ設定と取り違える。 pyfltr: allow-comment(判断の理由)
+export const changedSettings = (entry = wiState.currentEntry, chosen = wiState.detailChosen) =>
+  Object.fromEntries(Object.entries(chosen).filter(([key, value]) => value !== AWI_SETTINGS[key].saved(entry)));
+
+export function chooseSetting({target}) {
+  const [key, {property}] = Object.entries(AWI_SETTINGS).find(([, {control}]) => control === target.id);
+  wiState.detailChosen[key] = target[property];
+  wiState.detailChosen = changedSettings();
+  syncDetailMutationAvailability();
+}
 
 export function syncDetailMutationAvailability() {
   const pending = pendingDetailButton();

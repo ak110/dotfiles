@@ -18,7 +18,7 @@ import {
   answerWord, answerableEntry, confirmableEntry, setDetailMode
 } from "./wi_detail_view.js";
 import {AWI_SETTINGS, changedSettings, reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
-import {judgeDetail, settingText, settledBy} from "./wi_detail_standing.js";
+import {detailResult, dropDetailResult, judgeDetail, settingText, settledBy} from "./wi_detail_standing.js";
 import {maskedNotice, maskedSentNotice} from "./wi_attachments.js";
 import {commentDraft, decisionDraft} from "./wi_drafts.js";
 import {
@@ -30,10 +30,12 @@ import {
 import {
   emptyListTarget, entryStateText, stateLabel
 } from "./wi_list_render.js";
-import {askWrite} from "./write_request.js";
+import {askWrite, isUnanswered} from "./write_request.js";
 
+// `doubtful`は、前に送った操作の結果が分からないまま送るか。 pyfltr: allow-comment(判断の理由)
 const sentFromDetail = () => ({
-  filename: wiState.currentEntry.filename, entry: wiState.currentEntry, visit: detailRead.visit, opened: openInput()
+  filename: wiState.currentEntry.filename, entry: wiState.currentEntry, visit: detailRead.visit, opened: openInput(),
+  doubtful: isUnanswered(wiState.currentEntry.filename) || detailResult()?.result.uncertain === true
 });
 
 function isCurrentMutationDetail({filename, visit}) {
@@ -51,14 +53,13 @@ async function readLatest({filename}) {
 const repliedPost = entry => entry.posts?.findLast(post => post.author === 'agent')?.id;
 
 // 操作ごとに違うのは、`submitDetailMutation`へ渡す値だけである。`typed`は書いた内容を持つ欄、`available`は最新の内容でも同じ操作を
-// 続けられるか、`moved`はほかで同じ結果になっているか。断られた後の案内と停止は、更新の通知と同じ`judgeDetail`が決める。
+// 続けられるか、`moved`はほかで同じ結果になっているか。失敗した後の案内と停止は、更新の通知と同じ`judgeDetail`が決める。
 // pyfltr: allow-comment(判断の理由)
 function reportDetailFailure(mutation, error) {
   const {sent, operation, action, typed, button, available} = mutation;
   const key = sent.filename;
   const code = error.payload?.code;
   const {entry: latest, missing = false} = error.latest ?? {};
-  const failure = {key: failureKey(key, operation), inputMode: mutation.inputMode};
   const refused = `${action}ませんでした。`;
   const closed = !isCurrentMutationDetail(sent);
   const usable = !closed && !pendingDetailButton();
@@ -67,25 +68,27 @@ function reportDetailFailure(mutation, error) {
   else if (latest && latest.state !== sent.entry.state) error.wiReason = `ほかで${stateLabel(latest.state)}へ移っています。`;
   const reason = error.wiReason ?? error.message;
   const stop = /[。.]$/.test(reason) ? '' : '。';
+  const uncertain = error.outcomeUnknown || code === 'git_interrupted';
+  const result = {available, moved: mutation.moved, settled: mutation.settled, before: sent.entry, uncertain};
   if (usable && !missing && latest?.content === sent.entry.content && mutation.refreshAttachments?.(latest)) {
-    deliverOperationMessage(`${refused}外部で添付が更新されたため、添付の一覧を最新にしました。入力は残っています。` +
-      `添付を確認し、もう一度「${button.textContent.trim()}」を押してください。`, true, [], failure);
+    const fact = `${refused}外部で添付が更新されました。`;
+    showResult(mutation, {
+      ...result, fact, text: `${fact}添付の一覧を最新にしました。入力は残っています。` +
+        `添付を確認し、もう一度「${button.textContent.trim()}」を押してください。`
+    });
     focusAfterFailure(mutation);
     return;
   }
   if (usable && (missing || changed)) {
-    const refusal = {
-      operation, available, moved: mutation.moved, settled: mutation.settled, before: sent.entry,
-      saved: error.payload?.note_saved === true, reason: `${refused} ${reason}${stop}`
-    };
+    Object.assign(result, {
+      kind: 'conflict', saved: error.payload?.note_saved === true, reason: `${refused} ${reason}${stop}`, uncertain: sent.doubtful
+    });
     invalidateDeleteConfirmation();
     if (missing) showMissingEntry();
-    else if (latest) receiveLatest(latest, {keep: !settledBy(refusal, latest) || Boolean(typed) && !refusal.saved});
-    else if (wiState.currentEntry.content === sent.entry.content) wiState.detailLatest = {unread: true};
+    else if (latest) receiveLatest(latest, {keep: !settledBy(result, latest) || Boolean(typed) && !result.saved});
+    else if (wiState.currentEntry.content === sent.entry.content) wiState.detailLatest = {...wiState.detailLatest, unread: true};
     if (!isCurrentMutationDetail(sent)) return;
-    deliverOperationMessage(key, true, [], {...failure, target: key, refusal});
-    judgeDetail();
-    revealAlert(byId('detail-alert'));
+    showResult(mutation, result);
     if (latest) revealLatestPost();
     focusAfterFailure(mutation, {reads: true});
     return;
@@ -95,20 +98,29 @@ function reportDetailFailure(mutation, error) {
   const draft = !typed || code === 'sync_incomplete' || missing || latest && !available(latest) ? '' :
     '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと' +
       (changed && mutation.inputMode === 'edit' ? '読めます。本文を控えて最新の内容を読み込み、入れ直してください。' : '続けられます。');
-  const prefix = code === 'sync_incomplete' || error.outcomeUnknown || code === 'git_interrupted' ? `${key}: ` : `${refused} `;
-  const pageMessage = unknown ? unansweredText(`${action}た`, PRESS_AGAIN) + draft :
+  const prefix = code === 'sync_incomplete' || uncertain ? `${key}: ` : `${refused} `;
+  const page = unknown ? unansweredText(`${action}た`, PRESS_AGAIN) + draft :
     detailFailureMessage(error, prefix, stop + draft);
-  Object.assign(failure, {target: key, pageMessage});
   if (closed) {
-    deliverOperationMessage(pageMessage, true, [key], failure);
+    deliverOperationMessage(page, true, [key], {key: failureKey(key, operation), inputMode: mutation.inputMode, target: key, pageMessage: page});
     return;
   }
-  if (unknown) {
-    const kept = typed ? '入力は残っています。' : '';
-    deliverOperationMessage(unansweredText(`${action}た`, kept + PRESS_AGAIN), true, [key],
-      {...failure, staleMessage: unansweredText(`${action}た`, ''), unanswered: true});
-  } else deliverOperationFailure(error, {prefix: `${refused} `, ...failure});
+  const refusal = uncertain ? '' : `${refused} `;
+  showResult(mutation, unknown ? {
+    ...result, kind: 'lost', page, uncertain: true, fact: unansweredText(`${action}た`, ''),
+    text: unansweredText(`${action}た`, (typed ? '入力は残っています。' : '') + PRESS_AGAIN)
+  } : {...result, page, fact: `${refusal}${error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
   focusAfterFailure(mutation);
+}
+
+function showResult({sent: {filename}, operation, inputMode, typed}, result) {
+  dropDetailResult();
+  if (operation === 'settings' && result.uncertain) wiState.detailChosenSent = true;
+  deliverOperationMessage(filename, true, result.kind === 'lost' ? [filename] : [], {
+    key: failureKey(filename, operation), inputMode, target: filename, result: {...result, typed: Boolean(typed)}
+  });
+  judgeDetail();
+  revealAlert(byId('detail-alert'));
 }
 
 function focusAfterFailure({sent, typed, focus = focusWithActions}, {reads = false} = {}) {
@@ -135,37 +147,27 @@ function finishDetailMutation(sent, message, timing = {}) {
 export async function settleUnansweredMutation() {
   const waiting = wiState.unansweredMutation;
   const usable = () => wiState.unansweredMutation === waiting && !pendingDetailButton();
-  if (!waiting || waiting.asking || !usable()) return null;
+  if (!waiting || waiting.asking || !usable()) return;
   waiting.asking = true;
   const answer = await askWrite(waiting.write).catch(() => undefined);
   waiting.asking = false;
-  if (!usable()) return null;
-  if (answer) {
-    await waiting.settle(answer);
-    return null;
-  }
-  if (answer === null) wiState.unansweredMutation = null;
-  return () => {
-    // 詳細を閉じた後の知らせは、書きかけの戻し方も示しているため、そのまま残す。 pyfltr: allow-comment(判断の理由)
-    if (pendingDetailButton() || !isCurrentMutationDetail(waiting.sent)) return;
-    const message = unansweredText(waiting.attempted, '今の内容を確かめ、反映されていなければもう一度操作してください。');
-    deliverOperationMessage(message, true, [], {
-      key: waiting.key, target: waiting.sent.filename, pageMessage: message, staleMessage: unansweredText(waiting.attempted, ''), unanswered: true
-    });
-  };
+  if (!usable()) return;
+  if (answer) await waiting.settle(answer);
+  if (answer !== null) return;
+  wiState.unansweredMutation = null;
+  const shown = isCurrentMutationDetail(waiting.sent) && detailResult();
+  if (shown) shown.result.checked = true;
 }
 
 async function submitDetailMutation(mutation) {
-  const {operation, sent, action} = mutation;
+  const {sent} = mutation;
   const input = detailInputs();
   const attempt = async answer => {
     try {
       await runDetailMutation(mutation, {answer, input});
     } catch (error) {
       if (error.write) {
-        wiState.unansweredMutation = {
-          sent, attempted: `${action}た`, write: error.write, key: failureKey(sent.filename, operation), settle: attempt
-        };
+        wiState.unansweredMutation = {sent, write: error.write, settle: attempt};
       }
       reportDetailFailure(mutation, error);
       if (error.reloadDeferred || error.write && !isCurrentMutationDetail(sent)) await reloadOpenDetailFromExternalChange();
@@ -187,10 +189,15 @@ function hideResending() {
   }
 }
 
-async function runDetailMutation({operation: pendingKey, button, request, message: successMessage, onSuccess, sent}, {answer, input}) {
+async function runDetailMutation(mutation, {answer, input}) {
+  const {operation: pendingKey, button, request, message: successMessage, onSuccess, sent} = mutation;
   const operation = beginOperation('wi', `mutation:${pendingKey}`, {trigger: 'click'});
   const {filename, visit} = sent;
-  if (!answer) wiState.detailMutations.set(filename, {button, operation: pendingKey});
+  if (!answer) {
+    wiState.detailMutations.set(filename, {button, operation: pendingKey});
+    dropDetailResult();
+    if (pendingKey === 'settings') wiState.detailChosenSent = sent.doubtful;
+  }
   resolveFailure(failureKey(filename, pendingKey));
   if (wiState.unansweredMutation?.sent.filename === filename) wiState.unansweredMutation = null;
   operation.timing.answer = answer;
@@ -222,17 +229,17 @@ async function runDetailMutation({operation: pendingKey, button, request, messag
     if (error.payload?.code === 'sync_incomplete' &&
         isCurrentMutationDetail(sent)) {
       takeDeferredReload();
-      const failure = {
-        key: failureKey(filename, pendingKey), pageMessage: detailFailureMessage(error, `${filename}: `)
-      };
+      const page = detailFailureMessage(error, `${filename}: `);
+      const text = detailFailureMessage(error);
+      const unsynced = {page, text, fact: text, available: () => true, before: sent.entry};
       if (pendingKey === 'delete') {
         closeDetailDialog();
-        deliverOperationFailure(error, failure);
-      } else if (typedLater()) deliverOperationFailure(error, failure);
+        deliverOperationFailure(error, {key: failureKey(filename, pendingKey), pageMessage: page});
+      } else if (typedLater()) showResult(mutation, unsynced);
       else {
         if (pendingKey === 'answer') resetAnswerInput();
         setDetailMode('view');
-        deliverOperationFailure(error, failure);
+        showResult(mutation, unsynced);
         await reloadOpenDetailFromExternalChange({timing: operation.timing});
         if (isCurrentMutationDetail(sent)) focusDetail(document.activeElement);
       }

@@ -198,10 +198,11 @@ async def test_press_after_a_lost_record_tells_the_reached_state(
     harness, page = browser_harness, browser_harness.page
     path, sent = await _submit_unanswered(harness, action, handled=False)
     path.write_text(_state_text(_AGENT_AWI, state), encoding="utf-8")
-    alert = page.locator("#detail-alert")
-    await _wait_for_asked_answer(harness, alert, "今の内容を確かめ")
+    alert, status = page.locator("#detail-alert"), page.locator("#detail-status")
+    await _wait_for_asked_answer(harness, status, f"もう{state}へ移っています")
+    await _expect(alert).to_be_hidden()
     await page.locator(f"#confirm-{action}-button").click()
-    await _expect(page.locator("#detail-status")).to_contain_text(f"もう{state}へ移っています")
+    await _expect(status).to_contain_text(f"もう{state}へ移っています")
     await _expect(alert).to_be_hidden()
     assert len(sent) == SEND_ATTEMPTS
 
@@ -218,7 +219,8 @@ async def test_saved_decision_shows_its_state_after_the_server_restarts(
     await _expect(status).to_contain_text("自動で送り直しています")
     await harness.restart()
     path.write_text(path.read_text(encoding="utf-8") + "\n再起動の後の追記\n", encoding="utf-8")
-    await _wait_for_asked_answer(harness, alert, "今の内容を確かめ")
+    await _wait_for_asked_answer(harness, status, f"もう{state}へ移っています")
+    await _expect(alert).to_be_hidden()
     await _expect(shown).to_have_text(state)
     await _expect(shown).to_have_attribute("data-state", state)
     await page.locator(f"#confirm-{action}-button").click()

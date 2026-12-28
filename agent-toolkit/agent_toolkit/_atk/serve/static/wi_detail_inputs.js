@@ -3,7 +3,7 @@ import {confirmAction} from "./confirm_dialog.js";
 import {REFERENCE, createAttachmentInput} from "./wi_attachments.js";
 import {detailRead, explainUnavailableAction, failureKey, focusDetail, reloadOpenDetailFromExternalChange} from "./wi_detail.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
-import {detailOutdated, judgeDetail} from "./wi_detail_standing.js";
+import {detailOutdated, dropDetailResult, judgeDetail} from "./wi_detail_standing.js";
 import {answerableEntry, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
   answerDraftDetail, answerDraftSaved, answerDraftTarget, bindFieldDraft, editDraftSaved,
@@ -84,10 +84,17 @@ export function inputStartedSince(sent) {
   return openInput() !== '' && openInput() !== sent;
 }
 
+// 前の操作の結果で、新しい入力の停止と案内を決めない。 pyfltr: allow-comment(判断の理由)
+function openInputMode(mode) {
+  setDetailMode(mode);
+  dropDetailResult();
+  judgeDetail();
+}
+
 export function enterEdit() {
   if (!wiState.currentEntry) return;
   resetEditInput();
-  setDetailMode('edit');
+  openInputMode('edit');
   offerEditDraft();
   byId('edit-content').focus();
 }
@@ -110,7 +117,7 @@ function restoreEditDraft(draft) {
   editDraft.fill(draft, entry);
   if (draft.base === entry.content) return;
   wiState.currentEntry = {...entry, content: draft.base};
-  wiState.detailLatest = {entry};
+  wiState.detailLatest = {latest: entry};
   judgeDetail();
 }
 
@@ -148,7 +155,7 @@ export async function reloadEditFromLatest() {
   detailRead.outdate();
   wiState.currentEntry = latest;
   wiState.detailOriginKey = entryKey(latest);
-  wiState.detailLatest = {entry: latest};
+  wiState.detailLatest = {latest};
   byId('edit-content').value = latest.content;
   editAttachments.load(latest);
   clearDetailInputFailure('edit');
@@ -192,7 +199,7 @@ export function enterAnswerEdit() {
   wiState.detailNews.lostPost = false;
   resetAnswerInput();
   offerAnswerDraft();
-  setDetailMode('view');
+  openInputMode('view');
   byId('answer-input').focus();
 }
 
@@ -207,7 +214,7 @@ function cancelAnswerEdit() {
 export function enterUserComment() {
   if (!wiState.currentEntry || wiState.currentEntry.user_comment_editable !== true) return;
   byId('user-comment-input').value = wiState.currentEntry.user_comment || '';
-  setDetailMode('user-comment');
+  openInputMode('user-comment');
   offerCommentDraft();
   focusWithActions(byId('user-comment-input'));
 }
@@ -220,23 +227,26 @@ export function enterDecision(action) {
   }
   if (action === 'reject' && wiState.currentEntry.kind !== 'awi') return;
   byId('decision-note').value = '';
-  setDetailMode(`decide-${action}`);
+  openInputMode(`decide-${action}`);
   offerDecisionDraft();
   byId('decision-note').focus();
 }
 
 function returnToView(button) {
   setDetailMode('view');
+  wiState.detailNews.refreshing = detailOutdated();
   judgeDetail();
   focusDetail(button);
-  if (!detailOutdated()) return;
+  if (!wiState.detailNews.refreshing) return;
   void showLatestAfterCancel(button);
 }
 
 async function showLatestAfterCancel(button) {
   const {filename} = wiState.currentEntry;
   await reloadOpenDetailFromExternalChange();
-  if (!byId('detail-dialog').open || wiState.currentEntry?.filename !== filename || wiState.detailRefreshRequired) return;
+  if (!byId('detail-dialog').open || wiState.currentEntry?.filename !== filename) return;
+  wiState.detailNews.refreshing = false;
+  if (judgeDetail().stopped) return;
   if (document.activeElement === byId('detail-dialog-body')) focusDetail(button);
   if (wiState.dialogMessages.has('detail-status')) return;
   setTextMessage('detail-status', '編集中に外部で更新されたため、最新の内容を表示しました。');

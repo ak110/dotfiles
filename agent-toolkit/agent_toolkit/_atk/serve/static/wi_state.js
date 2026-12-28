@@ -39,8 +39,11 @@ export const wiState = {
   externalListReloadPending: false,
   pendingListAnnouncement: false,
   detailRefreshRequired: false,
-  // 最後に読んだ内容。`{entry}`か、読めなければ`{unread: true}`、削除されていれば`{missing: true}`。 pyfltr: allow-comment(判断の理由)
+  // 最後に届いた内容の`latest`と、その後に読めなかったか（`unread`）、削除されたか（`missing`）。 pyfltr: allow-comment(判断の理由)
   detailLatest: {},
+  // ユーザーが選び、まだ反映していない設定と、それを送って結果が分からないままか。 pyfltr: allow-comment(判断の理由)
+  detailChosen: {},
+  detailChosenSent: false,
   // 届いた更新のうち、最後に読んだ内容だけからは分からないこと（`wi_detail_standing.js`が読む）。 pyfltr: allow-comment(連動先)
   detailNews: {},
   detailMutations: new Map(),

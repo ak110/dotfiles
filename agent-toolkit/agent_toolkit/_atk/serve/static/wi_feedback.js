@@ -54,12 +54,12 @@ export function detailFailureMessage(error, prefix = '', recovery = '') {
 }
 
 export function reportFailure(message, {
-  key = message, filenames = [], inputMode = '', refusal = null, place = 'near', target = openDetailTarget(place),
-  pageMessage = message.includes(target) ? message : `${target}: ${message}`, staleMessage = message, lasting = false, unanswered = false
+  key = message, filenames = [], inputMode = '', result = null, place = 'near', target = openDetailTarget(place),
+  pageMessage = message.includes(target) ? message : `${target}: ${message}`, lasting = false
 } = {}) {
   const dialog = place === 'page' ? '' : noticeDialogName();
   const failure = {
-    key, target, message, pageMessage, staleMessage, filenames, inputMode, refusal, lasting, unanswered, dialog, page: place !== 'near' || !dialog,
+    key, target, message, pageMessage, filenames, inputMode, result, lasting, dialog, page: place !== 'near' || !dialog,
     pageFilenames: filenames.length || !target ? filenames : [target]
   };
   wiState.operationFailures = [failure, ...wiState.operationFailures.filter(item => item.key !== key)]
@@ -68,8 +68,8 @@ export function reportFailure(message, {
   renderFailures();
 }
 
-export function restateFailure(failure, message) {
-  Object.assign(failure, {message, pageMessage: message.includes(failure.target) ? message : `${failure.target}: ${message}`, staleMessage: message});
+export function restateFailure(failure, message, page = message.includes(failure.target) ? message : `${failure.target}: ${message}`) {
+  Object.assign(failure, {message, pageMessage: page});
   renderFailures();
 }
 
@@ -93,7 +93,7 @@ function releaseDialogFailures(name, read) {
   const next = noticeDialogName();
   dropFailures(failure => failure.dialog === name && !failure.message);
   // 削除できたか分からないことは、確認を閉じた後も詳細に残す。 pyfltr: allow-comment(判断の理由)
-  if (read) dropFailures(failure => failure.dialog === name && !failure.page && !(next && failure.unanswered) && concernsOpenDetail(failure));
+  if (read) dropFailures(failure => failure.dialog === name && !failure.page && !(next && failure.result?.kind === 'lost') && concernsOpenDetail(failure));
   for (const failure of wiState.operationFailures.filter(item => item.dialog === name)) {
     failure.dialog = next;
     failure.page ||= !next;
@@ -139,8 +139,7 @@ export function renderDialogMessages(id) {
   const nodes = !id.endsWith('-alert') ? [] : wiState.operationFailures.filter(failure => failure.dialog === name && failure.message)
     .map(failure => !concernsOpenDetail(failure)
       ? messageNode(failure, id, 'ui-notice-text', failure.pageMessage, failure.pageFilenames)
-      : messageNode(failure, id, 'ui-notice-text',
-        wiState.detailRefreshRequired ? failure.staleMessage : failure.message, failure.filenames));
+      : messageNode(failure, id, 'ui-notice-text', failure.message, failure.filenames));
   const text = wiState.dialogMessages.get(id);
   if (text) nodes.push(messageNode(text, id, 'ui-notice-text', text.message, text.filenames));
   if (text && id.endsWith('-status')) element.dataset.tone = text.tone;
@@ -336,17 +335,14 @@ function topmostDialog() {
 }
 
 export function deliverOperationFailure(error, {
-  prefix = '', recovery = '', staleRecovery = recovery, unanswered = '', ...failure
+  prefix = '', unanswered = '', ...failure
 } = {}) {
   if (unanswered && error.status === undefined && error.wiReason !== undefined) {
-    deliverOperationMessage(unanswered, true, [], {...failure, unanswered: true});
+    deliverOperationMessage(unanswered, true, [], failure);
     return;
   }
   if (error.outcomeUnknown || error.payload?.code === 'git_interrupted') prefix = '';
-  const text = added => noticeDialogName()
-    ? detailFailureMessage(error, prefix, added)
-    : `${prefix}${error.message}${added}`;
-  deliverOperationMessage(text(recovery), true, [], {staleMessage: text(staleRecovery), ...failure});
+  deliverOperationMessage(noticeDialogName() ? detailFailureMessage(error, prefix) : `${prefix}${error.message}`, true, [], failure);
 }
 
 export function deliverOperationMessage(message, isError = false, filenames = [], failure = {}) {

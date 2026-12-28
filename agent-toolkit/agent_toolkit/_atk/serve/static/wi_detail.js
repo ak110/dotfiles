@@ -1,15 +1,14 @@
 import {createCurrentRead} from "./current_read.js";
 import {holdFocus, usable} from "./focus_keeper.js";
 import {reloadFromExternalChange} from "./wi.js";
-import {AWI_SETTINGS, changedSettings} from "./wi_detail_controls.js";
-import {judgeDetail, noteLostSettings, openedInput} from "./wi_detail_standing.js";
+import {dropDetailResult, judgeDetail, openedInput} from "./wi_detail_standing.js";
 import {
   answerAttachments, answerInputChanged, detailInputChanged,
   openingAnswer, offerAnswerDraft, resetAnswerInput
 } from "./wi_detail_inputs.js";
 import {renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
-  api, clearDialogMessages, closeDialog, deliverOperationMessage, detailFailureMessage, dropFailures, openDetailDialog,
+  api, clearDialogMessages, closeDialog, deliverOperationMessage, detailFailureMessage, openDetailDialog,
   resolveFailure, setGlobalError, setTextMessage
 } from "./wi_feedback.js";
 import {loadEntries, renderListLoading} from "./wi_list.js";
@@ -115,9 +114,8 @@ export function receiveLatest(entry, {keep = true, unchanged = false} = {}) {
   const shown = wiState.currentEntry;
   const answering = input?.mode === 'view' && entry.thread === true;
   const changed = entry.state !== shown.state || entry.content !== shown.content;
-  noteLostSettings(entry);
   wiState.detailOriginKey = entryKey(entry);
-  wiState.detailLatest = {entry};
+  wiState.detailLatest = {latest: entry};
   wiState.detailNews.readFailure = '';
   if (input && !answering && (input.rewrites || !changed || isUnanswered(entry.filename))) {
     keepOpenedInput(input, entry);
@@ -144,12 +142,15 @@ export function focusDetail(button) {
   target.focus({preventScroll: true});
 }
 
+function forgetDetail() {
+  Object.assign(wiState, {detailLatest: {}, detailNews: {}, detailChosen: {}, detailChosenSent: false});
+}
+
 export function displayEntry(entry, {mode = 'view'} = {}) {
   const sameEntry = entryKey(wiState.currentEntry) === entryKey(entry);
   const keepTypedAnswer = sameEntry && answerInputChanged();
   const editable = entry.answer_editable === true && entry.posts?.at(-1)?.id === wiState.editingPostId;
-  const chosen = sameEntry && entry.kind === 'awi' ? changedSettings() : {};
-  if (!sameEntry) wiState.detailNews = {};
+  if (!sameEntry) forgetDetail();
   if (!sameEntry || !editable && !(keepTypedAnswer && isUnanswered(entry.filename))) {
     if (sameEntry && wiState.editingPostId) wiState.detailNews.lostPost = true;
     wiState.editingPostId = '';
@@ -165,34 +166,27 @@ export function displayEntry(entry, {mode = 'view'} = {}) {
   }
   const body = byId('detail-dialog-body');
   const {scrollTop} = body;
-  const restoreFocus = sameEntry ? holdFocus(body, {fallback: () => body}) : () => {};
+  const restoreFocus = sameEntry ? holdFocus(byId('detail-dialog'), {fallback: () => body}) : () => {};
   if (keepTypedAnswer) {
     byId('answer-input').dataset.initialValue = openingAnswer(entry);
     answerAttachments.refresh(entry);
   } else resetAnswerInput();
-  wiState.detailLatest = {entry};
+  wiState.detailLatest = {latest: entry};
   renderDetailView(entry, byId);
   if (detailRead.target?.filename !== entry.filename) detailRead.adopt({filename: entry.filename});
   detailRead.displayed(entry);
   refreshCooldownDisplays();
   setDetailMode(mode);
-  for (const [key, setting] of Object.entries(chosen)) byId(AWI_SETTINGS[key].control)[AWI_SETTINGS[key].property] = setting;
-  restoreFocus();
   // 知らせを出した後に戻すと、入力欄が知らせの高さだけ動く。 pyfltr: allow-comment(判断の理由)
   if (sameEntry) body.scrollTop = scrollTop;
   judgeDetail();
-  if (sameEntry && byId('detail-dialog').contains(document.activeElement)) focusDetail(document.activeElement);
+  restoreFocus();
   if (!keepTypedAnswer) offerAnswerDraft();
   updateCurrentRowSelection();
   if (entrySelectionFromUrl()) writeListUrl(entry.filename);
 }
 
 export const failureKey = (filename, operation) => `${operation}:${filename}`;
-
-function reportDeletedEntry(filename, {reloadList = true, lost = ''} = {}) {
-  deliverOperationMessage(`${filename}は削除されたため表示できません。${lost}`);
-  if (reloadList) void reloadFromExternalChange();
-}
 
 function sortKeys(_key, value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
@@ -259,7 +253,10 @@ function refuseOpening(error, failure) {
     detailRead.displayed(wiState.currentEntry);
   } else detailRead.leave();
   if (failure !== 'missing') setGlobalError(error.message, `open:${filename}`);
-  else if (!ignoreNotFound) reportDeletedEntry(filename);
+  else if (!ignoreNotFound) {
+    deliverOperationMessage(`${filename}は削除されたため表示できません。`);
+    void reloadFromExternalChange();
+  }
 }
 
 export function closeDeleteDialog({restoreFocus = true, read = false} = {}) {
@@ -305,8 +302,7 @@ export function closeDetailDialog({updateUrl = true, read = false} = {}) {
   answerAttachments.reset();
   wiState.detailOriginKey = '';
   wiState.detailRefreshRequired = false;
-  wiState.detailLatest = {};
-  wiState.detailNews = {};
+  forgetDetail();
   setTextMessage('detail-alert', '');
   setDetailMode('view');
   updateCurrentRowSelection();
@@ -326,19 +322,17 @@ export async function restoreEntryFromUrl() {
 
 export async function reloadOpenDetailFromExternalChange({timing} = {}) {
   // 届いた内容を先に表示すると、送った時のボタンや入力が変わり、結果を示せなくなる。 pyfltr: allow-comment(判断の理由)
-  const reportUnknown = await settleUnansweredMutation();
+  await settleUnansweredMutation();
   closeOutdatedDeleteConfirmation(wiState.currentEntry);
   await detailRead.refresh({timing});
-  reportUnknown?.();
 }
 
 // 一覧だけが先に新しい状態を読むと、詳細に残った古いボタンを押せる。 pyfltr: allow-comment(判断の理由)
 export async function explainUnavailableAction() {
-  const {filename} = wiState.currentEntry;
   const {visit} = detailRead;
   await reloadOpenDetailFromExternalChange();
   if (!detailRead.isCurrent(visit) || !byId('detail-dialog').open || wiState.detailRefreshRequired) return;
-  dropFailures(failure => failure.unanswered && failure.key.endsWith(`:${filename}`));
+  dropDetailResult();
   wiState.detailNews.moved = wiState.currentEntry.state;
   judgeDetail();
 }
@@ -351,24 +345,26 @@ function closeOutdatedDeleteConfirmation(entry) {
 
 export function showMissingEntry() {
   invalidateDeleteConfirmation();
-  const {filename} = wiState.currentEntry;
-  const lost = noteLostSettings();
-  if (wiState.displayMode === 'waiting' || detailInputChanged()) {
-    wiState.detailLatest = {missing: true};
-    judgeDetail();
-    return;
-  }
-  resolveFailure(failureKey(filename, 'delete'));
+  resolveFailure(failureKey(wiState.currentEntry.filename, 'delete'));
+  wiState.detailLatest = {...wiState.detailLatest, missing: true};
+  const {page} = judgeDetail();
+  if (wiState.displayMode === 'waiting' || detailInputChanged()) return;
+  dropDetailResult();
   closeDetailDialog();
-  reportDeletedEntry(filename, {reloadList: false, lost});
+  deliverOperationMessage(page);
 }
 
 function showReloadedEntry(entry, {unchanged = false} = {}) {
   closeOutdatedDeleteConfirmation(entry);
+  const {lostPost} = wiState.detailNews;
   const {kept, arrived, follows, drafting} = receiveLatest(entry, {unchanged});
-  if (arrived && !wiState.detailNews.lostPost) {
-    if (drafting) deliverOperationMessage('エージェントの新しい投稿が届きました。');
-    else announceDetail('エージェントの新しい投稿が届きました。');
+  if (arrived && (lostPost || !wiState.detailNews.lostPost)) {
+    if (drafting) {
+      wiState.detailNews.arrived = true;
+      // 同じ文でも、届くたびに読み上げさせる。 pyfltr: allow-comment(判断の理由)
+      wiState.dialogMessages.delete('detail-status');
+      judgeDetail();
+    } else announceDetail('エージェントの新しい投稿が届きました。');
   }
   if (follows) revealLatestPost();
   return !kept;
