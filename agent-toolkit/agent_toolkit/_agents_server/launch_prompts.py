@@ -233,10 +233,14 @@ PUBLIC_WAIT_NOTICE = _normative(
     "`agents_server`で起動した委譲先の結果は、ターンを終える前に`atk agents wait`で回収する。"
     "`atk agents wait`は登録済みセッションの終了を待ち、終了したセッションの結果を返す。\n"
     "`待機中: <実行識別子>`でターンを終えない。結果が不要な委譲先は`atk agents kill`で破棄してから終える。\n"
-    "自分が裏で動かした処理（検証コマンドなど）は、終わると完了の知らせで同じターンが再開する。"
-    "その終わりを`manage_task`で繰り返し確かめない。"
-    "ほかに進める作業がなければ、`schedule`で期限を1つ置き、待つ処理を1行で書いてツールを呼ばずに応答を終える。"
-    "期限で再開したときだけ、状態を1回確かめる。",
+    "自分が裏で動かした処理（検証・CI・`atk agents wait`など）は、終わると完了の知らせで同じターンが再開する。\n"
+    "知らせが届かない時に備える期限は、処理を始める`run_command`の`NotificationTimeoutSeconds`に、"
+    "見込みの所要を超える秒数で置く（`atk agents wait`は1800）。"
+    "ほかに進める作業がなければ、待つ処理を1行で書いてツールを呼ばずに応答を終える。"
+    "終わりを待つための`schedule`を足さず、`manage_task`で繰り返し確かめない。\n"
+    "期限の知らせで再開した時は、状態の確認1回と、`TimerCondition`にその処理のIDを指定した`schedule`1つを、"
+    "同じ応答で呼んで待ち直す。"
+    "`NotificationTimeoutSeconds`を付けずに始めた処理を待つ時も、同じ`schedule`を1つだけ置く。",
     kind="public-wait",
 )
 
