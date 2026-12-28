@@ -102,10 +102,20 @@ function requestHistory(entry) {
   stale.dataset.pinned = "end";
   stale.setAttribute("role", "alert");
   stale.hidden = true;
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "button-secondary";
+  retry.textContent = "再取得";
+  retry.addEventListener("click", () => {
+    if (!body.hasAttribute("aria-busy")) void load();
+  });
+  stale.append("元の依頼を更新できず、前の内容を表示しています。 ", retry);
   details.append(body, stale);
   let generation = 0;
   async function load() {
     const request = ++generation;
+    retry.setAttribute("aria-disabled", "true");
+    retry.textContent = "取得中";
     body.setAttribute("aria-busy", "true");
     if (!body.children.length) body.textContent = "元の依頼と続きの取得中";
     let restore;
@@ -113,6 +123,7 @@ function requestHistory(entry) {
       const {sections} = await api("/api/request-thread/" + encodeURIComponent(entry.filename));
       if (request !== generation || !details.isConnected) return;
       if (!details.hidden) restore = rememberReadingPosition();
+      if (document.activeElement === retry) label.focus({preventScroll: true});
       stale.hidden = true;
       label.hidden = !sections.length && details.hidden;
       if (!sections.length) {
@@ -139,14 +150,17 @@ function requestHistory(entry) {
     } catch {
       if (request !== generation || !details.isConnected) return;
       if (body.children.length) {
-        stale.textContent = "元の依頼を更新できず、前の内容を表示しています。依頼を閉じてもう一度開いてください。";
         stale.hidden = false;
         return;
       }
       label.hidden = false;
       body.textContent = "元の依頼と続きを取得できません。閉じてもう一度開いてください。";
     } finally {
-      if (request === generation) body.removeAttribute("aria-busy");
+      if (request === generation) {
+        body.removeAttribute("aria-busy");
+        retry.removeAttribute("aria-disabled");
+        retry.textContent = "再取得";
+      }
       restore?.();
       if (entry.kind !== "uwi" && !byId("edit-panel").hidden) label.hidden = true;
     }
