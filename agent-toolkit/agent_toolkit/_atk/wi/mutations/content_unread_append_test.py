@@ -310,19 +310,33 @@ def test_append_of_lines_already_in_the_body_does_not_stop_a_replacement(item: p
     assert _replace(tmp_path) == 0
 
 
-@pytest.mark.parametrize("history", ["no-repository", "no-commit", "broken"])
-def test_replacement_without_readable_history(
+@pytest.mark.parametrize("history", ["no-repository", "no-commit"])
+def test_replacement_without_history_is_not_refused(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], history: str
 ) -> None:
     monkeypatch.setenv("CLAUDECODE", "1")
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, _ITEM, body=AGENT_AWI_BODY, source="test")
-    if history != "no-repository":
-        git.init_repository(notes, initial_branch="main", commit_message="base" if history == "broken" else None)
-    if history == "broken":
-        (notes / ".git" / "refs" / "heads" / "main").write_text("0123456789" * 4 + "\n", encoding="utf-8")
-    code = _replace(tmp_path, "--dry-run")
-    assert (code == 0) is (history != "broken"), capsys.readouterr().err
+    if history == "no-commit":
+        git.init_repository(notes, initial_branch="main")
+    assert _replace(tmp_path, "--dry-run") == 0, capsys.readouterr().err
+
+
+@pytest.mark.parametrize("ref", ["", "壊れた文字列\n", "0123456789" * 4 + "\n"], ids=["empty", "garbage", "missing-commit"])
+@pytest.mark.parametrize("options", [[], ["--dry-run"]], ids=["save", "dry-run"])
+def test_unreadable_history_stops_a_replacement_before_writing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ref: str, options: list[str]
+) -> None:
+    monkeypatch.setenv("CLAUDECODE", "1")
+    notes = _setup_notes(tmp_path)
+    git.run_git(notes, "init", "--quiet", "--ref-format=files", "--initial-branch=main")
+    path = _write_awi_file(notes, _ITEM, body=AGENT_AWI_BODY, source="test")
+    git.commit_all(notes, "chore: add 1 awi item")
+    path.write_text(path.read_text(encoding="utf-8") + f"\n{_APPENDED}", encoding="utf-8")
+    before = path.read_bytes()
+    (notes / ".git" / "refs" / "heads" / "main").write_text(ref, encoding="utf-8")
+    assert _replace(tmp_path, *options) != 0
+    assert path.read_bytes() == before
 
 
 def test_unknown_id_is_reported_and_not_offered_again(

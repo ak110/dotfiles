@@ -57,7 +57,7 @@ def find(notes: pathlib.Path, path: pathlib.Path, *, current: str, draft: str, d
     見出しと、前からある行は、追記を知らない原稿にもあるので数えない。半分以上が無ければ残っていないとみなす。
     pyfltr: allow-comment(判断の理由)
     """
-    saves = _saves(notes, path) if _has_history(notes) else []
+    saves = _saves(notes, path)
     if not saves:
         return Found([], [], dropped)
     texts = _contents(notes, sorted({save.blob for save in saves}))
@@ -105,13 +105,17 @@ class _Save:
     replayed: bool
 
 
-def _has_history(notes: pathlib.Path) -> bool:
-    """Gitのリポジトリでないか、まだコミットがない時だけFalseを返す。ほかの照会の失敗は、後の照会が例外で知らせる。
-    pyfltr: allow-comment(判断の理由)
+def _has_no_commit(notes: pathlib.Path) -> bool:
+    """refが壊れている時を、まだコミットがない時と取り違えないよう、ブランチのrefが無いことを確かめる。
+    `rev-parse --verify`は、空か壊れたrefにも、refが無い時と同じ終了コード1を返す。
+    pyfltr: allow-comment(外部制約)
     """
     if not any((directory / ".git").exists() for directory in (notes, *notes.parents)):
+        return True
+    branch = git.run(["symbolic-ref", "--quiet", "HEAD"], notes, capture_output=True, text=True)
+    if branch.returncode:
         return False
-    return git.run(["rev-parse", "--quiet", "--verify", "HEAD"], notes, capture_output=True).returncode != 1
+    return git.run(["show-ref", "--exists", branch.stdout.strip()], notes, capture_output=True).returncode == 2
 
 
 def _saves(notes: pathlib.Path, path: pathlib.Path) -> list[_Save]:
@@ -119,12 +123,18 @@ def _saves(notes: pathlib.Path, path: pathlib.Path) -> list[_Save]:
     pyfltr: allow-comment(判断の理由)
     """
     paths = {path.relative_to(notes).as_posix(), *(f"{state}/{path.name}" for state in WI_STATES)}
-    log = git.output(
+    log = git.run(
         ["log", "--raw", "--full-diff", "--no-abbrev", "--no-renames", "--format=%x01%at %ct %s", "HEAD", "--", *sorted(paths)],
         notes,
+        capture_output=True,
+        text=True,
     )
+    if log.returncode:
+        if _has_no_commit(notes):
+            return []
+        log.check_returncode()
     result = []
-    for record in log.split("\x01")[1:]:
+    for record in log.stdout.split("\x01")[1:]:
         header, *changes = record.splitlines()
         authored, committed, subject = header.split(" ", 2)
         blobs = {name: change.split()[3] for change, _, name in (line.partition("\t") for line in changes) if name}
