@@ -90,7 +90,7 @@ export function createOperation(output, {name, changed = () => {}}) {
       return outcome;
     },
     // 途絶えた操作の結果を後から控えで確かめた時も、ここから示す。
-    // `done`は成功の文を返し、画面の変化だけで伝わる時は空にする。警告を含む成功は`{message, warning}`で返す。
+    // `done`は成功の文を返し、画面の変化だけで伝わる時は空にする。警告を含む成功と名前を付けない成功は、`notifySuccess`の引数で返す。
     // nullを返すと、画面を移るまで処理中のままにする。
     // pyfltr: allow-comment(判断の理由)
     finish(outcome, {place = () => output, done = () => "", failed = message => showResult(place(), message, "error")} = {}) {

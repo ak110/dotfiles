@@ -18,7 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_layout_support import measure
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
@@ -87,6 +87,16 @@ async def test_received_count_is_read_on_any_screen_and_then_disappears(
         notice = page.locator("#operation-notice")
         await _expect(notice).to_have_text(f"GLATasks連携: {_RECEIVED}。")
         await _expect(notice).to_be_in_viewport(ratio=1)
+        await _show(page, "/process-loop")
+        await page.locator("#process-loop-drain-button").click()
+        dialog, cancel = page.locator("#process-loop-drain-dialog"), page.locator("#process-loop-drain-cancel")
+        await _expect(dialog).to_be_visible()
+        before = await measured_box(cancel)
+        await page.clock.run_for(60_000)
+        assert await measured_box(cancel) == before
+        await _expect(dialog.locator(".ui-toast")).to_be_hidden()
+        await cancel.click()
+        await _expect(notice).to_be_visible()
         await _hide_tab(page, True)
         await page.clock.run_for(60_000)
         await _expect(notice).to_be_visible()
@@ -142,6 +152,38 @@ async def test_failure_missed_on_another_screen_stays_near_its_button(screen_har
     await expect_saved(row)
     assert await measure(save, _REACHABLE)
     assert config_settings.load_config()["serve_port"] == "54004"
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failure_near_its_button_is_not_covered_by_a_remaining_notice(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    await page.set_viewport_size({"width": 320, "height": 640})
+    await page.goto(browser_harness.base_url + "/")
+    await _wait_connected(page)
+    await page.locator("#create-button").click()
+    await page.locator("#create-content").fill("---\ntarget_repo: github.com/example/repo\n---\n\n合成の本文")
+    await page.locator("#create-submit-button").click()
+    notice = page.locator("#operation-notice")
+    await _expect(notice.get_by_role("link")).to_have_count(1)
+    held = _Held("POST", {"status": 400, "json": {"error": "合成の拒否。" * 8}})
+    held.release.set()
+    await page.route("**/api/settings", held)
+    await _show(page, "/settings")
+    await page.get_by_label("分類", exact=True).select_option(label="atk serve")
+    row = page.locator('[data-setting="serve_port"]')
+    await _open_setting(row)
+    await row.locator("input").first.fill("54003")
+    save = row.get_by_role("button", name="保存", exact=True)
+    assert await measure(save, _REACHABLE)
+    await save.click()
+    near = row.locator("[data-row-result]").first
+    await _expect(near).to_contain_text("合成の拒否。")
+    await _expect(near).to_be_in_viewport(ratio=1)
+    await page.wait_for_function(
+        """() => document.querySelector('[data-setting="serve_port"] [data-row-result]').getBoundingClientRect().bottom <=
+          document.getElementById('operation-notice').getBoundingClientRect().top + 1"""
+    )
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -203,6 +245,7 @@ async def test_link_and_failures_stay_until_each_is_closed(browser_harness: _Bro
     await _expect(created).to_be_visible()
     await _expect(closes).to_have_count(3)
 
+    await page.locator("#refresh-button").focus()
     await closes.nth(1).press("Enter")
     await _expect(notice).not_to_contain_text("second.md")
     await _expect(notice).to_contain_text("first.md")
@@ -211,7 +254,7 @@ async def test_link_and_failures_stay_until_each_is_closed(browser_harness: _Bro
     await _expect(closes).to_have_count(1)
     await page.keyboard.press("Enter")
     await _expect(notice).to_be_hidden()
-    assert await page.evaluate("document.activeElement !== document.body")
+    await _expect(page.locator("#refresh-button")).to_be_focused()
 
 
 @routed_responses

@@ -69,7 +69,8 @@ async def _open_settings(page: playwright.async_api.Page, port: int) -> playwrig
 async def _register(card: playwright.async_api.Locator, name: str) -> None:
     await card.get_by_label("新しいパスキーの名前").fill(name)
     await card.get_by_role("button", name="パスキーを登録").click()
-    await playwright.async_api.expect(card.get_by_role("status")).to_have_text("登録しました。")
+    notice = card.page.locator("#operation-notice")
+    await playwright.async_api.expect(notice).to_contain_text(f"パスキー「{name}」を登録しました。")
 
 
 async def _require_login(page: playwright.async_api.Page) -> None:

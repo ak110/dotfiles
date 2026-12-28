@@ -434,6 +434,7 @@
     background: var(--color-surface);
   }
   .ui-toast[data-floating] { position: fixed; inset-inline-end: 0; }
+  .ui-toast[data-over] { position: absolute; inset-inline-end: 0; inset-block-end: 0; }
   /* 消した後も場所だけを残している間。 pyfltr: allow-comment(判断の理由) */
   .ui-toast[data-vacated] { visibility: hidden; }
   .ui-toast[data-tone="error"] { color: var(--color-on-danger); background: var(--color-danger-fill); }

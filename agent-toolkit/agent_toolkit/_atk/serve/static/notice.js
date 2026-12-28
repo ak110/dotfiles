@@ -22,6 +22,9 @@ const counter = {};
 let lastFocused = null;
 
 const topDialog = () => dialogs.at(-1) ?? null;
+// 確認の文とボタンを通知で動かしたり覆ったりしないよう、確認のダイアログには出さず、閉じるまでその下で待たせる。
+// pyfltr: allow-comment(判断の理由)
+const noticeLayer = () => dialogs.findLast(dialog => !dialog.hasAttribute("data-confirmation")) ?? null;
 const shownScreen = () => document.body.dataset.screen;
 
 // 本文にフォーカスがない時は、直前まで操作していた場所を戻り先にする。 pyfltr: allow-comment(判断の理由)
@@ -49,9 +52,12 @@ export function dismissButton(part, close, fallback = focusLayer) {
   });
   button.addEventListener("click", () => {
     const layer = button.closest("dialog");
+    const worked = lastFocused;
     const next = close();
+    // 閉じた時に画面の本文へ移したフォーカスは、使っていた場所に数えない。 pyfltr: allow-comment(判断の理由)
+    lastFocused = worked;
     const reachable = node => node && usable(node) && node.closest("dialog") === layer;
-    const target = [next, previous, origin].find(reachable);
+    const target = [next, previous, lastFocused, origin].find(reachable);
     if (target) target.focus({preventScroll: true});
     else fallback(layer);
   });
@@ -126,6 +132,7 @@ function areaOf(dialog) {
 
 function clearArea(area) {
   area.hidden = true;
+  area.removeAttribute("data-over");
   area.firstChild.replaceChildren();
   releaseSpace(area);
 }
@@ -139,7 +146,7 @@ function releaseSpace(area) {
 // 下端の通知の分だけ、読む内容の末尾は上にある。 pyfltr: allow-comment(判断の理由)
 export function noticeHeight(place) {
   const area = place.querySelector(":scope > .ui-toast");
-  return area && !area.hidden ? area.offsetHeight + parseFloat(getComputedStyle(area).marginBlockEnd) : 0;
+  return area && !area.hidden && !area.hasAttribute("data-over") ? area.offsetHeight + parseFloat(getComputedStyle(area).marginBlockEnd) : 0;
 }
 
 function scrollerOf(area) {
@@ -150,7 +157,7 @@ function scrollerOf(area) {
 // 末尾まで送った位置で通知の場所をすぐに詰めると、読んでいる内容が動く。詰めても動かない位置へ送るまで、場所だけを残す。
 // pyfltr: allow-comment(判断の理由)
 function heldByScroll(area) {
-  if (area.hidden || area.hasAttribute("data-floating")) return false;
+  if (area.hidden || area.matches("[data-floating], [data-over]")) return false;
   const {scrollHeight, scrollTop, clientHeight} = scrollerOf(area);
   return scrollTop > 0 && scrollTop + clientHeight > scrollHeight - noticeHeight(area.parentElement) + 1;
 }
@@ -178,7 +185,7 @@ function failuresIn(dialog) {
 function renderArea(dialog) {
   const area = areaOf(dialog);
   const focused = area.contains(document.activeElement);
-  const results = successes.filter(item => (item.lasting ? item.dialog : topDialog()) === dialog);
+  const results = successes.filter(item => (item.lasting ? item.dialog : noticeLayer()) === dialog);
   const failures = failuresIn(dialog);
   if (!results.length && !failures.length) {
     vacate(area);
@@ -198,6 +205,12 @@ function renderArea(dialog) {
   else delete area.dataset.tone;
   area.setAttribute("role", failures.length ? "alert" : "status");
   releaseSpace(area);
+  // 中身がスクロールしないダイアログでは、通知の出入りで高さとボタンの位置が変わらないよう、中身に重ねる。
+  // pyfltr: allow-comment(判断の理由)
+  if (dialog && area.hidden) {
+    const {scrollHeight, clientHeight} = scrollerOf(area);
+    area.toggleAttribute("data-over", scrollHeight <= clientHeight);
+  }
   area.hidden = false;
   if (focused && !area.contains(document.activeElement)) focusLayer(dialog);
 }
@@ -208,7 +221,7 @@ function render() {
 
 function countDown(item) {
   stopCountDown(item);
-  if (item.lasting || document.hidden || item.node.contains(document.activeElement)) return;
+  if (item.lasting || document.hidden || topDialog() !== noticeLayer() || item.node.contains(document.activeElement)) return;
   item.started = performance.now();
   item.timer = setTimeout(() => {
     dropSuccess(item);
@@ -236,7 +249,7 @@ export function notifySuccess({key, name = "", message, warning = "", filenames 
   followDialogs();
   clearSuccess(key);
   const text = withName(name, message) + warning;
-  const item = {key, dialog: topDialog(), timer: null, remaining: SHORT_MS + Math.max(0, text.length - SHORT_LENGTH) * READING_MS};
+  const item = {key, dialog: noticeLayer(), timer: null, remaining: SHORT_MS + Math.max(0, text.length - SHORT_LENGTH) * READING_MS};
   item.node = itemNode(item, {message: text, filenames, failed: false, close: () => {
     dropSuccess(item);
     render();
@@ -271,6 +284,7 @@ const inView = ({isIntersecting, intersectionRatio, intersectionRect}) =>
 // 対象を替えて欄に出せない失敗は、画面に置いていない欄を渡すと、閉じるまで右下に出る。 pyfltr: allow-comment(判断の理由)
 const nearFailures = new Map();
 const placement = new IntersectionObserver(entries => {
+  const arrived = entries.map(({target}) => target).filter(output => nearFailures.get(output)?.told === false);
   for (const entry of entries) {
     const failure = nearFailures.get(entry.target);
     if (failure) failure.inView = inView(entry);
@@ -278,14 +292,24 @@ const placement = new IntersectionObserver(entries => {
   followDialogs();
   settleAway();
   render();
+  for (const output of arrived) if (!awayFailures.has(output)) uncover(output);
 }, {threshold: [0, 0.25, 0.5]});
+
+// 残っている通知の裏に失敗が隠れた時は、通知より上まで送る。 pyfltr: allow-comment(判断の理由)
+function uncover(output) {
+  const area = areas.get(output.closest("dialog"));
+  if (!area || area.hidden) return;
+  const text = output.getBoundingClientRect();
+  const cover = area.getBoundingClientRect();
+  if (text.right > cover.left && text.bottom > cover.top) scrollerOf(area).scrollTop += Math.ceil(text.bottom - cover.top);
+}
 
 function settleAway() {
   for (const [output, failure] of nearFailures) {
     if (failure.inView === undefined) continue;
     const seen = failure.inView && output.closest("dialog") === topDialog();
     if (seen) awayFailures.delete(output);
-    else if (!failure.told) awayFailures.set(output, {dialog: topDialog(), message: failure.message, close: () => {
+    else if (!failure.told) awayFailures.set(output, {dialog: noticeLayer(), message: failure.message, close: () => {
       awayFailures.delete(output);
       render();
     }});
@@ -329,9 +353,10 @@ function followDialogs() {
     areas.delete(dialog);
   }
   dialogs.push(...added);
-  for (const item of [...successes, ...awayFailures.values()]) if (closed.includes(item.dialog)) item.dialog = topDialog();
+  for (const item of [...successes, ...awayFailures.values()]) if (closed.includes(item.dialog)) item.dialog = noticeLayer();
   settleAway();
   render();
+  for (const item of successes) countDown(item);
 }
 
 document.addEventListener("atk-screen-change", () => render());

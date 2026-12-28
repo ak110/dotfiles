@@ -122,7 +122,7 @@ export function createPasskeyCard({getState, data, actions}) {
       return;
     }
     const line = lists.querySelector("[data-delete-failed]");
-    line?.querySelector("button").focus();
+    line?.querySelector("button:not(.ui-notice-dismiss)").focus();
     line?.scrollIntoView({block: "nearest"});
   }
 
