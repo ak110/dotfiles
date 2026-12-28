@@ -127,19 +127,23 @@ def _unreadable(private_notes: pathlib.Path, error: Exception) -> SharingUndecid
 
 
 def _read_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | None:
-    # HEADを2回読むと、間に人がブランチへ戻した時に、離れた状態とブランチの状態が混ざる。 pyfltr: allow-comment(判断の理由)
-    branch = _git_command.query(["symbolic-ref", "--quiet", "HEAD"], private_notes, absent=(1,))
     # 消えた追跡先は`%(upstream:track)`にも出るが、表示の言語で変わる。 pyfltr: allow-comment(外部制約)
     listed = _git_command.output(
         [
             "for-each-ref",
-            "--format=%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)%09%(upstream)",
+            "--format=%(HEAD)%09%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)%09%(upstream)",
             _BRANCHES,
             "refs/remotes/",
         ],
         private_notes,
     )
-    refs = {name: upstream for name, *upstream in (line.split("\t") for line in listed.splitlines())}
+    rows = [line.split("\t") for line in listed.splitlines()]
+    refs = {name: upstream for _, name, *upstream in rows}
+    # 一覧に印が無いのは、HEADが離れた時とコミットが無い時である。間に人がHEADを動かしても混ざらないよう、聞き直した答えだけで決める。
+    # pyfltr: allow-comment(外部制約)
+    branch = next((name for head, name, *_ in rows if head == "*"), None) or _git_command.query(
+        ["symbolic-ref", "--quiet", "HEAD"], private_notes, absent=(1,)
+    )
     if branch is None:
         branches = [name.removeprefix(_BRANCHES) for name in refs if name.startswith(_BRANCHES)]
         return _undecided(
@@ -225,8 +229,13 @@ def push_was_deferred(private_notes: pathlib.Path) -> bool:
 
 
 def is_rebase_in_progress(private_notes: pathlib.Path) -> bool:
-    if not (private_notes / ".git").exists():
+    git_dir = private_notes / ".git"
+    if not git_dir.exists():
         return False
+    # 書く前の判定のたびに呼ぶため、Gitに聞くのは、置き場所が別にある（`.git`がファイルの）時だけにする。
+    # pyfltr: allow-comment(判断の理由)
+    if git_dir.is_dir():
+        return any((git_dir / name).exists() for name in ("rebase-merge", "rebase-apply"))
     paths = _git_command.output(["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"], private_notes)
     return any((private_notes / path).exists() for path in paths.splitlines() if path)
 

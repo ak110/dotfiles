@@ -302,11 +302,11 @@ def _warn_other_copies(notes: pathlib.Path) -> None:
 
 def warn_if_unhealthy(notes: pathlib.Path, *, reported: Exception | None = None) -> bool:
     _warn_other_copies(notes)
-    target = git_sync.sharing(notes)
-    if target is None or isinstance(target, git_sync.SharingUndecidedError) and sync_record.already_shown(notes, str(target)):
-        return False
     status = read_status(notes)
     if status.get("state") not in {"failed", "recovery-required"} or sync_record.already_shown(notes, status.get("reason")):
+        return False
+    target = git_sync.sharing(notes)
+    if target is None or isinstance(target, git_sync.SharingUndecidedError) and sync_record.already_shown(notes, str(target)):
         return False
     timestamp = status.get("at")
     when = display_time.format_display_time(timestamp if isinstance(timestamp, (int, float)) else None)

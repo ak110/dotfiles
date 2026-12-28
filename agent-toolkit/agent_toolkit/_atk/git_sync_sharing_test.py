@@ -548,3 +548,18 @@ def test_requested_fetch_still_fails_while_rebasing(place: Callable[[str], _Plac
     assert here.wi("list", _REPO)[0] == 0
     code, shown = here.wi("list", _REPO, "--pull")
     assert code == 1 and "リベース中" in shown and "--abort" in shown
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["repository", "linked-worktree"])
+@pytest.mark.parametrize("name", ["rebase-merge", "rebase-apply"])
+def test_rebase_is_found_wherever_git_keeps_its_state(place: Callable[[str], _Place], linked: bool, name: str) -> None:
+    here = place("shared")
+    notes = here.notes
+    if linked:
+        notes = here.notes.parent / "linked"
+        git_repository.run_git(here.notes, "worktree", "add", "--quiet", "-b", "linked", str(notes))
+    assert not git_sync.is_rebase_in_progress(notes)
+
+    (notes / git_repository.git_output(notes, "rev-parse", "--git-path", name)).mkdir()
+
+    assert git_sync.is_rebase_in_progress(notes)
