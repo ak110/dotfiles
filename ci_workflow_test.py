@@ -24,6 +24,21 @@ def _common_jobs() -> dict[str, dict[str, object]]:
     return {name: workflow_mapping(job) for name, job in workflow_jobs(load_workflow_file("common-checks.yaml")).items()}
 
 
+def test_checkout_retries_once_with_the_same_inputs_after_a_timeout() -> None:
+    for path in (REPO_ROOT / ".github/workflows").glob("*.y*ml"):
+        for name, raw in workflow_jobs(load_workflow_file(path.name)).items():
+            steps = workflow_steps(workflow_mapping(raw))
+            checkouts = [i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/checkout@")]
+            if not checkouts:
+                continue
+            assert checkouts == [0, 1], (path, name)
+            first, retry = steps[:2]
+            assert first["timeout-minutes"] == retry["timeout-minutes"] == "1"
+            assert first["continue-on-error"] == "true" and "continue-on-error" not in retry
+            assert "if" not in first and retry["if"] == f"steps.{first['id']}.outcome == 'failure'"
+            assert first["uses"] == retry["uses"] and first.get("with") == retry.get("with")
+
+
 def test_required_result_waits_for_every_common_job_and_never_skips() -> None:
     jobs = _common_jobs()
     call = jobs.pop("required")
@@ -39,7 +54,7 @@ def test_required_result_waits_for_every_common_job_and_never_skips() -> None:
     assert result["name"] == "result"
     # 飛ばしたチェックは合格として扱われるため、依存ジョブの失敗でも取り消しでも動かす。 pyfltr: allow-comment(判断の理由)
     assert result["if"] == "${{ always() }}"
-    _, check = workflow_steps(result)
+    _, _, check = workflow_steps(result)
     assert "if" not in check
     assert check["run"] == "python3 scripts/ci_result.py"
     assert workflow_mapping(check["env"]) == {
@@ -83,7 +98,9 @@ def test_common_jobs_are_skipped_only_by_the_conditions_the_result_knows() -> No
         (name, str(step.get("name")), str(step["if"]))
         for name, job in {**jobs, **lint}.items()
         for step in workflow_steps(workflow_mapping(job))
-        if "if" in step and not re.match(r"\$\{\{ (?:failure|!cancelled)\(\)(?! && inputs)", str(step["if"]))
+        if "if" in step
+        and not str(step.get("uses", "")).startswith("actions/checkout@")
+        and not re.match(r"\$\{\{ (?:failure|!cancelled)\(\)(?! && inputs)", str(step["if"]))
     }
     marker = "共通CI比較元: ${{ inputs.compare_base }} (attempt ${{ github.run_attempt }})"
     assert skippable == {
@@ -356,7 +373,7 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
 
 def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["test-linux"])
-    checkout, _ = workflow_steps(job)
+    checkout, _, _ = workflow_steps(job)
     assert "ref" not in workflow_mapping(checkout["with"])
     steps = expanded_workflow_steps(job)
     names = [str(step.get("name", "")) for step in steps]
