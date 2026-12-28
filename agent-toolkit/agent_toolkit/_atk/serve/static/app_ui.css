@@ -98,7 +98,7 @@
   :where(a) { color: var(--color-primary); text-underline-offset: 0.17em; }
   button:hover { background: var(--color-normal-hover); }
   button:is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; opacity: 0.55; }
-  :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+  :focus-visible { outline: var(--focus-ring-width) solid var(--color-focus); outline-offset: 2px; }
   /* 親の端に接して置く部品は、親がはみ出しを隠しても切れないよう、フォーカスの枠を内側に描く。 pyfltr: allow-comment(判断の理由) */
   :is([tabindex="0"], .button-icon, .pane-item, .ui-tabs > [role="tab"], .ui-sidebar-bar input):focus-visible { outline-offset: -3px; }
   .text-clip { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

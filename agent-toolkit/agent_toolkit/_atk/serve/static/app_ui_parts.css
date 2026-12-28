@@ -288,7 +288,7 @@
     border-block-end-color: var(--color-primary);
     color: var(--color-primary);
   }
-  .ui-segmented label:has(:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+  .ui-segmented label:has(:focus-visible) { outline: var(--focus-ring-width) solid var(--color-focus); outline-offset: 2px; }
   .ui-segmented input { position: absolute; opacity: 0; }
 
   /* 虫眼鏡のアイコンを先頭に重ねた検索欄。 pyfltr: allow-comment(判断の理由) */

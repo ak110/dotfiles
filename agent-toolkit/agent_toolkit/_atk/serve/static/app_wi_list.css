@@ -43,7 +43,7 @@
 .wi-screen .wi-table-scroll { overflow-x: auto; isolation: isolate; }
 /* 色付きの行が枠を覆わないよう、表をフォーカスの枠の下に描く。行だけを下げると、表が行の前に来て押せなくなる。
    pyfltr: allow-comment(判断の理由) */
-.wi-screen .wi-table-scroll:focus-visible > .wi-entry-table { position: relative; z-index: -1; }
+.wi-screen .wi-table-scroll:focus-visible > .wi-entry-table { position: relative; z-index: var(--layer-below); }
 .wi-screen .wi-entry-table {
   display: grid;
   grid-template-columns: max-content max-content max-content max-content minmax(8rem, 1fr) auto;
