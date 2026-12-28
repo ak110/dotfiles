@@ -1,7 +1,7 @@
 import {readFailure} from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {openScreenTarget} from "./shell.js";
-import {BASE_PATH, recoverRead, setDisplayedReadError, setUpdateError} from "./common.js";
+import {BASE_PATH, appIcon, recoverRead, setDisplayedReadError, setUpdateError} from "./common.js";
 
 const DATED = String.raw`\d{8}-\d{6}-\d{3,}\.md`;
 
@@ -150,20 +150,14 @@ async function openReferencedWi(filename, origin) {
   header.dataset.stackNarrow = '';
   const close = document.createElement('button');
   close.type = 'button';
-  close.className = 'dialog-close ui-dialog-close';
+  close.className = 'dialog-close button-icon ui-dialog-close';
   close.autofocus = true;
   close.setAttribute('aria-label', '閉じる');
-  const closeIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const closeShape = document.createElementNS(closeIcon.namespaceURI, 'use');
-  closeIcon.classList.add('app-icon');
-  closeIcon.setAttribute('aria-hidden', 'true');
-  closeShape.setAttribute('href', '#icon-x');
-  closeIcon.append(closeShape);
-  close.append(closeIcon);
+  close.append(appIcon('x'));
   close.addEventListener('click', closeReferencedWi);
   const copy = document.createElement('button');
   copy.type = 'button';
-  copy.className = 'button-secondary browse-icon-action';
+  copy.className = 'button-secondary button-icon';
   copy.setAttribute('aria-label', 'ファイル名をコピー');
   copy.dataset.tooltip = 'ファイル名をコピー';
   const actions = document.createElement('div');

@@ -340,9 +340,10 @@ class CodexNotificationsMixin:
                 and self._hold_refused_turn(session, limit, auto_reset=auto_reset)
             ):
                 pass
-            elif unfinished_inside or (
-                (session.candidate_settled or limit is None and not resume_waits.is_overload_failure(session))
-                and resume_waits.holds_turn_result(session)
+            elif unfinished_inside or resume_waits.holds_ended_turn(
+                session,
+                {"status": session.status, "agent_message": session.agent_message, "error": session.error},
+                self.unavailable_reason,
             ):
                 # 未観測の孫セッションが残るターンは、待機表明を完了報告として公開せずに結果を保留する。
                 # 監査記録は`docs/development/audit-records-agents-server.md`の

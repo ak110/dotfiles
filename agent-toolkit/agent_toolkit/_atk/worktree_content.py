@@ -17,6 +17,7 @@ from collections.abc import Generator, Iterable
 from agent_toolkit._common import private_directory as _private_directory
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import environment as _git_environment
+from agent_toolkit._git import stale_lock
 
 _GITLINK = "160000"
 _IDENTITY = ("-c", "user.name=git stash", "-c", "user.email=git@stash")
@@ -82,30 +83,67 @@ def record(worktree: pathlib.Path, message: str) -> str | None:
     return _oid(top, *_IDENTITY, "commit-tree", tree, *parents, "-m", message)
 
 
+@contextlib.contextmanager
+def locked_index(worktree: pathlib.Path) -> Generator[None]:
+    index = pathlib.Path(_oid(worktree, "rev-parse", "--path-format=absolute", "--git-path", "index"))
+    lock = index.with_name(index.name + ".lock")
+    with stale_lock.protect(index.parent, lock), _scratch(worktree) as scratch:
+        temporary = scratch / "index"
+        if index.exists():
+            shutil.copy2(index, temporary)
+        with _git_environment.index_scope(temporary):
+            yield
+        if temporary.exists():
+            temporary.replace(index)
+
+
+def _check_head(top: pathlib.Path, stash: str) -> None:
+    if _oid(top, "rev-parse", "HEAD") != _oid(top, "rev-parse", f"{stash}^1"):
+        raise OSError("退避の記録後にHEADが変わった")
+
+
+def _index_changes(top: pathlib.Path, revision: str) -> set[str]:
+    args = ("diff", "--cached", "--ignore-submodules=none", "--no-renames", "--name-only", "-z")
+    return set(_split(_git(top, *args, revision, "--")))
+
+
 def clear(worktree: pathlib.Path, stash: str) -> list[str]:
-    base, saved = _oid(worktree, "rev-parse", f"{stash}^1^{{tree}}"), saved_tree(worktree, stash)
-    left = _replace(worktree, saved, base)
-    _git(worktree, "reset", "--quiet")
-    _refresh(worktree, base, saved)
-    return left
+    top = _top(worktree)
+    base, saved = _oid(top, "rev-parse", f"{stash}^1^{{tree}}"), saved_tree(top, stash)
+    with locked_index(top):
+        _check_head(top, stash)
+        left = _replace(worktree, saved, base)
+        later = _index_changes(top, f"{stash}^2")
+        if later:
+            before = _oid(top, "write-tree")
+            data = _join(f":(exclude,literal){path}" for path in later)
+            _git(top, "reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul", base, data=data)
+            if later.intersection(_index_changes(top, before)):
+                raise OSError("後からステージした内容と退避したパスが競合した")
+        else:
+            _git(top, "reset", "--quiet", base, "--", ".")
+        _refresh(top, base, saved, later)
+    return sorted(later.union(left))
 
 
 def put_back(worktree: pathlib.Path, stash: str) -> list[str]:
-    base, saved = _oid(worktree, "rev-parse", f"{stash}^1^{{tree}}"), saved_tree(worktree, stash)
-    left = _replace(worktree, base, saved)
-    _git(worktree, "read-tree", "-m", "-i", f"{stash}^2^{{tree}}")
-    _refresh(worktree, base, saved)
-    return left
+    top = _top(worktree)
+    base, saved = _oid(top, "rev-parse", f"{stash}^1^{{tree}}"), saved_tree(top, stash)
+    with locked_index(top):
+        _check_head(top, stash)
+        left = _replace(worktree, base, saved)
+        later = _index_changes(top, f"{stash}^2")
+        _refresh(top, base, saved, later)
+    return sorted(later.union(left))
 
 
-def _refresh(worktree: pathlib.Path, before: str, after: str) -> None:
+def _refresh(top: pathlib.Path, before: str, after: str, later: set[str]) -> None:
     """書き換えたファイルについて、インデックスが持つ古い大きさを捨てて調べ直す。
 
     Gitは大きさだけで変更ありと決めることがあり、改行の変換で大きさが変わったファイルを変更ありと示す。
     pyfltr: allow-comment(外部制約)
     """
-    top = _top(worktree)
-    changed = set().union(*_changes(top, before, after))
+    changed = set().union(*_changes(top, before, after)) - later
     entries = [entry for entry in _split(_git(top, "ls-files", "--stage", "-z")) if entry.partition("\t")[2] in changed]
     _git(top, "update-index", "-z", "--index-info", data=_join(entries))
     _git_command.run(["update-index", "-q", "--refresh"], top, capture_output=True)

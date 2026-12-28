@@ -21,7 +21,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
@@ -569,6 +569,79 @@ async def test_change_publisher(
     await expect(save).to_have_attribute("aria-disabled", "false")
     assert config_settings.repository_settings(check_paths=False)[repo]["short_name"] == "残る略称"
     assert publisher.get_publisher(repo) == here
+
+
+@pytest.mark.cpu_limit(2.0, reason="確認のダイアログに重なる位置まで送って、2つの幅で続けて押す")
+@pytest.mark.parametrize("phone", (False, True))
+@pytest.mark.asyncio(loop_scope="session")
+async def test_pressing_save_twice_does_not_confirm_the_publisher_change(
+    screen_harness: _ScreenHarness,
+    browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    phone: bool,
+) -> None:
+    from agent_toolkit._atk import publisher  # noqa: PLC0415
+
+    repo = "github.com/example/a-first"
+    _seed_shared_repository(tmp_path, monkeypatch, repo)
+    for index in range(8):
+        config_screen.update_settings(
+            {"action": "repo", "operation": "add", "repo": f"github.com/example/other-{index}", "edit": "awi"}
+        )
+    old, here = publisher.Publisher("retired", "dev", "Linux"), publisher.Publisher("browser-test", "dev", "Linux")
+    monkeypatch.setattr(publisher, "here", lambda: here)
+    monkeypatch.setattr(publisher, "_destination", lambda _value: here)
+    settings = config_settings.shared_settings_path()
+    assert settings is not None
+    publisher._save(settings, repo, old, initial=False)
+    await screen_harness.prepare_values()
+    context = await browser.new_context(has_touch=phone, is_mobile=phone)
+    expect = playwright.async_api.expect
+    try:
+        for width in (390, 320):
+            page = await context.new_page()
+            await page.set_viewport_size({"width": width, "height": 800})
+            item = await _open_repository(page, screen_harness.base_url, repo)
+            save = item.get_by_role("button", name="保存", exact=True)
+            await item.get_by_label("publisher", exact=True).select_option(str(here))
+            dialog = page.get_by_role("dialog", name="公開担当の変更の確認")
+            confirm = dialog.get_by_role("button", name="保存", exact=True)
+            await save.click()
+            end = await measured_box(confirm)
+            await page.keyboard.press("Escape")
+            await expect(dialog).to_be_hidden()
+            start = await measured_box(save)
+            assert start and end
+            await save.evaluate(
+                """(node, distance) => {
+                  for (let area = node.parentElement; area; area = area.parentElement) area.scrollTop += distance;
+                }""",
+                start["y"] - end["y"],
+            )
+            start = await measured_box(save)
+            assert start
+            left, right = max(start["x"], end["x"]), min(start["x"] + start["width"], end["x"] + end["width"])
+            assert left < right and abs(start["y"] - end["y"]) < 20, "2つの「保存」が重ならない"
+            spot = (left + right) / 2, end["y"] + end["height"] / 2
+            if phone:
+                await page.touchscreen.tap(*spot)
+                await page.touchscreen.tap(*spot)
+            else:
+                await page.mouse.dblclick(*spot)
+            await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+            await expect(dialog).to_be_visible()
+            assert publisher.get_publisher(repo) == old
+            if width == 320:
+                await page.wait_for_function(
+                    "start => performance.now() - start > 600", arg=await page.evaluate("performance.now()")
+                )
+                await (confirm.tap() if phone else confirm.click())
+                await expect(item).to_contain_text("保存しました。")
+                assert publisher.get_publisher(repo) == here
+            await page.close()
+    finally:
+        await context.close()
 
 
 def _refused_destination(_value: str) -> typing.NoReturn:

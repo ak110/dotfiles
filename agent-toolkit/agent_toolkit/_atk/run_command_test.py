@@ -697,19 +697,32 @@ def test_pyfltr_run_preserves_slot_wait_timeout_priority_and_processing_budget(
         bystander.wait()
         bystander = None
 
-        def release_later() -> None:
-            time.sleep(3.5)
-            stop_file.touch()
+        # 起動の遅さで落ちないよう、上限を実際の処理より十分長くし、待つ間だけ時計を上限より先へ進める。 pyfltr: allow-comment(判断の理由)
+        budget = 600.0
+        monotonic = time.monotonic
+        family_waiting = run_command._family_waiting_for_slot
+        skipped = 0.0
 
-        releaser = threading.Thread(target=release_later, daemon=True)
-        releaser.start()
+        def skip_budget(_holder: object) -> None:
+            nonlocal skipped
+            skipped = budget * 2
+
+        def release_after_skip(pid: int) -> bool:
+            waiting = family_waiting(pid)
+            if waiting and skipped:
+                stop_file.touch()
+            return waiting
+
+        monkeypatch.setattr(run_command, "_notify_slot_wait", skip_budget)
+        monkeypatch.setattr(run_command, "_family_waiting_for_slot", release_after_skip)
+        monkeypatch.setattr(time, "monotonic", lambda: monotonic() + skipped)
         resumed_obs, resumed_code, resumed_fail = run_command.execute(
             [pyfltr_bin, "run", "--no-fix", "--no-always-targets", "--commands=heavy", "sample.py"],
             repo,
-            2.5,
+            budget,
             verification=True,
         )
-        releaser.join()
+        assert skipped > budget
         assert resumed_code == 0 and resumed_fail is None and not resumed_obs["timed_out"]
     finally:
         stop_file.touch()

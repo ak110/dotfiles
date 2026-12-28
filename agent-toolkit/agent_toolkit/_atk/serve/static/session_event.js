@@ -1,3 +1,4 @@
+import {appIcon} from "./common.js";
 import {decorateWiReferences} from "./wi_reference.js";
 
 const KIND_LABELS = {
@@ -122,12 +123,14 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
   }
   if (link) {
     const anchor = document.createElement("a");
-    anchor.className = "event-link";
+    anchor.className = "event-link button-icon";
     anchor.href = link.href;
-    anchor.classList.add("browse-icon-action");
     anchor.dataset.tooltip = "この発話を開く";
     anchor.setAttribute("aria-label", "この発話を開く");
-    anchor.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg><span class="event-link-caption">開く</span>';
+    const caption = document.createElement("span");
+    caption.className = "event-link-caption";
+    caption.textContent = "開く";
+    anchor.append(appIcon("link"), caption);
     summary.append(anchor);
   }
   block.append(summary);

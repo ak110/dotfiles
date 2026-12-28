@@ -14,7 +14,7 @@ import re
 import socket
 import subprocess
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import Any, Literal
 
 import psutil
@@ -432,6 +432,20 @@ def assess(lock: pathlib.Path, context: LockContext) -> Assessment:
     return Assessment("orphan", True, False, key)
 
 
+@contextlib.contextmanager
+def protect(directory: pathlib.Path, *locks: pathlib.Path) -> Generator[None]:
+    """Gitの子プロセスの合間にも、Pythonが保持しているロックを孤児として回収させない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    with (directory / RECLAIM_NAME).open("a+b") as exclusion, contextlib.ExitStack() as stack:
+        file_lock.acquire_lock(exclusion)
+        stack.callback(file_lock.release_lock, exclusion)
+        for lock in locks:
+            lock.touch(exist_ok=False)
+            stack.callback(lock.unlink, missing_ok=True)
+        yield
+
+
 def _reclaim(lock: pathlib.Path, expected: _Key, exclusion_dir: pathlib.Path) -> bool:
     """排他の対象ファイルは、Gitの管理ディレクトリ（`exclusion_dir`）の直下へ置く。
     ロックが`refs/`配下などにあっても、作業ツリーやref名前空間へファイルを作らないためである。
@@ -583,7 +597,7 @@ def recover_after_failure(
                 context or command_context(lock, cwd),
                 deadline - time.monotonic(),
                 _released(lock),
-                target.git_dir,
+                target.git_dir if lock.resolve() == target.git_dir / "index.lock" else target.common_dir or target.git_dir,
             )
         except LockBusy as busy:
             return Recovery(False, busy.diagnosis)
