@@ -6,7 +6,7 @@ import {
   answerAttachments, answerInputChanged, detailInputChanged,
   openingAnswer, offerAnswerDraft, resetAnswerInput
 } from "./wi_detail_inputs.js";
-import {renderDetailView, setDetailMode} from "./wi_detail_view.js";
+import {rememberReadingPosition, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
   api, clearDialogMessages, closeDialog, detailFailureMessage, openDetailDialog,
   reportFailure, resolveFailure, setGlobalError, setTextMessage
@@ -168,6 +168,7 @@ export function displayEntry(entry, {mode = 'view'} = {}) {
   }
   const body = byId('detail-dialog-body');
   const {scrollTop} = body;
+  const restoreReading = sameEntry && entry.kind === "awi" ? rememberReadingPosition() : null;
   const restoreFocus = sameEntry ? holdFocus(byId('detail-dialog'), {fallback: () => body}) : () => {};
   if (keepTypedAnswer) {
     byId('answer-input').dataset.initialValue = openingAnswer(entry);
@@ -180,7 +181,8 @@ export function displayEntry(entry, {mode = 'view'} = {}) {
   refreshCooldownDisplays();
   setDetailMode(mode);
   // 知らせを出した後に戻すと、入力欄が知らせの高さだけ動く。 pyfltr: allow-comment(判断の理由)
-  if (sameEntry) body.scrollTop = scrollTop;
+  if (restoreReading) restoreReading();
+  else if (sameEntry) body.scrollTop = scrollTop;
   judgeDetail();
   restoreFocus();
   if (!keepTypedAnswer) offerAnswerDraft();

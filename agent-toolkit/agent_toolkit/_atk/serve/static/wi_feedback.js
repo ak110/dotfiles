@@ -278,7 +278,7 @@ export function revealActions(input) {
 }
 
 // 低い画面ではダイアログ全体をスクロールする（`app_ui.css`）。 pyfltr: allow-comment(連動先)
-function scrollAreaOf(element) {
+export function scrollAreaOf(element) {
   const body = element.closest('.dialog-body');
   return body && getComputedStyle(body).overflowY === 'visible' ? body.closest('dialog') : body;
 }
