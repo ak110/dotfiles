@@ -81,10 +81,14 @@ export function rememberReadingPosition(trackParagraph = false) {
     const rect = node.getBoundingClientRect();
     return rect.height > 0 && rect.bottom > bounds.top && rect.top < bounds.bottom;
   });
+  const previous = paragraph && paragraph.getBoundingClientRect();
+  const fraction = previous ? Math.max(0, (bounds.top - previous.top) / previous.height) : 0;
   return () => {
     const current = scrollAreaOf(byId("detail-dialog-body"));
     if (paragraph?.isConnected && (current !== panel || width !== current.clientWidth)) {
-      paragraph.scrollIntoView({block: "start", behavior: "instant"});
+      const rect = paragraph.getBoundingClientRect();
+      const within = Math.max(0, fraction * rect.height - current.clientHeight / 8);
+      current.scrollTop += rect.top - current.getBoundingClientRect().top + within;
     } else if (offset > 0) current.scrollTop = top;
     else current.scrollTop += content.getBoundingClientRect().top - current.getBoundingClientRect().top - offset;
   };
