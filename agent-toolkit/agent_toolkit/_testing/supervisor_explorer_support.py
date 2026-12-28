@@ -4,6 +4,7 @@ import copy
 import dataclasses
 import json
 import pathlib
+import pickle
 import re
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -289,13 +290,15 @@ class Explorer:
 
     def _probe_stop(self, node: Node) -> None:
         stop = self.directory / "stop.json"
+        # 同じ親から多数の停止分岐を作るため、試験内の状態を一度だけ直列化して各分岐で復元する。 pyfltr: allow-comment(判断の理由)
+        snapshot = pickle.dumps(node)
         prefixes: list[tuple[int, ...]] = [()]
         while prefixes:
-            child = copy.deepcopy(node)
+            child: Node = pickle.loads(snapshot)  # noqa: S301
             child.world.now += ADVANCES[0]
             child.world.choices = choices = Choices(prefixes.pop())
             first_unreachable = sv.INFO not in child.state.failure_streaks
-            stop.write_text("{}", encoding="utf-8")
+            stop.touch()
             outcome = self.step(child)
             prefixes.extend(choices.alternatives())
             session = child.world.sessions.get(child.state.orchestrator or "")

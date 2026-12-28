@@ -490,7 +490,7 @@ async def _browser_fixture(
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: usage_refresh.RefreshResult([]))
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
-    async with browser_evidence.recorded(request, shared_serve_browser, browser_evidence_root) as browser:
+    async with browser_evidence.recorded(request, shared_serve_browser, browser_evidence_root, monkeypatch) as browser:
         yield browser
 
 

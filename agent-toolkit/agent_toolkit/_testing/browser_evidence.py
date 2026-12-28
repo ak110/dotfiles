@@ -177,16 +177,17 @@ async def _shared_notification_browser_fixture() -> AsyncGenerator[playwright.as
 @pytest_asyncio.fixture(loop_scope="session", name="notification_browser")
 async def _notification_browser_fixture(
     request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
     shared_notification_browser: playwright.async_api.Browser,
     browser_evidence_root: pathlib.Path,
 ) -> AsyncGenerator[playwright.async_api.Browser]:
-    async with recorded(request, shared_notification_browser, browser_evidence_root) as browser:
+    async with recorded(request, shared_notification_browser, browser_evidence_root, monkeypatch) as browser:
         yield browser
 
 
 @contextlib.asynccontextmanager
 async def recorded(
-    request: pytest.FixtureRequest, browser: playwright.async_api.Browser, root: pathlib.Path
+    request: pytest.FixtureRequest, browser: playwright.async_api.Browser, root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncGenerator[playwright.async_api.Browser]:
     evidence = pathlib.Path(tempfile.mkdtemp(prefix="browser-failure-", dir=root))
     request.node.stash[_BROWSER_EVIDENCE] = evidence
@@ -194,7 +195,8 @@ async def recorded(
     create_context = browser.new_context
     contexts: list[playwright.async_api.BrowserContext] = []
 
-    with serve_browser_transport.applied(request.node), pytest.MonkeyPatch.context() as patch:
+    serve_browser_transport.apply(request.node, monkeypatch)
+    with pytest.MonkeyPatch.context() as patch:
 
         async def traced_context(**kwargs: Any) -> playwright.async_api.BrowserContext:
             context = await create_context(**kwargs)

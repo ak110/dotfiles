@@ -5,16 +5,18 @@ import contextlib
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import threading
 import time
+from typing import Any
 
 import psutil
 import pytest
 
 from agent_toolkit._agents_server import expiry_sweep, progress_status
-from agent_toolkit._common import process_tree, state_paths
+from agent_toolkit._common import delegated_session, module_launch, process_tree, state_paths
 
 _NOW = 1_800_000_000.0
 _HOUR = 60 * 60
@@ -153,3 +155,42 @@ def test_sweep_finishes_after_the_conversation_and_its_descendants_are_stopped(
         time.sleep(0.05)
     assert not any(directory.exists() for directory in expired)
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("bound", [True, False])
+def test_sweep_outlives_the_plugin_input(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bound: bool) -> None:
+    steward = expiry_sweep.steward
+    root = tmp_path / "claude-plugin-input-test" / "agent-toolkit"
+    root.mkdir(parents=True)
+    runtime = steward._OWN_ROOT
+    if bound:
+        monkeypatch.setenv(delegated_session.PLUGIN_ROOT_ENV, str(runtime))
+    else:
+        monkeypatch.delenv(delegated_session.PLUGIN_ROOT_ENV, raising=False)
+    monkeypatch.setattr(steward, "_OWN_ROOT", root)
+    expired = state_paths.nested_launch_cache_directory() / "expired.json"
+    expired.parent.mkdir(parents=True, exist_ok=True)
+    expired.write_text("{}", encoding="utf-8")
+    os.utime(expired, (1, 1))
+
+    def start(command: list[str], **options: Any) -> None:
+        child_root = module_launch.launched_root(command, expiry_sweep.__name__)
+        assert child_root is not None
+        assert child_root == runtime
+        shutil.rmtree(root.parent)
+        assert (child_root / "agent_toolkit/_agents_server/expiry_sweep.py").is_file()
+        subprocess.run(command[command.index("-c") - 2 :], cwd=options["cwd"], env=options["env"], check=True, timeout=30)
+
+    monkeypatch.setattr(steward.windows_job, "start_independent_process", start)
+    if not bound:
+        with pytest.raises(FileNotFoundError, match="保持した配布物"):
+            expiry_sweep.launch(None)
+        unfinished = expiry_sweep.read()
+        assert unfinished is not None and not unfinished.finished
+        assert expired.exists()
+        monkeypatch.setenv(delegated_session.PLUGIN_ROOT_ENV, str(runtime))
+        monkeypatch.setattr(expiry_sweep, "RETRY_SECONDS", 0)
+    assert expiry_sweep.launch(None)
+    record = expiry_sweep.read()
+    assert record is not None and record.finished
+    assert not expired.exists()

@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     agent_operations,
     api_credits,
     claude,
+    claude_plugins,
     connection_plan,
     manager_start_lifecycle,
     resume_waits,
@@ -73,7 +74,20 @@ async def test_connection_failure_before_any_work_leaves_no_trace_in_the_convers
         await manager.start("claude:haiku/low", _REQUEST, str(tmp_path))
         session = manager.sessions["failed"]
         assert session.claude_api_resume_pending and unstarted_switch.applies(session)
-        successor = await unstarted_switch.switch(manager, session)
+        area = tmp_path / "claude-plugin-input-old"
+        area.touch()
+        reloader = claude_plugins.ClaudePluginReloader({}, asyncio.get_running_loop())
+        reloader._area = area
+        release = _backend.release_session
+
+        async def release_old(old: state.SessionState) -> None:
+            await release(old)
+            await reloader.close()
+
+        with monkeypatch.context() as during_switch:
+            during_switch.setattr(_backend, "release_session", release_old)
+            successor = await unstarted_switch.switch(manager, session)
+        assert reloader._closed and area.exists()
         assert successor is not None and successor.session_id == "used"
         assert successor.claude_connection == "subscription"
         assert set(successor.claude_blocks) == {"credits"}, "同じ接続を試し直さない"

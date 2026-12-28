@@ -323,6 +323,7 @@ export function createSettingsView({content, navigation, actions}) {
     const notes = [];
     const running = row.host ? undefined : data("")?.listen?.[key];
     const hasRunning = running?.[0] != null;
+    row.note.toggleAttribute("data-running-value", hasRunning);
     if (hasRunning && valueLabel(running[0]) !== valueLabel(item.effective ?? item.saved)) notes.push(`実行中: ${valueLabel(running[0])}`);
     if (item.effective == null) {
       notes.push("実効値: 不明");
