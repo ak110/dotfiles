@@ -210,7 +210,7 @@ async def test_every_operation_treats_a_failure_the_same_way(browser_harness: _B
             f"{refused}{reason}{operation.after_move if result == 'moved' else operation.recovery}"
         )
     elif name == "answer":
-        await _expect(alert).to_have_text("target.mdは更新されたため未送信です。最新の内容を読んで再送してください。")
+        await _expect(alert).to_have_text("target.mdは未送信です。更新を読み、再送してください。")
         if result != "moved":
             await _expect(detail.locator("#detail-content")).to_contain_text("ほかで変えた対象")
     else:

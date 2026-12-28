@@ -179,24 +179,25 @@ async def test_draft_survives_updates_and_is_sent_after_reading_new_post(
     await _expect(alert).to_be_hidden()
     assert _own(path) == ["日付順", "書きかけ"]
 
-    await answer.fill("続きの返信")
+    reply = "続きの返信\n2行目\n3行目"
+    await answer.fill(reply)
     _agent_posts(path, "送る直前の返事。")
     await send.click()
-    await _expect(alert).to_contain_text("未送信です。最新の内容を読んで再送してください。")
+    await _expect(alert).to_contain_text("未送信です。更新を読み、再送してください。")
     assert await alert.evaluate("node => node.scrollHeight <= node.clientHeight")
     await _expect(posts).to_have_count(5)
     shown, notice_box = await measured_box(posts.last), await measured_box(alert)
     assert shown is not None and notice_box is not None
     assert shown["y"] >= notice_box["y"] + notice_box["height"] - 1
     await _expect(posts.last).to_be_in_viewport()
-    await _expect(answer).to_have_value("続きの返信")
+    await _expect(answer).to_have_value(reply)
     await _expect(answer).to_be_focused()
     assert _own(path) == ["日付順", "書きかけ"]
     await _screenshot(page, "5-not-sent")
     await send.click()
     await _expect(posts).to_have_count(6)
     await _expect(alert).to_be_hidden()
-    assert _own(path) == ["日付順", "書きかけ", "続きの返信"]
+    assert _own(path) == ["日付順", "書きかけ", reply]
 
 
 @routed_responses

@@ -450,7 +450,7 @@ async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness:
     reason = (
         "first.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。編集していた自分の投稿は、外部で更新されたため"
         if editing
-        else "first.mdは更新されたため未送信です。最新の内容を読んで再送してください。"
+        else "first.mdは未送信です。更新を読み、再送してください。"
     )
     await _expect(alert).to_contain_text(reason)
     await detail.locator("#waiting-next-button").click()
