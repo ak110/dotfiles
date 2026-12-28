@@ -279,26 +279,46 @@ def test_auto_meta_uses_registered_worktree_from_repository_url(monkeypatch, tmp
     assert locations == [str(tmp_path)]
 
 
-def test_auto_meta_unregistered_worktree_reports_registration_lookup(monkeypatch):
+@pytest.mark.parametrize("registration", ["登録なし", "pathなし", "pathが実在しない"])
+@pytest.mark.parametrize("available", ["plugin", "notes", None])
+def test_auto_meta_without_usable_registration_uses_available_worktree(monkeypatch, tmp_path, registration, available):
     _automatic_launch(monkeypatch, "a" * 32)
     monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
-    monkeypatch.setattr(run_skill_weekly.config_settings, "repository_settings", lambda **_args: {})
-    monkeypatch.setattr(run_skill, "_dispatch_once", lambda _args: pytest.fail("起動してはならない"))
+    monkeypatch.setattr(run_skill_batch_failures, "plugin_repository", lambda: "https://github.com/test/package")
+    settings = {
+        "登録なし": {},
+        "pathなし": {"github.com/test/package": {}},
+        "pathが実在しない": {"github.com/test/package": {"path": str(tmp_path / "missing")}},
+    }[registration]
+    monkeypatch.setattr(run_skill_weekly.config_settings, "repository_settings", lambda **_args: settings)
+    locations = {"plugin": tmp_path / "plugin", "notes": tmp_path / "notes"}
+    for name, path in locations.items():
+        if name == available:
+            git_repository.init_repository(path)
+        else:
+            path.mkdir()
+    monkeypatch.setattr(run_skill_batch_failures, "PLUGIN_ROOT", locations["plugin"])
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(locations["notes"]))
+    started = []
+    monkeypatch.setattr(run_skill, "_dispatch_once", lambda args: started.append(pathlib.Path(args.work_dir)) or 0)
     reports = []
-
-    def save_failure(_key, message):
-        reports.append(message())
-        return True
-
-    monkeypatch.setattr(run_skill_batch_failures, "save_failure_report", save_failure)
+    monkeypatch.setattr(
+        run_skill_batch_failures, "save_failure_report", lambda _key, message: reports.append(message()) or True
+    )
 
     with pytest.raises(SystemExit) as result:
         atk.main(["run-skill", "--args", "meta", "agent-toolkit:review-session"])
+
+    if available is not None:
+        assert result.value.code == 0
+        assert started == [locations[available].resolve()]
+        assert not reports
+        return
     assert result.value.code == 1
+    assert not started
     assert len(reports) == 1
-    report = reports[0]
-    assert "worktree-1" in report and "実行ログは未作成" in report
-    assert "Git作業ツリーを `atk config repos` で登録する:" in report
+    assert "worktree-1" in reports[0] and "実行ログは未作成" in reports[0]
+    assert "Git作業ツリーを `atk config repos` で登録する:" in reports[0]
 
 
 def test_auto_meta_queue_failure_records_diagnostic_and_no_log(monkeypatch, tmp_path):

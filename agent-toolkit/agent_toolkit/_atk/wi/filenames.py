@@ -1,3 +1,4 @@
+import datetime
 import functools
 import pathlib
 import random
@@ -120,6 +121,10 @@ def make_filename_completer(
         return sorted(candidates)
 
     return complete
+
+
+def timestamp_prefix(now: datetime.datetime) -> str:
+    return now.astimezone().strftime("%Y%m%d-%H%M%S")
 
 
 def _first_seq() -> int:

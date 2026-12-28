@@ -1,8 +1,26 @@
+import datetime
 import pathlib
+import time
 
 import pytest
 
 from agent_toolkit._atk.wi import filenames as _wi_filenames
+from agent_toolkit._testing.session_evidence_support import local_time_jst  # noqa: F401
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="時刻帯の変更はtime.tzsetがある環境だけを対象にする")
+@pytest.mark.usefixtures("local_time_jst")
+@pytest.mark.parametrize(
+    "now",
+    [
+        datetime.datetime(2026, 12, 31, 15, 6, 14, tzinfo=datetime.UTC),
+        datetime.datetime(2027, 1, 1, 0, 6, 14, tzinfo=datetime.timezone(datetime.timedelta(hours=9))),
+        datetime.datetime(2027, 1, 1, 0, 6, 14),
+    ],
+    ids=["utc", "local-aware", "naive"],
+)
+def test_timestamp_prefix_is_local_time(now: datetime.datetime) -> None:
+    assert _wi_filenames.timestamp_prefix(now) == "20270101-000614"
 
 
 def test_case_sensitivity_probe_reports_linux_filesystem_as_case_sensitive(tmp_path: pathlib.Path) -> None:
