@@ -44,7 +44,6 @@ from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk.wi.mutations import unread_appends as _unread_appends
 
-EDIT_COMMIT = "chore: edit wi item"
 _UNCHANGED_BODY_COMMIT = "chore: update wi item without body change"
 
 _USER_COMMENT_EDIT_NEXT_ACTION = (
@@ -358,7 +357,7 @@ def edit_entry_content(
         commit_message=(
             _UNCHANGED_BODY_COMMIT
             if expected_content is not None and _unread_appends.same_body(expected_content, content)
-            else EDIT_COMMIT
+            else _unread_appends.EDIT_COMMIT
         ),
         content_validator=validate,
         content_transformer=transform,

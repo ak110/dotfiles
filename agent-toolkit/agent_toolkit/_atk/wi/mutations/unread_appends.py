@@ -11,9 +11,9 @@ import re
 
 from agent_toolkit._atk.wi import frontmatter, user_comment
 from agent_toolkit._atk.wi.legacy import WI_STATES
-from agent_toolkit._atk.wi.mutations.entry_edit import EDIT_COMMIT
 from agent_toolkit._git import command as git
 
+EDIT_COMMIT = "chore: edit wi item"
 _ID_LENGTH = 10
 _TITLE_LENGTH = 40
 _ENTRY = re.compile(r"\d{4}/\d{2}/[^/]+\.md")
