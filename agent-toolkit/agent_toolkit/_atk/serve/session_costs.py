@@ -33,7 +33,7 @@ _CACHE_VERSION = 4
 _Stamp = tuple[str, int, int] | tuple[str, None, None]
 
 
-def _stamp(path: pathlib.Path) -> _Stamp:
+def _stamp(path: pathlib.Path | str) -> _Stamp:
     try:
         st = os.stat(path)
     except FileNotFoundError:
@@ -106,7 +106,7 @@ class FamilyCostCache:
             entry = self._families.get(key)
         if entry is None or entry.get("prices", "") != self._prices.current().identity:
             return None
-        if [list(stamp) for stamp in family_stamps(pathlib.Path(item[0]) for item in entry["stamps"][::2])] != entry["stamps"]:
+        if any(_stamp(path) != (path, mtime, size) for path, mtime, size in entry["stamps"]):
             return None
         # 起動した担当は、家族の記録が変わらないまま増えることも、別の会話へ移ることもある。
         # pyfltr: allow-comment(判断の理由)
@@ -236,20 +236,19 @@ class FamilyCostWarmer:
             raise self._worker_failure
 
     def _run(self) -> None:
-        flushed_at = time.monotonic()
+        deadline = None
         launches = functools.cache(self._cache.launches)
         while True:
-            with self._condition:
-                idle = not self._pending and not self._stopping
-            if idle or time.monotonic() - flushed_at >= _FLUSH_INTERVAL_SEC:
+            if deadline is not None and time.monotonic() >= deadline:
                 self._cache.flush()
-                flushed_at = time.monotonic()
+                deadline = None
             with self._condition:
-                while not self._pending and not self._stopping:
-                    launches.cache_clear()
-                    self._condition.wait()
                 if self._stopping:
                     return
+                if not self._pending:
+                    launches.cache_clear()
+                    self._condition.wait(None if deadline is None else deadline - time.monotonic())
+                    continue
                 engine, raw_path = self._pending.pop(0)
             if self._cache.get(pathlib.Path(raw_path), launches=launches) is not None:
                 continue
@@ -270,6 +269,8 @@ class FamilyCostWarmer:
                     launched=result["launched"],
                     save=False,
                 )
+                if deadline is None:
+                    deadline = time.monotonic() + _FLUSH_INTERVAL_SEC
 
     def _compute(self, engine: str, raw_path: str) -> dict[str, typing.Any] | None:
         with self._condition:

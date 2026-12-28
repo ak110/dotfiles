@@ -11,7 +11,7 @@ from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict, TypeGuard, overload
+from typing import Any, Literal, NotRequired, TypedDict, TypeGuard, overload
 
 from agent_toolkit._common import claude_usage_limit, file_lock, sqlite_sync, state_paths, usage_consumption
 
@@ -581,7 +581,7 @@ def with_starts(windows: list[QuotaWindow]) -> list[StoredWindow]:
     return _query_read_only(root, lambda db: _with_starts(db, stored))
 
 
-def _read(*, include_history: bool) -> _History:
+def _read(*, include_history: bool | Literal["claude_usage"]) -> _History:
     root = state_dir()
     if not _database_path(root).is_file():
         return {"observations": [], "latest": {}}
@@ -591,8 +591,12 @@ def _read(*, include_history: bool) -> _History:
             key: _settled_row(row) for key, row in _collected(db, "json_array(identity, json(payload))", "latest", "rowid")
         }
         _with_starts(db, [row["window"] for row in latest.values()])
+        source = "history"
+        if include_history == "claude_usage":
+            source = """history WHERE json_extract(payload, '$.window.engine') = 'claude'
+                        AND json_extract(payload, '$.window.used_percent') IS NOT NULL"""
         return {
-            "observations": [_settled_row(row) for row in _collected(db, "json(payload)", "history", "seq")]
+            "observations": [_settled_row(row) for row in _collected(db, "json(payload)", source, "seq")]
             if include_history
             else [],
             "latest": latest,
@@ -715,7 +719,7 @@ def observe(windows: list[QuotaWindow]) -> None:
             _set_value(db, name, value)
 
 
-def snapshot(*, include_history: bool = False) -> Snapshot:
+def snapshot(*, include_history: bool | Literal["claude_usage"] = False) -> Snapshot:
     data = _read(include_history=include_history)
     rows = list(data["latest"].values())
     current: dict[str, StoredWindow] = {}

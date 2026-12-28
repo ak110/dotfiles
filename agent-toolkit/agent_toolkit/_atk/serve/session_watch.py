@@ -1,4 +1,5 @@
 import dataclasses
+import functools
 import json
 import logging
 import math
@@ -10,7 +11,7 @@ import typing
 
 from agent_toolkit._atk import session_record_format, session_scan
 from agent_toolkit._atk.session_record_format import CODEX_ROLLOUT_PREFIX, RECORD_SUFFIX
-from agent_toolkit._common import file_times
+from agent_toolkit._common import file_times, session_parents
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.session_record_paths import codex_record_roots
 lazy from agent_toolkit._common import root_watches, watch_observer
@@ -36,7 +37,7 @@ class _IndexedRecord:
     delegated_ids: frozenset[str]
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True)
 class CollectedRecord:
     path: str
     engine: str
@@ -44,6 +45,10 @@ class CollectedRecord:
     subagent_parent_path: str | None
     fields: session_scan.SummaryFields
     stat: os.stat_result | OSError
+
+    @functools.cached_property
+    def parent_source(self) -> session_parents.ParentSource:
+        return session_parents.ParentSource(self.path, self.engine, self.session_id, self.subagent_parent_path, self.fields[3])
 
 
 class _Record(typing.Protocol):
@@ -323,12 +328,12 @@ class RecordSummaryIndex:
             cached = self._records.get(str(path))
         return cached.labels if cached is not None else {}
 
-    def delegated_ids(self, path: pathlib.Path, engine: str) -> frozenset[str]:
+    def delegated_ids(self, path: str, engine: str) -> frozenset[str]:
         with self._lock:
-            cached = self._records.get(str(path))
+            cached = self._records.get(path)
         if cached is not None:
             return cached.delegated_ids
-        return session_scan.scan_record(path, engine).delegated_ids
+        return session_scan.scan_record(pathlib.Path(path), engine).delegated_ids
 
 
 def _cached_record(item: typing.Any) -> _IndexedRecord | None:
