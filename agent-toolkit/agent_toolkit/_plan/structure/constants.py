@@ -70,7 +70,7 @@ _PREVENTION_NOT_ADOPTED_WORDS = "・".join(f"`{kind}`" for kind in prevention_ki
 
 CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
     "期待": "起きるはずだったことと、その期待が正しく必要である根拠。見直した場合はその結果",
-    "原因": "起こしたものと観測の所在。推測は推測と書く",
+    "原因": "起こしたものと観測の所在。是正ではなぜそう作ったかも書く。推測は推測と書く",
     "構造": "今あるもののうち、なくせば起きなかったものと観測の所在、検出を遅らせた仕組み。それぞれなければないと判断した根拠",
     "対策": "なくす・単純にする・直す・足すのどれかとその結果。比較して採った理由。または行わない理由",
     "回帰防止": "用いた試験・チェックと修正前後の結果。または行わない理由",
@@ -85,7 +85,7 @@ CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
 """定義元は`agent-basics:bugfix`の`SKILL.md`「記録」で、書く内容はその文言を写す。 pyfltr: allow-comment(連動先)"""
 
 CAUSE_RECORD_OPTIONAL_LABELS: dict[str, str] = {
-    "類似見直し": "探した範囲と、一緒に直した箇所",
+    "類似見直し": "探した範囲と結果、一緒に直した箇所。または探さない理由",
     "再発": "防げなかった理由の区分の語で始め、前回の対策の所在と種類、今回の対策が原因にどう作用するか",
 }
 """書く内容の定義元は`agent-basics:bugfix/SKILL.md`「記録」と「再発していた時」である。 pyfltr: allow-comment(連動先)"""

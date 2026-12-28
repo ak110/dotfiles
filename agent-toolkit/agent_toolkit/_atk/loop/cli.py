@@ -210,7 +210,7 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     print("工程別の候補（`atk config usage`と同じ判定）:")
     for line in config_usage_view.stage_model_lines():
         print(f"  {line}")
-    if state.get("supervisor_id"):
+    if state.get("supervisor_id") and drain.read(directory) is None:
         from agent_toolkit._atk.loop import surplus  # noqa: PLC0415
 
         print("\n".join(surplus.status_lines(state["supervisor_id"])))

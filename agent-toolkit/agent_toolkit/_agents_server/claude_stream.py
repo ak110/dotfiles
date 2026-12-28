@@ -6,6 +6,7 @@ import datetime
 import functools
 import logging
 import pathlib
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
@@ -282,6 +283,9 @@ class ClaudeStream(ClaudeTurns):
             query_with_resources = functools.partial(self._query_with_resources, client, reloader, cwd, deliveries)
             if payg is not None and existing_session is not None:
                 payg.bind(existing_session)
+            trial_source = credit_source if connection_kind == "credits" else None
+            request_started = time.time() if trial_source else None
+            answered_id: str | None = None
             if isinstance(prompt, ChildCompletionPrompt):
                 await prompt.deliver(functools.partial(query_with_resources, child_delivery=prompt.child_delivery))
             elif isinstance(prompt, ResumePrompt):
@@ -324,9 +328,13 @@ class ClaudeStream(ClaudeTurns):
                             message_task.cancel()
                             await asyncio.gather(message_task, return_exceptions=True)
                             message_task = None
+                        previous_turn = session.turn_seq if session is not None else None
+                        command_started = time.time() if trial_source else None
                         iterator = await self._handle_command(
                             client, session, command, iterator, query=query_with_resources, reloader=reloader
                         )
+                        if session is not None and session.turn_seq != previous_turn:
+                            request_started = command_started
                         active_future = None
                         continue
                 pending = {task for task in (message_task, command_task, plugin_change_task, reload_task) if task is not None}
@@ -432,6 +440,25 @@ class ClaudeStream(ClaudeTurns):
                             elif usage_limit is not None:
                                 await self._notify_waiters()
                         elif session is not None:
+                            if trial_source and getattr(message, "parent_tool_use_id", None) is None:
+                                if (
+                                    name == "UserMessage"
+                                    and isinstance(message.content, list)
+                                    and any(
+                                        getattr(block, "tool_use_id", None) in session.pending_tool_uses
+                                        for block in message.content
+                                    )
+                                ):
+                                    request_started = time.time()
+                                elif (
+                                    request_started is not None
+                                    and name == "AssistantMessage"
+                                    and getattr(message, "error", None) is None
+                                    and (answered_id is None or getattr(message, "message_id", None) != answered_id)
+                                ):
+                                    await run_file_operation(api_credits.record_claude_success, trial_source, request_started)
+                                    answered_id = getattr(message, "message_id", None)
+                                    request_started = None
                             await self._consume_session_message(session, message, name, usage_observer)
 
         except asyncio.CancelledError:
