@@ -26,7 +26,7 @@ def _observe(engine: str, window_id: str, percent: float, *, elapsed: float = 0.
 
 
 def _found() -> dict[str, int]:
-    return {item.engine: item.percent for item in surplus.find("sup")}
+    return {item.engine: item.percent for item in surplus.find("sup", idle=True)}
 
 
 @pytest.fixture(autouse=True)
@@ -59,17 +59,17 @@ def test_an_exhausted_agy_group_does_not_hide_the_other_group() -> None:
 
 
 def test_status_shows_the_running_improvement_work_or_why_it_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert surplus.status_lines("sup") == ["余る見込みの枠: なし"]
+    assert surplus.status_lines("sup", idle=True) == ["余る見込みの枠: なし"]
     _observe("claude", "weekly_all", 43, contract="team")
     monkeypatch.setattr(surplus.agents_db, "working_environment", lambda *_args: ["claude:subscription", "claude:payg"])
-    [_, line] = surplus.status_lines("sup")
+    [_, line] = surplus.status_lines("sup", idle=True)
     assert "約86%の見込み" in line and "担当は1人" in line
 
-    def refuse(_supervisor: str) -> None:
+    def refuse(_supervisor: str, *, idle: bool) -> None:
         raise OSError("読めない")
 
     monkeypatch.setattr(surplus, "find", refuse)
-    [line] = surplus.status_lines("sup")
+    [line] = surplus.status_lines("sup", idle=True)
     assert "確かめられない" in line
 
 
@@ -90,7 +90,7 @@ def test_codex_is_used_before_a_likely_global_reset_even_while_ordinary_work_rem
     for idle in (True, False):
         [found] = surplus.find("sup", idle=idle)
         assert (found.engine, found.running, found.needed, found.short) == ("codex", 0, 6, True)
-    for line in (found.line, surplus.status_lines("sup")[-1]):
+    for line in (found.line, surplus.status_lines("sup", idle=False)[-1]):
         assert "残り73%" in line and "リセット権の配布" in line and "82%" in line
         assert "枠が戻る確率の上限" in line and "要るのは6人" in line
     assert "6人になるまで" in found.line and "--subscription-only codex" in found.line
@@ -98,17 +98,26 @@ def test_codex_is_used_before_a_likely_global_reset_even_while_ordinary_work_rem
 
 @pytest.mark.parametrize(
     "changes",
-    [{"probability": 0.59}, {"probability": None}, {"generated_hours_ago": 25}, {"percent": 100}, {"percent": 96}],
-    ids=["unlikely", "unavailable", "outdated", "used_up", "nearly_used_up"],
+    [{"probability": 0.23}, {"probability": 0.59}, {"probability": None}, {"generated_hours_ago": 25}],
+    ids=["daily_resets", "unlikely", "unavailable", "outdated"],
 )
-def test_codex_is_judged_only_by_its_own_reset_without_a_likely_global_reset(
+def test_idle_codex_uses_the_remaining_quota_even_when_projected_to_run_out(
     changes: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _codex(monkeypatch, **changes)
-    assert not surplus.find("sup") and not surplus.find("sup", idle=False)
+    monkeypatch.setattr(plan_selection, "host_lane_cap", lambda: 6)
+    _codex(monkeypatch, percent=11, **changes)
+    [found] = surplus.find("sup", idle=True)
+    assert found.needed == 6 and "残り89%" in found.line and "--subscription-only codex" in found.line
+    assert not surplus.find("sup", idle=False)
 
 
-def test_an_ordinary_surplus_is_not_used_while_ordinary_work_remains(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("percent", [95, 96, 100])
+def test_codex_leaves_five_percent_even_before_a_likely_reset(percent: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    _codex(monkeypatch, percent=percent)
+    assert not surplus.find("sup", idle=True) and not surplus.find("sup", idle=False)
+
+
+def test_a_low_projection_does_not_override_ordinary_work(monkeypatch: pytest.MonkeyPatch) -> None:
     _codex(monkeypatch, probability=0.1, percent=1)
-    assert [item.global_reset for item in surplus.find("sup")] == [None]
+    assert [item.percent for item in surplus.find("sup", idle=True)] == [1]
     assert not surplus.find("sup", idle=False)

@@ -267,6 +267,7 @@ def test_surplus_quota_asks_for_improvement_work_only_when_nothing_else_is_assig
 
     table = run("candidates")
     assert ("約86%の見込み" in table) == shown
+    assert ("約86%の見込み" in run("status", "--local")) == shown
 
     with pytest.raises(SystemExit):
         atk.main(["status", "--json"], home=tmp_path)
@@ -294,6 +295,7 @@ def test_quota_before_a_global_reset_is_used_while_ordinary_wis_remain(
 
     table = run("candidates")
     assert ("6人になるまで" in table) != draining
+    assert ("残り73%" in run("status", "--local")) != draining
     if not draining:
         assert _wis(_next(table)) == [_name(1)], "通常のWIの割り当ては変えない"
     with pytest.raises(SystemExit):

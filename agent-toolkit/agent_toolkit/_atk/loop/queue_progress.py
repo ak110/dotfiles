@@ -28,6 +28,7 @@ class Queue:
     snapshot: tuple[entries.EntryRecord, ...] = ()
     scopes: tuple[tuple[listing_candidates.RepositorySnapshot, listing_candidates.Divisions], ...] = ()
     here: selection.Observer | None = None
+    complete: bool = True
 
     def of(self, entry: entry_index.IndexedEntry) -> Progress:
         name = entry.path.name
@@ -66,15 +67,12 @@ def observe(
         resolver_cache=cache,
     )
     here = selection.observer(runner.root())
-    scopes = tuple(
-        (scope, here.divisions(scope))
-        for scope in listing_candidates.configured_repo_snapshot(
-            private_notes, entries=snapshot, branch_settings=registry, partial_results=True, now=now
-        )
-        if scope.problem is None
+    repositories = listing_candidates.configured_repo_snapshot(
+        private_notes, entries=snapshot, branch_settings=registry, partial_results=True, now=now
     )
+    scopes = tuple((scope, here.divisions(scope)) for scope in repositories if scope.problem is None)
     divisions = {name: division for _scope, found in scopes for name, division in found.of.items()}
-    return Queue(calculated, divisions, snapshot, scopes, here)
+    return Queue(calculated, divisions, snapshot, scopes, here, complete=len(scopes) == len(repositories))
 
 
 def state_counts(rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:

@@ -209,6 +209,19 @@ def undecided_names(entries: list[entry_index.IndexedEntry], supervisor_id: str 
     return [row.path.name for row in entries if row.metadata.get("target_repo") == wi_constants.UNDECIDED_REPO and waits(row)]
 
 
+def observe_queue(
+    notes: pathlib.Path, now: float, entries: list[entry_index.IndexedEntry] | None
+) -> queue_progress.Queue | None:
+    if entries is None:
+        return None
+    try:
+        return queue_progress.observe(
+            notes, entries, wi_branches.registry(), now=datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
+        )
+    except OSError, ValueError:
+        return None
+
+
 def scan_queue(
     notes: pathlib.Path,
     now: float,
@@ -220,15 +233,9 @@ def scan_queue(
 ) -> QueueSummary | None:
     from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
 
-    if entries is None:
+    observed = observed or observe_queue(notes, now, entries)
+    if entries is None or observed is None:
         return None
-    if observed is None:
-        try:
-            observed = queue_progress.observe(
-                notes, entries, wi_branches.registry(), now=datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
-            )
-        except OSError, ValueError:
-            return None
     assert observed.here is not None
     readiness, here = observed.result, observed.here
     ready_set = listing_candidates.selection_names(observed.snapshot, readiness)
