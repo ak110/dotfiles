@@ -129,6 +129,8 @@
     overflow: hidden;
   }
   .wi-screen .entry-row { display: flex; flex-wrap: wrap; }
+  .wi-screen .summary-cell:has(a:focus-visible) { overflow-clip-margin: 1px; }
+  .wi-screen .summary-cell a:not(.clipped-reference):focus-visible { outline-width: 2px; outline-offset: -1px; }
   .wi-screen .summary-cell a.clipped-reference:focus-visible { inset: auto auto var(--space-2) 0; translate: none; max-inline-size: 100%; }
   .wi-screen .entry-row > * { min-inline-size: 0; max-inline-size: 100%; }
   .wi-screen .entry-row > :not(.filename-cell, .row-copy-cell) { order: 1; }
