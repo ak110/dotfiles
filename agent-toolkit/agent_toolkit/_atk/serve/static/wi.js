@@ -198,6 +198,20 @@ function handleClearFilters(event) {
 }
 
 function bindEvents() {
+  byId('entry-list').addEventListener('focusout', ({target}) => target.classList.remove('clipped-reference'));
+  byId('entry-list').addEventListener('focusin', ({target, relatedTarget}) => {
+    const cell = target.closest('.summary-cell');
+    if (cell && target.matches(':focus-visible')) {
+      const box = target.getBoundingClientRect();
+      const view = cell.getBoundingClientRect();
+      if (box.left < view.left || box.right > view.right || box.top < view.top || box.bottom > view.bottom) {
+        target.classList.add('clipped-reference');
+      }
+    }
+    // 再描画で前の行が消えた後のフォーカス復元では、読んでいる位置を保つ。 pyfltr: allow-comment(判断の理由)
+    if (!relatedTarget) return;
+    if (target.matches(':focus-visible')) target.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  });
   document.addEventListener('focusin', handleFocusIn);
   document.addEventListener('atk-repository-settings-change', () => {
     void initialization.then(() => Promise.all([loadBranchRegistry(), reloadFromExternalChange()]));
