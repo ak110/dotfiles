@@ -1,5 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, contentShown, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, placeNodes, recoverRead, retryDisplayedRead, retryReadsNow, stopDisplayedRetry} from "./common.js";
+import {formatDisplayTime, SERVE_HOST, contentShown, orderedHosts, BASE_PATH, loadingState, setBusy, hostCheck, placeNodes, recoverRead, retryDisplayedRead, retryReadsNow, stopDisplayedRetry} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {registerScreen} from "./shell.js";
@@ -312,7 +312,8 @@ function createHostFailure(content, heading) {
 function watchHost(content, host, heading, signal) {
   const key = `host:${host}`;
   const issues = document.createElement("div");
-  issues.className = "ui-notice ui-notice-text";
+  issues.className = "ui-notice";
+  issues.setAttribute("role", "status");
   issues.dataset.tone = "warning";
   issues.hidden = true;
   content.before(issues);
@@ -362,10 +363,16 @@ function watchHost(content, host, heading, signal) {
         failure?.hide();
       }
       if (host === null) contentShown("agents", {kept});
-      const text = (payload.allocation_issues ?? []).join("\n");
-      if (issues.textContent !== text) {
-        issues.textContent = text;
-        issues.hidden = !text;
+      const messages = (payload.allocation_issues ?? []).map(([at, message]) =>
+        at == null ? message : formatDisplayTime(at * 1000) + "　" + message);
+      if (issues.textContent !== messages.join("")) {
+        issues.hidden = !messages.length;
+        issues.replaceChildren(...messages.map(message => {
+          const item = document.createElement("div");
+          item.className = "ui-notice-text";
+          item.textContent = message;
+          return item;
+        }));
       }
       renderRoots(content, payload.roots, heading);
       shown = true;

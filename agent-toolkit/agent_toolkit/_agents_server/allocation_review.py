@@ -84,20 +84,21 @@ async def _review(process: str, dispatch: Dispatch) -> None:
         reason: str | None = "見直しのプロセスが途中で停止"
         session_id = None
         try:
-            before = await asyncio.to_thread(_revision)
             result = await _run(dispatch)
             reason, session_id = result.reason, result.session_id
             reviewed = await asyncio.to_thread(_revision)
-            if reviewed > before:
+            saved = (await asyncio.to_thread(usage_control.local_store().review_state)).saved
+            if saved:
                 reason = None
             elif result.detail:
                 reason = f"{reason}: {result.detail}"
             choice = await asyncio.to_thread(usage_review.reset_choice)
             if (
-                reviewed > before
+                saved
                 and choice is not None
                 and not usage_review.same_choice(choice, await asyncio.to_thread(usage_review.checked))
             ):
+                await asyncio.to_thread(usage_control.local_store().checking, process, (choice[0], choice[1]))
                 await _check(dispatch, choice, reviewed, process)
         except _Full:
             # 頼み直す会話がないため、次に担当を始める時の見直しへ回す。 pyfltr: allow-comment(判断の理由)

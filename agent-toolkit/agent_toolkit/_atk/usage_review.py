@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import datetime
 import json
 import logging
 from pathlib import Path
@@ -62,9 +61,10 @@ def outstanding() -> list[tuple[float, str]]:
     store = usage_control.local_store()
     state = store.review_state().observed(agents_generation_index.generation_process_alive)
     issues = []
-    if failed := state.failure:
+    if failed := state.failure or state.probe_failure:
         status = "見直し中" if state.process else "解決待ち"
-        issues.append((failed.at, f"利用枠の配分を保存できません。{failed.reason}（{status}）"))
+        title = "利用枠の配分が未保存" if state.failure else "利用枠の配分の点検"
+        issues.append((failed.at, f"{title}（{status}）　{failed.reason}"))
     if state.reset_window and (state.process is None or state.reset_failure or not state.saved):
         account, end = state.reset_window
         choice = reset_choice()
@@ -79,16 +79,12 @@ def outstanding() -> list[tuple[float, str]]:
                 failed = state.reset_failure
                 reason = failed.reason if failed else "確認済みの記録がありません"
                 status = "見直し中" if state.process else "解決待ち"
-                issues.append(
-                    (failed.at if failed else saved.updated_at, f"リセット権の判断が未確認です。{reason}（{status}）")
-                )
+                issues.append((failed.at if failed else saved.updated_at, f"リセット権の判断が未確認（{status}）　{reason}"))
     return issues
 
 
-def display_issues() -> list[str]:
+def display_issues() -> list[tuple[float | None, str]]:
     try:
-        return [
-            f"{datetime.datetime.fromtimestamp(at).astimezone():%Y-%m-%d %H:%M %Z}　{message}" for at, message in outstanding()
-        ]
+        return [*outstanding()]
     except Exception as error:  # noqa: BLE001 -- 配分の記録障害で通常担当の表示を止めない
-        return [f"利用枠の配分の状態を取得できません（{type(error).__name__}）"]
+        return [(None, f"利用枠の配分の状態を取得できません（{type(error).__name__}）")]

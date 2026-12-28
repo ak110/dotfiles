@@ -189,7 +189,11 @@ def reset_held(account: str, window_end: float | None) -> bool:
 def review_due() -> bool:
     store = local_store()
     snapshot = usage_materials.synchronize(store)
-    return store.review_state().due(snapshot.last_decision, usage_materials.review_materials(snapshot))
+    review = store.review_state()
+    due = review.due(snapshot.last_decision, usage_materials.review_materials(snapshot))
+    if not due and review.probe_failure:
+        store.clear_probe(review.probe_failure)
+    return due
 
 
 class ReadMark(pydantic.BaseModel):
