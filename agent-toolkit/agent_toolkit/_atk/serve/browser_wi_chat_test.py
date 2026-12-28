@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_support import _browser_fixture, _Brow
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
+    _Held,
     _set_entry_state,
     _wait_for_detail_reload_deferred,
     append_agent_post,
@@ -195,17 +196,29 @@ async def test_draft_survives_updates_and_is_sent_after_reading_new_post(
     assert _own(path) == ["日付順", "書きかけ", "続きの返信"]
 
 
-@pytest.mark.parametrize("published", [True, False], ids=["while-writing", "on-save"])
+@routed_responses
+@pytest.mark.parametrize("arrival", ["while-writing", "on-save", "while-failing"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_interrupted_edit_becomes_a_new_post(browser_harness: _BrowserHarness, published: bool) -> None:
+async def test_interrupted_edit_becomes_a_new_post(browser_harness: _BrowserHarness, arrival: str) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write(harness.root, 1, "日付順")
     detail = await _open(harness, path, waiting=False)
     answer, save = detail.locator("#answer-input"), detail.locator("#save-answer-button")
     await detail.get_by_role("button", name="この回答を編集").click()
     await answer.fill("やはり名前順")
+    held = _Held("POST", {"status": 500, "json": {"error": "合成の失敗"}})
+    if arrival == "while-failing":
+        await page.route("**/api/entries/answer", held)
+        await save.click()
+        await held.started.wait()
     _agent_posts(path, "日付順にしました。")
-    if published:
+    if arrival == "while-failing":
+        harness.current_state.publish()
+        await _wait_for_detail_reload_deferred(page)
+        held.release.set()
+        await _expect(detail.locator("#detail-alert")).to_contain_text("合成の失敗")
+        await _expect(detail.locator("#detail-status")).to_contain_text("直すことも取り消すこともできません")
+    elif arrival == "while-writing":
         harness.current_state.publish()
         await _expect(detail.locator("#detail-status")).to_contain_text("直すことも取り消すこともできません")
     else:

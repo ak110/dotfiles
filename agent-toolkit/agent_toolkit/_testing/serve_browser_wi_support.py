@@ -540,11 +540,12 @@ async def _open(page: playwright.async_api.Page, filename: str) -> playwright.as
     return detail
 
 
-async def _submit(page: playwright.async_api.Page, operation: str) -> str:
+async def _submit(page: playwright.async_api.Page, operation: str, *, press: bool = True) -> str:
     if operation == "priority":
         await _open_detail_more_if_needed(page, "#priority-select")
         await page.locator("#priority-select").select_option("high")
-        await page.locator("#settings-button").click()
+        if press:
+            await page.locator("#settings-button").click()
         return ""
     if operation == "confirm":
         await page.locator("#confirm-report-button").click()
@@ -555,8 +556,9 @@ async def _submit(page: playwright.async_api.Page, operation: str) -> str:
         await page.locator(case.mode_button).click()
     if case.field is not None:
         await page.locator(case.field[0]).fill(case.field[1])
-    await _open_detail_more_if_needed(page, case.submit)
-    await page.locator(case.submit).click()
+    if press:
+        await _open_detail_more_if_needed(page, case.submit)
+        await page.locator(case.submit).click()
     return case.field[1] if case.field is not None else ""
 
 

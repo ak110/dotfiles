@@ -1,8 +1,9 @@
 import {markUnedited} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {REFERENCE, createAttachmentInput} from "./wi_attachments.js";
-import {EDIT_CONFLICT_RECOVERY, detailRead, explainUnavailableAction, failureKey, focusDetail, reloadOpenDetailFromExternalChange} from "./wi_detail.js";
+import {detailRead, explainUnavailableAction, failureKey, focusDetail, reloadOpenDetailFromExternalChange} from "./wi_detail.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {detailOutdated, judgeDetail} from "./wi_detail_standing.js";
 import {answerableEntry, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
   answerDraftDetail, answerDraftSaved, answerDraftTarget, bindFieldDraft, editDraftSaved,
@@ -12,7 +13,6 @@ import {
   api, clearDetailInputFailure, detailFailureMessage, focusWithActions, reportFailure, revealActions, setFieldError, setTextMessage
 } from "./wi_feedback.js";
 import {MUTABLE_STATES, byId, entryKey, pendingDetailButton, wiState} from "./wi_state.js";
-import {isUnanswered} from "./write_request.js";
 
 export const editAttachments = createAttachmentInput({
   prefix: 'edit', dropZone: byId('detail-dialog'), refusal: () => byId('edit-panel').hidden ? null : ''
@@ -110,10 +110,8 @@ function restoreEditDraft(draft) {
   editDraft.fill(draft, entry);
   if (draft.base === entry.content) return;
   wiState.currentEntry = {...entry, content: draft.base};
-  if (isUnanswered(entry.filename)) return;
-  wiState.detailRefreshRequired = true;
-  setDetailMode('edit');
-  setTextMessage('detail-alert', '外部で項目が更新されました。' + EDIT_CONFLICT_RECOVERY);
+  wiState.detailLatest = {entry};
+  judgeDetail();
 }
 
 export function refreshEditAttachments(entry) {
@@ -150,15 +148,14 @@ export async function reloadEditFromLatest() {
   detailRead.outdate();
   wiState.currentEntry = latest;
   wiState.detailOriginKey = entryKey(latest);
-  wiState.detailRefreshRequired = false;
-  wiState.detailUpdateHeld = false;
+  wiState.detailLatest = {entry: latest};
   byId('edit-content').value = latest.content;
   editAttachments.load(latest);
-  setTextMessage('detail-alert', '');
   clearDetailInputFailure('edit');
   renderDetailView(latest, byId);
   detailRead.displayed(latest);
   setDetailMode('edit');
+  judgeDetail();
   editDraft.store();
   byId('edit-content').focus();
 }
@@ -192,6 +189,7 @@ export function enterAnswerEdit() {
   const entry = wiState.currentEntry;
   if (!entry || entry.answer_editable !== true || wiState.detailRefreshRequired || pendingDetailButton()) return;
   wiState.editingPostId = entry.posts.at(-1).id;
+  wiState.detailNews.lostPost = false;
   resetAnswerInput();
   offerAnswerDraft();
   setDetailMode('view');
@@ -229,9 +227,9 @@ export function enterDecision(action) {
 
 function returnToView(button) {
   setDetailMode('view');
+  judgeDetail();
   focusDetail(button);
-  if (!wiState.detailRefreshRequired && !wiState.detailUpdateHeld) return;
-  setTextMessage('detail-alert', '');
+  if (!detailOutdated()) return;
   void showLatestAfterCancel(button);
 }
 

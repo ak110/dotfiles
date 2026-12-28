@@ -11,7 +11,7 @@ import {entryStateText} from "./wi_list_render.js";
 import {renderMetadata} from "./wi_metadata.js";
 import {linkWiReferences} from "./wi_reference.js";
 import {
-  DELETABLE_STATES, EDITABLE_STATES, MUTABLE_STATES, PROCESSABLE_STATES, TERMINAL_STATES, byId, wiState
+  DELETABLE_STATES, EDITABLE_STATES, MUTABLE_STATES, PROCESSABLE_STATES, SETTABLE_STATES, TERMINAL_STATES, byId, wiState
 } from "./wi_state.js";
 
 function renderAttachmentReferences(content, entry) {
@@ -184,7 +184,7 @@ export function setDetailMode(mode) {
   byId('reject-button').hidden = mutating || !mutable || wiState.currentEntry.kind !== 'awi';
   byId('hold-button').hidden = mutating || !(processable || terminal);
   byId('unhold-button').hidden = mutating || !held;
-  renderSettings(mutating || wiState.currentEntry?.kind !== 'awi' || !['inbox', 'hold'].includes(wiState.currentEntry.state));
+  renderSettings(mutating || wiState.currentEntry?.kind !== 'awi' || !SETTABLE_STATES.has(wiState.currentEntry.state));
   byId('return-to-inbox-button').hidden = mutating || !(terminal || wiState.currentEntry?.state === 'processing');
   byId('delete-button').hidden = mutating || !deletable;
   byId('save-entry-button').hidden = !editing;

@@ -161,7 +161,7 @@ async def test_browser_recovers_after_priority_conflict(browser_harness: _Browse
     await mark.click()
     await expect(detail.locator("#detail-alert")).to_contain_text("最新の内容を表示しました")
     await expect(detail.locator("#detail-dialog-body")).to_be_focused()
-    assert await detail.locator("#detail-alert").evaluate("alert => alert.scrollHeight <= alert.clientHeight + 1")
+    assert await measure(detail.locator("#detail-alert"), "alert => alert.scrollHeight <= alert.clientHeight + 1")
     await expect(choice).to_have_value("low")
     await expect(mark).to_be_enabled()
     message = await measured_box(detail.locator("#detail-alert"))
@@ -188,6 +188,14 @@ async def test_browser_recovers_after_priority_conflict(browser_harness: _Browse
     injected = False
     await mark.click()
     await expect(detail.locator("#detail-status")).to_have_text("minor-conflict.mdは、もう同じ設定に変わっています。")
+    await page.set_viewport_size({"width": 320, "height": 500})
+    if await actions.get_attribute("open") is None:
+        await actions.locator("summary").click()
+    await detail.locator("#delete-button").click()
+    target.write_text(target.read_text(encoding="utf-8") + "\n削除の確認中の更新。\n", encoding="utf-8")
+    harness.current_state.publish()
+    await expect(detail.locator("#detail-alert")).to_contain_text("外部更新により削除確認を閉じました。")
+    assert await measure(detail.locator("#detail-alert"), "alert => alert.scrollHeight <= alert.clientHeight + 1")
 
 
 @routed_responses
