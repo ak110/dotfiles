@@ -31,12 +31,13 @@
 
 レーン担当が統合先をレーンへ手動で取り込んだ直後（マージの後か、競合を解いた後）、`統合時の検証`の前に次を実行する。
 失敗したら`統合時の検証`を始めずに直す。
+`<取り込み前の共通祖先の完全OID>`は、マージコミットなら`git merge-base HEAD^1 HEAD^2`で得る（統合先のOIDを渡すと、統合先側が消した・改名したファイルと定義の検出が抜ける）。
 
 ```sh
 uv run --frozen python scripts/check_file_lines.py --integration-base <統合先の完全OID>
 uv run --frozen python -E scripts/sync_generated_files.py && git diff --exit-code
-uv run --frozen python scripts/removed_paths_check.py <統合先の完全OID>
-uv run --frozen python scripts/removed_names_check.py <統合先の完全OID>
+uv run --frozen python scripts/removed_paths_check.py <取り込み前の共通祖先の完全OID>
+uv run --frozen python scripts/removed_names_check.py <取り込み前の共通祖先の完全OID>
 uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_toolkit_reference_invariant_test.py agent_toolkit_reference_headings_invariant_test.py
 ```
 
