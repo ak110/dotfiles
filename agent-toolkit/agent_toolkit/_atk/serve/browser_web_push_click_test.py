@@ -321,14 +321,13 @@ async def test_worker_replacement_orders_release_before_retry(
                 post.call(this, data, ...args);
               };
               window.changed = new Promise(resolve => sw.addEventListener('controllerchange', resolve, {once: true}));
-              const installed = new Promise(resolve => registration.addEventListener('updatefound', () => {
-                const worker = registration.installing;
-                worker.addEventListener('statechange', () => {
-                  if (worker.state === 'installed') resolve();
-                });
-              }, {once: true}));
-              await registration.update();
-              await installed;
+              // 画面を開いた後の自動の確認が、書き換えの前の内容を読んでいると、update()はその確認に相乗りして終わる。
+              // pyfltr: allow-comment(外部制約)
+              while (!registration.installing && !registration.waiting) await registration.update();
+              const worker = registration.installing || registration.waiting;
+              while (worker.state !== 'installed') {
+                await new Promise(resolve => worker.addEventListener('statechange', resolve, {once: true}));
+              }
             }""",
             order,
         )

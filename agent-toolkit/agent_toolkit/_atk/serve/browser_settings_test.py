@@ -30,6 +30,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
     _fetch_json,
+    _observe_screen_requests,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
@@ -40,6 +41,22 @@ pytestmark = [pytest.mark.browser]
 @pytest.fixture(autouse=True)
 def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
+
+
+async def _observe_settings_reads(page: playwright.async_api.Page) -> None:
+    await _observe_screen_requests(page, "/api/settings")
+
+
+async def _wait_settings_read(page: playwright.async_api.Page) -> None:
+    """設定の画面は、開いた時の応答の後と、隠れたセッションの画面が更新通知を購読した時に、もう一度読み直す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    await page.wait_for_function(
+        """() => {
+          const {completedByUrl, pending, subscribed} = window.__screenRequests;
+          return subscribed.sessions > 0 && pending === 0 && completedByUrl[new URL("/api/settings", location.href).href] > 1;
+        }"""
+    )
 
 
 async def add_temporary(item: playwright.async_api.Locator, key: str) -> None:
@@ -416,6 +433,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     concurrency = config_settings.MUTABLE_KEY_DEFAULTS["agents_concurrency"]
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", concurrency)
     config_usage.update_temporary("claude_code_mode", config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"], None)
+    await _observe_settings_reads(page)
     await page.goto(screen_harness.base_url + "/settings")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     for key, source in (("agents_concurrency", "環境変数"), ("claude_code_mode", "一時指定")):
@@ -429,6 +447,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     config.save_mutable_settings({"agents_concurrency": "2x"})
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", concurrency)
     await page.reload()
+    await _wait_settings_read(page)
     await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     row = page.locator('[data-setting="agents_concurrency"]')
     await _open_setting(row)
@@ -448,6 +467,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     config.save_mutable_settings({"agents_concurrency": "2.5x"})
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "3x")
     await page.reload()
+    await _wait_settings_read(page)
     await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     row = page.locator('[data-setting="agents_concurrency"]')
     await _open_setting(row)
@@ -459,6 +479,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     assert "agents_concurrency" not in config_settings.load_config()
     config.save_mutable_settings({"agents_concurrency": "2.5x"})
     await page.reload()
+    await _wait_settings_read(page)
     await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     await _open_setting(row)
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
@@ -468,6 +489,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     assert "agents_concurrency" not in config_settings.load_config()
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
     await page.reload()
+    await _wait_settings_read(page)
     await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     for key in ("agents_concurrency", "claude_code_mode"):
         row = page.locator(f'[data-setting="{key}"]')

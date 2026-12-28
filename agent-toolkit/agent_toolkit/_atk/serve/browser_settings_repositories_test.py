@@ -8,7 +8,13 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_repository_readers, config_screen, config_settings, usage_refresh
-from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes, _screenshot
+from agent_toolkit._atk.serve.browser_settings_test import (
+    _observe_settings_reads,
+    _open_setting,
+    _remotes,
+    _screenshot,
+    _wait_settings_read,
+)
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -449,6 +455,7 @@ async def test_repository_display_order(screen_harness: _ScreenHarness, width: i
             f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# Repository\n", encoding="utf-8"
         )
     await screen_harness.prepare_values()
+    await _observe_settings_reads(page)
     await page.goto(screen_harness.base_url + "/settings")
     rows = page.locator("#settings-content details[data-repository]")
     await expect(rows).to_have_count(3)
@@ -475,13 +482,15 @@ async def test_repository_display_order(screen_harness: _ScreenHarness, width: i
         await expect(rows.first).to_have_attribute("data-repository", expected[0])
         assert await rows.evaluate_all("rows => rows.map(row => row.dataset.repository)") == expected
         for selector in ("#create-target", "#target-filter"):
-            await expect(page.locator(selector + " option").nth(1)).to_have_attribute("value", expected[0])
+            await page.locator(f'{selector} option:nth-child(2)[value="{expected[0]}"]').wait_for(state="attached")
             assert await page.locator(selector).evaluate("s => [...s.options].slice(1,4).map(o => o.value)") == expected
+    await _wait_settings_read(page)
     await page.locator("#create-target").evaluate("(s, value) => s.value = value", repos[0])
     config_screen.update_settings({"action": "repo", "operation": "remove", "repo": repos[1]})
     config_screen.update_settings({"action": "repo", "operation": "add", "repo": "github.com/example/a", "edit": "awi"})
     await page.evaluate("""() => document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}))""")
     await expect(rows.last).to_have_attribute("data-repository", "github.com/example/a")
+    await page.locator('#create-target option[value="github.com/example/a"]').wait_for(state="attached")
     await expect(page.locator("#create-target option").last).to_have_attribute("value", "github.com/example/a")
     await expect(page.locator("#create-target")).to_have_value(repos[0])
 

@@ -10,6 +10,7 @@ import quart
 
 from agent_toolkit._atk import config_screen, usage_refresh
 from agent_toolkit._atk.serve import retained
+from agent_toolkit._testing.screen_order import SLOW_READS
 from agent_toolkit._testing.serve_browser_harness_support import _isolate_screen_server
 from agent_toolkit._testing.serve_browser_support import (
     _browser_app,
@@ -80,7 +81,18 @@ async def test_initial_read_uses_preloaded_or_inflight_local_sample(
 
 @pytest.mark.parametrize(
     ("screen", "wanted"),
-    [("agents", None), ("usage", "budget"), ("process-loop", "loop-status"), ("settings", "local-settings")],
+    [
+        pytest.param(
+            "agents",
+            None,
+            marks=pytest.mark.without_screen_order(
+                SLOW_READS, "読み取りの時間切れを0.5秒に縮めて試す。応答を0.5秒遅らせると、どの読み取りも時間切れになる"
+            ),
+        ),
+        ("usage", "budget"),
+        ("process-loop", "loop-status"),
+        ("settings", "local-settings"),
+    ],
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_only_the_shown_screen_reads_beside_the_first_agents_listing(browser, tmp_path, monkeypatch, screen, wanted):
