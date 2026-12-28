@@ -122,7 +122,7 @@ dialog[data-dropping] .ui-dialog-body {
 #request-history:not([open]) {
   position: sticky;
   top: 0;
-  background: Canvas;
-  color: CanvasText;
+  background: var(--color-surface);
+  color: var(--color-text);
   z-index: 1;
 }

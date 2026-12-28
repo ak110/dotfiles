@@ -88,6 +88,7 @@ function requestHistory(entry) {
       body.replaceChildren(...sections.map(({title, html, filename, attachments}) => {
         const item = document.createElement("section");
         const heading = document.createElement("h2");
+        heading.className = "section-heading";
         heading.textContent = title;
         const content = document.createElement("div");
         content.className = "entry-content markdown-body";
