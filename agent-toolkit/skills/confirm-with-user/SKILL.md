@@ -89,6 +89,13 @@ description: >
 
 ### 確認の選択肢を組む手順
 
+#### 利用ガイドとREADMEへの追記案
+
+方針や質問に追記を含める前に、`agent-basics:writing-standards/references/document-types.md`の表で「利用ガイド・運用手順」と「README」のうち、追記先の行を読む。
+追記する項目ごとに、利用ガイドなら「画面やヘルプなどを見ても分からず、省くと誰が何に困るか」、READMEなら「使い始めるためにどう役立つか」を確かめる。
+誤った説明を消すだけで済むなら、細かな動作の違いを補う案は外す。
+画面の書き写しや開発の経緯・弁明も外し、ユーザーが求めた記載と、導入の前提や料金・上書きの注意など必要な案内は残す。
+
 #### 手段の選択
 
 確認文の組み立て・送達手段（通常本文・`AskUserQuestion`・`send_to_user`・UWI）・認識合わせは`agent-toolkit:confirm-with-user/references/presentation.md`（「確認の選択肢を組む手順」「手段の選択」「認識合わせ」）に従う。
