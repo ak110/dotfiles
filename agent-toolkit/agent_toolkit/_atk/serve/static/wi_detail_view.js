@@ -80,7 +80,7 @@ export function rememberReadingPosition(trackParagraph = false) {
   const blocks = trackParagraph ? [...panel.querySelectorAll(".entry-content :is(p, li, h1, h2, h3, pre, tr)")] : [];
   const paragraph = blocks.findLast(node => {
     const rect = node.getBoundingClientRect();
-    return rect.bottom > bounds.top && rect.top <= bounds.top + 1;
+    return rect.bottom > bounds.top && rect.top <= bounds.top + 16;
   }) ?? blocks.find(node => {
     const rect = node.getBoundingClientRect();
     return rect.height > 0 && rect.bottom > bounds.top && rect.top < bounds.bottom;
