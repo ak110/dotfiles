@@ -257,6 +257,7 @@ def test_retry_delete_only_finishes_the_original_resources(
         "open",
         "open-child",
         "interrupted",
+        "unregistered",
     ],
 )
 def test_delete_of_settled_lane_with_submodule_keeps_only_unsaved_work(
@@ -316,12 +317,27 @@ def test_delete_of_settled_lane_with_submodule_keeps_only_unsaved_work(
         (settled.repo / "feature.txt").write_bytes(b"shared stash")
         git_repository.run_git(settled.repo, "stash", "push")
         git_repository.run_git(settled.repo, "config", "status.showStash", "true")
-    if case == "interrupted":
+    if case in {"interrupted", "unregistered"}:
         aside = lane_worktree_cleanup._aside(settled.worktree)
-        settled.worktree.rename(aside)
-        code, result, stderr = _invoke(capsys, "delete", "--record", str(settled.path))
-        assert code == 1 and result["retained"] and admin.is_dir(), (result, stderr)
+        args = ("delete", "--record", str(settled.path))
+        if case == "interrupted":
+            settled.worktree.rename(aside)
+        else:
+            with monkeypatch.context() as patch:
+                patch.setattr(lane_worktree_cleanup.removal, "remove_directory", Mock(side_effect=OSError("busy")))
+                assert _invoke(capsys, *args)[0] == 1
+        code, result, stderr = _invoke(capsys, *args)
+        assert code == 1 and result["retained"] and admin.is_dir() == (case == "interrupted"), (result, stderr)
         assert (aside / "sub/sub.txt").read_bytes() == b"original"
+        reason = result["retained"][0]["reason"]
+        if case == "interrupted":
+            assert str(settled.worktree) in reason
+            aside.rename(settled.worktree)
+        else:
+            assert "戻さず" in reason
+            aside.rename(tmp_path / "saved")
+        assert _invoke(capsys, *args)[0] == 0
+        assert not settled.path.exists() and settled.branch not in lane_records.branches(settled.repo)
         return
     marker = sub / "sub.txt" if case == "open-child" else settled.worktree / "feature.txt"
     with marker.open("ab") if case in {"open", "open-child"} else contextlib.nullcontext() as stream:
