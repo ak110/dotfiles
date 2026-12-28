@@ -198,7 +198,9 @@ function handleClearFilters(event) {
 }
 
 function bindEvents() {
-  byId('entry-list').addEventListener('focusin', ({target}) => {
+  byId('entry-list').addEventListener('focusin', ({target, relatedTarget}) => {
+    // 再描画で前の行が消えた後のフォーカス復元では、読んでいる位置を保つ。 pyfltr: allow-comment(判断の理由)
+    if (!relatedTarget) return;
     if (target.matches(':focus-visible')) target.scrollIntoView({block: 'nearest', inline: 'nearest'});
   });
   document.addEventListener('focusin', handleFocusIn);

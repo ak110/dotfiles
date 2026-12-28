@@ -847,3 +847,45 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
                     }""",
                     )
                     assert cut is not None and cut <= 0.6, (width, key, index, cut)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_entry_focus_preserves_reading_and_click_positions(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    prefix = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
+    names = [f"{prefix}-2154{i:02}-201.md" for i in range(24)]
+    for name in names:
+        title = f"一覧の表示を直した{names[0]}の続きを行い、残りの部品も同じ形にそろえる" if name == names[-1] else "対象"
+        _entry_path(browser_harness.root, name).write_text(
+            f"---\ntype: awi\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n# {title}\n", encoding="utf-8"
+        )
+    await page.goto(browser_harness.base_url + "/")
+    rows = page.locator(".entry-row")
+    row = rows.filter(has=page.locator(".summary-cell a"))
+    await row.wait_for()
+    await _wait_connected(page)
+    screen = page.locator(".wi-screen-scroll")
+    table = page.locator(".wi-table-scroll")
+    for width in (800, 1280):
+        async with _at_viewport(page, width, 800):
+            await row.locator(".entry-select").focus()
+            await page.keyboard.press("Tab")
+            await playwright.async_api.expect(row.locator(".summary-cell a")).to_be_focused()
+            target = rows.filter(has=page.locator(f'.entry-select[data-key="{names[-3]}"]'))
+            await target.locator(".entry-kind").scroll_into_view_if_needed()
+            box = await measured_box(target.locator(".entry-kind"))
+            assert box
+            await page.mouse.click(box["x"] + 5, box["y"] + box["height"] / 2)
+            await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[-3])
+            await page.keyboard.press("Escape")
+            await page.locator("#detail-dialog").wait_for(state="hidden")
+            await row.locator(".entry-select").focus()
+            await screen.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+            await table.evaluate("e => { e.scrollLeft = e.scrollWidth; }")
+            before = await measure(screen, "e => e.scrollTop"), await measure(table, "e => e.scrollLeft")
+            path = _entry_path(browser_harness.root, names[-1])
+            path.write_text(path.read_text(encoding="utf-8").replace("そろえる", f"そろえる{width}"), encoding="utf-8")
+            await page.evaluate("async () => (await import('/static/wi_list.js')).loadEntries({showLoading: false})")
+            await playwright.async_api.expect(row.locator(".summary-cell")).to_contain_text(str(width))
+            await playwright.async_api.expect(row.locator(".entry-select")).to_be_focused()
+            assert before == (await measure(screen, "e => e.scrollTop"), await measure(table, "e => e.scrollLeft"))

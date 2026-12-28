@@ -87,7 +87,7 @@
 .wi-screen .entry-row:hover { background: var(--color-normal-hover); }
 .wi-screen .entry-row:has([aria-current="true"]) { background: var(--color-primary-quiet); }
 .wi-screen .summary-cell { min-inline-size: 0; }
-.wi-screen .entry-row > .summary-cell:has(a:focus-visible) {
+.wi-screen .entry-row > .summary-cell:has(a) {
   display: block;
   overflow: visible;
   white-space: normal;
