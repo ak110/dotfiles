@@ -29,7 +29,7 @@ _expect = playwright.async_api.expect
 _BODY = "#detail-dialog-body"
 _THREAD = (
     "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nquestion_type: free-form\n---\n\n"
-    + uwi_thread.new_question_thread(uwi_thread.QuestionInput("変更操作の対象にしますか", (), "理由", None, "説明")).render()
+    + uwi_thread.new_question_thread(uwi_thread.QuestionInput("変更操作の対象にしますか", (), "説明")).render()
 )
 
 
