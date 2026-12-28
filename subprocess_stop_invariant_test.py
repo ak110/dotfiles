@@ -454,6 +454,10 @@ _EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
         "_stage",
     ): "1件のレーンの段階を不明とし、ほかのレーンを示す",
     (
+        "agent-toolkit/agent_toolkit/_atk/loop/scheduled_release.py",
+        "last_cutoff",
+    ): "締切を伝えた記録を進めないため、スーパーバイザーが次の周回で聞き直す",
+    (
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_payg.py",
         "available",
     ): "確かめられない従量課金を使わない",
