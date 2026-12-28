@@ -214,7 +214,7 @@ async def test_closed_rows_align_their_values_in_every_category(
             expect = playwright.async_api.expect
             await expect(page.locator("#settings-glatasks-oauth .settings-current-values")).to_have_text("未設定")
             checked = 0
-            for group in ("connections", "usage", "models", "automation", "serve", "other", "temporary"):
+            for group in ("connections", "models", "integrations", "automation", "secrets", "serve", "other", "temporary"):
                 if width < 600:
                     await page.locator("#settings-group-picker").select_option(group)
                 else:
@@ -232,7 +232,7 @@ async def test_closed_rows_align_their_values_in_every_category(
                 )
                 checked += len(edges)
                 assert len({tuple(edge) for edge in edges}) == 1, (group, edges)
-                if width > 600 and group == "usage":
+                if width > 600 and group == "connections":
                     row = page.locator('[data-setting="claude_payg_account"]')
                     await row.locator("summary").first.click()
                     field = await measured_box(row.locator(".settings-host-value > input").first)

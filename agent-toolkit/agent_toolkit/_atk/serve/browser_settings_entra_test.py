@@ -29,7 +29,7 @@ async def test_entra_card_shows_what_to_do_in_each_state(screen_harness: _Screen
 
     await page.route("**/api/entra/status", respond)
     await page.route("**/api/entra/oauth/start", refuse)
-    await page.goto(screen_harness.base_url + "/settings?group=automation")
+    await page.goto(screen_harness.base_url + "/settings?group=integrations")
     card = page.locator("#settings-entra-oauth")
     current = card.locator(".settings-current-values")
     await _expect(current).to_have_text("未設定")

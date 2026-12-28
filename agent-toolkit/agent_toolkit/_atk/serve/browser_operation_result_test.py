@@ -76,7 +76,7 @@ async def test_every_operation_shows_its_result_alike(
             alert = page.locator("#process-loop-drain-alert:visible")
             await press("drain", page.locator("#process-loop-drain-submit"), alert)
 
-        await page.goto(f"http://127.0.0.1:{port}/settings?group=automation")
+        await page.goto(f"http://127.0.0.1:{port}/settings?group=integrations")
         card = page.locator("#settings-glatasks-oauth")
         await card.locator("summary").click()
         disconnect = card.get_by_role("button", name="連携を解除")

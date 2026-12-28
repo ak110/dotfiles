@@ -653,7 +653,7 @@ async def test_saved_value_stays_until_the_host_is_read_again(
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
-    category = "atk serve" if payload == "set" else "利用枠"
+    category = "atk serve" if payload == "set" else "接続・利用枠"
     await page.get_by_role("navigation", name="設定の分類").get_by_text(category, exact=True).click()
     item = page.locator(f'[data-setting="{key}"]')
     field = item.locator('[data-host="alpha"] input')
@@ -686,15 +686,15 @@ async def test_saved_value_stays_until_the_host_is_read_again(
 @pytest.mark.parametrize(
     ("key", "category", "secret", "after", "shown"),
     [
-        ("gemini_payg_api_key", "接続・資格情報", "fixture-raw-31", "fixture-raw-31", "[REDACTED]"),
+        ("gemini_payg_api_key", "接続・利用枠", "fixture-raw-31", "fixture-raw-31", "[REDACTED]"),
         (
             "claude_payg_env",
-            "接続・資格情報",
+            "接続・利用枠",
             "fixture-raw-31",
             "ANTHROPIC_API_KEY=fixture-raw-31\nANTHROPIC_BASE_URL=https://example.invalid",
             "ANTHROPIC_API_KEY=[REDACTED]\nANTHROPIC_BASE_URL=https://example.invalid",
         ),
-        ("protected_values", "接続・資格情報", "fixture-raw-31", "社内キー=fixture-raw-31", "社内キー=[REDACTED]"),
+        ("protected_values", "秘匿値", "fixture-raw-31", "社内キー=fixture-raw-31", "社内キー=[REDACTED]"),
     ],
     ids=["gemini", "environment", "protected"],
 )

@@ -248,7 +248,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             if not isinstance(key, str) or not config_screen.temporary_key_available(key):
                 raise WebInputError("一時指定の対象外です", next_action="一覧から一時指定できる項目を選ぶ")
         elif payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
-            raise WebInputError("アカウントの指定が必要です", next_action="設定画面の「利用枠」で対象のアカウントを選ぶ")
+            raise WebInputError("アカウントの指定が必要です", next_action="設定画面の「接続・利用枠」で対象のアカウントを選ぶ")
         # 書き込みと同じ排他の中で照合する操作には、照合する値を残す。 pyfltr: allow-comment(判断の理由)
         checked_on_write = payload.get("key") == "account_settings" or payload.get("action") in ("temporary", "temporary-value")
         expected = payload.get("expected") if checked_on_write else payload.pop("expected", None)

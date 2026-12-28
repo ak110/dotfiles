@@ -283,7 +283,7 @@ async def test_weekly_payg_remote_save_readback_failure_keeps_previous_value(
     card = _row(page, "claude", host)
     await expect(card).to_contain_text(re.compile(r"/\s*40"))
     await page.locator(".app-nav:visible").get_by_role("link", name="設定", exact=True).click()
-    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="利用枠", exact=True).click()
+    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続・利用枠", exact=True).click()
     row = page.locator(f'[data-setting="{key}"]')
     await row.locator("summary").click()
     field = row.get_by_label(host, exact=True)

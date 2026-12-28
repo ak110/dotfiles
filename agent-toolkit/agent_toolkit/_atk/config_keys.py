@@ -42,15 +42,6 @@ def serve_default_port(platform: str | None = None) -> int:
 
 SERVE_SERVICE_SETTING = "serve_service"
 
-SERVE_KEY_DEFAULTS = {
-    "serve_host": "127.0.0.1",
-    "serve_encrypted_transport": "false",
-    "serve_auth": "false",
-    SERVE_SERVICE_SETTING: "auto",
-    "serve_port": str(serve_default_port()),
-    "remote_hosts": "[]",
-}
-
 SERVE_HOSTS_KEYS = frozenset({"remote_hosts"})
 
 CONNECTION_KINDS = ("subscription", "credits", "payg")
@@ -67,10 +58,11 @@ PAYG_ROW_ENGINES = {f"{engine}-payg": engine for engine in payg_budget.ENGINES}
 
 BUDGET_ENGINES = {payg_budget.budget_setting_key(engine): engine for engine in payg_budget.ENGINES}
 
-WEEKLY_KEY_DEFAULTS = {
-    **{work.setting: str(work.default_enabled).lower() for work in weekly_work.DEFINITIONS.values()},
-    "weekly_research_x_api": "false",
-}
+WEEKLY_KEY_DEFAULTS = {}
+for work in weekly_work.DEFINITIONS.values():
+    WEEKLY_KEY_DEFAULTS[work.setting] = str(work.default_enabled).lower()
+    if work.setting == "weekly_research_auto_start":
+        WEEKLY_KEY_DEFAULTS["weekly_research_x_api"] = "false"
 
 WEEKLY_FLAG_KEYS = frozenset(WEEKLY_KEY_DEFAULTS)
 
@@ -95,42 +87,53 @@ SAVED_ONLY_KEYS = ("ops_sources", "private_terms", PROCESS_LOOP_SERVICE_SETTING,
 # pyfltr: allow-comment(判断の理由)
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
-MUTABLE_KEY_DEFAULTS = {
-    "claude_credits_env": "",
-    "claude_payg_env": "",
-    "claude_payg_weekly_budget_usd": "0",
-    "claude_payg_account": "",
-    "claude_code_mode": "true",
-    "codex_credits_provider": "",
-    "codex_payg_provider": "",
-    "codex_payg_weekly_budget_usd": "0",
-    "codex_payg_account": "",
-    "codex_auto_reset": "false",
-    **dict.fromkeys(env_values.GEMINI_KEYS, ""),
-    "gemini_payg_weekly_budget_usd": "0",
-    "gemini_payg_account": "",
-    "x_api_env": "",
-    env_values.PROTECTED_ENV_NAMES: "",
-    env_values.PROTECTED_VALUES: "",
-    "account_settings": "{}",
-    "repositories": "{}",
-    "session_review_auto_start": "true",
-    **WEEKLY_KEY_DEFAULTS,
-    "glatasks_url": "",
-    "glatasks_list_name": "",
-    "entra_tenant_id": "",
-    "entra_client_id": "",
-    "entra_certificate_file": "",
-    "private_terms": "[]",
-    # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server.md
-    # pyfltr: allow-comment(判断の理由)
-    "agents_concurrency": "1.5x",
-    "ops_sources": "[]",
-    "dotfiles_mode": "full",
-    PROCESS_LOOP_SERVICE_SETTING: "false",
-    **SERVE_KEY_DEFAULTS,
-    **dict.fromkeys(usage_settings.STAGE_MODEL_KEYS, ""),
+SETTING_GROUPS = {
+    "connections": {
+        "claude_credits_env": "",
+        "claude_payg_env": "",
+        "claude_payg_weekly_budget_usd": "0",
+        "claude_payg_account": "",
+        "claude_code_mode": "true",
+        "codex_credits_provider": "",
+        "codex_payg_provider": "",
+        "codex_payg_weekly_budget_usd": "0",
+        "codex_payg_account": "",
+        "codex_auto_reset": "false",
+        **dict.fromkeys(env_values.GEMINI_KEYS, ""),
+        "gemini_payg_weekly_budget_usd": "0",
+        "gemini_payg_account": "",
+        "account_settings": "{}",
+    },
+    "models": dict.fromkeys(usage_settings.STAGE_MODEL_KEYS, ""),
+    "repos": {"repositories": "{}"},
+    "integrations": {
+        "glatasks_url": "",
+        "glatasks_list_name": "",
+        "entra_tenant_id": "",
+        "entra_client_id": "",
+        "entra_certificate_file": "",
+        "x_api_env": "",
+    },
+    "automation": {
+        PROCESS_LOOP_SERVICE_SETTING: "false",
+        "session_review_auto_start": "true",
+        **WEEKLY_KEY_DEFAULTS,
+        "ops_sources": "[]",
+    },
+    "secrets": {env_values.PROTECTED_ENV_NAMES: "", env_values.PROTECTED_VALUES: "", "private_terms": "[]"},
+    "serve": {
+        "serve_host": "127.0.0.1",
+        "serve_port": str(serve_default_port()),
+        SERVE_SERVICE_SETTING: "auto",
+        "remote_hosts": "[]",
+        "serve_auth": "false",
+        "serve_encrypted_transport": "false",
+    },
+    "other": {"agents_concurrency": "1.5x", "dotfiles_mode": "full"},
 }
+
+MUTABLE_KEY_DEFAULTS = {key: value for settings in SETTING_GROUPS.values() for key, value in settings.items()}
+SETTING_GROUP = {key: group for group, settings in SETTING_GROUPS.items() for key in settings}
 
 HOST_SETTING_REASONS = {
     "ops_sources": "読み取れるサービスと操作の認可がホストごとに異なるため",

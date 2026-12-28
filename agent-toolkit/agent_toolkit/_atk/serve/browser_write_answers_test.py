@@ -84,7 +84,7 @@ async def test_settings_buttons_explain_a_refusal_and_a_lost_answer(screen_harne
 
     await page.route("**/api/glatasks/status", connected)
     await page.clock.install()
-    await page.goto(screen_harness.base_url + "/settings?group=automation")
+    await page.goto(screen_harness.base_url + "/settings?group=integrations")
     card = page.locator("#settings-glatasks-oauth")
     await _open_setting(card)
     message = card.locator("#settings-glatasks-message")

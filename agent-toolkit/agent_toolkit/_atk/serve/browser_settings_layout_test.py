@@ -38,10 +38,9 @@ _REPO = "github.com/example/layout"
 _CODEX_BUDGET = "codex_payg_weekly_budget_usd"
 _CLAUDE_BUDGET = "claude_payg_weekly_budget_usd"
 _GROUPS = {
-    "connections": "接続・資格情報",
-    "usage": "利用枠",
+    "connections": "接続・利用枠",
     "models": "工程別モデル",
-    "automation": "週次・自動実行",
+    "automation": "自動実行",
     "repos": "リポジトリ",
     "serve": "atk serve",
     "other": "環境",
@@ -194,7 +193,7 @@ async def test_loading_remote_host_keeps_rows_in_place(
             await held.wait()
             rows = [
                 ("repos", f'[data-repository="{_REPO}"]'),
-                ("usage", '[data-setting="claude_payg_account"]'),
+                ("connections", '[data-setting="claude_payg_account"]'),
                 ("automation", '[data-setting="session_review_auto_start"]'),
             ]
             before = {}
@@ -217,7 +216,7 @@ async def test_loading_remote_host_keeps_rows_in_place(
 @pytest.mark.parametrize(
     ("group", "row", "label", "value"),
     [
-        ("usage", '[data-setting="claude_payg_account"]', "browser-test", "layout-account"),
+        ("connections", '[data-setting="claude_payg_account"]', "browser-test", "layout-account"),
         ("automation", '[data-setting="session_review_auto_start"]', "browser-test", "false"),
         ("repos", f'[data-repository="{_REPO}"]', "short_name", "layout-name"),
     ],

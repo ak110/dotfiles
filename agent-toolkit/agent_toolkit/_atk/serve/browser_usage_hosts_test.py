@@ -306,7 +306,7 @@ async def test_usage_shows_only_values_without_an_account_identifier(
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator('section[aria-labelledby="usage-claude"]')
-    await expect(section.locator(".account-settings")).to_have_count(0)
+    await expect(section.locator('[data-setting="codex_auto_reset"]')).to_have_count(0)
     await expect(section.locator(".metric-percent")).not_to_have_count(0)
     await expect(section).not_to_contain_text("アカウントを識別できません")
 
@@ -339,7 +339,7 @@ async def test_usage_sections_explain_that_nothing_is_observed_yet(
     sections = page.locator("#usage-content .metric-section")
     section = sections.filter(has_text="Claude")
     await expect(section).to_contain_text("利用枠をまだ観測していません。")
-    await expect(section.locator(".account-settings")).to_have_count(0)
+    await expect(section.locator('[data-setting="codex_auto_reset"]')).to_have_count(0)
     await expect(sections.filter(has_text="Codex")).to_have_count(0)
 
 

@@ -198,7 +198,7 @@ def clear_mutable_setting(key: str) -> bool:
 
 
 def account_setting_guidance(key: str) -> str:
-    return f"atk serveの設定画面の「利用枠」か、`atk config set {key} <VALUE> --account current`で変更する"
+    return f"atk serveの設定画面の「接続・利用枠」か、`atk config set {key} <VALUE> --account current`で変更する"
 
 
 def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
