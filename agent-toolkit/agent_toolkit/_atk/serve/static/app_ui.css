@@ -219,21 +219,9 @@
     .ui-disclosure-row > summary > [data-line] { padding-inline-start: calc(var(--space-3) + var(--disclosure-mark-size)); }
     .ui-disclosure-row-body { padding-inline-start: var(--space-2); }
   }
-  /* ラベルの列と値の列の格子。列の幅は使う側が決める。狭い幅ではラベルを欄の上に積むため、組（ui-field）どうしを組の中より広く離す。
-     pyfltr: allow-comment(判断の理由) */
-  .ui-field-grid { display: grid; gap: var(--space-2) var(--space-3); align-items: baseline; }
-  @media (width <= 48rem) {
-    .ui-field-grid { row-gap: var(--space-3); }
-  }
   /* 枠を持たない入力のまとまり（fieldset）。見出し（legend）を中身に付ける。 pyfltr: allow-comment(判断の理由) */
   .ui-fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   .ui-fieldset > legend { margin-block-end: var(--space-2); padding: 0; }
-  /* 広い幅では見出しを左の列に置き、中身を右に並べる。 pyfltr: allow-comment(判断の理由) */
-  @media (width > 48rem) {
-    .ui-fieldset[data-inline-legend] > legend { float: inline-start; margin: 0 var(--space-3) 0 0; }
-  }
-  /* 前のまとまりから離して続けるまとまり。 pyfltr: allow-comment(判断の理由) */
-  .ui-fieldset[data-separated] { margin-block-start: var(--space-3); }
   /* 開閉の欄。開いた中身を見出しと後ろの内容から離す。 pyfltr: allow-comment(判断の理由) */
   .ui-disclosure > :not(summary) { margin-block: var(--space-2); }
   /* 開閉の印。全画面で、ほかのアイコンと同じ線の山形にし、閉じた時は右、開いた時は下を指す。

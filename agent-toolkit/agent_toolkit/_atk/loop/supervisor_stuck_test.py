@@ -24,10 +24,11 @@ _QUOTA = supervisor_records.Launch(
 class _Ops(FakeOps):
     def __init__(self, tmp_path: pathlib.Path) -> None:
         super().__init__(tmp_path)
-        self.closed: list[str | None] = []
+        self.closed: list[str] = []
 
     def close_failure(self, proposal: str, name: str | None) -> bool:
-        self.closed.append(name)
+        if name is not None:
+            self.closed.append(name)
         return True
 
 
@@ -303,3 +304,27 @@ def test_an_item_of_another_version_does_not_block_the_rest(tmp_path: pathlib.Pa
     supervisor.step(NOW + 700, "gen-1")
     assert "worker-a" in ops.sent[0][1]
     assert "periodic-old" in ops.sent[0][1] and "/tmp/result.md" in ops.sent[0][1]
+
+
+@pytest.mark.parametrize("limited", [False, True])
+def test_a_crash_after_the_first_save_judges_the_same_stop_once(
+    tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch, limited: bool
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.status[orchestrator] = "failed"
+    if limited:
+        limit = quota_failure.Failure(quota_failure.USAGE_LIMIT, waits=True, engine="claude")
+        supervisor.state.quota_seen[orchestrator] = dict(limit.public())
+        supervisor._save()
+    save = supervisor._save
+
+    def crash() -> NoReturn:
+        save()
+        raise SystemExit
+
+    with monkeypatch.context() as patch, pytest.raises(SystemExit):
+        patch.setattr(supervisor, "_save", crash)
+        supervisor.step(NOW + 30, "gen-1")
+    supervisor = sv.Supervisor(supervisor.directory, ops)
+    supervisor.step(NOW + 60, "gen-1")
+    assert len(supervisor.state.failures) == (0 if limited else 1)
