@@ -4,6 +4,7 @@ import {
 import {
   byId, entryKey, wiState
 } from "./wi_state.js";
+import {dismissDetailNotice} from "./wi_detail_standing.js";
 import {linkWiReferences} from "./wi_reference.js";
 import {settleAnswer} from "./write_request.js";
 
@@ -167,9 +168,9 @@ function dismissButton(id, name) {
   let previous = null;
   close.addEventListener('focus', event => { previous = inside(event.relatedTarget) ? event.relatedTarget : null; });
   close.addEventListener('click', () => {
-    if (name === 'detail') wiState.detailNews = {};
     setTextMessage(id, '');
     dropFailures(failure => failure.dialog === name && (id.endsWith('-alert') || !failure.message));
+    if (name === 'detail') dismissDetailNotice();
     const usable = node => node?.isConnected && !node.closest?.('[hidden]') && !node.disabled && node.getClientRects?.().length;
     const target = [previous, origin].find(usable);
     if (target) target.focus({preventScroll: true});

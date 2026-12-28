@@ -46,6 +46,8 @@ export const wiState = {
   detailChosenSent: false,
   // 届いた更新のうち、最後に読んだ内容だけからは分からないこと（`wi_detail_standing.js`が読む）。 pyfltr: allow-comment(連動先)
   detailNews: {},
+  // ×で閉じた案内（`decideDetail`の`told`）。 pyfltr: allow-comment(連動先)
+  detailDismissed: '',
   detailMutations: new Map(),
   unansweredMutation: null,
   deleteDialogEntrySnapshot: '',

@@ -143,7 +143,7 @@ export function focusDetail(button) {
 }
 
 function forgetDetail() {
-  Object.assign(wiState, {detailLatest: {}, detailNews: {}, detailChosen: {}, detailChosenSent: false});
+  Object.assign(wiState, {detailLatest: {}, detailNews: {}, detailChosen: {}, detailChosenSent: false, detailDismissed: ''});
 }
 
 export function displayEntry(entry, {mode = 'view'} = {}) {

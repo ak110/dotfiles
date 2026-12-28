@@ -442,7 +442,8 @@ async def test_setting_changed_elsewhere_is_not_taken_for_a_choice(browser_harne
     await _expect(detail.locator("#detail-alert")).to_be_hidden()
 
 
-# 最後の操作・開いている入力・届いた内容の全部の組で`decideDetail`を呼び、(組, 止めたか, 警告, 知らせ, 続けられるか, 確かか)を返す。
+# 最後の操作・開いている入力・届いた内容・届いた知らせの全部の組で`decideDetail`を呼び、
+# (組, 止めたか, 警告, 知らせ, 続けられるか, 確かか, [×で閉じた後の警告, 次の変更は出るか])を返す。
 # pyfltr: allow-comment(判断の理由)
 _DECIDE_ALL = """async () => {
   const {decideDetail, inputOf} = await import('/static/wi_detail_standing.js');
@@ -471,13 +472,21 @@ _DECIDE_ALL = """async () => {
       for (const [arrived, latest] of Object.entries({unchanged, changed, moved, deleted: unchanged, unread: unchanged})) {
         const entry = input?.rewrites ? read : latest;
         const asking = ['dropped', 'lost', 'checked'].includes(operation);
-        const decided = decideDetail({
+        const material = {
           entry, latest, missing: arrived === 'deleted', unread: arrived === 'unread', input, typed: Boolean(input), asking,
-          chosen: name === 'settings' ? {priority: 'high'} : {}, chosenSent: false,
-          result: result && {...result, available, typed: Boolean(input)}
-        });
-        rows.push([[operation, name, arrived], decided.stopped, decided.alert, decided.info,
-          arrived !== 'deleted' && available(latest), !asking && !result?.uncertain]);
+          chosen: name === 'settings' ? {priority: 'high'} : {}, chosenSent: false
+        };
+        const {told: dismissed} = decideDetail(material);
+        const next = {...material, missing: false, unread: false, latest: {...latest, content: '次', state: latest.state === 'adopted' ? 'rejected' : 'adopted'}};
+        const closed = [decideDetail({...material, dismissed}).alert,
+          decideDetail({...next, dismissed}).alert === decideDetail(next).alert];
+        for (const news of ['', 'updated', 'deleteClosed']) {
+          const decided = decideDetail({
+            ...material, news: {[news]: true}, result: result && {...result, available, typed: Boolean(input)}
+          });
+          rows.push([[operation, name, arrived, news], decided.stopped, decided.alert, decided.info,
+            arrived !== 'deleted' && available(latest), !asking && !result?.uncertain, closed]);
+        }
       }
     }
   }
@@ -489,15 +498,27 @@ _DECIDE_ALL = """async () => {
 async def test_every_combination_gets_one_consistent_guide(browser_harness: _BrowserHarness) -> None:
     await browser_harness.page.goto(browser_harness.base_url + "/")
     rows = await browser_harness.page.evaluate(_DECIDE_ALL)
-    assert len(rows) == 9 * 5 * 5
+    assert len(rows) == 9 * 5 * 5 * 3
     problems = []
-    for case, stopped, alert, info, possible, certain in rows:
-        operation, name, arrived = case
+    for case, stopped, alert, info, possible, certain, (after_closing, next_shown) in rows:
+        operation, name, arrived, news = case
+        deleting = "詳細を確認し、削除操作をやり直してください。"
         shown = alert + info
         sentences = [item for item in shown.split("。") if item]
         chosen = name == "settings" and operation != "same"
         rules = {
-            "できないのに押し直す案内": possible or not any(word in shown for word in ("もう一度", "やり直して")),
+            "できないのに押し直す案内": possible
+            or not any(word in shown.replace(deleting, "") for word in ("もう一度", "やり直して")),
+            "更新を隠す": news != "updated"
+            or name not in ("comment", "note")
+            or operation == "same"
+            or stopped
+            or not possible
+            or "最新の内容を表示しました" in alert,
+            "結果が分からないのに外部の更新と言い切る": certain or news != "updated" or stopped or "外部で項目が" not in shown,
+            "操作の結果と削除のやり直しが並ぶ": operation in ("none", "dropped") or deleting not in shown,
+            "閉じた知らせが出直す": not after_closing,
+            "閉じた後の変更を隠す": next_shown,
             "止めたのに押し直す案内": not stopped or "もう一度" not in shown,
             "止めた理由がない": not stopped or any(word in alert for word in ("削除されました", "へ移", "更新", "競合")),
             "書いた内容の控え方がない": not stopped
@@ -512,7 +533,7 @@ async def test_every_combination_gets_one_consistent_guide(browser_harness: _Bro
             and not ("もう" in info and "まだ" in alert),
         }
         problems += [(case, rule, alert, info) for rule, kept in rules.items() if not kept]
-    assert not problems
+    assert {rule for _case, rule, *_shown in problems} == set(), problems[:5]
 
 
 @pytest.mark.parametrize(("action", "label", "state"), [("adopt", "採用", "adopted"), ("reject", "却下", "rejected")])

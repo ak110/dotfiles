@@ -52,6 +52,8 @@ async function readLatest({filename}) {
 
 const repliedPost = entry => entry.posts?.findLast(post => post.author === 'agent')?.id;
 
+const outcomeUnknown = error => Boolean(error.write || error.outcomeUnknown || error.payload?.code === 'git_interrupted');
+
 // 操作ごとに違うのは、`submitDetailMutation`へ渡す値だけである。`typed`は書いた内容を持つ欄、`available`は最新の内容でも同じ操作を
 // 続けられるか、`moved`はほかで同じ結果になっているか。失敗した後の案内と停止は、更新の通知と同じ`judgeDetail`が決める。
 // pyfltr: allow-comment(判断の理由)
@@ -68,7 +70,7 @@ function reportDetailFailure(mutation, error) {
   else if (latest && latest.state !== sent.entry.state) error.wiReason = `ほかで${stateLabel(latest.state)}へ移っています。`;
   const reason = error.wiReason ?? error.message;
   const stop = /[。.]$/.test(reason) ? '' : '。';
-  const uncertain = error.outcomeUnknown || code === 'git_interrupted';
+  const uncertain = outcomeUnknown(error);
   const result = {available, moved: mutation.moved, settled: mutation.settled, before: sent.entry, uncertain};
   if (usable && !missing && latest?.content === sent.entry.content && mutation.refreshAttachments?.(latest)) {
     const fact = `${refused}外部で添付が更新されました。`;
@@ -115,7 +117,6 @@ function reportDetailFailure(mutation, error) {
 
 function showResult({sent: {filename}, operation, inputMode, typed}, result) {
   dropDetailResult();
-  if (operation === 'settings' && result.uncertain) wiState.detailChosenSent = true;
   deliverOperationMessage(filename, true, result.kind === 'lost' ? [filename] : [], {
     key: failureKey(filename, operation), inputMode, target: filename, result: {...result, typed: Boolean(typed)}
   });
@@ -196,7 +197,6 @@ async function runDetailMutation(mutation, {answer, input}) {
   if (!answer) {
     wiState.detailMutations.set(filename, {button, operation: pendingKey});
     dropDetailResult();
-    if (pendingKey === 'settings') wiState.detailChosenSent = sent.doubtful;
   }
   resolveFailure(failureKey(filename, pendingKey));
   if (wiState.unansweredMutation?.sent.filename === filename) wiState.unansweredMutation = null;
@@ -218,6 +218,7 @@ async function runDetailMutation(mutation, {answer, input}) {
   try {
     result = await request(operation.timing);
   } catch (error) {
+    if (pendingKey === 'settings' && isCurrentMutationDetail(sent)) wiState.detailChosenSent = sent.doubtful || outcomeUnknown(error);
     // 最新の内容は、操作を止めたまま読む。先に戻すと、読む間の更新の通知や入力が、案内と停止の判断より先に進む。
     // pyfltr: allow-comment(判断の理由)
     let deferred = false;
@@ -231,7 +232,7 @@ async function runDetailMutation(mutation, {answer, input}) {
       takeDeferredReload();
       const page = detailFailureMessage(error, `${filename}: `);
       const text = detailFailureMessage(error);
-      const unsynced = {page, text, fact: text, available: () => true, before: sent.entry};
+      const unsynced = {page, text, fact: text, available: () => true, before: sent.entry, saved: true};
       if (pendingKey === 'delete') {
         closeDetailDialog();
         deliverOperationFailure(error, {key: failureKey(filename, pendingKey), pageMessage: page});
