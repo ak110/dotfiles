@@ -659,6 +659,24 @@ def test_a_missing_wi_is_never_told_to_be_recorded(flow: _Flow, monkeypatch: pyt
 
 
 @pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(8.0, reason="実Gitのレーンで、割当になく終わったWIのコミットを渡そうとする。")
+@pytest.mark.parametrize("ending", ["reject", "adopt"])
+def test_a_finished_unassigned_wi_is_never_told_to_be_recorded(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    lane = _Lane(flow, pushes=True)
+    other = _commit_outside(lane)
+    flow.ok("wi", ending, other, "--note=確かめた", "--target-repo", str(flow.repo))
+    code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=True)
+    assert code == 2 and other in err and "除いて再レビューする" in err and "atk wi edit" not in err, err
+    assert ("入るまで待つ" in err) is (ending == "adopt"), err
+
+    _processing_outside(lane)
+    code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=True)
+    assert code == 2 and "atk wi edit" in err, err
+
+
+@pytest.mark.usefixtures("own_process_tree")
 @pytest.mark.cpu_limit(8.0, reason="実Gitのレーンで、手放したWIを`--force`で渡そうとした断りを案内どおりに解く。")
 def test_a_returned_wi_refused_despite_force_shows_how_to_assign_it(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     lane = _Lane(flow, pushes=True)

@@ -351,7 +351,13 @@ def _outside(decided: _Decided, wis: Sequence[lane_publication.TrailerWi]) -> It
             f"別のレーンが渡した変更を意図して含めたなら、そのコミットが統合先（{subject.base_name}）に入るまで待つ。"
             "誤って含めたなら、除いて再レビューする"
         )
-    if not (known := [wi for wi in wis if wi.state is not None]):
+    if rejected := [wi for wi in wis if wi.state == WI_STATE_REJECTED]:
+        yield (
+            f"不採用で終わったWIのコミットが取り込み範囲にある{forced}:\n"
+            + "\n".join(f"- {wi.describe()}" for wi in rejected)
+            + "\n対処: そのコミットを除いて再レビューする"
+        )
+    if not (known := [wi for wi in wis if wi.state not in {None, WI_STATE_REJECTED}]):
         return
     others = _others(subject, known)
     startable = [wi for wi in known if wi.name not in others]
@@ -366,6 +372,10 @@ def _outside(decided: _Decided, wis: Sequence[lane_publication.TrailerWi]) -> It
     ]
     if startable:
         found.append(_start_again(decided, startable, forced))
+    # 終わったWIには追記できない。 pyfltr: allow-comment(判断の理由)
+    if all(wi.state == WI_STATE_ADOPTED for wi in known):
+        yield from found
+        return
     yield from found[:-1]
     yield f"{found[-1]}\n{_record_partial(subject)}"
 
@@ -383,7 +393,7 @@ def _others(subject: Subject, wis: Sequence[lane_publication.TrailerWi]) -> dict
             others[wi.name] = f"別の会話{holders[wi.name].removeprefix(wi.name)}が処理中"
         elif (lane := lanes.get(wi.name)) is not None:
             others[wi.name] = f"別のレーン（{lane}）が処理中"
-        elif wi.state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
+        elif wi.state == WI_STATE_ADOPTED:
             others[wi.name] = f"終了済み（{wi.state}）のWI"
         elif handed:
             others[wi.name] = f"取り込みを待つ変更（{handed}）"
