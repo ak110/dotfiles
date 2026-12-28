@@ -318,7 +318,7 @@ async def test_unanswered_masked_attachment_is_saved_once_after_reload(browser_h
     await _restore_draft(detail)
     await submit.click()
     if reply:
-        await _expect(detail.locator("#detail-announcement")).to_contain_text("回答しました")
+        await _expect(detail.locator(".ui-toast-result")).to_contain_text("回答しました")
         await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
     else:
         await _expect(detail).to_be_hidden()
