@@ -123,7 +123,8 @@ def test_new_work_is_only_what_the_orchestrator_starts() -> None:
     [
         (0.3 * 168, 31.0, True),
         (0.4 * 168, 39.0, False),
-        (1.0, 5.0, False),
+        (1.0, 5.0, True),
+        (1.0, 0.0, False),
     ],
 )
 def test_pace_compares_the_usage_with_the_elapsed_share_of_the_week(monkeypatch, hours, percent, blocked) -> None:

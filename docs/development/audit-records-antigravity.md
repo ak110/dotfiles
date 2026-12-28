@@ -110,3 +110,14 @@ agy 1.5.30の同梱の変更履歴によると、`auto`と`accept-edits`の会�
 同じ記録に、ほかの処理でも同じ形の待ちと再開があり、待つ前に`schedule`で期限を置いた例もある。
 再検証では、Geminiの担当に数分かかる処理を裏で動かさせ、`manage_task`を呼ばずに応答を終えさせる。
 `atk agents logs <session_id>`の記録で、完了の後に同じターンの応答が続くことを確かめる。
+
+### 裏で動かした処理の期限の知らせ
+
+2026年12月28日、euryaleのagy 1.6.4で、本体の`run_command`の説明文と、12月22日〜28日の156会話の記録を読んだ。
+記録は`~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript_full.jsonl`にある。
+説明文は、裏へ回った処理の確認にタイマーを置かず、`NotificationTimeoutSeconds`を指定するよう求めている（agy 1.5.17で追加）。
+指定した秒数を超えて動き続け、後で完了の知らせが届いた37件の全部に、実行中の知らせが1回ずつ届いた。
+指定せずに始め、完了の知らせが届いた492件には、実行中の知らせが届いていない。
+同じ記録で、`schedule`だけを呼んだ応答は722回あり、うち328回は実行中の処理の全部に`NotificationTimeoutSeconds`が付いていた。
+変更後の起動の指示に従った担当の動きは、agyの週の利用枠が0%だったため観測していない。
+再検証では、同じ記録で`run_command`の引数と`still running after`・`finished with result`の知らせを処理のIDで対応付け、`schedule`だけの応答を数える。

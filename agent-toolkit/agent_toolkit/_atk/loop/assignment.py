@@ -61,6 +61,10 @@ class Assignment:
     lane: Lane | None
 
 
+def urgent(target: Target) -> Target:
+    return dataclasses.replace(target, candidates=tuple(row for row in target.candidates if row.priority == "high"))
+
+
 def _startable(target: Target) -> dict[str, Candidate]:
     rows = {row.name: row for row in target.candidates}
     held = {name for lane in target.lanes for name in lane.remaining}

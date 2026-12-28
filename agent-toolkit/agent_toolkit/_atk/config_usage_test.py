@@ -332,7 +332,7 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
 ) -> None:
     now = 2_000_000_000.0
     released = now + 7200.0
-    window = {"used_percent": 50.0, "observed_at": now, "resets_at": now + 3 * 86400.0}
+    window = {"used_percent": 50.0, "observed_at": now, "resets_at": now + 4 * 86400.0}
     prediction = usage_forecast.LimitTime("exhausted", at=now + 3600.0)
     calls = []
 

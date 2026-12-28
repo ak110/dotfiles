@@ -81,6 +81,10 @@ Windowsの初回の読み取りはウイルスのスキャンを待つため1件
   全ファイルを読む判定（Windowsで約23秒）が、省く確認（約14秒）より高く、12月23日からの91回で1回しか省けなかったためである。
 - 外部のプラグイン（`modern-web-guidance`と`pstack-claude`）は、導入済みなら前回の成功から24時間は取り直さない。
   新しいバージョンが届くのは最大1日遅れる。
+- process-loopからの更新（`--published-head`を付けた回）では、Codex CLI・Claude Code CLI・Antigravity CLI・Herdr・mise・tmuxプラグインも、前回の成功から24時間は更新しない。
+  変更を届ける更新が、毎回ツールの配布元への照会を待っていたためである。
+  未導入か使えない時と、miseの設定かロックが変わった時はすぐに入れ、手で実行した更新は毎回更新する。
+  警告を出して終わった更新は成功とみなさない。
 - `DesktopCommanderBridge`の実行環境（約13万ファイル）は、PythonかNode.jsかMCPのバージョンか、`pytools/desktop_commander_mcp/`のコードが変わった時だけ作り直す。
   稼働中のNode.jsが開くファイルを`mise`が消せなくなるため、複製をハードリンクに替える案は採らなかった。
 

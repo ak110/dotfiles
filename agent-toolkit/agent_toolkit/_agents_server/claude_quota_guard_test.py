@@ -116,7 +116,7 @@ def test_claude_guard_after_failed_refresh_judges_without_refetching(monkeypatch
     assert calls == ["delegate"]
 
 
-@pytest.mark.parametrize(("refreshed", "blocked"), [(20.0, False), (100.0, True)])
+@pytest.mark.parametrize(("refreshed", "blocked"), [(0.0, False), (100.0, True)])
 def test_claude_guard_judges_the_refreshed_observation(
     monkeypatch: pytest.MonkeyPatch, refreshed: float, blocked: bool
 ) -> None:

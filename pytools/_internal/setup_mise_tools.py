@@ -258,12 +258,49 @@ def keep_installed_versions(mise_bin: Path) -> None:
         common.atomic_write_text(path, kept, tag="mise")
 
 
-def restore_shipped_lock() -> None:
+def _shipped_lock_path() -> Path | None:
     root = common.find_dotfiles_root()
+    return None if root is None else root / ".chezmoi-source" / "dot_config" / "mise" / "mise.lock"
+
+
+def config_paths(mise_bin: Path) -> list[Path] | None:
+    result = setup_mise_common.run_mise(mise_bin, ["config", "ls", "--json"], cwd=working_tree_with_config())
+    if result is None or result.returncode != 0:
+        return None
+    try:
+        entries = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(entries, list):
+        return None
+    paths: list[Path] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+            return None
+        config = Path(entry["path"])
+        paths.extend((config, config.with_suffix(".lock"), config.parent / "mise.lock"))
+    return paths
+
+
+def update_inputs(mise_bin: Path) -> list[Path] | None:
+    """miseの更新の結果を決める設定とロックを返す。
+
+    全体の設定のロックは`keep_installed_versions`が導入状態に合わせて書き換えるため、配布元のロックで代える。
+    pyfltr: allow-comment(判断の理由)
+    """
+    paths = config_paths(mise_bin)
+    shipped = _shipped_lock_path()
+    if paths is None or shipped is None:
+        return paths
+    return [*(path for path in paths if path != _global_lock_path()), shipped]
+
+
+def restore_shipped_lock() -> None:
+    shipped_path = _shipped_lock_path()
     path = _global_lock_path()
-    if root is None or not path.is_file():
+    if shipped_path is None or not path.is_file():
         return
-    shipped = (root / ".chezmoi-source" / "dot_config" / "mise" / "mise.lock").read_text(encoding="utf-8")
+    shipped = shipped_path.read_text(encoding="utf-8")
     if path.read_text(encoding="utf-8") != shipped:
         common.atomic_write_text(path, shipped, tag="mise")
 

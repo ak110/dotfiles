@@ -38,13 +38,20 @@ class GuardDecision:
     resets_at: float | None
 
 
-def evaluate(prediction: usage_forecast.ForecastResult, *, window: Mapping[str, Any] | None) -> GuardDecision:
+def evaluate(
+    prediction: usage_forecast.ForecastResult, *, window: Mapping[str, Any] | None, now: float | None = None
+) -> GuardDecision:
+    """見込みは、リセットの直後には出ず、観測の時点の経過で決まるため、ペースの判定には使わない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    current = time.time() if now is None else now
     used = usage_forecast.finite_number(window.get("used_percent")) if window is not None else None
     reset = usage_forecast.finite_number(window.get("resets_at")) if window is not None else None
     exhausted_at = prediction.at if prediction.kind == "exhausted" else None
     if prediction.kind == "reached":
         return GuardDecision(True, "reached", used, exhausted_at, reset)
-    if reset is not None and exhausted_at is not None and exhausted_at < reset:
+    caught_up = _caught_up_at(window) if window is not None and used else None
+    if reset is not None and reset > current and caught_up is not None and caught_up > current:
         return GuardDecision(True, "pace", used, exhausted_at, reset)
     return GuardDecision(False, None, used, exhausted_at, reset)
 
@@ -79,20 +86,32 @@ def format_block_reason(window: Mapping[str, Any], prediction: usage_forecast.Fo
     used = decision.used_percent
     used_text = f"{used:g}%" if used is not None else "不明"
     reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
-    forecast_text = with_forecast_rate_assumption(usage_forecast.format_forecast_ja(prediction), forecast_kind=prediction.kind)
+    forecast_text = (
+        "週の経過の割合を超過"
+        if decision.reason == "pace" and prediction.kind != "exhausted"
+        else with_forecast_rate_assumption(usage_forecast.format_forecast_ja(prediction), forecast_kind=prediction.kind)
+    )
     return REASON_PREFIX + f"（使用率={used_text}、見込み={forecast_text}、次回リセット={reset_text}）"
 
 
-def released_at(window: Mapping[str, Any], *, now: float) -> float | None:
+def _caught_up_at(window: Mapping[str, Any]) -> float | None:
     resets_at = usage_forecast.finite_number(window.get("resets_at"))
     used = usage_forecast.finite_number(window.get("used_percent"))
-    if resets_at is None or resets_at <= now or used is None:
+    if resets_at is None or used is None:
         return None
     start = usage_forecast.window_start(window)
     if start is None:
         fallback = usage_forecast.window_duration_seconds(window.get("window_id"))
         start = resets_at - (WEEK_SECONDS if fallback is None else float(fallback))
-    return max(now, min(resets_at, start + (resets_at - start) * min(used, 100.0) / 100.0))
+    return min(resets_at, start + (resets_at - start) * min(used, 100.0) / 100.0)
+
+
+def released_at(window: Mapping[str, Any], *, now: float) -> float | None:
+    resets_at = usage_forecast.finite_number(window.get("resets_at"))
+    caught_up = _caught_up_at(window)
+    if resets_at is None or resets_at <= now or caught_up is None:
+        return None
+    return max(now, caught_up)
 
 
 def _observed_windows() -> tuple[Mapping[str, Any], Mapping[str, Any]]:
@@ -160,7 +179,7 @@ def status(*, enabled: bool, blocked: bool, now: float | None = None, include_re
     if include_release_estimate and now is None:
         now = time.time()
     window, prediction = observed(now=now)
-    decision = evaluate(prediction, window=window)
+    decision = evaluate(prediction, window=window, now=now)
     used_percent = usage_forecast.finite_number(window.get("used_percent")) if window is not None else None
     resets_at = usage_forecast.finite_number(window.get("resets_at")) if window is not None else None
     result: GuardStatus = {

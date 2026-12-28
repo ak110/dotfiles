@@ -12,6 +12,7 @@ from collections.abc import Collection, Generator, Mapping
 
 from filelock import Timeout
 
+from agent_toolkit._atk import launch_admission_port
 from agent_toolkit._atk.loop import assignment, judgment, periodic, replied_wis, selection_lanes, selection_low, surplus
 from agent_toolkit._atk.loop_state import drain, state_file
 from agent_toolkit._atk.wi import assignments, filters, listing_candidates, provisional, sections, sync, uwi_scan
@@ -20,8 +21,9 @@ from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_source
 from agent_toolkit._atk.wi.frontmatter import is_observation
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
-from agent_toolkit._common import display_time, file_lock, user_utterance
+from agent_toolkit._common import claude_quota_guard, display_time, file_lock, user_utterance
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import exception_guidance
 from agent_toolkit._common.rejection import Check
 
 NAME = "selection.json"
@@ -385,6 +387,7 @@ def repository_line(snapshot: RepositorySnapshot, divisions: listing_candidates.
 @dataclasses.dataclass(frozen=True)
 class _Table:
     queue: list[_Row]
+    held: list[_Row]
     immediate: list[_Row]
     entrusted: list[_Row]
     surplus: list[_Row]
@@ -394,6 +397,7 @@ class _Table:
     following: str
     idle: bool
     draining: bool
+    quota: str
     kept: dict[str, str]
 
 
@@ -409,12 +413,35 @@ class _Queue:
     prerequisites: dict[str, tuple[str, ...]]
     own: dict[str, dict[assignment.Lane, selection_lanes.OwnLane]]
     groups: list[assignment.Group]
+    assignable: list[assignment.Group]
     following: assignment.Assignment | None
     draining: bool
+    quota: str
+
+    @property
+    def held(self) -> set[str]:
+        return _names(self.groups) - _names(self.assignable)
 
     @property
     def idle(self) -> bool:
         return not self.draining and all(row.priority == "low" for group in self.groups for row in group.members)
+
+
+def _names(groups: list[assignment.Group]) -> set[str]:
+    return {row.name for group in groups for row in group.members}
+
+
+def _quota_block() -> tuple[bool, str]:
+    try:
+        block = launch_admission_port.admissions().assignment_block()
+    except surplus.UNREADABLE as error:
+        return False, f"利用枠のために待たせるかを確かめられない（{exception_guidance(error)}）"
+    if block is None:
+        return False, ""
+    release = claude_quota_guard.format_release_estimate(
+        None if block.review_at is None else block.review_at.timestamp(), explain=block.cause == "pace"
+    )
+    return True, "。".join(filter(None, (block.reason, "`execute`のほかの候補も使えない", release)))
 
 
 def _queue(
@@ -463,8 +490,14 @@ def _queue(
     ]
     groups = assignment.queue(targets)
     draining = drain.read(directory) is not None
-    following = None if draining else assignment.following(targets, groups)
-    return _Queue(entries, immediate, away, surplus, prerequisites, own, groups, following, draining)
+    assignable, quota = groups, ""
+    urgent = [assignment.urgent(item) for item in targets]
+    if not draining and urgent != targets:
+        blocked, quota = _quota_block()
+        if blocked:
+            targets, assignable = urgent, assignment.queue(urgent)
+    following = None if draining else assignment.following(targets, assignable)
+    return _Queue(entries, immediate, away, surplus, prerequisites, own, groups, assignable, following, draining, quota)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -529,7 +562,9 @@ def _arrange(
     queue = _queue(record, snapshots, divisions, directory, supervisor_id)
     entries, immediate, away, own, groups = queue.entries, queue.immediate, queue.away, queue.own, queue.groups
     prerequisites = queue.prerequisites
-    joined = {row.name: own[group.target][group.lane].title for group in groups if group.lane for row in group.members}
+    joined = {
+        row.name: own[group.target][group.lane].title for group in queue.assignable if group.lane for row in group.members
+    }
     order = [row.name for group in groups for row in group.members]
     rows: dict[str, _Row] = {}
     for snapshot, entry in entries:
@@ -544,8 +579,10 @@ def _arrange(
         rows[name] = _row(entry, wait, record.judged.get(name), now, target)
     waiting = [row for name, row in rows.items() if name not in {*order, *immediate, *away, *queue.surplus}]
     held = {row.name for row in waiting}
+    quota_held = queue.held
     return _Table(
-        [rows[name] for name in order],
+        [rows[name] for name in order if name not in quota_held],
+        [rows[name] for name in order if name in quota_held],
         [row for name, row in rows.items() if name in immediate],
         [row for name, row in rows.items() if name in away and name not in immediate],
         [row for name, row in rows.items() if name in queue.surplus - away],
@@ -555,6 +592,7 @@ def _arrange(
         _following(queue, {item.repository.key: item for item in snapshots}),
         queue.idle,
         queue.draining,
+        queue.quota,
         {
             **dict.fromkeys(held, "先行の終了を待つ"),
             **dict.fromkeys(immediate, "すぐ処置する"),
@@ -586,15 +624,15 @@ def _surplus_lanes(queue: _Queue) -> list[str]:
 
 def _submitting_lines(queue: _Queue) -> list[str]:
     joining = {
-        (group.target, lane): [row.name for other in queue.groups if other.lane == lane for row in other.members]
-        for group in queue.groups
+        (group.target, lane): [row.name for other in queue.assignable if other.lane == lane for row in other.members]
+        for group in queue.assignable
         if (lane := group.lane) is not None
     }
     outside = _targets_of(queue, queue.surplus | queue.immediate)
     return [
         f"{registered.title}は取り込みの検証中（{lane.submitting_since}に開始）で、終わるまでWIを足せない"
         + (f"。終わった後に足すWI: {'、'.join(names)}" if (names := joining.get((target, lane))) else "")
-        for target in dict.fromkeys([*(group.target for group in queue.groups), *outside])
+        for target in dict.fromkeys([*(group.target for group in queue.assignable), *outside])
         for lane, registered in queue.own[target].items()
         if lane.submitting_since is not None and (target in outside or not registered.subscription_only)
     ]
@@ -607,12 +645,14 @@ def _following(queue: _Queue, snapshots: Mapping[str, RepositorySnapshot]) -> st
         busy = _submitting_lines(queue)
         if any(
             lane.submitting_since is not None and not registered.subscription_only
-            for group in queue.groups
+            for group in queue.assignable
             for lane, registered in queue.own[group.target].items()
         ):
             reason = "今始められるものがない。検証中のレーンの取り込みが終わったら表を取り直す"
-        elif queue.groups:
+        elif queue.assignable:
             reason = "どの対象も、レーンが上限で、追加を受けられるレーンもない"
+        elif queue.groups:
+            reason = "着手できる`priority: high`のWIがなく、ほかは利用枠を待つ"
         else:
             reason = "割り当てられるWIがない"
         return "\n".join([f"次の割り当て: なし（{reason}）", *busy])
@@ -659,6 +699,8 @@ def table(
     if undecided:
         lines += ["", f"## {UNDECIDED} {len(undecided)}件（{UNDECIDED_ACTION}）", *sorted(undecided)]
     lines += ["", f"## {found.following}"]
+    if found.quota and not found.held:
+        lines.append(found.quota)
     if not found.draining and here.supervisor_id is not None:
         lines += _surplus_lines(here.supervisor_id, idle=found.idle)
     if found.immediate:
@@ -686,12 +728,20 @@ def table(
         lines.append(f"作業の完了を待たずに答える問いか是正が本文にあれば: {user_utterance.launch_for_wi()}")
     counts = "、".join(f"〔{mark}〕{sum(row.mark == mark for row in found.queue)}件" for mark in "新変済")
     lines += ["", f"## 割り当ての列 {len(found.queue)}件（{counts}）"]
-    if show_all:
-        lines += [row.line for row in found.queue]
-    elif current is not None and record.session == session_id:
-        lines += _changes(found.queue, record)
-    else:
-        lines += _full(found.queue)
+
+    def listed(rows: list[_Row]) -> list[str]:
+        if show_all:
+            return [row.line for row in rows]
+        return _changes(rows, record) if current is not None and record.session == session_id else _full(rows)
+
+    lines += listed(found.queue)
+    if found.held:
+        lines += [
+            "",
+            f"## 利用枠を待つもの（動いているレーンにも足さない） {len(found.held)}件",
+            found.quota,
+            *listed(found.held),
+        ]
     if found.entrusted:
         lines += ["", f"## 別の場所に任せたもの（次のキューの再判定まで） {len(found.entrusted)}件"]
         lines += [row.line for row in found.entrusted]
@@ -703,7 +753,7 @@ def table(
     if unreleased := sorted({name for item in snapshots for name in item.readiness.release_waits}):
         lines += ["", f"元の実装の公開待ち: {len(unreleased)}件（{'、'.join(unreleased)}）"]
     if current is not None:
-        rows = [*found.queue, *found.immediate, *found.entrusted, *found.surplus, *found.waiting]
+        rows = [*found.queue, *found.held, *found.immediate, *found.entrusted, *found.surplus, *found.waiting]
         shown = {row.name: row.labels for row in rows}
         with _updating(directory) as latest:
             judged = {name: row for name, row in latest.judged.items() if name in digests}
