@@ -1,3 +1,4 @@
+import datetime
 import pathlib
 import re
 
@@ -6,6 +7,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter, user_comment
 from agent_toolkit._atk.wi.mutations import content as mutation_content
+from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
@@ -48,7 +50,8 @@ def _replace(home: pathlib.Path, *options: str, draft: str = _DRAFT) -> object:
 
 
 def _offered(err: str) -> list[str]:
-    return re.findall(r"--drop-append [0-9a-f]+", err)
+    action = err.partition("次の操作: ")[2]
+    return [f"--drop-append {value}" for value in re.findall(r"([0-9a-f]{10})「", action)]
 
 
 @pytest.mark.parametrize("options", [[], ["--detail"]], ids=["plain", "detail"])
@@ -69,9 +72,11 @@ def test_replacement_shows_unread_appends_until_each_is_confirmed(
     _append(tmp_path, _SAME_LINES_AS_DRAFT)
     capsys.readouterr()
     confirmed = " ".join(_offered(first)).split()
-    assert _replace(tmp_path, *options, *confirmed) == 1
+    options = [*options, *confirmed]
+    assert _replace(tmp_path, *options) == 1
     second = capsys.readouterr().err
     assert "着手しないでください。" in second and "案を2つ比べる" not in second
+    assert "## 処理結果" not in first + second
 
     assert _replace(tmp_path, *options, *" ".join(_offered(second)).split()) == 0, capsys.readouterr().err
     saved = item.read_text(encoding="utf-8")
@@ -129,6 +134,83 @@ def test_append_replayed_onto_another_host_is_still_found(
 
     assert _replace(tmp_path) == 1
     assert _offered(capsys.readouterr().err) == [f"--drop-append {replayed[:10]}"]
+
+
+@pytest.mark.parametrize("append_first", [True, False], ids=["append-made-first", "replacement-made-first"])
+def test_append_that_arrived_under_an_unsent_replacement_is_shown(
+    item: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    append_first: bool,
+) -> None:
+    notes = item.parents[2]
+    first = f"{AGENT_AWI_BODY}\n\n初めの詳細化。\n"
+    other = tmp_path / "other"
+    git.run_git(tmp_path, "clone", "--quiet", str(tmp_path / "origin.git"), str(other))
+    assert _replace(tmp_path, draft=first) == 0
+    saved = int(git.git_output(notes, "log", "-1", "--format=%at"))
+    remote = other / item.relative_to(notes)
+    remote.write_text(remote.read_text(encoding="utf-8").rstrip("\n") + f"\n\n## 処理結果\n\n{_APPENDED}", encoding="utf-8")
+    made = datetime.datetime.fromtimestamp(saved + (-60 if append_first else 60), datetime.UTC).isoformat()
+    git.commit_all(other, "chore: append wi item", env=git_command.repository_environment(GIT_AUTHOR_DATE=made))
+    git.run_git(other, "push", "origin", "HEAD:main")
+    with monkeypatch.context() as same_second:
+        same_second.setenv("GIT_COMMITTER_DATE", f"@{saved} +0000")
+        assert _run(tmp_path, ["wi", "pull"]) == 0
+    assert git.git_output(notes, "log", "-2", "--format=%s").splitlines() == ["chore: edit wi item", "chore: append wi item"]
+    before = item.read_bytes()
+    assert "案を2つ比べる" in before.decode()
+    capsys.readouterr()
+
+    assert _replace(tmp_path) == 1
+    refused = capsys.readouterr().err
+    assert "実装の前に案を2つ比べる。" in refused and item.read_bytes() == before
+    assert _replace(tmp_path, *" ".join(_offered(refused)).split()) == 0
+    assert "案を2つ比べる" not in item.read_text(encoding="utf-8")
+
+
+def test_next_action_alone_names_each_append_and_how_to_read_it(
+    item: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del item
+    _append(tmp_path, _APPENDED + "長い説明の行。\n" * 4000)
+    _append(tmp_path, "見出しのない連絡。\n")
+    capsys.readouterr()
+
+    assert _replace(tmp_path) == 1
+    err = capsys.readouterr().err
+    action = next(line for line in err.splitlines() if line.startswith("次の操作: "))
+    assert "2件" in action and f"`atk wi show {_ITEM}`" in action
+    assert "「追記: 比べる案」" in action and "「見出しのない連絡。」" in action
+    assert re.search(r"--drop-append [0-9a-f]", action) is None
+    assert len(action) < 500
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_partly_kept_append_is_saved_and_lost_lines_are_shown(
+    item: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], dry_run: bool
+) -> None:
+    del item
+    _append(tmp_path, "## 追記: 要件\n\n- 要件い\n- 要件ろ\n- 要件は\n")
+    capsys.readouterr()
+    assert _replace(tmp_path, *(["--dry-run"] if dry_run else []), draft=f"{_DRAFT}\n- 要件い\n- 要件ろ\n") == 0
+    out = capsys.readouterr().out
+    assert "- 要件は" in out and "- 要件ろ" not in out.partition("情報: 追記")[2]
+
+
+def test_unknown_id_is_reported_and_not_offered_again(
+    item: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = item.read_bytes()
+    unknown = ["--drop-append", "0123456789"]
+    assert _replace(tmp_path, *unknown) == 1
+    assert "0123456789" in capsys.readouterr().err and item.read_bytes() == before
+    _append(tmp_path, _APPENDED)
+    capsys.readouterr()
+    assert _replace(tmp_path, *unknown) == 1
+    err = capsys.readouterr().err
+    assert "`--drop-append 0123456789`を外す" in err and len(_offered(err)) == 1
 
 
 def test_conflict_while_saving_leads_to_reading_the_change(

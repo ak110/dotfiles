@@ -344,8 +344,11 @@ def _cmd_edit(
     is_uwi = _wi_entries.entry_type_of(path, original) == WI_TYPE_UWI
     if is_uwi and args.draft_base is not None:
         args.subparser.error("--draft-baseはAWIに指定してください。")
+    if is_uwi and args.drop_append:
+        args.subparser.error("--drop-appendはAWIに指定してください。")
+    partial: list[_unread_appends.Append] = []
     if message is not None and not is_uwi and is_agent_environment():
-        _reject_unread_appends(private_notes, path, original, edited, args.drop_append or [])
+        partial = _reject_unread_appends(private_notes, path, original, edited, args.drop_append or [])
 
     def prepare_content(previous: str, updated: str) -> str:
         updated = invalidate_repo_bound_metadata(previous, updated)
@@ -420,6 +423,7 @@ def _cmd_edit(
             sys.exit(1)
         target = f"{path.name}（保存するとAWIのマージ指定が外れる。対象リポジトリのGitブランチは変更しない）"
         _add.report_dry_run_result("編集前の検証", target if merge_cleared else path.name)
+        _print_partial_appends(partial)
         if not is_uwi:
             _add.print_deferral_candidates([message], [str(pathlib.Path(args.body_file).expanduser().resolve())])
         if _replaces_requirements(args, original, edited, is_uwi=is_uwi, message=message):
@@ -457,6 +461,7 @@ def _cmd_edit(
     _wi_cli_input.discard_draft()
     change = "（AWIのマージ指定を解除した。対象リポジトリのGitブランチは変更していない）" if merge_cleared else ""
     _outcome.report_success(f"編集を反映した: {path.name}{change}")
+    _print_partial_appends(partial)
     details = _add.read_saved_entry_details(
         path,
         expected_body=finalized_content["content"],
@@ -483,20 +488,35 @@ def _cmd_edit(
 
 def _reject_unread_appends(
     private_notes: pathlib.Path, path: pathlib.Path, original: str, edited: str, dropped: list[str]
-) -> None:
-    appends = _unread_appends.missing(private_notes, path, current=original, draft=edited, dropped=dropped)
-    if not appends:
-        return
-    shown = "\n".join(f"追記 {item.commit}（{item.saved_at}）:\n{item.text}" for item in appends)
-    options = " ".join(f"--drop-append {commit}" for commit in [*dropped, *(item.commit for item in appends)])
-    _outcome.report_failure(
-        f"前回の本文の置き換えより後の追記が原稿に無いため、保存していない: {path.name}\n{shown}\n追記の終わり",
-        next_action=(
-            f"上の追記を読み、要るのに原稿に無い内容があれば原稿へ入れる。そのうえで、今回の引数に`{options}`を付けて再実行する"
-        ),
-        check=Check.MISTAKE,
-    )
+) -> list[_unread_appends.Append]:
+    found = _unread_appends.find(private_notes, path, current=original, draft=edited, dropped=dropped)
+    if not found.missing and not found.unknown:
+        return found.partial
+    reasons, actions = [], []
+    if found.unknown:
+        unknown = " ".join(f"--drop-append {value}" for value in found.unknown)
+        reasons.append(f"指定したIDに当たる追記が無いため、保存していない: {'、'.join(found.unknown)}（{path.name}）")
+        actions.append(f"`{unknown}`を外す")
+    if found.missing:
+        shown = "\n".join(f"追記 {item.commit}（{item.saved_at}）:\n{item.text}" for item in found.missing)
+        reasons.append(
+            f"投入か前回の本文の置き換えの後に届いた追記が原稿に無いため、保存していない: {path.name}\n{shown}\n追記の終わり"
+        )
+        titles = "、".join(f"{item.commit}「{item.title}」" for item in found.missing)
+        actions.append(
+            f"原稿に無い追記{len(found.missing)}件を`atk wi show {path.name}`で読む: {titles}。"
+            "要る内容は原稿へ入れる。入れ終えたか不要と確かめた追記ごとに、今回の引数へ`--drop-append <ID>`を足す"
+        )
+    _outcome.report_failure("\n".join(reasons), next_action="。".join([*actions, "そのうえで再実行する"]), check=Check.MISTAKE)
     sys.exit(1)
+
+
+def _print_partial_appends(partial: list[_unread_appends.Append]) -> None:
+    for item in partial:
+        lost = "\n".join(item.lost)
+        _outcome.report_info(
+            f"追記 {item.commit}「{item.title}」のうち、次の行は原稿に無かった。要る内容なら足して保存し直す:\n{lost}"
+        )
 
 
 def _attached_draft(args: argparse.Namespace, text: str) -> _attachment_references.Draft:
