@@ -7,7 +7,6 @@ import hashlib
 import json
 import logging
 import os
-import shlex
 import shutil
 import subprocess
 import threading
@@ -19,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers.api import ObservedWatch
 
-from agent_toolkit._agents_server import plugin_root
+from agent_toolkit._agents_server import plugin_binding, plugin_root
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import managed_temp
@@ -33,48 +32,6 @@ from agent_toolkit._common import (
 )
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
-
-_CLAUDE_HOOK_LAUNCHER = '"${CLAUDE_PLUGIN_ROOT}/scripts/launch.py"'
-_HOOK_GENERATION_ROOT = 'const generationRoot: string = "";'
-
-
-def _expand_generation_root(value: Any, root: Path) -> Any:
-    if isinstance(value, str):
-        return value.replace("${CLAUDE_PLUGIN_ROOT}", str(root))
-    if isinstance(value, dict):
-        return {key: _expand_generation_root(item, root) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_expand_generation_root(item, root) for item in value]
-    return value
-
-
-def _bind_hook_generation(generation: Path) -> None:
-    configuration_path = generation / "hooks" / "hooks.json"
-    if configuration_path.is_file():
-        configuration = json.loads(configuration_path.read_text(encoding="utf-8"))
-        launcher = shlex.quote((generation / "scripts" / "launch.py").as_posix())
-        for matchers in configuration.get("hooks", {}).values():
-            for matcher in matchers:
-                for hook in matcher.get("hooks", ()):
-                    command = hook.get("command")
-                    if isinstance(command, str):
-                        hook["command"] = command.replace(_CLAUDE_HOOK_LAUNCHER, launcher)
-        configuration_path.write_text(json.dumps(configuration, ensure_ascii=False), encoding="utf-8")
-    helper_path = generation / "hooks" / "plugin_launch.ts"
-    if helper_path.is_file():
-        helper = helper_path.read_text(encoding="utf-8")
-        root = json.dumps(generation.as_posix())
-        if _HOOK_GENERATION_ROOT in helper:
-            helper = helper.replace(_HOOK_GENERATION_ROOT, f"const generationRoot: string = {root};", 1)
-        else:
-            helper = helper.replace("`${root}/", f"`${{{root}}}/")
-            resume_path = generation / "hooks" / "usage_limit_resume.ts"
-            if resume_path.is_file():
-                resume = resume_path.read_text(encoding="utf-8")
-                resume = resume.replace("usageLimitResumePrompt($.plugin.root)", f"usageLimitResumePrompt({root})")
-                resume_path.write_text(resume, encoding="utf-8")
-        helper_path.write_text(helper, encoding="utf-8")
-
 
 _LOADABLE_SCOPES = frozenset({"user", "project", "local"})
 
@@ -742,14 +699,7 @@ class ClaudePluginReloader:
                 symlinks=True,
                 ignore=shutil.ignore_patterns(*plugin_root.STABLE_PLUGIN_ROOT_EXCLUDED),
             )
-            mcp_path = generation / ".mcp.json"
-            if mcp_path.is_file():
-                configuration = _expand_generation_root(json.loads(mcp_path.read_text(encoding="utf-8")), generation)
-                runtime = plugin_root.SERVER_PLUGIN_ROOT
-                server = json.loads((runtime / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["agents_server"]
-                configuration["mcpServers"]["agents_server"] = _expand_generation_root(server, runtime)
-                mcp_path.write_text(json.dumps(configuration, ensure_ascii=False), encoding="utf-8")
-            _bind_hook_generation(generation)
+            plugin_binding.bind(generation, plugin_root.SERVER_PLUGIN_ROOT)
         except BaseException:
             shutil.rmtree(generation)
             raise
