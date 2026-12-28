@@ -13,7 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events, _wait_record_notification
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
@@ -561,6 +561,15 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
     result = report.locator(".kind-tool_result")
     await result.locator("summary").click()
     await expect(result.locator("pre")).to_be_visible()
+    link = result.get_by_role("link", name="この発話を開く")
+    for width in (320, 360, 390):
+        async with _at_viewport(page, width, 900):
+            await link.click(trial=True)
+            await expect(link).to_be_in_viewport(ratio=1)
+            lefts = await measure_all(
+                report.locator(".event-kind"), "nodes => nodes.map(node => node.getBoundingClientRect().left)"
+            )
+            assert len(lefts) == 2 and abs(lefts[0] - lefts[1]) < 1, lefts
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         await page.set_viewport_size({"width": 1280, "height": 900})
         pricing = page.locator("#detail-usage")

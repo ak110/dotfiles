@@ -129,7 +129,7 @@ async def test_responsive_layout_dialog_scroll_and_markdown(browser_harness: _Br
         close_box = await measured_box(close_button)
         assert close_box is not None
         assert close_box["width"] >= 44
-        assert close_box["height"] >= 44
+        assert close_box["height"] >= 40
 
         body = dialog.locator(".dialog-body")
         scroll_metrics = await measure(body, "element => ({client: element.clientHeight, scroll: element.scrollHeight})")
@@ -287,7 +287,7 @@ async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
     assert metrics["messageRight"] <= metrics["closeLeft"]
     assert metrics["closeRight"] <= metrics["viewportWidth"]
     assert metrics["closeWidth"] >= 44
-    assert metrics["closeHeight"] >= 44
+    assert metrics["closeHeight"] >= 40
     await page.unroute("**/api/sync", fail_second_list_request)
 
 
@@ -647,6 +647,51 @@ async def test_active_awi_detail_highlights_edit_without_highlighting_adoption(b
     await expected(edit).to_have_class("button-primary")
     await edit.click()
     await expected(dialog.get_by_role("button", name="保存", exact=True)).to_have_class("button-primary")
+
+
+_FOOTER_ORDER_SCRIPT = """footer => {
+  const buttons = [...footer.querySelectorAll('button')].filter(button => button.checkVisibility());
+  const boxes = buttons.map(button => button.getBoundingClientRect());
+  const end = Math.max(...boxes.map(box => box.right));
+  const last = Math.max(...boxes.map(box => box.top));
+  return {
+    names: buttons.map(button => button.textContent.trim()),
+    atEnd: buttons.filter((button, index) => boxes[index].right === end && boxes[index].top === last)
+      .map(button => button.className),
+    rows: new Set(boxes.map(box => box.top)).size,
+  };
+}"""
+
+
+@pytest.mark.cpu_limit(2.0, reason="WIの詳細を状態ごとに2つの幅で開いて、操作の並びを測る")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_the_main_action_of_the_detail_is_at_the_end(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    detail = page.locator("#detail-dialog")
+    footer = detail.locator("#detail-footer")
+    head = "target_repo: example/repo\nsource: agent\n---\n\n# 並びの確認\n"
+    for name, kind in (("held.md", "type: awi\nstate: hold"), ("closed-uwi.md", "type: uwi\nstate: adopted")):
+        _entry_path(browser_harness.root, name).write_text(f"---\n{kind}\n{head}", encoding="utf-8")
+    for width in (1280, 320):
+        async with _at_viewport(page, width, 800):
+            for filename, names in (
+                ("awi.md", ["ユーザーコメント", "採用", "編集"]),
+                ("held.md", ["ユーザーコメント", "採用", "編集"]),
+                ("unknown.md", ["採用", "編集"]),
+                ("adopted.md", ["編集"]),
+                ("closed-uwi.md", ["編集"]),
+            ):
+                await page.goto(f"{browser_harness.base_url}/?filename={filename}")
+                await playwright.async_api.expect(detail.locator("#edit-button")).to_be_visible()
+                order = await measure(footer, _FOOTER_ORDER_SCRIPT)
+                assert order == {"names": names, "atEnd": ["button-primary"], "rows": 1}, (filename, width)
+            await page.goto(f"{browser_harness.base_url}/?filename=awi.md")
+            for opener, names in (("編集", ["キャンセル", "保存"]), ("採用", ["キャンセル", "採用を確定"])):
+                await footer.get_by_role("button", name=opener, exact=True).click()
+                await playwright.async_api.expect(footer.get_by_role("button", name=names[-1])).to_be_visible()
+                order = await measure(footer, _FOOTER_ORDER_SCRIPT)
+                assert order == {"names": names, "atEnd": ["button-primary"], "rows": 1}, (opener, width)
+                await footer.get_by_role("button", name="キャンセル").click()
 
 
 @pytest.mark.asyncio(loop_scope="session")

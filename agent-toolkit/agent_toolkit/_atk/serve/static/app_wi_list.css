@@ -120,10 +120,6 @@
     white-space: normal;
   }
   .wi-screen .status-cell > .status-chip { max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
-  .wi-screen :is(.pagination button, .wi-refresh) > span {
-    position: absolute;
-    clip-path: inset(50%);
-  }
   .wi-screen .pagination { flex-wrap: nowrap; }
   .wi-screen .pagination > .pagination-status { flex: 1 1 0; min-inline-size: 0; min-block-size: 2lh; align-content: center; }
 }

@@ -84,6 +84,30 @@ DANGER_ROLES_ON_DIALOG_SCRIPT = f"""new MutationObserver(() => {{
 }}).observe(document, {{subtree: true, attributeFilter: ['open']}});"""
 
 
+# 見えている名前がないボタンとリンクの、外寸とアイコンの大きさを確かめる。名前を隠して残した文字と、吹き出しは名前とみなさない。
+# 高さは、マウスでは隣のボタンと同じ40px、指で押す端末では44pxにする。 pyfltr: allow-comment(判断の理由)
+ICON_BUTTONS_SCRIPT = """() => {
+  const expected = matchMedia('(any-pointer: coarse)').matches ? '44x44' : '44x40';
+  const drawn = node => node.nodeType === 3 ? node.data.trim()
+    : node.nodeType === 1 && !node.matches('svg') && node.checkVisibility({visibilityProperty: true})
+      && getComputedStyle(node).clipPath === 'none' && [...node.childNodes].some(drawn);
+  const captioned = item => {
+    const after = getComputedStyle(item, '::after');
+    return !['none', 'normal', '""'].includes(after.content) && after.position !== 'absolute';
+  };
+  return [...document.querySelectorAll('button, a')]
+    .filter(item => item.querySelector(':scope > svg') && item.checkVisibility({visibilityProperty: true}))
+    .filter(item => ![...item.childNodes].some(drawn) && !captioned(item))
+    .map(item => {
+      const icon = getComputedStyle(item.querySelector(':scope > svg'));
+      return {name: item.getAttribute('aria-label') || item.textContent.trim(), size: `${item.offsetWidth}x${item.offsetHeight}`,
+        icon: icon.display === 'none' ? '16px' : icon.inlineSize};
+    })
+    .filter(({size, icon}) => size !== expected || icon !== '16px')
+    .map(({name, size, icon}) => `${name}: ${size}、アイコン${icon}（正しくは${expected}、アイコン16px）`);
+}"""
+
+
 ACTION_GAPS_SCRIPT = """root => [...root.querySelectorAll('.ui-actions:not(.ui-actions > .ui-actions)')]
   .filter(group => group.getClientRects().length)
   .map(group => {

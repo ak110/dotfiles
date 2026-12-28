@@ -30,13 +30,20 @@
     .ui-command-bar { gap: var(--space-2); }
     .ui-command-bar > .ui-segmented { flex: 1 1 100%; }
     .ui-command-bar > .ui-search { flex-basis: 6rem; }
-    /* 狭い幅ではアイコンだけを見せ、名前は支援技術に読ませる。 pyfltr: allow-comment(判断の理由) */
-    .ui-command-bar button[data-narrow="icon"] { inline-size: var(--control-height); padding-inline: 0; }
-    .ui-command-bar button[data-narrow="icon"] > span { position: absolute; clip-path: inset(50%); }
+  }
+  /* 狭い幅でアイコンだけを見せるボタン。button-iconと同じ大きさにし、名前は支援技術に読ませる。
+     pyfltr: allow-comment(判断の理由) */
+  @media (width <= 48rem) {
+    button[data-narrow="icon"] { --icon-size: var(--icon-size-button); inline-size: var(--control-height); padding-inline: 0; }
+    button[data-narrow="icon"] > span { position: absolute; clip-path: inset(50%); }
+  }
+  @media (width <= 38rem) {
+    button[data-narrow="icon-phone"] { --icon-size: var(--icon-size-button); inline-size: var(--control-height); padding-inline: 0; }
+    button[data-narrow="icon-phone"] > span { position: absolute; clip-path: inset(50%); }
   }
   /* スマホの幅では、文字のボタンの左右の余白を詰めて操作を1段に収める。押せる高さは変えない。 pyfltr: allow-comment(判断の理由) */
   @media (width <= 24rem) {
-    .ui-command-bar > .ui-actions > button:not([data-narrow="icon"]) { min-inline-size: var(--control-height); padding-inline: var(--space-1); }
+    :is(.ui-command-bar, .ui-dialog-footer) > .ui-actions > button:not([data-narrow^="icon"]) { min-inline-size: var(--control-height); padding-inline: var(--space-1); }
   }
 
   /* 本文の列と同じ左右の端を取る帯・スクロール領域。割合の余白はスクロールバーの幅を含む幅で計算され、ナビと左端がずれるため、列で中央に置く。
@@ -303,7 +310,7 @@
   /* 行末のアイコンの操作は、行の高さを増やさず、アイコンの右端を行の右端にそろえる。 pyfltr: allow-comment(判断の理由) */
   .ui-table-row > :last-child > .button-icon, .ui-split > .button-icon:last-child {
     margin-block: calc(-1 * var(--space-2));
-    margin-inline-end: calc(-1 * var(--space-row));
+    margin-inline-end: calc(-1 * var(--icon-button-inset));
   }
   /* 狭い幅で1行を段に組む時は、段の間を詰める。自分だけの段に置く値（data-line）は前の段から離す。
      pyfltr: allow-comment(判断の理由) */
@@ -391,7 +398,6 @@
     .ui-composer > [data-grow] { flex: 1 1 20rem; }
     .ui-composer > [data-tail] { flex: none; }
   }
-  .ui-composer button[data-icon] { inline-size: var(--field-height); padding: 0; }
   /* 数の多い操作群は、狭い幅でボタンを小さくして段数を減らす。 pyfltr: allow-comment(判断の理由) */
   @media (width <= 38rem) {
     .ui-actions[data-narrow="dense"] > button { min-block-size: 2.25rem; padding-inline: var(--space-2); }
@@ -457,13 +463,7 @@
     border-block-start: 0;
   }
   .ui-toast-close {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    inline-size: var(--control-height);
-    block-size: var(--control-height);
     margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-1)) 0;
-    padding: 0;
     border-color: transparent;
     color: inherit;
     background: transparent;
@@ -515,24 +515,18 @@
   }
   .pane-item-meta > :last-child { flex: none; }
 
-  /* アイコンだけの操作。名前は吹き出し（data-tooltip）とaria-labelで示す。スマホでも、名前が
-     見出しの行を占めて邪魔になるので並べない（20261224-204314-269.md）。 pyfltr: allow-comment(判断の理由) */
-  .browse-icon-action {
-    display: inline-grid;
-    place-items: center;
-    inline-size: var(--control-height);
-    min-block-size: var(--field-height);
-    padding: 0;
-  }
-  /* スマホで、アイコンの横に短い名前を並べる操作。並べる名前はdata-touch-labelに書く。 pyfltr: allow-comment(判断の理由) */
+  /* アイコンだけの操作（button-icon）の名前は、吹き出し（data-tooltip）とaria-labelで示す。スマホでも、名前が
+     見出しの行を占めて邪魔になるので並べない（20261224-204314-269.md）。
+     スマホで短い名前を横に並べる操作だけ、並べる名前をdata-touch-labelに書く。 pyfltr: allow-comment(判断の理由) */
   @media (hover: none) {
-    .browse-icon-action[data-touch-label] {
+    .button-icon[data-touch-label] {
+      --icon-size: inherit;
       display: inline-flex;
       gap: var(--space-1);
       inline-size: auto;
       padding-inline: var(--space-2);
     }
-    .browse-icon-action[data-touch-label]::after { content: attr(data-touch-label); }
+    .button-icon[data-touch-label]::after { content: attr(data-touch-label); }
   }
   /* コピーのボタン（copy_button.js）。コピーした直後だけ、同じ位置のアイコンをチェックに変える。
      pyfltr: allow-comment(判断の理由) */
