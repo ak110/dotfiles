@@ -28,6 +28,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_connected,
     _wait_read_retry,
     _wait_screen_requests_consumed,
+    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -532,9 +533,11 @@ async def _tab_to_filters(page: playwright.async_api.Page) -> None:
 @pytest.mark.asyncio(loop_scope="session")
 async def test_clear_search_preserves_keyboard_position(browser_harness: _BrowserHarness, source: str) -> None:
     page = browser_harness.page
+    await _observe_screen_requests(page)
     for width, height in [(1366, 900), (390, 844), (320, 450)]:
         async with _at_viewport(page, width, height):
             await page.goto(browser_harness.base_url + "/")
+            await _wait_wi_initial_load(page)
             rows = page.locator("#entry-list .entry-select")
             await playwright.async_api.expect(rows).to_have_count(4)
             search = page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True)
@@ -544,6 +547,10 @@ async def test_clear_search_preserves_keyboard_position(browser_harness: _Browse
                 await page.locator("#wi-mode-search").click()
             button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
             await button.focus()
+            reads = "() => window.__screenRequests.completed['/api/entries']"
+            before = await page.evaluate(reads)
+            browser_harness.current_state.publish()
+            await page.wait_for_function(f"count => ({reads})() > count", arg=before)
             await playwright.async_api.expect(button).to_be_focused()
             await page.keyboard.press("Enter")
             await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
@@ -555,6 +562,51 @@ async def test_clear_search_preserves_keyboard_position(browser_harness: _Browse
                 await playwright.async_api.expect(button).to_be_hidden()
                 await playwright.async_api.expect(search).to_be_focused()
                 await _tab_to_filters(page)
+
+
+@pytest.mark.parametrize("pressed", [True, False], ids=["pressed", "updated"])
+@pytest.mark.parametrize(
+    ("button", "query", "state"),
+    [
+        ("#empty-all-states-button", "/", "adopted"),
+        ("#empty-all-periods-button", "/?view=search&status=active&period=2w", "inbox"),
+        ("#empty-create-button", "/?view=search&status=all&period=all", "inbox"),
+    ],
+    ids=["all-states", "all-periods", "create"],
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_empty_list_button_hands_focus_to_search_when_rows_appear(
+    browser_harness: _BrowserHarness, button: str, query: str, state: str, pressed: bool
+) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    today = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
+    old = _entry_path(browser_harness.root, "20200101-000000-001.md")
+    new = _entry_path(browser_harness.root, f"{today}-000000-001.md")
+    for width, height in [(1280, 800), (320, 640)]:
+        async with _at_viewport(page, width, height):
+            for path in browser_harness.root.glob("2*/*/*.md"):
+                path.unlink()
+            text = "---\ntype: awi\nstate: {}\ntarget_repo: example/repo\n---\n\n# 項目\n"
+            if pressed and button != "#empty-create-button":
+                old.write_text(text.format(state), encoding="utf-8")
+            await page.goto(browser_harness.base_url + query)
+            await _wait_connected(page)
+            focused = page.locator(button)
+            await expect(focused).to_be_visible()
+            await focused.focus()
+            if pressed and button == "#empty-create-button":
+                await focused.press("Enter")
+                await page.locator("#create-content").fill("# 追加した項目")
+                await page.locator("#create-submit-button").click()
+            elif pressed:
+                await focused.press("Enter")
+            else:
+                new.write_text(text.format("inbox"), encoding="utf-8")
+                browser_harness.current_state.publish()
+            await expect(page.locator("#entry-list .entry-select")).to_have_count(1)
+            await expect(focused).to_be_hidden()
+            await expect(page.locator("#search-input")).to_be_focused()
 
 
 @routed_responses

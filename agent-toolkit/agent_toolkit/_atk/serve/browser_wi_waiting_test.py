@@ -10,6 +10,7 @@ from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._testing import wi_entry_files
+from agent_toolkit._testing.screen_order import counted_reads
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
 )
@@ -532,6 +533,7 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
         answer_release.set()
 
 
+@counted_reads
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness: _BrowserHarness) -> None:

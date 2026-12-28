@@ -345,13 +345,21 @@ async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness
 async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _ScreenHarness, width: int) -> None:
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
-    await page.goto(screen_harness.base_url + "/sessions")
-    await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    fixed = page.locator("#detail-title, #session-record-meta, #session-reading, #detail")
     facts = page.locator("#session-record-facts")
-    await playwright.async_api.expect(facts).to_contain_text("入力 12")
+    async with _held(page, "**/api/sessions/cost?*") as held:
+        await page.goto(screen_harness.base_url + "/sessions")
+        await page.locator('#sessions .session-item[data-engine="claude"]').click()
+        await playwright.async_api.expect(facts).to_contain_text("入力 12")
+        await playwright.async_api.expect(page.locator("#detail-usage")).to_have_text("推定費用: 算出中")
+        await held.wait()
+        pending = await element_boxes(fixed, key_attribute="id")
+    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("子孫を含む")
     if width == 390:
         await page.locator("#sessions-menu-btn").click()
-    fixed = page.locator("#detail-title, #session-record-meta, #session-reading, #detail")
+    else:
+        # 狭い幅は値ごとに1行を使い、費用が2行になるのは単価が分からない時だけなので、行を空けて待たない。 pyfltr: allow-comment(判断の理由)
+        assert_unmoved(pending, await element_boxes(fixed, key_attribute="id"), context="推定費用が届いた時")
     pattern = "**/api/sessions/detail?*"
     failing = _CountedRoute(lambda route: route.fulfill(status=503, json={"error": "一時失敗"}))
     await page.route(pattern, failing)
@@ -380,6 +388,37 @@ async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _S
     body = {"detail": loading.pop("detail")}
     assert_unmoved(body, {"detail": loaded.pop("detail")}, context=f"記録の本文の始まり（幅{width}）", check_size=False)
     assert_unmoved(loading, loaded, context=f"記録の読み込みの前後（幅{width}）")
+
+
+@routed_responses
+@pytest.mark.parametrize("width", [800, 1024, 1280])
+@pytest.mark.parametrize("length", [55, 74, 111])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_cost_arrival_keeps_the_search_in_place(screen_harness: _ScreenHarness, width: int, length: int) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+
+    async def detail(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        tokens = {"input_tokens": 1_234_567, "output_tokens": 45_678}
+        changed = {
+            "session_name": "題のある会話",
+            "cwd": "/home/aki/".ljust(length, "a"),
+            "usage": tokens,
+            "cost_pending": True,
+        }
+        await route.fulfill(response=response, json={**await response.json(), **changed})
+
+    await page.route("**/api/sessions/detail?*", detail)
+    usage = page.locator("#detail-usage")
+    fixed = page.locator("#session-record-meta, #session-reading, #detail")
+    async with _held(page, "**/api/sessions/cost?*") as held:
+        await page.goto(screen_harness.base_url + "/sessions")
+        await playwright.async_api.expect(usage).to_have_text("推定費用: 算出中")
+        await held.wait()
+        pending = await element_boxes(fixed, key_attribute="id")
+    await playwright.async_api.expect(usage).to_contain_text("子孫を含む")
+    assert_unmoved(pending, await element_boxes(fixed, key_attribute="id"), context=f"推定費用が届いた時（{length}文字）")
 
 
 @routed_responses

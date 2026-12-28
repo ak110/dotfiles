@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._atk.managed_temp import resources, sweep
+from agent_toolkit._atk.managed_temp import git_cleanup, resources, sweep
 from agent_toolkit._common import process_identity, session_activity
 from agent_toolkit._testing import managed_temp_support
 from agent_toolkit._testing.git_repository import git_output, init_repository, run_git
@@ -95,6 +95,19 @@ def test_sweep_preserves_tracked_edits(tmp_path: pathlib.Path, monkeypatch: pyte
             run_git(tree, "update-index", f"--{name}", "file")
         if name in edits:
             (tree / "file").write_text("edited", encoding="utf-8")
+    moved = area / "moved"
+    run_git(repo, "worktree", "add", "--detach", str(moved))
+    (moved / "file").write_text("unique", encoding="utf-8")
+    run_git(moved, "commit", "-am", "unique")
+    unique = git_output(moved, "rev-parse", "HEAD")
+    run_git(moved, "switch", "--detach", "HEAD^")
+    old = area / "old"
+    run_git(repo, "worktree", "add", "--detach", str(old))
+    (old / "file").write_text("only-old", encoding="utf-8")
+    run_git(old, "commit", "-am", "only-old")
+    previous = git_output(old, "rev-parse", "HEAD")
+    run_git(old, "switch", "--detach", "HEAD^")
+    run_git(old, "reflog", "delete", "HEAD@{1}")
     _age(area)
     monkeypatch.setattr(resources, "process_references", lambda: [])
     monkeypatch.setattr(sweep, "_disk_usage", lambda _root: SimpleNamespace(total=100, free=20 if force else 8))
@@ -104,7 +117,11 @@ def test_sweep_preserves_tracked_edits(tmp_path: pathlib.Path, monkeypatch: pyte
     assert not result.failed
     assert set(result.deleted) == {area / "clean"}
     assert not (area / "clean").exists()
-    assert git_output(repo, "worktree", "list", "--porcelain").count("worktree ") == 4
+    assert git_output(repo, "worktree", "list", "--porcelain").count("worktree ") == 6
+    assert previous in git_output(repo, "rev-list", "--reflog", "--all").splitlines()
+    assert git_output(repo, "show", f"{previous}:file") == "only-old"
+    assert unique in git_output(repo, "rev-list", "--reflog", "--all").splitlines()
+    assert git_output(moved, "show", "HEAD@{1}:file") == "unique"
     for name, tag in edits.items():
         assert (area / name / "file").read_text(encoding="utf-8") == "edited"
         assert git_output(area / name, "ls-files", "-v", "file") == f"{tag} file"
@@ -138,3 +155,23 @@ def test_sweep_keeps_unsafe_worktree(tmp_path: pathlib.Path, monkeypatch: pytest
     assert not result.deleted and not result.failed
     assert trial.is_dir()
     assert git_output(repo, "worktree", "list", "--porcelain").count("worktree ") == 2
+
+
+@pytest.mark.parametrize("backend", ["files", "reftable"])
+def test_cleanup_excludes_a_commit_after_the_history_check(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
+    monkeypatch.setenv("GIT_DEFAULT_REF_FORMAT", backend)
+    repo = init_repository(tmp_path / "repo", commit_message="base")
+    tree = tmp_path / "detached"
+    run_git(repo, "worktree", "add", "--detach", str(tree))
+    admin = pathlib.Path(git_output(tree, "rev-parse", "--absolute-git-dir"))
+
+    def interrupt() -> bool:
+        if not run_git(tree, "commit", "--allow-empty", "-m", "unique", check=False).returncode:
+            run_git(tree, "switch", "--detach", "HEAD^")
+            pytest.fail("回収中に固有コミットを作成できた")
+        return True
+
+    assert git_cleanup.remove(tree, admin, interrupt)
+    assert not tree.exists()

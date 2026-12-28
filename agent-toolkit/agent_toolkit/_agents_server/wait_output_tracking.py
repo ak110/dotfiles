@@ -75,6 +75,9 @@ async def consume_claude_agents_server_message_async(session: SessionState, mess
 
 
 async def consume_agents_wait_output_async(session: SessionState, text: str) -> None:
+    if session.child_reader is not None:
+        session.agents_wait_background_outputs.update(background_output.output_paths(text))
+        return
     observed_activity = session.claude_child_completion_tokens.copy() if session.engine == "claude" else None
     collected = await run_file_operation(_collected_from_wait_output, text)
     session.agents_wait_background_outputs.update(background_output.output_paths(text))
@@ -83,7 +86,7 @@ async def consume_agents_wait_output_async(session: SessionState, text: str) -> 
 
 async def consume_agents_wait_background_outputs_async(session: SessionState) -> None:
     paths = tuple(session.agents_wait_background_outputs)
-    if not paths:
+    if not paths or session.child_reader is not None:
         return
     observed_activity = session.claude_child_completion_tokens.copy() if session.engine == "claude" else None
     collected = await run_file_operation(_read_background_outputs, paths)
@@ -128,7 +131,7 @@ def consume_agents_server_tool_result(
     arguments: Mapping[str, Any],
     result: Mapping[str, Any],
 ) -> None:
-    parsed = _structured_tool_result(result)
+    parsed = None if session.child_reader is not None else _structured_tool_result(result)
     if parsed is None:
         return
     result = parsed

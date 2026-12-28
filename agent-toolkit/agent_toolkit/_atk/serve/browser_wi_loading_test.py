@@ -10,10 +10,12 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _AnsweredClock,
     _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _hold_route,
+    _pause_clock,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -241,6 +243,9 @@ async def test_unknown_counts_are_not_shown_before_the_first_list(browser_harnes
         await release.wait()
         await route.fulfill(status=500, json={"error": "一覧を読めません。"})
 
+    # 自動のやり直しの間は欄が隠れる。時計を止めて、次のやり直しを始めさせない。 pyfltr: allow-comment(判断の理由)
+    await _pause_clock(page)
+    clock = _AnsweredClock(page)
     await page.route("**/api/entries?*", fail_after_release)
     status = page.locator("#pagination-status")
     try:
@@ -251,12 +256,14 @@ async def test_unknown_counts_are_not_shown_before_the_first_list(browser_harnes
         await expect(page.get_by_text("0件")).to_have_count(0)
     finally:
         release.set()
-    await expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "false")
+    while await page.locator("#entry-list").get_attribute("aria-busy") != "false":
+        await clock.run_for(100)
     await expect(page.locator("#pagination")).to_be_visible()
     await expect(status).to_have_text("")
     await expect(page.get_by_text("0件")).to_have_count(0)
     failed = await _pagination_boxes(page)
     await page.unroute("**/api/entries?*")
+    await page.clock.resume()
     await page.reload()
     await expect(status).to_have_text(re.compile(r"^ページ 1 / 1（全[1-9][0-9]*件）$"))
     loaded = await _pagination_boxes(page)
@@ -267,16 +274,15 @@ async def test_unknown_counts_are_not_shown_before_the_first_list(browser_harnes
 _PAGINATION_BOXES = """() => {
   const names = ['pagination', 'previous-page-button', 'next-page-button'];
   const boxes = names.map(id => document.getElementById(id).getBoundingClientRect());
-  return boxes[0].height ? boxes.map(box => [box.x, box.y - boxes[0].y, box.width, box.height]) : null;
+  return boxes.map(box => [box.x, box.y - boxes[0].y, box.width, box.height]);
 }"""
 
 
 async def _pagination_boxes(page: playwright.async_api.Page) -> list[list[list[float]]]:
-    """自動のやり直しの間は欄が隠れるため、出ている時に3つの要素を一度に測る。 pyfltr: allow-comment(判断の理由)"""
     result = []
     for width, height in ((1280, 800), (320, 640)):
         async with _at_viewport(page, width, height):
-            boxes = await (await page.wait_for_function(_PAGINATION_BOXES)).json_value()
+            boxes = await page.evaluate(_PAGINATION_BOXES)
             assert boxes[1][1] == boxes[2][1], "前後のボタンは同じ行に並ぶ"
             result.append(boxes)
     return result

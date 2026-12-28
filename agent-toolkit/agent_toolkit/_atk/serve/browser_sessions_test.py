@@ -209,6 +209,8 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
     # ユーザーが試作で選んだ位置（20261222-215459-201.mdのui3-loop-log.png）。 pyfltr: allow-comment(判断の理由)
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
+    # 英数字の幅が広い、CIのフォントで確かめる。 pyfltr: allow-comment(判断の理由)
+    await page.add_style_tag(content=':root { --font-family-base: "Liberation Mono", "DejaVu Sans Mono", monospace; }')
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
     await _show_all_events(page)
     rows = page.locator("#detail > details.event")
@@ -225,6 +227,10 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
       const mark = parseFloat(style.columnGap) + parseFloat(after.marginLeft) + parseFloat(after.width);
       return {
         kind: row.className,
+        outside: Math.min(
+          row.getBoundingClientRect().left - row.parentElement.getBoundingClientRect().left,
+          row.parentElement.getBoundingClientRect().right - row.getBoundingClientRect().right,
+        ),
         before: getComputedStyle(summary, "::before").content,
         after: after.content,
         size: parseFloat(after.width),
@@ -242,11 +248,26 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
                 await names.evaluate_all("(nodes, name) => nodes.forEach(node => { node.textContent = name; })", name)
                 for metric in await measure_all(rows, row_metrics):
                     assert (metric["before"], metric["after"]) == ("none", '""'), metric
+                    # 発話の外側の白い余白はユーザーの指定（20261222-222546-840.md、20261227-170817-048.md）。
+                    # pyfltr: allow-comment(判断の理由)
+                    assert metric["outside"] >= 8, metric
                     assert metric["size"] > 0 and metric["room"] >= -1 and metric["linkOverflow"] <= 0, (name, metric)
                 if name == "Bash":
                     assert await measure(calls.first.locator(".event-input-summary"), "node => node.clientWidth") >= 30
                     for row in await calls.all():
                         assert await measure(row.locator(".event-name"), "node => node.scrollWidth <= node.clientWidth")
+                    # 文字の幅の端数で切れないよう、最小まで縮めた要約の隣に、名前が広がれる幅を残す。
+                    # pyfltr: allow-comment(判断の理由)
+                    spare = await measure(
+                        calls.last.locator(".event-name"),
+                        """node => {
+                          const summary = node.parentElement.querySelector(".event-input-summary");
+                          const least = parseFloat(getComputedStyle(summary).minInlineSize);
+                          return summary.getBoundingClientRect().right - least - node.getBoundingClientRect().left
+                            - node.querySelector("bdi").getBoundingClientRect().width;
+                        }""",
+                    )
+                    assert spare >= 4, spare
                 summary = calls.first.locator(":scope > summary")
                 await summary.press("Enter")
                 await playwright.async_api.expect(summary).to_be_focused()
@@ -651,6 +672,9 @@ async def test_full_text_search_keeps_matches_and_only_retries_temporary_records
     await expect(page.locator("#update-status")).to_be_hidden()
 
 
+_TEXT_LEFT = "node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().left; }"
+
+
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
@@ -675,6 +699,9 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
 
     await page.route("**/api/sessions/search", search)
     await page.goto(screen_harness.base_url + "/sessions")
+    expect = playwright.async_api.expect
+    # 一覧が変わると検索をやり直すため、一覧が届いてから数える。 pyfltr: allow-comment(判断の理由)
+    await expect(page.locator("#sessions .session-item").first).to_be_visible()
     await page.clock.install()
     await page.locator("#sessions-filter").fill("fixture-search-unsupplied")
     nav = page.get_by_role("navigation", name="画面")
@@ -686,11 +713,44 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
         release.set()
     await page.clock.fast_forward(31_000)
     await nav.get_by_role("link", name="セッション").click()
-    expect = playwright.async_api.expect
-    await expect(page.locator("#sessions-search-status")).to_have_text("検索を中断しました。")
+    status = page.locator("#sessions-search-status")
+    await expect(status).to_have_text("検索を中断しました。")
+    status_left = await measure(status, _TEXT_LEFT)
     assert attempts == 1
     await page.get_by_role("button", name="検索を再開").click()
     await finished.wait()
+    empty = page.locator("#sessions-empty p")
+    await expect(empty).to_be_visible()
+    assert await measure(empty, _TEXT_LEFT) == status_left
+    assert attempts == 2
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_search_typed_before_the_first_list_is_repeated_only_for_that_list(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    listed, searched = asyncio.Event(), asyncio.Event()
+    attempts = 0
+
+    async def listing(route: playwright.async_api.Route) -> None:
+        await listed.wait()
+        await route.continue_()
+
+    async def search(route: playwright.async_api.Route) -> None:
+        nonlocal attempts
+        attempts += 1
+        await route.fulfill(json={"matches": [], "incomplete": False, "unavailable": []})
+        searched.set()
+
+    await page.route("**/api/sessions/list", listing)
+    await page.route("**/api/sessions/search", search)
+    await page.goto(screen_harness.base_url + "/sessions")
+    try:
+        await page.locator("#sessions-filter").fill("not-in-fixture-metadata")
+        await searched.wait()
+    finally:
+        listed.set()
+    await playwright.async_api.expect(page.locator("#detail .event").first).to_be_visible()
     await playwright.async_api.expect(page.locator("#sessions-empty")).to_be_visible()
     assert attempts == 2
 
@@ -701,6 +761,7 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     page = screen_harness.page
     records: list[dict] = []
     changed = False
+    updated = asyncio.Event()
     attempts = 0
 
     async def listing(route: playwright.async_api.Route) -> None:
@@ -712,6 +773,8 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
             data["sessions"].append({**records[0], "path": "/fixture/new-record.jsonl"})
             data["warnings"] = [{"host": records[0]["host"], "reason": "一覧の更新を確認"}]
         await route.fulfill(response=response, json=data)
+        if changed:
+            updated.set()
 
     async def search(route: playwright.async_api.Route) -> None:
         nonlocal attempts
@@ -731,7 +794,6 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     await page.route("**/api/sessions/search", search)
     await page.goto(screen_harness.base_url + "/sessions")
     expect = playwright.async_api.expect
-    # 表へ戻した時の読み直しは、最初の一覧と本文を出し終えてから受け付ける。 pyfltr: allow-comment(判断の理由)
     await expect(page.locator("#detail .event").first).to_be_visible()
     await page.clock.install()
     await page.locator("#sessions-filter").fill("not-in-fixture-metadata")
@@ -743,7 +805,8 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     changed = True
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     # 隠れた画面の読み取りは1つずつ送るため、応答が遅いと、ほかの画面の分の後まで届かない。 pyfltr: allow-comment(判断の理由)
-    await expect(page.locator("#warnings")).to_contain_text("一覧の更新を確認", timeout=20_000)
+    await updated.wait()
+    await expect(page.locator("#warnings")).to_contain_text("一覧の更新を確認")
     await nav.get_by_role("link", name="セッション").click()
     await expect(status).to_have_text("検索を中断しました。")
     await expect(page.get_by_role("button", name="検索を再開")).to_be_visible()

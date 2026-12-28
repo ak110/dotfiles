@@ -221,7 +221,11 @@ def _detail_with_attachments(ops: _wi_operations.Operations, state_name: str, fi
         if history:
             records = "".join(f"<time>{timestamp}</time>{_wi_operations.MARKDOWN.render(body)}" for timestamp, body in history)
             entry["body_html"] = f"{entry['body_html']}<details><summary>経緯: {len(history)}件</summary>{records}</details>"
-        data = path.read_bytes()
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
+            # 一覧の後に外された添付で項目ごと404にすると、画面が項目の削除とみなして編集を閉じる。 pyfltr: allow-comment(判断の理由)
+            continue
         files.append(
             {
                 "name": path.name,
