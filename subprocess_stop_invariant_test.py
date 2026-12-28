@@ -122,6 +122,10 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "libexec/update_dotfiles.py",
         "_run_codex_daemon_command",
     ): "管理デーモンの起動・停止要求。デーモンは呼出元と独立した寿命を持つ",
+    (
+        "libexec/sshr_background.py",
+        "_stop_ssh",
+    ): "uv外のstdlib専用の監視が、手元のsshだけを止め、Popenの終了待機で回収する（ProxyCommandの子は接続の切断で終わる）",
     ("pytools/_internal/setup_media_remote.py", "_stop_running"): "実行ファイルで特定した常駐プロセスの停止",
     ("pytools/_internal/systemd_user_unit.py", "setup"): "固定のsystemd-catへ文字列を送る単一プロセス",
     ("pytools/releaser.py", "_run_gh_json_read"): "ghのAPI読取",
