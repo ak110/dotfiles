@@ -271,7 +271,6 @@ def test_surplus_quota_asks_for_improvement_work_only_when_nothing_else_is_assig
 
     table = run("candidates")
     assert ("約86%の見込み" in table) == shown
-    assert ("約86%の見込み" in run("status", "--local")) == shown
 
     with pytest.raises(SystemExit):
         atk.main(["status", "--json"], home=tmp_path)

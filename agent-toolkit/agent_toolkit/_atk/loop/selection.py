@@ -534,22 +534,6 @@ def idle_surplus(
     return [item for item in surplus.find(here.supervisor_id, idle=queue.idle) if item.short]
 
 
-def surplus_status(
-    directory: pathlib.Path,
-    supervisor_id: str,
-    scopes: tuple[tuple[RepositorySnapshot, listing_candidates.Divisions], ...],
-) -> list[str]:
-    snapshots = tuple(scope for scope, _ in scopes)
-    divisions = {scope.repository.key: found for scope, found in scopes}
-    try:
-        queue = _queue(read(directory), snapshots, divisions, directory, supervisor_id)
-    except surplus.UNREADABLE as error:
-        return [surplus.unreadable(error)]
-    if queue.draining:
-        return ["余る見込みの枠: 割り当てを停止中"]
-    return surplus.status_lines(supervisor_id, idle=queue.idle)
-
-
 def _surplus_lines(supervisor_id: str, *, idle: bool) -> list[str]:
     try:
         found = surplus.find(supervisor_id, idle=idle)

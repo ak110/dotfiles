@@ -210,6 +210,10 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     print("工程別の候補（`atk config usage`と同じ判定）:")
     for line in config_usage_view.stage_model_lines():
         print(f"  {line}")
+    if state.get("supervisor_id") and drain.read(directory) is None:
+        from agent_toolkit._atk.loop import surplus  # noqa: PLC0415
+
+        print("\n".join(surplus.status_lines(state["supervisor_id"])))
     if private_notes is not None:
         now = time.time()
         print_throughput(private_notes, now)
@@ -221,17 +225,7 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
                 print(notice)
         ready: set[str] = set()
         rows, incomplete = lane_presence.resources()
-        observed = snapshot.observe_queue(private_notes, now, entries)
-        if state.get("supervisor_id"):
-            if observed is None or not observed.complete or observed.here is None or not observed.here.lanes_readable:
-                print("余る見込みの枠: 割り当て待ちのWIを確かめられない")
-            else:
-                print("\n".join(selection.surplus_status(directory, state["supervisor_id"], observed.scopes)))
-        queue = (
-            None
-            if observed is None
-            else snapshot.scan_queue(private_notes, now, entries, actionable=ready, lane_rows=rows, observed=observed)
-        )
+        queue = snapshot.scan_queue(private_notes, now, entries, actionable=ready, lane_rows=rows)
         print(
             "リポジトリ・ブランチ:" if queue is not None else "リポジトリ・ブランチ: WIのキューを読めず、区分とレーン数は未取得"
         )

@@ -80,9 +80,9 @@ def unreadable(error: BaseException) -> str:
     return f"余る見込みの枠: 確かめられない（{exception_guidance(error)}）"
 
 
-def status_lines(supervisor_id: str, *, idle: bool) -> list[str]:
+def status_lines(supervisor_id: str) -> list[str]:
     try:
-        found = find(supervisor_id, idle=idle)
+        found = find(supervisor_id, idle=True)
     except UNREADABLE as error:
         return [unreadable(error)]
     return (
