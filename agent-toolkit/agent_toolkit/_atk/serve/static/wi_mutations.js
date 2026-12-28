@@ -117,7 +117,7 @@ function reportDetailFailure(mutation, error) {
 function showResult({sent: {filename}, operation, inputMode, typed}, result) {
   retireDetailResult({unseen: true});
   deliverOperationMessage(filename, true, result.kind === 'lost' ? [filename] : [], {
-    key: failureKey(filename, operation), inputMode, target: filename, result: {...result, typed: Boolean(typed)}
+    key: failureKey(filename, operation), inputMode, target: filename, result: {...result, typed: Boolean(typed), setting: operation === 'settings'}
   });
   judgeDetail();
   revealAlert(byId('detail-alert'));

@@ -42,11 +42,12 @@ export function dropDetailResult() {
   if (shown) dropFailures(failure => failure === shown);
 }
 
-// 次の操作や別の入力の判定から、前の結果を外す。書いた内容を持つ失敗と、見る間がなかった失敗（`unseen`）は、起きたことだけを残す。
-// 消すと、次の操作が成功して詳細が閉じた時に、書いた内容が送られていないことに気付けない。 pyfltr: allow-comment(判断の理由)
+// 次の操作や別の入力の判定から、前の結果を外す。書いた内容か選んだ設定が残る失敗と、見る間がなかった失敗（`unseen`）は、起きたことだけを残す。
+// 消すと、次の操作が成功して詳細が閉じた時に、それが送られていないことに気付けない。 pyfltr: allow-comment(判断の理由)
 export function retireDetailResult({unseen = false} = {}) {
   const shown = detailResult();
-  if (!shown?.message || !unseen && (!shown.result.typed || shown.result.saved)) return dropDetailResult();
+  const unsent = shown?.result.setting ? Object.keys(changedSettings()).length > 0 : shown?.result.typed;
+  if (!shown?.message || !unseen && (!unsent || shown.result.saved)) return dropDetailResult();
   const {fact, page} = shown.result;
   shown.result = null;
   return restateFailure(shown, fact, page);

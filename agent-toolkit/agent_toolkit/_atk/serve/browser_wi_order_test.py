@@ -240,6 +240,27 @@ async def test_failure_arriving_during_the_next_operation_in_the_same_detail_is_
 
 
 @routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_settings_stay_known_after_another_operation(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write(harness, "target.md", _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    failed = {"status": 500, "json": {"error": "保存先の失敗"}}
+    await page.route("**/api/entries/target.md/settings", lambda route: route.fulfill(**failed))
+    await _open_detail_more_if_needed(page, "#settings-button")
+    await detail.locator("#priority-select").select_option("high")
+    await detail.locator("#settings-button").click()
+    await _expect(detail.locator("#detail-alert")).to_contain_text("保存先の失敗")
+    await _submit(page, "hold")
+    await _expect(detail).to_be_hidden()
+    notice = page.locator("#operation-notice")
+    await _expect(notice).to_contain_text("target.mdを保留しました。")
+    await _expect(notice).to_contain_text("target.mdを変更できませんでした。 保存先の失敗")
+
+
+@routed_responses
 @pytest.mark.parametrize("following", ["adopt", "refused-hold"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_failed_answer_stays_known_after_another_operation(browser_harness: _BrowserHarness, following: str) -> None:
