@@ -844,8 +844,11 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
                         if (element.closest(".summary-cell") && innerWidth === 1280 && style.position === "absolute"
                             && element.closest(".summary-cell").textContent.startsWith(element.textContent)) return null;
                         const start = style.position === "absolute" ? element.offsetParent : element.parentElement;
-                        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-                        if (!element.contains(hit)) return null;
+                        for (const part of element.getClientRects()) {
+                            if (!part.width || !part.height) continue;
+                            const hit = document.elementFromPoint(part.x + part.width / 2, part.y + part.height / 2);
+                            if (!element.contains(hit)) return null;
+                        }
                         for (let p = start; p; p = p.parentElement) {
                             if (getComputedStyle(p).overflowX === "visible") continue;
                             const view = p.getBoundingClientRect();
