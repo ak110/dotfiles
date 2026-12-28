@@ -345,6 +345,8 @@ def test_weekly_recovery_cache_uses_paired_fresh_windows(monkeypatch, stamp, cle
         ("openai", "chatgpt", False, "paid-b"),
         ("openai", "chatgpt", None, "openai"),
         ("openai", "apiKey", False, "paid-b"),
+        ("openai", "amazonBedrock", False, "paid-b"),
+        ("openai", "gcp", False, "paid-b"),
     ],
 )
 @pytest.mark.parametrize("launch_kind", ["delegate", "explore", "shell", "write"])
@@ -360,7 +362,7 @@ async def test_provider_environment_start(
         assert session.codex_model_provider == expected
         assert client.connection == expected
         assert all(params["cwd"] == str(tmp_path) for method, params in client.requests if method == "config/read")
-        if primary != "openai" or account == "apiKey":
+        if primary != "openai" or account != "chatgpt":
             assert not any(method == "account/rateLimits/read" for method, _ in client.requests)
         if primary == "openai" and account == "chatgpt" and allowed is False:
             assert not any(method == "thread/resume" for method, _ in client.requests)
@@ -598,7 +600,7 @@ async def test_explicit_codex_connection_never_changes_to_another_provider(monke
 
 
 @pytest.mark.parametrize("primary", [None, "openai"])
-@pytest.mark.parametrize("account", [None, {"type": "apiKey"}])
+@pytest.mark.parametrize("account", [None, {"type": "apiKey"}, {"type": "amazonBedrock"}, {"type": "gcp"}])
 @pytest.mark.asyncio
 async def test_subscription_only_rejects_missing_auth(monkeypatch, tmp_path, provider_environment, primary, account):
     del provider_environment

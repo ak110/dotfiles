@@ -108,7 +108,7 @@ async def select(
         value = result.get("account")
         if "account" not in result or (value is not None and not isinstance(value, dict)):
             raise ValueError("Codexの認証応答にアカウントがありません")
-        if isinstance(value, dict) and value.get("type") not in ("chatgpt", "apiKey"):
+        if isinstance(value, dict) and not isinstance(value.get("type"), str):
             raise ValueError("Codexの認証応答から認証の種類を判別できません")
         return result
 
