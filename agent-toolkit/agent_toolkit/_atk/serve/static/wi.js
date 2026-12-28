@@ -204,7 +204,8 @@ function bindEvents() {
     if (cell && target.matches(':focus-visible')) {
       const box = target.getBoundingClientRect();
       const view = cell.getBoundingClientRect();
-      if (box.left < view.left || box.right > view.right || box.top < view.top || box.bottom > view.bottom) {
+      const center = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      if (!target.contains(center) || box.left < view.left || box.right > view.right || box.top < view.top || box.bottom > view.bottom) {
         target.classList.add('clipped-reference');
       }
     }
