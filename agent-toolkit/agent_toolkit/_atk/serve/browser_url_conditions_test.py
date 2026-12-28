@@ -15,6 +15,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
     _BrowserHarness,
+    _UnansweredReads,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
@@ -148,6 +149,7 @@ async def test_other_screens_keep_their_search_after_reload(screen_harness: _Scr
 @pytest.mark.asyncio(loop_scope="session")
 async def test_leaving_before_the_first_list_does_not_start_the_search(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
+    reads = _UnansweredReads(page)
     started, release = asyncio.Event(), asyncio.Event()
     searches: list[str] = []
 
@@ -164,6 +166,7 @@ async def test_leaving_before_the_first_list_does_not_start_the_search(screen_ha
         await page.locator("nav.app-nav:visible").get_by_role("link", name="設定").click()
     finally:
         release.set()
+    await reads.wait_followed()
     await _expect(page.locator("#sessions-search-status")).to_have_text("検索を中断しました。")
     assert searches == []
 

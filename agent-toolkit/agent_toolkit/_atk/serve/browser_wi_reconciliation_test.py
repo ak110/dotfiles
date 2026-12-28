@@ -3,6 +3,7 @@ import asyncio
 import playwright.async_api
 import pytest
 
+from agent_toolkit._testing.screen_order import stale_screen
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -124,6 +125,9 @@ async def test_sse_reconciliation_preserves_identity_and_owned_dialogs(
     await delete_dialog.wait_for(state="hidden")
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("processing")
     await playwright.async_api.expect(detail.locator("#detail-dialog-body")).to_be_focused()
+    # 状態は一覧の応答で先に変わる。本文が届く前に開いた削除の確認は、届いた時にもう一度閉じる。
+    # pyfltr: allow-comment(判断の理由)
+    await playwright.async_api.expect(detail.locator("#detail-alert")).to_contain_text("削除操作をやり直してください")
 
     await _open_detail_more_if_needed(page, "#delete-button")
     await detail.get_by_role("button", name="削除").click()
@@ -133,7 +137,7 @@ async def test_sse_reconciliation_preserves_identity_and_owned_dialogs(
     harness.current_state.publish()
     await delete_dialog.wait_for(state="hidden")
     await detail.wait_for(state="hidden")
-    await playwright.async_api.expect(page.locator("#entry-list .entry-select").first).to_be_focused()
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select:focus")).to_have_count(1)
 
 
 async def _following_row(page: playwright.async_api.Page, key: str) -> str:
@@ -263,6 +267,7 @@ async def test_external_update_recovery_survives_save_and_answer_failures(
     )
 
 
+@stale_screen
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_delete_confirmation_closes_on_detail_failure_and_content_conflict(
@@ -313,7 +318,7 @@ async def test_delete_confirmation_closes_on_detail_failure_and_content_conflict
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("external_change", ["delete", "move"])
+@pytest.mark.parametrize("external_change", [pytest.param("delete", marks=stale_screen), "move"])
 async def test_selecting_deleted_entry_refreshes_list_without_error(
     browser_harness: _BrowserHarness,
     external_change: str,

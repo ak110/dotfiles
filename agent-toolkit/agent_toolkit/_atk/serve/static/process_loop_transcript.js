@@ -205,6 +205,9 @@ export async function refresh() {
   if (document.hidden) return;
   await latestRead.settled();
   if (shownHost !== null) void tailRead.refresh();
+  // 画面を開く時は続けて2回呼ばれる。もう1回読むと、描き直しで、さかのぼって読んでいる所から末尾へ戻る。
+  // pyfltr: allow-comment(判断の理由)
+  else if (latestRead.reading) return;
   else if (latestRead.target) void latestRead.refresh();
   else loadLatest();
 }

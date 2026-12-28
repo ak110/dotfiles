@@ -30,6 +30,15 @@ _ADVICE = {
     UPDATE_FIRST: "操作の直前と操作の間に、画面へ更新を届けた",
     SLOW_READS: "画面の読み取りの応答を遅らせた",
 }
+MARKER = "without_screen_order"
+
+stale_screen = pytest.mark.without_screen_order(
+    UPDATE_FIRST, "変更に気付く前の古い画面での操作を確かめる。先に更新を届けると、画面が最新になってから押す"
+)
+counted_reads = pytest.mark.without_screen_order(
+    UPDATE_FIRST, "送った要求の数か種類を確かめる。更新を届けると、その読み直しの分も数に入る"
+)
+
 _OPERATIONS = ("check", "click", "fill", "focus", "press", "press_sequentially", "scroll_into_view_if_needed", "select_option")
 _REDRAW_SECONDS = 0.4
 _READ_SECONDS = 0.5
@@ -70,6 +79,18 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         return
     metafunc.fixturenames.append(_PARAMETER)
     metafunc.parametrize(_PARAMETER, [pytest.param(None, id=pytest.HIDDEN_PARAM), *_ADVICE])
+
+
+def _excluded_orders(item: pytest.Item) -> Generator[str]:
+    for marker in item.iter_markers(MARKER):
+        if len(marker.args) != 2 or marker.args[0] not in _ADVICE or not str(marker.args[1]).strip():
+            raise pytest.UsageError(f"{item.nodeid}: {MARKER}には、動かさない順序（{'か'.join(_ADVICE)}）と理由を1つずつ書く")
+        yield marker.args[0]
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    items[:] = [item for item in items if of(item) not in list(_excluded_orders(item))]
 
 
 @pytest.hookimpl(wrapper=True)

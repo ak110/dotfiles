@@ -50,6 +50,30 @@ async def test_serve_attachment_dispositions(tmp_path: pathlib.Path) -> None:
     assert (await client.get("/api/wi-attachments/missing.md/pixel.png")).status_code == 404
 
 
+@pytest.mark.parametrize("step", ["_items", "paths"])
+@pytest.mark.asyncio
+async def test_attachment_removed_while_reading_does_not_hide_the_entry(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    _write_detail_entry(tmp_path, "---\nstate: inbox\ntype: awi\n---\n\n本文\n")
+    folder = tmp_path / "attachments/entry"
+    folder.mkdir(parents=True)
+    for name in ("gone.txt", "kept.txt"):
+        (folder / name).write_bytes(b"data")
+    listed = getattr(attachments, step)
+
+    def remove_after_listing(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
+        found = listed(private_notes, filename)
+        (folder / "gone.txt").unlink(missing_ok=True)
+        return found
+
+    monkeypatch.setattr(attachments, step, remove_after_listing)
+    client = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path)).test_client()
+    detail = await client.get("/api/entries/entry.md")
+    assert detail.status_code == 200
+    assert [item["name"] for item in (await detail.get_json())["entry"]["attachments"]] == ["kept.txt"]
+
+
 def _item(name: str, data: bytes) -> dict[str, str]:
     return {"name": name, "data": base64.b64encode(data).decode()}
 

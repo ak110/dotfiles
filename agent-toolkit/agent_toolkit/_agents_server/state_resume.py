@@ -286,6 +286,9 @@ def initialize_turn(session: SessionState, *, reset_progress: bool = True, prese
         session.result_contract_recovery_consumed = False
         session.repeated_output_resumed = False
     session.repeated_lines = RepeatedLines()
+    # 始めた後に失敗したターンの番号は次のターンが使い回すため、自動再開でない時は消す。 pyfltr: allow-comment(判断の理由)
+    resumed = session.auto_resume is not None and turn_state.AUTO_RESUME.get() is session.auto_resume
+    session.auto_resumed_turn = session.turn_seq if resumed else None
     session.turn_id = ""
     session.status = "running"
     session.plan = []

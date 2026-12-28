@@ -10,8 +10,10 @@ import subprocess
 from agent_toolkit._atk import git_sync_diagnostics as _diagnostics
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import shared_stash
 from agent_toolkit._atk import worktree_content as _content
 from agent_toolkit._common import file_lock as _file_lock
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
@@ -109,17 +111,14 @@ def _remaining(paths: list[str]) -> str:
     return shown + (f"など{len(paths)}件" if len(paths) > _SHOWN_PATHS else "")
 
 
-def _return_cleared(ref: str, shared_ref: str, cwd: pathlib.Path) -> bool:
+def _return_cleared(ref: str, shared_ref: str, cwd: pathlib.Path, oid: str) -> bool:
     try:
-        oid = _git_output(["rev-parse", "--verify", f"{ref}^{{commit}}"], cwd)
-        if oid is None:
-            raise ValueError(f"退避を読めない: {ref}")
         left = _content.put_back(cwd, oid)
         cause = f"退避した後に変わったファイルがある: {_remaining(left)}" if left else None
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         cause = _reason(error)
     if cause is None:
-        cause = _update_refs((f"delete {ref}", f"delete {shared_ref}"), cwd)
+        cause = _update_refs((f"delete {ref} {oid}", f"delete {shared_ref} {oid}"), cwd)
         if cause is None:
             return True
     _outcome.report_failure(
@@ -142,7 +141,7 @@ def _worktree_ref(label: str, cwd: pathlib.Path) -> str | None:
 
 
 def _untrack_intent_to_add(worktree: pathlib.Path) -> None:
-    # `_git_output`は前後の空白を落とすため、空白で始まるファイル名を壊す。 pyfltr: allow-comment(判断の理由)
+    # `_git_output`は前後の空白を削るため、空白で始まるファイル名を壊す。 pyfltr: allow-comment(判断の理由)
     added = _run_git(["diff", "--no-relative", "--name-only", "--diff-filter=A", "-z"], worktree)
     if added.returncode == 0 and added.stdout:
         paths = [f":(top,literal){path}" for path in added.stdout.split("\0") if path]
@@ -213,8 +212,10 @@ def _save(label: str, ref: str, shared_ref: str, worktree: pathlib.Path, *, clea
     """片付けの前にrefを記録するため、どこで止まっても、内容は作業ツリーか`ref`にある。
     pyfltr: allow-comment(判断の理由)
     """
-    _untrack_intent_to_add(worktree)
     try:
+        if _run_git(["diff", "--quiet", "--diff-filter=A"], worktree).returncode == 1:
+            with _content.locked_index(worktree):
+                _untrack_intent_to_add(worktree)
         oid = _content.record(worktree, f"atk worktree-stash: {label}")
         failure = None if oid is None else _record_refs(ref, shared_ref, oid, worktree)
     except (OSError, subprocess.SubprocessError) as error:
@@ -234,14 +235,14 @@ def _save(label: str, ref: str, shared_ref: str, worktree: pathlib.Path, *, clea
     try:
         left = _content.clear(worktree, oid)
     except (OSError, subprocess.SubprocessError) as error:
-        if _return_cleared(ref, shared_ref, worktree):
+        if _return_cleared(ref, shared_ref, worktree, oid):
             _outcome.report_failure(
                 f"作業ツリーを片付けられないため、退避を取りやめた: {_reason(error)}",
                 next_action="変更は作業ツリーに戻した。原因を解消して再実行する",
             )
         return 1
     except BaseException:
-        _return_cleared(ref, shared_ref, worktree)
+        _return_cleared(ref, shared_ref, worktree, oid)
         raise
     if left:
         _outcome.report_warning(
@@ -331,10 +332,12 @@ def drop(
                             f"退避識別子が存在しない: {identifier}", next_action="git stash listで確認する", check=Check.MISTAKE
                         )
                         return 2
-                    deleted = _run_git(["stash", "drop", identifier], worktree)
-                    if deleted.returncode != 0:
+                    try:
+                        shared_stash.drop(common_dir, identifier, oid)
+                    except (OSError, ValueError, subprocess.CalledProcessError) as error:
                         _outcome.report_failure(
-                            f"退避識別子を削除できない: {deleted.stderr.strip()}", next_action="Gitの状態を確認して再実行する"
+                            f"退避識別子を削除できない: {_reason(error)}",
+                            next_action=for_error(error, hint="git stash listで番号と内容を確認してから再実行する"),
                         )
                         return 1
                 _outcome.report_success(f"退避を削除した: {identifier}", _outcome.ResultKind.VALUE_OUTPUT)

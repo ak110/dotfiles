@@ -268,6 +268,7 @@ async def test_limit_without_wait_is_not_published_while_a_child_is_running(tmp_
     async with harness.environment(tmp_path, monkeypatch) as (owner, backend, clients):
         _record(10.0)
         session = await backend.start("作業", str(tmp_path))
+        session.availability_checked = True
         [client] = clients
         client.weekly_usage, client.reset_credits = 100, credits
         session.record_child_activity("child-thread")

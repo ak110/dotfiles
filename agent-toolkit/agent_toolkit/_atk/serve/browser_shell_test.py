@@ -21,10 +21,12 @@ from agent_toolkit._testing.serve_browser_shell_support import (
     _resynchronize_visible,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _AnsweredClock,
     _browser_fixture,
     _hold_event_subscription,
     _hold_route,
     _observe_screen_requests,
+    _UnansweredReads,
     _wait_async_condition,
     _wait_connected,
     _wait_read_retry,
@@ -80,8 +82,9 @@ async def test_browser_tabs_can_open_work_item_links_on_plain_http(screen_harnes
     await first.goto(base + "/")
     assert await first.evaluate("window.isSecureContext") is False
     await _wait_connected(first)
+    await first.locator("#preview h1").wait_for(state="attached")
     await expect(first.locator("#preview")).to_contain_text("本文-初回")
-    await expect(first.locator("#detail .event-kind").first).to_be_attached()
+    await first.locator("#detail .event-kind").first.wait_for(state="attached")
     second = await first.context.new_page()
     try:
         await second.goto(base + "/?filename=awi.md")
@@ -537,6 +540,7 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
 
     page.on("requestfailed", count_failure)
     await page.clock.install()
+    clock = _AnsweredClock(page)
     await page.route("**/*", connect)
     async with page.expect_response(lambda response: response.url.endswith("/api/updates")):
         await page.goto(screen_harness.base_url + path)
@@ -547,7 +551,7 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
         await page.locator(search).fill("本文")
     status = page.locator("#update-status")
     for _ in range(100):
-        await page.clock.run_for(5_000)
+        await clock.run_for(5_000)
         if failed >= 6:
             break
     assert failed >= 6
@@ -560,7 +564,7 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
     before = failed
     # 1回の取得は中で2回まで試し、延びた間隔が残れば、3回目の失敗は30秒近く後になる。 pyfltr: allow-comment(判断の理由)
     for _ in range(40):
-        await page.clock.run_for(300)
+        await clock.run_for(300)
         if failed >= before + 3:
             break
     assert failed >= before + 3
@@ -569,12 +573,12 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
         # 失敗の知らせが遅れて届く環境では、その間に時計が進み、やり直しの間隔が12秒以上へ延びていることがある。
         # 回数を決めて進めると、やり直しの前に時計が止まるため、応答が届くまで進める。 pyfltr: allow-comment(判断の理由)
         for _ in range(120):
-            await page.clock.run_for(300)
+            await clock.run_for(300)
             if answer.is_done():
                 break
     # 帯はほかの読み取りも直るまで残り、その間隔も同じ理由で延びうる。 pyfltr: allow-comment(判断の理由)
     for _ in range(120):
-        await page.clock.run_for(300)
+        await clock.run_for(300)
         if await status.is_hidden():
             break
     await expect(status).to_be_hidden()

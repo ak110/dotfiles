@@ -53,10 +53,14 @@ def has_completed_line(visible_lines: Iterable[str]) -> bool:
     return any(line.rstrip() == _STATE_HEAD for line in visible_lines)
 
 
-def wait_statement_target(message: object) -> str | None:
+def wait_statement_targets(message: object) -> list[str]:
     if not isinstance(message, str) or "待機" not in message:
-        return None
-    targets = [match[1] for line in result_lines(message) if (match := re.match(r"待機中?[:：]\s*(.*[0-9A-Za-z].*)", line))]
+        return []
+    return [match[1] for line in result_lines(message) if (match := re.match(r"待機中?[:：]\s*(.*[0-9A-Za-z].*)", line))]
+
+
+def wait_statement_target(message: object) -> str | None:
+    targets = wait_statement_targets(message)
     return targets[-1] if targets else None
 
 
