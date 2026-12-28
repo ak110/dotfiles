@@ -43,6 +43,9 @@ from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
+EDIT_COMMIT = "chore: edit wi item"
+APPEND_COMMIT = "chore: append wi item"
+
 _USER_COMMENT_EDIT_NEXT_ACTION = (
     "本文からユーザーコメント節（`## ユーザーコメント`見出し以降）を除いて再実行する。"
     "保存済みのユーザーコメント節は変更されずに残る"
@@ -351,7 +354,7 @@ def edit_entry_content(
         target_repo=target_repo,
         storage=storage,
         expected_content=expected_content,
-        commit_message="chore: edit wi item",
+        commit_message=EDIT_COMMIT,
         content_validator=validate,
         content_transformer=transform,
         finalized_content=finalized_content,
@@ -387,7 +390,7 @@ def append_entry_content(
         target_repo=target_repo,
         storage=storage,
         expected_content=expected_content,
-        commit_message="chore: append wi item",
+        commit_message=APPEND_COMMIT,
         content_validator=reject_incomplete_policy,
         finalized_content=finalized_content,
         dry_run=dry_run,

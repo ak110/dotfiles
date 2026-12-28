@@ -1,0 +1,160 @@
+import pathlib
+import re
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk.wi import frontmatter, user_comment
+from agent_toolkit._atk.wi.mutations import content as mutation_content
+from agent_toolkit._testing import git_repository as git
+from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
+from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
+from agent_toolkit.atk_test import _setup_notes_with_pending_commit, _write_awi_file
+
+pytestmark = [
+    pytest.mark.usefixtures("leaf_git_commands"),
+    pytest.mark.cpu_limit(2.0, reason="追記・保存・期限の変更を実Gitの履歴に作り、その履歴から判定する公開CLIの結合境界。"),
+]
+
+_ITEM = "20261007-010614-901.md"
+_REPO = "--target-repo=github.com/example/foo"
+_DRAFT = f"{AGENT_AWI_BODY}\n\n担当が直した段落。\n\n## 完成条件\n\n### 確認\n\n担当の条件。\n"
+_APPENDED = "## 追記: 比べる案\n\n実装の前に案を2つ比べる。\n"
+_SAME_LINES_AS_DRAFT = "## 完成条件\n\n### 確認\n\n本文\n対象と反映先\n着手しないでください。\n"
+
+
+@pytest.fixture(name="item")
+def _item(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    monkeypatch.setenv("CLAUDECODE", "1")
+    notes = _setup_notes_with_pending_commit(tmp_path, pending=False)
+    path = _write_awi_file(notes, _ITEM, body=AGENT_AWI_BODY, source="test")
+    git.commit_all(notes, "chore: add 1 awi item")
+    git.run_git(notes, "push", "origin", "main")
+    return path
+
+
+def _run(home: pathlib.Path, args: list[str]) -> object:
+    with pytest.raises(SystemExit) as result:
+        atk.main(args, home=home)
+    return result.value.code
+
+
+def _append(home: pathlib.Path, text: str) -> None:
+    assert _run(home, [*_edit_body_args(home, _ITEM, text, append=True), _REPO]) == 0
+
+
+def _replace(home: pathlib.Path, *options: str, draft: str = _DRAFT) -> object:
+    return _run(home, [*_edit_body_args(home, _ITEM, draft), _REPO, *options])
+
+
+def _offered(err: str) -> list[str]:
+    return re.findall(r"--drop-append [0-9a-f]+", err)
+
+
+@pytest.mark.parametrize("options", [[], ["--detail"]], ids=["plain", "detail"])
+def test_replacement_shows_unread_appends_until_each_is_confirmed(
+    item: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], options: list[str]
+) -> None:
+    _append(tmp_path, _APPENDED)
+    before = item.read_bytes()
+    capsys.readouterr()
+
+    assert _replace(tmp_path, *options, "--dry-run") == 1
+    assert "実装の前に案を2つ比べる。" in capsys.readouterr().err
+    assert _replace(tmp_path, *options) == 1
+    first = capsys.readouterr().err
+    assert item.read_bytes() == before
+    assert "実装の前に案を2つ比べる。" in first
+
+    _append(tmp_path, _SAME_LINES_AS_DRAFT)
+    capsys.readouterr()
+    confirmed = " ".join(_offered(first)).split()
+    assert _replace(tmp_path, *options, *confirmed) == 1
+    second = capsys.readouterr().err
+    assert "着手しないでください。" in second and "案を2つ比べる" not in second
+
+    assert _replace(tmp_path, *options, *" ".join(_offered(second)).split()) == 0, capsys.readouterr().err
+    saved = item.read_text(encoding="utf-8")
+    assert "担当が直した段落。" in saved and "着手しないでください。" not in saved
+
+
+def test_replacement_that_keeps_the_append_is_saved_at_once(item: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    assert _replace(tmp_path, draft=f"{AGENT_AWI_BODY}\n\n初めの詳細化。\n") == 0
+    _append(tmp_path, _APPENDED)
+    assert _replace(tmp_path, draft=f"{_DRAFT}\n{_APPENDED}") == 0
+    assert _replace(tmp_path) == 0
+    assert "案を2つ比べる" not in item.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("save", ["cooldown", "user-comment"])
+def test_save_that_keeps_the_body_does_not_hide_an_append(
+    item: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    save: str,
+) -> None:
+    _append(tmp_path, _APPENDED)
+    if save == "cooldown":
+        until = ["--cooldown-until", "2099-01-01T00:00:00+09:00", "--cooldown-reason", "外部の期日"]
+        assert _run(tmp_path, ["wi", "edit", _ITEM, _REPO, *until]) == 0
+    else:
+        parsed = frontmatter.parse_frontmatter(item.read_text(encoding="utf-8"))
+        assert parsed is not None
+        with monkeypatch.context() as human:
+            human.delenv("CLAUDECODE")
+            assert _replace(tmp_path, draft=user_comment.update_user_comment(parsed[1], "ユーザーの要求")) == 0
+        assert "ユーザーの要求" in item.read_text(encoding="utf-8")
+    capsys.readouterr()
+
+    assert _replace(tmp_path) == 1
+    assert "実装の前に案を2つ比べる。" in capsys.readouterr().err
+
+
+def test_append_replayed_onto_another_host_is_still_found(
+    item: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = item.parents[2]
+    _append(tmp_path, _APPENDED)
+    local = git.git_output(notes, "rev-parse", "HEAD")
+    other = tmp_path / "other"
+    git.run_git(tmp_path, "clone", "--quiet", str(tmp_path / "origin.git"), str(other))
+    (other / "other.txt").write_text("別のホスト\n", encoding="utf-8")
+    git.commit_all(other, "other host")
+    git.run_git(other, "push", "origin", "HEAD:main")
+    assert _run(tmp_path, ["wi", "pull"]) == 0
+    replayed = git.git_output(notes, "log", "-1", "--format=%H", "--grep=append wi item")
+    assert replayed != local
+    capsys.readouterr()
+
+    assert _replace(tmp_path) == 1
+    assert _offered(capsys.readouterr().err) == [f"--drop-append {replayed[:10]}"]
+
+
+def test_conflict_while_saving_leads_to_reading_the_change(
+    item: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    original = mutation_content.edit_entry_content
+
+    def interrupted(*args: object, **options: object) -> bool:
+        monkeypatch.setattr(mutation_content, "edit_entry_content", original)
+        _append(tmp_path, _APPENDED)
+        return original(*args, **options)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+
+    monkeypatch.setattr(mutation_content, "edit_entry_content", interrupted)
+    assert _replace(tmp_path) == 1
+    assert f"`atk wi show {_ITEM}`" in capsys.readouterr().err
+    assert _replace(tmp_path) == 1
+    assert "実装の前に案を2つ比べる。" in capsys.readouterr().err
+    assert "案を2つ比べる" in item.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "options",
+    [["--append", "--drop-append", "0123456789"], ["--drop-append", "追記"]],
+    ids=["with-append", "not-an-id"],
+)
+def test_drop_append_rejects_misuse(item: pathlib.Path, tmp_path: pathlib.Path, options: list[str]) -> None:
+    before = item.read_bytes()
+    assert _replace(tmp_path, *options) == 2
+    assert item.read_bytes() == before

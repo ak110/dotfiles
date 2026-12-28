@@ -77,6 +77,7 @@ from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.wi import history as _history
+lazy from agent_toolkit._atk.wi.mutations import unread_appends as _unread_appends
 
 
 def _resolve_edit_message(args: argparse.Namespace) -> str | None:
@@ -244,6 +245,8 @@ def _cmd_edit(
         assert message is not None
     elif message is not None and args.filename is None:
         args.subparser.error("--body-fileを指定する場合はFILENAMEも指定してください。")
+    if args.drop_append and (message is None or args.append or deadline is not None):
+        args.subparser.error("--drop-appendは--body-fileによるAWIの本文置換に指定してください。")
     if args.force and args.draft_base is None:
         args.subparser.error("--forceには--draft-baseを指定してください。")
     if args.draft_base is not None and (message is None or args.append or deadline is not None):
@@ -341,6 +344,8 @@ def _cmd_edit(
     is_uwi = _wi_entries.entry_type_of(path, original) == WI_TYPE_UWI
     if is_uwi and args.draft_base is not None:
         args.subparser.error("--draft-baseはAWIに指定してください。")
+    if message is not None and not is_uwi and is_agent_environment():
+        _reject_unread_appends(private_notes, path, original, edited, args.drop_append or [])
 
     def prepare_content(previous: str, updated: str) -> str:
         updated = invalidate_repo_bound_metadata(previous, updated)
@@ -442,7 +447,7 @@ def _cmd_edit(
         _outcome.report_failure(
             f"編集中に他プロセスが対象を変更した: {path.name}。編集は反映していない",
             next_action=(
-                "同じFILENAMEと--body-fileで再実行する"
+                f"`atk wi show {path.name}`で変わった内容を読み、原稿へ反映してから再実行する"
                 if tmp_path is None
                 else f"再度atk wi edit {path.name}を実行し、残した編集内容を反映し直す"
             ),
@@ -474,6 +479,24 @@ def _cmd_edit(
         _add_reports.print_requirement_review_notice("本文の置換", path.name)
     if deadline is not None:
         _print_cooldown_result(finalized_content["content"])
+
+
+def _reject_unread_appends(
+    private_notes: pathlib.Path, path: pathlib.Path, original: str, edited: str, dropped: list[str]
+) -> None:
+    appends = _unread_appends.missing(private_notes, path, current=original, draft=edited, dropped=dropped)
+    if not appends:
+        return
+    shown = "\n".join(f"追記 {item.commit}（{item.saved_at}）:\n{item.text}" for item in appends)
+    options = " ".join(f"--drop-append {commit}" for commit in [*dropped, *(item.commit for item in appends)])
+    _outcome.report_failure(
+        f"前回の本文の置き換えより後の追記が原稿に無いため、保存していない: {path.name}\n{shown}\n追記の終わり",
+        next_action=(
+            f"上の追記を読み、要るのに原稿に無い内容があれば原稿へ入れる。そのうえで、今回の引数に`{options}`を付けて再実行する"
+        ),
+        check=Check.MISTAKE,
+    )
+    sys.exit(1)
 
 
 def _attached_draft(args: argparse.Namespace, text: str) -> _attachment_references.Draft:
