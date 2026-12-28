@@ -147,7 +147,7 @@ async def test_show_import_reports_missing_attachments_and_saved_items(
                 await expect(notice).to_contain_text(f"{filename}（{len(names)}件）")
                 await expect(notice.get_by_role("link", name=filename, exact=True)).to_have_count(1)
             assert (await notice.inner_text()).count("atk wi attach") == 1
-            await page.locator("#operation-notice-close-button").click()
+            await page.get_by_role("button", name="操作通知を閉じる").click()
         else:
             await expect(notice).to_contain_text("取り込み0件。3件スキップ")
             await expect(notice).not_to_contain_text("取り込みました")

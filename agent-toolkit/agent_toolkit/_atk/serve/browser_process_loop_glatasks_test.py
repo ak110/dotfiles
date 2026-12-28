@@ -81,8 +81,10 @@ async def test_one_press_starts_once_and_shows_the_result(
         await expect(button).to_have_attribute("aria-busy", "true")
         await button.press("Enter")
         cli.release.set()
-        await expect(result).to_have_text("未着手のタスク2件をオーケストレーターへ渡した。")
-        await expect(result).to_have_attribute("role", "status")
+        notice = page.locator("#operation-notice")
+        await expect(notice).to_contain_text("GLATasks連携: 未着手のタスク2件をオーケストレーターへ渡した。")
+        await expect(notice).to_have_attribute("role", "status")
+        await expect(result).to_be_hidden()
         await expect(button).to_be_focused()
         assert cli.calls == 1
 

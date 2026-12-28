@@ -163,7 +163,7 @@ async def test_refused_creation_is_not_reported_as_unconfirmed(browser_harness: 
     held.release.set()
     await _expect(page.get_by_text("項目を追加できませんでした。").first).to_be_visible()
     if not reopened:
-        await page.locator("#operation-notice-close-button").click()
+        await page.get_by_role("button", name="操作通知を閉じる").click()
         await opener.click()
     await _expect(_offer(dialog)).to_be_visible()
     await _expect(warning).to_have_count(0)

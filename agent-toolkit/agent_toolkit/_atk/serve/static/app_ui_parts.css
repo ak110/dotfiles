@@ -409,8 +409,12 @@
     .ui-actions[data-narrow="dense"] > button { min-block-size: 2.25rem; padding-inline: var(--space-2); }
   }
 
-  /* 操作の結果を画面の右下に出す通知。スクロール領域（縦のflex）の最後の子に置くと、
+  /* 右下の通知を置くスクロール領域。通知を領域の下端へ押し下げられるよう、縦のflexにする。 pyfltr: allow-comment(判断の理由) */
+  [data-notice-area] { display: flex; flex-direction: column; }
+  [data-notice-area] > * { flex: none; }
+  /* 操作の結果を右下に出す通知（notice.js）。スクロール領域（縦のflex）の最後の子に置くと、
      領域の下端に留まり、通知の高さの分だけ末尾の内容を通知より上へスクロールできる。
+     領域を2つ持つ画面と全体を送る画面では、data-floatingで表示域の右下に重ねる。
      pyfltr: allow-comment(判断の理由) */
   .ui-toast {
     position: sticky;
@@ -423,36 +427,39 @@
     box-sizing: border-box;
     max-inline-size: min(28rem, 100% - 2 * var(--space-4));
     margin: auto var(--space-4) var(--space-4);
-    padding: var(--space-3) var(--space-4);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-small);
     box-shadow: var(--shadow-overlay);
     color: var(--color-text);
     background: var(--color-surface);
   }
-  @media (width <= 24rem) {
-    .ui-toast {
-      max-inline-size: calc(100% - 2 * var(--space-2));
-      margin-inline: var(--space-2);
-      padding-inline: var(--space-3);
-    }
-  }
+  .ui-toast[data-floating] { position: fixed; inset-inline-end: 0; }
+  .ui-toast[data-over] { position: absolute; inset-inline-end: 0; inset-block-end: 0; }
   /* 消した後も場所だけを残している間。 pyfltr: allow-comment(判断の理由) */
   .ui-toast[data-vacated] { visibility: hidden; }
   .ui-toast[data-tone="error"] { color: var(--color-on-danger); background: var(--color-danger-fill); }
   .ui-toast[data-tone="error"] :focus-visible { outline-color: var(--color-on-danger); }
   .ui-toast[data-tone="error"] a { color: inherit; }
+  /* 閉じる印が1行目からはみ出す分も切れないよう、余白はスクロールする側に置く。 pyfltr: allow-comment(判断の理由) */
   .ui-toast-message {
     flex: 1;
     min-inline-size: 0;
+    padding: var(--space-3) var(--space-4);
     max-block-size: 30svh;
-    padding-inline-end: var(--space-1);
     overflow-y: auto;
     overflow-wrap: anywhere;
     scrollbar-color: currentcolor transparent;
   }
+  @media (width <= 24rem) {
+    .ui-toast {
+      max-inline-size: calc(100% - 2 * var(--space-2));
+      margin-inline: var(--space-2);
+    }
+    .ui-toast-message { padding-inline: var(--space-3); }
+  }
   /* 1つの枠に並べる知らせ。失敗の枠に入る、失敗ではない結果は面の色で分ける。 pyfltr: allow-comment(判断の理由) */
-  .ui-toast-item { display: block; }
+  .ui-toast-item { display: flex; align-items: flex-start; gap: var(--space-2); }
+  .ui-toast-text { flex: 1; min-inline-size: 0; }
   .ui-toast-item + .ui-toast-item {
     margin-block-start: var(--space-2);
     padding-block-start: var(--space-2);
@@ -469,7 +476,7 @@
     border-block-start: 0;
   }
   .ui-toast-close {
-    margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-1)) 0;
+    margin: var(--dismiss-margin) calc(-1 * var(--space-2)) var(--dismiss-margin) 0;
     border-color: transparent;
     color: inherit;
     background: transparent;

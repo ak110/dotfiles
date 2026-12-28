@@ -1,8 +1,9 @@
 import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, RESENDING, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, retryReadsNow, setDisplayedReadError, withNextAction} from "./common.js";
+import {clearSuccess, notifySuccess} from "./notice.js";
 import {writeResult} from "./operation.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
-import {changesRepositoryField, focusedField, isProtectionSetting, joinList, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
+import {changesRepositoryField, focusedField, hostLabel, isProtectionSetting, joinList, keepsFailure, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
@@ -201,7 +202,7 @@ function missingEngines(value) {
   return ["claude", "codex"].filter(engine => !candidates.some(token => token.startsWith(engine + ":"))).join("と");
 }
 
-function showSaved(row, message, failed, {warning, single, refusal, submitted} = {}) {
+function showSaved(row, message, failed, {name, warning = "", single, refusal, submitted} = {}) {
   returnResult(row.result);
   row.candidateError = failed && row.stageControls && refusal?.code === "missing_candidates"
     ? {message, missing: missingEngines(submitted[0]), nextAction: refusal.next_action} : null;
@@ -227,14 +228,22 @@ function showSaved(row, message, failed, {warning, single, refusal, submitted} =
     }
     return;
   }
-  writeResult(row.result, warning ? message + warning : "", "warning");
-  if (warning) {
-    revealResult(row.result, row.item);
-    const active = document.activeElement;
-    if (row.item.block.contains(active) && active.matches("button")) active.scrollIntoView({block: "nearest"});
-  }
-  if (row.item.collect().some(other => other.pending)) return;
-  writeResult(row.item.outcome, warning ? "" : message, "success");
+  writeResult(row.result, "");
+  row.item.saved.push({name: name || hostLabel(row.host), warning});
+}
+
+// 1回の保存で送った行の結果がそろってから、保存できた分をまとめて知らせる。 pyfltr: allow-comment(判断の理由)
+function finishSaving(record) {
+  const rows = record.collect();
+  if (rows.some(row => row.pending)) return;
+  writeResult(record.outcome, "");
+  const saved = record.saved.splice(0);
+  if (!saved.length) return;
+  // 保存していない行が残る時は、全部を保存できたと読ませない。 pyfltr: allow-comment(判断の理由)
+  const partial = rows.some(row => rowDirty(row) || row.result.getAttribute("role") === "alert");
+  const names = partial ? `（${[...new Set(saved.map(({name}) => name))].join("、")}）` : "";
+  const warning = [...new Set(saved.map(({warning: text}) => text))].join("");
+  notifySuccess({key: record.outcome, message: `${record.name}${names}を保存しました。`, warning});
 }
 
 function revealResult(result, record) {
@@ -250,13 +259,14 @@ function acceptSaved(row, submitted) {
 }
 
 function saveRows(rows) {
+  for (const record of new Set(rows.map(row => row.item))) clearSuccess(record.outcome);
   for (const row of rows) {
     if (!rowSavable(row)) continue;
     // モデル候補は折り返して読ませる欄なので、Enterで入る見えない改行も区切りとして送る。 pyfltr: allow-comment(判断の理由)
     if (entries.get(row.host)?.data?.settings[row.key ?? row.item.key]?.stage) row.inputs[0].value = joinList(row.inputs[0].value);
     const payload = row.payload();
     const submitted = row.inputs.map(input => input.value);
-    const save = {payload, values: submitted, changed: row.inputs.map((_input, index) => changesRepositoryField(row, index))};
+    const save = {payload, values: submitted, changed: row.inputs.map((_input, index) => changesRepositoryField(row, index)), name: row.changedNames?.() || row.savedName};
     row.pending = save;
     row.candidateError = null;
     returnResult(row.result);
@@ -268,8 +278,9 @@ function saveRows(rows) {
         row.pending = null;
         if (followUp.saved) acceptSaved(row, submitted);
         showSaving(row.item);
-        if (followUp.saved) showSaved(row, "保存しました。", false);
+        if (followUp.saved) showSaved(row, "", false, {name: save.name});
         else if (rows.length === 1) showSaved(row, followUp.reason, true, {single: true});
+        finishSaving(row.item);
         updateUnsaved();
         return;
       }
@@ -297,12 +308,11 @@ function saveRows(rows) {
       // 読み直した保存済みの値が、送った値になっている。 pyfltr: allow-comment(判断の理由)
       if (unknown && !rowDirty(row)) {
         failed = false;
-        message = undefined;
       }
-      message ??= "保存しました。";
       if (!failed) acceptSaved(row, submitted);
       showSaving(row.item);
-      showSaved(row, message, failed, {warning, single: rows.length === 1, refusal: outcome.payload, submitted});
+      showSaved(row, message, failed, {name: save.name, warning, single: rows.length === 1, refusal: outcome.payload, submitted});
+      finishSaving(row.item);
       updateUnsaved();
     });
   }
@@ -353,14 +363,13 @@ function updateUnsaved() {
     showSaving(record);
     for (const row of rows) {
       if (row.candidateError) refreshCandidateError(row);
-      else if (!rowDirty(row) && row.result.getAttribute("role") === "alert") writeResult(row.result, "");
+      else if (!rowDirty(row) && !keepsFailure(row) && row.result.getAttribute("role") === "alert") writeResult(row.result, "");
       if (row.editingError) {
         const error = [row.otherNotes, !rowDirty(row) && row.editingError].filter(Boolean).join(" ");
         if (row.note.textContent !== error) row.note.textContent = error;
         row.note.hidden = !error;
       }
     }
-    if (savable && !rows.some(row => row.pending) && record.outcome.getAttribute("role") === "status") writeResult(record.outcome, "");
     record.unsaved.hidden = !unsaved;
     record.changed?.();
     syncDraftOffer(record);

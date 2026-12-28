@@ -6,6 +6,7 @@ import functools
 import itertools
 import json
 import os
+import re
 import shutil
 import stat
 import threading
@@ -517,6 +518,13 @@ async def press_when_ready(button: playwright.async_api.Locator) -> None:
     """
     while not await button.evaluate("node => node.getAttribute('aria-disabled') !== 'true' && (node.click(), true)"):
         await asyncio.sleep(0.02)
+
+
+async def expect_saved(item: playwright.async_api.Locator) -> None:
+    name = await item.get_attribute("data-repository") or await item.locator(".settings-row-label").first.text_content()
+    await playwright.async_api.expect(item.page.locator("#operation-notice")).to_contain_text(
+        re.compile(rf"{re.escape(name or '')}[^。]*を保存しました。")
+    )
 
 
 async def press_usage_refresh(page: playwright.async_api.Page) -> None:

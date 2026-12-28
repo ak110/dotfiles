@@ -1,6 +1,6 @@
 import {appIcon, keepEqualNodes, placeNodes, setBusy, setText, valueLabel} from "./common.js";
 import {draftInField, forgetDraft, moveDraft, restoreValues} from "./drafts.js";
-import {resultElement, writeResult} from "./operation.js";
+import {nameResult, resultElement, resultTextId, writeResult} from "./operation.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   SECTION_HEAD, arrayText, button, closeItem, closeRowDrafts, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, onItemClose,
@@ -265,7 +265,7 @@ export function createSettingsView({content, navigation, actions}) {
       if (key === "serve_port") input.inputMode = "numeric";
       row.element.querySelector("label").htmlFor = input.id;
       const format = isProtectionSetting(key) ? row.item.details.firstElementChild : null;
-      input.setAttribute("aria-describedby", [row.item.description.id, format?.id, row.repair && row.note.id, row.result.id].filter(Boolean).join(" "));
+      input.setAttribute("aria-describedby", [row.item.description.id, format?.id, row.repair && row.note.id, resultTextId(row.result)].filter(Boolean).join(" "));
       value.append(input);
       if (item.stage) {
         const picker = control([]);
@@ -426,7 +426,8 @@ export function createSettingsView({content, navigation, actions}) {
     return hostSummary(parts);
   }
 
-  function newRecord(key, title, searchText) {
+  // `name`は、画面のどこで読んでも、どの設定の結果か分かる名前。 pyfltr: allow-comment(判断の理由)
+  function newRecord(key, title, searchText, name = title) {
     const block = element("details", "", "settings-row ui-disclosure-row");
     const {summary, current, unsaved} = createRowSummary(title);
     const body = element("div", "", "settings-row-body ui-disclosure-row-body");
@@ -448,7 +449,8 @@ export function createSettingsView({content, navigation, actions}) {
     peerNotes.hidden = true;
     body.append(description, defaultValue, form, peerNotes);
     block.append(summary, body);
-    const record = {key, block, summary, current, unsaved, description, defaultValue, peerNotes, rows, form, footer, outcome, submit,
+    nameResult(outcome, () => name);
+    const record = {key, name, saved: [], block, summary, current, unsaved, description, defaultValue, peerNotes, rows, form, footer, outcome, submit,
       details: element("div", "", "settings-setting-details ui-stack secondary-text"), hostRows: new Map(), searchText};
     record.details.dataset.density = "tight";
     defaultValue.after(record.details);
@@ -634,7 +636,7 @@ export function createSettingsView({content, navigation, actions}) {
           row = newSettingRow(record, host, label);
           const input = control(["", ...item.choices], false, {"": "未設定（保存値を削除）"});
           row.element.querySelector("label").htmlFor = input.id;
-          input.setAttribute("aria-describedby", record.description.id + " " + row.result.id);
+          input.setAttribute("aria-describedby", record.description.id + " " + resultTextId(row.result));
           row.element.querySelector(".settings-host-value").append(input);
           row.inputs = [input];
           row.draftKey = `setting:${host}:${key}:${id}`;

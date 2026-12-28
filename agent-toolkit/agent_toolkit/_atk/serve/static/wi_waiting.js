@@ -6,7 +6,7 @@ import {
   adoptDisplayedList, applyPagination, beginUserListOperation, endUserListOperation
 } from "./wi_list.js";
 import {
-  api, deliverOperationFailure, deliverOperationMessage, resolveFailure
+  api, deliverOperationFailure, resolveFailure
 } from "./wi_feedback.js";
 import {
   buildQuery, renderEntries, writeListUrl
@@ -14,6 +14,7 @@ import {
 import {
   detailRead, displayEntry, focusLatestPost, reloadOpenDetailFromExternalChange
 } from "./wi_detail.js";
+import {notifySuccess} from "./notice.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 
 export function renderWaitingNavigation() {
@@ -101,7 +102,7 @@ export async function moveWaiting(direction) {
     if (detailRead.takePending()) void reloadOpenDetailFromExternalChange();
   }
   if (!stillCurrent()) return;
-  if (exhausted) deliverOperationMessage(`判断待ちの${direction > 0 ? '後ろ' : '前'}に項目はありません。`);
+  if (exhausted) notifySuccess({key: 'move', message: `判断待ちの${direction > 0 ? '後ろ' : '前'}に項目はありません。`});
   else if (failure) {
     deliverOperationFailure(failure, {key: 'move', prefix: `${button.textContent.trim()}移れませんでした。入力は残っています。 `});
   }

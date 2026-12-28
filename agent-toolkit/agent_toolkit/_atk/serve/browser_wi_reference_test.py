@@ -98,7 +98,7 @@ async def test_work_item_creation_notice_links_only_registered_names(browser_har
     notice = page.locator("#operation-notice-message")
     if batch:
         await expect(notice).to_have_text(
-            f"取り込み1件。1件スキップ（同名の既存項目と保存内容が一致）: {_TARGET}。"
+            f"一括登録: 取り込み1件。1件スキップ（同名の既存項目と保存内容が一致）: {_TARGET}。"
             f"改名: {_UNREGISTERED} -> {_RENAMED} 警告: <b>登録結果</b> "
             f"［WI / browser-test / {browser_harness.root} / 項目登録］"
         )

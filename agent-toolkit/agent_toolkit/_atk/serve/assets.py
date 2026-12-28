@@ -68,6 +68,7 @@ SCRIPTS = {
         "focus_keeper.js",
         "transport_recovery.js",
         "write_request.js",
+        "notice.js",
         "operation.js",
         "copy_button.js",
         "confirm_dialog.js",

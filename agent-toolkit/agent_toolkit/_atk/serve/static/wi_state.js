@@ -68,13 +68,8 @@ export const wiState = {
   pendingOperations: new Set(),
   dialogOrigins: new Map(),
   dialogStack: [],
-  refreshFocusRequested: false,
   operationFailures: [],
-  operationResult: null,
-  dialogMessages: new Map(),
-  noticeTimer: null,
-  noticeOrigin: null,
-  lastFocusedElement: null
+  dialogMessages: new Map()
 };
 
 export const byId = id => document.getElementById(id);
