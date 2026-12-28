@@ -76,19 +76,13 @@ def canonical_repo(value: str, cache: dict[str, str | None]) -> str | None:
 
 
 def origin_url(worktree: str | pathlib.Path, *, timeout: float | None = None) -> str | None:
-    result = _git_command.run(
-        ["-C", str(worktree), "remote", "get-url", "origin"], capture_output=True, text=True, check=False, timeout=timeout
-    )
-    if result.returncode != 0:
-        return None
-    return result.stdout.strip()
+    url = _git_command.query(["-C", str(worktree), "remote", "get-url", "origin"], absent=(2, 128), timeout=timeout)
+    return None if url is None else url.strip()
 
 
 def remote_urls(cwd: str | pathlib.Path | None, *, timeout: float) -> list[str]:
-    stdout = _git_command.optional_stdout(["config", "--get-regexp", r"^remote\..*\.url$"], cwd, timeout=timeout)
-    if stdout is None:
-        return []
-    return [line.partition(" ")[2] for line in stdout.splitlines()]
+    listed = _git_command.query(["config", "--get-regexp", r"^remote\..*\.url$"], cwd, absent=(1,), timeout=timeout)
+    return [line.partition(" ")[2] for line in (listed or "").splitlines()]
 
 
 @dataclasses.dataclass(frozen=True)

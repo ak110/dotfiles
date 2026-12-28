@@ -125,8 +125,9 @@ def check_run_report_sync(
         repaired = matched == 1 and len(unsaved) == 1
         if repaired:
             try:
+                _wi_sync.ensure_mutation_allowed(private_notes)
                 _wi_sync.commit_and_push(private_notes, "chore: 振り返りバッチの報告を同期", unsaved, skip_push=True)
-            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
                 stderr = getattr(error, "stderr", None)
                 if isinstance(stderr, bytes):
                     stderr = stderr.decode("utf-8", errors="replace")

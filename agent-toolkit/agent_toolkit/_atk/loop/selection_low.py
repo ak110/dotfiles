@@ -5,7 +5,7 @@ import re
 import uuid
 from collections.abc import Callable, Mapping
 
-from agent_toolkit._atk import wi_save
+from agent_toolkit._atk import git_sync, wi_save
 from agent_toolkit._atk.wi import entries, filters, frontmatter, sections, sync
 from agent_toolkit._atk.wi.constants import WI_PRIORITY_KEY, WI_STATE_INBOX, WI_STATES, WI_TYPE_AWI, priority_of
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
@@ -104,7 +104,10 @@ def _flag_superseded(notes: pathlib.Path, reference: str, receipt: str, path: st
 
 
 def mark_status(notes: pathlib.Path, changes: tuple[Mark, ...], *, base: str, token: str) -> tuple[str, frozenset[str]]:
-    reference = _snapshot_id(notes, "@{u}" if sync.has_remote(notes) else "HEAD")
+    target = git_sync.sharing(notes)
+    if isinstance(target, git_sync.SharingUndecidedError):
+        return "unknown", frozenset()
+    reference = _snapshot_id(notes, "HEAD" if target is None else "@{u}")
     if not reference or not changes:
         return "unknown", frozenset()
     for item in changes:
@@ -182,7 +185,7 @@ def mark(
 
         sync.ensure_guarded_update_clean(notes)
         source = command.output(["rev-parse", "HEAD"], notes)
-        if sync.has_remote(notes):
+        if git_sync.sharing_target(notes) is not None:
             upstream_head = command.output(["rev-parse", "@{u}"], notes)
             if source != upstream_head:
                 raise RuntimeError("private-notesに別の未送信更新があります。先に既存の更新を同期してください")

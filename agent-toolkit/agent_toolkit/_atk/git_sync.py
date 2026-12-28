@@ -24,6 +24,7 @@ from agent_toolkit._atk import git_sync_lock as _lock
 from agent_toolkit._atk import interrupted_save as _interrupted_save
 from agent_toolkit._atk import notes_merge as _notes_merge
 from agent_toolkit._atk import sync_record as _sync_record
+from agent_toolkit._atk.detached_commit import Upstream
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._git import command as _git_command
@@ -31,6 +32,7 @@ from agent_toolkit._git import command as _git_command
 GIT_TIMEOUT_NEXT_ACTION = _diagnostics.GIT_TIMEOUT_NEXT_ACTION
 ClaimRefusedError = _diagnostics.ClaimRefusedError
 RebaseInProgressError = _diagnostics.RebaseInProgressError
+SharingUndecidedError = _diagnostics.SharingUndecidedError
 UnsavedChangesError = _diagnostics.UnsavedChangesError
 git_timeout_reason = _diagnostics.git_timeout_reason
 is_reported = _diagnostics.is_reported
@@ -93,19 +95,133 @@ class _SyncAttempt(threading.local):
 _SYNC_ATTEMPT = _SyncAttempt()
 
 
-def has_remote(private_notes: pathlib.Path) -> bool:
-    return _run_git_result(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], private_notes).returncode == 0
+_BRANCHES = "refs/heads/"
+
+
+def sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | None:
+    """共有しないならNone、共有するなら送受信先、決められないなら理由と戻し方を、通信せずに返す。
+
+    決められない時に「共有しない」と答えると、変更が共有先へ届かないまま成功になる。 pyfltr: allow-comment(判断の理由)
+    """
+    try:
+        decided = _read_sharing(private_notes)
+        if isinstance(decided, SharingUndecidedError) and not _git_command.output(["remote"], private_notes):
+            return None
+        return decided
+    except (OSError, subprocess.SubprocessError) as error:
+        if not (private_notes / ".git").exists():
+            return None
+        return _unreadable(private_notes, error)
+
+
+def _undecided(private_notes: pathlib.Path, cause: str, *, next_action: str) -> SharingUndecidedError:
+    return SharingUndecidedError(f"private-notesの共有先を決められない（{cause}）: {private_notes}", next_action=next_action)
+
+
+def _unreadable(private_notes: pathlib.Path, error: Exception) -> SharingUndecidedError:
+    return _undecided(
+        private_notes,
+        f"`git`で調べられない: {_sync_record.failure_reason(error, private_notes)}",
+        next_action=_diagnostics.unreadable_next_action(private_notes),
+    )
+
+
+def _read_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | None:
+    # 消えた追跡先は`%(upstream:track)`にも出るが、表示の言語で変わる。 pyfltr: allow-comment(外部制約)
+    # `output`は前後の空白を落とすため、印の無い1行目の列がずれる。 pyfltr: allow-comment(判断の理由)
+    listed = _git_command.query(
+        [
+            "for-each-ref",
+            "--format=%(HEAD)%09%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)%09%(upstream)",
+            _BRANCHES,
+            "refs/remotes/",
+        ],
+        private_notes,
+    )
+    rows = [line.split("\t") for line in (listed or "").splitlines()]
+    refs = {name: upstream for _, name, *upstream in rows}
+    # 一覧に印が無いのは、HEADが離れた時とコミットが無い時である。間に人がHEADを動かしても混ざらないよう、聞き直した答えだけで決める。
+    # pyfltr: allow-comment(外部制約)
+    branch = next((name for head, name, *_ in rows if head == "*"), None) or _git_command.query(
+        ["symbolic-ref", "--quiet", "HEAD"], private_notes, absent=(1,)
+    )
+    if branch is None:
+        branches = [name.removeprefix(_BRANCHES) for name in refs if name.startswith(_BRANCHES)]
+        return _undecided(
+            private_notes,
+            "HEADがブランチから離れている",
+            next_action=_diagnostics.rebase_next_action(private_notes)
+            if is_rebase_in_progress(private_notes)
+            else _diagnostics.detached_next_action(private_notes, branches[0] if len(branches) == 1 else "<branch>"),
+        )
+    branch = branch.strip()
+    remote, ref, tracking = refs.get(branch) or ("", "", "")
+    if not remote:
+        return None
+    if remote == ".":
+        return _undecided(
+            private_notes,
+            "追跡先がリモートのブランチでない",
+            next_action=_diagnostics.local_upstream_next_action(private_notes),
+        )
+    if tracking not in refs:
+        return _undecided(
+            private_notes,
+            f"設定した追跡先のrefが無い: {tracking or ref}",
+            next_action=_diagnostics.untracked_next_action(private_notes, remote, branch.removeprefix(_BRANCHES)),
+        )
+    return Upstream(remote, ref, tracking)
+
+
+def sharing_target(private_notes: pathlib.Path) -> Upstream | None:
+    decided = sharing(private_notes)
+    if isinstance(decided, SharingUndecidedError):
+        _sync_record.mark_shown(private_notes, str(decided))
+        raise decided
+    return decided
+
+
+def sync_problem(private_notes: pathlib.Path) -> SharingUndecidedError | None:
+    decided = sharing(private_notes)
+    if not isinstance(decided, Upstream):
+        return decided
+    try:
+        related = _git_command.query(["merge-base", "HEAD", decided.tracking], private_notes, absent=(1,)) is not None
+    except (OSError, subprocess.SubprocessError) as error:
+        return _unreadable(private_notes, error)
+    return None if related else _diagnostics.unrelated_histories(private_notes)
+
+
+def report_unsent_save(private_notes: pathlib.Path) -> None:
+    """最初のコミットができると、設定した追跡先のrefがまだ無いことが分かる。 pyfltr: allow-comment(外部制約)"""
+    decided = sharing(private_notes)
+    if isinstance(decided, SharingUndecidedError):
+        _next_action.report(
+            f"注記: {decided.reason}。今回の変更は手元だけに保存した。次の変更の前に送信が要る。",
+            next_action=_diagnostics.after_save(decided.next_action),
+        )
+    else:
+        _report_missing_upstream(private_notes)
+
+
+@contextlib.contextmanager
+def continue_undecided() -> Generator[None]:
+    """手元の内容を読むだけの操作で使う。 pyfltr: allow-comment(判断の理由)"""
+    try:
+        yield
+    except SharingUndecidedError as error:
+        _next_action.report(f"注記: {error.reason}。手元の内容で続ける。", next_action=error.next_action)
 
 
 def _report_missing_upstream(private_notes: pathlib.Path) -> None:
+    # 最初のコミットの前は、upstreamの設定があるかを調べられない。 pyfltr: allow-comment(外部制約)
+    if _run_git_result(["rev-parse", "--verify", "--quiet", "HEAD"], private_notes).returncode:
+        return
     remotes = _run_git_result(["remote"], private_notes)
-    if remotes.returncode == 0 and remotes.stdout.strip():
+    if remotes.returncode == 0 and remotes.stdout.strip() and _diagnostics.first_notice(private_notes):
         _next_action.report(
             "注記: private-notesのupstreamが無いため、リモートと同期していない。ローカルの操作は継続する。",
-            next_action=(
-                f"`git -C {private_notes} branch --set-upstream-to=<remote>/<branch>`でupstreamを設定するか、"
-                f"`git -C {private_notes} push -u <remote> <branch>`でブランチを送信してから同期する"
-            ),
+            next_action=_diagnostics.missing_upstream_next_action(private_notes),
         )
 
 
@@ -113,25 +229,27 @@ def push_was_deferred(private_notes: pathlib.Path) -> bool:
     return private_notes.resolve() in _SYNC_ATTEMPT.push_deferred
 
 
-def is_rebase_in_progress(
-    private_notes: pathlib.Path,
-    *,
-    result_runner: _GitResultRunner = _run_git_result,
-) -> bool:
-    if not (private_notes / ".git").exists():
+def is_rebase_in_progress(private_notes: pathlib.Path) -> bool:
+    git_dir = private_notes / ".git"
+    if not git_dir.exists():
         return False
-    try:
-        result = result_runner(["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"], private_notes)
-    except OSError, subprocess.SubprocessError:
-        return False
-    return result.returncode == 0 and any((private_notes / path).exists() for path in result.stdout.splitlines() if path)
+    # 書く前の判定のたびに呼ぶため、Gitに聞くのは、置き場所が別にある（`.git`がファイルの）時だけにする。
+    # pyfltr: allow-comment(判断の理由)
+    if git_dir.is_dir():
+        return any((git_dir / name).exists() for name in ("rebase-merge", "rebase-apply"))
+    paths = _git_command.output(["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"], private_notes)
+    return any((private_notes / path).exists() for path in paths.splitlines() if path)
 
 
 def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
     """同期は`git rebase`を使わないため、途中のリベースは旧バージョンか人の操作が残したもので、直しかけの内容があり得る。
     pyfltr: allow-comment(判断の理由)
     """
-    if is_rebase_in_progress(private_notes):
+    try:
+        rebasing = is_rebase_in_progress(private_notes)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise _unreadable(private_notes, error) from error
+    if rebasing:
         raise RebaseInProgressError("リベース中のため新しい更新を開始できない", private_notes)
     _interrupted_save.settle(private_notes)
 
@@ -175,7 +293,7 @@ def _pull_impl(
 ) -> None:
     assert_repo_lock_held(private_notes)
     ensure_not_rebasing(private_notes)
-    if not has_remote(private_notes):
+    if sharing_target(private_notes) is None:
         _report_missing_upstream(private_notes)
         return
     if is_human_terminal():
@@ -319,8 +437,11 @@ def pending_commit_count(
     *,
     result_runner: _GitResultRunner = _run_git_result,
 ) -> int | None:
-    if not has_remote(private_notes):
+    decided = sharing(private_notes)
+    if decided is None:
         return 0
+    if isinstance(decided, SharingUndecidedError):
+        return None
     result = result_runner(["rev-list", "--count", "@{u}..HEAD"], private_notes)
     if result.returncode != 0:
         return None
@@ -495,7 +616,7 @@ def _push_pending_commits_impl(
 ) -> int | None:
     assert_repo_lock_held(private_notes)
     ensure_not_rebasing(private_notes)
-    if not has_remote(private_notes):
+    if sharing_target(private_notes) is None:
         _report_missing_upstream(private_notes)
         return 0
     if is_human_terminal():
@@ -602,6 +723,7 @@ def commit_and_push(
 ) -> int | None:
     assert_repo_lock_held(private_notes)
     ensure_not_rebasing(private_notes)
+    shared = sharing_target(private_notes) is not None
     paths = list(dict.fromkeys(rel_paths))
     push_fn = push_pending_fn or (lambda path: push_pending_commits(path, run_git=run_git, result_runner=result_runner))
     if not paths:
@@ -668,6 +790,9 @@ def commit_and_push(
     if journal is not None:
         journal.finish()
     if skip_push:
+        return 0
+    if not shared:
+        report_unsent_save(private_notes)
         return 0
     with undisplaced(paths):
         return push_fn(private_notes)

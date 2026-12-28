@@ -13,7 +13,7 @@ import pytest
 from agent_toolkit._atk import git_sync, publisher
 from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU, reject_pushes
+from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU, UPSTREAM, reject_pushes
 
 pytestmark = REAL_GIT_CPU
 _MINE = "mine.json"
@@ -39,7 +39,7 @@ def _claim(notes: pathlib.Path) -> None:
 
 def _set_publisher(notes: pathlib.Path) -> None:
     with git_sync.repo_lock(notes):
-        publisher._send(notes, notes / _MINE, None, publisher.Publisher("pc", "user", "Linux"))
+        publisher._send(notes, UPSTREAM, notes / _MINE, None, publisher.Publisher("pc", "user", "Linux"))
 
 
 def _worker(notes: pathlib.Path) -> None:
