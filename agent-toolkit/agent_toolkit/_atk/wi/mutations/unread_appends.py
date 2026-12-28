@@ -57,7 +57,7 @@ def find(notes: pathlib.Path, path: pathlib.Path, *, current: str, draft: str, d
     見出しと、前からある行は、追記を知らない原稿にもあるので数えない。半分以上が無ければ残っていないとみなす。
     pyfltr: allow-comment(判断の理由)
     """
-    saves = _saves(notes, path)
+    saves = _saves(notes, path) if _has_history(notes) else []
     if not saves:
         return Found([], [], dropped)
     texts = _contents(notes, sorted({save.blob for save in saves}))
@@ -77,7 +77,7 @@ def find(notes: pathlib.Path, path: pathlib.Path, *, current: str, draft: str, d
         added = [line for line in inserted if not line.strip() or line.strip() in present]
         lines = [line for line in _significant(inserted) if line not in set(_significant(before))]
         lines = [line for line in lines if not line.startswith("#")] or lines
-        lines = [line for line in lines if line in present]
+        lines = [line for line in lines if line in present and line != _RESULT_HEADING]
         lost = [line for line in lines if line not in kept]
         if not lost or any(save.blob.startswith(value) for value in dropped):
             continue
@@ -103,6 +103,15 @@ class _Save:
     authored: str
     replaces: bool
     replayed: bool
+
+
+def _has_history(notes: pathlib.Path) -> bool:
+    """Gitのリポジトリでないか、まだコミットがない時だけFalseを返す。ほかの照会の失敗は、後の照会が例外で知らせる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if not any((directory / ".git").exists() for directory in (notes, *notes.parents)):
+        return False
+    return git.run(["rev-parse", "--quiet", "--verify", "HEAD"], notes, capture_output=True).returncode != 1
 
 
 def _saves(notes: pathlib.Path, path: pathlib.Path) -> list[_Save]:

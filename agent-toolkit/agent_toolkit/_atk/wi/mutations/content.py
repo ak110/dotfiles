@@ -22,6 +22,7 @@ from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import prevention
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
@@ -492,6 +493,7 @@ def _reject_unread_appends(
     found = _unread_appends.find(private_notes, path, current=original, draft=edited, dropped=dropped)
     if not found.missing and not found.unknown:
         return found.partial
+    _lease.check_expired_owner(private_notes, path.name)
     reasons, actions = [], []
     if found.unknown:
         unknown = " ".join(f"--drop-append {value}" for value in found.unknown)

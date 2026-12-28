@@ -11,7 +11,7 @@ from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
-from agent_toolkit.atk_test import _setup_notes_with_pending_commit, _write_awi_file
+from agent_toolkit.atk_test import _setup_notes, _setup_notes_with_pending_commit, _write_awi_file
 
 pytestmark = [
     pytest.mark.usefixtures("leaf_git_commands"),
@@ -301,6 +301,28 @@ def test_partly_kept_append_is_saved_and_lost_lines_are_shown(
     assert _replace(tmp_path, *(["--dry-run"] if dry_run else []), draft=f"{_DRAFT}\n- 要件い\n- 要件ろ\n") == 0
     out = capsys.readouterr().out
     assert "- 要件は" in out and "- 要件ろ" not in out.partition("情報: 追記")[2]
+
+
+def test_append_of_lines_already_in_the_body_does_not_stop_a_replacement(item: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    del item
+    assert _replace(tmp_path) == 0
+    _append(tmp_path, "担当が直した段落。\n")
+    assert _replace(tmp_path) == 0
+
+
+@pytest.mark.parametrize("history", ["no-repository", "no-commit", "broken"])
+def test_replacement_without_readable_history(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], history: str
+) -> None:
+    monkeypatch.setenv("CLAUDECODE", "1")
+    notes = _setup_notes(tmp_path)
+    _write_awi_file(notes, _ITEM, body=AGENT_AWI_BODY, source="test")
+    if history != "no-repository":
+        git.init_repository(notes, initial_branch="main", commit_message="base" if history == "broken" else None)
+    if history == "broken":
+        (notes / ".git" / "refs" / "heads" / "main").write_text("0123456789" * 4 + "\n", encoding="utf-8")
+    code = _replace(tmp_path, "--dry-run")
+    assert (code == 0) is (history != "broken"), capsys.readouterr().err
 
 
 def test_unknown_id_is_reported_and_not_offered_again(
