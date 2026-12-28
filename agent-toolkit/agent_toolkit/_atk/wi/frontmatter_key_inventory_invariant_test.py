@@ -1,9 +1,14 @@
 import ast
+import dataclasses
+import functools
 import pathlib
+from collections.abc import Iterable
 
 import pytest
 
+import agent_toolkit
 from agent_toolkit._atk.wi import add_drafts, branches, lease
+from agent_toolkit._atk.wi.add_question_review import REVIEW_KEY
 from scripts.verification_scan_rules import scan_files
 
 _FIELD_USES = {
@@ -62,6 +67,9 @@ _FIELD_USES = {
     "queue_schedule": ("readinessの旧スケジュール読取", "旧形式の再開期限を維持する。手入力しない"),
     "repair_kind": ("add_validationとentry_editの拒否", "撤去した修復UWIの記録を、保存済みのまま残す。手入力しない"),
     "repair_target": ("add_validationとentry_editの拒否", "撤去した修復UWIの記録を、保存済みのまま残す。手入力しない"),
+    "rework": ("rework", "マージキューから戻された変更を、渡した担当が先に直せる期限まで残す。手入力しない"),
+    "notice": ("noticesの配送", "1日1件の通知へまとめる種類を分ける。手入力しない"),
+    "at": ("noticesの配送", "通知を保存した日時で届ける便を決める。手入力しない"),
     "run_skill_report": ("add_reportsとuwi_body", "報告用UWIと判断を求めるUWIを区別する"),
     "run_skill_run_id": ("add_reports", "報告を起動した実行に関連付ける。手入力しない"),
     "scope": ("add_reports", "問いと結果を対象作業へ対応付ける"),
@@ -91,42 +99,156 @@ _NON_ACTIVE_FIELDS = {
     "target_filename",
     "token_hash",
 }
+# 保存前の検査が読むだけの入力は、保存する理由にならない。`_FIELD_USES`に書いても保存は認めない。 pyfltr: allow-comment(判断の理由)
+_DRAFT_ONLY_FIELDS = {REVIEW_KEY}
 _METADATA_NAMES = {"frontmatter_data", "data", "metadata", "updated_data", "updates", "stored_data", "frontmatter"}
 _METADATA_ASSIGNMENT_NAMES = _METADATA_NAMES | {"_RESERVED_ADD_KEY_NEXT_ACTIONS", "_RESERVED_EDIT_KEY_NEXT_ACTIONS"}
 _METADATA_KEY_METHODS = {"get", "pop", "setdefault"}
 
 
-def _metadata_name(node: ast.expr) -> bool:
-    return isinstance(node, ast.Name) and node.id in _METADATA_NAMES
+_PACKAGE_ROOT = pathlib.Path(agent_toolkit.__file__).parent.parent
+_WI_ROOT = pathlib.Path(__file__).parent
+_SERIALIZER = "serialize_frontmatter"
 
 
-def _add_literal_key(keys: set[str], node: ast.expr | None) -> None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        keys.add(node.value)
+@dataclasses.dataclass(frozen=True)
+class _Module:
+    nodes: tuple[ast.AST, ...]
+    values: dict[str, ast.expr]
+    imports: dict[str, tuple[str, str]]
 
 
-def _literal_metadata_keys(path: pathlib.Path) -> set[str]:
+@functools.cache
+def _module(path: pathlib.Path) -> _Module:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    nodes = tuple(ast.walk(tree))
+    values: dict[str, ast.expr] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            values.update({target.id: node.value for target in node.targets if isinstance(target, ast.Name)})
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            values[node.target.id] = node.value
+    imports = {
+        alias.asname or alias.name: (node.module, alias.name)
+        for node in nodes
+        if isinstance(node, ast.ImportFrom) and node.module is not None
+        for alias in node.names
+    }
+    return _Module(nodes, values, imports)
+
+
+def _module_path(name: str) -> pathlib.Path | None:
+    base = _PACKAGE_ROOT.joinpath(*name.split("."))
+    return next((path for path in (base.with_suffix(".py"), base / "__init__.py") if path.is_file()), None)
+
+
+def _constant(module: _Module, node: ast.expr | None) -> str | None:
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.Name):
+        if node.id in module.values:
+            return _constant(module, module.values[node.id])
+        if node.id in module.imports:
+            source, name = module.imports[node.id]
+            if (path := _module_path(source)) is not None:
+                return _constant(_module(path), ast.Name(name))
+    elif (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id in module.imports
+        and (path := _module_path(".".join(module.imports[node.value.id]))) is not None
+    ):
+        return _constant(_module(path), ast.Name(node.attr))
+    return None
+
+
+def _key(module: _Module, node: ast.expr | None) -> set[str]:
+    value = _constant(module, node)
+    name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
+    assert value is not None or not name.isupper(), f"WI frontmatterのキーの定数を解決できない: {name}"
+    return set() if value is None else {value}
+
+
+def _expression_keys(module: _Module, node: ast.expr | None) -> set[str]:
+    if isinstance(node, ast.Dict):
+        return set().union(
+            *(
+                _expression_keys(module, value) if key is None else _key(module, key)
+                for key, value in zip(node.keys, node.values, strict=True)
+            )
+        )
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return _expression_keys(module, node.left) | _expression_keys(module, node.right)
+    if isinstance(node, ast.IfExp):
+        return _expression_keys(module, node.body) | _expression_keys(module, node.orelse)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "dict":
+        return {item.arg for item in node.keywords if item.arg is not None}.union(
+            *(_expression_keys(module, argument) for argument in node.args)
+        )
+    return set()
+
+
+def _variable_keys(module: _Module, nodes: Iterable[ast.AST], names: set[str]) -> set[str]:
     keys: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.Subscript):
-            if _metadata_name(node.value):
-                _add_literal_key(keys, node.slice)
-        elif isinstance(node, ast.Call):
-            method = node.func
-            if not isinstance(method, ast.Attribute) or not _metadata_name(method.value):
+    for node in nodes:
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            for target in node.targets if isinstance(node, ast.Assign) else (node.target,):
+                if isinstance(target, ast.Name) and target.id in names:
+                    keys |= _expression_keys(module, node.value)
+        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
+            if isinstance(node.value, ast.Name) and node.value.id in names:
+                keys |= _key(module, node.slice)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if not isinstance(node.func.value, ast.Name) or node.func.value.id not in names:
                 continue
-            if method.attr in _METADATA_KEY_METHODS and node.args:
-                _add_literal_key(keys, node.args[0])
-            elif method.attr == "update":
+            if node.func.attr == "setdefault":
+                keys |= _key(module, node.args[0])
+            elif node.func.attr == "update":
                 keys.update(item.arg for item in node.keywords if item.arg is not None)
-                if node.args and isinstance(node.args[0], ast.Dict):
-                    for key in node.args[0].keys:
-                        _add_literal_key(keys, key)
-        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Dict):
-            targets = node.targets if isinstance(node, ast.Assign) else (node.target,)
-            if any(isinstance(target, ast.Name) and target.id in _METADATA_ASSIGNMENT_NAMES for target in targets):
-                for key in node.value.keys:
-                    _add_literal_key(keys, key)
+                keys = keys.union(*(_expression_keys(module, argument) for argument in node.args))
+    return keys
+
+
+def _stored_keys(path: pathlib.Path) -> set[str]:
+    """保存前の検査だけへ渡す辞書は、`serialize_frontmatter`へ渡らないため数えない。 pyfltr: allow-comment(判断の理由)"""
+    module = _module(path)
+    keys = _variable_keys(module, module.nodes, _METADATA_ASSIGNMENT_NAMES) if path.is_relative_to(_WI_ROOT) else set()
+    calls = [
+        node
+        for node in module.nodes
+        if isinstance(node, ast.Call)
+        and node.args
+        and (node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", None)) == _SERIALIZER
+    ]
+    for scope in module.nodes if calls else ():
+        if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        assert scope.end_lineno is not None
+        inner = [call for call in calls if scope.lineno <= call.lineno <= scope.end_lineno]
+        if inner:
+            names = {item.id for call in inner for item in ast.walk(call.args[0]) if isinstance(item, ast.Name)}
+            keys |= _variable_keys(module, ast.walk(scope), names)
+    return keys.union(*(_expression_keys(module, call.args[0]) for call in calls))
+
+
+def _read_keys(path: pathlib.Path) -> set[str]:
+    keys: set[str] = set()
+    for node in _module(path).nodes:
+        if isinstance(node, ast.Subscript):
+            owner, key = node.value, node.slice
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
+            if node.func.attr not in _METADATA_KEY_METHODS:
+                continue
+            owner, key = node.func.value, node.args[0]
+        else:
+            continue
+        if (
+            isinstance(owner, ast.Name)
+            and owner.id in _METADATA_NAMES
+            and isinstance(key, ast.Constant)
+            and isinstance(key.value, str)
+        ):
+            keys.add(key.value)
     return keys
 
 
@@ -136,7 +258,7 @@ def _literal_metadata_keys(path: pathlib.Path) -> set[str]:
     reason="全WI実装のASTを調べる。判定CPU秒はWI編集の保護を戻した後のCIで0.76〜0.78。係数1.4適用後の上限0.84秒を保つ",
 )
 def test_each_wi_frontmatter_key_has_a_consumer_and_a_reason_to_change_it() -> None:
-    keys = {
+    stored = {
         branches.KEY,
         lease.KEY,
         "alert_keys",
@@ -144,7 +266,37 @@ def test_each_wi_frontmatter_key_has_a_consumer_and_a_reason_to_change_it() -> N
         add_drafts.FINGERPRINT,
         add_drafts.RETRY_FINGERPRINT,
     }
+    read: set[str] = set()
     for path in scan_files(__file__):
-        keys.update(_literal_metadata_keys(path))
-    missing = {key for key in keys - _NON_ACTIVE_FIELDS if not all(part.strip() for part in _FIELD_USES.get(key, ("", "")))}
+        in_wi = path.is_relative_to(_WI_ROOT)
+        if in_wi or f"{_SERIALIZER}(" in path.read_text(encoding="utf-8"):
+            stored |= _stored_keys(path)
+        if in_wi:
+            read |= _read_keys(path)
+    drafts = stored & _DRAFT_ONLY_FIELDS
+    assert not drafts, f"保存前の検査だけで使うキーをWIへ保存している: {sorted(drafts)}"
+    keys = (stored | read) - _NON_ACTIVE_FIELDS - _DRAFT_ONLY_FIELDS
+    missing = {key for key in keys if not all(part.strip() for part in _FIELD_USES.get(key, ("", "")))}
     assert not missing, f"消費箇所と変更理由を確認できないWI frontmatterキー: {sorted(missing)}"
+
+
+@pytest.mark.parametrize(
+    ("statement", "stored"),
+    [
+        ("serialize_frontmatter({**metadata, REVIEW_KEY: review}, body)", True),
+        ("serialize_frontmatter({REVIEW_KEY: review}, body)", True),
+        ("serialize_frontmatter(kept.metadata | {review_module.REVIEW_KEY: review}, body)", True),
+        ("saved = dict(metadata); saved[REVIEW_KEY] = review; serialize_frontmatter(saved, body)", True),
+        ("review_question({**metadata, REVIEW_KEY: review}, body)", False),
+        ("metadata.pop(REVIEW_KEY, None); serialize_frontmatter(metadata, body)", False),
+    ],
+)
+def test_only_keys_reaching_the_serializer_count_as_stored(tmp_path: pathlib.Path, statement: str, stored: bool) -> None:
+    source = tmp_path / "writer.py"
+    source.write_text(
+        "from agent_toolkit._atk.wi import add_question_review as review_module\n"
+        "from agent_toolkit._atk.wi.add_question_review import REVIEW_KEY\n"
+        f"def write(metadata, kept, review, body):\n    {statement}\n",
+        encoding="utf-8",
+    )
+    assert (REVIEW_KEY in _stored_keys(source)) is stored

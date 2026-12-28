@@ -57,13 +57,19 @@ startup_documents:
    - 是正は、手順3で読んだ`agent-basics:bugfix/SKILL.md`「記録」に従ってWIに書く。
    - 既存のWIを探し、なければ`agent-toolkit:draft-wi/SKILL.md`に従って登録する。
      要求の全文を添付する。
-   - 続けて守る指示は、`agent-toolkit:process-loop/SKILL.md`「ユーザーのAWIとコメント」に従って先行適用を更新する。
+   - 続けて守る指示は、次のどちらかに分け、1つの発話に両方あれば別々のAWIに書く（登録と更新は`agent-toolkit:draft-wi/SKILL.md`「先行適用」）。
+     該当するAWIがないか閉じていれば、発話を逐語で引用したAWI（`--source=user-reply`）を作る。
+     - ずっと守ること: 規範か設定を直すAWIに、要件を決定の文書に残す作業と、反映までの先行適用を書く。
+     - 続く間だけのこと: 直す作業の採用で消えないよう、終わりを確かめる別のAWIに先行適用を書く。
+       終了日時が分かれば`--cooldown-until`と`--cooldown-reason`、分からなければ`--recheck`と本文の`## 再確認の手順`で確認のAWIに待ちを付け、解除まで閉じない。
+       一時設定の変更と解除は`agent-toolkit:draft-wi/SKILL.md`「先行適用」に従い、別の指示の期限と後の変更を守る。
    - エージェントができる作業は、ユーザーに頼まずWIに入れる。
      ユーザーに尋ねるかは`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。
 6. 最後の返事を書く。
    方針や変更の案は、先に`agent-toolkit:intake-request/SKILL.md`「方針の組み立て」と`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」を読んで組む。
    前の返事で「もう一度確かめる」と約束していたら、守るか、守らない理由を書く。
    冒頭に、問いへの答えと、ユーザーがすることの有無を書く。
+   指示を受けたら、指示ごとに、ずっと守るのか、いつまで守るのかを1行で伝える。
    是正への返事は`agent-basics:bugfix/SKILL.md`「記録」に従い、まだ直っていないものも示す。
    内部の仕組みの名前・WIのファイル名・設定のキーは、ユーザーが使うものだけを、何を指すかを添えて書き、判断に要らない数値は省く。
    根拠のWI名は原文を開くためにユーザーが使うので、説明と一緒に残す。

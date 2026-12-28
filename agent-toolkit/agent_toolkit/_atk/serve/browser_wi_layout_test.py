@@ -774,7 +774,7 @@ async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
         kind, name, document = "awi", "awi.md", f"# 表\n\n{text}"
         if place == "wi-thread":
             choices = [{"label": label, "description": "説明"} for label in ("可", "不可")]
-            post = {"question": "可否", "choices": choices, "reason": "理由", "verification": "不要", "body": text}
+            post = {"question": "可否", "choices": choices, "body": text}
             question, _extra, _type = uwi_thread.question_input_from_json(json.dumps(post, ensure_ascii=False))
             kind, name, document = "uwi", "question.md", uwi_thread.new_question_thread(question).render()
         path = _entry_path(screen_harness.root.parent, name)

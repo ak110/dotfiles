@@ -246,5 +246,6 @@ def test_budget_question_is_a_single_config_approval_even_after_lost_reply(hosts
     assert request["tool_name"] == "atk config" and request["scope"] == "once"
     assert request["tool_input"]["until"] == until
     assert "回答だけでは設定は変わりません" in body
+    assert "「許可する」と答えると、" not in body
     assert "利用枠の回復を待ちます" in body
     assert "atk config temporary set claude_payg_weekly_budget_usd 104 --until" in body

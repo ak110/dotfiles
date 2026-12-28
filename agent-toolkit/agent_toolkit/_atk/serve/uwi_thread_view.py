@@ -39,15 +39,8 @@ def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]
             f'<time datetime="{html.escape(post.at)}">{html.escape(moment)}</time>'
             "</p>"
         )
-        if post.kind == uwi_thread.KIND_QUESTION and post.question:
-            if index > 0 or post.question != thread.title:
-                parts.append(f'<p class="uwi-post-question-text">{html.escape(post.question)}</p>')
-            if post.reason and post.reason.strip():
-                parts.append(f'<p class="uwi-post-reason"><span>尋ねる理由: </span>{html.escape(reason_text(post.reason))}</p>')
-            if verification_shown(post.verification):
-                parts.append(
-                    f'<div class="uwi-post-verification"><p>確かめ方:</p>{render_markdown(post.verification or "")}</div>'
-                )
+        if post.kind == uwi_thread.KIND_QUESTION and post.question and (index > 0 or post.question != thread.title):
+            parts.append(f'<p class="uwi-post-question-text">{html.escape(post.question)}</p>')
         if post.body.strip():
             parts.append(f'<div class="uwi-post-body">{render_markdown(post.body)}</div>')
         described = any(choice.description for choice in post.choices)
@@ -63,6 +56,13 @@ def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]
                 )
                 parts.append(f'<li><span class="uwi-choice-label">{html.escape(choice.label)}</span>{description}</li>')
             parts.append("</ul>" if index == current else "</ul></details>")
+        if post.kind == uwi_thread.KIND_QUESTION:
+            if post.reason and post.reason.strip():
+                parts.append(f'<p class="uwi-post-reason"><span>尋ねる理由: </span>{html.escape(reason_text(post.reason))}</p>')
+            if verification_shown(post.verification):
+                parts.append(
+                    f'<div class="uwi-post-verification"><p>確かめ方:</p>{render_markdown(post.verification or "")}</div>'
+                )
         parts.append("</li>")
     parts.append("</ol>")
     if closed and thread.posts and not thread.posts[-1].is_agent:
@@ -87,6 +87,5 @@ def detail_fields(body: str, render_markdown: Callable[[str], str], *, closed: b
         "answer_editable": editable is not None,
         "awaiting_answer": thread.awaiting_answer(),
         "choices": [choice.label for choice in question.choices] if question is not None else [],
-        "question_reason": reason_text(question.reason) if question is not None and question.reason else None,
         "posts": [post.as_dict() for post in thread.posts],
     }

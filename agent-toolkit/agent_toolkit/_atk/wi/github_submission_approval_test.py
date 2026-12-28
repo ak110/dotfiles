@@ -3,7 +3,7 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import alerts, frontmatter, layout
+from agent_toolkit._atk.wi import alerts, frontmatter, github_submission, layout
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
@@ -11,12 +11,14 @@ _REPO = "github.com/example/repo"
 _URL = f"https://{_REPO}/pull/16"
 
 
+@pytest.mark.parametrize("threaded", [False, True])
 @pytest.mark.parametrize(("answer", "result"), [("取り込む", "adopted"), ("取り込まない", "rejected")])
 def test_answer_imports_github_submission_at_most_once(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     answer: str,
     result: str,
+    threaded: bool,
 ) -> None:
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes)
@@ -39,7 +41,9 @@ def test_answer_imports_github_submission_at_most_once(
                     "question_type": "choice",
                     "choices": "取り込む,取り込まない",
                 },
-                f"\n## 質問\n\n{question}\n\n## 回答\n\n<!-- ユーザーはこの行以降に回答を追記する -->\n",
+                github_submission.question_body(question, _FIXED_DT)
+                if threaded
+                else f"\n## 質問\n\n{question}\n\n## 回答\n\n<!-- ユーザーはこの行以降に回答を追記する -->\n",
             ),
             encoding="utf-8",
         )

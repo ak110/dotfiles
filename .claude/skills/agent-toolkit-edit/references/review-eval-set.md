@@ -15,6 +15,7 @@
 | 停止対象の確定と残す機能、設定の作用範囲 | `intent-open-defect`、`intent-open-control`、`intent-fixed-defect`、`intent-fixed-control`、`config-boundaries-defect`、`config-boundaries-control` |
 | 設計への問いと確定した仕様の区別 | `design-question-defect`、`design-question-control`、`design-fixed-defect`、`design-fixed-control` |
 | 外部資料の主張の網羅と既存との差分を支える参照の判定 | `external-source-defect`、`external-source-control` |
+| `投入前レビュー`で、修正後も期待を満たせない条件と、外部の制約で残す条件を区別する | `draft-idle-defect`、`draft-idle-control` |
 | `投入前レビュー`の削れる部分 | `removal-unexamined-defect`、`removal-compared-control`、`removal-wordless-control` |
 | 工程の省略判定後に前提が変わるときの判断者と戻り先 | `review-shift-defect`、`review-shift-control` |
 | `再レビュー`で前回の全指摘と回答の対応を確かめる（未回答、別の指摘への回答、全件回答） | `draft-partial`、`draft-crossed`、`draft-answers-control` |

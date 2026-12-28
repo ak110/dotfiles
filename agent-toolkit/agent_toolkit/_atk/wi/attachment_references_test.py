@@ -74,7 +74,7 @@ def test_add_saves_the_referenced_file_next_to_the_draft(notes: pathlib.Path, dr
     else:
         draft = drafts / "question.json"
         fields = json.loads(question_json("この形でよいですか？", ("よい", "直す")))
-        fields["reason"] = "[出所: なし] 形を決める。\nattachment:screen.png"
+        fields["choices"][0]["description"] = "attachment:screen.pngの形にする。"
         draft.write_text(json.dumps(fields, ensure_ascii=False), encoding="utf-8")
         arguments = ["--type=uwi", f"--question-file={draft}"]
     assert _add(notes, *arguments, "--dry-run") == 0

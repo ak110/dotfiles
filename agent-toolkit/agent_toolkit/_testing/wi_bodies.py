@@ -12,8 +12,6 @@ def question_json(
     question: str = "どの案を選びますか？",
     choices: tuple[str, ...] = ("A", "B"),
     *,
-    reason: str | None = "どちらも仕様を満たし、作業しやすい順は試験で決まらない。",
-    verification: str | None = "不要（選好を尋ねる問いで、環境の状態を確かめずに答えられる）",
     body: str = "",
     **extra: Any,
 ) -> str:
@@ -25,10 +23,6 @@ def question_json(
         "body": body,
         **extra,
     }
-    if reason is not None:
-        data["reason"] = reason
-    if verification is not None:
-        data["verification"] = verification
     return json.dumps(data, ensure_ascii=False)
 
 

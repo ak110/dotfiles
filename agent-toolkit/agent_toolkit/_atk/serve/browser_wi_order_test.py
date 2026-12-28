@@ -1,3 +1,4 @@
+import json
 import pathlib
 import re
 import typing
@@ -54,8 +55,8 @@ def _write_thread(harness: _BrowserHarness, filename: str, thread: uwi_thread.Th
 
 
 def _question(text: str) -> uwi_thread.QuestionInput:
-    choices = (uwi_thread.Choice("A案"), uwi_thread.Choice("B案"))
-    return uwi_thread.QuestionInput(text, choices, "理由", None, "説明")
+    fields = {"question": text, "choices": ["A案", "B案"], "body": "説明"}
+    return uwi_thread.question_input_from_json(json.dumps(fields))[0]
 
 
 def _add_agent_post(path: pathlib.Path, body: str, *, question: bool = False) -> None:
@@ -446,8 +447,11 @@ async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness:
     _add_agent_post(path, "届いた補足")
     await detail.locator("#save-answer-button").click()
     alert = detail.locator("#detail-alert")
-    next_step = "編集していた自分の投稿は、外部で更新されたため" if editing else "読んでから、もう一度操作してください。"
-    reason = f"first.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。{next_step}"
+    reason = (
+        "first.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。編集していた自分の投稿は、外部で更新されたため"
+        if editing
+        else "first.mdは未送信です。更新を読み、再送してください。"
+    )
     await _expect(alert).to_contain_text(reason)
     await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).not_to_have_text("first.md")

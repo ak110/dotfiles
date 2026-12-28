@@ -77,7 +77,7 @@ function reportDetailFailure(mutation, error) {
   const unknown = error.status === undefined && error.wiReason !== undefined;
   const page = unknown ? unansweredText(`${action}た`, PRESS_AGAIN) + draft :
     detailFailureMessage(error, code === 'sync_incomplete' || uncertain ? `${key}: ` : `${refused} `, stop + draft);
-  const result = {available, moved: mutation.moved, settled: mutation.settled, before: sent.entry, uncertain, page};
+  const result = {operation: mutation.operation, available, moved: mutation.moved, settled: mutation.settled, before: sent.entry, uncertain, page};
   if (usable && !missing && latest?.content === sent.entry.content && mutation.refreshAttachments?.(latest)) {
     const fact = `${refused}外部で添付が更新されました。`;
     showResult(mutation, {

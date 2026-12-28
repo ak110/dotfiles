@@ -197,15 +197,8 @@ def _run_question_add(
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"question": "Windowsで2つの検査が終了0で完走するかを確認してもらえますか？", "reason": None, "verification": None},
-        {"question": "管理者を追加しました。問題ありませんか？", "reason": ""},
-        {"question": "選びますか？", "reason": None, "body": "尋ねる理由: 選好を尋ねる。"},
-    ],
-)
-def test_public_question_requires_decision_fields(tmp_path, monkeypatch, capsys, fields, dry_run):
+@pytest.mark.parametrize("fields", [{"reason": "選好のため"}, {"verification": "不要"}, {"reason": None}])
+def test_public_question_refuses_retired_fields(tmp_path, monkeypatch, capsys, fields, dry_run):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
 
@@ -214,42 +207,8 @@ def test_public_question_requires_decision_fields(tmp_path, monkeypatch, capsys,
 
     assert failed.value.code == 1
     diagnostic = capsys.readouterr().err
-    assert "尋ねる理由（reason）" in diagnostic
-    assert "確認要否の判定" in diagnostic
+    assert next(iter(fields)) in diagnostic and "確かめる手順はbodyに書く" in diagnostic
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
-
-
-_STATE_QUESTION_REASON = "仕事の環境のdotfilesのバージョンは、仕事の環境へエージェントから接続できないため確かめられない。"
-
-
-@pytest.mark.parametrize("dry_run", [False, True])
-def test_public_question_without_how_to_check_is_rejected_with_both_cases(tmp_path, monkeypatch, capsys, dry_run):
-    notes = _setup_notes(tmp_path)
-    _patch_cmd_add_operations(monkeypatch)
-
-    with pytest.raises(SystemExit) as failed:
-        _run_question_add(
-            tmp_path, dry_run=dry_run, question="更新済みですか？", reason=_STATE_QUESTION_REASON, verification=None
-        )
-
-    assert failed.value.code == 1
-    diagnostic = capsys.readouterr().err
-    assert "確かめ方（verification）" in diagnostic and "尋ねる理由" not in diagnostic.split("次の操作")[0]
-    assert "そのまま貼り付けて実行できるコマンド" in diagnostic and "確かめる操作が要らない理由" in diagnostic
-    assert "ユーザーへ操作を依頼する場合" in diagnostic
-    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
-
-
-@pytest.mark.parametrize(
-    "how_to_check",
-    ["各環境で `atk --version` を実行し、2.352.0以降なら「はい」。", "不要（選好を尋ねる問い）。"],
-)
-def test_public_question_accepts_either_form_of_how_to_check(tmp_path, monkeypatch, how_to_check):
-    _setup_notes(tmp_path)
-    _patch_cmd_add_operations(monkeypatch)
-    _run_question_add(
-        tmp_path, dry_run=True, question="更新済みですか？", reason=_STATE_QUESTION_REASON, verification=how_to_check
-    )
 
 
 def test_uwi_choice_question_type_is_saved_with_choices(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -374,18 +333,20 @@ def test_add_accepts_fenced_user_comment_heading_in_agent_environment(
 
 
 @pytest.mark.parametrize(
-    ("question", "reason"),
+    ("question", "body"),
     [
         ("バックアップを完全に削除してよいですか？", "削除を取り消せず、承認が必要です。"),
         ("通知先のアドレスは何ですか？", "通知先は未登録でユーザーしか知りません。"),
         ("一覧の初期表示を名前順に変えてよいですか？", "初回の回答で指定した日付順を変えるためです。"),
     ],
 )
-def test_public_add_accepts_user_decision(tmp_path, monkeypatch, question, reason):
+def test_public_add_accepts_user_decision(tmp_path, monkeypatch, question, body):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    _run_question_add(tmp_path, question=question, reason=reason, verification="不要（ユーザーの判断か入力）")
-    assert list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+    _run_question_add(tmp_path, question=question, body=body)
+    (path,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    text = path.read_text(encoding="utf-8")
+    assert f"\n{body}\n" in text and '"reason"' not in text and '"verification"' not in text
 
 
 @pytest.mark.parametrize(
@@ -432,9 +393,7 @@ def test_autonomous_cli_requires_question_review(tmp_path, monkeypatch, capsys, 
             assert result.code == 0
         saved = list(notes.glob("2024/01/*.md"))
         assert len(saved) == 1
-        if record is not None:
-            parsed = frontmatter.parse_frontmatter(saved[0].read_text(encoding="utf-8"))
-            assert parsed is not None and parsed[0]["question_review"] == record
+        assert "question_review" not in saved[0].read_text(encoding="utf-8")
     else:
         with pytest.raises(SystemExit) as failed:
             atk.main(argv, home=tmp_path, now=_FIXED_DT)
@@ -459,7 +418,9 @@ def test_autonomous_cli_reports_review_requirement(tmp_path, monkeypatch, questi
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CODEX_CI", "1")
     body_file = tmp_path / "report.md"
-    body_file.write_text("# 報告: 動作確認\n\n検査結果を記録しました。\n", encoding="utf-8")
+    body_file.write_text(
+        "---\nquestion_review: 自分で書いた判定\n---\n\n# 報告: 動作確認\n\n検査結果を記録しました。\n", encoding="utf-8"
+    )
     argv = [
         "wi",
         "add",
@@ -479,7 +440,8 @@ def test_autonomous_cli_reports_review_requirement(tmp_path, monkeypatch, questi
             atk.main(argv, home=tmp_path, now=_FIXED_DT)
         except SystemExit as result:
             assert result.code == 0
-        assert len(list(notes.glob("2024/01/*.md"))) == 1
+        (saved,) = notes.glob("2024/01/*.md")
+        assert "question_review" not in saved.read_text(encoding="utf-8")
     else:
         with pytest.raises(SystemExit) as failed:
             atk.main(argv, home=tmp_path, now=_FIXED_DT)
@@ -560,4 +522,4 @@ def test_non_report_post_approval_requires_question_review(tmp_path, monkeypatch
     assert len(saved) == 1
     parsed = frontmatter.parse_frontmatter(saved[0].read_text(encoding="utf-8"))
     assert parsed is not None and parsed[0]["question_type"] == "post-approval"
-    assert parsed[0]["question_review"]["status"] == "unavailable"
+    assert "question_review" not in parsed[0]

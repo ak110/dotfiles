@@ -236,8 +236,6 @@ def test_reply_to_a_replaced_question_is_returned_instead_of_answering_the_new_o
             {
                 "question": "消してよいですか？",
                 "choices": [{"label": "消す"}, {"label": "残す"}],
-                "reason": "理由",
-                "verification": "不要（選好）",
             }
         )
     )

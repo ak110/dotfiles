@@ -22,7 +22,7 @@ from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_correction import warn_missing_analysis
-from agent_toolkit._atk.wi.add_question_review import REVIEW_KEY, review_question, review_record_from_args
+from agent_toolkit._atk.wi.add_question_review import review_question, review_record_from_args
 from agent_toolkit._atk.wi.add_reports import (
     print_body_length,
     print_deferral_candidates,
@@ -124,7 +124,6 @@ def read_question_files(args: argparse.Namespace, paths: list[str], now: datetim
         question_types.add(resolved_type)
         question = _uwi_thread.validate_question(
             question,
-            require_grounds=False,
             fixed_choices=POST_APPROVAL_CHOICES if resolved_type == QUESTION_TYPE_POST_APPROVAL else None,
         )
         messages.append(_uwi_thread.question_message(question, frontmatter=frontmatter, now=now))
@@ -342,7 +341,7 @@ def _cmd_add(
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
-    for index, (message, draft) in enumerate(zip(messages, drafts, strict=True)):
+    for message, draft in zip(messages, drafts, strict=True):
         try:
             if is_agent_environment() and _user_comment.has_reserved_heading(message):
                 raise WebInputError(
@@ -350,7 +349,7 @@ def _cmd_add(
                     next_action=_user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION,
                 )
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
-            review = review_question(
+            review_question(
                 frontmatter,
                 entry_type=args.type,
                 question_type=args.question_type,
@@ -358,12 +357,6 @@ def _cmd_add(
                 body=body,
                 override_record=review_override,
             )
-            if review is not None:
-                parsed = parse_frontmatter(message)
-                if parsed is not None:
-                    messages[index] = serialize_frontmatter({**parsed[0], REVIEW_KEY: review}, parsed[1])
-                else:
-                    messages[index] = serialize_frontmatter({REVIEW_KEY: review}, message)
             if (timing := _resolve_process_wi_timing(args, frontmatter, draft)) is not None:
                 timings.add(timing)
             print_body_length(body, draft)

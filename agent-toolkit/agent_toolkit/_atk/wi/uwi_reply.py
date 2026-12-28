@@ -65,8 +65,8 @@ def reply_uwi(
                         "問いが残るなら新しいUWIを`atk wi add --question-file`で出す"
                     ),
                 )
-            review = review_question(
-                {**metadata, REVIEW_KEY: question_review} if question_review is not None else metadata,
+            review_question(
+                metadata,
                 entry_type=WI_TYPE_UWI,
                 question_type=None,
                 asking_again=False,
@@ -75,20 +75,15 @@ def reply_uwi(
                 thread_text=text,
                 override_record=question_review,
             )
-            if review is not None:
-                text = _frontmatter.serialize_frontmatter({**metadata, REVIEW_KEY: review}, stored_body)
             content, _inserted = _uwi_body.append_progress(text, body, filename=path.name)
             kind = _uwi_thread.KIND_REPLY
             posted = body
         else:
             if question is not None:
-                source = metadata.get("source")
-                question = _uwi_thread.validate_question(
-                    question, require_grounds=isinstance(source, str) and bool(source.strip())
-                )
+                question = _uwi_thread.validate_question(question)
             post = _uwi_thread.agent_post(body, kind=_uwi_thread.KIND_REPLY, now=now, question=question)
-            review = review_question(
-                {**metadata, REVIEW_KEY: question_review} if question_review is not None else metadata,
+            review_question(
+                metadata,
                 entry_type=WI_TYPE_UWI,
                 question_type=None,
                 asking_again=question is not None,
@@ -97,8 +92,6 @@ def reply_uwi(
                 thread_text=text,
                 override_record=question_review,
             )
-            if review is not None:
-                text = _frontmatter.serialize_frontmatter({**metadata, REVIEW_KEY: review}, stored_body)
             content, _inserted = _uwi_thread.add_agent_post(text, post, read_post=read_post)
             kind = post.kind
             posted = _attachment_references.post_text(post)
@@ -136,7 +129,7 @@ def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             if extra or question_type is not None or question.title is not None:
                 raise WebInputError(
                     Check.MISTAKE.explain("聞き直しの入力にtitle・question_typeと、question_review以外のfrontmatterは書けない"),
-                    next_action="question・choices・reason・verification・bodyと、frontmatterのquestion_reviewだけで書く",
+                    next_action="question・choices・bodyと、frontmatterのquestion_reviewだけで書く",
                 )
             body = question.body
         else:

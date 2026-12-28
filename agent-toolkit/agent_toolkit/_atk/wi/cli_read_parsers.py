@@ -359,7 +359,7 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         metavar="PATH",
         default=None,
         help=(
-            "選択肢を2つ以上持つ聞き直しのJSONのパス。question・choices・reason・verification・bodyと、frontmatterのquestion_reviewだけを書け、"
+            "選択肢を2つ以上持つ聞き直しのJSONのパス。question・choices・bodyと、frontmatterのquestion_reviewだけを書け、"
             "ほかのfrontmatterとquestion_typeは拒否する。ユーザーの判断・回答を待つときに使い、"
             "UWIは回答待ちに戻り、依存するAWIも再び止まる。"
         ),

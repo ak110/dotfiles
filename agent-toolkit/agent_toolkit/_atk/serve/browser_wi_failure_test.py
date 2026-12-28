@@ -29,7 +29,7 @@ _expect = playwright.async_api.expect
 _BODY = "#detail-dialog-body"
 _THREAD = (
     "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nquestion_type: free-form\n---\n\n"
-    + uwi_thread.new_question_thread(uwi_thread.QuestionInput("変更操作の対象にしますか", (), "理由", None, "説明")).render()
+    + uwi_thread.new_question_thread(uwi_thread.QuestionInput("変更操作の対象にしますか", (), "説明")).render()
 )
 
 
@@ -209,6 +209,10 @@ async def test_every_operation_treats_a_failure_the_same_way(browser_harness: _B
         await _expect(alert).to_contain_text(
             f"{refused}{reason}{operation.after_move if result == 'moved' else operation.recovery}"
         )
+    elif name == "answer":
+        await _expect(alert).to_have_text("target.mdは未送信です。更新を読み、再送してください。")
+        if result != "moved":
+            await _expect(detail.locator("#detail-content")).to_contain_text("ほかで変えた対象")
     else:
         await _expect(alert).to_have_text(
             "target.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。"

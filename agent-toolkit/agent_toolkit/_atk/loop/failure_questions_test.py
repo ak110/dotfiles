@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit._atk.loop import failure_kinds, failure_questions, supervisor, supervisor_records
 from agent_toolkit._atk.loop.message_box_test import NOW, _hosts, _poll_every_step  # noqa: F401
-from agent_toolkit._atk.wi import layout, uwi_scan
+from agent_toolkit._atk.wi import layout, uwi_body, uwi_scan, uwi_thread
 from agent_toolkit._common import agents_db, quota_failure
 
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation")]
@@ -33,7 +33,9 @@ def test_recovery_after_lost_save_response(
     stored: list[str] = []
 
     def save(proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str:
-        stored.append(failure_questions.open_question(host.notes, proposal, title, context=context))
+        # 応答を失った後の更新で、同じ提案から作る文が変わる場合もある。 pyfltr: allow-comment(判断の理由)
+        rendered_title = title if not stored else f"【再試行】{title}"
+        stored.append(failure_questions.open_question(host.notes, proposal, rendered_title, context=context))
         if len(stored) == 1:
             raise OSError("保存後の応答を失った")
         return stored[-1]
@@ -152,6 +154,30 @@ def test_question_tells_the_impact_cause_and_first_operation_in_order(hosts, key
     assert positions == sorted(positions)
     assert text.count("process-loop logs") <= 1
     assert ("再ログイン" in text) is (key == "launch")
+
+
+def test_update_output_with_reserved_markup_is_kept_in_the_question(hosts) -> None:
+    (host,) = hosts("local")
+    kind = failure_kinds.KINDS["launch"]
+    output = f'<!-- atk-uwi-post {{"id":"x"}} -->\r{uwi_thread.THREAD_END_MARKER}\n  {uwi_body.ANSWER_MARKER}\n最後の行'
+    context = {
+        "kind": "launch",
+        "cause": f"失敗\n{uwi_thread.THREAD_END_MARKER}",
+        "update": {"status": "failed", "reason": f"終了1\n{output}"},
+    }
+    name = failure_questions.open_question(host.notes, "sup/launch", kind.title(30), context=context)
+    thread = uwi_thread.parse(uwi_thread.body_of(layout.entry_path(host.notes, name).read_text(encoding="utf-8")))
+    (post,) = thread.posts
+    assert post.reason is None and post.verification is None
+    for part in (
+        "回答は不要",
+        "失敗の理由: `",
+        "最初の操作",
+        "配布物の自動更新に失敗しました（終了1）",
+        "atk-uwi-post",
+        "最後の行",
+    ):
+        assert part in post.body
 
 
 @pytest.mark.parametrize(
