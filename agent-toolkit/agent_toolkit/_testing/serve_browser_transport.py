@@ -1,9 +1,8 @@
 import asyncio
-import contextlib
 import math
 import re
 import sys
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import playwright.async_api
@@ -57,19 +56,16 @@ async def wait_out_resends(page: playwright.async_api.Page, shown: playwright.as
             await page.clock.run_for(5_000)
 
 
-@contextlib.contextmanager
-def applied(node: pytest.Item) -> Generator[None]:
+def apply(node: pytest.Item, monkeypatch: pytest.MonkeyPatch) -> None:
     marker = node.get_closest_marker("plain_transport")
     if marker is not None and (len(marker.args) != 1 or not str(marker.args[0]).strip()):
         raise ValueError("plain_transportには、暗号化なしで動かす理由を1つ書く")
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(sys.modules[__name__], "plain", marker is not None)
-        if node.get_closest_marker("lasting_failures") is None:
-            patch.setattr(serve_runtime, "READ_NOTICE_SEC", 0.0)
-        if marker is None:
-            for owner in (playwright.async_api.Page, playwright.async_api.BrowserContext):
-                patch.setattr(owner, "route", _external_route(owner.route))
-        yield
+    monkeypatch.setattr(sys.modules[__name__], "plain", marker is not None)
+    if node.get_closest_marker("lasting_failures") is None:
+        monkeypatch.setattr(serve_runtime, "READ_NOTICE_SEC", 0.0)
+    if marker is None:
+        for owner in (playwright.async_api.Page, playwright.async_api.BrowserContext):
+            monkeypatch.setattr(owner, "route", _external_route(owner.route))
 
 
 def _external_route(original: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
