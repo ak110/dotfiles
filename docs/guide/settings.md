@@ -16,7 +16,7 @@ flowchart LR
     saved --> default["既定値"]
 ```
 
-- 一時指定には`atk config temporary set <キー> <値> --until <時差付きの日時>`を使う。
+- この端末だけの一時指定には`atk config temporary set <キー> <値> --until <時差付きの日時>`を使う。
   使えるのは工程別モデル、従量課金の週予算、Code Mode、`claude_weekly_reserve`である。
   `claude_weekly_reserve`の期限は単独で、`--until`が必ず要る。
   ほかの項目の期限は共通で、最後の指定に置き換わり、`--until`を省くと全部の期限が消える
@@ -25,8 +25,8 @@ flowchart LR
 
 ## 共有される設定
 
-設定の共有にはprivate-notesの`atk-config.json`を使う。
-変更は次の同期で届く。
+同じprivate-notesを同期する端末で設定を共有する。
+変更は次の同期でほかの端末に届く。
 
 | 保存先 | 主なもの |
 | --- | --- |
