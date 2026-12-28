@@ -484,6 +484,8 @@ async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(
             await expect(badge).to_be_in_viewport()
             await expect(row.locator(":scope[data-attention]")).to_have_count(int(identifier == "failed-record"))
         await expect(page.locator('[data-agent-id="unknown-root"]')).to_have_count(0)
+        names = page.locator('[data-agent-id^="failed-"] > .agent-row .agent-name')
+        assert len(set(await measure_all(names, "nodes => nodes.map(node => node.getBoundingClientRect().left)"))) == 1
         await expect(page.get_by_text("同じIDの記録が複数あり、特定できません。").first).to_be_visible()
         await expect(page.locator('[data-agent-id="active"] > .agent-row .agent-status')).to_have_count(0)
 
