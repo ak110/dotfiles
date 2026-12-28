@@ -148,7 +148,7 @@ def test_aborted_start_reaps_supervisor(stub: pathlib.Path, monkeypatch: pytest.
                     _run(["taskkill", "/PID", str(process.pid), "/T", "/F"])
                 else:
                     process.terminate()
-                process.wait(5)
+                process.wait()
             if process.stderr is not None:
                 process.stderr.close()
 
