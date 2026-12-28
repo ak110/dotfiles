@@ -892,5 +892,8 @@ class ClaudePluginReloader:
             await run_file_operation(_shared_watch.release, self, keys)
         finally:
             if self._area is not None and not retain_input:
-                await run_file_operation(shutil.rmtree, self._area)
+                try:
+                    await run_file_operation(shutil.rmtree, self._area)
+                except OSError:
+                    _LOG.warning("会話のプラグインの写しを消せません。期限後の回収に任せます: %s", self._area, exc_info=True)
                 self._area = None

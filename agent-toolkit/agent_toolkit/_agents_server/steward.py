@@ -76,6 +76,8 @@ def spawn(
 ) -> windows_job.IndependentProcess:
     extra = {**(extra_environment or {}), **({agents_db.WITHHELD_ENV: json.dumps(withheld)} if withheld else {})}
     root = plugin_root if plugin_root is not None and (plugin_root / "agent_toolkit").is_dir() else _OWN_ROOT
+    if root.parent.name.startswith("claude-plugin-input-"):
+        root = plugin_roots.resolve_stable_plugin_root(root, independent=True)
     environment = {**(_environment() if environment is None else environment), **extra}
     command = module_launch.command(
         root, f"agent_toolkit._agents_server.{module}", *arguments, python=_python(root, environment)
