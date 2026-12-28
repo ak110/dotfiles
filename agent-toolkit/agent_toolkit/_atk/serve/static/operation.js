@@ -90,7 +90,7 @@ export function createOperation(output, {name, changed = () => {}}) {
       return outcome;
     },
     // 途絶えた操作の結果を後から控えで確かめた時も、ここから示す。
-    // `done`は成功の文を返し、画面の変化だけで伝わる時は空にする。警告は`{message, tone}`で返す。
+    // `done`は成功の文を返し、画面の変化だけで伝わる時は空にする。警告を含む成功は`{message, warning}`で返す。
     // nullを返すと、画面を移るまで処理中のままにする。
     // pyfltr: allow-comment(判断の理由)
     finish(outcome, {place = () => output, done = () => "", failed = message => showResult(place(), message, "error")} = {}) {
@@ -104,12 +104,8 @@ export function createOperation(output, {name, changed = () => {}}) {
       const result = done(outcome.payload);
       if (result === null) return;
       release();
-      if (typeof result !== "string") {
-        showResult(place(), result.message, result.tone);
-        return;
-      }
       showResult(place(), "");
-      if (result) notifySuccess({key: output, name: name(), message: result});
+      if (result) notifySuccess({key: output, name: name(), ...(typeof result === "string" ? {message: result} : result)});
     },
   };
   return operation;

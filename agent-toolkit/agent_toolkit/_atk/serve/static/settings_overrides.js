@@ -20,7 +20,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
   function newRow(record, host, key, caption) {
     const {wrapper, label, value} = createSettingsHostRow(host, caption);
     const row = createRow(record, host, wrapper);
-    Object.assign(row, {key, draftKey: `temporary:${host}:${key}`, value});
+    Object.assign(row, {key, savedName: key, draftKey: `temporary:${host}:${key}`, value});
     row.result.id = `settings-row-result-${nextFieldId()}`;
     row.note.id = `${row.result.id}-note`;
     wrapper.append(row.result, row.note);

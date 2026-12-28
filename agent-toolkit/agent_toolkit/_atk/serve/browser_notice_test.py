@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import pathlib
 import typing
 
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_screen, config_settings
 from agent_toolkit._atk.serve import process_loop_remote
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
@@ -21,6 +22,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
+    _pause_clock,
     _serve,
     _wait_connected,
     expect_saved,
@@ -73,7 +75,6 @@ async def test_received_count_is_read_on_any_screen_and_then_disappears(
     held = _Held("POST", {"json": {"message": _RECEIVED}})
     glatasks = {"url": _URL, "list_name": "AI依頼", "connected": True, "url_matches": True, "auth_url": _URL}
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.clock.install()
         await page.route("**/api/glatasks/status", lambda route: route.fulfill(json=glatasks))
         await page.route("**/api/process-loop/glatasks", held)
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
@@ -81,6 +82,7 @@ async def test_received_count_is_read_on_any_screen_and_then_disappears(
         await page.locator("#process-loop-glatasks-button").click()
         await held.started.wait()
         await _show(page, "/settings")
+        await _pause_clock(page)
         held.release.set()
         notice = page.locator("#operation-notice")
         await _expect(notice).to_have_text(f"GLATasks連携: {_RECEIVED}。")
@@ -142,6 +144,25 @@ async def test_failure_missed_on_another_screen_stays_near_its_button(screen_har
     assert config_settings.load_config()["serve_port"] == "54004"
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_partly_saved_setting_names_only_the_saved_field(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    repo = "github.com/example/project"
+    config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/settings?group=repos")
+    row = page.locator(f'[data-repository="{repo}"]')
+    await _open_setting(row)
+    save, notice = row.get_by_role("button", name="保存", exact=True), page.locator("#operation-notice")
+    await row.get_by_label("browser-test path").fill("/nope")
+    for name in ("略称", "別名"):
+        await row.get_by_label("short_name", exact=True).fill(name)
+        await save.click()
+        await _expect(notice).to_have_text(f"{repo}（short_name）を保存しました。")
+        await _expect(row.get_by_role("alert")).to_contain_text("/nope")
+        assert config_settings.repository_settings(check_paths=False)[repo]["short_name"] == name
+
+
 @routed_responses
 @pytest.mark.cpu_limit(3.0, reason="リンク・複数の失敗・ダイアログの中の通知を実ブラウザーで順に開き閉じする。")
 @pytest.mark.asyncio(loop_scope="session")
@@ -195,18 +216,22 @@ async def test_link_and_failures_stay_until_each_is_closed(browser_harness: _Bro
 
 @routed_responses
 @pytest.mark.cpu_limit(3.0, reason="送信中に停止の場所を替え、前の場所の失敗の出る位置を実ブラウザーで確かめる。")
+@pytest.mark.parametrize("arrives", ["switching", "switched"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_failure_of_the_previous_place_is_not_shown_as_the_current_one(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, arrives: str
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     _steady_status(monkeypatch)
+    opened = asyncio.Event()
     drain = {"at": 1_796_562_000, "workers": None, "waiting": []}
 
     async def running_places(*_args: object) -> tuple[RunningPlace, ...]:
-        return RunningPlace("near", "eco@near"), RunningPlace("far", "eco@far")
+        return RunningPlace("far", "eco@far"), RunningPlace("near", "eco@near")
 
-    async def read(_context: object, _host: str, op: str, _args: object) -> dict[str, typing.Any]:
+    async def read(_context: object, host: str, op: str, _args: object) -> dict[str, typing.Any]:
+        if host == "near":
+            await opened.wait()
         if op == process_loop_remote.STATUS:
             status = {"at": 1_796_562_000, "windows": [{}], "actions": {"スーパーバイザーの停止": False}, "drain": drain}
             return {"status": status}
@@ -218,15 +243,21 @@ async def test_failure_of_the_previous_place_is_not_shown_as_the_current_one(
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.route("**/api/process-loop/drain", held)
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await page.locator("#process-loop-place").select_option("far")
         await page.locator("#process-loop-intervene-button").click()
         button, result = page.locator("#process-loop-drain-button"), page.locator("#process-loop-drain-result")
         await _expect(button).to_have_text("受け付けを再開")
         await button.click()
         await held.started.wait()
         await page.locator("#process-loop-place").select_option("near")
-        await _expect(page.locator("#process-loop-drain-place")).to_have_text("near")
+        if arrives == "switching":
+            await _expect(page.locator("#process-loop-switching")).to_contain_text("near")
+        else:
+            opened.set()
+            await _expect(page.locator("#process-loop-drain-place")).to_have_text("near")
         held.release.set()
         await _expect(page.locator("#operation-notice")).to_contain_text("farの受け付けを再開できませんでした: 別の保存中")
+        opened.set()
+        await _expect(page.locator("#process-loop-drain-place")).to_have_text("near")
+        await _expect(page.locator("#operation-notice")).to_contain_text("farの受け付けを再開できませんでした")
         await _expect(result).to_be_hidden()
         await _expect(button).not_to_have_attribute("aria-busy", "true")

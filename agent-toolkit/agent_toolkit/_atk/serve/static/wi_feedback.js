@@ -113,6 +113,10 @@ document.addEventListener('atk-screen-change', ({detail}) => {
 
 const DIALOG_ALERTS = ['detail', 'create', 'delete'];
 
+function clearDialogStatus(name) {
+  if (name !== 'create') setTextMessage(`${name}-status`, '');
+}
+
 function noticeDialogName() {
   const name = topmostDialog()?.id.replace(/-dialog$/, '') ?? '';
   return DIALOG_ALERTS.includes(name) ? name : '';
@@ -200,7 +204,7 @@ export function clearDialogMessages(dialogName) {
     wiState.detailNews = {};
   }
   setTextMessage(`${dialogName}-alert`, '');
-  setTextMessage(`${dialogName}-status`, '');
+  clearDialogStatus(dialogName);
 }
 
 function topmostDialog() {
@@ -224,7 +228,7 @@ export function deliverOperationFailure(error, {
 
 export function deliverFailureMessage(message, details = {}) {
   const dialog = noticeDialogName();
-  if (dialog && !wiState.dialogMessages.get(`${dialog}-status`)?.judged) setTextMessage(`${dialog}-status`, '');
+  if (dialog && !wiState.dialogMessages.get(`${dialog}-status`)?.judged) clearDialogStatus(dialog);
   reportFailure(dialog ? message : withLocation(message), {pressed: true, ...details});
   if (dialog) revealAlert(byId(`${dialog}-alert`));
 }

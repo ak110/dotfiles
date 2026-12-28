@@ -450,7 +450,7 @@ export function createSettingsView({content, navigation, actions}) {
     body.append(description, defaultValue, form, peerNotes);
     block.append(summary, body);
     nameResult(outcome, () => name);
-    const record = {key, name, savedRows: [], block, summary, current, unsaved, description, defaultValue, peerNotes, rows, form, footer, outcome, submit,
+    const record = {key, name, saved: [], block, summary, current, unsaved, description, defaultValue, peerNotes, rows, form, footer, outcome, submit,
       details: element("div", "", "settings-setting-details ui-stack secondary-text"), hostRows: new Map(), searchText};
     record.details.dataset.density = "tight";
     defaultValue.after(record.details);

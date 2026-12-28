@@ -228,7 +228,7 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     assert config_screen.saved_setting_value("write_models") == value
     await row.locator("textarea").fill("agy:missing,claude:missing,codex:missing")
     await save.click()
-    await expect(row.locator(".settings-row-result")).to_contain_text("未確認")
+    await expect(page.locator("#operation-notice")).to_contain_text("未確認")
     await expect(save).to_be_focused()
     await expect(note).not_to_contain_text("初回の自動選定候補: ")
     assert config_screen.saved_setting_value("write_models") == "agy:missing,claude:missing,codex:missing"
@@ -290,8 +290,9 @@ async def test_stage_summary_keeps_saved_candidates_when_the_effective_list_diff
     field = row.locator("textarea")
     await field.fill(saved)
     await row.get_by_role("button", name="保存", exact=True).click()
-    await expect(row.locator(".settings-row-result")).to_contain_text("保存しました。警告:")
-    await expect(row.locator(".settings-row-result")).to_contain_text("effort medium が未確認")
+    notice = page.locator("#operation-notice")
+    await expect(notice).to_contain_text("orchestrate_modelsを保存しました。警告:")
+    await expect(notice).to_contain_text("effort medium が未確認")
     assert config_settings.load_config()["orchestrate_models"] == saved
     status, settings = await _fetch_json(page, "/api/settings")
     assert status == 200

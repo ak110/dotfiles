@@ -80,7 +80,7 @@ const operation = createOperation(result, {
 const elsewhere = resultElement("");
 nameResult(alertText, () => "process-loop");
 nameResult(elsewhere, () => "process-loop");
-const resultPlace = host => place?.host === host ? result : elsewhere;
+const resultPlace = host => !section.inert && place?.host === host ? result : elsewhere;
 
 async function send(pressed, host, request, action, texts) {
   waitingWrite = null;
@@ -110,6 +110,7 @@ async function settleWaitingWrite() {
   const check = "今の状態を確かめ、反映されていなければもう一度操作してください。";
   const outcome = await settleAnswer(answer ?? Promise.reject(new Error("控えがありません。")), {action: waiting.action, check});
   unknown = outcome.state === "unknown" ? outcome.message : "";
+  writeResult(elsewhere, "");
   operation.finish(outcome, waiting.texts);
 }
 

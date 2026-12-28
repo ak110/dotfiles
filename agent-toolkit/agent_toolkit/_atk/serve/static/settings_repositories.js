@@ -324,7 +324,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
           for (const input of Object.values(fields)) input.value = input.dataset.initialValue ?? "";
           if (form.contains(document.activeElement)) addRepository.querySelector("summary").focus();
           addRepository.open = false;
-          return warning ? {message: `追加しました。${warning}`, tone: "warning"} : `${payload.repo}を追加しました。`;
+          return ({message: `${payload.repo}を追加しました。`, warning});
         },
         failed(message) {
           if (field) showResultIn(output, field);

@@ -725,7 +725,7 @@ async def test_deadline_changed_while_saving_keeps_its_own_result(screen_harness
         for event in allowed:
             event.set()
     await expect(item.get_by_role("alert")).to_contain_text("合成の拒否")
-    await expect(done).to_have_count(0)
+    await expect(done).to_contain_text(f"（{key}）を保存しました。")
     await expect(until).to_have_value("2099-02-03T04:05:06")
     assert config_usage.temporary_settings() == {key: "7"}
 
