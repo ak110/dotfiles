@@ -122,6 +122,53 @@ async def _step_read_retry(page: playwright.async_api.Page, attempts: Callable[[
         await asyncio.sleep(0.02)
 
 
+class _UnansweredReads:
+    """画面を開く前に作る。後から作ると、開いた時の要求を数えられない。 pyfltr: allow-comment(判断の理由)"""
+
+    def __init__(self, page: playwright.async_api.Page) -> None:
+        self._page = page
+        self._unanswered: set[playwright.async_api.Request] = set()
+        page.on("request", self._sent)
+        page.on("requestfinished", self._ended)
+        page.on("requestfailed", self._ended)
+
+    def _sent(self, request: playwright.async_api.Request) -> None:
+        if request.method == "GET" and "/api/" in request.url and not request.url.endswith("/api/updates"):
+            self._unanswered.add(request)
+
+    def _ended(self, request: playwright.async_api.Request) -> None:
+        self._unanswered.discard(request)
+
+    async def wait(self) -> None:
+        while self._unanswered:
+            await asyncio.sleep(0.01)
+
+    async def wait_followed(self) -> None:
+        """画面は、応答を描いた後に、順番を待つ次の読み取りを送る。 pyfltr: allow-comment(判断の理由)"""
+        while True:
+            await self.wait()
+            await self._page.evaluate(
+                "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+            )
+            if not self._unanswered:
+                return
+
+
+class _AnsweredClock:
+    """止めた時計を、画面の読み取りの応答を実時間で待ちながら進める。画面を開く前に作る。
+
+    時計だけを進めると、応答が実時間で遅れた時に、届く前に進める回数を使い切る。 pyfltr: allow-comment(判断の理由)
+    """
+
+    def __init__(self, page: playwright.async_api.Page) -> None:
+        self._page = page
+        self._reads = _UnansweredReads(page)
+
+    async def run_for(self, milliseconds: int) -> None:
+        await self._page.clock.run_for(milliseconds)
+        await self._reads.wait()
+
+
 async def _observe_screen_requests(page: playwright.async_api.Page, *paths: str) -> None:
     await page.add_init_script(
         f"window.__observedPaths = {json.dumps(paths)};\n"
@@ -141,6 +188,8 @@ async def _observe_screen_requests(page: playwright.async_api.Page, *paths: str)
             probe.pending++;
             let finished = false;
             const finish = () => { if (!finished) { finished = true; probe.pending--; } };
+            // 応答の後に画面が打ち切った要求は、本文を読まれない。
+            args[1]?.signal?.addEventListener('abort', finish, {once: true});
             try {
               const response = await originalFetch(...args);
               for (const method of ['json', 'text']) {

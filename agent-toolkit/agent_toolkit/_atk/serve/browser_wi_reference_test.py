@@ -25,6 +25,7 @@ async def _assert_middle_click(page: playwright.async_api.Page, link: playwright
         await link.click(button="middle")
     popup = await opened.value
     try:
+        await popup.locator("#detail-dialog").wait_for()
         await playwright.async_api.expect(popup.locator("#detail-filename")).to_have_text(filename)
         assert parse_qs(urlsplit(popup.url).query)["filename"] == [filename]
     finally:

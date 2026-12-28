@@ -65,7 +65,7 @@
 /* 値の間は、レビューの記録の見出しと同じ「·」で区切る。前の値から離さず、折り返した行の先頭には出さない。
    狭い幅では1つの値を1行に置き、区切りを出さない。 pyfltr: allow-comment(判断の理由) */
 @media (width > 48rem) {
-  .session-detail-meta > :not(:empty, .session-origin) ~ :not(:empty)::before { content: "\a0· "; }
+  .session-detail-meta > :not(:empty, .session-origin) ~ :not(:empty, .session-usage)::before { content: "\a0· "; }
 }
 @media (width <= 48rem) {
   .session-detail-meta:not([hidden]) { display: grid; place-items: center start; }
@@ -144,6 +144,9 @@
 .session-origin { display: none; }
 @media (width > 48rem) {
   .sessions-selection-status { display: none; }
+  /* 推定費用は記録より遅れて届く。前の値に続けると、値の長さしだいで折り返しが増えて下の検索欄が動くため、常に1行を取る。
+     pyfltr: allow-comment(判断の理由) */
+  .session-detail-meta > span.session-usage { display: block; min-block-size: 1lh; }
 }
 .sessions-screen .event-log { flex: none; }
 

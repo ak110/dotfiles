@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import uwi_thread
+from agent_toolkit._testing.screen_order import UPDATE_FIRST, stale_screen
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -315,6 +316,7 @@ async def test_reopened_entry_waits_for_its_answer_and_shows_the_result(browser_
     assert browser_harness.operations.answer_calls == 1
 
 
+@stale_screen
 @pytest.mark.parametrize("action", ["confirm", "adopt", "reject"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unread_update_is_shown_before_closing_the_entry(browser_harness: _BrowserHarness, action: str) -> None:
@@ -349,6 +351,7 @@ async def test_unread_update_is_shown_before_closing_the_entry(browser_harness: 
     assert confirm or "判断の理由" in path.read_text(encoding="utf-8")
 
 
+@stale_screen
 @pytest.mark.parametrize("replied", [False, True])
 @pytest.mark.parametrize("waiting", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
@@ -382,6 +385,7 @@ async def test_confirmation_refused_by_a_new_question_asks_for_the_answer(
     assert wi_entries.entry_state_of(path) == "inbox"
 
 
+@stale_screen
 @pytest.mark.parametrize("editing", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness: _BrowserHarness, editing: bool) -> None:
@@ -419,6 +423,10 @@ async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness:
     await _expect(page.locator("#operation-notice")).to_contain_text(f"first.md: {reason}")
 
 
+@pytest.mark.without_screen_order(
+    UPDATE_FIRST,
+    "止めた一覧の応答の後に届く更新で待ち合わせる。先に更新を届けると、その読み直しが応答を待ち、次の読み直しが始まらない",
+)
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_list_reload_after_a_change_does_not_reuse_an_earlier_read(browser_harness: _BrowserHarness) -> None:
@@ -501,7 +509,20 @@ async def test_late_reload_of_a_closed_entry_does_not_replace_the_next(browser_h
 
 
 @routed_responses
-@pytest.mark.parametrize("next_detail", ["closed", "different", "reopened"])
+@pytest.mark.parametrize(
+    "next_detail",
+    [
+        "closed",
+        pytest.param(
+            "different",
+            marks=pytest.mark.without_screen_order(
+                UPDATE_FIRST,
+                "閉じた後に終わる確認を試す。先に更新を届けると、止めた応答を待つのが更新の読み直しになり、閉じた時に終わる",
+            ),
+        ),
+        "reopened",
+    ],
+)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_conflict_check_ending_after_closing_leaves_the_current_input(
     browser_harness: _BrowserHarness, next_detail: str

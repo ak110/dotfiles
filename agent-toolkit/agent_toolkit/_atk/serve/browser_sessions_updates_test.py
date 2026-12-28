@@ -91,11 +91,9 @@ async def test_session_operations_record_open_and_notified_reload(screen_harness
         [{"type": "user", "timestamp": "2026-09-04T00:00:00Z", "cwd": "/home/aki/timed", "message": {"content": "a"}}],
     )
     await playwright.async_api.expect(items).to_have_count(3, timeout=5000)
-    async with page.expect_request(
-        lambda request: request.url.endswith("/api/timings") and '"external-reload"' in (request.post_data or ""),
-        timeout=30000,
-    ):
-        await page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+    await page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+    while not any((record.get("operation"), record.get("trigger")) == ("external-reload", "sse") for record in sent):
+        await asyncio.sleep(0.02)
     records = [record for record in sent if record.get("screen") == "sessions"]
 
     def linked_routes(operation: dict) -> set[str]:

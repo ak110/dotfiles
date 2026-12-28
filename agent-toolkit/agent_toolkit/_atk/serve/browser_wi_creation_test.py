@@ -566,3 +566,27 @@ async def test_create_interrupted_by_shutdown_does_not_claim_failure(browser_har
     await expect(dialog.locator("#create-content")).to_have_value("# 停止と重なった要望")
     saved = [path for path in browser_harness.root.glob("20*/*/*.md") if "停止と重なった要望".encode() in path.read_bytes()]
     assert len(saved) == 1
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_create_dialog_hands_focus_to_search_when_its_button_disappeared(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    added = _entry_path(browser_harness.root, "20260101-000000-001.md")
+    for width, height in [(1280, 800), (320, 640)]:
+        async with _at_viewport(page, width, height):
+            for path in browser_harness.root.glob("2*/*/*.md"):
+                path.unlink()
+            await page.goto(browser_harness.base_url + "/?view=search&status=all&period=all")
+            await _wait_connected(page)
+            button = page.locator("#empty-create-button")
+            await expect(button).to_be_visible()
+            await button.press("Enter")
+            await expect(page.locator("#create-content")).to_be_focused()
+            added.write_text("---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n# 項目\n", encoding="utf-8")
+            browser_harness.current_state.publish()
+            await expect(page.locator("#entry-list .entry-select")).to_have_count(1)
+            await expect(button).to_be_hidden()
+            await page.keyboard.press("Escape")
+            await expect(page.locator("#create-dialog")).to_be_hidden()
+            await expect(page.locator("#search-input")).to_be_focused()

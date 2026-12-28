@@ -16,6 +16,7 @@ from agent_toolkit._atk.serve import retained
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_support import (
     _browser_app,
@@ -190,7 +191,8 @@ class _ScreenHarness:
         if self.plans_state.debounce_task is not None:
             await self.plans_state.debounce_task
         previous_mtime_ns = self.plan_path.stat().st_mtime_ns
-        self.plan_path.write_text(markdown, encoding="utf-8")
+        # 直前の読み直しが書きかけの空の本文を読むと、画面の段落が作り直される。 pyfltr: allow-comment(判断の理由)
+        atomic_write(self.plan_path, markdown)
         updated = self.plan_path.stat()
         os.utime(self.plan_path, ns=(updated.st_atime_ns, max(updated.st_mtime_ns, previous_mtime_ns + 1_000_000_000)))
         await serve_plans.schedule_broadcast(self.plans_state)
