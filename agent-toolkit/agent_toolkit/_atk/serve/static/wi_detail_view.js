@@ -81,37 +81,46 @@ export function rememberReadingPosition() {
   };
 }
 
-function requestHistory(entry, previousBody) {
-  const expanded = Boolean(previousBody);
+function requestHistory(entry) {
   const details = document.createElement("div");
   details.id = "request-history";
-  details.hidden = !expanded;
+  details.hidden = true;
   const label = document.createElement("button");
   label.type = "button";
   label.id = "request-history-toggle";
   label.className = "button-secondary";
   label.setAttribute("aria-controls", details.id);
-  label.setAttribute("aria-expanded", String(expanded));
+  label.setAttribute("aria-expanded", "false");
   byId("detail-scroll-actions").prepend(label);
-  label.textContent = expanded ? "依頼を閉じる" : "元の依頼";
+  label.textContent = "元の依頼";
   const body = document.createElement("div");
   body.className = "ui-stack ui-divided";
   body.dataset.density = "loose";
-  details.append(body);
+  const stale = document.createElement("div");
+  stale.className = "ui-notice";
+  stale.dataset.tone = "error";
+  stale.dataset.pinned = "end";
+  stale.setAttribute("role", "alert");
+  stale.hidden = true;
+  details.append(body, stale);
+  let generation = 0;
   async function load() {
-    if (body.getAttribute("aria-busy") === "true") return;
+    const request = ++generation;
     body.setAttribute("aria-busy", "true");
     if (!body.children.length) body.textContent = "元の依頼と続きの取得中";
     let restore;
     try {
       const {sections} = await api("/api/request-thread/" + encodeURIComponent(entry.filename));
-      if (details.isConnected && !details.hidden) restore = rememberReadingPosition();
+      if (request !== generation || !details.isConnected) return;
+      if (!details.hidden) restore = rememberReadingPosition();
+      stale.hidden = true;
       label.hidden = !sections.length && details.hidden;
       if (!sections.length) {
         body.textContent = "この本文が最初の依頼です。続きはありません。";
         return;
       }
-      body.replaceChildren(...sections.map(({title, html, filename, attachments}) => {
+      if (!body.children.length) body.replaceChildren();
+      mergeDocument(body, sections.map(({title, html, filename, attachments}) => {
         const item = document.createElement("section");
         item.className = "ui-stack";
         const heading = document.createElement("h2");
@@ -128,10 +137,16 @@ function requestHistory(entry, previousBody) {
         return item;
       }));
     } catch {
+      if (request !== generation || !details.isConnected) return;
+      if (body.children.length) {
+        stale.textContent = "元の依頼を更新できず、前の内容を表示しています。依頼を閉じてもう一度開いてください。";
+        stale.hidden = false;
+        return;
+      }
       label.hidden = false;
       body.textContent = "元の依頼と続きを取得できません。閉じてもう一度開いてください。";
     } finally {
-      body.removeAttribute("aria-busy");
+      if (request === generation) body.removeAttribute("aria-busy");
       restore?.();
       if (entry.kind !== "uwi" && !byId("edit-panel").hidden) label.hidden = true;
     }
@@ -142,17 +157,22 @@ function requestHistory(entry, previousBody) {
     label.setAttribute("aria-expanded", String(!details.hidden));
     label.textContent = details.hidden ? "元の依頼" : "依頼を閉じる";
     if (!details.hidden) {
-      if (!body.children.length) void load();
+      if (!body.children.length && !body.hasAttribute("aria-busy")) void load();
       details.scrollIntoView({block: "start", behavior: "instant"});
     } else {
+      generation++;
+      body.removeAttribute("aria-busy");
+      stale.hidden = true;
       body.replaceChildren();
       byId("detail-content").scrollIntoView({block: "start", behavior: "instant"});
     }
   });
-  if (expanded) {
-    body.append(...previousBody.children);
-    void load();
-  } else if (entry.kind === "uwi" && !entry.content.includes("origin_awi:")) {
+  details.refresh = latest => {
+    entry = latest;
+    details.requestText = entry.content;
+    if (label.getAttribute("aria-expanded") === "true") void load();
+  };
+  if (entry.kind === "uwi" && !entry.content.includes("origin_awi:")) {
     label.hidden = true;
     void load();
   }
@@ -169,13 +189,14 @@ export function renderDetailView(entry, part) {
   part('detail-view').hidden = false;
   if (part === byId) {
     const previous = document.getElementById("request-history");
-    if (reopened || !previous || ((entry.kind === "awi" || previous.hidden) && previous.requestText !== entry.content)) {
-      const expanded = !reopened && byId("request-history-toggle")?.getAttribute("aria-expanded") === "true";
+    if (!reopened && previous && entry.kind === "awi") {
+      if (previous.requestText !== entry.content) previous.refresh(entry);
+    } else if (reopened || !previous || (previous.hidden && previous.requestText !== entry.content)) {
       byId("request-history-toggle")?.remove();
-      const history = requestHistory(entry, expanded ? previous.firstElementChild : null);
+      const history = requestHistory(entry);
       history.requestText = entry.content;
       previous?.remove();
-      part("detail-content").classList.toggle("ui-divided", expanded);
+      part("detail-content").classList.remove("ui-divided");
       part("detail-content").parentElement.classList.add("ui-stack");
       part("detail-content").before(history);
     }
