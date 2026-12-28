@@ -98,6 +98,7 @@ function requestHistory(entry) {
       }
       body.replaceChildren(...sections.map(({title, html, filename, attachments}) => {
         const item = document.createElement("section");
+        item.className = "ui-stack";
         const heading = document.createElement("h2");
         heading.className = "section-heading";
         heading.textContent = title;
@@ -120,6 +121,7 @@ function requestHistory(entry) {
   }
   label.addEventListener("click", () => {
     details.hidden = !details.hidden;
+    byId("detail-content").classList.toggle("ui-divided", !details.hidden);
     label.setAttribute("aria-expanded", String(!details.hidden));
     label.textContent = details.hidden ? "元の依頼" : "依頼を閉じる";
     if (!details.hidden) {
@@ -152,6 +154,8 @@ export function renderDetailView(entry, part) {
       const history = requestHistory(entry);
       history.requestText = entry.content;
       previous?.remove();
+      part("detail-content").classList.remove("ui-divided");
+      part("detail-content").parentElement.classList.add("ui-stack");
       part("detail-content").before(history);
     }
   }
@@ -207,6 +211,11 @@ export function setDetailMode(mode) {
   const held = wiState.currentEntry?.state === 'hold';
   const terminal = wiState.currentEntry && TERMINAL_STATES.has(wiState.currentEntry.state);
   byId('edit-panel').hidden = !editing;
+  const historyToggle = byId('request-history-toggle');
+  if (historyToggle && wiState.currentEntry?.kind !== 'uwi') {
+    if (editing && !byId("request-history").hidden) historyToggle.click();
+    historyToggle.hidden = editing;
+  }
   if (!editing) editAttachments.reset();
   byId('cancel-detail-edit-button').hidden = !editing;
   const answering = !mutating && answerableEntry(wiState.currentEntry);

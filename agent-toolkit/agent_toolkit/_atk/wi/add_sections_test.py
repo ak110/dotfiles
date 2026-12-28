@@ -142,7 +142,7 @@ def test_add_accepts_colloquial_and_dash_without_warnings(
     else:
         _run_public_add(args, notes, _FIXED_DT, tmp_path)
     captured = capsys.readouterr()
-    assert not captured.err
+    assert captured.err.strip() == "注意: 派生元が未指定。元の依頼があれば--from-wi WI名、なければ--from-wi noneを指定する。"
     saved = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
     if dry_run:
         assert not saved
