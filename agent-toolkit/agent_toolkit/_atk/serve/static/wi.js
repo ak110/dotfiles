@@ -61,7 +61,7 @@ async function synchronizeAndLoad() {
       const listed = isCurrentUserListOperation(operation) ? loadEntries({announce: true, timing}) : null;
       void loadTargetRepos({timing});
       void loadBranchRegistry({timing});
-      if (syncFailure && isCurrentUserListOperation(operation)) {
+      if (syncFailure) {
         // この失敗の文は、`git_failure_next_action`が端末と保存先を操作の中に入れる。 pyfltr: allow-comment(連動先)
         const located = syncFailure.payload?.code === 'git_sync_failed';
         setGlobalError(located ? syncFailure.wiReason :

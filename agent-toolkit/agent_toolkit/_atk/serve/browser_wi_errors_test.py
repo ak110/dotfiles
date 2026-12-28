@@ -88,6 +88,31 @@ async def test_notice_closed_during_sync_does_not_lose_focus(
     await page.unroute("**/api/sync", delay_sync)
 
 
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_sync_failure_is_reported_after_the_list_conditions_changed(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    rows = page.locator("#entry-list .entry-select")
+    await rows.first.wait_for(state="visible")
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def fail_sync(route: playwright.async_api.Route) -> None:
+        started.set()
+        await release.wait()
+        await route.fulfill(status=500, json={"error": "同期先の失敗"})
+
+    await page.route("**/api/sync", fail_sync)
+    await page.locator("#refresh-button").click()
+    try:
+        await started.wait()
+        await page.locator("#search-input").fill("編集対象")
+        await playwright.async_api.expect(rows).to_have_count(1)
+    finally:
+        release.set()
+    await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text("同期先の失敗")
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_manual_sync_git_failure_shows_check_and_retry_actions(
     browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
