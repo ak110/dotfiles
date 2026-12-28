@@ -430,6 +430,10 @@ _EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
         "post",
     ): "保存した伝言を未送信と示し、送り直しによる重複を防ぐ",
     (
+        "agent-toolkit/agent_toolkit/_atk/loop/message_box.py",
+        "discard",
+    ): "片付けられないとして伝言を残し、未送信の保存として知らせる",
+    (
         "agent-toolkit/agent_toolkit/_atk/loop/periodic_commands.py",
         "_published_elsewhere",
     ): "公開担当を決められない時は、更新を見送らずに行う",
