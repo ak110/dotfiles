@@ -143,7 +143,7 @@ class ClaudeStream(ClaudeTurns):
 
     async def _receive_eof(self, client: Any, session: SessionState | None) -> bool:
         if session is not None and resume_waits.is_background_completion_wait(session):
-            if session.terminal_child_session_ids:
+            if session.read_children().ended:
                 return True
             await self._finalize_pending_result(session)
             await self._notify_waiters()
@@ -152,11 +152,7 @@ class ClaudeStream(ClaudeTurns):
         return False
 
     async def _receive_idle(self, session: SessionState) -> None:
-        if (
-            resume_waits.is_background_completion_wait(session)
-            and not session.terminal_child_session_ids
-            and not resume_waits.has_pending_auto_resume_targets(session)
-        ):
+        if resume_waits.is_background_completion_wait(session) and not resume_waits.holds_turn_result(session):
             await self._finalize_pending_result(session)
             await self._notify_waiters()
 

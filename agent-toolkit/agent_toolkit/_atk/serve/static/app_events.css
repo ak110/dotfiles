@@ -13,6 +13,7 @@
   border-radius: var(--radius-small);
   scroll-margin-block-start: var(--space-2);
 }
+.event > .event { margin-inline: 0; }
 .event-log.ui-panel > .empty-state { margin-inline: calc(-1 * var(--space-2)); line-height: var(--line-height-base); }
 .event.kind-user + .event.kind-user { margin-block-start: var(--space-2); }
 .event > summary {
@@ -119,14 +120,16 @@
 .event-audit > summary { background: var(--color-primary-quiet); }
 .event-audit-findings > summary { background: var(--color-warning-quiet); }
 @media (hover: none), (pointer: coarse) {
-  .event-link.browse-icon-action {
+  .event-link.button-icon {
+    --icon-size: inherit;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: var(--space-1);
     inline-size: auto;
     padding-inline: var(--space-2);
   }
-  .event-link.browse-icon-action::after { content: none; }
+  .event-link.button-icon::after { content: none; }
   .event-link-caption { display: inline; }
 }
 @media (width <= 480px) {
@@ -163,9 +166,15 @@
   .kind-tool_call > summary .event-input-summary { text-indent: var(--space-1); }
   .kind-tool_call > summary::after { margin: 0; }
 }
+/* 押せる幅44pxのリンクを、開閉の印に重ねずに置く。文字の左端と外側の白い余白を残して面を広げ、名前と要約の幅を取る。
+   pyfltr: allow-comment(判断の理由) */
 @media (width <= 360px) {
+  .event-log { --event-gutter: var(--space-3); }
+  .kind-tool_call > summary .event-kind { margin-inline-end: 0; }
+  .kind-tool_call > summary::after { margin-inline-end: auto; }
+  .kind-tool_call > summary > .event-link { margin-inline-start: calc(-1 * var(--space-chip)); }
   .event:is(.kind-tool_call, .kind-tool_result) > summary :is(.event-name, .event-input-summary) { font-size: var(--font-size-secondary); }
-  .event > summary > .event-link { min-inline-size: 0; inline-size: 1.75rem; margin-inline-end: calc(-1 * var(--space-2) - var(--space-1)); }
+  .event > summary > .event-link { --icon-size: var(--icon-size-button); inline-size: var(--control-height); padding: 0; margin-inline-end: calc(-1 * var(--event-gutter)); }
   .event:is(.kind-user, .kind-assistant) > summary .event-time:has(.event-time-short) > :first-child { display: none; }
   .event:is(.kind-user, .kind-assistant) > summary .event-time-short { display: inline; }
   .event:is(.kind-user, .kind-assistant) > .event-date { display: block; }

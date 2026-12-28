@@ -48,9 +48,11 @@ class CodexResetMixin:
         auto_reset = auto_reset and codex_auto_reset.resettable(limit)
         if session.interrupt_requested or not (wait or auto_reset):
             return False
-        if not wait and resume_waits.has_pending_auto_resume_targets(session):
+        if not wait and resume_waits.holds_turn_result(session):
             # リセットで枠が回復しなければ失敗を公開するため、子が終わるまで試さない。 pyfltr: allow-comment(判断の理由)
-            return False
+            if session.candidate_settled:
+                resume_waits.hold_turn_for_children(session)
+            return session.candidate_settled
         delay = AUTO_RESET_DEADLINE if auto_reset else limit.delay_seconds(time.time())
         hold = turn_state.UsageLimitWait(
             {"status": session.status, "agent_message": session.agent_message, "error": error},
@@ -84,7 +86,7 @@ class CodexResetMixin:
             return True
         if (
             not resume_waits.is_overload_failure(session)
-            or not (session.availability_checked or session.turn_seq > 1)
+            or not session.candidate_settled
             or not resume_waits.begin_overload_resume_wait(
                 session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
             )
@@ -92,6 +94,20 @@ class CodexResetMixin:
             return False
         session.status = "running"
         return True
+
+    async def retry_held_limit(self: CodexManager, session: SessionState) -> bool:
+        """待つ子がいなくなった保留を公開する前に呼び、子を待つ間は試さなかったリセットを試す。
+        真を返した時は、保留が続くか、ほかの処理が会話を進めている。 pyfltr: allow-comment(判断の理由)
+        """
+        pending = session.pending_result
+        if pending is None or pending["status"] != "failed":
+            return False
+        limit = await self._read_usage_limit_failure(session, pending["error"])
+        auto_reset = limit is not None and await self._auto_reset_configured(session)
+        if session.pending_result is not pending:
+            return True
+        session.status, session.agent_message, session.error = "failed", pending["agent_message"], pending["error"]
+        return self._hold_usage_limit_failure(session, limit, auto_reset=auto_reset)
 
     async def ended_by_connection(self: CodexManager, session: SessionState) -> bool:
         """続きを送ると、保留した途中の応答が消え、同じ失敗だけが残る。 pyfltr: allow-comment(判断の理由)"""

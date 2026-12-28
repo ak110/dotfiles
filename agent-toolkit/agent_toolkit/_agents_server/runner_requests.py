@@ -146,6 +146,12 @@ class RequestHandler:
 
     def _touched(self, _session_id: str) -> None:
         self._dirty = True
+        self._track_children()
+
+    def _track_children(self) -> None:
+        """再開したターンは最初の巡回より先に終わりうるため、ターンを始める時の通知でも呼ぶ。 pyfltr: allow-comment(判断の理由)"""
+        if self.session is not None and self.session.child_reader is None:
+            self.manager.track_children(self.session)
 
     def finish(self, session: SessionState, *, unread: bool = False) -> None:
         payload = {**terminal_result_payload(session), "label": session.label}

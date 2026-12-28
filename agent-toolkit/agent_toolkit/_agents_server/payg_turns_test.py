@@ -380,7 +380,7 @@ async def _follow_up(
     backend.sessions[session.session_id] = session
     backend._channels[session.session_id] = channel
     resume = None if child_delivery is None else turn_state.AutoResume(session.turn_seq, session.pending_result)
-    with resume_waits.AUTO_RESUME.set(resume):
+    with turn_state.AUTO_RESUME.set(resume):
         sending = asyncio.create_task(backend.send_message(session, "続行", child_delivery=child_delivery))
     await backend._handle_command(client, session, await channel.get(), None)
     return (await sending)["delivery"]
