@@ -438,3 +438,15 @@ def evaluate(
 
 def next_candidate(admissions: list[Admission]) -> Admission | None:
     return next((item for item in admissions if item.blocked is None), None)
+
+
+@_config_resolution.budget_preview()
+def assignment_block() -> Admission | None:
+    """割り当ても、担当の起動と同じ判定で決める。
+    動いているレーンへ足したWIは、レーン担当が仕上げとして起動するため、起動の時には止まらない。
+    誰も起動しない間も解除に気付けるよう、古い観測は取り直す。 pyfltr: allow-comment(判断の理由)
+    """
+    admission = judge(("claude", "", ""), "execute", new_work=True, refresh=True)
+    if admission.blocked is None or next_candidate(evaluate("execute")) is not None:
+        return None
+    return admission

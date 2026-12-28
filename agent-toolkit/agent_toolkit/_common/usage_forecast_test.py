@@ -105,7 +105,7 @@ def _guard_status(monkeypatch: pytest.MonkeyPatch, windows: list[dict[str, objec
     monkeypatch.setattr(claude_quota_guard.usage_settings, "read_metadata", lambda _engine: {"account": "acct"})
     monkeypatch.setattr(claude_quota_guard.usage_observation, "latest_windows", lambda _engine, _account: windows)
     window, prediction = claude_quota_guard.observed(now=_EURYALE_NOW)
-    decision = claude_quota_guard.evaluate(prediction, window=window)
+    decision = claude_quota_guard.evaluate(prediction, window=window, now=_EURYALE_NOW)
     blocked = claude_quota_guard.blocks_new_work(decision, payg_available=False)
     return claude_quota_guard.status(enabled=True, blocked=blocked, now=_EURYALE_NOW)
 
@@ -218,12 +218,12 @@ def test_known_window_duration_seconds_leaves_unknown_kinds_unknown(window_id: s
 )
 def test_block_message_explains_the_projection_without_changing_the_decision(used, expected_reason, projection_label):
     now = 2_000_000_000.0
-    window = {"used_percent": used, "observed_at": now, "resets_at": now + 3 * 86400}
+    window = {"used_percent": used, "observed_at": now, "resets_at": now + 4 * 86400}
     prediction = usage_forecast.LimitTime("exhausted", at=now + 3600)
-    decision = claude_quota_guard.evaluate(prediction, window=window)
+    decision = claude_quota_guard.evaluate(prediction, window=window, now=now)
     assert decision.blocked and decision.reason == expected_reason
 
     reason = claude_quota_guard.format_block_reason(window, prediction, decision)
     assert reason.startswith(claude_quota_guard.REASON_PREFIX)
     assert projection_label in reason and "見込みに使った消費速度が続く場合" in reason
-    assert decision == claude_quota_guard.evaluate(prediction, window=window)
+    assert decision == claude_quota_guard.evaluate(prediction, window=window, now=now)
