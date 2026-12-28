@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import codex_global_resets, config_resolution, launch_admission_port, usage_refresh
+from agent_toolkit._atk import claude_connection, codex_global_resets, config_resolution, launch_admission_port, usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk.loop.selection_test import Run, _change, _name, _next, _wis
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
@@ -79,6 +79,7 @@ def _attention(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> li
         (0.3, 40, "codex-exhausted", True),
         (0.3, 40, "released", False),
         (0.3, 40, "payg", False),
+        (0.3, 40, "expired-credits", True),
     ],
 )
 def test_ordinary_wis_wait_for_the_quota_even_when_a_lane_is_running(
@@ -94,9 +95,9 @@ def test_ordinary_wis_wait_for_the_quota_even_when_a_lane_is_running(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     _observe(monkeypatch, elapsed, percent)
+    launch_admission: Any = launch_admission_port.admissions()
     if other in {"codex", "codex-exhausted"}:
         monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [_CLAUDE, _CODEX])
-        launch_admission: Any = launch_admission_port.admissions()
         block = launch_admission.backends.StartCandidateUnavailable("Codexの上限") if other == "codex-exhausted" else None
         monkeypatch.setattr(launch_admission.codex_weekly_reserve, "start_block", lambda *_args, **_kwargs: block)
     elif other == "agy":
@@ -105,6 +106,13 @@ def test_ordinary_wis_wait_for_the_quota_even_when_a_lane_is_running(
         )
     elif other == "released":
         monkeypatch.setattr(config_resolution, "temporary_settings", lambda *_a, **_kw: {"claude_weekly_reserve": "off"})
+    elif other == "expired-credits":
+        atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test"})
+        monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
+        credits = claude_connection.candidates("delegate").require_first()
+        assert credits.kind == "credits" and credits.api_env_file
+        api_credits = launch_admission.api_credits
+        api_credits.record_shortage("claude", now=time.time() - 3601, source=api_credits.credit_source(credits.api_env_file))
     elif other == "payg":
         atk_config.save_mutable_settings(
             {"claude_payg_env": "ANTHROPIC_API_KEY=payg-test", "claude_payg_weekly_budget_usd": "50"}

@@ -151,7 +151,19 @@ class ClaudeServerManager(ClaudeStream):
             raise StartCandidateUnavailable(
                 "; ".join((f"Claudeの使える接続がない。除いた接続: {excluded}", *failures)), scope="launch_engine"
             )
+        from agent_toolkit._agents_server import launch_admission, manager_start_lifecycle  # noqa: PLC0415
+
         for index, connection in enumerate(connections):
+            if (
+                connection.kind == "subscription"
+                and choices.connections[0].kind == "credits"
+                and manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.get()
+            ):
+                block = await run_file_operation(
+                    launch_admission.claude_subscription_block, model_type or "delegate", new_work=True
+                )
+                if block is not None:
+                    raise block
             _LOG.info("claude_connection_attempt connection=%s role=%s resumed=false", connection.kind, role)
             try:
                 session = await self._start_owned_task(

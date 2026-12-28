@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import json
 import re
+from unittest.mock import AsyncMock
 
 import pytest
 
 from agent_toolkit._agents_server import (
+    api_credits,
     backends,
     configured_model,
     launch_admission,
     managed_interrupt,
     manager_start,
     manager_start_lifecycle,
+    session_errors,
     tool_arguments,
 )
 from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
@@ -21,6 +24,12 @@ from agent_toolkit._atk.loop import claude_guard, cli
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import claude_quota_guard
 from agent_toolkit._testing import legacy_registry, limit_policies
+from agent_toolkit._testing.agents_server_support_claude import (
+    AssistantMessage,
+    QueueClaudeClient,
+    SystemMessage,
+    claude_manager,
+)
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
@@ -206,7 +215,6 @@ _CONDITIONS = ["credits-without-balance", "agy-0", "agy-100", "five-hour", "rese
 @pytest.mark.asyncio
 @pytest.mark.parametrize("condition", _CONDITIONS)
 async def test_process_loop_new_work_does_not_use_the_subscription_over_the_pace(tmp_path, monkeypatch, condition) -> None:
-    from agent_toolkit._agents_server import session_errors
     from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
 
     _observe(monkeypatch, 0.3 * 168, 60.0)
@@ -223,6 +231,48 @@ async def test_process_loop_new_work_does_not_use_the_subscription_over_the_pace
                 await manager.start("execute", "新しいWIの実装", str(tmp_path))
         assert not claude_backend.start_calls
         assert any(candidate[0] == "claude" for candidate in candidates)
+
+
+def _expired_credits(monkeypatch: pytest.MonkeyPatch) -> int:
+    now = _observe(monkeypatch, 12, 17)
+    atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test"})
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
+    credit = claude_connection.candidates("delegate").require_first()
+    assert credit.kind == "credits" and credit.api_env_file
+    source = api_credits.credit_source(credit.api_env_file)
+    assert source
+    api_credits.record_shortage("claude", now=now - _HOUR, source=source)
+    return now
+
+
+def test_expired_shortage_keeps_the_pace_stop_visible(tmp_path, monkeypatch, capsys, claude_only) -> None:
+    from agent_toolkit._testing.config_support import _main
+
+    now = _expired_credits(monkeypatch)
+    assert launch_admission.next_candidate(launch_admission.evaluate("execute")) is None
+    assert "新規起動を停止中" in cli.claude_guard_line(now)
+    assert _main(tmp_path, "config", "usage") == 0
+    output = capsys.readouterr().out
+    assert "Claude APIクレジット: 観測の期限切れ" in output
+    assert "現在停止中" in next(line for line in output.splitlines() if line.startswith("Claude 週次のペース保護:"))
+
+
+@pytest.mark.parametrize("rejected", [False, True])
+@pytest.mark.asyncio
+async def test_expired_shortage_allows_only_a_credit_trial_during_pace_stop(tmp_path, monkeypatch, claude_only, rejected):
+    _expired_credits(monkeypatch)
+    client = QueueClaudeClient([[SystemMessage("credit-trial"), AssistantMessage("開始")]])
+    async with claude_manager(monkeypatch, client) as (manager, backend):
+        monkeypatch.setattr(manager, "launcher_session_id", lambda: _ORCHESTRATOR)
+        if rejected:
+            start = AsyncMock(side_effect=RuntimeError("初期化失敗"))
+            monkeypatch.setattr(backend, "_start_owned_task", start)
+            with pytest.raises(session_errors.ActionableRuntimeError):
+                await manager.start("execute", "新しいWIの実装", str(tmp_path))
+            assert [call.kwargs["connection_kind"] for call in start.await_args_list] == ["credits"]
+        else:
+            result = await manager.start("execute", "新しいWIの実装", str(tmp_path))
+            assert manager.sessions[result["session_id"]].claude_connection == "credits"
 
 
 @pytest.mark.asyncio
