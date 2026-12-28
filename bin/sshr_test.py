@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import pathlib
@@ -7,6 +8,7 @@ import sys
 import time
 from collections.abc import Callable
 
+import psutil
 import pytest
 
 _BIN = pathlib.Path(__file__).resolve().parent
@@ -118,11 +120,14 @@ def test_background_returns_after_opening_then_reconnects_until_stopped(stub: pa
         _wait(lambda: len(_calls(stub)) == 2)
         assert "BatchMode=yes" in _calls(stub)[1]
     finally:
-        assert _run(stop.group().split()).returncode == 0
+        command = stop.group().split() if sys.platform == "win32" else ["bash", "-c", stop.group()]
+        assert _run(command).returncode == 0
     pid = re.search(r"\d+", stop.group())
     assert pid is not None
     if sys.platform != "win32":
-        _wait(lambda: not pathlib.Path(f"/proc/{pid.group()}").exists())
+        with contextlib.suppress(psutil.NoSuchProcess):
+            supervisor = psutil.Process(int(pid.group()))
+            _wait(lambda: supervisor.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD))
     (stub / "cut-1").touch()
     assert len(_calls(stub)) == 2
 

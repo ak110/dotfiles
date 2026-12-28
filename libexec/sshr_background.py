@@ -68,6 +68,10 @@ def _stop_command(pid: int) -> list[str]:
     return ["taskkill", "/PID", str(pid), "/T", "/F"] if _WINDOWS else ["kill", str(pid)]
 
 
+def _terminate_owned(process: subprocess.Popen[bytes]) -> None:
+    process.terminate()
+
+
 def _start(arguments: list[str]) -> int:
     kept, letters = _split(arguments)
     if "f" not in letters:
@@ -118,7 +122,10 @@ def _start(arguments: list[str]) -> int:
         while relay.is_alive():
             relay.join(0.2)
     except KeyboardInterrupt:
-        subprocess.run(_stop_command(supervisor.pid), capture_output=True, check=False)
+        if _WINDOWS:
+            subprocess.run(_stop_command(supervisor.pid), capture_output=True, check=False)
+        else:
+            _terminate_owned(supervisor)
         supervisor.wait()
         raise
     if not opened.is_set():
@@ -172,15 +179,12 @@ class _Supervisor:
     def _request_stop(self) -> None:
         self._stop.put(None)
         if self._ssh is not None:
-            self._stop_ssh(self._ssh)
-
-    def _stop_ssh(self, ssh: subprocess.Popen[bytes]) -> None:
-        ssh.terminate()
+            _terminate_owned(self._ssh)
 
     def _wait(self, ssh: subprocess.Popen[bytes]) -> int:
         self._ssh = ssh
         if not self._stop.empty():
-            self._stop_ssh(ssh)
+            _terminate_owned(ssh)
         code = ssh.wait()
         return code if _WINDOWS or code >= 0 else 128 - code
 
@@ -214,7 +218,7 @@ class _Supervisor:
                 if is_opened:
                     os.write(2, _OPENED)
             except OSError:
-                self._stop_ssh(ssh)
+                _terminate_owned(ssh)
                 return
             if is_opened:
                 self._opened = True
