@@ -35,3 +35,36 @@ def test_batch_renames_the_origin_without_changing_the_request():
     entry = batch.BatchEntry(_OTHER, frontmatter.serialize_frontmatter(data, body), data, body)
     text = batch._rewrite_depends_on(entry, {_FIRST: _OTHER}, case_sensitive=True)  # noqa: SLF001
     assert frontmatter.parse_frontmatter(text) == ({**data, "origin_awi": [_OTHER]}, body)
+
+
+def test_missing_source_can_be_retried_after_sync(tmp_path):
+    with pytest.raises(WebInputError) as error:
+        origins.resolve(tmp_path, [_FIRST])
+    assert "同期" in error.value.next_action
+    _write(tmp_path, _FIRST)
+    assert origins.resolve(tmp_path, [_FIRST]) == [_FIRST]
+
+
+def test_numbered_answers_and_standalone_questions(tmp_path, monkeypatch):
+    from agent_toolkit._atk.wi import request_thread, sync
+
+    def records(notes):
+        sync.assert_repo_lock_held(notes)
+        return {}
+
+    monkeypatch.setattr(request_thread.wi_archive, "records", records)
+    monkeypatch.setattr(request_thread, "_originals", lambda *_: ["最初\n# 依頼"])
+    _write(tmp_path, _OTHER, type="uwi")
+    _write(tmp_path, _CHILD, proposal_id=f"answer/{_OTHER}/1")
+    with pytest.raises(WebInputError) as error:
+        origins.resolve(tmp_path, [_OTHER])
+    assert "--from-wi none" in error.value.next_action
+    assert request_thread.read(tmp_path, _OTHER) == request_thread.read(tmp_path, _CHILD)
+    assert len(request_thread.read(tmp_path, _OTHER)) == 2
+    _write(tmp_path, _FIRST)
+    _write(tmp_path, _OTHER, type="uwi", origin_awi=[_FIRST])
+    assert origins.resolve(tmp_path, [_CHILD]) == [_FIRST]
+    history = request_thread.read(tmp_path, _FIRST)
+    assert history == request_thread.read(tmp_path, _CHILD)
+    assert len(history) == 3
+    assert "エージェントの番" in history[0][0]

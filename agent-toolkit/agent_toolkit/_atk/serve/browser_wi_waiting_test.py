@@ -803,8 +803,12 @@ async def test_request_thread(browser_harness: _BrowserHarness) -> None:
     await history.locator("summary").focus()
     await page.keyboard.press("Enter")
     await playwright.async_api.expect(history).to_contain_text("画像を変換したい")
-    await playwright.async_api.expect(history).to_contain_text("ユーザーの番")
+    await playwright.async_api.expect(history).to_contain_text("エージェントの番")
+    await playwright.async_api.expect(history).not_to_contain_text(question.name)
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         for width in (1280, 390):
             await page.set_viewport_size({"width": width, "height": 800})
             await page.screenshot(path=pathlib.Path(directory) / f"thread-{width}.png")
+    await page.get_by_role("button", name="はい", exact=True).click()
+    await page.locator("#save-answer-button").click()
+    await playwright.async_api.expect(history).not_to_contain_text("ユーザーの番")

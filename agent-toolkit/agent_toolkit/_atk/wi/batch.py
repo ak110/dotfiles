@@ -578,6 +578,16 @@ def _save_batch_entries(
             resolutions=resolutions,
         )
         imported = [entry for entry in entries if entry.original_name not in skipped]
+        from agent_toolkit._atk.wi import origins
+
+        supplied = {entry.original_name for entry in entries}
+        for entry in imported:
+            for parent in origins.names(entry.frontmatter):
+                if parent not in supplied:
+                    raise WebInputError(
+                        Check.MISTAKE.explain(f"{entry.original_name}の元のAWI {parent} が取り込み対象にありません"),
+                        next_action="別の依頼との混同を防ぐため、元のAWIも一緒に取り込む",
+                    )
         assignments = _assign_filenames(
             private_notes,
             imported,

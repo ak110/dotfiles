@@ -22,7 +22,7 @@ def parents(data: dict[str, object]) -> list[str]:
         result.append(observed)
     proposal = data.get("proposal_id")
     if isinstance(proposal, str) and proposal.startswith("answer/"):
-        result.append(proposal.removeprefix("answer/"))
+        result.append(proposal.split("/", 2)[1])
     return result
 
 
@@ -39,7 +39,10 @@ def resolve(notes: Path, requested: list[str]) -> list[str]:
         visited.update(batch)
         rows, missing = entries.read_named_entries(notes, [(name, name) for name in batch], target_repo=None)
         if missing:
-            raise WebInputError(Check.MISTAKE.explain(f"元のWIが見つからない: {missing[0]}"), next_action="元のWI名を確認する")
+            raise WebInputError(
+                Check.MISTAKE.explain(f"元のWIが見つからない: {missing[0]}"),
+                next_action="元のWI名を確認し、別の端末で登録した時は同期後に同じ指定でやり直す",
+            )
         pending = []
         for path, _, text, _, kind in rows:
             data, _ = frontmatter.parse_frontmatter(text) or ({}, "")
@@ -47,6 +50,11 @@ def resolve(notes: Path, requested: list[str]) -> list[str]:
                 pending.extend(sources)
             elif kind == "awi":
                 roots.append(path.name)
+            else:
+                raise WebInputError(
+                    Check.MISTAKE.explain(f"{path.name}には元のAWIがない"),
+                    next_action="このUWIを指定から外し、ほかに元がなければ--from-wi noneを指定する。回答から作るAWIはproposal_idにanswer/とUWI名を記す",
+                )
     if not roots:
         raise WebInputError(Check.MISTAKE.explain("元のAWIを特定できない"), next_action="--from-wiに元のAWI名を直接指定する")
     return roots

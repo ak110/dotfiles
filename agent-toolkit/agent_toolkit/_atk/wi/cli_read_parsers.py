@@ -189,7 +189,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
     show_output.add_argument(
         "--thread",
         action="store_true",
-        help="ファイル名を指定し、元の依頼から質問・回答・作業結果まで続けて表示する。",
+        help="ファイル名を指定し、同じ依頼から分けたWIも含め、元の依頼から質問・回答・作業結果まで続けて表示する。",
     )
     show_output.add_argument(
         "--full",

@@ -118,3 +118,11 @@ dialog[data-dropping] .ui-dialog-body {
   }
 }
 }
+
+#request-history:not([open]) {
+  position: sticky;
+  top: 0;
+  background: Canvas;
+  color: CanvasText;
+  z-index: 1;
+}

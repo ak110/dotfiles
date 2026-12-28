@@ -6,7 +6,7 @@
 
 - **報告・通知UWI**: 報告は`--question-type=post-approval --body-file`、回答不要の通知は`--question-type=report --body-file`で保存する。
   1行目が表題になる（`# 報告: <要点>`の形でなければ`atk`が補う）。
-- **質問UWI**: `atk wi add --type=uwi --question-file <JSON絶対パス> --source=<source>`で1問1件のJSONを渡す。
+- **質問UWI**: `atk wi add --type=uwi --from-wi <元のWI名かnone> --question-file <JSON絶対パス> --source=<source>`で1問1件のJSONを渡す。
   書くのは、`question`、2択以上の`choices`と、任意の`body`である。
   尋ねる理由は、問いと選択肢だけでは明らかでなく、判断に要る時だけ`body`に書く。
   ユーザーの以前の要件を変える問いでは、`body`に出典と変更点を書く。

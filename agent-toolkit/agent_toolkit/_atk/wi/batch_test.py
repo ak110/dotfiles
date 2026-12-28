@@ -456,3 +456,12 @@ def test_show_all_output_round_trips_into_another_repository(
     assert not warnings
     for original, saved in mapping:
         assert (target_notes / "2024" / "01" / saved).read_text(encoding="utf-8") == originals[original]
+
+
+def test_import_requires_origin_in_same_input(tmp_path):
+    notes = git.init_repository(
+        tmp_path / "notes", files={"2026/01/20260101-000000-001.md": _EXISTING_TEXT}, commit_message="initial"
+    )
+    text = _entry_text("20260101-000000-002.md").replace("type: awi", "type: awi\norigin_awi: [20260101-000000-001.md]")
+    with pytest.raises(WebInputError, match="元のAWI"):
+        batch.add_batch_entries(notes, texts=[text], now=_FIXED_DT, storage=_wi_sync.Storage(local_only=True))

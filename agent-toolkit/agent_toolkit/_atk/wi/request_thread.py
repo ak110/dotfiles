@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import collections
 from pathlib import Path
+from typing import NamedTuple
 
-from agent_toolkit._atk.wi import archive, entries, entry_index, frontmatter, origins, uwi_scan, uwi_thread
+from agent_toolkit._atk.wi import archive, entries, entry_index, frontmatter, origins, sync, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES, WI_STATES
 from agent_toolkit._common import wi_archive
 from agent_toolkit._git import command
@@ -52,7 +53,57 @@ def _turn(text: str, kind: str | None, state: str) -> str:
     return "エージェントの番"
 
 
+class Section(NamedTuple):
+    name: str
+    title: str
+    body: str
+    thread: uwi_thread.Thread | None = None
+
+
+def sections_for(notes: Path, name: str, *, omit_current: bool = False) -> list[Section]:
+    with sync.repo_lock(notes):
+        rows, roots, incomplete = _snapshot(notes, name)
+    sections: list[Section] = []
+    if incomplete:
+        sections.append(Section("", "一部を取得できません", "元の依頼や続きに、読み取れないWIがあります。"))
+    for path, _, text, state, kind in rows:
+        _, body = frontmatter.parse_frontmatter(text) or ({}, text)
+        turn = _turn(text, kind, state)
+        if path.name in roots:
+            versions = _originals(notes, path)
+            unchanged = versions[-1].partition("\n")[2] == body.strip()
+            for index, version in enumerate(versions):
+                heading, _, original = version.partition("\n")
+                if omit_current and name == path.name and original == body.strip():
+                    continue
+                status = f" · {turn}" if unchanged and index == len(versions) - 1 else ""
+                sections.append(Section(path.name, f"元のAWI: {path.name} · {heading}{status}", original))
+            if unchanged:
+                continue
+        if omit_current and path.name == name:
+            continue
+        thread = uwi_thread.parse_or_none(body) if kind == "uwi" else None
+        sections.append(Section(path.name, f"{(kind or 'WI').upper()} {path.name} · {turn}", body.strip(), thread))
+    return sections
+
+
 def read(notes: Path, name: str) -> list[tuple[str, str]]:
+    result = []
+    for section in sections_for(notes, name):
+        if not section.thread:
+            result.append((section.title, section.body))
+            continue
+        lines = []
+        for post in section.thread.posts:
+            author = "ユーザー" if post.is_user else "エージェント"
+            lines.extend([f"{author} · {post.at}", post.question or "", post.body])
+            lines.extend(f"- {choice.label} {choice.description}".rstrip() for choice in post.choices)
+        lines.append(section.thread.tail.strip())
+        result.append((section.title, "\n\n".join(line for line in lines if line)))
+    return result
+
+
+def _snapshot(notes: Path, name: str) -> tuple[list[entries.EntryRecord], set[str], bool]:
     index = entry_index.EntryIndex(notes, cache_path=entry_index.default_cache_path(), save=False)
     current, warnings = index.scan(WI_STATES)
     metadata = {key: record.metadata for key, record in wi_archive.records(notes).items()}
@@ -76,7 +127,7 @@ def read(notes: Path, name: str) -> list[tuple[str, str]]:
         family.add(key)
         pending.extend(ancestors.get(key, []))
     roots = {key for key in family if key in metadata and not ancestors[key] and metadata[key].get("type") == "awi"}
-    pending = list(roots)
+    pending = list(family)
     descendants: set[str] = set()
     while pending:
         key = pending.pop()
@@ -85,22 +136,5 @@ def read(notes: Path, name: str) -> list[tuple[str, str]]:
             pending.extend(children[key])
     names = sorted((family | descendants) & metadata.keys(), key=lambda key: (key not in roots, key))
     rows, missing = entries.read_named_entries(notes, [(key, key) for key in names], target_repo=None)
-    sections: list[tuple[str, str]] = []
-    if missing or any(warning["filename"] in family for warning in warnings) or family - metadata.keys():
-        sections.append(("一部を取得できません", "元の依頼や続きに、読み取れないWIがあります。"))
-    for path, _, text, state, kind in rows:
-        if path.name in roots:
-            sections.extend((f"元のAWI: {path.name}", version) for version in _originals(notes, path))
-        _, body = frontmatter.parse_frontmatter(text) or ({}, text)
-        thread = uwi_thread.parse_or_none(body) if kind == "uwi" else None
-        label = f"{(kind or 'WI').upper()} {path.name} · {_turn(text, kind, state)}"
-        if thread:
-            for post in thread.posts:
-                author = "ユーザー" if post.is_user else "エージェント"
-                lines = [post.question or "", post.body, *(f"- {choice.label}" for choice in post.choices)]
-                sections.append((f"{label} · {author}", "\n\n".join(line for line in lines if line)))
-            if thread.tail.strip():
-                sections.append((label, thread.tail.strip()))
-        elif not sections or sections[-1][1].partition("\n")[2] != body.strip():
-            sections.append((label, body.strip()))
-    return sections
+    incomplete = bool(missing or any(warning["filename"] in family for warning in warnings) or family - metadata.keys())
+    return rows, roots, incomplete

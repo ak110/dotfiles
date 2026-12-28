@@ -76,20 +76,25 @@ function requestHistory(entry) {
   const label = document.createElement("summary");
   label.textContent = "元の依頼から読む";
   const body = document.createElement("div");
-  body.className = "markdown-body";
+  body.className = "ui-stack ui-divided";
   details.append(label, body);
-  details.addEventListener("toggle", async () => {
-    if (!details.open || body.getAttribute("aria-busy") === "true") return;
+  async function load() {
+    if (body.getAttribute("aria-busy") === "true") return;
     body.setAttribute("aria-busy", "true");
     body.textContent = "元の依頼と続きの取得中";
     try {
       const {sections} = await api("/api/request-thread/" + encodeURIComponent(entry.filename));
-      body.replaceChildren(...sections.map(({title, html}) => {
+      details.hidden = !sections.length;
+      body.replaceChildren(...sections.map(({title, html, filename, attachments}) => {
         const item = document.createElement("section");
-        const heading = document.createElement("h3");
+        const heading = document.createElement("h2");
         heading.textContent = title;
         const content = document.createElement("div");
+        content.className = "entry-content markdown-body";
+        content.dataset.density = "compact";
         content.innerHTML = html;
+        content.querySelector("#uwi-latest-post")?.removeAttribute("id");
+        renderAttachmentReferences(content, {filename, attachments});
         item.append(heading, content);
         linkWiReferences(item, entry);
         return item;
@@ -99,7 +104,17 @@ function requestHistory(entry) {
     } finally {
       body.removeAttribute("aria-busy");
     }
+  }
+  details.addEventListener("toggle", () => {
+    if (details.open) {
+      details.scrollIntoView({block: "start"});
+      if (!details.hidden && !body.children.length) void load();
+    } else body.replaceChildren();
   });
+  if (entry.kind === "uwi" && !entry.content.includes("origin_awi:")) {
+    details.hidden = true;
+    void load();
+  }
   return details;
 }
 
@@ -113,9 +128,13 @@ export function renderDetailView(entry, part) {
   part('detail-view').hidden = false;
   if (part === byId) {
     const previous = document.getElementById("request-history");
-    if (reopened || !previous) {
+    if (reopened || !previous || previous.requestText !== entry.content || previous.requestState !== entry.state) {
+      const history = requestHistory(entry);
+      history.requestText = entry.content;
+      history.requestState = entry.state;
+      history.open = !reopened && previous?.open === true;
       previous?.remove();
-      part("detail-content").before(requestHistory(entry));
+      part("detail-content").before(history);
     }
   }
   const content = document.createElement('div');
