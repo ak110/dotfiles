@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import pathlib
 from typing import Any
 from unittest.mock import AsyncMock
@@ -246,7 +247,13 @@ async def test_children_ending_apart_are_each_delivered_once_across_overloads(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("refused_by", "error"),
-    [("turn/start", "usageLimitExceeded"), ("turn/completed", "usageLimitExceeded"), ("turn/completed", "serverOverloaded")],
+    [
+        ("turn/start", "usageLimitExceeded"),
+        ("turn/completed", "usageLimitExceeded"),
+        ("turn/completed", "serverOverloaded"),
+        ("turn/completed", "rateLimitExceeded"),
+        ("turn/completed", "other"),
+    ],
 )
 async def test_a_refused_successor_with_children_moves_to_the_next_candidate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, refused_by: str, error: str
@@ -276,7 +283,10 @@ async def test_a_refused_successor_with_children_moves_to_the_next_candidate(
                 if refused_by == "turn/start":
                     raise codex.JsonRpcResponseError(refused_by, -32600, "上限", {"codexErrorInfo": error})
                 started = await start_turn(session, *args, **options)
-                await backend.handle_notification(_overloaded_turn(session, error))
+                refusal = _overloaded_turn(session, error)
+                if error == "other":
+                    refusal["params"]["turn"]["error"]["message"] = json.dumps({"error": {"param": "model"}})
+                await backend.handle_notification(refusal)
                 return started
 
             monkeypatch.setattr(backend, "_start_turn", refuse)

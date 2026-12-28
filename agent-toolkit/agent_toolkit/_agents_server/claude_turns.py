@@ -4,12 +4,13 @@ import logging
 import pathlib
 import re
 import traceback
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     claude_mcp,
     configured_model,
+    engine_availability,
     engine_types,
     launch_requests,
     result_contract,
@@ -69,6 +70,26 @@ def _only_unchecked_actions(message: Any) -> bool:
 
 
 class ClaudeTurns(ClaudeRuntime):
+    @staticmethod
+    def unavailable_reason(session: SessionState) -> str | None:
+        def api_status_reason(status: Any) -> str:
+            return str(status) if status != 429 else engine_availability.usage_limit_reason(session)
+
+        def other_reason(error: Mapping[str, Any]) -> str | None:
+            if (rejected := engine_availability.model_rejection(error)) is not None:
+                return rejected
+            if engine_availability.is_unstarted_connection_failure(
+                engine=session.engine,
+                status=session.status,
+                error=error,
+                turn_seq=session.turn_seq,
+                model_output_observed=session.model_output_observed,
+            ):
+                return str(error.get("message") or "Claude接続候補が全て不成立")
+            return None
+
+        return engine_availability.unavailable_reason(session, api_status_reason=api_status_reason, other_reason=other_reason)
+
     @staticmethod
     async def _watch_plugin_changes(reloader: ClaudePluginReloader, channel: _CommandChannel) -> None:
         while True:
@@ -175,7 +196,7 @@ class ClaudeTurns(ClaudeRuntime):
         # 交代の返却は同じ会話の再開を前提にしないため、裏の処理が残っていても公開する。担当のランナーは、
         # CLIを止めてから結果を委譲元へ渡すので、前任と後任は同時に動かない。 pyfltr: allow-comment(判断の理由)
         handed_over = result["status"] == "completed" and result_projection.has_context_handoff(result["agent_message"])
-        if resume_waits.holds_turn_result(session, result["agent_message"]) and not handed_over:
+        if resume_waits.holds_ended_turn(session, cast(dict[str, Any], result), self.unavailable_reason) and not handed_over:
             self._log_turn_state_fallback(session)
             resume_waits.begin_auto_resume_wait(session, cast(dict[str, Any], result))
             session.touch()
