@@ -216,10 +216,7 @@ def _report_missing_upstream(private_notes: pathlib.Path) -> None:
     if remotes.returncode == 0 and remotes.stdout.strip() and _diagnostics.first_notice(private_notes):
         _next_action.report(
             "注記: private-notesのupstreamが無いため、リモートと同期していない。ローカルの操作は継続する。",
-            next_action=(
-                f"`git -C {private_notes} branch --set-upstream-to=<remote>/<branch>`でupstreamを設定するか、"
-                f"`git -C {private_notes} push -u <remote> <branch>`でブランチを送信してから同期する"
-            ),
+            next_action=_diagnostics.missing_upstream_next_action(private_notes),
         )
 
 

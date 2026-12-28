@@ -268,6 +268,13 @@ def local_upstream_next_action(private_notes: pathlib.Path) -> str:
     )
 
 
+def missing_upstream_next_action(private_notes: pathlib.Path) -> str:
+    return (
+        f"`git -C {private_notes} branch --set-upstream-to=<remote>/<branch>`でupstreamを設定するか、"
+        f"`git -C {private_notes} push -u <remote> <branch>`でブランチを送信してから同期する"
+    )
+
+
 def unreadable_next_action(private_notes: pathlib.Path) -> str:
     return f"{_recovery_command(private_notes, 'status')}で失敗の原因を確かめて直してから、{_RETRY}してください。"
 

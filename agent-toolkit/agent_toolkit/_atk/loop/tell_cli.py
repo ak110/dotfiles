@@ -188,7 +188,7 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     elif not posted.shared and not posted.confirmed:
         outcome.report_warning(
             f"{accepted}。private-notesのupstreamが無いので、どのスーパーバイザーにもまだ届かない{local}",
-            next_action=f"private-notesのブランチを`git push -u <remote> <branch>`で送信すると届く。{hint}",
+            next_action=f"{git_sync_diagnostics.missing_upstream_next_action(private_notes)}\n{hint}",
         )
     elif not posted.shared:
         outcome.report_warning(

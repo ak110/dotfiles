@@ -411,7 +411,7 @@ def test_sync_preserves_a_later_background_conflict(
         else:
             warn = background_sync.warn_if_unhealthy
 
-            def warn_after_worker(notes: pathlib.Path, **kwargs: bool) -> bool:
+            def warn_after_worker(notes: pathlib.Path, **kwargs: Exception | None) -> bool:
                 wait_for_conflict()
                 return warn(notes, **kwargs)
 

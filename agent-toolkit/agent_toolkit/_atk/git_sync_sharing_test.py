@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import git_sync, plans_checkout, sync_record
+from agent_toolkit._atk import git_sync, git_sync_diagnostics, plans_checkout, sync_record
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import process_tree
@@ -170,6 +170,9 @@ def test_operations_reach_the_shared_branch_only_when_it_is_set(place: Callable[
         "no-upstream": ("upstreamが無いので、どのスーパーバイザーにもまだ届かない", "状態: 確認不能"),
     }[configuration]
     assert expected[0] in sent and expected[1] in status
+    if configuration == "no-upstream":
+        assert sent.count("upstreamが無い") == sent.count("push -u") == 1
+        assert f"git -C {here.notes} push -u" in sent
 
 
 def _cloned_empty(root: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> _Place:
@@ -254,7 +257,8 @@ def test_saves_are_kept_when_another_place_pushed_first(
 
     if conflicting:
         code, shown = here.wi("commit")
-        assert code == 1 and "--continue" in shown and "--abort" not in shown
+        assert code == 1 and "--abort" not in shown
+        assert shown.count("--continue") == 1 and "失敗: " in shown and "警告: " not in shown
         (here.notes / "memo.txt").write_text("両方\n", encoding="utf-8")
         _follow(here, shown, " add ", file="memo.txt")
         _follow(here, shown, "--continue")
@@ -265,6 +269,22 @@ def test_saves_are_kept_when_another_place_pushed_first(
     assert here.shared() == here.local()
     names = {path.name for path in (here.notes / "2026" / "12").iterdir()}
     assert names == {"20261226-110000-001.md", *(f"20261226-10000{saved}-001.md" for saved in range(3))}
+
+
+def test_reception_is_not_reported_when_the_histories_turn_out_unrelated(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    here = _unrelated(tmp_path, capsys, conflicting=False)
+    git_repository.run_git(here.notes, "fetch", "--quiet", "origin")
+    overlap = git_sync_diagnostics.UnsavedChangesError(
+        subprocess.CalledProcessError(1, ["git", "merge"], "", ""), git_sync_diagnostics.Overlap(["memo.txt"], [])
+    )
+    sync_record.failed(here.notes, "fetch", overlap)
+
+    code, shown = here.wi("list", _REPO, "--pull")
+
+    assert code == 0 and "共通の履歴が無い" in shown
+    assert "取り込みは完了した" not in shown
 
 
 def _messages(here: _Place) -> list[str]:
@@ -297,6 +317,63 @@ def test_message_is_not_left_when_its_commit_fails(place: Callable[[str], _Place
     assert here.wi(*_TELL)[0] == 1
     assert _messages(here) == []
     assert git_repository.git_output(here.notes, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("failure", ["timeout", "interrupt"])
+def test_message_is_kept_when_its_commit_was_made_before_the_failure(
+    place: Callable[[str], _Place], monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    here = place("shared")
+    launch = git_command._launch
+
+    def fail_after_commit(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        result = launch(command, **kwargs)
+        if "commit" not in command:
+            return result
+        raise process_tree.CommandTimeoutError(command, 10) if failure == "timeout" else KeyboardInterrupt
+
+    monkeypatch.setattr(git_command, "_launch", fail_after_commit)
+    try:
+        code, shown = here.wi(*_TELL)
+    except KeyboardInterrupt:
+        pytest.fail("保存した伝言を、失敗として返した")
+    monkeypatch.setattr(git_command, "_launch", launch)
+
+    assert code == 0 and "を受け付けた" in shown and "まだ届かない" in shown, shown
+    assert len(_messages(here)) == 1
+    assert git_repository.git_output(here.notes, "status", "--porcelain") == ""
+    assert here.wi("commit")[0] == 0
+    assert here.shared() == here.local()
+
+
+@pytest.mark.parametrize("reset_fails", [False, True], ids=["discarded", "reset-fails"])
+def test_message_is_not_left_only_in_the_index_after_the_lock_time_is_used_up(
+    place: Callable[[str], _Place], monkeypatch: pytest.MonkeyPatch, reset_fails: bool
+) -> None:
+    here = place("shared")
+    launch = git_command._launch
+    spent: list[bool] = []
+
+    def spend(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        if "commit" in command:
+            spent.append(True)
+        exhausted = spent and (git_command.remaining_timeout() or 0) > 30
+        if "commit" in command or exhausted or (reset_fails and "reset" in command):
+            raise process_tree.CommandTimeoutError(command, 10)
+        return launch(command, **kwargs)
+
+    monkeypatch.setattr(git_command, "_launch", spend)
+    code, shown = here.wi(*_TELL)
+    monkeypatch.setattr(git_command, "_launch", launch)
+
+    status = git_repository.git_output(here.notes, "status", "--porcelain")
+    if reset_fails:
+        assert code == 0 and "まだ届かない" in shown, shown
+        assert len(_messages(here)) == 1 and status.startswith("A ")
+        assert here.wi("commit")[0] == 0 and here.shared() == here.local()
+    else:
+        assert code == 1
+        assert _messages(here) == [] and status == ""
 
 
 def test_saved_message_is_reported_once_when_histories_turn_out_unrelated(

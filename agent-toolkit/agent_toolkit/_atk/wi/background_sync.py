@@ -234,12 +234,10 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
 
 @contextlib.contextmanager
 def telling_unsent_after_overlap(notes: pathlib.Path) -> Generator[None]:
-    def overlapped() -> bool:
-        return str(read_status(notes).get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON)
-
-    before = overlapped()
+    overlapped = str(read_status(notes).get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON)
     yield
-    if before and not overlapped() and (ahead := git_sync.pending_commit_count(notes)):
+    received = "fetch" not in read_status(notes).get("failures", ("fetch",))
+    if overlapped and received and (ahead := git_sync.pending_commit_count(notes)):
         outcome.report_warning(
             f"取り込みは完了したが、未送信のコミットが{ahead}件残っている",
             next_action="手元の未コミットの変更もまとめて送るには`atk wi commit`を実行してください。",
@@ -302,7 +300,7 @@ def _warn_other_copies(notes: pathlib.Path) -> None:
         )
 
 
-def warn_if_unhealthy(notes: pathlib.Path, *, reported_overlap: bool = False) -> bool:
+def warn_if_unhealthy(notes: pathlib.Path, *, reported: Exception | None = None) -> bool:
     _warn_other_copies(notes)
     target = git_sync.sharing(notes)
     if target is None or isinstance(target, git_sync.SharingUndecidedError) and sync_record.already_shown(notes, str(target)):
@@ -318,9 +316,11 @@ def warn_if_unhealthy(notes: pathlib.Path, *, reported_overlap: bool = False) ->
     except OSError, subprocess.SubprocessError:
         rebasing = False
     if rebasing:
+        if isinstance(reported, git_sync.RebaseInProgressError):
+            return True
         next_action = git_sync_diagnostics.rebase_next_action(notes)
     elif str(status.get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON):
-        if reported_overlap:
+        if isinstance(reported, git_sync.UnsavedChangesError):
             return True
         next_action = status.get("next_action") or git_sync_diagnostics.unsaved_changes_next_action(notes, retry=False)
     elif (found := git_sync.sync_problem(notes)) is not None:

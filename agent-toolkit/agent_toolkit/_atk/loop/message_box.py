@@ -14,6 +14,7 @@ pyfltr: allow-comment(判断の理由)
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import dataclasses
 import enum
 import json
@@ -39,11 +40,13 @@ from agent_toolkit._atk.message_records import (
 )
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi import sync as wi_sync
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git_command
 
 MARKS = "process-loop/marks"
 _MARK = re.compile(rf"{re.escape(MARKS)}/(?P<stem>[^/]+)/(?P<kind>{DELIVERED}|{WITHDRAWN})-(?P<owner>[^/]+)\.json")
 LOCK_TIMEOUT_SECONDS = 30.0
+_DISCARD_TIMEOUT_SECONDS = 10.0
 
 
 def new_stem(now: float | None = None) -> str:
@@ -130,23 +133,23 @@ def post(
     with wi_sync.repo_lock(private_notes):
         wi_sync.ensure_mutation_allowed(private_notes)
         shared = git_sync.sharing_target(private_notes) is not None
-        with contextlib.suppress(subprocess.SubprocessError):
-            wi_sync.pull(private_notes)
-        git_sync.sharing_target(private_notes)
+        if shared:
+            with contextlib.suppress(subprocess.SubprocessError):
+                wi_sync.pull(private_notes)
+            git_sync.sharing_target(private_notes)
         if target is not None:
             _check_target(read_messages(private_notes), target)
         path = private_notes / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, json.dumps(dict(record), ensure_ascii=False) + "\n")
         try:
-            path.write_text(json.dumps(dict(record), ensure_ascii=False) + "\n", encoding="utf-8")
             message = f"process-loop: 伝言{ident_of(stem, record)}"
             wi_sync.commit_and_push(private_notes, message, [relative], skip_push=True)
         except Exception, KeyboardInterrupt:
-            # 失敗と示した伝言を残すと、送り直した伝言と合わせて2通届く。 pyfltr: allow-comment(判断の理由)
-            with contextlib.suppress(OSError, subprocess.SubprocessError):
-                wi_sync.run_git(["reset", "--quiet", "--", relative], private_notes)
-            path.unlink(missing_ok=True)
-            raise
+            # コミットの成立後にも失敗が返る。残る伝言は次の同期で届くため、片付けた時だけ失敗を返す。
+            # pyfltr: allow-comment(外部制約)
+            if _discarded(private_notes, relative):
+                raise
+            return Posted(stem, shared, confirmed=False)
         # 保存した後の失敗を返すと、送り手が同じ伝言を送り直す。 pyfltr: allow-comment(判断の理由)
         if shared:
             with contextlib.suppress(
@@ -159,6 +162,25 @@ def post(
             confirmed = False
         outcome = None if target is None else _read(private_notes, ident_of(stem, record), confirmed=confirmed).outcome
         return Posted(stem, shared, confirmed, outcome)
+
+
+def _discarded(private_notes: pathlib.Path, relative: str) -> bool:
+    def discard() -> bool:
+        try:
+            if git_command.query(["rev-parse", "--verify", "--quiet", f"HEAD:{relative}"], private_notes, absent=(1,)):
+                return False
+            wi_sync.run_git(["reset", "--quiet", "--", relative], private_notes)
+            (private_notes / relative).unlink(missing_ok=True)
+        except OSError, subprocess.SubprocessError:
+            return False
+        return True
+
+    # ロックの期限を使い切った後も片付けられるよう、期限を引き継がない。 pyfltr: allow-comment(判断の理由)
+    def bounded() -> bool:
+        with git_command.timeout_scope(_DISCARD_TIMEOUT_SECONDS):
+            return discard()
+
+    return contextvars.Context().run(bounded)
 
 
 def _check_target(messages: Mapping[str, Mapping[str, Any]], target: str) -> None:
