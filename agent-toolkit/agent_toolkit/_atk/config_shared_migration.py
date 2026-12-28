@@ -84,7 +84,7 @@ def update_shared_settings(
     try:
         with background_sync.exclusive(notes), wi_sync.repo_lock(notes):
             wi_sync.ensure_mutation_allowed(notes)
-            remote = git_sync.has_remote(notes)
+            remote = git_sync.sharing_target(notes) is not None
             reachable = _sync(notes, path, allow_offline=allow_offline) if remote else False
             _require_clean(notes, tracked)
             current = read_values(path)

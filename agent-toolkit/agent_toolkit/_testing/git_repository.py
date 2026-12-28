@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._common import process_tree
 from agent_toolkit._git import command as git_command
 
 _TIMEOUT_SECONDS = 60
@@ -16,6 +17,17 @@ def leaf_git_commands(monkeypatch: pytest.MonkeyPatch) -> None:
         return subprocess.run(command, **kwargs)  # noqa: PLW1510
 
     monkeypatch.setattr(git_command, "_launch", launch)
+
+
+def time_out(monkeypatch: pytest.MonkeyPatch, *words: str) -> None:
+    launch = git_command._launch
+
+    def stalled(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        if any(tuple(command[index : index + len(words)]) == words for index in range(len(command))):
+            raise process_tree.CommandTimeoutError(command, 10)
+        return launch(command, **kwargs)
+
+    monkeypatch.setattr(git_command, "_launch", stalled)
 
 
 def run_git(

@@ -102,10 +102,6 @@ class Mutation:
 DEFAULT_STORAGE = Storage()
 
 
-def has_remote(private_notes: pathlib.Path) -> bool:
-    return _atk_git_sync.has_remote(private_notes)
-
-
 def init_local_private_notes_repo(root: pathlib.Path) -> None:
     root.mkdir(parents=True, exist_ok=True)
     run_git(["init"], cwd=root)
@@ -217,13 +213,15 @@ def last_pull_time(notes: pathlib.Path) -> float | None:
 
 def pull_with_recent_reuse(private_notes: pathlib.Path, *, force_pull: bool = False) -> None:
     assert_repo_lock_held(private_notes)
-    _atk_git_sync.ensure_not_rebasing(private_notes)
-    if force_pull or not pulled_recently(private_notes):
-        pull(private_notes)
+    with _atk_git_sync.continue_undecided():
+        _atk_git_sync.ensure_not_rebasing(private_notes)
+        if force_pull or not pulled_recently(private_notes):
+            pull(private_notes)
 
 
 def ensure_mutation_allowed(private_notes: pathlib.Path) -> None:
     _atk_git_sync.ensure_not_rebasing(private_notes)
+    _atk_git_sync.sharing_target(private_notes)
 
 
 def assert_repo_lock_held(private_notes: pathlib.Path) -> None:
@@ -254,7 +252,8 @@ def commit_and_push(
     push_pending_fn = push_pending_commits
     if exclusive_claim:
         before = _git_command.output(["rev-parse", "HEAD"], private_notes)
-        push_pending_fn = functools.partial(_push_claim, before=before, claims=claims or {})
+        shared = _atk_git_sync.sharing_target(private_notes) is not None
+        push_pending_fn = functools.partial(_push_claim, before=before, claims=claims or {}, shared=shared)
     return _atk_git_sync.commit_and_push(
         private_notes,
         message,
@@ -267,7 +266,7 @@ def commit_and_push(
 
 
 def ensure_guarded_update_clean(private_notes: pathlib.Path) -> None:
-    if has_remote(private_notes) and _atk_git_sync.is_worktree_dirty(private_notes):
+    if _atk_git_sync.sharing_target(private_notes) is not None and _atk_git_sync.is_worktree_dirty(private_notes):
         raise ActionableError(
             Check.DATA.explain("private-notesに未保存の変更があるため変更を開始できません"),
             next_action=_diagnostics.unsaved_changes_next_action(private_notes),
@@ -278,7 +277,7 @@ def commit_guarded(
     private_notes: pathlib.Path, message: str, rel_paths: Iterable[str], verify_upstream: Callable[[], None]
 ) -> None:
     assert_repo_lock_held(private_notes)
-    upstream = has_remote(private_notes)
+    shared = _atk_git_sync.sharing_target(private_notes) is not None
     paths = list(rel_paths)
     before = _git_command.output(["rev-parse", "HEAD"], private_notes)
 
@@ -302,28 +301,29 @@ def commit_guarded(
         _sync_record.sent(notes, at_upstream=True)
 
     _atk_git_sync.commit_and_push(
-        private_notes, message, paths, skip_push=not upstream, run_git=run_git, push_pending_fn=push_guarded
+        private_notes, message, paths, skip_push=not shared, run_git=run_git, push_pending_fn=push_guarded
     )
 
 
 @dataclasses.dataclass(frozen=True)
 class Claim:
     content: bytes
-    index: str | None
+    index: str
     applied: bytes
 
 
-def claim_index(private_notes: pathlib.Path, paths: Iterable[pathlib.Path]) -> dict[pathlib.Path, str | None]:
+def claim_index(private_notes: pathlib.Path, paths: Iterable[pathlib.Path]) -> dict[pathlib.Path, str]:
     targets = list(paths)
     relative = {path.relative_to(private_notes).as_posix(): path for path in targets}
-    staged = _git_command.optional_stdout(["ls-files", "-s", "-z", "--", *relative], private_notes) if relative else None
-    index: dict[str, str | None] = {} if staged is None else dict.fromkeys(relative, "")
+    tracked = relative and (private_notes / ".git").exists()
+    staged = _git_command.query(["ls-files", "-s", "-z", "--", *relative], private_notes) if tracked else None
+    index = dict.fromkeys(relative, "")
     for record in (staged or "").split("\0"):
         meta, _, name = record.partition("\t")
         if name:
             mode, oid, _stage = meta.split()
             index[name] = f"{mode},{oid}"
-    return {path: index.get(name) for name, path in relative.items()}
+    return {path: index[name] for name, path in relative.items()}
 
 
 type Claims = Mapping[pathlib.Path, Claim]
@@ -362,7 +362,7 @@ def _withdraw_claim(private_notes: pathlib.Path, before: str, claims: Claims) ->
                 index = f"{mode},{blob.stdout.decode().strip()}"
         if index:
             run_git(["update-index", "--cacheinfo", f"{index},{name}"], private_notes)
-        elif index == "":
+        else:
             run_git(["update-index", "--force-remove", "--", name], private_notes)
         try:
             current = path.read_bytes()
@@ -434,12 +434,12 @@ def _claim_delivered(private_notes: pathlib.Path) -> bool:
         return False
 
 
-def _push_claim(private_notes: pathlib.Path, *, before: str, claims: Claims) -> int | None:
+def _push_claim(private_notes: pathlib.Path, *, before: str, claims: Claims, shared: bool) -> int | None:
     """拒否の後にリベースして送り直すと、取得時にinboxだった根拠を再検証できないので送り直さない。
     拒否された着手のコミットを残すと、後の別の操作のプッシュで公開され、失敗を受け取った担当の知らない処理中の項目になる。
     pyfltr: allow-comment(判断の理由)
     """
-    if not has_remote(private_notes):
+    if not shared:
         return None
     with _sync_record.showing_failure(private_notes, "send"):
         try:
@@ -507,7 +507,7 @@ def synchronize(
 
 
 def pulled_recently(private_notes: pathlib.Path) -> bool:
-    if not has_remote(private_notes):
+    if _atk_git_sync.sharing_target(private_notes) is None:
         return False
     received = last_pull_time(private_notes)
     if received is None or not 0 <= time.time() - received < PULL_MIN_INTERVAL_SECONDS:

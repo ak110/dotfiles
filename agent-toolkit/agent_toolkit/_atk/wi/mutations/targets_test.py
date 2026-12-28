@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository, isolation
+from agent_toolkit._testing.atk_support import SHARED_REFS
 from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit._testing.wi_mutations_support import (
     _disable_convert_git,
@@ -555,8 +556,8 @@ class TestStartProcessingFailureBoundaries:
         push_calls: list[pathlib.Path] = []
 
         def fake_status(cmd: list[str], *_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            if cmd == ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]:
-                return subprocess.CompletedProcess(cmd, 0, "origin/main\n", "")
+            if cmd[:2] == ["git", "for-each-ref"]:
+                return subprocess.CompletedProcess(cmd, 0, SHARED_REFS, "")
             if cmd[:2] == ["git", "reset"]:
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             assert cmd[:3] == ["git", "status", "--porcelain"]

@@ -62,7 +62,9 @@ def _save(box: pathlib.Path | None, request: Request) -> str:
         posted = message_box.post(box, record)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         return label + f"保存できない（{error}）"
-    unsent = "（まだ送信できていない。次の同期で送る）" if posted.has_remote and not posted.pushed else ""
+    unsent = "（まだ送信できていない。次の同期で送る）" if not posted.confirmed else ""
+    if not posted.committed:
+        unsent = "（コミットできていない。`atk wi commit`を実行するまで届かない）"
     return label + message_box.ident_of(posted.stem, record) + unsent
 
 

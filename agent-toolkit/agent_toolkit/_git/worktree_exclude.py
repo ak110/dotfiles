@@ -31,14 +31,14 @@ def ensure_excluded(repo: pathlib.Path) -> None:
     if check.returncode != 1:
         raise ExcludeError("check", repo, check.stderr.strip())
     try:
-        path_text = _command.optional_output(
+        path_text = _command.query(
             ["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], repo, timeout=_TIMEOUT
         )
-    except OSError as error:
+    except (OSError, subprocess.SubprocessError) as error:
         raise ExcludeError("path", repo, str(error)) from error
     if not path_text:
         raise ExcludeError("path", repo)
-    exclude = pathlib.Path(path_text)
+    exclude = pathlib.Path(path_text.strip())
     try:
         existing = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
         if IGNORE_PATTERN not in existing.splitlines():

@@ -281,8 +281,8 @@ def _validate_add_args(args: argparse.Namespace) -> None:
 def _pull_command(private_notes: pathlib.Path) -> None:
     with _wi_sync.repo_lock(private_notes), _background_sync.telling_unsent_after_overlap(private_notes):
         _wi_sync.pull(private_notes)
-        has_remote = _atk_git_sync.has_remote(private_notes)
-    result = "リモートと同期した" if has_remote else "リモートかupstreamが無いため同期していない"
+        shared = _atk_git_sync.sharing_target(private_notes) is not None
+    result = "リモートと同期した" if shared else "共有先のブランチが無いため同期していない"
     _outcome.report_success(f"private-notesを{result}: {private_notes.resolve()}")
 
 
@@ -427,11 +427,11 @@ def dispatch(
             exit_code = commands[sub]() or 0
     except (ValueError, _atk_git_sync.RebaseInProgressError) as error:
         _cli_support.report_rejected(args, error)
-        _background_sync.warn_if_unhealthy(private_notes)
+        _background_sync.warn_if_unhealthy(private_notes, reported=error)
         return 1
     except subprocess.CalledProcessError as error:
         _cli_support.report_git_failure(error, private_notes)
-        _background_sync.warn_if_unhealthy(private_notes, reported_overlap=isinstance(error, _atk_git_sync.UnsavedChangesError))
+        _background_sync.warn_if_unhealthy(private_notes, reported=error)
         return 1
     if local_save:
         return _background_sync.finish_local_save(private_notes, exit_code, skip=getattr(args, "skip_push", False))

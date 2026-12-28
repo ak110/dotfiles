@@ -459,7 +459,7 @@ def test_notes_cli_with_upstream_states(
     invoke("wi", "list", "--summary-only")
     committed = invoke("wi", "commit")
     if configuration != "upstream":
-        assert "リモートかupstreamが無いため" in committed
+        assert "共有先のブランチが無いため" in committed
     if configuration == "upstream":
         assert git_repository.run_git(remote, "rev-parse", "main").stdout == edited
     elif configuration == "remote":

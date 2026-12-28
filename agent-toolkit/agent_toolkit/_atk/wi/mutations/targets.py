@@ -4,7 +4,6 @@ import contextlib
 import dataclasses
 import pathlib
 import re
-import subprocess
 import sys
 import typing
 
@@ -97,21 +96,12 @@ def candidate_local_worktree(target_repo: str | None) -> pathlib.Path | None:
         path = _git_remote.existing_local_path(target_repo)
         if path is not None:
             return path.resolve()
-    try:
-        result = _git_command.run(
-            ["rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False, timeout=_GIT_TIMEOUT_SECONDS
-        )
-    except OSError, subprocess.TimeoutExpired:
-        return None
-    output = result.stdout.strip()
-    return pathlib.Path(output) if result.returncode == 0 and output else None
+    output = _git_command.query(["rev-parse", "--show-toplevel"], absent=(128,), timeout=_GIT_TIMEOUT_SECONDS)
+    return pathlib.Path(output.strip()) if output and output.strip() else None
 
 
 def _local_worktree_repo_id(local_worktree: pathlib.Path) -> str | None:
-    try:
-        url = _git_remote.origin_url(local_worktree, timeout=_GIT_TIMEOUT_SECONDS)
-    except OSError, subprocess.TimeoutExpired:
-        return None
+    url = _git_remote.origin_url(local_worktree, timeout=_GIT_TIMEOUT_SECONDS)
     if url is None:
         return None
     try:
@@ -121,17 +111,14 @@ def _local_worktree_repo_id(local_worktree: pathlib.Path) -> str | None:
 
 
 def _resolve_commit_oid(local_worktree: pathlib.Path, revision: str) -> str:
-    try:
-        result = _git_command.run(
+    commit = (
+        _git_command.query(
             ["-C", str(local_worktree), "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
-            capture_output=True,
-            text=True,
-            check=False,
+            absent=(128,),
             timeout=_GIT_TIMEOUT_SECONDS,
         )
-    except OSError, subprocess.TimeoutExpired:
-        result = None
-    commit = result.stdout.strip() if result is not None and result.returncode == 0 else ""
+        or ""
+    ).strip()
     if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit) is None:
         _outcome.report_failure(
             f"対応コミットを解決できない: {local_worktree} ({revision})",
@@ -143,18 +130,10 @@ def _resolve_commit_oid(local_worktree: pathlib.Path, revision: str) -> str:
 
 def resolve_commit(local_worktree: pathlib.Path, revision: str) -> CommitMetadata:
     commit = _resolve_commit_oid(local_worktree, revision)
-    try:
-        result = _git_command.run(
-            ["-C", str(local_worktree), "show", "-s", "--format=%h%x00%s", commit],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=_GIT_TIMEOUT_SECONDS,
-        )
-    except OSError, subprocess.TimeoutExpired:
-        result = None
-    output = result.stdout.rstrip("\n") if result is not None and result.returncode == 0 else ""
-    short_oid, separator, subject = output.partition("\0")
+    output = _git_command.query(
+        ["-C", str(local_worktree), "show", "-s", "--format=%h%x00%s", commit], timeout=_GIT_TIMEOUT_SECONDS
+    )
+    short_oid, separator, subject = (output or "").rstrip("\n").partition("\0")
     if separator != "\0" or not commit.startswith(short_oid) or not short_oid or not subject or "\n" in subject:
         _outcome.report_failure(
             f"対応コミットの短縮OIDと件名を取得できない: {local_worktree} ({revision})",
@@ -165,26 +144,22 @@ def resolve_commit(local_worktree: pathlib.Path, revision: str) -> CommitMetadat
 
 
 def _trailer_commits(local_worktree: pathlib.Path, filename: str) -> list[CommitMetadata]:
-    try:
-        result = _git_command.run(
-            [
-                "-C",
-                str(local_worktree),
-                "log",
-                "--reverse",
-                "--format=%h%x00%s",
-                f"--grep=^WI: {filename.replace('.', '[.]')}$",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=_GIT_TIMEOUT_SECONDS,
-        )
-    except OSError, subprocess.TimeoutExpired:
-        return []
-    if result.returncode != 0:
-        return []
-    pairs = (line.partition("\0") for line in result.stdout.splitlines())
+    # `--ignore-missing`により、コミットが1つもないリポジトリでも0で終わる。 pyfltr: allow-comment(外部制約)
+    output = _git_command.query(
+        [
+            "-C",
+            str(local_worktree),
+            "log",
+            "--reverse",
+            "--ignore-missing",
+            "--format=%h%x00%s",
+            f"--grep=^WI: {filename.replace('.', '[.]')}$",
+            "HEAD",
+            "--",
+        ],
+        timeout=_GIT_TIMEOUT_SECONDS,
+    )
+    pairs = (line.partition("\0") for line in (output or "").splitlines())
     return [CommitMetadata(short_oid=short_oid, subject=subject) for short_oid, _, subject in pairs if short_oid and subject]
 
 
@@ -259,14 +234,14 @@ def invalidate_repo_bound_metadata(original: str, updated: str) -> str:
 @dataclasses.dataclass(frozen=True)
 class CommitEntriesResult:
     changed: bool
-    has_remote: bool
+    shared: bool
     pushed_commits: int | None
 
 
 def commit_entries(private_notes: pathlib.Path) -> CommitEntriesResult:
     with _wi_sync.repo_lock(private_notes):
-        _atk_git_sync.ensure_not_rebasing(private_notes)
-        has_remote = _atk_git_sync.has_remote(private_notes)
+        _wi_sync.ensure_mutation_allowed(private_notes)
+        shared = _atk_git_sync.sharing_target(private_notes) is not None
         with contextlib.suppress(ActionableError):
             restore.resolve_duplicates(private_notes)
         changed = _atk_git_sync.unsaved_paths(private_notes)
@@ -278,8 +253,9 @@ def commit_entries(private_notes: pathlib.Path) -> CommitEntriesResult:
             if changed
             else _wi_sync.push_pending_commits(private_notes)
         )
-        _wi_sync.pull(private_notes)
-        return CommitEntriesResult(bool(changed), has_remote, pushed)
+        if shared or not changed:
+            _wi_sync.pull(private_notes)
+        return CommitEntriesResult(bool(changed), shared, pushed)
 
 
 def resolve_editable_targets(
@@ -331,8 +307,8 @@ def _git_head(private_notes: pathlib.Path) -> str:
 def cmd_commit(private_notes: pathlib.Path) -> None:
     result = commit_entries(private_notes)
     edited = "外部編集分をコミットした" if result.changed else "外部編集の差分は無い"
-    if not result.has_remote:
-        push = "リモートかupstreamが無いためプッシュしていない"
+    if not result.shared:
+        push = "共有先のブランチが無いためプッシュしていない"
     elif result.pushed_commits is None:
         push = "プッシュを完了した（送信件数は取得できない）"
     elif result.pushed_commits == 0:
@@ -346,16 +322,7 @@ def changed_components(local_worktree: pathlib.Path | None, commits: CommitMetad
     if not local_worktree or not commits:
         return []
     revisions = [item.short_oid for item in (commits if isinstance(commits, list) else [commits])]
-    try:
-        result = _git_command.run(
-            ["-C", str(local_worktree), "show", "--format=", "--name-only", "-z", *revisions, "--"],
-            capture_output=True,
-            check=False,
-            timeout=_GIT_TIMEOUT_SECONDS,
-        )
-    except OSError, subprocess.TimeoutExpired:
-        return []
-    if result.returncode:
-        return []
-    paths = result.stdout.decode("utf-8", errors="replace").split("\0")
-    return sorted({name.split("/")[0] if "/" in name else "." for name in paths if name})
+    paths = _git_command.query(
+        ["-C", str(local_worktree), "show", "--format=", "--name-only", "-z", *revisions, "--"], timeout=_GIT_TIMEOUT_SECONDS
+    )
+    return sorted({name.split("/")[0] if "/" in name else "." for name in (paths or "").split("\0") if name})

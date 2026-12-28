@@ -67,6 +67,11 @@ _ALLOWED = (
     ("agent-toolkit/agent_toolkit/_atk/claude_connection_plan.py", "resets_at_iso()", "応答の接続ごとの失敗の欄"),
     ("pytools/desktop_commander_mcp/server.py", '"%Y-%m-%dT%H:%M:%S%z"', "時刻と重大度で絞るログの行頭"),
     ("pytools/git_justify.py", '"%Y-%m-%d %H:%M:%S"', "git filter-branchへ渡すコミット日時"),
+    (
+        "agent-toolkit/agent_toolkit/_atk/notes_merge.py",
+        'after).isoformat(timespec="seconds")',
+        "載せ直すコミットの日時としてGitへ渡す環境変数",
+    ),
 )
 
 

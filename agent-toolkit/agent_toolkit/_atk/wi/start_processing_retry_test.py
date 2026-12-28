@@ -485,3 +485,18 @@ def test_refused_claim_keeps_unparsable_edit_for_recovery(
     recovered = copy.read_text(encoding="utf-8")
     assert "foo: [" in recovered and recovered.endswith("draft\n")
     assert code != 0 and waited == []
+
+
+def test_start_changes_nothing_when_the_index_cannot_be_read(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    remote, notes, _peer = places
+    with monkeypatch.context() as patch:
+        git_repository.time_out(patch, "ls-files", "-s")
+        assert _start(notes, _TARGET) == 1
+
+    assert "再実行" in capsys.readouterr().err
+    assert _shared(remote)["state"] == "inbox"
+    _assert_nothing_left(notes)
