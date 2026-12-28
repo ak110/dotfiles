@@ -123,14 +123,15 @@ function agentRow(agent) {
   identity.append(caption);
   if (subline) {
     const details = document.createElement("details");
-    details.className = "agent-action-detail ui-disclosure";
+    details.className = "agent-action-detail";
     const summary = document.createElement("summary");
     summary.dataset.marker = "end";
     summary.append(
       agentText("agent-action secondary-text text-clip", subline),
       agentText("agent-action-collapse secondary-text", "詳細を閉じる"),
     );
-    const fullText = document.createElement("p");
+    const fullText = document.createElement("div");
+    fullText.className = "ui-table-row";
     fullText.textContent = subline;
     decorateWiReferences(fullText);
     details.append(summary, fullText);
