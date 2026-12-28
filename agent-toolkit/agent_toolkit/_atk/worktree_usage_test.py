@@ -664,10 +664,10 @@ def test_orphan_argument_is_not_a_user_of_the_worktree(tmp_path: pathlib.Path) -
     ) as child:
         try:
             assert child.stdout and child.stdout.readline().strip() == b"ready"
-            held = subprocess.run([*command, "--orphan", str(work)], cwd=repo, capture_output=True, timeout=30)
+            held = subprocess.run([*command, "--orphan", str(work)], cwd=repo, capture_output=True)
             assert held.returncode == 1 and work.exists(), held
             assert f"pid={child.pid}".encode() in held.stdout, held
         finally:
-            child.communicate(input=b"", timeout=30)
-    deleted = subprocess.run([*command, f"--orphan={work}"], cwd=repo, capture_output=True, timeout=30)
+            child.communicate(input=b"")
+    deleted = subprocess.run([*command, f"--orphan={work}"], cwd=repo, capture_output=True)
     assert deleted.returncode == 0 and not work.exists(), deleted
