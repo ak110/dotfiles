@@ -120,3 +120,56 @@ def test_value(value):
     output = result.stdout + result.stderr
     assert result.returncode == code, output
     assert expected in output, output
+
+
+@pytest.mark.parametrize(
+    ("targets", "expected"),
+    [
+        (["serve", "loop"], None),
+        (["serve"], 2),
+        (["serve", "loop", "-k", "test_loop"], 1),
+        (["serve/serve_test.py", "loop/loop_test.py"], 3),
+    ],
+)
+def test_lane_directory_limit_before_slot(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, targets: list[str], expected: int | None
+) -> None:
+    git_repository.init_repository(tmp_path, initial_branch="lane")
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner")
+    monkeypatch.setenv(network_isolation.ISOLATED_ENV, "1000")
+    (tmp_path / "pyproject.toml").write_text("[tool.pytest.ini_options]\n", encoding="utf-8")
+    (tmp_path / "conftest.py").write_text(
+        """from contextlib import contextmanager
+from pathlib import Path
+from pyfltr.command import execution_slot
+from agent_toolkit._testing import screen_test_selection
+
+screen_test_selection._LANE_DIRECTORY_LIMIT = 2
+marker = Path(__file__).with_name("entered")
+
+@contextmanager
+def hold(**kwargs):
+    marker.touch()
+    yield
+
+execution_slot.hold = hold
+""",
+        encoding="utf-8",
+    )
+    for name, count in [("serve", 2), ("loop", 1)]:
+        directory = tmp_path / "nested" / name
+        directory.mkdir(parents=True)
+        (directory / f"{name}_test.py").write_text(
+            "".join(f"def test_{name}_{index}(): pass\n" for index in range(count)), encoding="utf-8"
+        )
+    args = [f"nested/{arg}" if arg.startswith(("serve", "loop")) else arg for arg in targets]
+    result = _run_child_pytest(tmp_path, "-q", *args)
+    output = result.stdout + result.stderr
+    if expected is None:
+        assert result.returncode == pytest.ExitCode.USAGE_ERROR, output
+        assert "選ばれた試験は3件" in output and "atk lane submit" in output
+        assert not (tmp_path / "entered").exists()
+    else:
+        assert result.returncode == pytest.ExitCode.OK, output
+        assert f"{expected} passed" in output

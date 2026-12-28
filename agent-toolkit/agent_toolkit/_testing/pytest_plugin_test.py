@@ -803,6 +803,9 @@ def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
         (["sample_test.py", "scripts"], "lane", True, False, True),
         (["."], "lane", True, False, True),
         (["agent-toolkit/sub"], "lane", True, False, False),
+        (["agent-toolkit/sub"], "lane", True, True, False),
+        (["agent-toolkit/sub"], "lane", False, False, False),
+        (["agent-toolkit/sub"], "develop", True, False, False),
         (["scripts/sample_test.py::test_sample"], "lane", True, False, False),
         ([], "lane", False, False, False),
         ([], "lane", True, True, False),
@@ -838,6 +841,9 @@ def test_lane_targets(
         else contextlib.nullcontext()
     ):
         screen_test_selection.check_lane_targets(config)
+    if targets == ["agent-toolkit/sub"]:
+        (tmp_path / targets[0]).mkdir(parents=True)
+        assert screen_test_selection.counts_lane_tests(config) == (delegated and not ci and branch == "lane")
 
 
 _SCREEN = "agent-toolkit/agent_toolkit/_atk/serve/browser_x_test.py"
