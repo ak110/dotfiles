@@ -301,17 +301,40 @@ const placement = new IntersectionObserver(entries => {
   render();
 }, {threshold: [0, 0.25, 0.5]});
 
-function isCovered(output) {
-  const area = areas.get(output.closest("dialog"));
-  if (!area || area.hidden || area.hasAttribute("data-vacated")) return false;
-  const text = output.getBoundingClientRect();
+// 右下の写しが自分の元の欄を隠して消えなくなるのを防ぐため、写しを除いた高さから始め、隠れると分かった写しの分だけ足す。
+// pyfltr: allow-comment(判断の理由)
+function coveredFailures(dialog) {
+  const area = areas.get(dialog);
+  const covered = new Set();
+  if (!area || area.hidden || area.hasAttribute("data-vacated")) return covered;
+  const list = area.firstChild;
   const cover = area.getBoundingClientRect();
-  return text.right > cover.left && text.bottom > cover.top + 1 && text.top < cover.bottom;
+  const near = [...nearFailures].filter(([output, {inView}]) => inView && output.closest("dialog") === dialog && output.checkVisibility())
+    .map(([output]) => output);
+  const blockSize = node => node?.parentElement === list ? node.offsetHeight + parseFloat(getComputedStyle(node).marginBlockStart) : 0;
+  const sizes = new Map(near.map(output => [output, blockSize(nodes.get(awayFailures.get(output))?.node)]));
+  const count = nodes.get(counter)?.node;
+  const total = [...list.children].filter(node => node !== count).length;
+  const failures = failuresIn(dialog).length;
+  for (;;) {
+    const left = near.filter(output => sizes.get(output) && !covered.has(output));
+    if (left.length === total) return covered;
+    const counted = failures - left.length > 1 ? 0 : blockSize(count);
+    const rest = list.scrollHeight - counted - left.reduce((sum, output) => sum + sizes.get(output), 0);
+    const top = cover.bottom - Math.min(rest, list.clientHeight);
+    const added = near.filter(output => {
+      const text = output.getBoundingClientRect();
+      return !covered.has(output) && text.right > cover.left && text.bottom > top + 1 && text.top < cover.bottom;
+    });
+    if (!added.length) return covered;
+    for (const output of added) covered.add(output);
+  }
 }
 
 // 画面を替えた直後は`inView`が前の画面のままなので、描かれているかも見る。 pyfltr: allow-comment(判断の理由)
 function isSeen(output) {
-  return nearFailures.get(output).inView && output.checkVisibility() && output.closest("dialog") === topDialog() && !isCovered(output);
+  const dialog = output.closest("dialog");
+  return nearFailures.get(output).inView && output.checkVisibility() && dialog === topDialog() && !coveredFailures(dialog).has(output);
 }
 
 function showAway(output, failure, dialog) {
@@ -335,13 +358,14 @@ function settleAway() {
 // 読み手が画面を送って裏に入れた時は並べない。 pyfltr: allow-comment(判断の理由)
 function settleCovered(dialog, grown) {
   let changed = false;
+  const covered = coveredFailures(dialog);
   for (const [output, failure] of nearFailures) {
     if (!failure.told || output.closest("dialog") !== dialog) continue;
     if (awayFailures.has(output)) {
-      if (!isSeen(output)) continue;
+      if (covered.has(output) || !isSeen(output)) continue;
       awayFailures.delete(output);
     } else {
-      if (!grown || failure.closed || !failure.inView || !isCovered(output)) continue;
+      if (!grown || failure.closed || !covered.has(output)) continue;
       showAway(output, failure, dialog);
     }
     changed = true;

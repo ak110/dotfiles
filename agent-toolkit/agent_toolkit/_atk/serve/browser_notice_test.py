@@ -137,7 +137,7 @@ async def test_failure_missed_on_another_screen_stays_near_its_button(screen_har
     await _show(page, "/")
     await _expect(notice).to_contain_text("合成の拒否。")
     await _show(page, "/settings")
-    await near.evaluate("near => near.scrollIntoView({block: 'start'})")
+    await near.scroll_into_view_if_needed()
     await _expect(near).to_have_text("合成の拒否。")
     await _expect(notice).to_be_hidden()
 
@@ -198,17 +198,24 @@ async def test_failure_covered_by_another_notice_is_read_in_the_corner(browser_h
         await near.evaluate("near => near.scrollIntoView({block: 'end'})")
         await _expect(near).to_be_in_viewport(ratio=1)
         await _expect(notice).to_be_hidden()
-        before = await measured_box(near)
+        shown = await measured_box(near)
         # 成功は、他の画面の先読みと一覧の読み直しの後に出る。 pyfltr: allow-comment(判断の理由)
         async with page.expect_response(lambda response: "/api/entries?" in response.url):
             created.set()
         await _expect(link).to_have_count(1)
-        assert await measured_box(near) == before
+        assert await measured_box(near) == shown
     await _expect(failure).to_be_in_viewport(ratio=1)
-    await near.evaluate("near => near.scrollIntoView({block: 'start'})")
-    await _expect(failure).to_have_count(0)
+    covered = await measured_box(near)
+    if success == "before":
+        await near.evaluate("near => near.scrollIntoView({block: 'start'})")
+        await _expect(failure).to_have_count(0)
+        await _expect(link).to_be_visible()
+    else:
+        # 成功が消えた後は、右下の失敗だけが残って元の欄を隠し続けない。 pyfltr: allow-comment(判断の理由)
+        await notice.locator(".ui-toast-result").get_by_role("button", name="操作通知を閉じる").click()
+        await _expect(notice).to_be_hidden()
+        assert await measured_box(near) == covered
     await _expect(near).to_contain_text("合成の拒否。")
-    await _expect(link).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")
