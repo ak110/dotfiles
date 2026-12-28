@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit._atk import config_settings, config_usage_view, git_sync_lock, sync_record
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
-from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot, throughput
+from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, queue_progress, snapshot, throughput
 from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._atk.wi import entry_index, listing_candidates
 from agent_toolkit._common import inherited_venv, storage_locations
@@ -249,6 +249,7 @@ class _Queue:
         self.ready: set[str] = set()
         self.atk = atk
         monkeypatch.setattr(snapshot, "scan_entries", lambda _notes: self.entries if self.readable else None)
+        monkeypatch.setattr(snapshot, "observe_queue", lambda *_args: queue_progress.Queue() if self.readable else None)
         monkeypatch.setattr(snapshot, "scan_queue", self._scan)
         monkeypatch.setattr(config_usage_view, "startable", lambda _stage: True)
         monkeypatch.setattr(snapshot, "queue_lines", lambda *_args: ["未割当の内訳"])
