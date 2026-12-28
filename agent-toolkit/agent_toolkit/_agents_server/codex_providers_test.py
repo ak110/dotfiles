@@ -599,6 +599,16 @@ async def test_explicit_codex_connection_never_changes_to_another_provider(monke
         await codex_providers.select(client.request, str(tmp_path))
 
 
+@pytest.mark.asyncio
+async def test_unknown_auth_precedes_denial_from_unavailable_usage(monkeypatch, tmp_path, provider_environment):
+    del provider_environment
+    monkeypatch.setenv(connection_limit.ENV, "codex:subscription")
+    monkeypatch.setattr(config_resolution, "allocation_kinds", lambda engine: frozenset())
+    request = AsyncMock(side_effect=[{"config": {}}, TimeoutError(), TimeoutError(), TimeoutError()])
+    with pytest.raises(codex.StartCandidateUnavailable, match="再試行"):
+        await codex_providers.select(request, str(tmp_path))
+
+
 @pytest.mark.parametrize("primary", [None, "openai"])
 @pytest.mark.parametrize("account", [None, {"type": "apiKey"}, {"type": "amazonBedrock"}, {"type": "gcp"}])
 @pytest.mark.asyncio
