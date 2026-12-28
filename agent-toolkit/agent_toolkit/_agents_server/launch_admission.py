@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import datetime
 import logging
@@ -440,6 +441,14 @@ def next_candidate(admissions: list[Admission]) -> Admission | None:
     return next((item for item in admissions if item.blocked is None), None)
 
 
+def _refresh_codex_for_assignment(model_type: str) -> None:
+    candidates = atk_config.parse_unresolved_model_candidates(model_type, launch_kind="delegate")
+    if all(candidate[0] != "codex" for candidate in candidates):
+        return
+    with _config_resolution.payg_mode_scope("exclude"), contextlib.suppress(backends.StartCandidateUnavailable):
+        asyncio.run(codex_weekly_reserve.refresh_for_start(model_type))
+
+
 @_config_resolution.budget_preview()
 def assignment_block() -> Admission | None:
     """割り当ても、担当の起動と同じ判定で決める。
@@ -447,6 +456,7 @@ def assignment_block() -> Admission | None:
     誰も起動しない間も解除に気付けるよう、古い観測は取り直す。 pyfltr: allow-comment(判断の理由)
     """
     admission = judge(("claude", "", ""), "execute", new_work=True, refresh=True)
-    if admission.blocked is None or next_candidate(evaluate("execute")) is not None:
+    if admission.blocked is None:
         return None
-    return admission
+    _refresh_codex_for_assignment("execute")
+    return admission if next_candidate(evaluate("execute")) is None else None

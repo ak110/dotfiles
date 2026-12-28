@@ -6,14 +6,14 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import codex_global_resets, config_resolution, launch_admission_port, usage_refresh
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._atk import config_resolution, launch_admission_port
 from agent_toolkit._atk.loop.selection_test import Run, _change, _name, _next, _wis
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
 from agent_toolkit._atk.loop.selection_test import _run as _run
 from agent_toolkit._atk.wi import assignments
 from agent_toolkit._common import usage_observation, usage_settings
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, isolation, limit_policies
 from agent_toolkit.atk_test import _write_awi_file
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
@@ -142,3 +142,61 @@ def test_ordinary_wis_wait_without_a_running_lane_and_resume_when_the_week_catch
     assert "atk lane create " not in run("candidates")
     monkeypatch.setattr(time, "time", lambda: _START + int(_WEEK * 0.4))
     assert _wis(_next(run("candidates"))) == [ordinary]
+
+
+def _observe_codex(percent: float, *, age: float = 0.0) -> None:
+    observed_at = time.time() - age
+    weekly = {"usedPercent": percent, "windowDurationMins": 10080, "resetsAt": _START + _WEEK}
+    limits = {"limitId": "codex", "planType": "promax", "secondary": weekly}
+    usage_refresh.record_codex({"rateLimits": limits}, account="example", contract="promax", observed_at=observed_at)
+
+
+@pytest.mark.parametrize(
+    ("claude", "before", "age", "after", "fetches", "held"),
+    [
+        (40, 99, 3600, 5, 1, False),
+        (40, 99, 3600, 99, 1, True),
+        (40, 99, 3600, None, 1, True),
+        (40, 5, 3600, 99, 1, True),
+        (40, 99, 0, 5, 0, True),
+        (20, 99, 3600, 5, 0, False),
+    ],
+    ids=["recovered", "still_reserved", "fetch_failed", "newly_reserved", "fresh", "claude_available"],
+)
+def test_assignment_judges_codex_after_refreshing_a_stale_observation(
+    claude: float,
+    before: float,
+    age: float,
+    after: float | None,
+    fetches: int,
+    held: bool,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    launch_admission: Any = launch_admission_port.admissions()
+    monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [_CLAUDE, _CODEX])
+    atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "0"})
+    limit_policies.use(monkeypatch, "codex", reserve_percent=5)
+    _observe(monkeypatch, 0.3, claude)
+    _observe_codex(before, age=age)
+    isolation.allow_usage_refresh(monkeypatch)
+    monkeypatch.setattr(codex_global_resets, "read", lambda **_options: None)
+    fetched: list[float | None] = []
+
+    async def fetch() -> None:
+        fetched.append(after)
+        if after is None:
+            raise RuntimeError("app-serverが応答しない")
+        _observe_codex(after)
+
+    monkeypatch.setattr(launch_admission.codex_weekly_reserve, "_fetch", fetch)
+    _write_awi_file(notes, ordinary := _name(1))
+
+    for _ in range(2):
+        table = run("candidates")
+        if held:
+            assert "atk lane create " not in table and "## 利用枠を待つもの" in table
+        else:
+            assert _wis(_next(table)) == [ordinary]
+    assert len(fetched) == fetches

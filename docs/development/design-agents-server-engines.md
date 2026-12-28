@@ -67,11 +67,12 @@
 
 候補を止める理由は2つあり、可否の答えは利用枠のDB（`usage-observations.sqlite3`）から毎回計算する。
 
-- 観測と設定から分かる停止は`launch_admission.judge`が決め、起動・待機からの引き継ぎ・表示が同じ関数を呼ぶ。
+- 観測と設定から分かる停止は`launch_admission.judge`が決め、割り当て・起動・待機からの引き継ぎ・表示が同じ関数を呼ぶ。
 - 起動してみて初めて分かった停止は、表`stop_reasons`に残し、`candidate_exclusions.current_stops`が今も有効な行を返す。
   起動（`effective_recorded_exclusions`）、引き継ぎ先の判定（`has_other_pass1_candidate`・`changed_model_error`）、表示が使う。
 - `launch_admission.evaluate`は、この2つを起動と同じ順に当てた結果を、`atk config usage`・`atk serve`・監査へ示す。
   担当の起動は呼ばないため、起動の可否を変える時は上の2つを直す。
+  通常のWIを割り当てるか決める`assignment_block`は、この結果からClaude以外に使える候補があるかを調べる。
   process-loopのスーパーバイザーは、オーケストレーターを起こす前にこの結果を読み、起こせる候補がない間は起動を頼まない。
   `orchestrate`工程は仕上げの起動として判定し、Claudeのペース保護を止める理由に入れない。
 
