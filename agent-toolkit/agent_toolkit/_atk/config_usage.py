@@ -200,7 +200,10 @@ def _claude_credit_status() -> str:
     if observed_at is None:
         return "残高不足の観測なし"
     if time.time() - observed_at < usage_observation.CREDIT_SHORTAGE_TTL_SECONDS:
-        status = "残高不足を期限内に観測。同じクレジット設定の会話では使用順の後ろへ回します"
+        status = (
+            "残高不足を観測した認証だけを最長1時間、後回しにします。"
+            "不足後に同じ認証で始めた要求が成功すれば、新しい委譲では通常の使用順に戻ります"
+        )
     else:
         status = "観測の期限切れのため次の委譲で再び試します"
     return f"{status}。最後の観測: {_display_weekday_time(observed_at)}"
