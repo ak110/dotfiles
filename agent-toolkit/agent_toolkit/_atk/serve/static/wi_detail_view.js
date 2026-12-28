@@ -80,8 +80,8 @@ function requestHistory(entry) {
   label.className = "button-secondary";
   label.setAttribute("aria-controls", details.id);
   label.setAttribute("aria-expanded", "false");
-  byId("detail-heading").append(label);
-  label.textContent = "元の依頼から読む";
+  byId("detail-scroll-actions").prepend(label);
+  label.textContent = "元の依頼";
   const body = document.createElement("div");
   body.className = "ui-stack ui-divided";
   details.append(body);
@@ -121,6 +121,7 @@ function requestHistory(entry) {
   label.addEventListener("click", () => {
     details.hidden = !details.hidden;
     label.setAttribute("aria-expanded", String(!details.hidden));
+    label.textContent = details.hidden ? "元の依頼" : "依頼を閉じる";
     if (!details.hidden) {
       if (!body.children.length) void load();
       details.scrollIntoView({block: "start", behavior: "instant"});

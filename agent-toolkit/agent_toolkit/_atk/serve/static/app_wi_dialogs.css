@@ -128,4 +128,4 @@ dialog[data-dropping] .ui-dialog-body {
 #request-history .section-heading { margin-block: var(--space-4) var(--space-3); }
 #request-history .markdown-body h1 { font-size: var(--font-size-base); }
 #detail-view .markdown-body ol:not(.uwi-thread) { padding-inline-start: 3em; }
-#request-history-toggle { font-size: var(--font-size-secondary); }
+#request-history-toggle { font-size: var(--font-size-secondary); padding-inline: var(--space-1); white-space: nowrap; }
