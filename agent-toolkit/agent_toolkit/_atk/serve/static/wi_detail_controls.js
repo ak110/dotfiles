@@ -15,13 +15,21 @@ let busyButton;
 export const savedDestination = entry => entry?.target_repo_id || entry?.target_repo || '';
 
 export const AWI_SETTINGS = {
-  target_repo: {saved: savedDestination, chosen: () => byId('destination-select').value},
-  priority: {saved: entry => entry?.priority || 'normal', chosen: () => byId('priority-select').value},
-  confirm_plan: {saved: entry => entry?.confirm_plan === true, chosen: () => byId('confirm-plan-input').checked}
+  target_repo: {saved: savedDestination, control: 'destination-select', property: 'value'},
+  priority: {saved: entry => entry?.priority || 'normal', control: 'priority-select', property: 'value'},
+  confirm_plan: {saved: entry => entry?.confirm_plan === true, control: 'confirm-plan-input', property: 'checked'}
 };
 
-export const changedSettings = () => Object.fromEntries(Object.entries(AWI_SETTINGS)
-  .filter(([, {saved, chosen}]) => chosen() !== saved(wiState.currentEntry)).map(([key, {chosen}]) => [key, chosen()]));
+// 欄の値と読んだ内容の差から推測すると、ほかの担当の変更を、選んだ設定と取り違える。 pyfltr: allow-comment(判断の理由)
+export const changedSettings = (entry = wiState.currentEntry, chosen = wiState.detailChosen) =>
+  Object.fromEntries(Object.entries(chosen).filter(([key, value]) => value !== AWI_SETTINGS[key].saved(entry)));
+
+export function chooseSetting({target}) {
+  const [key, {property}] = Object.entries(AWI_SETTINGS).find(([, {control}]) => control === target.id);
+  wiState.detailChosen[key] = target[property];
+  wiState.detailChosen = changedSettings();
+  syncDetailMutationAvailability();
+}
 
 export function syncDetailMutationAvailability() {
   const pending = pendingDetailButton();

@@ -71,14 +71,10 @@ def _add_agent_post(path: pathlib.Path, body: str, *, question: bool = False) ->
 @pytest.mark.parametrize(
     ("operation", "response", "reason", "kept"),
     [
-        ("answer", _REJECTED, "他プロセス", True),
-        ("answer", _LOST, "未確認", True),
+        ("answer", _LOST, "確かめられません", True),
         ("answer", _UNSYNCED, "同期を終えていません", False),
-        ("save", _REJECTED, "他プロセス", True),
-        ("user-comment", _LOST, "未確認", True),
-        ("confirm", _REJECTED, "他プロセス", False),
+        ("user-comment", _LOST, "確かめられません", True),
         ("priority", _LOST, "確かめられません", False),
-        ("adopt", _REJECTED, "他プロセス", False),
         ("delete", _LOST, "確かめられません", False),
     ],
 )
@@ -245,6 +241,53 @@ async def test_failure_arriving_during_the_next_operation_in_the_same_detail_is_
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
+async def test_failed_settings_stay_known_after_another_operation(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write(harness, "target.md", _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    failed = {"status": 500, "json": {"error": "保存先の失敗"}}
+    await page.route("**/api/entries/target.md/settings", lambda route: route.fulfill(**failed))
+    await _open_detail_more_if_needed(page, "#settings-button")
+    await detail.locator("#priority-select").select_option("high")
+    await detail.locator("#settings-button").click()
+    await _expect(detail.locator("#detail-alert")).to_contain_text("保存先の失敗")
+    await _submit(page, "hold")
+    await _expect(detail).to_be_hidden()
+    notice = page.locator("#operation-notice")
+    await _expect(notice).to_contain_text("target.mdを保留しました。")
+    await _expect(notice).to_contain_text("target.mdを変更できませんでした。 保存先の失敗")
+
+
+@routed_responses
+@pytest.mark.parametrize("following", ["adopt", "refused-hold"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_answer_stays_known_after_another_operation(browser_harness: _BrowserHarness, following: str) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write(harness, "target.md", _FREE_FORM_UWI)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    failed = {"status": 500, "json": {"error": "保存先の失敗"}}
+    await page.route("**/api/entries/answer", lambda route: route.fulfill(**failed))
+    await page.route("**/api/entries/hold", lambda route: route.fulfill(status=403, json={"error": "保留の断り"}))
+    alert, notice = detail.locator("#detail-alert"), page.locator("#operation-notice")
+    await _submit(page, "answer")
+    await _expect(alert).to_contain_text("保存先の失敗")
+    if following == "refused-hold":
+        await _submit(page, "hold")
+        await _expect(alert).to_contain_text("保留の断り")
+        await _expect(alert).to_contain_text("target.mdへ回答できませんでした。 保存先の失敗。")
+        return
+    await _submit(page, "adopt")
+    await _expect(detail).to_be_hidden()
+    await _expect(notice).to_contain_text("target.mdを採用しました。")
+    await _expect(notice).to_contain_text("target.mdへ回答できませんでした。 保存先の失敗。書きかけは残っています")
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
 async def test_failure_in_the_detail_survives_an_unrelated_update(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
     _write(harness, "target.md", _AGENT_AWI)
@@ -342,8 +385,6 @@ async def test_unread_update_is_shown_before_closing_the_entry(browser_harness: 
     if confirm:
         await page.locator("#confirm-report-button").click()
     else:
-        await _open_detail_more_if_needed(page, f"#{action}-button")
-        await page.locator(f"#{action}-button").click()
         await _expect(page.locator("#decision-note")).to_have_value("判断の理由")
         await page.locator(f"#confirm-{action}-button").click()
     await _expect(detail).to_be_hidden()
@@ -405,22 +446,21 @@ async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness:
     _add_agent_post(path, "届いた補足")
     await detail.locator("#save-answer-button").click()
     alert = detail.locator("#detail-alert")
-    reason = "編集していた自分の投稿は、外部で更新されたため" if editing else "新しい投稿が届いたため、まだ送っていません。"
+    next_step = "編集していた自分の投稿は、外部で更新されたため" if editing else "読んでから、もう一度操作してください。"
+    reason = f"first.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。{next_step}"
     await _expect(alert).to_contain_text(reason)
-    await _expect(alert).not_to_contain_text("first.md")
     await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).not_to_have_text("first.md")
-    await _expect(alert).to_contain_text(f"first.md: {reason}")
+    await _expect(alert).to_contain_text(reason)
     await detail.locator("#waiting-previous-button").click()
     await _expect(detail.locator("#detail-filename")).to_have_text("first.md")
     await _expect(alert).to_contain_text(reason)
-    await _expect(alert).not_to_contain_text("first.md")
     await _expect(detail.locator("#answer-input")).to_have_value("")
     await _expect(detail.get_by_role("button", name="前回の書きかけを戻す")).to_be_visible()
     await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).not_to_have_text("first.md")
     await detail.locator("#detail-close-button").click()
-    await _expect(page.locator("#operation-notice")).to_contain_text(f"first.md: {reason}")
+    await _expect(page.locator("#operation-notice")).to_contain_text(reason)
 
 
 @pytest.mark.without_screen_order(
@@ -629,7 +669,7 @@ async def test_same_answer_to_the_next_question_is_sent_after_a_lost_response(br
     answer = detail.locator("#answer-input")
     await answer.fill("はい")
     await answer.press("Control+Enter")
-    await wait_out_resends(page, detail.locator("#detail-alert"), "未確認")
+    await wait_out_resends(page, detail.locator("#detail-alert"), "確かめられません")
     await answer.fill("")
     _add_agent_post(path, "2つ目の問い", question=True)
     await page.reload()

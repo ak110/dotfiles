@@ -85,6 +85,7 @@ SCRIPTS = {
         "wi_detail_view.js",
         "wi_detail_inputs.js",
         "wi_detail_controls.js",
+        "wi_detail_standing.js",
         "wi_reference.js",
         "wi_waiting.js",
         "wi_mutations.js",

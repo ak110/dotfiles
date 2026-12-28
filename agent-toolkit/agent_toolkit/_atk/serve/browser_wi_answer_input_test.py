@@ -257,7 +257,7 @@ async def test_unsaved_attachment_survives_closing_and_lost_response_is_not_post
     sent = await lose_answers(page, "**/api/entries/answer", SEND_ATTEMPTS)
     await _hold_asking(page)
     await detail.locator("#answer-input").press("Control+Enter")
-    await wait_out_resends(page, detail.locator("#detail-alert"), "同じ入力のまま「送信」")
+    await wait_out_resends(page, detail.locator("#detail-alert"), "入力は残っています。もう一度押す")
     await detail.locator("#answer-input").press("Control+Enter")
     await _expect(detail.locator("#detail-announcement")).to_contain_text("回答しました")
     assert len(sent) == SEND_ATTEMPTS + 1 and len(set(sent)) == 1

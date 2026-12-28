@@ -24,7 +24,7 @@ import {
 import {
   enterDecision, enterEdit, enterUserComment, reloadEditFromLatest
 } from "./wi_detail_inputs.js";
-import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {chooseSetting, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
   changeCreateKind, closeCreateDialog, createEntry, openCreateDialog, storeCreateDraft, updateCreateBranchChoices,
   updateCreateChoices, updateCreateFields
@@ -270,9 +270,9 @@ function bindEvents() {
   byId('merge-pending-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('cooldown-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('priority-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('priority-select').addEventListener('change', syncDetailMutationAvailability);
-  byId('destination-select').addEventListener('change', syncDetailMutationAvailability);
-  byId('confirm-plan-input').addEventListener('change', syncDetailMutationAvailability);
+  byId('priority-select').addEventListener('change', chooseSetting);
+  byId('destination-select').addEventListener('change', chooseSetting);
+  byId('confirm-plan-input').addEventListener('change', chooseSetting);
   byId('settings-button').addEventListener('click', () => { void changeSettings(); });
   byId('search-input').addEventListener('compositionstart', () => {
     wiState.searchComposing = true;
