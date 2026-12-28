@@ -1,3 +1,4 @@
+import datetime
 import json
 import pathlib
 import time
@@ -5,13 +6,16 @@ import time
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_records, worktree_usage
+from agent_toolkit._atk import codex_global_resets, config, lane_records, worktree_usage
 from agent_toolkit._atk.loop import periodic, runner, selection, surplus
 from agent_toolkit._atk.loop.selection_test import Run, _change, _judge, _line, _name, _next, _wis
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
 from agent_toolkit._atk.loop.selection_test import _run as _run
+from agent_toolkit._atk.loop.surplus_test import _observe
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.wi import assignments, listing_candidates
+from agent_toolkit._common import usage_settings
+from agent_toolkit._plan import selection as plan_selection
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _write_awi_file
 
@@ -275,8 +279,9 @@ def test_surplus_quota_asks_for_improvement_work_only_when_nothing_else_is_assig
     assert [row["engine"] for row in found] == (["claude"] if reported else [])
 
 
-@pytest.mark.parametrize("draining", [False, True])
-def test_quota_before_a_global_reset_is_used_while_ordinary_wis_remain(
+@pytest.mark.parametrize(("ordinary", "draining"), [(False, False), (True, False), (True, True)])
+def test_codex_improvements_run_alongside_ordinary_wis_even_with_a_low_reset_probability(
+    ordinary: bool,
     draining: bool,
     tmp_path: pathlib.Path,
     notes: pathlib.Path,
@@ -285,9 +290,14 @@ def test_quota_before_a_global_reset_is_used_while_ordinary_wis_remain(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    item = surplus.Surplus("codex", 27, time.time() + 86400, 1, 6, 0.82)
-    monkeypatch.setattr(surplus, "find", lambda _supervisor, *, idle: [] if idle else [item])
-    _write_awi_file(notes, _name(1))
+    monkeypatch.setattr(plan_selection, "host_lane_cap", lambda cpu_count=None: 6)
+    usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro"})
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_k: [("codex", "gpt-6.3-astra", "medium")])
+    _observe("codex", "codex:primary", 11, elapsed=0.1, contract="pro")
+    forecast = {"generated_at": datetime.datetime.now(datetime.UTC).isoformat(), "next_24_hours": {"probability": 0.23}}
+    monkeypatch.setattr(codex_global_resets, "read", lambda **_options: forecast)
+    if ordinary:
+        _write_awi_file(notes, _name(1))
     git_repository.init_repository(notes, initial_branch="main")
     git_repository.commit_all(notes, "queue")
     if draining:
@@ -295,8 +305,10 @@ def test_quota_before_a_global_reset_is_used_while_ordinary_wis_remain(
 
     table = run("candidates")
     assert ("6人になるまで" in table) != draining
-    assert ("残り73%" in run("status", "--local")) != draining
-    if not draining:
+    assert ("残り89%" in run("status", "--local")) != draining
+    assert ("--subscription-only codex" in table) != draining
+    if ordinary and not draining:
+        assert table.index("## 次の割り当て") < table.index("残り89%")
         assert _wis(_next(table)) == [_name(1)], "通常のWIの割り当ては変えない"
     with pytest.raises(SystemExit):
         atk.main(["status", "--json"], home=tmp_path)

@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import claude_connection, codex_global_resets, config_resolution, launch_admission_port, usage_refresh
+from agent_toolkit._atk import claude_connection, config_resolution, launch_admission_port, usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk.loop.selection_test import Run, _change, _name, _next, _wis
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
@@ -189,7 +189,6 @@ def test_assignment_judges_codex_after_refreshing_a_stale_observation(
     _observe(monkeypatch, 0.3, claude)
     _observe_codex(before, age=age)
     isolation.allow_usage_refresh(monkeypatch)
-    monkeypatch.setattr(codex_global_resets, "read", lambda **_options: None)
     fetched: list[float | None] = []
 
     async def fetch() -> None:

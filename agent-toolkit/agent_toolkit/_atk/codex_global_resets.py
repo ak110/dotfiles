@@ -6,7 +6,6 @@ APIはキー不要で、取得は300秒に1回までと案内されているた�
 
 from __future__ import annotations
 
-import datetime
 import http.client
 import json
 import logging
@@ -14,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
 from agent_toolkit._common import atomic_file, json_file, usage_observation
 
@@ -26,10 +25,6 @@ _TIMEOUT_SECONDS = 10
 _REUSE_SECONDS = 300
 _USER_AGENT = "agent-toolkit-allocation-review"
 _CACHE_NAME = "codex-global-resets.json"
-
-
-_IMMINENT_PROBABILITY = 0.6
-"""過去291日の再現では45%以上の日がなく、予告が出た2026-12-27は82%だった。 pyfltr: allow-comment(判断の理由)"""
 
 
 def _get(path: str) -> dict[str, Any]:
@@ -120,22 +115,3 @@ def read(*, now: float | None = None) -> dict[str, Any] | None:
         value = None
     _save(current, value)
     return value
-
-
-class Imminent(NamedTuple):
-    probability: float
-    by: float
-
-
-def imminent(now: float) -> Imminent | None:
-    value = read(now=now) or {}
-    probability = _object(value.get("next_24_hours")).get("probability")
-    try:
-        generated = datetime.datetime.fromisoformat(value.get("generated_at") or "")
-    except ValueError:
-        return None
-    if probability is None or probability < _IMMINENT_PROBABILITY or generated.tzinfo is None:
-        return None
-    # 更新の止まった予測で、枠を使い続けないようにする。 pyfltr: allow-comment(判断の理由)
-    by = generated.timestamp() + 86400
-    return Imminent(probability, by) if by > now else None

@@ -10,7 +10,6 @@ from collections.abc import Collection, Iterable
 
 from agent_toolkit._atk import (
     antigravity_usage,
-    codex_global_resets,
     config_usage_view,
     launch_admission_port,
     launch_refresh,
@@ -49,7 +48,6 @@ class Surplus:
     resets_at: float
     running: int
     needed: int = TARGET
-    global_reset: float | None = None
 
     @property
     def short(self) -> bool:
@@ -58,16 +56,8 @@ class Surplus:
     @property
     def description(self) -> str:
         if self.engine == "codex":
-            prediction = ""
-            if self.global_reset is not None:
-                prediction = (
-                    f"外部の予測では、{display_time.format_display_time(self.resets_at)}までに"
-                    f"全体リセットかリセット権の配布がある確率は{self.global_reset:.0%}。"
-                    "配布だけでは枠は戻らないため、この値は枠が戻る確率の上限。"
-                )
             return (
-                f"Codexの週の枠は残り{100 - self.percent}%。{prediction}"
-                f"この枠だけで動く担当は{self.running}人（要るのは{self.needed}人）"
+                f"Codexの週の枠は残り{100 - self.percent}%。この枠だけで動く担当は{self.running}人（要るのは{self.needed}人）"
             )
         return (
             f"{NAMES[self.engine]}の週の枠は、{display_time.format_display_time(self.resets_at)}のリセット時点で"
@@ -153,8 +143,8 @@ def subscription_only_working(launcher: str) -> collections.Counter[str]:
     return collections.Counter(limit.engine for limit in limits if limit is not None and limit.kind == "subscription")
 
 
-def _codex(windows: list[usage_observation.DisplayWindow], now: float, running: int, *, idle: bool) -> Surplus | None:
-    """全体リセットは予測より早く来ることも、予測なしに来ることもある。手が空いたら残りの枠を上限の人数で使う。
+def _codex(windows: list[usage_observation.DisplayWindow], now: float, running: int) -> Surplus | None:
+    """全体リセットは予測より早く来ることも、予測なしに来ることもある。通常のWIと並べて残りの枠を上限の人数で使う。
     pyfltr: allow-comment(判断の理由)
     """
     used = [window["used_percent"] for window in windows if window["used_percent"] is not None and not window["rejected"]]
@@ -163,19 +153,7 @@ def _codex(windows: list[usage_observation.DisplayWindow], now: float, running: 
     resets_at = min(window["resets_at"] or 0 for window in windows)
     if resets_at <= now:
         return None
-    reset = None
-    if not idle:
-        reset = codex_global_resets.imminent(now)
-        if reset is None or reset.by >= resets_at:
-            return None
-    return Surplus(
-        "codex",
-        math.floor(max(used)),
-        reset.by if reset else resets_at,
-        running,
-        plan_selection.host_lane_cap(),
-        reset.probability if reset else None,
-    )
+    return Surplus("codex", math.floor(max(used)), resets_at, running, plan_selection.host_lane_cap())
 
 
 def find(supervisor_id: str, now: float | None = None, *, idle: bool) -> list[Surplus]:
@@ -187,7 +165,7 @@ def find(supervisor_id: str, now: float | None = None, *, idle: bool) -> list[Su
     for engine in engines:
         own = [window for window in windows if window["engine"] == engine]
         if engine == "codex":
-            item = _codex(own, current, running[engine], idle=idle)
+            item = _codex(own, current, running[engine])
             if item is not None and _startable_models(engine):
                 found.append(item)
             continue
