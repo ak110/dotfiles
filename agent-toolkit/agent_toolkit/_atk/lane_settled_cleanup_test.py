@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
@@ -7,7 +8,9 @@ import pathlib
 import subprocess
 import sys
 from typing import Any
+from unittest.mock import Mock
 
+import psutil
 import pytest
 
 from agent_toolkit._atk import lane_records, lane_worktree_cleanup, worktree_usage
@@ -238,33 +241,108 @@ def test_retry_delete_only_finishes_the_original_resources(
     assert settled.branch not in lane_records.branches(repo)
 
 
-@pytest.mark.parametrize("case", ["clean", "dirty", "preparing"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "clean",
+        "dirty",
+        "preparing",
+        "late",
+        "late-child",
+        "branch",
+        "stash",
+        "deinit",
+        "linked",
+        "shared",
+        "open",
+        "open-child",
+        "interrupted",
+    ],
+)
 def test_delete_of_settled_lane_with_submodule_keeps_only_unsaved_work(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], settled: _Settled, case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if case in {"clean", "open", "open-child"}:
+        inaccessible = Mock(info={"username": psutil.Process().username()})
+        inaccessible.open_files.side_effect = psutil.AccessDenied()
+        processes = psutil.process_iter
+        monkeypatch.setattr(psutil, "process_iter", lambda *args, **kwargs: iter([inaccessible, *processes(*args, **kwargs)]))
+
     child = git_repository.init_repository(tmp_path / "child", files={"sub.txt": "original"}, commit_message="submodule")
     git_repository.run_git(settled.worktree, "-c", "protocol.file.allow=always", "submodule", "add", str(child), "sub")
     head = git_repository.commit_all(settled.worktree, "gitlink")
     git_repository.run_git(settled.repo, "merge", "--ff-only", head)
-    dirty = case != "clean"
+    dirty = case not in {"clean", "shared"}
+    sub = settled.worktree / "sub"
+    admin = pathlib.Path(git_repository.git_output(sub, "rev-parse", "--absolute-git-dir"))
+    if case in {"branch", "stash", "deinit"}:
+        original = git_repository.git_output(sub, "rev-parse", "HEAD")
+        if case != "stash":
+            git_repository.run_git(sub, "switch", "-c", "personal")
+            (sub / "sub.txt").write_text("branch work", encoding="utf-8")
+            git_repository.commit_all(sub, "local")
+            git_repository.run_git(sub, "switch", "--detach", original)
+        if case != "branch":
+            (sub / "sub.txt").write_text("stash work", encoding="utf-8")
+            git_repository.run_git(sub, "stash", "push")
+        if case == "deinit":
+            git_repository.run_git(settled.worktree, "submodule", "deinit", "sub")
     if case == "preparing":
         record = json.loads(settled.path.read_text(encoding="utf-8"))
         record["ready"] = False
         record.pop("integration")
         lane_records.save(settled.path, record)
+    if case in {"preparing", "late", "late-child"}:
         remove = lane_worktree_cleanup.remove_registered_worktree
 
         def late_write(*args: Any, **kwargs: Any) -> None:
-            (settled.worktree / "sub" / "sub.txt").write_text("未保存", encoding="utf-8")
+            if case == "late":
+                (settled.worktree / "late.txt").write_bytes(b"late")
+            else:
+                (sub / "sub.txt").write_text("未保存", encoding="utf-8")
             remove(*args, **kwargs)
 
         monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", late_write)
-    elif dirty:
+    elif case == "dirty":
         (settled.worktree / "sub" / "sub.txt").write_text("未保存", encoding="utf-8")
 
-    code, result, stderr = _invoke(capsys, "delete", "--record", str(settled.path))
+    linked = tmp_path / "linked"
+    if case == "linked":
+        git_repository.run_git(sub, "worktree", "add", "--detach", str(linked))
+        (linked / "sub.txt").write_bytes(b"index")
+        git_repository.run_git(linked, "add", "sub.txt")
+        (linked / "sub.txt").write_bytes(b"new")
+    if case == "shared":
+        (settled.repo / "feature.txt").write_bytes(b"shared stash")
+        git_repository.run_git(settled.repo, "stash", "push")
+        git_repository.run_git(settled.repo, "config", "status.showStash", "true")
+    if case == "interrupted":
+        aside = lane_worktree_cleanup._aside(settled.worktree)
+        settled.worktree.rename(aside)
+        code, result, stderr = _invoke(capsys, "delete", "--record", str(settled.path))
+        assert code == 1 and result["retained"] and admin.is_dir(), (result, stderr)
+        assert (aside / "sub/sub.txt").read_bytes() == b"original"
+        return
+    marker = sub / "sub.txt" if case == "open-child" else settled.worktree / "feature.txt"
+    with marker.open("ab") if case in {"open", "open-child"} else contextlib.nullcontext() as stream:
+        code, result, stderr = _invoke(capsys, "delete", "--record", str(settled.path))
+        if stream is not None:
+            stream.write(b"saved")
+            stream.flush()
+            assert marker.read_bytes().endswith(b"saved")
+    if case == "linked":
+        assert git_repository.git_output(linked, "show", ":sub.txt") == "index"
+        assert (linked / "sub.txt").read_bytes() == b"new"
+    if case == "shared":
+        assert git_repository.git_output(settled.repo, "show", "refs/stash:feature.txt") == "shared stash"
 
-    assert code == int(dirty) and bool(result["retained"]) is dirty, stderr
+    assert code == int(dirty) and bool(result["retained"]) is dirty, (result, stderr)
     assert settled.worktree.exists() is dirty
-    if dirty:
+    if case in {"branch", "deinit"}:
+        assert git_repository.git_output(admin, "--work-tree=.", "show", "personal:sub.txt") == "branch work"
+    if case in {"stash", "deinit"}:
+        assert git_repository.git_output(admin, "--work-tree=.", "show", "refs/stash:sub.txt") == "stash work"
+    if case == "late":
+        assert (settled.worktree / "late.txt").read_bytes() == b"late"
+    if case in {"preparing", "dirty", "late-child"}:
         assert (settled.worktree / "sub" / "sub.txt").read_text(encoding="utf-8") == "未保存"
