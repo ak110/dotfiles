@@ -603,6 +603,7 @@ def test_cached_ci_scan_recovers_records_without_stat_changes(dataset, monkeypat
     current = codex / "2026/10/06/rollout-other.jsonl"
     write_jsonl(parent, _claude("2026-09-01T12:00:00Z", child=_CHILD))
     os.utime(parent, (0, 0))
+    write_jsonl(claude / "project-a/owner.jsonl", _claude("2026-10-06T12:00:00Z", child="parent"))
     settled = datetime.datetime(2026, 10, 6, tzinfo=datetime.UTC).timestamp()
     for path in [*claude.rglob("*.jsonl"), *codex.rglob("*.jsonl")]:
         if path != parent:
@@ -622,7 +623,7 @@ def test_cached_ci_scan_recovers_records_without_stat_changes(dataset, monkeypat
     roots = {"claude": claude, "codex": codex}
     monkeypatch.setattr(Path, "open", open_record)
     sessions, _, coverage = _scan_sessions(roots, since, reuse_metadata=True)
-    assert [session.item.record_id for session in _root_sessions(sessions)] == [f"codex:{_CHILD}"]
+    assert [session.item.record_id for session in _root_sessions(sessions)] == ["claude:owner", f"codex:{_CHILD}"]
     assert coverage["by_runtime"]["codex"]["unreadable_record_count"] == 1
     reads.clear()
     broken.clear()
@@ -630,8 +631,55 @@ def test_cached_ci_scan_recovers_records_without_stat_changes(dataset, monkeypat
     recovered = _scan_sessions(roots, since, reuse_metadata=True)
     assert set(reads) == {parent, current}
     ancestors = {session.identity: session.ancestors for session in recovered[0]}
-    assert ancestors[_CHILD] == {"parent"} and ancestors["other"] == frozenset()
+    assert ancestors[_CHILD] == {"parent", "owner"} and ancestors["other"] == frozenset()
     assert recovered == _scan_sessions(roots, since)
+
+
+def _count_scans(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    scanned: list[str] = []
+    scan = record_metadata_scan._scan_record_metadata
+
+    def counting(path: Path) -> record_metadata_scan._RecordMetadata:
+        scanned.append(path.stem)
+        return scan(path)
+
+    monkeypatch.setattr(record_metadata_scan, "_scan_record_metadata", counting)
+    return scanned
+
+
+@pytest.mark.parametrize("reuse_metadata", [False, True])
+def test_older_records_are_read_only_when_a_conversation_within_the_period_leads_to_them(
+    dataset: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, reuse_metadata: bool
+) -> None:
+    claude, codex, _ = dataset
+    project = claude / "project-a"
+    write_jsonl(project / "parent.jsonl", _claude("2026-10-07T12:00:00Z", child="old-first"))
+    for name, child in (("old-first", "old-second"), ("old-second", _CHILD), ("old-unrelated", "missing")):
+        write_jsonl(project / f"{name}.jsonl", _claude("2026-09-01T12:00:00Z", child=child))
+        os.utime(project / f"{name}.jsonl", (0, 0))
+    scanned = _count_scans(monkeypatch)
+    since = datetime.datetime(2026, 10, 5, tzinfo=datetime.UTC)
+    sessions, candidates, _ = _scan_sessions({"claude": claude, "codex": codex}, since, reuse_metadata=reuse_metadata)
+    assert {session.item.record_id for session in _root_sessions(sessions)} == {"claude:parent", "codex:other"}
+    assert {name for name in scanned if name.startswith("old-")} == {"old-first", "old-second"}
+    assert "old-unrelated" in candidates
+
+
+def test_shorter_period_keeps_the_index_of_older_records(
+    dataset: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude, codex, _ = dataset
+    write_jsonl(claude / "project-a/old.jsonl", _claude("2026-09-01T12:00:00Z"))
+    written = datetime.datetime(2026, 10, 6, 13, tzinfo=datetime.UTC).timestamp()
+    for path in [*claude.rglob("*.jsonl"), *codex.rglob("*.jsonl")]:
+        os.utime(path, (0, 0) if path.stem == "old" else (written, written))
+    roots = {"claude": claude, "codex": codex}
+    whole = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
+    first = _scan_sessions(roots, whole, reuse_metadata=True)
+    scanned = _count_scans(monkeypatch)
+    _scan_sessions(roots, datetime.datetime(2026, 10, 5, tzinfo=datetime.UTC), reuse_metadata=True)
+    assert _scan_sessions(roots, whole, reuse_metadata=True) == first
+    assert not scanned
 
 
 def test_repeated_weekly_metrics_reuse_record_index(
