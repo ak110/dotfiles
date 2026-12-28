@@ -75,6 +75,10 @@ def automatic_update_is_fresh(name: str, key: str = "") -> bool:
     return bool(os.environ.get(codex_plugin_manifests.PUBLISHED_HEAD_ENV)) and external_is_fresh(name, key)
 
 
+def invalidate_refresh(name: str) -> None:
+    record_path(name).unlink(missing_ok=True)
+
+
 def mark_external_refreshed(name: str, key: str = "") -> None:
     record = {"refreshed_at": time.time(), "key": key}
     common.atomic_write_text(record_path(name), json.dumps(record), tag="post-apply cache")

@@ -89,6 +89,7 @@ def _refresh_record(plugin: _Plugin) -> str:
 
 
 def _clone(plugin: _Plugin) -> bool:
+    post_apply_cache.invalidate_refresh(_refresh_record(plugin))
     plugin.dest.parent.mkdir(parents=True, exist_ok=True)
     result = common.run_subprocess(
         [
@@ -141,6 +142,7 @@ def _update(plugin: _Plugin) -> bool:
     if post_apply_cache.automatic_update_is_fresh(_refresh_record(plugin), plugin.pin):
         logger.info(log_format.format_status(_TAG, f"前回の成功から24時間以内のため更新を省略: {plugin.dest}"))
         return False
+    post_apply_cache.invalidate_refresh(_refresh_record(plugin))
     if plugin.pin_is_tag:
         if not _run_git(plugin, "fetch", "--depth", "1", "origin", plugin.pin, timeout=_GIT_TRANSFER_TIMEOUT):
             return False

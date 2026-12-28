@@ -290,19 +290,26 @@ def _run_daily(spec: _Update) -> post_apply_outcome.PostApplyOutcome:
     各ツールの更新は失敗しても警告だけを出して続けるため、警告のない終了を成功とする。
     pyfltr: allow-comment(判断の理由)
     """
-    key = None if spec.daily_record is None else spec.daily_key()
-    if spec.daily_record is None or key is None:
+    if spec.daily_record is None:
         return spec.update()
+    key = spec.daily_key()
     if (
-        post_apply_cache.automatic_update_is_fresh(spec.daily_record, key)
+        key is not None
+        and post_apply_cache.automatic_update_is_fresh(spec.daily_record, key)
         and spec.is_installed()
         and spec.is_usable()
         and not spec.postponed_notices()
     ):
         logger.info("    前回の成功から24時間以内のため、%sの更新を省略した", spec.target)
         return post_apply_outcome.PostApplyOutcome()
+    post_apply_cache.invalidate_refresh(spec.daily_record)
     outcome = spec.update()
-    if outcome.failure is None and not _step_warned() and not any(notice.warning for notice in outcome.notices):
+    if (
+        key is not None
+        and outcome.failure is None
+        and not _step_warned()
+        and not any(notice.warning for notice in outcome.notices)
+    ):
         post_apply_cache.mark_external_refreshed(spec.daily_record, key)
     return outcome
 

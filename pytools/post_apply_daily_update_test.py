@@ -99,6 +99,16 @@ def test_changed_mise_inputs_update_only_mise(host: _Host) -> None:
     assert host.run() & _DAILY_TARGETS == {"miseとmiseが管理するツール"}
 
 
+def test_manual_warning_invalidates_earlier_success(host: _Host, monkeypatch: pytest.MonkeyPatch) -> None:
+    host.run()
+    monkeypatch.delenv(_PUBLISHED_HEAD)
+    host.warns = True
+    host.run()
+    monkeypatch.setenv(_PUBLISHED_HEAD, "b" * 40)
+    host.warns = False
+    assert host.run() >= _DAILY_TARGETS
+
+
 def test_update_that_warned_is_retried(host: _Host) -> None:
     host.warns = True
     host.run()
@@ -136,8 +146,9 @@ def test_mise_update_key_follows_configuration_and_shipped_lock(monkeypatch: pyt
         key = changed
 
 
+@pytest.mark.parametrize("failed_fetch", [True, False])
 def test_tmux_plugins_are_fetched_once_a_day_unless_missing_or_repinned(
-    host: _Host, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    host: _Host, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failed_fetch: bool
 ) -> None:
     remote = init_repository(tmp_path / "remote", initial_branch="master", files={"plugin": "1"}, commit_message="初期状態")
     plugin = setup_tmux_plugins._Plugin(tmp_path / "plugin", remote.as_uri(), "master", False)  # noqa: SLF001
@@ -162,7 +173,12 @@ def test_tmux_plugins_are_fetched_once_a_day_unless_missing_or_repinned(
 
     monkeypatch.setenv(_PUBLISHED_HEAD, "a" * 40)
     third = advance("3")
-    host.now += _DAY
+    if failed_fetch:
+        monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (dataclasses.replace(plugin, pin="missing", pin_is_tag=True),))
+        assert not setup_tmux_plugins.run().changed
+        monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (plugin,))
+    else:
+        host.now += _DAY
     assert setup_tmux_plugins.run().changed
     assert head() == third
 
