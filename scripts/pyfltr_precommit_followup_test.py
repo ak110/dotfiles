@@ -4,6 +4,7 @@ import pyfltr_precommit
 import pytest
 import verification_records
 from _pyfltr_precommit_test_support import _record_pyfltr as _record_pyfltr
+from _pyfltr_precommit_test_support import _record_pyfltr_with_env
 from _pyfltr_precommit_test_support import _repository as _repository
 from _pyfltr_precommit_test_support import slot_events as slot_events
 from agent_toolkit._testing.git_repository import commit_all, git_output, run_git
@@ -50,23 +51,27 @@ def test_after_a_success_only_the_fixed_files_are_checked(
     run_git(repo, "checkout", "--quiet", "lane")
     run_git(repo, "merge", "--quiet", "--no-edit", "develop")
     whole: list[list[str]] = []
-    launched = _record_pyfltr(monkeypatch, whole=whole)
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    launched = _record_pyfltr_with_env(monkeypatch, whole=whole)
 
     assert pyfltr_precommit.main(["--review-static", base]) == 0
 
-    lint, tests = launched
+    (lint, _), (tests, env) = launched
+    assert env and env["PYTEST_ADDOPTS"] == "-n0"
     assert whole == []
     assert _targets(repo, lint) == _targets(repo, tests) == ["first_test.py"]
     disabled = lint[3].split(",")
     assert "ty" not in disabled and {"arid", "pytest"} <= set(disabled)
-    assert "`--whole`を足す" in capsys.readouterr().out
+    assert "再レビュー" in capsys.readouterr().out
     head = git_output(repo, "rev-parse", "HEAD")
     assert verification_records.needs_review_static(repo, head), "絞った実行を、全部の成功として扱わせない"
     assert not verification_records.review_static_unfinished(repo, head), "再レビューを頼める"
 
     launched.clear()
     assert pyfltr_precommit.main(["--review-static", base, "--whole"]) == 0
-    assert len(whole) == 1 and "scan_invariant_test.py" in _targets(repo, launched[-1])
+    tests, env = launched[-1]
+    assert len(whole) == 1 and "scan_invariant_test.py" in _targets(repo, tests)
+    assert env and "PYTEST_ADDOPTS" not in env
     assert not verification_records.needs_review_static(repo, head)
 
 

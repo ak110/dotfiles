@@ -13,9 +13,10 @@ writes_worktree: false
 
 1. `atk config allocation claim --save-claim --reset-check`で、材料（`materials`）と提出用（`submission`）のファイルを作る。
    `submission`の`decision`には、直前の判断が入っている。
-   その値だけを書き換え、`read`は変えない（`reason`は空なので、判断を保つ時は`materials`の`last_decision`の理由を写す）。
+   判断を保つ時は、空の`reason`に`materials`の`last_decision`の理由を使う。
 2. `decision.reset_hold`と`reason`を材料と見比べ、失効期間の除去や明確な観測読み違いがある時だけ訂正し、見積もり幅の差なら元の選択を保つ。
-3. 保持・訂正のどちらでも`atk config allocation commit --decision-file <パス>`で保存して確認完了を記録し、両ファイルを消す。
+3. `submission`はそのまま使い、`atk config allocation commit --decision-file <submission> --decision-json '{"reason":"判断の理由"}'`で確認完了を記録し、両ファイルを消す。
+   温存を訂正する時だけ同じJSONに`"reset_hold":true`か`"reset_hold":false`を加える。
    応答の`dropped`が`reset_hold`の保存し直しを求めたら、消す前に従う。
 
 ## 出力
