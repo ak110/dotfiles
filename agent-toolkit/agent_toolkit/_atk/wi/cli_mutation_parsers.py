@@ -16,6 +16,7 @@ lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
+lazy from agent_toolkit._atk.wi.mutations import unread_appends as _unread_appends
 
 _WAITS_REFERENCE = (
     "待たせる手段と、自分の担当にする手段（着手）の効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある。"
@@ -379,6 +380,17 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         dest="detail",
         action="store_true",
         help=("詳細化した本文を保存し、詳細化を終えた印を付ける。"),
+    )
+    edit.add_argument(
+        "--drop-append",
+        metavar="ID",
+        type=_unread_appends.append_id,
+        action="append",
+        default=None,
+        help=(
+            "原稿に無い追記を示して保存を断られた時に、読んで、取り込み済みか不要と確かめた追記のIDを渡す（反復可）。"
+            "示されていない追記があれば、また断る。"
+        ),
     )
     edit.add_argument(
         "--dry-run",
