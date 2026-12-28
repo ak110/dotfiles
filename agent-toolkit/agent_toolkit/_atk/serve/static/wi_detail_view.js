@@ -77,11 +77,15 @@ export function rememberReadingPosition(trackParagraph = false) {
   const offset = content.getBoundingClientRect().top - panel.getBoundingClientRect().top;
   const width = panel.clientWidth;
   const bounds = panel.getBoundingClientRect();
-  const paragraph = trackParagraph && [...panel.querySelectorAll(".entry-content :is(p, li, h1, h2, h3, pre, tr)")].find(node => {
+  const blocks = trackParagraph ? [...panel.querySelectorAll(".entry-content :is(p, li, h1, h2, h3, pre, tr)")] : [];
+  const paragraph = blocks.findLast(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.bottom > bounds.top && rect.top <= bounds.top + 1;
+  }) ?? blocks.find(node => {
     const rect = node.getBoundingClientRect();
     return rect.height > 0 && rect.bottom > bounds.top && rect.top < bounds.bottom;
   });
-  const previous = paragraph && paragraph.getBoundingClientRect();
+  const previous = paragraph?.getBoundingClientRect();
   const fraction = previous ? Math.max(0, (bounds.top - previous.top) / previous.height) : 0;
   return () => {
     const current = scrollAreaOf(byId("detail-dialog-body"));
