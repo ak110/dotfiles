@@ -10,7 +10,14 @@ from typing import Annotated, Literal
 
 import pydantic
 
-from agent_toolkit._common import diagnostic_redaction, usage_forecast, usage_observation, usage_permissions
+from agent_toolkit._common import (
+    agents_generation_index,
+    diagnostic_redaction,
+    process_identity,
+    usage_forecast,
+    usage_observation,
+    usage_permissions,
+)
 
 type Identifier = Annotated[str, pydantic.StringConstraints(min_length=1, strip_whitespace=True)]
 type Amount = Annotated[pydantic.FiniteFloat, pydantic.Field(ge=0)]
@@ -240,7 +247,8 @@ class Materials(_Record):
 
 
 def failure_excerpt(reason: str) -> str:
-    return diagnostic_redaction.diagnostic_excerpt(reason, prefix_chars=_FAILURE_REASON_CHARS, collapse_whitespace=True)
+    text = diagnostic_redaction.diagnostic_excerpt(reason, collapse_whitespace=True)
+    return text if len(text) <= _FAILURE_REASON_CHARS else text[: _FAILURE_REASON_CHARS - 1] + "…"
 
 
 class ReviewFailure(_Record):
@@ -253,6 +261,11 @@ class ReviewState(_Record):
     materials: Materials | None = None
     process: str | None = None
     failure: ReviewFailure | None = None
+    starting: tuple[float, process_identity.ProcessIdentity] | None = None
+    probe_failure: ReviewFailure | None = None
+    saved: bool = False
+    reset_window: tuple[str, float] | None = None
+    reset_failure: ReviewFailure | None = None
     read_id: str | None = None
     """最後の判断の温存を決めた読み取り。同じ読み取りからの保存し直しを、別の判断と区別する。
 
@@ -261,8 +274,13 @@ class ReviewState(_Record):
     """
 
     def observed(self, alive: Callable[[str], bool]) -> ReviewState:
+        if self.starting and not self.starting[1].exists():
+            failed = ReviewFailure(at=self.starting[0], reason="見直しを開始する前に終了")
+            return self.model_copy(update={"starting": None, "failure": failed})
         if self.process is None or alive(self.process):
             return self
+        if self.saved:
+            return self.model_copy(update={"process": None})
         at = self.materials.at if self.materials is not None else 0.0
         failure = ReviewFailure(at=at, reason="見直しのプロセスが途中で止まった")
         return self.model_copy(update={"process": None, "failure": failure})
@@ -353,16 +371,68 @@ class Store:
             review = _read_review(db, self._environment).observed(alive)
             if review.process is not None:
                 return None
+            if review.starting or review.probe_failure:
+                review = review.model_copy(update={"starting": None, "probe_failure": None})
+                _write_review(db, self._environment, review)
             if not review.due(_read(db, self._environment).snapshot.last_decision, current):
                 return None
-            started = review.model_copy(update={"materials": current.over(review.materials), "process": process})
+            started = review.model_copy(
+                update={"materials": current.over(review.materials), "process": process, "saved": False}
+            )
             _write_review(db, self._environment, started)
             return review
 
     def withdraw_review(self, process: str, previous: ReviewState) -> None:
         with self._writing() as db:
-            if _read_review(db, self._environment).process == process:
-                _write_review(db, self._environment, previous)
+            current = _read_review(db, self._environment)
+            if current.process == process:
+                restored = (
+                    current.model_copy(
+                        update={
+                            "materials": previous.materials,
+                            "process": None,
+                            "reset_window": previous.reset_window,
+                            "reset_failure": previous.reset_failure,
+                        }
+                    )
+                    if current.saved
+                    else previous
+                )
+                _write_review(db, self._environment, restored)
+
+    def start_failed(self, reason: str, at: float, *, probe: bool = False, pid: int | None = None) -> None:
+        with self._writing() as db:
+            review = _read_review(db, self._environment)
+            review = review.observed(agents_generation_index.generation_process_alive)
+            saved = _read(db, self._environment).snapshot.last_decision
+            if review.process is None and (saved is None or saved.updated_at < at):
+                failed = ReviewFailure(at=at, reason=failure_excerpt(reason))
+                if pid is not None and (child := process_identity.ProcessIdentity.of(pid)):
+                    review = review.model_copy(update={"starting": (at, child)})
+                elif probe:
+                    review = review.model_copy(update={"probe_failure": failed})
+                else:
+                    review = review.model_copy(update={"starting": None, "failure": failed})
+                _write_review(db, self._environment, review)
+
+    def clear_probe(self, failed: ReviewFailure) -> None:
+        with self._writing() as db:
+            review = _read_review(db, self._environment)
+            if review.probe_failure == failed:
+                _write_review(db, self._environment, review.model_copy(update={"probe_failure": None}))
+
+    def checking(self, process: str, window: tuple[str, float]) -> None:
+        with self._writing() as db:
+            review = _read_review(db, self._environment)
+            if review.process == process:
+                _write_review(db, self._environment, review.model_copy(update={"reset_window": window}))
+
+    def check_failed(self, process: str, reason: str, session_id: str | None) -> None:
+        with self._writing() as db:
+            review = _read_review(db, self._environment)
+            if review.process == process:
+                failed = ReviewFailure(at=self._now(), reason=failure_excerpt(reason), session_id=session_id)
+                _write_review(db, self._environment, review.model_copy(update={"reset_failure": failed}))
 
     def finish_review(self, process: str, failure: str | None, session_id: str | None = None) -> None:
         with self._writing() as db:
@@ -371,7 +441,7 @@ class Store:
                 return
             failed = (
                 ReviewFailure(at=self._now(), reason=failure_excerpt(failure), session_id=session_id)
-                if failure is not None
+                if failure is not None and not review.saved
                 else None
             )
             _write_review(db, self._environment, review.model_copy(update={"process": None, "failure": failed}))
@@ -443,6 +513,7 @@ class Store:
         base: int | None = None,
         read_id: str | None = None,
         materials: Materials | None = None,
+        reset_window: tuple[str, float] | None = None,
     ) -> SavedDecision:
         decision = Decision.model_validate(decision)
         with self._writing() as db:
@@ -468,5 +539,25 @@ class Store:
             _write(db, self._environment, snapshot.model_copy(update={"last_decision": saved}))
             if materials is not None:
                 review = review.model_copy(update={"materials": materials.over(review.materials)})
+            if materials is not None or base is None:
+                review = review.model_copy(
+                    update={
+                        "saved": True,
+                        "starting": None,
+                        "probe_failure": None,
+                        "failure": None,
+                        "reset_window": reset_window,
+                        "reset_failure": None,
+                    }
+                )
+            elif (
+                last is not None
+                and base == last.revision
+                and review.reset_window is not None
+                and reset_window is not None
+                and review.reset_window[0] == reset_window[0]
+                and usage_forecast.same_window(review.reset_window[1], reset_window[1])
+            ):
+                review = review.model_copy(update={"reset_window": None, "reset_failure": None})
             _write_review(db, self._environment, review.model_copy(update={"read_id": read_id}))
             return saved

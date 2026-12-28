@@ -10,6 +10,7 @@ from agent_toolkit._atk.serve.sessions_models import SessionsContext
 from agent_toolkit._atk.serve.sessions_remote import is_safe_remote_record_path
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, read_error_response, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
+lazy from agent_toolkit._atk import usage_review
 
 
 def _attach_record(
@@ -58,7 +59,11 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
             )
         except OSError:
             records = {}
-        return {"roots": roots, "records": records}
+        return {
+            "roots": roots,
+            "records": records,
+            "allocation_issues": await read_thread.run(usage_review.display_issues),
+        }
 
     observations.register("local-agents", read_local, 10, watched_only=True)
 
@@ -126,4 +131,5 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
                 _attach_record(child, records, host or context.hostname)
         if host is None:
             await read_thread.run(titles.attach, roots)
-        return json_no_store({"roots": roots})
+        issues = payload.get("allocation_issues")
+        return json_no_store({"roots": roots, **({"allocation_issues": issues} if issues else {})})

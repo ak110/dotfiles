@@ -8,7 +8,7 @@ import time
 import pytest
 
 from agent_toolkit._agents_server import backends, codex_weekly_reserve, launch_admission, session_errors
-from agent_toolkit._atk import candidate_exclusions, config, config_resolution, usage_refresh
+from agent_toolkit._atk import candidate_exclusions, config, config_resolution, usage_refresh, usage_review
 from agent_toolkit._common import codex_reserve, runtime_environment, storage_locations, usage_allocation
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
@@ -530,7 +530,6 @@ async def test_check_start_excludes_codex_while_decision_holds_the_right(monkeyp
     ids=["使う", "温存", "在庫0", "自動使用を許可しない"],
 )
 def test_reset_choice_reads_the_current_weekly_window(monkeypatch, auto_reset, credits, held, expected) -> None:
-    from agent_toolkit._agents_server import allocation_review
     from agent_toolkit._atk import usage_control
 
     _account_settings(codex_auto_reset=auto_reset)
@@ -548,5 +547,5 @@ def test_reset_choice_reads_the_current_weekly_window(monkeypatch, auto_reset, c
             reset_hold=usage_allocation.ResetHold(account="reserve-test", window_end=window_end),
         )
         store.commit(decision)
-    choice = allocation_review._reset_choice()  # noqa: SLF001
+    choice = usage_review.reset_choice()  # noqa: SLF001
     assert choice == (None if expected is None else ("reserve-test", window_end, expected))

@@ -205,7 +205,12 @@ ONのアカウントでは取り置きを無効扱いにする。
   実績が動くたびに保存を断るためである。
   合算と上限は、起動のたびに代表の判定（`payg_remote.reserve`）が守る。
 
-失敗の理由と会話IDは、`atk config usage --json`の`allocation.automatic_review`と`agents-server.log`で読む。
+失敗の理由と会話IDは、`atk config usage --json`の`allocation.automatic_review`と`agents-runner/allocation_review.log`で読む。
+起動前の失敗は`agents-server.log`にも残る。
+配分の保存と同じトランザクションで未保存を解消するため、保存後にプロセスが止まっても未保存には戻らない。
+リセット権の判断は保存時のアカウントと週の期間が今も対象で、確認記録が判断と一致しない時に別に扱う。
+`atk ops check`とエージェント画面はホストごとの同じ未解決の記録を読む。
+サービスのログ点検の担当は、原因を直すか状況が変わったら必要な担当に頼み、次の点検でも未解決なら引き続き対処する。
 会話は`atk agents logs`で読む。
 
 ## Codexの起動管理とデーモン復旧
