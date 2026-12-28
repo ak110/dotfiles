@@ -251,5 +251,5 @@ def orchestrator_notice(root: pathlib.Path, cwd: str) -> str | None:
         policies = current(root, cwd, orchestrator=True)
     except OSError, ValueError, RuntimeError, subprocess.SubprocessError:
         return None
-    rows = [f"- {key}（{item.target}）: {item.rule}" for key, item in sorted(policies.items())]
+    rows = [f"- {key}（{item.target}）: {item.rule}（解除: {item.release}）" for key, item in sorted(policies.items())]
     return "\n".join(rows)

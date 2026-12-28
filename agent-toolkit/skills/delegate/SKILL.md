@@ -125,7 +125,8 @@ Haikuは、手順を並べた頼み方で9回中6回、目的と基準だけで8
 
 ### 終了と受領確認
 
-`atk agents wait`等の正式待機結果と`agent_message_path`全文から要求全件の充足・除外対象の保持・読み取り専用担当の無変更（`git status --porcelain=v1`）を実物で確かめる（`受領確認`）。
+`atk agents wait`等の正式待機結果と`agent_message_path`全文から要求全件の充足・除外対象の保持・読み取り専用の担当が対象の成果物を変えていないこと（`git status --porcelain=v1`）を実物で確かめる（`受領確認`）。
+対象外の仮想環境などを意図せず再生成しただけなら、実害がない限り委譲元はそれを問題扱いせず結果を受け取る。
 担当内で完遂できる途中終了は同じ担当へ継続させ、`context_handoff`は前任終了を確認して後任へ引き継ぐ（`agent-toolkit:delegate/references/wait.md`「継続と新規起動」）。
 
 #### 受領後の扱い

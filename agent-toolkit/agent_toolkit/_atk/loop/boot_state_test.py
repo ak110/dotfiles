@@ -246,7 +246,8 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
     prompt = submitted[0]["prompt"]
     assert (policy.rule in prompt) == attached
     assert (policy.target in prompt) == attached
-    assert policy.basis not in prompt and policy.release not in prompt
+    assert policy.basis not in prompt
+    assert (f"（解除: {policy.release}）" in prompt) == attached
     assert len(collected) == int(attached)
     assert arguments["prompt"] == "動く"
 
