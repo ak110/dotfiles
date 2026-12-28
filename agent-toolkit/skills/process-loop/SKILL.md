@@ -80,8 +80,9 @@ description: >
     第1段の担当は、指定の範囲で当てはまる観点だけを同資料に沿って読み取り専用で調べ、全候補を記録ファイルに書く。
     第2段は反証専門の別担当を同じ`--subscription-only <余る製品>`で起動し、記録ファイルの全候補に反証を試みさせる。
     反証を退け、到達手順と反証の結果で実害を示せた候補は、これを過去の発生記録に代えてよい。
-    どの調査でも、起票前に`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で今後の保守の負担と効果を比べる。
-    採る案だけを`--source=surplus-improvement`・`priority: low`でWIにする（なければ0件で終える）。
+    6観点点検では第2段の結果を受けたオーケストレーターが採否を決め、起票を`execute`の担当に頼む。
+    ほかの調査では調査担当が採否を決めて起票する。
+    採否は`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で今後の保守の負担と効果を比べて決め、採る案だけを`--source=surplus-improvement`・`priority: low`でWIにする（なければ0件で終える）。
     不安定な試験は、負荷をかけた再現でなく、記録と、遅らせる差し替えで確かめさせる。
     GitHub Actionsの失敗調査を頼む時は、同じrun・試行で必要な項目がそろったジョブ一覧とログを再利用し、不足分だけを取らせる。
     ログは`gh api repos/<OWNER>/<REPO>/actions/jobs/<job ID>/logs --allow-escape-sequences`で取らせる。
