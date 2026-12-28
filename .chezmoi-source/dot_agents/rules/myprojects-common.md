@@ -1,10 +1,10 @@
-<atk-auto source="dotfiles" kind="rules" path=".chezmoi-source/dot_config/agent-toolkit/rules/myprojects-common.md">
+<atk-auto source="dotfiles" kind="rules" path=".chezmoi-source/dot_agents/rules/myprojects-common.md">
 # myprojects-common.md: ホスト共通の個人プロジェクト規範
 
 守る結果: 同一作者の個人プロジェクトの間で、同期・依存更新・リリース判断をそろえ、ユーザーがどの環境でも同じ使い方を続けられる状態を保つ。
 
 個人プロジェクトの選定・起草・公開で該当節を使う。
-対象は`operate-ak110-projects`「前提」の表、ホスト別の方針は`~/.config/agent-toolkit/rules/myprojects.md`にある。
+対象は`operate-ak110-projects`「前提」の表、ホスト別の方針は`~/.agents/rules/myprojects.md`にある。
 
 ## AWI処理の開始時のプロジェクト間の同期
 
@@ -32,7 +32,7 @@ gvでは`ci/gv-<WI番号>`などを使い、`verify/`で始まる名前は公開
 
 ## 個人の規範とスキルの置き場所
 
-個人や環境に固有の規範は`~/.config/agent-toolkit/rules/`直下の`*.md`に、スキルは`~/.agents/skills/<名前>/`に書く（WindowsもLinuxもホームの下）。
+個人や環境に固有の規範は`~/.agents/rules/`の下の`*.md`（サブディレクトリに分けてよい）に、スキルは`~/.agents/skills/<名前>/`に書く（WindowsもLinuxもホームの下）。
 `update-dotfiles`が、Claude Code・Codex・Antigravity CLI・OpenCodeの全部へ届くようにつなぐ。
 dotfilesか`~/dotfiles/plugins/`が配るファイルは、次の更新で上書きされるため配布元を直す。
 ほかの人や環境でも成り立つ汎用の内容は、agent-toolkitかagent-basicsに入れる。
