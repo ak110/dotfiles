@@ -13,7 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
-from agent_toolkit._testing.serve_browser_layout_support import measured_box
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -184,7 +184,7 @@ async def test_draft_survives_updates_and_is_sent_after_reading_new_post(
     _agent_posts(path, "送る直前の返事。")
     await send.click()
     await _expect(alert).to_contain_text("未送信です。更新を読み、再送してください。")
-    assert await alert.evaluate("node => node.scrollHeight <= node.clientHeight")
+    assert await measure(alert, "node => node.scrollHeight <= node.clientHeight")
     await _expect(posts).to_have_count(5)
     shown, notice_box = await measured_box(posts.last), await measured_box(alert)
     assert shown is not None and notice_box is not None
