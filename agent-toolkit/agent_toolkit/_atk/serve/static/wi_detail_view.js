@@ -171,8 +171,7 @@ export function setDetailMode(mode) {
   choices.hidden = Array.from(choices.children).every(button => button.hidden);
   const waitText = answering && mutable ? reportWaitText(wiState.currentEntry) : '';
   setHint('confirm-report-hint', waitText);
-  document.querySelector('.detail-footer-left').hidden = waiting;
-  document.querySelector('.detail-footer-right').hidden = waiting;
+  document.querySelector('.detail-footer-end').hidden = waiting;
   byId('user-comment-panel').hidden = !commenting;
   setHint('user-comment-input-hint', wiState.currentEntry?.user_comment == null ? '' : '空にして保存すると、ユーザーコメント節を削除する。');
   byId('decision-panel').hidden = decisionAction === '';
@@ -200,10 +199,10 @@ export function setDetailMode(mode) {
   const extra = more.querySelector('.detail-more-actions');
   const edit = byId('edit-button');
   const adopt = byId('adopt-button');
-  const editLocation = answering ? extra : document.querySelector('.detail-footer-right');
-  const adoptLocation = answering ? extra : document.querySelector('.detail-footer-left');
-  if (edit.parentElement !== editLocation) editLocation.prepend(edit);
-  if (adopt.parentElement !== adoptLocation) adoptLocation.prepend(adopt);
+  if (extra.contains(edit) !== answering) {
+    if (answering) extra.prepend(adopt, edit);
+    else byId('user-comment-button').after(adopt, edit);
+  }
   more.hidden = waiting || !Array.from(more.querySelectorAll('button')).some(button => !button.hidden);
   syncDetailMutationAvailability();
   edit.className = answering ? 'button-secondary' : 'button-primary';
