@@ -1,18 +1,13 @@
+import {appIcon} from "./common.js";
+
 const COPIED_MS = 2000;
-const SVG = "http://www.w3.org/2000/svg";
 const deadlines = new Map();
 const attempts = new WeakMap();
 
 function copyIcon(ready) {
-  const icon = document.createElementNS(SVG, "svg");
-  icon.classList.add("app-icon");
-  icon.setAttribute("aria-hidden", "true");
-  for (const [name, id] of [["ready", ready], ["done", "check"]]) {
-    const shape = document.createElementNS(SVG, "use");
-    shape.setAttribute(`data-copy-${name}`, "");
-    shape.setAttribute("href", `#icon-${id}`);
-    icon.append(shape);
-  }
+  const icon = appIcon(ready, "check");
+  icon.firstChild.setAttribute("data-copy-ready", "");
+  icon.lastChild.setAttribute("data-copy-done", "");
   return icon;
 }
 

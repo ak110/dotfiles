@@ -4,7 +4,7 @@ import subprocess
 from collections.abc import Callable
 
 from agent_toolkit._git import command as git_command
-from agent_toolkit._git import worktrees
+from agent_toolkit._git import stale_lock, worktrees
 
 _IN_PROGRESS = ("rebase-apply", "rebase-merge", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_START")
 
@@ -31,13 +31,16 @@ def remove(worktree: pathlib.Path, gitdir: pathlib.Path, still_unused: Callable[
     if gitdir.parent != common / "worktrees" or any(os.path.lexists(gitdir / marker) for marker in ("locked", *_IN_PROGRESS)):
         return False
 
-    def git(*args: str, check: bool = True, cwd: pathlib.Path = worktree) -> subprocess.CompletedProcess[str]:
+    def git(
+        *args: str, check: bool = True, cwd: pathlib.Path = worktree, history: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         return git_command.run(
             args,
             cwd,
             capture_output=True,
             text=True,
             check=check,
+            input=history,
             timeout=10,
             recover_stale_lock=False,
         )
@@ -55,13 +58,23 @@ def remove(worktree: pathlib.Path, gitdir: pathlib.Path, still_unused: Callable[
         "--ignore-submodules=none",
     ).stdout:
         return False
-    branch = git("symbolic-ref", "-q", "HEAD", check=False)
-    if branch.returncode == 1:
-        if not git("for-each-ref", "--count=1", "--contains=HEAD", "refs/heads").stdout:
-            return False
-    elif branch.returncode != 0 or not branch.stdout.startswith("refs/heads/"):
+    reftable = git("rev-parse", "--show-ref-format").stdout.strip() == "reftable"
+    lock = gitdir / ("reftable/tables.list.lock" if reftable else "HEAD.lock")
+    try:
+        with stale_lock.protect(common, lock):
+            branch = git("symbolic-ref", "-q", "HEAD", check=False)
+            if branch.returncode != 1 and (branch.returncode != 0 or not branch.stdout.startswith("refs/heads/")):
+                return False
+            # --walk-reflogsは旧値だけに残るOIDを省く。--reflogは共有履歴も含むので本体から辿れるものを除く。
+            # pyfltr: allow-comment(外部制約)
+            logs = ("rev-list", "--single-worktree", "--reflog", "--no-walk")
+            local = set(git(*logs).stdout.splitlines()) - set(git(*logs, cwd=common).stdout.splitlines())
+            history = "".join(f"{oid}\n" for oid in local)
+            if git("rev-list", "-1", "--stdin", "HEAD", "--not", "--branches", history=history).stdout:
+                return False
+            if not still_unused():
+                return False
+            git(f"--git-dir={common}", "worktree", "remove", "--", str(worktree), cwd=common)
+            return True
+    except FileExistsError:
         return False
-    if not still_unused():
-        return False
-    git(f"--git-dir={common}", "worktree", "remove", "--", str(worktree), cwd=common)
-    return True

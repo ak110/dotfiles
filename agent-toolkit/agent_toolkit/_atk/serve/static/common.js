@@ -616,6 +616,19 @@ export function setBusy(button, busy) {
   }
 }
 
+// icons.svgのアイコン。形を2つ以上渡すと同じ場所に重ねるので、見せる形はCSSで選ぶ。 pyfltr: allow-comment(判断の理由)
+export function appIcon(...names) {
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.classList.add("app-icon");
+  icon.setAttribute("aria-hidden", "true");
+  icon.append(...names.map(name => {
+    const shape = document.createElementNS(icon.namespaceURI, "use");
+    shape.setAttribute("href", `#icon-${name}`);
+    return shape;
+  }));
+  return icon;
+}
+
 export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
   const group = document.createElement("span");
   group.className = "ui-actions";
@@ -624,16 +637,10 @@ export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
     button.type = "button";
     button.className = "button-secondary";
     if (options.icons) {
-      button.classList.add("browse-icon-action");
+      button.classList.add("button-icon");
       button.setAttribute("aria-label", label);
       button.dataset.tooltip = label;
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      const use = document.createElementNS(svg.namespaceURI, "use");
-      svg.classList.add("app-icon");
-      svg.setAttribute("aria-hidden", "true");
-      use.setAttribute("href", bottom ? "#icon-chevrons-down" : "#icon-chevrons-up");
-      svg.append(use);
-      button.append(svg);
+      button.append(appIcon(bottom ? "chevrons-down" : "chevrons-up"));
     } else button.textContent = label;
     button.addEventListener("click", () => {
       if (button.getAttribute("aria-disabled") === "true") return;
