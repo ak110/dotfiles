@@ -93,7 +93,7 @@ async def _settings(page, base_url):
     if await page.evaluate('matchMedia("(width <= 48rem)").matches'):
         await page.locator("#settings-group-picker").select_option("usage")
     else:
-        await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="利用枠", exact=True).click()
+        await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続・利用枠", exact=True).click()
 
 
 @pytest.mark.asyncio(loop_scope="session")

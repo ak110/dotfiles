@@ -341,7 +341,7 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
     operation = json.load(sys.stdin) if arguments == ["update"] else None
     target = operation.get("key") if isinstance(operation, dict) else _config_set_key(arguments)
     if target in (*env_values.GEMINI_KEYS, "gemini_api_key"):
-        raise ValueError(Check.SECRET.explain("APIキーを承認依頼に書かず、設定画面の「接続・資格情報」で登録してください"))
+        raise ValueError(Check.SECRET.explain("APIキーを承認依頼に書かず、設定画面の「接続・利用枠」で登録してください"))
     tool_input = normalize(arguments, operation)
     if tool_input is None:
         raise ValueError(Check.MISTAKE.explain(f"`atk config`の引数として解析できません: {command_text(arguments)}"))

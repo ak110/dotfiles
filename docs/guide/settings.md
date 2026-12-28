@@ -94,6 +94,8 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 - 足す時は`atk run-script research-sources -- --add-account=<アカウント>`か`--add-query=<検索語>`を使う
 - 外す時は`--remove-account`か`--remove-query`を使う
 
+## 外部連携
+
 ### GLATasksの連携
 
 取り込みは、公開担当の端末から自動で決まる1台だけが行う。

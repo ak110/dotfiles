@@ -88,7 +88,7 @@ async def test_glatasks_oauth_routes_status_start_callback_disconnect(
             },
             "/atk",
             "https://euryale.example.com/atk/api/glatasks/oauth/callback",
-            "/atk/settings",
+            "/atk/settings?group=integrations",
         ),
         (
             {
@@ -99,13 +99,13 @@ async def test_glatasks_oauth_routes_status_start_callback_disconnect(
             },
             "/atk",
             "https://euryale.example.com:8443/atk/api/glatasks/oauth/callback",
-            "/atk/settings",
+            "/atk/settings?group=integrations",
         ),
         (
             {"Host": "localhost:28766"},
             "",
             "http://localhost:28766/api/glatasks/oauth/callback",
-            "/settings",
+            "/settings?group=integrations",
         ),
     ],
 )

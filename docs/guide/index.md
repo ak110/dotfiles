@@ -57,11 +57,12 @@ flowchart LR
 
 | 分類 | ページ |
 | --- | --- |
-| 接続・資格情報 | [接続の使い分け](connections.md#接続の使い分け) |
-| 利用枠 | [利用枠](usage-models.md#利用枠) |
+| 接続・利用枠 | [接続の使い分け](connections.md#接続の使い分け)、[利用枠](usage-models.md#利用枠) |
 | 工程別モデル | [工程別モデル](usage-models.md#工程別モデル) |
-| 週次・自動実行 | [週次・自動実行](settings.md#週次自動実行) |
 | リポジトリ | [リポジトリ](settings.md#リポジトリ) |
+| 外部連携 | [外部連携](settings.md#外部連携) |
+| 自動実行 | [週次・自動実行](settings.md#週次自動実行) |
+| 秘匿値 | [伏せる値を足す](secrets.md#伏せる値を足す) |
 | atk serve | [画面を開く](remote-access.md#画面を開く) |
 | 環境 | [設定の優先順](settings.md#設定の優先順) |
 | 一時指定 | [従量課金を一時的に許可する](connections.md#従量課金を一時的に許可する) |

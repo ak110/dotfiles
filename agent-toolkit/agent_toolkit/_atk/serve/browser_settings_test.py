@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit._atk import (
     billing_connection,
     config,
+    config_keys,
     config_screen,
     config_settings,
     config_stage_models,
@@ -72,7 +73,7 @@ async def _open_setting(row: playwright.async_api.Locator) -> None:
     await playwright.async_api.expect(row).to_have_attribute("open", "")
 
 
-@pytest.mark.cpu_limit(1.5, reason="実ブラウザーで3分類の設定配置と検索結果を、PC・モバイルの両方で確かめる。")
+@pytest.mark.cpu_limit(1.5, reason="実ブラウザーで各分類の設定配置と検索結果を、PC・モバイルの両方で確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -81,46 +82,37 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
             await page.goto(screen_harness.base_url + "/settings")
             expect = playwright.async_api.expect
             await expect(page.locator('[data-setting="x_api_env"]')).to_have_count(1)
-            for title, group, keys in (
-                (
-                    "週次・自動実行",
-                    "automation",
-                    [
-                        "weekly_research_auto_start",
-                        "weekly_research_x_api",
-                        "weekly_meta_auto_start",
-                        "session_review_auto_start",
-                    ],
-                ),
-                (
-                    "接続・資格情報",
-                    "connections",
-                    [
-                        "claude_credits_env",
-                        "claude_payg_env",
-                        "codex_credits_provider",
-                        "codex_payg_provider",
-                        "gemini_credits_api_key",
-                        "gemini_payg_api_key",
-                        "x_api_env",
-                        "protected_env_names",
-                        "protected_values",
-                    ],
-                ),
-                ("利用枠", "usage", ["gemini_payg_account", "gemini_payg_weekly_budget_usd"]),
-                ("環境", "other", ["agents_concurrency"]),
-            ):
+            await expect(page.locator("#settings-group-connections")).to_be_visible()
+            groups = {
+                "connections": "接続・利用枠",
+                "models": "工程別モデル",
+                "repos": "リポジトリ",
+                "integrations": "外部連携",
+                "automation": "自動実行",
+                "secrets": "秘匿値",
+                "serve": "atk serve",
+                "other": "環境",
+                "temporary": "一時指定",
+            }
+            assert await page.locator("#settings-group-links button").all_text_contents() == list(groups.values())
+            keys = [key for group in config_keys.SETTING_GROUPS.values() for key in group]
+            assert len(keys) == len(set(keys))
+            for group, settings in config_keys.SETTING_GROUPS.items():
+                if group == "repos":
+                    continue
+                title = groups[group]
                 if width == 390:
                     await page.locator("#settings-group-picker").select_option(label=title)
                 else:
                     await (
                         page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
                     )
-                for key in keys:
-                    await expect(page.locator(f'#settings-group-{group} [data-setting="{key}"]')).to_be_visible()
-                if group == "connections":
-                    shown = page.locator("#settings-group-connections [data-setting]")
-                    assert await shown.evaluate_all("rows => rows.map(row => row.dataset.setting)") == keys
+                shown = page.locator(f"#settings-group-{group} [data-setting]:visible")
+                assert await shown.evaluate_all("rows => rows.map(row => row.dataset.setting)") == [
+                    key for key in settings if key not in ("account_settings", "codex_auto_reset")
+                ]
+            await page.locator("#settings-search").fill("config_dir")
+            await expect(page.locator("#settings-content [data-path]")).to_have_count(0)
             await expect(page.locator('[data-setting$="_payg_weekly_budget_usd"]')).to_have_count(3)
             await expect(page.locator('[data-setting$="_model"]')).to_have_count(0)
             await page.locator("#settings-search").fill("weekly_research")
@@ -435,8 +427,8 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     config_usage.update_temporary("claude_code_mode", config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"], None)
     await _observe_settings_reads(page)
     await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
-    for key, source in (("agents_concurrency", "環境変数"), ("claude_code_mode", "一時指定")):
+    for key, source, group in (("agents_concurrency", "環境変数", "環境"), ("claude_code_mode", "一時指定", "接続・利用枠")):
+        await page.get_by_role("navigation", name="設定の分類").get_by_text(group, exact=True).click()
         row = page.locator(f'[data-setting="{key}"]')
         await _open_setting(row)
         note = row.locator(".settings-row-note")
@@ -672,7 +664,7 @@ async def test_settings_host_scope_and_native_deadline(
     await _open_setting(page.locator('[data-temporary-host=""]'))
     await expect(page.get_by_label("until", exact=True)).to_have_attribute("type", "datetime-local")
     await expect(page.get_by_role("heading", name="工程別モデル")).not_to_be_visible()
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("接続・利用枠", exact=True).click()
     for key in ("usage_reset_permissions", "claude_auto_reset", *config_settings.ACCOUNT_SETTING_KEYS["codex"]):
         await expect(page.locator(f'[data-setting="{key}"]')).to_have_count(0)
 
@@ -752,7 +744,7 @@ async def test_closed_items_show_values_and_hide_descriptions(
             await page.goto(screen_harness.base_url + "/settings")
             expect = playwright.async_api.expect
             await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
-            groups = ("接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "環境")
+            groups = ("接続・利用枠", "外部連携", "自動実行", "秘匿値", "atk serve", "環境")
             for index, title in enumerate(groups):
                 if width < 600:
                     await page.locator("#settings-group-picker").select_option(label=title)

@@ -52,7 +52,7 @@ export const secretNotices = {
     `APIキーなどを伏せる一覧を更新できなかった。前に作れた一覧で伏せ続けるが、その後に足した値は伏せられない。原因: ${cause}\n次の操作: 1分後に${secretRetry}`),
   partial: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
     `APIキーなどを伏せる一覧の一部を作れなかった。読めた分だけを伏せる。読めない設定: ${cause}` +
-    "\n次の操作: 設定のキーは`atk serve`の「設定」→「接続・資格情報」で書き直し、ファイルは読み取りの権限を確かめてください。"),
+    "\n次の操作: 設定のキーは`atk serve`の「設定」で検索して書き直し、ファイルは読み取りの権限を確かめてください。"),
 };
 
 export const compactionNotices = {
