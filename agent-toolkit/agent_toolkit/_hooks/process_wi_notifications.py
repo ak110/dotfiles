@@ -9,6 +9,7 @@ lazy import json
 lazy import filelock
 
 from agent_toolkit._common import output_policy, session_state
+lazy from agent_toolkit._atk import git_sync
 lazy from agent_toolkit._atk.wi import (
     background_sync,
     queue_changes,
@@ -50,7 +51,7 @@ def _schedule_pull(notes: pathlib.Path, session_id: str, current: dict, now: flo
     previous = current.get("pull_at")
     if isinstance(previous, (int, float)) and now - previous < _PULL_INTERVAL_SECONDS:
         return
-    if not sync.has_remote(notes):
+    if git_sync.sharing(notes) is None:
         return
 
     def reserve(state: dict) -> dict | None:
@@ -120,7 +121,7 @@ def build_notice(session_id: str) -> QueueNotice | None:
                 sources = snapshot.progress_sources(session_id)
                 if not sources or any(row.get("notes") != str(notes.resolve()) for row in sources.values()):
                     return None
-                sync.ensure_mutation_allowed(notes)
+                git_sync.ensure_not_rebasing(notes)
                 notified = set(current.get("notified", ()))
                 result, answers = queue_changes.scan(notes, sources, notified)
             pending = _route_answers(answers, result, session_id)

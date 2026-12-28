@@ -135,6 +135,36 @@ def test_adopt_with_commit_also_records_commits_found_by_wi_trailer(
     assert recorded == [git_repository.git_output(target, "rev-parse", "--short", oid) for oid in expected]
 
 
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize(
+    "query",
+    [("rev-parse", "--show-toplevel"), ("remote", "get-url", "origin"), ("log", "--reverse"), ("show", "--format=")],
+    ids=["worktree", "origin", "commits", "components"],
+)
+def test_adopt_changes_nothing_when_a_query_times_out(
+    query: tuple[str, ...], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes, target, source = _notes_and_target(tmp_path)
+    git_repository.commit_all(notes, "base")
+    (target / "content.txt").write_text("反映済み\n", encoding="utf-8")
+    git_repository.commit_all(target, "feat: 要求を反映する\n\nWI: entry.md")
+    git_repository.git_output(target, "remote", "add", "origin", "https://github.com/example/target.git")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.chdir(target)
+    original = source.read_bytes()
+    git_repository.time_out(monkeypatch, *query)
+
+    with pytest.raises(SystemExit) as captured:
+        atk.main(["wi", "adopt", "entry.md", "--target-repo", "github.com/example/target"], home=tmp_path)
+
+    err = capsys.readouterr().err
+    assert captured.value.code == 1, err
+    assert query[0] in err
+    assert "再実行" in err
+    assert source.read_bytes() == original
+    assert git_repository.git_output(notes, "log", "--format=%s") == "base"
+
+
 def _notes_and_target(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
     notes = tmp_path / "notes"
     target = tmp_path / "target"

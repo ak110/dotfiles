@@ -12,24 +12,16 @@ from agent_toolkit._git import command
 _TIMEOUT_SECONDS = 30.0
 
 
-def _paths(repo: pathlib.Path, *args: str) -> set[str] | None:
-    output = command.optional_output(["diff", "--name-only", "--no-renames", "-z", *args], repo, timeout=_TIMEOUT_SECONDS)
-    return None if output is None else {path for path in output.split("\0") if path}
+def _paths(repo: pathlib.Path, *args: str) -> set[str]:
+    output = command.query(["diff", "--name-only", "--no-renames", "-z", *args], repo, timeout=_TIMEOUT_SECONDS)
+    return {path for path in (output or "").split("\0") if path}
 
 
 def unreleased(repo: pathlib.Path, released: str, candidate: str) -> bool | None:
     differing = _paths(repo, released, candidate)
-    if differing is None:
-        return None
     if not differing:
         return False
-    bases = command.optional_output(["merge-base", "--all", released, candidate], repo, timeout=_TIMEOUT_SECONDS)
+    bases = command.query(["merge-base", "--all", released, candidate], repo, absent=(1,), timeout=_TIMEOUT_SECONDS)
     if not bases:
         return None
-    for base in bases.split():
-        changed = _paths(repo, base, candidate)
-        if changed is None:
-            return None
-        if changed & differing:
-            return True
-    return False
+    return any(_paths(repo, base, candidate) & differing for base in bases.split())

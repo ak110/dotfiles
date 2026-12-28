@@ -12,7 +12,7 @@ import uuid
 import zlib
 from collections.abc import Generator, Iterable, Iterator, Mapping
 
-from agent_toolkit._atk import git_sync_lock, outcome, secret_values, wi_save
+from agent_toolkit._atk import git_sync, git_sync_lock, outcome, secret_values, wi_save
 from agent_toolkit._atk.wi import entries, sync
 from agent_toolkit._atk.wi.constants import HISTORY_NAME as HISTORY_NAME
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -442,14 +442,16 @@ def _add(
 
 def cmd_attachments(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     names = entries.validate_named_filenames(private_notes, [args.filename])
+    reading = args.wi_subcommand == "attachments"
     with sync.repo_lock(private_notes):
-        sync.push_pending_commits(private_notes)
-        sync.pull(private_notes)
+        with git_sync.continue_undecided() if reading else contextlib.nullcontext():
+            sync.push_pending_commits(private_notes)
+            sync.pull(private_notes)
         selected, _ = entries.read_named_entries(private_notes, names, target_repo=None)
         if not selected:
             raise ValueError(Check.MISTAKE.explain(f"WIが見つからない: {args.filename}"))
         filename = selected[0][0].name
-        if args.wi_subcommand == "attachments":
+        if reading:
             for path in paths(private_notes, filename):
                 print(path.relative_to(private_notes).as_posix())
             return

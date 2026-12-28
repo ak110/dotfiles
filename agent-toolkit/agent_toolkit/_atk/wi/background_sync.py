@@ -39,12 +39,12 @@ def read_status(notes: pathlib.Path) -> dict:
 
 
 def _syncable(notes: pathlib.Path) -> bool:
-    # リベース中はHEADがブランチから離れ、送受信先を解決できない。 pyfltr: allow-comment(外部制約)
-    return sync.has_remote(notes) or git_sync.is_rebase_in_progress(notes)
+    # 決められない時も動かし、ワーカーが理由と戻し方を記録する。 pyfltr: allow-comment(判断の理由)
+    return git_sync.sharing(notes) is not None
 
 
 def run(notes: pathlib.Path, *, retry_transient: bool = False, wait_for_lock: bool = False) -> bool | None:
-    if not _syncable(notes):
+    if git_sync.sharing(notes) is None:
         return False
     lock, _ = _files(notes)
     lock.parent.mkdir(parents=True, exist_ok=True)
@@ -123,7 +123,10 @@ class _Transfer:
         with self._locked():
             sync.ensure_mutation_allowed(self.notes)
             restore.save_interrupted(self.notes)
-            self._target = detached_commit.upstream(self.notes)
+            target = git_sync.sharing_target(self.notes)
+            if target is None:
+                raise RuntimeError("private-notesの送受信先を解決できない")
+            self._target = target
 
     def fetch(self) -> None:
         with sync.repo_lock(self.notes):
@@ -139,7 +142,7 @@ class _Transfer:
     def integrate(self) -> bool:
         with self._locked():
             sync.ensure_mutation_allowed(self.notes)
-            if detached_commit.upstream(self.notes) != self._target:
+            if git_sync.sharing_target(self.notes) != self._target:
                 raise _BranchChangedError
             self._record_upstream()
             git_sync.integrate_upstream(self.notes)
@@ -212,13 +215,14 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
             sync.pull_with_recent_reuse(notes, force_pull=True)
         warn_if_unhealthy(notes)
         return
+    shared = False
+    with git_sync.continue_undecided():
+        shared = git_sync.sharing_target(notes) is not None
     warn_if_unhealthy(notes)
-    if not sync.has_remote(notes):
+    if not shared:
         return
     _tell_unsynced(notes)
-    if skip:
-        return
-    if not fetch_is_stale(notes):
+    if skip or not fetch_is_stale(notes):
         return
     try:
         schedule(notes)
@@ -232,7 +236,8 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
 def telling_unsent_after_overlap(notes: pathlib.Path) -> Generator[None]:
     overlapped = str(read_status(notes).get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON)
     yield
-    if overlapped and (ahead := git_sync.pending_commit_count(notes)):
+    received = "fetch" not in read_status(notes).get("failures", ("fetch",))
+    if overlapped and received and (ahead := git_sync.pending_commit_count(notes)):
         outcome.report_warning(
             f"取り込みは完了したが、未送信のコミットが{ahead}件残っている",
             next_action="手元の未コミットの変更もまとめて送るには`atk wi commit`を実行してください。",
@@ -268,7 +273,7 @@ def schedule_if_stale(notes: pathlib.Path) -> None:
         return
     _quiet_checks[key] = now
     try:
-        if fetch_is_stale(notes) and sync.has_remote(notes):
+        if fetch_is_stale(notes) and _syncable(notes):
             schedule(notes)
     except OSError:
         return
@@ -295,24 +300,36 @@ def _warn_other_copies(notes: pathlib.Path) -> None:
         )
 
 
-def warn_if_unhealthy(notes: pathlib.Path, *, reported_overlap: bool = False) -> bool:
+def warn_if_unhealthy(notes: pathlib.Path, *, reported: Exception | None = None) -> bool:
     _warn_other_copies(notes)
     status = read_status(notes)
     if status.get("state") not in {"failed", "recovery-required"} or sync_record.already_shown(notes, status.get("reason")):
         return False
+    target = git_sync.sharing(notes)
+    if target is None or isinstance(target, git_sync.SharingUndecidedError) and sync_record.already_shown(notes, str(target)):
+        return False
     timestamp = status.get("at")
     when = display_time.format_display_time(timestamp if isinstance(timestamp, (int, float)) else None)
     problem = "手動回復が必要" if status["state"] == "recovery-required" else "通信または同期に失敗"
-    if git_sync.is_rebase_in_progress(notes):
+    try:
+        rebasing = git_sync.is_rebase_in_progress(notes)
+    except OSError, subprocess.SubprocessError:
+        rebasing = False
+    if rebasing:
+        if isinstance(reported, git_sync.RebaseInProgressError):
+            return True
         next_action = git_sync_diagnostics.rebase_next_action(notes)
     elif str(status.get("reason")).startswith(git_sync_diagnostics.UNSAVED_CHANGES_REASON):
-        if reported_overlap:
+        if isinstance(reported, git_sync.UnsavedChangesError):
             return True
         next_action = status.get("next_action") or git_sync_diagnostics.unsaved_changes_next_action(notes, retry=False)
+    elif (found := git_sync.sync_problem(notes)) is not None:
+        next_action = found.next_action
     else:
         next_action = f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください"
     outcome.report_warning(
-        f"以前のprivate-notes同期が未回復（{problem}、{when}）: {status.get('reason') or '原因不明'}", next_action=next_action
+        f"以前のprivate-notes同期が未回復（{problem}、{when}）: {status.get('reason') or '原因不明'}",
+        next_action=git_sync_diagnostics.after_save(next_action),
     )
     return True
 
@@ -321,6 +338,12 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
     warn_if_unhealthy(notes)
     if exit_code:
         return exit_code
+    target = git_sync.sharing(notes)
+    if target is None:
+        return 0
+    if isinstance(target, git_sync.SharingUndecidedError):
+        git_sync.report_unsent_save(notes)
+        return 0
     status = read_status(notes)
     if status.get("state") == "retry-pending":
         last_fetch = sync.last_pull_time(notes)
@@ -333,7 +356,7 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
             )
         else:
             outcome.report_info("private-notesは未送信です。通信が回復したら裏で同期します。")
-    if not skip and sync.has_remote(notes):
+    if not skip:
         try:
             if wait_for_worker:
                 schedule(notes, wait_for_worker=True)
@@ -385,7 +408,8 @@ def _start_worker(notes: pathlib.Path, *options: str) -> subprocess.Popen[bytes]
 def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool = False) -> bool | None:
     if stop.is_set() or os.environ.get(DISABLE_BACKGROUND_SYNC_ENV) == "1":
         return None
-    if not _syncable(notes):
+    target = git_sync.sharing(notes)
+    if target is None:
         return False
     lock, _ = _files(notes)
     lock.parent.mkdir(parents=True, exist_ok=True)
@@ -394,7 +418,12 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
     before = sync_record.read(notes)
     try:
         with process_tree.cancel_scope(stop):
-            changed = archive or git_sync.is_rebase_in_progress(notes) or _differs_from_remote(notes)
+            changed = (
+                archive
+                or isinstance(target, git_sync.SharingUndecidedError)
+                or git_sync.is_rebase_in_progress(notes)
+                or _differs_from_remote(notes, target)
+            )
     except process_tree.ProcessCancelled:
         return None
     if not changed:
@@ -413,8 +442,7 @@ def follow_upstream(notes: pathlib.Path, stop: threading.Event, *, archive: bool
     return True
 
 
-def _differs_from_remote(notes: pathlib.Path) -> bool:
-    target = detached_commit.upstream(notes)
+def _differs_from_remote(notes: pathlib.Path, target: detached_commit.Upstream) -> bool:
     listed = git.run(
         ["ls-remote", "--exit-code", "--refs", "--", target.remote, target.ref],
         notes,

@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 import typing
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 
 from agent_toolkit._common.git_options import GLOBAL_OPTIONS_WITH_VALUE
 from agent_toolkit._git.environment import repository_environment
@@ -476,21 +476,9 @@ def output(args: list[str], cwd: str | pathlib.Path) -> str:
     return result.stdout.strip()
 
 
-def optional_stdout(args: Sequence[str], cwd: _Cwd = None, *, timeout: float | None = None) -> str | None:
-    try:
-        result = run(args, cwd, capture_output=True, text=True, timeout=timeout)
-    except OSError, subprocess.TimeoutExpired:
+def query(args: Sequence[str], cwd: _Cwd = None, *, absent: Collection[int] = (), timeout: float | None = None) -> str | None:
+    result = run(args, cwd, capture_output=True, text=True, timeout=timeout)
+    if result.returncode in absent:
         return None
-    if result.returncode != 0:
-        return None
+    result.check_returncode()
     return result.stdout
-
-
-def optional_output(args: Sequence[str], cwd: _Cwd, *, timeout: float) -> str | None:
-    try:
-        result = run(args, cwd, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return None
-    if result.returncode != 0:
-        return None
-    return result.stdout.strip()

@@ -169,12 +169,9 @@ _HEAD_COMMIT = re.compile(rf"(?:対象|変更後|レビュー(?=HEAD)|(?<![A-Za-
 
 
 def _git(cwd: pathlib.Path, *args: str) -> bytes | None:
-    try:
-        result = git_command.run(
-            ["--literal-pathspecs", *args], cwd=cwd, capture_output=True, timeout=PREFLIGHT_TIMEOUT, check=False
-        )
-    except OSError, subprocess.TimeoutExpired:
-        return None
+    result = git_command.run(
+        ["--literal-pathspecs", *args], cwd=cwd, capture_output=True, timeout=PREFLIGHT_TIMEOUT, check=False
+    )
     return result.stdout if result.returncode == 0 else None
 
 
@@ -235,18 +232,18 @@ def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = 
     comparison = params.get("比較資料", "").strip()
     if any(path not in current for path in shown):
         return prepared
-    top = _git(current[0].parent, "rev-parse", "--show-toplevel")
-    if top is None:
-        return prepared
-    root = pathlib.Path(os.fsdecode(top).rstrip("\r\n")).resolve()
-    if not all(path.resolve().is_relative_to(root) for path in current):
-        return prepared
-    commits = _compared_commits(comparison or params.get("修正範囲", ""), root)
-    if commits is None:
-        return prepared
     try:
+        top = _git(current[0].parent, "rev-parse", "--show-toplevel")
+        if top is None:
+            return prepared
+        root = pathlib.Path(os.fsdecode(top).rstrip("\r\n")).resolve()
+        if not all(path.resolve().is_relative_to(root) for path in current):
+            return prepared
+        commits = _compared_commits(comparison or params.get("修正範囲", ""), root)
+        if commits is None:
+            return prepared
         saved = _git_materials(current, *commits, root)
-    except OSError, managed_temp.ManagedTempError:
+    except OSError, subprocess.SubprocessError, managed_temp.ManagedTempError:
         return prepared
     if saved is None:
         return prepared

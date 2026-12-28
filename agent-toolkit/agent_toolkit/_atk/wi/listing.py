@@ -16,7 +16,7 @@ from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import git_sync_lock
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.git_sync import has_remote
+from agent_toolkit._atk.git_sync import sharing_target
 from agent_toolkit._atk.wi import archive, assignments, background_sync, conflict_copy
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -666,7 +666,7 @@ class ProgressWiSnapshot:
 
 def _sync_progress_notes(private_notes: pathlib.Path) -> None:
     _wi_sync.ensure_mutation_allowed(private_notes)
-    if has_remote(private_notes):
+    if sharing_target(private_notes) is not None:
         _wi_sync.pull_remote(private_notes, fetch_timeout=8.0)
     elif _git_command.run(["remote"], cwd=private_notes, capture_output=True, check=True).stdout.strip():
         raise ValueError("private-notesの同期先が設定されていない")

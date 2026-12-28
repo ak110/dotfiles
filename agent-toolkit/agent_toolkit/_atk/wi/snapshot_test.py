@@ -245,10 +245,10 @@ def test_process_loop_baseline_finds_new_merge_work_item(tmp_path, monkeypatch, 
 
     def check_sync(path):
         sync_checks.append(path)
-        return False
+        return None
 
     with monkeypatch.context() as patch:
-        patch.setattr(listing, "has_remote", check_sync)
+        patch.setattr(listing, "sharing_target", check_sync)
         progress = listing.progress_wi_snapshot("snapshot-loop", include_current=True)
     assert not sync_checks
     assert progress is not None and progress.new_wis is None

@@ -70,7 +70,10 @@ def report_target(targets: Sequence[_ReportTarget]) -> tuple[str, pathlib.Path]:
 
 def batch_work_dir(preferred: pathlib.Path, notes: pathlib.Path) -> pathlib.Path:
     for path in dict.fromkeys((preferred, run_skill_batch_failures.PLUGIN_ROOT, notes)):
-        if path.is_dir() and git_command.optional_output(["rev-parse", "--is-inside-work-tree"], path, timeout=5) == "true":
+        if not path.is_dir():
+            continue
+        inside = git_command.query(["rev-parse", "--is-inside-work-tree"], path, absent=(128,), timeout=5)
+        if inside is not None and inside.strip() == "true":
             return path.resolve()
     raise ValueError("振り返りの実行cwdに使えるGit作業ツリーが無い。対象かprivate-notesの作業ツリーを確認する")
 

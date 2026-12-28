@@ -10,6 +10,7 @@ from agent_toolkit._atk import plans_checkout as _plans_checkout
 from agent_toolkit._atk import plans_storage as _plans_storage
 from agent_toolkit._atk import plans_wi_review
 from agent_toolkit._atk.wi import background_sync as _background_sync
+from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan import locations as _plan_file
@@ -78,7 +79,7 @@ def commit_plan(
     with _atk_git_sync.repo_lock(private_notes, timeout=lock_timeout):
         saved = _plan_file.saved_plan_path(private_notes, directory, relative)
         saved_files = tuple(saved.with_name(name) for name in sorted(names))
-        _atk_git_sync.ensure_not_rebasing(private_notes)
+        _wi_sync.ensure_mutation_allowed(private_notes)
         _plans_storage.require_regular(private_notes, saved_files)
         saved_contents = {member.name: member.read_bytes() for member in saved_files if member.is_file()}
         if recorded is not None:
@@ -180,7 +181,7 @@ def _require_same_origin(
 ) -> None:
     remote = (
         _plans_bundle.member_contents_at_ref(private_notes, relative, "@{u}", directory=directory)
-        if _atk_git_sync.has_remote(private_notes)
+        if _atk_git_sync.sharing_target(private_notes) is not None
         else saved
     )
     if saved in (recorded, working) and remote in (recorded, working):
