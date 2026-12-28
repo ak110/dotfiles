@@ -187,13 +187,12 @@ async def test_work_item_updates_keep_the_pressed_reference(browser_harness: _Br
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_reload_keeps_the_selected_path(screen_harness: _ScreenHarness) -> None:
+async def test_settings_reload_keeps_the_selected_value(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.clock.install()
     await _observe_screen_requests(page, "/api/settings")
     await page.goto(screen_harness.base_url + "/settings")
     await page.locator('#settings-group-links button[data-group="other"]').click()
-    path = page.locator("#screen-settings [data-path]").first
 
     async def keeps(target: playwright.async_api.Locator) -> None:
         await target.select_text()
@@ -204,10 +203,8 @@ async def test_settings_reload_keeps_the_selected_path(screen_harness: _ScreenHa
         await _wait_screen_requests_consumed(page, ())
         assert await _selection(page) == selected
 
-    await keeps(path.locator(".settings-current-values"))
-    await path.locator("summary").click()
-    await keeps(path.locator(".settings-row-body p").first)
     setting = page.locator("#screen-settings [data-setting]:visible:has(.settings-default-value:not([hidden]))").first
+    await keeps(setting.locator(".settings-current-values"))
     await setting.locator("summary").first.click()
     await keeps(setting.locator(".settings-default-value"))
     await page.locator('#settings-group-links button[data-group="models"]').click()

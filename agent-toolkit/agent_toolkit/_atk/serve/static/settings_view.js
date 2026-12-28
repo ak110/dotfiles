@@ -576,8 +576,8 @@ export function createSettingsView({content, navigation, actions}) {
     restoreFocus();
     showSharedPeerNotes(record, key, local);
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
-    record.current.textContent = key === repairTable ?
-      (wanted.some(([host]) => data(host)?.settings?.[key]?.error) ? "読めません" : "") : summaryValue(key);
+    setText(record.current, key === repairTable ?
+      (wanted.some(([host]) => data(host)?.settings?.[key]?.error) ? "読めません" : "") : summaryValue(key));
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
   }
 
