@@ -311,6 +311,11 @@ function createHostFailure(content, heading) {
 
 function watchHost(content, host, heading, signal) {
   const key = `host:${host}`;
+  const issues = document.createElement("div");
+  issues.className = "ui-notice ui-notice-text";
+  issues.dataset.tone = "warning";
+  issues.hidden = true;
+  content.before(issues);
   const failure = host === null ? null : createHostFailure(content, heading);
   let shown = false;
   let timer;
@@ -357,6 +362,11 @@ function watchHost(content, host, heading, signal) {
         failure?.hide();
       }
       if (host === null) contentShown("agents", {kept});
+      const text = (payload.allocation_issues ?? []).join("\n");
+      if (issues.textContent !== text) {
+        issues.textContent = text;
+        issues.hidden = !text;
+      }
       renderRoots(content, payload.roots, heading);
       shown = true;
     },

@@ -14,7 +14,10 @@ NOTICES = {
         "process-loop/references/upkeep.md「点検報告」に従いatk wi process-loop judgment reportで記録する",
     ),
     "notices": ("1日1件の通知の配達", "ためた通知を届けられなかった原因を直す（次の回で送り直す）"),
-    "operations": ("サービスのログ点検", "候補を既存WIと照合して起票か追記をし、失敗した観測元を確かめる"),
+    "operations": (
+        "サービスのログ点検",
+        "候補を既存WIと照合して起票か追記をし、失敗した観測元を確かめる。利用枠の配分の未保存やリセット権の未確認は原因を調べ、権限内で直す。原因の修正か状況の変化後に該当する担当（allocation-reviewかallocation-reset-check）に頼み、atk ops checkで解消を確かめる",
+    ),
     "glatasks": (
         "GLATasksのタスク取り込み",
         "process-loop/references/upkeep.md「GLATasksの取り込み」に従い、未完了のタスクの方針をまとめてUWIで確かめ、認証の失敗は再連携を求める",

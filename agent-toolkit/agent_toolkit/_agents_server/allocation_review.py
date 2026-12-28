@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import datetime
 import json
 import logging
 import os
 import sys
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
@@ -16,7 +18,6 @@ from agent_toolkit._agents_server import (
     caller_credentials,
     logging_config,
     retained_results,
-    runner_client,
     service_transport,
     session_errors,
     turn_state,
@@ -24,13 +25,14 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._common import (
     agents_db,
+    agents_generation_index,
     atomic_file,
     delegated_session,
     diagnostic_redaction,
     inherited_venv,
     runtime_environment,
 )
-lazy from agent_toolkit._agents_server import direct
+lazy from agent_toolkit._agents_server import direct, runner_client
 lazy from agent_toolkit._atk import config_resolution, usage_control, usage_materials
 lazy from agent_toolkit._common import usage_allocation, usage_forecast, usage_observation, usage_settings
 
@@ -108,6 +110,42 @@ def _record_checked(choice: tuple[str, float, bool] | None) -> None:
         _LOG.warning("リセット権の判断の確認を記録できません: %s", type(error).__name__)
 
 
+def outstanding() -> list[tuple[float, str]]:
+    store = usage_control.local_store()
+    state = store.review_state().observed(agents_generation_index.generation_process_alive)
+    issues = []
+    if failed := state.failure:
+        status = "見直し中" if state.process else "解決待ち"
+        issues.append((failed.at, f"利用枠の配分を保存できません。{failed.reason}（{status}）"))
+    if state.reset_window and (state.process is None or state.reset_failure or not state.saved):
+        account, end = state.reset_window
+        choice = _reset_choice()
+        if (
+            choice
+            and choice[0] == account
+            and usage_forecast.same_window(choice[1], end)
+            and not _same_choice(choice, _checked())
+        ):
+            saved = store.snapshot().last_decision
+            if saved:
+                failed = state.reset_failure
+                reason = failed.reason if failed else "確認済みの記録がありません"
+                status = "見直し中" if state.process else "解決待ち"
+                issues.append(
+                    (failed.at if failed else saved.updated_at, f"リセット権の判断が未確認です。{reason}（{status}）")
+                )
+    return issues
+
+
+def display_issues() -> list[str]:
+    try:
+        return [
+            f"{datetime.datetime.fromtimestamp(at).astimezone():%Y-%m-%d %H:%M %Z}　{message}" for at, message in outstanding()
+        ]
+    except Exception as error:  # noqa: BLE001 -- 配分の記録障害で通常担当の表示を止めない
+        return [f"利用枠の配分の状態を取得できません（{type(error).__name__}）"]
+
+
 def _finish(process: str, failure: str | None, session_id: str | None) -> None:
     if failure is not None:
         _LOG.warning(
@@ -119,8 +157,14 @@ def _finish(process: str, failure: str | None, session_id: str | None) -> None:
 
 
 async def _review(process: str, dispatch: Dispatch) -> None:
+    at = time.time()
     try:
         previous = await asyncio.to_thread(_begin, process)
+    except Exception as error:  # noqa: BLE001 -- 元の委譲は続ける
+        await asyncio.to_thread(allocation_trigger.record_start_failure, error, at)
+        _LOG.exception("期間配分の見直しを開始できません")
+        return
+    try:
         if previous is None:
             return
         reason: str | None = "見直しのプロセスが途中で停止"
@@ -136,25 +180,32 @@ async def _review(process: str, dispatch: Dispatch) -> None:
                 reason = f"{reason}: {result.detail}"
             choice = await asyncio.to_thread(_reset_choice)
             if reviewed > before and choice is not None and not _same_choice(choice, await asyncio.to_thread(_checked)):
-                await _check(dispatch, choice, reviewed)
+                await _check(dispatch, choice, reviewed, process)
         except _Full:
             # 頼み直す会話がないため、次に担当を始める時の見直しへ回す。 pyfltr: allow-comment(判断の理由)
+            reason = None
             await asyncio.to_thread(usage_control.local_store().withdraw_review, process, previous)
         except Exception as error:  # noqa: BLE001 -- 元の委譲の成否から切り離し、機密を含み得る例外の本文は保存しない
-            reason = f"見直しの起動または終了確認に失敗（{type(error).__name__}）"
+            if reason is None:
+                await asyncio.to_thread(
+                    usage_control.local_store().check_failed, process, f"確認できません（{type(error).__name__}）", None
+                )
+            else:
+                reason = f"見直しの起動または終了確認に失敗（{type(error).__name__}）"
         finally:
             await asyncio.to_thread(_finish, process, reason, session_id)
     except Exception:  # noqa: BLE001 -- 配分の記録障害を委譲の処理に伝播させない
         _LOG.exception("期間配分の見直しの状態を記録できません")
 
 
-async def _check(dispatch: Dispatch, before: tuple[str, float, bool], reviewed: int) -> None:
+async def _check(dispatch: Dispatch, before: tuple[str, float, bool], reviewed: int, process: str) -> None:
     """権利は上限に届くと見直しを待たずに使われて戻らず、誤って温存すればCodexが回復まで止まる。
     pyfltr: allow-comment(判断の理由)
     """
     result = await _run(dispatch, _CHECK_ROLE)
     reason = result.reason
     if reason != _COMPLETED:
+        await asyncio.to_thread(usage_control.local_store().check_failed, process, reason, result.session_id)
         _LOG.warning(
             "リセット権の判断を確かめられませんでした: %s（会話: %s、詳細: %s）",
             reason,
@@ -164,6 +215,9 @@ async def _check(dispatch: Dispatch, before: tuple[str, float, bool], reviewed: 
         return
     confirmed = await asyncio.to_thread(_confirmed, before, reviewed)
     if confirmed is None:
+        await asyncio.to_thread(
+            usage_control.local_store().check_failed, process, "確認結果を保存できません", result.session_id
+        )
         _LOG.warning(
             "リセット権の判断の確認が保存されなかったか、確認中に週窓かアカウントが変わりました（会話: %s）",
             result.session_id or "なし",
