@@ -355,6 +355,19 @@ def test_understanding_post_exception_allows_once_per_user_turn_and_rejects_plai
     assert add_question_review.is_first_understanding_for_turn(thread.render(), understanding)
 
 
+def test_followup_on_the_original_wi_has_its_own_understanding():
+    from agent_toolkit._atk.wi import add_question_review, uwi_thread
+
+    first = "> 最初の依頼\n\n## 発話の理解\n\n- 設定の変更。\n\n発話の元: WI 20261228-000000-001.md"
+    thread = uwi_thread.new_report_thread("# 報告: 設定\n\n" + first)
+    assert not add_question_review.is_first_understanding_for_turn(thread.render(), first)
+    second = first.replace("最初の依頼", "追記した質問")
+    assert add_question_review.is_first_understanding_for_turn(thread.render(), second)
+    thread = thread.with_posts((*thread.posts, uwi_thread.agent_post(second, kind=uwi_thread.KIND_REPLY)))
+    assert not add_question_review.is_first_understanding_for_turn(thread.render(), second.replace("設定", "表示"))
+    assert not add_question_review.is_first_understanding_for_turn(thread.render(), "修正しました。")
+
+
 @pytest.mark.parametrize("action", ["adopt", "reject"])
 def test_closing_reply_requires_review_even_with_understanding_heading(tmp_path, monkeypatch, action):
     from agent_toolkit._atk.wi import uwi_thread
