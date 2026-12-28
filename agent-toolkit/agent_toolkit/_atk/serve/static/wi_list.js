@@ -402,13 +402,16 @@ export function loadBranchRegistry({timing} = {}) {
   return branchesRead.refresh({timing});
 }
 
-export function renderDestinationOptions(chosen = '') {
+export function renderDestinationOptions() {
   const saved = savedDestination(wiState.currentEntry);
+  const chosen = wiState.detailChosen.target_repo ?? saved;
   const {values, names} = wiState.registeredRepos;
-  const shown = !saved || values.includes(saved) ? values : [saved, ...values];
+  const options = [...new Set([saved, chosen])].filter(value => value && !values.includes(value)).concat(values).map(value => [repositoryName(value, value, names), value]);
   const select = byId('destination-select');
-  select.replaceChildren(...shown.map(value => new Option(repositoryName(value, value, names), value)));
-  select.value = shown.includes(chosen) ? chosen : saved;
+  const key = JSON.stringify(options);
+  if (select.dataset.options !== key) select.replaceChildren(...options.map(option => new Option(...option)));
+  select.dataset.options = key;
+  select.value = chosen;
 }
 
 function renderCreateRepoOptions({registered_repos = [], repo_names = {}}, kept) {
@@ -416,7 +419,7 @@ function renderCreateRepoOptions({registered_repos = [], repo_names = {}}, kept)
   replaceOptions(byId('create-target'), wiState.registeredRepos.values, byId('create-kind').value === 'uwi' ? '選択してください' : 'おまかせ',
     values => repositoryOptionNames(values, repo_names));
   updateCreateBranchChoices();
-  renderDestinationOptions(byId('destination-select').value);
+  renderDestinationOptions();
 }
 
 document.addEventListener("atk-repository-order", () => void loadTargetRepos());

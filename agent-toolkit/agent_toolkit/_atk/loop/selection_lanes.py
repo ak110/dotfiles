@@ -56,7 +56,7 @@ def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> di
 
 def _delivered(record: dict[str, Any]) -> bool:
     match lane_stage.stage(record):
-        case Stage.INTEGRATED | Stage.REMOVED | Stage.SUBMITTED:
+        case Stage.INTEGRATED | Stage.SUBMITTED:
             return True
         case Stage.WORKING | Stage.SUBMITTING | Stage.RETURNED | Stage.INTEGRATING | Stage.SUSPENDED:
             return False

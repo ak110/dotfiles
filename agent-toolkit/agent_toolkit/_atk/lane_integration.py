@@ -4,23 +4,19 @@ import dataclasses
 import json
 import pathlib
 import shlex
-import sys
 import typing
 
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_legacy as _lane_integration_legacy
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
-from agent_toolkit._atk import lane_merge_preflight, lane_publication, lane_treatments, outcome, plans_wi_review
+from agent_toolkit._atk import lane_judgment, lane_publication, lane_treatments, plans_wi_review
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.run_command import atk_script
 from agent_toolkit._atk.wi import partial_record
-from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
-from agent_toolkit._plan import locations as _plan_locations
-lazy from agent_toolkit._atk import lane_integration_checks, lane_merge_groups, publisher_gate
+lazy from agent_toolkit._atk import lane_integration_checks, publisher_gate
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
@@ -53,12 +49,13 @@ def _update_target(
         except RuntimeError as error:
             raise ValueError(str(error)) from error
     if not no_merge:
-        _require_merge_groups(state["input"]["wis"])
+        lane_judgment.require_merge_groups(state["input"]["wis"])
     # 取り込む変更がない時も同じ排他を取る。
     # 他レーンのfast-forwardが一時的に作るロックファイルを、中断状態と誤判定しないためである。
     # pyfltr: allow-comment(判断の理由)
     with _lane_records.target_locked(record, branch):
-        _lane_integration_input.assert_integration_tree(record, target, branch)
+        _lane_integration_input.assert_lane_tree(record)
+        _lane_integration_input.assert_target_tree(record, target, branch)
         if not no_merge:
             expected = state.get("new_base") or state.get("verified_base")
             current = _lane_records.git(target, "rev-parse", "HEAD")
@@ -72,66 +69,6 @@ def _update_target(
         state.update(phase="git-integrated", integrated_head=_lane_records.git(target, "rev-parse", "HEAD"))
         _lane_records.save(pathlib.Path(record["record_path"]), record)
     return None
-
-
-def _require_merge_groups(rows: typing.Iterable[lane_treatments.Row]) -> None:
-    finalized = lane_treatments.of(rows, _lane_records.FINALIZED_TREATMENTS)
-    lane_merge_groups.require_complete(
-        _plan_locations.private_notes_root(), {wi: _lane_integration_steps.local_wi_text(wi) for wi in finalized}
-    )
-
-
-def _wi_trailers(tree: pathlib.Path, include: str, exclude: str) -> set[str]:
-    listed = _lane_records.git(tree, "log", "--format=%(trailers:key=WI,valueonly)", include, f"^{exclude}")
-    return {line.strip() for line in listed.splitlines() if line.strip()}
-
-
-def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, rows: typing.Iterable[lane_treatments.Row]) -> None:
-    """一部の成果を外す再レビューは正しい手順で、前回の記録は`previous_integration`へ移して 検証からやり直す。
-    止めるのは、外したコミットの`WI:`が採用を指定したWIを指し、再レビューしたHEADの側に 同じWIのコミットがない場合で、統
-    合先に成果のないWIを採用する誤りを防ぐ。 pyfltr: allow-comment(判断の理由)
-    """
-    if _lane_records.is_ancestor(tree, previous, reviewed):
-        return
-    adopting = {row["name"] for row in rows if row["treatment"] == "adopt" and "commit" not in row}
-    if lost := sorted((_wi_trailers(tree, previous, reviewed) & adopting) - _wi_trailers(tree, reviewed, previous)):
-        raise ValueError(
-            Check.MISTAKE.explain(
-                f"再レビューしたHEADが、採用するWIの成果を前回検証したHEAD（{previous}）から外している: {lost}。"
-                "外した成果を戻して再レビューするか、`--leave <WI>`を付けて同じ`atk lane submit`を再実行する"
-            )
-        )
-
-
-def _check_range(
-    record: dict[str, typing.Any],
-    rows: typing.Sequence[lane_treatments.Row],
-    unlabeled: str | None,
-    worktree: pathlib.Path,
-    reviewed: str,
-    target_head: str,
-) -> None:
-    if unlabeled is not None:
-        raise ValueError(Check.MISTAKE.explain(unlabeled))
-    published = lane_publication.published_heads(worktree, record["base_branch"])
-    planned = {row["name"]: lane_treatments.PLANNED.get(row["treatment"]) for row in rows}
-    if idle := [
-        wi
-        for wi in lane_publication.trailer_wis(worktree, target_head, reviewed, published, planned=planned)
-        if wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} and wi.settlement is None
-    ]:
-        raise ValueError(
-            Check.MISTAKE.explain(
-                "処置を終えていないinbox・holdのWIのコミットが取り込み範囲にある:\n"
-                + "\n".join(f"- {wi.describe()}" for wi in idle)
-                + "\n次の操作: この取り込みで扱うWIは`atk wi start-processing`で着手し"
-                "（holdのWIの着手にはユーザーの指示が要る）、"
-                "レーンの割当（`atk lane create --wi`）へ加える"
-                "（公開後の確認だけが残るなら、`atk wi check-after-release <AWI>`で分けてから採用する）。"
-                "扱わないWIのコミットは承認HEADの取り込み範囲から外して再レビューする。"
-                "いずれも同じ`atk lane submit`を再実行する"
-            )
-        )
 
 
 def settled(
@@ -243,7 +180,7 @@ def _merge_target(worktree: pathlib.Path, head: str, base: str, *, prepares: boo
             next_action=(
                 "レーンの作業ツリーで競合を解消してコミットし、"
                 f"{prepare if prepares else _RESUME_AFTER_CONFLICT}{_REVIEW_AFTER_CONFLICT}"
-                f"{'' if configured else f'。{_VERIFICATION_SCOPE}'}"
+                f"{'' if configured else f'。{lane_judgment.VERIFICATION_SCOPE}'}"
             ),
         ) from error
     merged = _lane_records.git(worktree, "rev-parse", "HEAD")
@@ -279,17 +216,6 @@ def _record_verification_skipped(state: dict[str, typing.Any], reason: str) -> N
         state.setdefault("results", {})["verification-skipped"] = {"skipped": reason}
 
 
-_VERIFICATION_SCOPE = (
-    "検証では、レーンが変えた全ファイルを、文書とスキルも含めて調べる。"
-    "チェックの設定がレーンか統合先で変わっていれば、もう一方が変えたファイルも、取り込んだ後の設定で調べる"
-    "（取り込みの前の合格は代わりにならない）"
-)
-_MISSING_VERIFICATION = (
-    "統合先の取り込みの後に動かす検証がない。プロジェクトの設定（[tool.agent-toolkit.lane-integration]のverification）に書くか、"
-    f"`--run-verification '<コマンド>'`で渡す。{_VERIFICATION_SCOPE}"
-)
-
-
 @dataclasses.dataclass(frozen=True)
 class _Judged:
     target: pathlib.Path
@@ -305,7 +231,6 @@ class _Judged:
     configured: bool = False
     needs_command: bool = False
     unprepared: bool = False
-    conflicts: list[str] = dataclasses.field(default_factory=list)
     publication: dict[str, typing.Any] = dataclasses.field(
         default_factory=lambda: {"status": "not_applicable", "reason": "取り込む変更なし"}
     )
@@ -322,15 +247,6 @@ def _checked(
     if judged.settled is not None or judged.landed is not None:
         result["next_action"] = "指定の検査に合格した。変更は統合先に入っている。--check-onlyを外すと残る採否を終える"
         return result
-    if judged.conflicts:
-        # 本実行は、競合をレーンの作業ツリーに残して止まる。 pyfltr: allow-comment(判断の理由)
-        prepare = "準備コマンドの実行と" if "prepare" in record["commands"] else ""
-        raise ActionableError(
-            _conflicting(judged.target_head, judged.conflicts),
-            next_action=f"レーンの作業ツリーで`git merge {judged.target_head}`を実行し、"
-            f"競合を解いて{prepare}検証とコミットをする。{_REVIEW_AFTER_CONFLICT}"
-            f"{'' if judged.configured else f'。{_VERIFICATION_SCOPE}'}",
-        )
     worktree, target_head = judged.worktree, judged.target_head
     project = (
         []
@@ -354,7 +270,7 @@ def _checked(
         action += (
             f"。任せる時は、実行する検証のコマンドを{_verification_option(configured=False)}で渡す"
             "（プロジェクトの設定（[tool.agent-toolkit.lane-integration]のverification）がないため、"
-            f"コマンドを省いた`--run-verification`は断られる）。{_VERIFICATION_SCOPE}"
+            f"コマンドを省いた`--run-verification`は断られる）。{lane_judgment.VERIFICATION_SCOPE}"
         )
     result |= {
         "target_contained": not judged.merging,
@@ -366,51 +282,6 @@ def _checked(
     if bypass_warnings:
         result.update(bypass_warnings=bypass_warnings, bypass_reason=request.reason)
     return result
-
-
-def _guard_range(
-    request: Request,
-    record: dict[str, typing.Any],
-    rows: typing.Sequence[lane_treatments.Row],
-    unlabeled: str | None,
-    worktree: pathlib.Path,
-    head: str,
-    target_head: str,
-    bypass_warnings: list[str],
-) -> None:
-    try:
-        _check_range(record, rows, unlabeled, worktree, head, target_head)
-    except ValueError as error:
-        if not request.force:
-            raise
-        bypass_warnings.append(f"{error}（--forceにより続行した）")
-
-
-def _check_writers(request: Request, callers: frozenset[str], worktree: pathlib.Path, bypass_warnings: list[str]) -> None:
-    excluded: frozenset[str] = frozenset([*callers, *request.writer_sessions, *_lane_activity.caller_chain()])
-    writers = _lane_activity.unowned_writers((worktree,), excluded)
-    if not writers:
-        return
-    message = f"レーンの作業ツリーで、ほかの担当が稼働中: {len(writers)}件。" + "; ".join(
-        writer.describe() for writer in writers
-    )
-    if not request.force:
-        raise ValueError(
-            Check.MISTAKE.explain(
-                message + "。各担当の担当範囲と取り込みへの合意を確かめ、合意した担当は--writer-sessionへ反復指定し、"
-                "合意しない担当は終了を待ってから同じ`atk lane submit`を再実行する。"
-                "読み取りだけの補助の担当は、作業ディレクトリをレーンの作業ツリーの外にして起動し直してもよい"
-            )
-        )
-    bypass_warnings.append(f"{message}（--forceにより続行した）")
-
-
-def _finished_base(record: dict[str, typing.Any], state: dict[str, typing.Any] | None, tree: pathlib.Path, head: str) -> str:
-    previous = state or record.get("previous_integration") or {}
-    finished = (previous.get("new_head") or previous.get("old_head")) if previous.get("phase") == "finalized" else None
-    if finished is not None and _lane_records.is_ancestor(tree, finished, head):
-        return finished
-    return record["initial_head"]
 
 
 def _landed(state: dict[str, typing.Any], worktree: pathlib.Path, target_head: str) -> bool:
@@ -446,7 +317,7 @@ def _verify(
                     f"統合先を取り込んだ先端（{pending}）を検証していないため、統合先を更新していない。"
                     f"レーンの作業ツリーで検証し、成功したら同じ指定に`--reviewed-head {pending}`を足して再実行する。"
                     "コマンドに検証を任せる時は`--run-verification '<コマンド>'`を足す"
-                    + ("" if required else f"。{_VERIFICATION_SCOPE}")
+                    + ("" if required else f"。{lane_judgment.VERIFICATION_SCOPE}")
                 ),
             )
         _record_verification_skipped(state, "担当が先に検証した先端のため、検証を実行しなかった")
@@ -457,7 +328,7 @@ def _verify(
     if command:
         _lane_integration_steps.verify(record, state, [(command, True)], worktree, prefix="verification")
     elif not required and pending:
-        raise ValueError(Check.MISTAKE.explain(_MISSING_VERIFICATION))
+        raise ValueError(Check.MISTAKE.explain(lane_judgment.MISSING_VERIFICATION))
     elif not required:
         _record_verification_skipped(state, "--run-verificationを指定したが、コマンドもプロジェクトの検証の設定もなかった")
     if required:
@@ -534,103 +405,96 @@ def _finalize(
 
 def _judge(
     request: Request, record: dict[str, typing.Any], callers: frozenset[str], head: str, bypass_warnings: list[str]
-) -> _Judged:
-    if record["record_path"] != str(request.record):
-        raise ValueError(Check.DATA.explain("レーンの登録の所在が記録と異なる"))
-    _lane_records.drop_selection_file(record)
-    _lane_records.require_integrable_leases(record, callers)
-    _lane_records.require_worktree(record)
-    if "lane_started_at" in record:
-        _lane_integration_input.check_lane_started_before_now(
-            _lane_integration_input.lane_started_at(record["lane_started_at"])
-        )
+) -> tuple[_Judged, list[ValueError]]:
+    worktree = lane_judgment.require_lane(record, request.record)
     branch = record["base_branch"]
     target = _lane_integration_input.default_target_worktree(pathlib.Path(record["repo"]), branch)
-    worktree = _lane_integration_input.assert_integration_tree(record, target, branch, target_state=False)
+    _lane_integration_input.assert_target_tree(record, target, branch, target_state=False)
     state: dict[str, typing.Any] | None = record.get("integration")
     _lane_integration_legacy.convert(state)
-    names = _lane_records.allocation(record)["lane_wis"]
+    allocation = _lane_records.allocation(record)
+    names = allocation["lane_wis"]
     target_head = _lane_records.git(target, "rev-parse", "HEAD")
     if state is not None and _landed(state, worktree, target_head):
         state.update(phase="git-integrated", integrated_head=target_head)
-    closing: list[str] = []
+    closing: dict[str, lane_treatments.Row] = {}
     if state is not None and state["phase"] == "git-integrated":
+        lane_judgment.require_owned(record, callers)
         state["input"]["target"] = str(target)
         state["input"]["wis"], _ = _amended(state, dict(request.chosen), record, worktree)
         _check_finalization(request, record, state, target)
         rows = state["input"]["wis"]
         if not request.check_only or _lane_records.is_ancestor(worktree, head, target_head):
-            return _Judged(target, worktree, target_head, rows, _labels(rows), landed=state)
+            return _Judged(target, worktree, target_head, rows, _labels(rows), landed=state), []
         # 本実行は、入った変更の採否を終えてから、その後に足したコミットを判定する。 pyfltr: allow-comment(判断の理由)
-        closing = lane_treatments.of(rows, _lane_records.SETTLED_TREATMENTS)
+        closing = {row["name"]: row for row in rows if row["treatment"] in _lane_records.SETTLED_TREATMENTS}
         names = [name for name in names if name not in closing]
-    if (saved := settled(record, head, request.chosen, names)) is not None:
+    if (saved := settled(record, head, request.chosen, allocation["remaining_wis"])) is not None:
+        lane_judgment.require_owned(record, callers)
         rows = saved["input"]["wis"]
-        return _Judged(target, worktree, target_head, rows, _labels(rows), settled=saved)
-    _lane_records.require_head(worktree, head)
-    carried: dict[str, lane_treatments.Row] = {}
+        return _Judged(target, worktree, target_head, rows, _labels(rows), settled=saved), []
     unverified = unprepared = False
     interrupted = state if state is not None and state["phase"] not in {"git-integrated", "finalized"} else None
     if interrupted is not None:
-        carried = lane_treatments.carried(row for row in interrupted["input"]["wis"] if row["name"] in names)
         unprepared = _PREPARE_KEY in interrupted
         unverified = "merge_verification_required" in interrupted and not (request.confirmed or request.force)
     no_merge = _lane_records.is_ancestor(worktree, head, target_head)
-    chosen = lane_treatments.combined(carried, {name: row for name, row in request.chosen.items() if name not in closing})
-    lane_treatments.resolve(chosen, worktree, head, target_head, no_merge=no_merge)
-    facts, orphans = lane_treatments.read_facts(
-        names,
-        worktree,
-        _finished_base(record, state, worktree, head) if no_merge else record["initial_head"],
-        target_head,
-        head,
-        _lane_publication_heads(worktree, branch),
-        no_merge=no_merge,
-    )
-    decision = lane_treatments.decide(names, chosen, facts, orphans)
-    rows = decision.rows
-    described = [lane_treatments.describe(row, facts[row["name"]]) for row in rows]
-    if request.check_only:
-        for line in described:
-            print(f"{outcome.INFO_PREFIX}{line}", file=sys.stderr)
-    lane_treatments.require(decision.problems)
-    lane_treatments.check_answers(rows, request.answers)
     merging = not no_merge and not _lane_records.is_ancestor(worktree, target_head, head)
     awaits_verification = not no_merge and (merging or unverified or unprepared)
     configured = awaits_verification and bool(_lane_integration_steps.project_verification(target, target_head, head))
     needs_command = awaits_verification and not configured and not request.run_verification and not request.force
-    if needs_command and request.run_verification is not None:
-        raise ValueError(Check.MISTAKE.explain(_MISSING_VERIFICATION))
-    if interrupted is not None:
-        _accept_restart_from(worktree, interrupted.get("new_head", interrupted["old_head"]), head, rows)
+    judgment = lane_judgment.judge(
+        lane_judgment.Subject(
+            route=lane_judgment.Route.DIRECT,
+            record=record,
+            tree=worktree,
+            head=head,
+            callers=callers,
+            names=names,
+            chosen={name: row for name, row in request.chosen.items() if name not in closing},
+            answers=request.answers,
+            target_head=target_head,
+            range_base=target_head,
+            published=lane_publication.published_heads(worktree, branch),
+            closing=closing,
+            interrupted=interrupted["input"]["wis"] if interrupted is not None else (),
+            check_only=request.check_only,
+            force=request.force,
+            warnings=bypass_warnings,
+            verified_before=interrupted.get("new_head", interrupted["old_head"]) if interrupted is not None else None,
+            verification_configured=configured,
+            verification_missing=needs_command and request.run_verification is not None,
+        )
+    )
     judged = _Judged(
         target,
         worktree,
         target_head,
-        rows,
-        described,
+        judgment.rows,
+        judgment.described,
         no_merge=no_merge,
         merging=merging,
         awaits_verification=awaits_verification,
         configured=configured,
         needs_command=needs_command,
         unprepared=unprepared,
-        conflicts=lane_merge_preflight.conflicting_files(worktree, target_head, head) if merging else [],
+        publication=judgment.publication,
     )
-    if no_merge:
-        return judged
-    _require_merge_groups(rows)
-    _guard_range(request, record, rows, decision.unlabeled, worktree, head, target_head, bypass_warnings)
-    return dataclasses.replace(judged, publication=verify_publication_candidate(worktree, head, branch))
+    return judged, judgment.problems
 
 
 def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str, typing.Any]:
     record = json.loads(request.record.read_text(encoding="utf-8"))
     bypass_warnings: list[str] = []
-    judged = _judge(request, record, callers, head, bypass_warnings)
+    judged, problems = _judge(request, record, callers, head, bypass_warnings)
+    # 競合だけなら、本実行はレーンの作業ツリーに競合を残して止まる。 pyfltr: allow-comment(判断の理由)
+    if request.check_only or any(not isinstance(problem, lane_judgment.ConflictError) for problem in problems):
+        lane_judgment.require(problems)
     if request.check_only:
         return _checked(request, record, judged, head, bypass_warnings)
-    _check_writers(request, callers, judged.worktree, bypass_warnings)
+    lane_judgment.require_no_writers(
+        judged.worktree, callers, request.writer_sessions, force=request.force, warnings=bypass_warnings
+    )
     if judged.settled is not None:
         return _output(request, record, judged.settled, bypass_warnings)
     if judged.landed is not None:
@@ -692,10 +556,6 @@ def _land(
         return dict(state, target_advanced=advanced, record_path=str(path))
     _finalize(request, record, state, target)
     return _output(request, record, state, bypass_warnings)
-
-
-def _lane_publication_heads(worktree: pathlib.Path, branch: str) -> tuple[str, ...]:
-    return lane_publication.published_heads(worktree, branch)
 
 
 def _output(

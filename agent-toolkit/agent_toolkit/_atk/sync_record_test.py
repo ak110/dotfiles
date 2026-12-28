@@ -13,6 +13,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import git_sync, git_sync_lock, publisher, sync_record
+from agent_toolkit._atk.detached_commit import Upstream
 from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git_command
@@ -214,7 +215,7 @@ def _publisher(notes: pathlib.Path) -> None:
     owner = publisher.Publisher("host", "user", "Linux")
     path = notes / "atk-repository-publishers" / "owner.json"
     with sync.repo_lock(notes):
-        publisher._send(notes, path, None, owner)
+        publisher._send(notes, Upstream("origin", "refs/heads/main", "refs/remotes/origin/main"), path, None, owner)
 
 
 @pytest.mark.parametrize(
@@ -427,8 +428,8 @@ def test_periodic_query_does_not_clear_a_failure_recorded_after_it(
     pause = _Pause()
     original = background_sync._differs_from_remote
 
-    def differs(target: pathlib.Path) -> bool:
-        found = original(target)
+    def differs(target: pathlib.Path, upstream: Upstream) -> bool:
+        found = original(target, upstream)
         pause.stop()
         return found
 

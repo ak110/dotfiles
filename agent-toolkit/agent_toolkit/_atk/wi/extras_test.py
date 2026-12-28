@@ -162,13 +162,13 @@ def test_local_only_commit_reports_skipped_remote_operations(
         atk.main(["wi", "commit"], home=tmp_path)
     clean = capsys.readouterr().out
     assert "外部編集の差分は無い" in clean
-    assert "リモートかupstreamが無いためプッシュしていない" in clean
+    assert "共有先のブランチが無いためプッシュしていない" in clean
     setup.write_text("外部編集\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "commit"], home=tmp_path)
     edited = capsys.readouterr().out
     assert "外部編集分をコミットした" in edited
-    assert "リモートかupstreamが無いためプッシュしていない" in edited
+    assert "共有先のブランチが無いためプッシュしていない" in edited
     assert "プッシュした" not in clean + edited
 
 

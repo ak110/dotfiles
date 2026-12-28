@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from agent_toolkit._atk import outcome, sync_record
+from agent_toolkit._atk import git_sync, outcome, sync_record
 from agent_toolkit._atk.wi import background_sync, entries, snapshot, sync, uwi_scan
 from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATES, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._common import display_time
@@ -86,8 +86,11 @@ def _reports(notes: Path, names: set[str]) -> list[str]:
 
 
 def _unconfirmed_reason(notes: Path, waited: float) -> str | None:
-    if not sync.has_remote(notes):
+    target = git_sync.sharing(notes)
+    if target is None:
         return None
+    if isinstance(target, git_sync.SharingUndecidedError):
+        return target.reason
     status = background_sync.read_status(notes)
     fetched = sync.last_pull_time(notes)
     if fetched is not None and time.time() - fetched < _STALE_SECONDS:

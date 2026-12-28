@@ -126,7 +126,7 @@ def _read_dispositions(
         raise WebInputError(
             Check.MISTAKE.explain("最後のユーザーの投稿を読んだと確かめられない。\n" + "\n\n".join(unread)),
             next_action=(
-                "上の投稿を読み、反映と判定が合っているかを確かめる。合っていれば、付けていたほかの引数も添えて再実行する: "
+                "上の投稿を読み、反映と判定が合っているかを確かめる。合っていれば、付けていたほかの引数と次の指定を添えて再実行する: "
                 + shlex.join(rerun)
             ),
         )

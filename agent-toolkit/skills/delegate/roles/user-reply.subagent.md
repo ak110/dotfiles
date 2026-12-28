@@ -57,7 +57,7 @@ startup_documents:
    - 是正は、手順3で読んだ`agent-basics:bugfix/SKILL.md`「記録」に従ってWIに書く。
    - 既存のWIを探し、なければ`agent-toolkit:draft-wi/SKILL.md`に従って登録する。
      要求の全文を添付する。
-   - 続けて守る指示は、`agent-toolkit:process-loop/SKILL.md`「ユーザーのAWIとコメント」に従い、元のAWIの先行適用に書く。
+   - 続けて守る指示は、`agent-toolkit:process-loop/SKILL.md`「ユーザーのAWIとコメント」に従って先行適用を更新する。
    - エージェントができる作業は、ユーザーに頼まずWIに入れる。
      ユーザーに尋ねるかは`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。
 6. 最後の返事を書く。

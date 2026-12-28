@@ -198,7 +198,7 @@ class Inbox(Audits):
 
     @staticmethod
     def _known(box: pathlib.Path, commit: str) -> bool:
-        return git.optional_stdout(["cat-file", "-e", f"{commit}^{{commit}}"], box) is not None
+        return git.query(["cat-file", "-e", f"{commit}^{{commit}}"], box, absent=(128,)) is not None
 
     def _drop_settled_awis(self) -> None:
         if self.box is None:

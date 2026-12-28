@@ -5,6 +5,7 @@ import {
   byId, entryKey, wiState
 } from "./wi_state.js";
 import {focusScreenContent} from "./shell.js";
+import {dismissDetailNotice} from "./wi_detail_standing.js";
 import {linkWiReferences} from "./wi_reference.js";
 import {settleAnswer} from "./write_request.js";
 
@@ -55,17 +56,22 @@ export function detailFailureMessage(error, prefix = '', recovery = '') {
 }
 
 export function reportFailure(message, {
-  key = message, filenames = [], inputMode = '', place = 'near', target = openDetailTarget(place),
-  pageMessage = message.includes(target) ? message : `${target}: ${message}`, staleMessage = message, lasting = false, unanswered = false
+  key = message, filenames = [], inputMode = '', result = null, place = 'near', target = openDetailTarget(place),
+  pageMessage = message.includes(target) ? message : `${target}: ${message}`, lasting = false
 } = {}) {
   const dialog = place === 'page' ? '' : noticeDialogName();
   const failure = {
-    key, target, message, pageMessage, staleMessage, filenames, inputMode, lasting, unanswered, dialog, page: place !== 'near' || !dialog,
+    key, target, message, pageMessage, filenames, inputMode, result, lasting, dialog, page: place !== 'near' || !dialog,
     pageFilenames: filenames.length || !target ? filenames : [target]
   };
   wiState.operationFailures = [failure, ...wiState.operationFailures.filter(item => item.key !== key)]
     .sort((first, second) => second.lasting - first.lasting);
   if (failure.page) rememberNoticeOrigin(true);
+  renderFailures();
+}
+
+export function restateFailure(failure, message, page = message.includes(failure.target) ? message : `${failure.target}: ${message}`) {
+  Object.assign(failure, {message, pageMessage: page});
   renderFailures();
 }
 
@@ -87,8 +93,9 @@ export function resolveFailure(key) {
 
 function releaseDialogFailures(name, read) {
   const next = noticeDialogName();
+  dropFailures(failure => failure.dialog === name && !failure.message);
   // 削除できたか分からないことは、確認を閉じた後も詳細に残す。 pyfltr: allow-comment(判断の理由)
-  if (read) dropFailures(failure => failure.dialog === name && !failure.page && !(next && failure.unanswered) && concernsOpenDetail(failure));
+  if (read) dropFailures(failure => failure.dialog === name && !failure.page && !(next && failure.result?.kind === 'lost') && concernsOpenDetail(failure));
   for (const failure of wiState.operationFailures.filter(item => item.dialog === name)) {
     failure.dialog = next;
     failure.page ||= !next;
@@ -122,8 +129,8 @@ function messageNode(owner, region, className, message, filenames = []) {
   return nodes[region].node;
 }
 
-export function setTextMessage(id, message, {inputMode = '', filenames = [], tone = 'success'} = {}) {
-  if (message) wiState.dialogMessages.set(id, {message, inputMode, filenames, tone});
+export function setTextMessage(id, message, {filenames = [], tone = 'success', judged = false} = {}) {
+  if (message) wiState.dialogMessages.set(id, {message, filenames, tone, judged});
   else wiState.dialogMessages.delete(id);
   renderDialogMessages(id);
 }
@@ -131,11 +138,10 @@ export function setTextMessage(id, message, {inputMode = '', filenames = [], ton
 export function renderDialogMessages(id) {
   const element = byId(id);
   const name = id.replace(/-(alert|status)$/, '');
-  const nodes = !id.endsWith('-alert') ? [] : wiState.operationFailures.filter(failure => failure.dialog === name)
+  const nodes = !id.endsWith('-alert') ? [] : wiState.operationFailures.filter(failure => failure.dialog === name && failure.message)
     .map(failure => !concernsOpenDetail(failure)
       ? messageNode(failure, id, 'ui-notice-text', failure.pageMessage, failure.pageFilenames)
-      : messageNode(failure, id, 'ui-notice-text',
-        wiState.detailRefreshRequired ? failure.staleMessage : failure.message, failure.filenames));
+      : messageNode(failure, id, 'ui-notice-text', failure.message, failure.filenames));
   const text = wiState.dialogMessages.get(id);
   if (text) nodes.push(messageNode(text, id, 'ui-notice-text', text.message, text.filenames));
   if (text && id.endsWith('-status')) element.dataset.tone = text.tone;
@@ -144,7 +150,9 @@ export function renderDialogMessages(id) {
     element.replaceChildren();
     return;
   }
+  const arrived = nodes.some(node => !element.contains(node));
   placeNodes(element, [element.querySelector('.ui-notice-dismiss') ?? dismissButton(id, name), ...nodes]);
+  if (arrived && name === 'detail') foldMoreForNotice(element);
 }
 
 function dismissButton(id, name) {
@@ -162,7 +170,8 @@ function dismissButton(id, name) {
   close.addEventListener('focus', event => { previous = inside(event.relatedTarget) ? event.relatedTarget : null; });
   close.addEventListener('click', () => {
     setTextMessage(id, '');
-    if (id.endsWith('-alert')) dropFailures(failure => failure.dialog === name);
+    dropFailures(failure => failure.dialog === name && (id.endsWith('-alert') || !failure.message));
+    if (name === 'detail') dismissDetailNotice();
     const usable = node => node?.isConnected && !node.closest?.('[hidden]') && !node.disabled && node.getClientRects?.().length;
     const target = [previous, origin].find(usable);
     if (target) target.focus({preventScroll: true});
@@ -172,7 +181,7 @@ function dismissButton(id, name) {
 }
 
 export function clearDetailInputFailure(mode) {
-  if (wiState.dialogMessages.get('detail-alert')?.inputMode === mode) setTextMessage('detail-alert', '');
+  wiState.detailNews.updated = false;
   dropFailures(failure => failure.dialog === 'detail' && failure.inputMode === mode && concernsOpenDetail(failure));
 }
 
@@ -218,6 +227,7 @@ function restoreRefreshFocus() {
 export function clearDialogMessages(dialogName) {
   if (dialogName === 'detail') {
     byId('detail-announcement').textContent = '';
+    wiState.detailNews = {};
   }
   setTextMessage(`${dialogName}-alert`, '');
   setTextMessage(`${dialogName}-status`, '');
@@ -247,7 +257,7 @@ const failureCounts = new Map();
 function renderOperationNotice() {
   const notice = byId('operation-notice');
   const output = byId('operation-notice-message');
-  const failures = wiState.operationFailures.filter(failure => failure.page);
+  const failures = wiState.operationFailures.filter(failure => failure.page && failure.message);
   const result = wiState.operationResult;
   if (!failures.length && !result) {
     if (!notice.hidden && !('vacated' in notice.dataset)) notice.hidden = true;
@@ -327,17 +337,14 @@ function topmostDialog() {
 }
 
 export function deliverOperationFailure(error, {
-  prefix = '', recovery = '', staleRecovery = recovery, unanswered = '', ...failure
+  prefix = '', unanswered = '', ...failure
 } = {}) {
   if (unanswered && error.status === undefined && error.wiReason !== undefined) {
-    deliverOperationMessage(unanswered, true, [], {...failure, unanswered: true});
+    deliverOperationMessage(unanswered, true, [], failure);
     return;
   }
   if (error.outcomeUnknown || error.payload?.code === 'git_interrupted') prefix = '';
-  const text = added => ['detail-dialog', 'create-dialog'].includes(topmostDialog()?.id)
-    ? detailFailureMessage(error, prefix, added)
-    : `${prefix}${error.message}${added}`;
-  deliverOperationMessage(text(recovery), true, [], {staleMessage: text(staleRecovery), ...failure});
+  deliverOperationMessage(noticeDialogName() ? detailFailureMessage(error, prefix) : `${prefix}${error.message}`, true, [], failure);
 }
 
 export function deliverOperationMessage(message, isError = false, filenames = [], failure = {}) {
@@ -345,12 +352,11 @@ export function deliverOperationMessage(message, isError = false, filenames = []
   // モーダルはtop layerへ描画されるため、ページに固定した通知は`::backdrop`の下に隠れ、暗く表示されて操作も受け
   // 付けない。 pyfltr: allow-comment(外部制約)
   if (isError) {
-    if (dialog) setTextMessage(`${dialog}-status`, '');
-    if (dialog && (failure.staleMessage ?? message) !== message) setTextMessage(`${dialog}-alert`, '');
+    if (dialog && !wiState.dialogMessages.get(`${dialog}-status`)?.judged) setTextMessage(`${dialog}-status`, '');
     reportFailure(dialog ? message : withLocation(message), {filenames, ...failure});
     if (dialog) revealAlert(byId(`${dialog}-alert`));
   } else if (dialog) {
-    setTextMessage(`${dialog}-alert`, '');
+    if (dialog !== 'detail') setTextMessage(`${dialog}-alert`, '');
     setTextMessage(`${dialog}-status`, message, {filenames});
   } else showToast(message, filenames);
 }
@@ -406,9 +412,18 @@ function scrollAreaOf(element) {
 }
 
 // 通知は本文の中でだけ上端に留まるため、下の操作の段まで送っていると、通知も画面の外に出ている。 pyfltr: allow-comment(判断の理由)
-function revealAlert(alert) {
+export function revealAlert(alert) {
   const area = scrollAreaOf(alert);
   if (area && !alert.hidden) area.scrollTop -= Math.max(0, area.getBoundingClientRect().top - alert.getBoundingClientRect().top);
+}
+
+// 低い画面では、開いた「その他の操作」が本文を狭め、知らせが読めない。 pyfltr: allow-comment(判断の理由)
+function foldMoreForNotice(notice) {
+  const more = byId('detail-more');
+  if (!more.open || notice.scrollHeight <= notice.clientHeight + 1) return;
+  const focused = more.contains(document.activeElement);
+  more.open = false;
+  if (focused) more.querySelector('summary').focus({preventScroll: true});
 }
 
 function revealBelowAlert(input, alert) {

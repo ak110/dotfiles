@@ -7,6 +7,7 @@ from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.loop import release_items
 from agent_toolkit._atk.wi import entry_index
 from agent_toolkit._atk.wi.constants import WI_STATES
+from agent_toolkit._testing import scheduled_release_support
 from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
 
 
@@ -14,6 +15,7 @@ def test_pending_adoptions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPat
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-b", "develop")
+    scheduled_release_support.configure(repo)
     remote = tmp_path / "origin.git"
     git(repo, "init", "--bare", str(remote))
     git(repo, "remote", "add", "origin", str(remote))
@@ -38,6 +40,10 @@ def test_pending_adoptions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPat
     assert release_items.collect(entries) == {name: [{"filename": "20261212-192036-001.md", "title": "表題1"}]}
     git(remote, "update-ref", "refs/heads/master", "refs/heads/develop")
     assert release_items.collect(entries) == {name: []}
+    pyproject = repo / "pyproject.toml"
+    pyproject.unlink()
+    assert release_items.collect(entries) == {}, "リリースの設定がないリポジトリは対象にしない"
+    scheduled_release_support.configure(repo)
     remote.rename(tmp_path / "offline")
     assert release_items.collect(entries) is None
     repo.rename(tmp_path / "unavailable")

@@ -96,7 +96,12 @@ export function linkWiReferences(container, entry, {beforeLink, allowUnlistedDat
         link.setAttribute('aria-label', filename);
         link.replaceChildren(wrapText(filename));
       }
-      fragment.append(link);
+      if (container.classList.contains("summary-cell")) {
+        const slot = document.createElement("span");
+        slot.dataset.reference = filename;
+        slot.append(link);
+        fragment.append(slot);
+      } else fragment.append(link);
       end = match.index + filename.length;
     }
     if (!end) continue;

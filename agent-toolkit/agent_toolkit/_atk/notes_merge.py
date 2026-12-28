@@ -10,11 +10,12 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import functools
 import pathlib
 import re
 
-from agent_toolkit._atk import config_settings, config_shared_merge, detached_commit, outcome
+from agent_toolkit._atk import config_settings, config_shared_merge, detached_commit, git_sync_diagnostics, outcome
 from agent_toolkit._atk.detached_commit import Blob
 from agent_toolkit._atk.wi import archive_merge, conflict_copy, entry_merge, frontmatter
 from agent_toolkit._atk.wi.constants import HISTORY_NAME
@@ -68,7 +69,10 @@ class Replayed:
 
 def replay(notes: pathlib.Path) -> Replayed:
     upstream, local = git.output(["rev-parse", "@{u}", "HEAD"], notes).splitlines()
-    base = git.output(["merge-base", upstream, local], notes)
+    base = git.query(["merge-base", upstream, local], notes, absent=(1,))
+    if base is None:
+        raise git_sync_diagnostics.unrelated_histories(notes)
+    base = base.strip()
     commits = git.output(["rev-list", "--reverse", "--first-parent", f"{base}..{local}"], notes).splitlines()
     theirs = _changes(notes, base, upstream)
     settings_base = _migrated_settings(notes, commits[0])
@@ -84,11 +88,25 @@ def replay(notes: pathlib.Path) -> Replayed:
             merge.tree(),
             message.rstrip("\n") + "\n",
             base=upstream,
-            author={"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email, "GIT_AUTHOR_DATE": date},
+            author={
+                "GIT_AUTHOR_NAME": name,
+                "GIT_AUTHOR_EMAIL": email,
+                "GIT_AUTHOR_DATE": date,
+                "GIT_COMMITTER_DATE": _replayed_at(date),
+            },
             keep_empty=tree == previous,
         )
         previous = tree
     return result
+
+
+def _replayed_at(authored: str) -> str:
+    """作成と同じ秒に載せ直しても、必ず作成より後の時刻にする。
+    `wi/mutations/unread_appends.py`が、2つの時刻の差で載せ直したコミットを見分けるためである。
+    pyfltr: allow-comment(判断の理由)
+    """
+    after = datetime.datetime.fromisoformat(authored) + datetime.timedelta(seconds=1)
+    return max(datetime.datetime.now(datetime.UTC).astimezone(), after).isoformat(timespec="seconds")
 
 
 def _changes(notes: pathlib.Path, old: str, new: str) -> _Changes:

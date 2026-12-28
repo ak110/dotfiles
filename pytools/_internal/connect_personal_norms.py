@@ -4,8 +4,10 @@ Codex・Antigravity CLI・OpenCodeは、スキルの置き場所を自分で読�
 """
 
 import datetime
+import hashlib
 import logging
 import re
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -33,7 +35,6 @@ _AGY_RULES = Path(".gemini/config/rules")
 # 端末に残る写し`_OLD_COPIES`を`removed_paths`へ登録する。 pyfltr: allow-comment(判断の理由)
 OLD_RULES = Path(".config/agent-toolkit/rules")
 _OLD_COPIES = "agent-toolkit-copies-do-not-edit"
-_DISTRIBUTED = ('<atk-auto source="dotfiles" kind="rules" path=".chezmoi-source/', "# ssh-peer-hosts.local.md: ")
 MOVED_RULES = [
     cleanup_paths.RemovedPath(Path("myprojects-common.md"), datetime.date(2026, 12, 28)),
     cleanup_paths.RemovedPath(Path("myprojects.md"), datetime.date(2026, 12, 28)),
@@ -142,16 +143,59 @@ def _has_old_rules(home: Path) -> bool:
     return old.is_dir() and not old.samefile(home / RULES)
 
 
-def _moved_rules(home: Path) -> list[Path]:
-    def moved(name: Path) -> bool:
-        old = home / OLD_RULES / name
-        return (
-            (home / RULES / name).is_file()
-            and old.is_file()
-            and old.read_text(encoding="utf-8", errors="replace").startswith(_DISTRIBUTED)
-        )
+# 移行直前（52f2a4af25の親）の配布物。テンプレートはstheno、circe、euryaleの出力順。 pyfltr: allow-comment(判断の理由)
+_DISTRIBUTED = {
+    "myprojects-common.md": {"6f9645b1c0f9c61cf2348c58f4736dcf4b9f67c3d8092960743d57eb9a2c017d"},
+    "myprojects.md": {
+        "ea8a3f6208b16dddbb74d5e45663acdb244788aa0914a5c3068a68e3b539f7fc",
+        "2cdd02f6b5d70aa69490fba50f41ea9306879cbda5c502970339b7bc9cc787b3",
+        "51864132bfb9b3be2ce7427f3964526118af1b999f7074bc2e720c0f51137630",
+    },
+    "ssh-peer-hosts.local.md": {
+        "659725e88f141316b33213218e9cf2f2b16ece29fa52358671485b38ad9923cb",
+        "01a49758a6a8645167fe11b8e67b883f25e6a4818a4ed4c41da8dd843e819c05",
+        "5f3cb26abb62e0797f55ce4c5f69eff613040580539a548ff9be77555f4bbbb9",
+    },
+}
 
-    return [entry.path for entry in MOVED_RULES if moved(entry.path)]
+
+def _distributed(path: Path, name: Path) -> bool:
+    return (
+        not path.is_symlink()
+        and path.is_file()
+        and hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest() in _DISTRIBUTED[name.name]
+    )
+
+
+def _moved_rules(home: Path, directory: Path) -> list[Path]:
+    return [
+        entry.path
+        for entry in MOVED_RULES
+        if (new := home / RULES / entry.path).is_file()
+        and _distributed(old := directory / entry.path, entry.path)
+        and not old.samefile(new)
+    ]
+
+
+def _clean_distributed(home: Path, directory: Path, failures: list[str]) -> bool:
+    changed = False
+    for name in _moved_rules(home, directory):
+        old = directory / name
+        aside = directory / f".{name}.{uuid.uuid4().hex}"
+        try:
+            old.rename(aside)
+            if _distributed(aside, name):
+                aside.unlink()
+                changed = True
+            elif not old.exists():
+                old.hardlink_to(aside)
+                aside.unlink()
+                failures.append(f"移行中に内容が変わったため残した: {old}")
+            else:
+                failures.append(f"移行中に別の規範ができたため両方を残した: {old}、{aside}")
+        except OSError as error:
+            failures.append(f"旧い規範の片付けに失敗: {old}、退避先: {aside}: {error}")
+    return changed
 
 
 def _copy_old_rules(home: Path, notices: list[post_apply_outcome.PostApplyNotice], failures: list[str]) -> bool:
@@ -160,7 +204,7 @@ def _copy_old_rules(home: Path, notices: list[post_apply_outcome.PostApplyNotice
     unread: list[str] = []
     remaining: dict[str, Path] = {}
     if _has_old_rules(home):
-        moved = {path.as_posix() for path in _moved_rules(home)}
+        moved = {path.as_posix() for path in _moved_rules(home, home / OLD_RULES)}
         # 新しい場所からのリンクで届く実体と、新しい場所の中の実体は、写すと二重になる。 pyfltr: allow-comment(判断の理由)
         delivered = {path.resolve() for name, path in _rule_files(rules, unread).items() if not name.startswith(_OLD_COPIES)}
         remaining = {
@@ -222,7 +266,7 @@ def _remove_moved_rules(home: Path, failures: list[str]) -> bool:
     if not _has_old_rules(home):
         return False
     old = home / OLD_RULES
-    changed = cleanup_paths.cleanup_paths(old, _moved_rules(home), failures=failures) > 0
+    changed = _clean_distributed(home, old, failures)
     cleanup_paths.cleanup_empty_dirs(old.parent, [Path(old.name)], failures=failures)
     return changed
 
@@ -321,7 +365,7 @@ def _connect_claude_rules(home: Path, notices: list[post_apply_outcome.PostApply
     )
     if not dest.samefile(rules):
         return False
-    return cleanup_paths.cleanup_paths(claude, [entry.path for entry in MOVED_RULES], failures=failures) > 0 or changed
+    return _clean_distributed(home, claude, failures) or changed
 
 
 def _connect_codex_rules(home: Path, rules: dict[str, str]) -> bool:

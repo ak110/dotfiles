@@ -7,8 +7,7 @@ import sys
 
 import pytest
 
-from agent_toolkit import atk
-from agent_toolkit._atk import agents_exit_session, lane_launch_cache
+from agent_toolkit._atk import lane_launch_cache
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup
 from agent_toolkit._testing.lane_support import _invoke
@@ -28,7 +27,7 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 @pytest.mark.parametrize(
     ("operation", "change"),
     [("delete", name) for name in ("none", "unknown", "external-link", "nonempty-git", "altered-interpreter")]
-    + [(operation, change) for operation in ("recover", "exit") for change in ("none", "unknown")],
+    + [("recover", change) for change in ("none", "unknown")],
 )
 @pytest.mark.cpu_limit(3.0, reason="隔離した旧形式の起動キャッシュと登録済みレーンの回収を公開CLIで照合する。")
 def test_old_launch_cache_blocks_only_recover_when_it_contains_unrecognized_data(
@@ -80,15 +79,6 @@ def test_old_launch_cache_blocks_only_recover_when_it_contains_unrecognized_data
 
     if operation == "recover":
         _partially_processed(owner_record)
-    if operation == "exit":
-        monkeypatch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
-        with pytest.raises(SystemExit) as ended:
-            atk.main(["agents-exit-session"])
-        output = capsys.readouterr()
-        cleanup = json.loads(output.out)["lane_cleanup"]
-        assert ended.value.code == 0 and cleanup["removed"] == ["lane-01"], output.err
-        assert not worktree.exists()
-        return
     code, cleanup, stderr = _invoke(
         capsys, *(("delete", "--suspend", "--lane", "lane-01") if operation == "recover" else (operation,))
     )

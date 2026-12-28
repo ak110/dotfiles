@@ -19,7 +19,7 @@ lazy import _pyfltr_precommit_static as static_record
 lazy import check_comments
 lazy import interleaving_checks
 lazy import verification_records
-lazy from agent_toolkit._common import delegated_session, inherited_venv, process_tree
+lazy from agent_toolkit._common import delegated_session, inherited_venv, process_tree, short_pytest
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._testing import pytest_timeout_floor
 lazy from pyfltr.command import execution_slot, targets
@@ -58,13 +58,13 @@ def main(argv: list[str] | None = None) -> int:
             "（元の定義を指すと静的に解決できた参照だけで止め、同名の候補は表示して続行する。"
             "実行時に組み立てる名前は解決できない）、変わったファイルのlint、"
             "リポジトリ全体の型検査、変わった試験と横断の不変条件の試験を初回実行レビューの前に実行する。"
-            "同じブランチで成功した後の実行は、その後に変えたファイルのlintと変わった試験だけにし、成功記録を作らない。"
+            "同じブランチで成功した後の再レビューには、その後に変えたファイルのlintと変わった試験だけを実行する。"
         ),
     )
     parser.add_argument(
         "--whole",
         action="store_true",
-        help="--review-staticと組で指定し、同じブランチで成功した後も全部を実行して成功記録を作る。",
+        help="一時ブランチの手動プッシュ用。--review-staticで全件を実行し、プッシュに要る成功記録を作る。",
     )
     parser.add_argument(
         "--integration",
@@ -268,7 +268,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
                 f"{label}: {previous}で全部に成功しているため、その後に変えた{len(paths)}件だけを調べる。"
                 "リポジトリ全体の型検査とほかの横断の試験は動かさない。直しが壊しうる時は、"
                 "`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」に従って自分で動かす"
-                "（全部を動かして成功記録を作る時だけ`--whole`を足す）",
+                "。再レビューにはこのチェックの成功で足りる。一時ブランチを自分でプッシュする時だけ`--whole`を足す",
                 flush=True,
             )
             if not paths:
@@ -355,13 +355,16 @@ def _run_review_static(
             return failed
         always = _always_tests(root, config.values.get("pytest-always-targets", [])) if whole else []
         tests = list(dict.fromkeys([*(path for path in paths if path.endswith("_test.py")), *always]))
-        # 既定の印で全件が外れるファイルだけを渡すとpytestが終了5になるため、外す。 pyfltr: allow-comment(外部制約)
-        selected = _collected_files(root, tests, []) if tests else set()
+        # 横断の試験と一緒なら、既定の印で変更分が全部外れてもpytestは終了5にならない。 pyfltr: allow-comment(外部制約)
+        selected = _collected_files(root, tests, []) if tests and not always else None
         targets = tests if selected is None else [path for path in tests if path in selected]
         if not targets:
             return 0
         others = [name for name in config.commands if name != "pytest"]
-        return _run_pyfltr(root, executable, others, targets, env=_integration_test_environment())
+        env = _integration_test_environment()
+        if not whole and short_pytest.targets_are_short(targets, root, root):
+            env.setdefault("PYTEST_ADDOPTS", "-n0")
+        return _run_pyfltr(root, executable, others, targets, env=env)
 
 
 def _run_whole_tree_linters(root: pathlib.Path, executable: str, config: Config) -> int:

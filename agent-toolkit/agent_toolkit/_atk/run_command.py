@@ -111,24 +111,21 @@ def _git_state(cwd: pathlib.Path) -> tuple[str | None, list[str] | None]:
         return None, None
     if inside.returncode != 0 or inside.stdout.strip() != "true":
         return None, None
-    head = _git_command.optional_output(["rev-parse", "--verify", "HEAD^{commit}"], cwd, timeout=_GIT_STATE_TIMEOUT_SECONDS)
-    try:
-        status = _git_command.run(
-            ["--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"],
-            cwd,
-            capture_output=True,
-            text=True,
-            timeout=_GIT_STATE_TIMEOUT_SECONDS,
-        )
-    except OSError, subprocess.SubprocessError:
-        status = None
-    status_lines = status.stdout.splitlines() if status is not None and status.returncode == 0 else None
-    if head is None or status_lines is None:
+
+    def capture(*args: str) -> str | None:
+        try:
+            return _git_command.query(args, cwd, timeout=_GIT_STATE_TIMEOUT_SECONDS)
+        except OSError, subprocess.SubprocessError:
+            return None
+
+    head = capture("rev-parse", "--verify", "HEAD^{commit}")
+    status = capture("--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none")
+    if head is None or status is None:
         outcome.report_warning(
             "作業ツリーのHEADまたは`git status`を取得できない",
             next_action="観測の根拠にするなら同じcwdで`git rev-parse HEAD`と`git status`を確かめて記録する",
         )
-    return head, status_lines
+    return head and head.strip(), None if status is None else status.splitlines()
 
 
 def argv_digest(argv: list[str]) -> str:

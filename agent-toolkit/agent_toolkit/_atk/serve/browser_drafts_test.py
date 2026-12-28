@@ -308,7 +308,7 @@ async def test_unanswered_masked_attachment_is_saved_once_after_reload(browser_h
     await _hold_asking(page)
     submit = detail.locator("#save-answer-button" if reply else "#save-entry-button")
     await submit.click()
-    await wait_out_resends(page, detail.locator("#detail-alert"), "未確認")
+    await wait_out_resends(page, detail.locator("#detail-alert"), "確かめられません")
     saved = (browser_harness.root / "attachments/target/server.log").read_bytes()
     assert secret not in saved and len(saved) != len(secret)
     text = path.read_text(encoding="utf-8")

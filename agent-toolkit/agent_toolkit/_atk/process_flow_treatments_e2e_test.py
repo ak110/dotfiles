@@ -69,6 +69,8 @@ def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> Non
         done: "adopted",
     }
     settled = {adopted: "adopted", continued: "partial", returned: "partial", done: "adopted"}
+    for wi in (continued, returned):
+        assert partial_record.heads(wi_entry_files.entry_path(flow.notes, wi).read_text(encoding="utf-8")) == {head}
     assert _published(flow, base, head) == settled
     ready = _ready(flow)
     assert upstream in ready and returned not in ready
@@ -94,7 +96,7 @@ def test_commit_already_in_target_stops_until_treatment_is_chosen(flow: _Flow, m
     head = _implement(flow, lane, following)
     for extra in (("--check-only",), ()):
         code, _, err = _integrate(flow, lane, head, *extra)
-        assert code == 2 and f"- {wi}: `WI:`の行を持つコミットが既に統合先にあり" in err and f"- {following}" not in err, err
+        assert code == 2 and f"{wi}: `WI:`の行を持つコミットが既に統合先にあり" in err and f"{following}: `WI:`" not in err, err
     assert _state(flow, wi) == "processing"
     _finalize(flow, lane, head, "--adopt", f"{wi}={landed}")
     assert _published(flow, base, head) == {wi: "adopted", following: "adopted"}
@@ -184,7 +186,7 @@ def test_returned_wi_counts_only_in_the_lane_that_restarted_it(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, taker: str
 ) -> None:
     allow_lanes(monkeypatch, 2)
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     returned, adopted, upstream, added = (_add_awi(flow, title) for title in ("差し戻し", "採用", "上流", "後から足す"))
     lane = _create_lane(flow, "lane-01", returned, adopted)
     head = _implement(flow, lane, adopted)
@@ -220,7 +222,7 @@ def test_overlapping_assignments_leave_returned_wi_in_one_lane(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, restarted: bool
 ) -> None:
     allow_lanes(monkeypatch, 2)
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     returned, adopted = (_add_awi(flow, title) for title in ("差し戻し", "採用"))
     lane = _create_lane(flow, "lane-01", returned, adopted)
     _finalize(flow, lane, _implement(flow, lane, adopted), "--return", returned)
@@ -263,7 +265,9 @@ def test_integration_rejects_commit_of_left_wi(flow: _Flow) -> None:
     for extra in (("--check-only",), ()):
         code, _, err = _integrate(flow, lane, reviewed, "--leave", continuing, *extra)
         assert (
-            code == 2 and f"- {continuing}: 扱わないWIのコミットが取り込みの範囲にある" in err and f"- {regular}" not in err
+            code == 2
+            and f"{continuing}: 扱わないWIのコミットが取り込みの範囲にある" in err
+            and f"{regular}: 扱わない" not in err
         ), err
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target
     git_repository.run_git(worktree, "reset", "--hard", "--quiet", start)
@@ -273,17 +277,15 @@ def test_integration_rejects_commit_of_left_wi(flow: _Flow) -> None:
     assert _state(flow, continuing) == "processing"
 
 
-@pytest.mark.parametrize("no_merge", [False, True], ids=["merge", "no-merge"])
-@pytest.mark.cpu_limit(5.0, reason="途中成果と差し戻しを1回の取り込みで最終化し、記録が示す先端と公開前の照合を見る。")
-def test_partial_and_returned_wis_are_recorded_and_published(flow: _Flow, no_merge: bool) -> None:
+@pytest.mark.cpu_limit(5.0, reason="先に取り込んだ途中成果と差し戻しを最終化し、記録が示す先端と公開前の照合を見る。")
+def test_partial_and_returned_wis_already_in_target_are_recorded_and_published(flow: _Flow) -> None:
     partial, returned = (_add_awi(flow, title) for title in ("継続", "差し戻し"))
     base = _track(flow)
     lane = _publication_lane(flow, partial, returned)
     _start(flow, partial, returned)
     _implement(flow, lane, partial)
     head = _implement(flow, lane, returned)
-    if no_merge:
-        git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", head)
+    git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", head)
     _finalize(flow, lane, head, "--continue", partial, "--return", returned)
     for wi in (partial, returned):
         assert partial_record.heads(wi_entry_files.entry_path(flow.notes, wi).read_text(encoding="utf-8")) == {head}

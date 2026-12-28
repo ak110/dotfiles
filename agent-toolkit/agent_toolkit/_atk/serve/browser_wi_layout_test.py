@@ -801,3 +801,106 @@ async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
                 assert await measure(fitting, "element => element.scrollWidth <= element.clientWidth")
     async with _at_viewport(page, 1280, 800):
         assert await measure(wide, "element => element.scrollWidth <= element.clientWidth")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHarness) -> None:
+    prefix = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
+    ref = f"{prefix}-113139-025.md"
+    titles = (f"{ref}の続き", f"対象は{ref}です", f"一覧の表示を直した{ref}の続きを行い、残りの部品も同じ形にそろえる")
+    for i, title in enumerate(titles):
+        _entry_path(browser_harness.root, f"{prefix}-21545{i}-201.md").write_text(
+            f"---\ntype: awi\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n# {title}\n", encoding="utf-8"
+        )
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    await page.locator(".entry-select").first.wait_for()
+    await _wait_connected(page)
+    table = page.locator(".wi-table-scroll")
+    controls = table.locator(".entry-row :is(a[href], button, input, select, textarea, summary, [tabindex='0']):visible")
+    await playwright.async_api.expect(table.locator(".summary-cell a")).to_have_count(len(titles))
+    count = await controls.count()
+    assert count >= 3 * len(titles)
+    for width in (700, 768, 800, 900, 1280, 320):
+        async with _at_viewport(page, width, 800):
+            linked = table.locator(".summary-cell:has(a)")
+            heights = await measure_all(linked, "cells => cells.map(cell => cell.getBoundingClientRect().height)")
+            assert await measure_all(linked, "cells => cells.every(cell => getComputedStyle(cell).overflowX === 'hidden')")
+            if width in (768, 800):
+                assert await measure(table, "table => table.scrollWidth > table.clientWidth")
+            await table.focus()
+            for key, indices in (("Tab", range(count)), ("Shift+Tab", range(count - 2, -1, -1))):
+                for index in indices:
+                    await page.keyboard.press(key)
+                    cut = await measure(
+                        controls.nth(index),
+                        """element => {
+                        if (document.activeElement !== element) return null;
+                        const box = element.getBoundingClientRect();
+                        const screen = element.closest(".wi-screen-scroll").getBoundingClientRect();
+                        const style = getComputedStyle(element);
+                        const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+                        let cut = Math.max(screen.top - box.top, box.bottom - screen.bottom);
+                        if (element.closest(".summary-cell") && innerWidth === 1280 && style.position === "absolute"
+                            && element.closest(".summary-cell").textContent.startsWith(element.textContent)) return null;
+                        const start = style.position === "absolute" ? element.offsetParent : element.parentElement;
+                        for (const part of element.getClientRects()) {
+                            if (!part.width || !part.height) continue;
+                            const hit = document.elementFromPoint(part.x + part.width / 2, part.y + part.height / 2);
+                            if (!element.contains(hit)) return null;
+                        }
+                        for (let p = start; p; p = p.parentElement) {
+                            if (getComputedStyle(p).overflowX === "visible") continue;
+                            const view = p.getBoundingClientRect();
+                            const margin = parseFloat(getComputedStyle(p).overflowClipMargin) || 0;
+                            cut = Math.max(cut, view.left - box.left - margin, box.right - view.right - margin);
+                        }
+                        return cut + reach;
+                    }""",
+                    )
+                    assert cut is not None and cut <= 0.6, (width, key, index, cut)
+                    if await page.evaluate("!!document.activeElement.closest('.summary-cell')"):
+                        assert (
+                            await measure_all(linked, "cells => cells.map(cell => cell.getBoundingClientRect().height)")
+                            == heights
+                        )
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_entry_focus_preserves_reading_and_click_positions(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    prefix = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
+    names = [f"{prefix}-2154{i:02}-201.md" for i in range(24)]
+    for name in names:
+        title = f"一覧の表示を直した{names[0]}の続きを行い、残りの部品も同じ形にそろえる" if name == names[-1] else "対象"
+        _entry_path(browser_harness.root, name).write_text(
+            f"---\ntype: awi\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n# {title}\n", encoding="utf-8"
+        )
+    screen = page.locator(".wi-screen-scroll")
+    table = page.locator(".wi-table-scroll")
+    for width in (800, 1280):
+        async with _at_viewport(page, width, 800):
+            await page.goto(browser_harness.base_url + "/")
+            rows = page.locator(".entry-row")
+            row = rows.filter(has=page.locator(".summary-cell a"))
+            await row.wait_for()
+            await _wait_connected(page)
+            await row.locator(".entry-select").focus()
+            await screen.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+            await table.evaluate("e => { e.scrollLeft = e.scrollWidth; }")
+            before = await measure(screen, "e => e.scrollTop"), await measure(table, "e => e.scrollLeft")
+            path = _entry_path(browser_harness.root, names[-1])
+            path.write_text(path.read_text(encoding="utf-8").replace("そろえる", f"そろえる{width}"), encoding="utf-8")
+            await page.evaluate("async () => (await import('/static/wi_list.js')).loadEntries({showLoading: false})")
+            await playwright.async_api.expect(row.locator(".summary-cell")).to_contain_text(str(width))
+            await playwright.async_api.expect(row.locator(".entry-select")).to_be_focused()
+            assert before == (await measure(screen, "e => e.scrollTop"), await measure(table, "e => e.scrollLeft"))
+            await row.locator(".entry-select").focus()
+            await page.keyboard.press("Tab")
+            await playwright.async_api.expect(row.locator(".summary-cell a")).to_be_focused()
+            target = rows.filter(has=page.locator(f'.entry-select[data-key="{names[-3]}"]'))
+            await target.locator(".entry-kind").scroll_into_view_if_needed()
+            box = await measured_box(target.locator(".entry-kind"))
+            assert box
+            await page.mouse.click(box["x"] + 5, box["y"] + box["height"] / 2)
+            await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[-3])

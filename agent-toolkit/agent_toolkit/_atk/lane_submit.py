@@ -79,7 +79,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         metavar="PATH",
         help="ブランチで渡す時にWIへ書く、実装・検証・レビューの結果のファイル。省くとコミットの件名を書く。",
     )
-    parser.add_argument("--check-only", action="store_true", help="何も変えずに、WIごとの扱いと、渡せるかを確かめる。")
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="何も変えずに、WIごとの扱いと、渡せるかを確かめる（稼働中の担当は、本実行だけが確かめる）。",
+    )
     parser.add_argument(
         "--push",
         action="store_true",
@@ -278,7 +282,9 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
             )
         warnings.append(f"{review}（--forceにより続行した）")
     if pushes:
-        handoff = lane_push.Request(path, base, chosen, answers, text, args.check_only, args.force, warnings)
+        handoff = lane_push.Request(
+            path, base, chosen, answers, text, args.check_only, request.writer_sessions, args.force, warnings
+        )
         pushed = lane_push.push(handoff, callers, head)
         output = _output(record, "submitted", head, pushed.get("treatments", []), branch=pushed["merge_branch"])
         if args.check_only:

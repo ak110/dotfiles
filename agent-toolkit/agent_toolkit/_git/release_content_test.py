@@ -1,4 +1,7 @@
 import pathlib
+import subprocess
+
+import pytest
 
 from agent_toolkit._git import release_content
 from agent_toolkit._testing import git_repository
@@ -41,4 +44,5 @@ def test_new_commit_and_released_only_change(tmp_path):
     (repo / "b.txt").write_text("b\n", encoding="utf-8")
     candidate = git_repository.commit_all(repo, "feat: 新規")
     assert release_content.unreleased(repo, released, candidate) is True
-    assert release_content.unreleased(repo, released, "no-such-revision") is None
+    with pytest.raises(subprocess.CalledProcessError):
+        release_content.unreleased(repo, released, "no-such-revision")

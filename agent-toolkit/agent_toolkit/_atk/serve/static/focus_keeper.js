@@ -1,6 +1,6 @@
 const CONTROLS = "a[href], button, input, select, textarea, summary, [tabindex]";
 
-const usable = node => node.isConnected && !node.disabled && node.checkVisibility({visibilityProperty: true});
+export const usable = node => node.isConnected && !node.disabled && node.checkVisibility({visibilityProperty: true});
 const operationOf = node => node.dataset.focusKey || node.id || node.getAttribute("href") || node.getAttribute("aria-label") ||
   (node.localName === "button" ? node.textContent.trim() : "");
 

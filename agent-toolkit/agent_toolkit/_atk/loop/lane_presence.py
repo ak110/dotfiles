@@ -84,7 +84,7 @@ def usage(scope: RepositorySnapshot, rows: list[dict[str, Any]]) -> Usage:
     surplus: list[str] = []
     for path, record in lane_create.slot_records(scope.repository):
         match lane_stage.stage(record):
-            case Stage.INTEGRATED | Stage.REMOVED | Stage.SUBMITTED:
+            case Stage.INTEGRATED | Stage.SUBMITTED:
                 found = RECOVERY
             case Stage.WORKING | Stage.SUBMITTING | Stage.RETURNED | Stage.INTEGRATING | Stage.SUSPENDED:
                 found = state(by_path.get(str(path), {}))

@@ -48,9 +48,6 @@ def _lane(
         pytest.param({"integration": _FINALIZED, "treatments": _PARTLY}, "", Stage.WORKING, id="partly-integrated"),
         pytest.param({"integration": {"phase": "git-integrated"}}, "", Stage.INTEGRATING, id="integrating"),
         pytest.param({"integration": _FINALIZED, "treatments": _ALL}, "", Stage.INTEGRATED, id="integrated"),
-        pytest.param(
-            {"integration": _FINALIZED, "treatments": _ALL, "early_removed_head": _HEAD}, "", Stage.REMOVED, id="early-removed"
-        ),
         pytest.param({"handoff_pending": _HANDOFF}, "", Stage.SUBMITTING, id="submitting"),
         pytest.param({"handoff": _HANDOFF}, f"先端: {_HEAD}\n", Stage.SUBMITTED, id="submitted"),
         pytest.param({"handoff": _HANDOFF, "treatments": _ALL}, "", Stage.SUBMITTED, id="submitted-and-settled"),
@@ -82,7 +79,7 @@ def test_every_view_shows_the_stage_of_the_lane(
     [row], _ = lane_cleanup.summarize_resources(frozenset())
     assert row["stage"] == expected
 
-    delivered = expected in {Stage.INTEGRATED, Stage.REMOVED, Stage.SUBMITTED}
+    delivered = expected in {Stage.INTEGRATED, Stage.SUBMITTED}
     stopped = [row | {"worker_running": False, "delete_action": "retained"}]
     if lane_records.recovered(record):
         return

@@ -6,16 +6,21 @@ import os
 import pathlib
 import subprocess
 import sys
-import time
-import typing
 from typing import Any
 
+import psutil
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import agents_exit_session, lane
+from agent_toolkit._atk import lane
 from agent_toolkit._atk import worktree_usage as _lane_activity
-from agent_toolkit._common import session_layout, session_registry, session_release, state_paths
+from agent_toolkit._common import (
+    process_identity,
+    session_activity,
+    session_layout,
+    session_registry,
+    state_paths,
+)
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
 from agent_toolkit._testing import git_repository, legacy_registry
@@ -30,7 +35,7 @@ from agent_toolkit._testing.lane_support import (
     partially_integrated,
     settle,
 )
-from agent_toolkit._testing.session_release_support import held_registry_lock, retained_executor
+from agent_toolkit._testing.session_release_support import retained_executor
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -310,83 +315,6 @@ def test_lane_skips_owner_release_only_for_exited_and_collected_session(
         assert len(requests) == 1
 
 
-@pytest.mark.cpu_limit(
-    1.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大0.640秒。"
-)
-def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    allow_lanes(monkeypatch, 2)
-    repo, first = _create(tmp_path, monkeypatch, capsys)
-    code, second, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, lane_id="lane-02")
-    assert code == 0, stderr
-    owner = session_registry.owner_process()
-    assert owner is not None
-    for index, record in enumerate((first, second)):
-        legacy_registry.publish(
-            f"unresponsive-{index}",
-            state=legacy_registry.PublicationState.RESULT_COMPLETED,
-            cwd=record["worktree"],
-            processes=(owner,),
-        )
-
-    original_request = session_release.request_release
-
-    def immediate(*args: typing.Any, deadline: float, **kwargs: typing.Any) -> str | None:
-        assert deadline <= time.monotonic(), "自動終了が終了資源の解放待機へ進んだ"
-        return original_request(*args, deadline=deadline, **kwargs)
-
-    monkeypatch.setattr(session_release, "request_release", immediate)
-    with held_registry_lock("unresponsive-0"):
-        monkeypatch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
-        with pytest.raises(SystemExit) as ended:
-            atk.main(["agents-exit-session"])
-        assert ended.value.code == 0
-        observed = json.loads(capsys.readouterr().out)
-        assert observed["exit_session_invoked"] is True
-        result = observed["lane_cleanup"]
-    assert not result["removed"] and len(result["retained"]) == 2
-    for index, (record, held) in enumerate(zip((first, second), result["retained"], strict=True)):
-        assert f"unresponsive-{index}" in held["reason"] and "解放応答" in held["reason"]
-        assert held["next_action"] and pathlib.Path(record["record_path"]).is_file()
-        assert pathlib.Path(record["worktree"]).is_dir()
-        assert record["branch"] in git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
-    assert pathlib.Path(result["result_path"]).is_file()
-    requests = list(session_registry.registry_directory().glob("*.release-*"))
-    assert len(requests) == 2
-    sessions = set()
-    for request in requests:
-        assert request.suffix == ".release-request"
-        packet = json.loads(request.read_text(encoding="utf-8"))
-        assert packet["request_id"] == request.stem
-        assert "result" not in packet
-        sessions.add(packet["session_id"])
-    assert sessions == {"unresponsive-0", "unresponsive-1"}
-
-
-@pytest.mark.cpu_limit(
-    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有スレッド合計CPUのLinux観測最大1.685秒。"
-)
-def test_exit_entrypoint_cleans_resources_even_when_interactive_host_is_unidentified(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _repo, record = _create(tmp_path, monkeypatch, capsys)
-    settle(record)
-
-    def unsupported(**_kwargs: Any) -> tuple[str, None]:
-        return "unsupported", None
-
-    monkeypatch.setattr(agents_exit_session, "request_termination", unsupported)
-    with pytest.raises(SystemExit) as ended:
-        atk.main(["agents-exit-session"])
-    assert ended.value.code == 0
-    observed = json.loads(capsys.readouterr().out)
-    assert observed["status"] == "unsupported" and observed["lane_cleanup"]["removed"] == ["lane-01"]
-    assert not pathlib.Path(record["worktree"]).exists()
-
-
 @pytest.mark.parametrize("location", ["target-root", "target-direct", "nested-worktree"])
 @pytest.mark.cpu_limit(
     2.0,
@@ -638,7 +566,7 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
     original_activity = lane._session_activity  # noqa: SLF001
     checks = 0
 
-    def independent_usage(path: pathlib.Path) -> str | None:
+    def independent_usage(path: pathlib.Path, *_args: object) -> str | None:
         nonlocal checks
         checks += 1
         assert checks == 1, "所有側の解放完了後も独立した使用を反復照会した"
@@ -728,3 +656,57 @@ def test_readable_registration_of_another_worktree_is_excluded_from_decision(
     assert not _lane_activity.running_sessions(pathlib.Path(record["worktree"]))
     code, result, stderr = _invoke(capsys, "delete")
     assert code == 0 and not result["retained"], stderr
+
+
+@pytest.mark.cpu_limit(3.0, reason="作業ツリーで動く実プロセスを、自分の会話のものとほかのものに見分ける。")
+def test_own_conversation_is_not_counted_as_activity_but_others_are(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, record = _create(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    monkeypatch.chdir(worktree)
+    host = session_activity.HostProcess("claude", process_identity.ProcessIdentity.capture(psutil.Process()))
+    monkeypatch.setattr(session_activity, "host_process", lambda: None)
+    own = frozenset({"caller"})
+    assert "外部プロセスが使用中" in (_lane_activity.worktree_activity(worktree) or "")
+    assert _lane_activity.worktree_activity(worktree, own=own) is None
+
+    with subprocess.Popen([sys.executable, "-c", "input()"], cwd=worktree, stdin=subprocess.PIPE) as other:
+        assert f"pid={other.pid}" in (_lane_activity.worktree_activity(worktree, own=own) or "")
+        monkeypatch.setattr(session_activity, "host_process", lambda: host)
+        assert _lane_activity.worktree_activity(worktree, own=own) is None, "会話のCLIの下のプロセスは自分のもの"
+        other.communicate(b"\n")
+
+    for session_id in ("caller", "another"):
+        legacy_registry.publish(
+            session_id,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
+            cwd=str(worktree),
+            launch_kind="delegate",
+            launch_info=session_registry.LaunchInfo(label="exec-lane", prompt="依頼"),
+            launcher_session_id=None,
+        )
+        activity = _lane_activity.worktree_activity(worktree, own=own)
+        assert (activity is None) if session_id == "caller" else ("another" in (activity or ""))
+
+
+def test_orphan_argument_is_not_a_user_of_the_worktree(tmp_path: pathlib.Path) -> None:
+    repo = git_repository.init_repository(tmp_path / "main", initial_branch="main", commit_message="初期状態")
+    work = tmp_path / "orphan"
+    git_repository.run_git(repo, "worktree", "add", "-b", "orch/finished", str(work))
+    command = [sys.executable, "-m", "agent_toolkit.atk", "lane", "delete", "--repo", str(repo)]
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys;print('ready',flush=True);sys.stdin.read()", "--orphan", str(work)],
+        cwd=repo,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as child:
+        try:
+            assert child.stdout and child.stdout.readline().strip() == b"ready"
+            held = subprocess.run([*command, "--orphan", str(work)], cwd=repo, capture_output=True)
+            assert held.returncode == 1 and work.exists(), held
+            assert f"pid={child.pid}".encode() in held.stdout, held
+        finally:
+            child.communicate(input=b"")
+    deleted = subprocess.run([*command, f"--orphan={work}"], cwd=repo, capture_output=True)
+    assert deleted.returncode == 0 and not work.exists(), deleted

@@ -48,17 +48,15 @@ GitHubの単回実行の選定前と常駐の監査通知時は、`agent-toolkit
 
 レーンの`取り込み完了`を受けるたびに、公開を待たずに`agent-toolkit:publish-changes/SKILL.md`「ローカルの開発環境への反映」を始める（省く条件も同じ節にある）。
 単回実行は選定分のレーン完了後に公開する。
-常駐は取り込みのたびに`publication`で統合先（dotfilesでは`origin/develop`）へプッシュする。
-定時便はプロジェクトの公開規範で自動起動の対象を確認する。
-dotfilesでは`docs/development/design-release.md`「定時便の開始と記録」に従う。
-自動起動の対象なら担当を重ねず、記録から未処理の原因を確認する。
-それ以外のリリースは締切の伝言ごとに未反映分とCI成功を確かめ、プロジェクトの公開規範で決めて、リポジトリごとの結果か見送りの理由を記録へ残す。
+常駐は取り込みのたびに`publication`で統合先へプッシュする。
+公開担当の場所の常駐は、`pyproject.toml`に`[tool.agent-toolkit.scheduled-release]`がある最初の担当リポジトリの定時便を自動で始める。
+その便には担当を重ねず、`atk wi process-loop status --local`の「記録:」のディレクトリにある`scheduled-releases.json`で未処理の原因を確認する。
+それ以外のリリースは締切の伝言ごとに（巡回先に上の設定がなく伝言が来ない場所では公開時に）未反映分とCI成功を確かめ、プロジェクトの公開規範で決めて、リポジトリごとの結果か見送りの理由を記録へ残す。
 進行を妨げる不具合の修正が未リリースなら緊急便を判定する。
 
-公開前に`atk run-script check-lane-publication`で未処置WI・未取り込み差分がないことを確かめる（統合先と同じブランチへ送る時は`--destination`系を付けず`--base`だけを渡す）。
 担当を移す時は元の場所で公開を終える。
-単回実行でも全件を処置済みで未取り込み差分がなく、使い終えたレーンの検証結果をレーンの外へ残す。
-`publication`の`回収するレーン`（直接公開は`publish-candidate`の`--lane-record`）に渡して送信後に回収し、残りは理由解消と`公開後の確認`の後に`atk lane delete --record <所有登録>`で回収する。
+単回実行でも公開前に全件が処置済みで未取り込みの差分がないことを確かめ、使い終えたレーンの検証結果をレーンの外へ残す。
+使い終えたレーンは`publication`の`回収するレーン`に渡し（直接公開では自分で）、`agent-toolkit:publish-changes/SKILL.md`「公開後の片付け」のとおり回収する。
 
 公開担当の手順は`agent-toolkit:publish-changes/SKILL.md`に置き、CIの失敗は同書「CI修正」に従って直してから再投入する。
 公開担当とレーン担当が`ユーザー操作依頼:`を返したら、`agent-toolkit:process-loop/SKILL.md`の操作依頼UWIの手順でそのターンに通知する。
@@ -76,4 +74,6 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 - 担当が範囲外として報告した不具合は、メインが`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で扱う。
 - ユーザー確認が必要な事項は質問UWIを登録して該当WIに依存を設定し、`atk wi return-to-inbox`で戻して他レーンの進行を止めない。
 - `all-repos`実行時も対象別の結果は完了報告へ直接まとめ、読み手のいない中間結果ファイルを作らない。
-- セッション終了時は起動した委譲先を`atk agents wait`と`atk agents stop`で回収し、通常の`run-skill`セッションは`atk agents-exit-session`で資源を解放する（`process-loop`オーケストレーターはスーパーバイザーの交代管理に任せる）。
+- セッション終了時は起動した委譲先を`atk agents wait`と`atk agents stop`で回収する。
+  公開を通らなかった時も、`agent-toolkit:publish-changes/SKILL.md`「公開後の片付け」の手順1と2で使い終えたレーンと登録外の資源を片付ける。
+  通常の`run-skill`セッションは`atk agents-exit-session`で終える（`process-loop`オーケストレーターはスーパーバイザーの交代管理に任せる）。

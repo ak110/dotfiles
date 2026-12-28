@@ -4,6 +4,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_publication_support import _check_publication as _check_publication
@@ -23,8 +24,8 @@ from agent_toolkit._testing.process_flow_support import _state as _state
 pytestmark = pytest.mark.timeout(120)
 
 
-@pytest.mark.cpu_limit(5.0, reason="2レーンを集約し、参加レーンの最終化の前後で同じ候補の照合を対照する。")
-def test_aggregate_is_published_after_every_lane_is_finalized(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.cpu_limit(5.0, reason="2レーンを集約し、参加レーンのWIの処置の前後で統合と公開前の照合を対照する。")
+def test_aggregate_is_published_after_every_wi_is_settled(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     allow_lanes(monkeypatch, 2)
     first, second = (_add_awi(flow, title) for title in ("代表", "参加"))
     base = _track(flow)
@@ -35,10 +36,16 @@ def test_aggregate_is_published_after_every_lane_is_finalized(flow: _Flow, monke
     work = pathlib.Path(primary["worktree"])
     git_repository.run_git(work, "merge", "--no-ff", "-m", "レーンを集約", second_head)
     candidate = git_repository.git_output(work, "rev-parse", "HEAD")
+    code, _, err = _integrate(flow, primary, candidate)
+    assert code == 2 and f"{second}: 別のレーン（" in err and second_head[:12] in err, err
+    assert first not in err, err
+    draft = flow.tmp / "partial.md"
+    draft.write_text(partial_record.body(candidate), encoding="utf-8")
+    flow.ok("wi", "edit", second, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
     _finalize(flow, primary, candidate)
-    code, out, err = _check_publication(flow, base, candidate)
-    assert code == 1 and not out and f"- {second}（状態 processing）: {second_head}" in err and f"- {first}" not in err, err
-    _finalize(flow, member, second_head)
+    assert _published(flow, base, candidate) == {first: "adopted", second: "partial"}
+    _finalize(flow, member, second_head, "--adopt", second)
     assert _published(flow, base, candidate) == {first: "adopted", second: "adopted"}
 
 

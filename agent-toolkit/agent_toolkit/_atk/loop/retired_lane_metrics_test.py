@@ -166,7 +166,7 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
     monkeypatch.setattr(snapshot.wi_private_notes, "default_private_notes", lambda _home=None: notes)
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
     monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _path: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     _repo, result, worktree, head = _finalize_lane_for_cleanup(
         tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済み成果"
     )
@@ -359,7 +359,7 @@ def test_every_way_of_delivering_a_lane_keeps_its_values_after_cleanup(
 ) -> None:
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
     monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _path: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     monkeypatch.setattr(merge_verification, "check", lambda _text, *, head: merge_verification.Verification(f"CI成功: {head}"))
     bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
     git = lane_records.git

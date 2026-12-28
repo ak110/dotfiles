@@ -135,10 +135,10 @@ def test_retired_lane_only_removes_covered_changes(
         monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: "使用中")
     git_repository.run_git(repo, "branch", "user-owned")
 
-    mode = ("--lane", "lane-01") if kind == "nested" else ("--repo", str(repo))
+    mode = ("--lane", "lane-01") if kind == "nested" else ()
     code, result, stderr = _invoke(capsys, "delete", *mode)
 
-    if kind in {"merged", "same-tree", "cache", "dirty", "ignored", "cache-note", "cached-repo", "initial"}:
+    if kind in {"merged", "same-tree", "cache", "ignored", "cache-note", "cached-repo", "initial"}:
         assert code == 0 and result["removed"] == ["lane-01"], stderr
         assert not record_path.exists() and not worktree.exists()
         proof = result["proofs"]["lane-01"]
@@ -146,8 +146,8 @@ def test_retired_lane_only_removes_covered_changes(
     else:
         assert code == 1 and result["retained"], stderr
         assert record_path.exists() and worktree.is_dir()
-        if kind == "cache-note":
-            assert (worktree / ".ruff_cache" / "notes.txt").is_file()
+        if kind == "dirty":
+            assert (worktree / "local.txt").read_text(encoding="utf-8") == "未保存"
         if kind == "nested":
             assert "内包" in result["retained"][0]["reason"]
             assert (worktree / "nested" / ".git").is_file()
@@ -180,12 +180,12 @@ def test_list_candidates_distinguishes_unregistered_resources(
     by_path = {item["worktree"]: item for item in candidates}
     assert by_path[str(detached.resolve())]["origin"] == "agent"
     assert by_path[str(unrelated.resolve())]["origin"] == "unknown"
-    assert "作成者を確認できないため残す" in by_path[str(unrelated.resolve())]["reason"]
+    assert by_path[str(unrelated.resolve())]["removable"]
     assert pathlib.Path(record["worktree"]).is_dir() and detached.is_dir()
 
 
-@pytest.mark.cpu_limit(4.0, reason="実Gitの登録外資源を通常のlane deleteで分類し、回収を確かめる。")
-def test_delete_sweeps_orphans(
+@pytest.mark.cpu_limit(4.0, reason="実Gitの登録外資源を指定し、回収と保持を確かめる。")
+def test_delete_removes_only_chosen_and_disposable_orphans(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
@@ -266,21 +266,29 @@ def test_delete_sweeps_orphans(
     monkeypatch.chdir(trees["caller"])
     with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=trees["busy"]) as busy:
         try:
-            code, result, stderr = _invoke(capsys, "delete", "--repo", str(repo))
+            _code, registered, _stderr = _invoke(capsys, "delete")
+            _code, listed, stderr = _invoke(capsys, "delete", "--list", "--repo", str(repo))
+            chosen = [
+                argument
+                for item in listed["orphan_candidates"]
+                if item["branch"] and item["branch"] != "user-owned"
+                for argument in ("--orphan", item["worktree"] or item["branch"])
+            ]
+            code, orphans, stderr = _invoke(capsys, "delete", "--repo", str(repo), *chosen)
         finally:
             busy.terminate()
 
     assert code == 1, stderr
-    assert result["removed"] == ["lane-01"]
-    assert [entry["lane"] for entry in result["retained"]] == ["lane-02"]
-    assert "割当のWIが処理中" in result["retained"][0]["reason"]
-    orphans = result["orphans"]
+    assert registered["removed"] == ["lane-01"]
+    assert [entry["lane"] for entry in registered["retained"]] == ["lane-02"]
+    assert "割当のWIが処理中" in registered["retained"][0]["reason"]
     assert {(item["resource"], item["branch"]) for item in orphans["removed"]} == {
         ("worktree", "orch/clean"),
         ("branch", "orch/clean"),
         ("branch", "orch/obsolete"),
     }
-    assert {item["branch"] for item in orphans["user_confirmation"]} == {None, "user-owned"}
+    assert interrupted.is_dir()
+    assert git_repository.git_output(repo, "rev-parse", "user-owned").strip() == covered
     retained = {item["branch"]: item["reason"] for item in orphans["retained"]}
     assert "orch/clean" not in retained and "orch/obsolete" not in retained
     assert "未追跡" in retained["orch/dirty"]
@@ -303,7 +311,7 @@ def test_delete_sweeps_orphans(
         assert "中断中" in retained[branch]
         assert git_repository.git_output(repo, "rev-parse", f"refs/heads/{branch}").strip() == covered
     assert git_repository.git_output(repo, "rev-parse", "orch/race").strip() == unique_head
-    assert result["proofs"]["lane-01"]["basis"] == "ancestor"
+    assert registered["proofs"]["lane-01"]["basis"] == "ancestor"
     assert "upstream" in retained["lead/upstream"]
     assert "回収しない" in retained["worktree-process-loop"]
     assert other_path.is_dir() and repo.is_dir()
@@ -602,7 +610,7 @@ def test_delete_collects_suspended_lane_once_its_allocation_is_processed(
         stored = json.loads(record_path.read_text(encoding="utf-8"))
         stored["processed_wis"] = list(stored["wis"])
         record_path.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
-    mode = ("--repo", str(repo)) if case == "processed-all" else ("--record", str(record_path))
+    mode = () if case == "processed-all" else ("--record", str(record_path))
     extra = ("--discard",) if case == "processed-discard" else ()
     for _ in range(2 if case == "pending" else 1):
         code, result, stderr = _invoke(capsys, "delete", *mode, *extra)
