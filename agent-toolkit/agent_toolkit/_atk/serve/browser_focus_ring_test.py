@@ -23,15 +23,23 @@ _CUT_RINGS_SCRIPT = """() => {
     const box = element.getBoundingClientRect();
     if (style.outlineStyle === "none" || !box.width) return;
     if (element.matches("[role=tab], summary a")) {
-      const inner = ["", "::after"].map(part => parseFloat(getComputedStyle(element, part).paddingLeft) || 0);
-      if (Math.max(...inner) + parseFloat(style.outlineOffset) < 0) found.push(`枠が文字に重なる: ${element.outerHTML.slice(0, 120)}`);
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      const letters = text.getBoundingClientRect(), mark = getComputedStyle(element, "::after");
+      const space = letters.width ?
+        Math.min(letters.left - box.left, box.right - letters.right, letters.top - box.top, box.bottom - letters.bottom) :
+        Math.min(parseFloat(mark.paddingLeft), parseFloat(mark.paddingTop));
+      if (space + parseFloat(style.outlineOffset) < -0.1) found.push(`枠が文字に重なる: ${element.outerHTML.slice(0, 120)}`);
     }
+    let shortened = false;
     for (let clip = element.parentElement; clip && clip !== document.body; clip = clip.parentElement) {
       if (getComputedStyle(clip).overflow === "visible") continue;
       const edge = clip.getBoundingClientRect();
       const left = edge.left + clip.clientLeft, top = edge.top + clip.clientTop;
-      const cut = Math.max(left - box.left, top - box.top,
-        box.right - left - clip.clientWidth, box.bottom - top - clip.clientHeight) + reach;
+      // 省略記号で縮めた長い番号は、枠の横も省略と一緒に切れる。 pyfltr: allow-comment(判断の理由)
+      shortened ||= clip.matches(".text-clip") && box.width > clip.clientWidth;
+      const sides = shortened ? [] : [left - box.left, box.right - left - clip.clientWidth];
+      const cut = Math.max(...sides, top - box.top, box.bottom - top - clip.clientHeight) + reach;
       if (cut > 0.6) found.push(`${element.outerHTML.slice(0, 120)}: ${cut.toFixed(1)}px`);
       if (clip.tagName === "DIALOG") break;
     }
@@ -71,7 +79,7 @@ async def test_ancestors_do_not_cut_focus_rings_and_target_marks(screen_harness:
         "/settings": ".settings-guide",
     }
     page = screen_harness.page
-    for width in (320, 390, 1280):
+    for width in (320, 390, 481, 1280):
         async with _at_viewport(page, width, 800):
             for path, ready in places.items():
                 await page.goto(screen_harness.base_url + path)

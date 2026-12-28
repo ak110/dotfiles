@@ -41,6 +41,8 @@
   visibility: hidden;
 }
 .wi-screen .wi-table-scroll { overflow-x: auto; }
+/* 色付きの行が、表の内側に描くフォーカスの枠を覆わないようにする。 pyfltr: allow-comment(判断の理由) */
+.wi-screen .wi-table-scroll:focus-visible .entry-list { clip-path: inset(0 calc(3px - var(--space-3)) 3px); }
 .wi-screen .wi-entry-table {
   display: grid;
   grid-template-columns: max-content max-content max-content max-content minmax(8rem, 1fr) auto;
