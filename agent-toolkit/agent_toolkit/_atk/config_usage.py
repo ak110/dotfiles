@@ -101,9 +101,13 @@ def build_parser(sub: Any) -> None:
         "--decision-file",
         type=pathlib.Path,
         help=(
-            "commit用。claimが返したreadとdecisionの組のJSON。readは受け取ったまま変えず、decisionのreasonは必ず書く。"
+            "commit用。claimが返したreadとdecisionの組のJSON。readは受け取ったまま変えず、理由はdecisionのreasonか--decision-jsonで必ず指定する。"
             "使えない候補は外して保存し、理由をdroppedで返す"
         ),
+    )
+    allocation.add_argument(
+        "--decision-json",
+        help="commit用。原稿のdecisionに重ねる項目だけをJSONオブジェクトで指定する。配列は項目ごとに全体を置き換える",
     )
     temporary = help_text.add_command(
         sub,
@@ -330,6 +334,8 @@ def dispatch(
                 Check.MISTAKE.explain("--reset-checkは配分のclaimだけに指定してください"),
                 next_action="atk config allocation --helpで引数を確認する",
             )
+        if args.decision_json is not None and args.action != "commit":
+            raise ActionableError(Check.MISTAKE.explain("--decision-jsonはcommit専用です"), next_action="--decision-jsonを外す")
         if (args.action == "commit") != (args.decision_file is not None):
             raise ActionableError(
                 Check.MISTAKE.explain("commitだけに--decision-fileを指定してください"),
@@ -337,7 +343,7 @@ def dispatch(
             )
         try:
             if args.action == "commit":
-                result: Any = usage_control.commit(args.decision_file)
+                result: Any = usage_control.commit(args.decision_file, changes=args.decision_json)
             elif args.action == "snapshot":
                 result = usage_control.read_snapshot()
             else:
