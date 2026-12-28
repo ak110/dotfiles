@@ -78,26 +78,44 @@ def _save_shortage(names: set[str], observed_at: float) -> None:
         logging.getLogger(__name__).warning("クレジット残高不足の時刻を保存できません: %s", error)
 
 
-def _saved_shortage(key: str) -> float | None:
-    if key == _CLAUDE_UNSCOPED:
-        return None
+def record_claude_success(source: CreditSource, observed_at: float) -> None:
     try:
-        return usage_observation.read_credit_shortage(key)
+        usage_observation.record_credit_success(_key("claude", source), observed_at)
     except (OSError, ValueError, sqlite3.Error) as error:
-        logging.getLogger(__name__).warning("クレジット残高不足の時刻を読めないため、通常の使用順で試します: %s", error)
-        return None
+        logging.getLogger(__name__).warning("クレジットでの応答時刻を保存できません: %s", error)
+
+
+def _saved(key: str) -> tuple[float | None, float | None]:
+    if key == _CLAUDE_UNSCOPED:
+        return None, None
+    try:
+        if key.startswith("claude:"):
+            return usage_observation.read_credit_observations(key)
+        return usage_observation.read_credit_shortage(key), None
+    except (OSError, ValueError, sqlite3.Error) as error:
+        logging.getLogger(__name__).warning("クレジットの観測を読めないため、通常の使用順で試します: %s", error)
+        return None, None
 
 
 def _recent(observed_at: float | None, now: float) -> bool:
     return observed_at is not None and 0 <= now - observed_at < CREDIT_SHORTAGE_TTL_SECONDS
 
 
-def shortage_since(engine: str, credit_file: str | None, now: float) -> float | None:
+def _status(engine: str, credit_file: str | None, now: float) -> tuple[float | None, bool]:
     key = _key(engine, credit_source(credit_file) if engine == "claude" and credit_file else None)
-    for observed_at in (_caller_observations().get(key), _saved_shortage(key)):
-        if _recent(observed_at, now):
-            return observed_at
-    return None
+    saved, success = _saved(key)
+    shortage = max((stamp for stamp in (_caller_observations().get(key), saved) if stamp is not None), default=None)
+    if success is not None and _recent(success, now) and (shortage is None or success > shortage):
+        return None, True
+    return (shortage if _recent(shortage, now) else None), False
+
+
+def claude_confirmed(credit_file: str | None) -> bool:
+    return _status("claude", credit_file, time.time())[1]
+
+
+def shortage_since(engine: str, credit_file: str | None, now: float) -> float | None:
+    return _status(engine, credit_file, now)[0]
 
 
 def clear() -> None:

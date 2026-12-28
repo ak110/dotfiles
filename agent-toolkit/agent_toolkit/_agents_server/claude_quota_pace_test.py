@@ -260,7 +260,7 @@ def test_expired_shortage_keeps_the_pace_stop_visible(tmp_path, monkeypatch, cap
 @pytest.mark.parametrize("rejected", [False, True])
 @pytest.mark.asyncio
 async def test_expired_shortage_allows_only_a_credit_trial_during_pace_stop(tmp_path, monkeypatch, claude_only, rejected):
-    _expired_credits(monkeypatch)
+    now = _expired_credits(monkeypatch)
     client = QueueClaudeClient([[SystemMessage("credit-trial"), AssistantMessage("開始")]])
     async with claude_manager(monkeypatch, client) as (manager, backend):
         monkeypatch.setattr(manager, "launcher_session_id", lambda: _ORCHESTRATOR)
@@ -270,9 +270,13 @@ async def test_expired_shortage_allows_only_a_credit_trial_during_pace_stop(tmp_
             with pytest.raises(session_errors.ActionableRuntimeError):
                 await manager.start("execute", "新しいWIの実装", str(tmp_path))
             assert [call.kwargs["connection_kind"] for call in start.await_args_list] == ["credits"]
+            assert launch_admission.claude_new_work_block() is not None
         else:
             result = await manager.start("execute", "新しいWIの実装", str(tmp_path))
             assert manager.sessions[result["session_id"]].claude_connection == "credits"
+            assert launch_admission.claude_new_work_block() is None
+            assert launch_admission.next_candidate(launch_admission.evaluate("execute")) is not None
+            assert "新規起動を停止中" not in cli.claude_guard_line(now)
 
 
 @pytest.mark.asyncio

@@ -80,6 +80,9 @@ def _attention(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> li
         (0.3, 40, "released", False),
         (0.3, 40, "payg", False),
         (0.3, 40, "expired-credits", True),
+        (0.3, 40, "unobserved-credits", True),
+        (0.3, 40, "exhausted-credits", True),
+        (0.3, 40, "recovered-credits", False),
     ],
 )
 def test_ordinary_wis_wait_for_the_quota_even_when_a_lane_is_running(
@@ -106,13 +109,19 @@ def test_ordinary_wis_wait_for_the_quota_even_when_a_lane_is_running(
         )
     elif other == "released":
         monkeypatch.setattr(config_resolution, "temporary_settings", lambda *_a, **_kw: {"claude_weekly_reserve": "off"})
-    elif other == "expired-credits":
+    elif other in {"expired-credits", "unobserved-credits", "exhausted-credits", "recovered-credits"}:
         atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test"})
         monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
         credits = claude_connection.candidates("delegate").require_first()
         assert credits.kind == "credits" and credits.api_env_file
         api_credits = launch_admission.api_credits
-        api_credits.record_shortage("claude", now=time.time() - 3601, source=api_credits.credit_source(credits.api_env_file))
+        source = api_credits.credit_source(credits.api_env_file)
+        assert source
+        if other != "unobserved-credits":
+            age = 60 if other == "exhausted-credits" else 3601
+            api_credits.record_shortage("claude", now=time.time() - age, source=source)
+        if other == "recovered-credits":
+            api_credits.record_claude_success(source, time.time())
     elif other == "payg":
         atk_config.save_mutable_settings(
             {"claude_payg_env": "ANTHROPIC_API_KEY=payg-test", "claude_payg_weekly_budget_usd": "50"}

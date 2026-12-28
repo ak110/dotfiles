@@ -6,6 +6,7 @@ import datetime
 import functools
 import logging
 import pathlib
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
@@ -549,6 +550,12 @@ class ClaudeStream(ClaudeTurns):
         from claude_agent_sdk import TERMINAL_TASK_STATUSES
 
         if name == "AssistantMessage":
+            if (
+                session.claude_connection == "credits"
+                and session.claude_credit_source
+                and getattr(message, "error", None) is None
+            ):
+                await run_file_operation(api_credits.record_claude_success, session.claude_credit_source, time.time())
             resume_waits.release_auto_resume_hold(session)
             consume_assistant_message(session, message)
             if getattr(message, "error", None) is None:

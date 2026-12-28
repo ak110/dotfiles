@@ -438,6 +438,29 @@ def read_credit_shortage(engine: str) -> float | None:
     return float(value) if _valid(value) else None
 
 
+def record_credit_success(key: str, observed_at: float) -> None:
+    name = f"credit_success:{key}"
+    with _writer(deadline=time.monotonic() + _READ_ATTEMPT_TIMEOUT_SECONDS, sqlite_timeout=_READ_ATTEMPT_TIMEOUT_SECONDS) as db:
+        previous = _value(db, name, None)
+        if not _valid(previous) or observed_at > previous:
+            _set_value(db, name, observed_at)
+
+
+def read_credit_observations(key: str) -> tuple[float | None, float | None]:
+    root = state_dir()
+    if not _database_path(root).is_file():
+        return None, None
+
+    def query(db: sqlite3.Connection) -> tuple[float | None, float | None]:
+        shortage = _value(db, f"credit_shortage:{key}", None)
+        success = _value(db, f"credit_success:{key}", None)
+        if shortage is not None and not _valid(shortage):
+            raise ValueError("クレジット残高不足の観測時刻が不正です")
+        return shortage, success if _valid(success) else None
+
+    return _query_read_only(root, query)
+
+
 def read_codex_metadata(context: str) -> dict[str, Any]:
     root = state_dir()
     if not _database_path(root).is_file():

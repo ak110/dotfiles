@@ -128,6 +128,41 @@ def test_credit_source_ignores_unrelated_settings(tmp_path: pathlib.Path) -> Non
     assert api_credits.credit_source(env_values.reference(tmp_path / "missing.json", "claude_credits_env")) is None
 
 
+def test_only_newer_fresh_success_confirms_the_same_claude_credits(tmp_path: pathlib.Path, monkeypatch) -> None:
+    config = tmp_path / "config.json"
+    reference = _credits_reference(config, "ANTHROPIC_API_KEY=credits-a\n")
+    source = api_credits.credit_source(reference)
+    assert source
+    now = 10000.0
+    monkeypatch.setattr(api_credits.time, "time", lambda: now)
+    with runtime_environment.bind(_caller(tmp_path)):
+        api_credits.record_claude_success(source, now)
+        api_credits.record_claude_success(source, now - _TTL)
+    with runtime_environment.bind(_caller(tmp_path)):
+        assert api_credits.claude_confirmed(reference)
+        assert not api_credits.claude_confirmed(None)
+        _credits_reference(config, "ANTHROPIC_API_KEY=credits-b\n")
+        assert not api_credits.claude_confirmed(reference)
+        _credits_reference(config, "ANTHROPIC_API_KEY=credits-a\n")
+        now -= 1
+        assert not api_credits.claude_confirmed(reference)
+        now += _TTL
+        assert api_credits.claude_confirmed(reference)
+        now += 1
+        assert not api_credits.claude_confirmed(reference)
+        api_credits.record_shortage("claude", source=source)
+        api_credits.record_claude_success(source, now)
+        assert not api_credits.claude_confirmed(reference)
+        now += 1
+        api_credits.record_claude_success(source, now)
+        assert api_credits.claude_confirmed(reference)
+        assert api_credits.shortage_since("claude", reference, now) is None
+        now += 1
+        api_credits.record_shortage("claude", source=source)
+        assert not api_credits.claude_confirmed(reference)
+        assert api_credits.shortage_since("claude", reference, now) == now
+
+
 @pytest.mark.parametrize(("elapsed", "reordered"), [(0.0, True), (_TTL, False)])
 def test_codex_shortage_seen_in_another_conversation_reorders_within_ttl(
     tmp_path: pathlib.Path, elapsed: float, reordered: bool

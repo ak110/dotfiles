@@ -136,7 +136,7 @@ def _claude_subscription_applies(model_type: str, *, try_credits: bool) -> bool:
         available = claude_connection.candidates(role).connections
         if role == "delegate" and available and available[0].kind == "credits":
             if not try_credits:
-                return True
+                return not api_credits.claude_confirmed(available[0].api_env_file)
             available = api_credits.order(
                 available, lambda connection: connection.kind, engine="claude", guard_credit_file=available[0].api_env_file
             )
@@ -453,7 +453,7 @@ def _refresh_codex_for_assignment(model_type: str) -> None:
 
 @_config_resolution.budget_preview()
 def assignment_block() -> Admission | None:
-    """割り当ても、担当の起動と同じ判定で決める。
+    """割り当てでは、起動時に再試行できるだけのクレジットを使える枠に数えない。
     動いているレーンへ足したWIは、レーン担当が仕上げとして起動するため、起動の時には止まらない。
     誰も起動しない間も解除に気付けるよう、古い観測は取り直す。 pyfltr: allow-comment(判断の理由)
     """
