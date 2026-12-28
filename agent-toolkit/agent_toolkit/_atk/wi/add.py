@@ -418,7 +418,12 @@ def add_entries_locked(
         frontmatter_data.update(type=entry_type, state=initial_state)
         if owner is not None and initial_state == WI_STATE_PROCESSING:
             frontmatter_data[_lease.KEY] = owner.to_frontmatter()
-        if target_commit is not None and item_target_repo == target_repo and item_branch == target_commit_branch:
+        if (
+            entry_type == WI_TYPE_AWI
+            and target_commit is not None
+            and item_target_repo == target_repo
+            and item_branch == target_commit_branch
+        ):
             frontmatter_data["target_commit"] = target_commit
         if effective_source:
             frontmatter_data["source"] = effective_source

@@ -316,13 +316,3 @@ def cmd_commit(private_notes: pathlib.Path) -> None:
     else:
         push = f"{result.pushed_commits}件のコミットをプッシュした"
     _outcome.report_success(f"{edited}。{push}")
-
-
-def changed_components(local_worktree: pathlib.Path | None, commits: CommitMetadata | list[CommitMetadata] | None) -> list[str]:
-    if not local_worktree or not commits:
-        return []
-    revisions = [item.short_oid for item in (commits if isinstance(commits, list) else [commits])]
-    paths = _git_command.query(
-        ["-C", str(local_worktree), "show", "--format=", "--name-only", "-z", *revisions, "--"], timeout=_GIT_TIMEOUT_SECONDS
-    )
-    return sorted({name.split("/")[0] if "/" in name else "." for name in (paths or "").split("\0") if name})

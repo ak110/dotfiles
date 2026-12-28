@@ -227,6 +227,8 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
 _UNSAVED_ADD_KEYS = frozenset(
     {
         "question_review",
+        "operation_approval_last_use",
+        "adopted_components",
         "scope_alignment",
         "confirmation",
         "observation_wait",

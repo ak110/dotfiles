@@ -144,6 +144,7 @@ def test_approved_change_is_saved_once(
     assert _main(tmp_path, "config", *_ARGUMENTS) == 2
     saved = frontmatter.parse_frontmatter(entries.entry_path(notes, filename).read_text(encoding="utf-8"))
     assert saved is not None and saved[0]["operation_approval"]["state"] == "consumed"
+    assert "operation_approval_last_use" not in saved[0]
 
 
 @pytest.mark.parametrize(

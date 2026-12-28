@@ -33,6 +33,7 @@ from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_INBOX, WI
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
+from agent_toolkit._atk.wi.show import COMPACT_PREFIX
 from agent_toolkit._atk.wi.uwi_body import is_report_entry
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import wi_archive
@@ -80,6 +81,11 @@ def _entry_boundaries(lines: list[str]) -> list[int]:
 
 
 def _validate_entry(name: str, raw_text: str) -> BatchEntry:
+    if raw_text.startswith(COMPACT_PREFIX):
+        raise WebInputError(
+            Check.MISTAKE.explain(f"frontmatterの一部を省いた表示は取り込めない: {name}"),
+            next_action="`atk wi show --full <ファイル名>`か`atk wi show --all`で取得し直す",
+        )
     parsed = _frontmatter.parse_frontmatter(raw_text)
     if parsed is None:
         raise WebInputError(Check.MISTAKE.explain(f"frontmatterを解析できません: {name}"), next_action=_SHOW_FORMAT_NEXT_ACTION)
@@ -181,7 +187,7 @@ def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> l
         raise WebInputError(
             Check.MISTAKE.explain(f"エントリ見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {name}"),
             next_action=(
-                "`atk wi show`の出力を編集せずに渡すか、"
+                "`atk wi show --full <ファイル名>`か`atk wi show --all`の出力を編集せずに渡すか、"
                 f"エントリ見出しの` {_show_attachments.COUNT_KEY}=<件数>`と本文の後の添付一覧の行を一緒に削除して再実行する"
             ),
         )
