@@ -165,8 +165,6 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
         message = wi_bodies.question_message(
             "この操作を許可しますか？",
             (request["allow_choice"], "拒否する"),
-            reason="[出所: なし] ホストが操作を拒否し、許可済みの操作では対象を処置できない。",
-            verification="不要（認可を尋ねる問いで、環境の状態を確かめずに答えられる）",
             body="```json\n" + operation_approvals.request_display(request) + "\n```",
             frontmatter={"permission_request": json.dumps(request, ensure_ascii=False)},
         )

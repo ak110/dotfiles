@@ -27,7 +27,7 @@ _REVIEW_NEXT_ACTION = (
     "`--review-unavailable-reason <理由>`を指定する。"
     "手順は`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」にある"
 )
-_VERDICT = re.compile(r"^(?:結果: )?判定: (ask_user|agent_decides|rewrite)[ \t]*\n+理由: (.+)", re.MULTILINE | re.DOTALL)
+_VERDICT = re.compile(r"^(?:結果: )?判定: (ask_user|agent_decides|rewrite)[ \t]*\n+理由:\s*(\S.*)", re.MULTILINE | re.DOTALL)
 _UNDERSTANDING_HEADING_RE = re.compile(r"^#{1,3}\s+発話の理解$")
 _UNDERSTANDING_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:の発話|に書かれた発話)[:：]?$")
 _PROCEED_SENTENCE_RE = re.compile(
@@ -346,11 +346,11 @@ def find_approved_review_session(
     return token, reason
 
 
-def _reviewed(record: object, *, require_thread_context: bool = False) -> dict[str, str]:
+def _reviewed(record: object, *, require_thread_context: bool = False) -> None:
     if isinstance(record, dict) and set(record) == {"status", "reason"}:
         status, reason = record["status"], record["reason"]
         if status == "unavailable" and isinstance(reason, str) and reason.strip():
-            return {"status": status, "reason": reason.strip()}
+            return
     if not (isinstance(record, dict) and set(record) == {"session"} and isinstance(record["session"], str)):
         raise WebInputError(
             Check.MISTAKE.explain(f"ユーザー向けのUWIに、{_REVIEW_ROLE}の担当の合格判定（question_review）がありません"),
@@ -371,7 +371,6 @@ def _reviewed(record: object, *, require_thread_context: bool = False) -> dict[s
             next_action="原稿を直し、同じ担当へ`atk agents send-message`で直した原稿の再判定を頼んでから投入し直す",
         )
     _mark_review_token_used(f"{session_id}:{reply_count}")
-    return {"status": status, "reason": reason, "session": session_id}
 
 
 def review_question(
@@ -386,20 +385,20 @@ def review_question(
     closing: bool = False,
     thread_text: str | None = None,
     override_record: object = None,
-) -> dict[str, str] | None:
+) -> None:
     if entry_type != WI_TYPE_UWI or not is_agent_environment():
-        return None
+        return
     if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and notice in (None, NOTICE_CHANGE):
-        return None
+        return
     if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and is_understanding_post(body):
-        return None
+        return
     if is_reply and not asking_again and not closing and is_first_understanding_for_turn(thread_text, body):
-        return None
+        return
     if is_reply and not asking_again and is_choice_only_proceed_reply(thread_text, body):
-        return None
+        return
     record = (
         override_record
         if (is_reply or asking_again)
         else (override_record if override_record is not None else metadata.get(REVIEW_KEY))
     )
-    return _reviewed(record, require_thread_context=is_reply or asking_again)
+    _reviewed(record, require_thread_context=is_reply or asking_again)

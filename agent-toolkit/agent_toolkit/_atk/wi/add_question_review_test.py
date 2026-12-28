@@ -82,15 +82,19 @@ def _add(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, session: str, 
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
-@pytest.mark.parametrize("prefix", ["", "状態: completed\n結果: "])
-def test_last_recorded_verdict_is_saved(tmp_path, monkeypatch, engine, prefix):
+@pytest.mark.parametrize(
+    ("prefix", "separator"), [("", " "), ("状態: completed\n結果: ", " "), ("", ""), ("", "\n"), ("", "\n\n")]
+)
+def test_last_recorded_verdict_allows_saving_without_the_record(tmp_path, monkeypatch, engine, prefix, separator):
     reason = "失効は取り消せず、利用中の端末をユーザーだけが知っている。\n- 失効すると、その証明書の端末は接続できない。"
     session = _record(
-        tmp_path, engine, ["判定: rewrite\n理由: 証明書の用途が画面に無い。", f"{prefix}判定: ask_user\n理由: {reason}"]
+        tmp_path,
+        engine,
+        ["判定: rewrite\n理由: 証明書の用途が画面に無い。", f"{prefix}判定: ask_user\n理由:{separator}{reason}"],
     )
     code, saved = _add(tmp_path, monkeypatch, session, question="試験用サーバーの古い接続証明書を失効させますか？")
     assert code == 0
-    assert [entry["question_review"] for entry in saved] == [{"status": "ask_user", "reason": reason, "session": session}]
+    assert len(saved) == 1 and "question_review" not in saved[0]
 
 
 @pytest.mark.parametrize(("role", "status"), [("uwi-question-review", 0), ("exec", 1)], ids=["reviewer", "another-role"])
@@ -104,11 +108,10 @@ def test_agent_identifier_reads_the_current_conversation(tmp_path, monkeypatch, 
         connection.execute("INSERT INTO conversations(conv_id, agent_id) VALUES(?,?)", (previous, agent_id))
     code, saved = _add(tmp_path, monkeypatch, agent_id)
     assert code == status
-    reviews = [entry["question_review"] for entry in saved]
     if status:
-        assert reviews == [] and "uwi-question-review" in capsys.readouterr().err
+        assert saved == [] and "uwi-question-review" in capsys.readouterr().err
     else:
-        assert reviews == [{"status": "ask_user", "reason": "ユーザーだけが知っている。", "session": agent_id}]
+        assert len(saved) == 1 and "question_review" not in saved[0]
 
 
 @pytest.mark.parametrize(
@@ -138,6 +141,8 @@ def test_question_the_reviewer_turned_down_is_not_saved(tmp_path, monkeypatch, c
         (None, [], "uwi-question-review"),
         ("exec", ["判定: ask_user\n理由: 別の担当の応答。"], "uwi-question-review"),
         ("uwi-question-review", ["根拠を読んでいます。"], "atk agents wait"),
+        ("uwi-question-review", ["判定: ask_user\n理由:"], "atk agents wait"),
+        ("uwi-question-review", ["判定: ask_user\n理由: \n \n"], "atk agents wait"),
     ],
 )
 def test_session_without_a_review_verdict_is_rejected(tmp_path, monkeypatch, capsys, role, replies, expected):
@@ -164,11 +169,10 @@ def test_reply_and_closing_reply_require_review_except_exceptions(tmp_path, monk
     q = uwi_thread.QuestionInput(
         question="この方針で進めてよいですか？",
         choices=(uwi_thread.Choice("この方針で進めて", "進める"), uwi_thread.Choice("直す", "直す")),
-        reason="方針確認。",
-        verification="不要。",
         body="方針本文。",
     )
     initial = uwi_thread.question_message(q, frontmatter={"question_review": {"session": session}}, now=_FIXED_DT)
+    saved_review = {"status": "ask_user", "reason": "初回", "session": "前の担当"}
     uwi_path = notes / "2024/01/20240101-000000-001.md"
     uwi_path.parent.mkdir(parents=True, exist_ok=True)
     parsed_initial = frontmatter.parse_frontmatter(initial)
@@ -180,7 +184,7 @@ def test_reply_and_closing_reply_require_review_except_exceptions(tmp_path, monk
                 "type": "uwi",
                 "state": "processing",
                 "question_type": "choice",
-                "question_review": {"status": "ask_user", "reason": "初回", "session": session},
+                "question_review": saved_review,
             },
             parsed_initial[1],
         ),
@@ -227,6 +231,8 @@ def test_reply_and_closing_reply_require_review_except_exceptions(tmp_path, monk
         answer_dispositions=dispositions,
         closing_reply="承知しました。この方針で進めます。",
     )
+    closed = frontmatter.parse_frontmatter(uwi_path.read_text(encoding="utf-8"))
+    assert closed is not None and closed[0]["question_review"] == saved_review
 
 
 def test_closing_reply_to_free_text_answer_requires_review(tmp_path, monkeypatch):
@@ -241,8 +247,6 @@ def test_closing_reply_to_free_text_answer_requires_review(tmp_path, monkeypatch
     q = uwi_thread.QuestionInput(
         question="この方針で進めてよいですか？",
         choices=(uwi_thread.Choice("この方針で進めて", "進める"), uwi_thread.Choice("直す", "直す")),
-        reason="方針確認。",
-        verification="不要。",
         body="方針本文。",
     )
     initial = uwi_thread.question_message(q, now=_FIXED_DT)
@@ -282,6 +286,8 @@ def test_closing_reply_to_free_text_answer_requires_review(tmp_path, monkeypatch
         closing_reply="6点へ広げたAWIを登録しました。",
         review_session=session,
     )
+    closed = uwi_path.read_text(encoding="utf-8")
+    assert "6点へ広げたAWIを登録しました。" in closed and "question_review" not in closed
 
 
 def test_report_now_understanding_exception_and_rejects_acknowledgment_prose(tmp_path, monkeypatch):
@@ -408,8 +414,6 @@ def test_choice_only_proceed_rejects_substantive_replies(tmp_path):
     q = uwi_thread.QuestionInput(
         question="この方針で進めてよいですか？",
         choices=(uwi_thread.Choice("この方針で進めて", "進める"), uwi_thread.Choice("直す", "直す")),
-        reason="方針確認。",
-        verification="不要。",
         body="方針本文。",
     )
     initial = uwi_thread.question_message(q, now=_FIXED_DT)
@@ -439,8 +443,6 @@ def test_closing_reply_validates_attachment_references(tmp_path, monkeypatch, ac
     q = uwi_thread.QuestionInput(
         question="この方針で進めてよいですか？",
         choices=(uwi_thread.Choice("はい", "はい"), uwi_thread.Choice("いいえ", "いいえ")),
-        reason="方針確認。",
-        verification="不要。",
         body="方針本文。",
     )
     uwi_path = notes / "2024/01/20240101-000000-003.md"

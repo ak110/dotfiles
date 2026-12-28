@@ -76,6 +76,7 @@ def test_asking_again_needs_the_recorded_verdict(
 
     if saved:
         assert ask() == uwi_thread.KIND_QUESTION
+        assert "question_review" not in path.read_text(encoding="utf-8")
         return
     with pytest.raises(WebInputError):
         ask()

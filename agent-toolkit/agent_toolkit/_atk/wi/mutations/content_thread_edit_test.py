@@ -38,8 +38,6 @@ def _post_approval(posts: int) -> tuple[str, uwi_thread.Thread]:
     fixed = uwi_thread.QuestionInput(
         question=uwi_thread.POST_APPROVAL_QUESTION,
         choices=tuple(uwi_thread.Choice(label) for label in constants.POST_APPROVAL_CHOICES),
-        reason=None,
-        verification=None,
     )
     thread = uwi_thread.new_report_thread("# 報告: 通知\n\n報告の本文", question=fixed)
     if posts == 2:

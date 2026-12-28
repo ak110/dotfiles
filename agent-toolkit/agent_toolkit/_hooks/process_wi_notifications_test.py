@@ -325,7 +325,7 @@ def test_thread_answered_before_start_is_not_new_but_later_posts_are(
     from agent_toolkit._atk.wi import uwi_thread
 
     notes = _direct_notes(tmp_path, monkeypatch, _SESSION)
-    question = uwi_thread.QuestionInput("どちらにしますか？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")), None, None)
+    question = uwi_thread.QuestionInput("どちらにしますか？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")))
     thread = uwi_thread.new_question_thread(question)
     thread = thread.with_posts([*thread.posts, uwi_thread.user_post("A")])
     name = _save_thread(notes, 7, thread)
@@ -363,7 +363,7 @@ def test_build_notice_detects_same_second_same_size_commit(tmp_path: pathlib.Pat
         return st
 
     monkeypatch.setattr(pathlib.Path, "stat", coarse_stat)
-    question = uwi_thread.QuestionInput("どちらにしますか？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")), None, None)
+    question = uwi_thread.QuestionInput("どちらにしますか？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")))
     thread = uwi_thread.new_question_thread(question)
     thread = thread.with_posts([*thread.posts, uwi_thread.user_post("A")])
     name = _save_thread(notes, 8, thread)

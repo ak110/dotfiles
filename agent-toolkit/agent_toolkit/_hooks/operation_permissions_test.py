@@ -117,7 +117,6 @@ def test_uwi_creation_answer_and_pretooluse(
         message = question_message(
             "この操作を許可するか。",
             choices,
-            reason=reason_text,
             body="```json\n" + operation_approvals.request_display(request) + "\n```",
             frontmatter={"permission_request": json.dumps(request, ensure_ascii=False)},
         )

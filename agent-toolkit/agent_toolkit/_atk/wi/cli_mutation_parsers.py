@@ -148,7 +148,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         default=None,
         help=(
             "質問のUWIのJSON（形は下の例）。choicesは2つ以上。"
-            "reasonには尋ねる理由、verificationには実行できる確認コマンドか、確かめる操作が要らない理由を書く。"
+            "判断に要る理由と、ユーザーが確かめる手順（実行できるコマンドと、各選択肢に当たる結果）はbodyに書く。"
             "複数回指定できる。"
         ),
     )

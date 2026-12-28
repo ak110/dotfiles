@@ -385,15 +385,15 @@ def split_title(body: str) -> tuple[str, str]:
     return title[: _TITLE_LIMIT - 1] + "…", (title + "\n\n" + rest).strip("\n")
 
 
-QUESTION_KEYS = frozenset(("question", "choices", "reason", "verification", "body", "title", "frontmatter", "question_type"))
+QUESTION_KEYS = frozenset(("question", "choices", "body", "title", "frontmatter", "question_type"))
+
+GROUNDS_NEXT_ACTION = "判断に要る理由と、ユーザーが確かめる手順はbodyに書く"
 
 
 @dataclasses.dataclass(frozen=True)
 class QuestionInput:
     question: str
     choices: tuple[Choice, ...]
-    reason: str | None
-    verification: str | None
     body: str = ""
     title: str | None = None
 
@@ -415,7 +415,8 @@ def question_input_from_json(
     if unknown:
         raise WebInputError(
             Check.MISTAKE.explain(f"{source_name}に使えないキーがあります: " + "、".join(unknown)),
-            next_action="question・choices・reason・verification・body・title・frontmatter・question_typeだけを使う",
+            next_action="question・choices・body・title・frontmatter・question_typeだけを使う"
+            + (f"。{GROUNDS_NEXT_ACTION}" if {"reason", "verification"} & set(unknown) else ""),
         )
     raw_frontmatter = fields.get("frontmatter", {})
     if not isinstance(raw_frontmatter, dict):
@@ -433,19 +434,12 @@ def question_input_from_json(
     title = fields.get("title")
     if title is not None and not isinstance(title, str):
         raise WebInputError(Check.MISTAKE.explain("titleは文字列で指定してください"), next_action="titleを文字列にするか省く")
-    reason = fields.get("reason")
-    verification = fields.get("verification")
-    for key, value in (("reason", reason), ("verification", verification)):
-        if value is not None and not isinstance(value, str):
-            raise WebInputError(Check.MISTAKE.explain(f"{key}は文字列で指定してください"), next_action=f"{key}を文字列にする")
     question = _required_text(fields, "question", "問い")
     choices = parse_choices(fields.get("choices", []))
     return (
         QuestionInput(
             question=question,
             choices=choices,
-            reason=reason.strip() if isinstance(reason, str) else None,
-            verification=verification.strip() if isinstance(verification, str) else None,
             body=body,
             title=_one_line(title) if isinstance(title, str) else None,
         ),
@@ -454,9 +448,7 @@ def question_input_from_json(
     )
 
 
-def validate_question(
-    question: QuestionInput, *, require_grounds: bool, fixed_choices: Sequence[str] | None = None
-) -> QuestionInput:
+def validate_question(question: QuestionInput, *, fixed_choices: Sequence[str] | None = None) -> QuestionInput:
     question = dataclasses.replace(question, question=_one_line(question.question))
     reject_reserved_markup(question.body, what="質問の本文")
     if fixed_choices is not None:
@@ -471,36 +463,7 @@ def validate_question(
                 'choicesへ{"label": "短い名前", "description": "選んだ結果"}を2件以上書く。選択肢に無い回答は自由記入で受ける'
             ),
         )
-    if require_grounds:
-        require_grounds_fields(question.reason, question.verification)
     return question
-
-
-def require_grounds_fields(reason: str | None, verification: str | None) -> None:
-    """尋ねる理由と確かめ方がある質問だけを保存させる。書き方は問わない。
-
-    起草者が規範を読まずに保存しても、状態を尋ねる問いに確認手順を書く要件がこの拒否で届く（2026-12-08、
-    手順のないUWIにユーザーが「確認手順も書いて。ユーザーに無駄に考えさせないで。」と回答した）。
-    pyfltr: allow-comment(判断の理由)
-    """
-    if not reason or not reason.strip():
-        raise WebInputError(
-            Check.MISTAKE.explain("尋ねる理由（reason）が必要です"),
-            next_action=(
-                "`agent-toolkit:confirm-with-user`の「確認要否の判定」で根拠を確かめる。既決なら適用し、"
-                "技術案の了承や担当が補った完成条件は自分で見直す。ユーザーだけが決める事項なら、その理由をreasonに書く。"
-                "書けなければUWIにせず判断と結果を報告する"
-            ),
-        )
-    if not verification or not verification.strip():
-        raise WebInputError(
-            Check.MISTAKE.explain("確かめ方（verification）が必要です"),
-            next_action=(
-                "ユーザーが環境の状態を確かめて答える問いなら、環境ごとにそのまま貼り付けて実行できるコマンドと"
-                "各選択肢に当たる出力を、状態を確かめずに答えられる問い（選好・判断・認可）なら、確かめる操作が要らない理由を書く"
-                "（基準は`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」）"
-            ),
-        )
 
 
 def question_post(question: QuestionInput, *, now: datetime.datetime | None = None, author: str = AUTHOR_AGENT) -> Post:
@@ -512,8 +475,6 @@ def question_post(question: QuestionInput, *, now: datetime.datetime | None = No
         body=question.body.strip("\n"),
         question=question.question,
         choices=question.choices,
-        reason=question.reason,
-        verification=question.verification,
     )
 
 

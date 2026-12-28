@@ -105,7 +105,6 @@ def test_run_skill_generated_probe_and_goal_reach_shared_receiver(
                     question_message(
                         "定期実行の結果を承認するか。",
                         POST_APPROVAL_CHOICES,
-                        reason="[出所: なし] 結果の報告はできるが、採用の承認は代行できない。",
                         frontmatter={"run_skill_report": True},
                     )
                 ],

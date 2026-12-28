@@ -77,7 +77,7 @@ def _add_awi(flow: _Flow, title: str) -> str:
 
 def _answered_uwi(flow: _Flow, answer: str) -> str:
     name = "20261220-000000-001.md"
-    question = uwi_thread.QuestionInput("どちらにしますか？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")), None, None)
+    question = uwi_thread.QuestionInput("どちらにしますか？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")))
     thread = uwi_thread.new_question_thread(question)
     data = {"state": "inbox", "type": "uwi", "target_repo": "github.com/test/repo", "question_type": "choice"}
     path = flow.notes / "2026" / "12" / name
