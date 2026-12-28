@@ -805,7 +805,8 @@ async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHarness) -> None:
-    _entry_path(browser_harness.root, "20261222-215459-201.md").write_text(
+    prefix = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
+    _entry_path(browser_harness.root, f"{prefix}-215459-201.md").write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n# 対象\n", encoding="utf-8"
     )
     page = browser_harness.page
