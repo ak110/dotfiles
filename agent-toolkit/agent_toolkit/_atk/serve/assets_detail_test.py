@@ -89,7 +89,8 @@ def test_saved_question_shows_grounds_after_choices_and_hides_its_review(tmp_pat
     answer = '<!-- atk-uwi-post {"id":"u1","author":"user","kind":"answer","at":"2026-12-20T11:00:00+09:00"} -->'
     content = (
         "---\ntype: uwi\nstate: inbox\nnote: 残す値\nquestion_review: 点検の記録\n"
-        "permission_request: 操作の記録\noperation_approval: 照合値\n---\n\n# 更新済みですか？\n\n"
+        "permission_request: 操作の記録\noperation_approval: 照合値\n"
+        "operation_approval_last_use: 利用記録\nlegacy_operation_approval: 旧承認\n---\n\n# 更新済みですか？\n\n"
         + marker % ("a1", "更新済みですか？", "`atk --version`を実行します。")
         + f"\n\n背景の説明。\n\n{answer}\n\n未更新\n\n"
         + marker % ("a2", "今は更新済みですか？", "不要（選好のため）")
