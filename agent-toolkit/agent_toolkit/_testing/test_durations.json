@@ -243,7 +243,7 @@
   "agent-toolkit/agent_toolkit/_atk/output_file_test.py::test_main_draft_output_preserves_large_raw_text[False-edit]": 1.82,
   "agent-toolkit/agent_toolkit/_atk/output_file_test.py::test_main_draft_output_preserves_large_raw_text[True-add]": 2.279,
   "agent-toolkit/agent_toolkit/_atk/output_file_test.py::test_main_draft_output_preserves_large_raw_text[True-edit]": 2.325,
-  "agent-toolkit/agent_toolkit/_atk/process_flow_aggregated_publication_e2e_test.py::test_aggregate_is_published_after_every_lane_is_finalized": 3.424,
+  "agent-toolkit/agent_toolkit/_atk/process_flow_aggregated_publication_e2e_test.py::test_aggregate_is_published_after_every_wi_is_settled": 3.424,
   "agent-toolkit/agent_toolkit/_atk/process_flow_aggregated_publication_e2e_test.py::test_ci_fix_lane_covering_wis_of_other_lanes_is_published": 4.665,
   "agent-toolkit/agent_toolkit/_atk/process_flow_aggregated_publication_e2e_test.py::test_ci_fix_of_settled_wi_is_published[sent]": 2.637,
   "agent-toolkit/agent_toolkit/_atk/process_flow_aggregated_publication_e2e_test.py::test_ci_fix_of_settled_wi_is_published[unsent]": 2.668,

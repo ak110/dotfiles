@@ -124,7 +124,7 @@ def test_unmerged_and_used_branches_are_retained(site: _Site) -> None:
     expected[pointed := site.handoff(wi(4))] = "終えていないWI"
     site.record(wi(14), "hold", f"merge_branch: {pointed}")
     expected[returned := site.handoff(wi(5))] = "終えていないWI"
-    site.record(wi(15), "inbox", body=f"続きのブランチ: `{returned}`")
+    site.record(wi(15), "inbox", body=f"続きのブランチは{returned}を使う")
     expected[site.handoff(wi(6))] = "引き渡しの途中"
     record = assignments.lanes_root() / "scope" / f"lane-{wi(6)}.json"
     record.parent.mkdir(parents=True)

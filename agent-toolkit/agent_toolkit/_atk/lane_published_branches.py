@@ -63,7 +63,7 @@ def _temporary(work: pathlib.Path, repository: str, base: str) -> tuple[dict[str
         if branch in shared or branch.startswith("release/") or (named != head and branch not in settled):
             continue
         # 戻された変更の続きなど、`merge_branch`を外したWIも本文でブランチを指す。 pyfltr: allow-comment(判断の理由)
-        mention = re.compile(rf"(?<![\w./-]){re.escape(branch)}(?![\w/-])")
+        mention = re.compile(rf"(?<![\w./-]){re.escape(branch)}(?![\w/-])", re.ASCII)
         records = [json.loads(path.read_text(encoding="utf-8")) for path in lane_records.find_records(lane)] if lane else []
         if using := [name for name, text in active.items() if name == wi or mention.search(text)]:
             retained[branch] = f"使用中（終えていないWI: {'、'.join(using)}）"
@@ -97,7 +97,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "一時ブランチと分からないもの、共有ブランチ、`release/`のブランチは結果に出さず、--deleteでも消さない。\n"
         "CIとPRは調べない。消す前に、プロジェクトの手順で、実行中のCIと開いているPRがないことを確かめる。",
         epilog="実行例:\n"
-        "  atk run-script clean-published-branches -- --repository <ホスト/所有者/名前> --branch <公開先>\n"
+        "  atk run-script clean-published-branches -- --repository <リポジトリの識別子> --branch <公開先>\n"
         "  確かめた後に、同じコマンドへ --delete <ブランチ>=<先端> を足す（値はcandidatesから写す）。\n"
         "終了0は照会か指定の全件の削除の完了（既にないものを含む）、1は照会の失敗か、消せなかった指定があることを示す。",
     )

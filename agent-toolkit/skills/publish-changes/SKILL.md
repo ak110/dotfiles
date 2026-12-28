@@ -102,7 +102,7 @@ GitHubは`.github/workflows`直下の`.yml`・`.yaml`、GitLabは有効なCI設�
 # 公開する完全OIDをチェックアウトした、未コミットの変更のない作業ツリーで実行する
 atk run-script verify-command -- -- <プロジェクトの検証コマンド>
 git -C <統合先の作業ツリー> fetch origin
-atk run-script publish-candidate -- --work-dir <統合先の作業ツリー> --repository <ホスト/所有者/名前> --branch <統合先> --base <origin/<統合先>の完全OID> --candidate <公開する完全OID> --verification <verify-commandの出力のrecord_path>
+atk run-script publish-candidate -- --work-dir <統合先の作業ツリー> --repository <リポジトリの識別子> --branch <統合先> --base <統合先の追跡先端の完全OID> --candidate <公開する完全OID> --verification <verify-commandの出力のrecord_path>
 ```
 
 - `publish-candidate`は、検証の記録が候補の合格を示し、範囲のWIが全て処置済みで、公開先が`--base`から動いていない時だけ送る（統合先と違うブランチへ送る時の`--destination`系は`--help`で確かめる）。
@@ -165,12 +165,12 @@ GitLabで別プロジェクトの下流パイプラインが必須なら監視�
 atk lane list --repo <統合先の作業ツリーの絶対パス>
 atk lane delete --repo <統合先の作業ツリーの絶対パス> --orphan <対象> --orphan <対象>
 # 手順3
-atk run-script clean-published-branches -- --repository <ホスト/所有者/名前> --branch <公開先>
+atk run-script clean-published-branches -- --repository <リポジトリの識別子> --branch <公開先>
 # 手順4（1つ目は、終わっていないCIの件数を返す）
 gh run list --repo <所有者/名前> --branch <ブランチ> --limit 100 --json status --jq 'map(select(.status!="completed"))|length'
 gh pr list --repo <所有者/名前> --state open --limit 1000 --json headRefName,baseRefName
 # 手順5
-atk run-script clean-published-branches -- --repository <ホスト/所有者/名前> --branch <公開先> --delete <ブランチ>=<完全OID> <ブランチ>=<完全OID>
+atk run-script clean-published-branches -- --repository <リポジトリの識別子> --branch <公開先> --delete <ブランチ>=<40桁のSHA> <ブランチ>=<40桁のSHA>
 ```
 
 レーンとブランチのどちらも、コマンドが残したものは、成果を失わないよう`--discard`・`--force`や`git push`で消さずに残す。

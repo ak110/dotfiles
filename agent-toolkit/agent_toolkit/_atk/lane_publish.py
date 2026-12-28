@@ -115,8 +115,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "終了0は公開先が候補を含むこと、1はそれを確かめられないことを示す。\n"
         "結果のJSONの`sent`は、この実行で送った時にtrue、既に入っていた時にfalseになる。",
         epilog="実行例（取得済みのorigin/<branch>から、統合先と同じブランチへ送る）:\n"
-        "  atk run-script publish-candidate -- --work-dir <作業ツリー> --repository <ホスト/所有者/名前> --branch <branch> "
-        "--base <origin/<branch>の完全OID> --candidate <公開する完全OID> --verification <検証の記録>",
+        "  atk run-script publish-candidate -- --work-dir <作業ツリー> --repository <リポジトリの識別子> --branch <branch> "
+        "--base <統合先の追跡先端の完全OID> --candidate <公開する完全OID> --verification <検証の記録>",
     )
     lane_publication.add_arguments(parser)
     parser.add_argument(
