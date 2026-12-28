@@ -1,6 +1,7 @@
 import itertools
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -24,6 +25,56 @@ def _common_jobs() -> dict[str, dict[str, object]]:
     return {name: workflow_mapping(job) for name, job in workflow_jobs(load_workflow_file("common-checks.yaml")).items()}
 
 
+def test_checkout_stops_the_first_attempt_and_retries_with_the_same_inputs_after_a_timeout() -> None:
+    for path in (REPO_ROOT / ".github/workflows").glob("*.y*ml"):
+        for name, raw in workflow_jobs(load_workflow_file(path.name)).items():
+            steps = workflow_steps(workflow_mapping(raw))
+            checkouts = [i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/checkout@")]
+            if not checkouts:
+                continue
+            assert checkouts == [0, 2], (path, name)
+            first, stop, retry = steps[:3]
+            assert (first["timeout-minutes"], retry["timeout-minutes"]) == ("1", "3")
+            assert first["continue-on-error"] == "true" and "continue-on-error" not in retry
+            assert "if" not in first and stop["if"] == retry["if"] == f"steps.{first['id']}.outcome == 'failure'"
+            assert first["uses"] == retry["uses"] and first.get("with") == retry.get("with")
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="procfsのあるOSだけで動く")
+def test_stop_step_ends_only_the_first_checkout_and_its_git(tmp_path: Path) -> None:
+    steps = workflow_steps(workflow_mapping(workflow_jobs(load_workflow_file("ci.yaml"))["common-ci-owner"]))
+    # 手元のほかのプロセスを止めないよう、対象の名前と同じ形のまま、この試験だけのパスに替える。 pyfltr: allow-comment(判断の理由)
+    marker = tmp_path.name
+    command = str(steps[1]["run"])
+    names = ("/actions/checkout/", "/bin/git", "/git-core/")
+    for name in names:
+        assert name in command
+        command = command.replace(name, f"/{marker}{name}")
+    script = tmp_path / "stop.sh"
+    script.write_text(command, encoding="utf-8")
+    # CIのコンテナーのイメージには外部コマンドの`kill`がない。 pyfltr: allow-comment(外部制約)
+    commands = tmp_path / "commands"
+    commands.mkdir()
+    (commands / "cut").symlink_to(shutil.which("cut") or "cut")
+    # 走査中にほかのプロセスが終わると、`grep`は一致を出力しても2で終わる。 pyfltr: allow-comment(外部制約)
+    grep = commands / "grep"
+    grep.write_text(f'#!/bin/sh\n{shutil.which("grep")} "$@"\nexit 2\n', encoding="utf-8")
+    grep.chmod(0o755)
+    stop = [shutil.which("bash") or "bash", "-eo", "pipefail", str(script)]
+    *targets, other = [
+        subprocess.Popen(["bash", "-c", "read", f"/{marker}{name}"], stdin=subprocess.PIPE) for name in (*names, "/other")
+    ]
+    try:
+        subprocess.run(stop, env={"PATH": str(commands)}, check=True, timeout=30)
+        assert [process.wait(timeout=30) for process in targets] == [-15] * 3
+        assert other.poll() is None
+        subprocess.run(stop, env={"PATH": str(commands)}, check=True, timeout=30)
+    finally:
+        for process in (*targets, other):
+            process.kill()
+            process.communicate()
+
+
 def test_required_result_waits_for_every_common_job_and_never_skips() -> None:
     jobs = _common_jobs()
     call = jobs.pop("required")
@@ -39,7 +90,7 @@ def test_required_result_waits_for_every_common_job_and_never_skips() -> None:
     assert result["name"] == "result"
     # 飛ばしたチェックは合格として扱われるため、依存ジョブの失敗でも取り消しでも動かす。 pyfltr: allow-comment(判断の理由)
     assert result["if"] == "${{ always() }}"
-    _, check = workflow_steps(result)
+    *_, check = workflow_steps(result)
     assert "if" not in check
     assert check["run"] == "python3 scripts/ci_result.py"
     assert workflow_mapping(check["env"]) == {
@@ -83,7 +134,9 @@ def test_common_jobs_are_skipped_only_by_the_conditions_the_result_knows() -> No
         (name, str(step.get("name")), str(step["if"]))
         for name, job in {**jobs, **lint}.items()
         for step in workflow_steps(workflow_mapping(job))
-        if "if" in step and not re.match(r"\$\{\{ (?:failure|!cancelled)\(\)(?! && inputs)", str(step["if"]))
+        if "if" in step
+        and step["if"] != "steps.checkout.outcome == 'failure'"
+        and not re.match(r"\$\{\{ (?:failure|!cancelled)\(\)(?! && inputs)", str(step["if"]))
     }
     marker = "共通CI比較元: ${{ inputs.compare_base }} (attempt ${{ github.run_attempt }})"
     assert skippable == {
@@ -356,7 +409,7 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
 
 def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["test-linux"])
-    checkout, _ = workflow_steps(job)
+    checkout, *_ = workflow_steps(job)
     assert "ref" not in workflow_mapping(checkout["with"])
     steps = expanded_workflow_steps(job)
     names = [str(step.get("name", "")) for step in steps]
