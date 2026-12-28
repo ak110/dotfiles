@@ -128,7 +128,8 @@ def _unreadable(private_notes: pathlib.Path, error: Exception) -> SharingUndecid
 
 def _read_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedError | None:
     # 消えた追跡先は`%(upstream:track)`にも出るが、表示の言語で変わる。 pyfltr: allow-comment(外部制約)
-    listed = _git_command.output(
+    # `output`は前後の空白を落とすため、印の無い1行目の列がずれる。 pyfltr: allow-comment(判断の理由)
+    listed = _git_command.query(
         [
             "for-each-ref",
             "--format=%(HEAD)%09%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)%09%(upstream)",
@@ -137,7 +138,7 @@ def _read_sharing(private_notes: pathlib.Path) -> Upstream | SharingUndecidedErr
         ],
         private_notes,
     )
-    rows = [line.split("\t") for line in listed.splitlines()]
+    rows = [line.split("\t") for line in (listed or "").splitlines()]
     refs = {name: upstream for _, name, *upstream in rows}
     # 一覧に印が無いのは、HEADが離れた時とコミットが無い時である。間に人がHEADを動かしても混ざらないよう、聞き直した答えだけで決める。
     # pyfltr: allow-comment(外部制約)
