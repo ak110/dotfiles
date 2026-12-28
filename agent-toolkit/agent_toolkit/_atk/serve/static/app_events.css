@@ -13,6 +13,7 @@
   border-radius: var(--radius-small);
   scroll-margin-block-start: var(--space-2);
 }
+.event > .event { margin-inline: 0; }
 .event-log.ui-panel > .empty-state { margin-inline: calc(-1 * var(--space-2)); line-height: var(--line-height-base); }
 .event.kind-user + .event.kind-user { margin-block-start: var(--space-2); }
 .event > summary {
@@ -165,12 +166,10 @@
   .kind-tool_call > summary .event-input-summary { text-indent: var(--space-1); }
   .kind-tool_call > summary::after { margin: 0; }
 }
-/* 押せる幅44pxのリンクを、開閉の印に重ねずに置く。文字の左端は変えずに面を画面の端まで広げ、名前と要約の幅を残す。
+/* 押せる幅44pxのリンクを、開閉の印に重ねずに置く。文字の左端と外側の白い余白を残して面を広げ、名前と要約の幅を取る。
    pyfltr: allow-comment(判断の理由) */
 @media (width <= 360px) {
-  .event-log { --event-gutter: var(--space-4); }
-  .event { border-radius: 0; }
-  .event:is(.event-linked, .event-search-match) { outline-offset: -2px; }
+  .event-log { --event-gutter: var(--space-3); }
   .kind-tool_call > summary .event-kind { margin-inline-end: 0; }
   .kind-tool_call > summary::after { margin-inline-end: auto; }
   .kind-tool_call > summary > .event-link { margin-inline-start: calc(-1 * var(--space-chip)); }

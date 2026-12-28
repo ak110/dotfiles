@@ -209,6 +209,8 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
     # ユーザーが試作で選んだ位置（20261222-215459-201.mdのui3-loop-log.png）。 pyfltr: allow-comment(判断の理由)
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
+    # 英数字の幅が広い、CIのフォントで確かめる。 pyfltr: allow-comment(判断の理由)
+    await page.add_style_tag(content=':root { --font-family-base: "Liberation Mono", "DejaVu Sans Mono", monospace; }')
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
     await _show_all_events(page)
     rows = page.locator("#detail > details.event")
@@ -225,6 +227,10 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
       const mark = parseFloat(style.columnGap) + parseFloat(after.marginLeft) + parseFloat(after.width);
       return {
         kind: row.className,
+        outside: Math.min(
+          row.getBoundingClientRect().left - row.parentElement.getBoundingClientRect().left,
+          row.parentElement.getBoundingClientRect().right - row.getBoundingClientRect().right,
+        ),
         before: getComputedStyle(summary, "::before").content,
         after: after.content,
         size: parseFloat(after.width),
@@ -242,12 +248,15 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
                 await names.evaluate_all("(nodes, name) => nodes.forEach(node => { node.textContent = name; })", name)
                 for metric in await measure_all(rows, row_metrics):
                     assert (metric["before"], metric["after"]) == ("none", '""'), metric
+                    # 発話の外側の白い余白はユーザーの指定（20261222-222546-840.md、20261227-170817-048.md）。
+                    # pyfltr: allow-comment(判断の理由)
+                    assert metric["outside"] >= 8, metric
                     assert metric["size"] > 0 and metric["room"] >= -1 and metric["linkOverflow"] <= 0, (name, metric)
                 if name == "Bash":
                     assert await measure(calls.first.locator(".event-input-summary"), "node => node.clientWidth") >= 30
                     for row in await calls.all():
                         assert await measure(row.locator(".event-name"), "node => node.scrollWidth <= node.clientWidth")
-                    # 名前の文字の幅はフォントで変わるため、最小まで縮めた要約の隣に、名前が広がれる幅を残す。
+                    # 文字の幅の端数で切れないよう、最小まで縮めた要約の隣に、名前が広がれる幅を残す。
                     # pyfltr: allow-comment(判断の理由)
                     spare = await measure(
                         calls.last.locator(".event-name"),
@@ -258,7 +267,7 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
                             - node.querySelector("bdi").getBoundingClientRect().width;
                         }""",
                     )
-                    assert spare >= 10, spare
+                    assert spare >= 4, spare
                 summary = calls.first.locator(":scope > summary")
                 await summary.press("Enter")
                 await playwright.async_api.expect(summary).to_be_focused()
