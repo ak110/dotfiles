@@ -107,12 +107,12 @@ function requestHistory(entry) {
   retry.className = "button-secondary";
   retry.textContent = "再取得";
   retry.addEventListener("click", () => {
-    if (!body.hasAttribute("aria-busy")) void load();
+    if (!body.hasAttribute("aria-busy")) void load(true);
   });
   stale.append("元の依頼を更新できず、前の内容を表示しています。 ", retry);
   details.append(body, stale);
   let generation = 0;
-  async function load() {
+  async function load(prompt = false) {
     const request = ++generation;
     retry.setAttribute("aria-disabled", "true");
     retry.textContent = "取得中";
@@ -120,7 +120,7 @@ function requestHistory(entry) {
     if (!body.children.length) body.textContent = "元の依頼と続きの取得中";
     let restore;
     try {
-      const {sections} = await api("/api/request-thread/" + encodeURIComponent(entry.filename));
+      const {sections} = await api("/api/request-thread/" + encodeURIComponent(entry.filename), {prompt});
       if (request !== generation || !details.isConnected) return;
       if (!details.hidden) restore = rememberReadingPosition();
       if (document.activeElement === retry) label.focus({preventScroll: true});
@@ -171,7 +171,7 @@ function requestHistory(entry) {
     label.setAttribute("aria-expanded", String(!details.hidden));
     label.textContent = details.hidden ? "元の依頼" : "依頼を閉じる";
     if (!details.hidden) {
-      if (!body.children.length && !body.hasAttribute("aria-busy")) void load();
+      if (!body.children.length && !body.hasAttribute("aria-busy")) void load(true);
       details.scrollIntoView({block: "start", behavior: "instant"});
     } else {
       generation++;
