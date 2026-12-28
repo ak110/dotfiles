@@ -1,6 +1,8 @@
+import io
 import json
 from urllib.parse import urlencode
 
+import PIL.Image
 import playwright.async_api
 import pytest
 
@@ -8,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _at_viewport, _browser_fixture  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
@@ -87,3 +90,44 @@ async def test_ancestors_do_not_cut_focus_rings_and_target_marks(screen_harness:
                 await playwright.async_api.expect(page.locator("[data-starting]").filter(visible=True)).to_have_count(0)
                 found = await page.evaluate(_CUT_RINGS_SCRIPT)
                 assert not found, (path, found)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_colored_rows_stay_under_the_table_focus_ring_and_can_be_pressed(screen_harness: _ScreenHarness) -> None:
+    await screen_harness.prepare_values()
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    table = page.locator(".wi-table-scroll")
+    row = page.locator('.entry-row:has([data-unanswered-uwi="true"])')
+    for width in (700, 1280):
+        async with _at_viewport(page, width, 800):
+            await page.goto(screen_harness.base_url + "/")
+            await expect(row).to_be_visible()
+            if width == 700:
+                # 横にはみ出すかは番号の長さとフォントで変わるため、必ず横に送れる幅にする。 pyfltr: allow-comment(判断の理由)
+                await page.add_style_tag(content=".wi-entry-table { min-inline-size: 900px; }")
+            for position in (0, 0.5, 1):
+                await table.evaluate("element => element.focus({focusVisible: true})")
+                size = await measure(
+                    table,
+                    """(element, position) => {
+                      element.scrollLeft = (element.scrollWidth - element.clientWidth) * position;
+                      return {
+                        color: getComputedStyle(element).outlineColor.match(/\\d+/g).slice(0, 3).map(Number),
+                        height: element.clientHeight,
+                        wide: element.scrollWidth > element.clientWidth,
+                      };
+                    }""",
+                    position,
+                )
+                assert size["wide"] == (width == 700)
+                image = PIL.Image.open(io.BytesIO(await table.screenshot(animations="disabled"))).convert("RGB")
+                for x in (1, image.width - 2):
+                    covered = [y for y in range(3, size["height"] - 3) if image.getpixel((x, y)) != tuple(size["color"])]
+                    assert not covered, (position, x, covered)
+            await row.locator(".entry-copy").click()
+            await expect(row.locator(".entry-copy")).to_have_attribute("data-copied", "true")
+            await table.evaluate("element => element.focus({focusVisible: true})")
+            # 行の全面を覆うリンクが受けるため、セルの位置を押す。 pyfltr: allow-comment(判断の理由)
+            await row.locator(".target-repo-cell").click(force=True)
+            await expect(page.locator("#detail-dialog")).to_be_visible()
