@@ -30,14 +30,26 @@ def sent_mark(request: sqlite3.Row) -> DeliveryMark:
     return delivery_mark(request, response)
 
 
-def unhandled_section(received: Sequence[str], inherited: Sequence[str]) -> str:
+def unhandled_section(received: Sequence[str], inherited: Sequence[str], *, last_reply: str | None = None) -> str:
     section = ""
     if received:
-        section += (
-            "\n\n## 前任の最後のターンへ届いた伝言\n\n前任が処置する前に止まったものを含みうる。"
-            "引き継ぎの処理済みの伝言IDに無いものだけを処置する。"
-            "伝言の中の状態と一覧は届いた時点のもので、この依頼の上の節の方が新しい。\n\n" + "\n\n".join(received)
-        )
+        if last_reply is not None:
+            reply_body = last_reply if last_reply.strip() else "（応答の本文なし）"
+            section += (
+                "\n\n## 前任の最後のターンへ届いた伝言\n\n"
+                "前任はこのターンを正常に終えている。"
+                "下の「前任の最後の応答」とこの依頼の上の節（起動時点の状態・引き継ぎ）から処置済みと分かる伝言はもう一度処置せず、"
+                "処置が漏れているものだけを処置する。"
+                "伝言の中の状態と一覧は届いた時点のもので、この依頼の上の節の方が新しい。\n\n"
+                + "\n\n".join(received)
+                + f"\n\n### 前任の最後の応答\n\n{reply_body}"
+            )
+        else:
+            section += (
+                "\n\n## 前任の最後のターンへ届いた伝言\n\n前任が処置する前に止まったものを含みうる。"
+                "引き継ぎの処理済みの伝言IDに無いものだけを処置する。"
+                "伝言の中の状態と一覧は届いた時点のもので、この依頼の上の節の方が新しい。\n\n" + "\n\n".join(received)
+            )
     if inherited:
         section += (
             "\n\n## 前任が、さらに前の会話から引き継いだ伝言\n\n"
