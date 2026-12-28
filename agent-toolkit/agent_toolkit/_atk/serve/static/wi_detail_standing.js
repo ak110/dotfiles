@@ -139,7 +139,7 @@ export function decideDetail({
   else if (behind) {
     if (!news.refreshing) guide = (conflict ? result.fact : `${lead}外部で項目が更新されました。`) + recovery;
     lead = '';
-  } else if (conflict && !settled && !doubtful && !lostPost && input?.mode === 'view' && !input.rewrites && result.available(latest)) {
+  } else if (conflict && !settled && !doubtful && !lostPost && result.operation === 'answer' && result.before.thread && result.available(latest)) {
     lead = `${filename}は更新されたため未送信です。最新の内容を読んで再送してください。`;
   } else if (conflict && !settled) {
     guide = lostPost || (!result.available(latest) ? barred : doubtful ? '反映されていなければ、もう一度操作してください。' :
