@@ -1,5 +1,6 @@
 """`update-dotfiles`の出力を前の回と比べ、担当が読む点検用の本文を作る。
 
+変更時は `process-loop/references/upkeep.md`「自ホストのdotfilesの更新」の依頼で実際の担当の返却を確かめる。
 毎回出る正常な行の照合を担当に任せると、担当は前の結論を知らず、同じ行を何度も報告するため、照合はここで行う。
 正常な行の一覧は、出力が変わるたびに手直しが要るため持たない。 pyfltr: allow-comment(判断の理由)
 """
@@ -11,7 +12,7 @@ import re
 from collections.abc import Iterator, Sequence
 
 _LOG_LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ run=\S+ ([A-Z]+) (.*)$")
-_COMPLETED = re.compile(r"完了: 更新 (\d+) 件 / スキップ \d+ 件 / 失敗 \d+ 件")
+_COMPLETED = re.compile(r"完了: 更新 (\d+) 件 / スキップ \d+ 件 / 失敗 (\d+) 件")
 # 使用中のキャッシュの保持や整理の保留は毎回出る正常な行なので、更新と導入の延期だけを選ぶ。
 # pyfltr: allow-comment(判断の理由)
 _DEFERRED = re.compile(
@@ -126,4 +127,6 @@ def digest(current: str, newest_first: Sequence[str]) -> str:
         _section("前の回から続いている警告・エラーと、更新の延期", [_shown(seen) for seen in continuing]),
         _section("所要時間（秒。工程: 今回 | 前の回の新しい順、再試行した工程は+でつなぐ）", timings),
     ]
-    return "\n\n".join(sections) + "\n"
+    # 初回や失敗時は完了行が複数の節に出る。件数をツールの延期と取り違えないよう全ての節で省く。
+    # pyfltr: allow-comment(判断の理由)
+    return _COMPLETED.sub(r"完了: 更新 \1 件 / 失敗 \2 件", "\n\n".join(sections)) + "\n"
