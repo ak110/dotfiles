@@ -106,8 +106,6 @@
     background: var(--color-background);
   }
   .ui-sidebar-bar > * { margin: 0; }
-  /* 欄が一覧の端に接するため、フォーカスの枠を内側に描いて切れないようにする。 pyfltr: allow-comment(判断の理由) */
-  .ui-sidebar-bar input:focus-visible { outline-offset: -2px; }
   @media (width <= 48rem) {
     .ui-sidebar-bar { padding: var(--space-2) var(--space-3); }
   }
@@ -178,6 +176,8 @@
     color: var(--color-secondary-text);
     background: transparent;
   }
+  /* 内側に描くフォーカスの枠が文字に重ならないよう、文字の位置を変えずに広げる。 pyfltr: allow-comment(判断の理由) */
+  .ui-tabs > [role="tab"]:focus-visible { margin-inline: calc(-1 * var(--space-1)); padding-inline: var(--space-1); }
   .ui-tabs > [role="tab"][aria-selected="true"] { border-block-end-color: currentColor; color: var(--color-primary); }
   /* 検索欄の対象を示す吹き出し。欄が空で、ポインターかフォーカスがある間だけ出し、入力中は結果を隠さない。
      pyfltr: allow-comment(判断の理由) */
@@ -493,7 +493,6 @@
   .pane-item:hover { background: var(--color-button); }
   .pane-item[aria-current="true"] { background: var(--color-primary-quiet); }
   .pane-item[aria-current="true"] .pane-item-title { color: var(--color-primary); }
-  .pane-item:focus-visible { outline-offset: -3px; }
   .pane-item-title {
     overflow: hidden;
     font-size: var(--font-size-base);

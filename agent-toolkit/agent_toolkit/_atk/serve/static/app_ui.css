@@ -99,6 +99,8 @@
   button:hover { background: var(--color-normal-hover); }
   button:is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; opacity: 0.55; }
   :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+  /* 親の端に接して置く部品は、親がはみ出しを隠しても切れないよう、フォーカスの枠を内側に描く。 pyfltr: allow-comment(判断の理由) */
+  :is([tabindex="0"], .button-icon, .pane-item, .ui-tabs > [role="tab"], .ui-sidebar-bar input):focus-visible { outline-offset: -3px; }
   .text-clip { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* 識別子（コマンド・日時・ホスト名・キーなど）は途中で折らず、行の残りに入らなければ丸ごと次の行へ送る。
      1行に収まらない長さの時だけ要素の中で折り、横にはみ出させない。common.jsのidentifierElement・textWithIdentifiersが付ける。
