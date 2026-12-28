@@ -12,7 +12,8 @@ description: >
 
 原要求と現物の調査からWI（AWI・UWI）を簡潔に起草・`投入前レビュー`・保存し、後続の担当とユーザーが本文だけで目的・対象・完成条件を判断できるようにする。
 保存のコマンドは本書「起草完了の条件」にある。
-質問のUWIは`agent-toolkit:draft-wi/references/draft-uwi.md`、報告用UWIは`agent-toolkit:report-to-user`に従う。
+UWIは`agent-toolkit:draft-wi/references/draft-uwi.md`に従い、書く前に同書「載せる情報」を読む。
+報告用UWIでは`agent-toolkit:report-to-user`にも従う。
 `投入前レビュー`は`agent-toolkit:draft-wi/references/review.md`に従う。
 UWIは、答えを求める「質問UWI」、結果を報告する「報告用UWI」、返事の要らない「通知UWI」、ユーザーの操作を待つ「操作依頼UWI」の4つの名前で呼ぶ。
 

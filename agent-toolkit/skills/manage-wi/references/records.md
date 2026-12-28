@@ -2,6 +2,7 @@
 
 回答済みUWIの判断を元の作業へ反映し、継続方針の保存漏れなく閉じる手順を示す。
 回答もユーザーの発話なので、反映と返事の前に`agent-toolkit:atk-mode/SKILL.md`「発話を受けた最初の応答」に従う。
+最初の返事から、書く前に`agent-toolkit:confirm-with-user/SKILL.md`「画面だけで伝わる説明」を読む。
 
 ## 回答済みUWIの取り込み
 
