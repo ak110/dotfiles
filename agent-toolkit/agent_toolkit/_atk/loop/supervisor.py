@@ -55,7 +55,6 @@ from agent_toolkit._atk.loop.supervisor_records import (
     load,
 )
 from agent_toolkit._atk.loop_state import drain, state_file
-from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import claude_usage_limit, context_policy, quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -84,7 +83,6 @@ __all__ = [
     "USAGE_LIMIT_WAIT_SECONDS",
     "WORK_DIRECTORY",
     "Supervisor",
-    "process_loop_release",
 ]
 
 USAGE_LIMIT_HANDOFF_SECONDS = 900

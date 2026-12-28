@@ -13,9 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit import atk
 from agent_toolkit._atk import (
-    agents_exit_session,
     git_sync_lock,
     lane,
     lane_claims,
@@ -28,7 +26,6 @@ from agent_toolkit._atk.managed_temp import auto_sweep
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import mutations as awi_mutations
 from agent_toolkit._atk.wi.mutations import transitions as wi_transitions
-from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup
 from agent_toolkit._testing.lane_support import (
@@ -36,7 +33,6 @@ from agent_toolkit._testing.lane_support import (
     _create_args,
     _invoke,
     allow_lanes,
-    lane_wi,
     partially_integrated,
     settle,
 )
@@ -67,30 +63,29 @@ def test_lane_orphan_cleanup_keeps_registered_trials(tmp_path, monkeypatch, caps
     code, listed, stderr = _invoke(capsys, "delete", "--list", "--repo", str(repo))
     assert code == 0, stderr
     assert str(path) not in {entry["worktree"] for entry in listed["orphan_candidates"]}
-    code, _deleted, stderr = _invoke(capsys, "delete", "--repo", str(repo))
-    assert code == 0 and path.exists(), stderr
+    code, _deleted, stderr = _invoke(capsys, "delete", "--repo", str(repo), "--orphan", str(path))
+    assert code == 2 and path.exists() and "登録外の候補にない" in stderr
     assert trial_worktree.finish(trial.id, expected_path=path, consumed=True, discard=True).removed
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.cpu_limit(4.0, reason="実Gitの候補の一覧から終了時の回収と保持までを確かめる。")
-def test_exit_removes_only_disposable_orphan_worktrees(
+@pytest.mark.cpu_limit(4.0, reason="実Gitの候補の一覧から選んだ対象の回収と保持までを確かめる。")
+def test_delete_removes_only_the_chosen_disposable_orphan_worktrees(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, _registered = _create(tmp_path, monkeypatch, capsys)
     _published_main(repo)
     (repo / "integrated-only.txt").write_text("記録された統合先だけへの取込み", encoding="utf-8")
     git_repository.commit_all(repo, "対象ブランチへ取込み")
-    monkeypatch.chdir(repo)
-    monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
     deletable = repo.parent / "integrated"
+    unchosen = repo.parent / "unchosen"
     retained = repo.parent / "with-local-work"
     locked = repo.parent / "locked"
     git_repository.run_git(repo, "worktree", "add", "-b", "orch/integrated", str(deletable))
+    git_repository.run_git(repo, "worktree", "add", "-b", "orch/unchosen", str(unchosen))
     git_repository.run_git(repo, "worktree", "add", "-b", "orch/dirty", str(retained))
     git_repository.run_git(repo, "worktree", "add", "--lock", "-b", "orch/locked", str(locked))
     (retained / "notes.txt").write_text("保存する未追跡ファイル", encoding="utf-8")
-    monkeypatch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
 
     code, listed, stderr = _invoke(capsys, "delete", "--list", "--repo", str(repo))
     assert code == 0, stderr
@@ -102,14 +97,22 @@ def test_exit_removes_only_disposable_orphan_worktrees(
     assert paths[str(retained.resolve())]["age_seconds"] >= 0
     assert deletable.is_dir() and retained.is_dir()
 
-    with pytest.raises(SystemExit) as ended:
-        atk.main(["agents-exit-session"])
-    assert ended.value.code == 0
-    result = json.loads(capsys.readouterr().out)["lane_cleanup"]
-    assert not deletable.exists()
+    code, _result, stderr = _invoke(capsys, "delete", "--repo", str(repo))
+    assert code == 2 and "--orphan" in stderr and deletable.is_dir()
+    code, _result, stderr = _invoke(
+        capsys, "delete", "--repo", str(repo), "--orphan", str(deletable), "--orphan", "orch/unchosen"
+    )
+    assert code == 2 and "orch/unchosen" in stderr and deletable.is_dir()
+    chosen = [argument for path in (deletable, retained, locked) for argument in ("--orphan", str(path))]
+    code, result, stderr = _invoke(capsys, "delete", "--repo", str(repo), *chosen)
+    assert code == 1, stderr
+    assert {(item["resource"], item["branch"]) for item in result["removed"]} == {
+        ("worktree", "orch/integrated"),
+        ("branch", "orch/integrated"),
+    }
+    assert not deletable.exists() and unchosen.is_dir()
     assert (retained / "notes.txt").is_file()
-    after = json.loads(pathlib.Path(result["result_path"]).read_text(encoding="utf-8"))
-    kept = {item["worktree"]: item["reason"] for item in after["orphans"]["retained"]}
+    kept = {item["worktree"]: item["reason"] for item in result["retained"]}
     assert "未追跡" in kept[str(retained.resolve())]
     assert "ロック" in kept[str(locked.resolve())] and locked.is_dir()
 
@@ -184,66 +187,6 @@ def test_list_orphans_retains_locked_worktree(
     [item] = [item for item in listed["orphan_candidates"] if item["worktree"] == str(retained.resolve())]
     assert not item["removable"]
     assert "ロック" in item["reason"]
-
-
-@pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.cpu_limit(4.0, reason="実Gitと公開CLIで未取込みの差分を終了時に保持するか確かめる。")
-@pytest.mark.parametrize(
-    "case", ["registered", "detached-caller", "explicit", "explicit-wins", "caller-target", "unregistered"]
-)
-def test_exit_uses_only_the_explicit_or_recorded_integration_target(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
-) -> None:
-    repo, _registered = _create(tmp_path, monkeypatch, capsys)
-    _published_main(repo)
-    feature = repo.parent / "feature"
-    retained = repo.parent / "not-integrated"
-    git_repository.run_git(repo, "worktree", "add", "-b", "feature", str(feature))
-    (feature / "feature.txt").write_text("未取込み", encoding="utf-8")
-    git_repository.commit_all(feature, "作業中の差分")
-    git_repository.run_git(repo, "worktree", "add", "-b", "orch/unmerged", str(retained), "feature")
-    git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", "refs/heads/feature")
-    caller = repo if case == "registered" else feature
-    if case == "detached-caller":
-        git_repository.run_git(feature, "checkout", "--detach")
-    elif case in {"caller-target", "explicit-wins"}:
-        allow_lanes(monkeypatch, 2)
-        code, _record, stderr = _invoke(
-            capsys,
-            "create",
-            "--repo",
-            str(repo),
-            "--base-branch",
-            "feature",
-            "--lane",
-            "lane-02",
-            "--wi",
-            lane_wi("lane-02"),
-        )
-        assert code == 0, stderr
-    monkeypatch.chdir(caller)
-    monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
-    monkeypatch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
-
-    args = ["--repo", str(repo)] if case in {"explicit", "explicit-wins"} else []
-    with pytest.raises(SystemExit) as ended:
-        atk.main(["agents-exit-session", *args])
-
-    assert ended.value.code == 0
-    cleanup = json.loads(capsys.readouterr().out)["lane_cleanup"]
-    if case == "caller-target":
-        assert not retained.exists()
-        assert "orch/unmerged" not in git_repository.git_output(repo, "branch", "--format=%(refname:short)").split()
-        return
-    assert (retained / "feature.txt").read_text(encoding="utf-8") == "未取込み"
-    assert git_repository.git_output(repo, "rev-parse", "orch/unmerged") == git_repository.git_output(
-        repo, "rev-parse", "feature"
-    )
-    if case in {"registered", "explicit", "explicit-wins"}:
-        assert "統合先へ含まれない" in cleanup["orphans"]["retained"][0]["reason"]
-    else:
-        assert "orphans" not in cleanup
-        assert "orphan_cleanup_error" not in cleanup
 
 
 @pytest.mark.cpu_limit(
@@ -458,9 +401,9 @@ def test_delete_recovers_permissions_before_checking_untracked_work(
             "--lane",
             "lane-01",
         )
-        if dirty and operation == "recover":
+        if dirty:
             assert code == 1, stderr
-            assert "未コミットまたは未追跡" in result["retained"][0]["reason"]
+            assert "未コミットまたは未追跡の変更がある: locked/" in result["retained"][0]["reason"]
             assert payload.read_text(encoding="utf-8") == "成果"
             assert pathlib.Path(record["record_path"]).exists()
             assert str(worktree) in git_repository.git_output(repo, "worktree", "list", "--porcelain")

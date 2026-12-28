@@ -32,6 +32,7 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 
 時刻はホストのローカル時刻とする。
 常駐の定時便は公開担当の場所で締切後にスーパーバイザーが公開担当を起動する。
+起動の時刻・締切・手順書は`pyproject.toml`の`[tool.agent-toolkit.scheduled-release]`が決めるので、変える時は上の表と一緒に直す。
 締切と記録先が渡されたときだけ、記録方法は`.claude/skills/release-dotfiles/scheduled.md`に従う。
 進行に支障が出る不具合を直すWIが`master`へ未反映のときは、便を待たず緊急便を始める。
 緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめたときだけ進める。
@@ -41,9 +42,6 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 ## 各ホストへの反映までの状態の見方
 
 リリースから各ホストへの反映までの段と、今の状態の見方を示す（登録から公開までは`docs/development/design-process-loop.md`「要求の登録から公開・振り返りまで」）。
-
-表の定時便と緊急便の起動は常駐の場合を示す。
-オーケストレーターのいない協調モードでは「便」に従い、公開担当が自分で工程1から始める。
 
 | 段 | 決める人 | 何を見て決めるか | 結果を書く先 | 今の状態の見方 |
 | --- | --- | --- | --- | --- |
@@ -137,7 +135,7 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 6. PRの完全なURLと工程1の候補の完全OID、冒頭の取り込みの許可の条件（受けたとき）を渡して`merge-pr`を起動する。
    `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、リリースブランチの削除、`master`のCIと配布物のReleaseの検収まで行う。
    - 完成条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk run-script merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
-7. 利用環境へ反映する。
+7. `.claude/skills/develop-dotfiles/references/verification-publishing.md`「一時ブランチの片付け」を行い、利用環境へ反映する。
    `master`を追跡するホストでは`update-dotfiles`から稼働中のバージョンの確認まで行う。
    `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡ブランチに対応する公開OID・配布物のバージョンを渡す。

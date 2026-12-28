@@ -36,6 +36,13 @@ def _body(flow: _Flow, wi: str) -> str:
     return flow.ok("wi", "show", wi, "--skip-pull")
 
 
+def _record_partial(flow: _Flow, wi: str, body: str) -> None:
+    draft = flow.tmp / "partial-record.md"
+    draft.write_text(body, encoding="utf-8")
+    flow.ok("wi", "edit", wi, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+
+
 @pytest.mark.cpu_limit(5.0, reason="実Gitで途中成果を残して戻すWIの統合から公開前の照合までを通しで確かめる。")
 def test_returned_wi_is_published_as_partial_result(flow: _Flow) -> None:
     returned, adopted, bare, upstream = (_add_awi(flow, title) for title in ("差し戻し", "採用", "成果なし", "上流"))
@@ -90,15 +97,19 @@ def test_partial_result_of_no_merge_member_is_published(flow: _Flow, monkeypatch
     second_head = _implement(flow, member, second)
     git_repository.run_git(primary["worktree"], "merge", "--quiet", "--ff-only", second_head)
     head = _implement(flow, primary, first)
+    _record_partial(flow, second, partial_record.body(head))
     _finalize(flow, primary, head)
     _finalize(flow, member, second_head, "--continue", second)
-    assert partial_record.heads(_body(flow, second)) == {second_head}
+    assert partial_record.heads(_body(flow, second)) == {head, second_head}
     assert _published(flow, base, head) == {first: "adopted", second: "partial"}
 
 
 @pytest.mark.parametrize("stopped", ["not-assigned", "replaced-body"])
-@pytest.mark.cpu_limit(5.0, reason="統合の記録がない途中成果の候補を拒否し、診断に出た本文の保存だけで通るかを確かめる。")
-def test_diagnosed_body_settles_partial_result_without_record(flow: _Flow, stopped: str) -> None:
+@pytest.mark.parametrize("forced", [False, True], ids=["integration", "publication"])
+@pytest.mark.cpu_limit(
+    5.0, reason="割当外のWIの途中成果を、統合と公開前の照合がそれぞれ拒否し、診断の本文の保存だけで通るかを確かめる。"
+)
+def test_diagnosed_body_settles_partial_result_without_record(flow: _Flow, stopped: str, forced: bool) -> None:
     wi, adopted = (_add_awi(flow, title) for title in ("記録なし", "採用"))
     base = _track(flow)
     lane = _publication_lane(flow, adopted)
@@ -106,18 +117,19 @@ def test_diagnosed_body_settles_partial_result_without_record(flow: _Flow, stopp
     own = _implement(flow, lane, wi)
     head = _implement(flow, lane, adopted)
     if stopped == "replaced-body":
-        draft = flow.tmp / "old-record.md"
-        draft.write_text(partial_record.body(base), encoding="utf-8")
-        flow.ok("wi", "edit", wi, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
-        flow.ok("wi", "commit")
-    code, _, err = _integrate(flow, lane, head)
-    assert code == 0, err
+        _record_partial(flow, wi, partial_record.body(base))
+    if forced:
+        _finalize(flow, lane, head, "--force", "--reason", "対照")
+        code, out, err = _check_publication(flow, base, head)
+        assert code == 1 and not out, out
+    else:
+        code, _, err = _integrate(flow, lane, head)
+        assert code == 2 and git_repository.git_output(flow.repo, "rev-parse", "HEAD") == base, err
+    assert f"- {wi}（状態 processing）: {own}" in err and "--append --body-file" in err, err
+    _record_partial(flow, wi, err[err.index("## ") : err.index(head) + len(head)] + "\n")
+    if not forced:
+        _finalize(flow, lane, head)
     flow.ok("wi", "return-to-inbox", wi, "--target-repo", str(flow.repo))
-    code, out, err = _check_publication(flow, base, head)
-    assert code == 1 and not out and f"- {wi}（状態 inbox）: {own}" in err and "--append --body-file" in err, err
-    draft = flow.tmp / "diagnosed.md"
-    draft.write_text(err[err.index("## ") :], encoding="utf-8")
-    flow.ok("wi", "edit", wi, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
     assert _published(flow, base, head) == {wi: "partial", adopted: "adopted"}
 
 

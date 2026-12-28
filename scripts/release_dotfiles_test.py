@@ -12,7 +12,7 @@ import release_verification
 import rust_releases
 from agent_toolkit._atk import publication_mark
 from agent_toolkit._common import agents_db
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, scheduled_release_support
 
 _JST = datetime.timezone(datetime.timedelta(hours=9))
 
@@ -654,15 +654,17 @@ def test_scheduled_candidate_records_exit_and_ci(repo, tmp_path, monkeypatch, av
         candidate = evidence["candidate"]
         _git(repo, "update-ref", "refs/remotes/origin/master", candidate)
         published = {"outcome": "released", "candidate": candidate, "head": candidate}
-        assert "公開済み" in (scheduled_release.verdict(repo, cutoff, evidence, published) or "")
+        assert "公開済み" in (scheduled_release.verdict(repo, "master", cutoff, evidence, published) or "")
         safe = _git(repo, "rev-parse", "HEAD~1")
         result = {"outcome": "regression", "candidate": candidate, "cause": candidate, "wi": "issue", "unfixed": "未解消"}
-        assert "既知の退行" in (scheduled_release.verdict(repo, cutoff, evidence, result) or "")
+        assert "既知の退行" in (scheduled_release.verdict(repo, "master", cutoff, evidence, result) or "")
         result.update(safe_candidate=safe, head=safe, safe_ci_run="https://example.org/safe")
         receipt.with_name("result.json").write_text(json.dumps(result), encoding="utf-8")
     ops = Mock()
     ops.info.return_value = supervisor_records.SessionInfo("completed")
-    scheduled_release._advance_one(tmp_path, repo, ops, "sup", stamp, row, 0)  # noqa: SLF001
+    release = scheduled_release.process_loop_release.settings(scheduled_release_support.configure(tmp_path / "settings"))
+    assert release is not None
+    scheduled_release._advance_one(tmp_path, repo, release, ops, "sup", stamp, row, 0)  # noqa: SLF001
     assert row["done"]
     (tmp_path / "scheduled-releases.json").write_text(json.dumps({stamp: row}), encoding="utf-8")
     line = remote.payload(remote.REPORTS, {}, tmp_path)["scheduled"][0]
@@ -676,6 +678,16 @@ def test_scheduled_candidate_records_exit_and_ci(repo, tmp_path, monkeypatch, av
         assert "候補なし" in line
 
 
+def test_this_repository_configures_its_scheduled_release():
+    from agent_toolkit._atk.wi import process_loop_release
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    release = process_loop_release.settings(root)
+    assert release is not None
+    assert (root / release.guide).is_file()
+    assert release.branch.startswith("release/"), "prepareが受け付ける名前にする"
+
+
 def test_timeout_and_progress(tmp_path, monkeypatch):
     from subprocess import CompletedProcess
     from unittest.mock import Mock
@@ -684,9 +696,7 @@ def test_timeout_and_progress(tmp_path, monkeypatch):
     from agent_toolkit._atk.loop import scheduled_release as schedule
     from agent_toolkit._atk.loop import supervisor_records
 
-    marker = tmp_path / ".claude/skills/release-dotfiles/scheduled.md"
-    marker.parent.mkdir(parents=True)
-    marker.touch()
+    scheduled_release_support.configure(tmp_path)
     monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(tmp_path)}})
     monkeypatch.setattr(schedule.publisher, "get_publisher", lambda name: schedule.publisher.here())
     monkeypatch.setattr(schedule, "_published", lambda *a: None)
@@ -745,9 +755,7 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     from agent_toolkit._atk.loop import supervisor_audit, supervisor_records
     from agent_toolkit._atk.serve import process_loop_remote as remote
 
-    marker = tmp_path / ".claude/skills/release-dotfiles/scheduled.md"
-    marker.parent.mkdir(parents=True)
-    marker.touch()
+    scheduled_release_support.configure(tmp_path)
     monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(tmp_path)}})
     monkeypatch.setattr(schedule.publisher, "get_publisher", lambda name: schedule.publisher.here())
     monkeypatch.setattr(schedule, "_published", lambda *a: None)
@@ -768,7 +776,9 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
 
     tick(0)
     base = tmp_path / ops.start.call_args.args[0]
-    cutoff = schedule._iso(schedule.process_loop_release.release_cutoff(now)[0])  # noqa: SLF001
+    release = schedule.process_loop_release.settings(tmp_path)
+    assert release is not None
+    cutoff = schedule._iso(release.last_cutoff(now)[0])  # noqa: SLF001
     receipt = base / "candidate.json"
     receipt.write_text(
         json.dumps({"cutoff": cutoff, "candidate": "abababababababababababababababababababab", "ci_run": "ci-link", "exit": 0}),

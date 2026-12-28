@@ -408,12 +408,12 @@ def test_agents_wait_help_states_own_limit_and_standalone_invocation(
     assert "240秒" not in description
 
 
-def test_exit_session_help_describes_cleanup_and_both_exit_modes(capsys: pytest.CaptureFixture[str]) -> None:
+def test_exit_session_help_describes_both_exit_modes(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit, match="^0$"):
         atk.main(["agents-exit-session", "--help"])
     help_text = " ".join(capsys.readouterr().out.split())
     assert "再開" not in help_text
-    for term in ("Function hooks", "/exit", "Claude Code", "Codex", "Antigravity CLI", "PID", "レーン", "回収", "--repo"):
+    for term in ("Function hooks", "/exit", "Claude Code", "Codex", "Antigravity CLI", "PID"):
         assert term in help_text
 
 

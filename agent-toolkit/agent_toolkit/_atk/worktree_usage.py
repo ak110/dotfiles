@@ -30,6 +30,7 @@ lazy from agent_toolkit._atk import claude_bash_wrapper
 lazy from agent_toolkit._common import (
     agents_db,
     bash_invocations,
+    process_identity,
     process_tree,
     session_registry,
     shell_segments,
@@ -437,7 +438,9 @@ def _overlong_shell_paths(body: str) -> Iterator[pathlib.Path]:
 
 
 def _external_process_paths(*, trial: bool = False) -> Iterator[tuple[pathlib.Path, str]]:
-    username = psutil.Process().username()
+    caller = psutil.Process()
+    username = caller.username()
+    deleting: set[int] | None = None
     for process in psutil.process_iter(["username"]):
         if process.info["username"] != username:
             continue
@@ -455,6 +458,12 @@ def _external_process_paths(*, trial: bool = False) -> Iterator[tuple[pathlib.Pa
             continue
         shell_body = _shell_body_index(argv) if trial else None
         for index, argument in enumerate(argv):
+            # 起動元にも同じ回収対象が引数で残るが、作業場所や別の引数は使用中の根拠になる。 pyfltr: allow-comment(判断の理由)
+            if not trial and (argument.startswith("--orphan=") or (index and argv[index - 1] == "--orphan")):
+                if deleting is None:
+                    deleting = {caller.pid, *(parent.pid for parent in process_identity.parents(caller))}
+                if process.pid in deleting:
+                    continue
             try:
                 for resolved in _process_argument_paths(argument, strict=trial, shell_body=index == shell_body):
                     yield resolved, f"外部プロセスが資源を参照中: pid={process.pid}"

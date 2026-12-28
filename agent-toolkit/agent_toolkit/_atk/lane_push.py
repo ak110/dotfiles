@@ -26,7 +26,7 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.ci_query_failures import RATE_LIMIT_NEXT_ACTION, QueryFailures
 from agent_toolkit._atk.wait_ci_records import RunListError
-from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
+from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, partial_record, sync
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import display_time
@@ -272,11 +272,13 @@ def _plan(
                 )
             returned.append(name)
     traced = lane_settlement.wi_commits(tree, base, head, published)
-    if outside := sorted(traced.keys() - {*names, *handed}):
+    outside = {name: commits for name, commits in traced.items() if name not in {*names, *handed}}
+    if unrecorded := lane_merge_queue.unrecorded(tree, outside):
         problems.append(
-            f"割当で扱わないWIのコミットがブランチにある: {'、'.join(outside)}。"
+            f"割当で扱わないWIのコミットがブランチにある: {'、'.join(unrecorded)}。"
+            f"{lane_settlement.RECORD_PARTIAL}"
             f"別のレーンが渡した変更を意図して含めたなら、そのコミットが統合先（origin/{record['base_branch']}）に入るまで待つ。"
-            "誤って含めたなら、そのコミットを除いて再レビューする"
+            f"誤って含めたなら、そのコミットを除いて再レビューする\n\n{partial_record.body(head)}"
         )
     # `atk`は会話のGitフックを外して動くため、`atk`の中のプッシュではフックの書式の検査が働かない。
     # pyfltr: allow-comment(判断の理由)

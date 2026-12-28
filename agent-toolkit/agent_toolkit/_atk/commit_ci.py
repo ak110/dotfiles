@@ -148,10 +148,6 @@ class CommitCi:
     state: State
     runs: list[Run]
 
-    @property
-    def running(self) -> bool:
-        return self.state is State.RUNNING or any(run_state(run) is State.RUNNING for run in self.runs)
-
     def describe(self) -> str:
         return ", ".join(f"{run['databaseId']}:{run.get('status')}/{run.get('conclusion')}" for run in self.runs)
 

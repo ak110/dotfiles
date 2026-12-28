@@ -148,7 +148,6 @@ UWIの返信に続けて守る指示があれば、返信を扱う担当が、�
   時間がたてば解ける待ちには依頼しない。
 - 取り込みのたびと便の締切には`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」を適用する。
 - Copilot・Dependabotの監査通知は`agent-toolkit:delegate/roles/copilot-review-audit.parent.md`で扱う。
-- 公開前確認には`atk run-script check-lane-publication -- --work-dir <作業ツリー> --repository <識別子> --branch <公開先> --base <追跡refのOID> --candidate <候補のOID>`を使う。
 
 ### 終了待ち
 

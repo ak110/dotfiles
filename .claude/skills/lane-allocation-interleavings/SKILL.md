@@ -59,7 +59,6 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
     この順序は範囲の外で、レーンの担当の着手で`processing`へ戻る。
   - 作業ツリーを使うプロセスの確認（`worktree_usage.worktree_activity`）は実際の判定を使い、試験の外のプロセスは作業ツリーを使わない。
   - 範囲は主体2つ、割当2つ、WI2件、統合先ブランチ1つ、手順・フック・準備の出力のないレーンである。
-  - 早期回収では送信の成立を前提とする。
 
 ### 公開担当と組の境界
 
@@ -87,6 +86,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - Uは`canceled`、Rは`release`のシナリオだけに加わる。
 - 範囲の外: WIの保留かプッシュ後の強制終了とリリースの戻しが重なる順序、候補の形と中身のチェック、採番と合わせたコミットの中身、`master`へのマージから戻しまでの待ち、ブランチの先端の更新、実Gitでのプッシュの拒否、スーパーバイザーが担当を1人だけ起こすこと。
   マージキューの操作を、Gitの現物を使わずに組み立てているためである。
+- 総当たりでは`_verify_wis`を置き換える。
+  `land`の検証中に別のWIの途中成果の記録が変わる順序は、`lane_merge_queue_test.py`の`test_only_a_valid_partial_record_lets_the_commit_of_another_wi_land`で確かめる。
 
 ## 性質と害、試験が働く証拠
 
@@ -124,7 +125,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file lane_al
 - ブランチで渡す処理、ブランチで渡した時のレビューの表の保存と、渡した後のレーンへ割り当て直しても渡したWIに着手しないこと。
 - 別の場所の所有の区別と、他会話の所有の縮小・回収・取り込み・手動取り込み後の確認。
 - 後続のレーンが取り込んだ後の手前の候補の公開、公開のコマンドの工程の順と再開。
-- 中断したレーンの番号の再利用、旧登録の回収、未送信のレーンの強制回収、早期回収の除去直前の書き込み。
+- 中断したレーンの番号の再利用、旧登録の回収、未送信のレーンの強制回収、処置を終えたレーンの除去直前の書き込み、指定した登録外の資源の回収。
 - 作業ツリーの使用と担当の終了の判定（`worktree_usage.worktree_activity`・`_exited_and_collected`）。
 - 回収した登録の集計（取り込みの組の識別、共有登録の分離、回収の中断と再試行、強制解放と24時間の保持）。
 - 終了待ちの間の拒否: 総当たり試験を動かす場所には終了待ちの記録がない。

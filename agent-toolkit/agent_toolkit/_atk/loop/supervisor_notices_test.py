@@ -12,6 +12,7 @@ from agent_toolkit._atk.loop import supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._common import display_time
+from agent_toolkit._testing import scheduled_release_support
 
 
 def test_the_next_action_of_a_worker_end_reaches_the_orchestrator(tmp_path: pathlib.Path) -> None:
@@ -29,6 +30,13 @@ def test_the_next_action_of_a_worker_end_reaches_the_orchestrator(tmp_path: path
     assert "次の操作" not in text[text.index("worker-b") :], "案内の無い終了には付けない"
 
 
+@pytest.fixture(name="scheduled")
+def _scheduled(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = scheduled_release_support.configure(tmp_path / "scheduled")
+    monkeypatch.setattr(publication_scope, "repositories", lambda: {"repo": {"path": str(repo), "process_loop": True}})
+
+
+@pytest.mark.usefixtures("scheduled")
 @pytest.mark.parametrize(
     ("cutoff_hour", "slot_hour"),
     [(2, 3), (7, 8), (11, 12), (16, 17), (21, 22)],
@@ -63,15 +71,11 @@ def test_release_cutoff_lists_only_manual_repositories_responsible_here(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from agent_toolkit._atk import publisher
-    from agent_toolkit._atk.loop import scheduled_release
 
-    auto_repo = tmp_path / "dotfiles"
-    (auto_repo / ".claude/skills/release-dotfiles").mkdir(parents=True)
-    (auto_repo / ".claude/skills/release-dotfiles/scheduled.md").write_text("# scheduled\n", encoding="utf-8")
+    auto_repo = scheduled_release_support.configure(tmp_path / "dotfiles")
     manual_repo = tmp_path / "pyfltr"
     manual_repo.mkdir()
-    remote_repo = tmp_path / "gv"
-    remote_repo.mkdir()
+    remote_repo = scheduled_release_support.configure(tmp_path / "gv")
 
     here = publisher.Publisher(host="euryale", user="aki", system="Linux")
     remote = publisher.Publisher(host="stheno", user="ms", system="Windows")
@@ -89,11 +93,6 @@ def test_release_cutoff_lists_only_manual_repositories_responsible_here(
     monkeypatch.setattr(publisher, "here", lambda: here)
     monkeypatch.setattr(publisher, "get_publisher", lambda name: owners.get(name))
 
-    assert scheduled_release.cutoff_repositories() == (
-        ["github.com/ak110/dotfiles"],
-        ["github.com/ak110/pyfltr"],
-    )
-
     cutoff = time.mktime((2026, 12, 9, 11, 0, 0, 0, 0, -1))
     ops = FakeOps(tmp_path)
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
@@ -101,7 +100,14 @@ def test_release_cutoff_lists_only_manual_repositories_responsible_here(
     orchestrator = supervisor.state.orchestrator
     assert orchestrator is not None
     ops.status[orchestrator] = "completed"
+
+    def after_cutoff() -> bool:
+        (auto_repo / "pyproject.toml").unlink()
+        return True
+
+    monkeypatch.setattr(publication_scope, "release_due_here", after_cutoff)
     supervisor.step(cutoff + 2, "gen-1")
+    assert not (auto_repo / "pyproject.toml").exists()
     assert len(ops.sent) == 1
     body = ops.sent[0][1]
     assert "自動便の対象（github.com/ak110/dotfiles）は重ねて起動せず" in body
@@ -121,6 +127,7 @@ def _rotate(supervisor: sv.Supervisor, now: float, ops: FakeOps) -> str:
     return previous
 
 
+@pytest.mark.usefixtures("scheduled")
 @pytest.mark.parametrize("lost_delivery", [False, True])
 def test_a_release_cutoff_survives_a_rotation_until_its_delivery_is_confirmed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, lost_delivery: bool
@@ -154,6 +161,7 @@ def test_a_release_cutoff_survives_a_rotation_until_its_delivery_is_confirmed(
     assert [session for session, text in ops.sent if line in text] == [successor], "配送を確定した締切は重ねて届けない"
 
 
+@pytest.mark.usefixtures("scheduled")
 @pytest.mark.parametrize(("woken_after", "delivered"), [(True, False), (False, True)])
 def test_a_state_without_the_delivered_cutoff_uses_the_last_wake(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, woken_after: bool, delivered: bool

@@ -40,7 +40,7 @@ def _sections(text: str) -> list[str]:
 def test_a_normal_run_shows_no_new_lines_and_drops_the_applied_changes() -> None:
     more = _KEPT.replace("PID 102が稼働中", "PID 102が稼働中、PID 103が稼働中")
     ended, fresh, continuing, timing = _sections(digest(_output(3, more, change="取り込んだ変更"), [_output(2, _KEPT)]))
-    assert "終了0" in ended and "完了: 更新 13 件 / スキップ 37 件 / 失敗 0 件" in ended
+    assert "終了0" in ended and "完了: 更新 13 件 / 失敗 0 件" in ended
     assert fresh.endswith("なかった行\n\nなし\n\n"), "時刻・識別子・数字・列挙の数だけの違いと、変更の中身は載せない"
     assert continuing.endswith("なし\n\n")
     assert "- mise 管理ツールの更新: 2.0 | 2.0\n" in timing and "- 更新した工程の件数: 13 | 12\n" in timing
@@ -72,6 +72,7 @@ def test_a_warning_is_new_only_when_no_kept_run_had_it() -> None:
         ("OpenCode toolkit: CLIが無いためスキップ。`update-dotfiles`で導入を再試行する", True),
         ("plugins: claude CLI 未検出のためスキップ。`update-dotfiles`を再実行してClaude Codeを導入する", True),
         ("vscode: VSCode未検出のためスキップ。未導入のため対応不要", False),
+        ("mise: 本体が最新の安定版（2026.12.19）以上のため更新を省略", False),
         ("mise: gcloudだけ導入・更新を見送り（miseでは未導入のまま）。gcloudを使わなければ対応不要。", True),
         ("mise: mise外のgcloudを使えるため、gcloudの導入・更新を見送り。対応不要", False),
         ("prune: uvキャッシュが使用中のため整理を保留しました。整理は次回の更新時に再試行します。", False),
@@ -93,6 +94,7 @@ def test_the_failure_count_is_always_shown(failed: int) -> None:
 def test_the_first_run_shows_the_output_without_the_applied_changes() -> None:
     text = digest(_output(1, _KEPT, change="取り込んだ変更"), [])
     assert "比べる前の回がない" in text and _KEPT in text and "取り込んだ変更" not in text and "docs/" not in text
+    assert "スキップ 37 件" not in text and "完了: 更新 11 件 / 失敗 0 件" in text
 
 
 def test_a_run_without_the_saved_log_says_the_result_is_missing() -> None:

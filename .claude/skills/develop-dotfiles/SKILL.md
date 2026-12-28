@@ -25,7 +25,7 @@ description: >
 | 実装とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」「実行の記録と検証範囲」「テストとCIの所要基準」 |
 | 画面・通知の設計、委譲、レビュー、実ブラウザーでの検証 | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」 |
 | レーンの取り込み | `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」。合成・競合解消の直後は「合成直後の短いチェック」も使う |
-| 公開 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」「公開前チェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」 |
+| 公開 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」「公開前チェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」「一時ブランチの片付け」 |
 | 公開した変更でCIが失敗したか、反映したホストが止まった時の復旧 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」 |
 | Windowsでの更新全体の試行 | `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」 |
 | 依存更新、ホストの調査、コミット、文書の語調 | 本書の該当節 |
@@ -58,7 +58,7 @@ description: >
   プッシュの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで`--whole`を足して全部を実行し直す。
 - 公開担当は、プッシュの前に`公開前チェック`を実行する。
   CIのpyfltrがこのチェックを無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや`統合時の検証`の合格では代えられない。
-  同じツリーでそのチェック自身が成功した記録があれば省ける。
+  同じツリーでそのチェック自身が成功した記録があれば省ける（`publish-candidate`で必要な記録は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」に従う）。
   `function-hooks-types`は、記録にあるバージョンが今の`claude --version`とも同じ時に限る。
 
 ## 読込表

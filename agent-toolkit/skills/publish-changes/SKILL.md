@@ -84,6 +84,8 @@ MRのsquashマージなどで、手元の統合先とリモートの履歴が分
 1. `agent-basics:check-execution`で公開候補と取り込み前の基点から検証対象を選ぶ。
 2. CIが覆わない範囲はプロジェクト規範、明文がなければCIの実行設定・有効なチェック・参照設定・実行環境の比較で特定し、プッシュ前に手元で検証する（範囲は`agent-basics:check-execution`「ローカルとCIの分担」）。
 3. CIと重なる検証は欠陥の流出・待ち時間・再プッシュとCPUの費用・同じツリーと条件での成功記録の再利用を比べ、省略や待ちの根拠を残す。
+   `publish-candidate`で送る時は、候補の完全OIDの合格記録が必要なので、変更を確かめる手元の検証を少なくとも1件選ぶ。
+   選べなければ送信を止め、検証方法の調査を委譲元へ返す。
 
 #### 公開先に対応するCI定義の判定
 
@@ -93,19 +95,44 @@ GitHubは`.github/workflows`直下の`.yml`・`.yaml`、GitLabは有効なCI設�
 ### プッシュ前
 
 `git remote get-url --push`と宛先完全refが認可範囲と一致し、保存データ非互換などの取り消せない影響に保護があることを確かめる。
-`--no-verify`なしの`git push --dry-run --porcelain`を通した引数でプッシュする（`process-wi`公開担当は`atk run-script publish-candidate`を使用）。
+送り方（MR・PR、リリースのコマンド、マージキューなど）はプロジェクトの手順に従う。
+どの送り方でも、検証した完全OIDだけを送り、処置を終えていないWIのコミットを含めない。
+
+プロジェクトに定めがなく、統合先へ直接送るコミットに`WI:`の行があれば、次のコマンドで送る。
+
+```sh
+# 公開する完全OIDをチェックアウトした、未コミットの変更のない作業ツリーで実行する
+atk run-script verify-command -- -- <プロジェクトの検証コマンド>
+git -C <統合先の作業ツリー> fetch origin
+atk run-script publish-candidate -- --work-dir <統合先の作業ツリー> --repository <リポジトリの識別子> --branch <統合先> --base <統合先の追跡先端の完全OID> --candidate <公開する完全OID> --verification <verify-commandの出力のrecord_path>
+```
+
+- `publish-candidate`は、検証の記録が候補の合格を示し、範囲のWIが全て処置済みで、公開先が`--base`から動いていない時だけ送る（統合先と違うブランチへ送る時の`--destination`系は`--help`で確かめる）。
+  CIの待機と片付けは行わない。
+- 検証は「検証とCI」で選んだものを渡し、複数なら`--verification`を並べる。
+  同じ完全OIDで合格した記録は使い回し、OIDが違う記録は、ツリーが同じでも断られるので実行し直す。
+- 応答を失った時は、同じ引数で再実行する（届いていれば、送り直さずに終了0を返す）。
+- ほかの送り方で`WI:`の行のあるコミットを送り、その手順がWIの処置を確かめなければ、送る前に`atk run-script check-lane-publication`（`--verification`のほかは同じ引数）で確かめる。
+- `WI:`の行がなければ、`--no-verify`を付けない`git push --dry-run --porcelain`を通した引数でプッシュする。
 
 ### CIの待機
 
-プッシュ前にbaselineを作り、`atk run-script wait-ci`をバックグラウンドで実行して同一ref・完全SHAのCI完了と全ジョブ成功を確かめる（`publish-candidate`は待機まで行う）。
-baselineのない送信済み候補と、他の主体がプッシュした候補は`--wait-sha`で待つ。
+送った完全OIDのCIが終わり、全ジョブが成功したことを確かめる。
+待ち方と必須のチェックは、プロジェクトの手順に定めがあればそれに従う。
+
+- CIがある: 次のとおり、プッシュ前にbaselineを作り、プッシュ後に`atk run-script wait-ci`をバックグラウンドで実行する。
+  上限の秒数で終わらなければ、同じ引数で待機を続ける。
+  baselineのない送信済み候補と、他の主体がプッシュした候補は`--wait-sha`で待つ。
+- CIがないか、対象外: 本書「公開先に対応するCI定義の判定」で確かめ、手元の検証の成功を根拠にして待たない。
+- MR・PRで届ける: MR・PRの先端のCIを待ち、マージされた後に統合先のCIも確かめる。
 
 ```sh
 atk run-script wait-ci -- --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref> --write-baseline <managed-tempの新ディレクトリ>/<ref名>.json
-atk run-script wait-ci -- --baseline <パス> --sha <40桁のSHA>
-atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref>
+atk run-script wait-ci -- --baseline <パス> --sha <40桁のSHA> --timeout 1200
+atk run-script wait-ci -- --wait-sha <40桁のSHA> --timeout 1200 --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref>
 ```
 
+合否を判定できない時（照会の失敗、runの未登録など）は合格とせず、リリースとCIの合格を条件とする反映へ進まない。
 止まるたびに出力の`次の操作`に従い、失敗は原因を分け、全ジョブが終わるまで監視を続ける。
 途中の失敗を受けた委譲先は、委譲元へ即時に通知してから同じ引数で監視を続ける。
 監視中に重複プッシュや不要な手動再実行をしない。
@@ -119,6 +146,52 @@ GitLabで別プロジェクトの下流パイプラインが必須なら監視�
 `git ls-remote`の公開先refと送信した完全OIDの一致を確かめる。
 常駐はこれに宛先の認可・検証済みツリー・取り込みの証拠を加える。
 単回実行はベース一致・公開すべき未プッシュ分なし・リベースやマージなどの進行なしを加える。
+
+### 公開後の片付け
+
+使い終えたレーンと一時ブランチを、未取り込みや使用中のものを壊さずに片付け、公開のたびに残っていくのを防ぐ。
+公開担当か、統合先へ取り込んだ担当が、CIの確認の後に続けて行う。
+片付けに失敗しても公開は成立しているので、止まらずに先へ進む。
+
+1. 使い終えたレーンを`atk lane delete --record <所有登録>`で1件ずつ回収する。
+   公開する変更がある時だけ、先に公開先が候補を含むことを確かめる。
+   WIの処置と取り込みが済み、使う担当もいないのに残ったレーンは、未取り込みの報告を省く対象から外し、次のように扱う。
+   未コミット・未追跡の変更だけが理由なら、差分と未追跡ファイルの中身を調べる。
+   すべてエージェントの不要な試験出力などと確かめた時だけ、その場で`atk lane delete --record <所有登録> --discard`で回収する。
+   成果の可能性がある時、中断中のGit操作がある時など、なお残る場合は、所有登録と理由を委譲元（いなければ自分）へ渡し、`execute`の担当に調べさせる。
+2. 登録のない作業ツリーと手元のブランチを`orphan_candidates`で確かめ、`removable`が`true`のものから、エージェントが作って使い終えたものだけを選んで回収する。
+   `origin`が`unknown`のものは、作った担当と使い終えたことを記録で確かめられなければ、ユーザーのものとみなして残す。
+   作業ツリーは、始めたばかりの作業を壊さないよう、作ってから1日（`age_seconds`が86400）たたないものも残す。
+3. 統合先の作業ツリーで、リモートの一時ブランチを列挙する（以前の公開で残った分も出る）。
+4. 出力の`candidates`（ブランチの名前から先端の完全OIDを引く辞書）から、CIが終わっていないもの、開いているMR・PRの送り元か宛先であるもの、どちらかを照会できないものを除く。
+   下のコマンドはGitHub用で、GitLabでは`glab`かAPIで同じことを確かめる。
+5. 残りを、`candidates`の名前と完全OIDの組のまま`--delete`へ渡して消す。
+
+```sh
+# 手順2（作業ツリーは絶対パス、作業ツリーのないブランチは名前で渡す）
+atk lane list --repo <統合先の作業ツリーの絶対パス>
+atk lane delete --repo <統合先の作業ツリーの絶対パス> --orphan <対象> --orphan <対象>
+# 手順3
+atk run-script clean-published-branches -- --repository <リポジトリの識別子> --branch <公開先>
+# 手順4（1つ目は、終わっていないCIの件数を返す）
+gh run list --repo <所有者/名前> --branch <ブランチ> --limit 100 --json status --jq 'map(select(.status!="completed"))|length'
+gh pr list --repo <所有者/名前> --state open --limit 1000 --json headRefName,baseRefName
+# 手順5
+atk run-script clean-published-branches -- --repository <リポジトリの識別子> --branch <公開先> --delete <ブランチ>=<40桁のSHA> <ブランチ>=<40桁のSHA>
+```
+
+`retained`の「用途の確認が必要」は、取り込み済みだが一時ブランチか分からないものを示す。
+そのブランチ用の片付け手順があれば従う。
+ほかは、まずプロジェクトの片付け手順で残すと決めたブランチを除く。
+名前と先端の完全OIDが両方とも一致する時だけ、調査も報告も省く。
+新しいブランチや先端が変わったものは、渡し直す前のブランチや`handoff/`も含めて、委譲元が`execute`の担当に調べさせる。
+担当はWIの履歴や作成記録でエージェントの一時ブランチと確認し、再照会で同じ理由と先端が返り、手順4も通ったものだけを、期待OID付きの`--force-with-lease`で消す。
+共有用、ユーザーのもの、用途が分からないものは残す。
+調べて残すと決めたら、プロジェクトの片付け手順に名前と先端の完全OIDを記す。
+
+手順1で扱ったレーンと上のブランチ以外でコマンドが残したものは、成果を失わないよう`--discard`・`--force`や`git push`で消さずに残す。
+使用中と未取り込みは、次の片付けで見直すので報告しない。
+コマンドの失敗や、理由が分からずに残ったものだけを、委譲元（いなければ自分）が`execute`の担当に調べさせる。
 
 ### プロジェクト固有の公開後の操作とリリース
 
@@ -179,7 +252,6 @@ AWIの検索と記録は安いモデル（工程`chores_fast`）に任せてよ�
 - 稼働環境を戻すかは、別に確かめる。
 
 直した分の検証と`独立コンテキストレビュー`を経て、再度CIを通す。
-CI修正担当が`pyfltr run`を直接起動する時は`--slot-priority`を付ける（pyfltrは優先の環境変数を読まないため）。
 
 ### 公開工程の続行不能からの再開
 

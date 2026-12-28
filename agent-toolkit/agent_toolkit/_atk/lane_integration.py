@@ -10,12 +10,18 @@ import typing
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_legacy as _lane_integration_legacy
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
-from agent_toolkit._atk import lane_merge_preflight, lane_publication, lane_treatments, outcome, plans_wi_review
+from agent_toolkit._atk import (
+    lane_merge_preflight,
+    lane_publication,
+    lane_settlement,
+    lane_treatments,
+    outcome,
+    plans_wi_review,
+)
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.run_command import atk_script
 from agent_toolkit._atk.wi import partial_record
-from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
@@ -81,11 +87,6 @@ def _require_merge_groups(rows: typing.Iterable[lane_treatments.Row]) -> None:
     )
 
 
-def _wi_trailers(tree: pathlib.Path, include: str, exclude: str) -> set[str]:
-    listed = _lane_records.git(tree, "log", "--format=%(trailers:key=WI,valueonly)", include, f"^{exclude}")
-    return {line.strip() for line in listed.splitlines() if line.strip()}
-
-
 def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, rows: typing.Iterable[lane_treatments.Row]) -> None:
     """一部の成果を外す再レビューは正しい手順で、前回の記録は`previous_integration`へ移して 検証からやり直す。
     止めるのは、外したコミットの`WI:`が採用を指定したWIを指し、再レビューしたHEADの側に 同じWIのコミットがない場合で、統
@@ -94,7 +95,10 @@ def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, rows:
     if _lane_records.is_ancestor(tree, previous, reviewed):
         return
     adopting = {row["name"] for row in rows if row["treatment"] == "adopt" and "commit" not in row}
-    if lost := sorted((_wi_trailers(tree, previous, reviewed) & adopting) - _wi_trailers(tree, reviewed, previous)):
+    if lost := sorted(
+        (lane_settlement.wi_commits(tree, reviewed, previous).keys() & adopting)
+        - lane_settlement.wi_commits(tree, previous, reviewed).keys()
+    ):
         raise ValueError(
             Check.MISTAKE.explain(
                 f"再レビューしたHEADが、採用するWIの成果を前回検証したHEAD（{previous}）から外している: {lost}。"
@@ -115,21 +119,22 @@ def _check_range(
         raise ValueError(Check.MISTAKE.explain(unlabeled))
     published = lane_publication.published_heads(worktree, record["base_branch"])
     planned = {row["name"]: lane_treatments.PLANNED.get(row["treatment"]) for row in rows}
-    if idle := [
+    if unsettled := [
         wi
         for wi in lane_publication.trailer_wis(worktree, target_head, reviewed, published, planned=planned)
-        if wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} and wi.settlement is None
+        if wi.settlement is None
     ]:
         raise ValueError(
             Check.MISTAKE.explain(
-                "処置を終えていないinbox・holdのWIのコミットが取り込み範囲にある:\n"
-                + "\n".join(f"- {wi.describe()}" for wi in idle)
+                "処置を終えていないWIのコミットが取り込み範囲にある:\n"
+                + "\n".join(f"- {wi.describe()}" for wi in unsettled)
                 + "\n次の操作: この取り込みで扱うWIは`atk wi start-processing`で着手し"
                 "（holdのWIの着手にはユーザーの指示が要る）、"
                 "レーンの割当（`atk lane create --wi`）へ加える"
                 "（公開後の確認だけが残るなら、`atk wi check-after-release <AWI>`で分けてから採用する）。"
+                f"{lane_settlement.RECORD_PARTIAL}"
                 "扱わないWIのコミットは承認HEADの取り込み範囲から外して再レビューする。"
-                "いずれも同じ`atk lane submit`を再実行する"
+                f"いずれも同じ`atk lane submit`を再実行する\n\n{partial_record.body(reviewed)}"
             )
         )
 
@@ -553,7 +558,7 @@ def _judge(
     target_head = _lane_records.git(target, "rev-parse", "HEAD")
     if state is not None and _landed(state, worktree, target_head):
         state.update(phase="git-integrated", integrated_head=target_head)
-    closing: list[str] = []
+    closing: dict[str, lane_treatments.Row] = {}
     if state is not None and state["phase"] == "git-integrated":
         state["input"]["target"] = str(target)
         state["input"]["wis"], _ = _amended(state, dict(request.chosen), record, worktree)
@@ -562,7 +567,7 @@ def _judge(
         if not request.check_only or _lane_records.is_ancestor(worktree, head, target_head):
             return _Judged(target, worktree, target_head, rows, _labels(rows), landed=state)
         # 本実行は、入った変更の採否を終えてから、その後に足したコミットを判定する。 pyfltr: allow-comment(判断の理由)
-        closing = lane_treatments.of(rows, _lane_records.SETTLED_TREATMENTS)
+        closing = {row["name"]: row for row in rows if row["treatment"] in _lane_records.SETTLED_TREATMENTS}
         names = [name for name in names if name not in closing]
     if (saved := settled(record, head, request.chosen, names)) is not None:
         rows = saved["input"]["wis"]
@@ -620,7 +625,7 @@ def _judge(
     if no_merge:
         return judged
     _require_merge_groups(rows)
-    _guard_range(request, record, rows, decision.unlabeled, worktree, head, target_head, bypass_warnings)
+    _guard_range(request, record, [*closing.values(), *rows], decision.unlabeled, worktree, head, target_head, bypass_warnings)
     return dataclasses.replace(judged, publication=verify_publication_candidate(worktree, head, branch))
 
 

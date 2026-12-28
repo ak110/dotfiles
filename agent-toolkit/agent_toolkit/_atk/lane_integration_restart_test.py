@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_integration, lane_treatments
-from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._atk.wi import background_sync, partial_record
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup, _skip_adoption, _verify_with
 from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, allow_lanes, assign_wis
@@ -36,6 +36,7 @@ def test_composed_lane_verifies_once_and_both_lanes_finalize(
     second_head = _commit(second_tree, "second.txt", _OTHER)
     git_repository.run_git(first_tree, "merge", "--quiet", "--no-edit", second_head)
     composed = git_repository.git_output(first_tree, "rev-parse", "HEAD")
+    _record_partial(notes, _OTHER, composed)
     counter = tmp_path / "calls"
     verification = [
         sys.executable,
@@ -50,10 +51,17 @@ def test_composed_lane_verifies_once_and_both_lanes_finalize(
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == composed
     if fast_forward:
         git_repository.run_git(second_tree, "merge", "--ff-only", composed)
-    code, result, stderr = _invoke(capsys, *_integration_args(second, repo, composed if fast_forward else second_head))
+    second_args = _integration_args(second, repo, composed if fast_forward else second_head, "--adopt", _OTHER)
+    code, result, stderr = _invoke(capsys, *second_args)
     assert code == 0 and result["phase"] == "finalized", stderr
     assert "verification-0" not in result["results"]
     assert counter.exists() and git_repository.git_output(repo, "rev-parse", "HEAD") == composed
+
+
+def _record_partial(notes: pathlib.Path, wi: str, head: str) -> None:
+    path = wi_entry_files.entry_path(notes, wi, state="processing")
+    source = path if path.exists() else wi_entry_files.entry_path(notes, _WI, state="processing")
+    path.write_text(f"{source.read_text(encoding='utf-8')}\n{partial_record.body(head)}", encoding="utf-8")
 
 
 def _commit(tree: pathlib.Path, name: str, wi: str) -> str:
@@ -70,6 +78,7 @@ def _failed_merged_verification(
     base = git_repository.git_output(worktree, "rev-parse", "HEAD")
     _commit(worktree, "own", _WI)
     reviewed = _commit(worktree, "other", _OTHER)
+    _record_partial(tmp_path / "notes", _OTHER, reviewed)
     (repo / "upstream").write_text("先行取り込み", encoding="utf-8")
     git_repository.commit_all(repo, "先行取り込み")
     failing = _verify_with([sys.executable, "-c", "raise SystemExit(3)"])
@@ -180,6 +189,10 @@ def test_resume_before_git_integration_follows_the_allocation(
     passed.touch()
 
     code, result, stderr = _invoke(capsys, *args)
+    if change == "moved":
+        assert code == 2 and f"- {_WI}（状態 processing）: {head}" in stderr, "割当から外れたWIのコミットは記録なしで入らない"
+        _record_partial(notes, _WI, head)
+        code, result, stderr = _invoke(capsys, *args)
 
     target_head = git_repository.git_output(repo, "rev-parse", "HEAD")
     assert code == 0 and result["phase"] == "finalized" and target_head == head, stderr
@@ -209,9 +222,12 @@ def test_a_stopped_finalization_is_resumed_by_the_same_command(
     saved = path.read_text(encoding="utf-8")
     code, checked, stderr = _invoke(capsys, *args, "--check-only")
     assert code == 0 and checked["treatments"] == [f"{_WI}: 採用"], stderr
-    following = _integration_args(record, repo, _commit(worktree, "following.txt", _OTHER), "--check-only")
+    following = _integration_args(record, repo, _commit(worktree, "following.txt", _WI), "--check-only")
     code, checked, stderr = _invoke(capsys, *following)
     assert code == 0 and checked["target_contained"], f"入った変更の後に足したコミットも確かめる: {stderr}"
+    unassigned = _integration_args(record, repo, _commit(worktree, "unassigned.txt", _OTHER), "--check-only")
+    code, _, stderr = _invoke(capsys, *unassigned)
+    assert code == 2 and _OTHER in stderr
     git_repository.run_git(worktree, "reset", "--quiet", "--hard", head)
     assert path.read_text(encoding="utf-8") == saved
 
