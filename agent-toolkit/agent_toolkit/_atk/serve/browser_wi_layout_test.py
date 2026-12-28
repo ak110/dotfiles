@@ -823,6 +823,9 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
     assert count >= 3 * len(titles)
     for width in (700, 768, 800, 900, 1280, 320):
         async with _at_viewport(page, width, 800):
+            linked = table.locator(".summary-cell:has(a)")
+            heights = await measure_all(linked, "cells => cells.map(cell => cell.getBoundingClientRect().height)")
+            assert await measure_all(linked, "cells => cells.every(cell => getComputedStyle(cell).overflowX === 'hidden')")
             if width in (768, 800):
                 assert await measure(table, "table => table.scrollWidth > table.clientWidth")
             await table.focus()
@@ -838,7 +841,10 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
                         const style = getComputedStyle(element);
                         const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
                         let cut = Math.max(screen.top - box.top, box.bottom - screen.bottom);
-                        for (let p = element.parentElement; p; p = p.parentElement) {
+                        const start = style.position === "absolute" ? element.offsetParent : element.parentElement;
+                        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                        if (!element.contains(hit)) return null;
+                        for (let p = start; p; p = p.parentElement) {
                             if (getComputedStyle(p).overflowX === "visible") continue;
                             const view = p.getBoundingClientRect();
                             cut = Math.max(cut, view.left - box.left, box.right - view.right);
@@ -847,6 +853,11 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
                     }""",
                     )
                     assert cut is not None and cut <= 0.6, (width, key, index, cut)
+                    if await page.evaluate("!!document.activeElement.closest('.summary-cell')"):
+                        assert (
+                            await measure_all(linked, "cells => cells.map(cell => cell.getBoundingClientRect().height)")
+                            == heights
+                        )
 
 
 @pytest.mark.asyncio(loop_scope="session")
