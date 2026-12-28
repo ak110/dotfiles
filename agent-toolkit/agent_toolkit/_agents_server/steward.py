@@ -19,6 +19,7 @@ from agent_toolkit._common import (
     agents_db,
     agents_generation_index,
     background_priority,
+    delegated_session,
     loop_cgroup,
     mcp_environment,
     module_launch,
@@ -77,7 +78,15 @@ def spawn(
     extra = {**(extra_environment or {}), **({agents_db.WITHHELD_ENV: json.dumps(withheld)} if withheld else {})}
     root = plugin_root if plugin_root is not None and (plugin_root / "agent_toolkit").is_dir() else _OWN_ROOT
     if root.parent.name.startswith("claude-plugin-input-"):
-        root = plugin_roots.resolve_stable_plugin_root(root, independent=True)
+        # 終了フック自体が止められる前に切り離すため、担当の起動時に確保した配布物を使う。 pyfltr: allow-comment(判断の理由)
+        runtime = pathlib.Path(os.environ.get(delegated_session.PLUGIN_ROOT_ENV, ""))
+        if (
+            not runtime.is_absolute()
+            or runtime.parent.name.startswith("claude-plugin-input-")
+            or not (runtime / "agent_toolkit" / "_agents_server" / f"{module}.py").is_file()
+        ):
+            raise FileNotFoundError(f"担当の起動時に保持した配布物から{module}を起動できません: {runtime}")
+        root = runtime
     environment = {**(_environment() if environment is None else environment), **extra}
     command = module_launch.command(
         root, f"agent_toolkit._agents_server.{module}", *arguments, python=_python(root, environment)
