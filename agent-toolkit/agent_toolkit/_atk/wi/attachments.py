@@ -82,8 +82,11 @@ def _items(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
     return sorted(folder.iterdir())
 
 
-def _is_attachment(item: pathlib.Path) -> bool:
-    return _valid_name(item.name) and stat.S_ISREG(item.lstat().st_mode)
+def _is_attachment(item: pathlib.Path) -> bool | None:
+    try:
+        return _valid_name(item.name) and stat.S_ISREG(item.lstat().st_mode)
+    except FileNotFoundError:
+        return None
 
 
 def paths(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
@@ -91,7 +94,7 @@ def paths(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
 
 
 def skipped_names(private_notes: pathlib.Path, filename: str) -> list[str]:
-    return [item.name for item in _items(private_notes, filename) if not _is_attachment(item)]
+    return [item.name for item in _items(private_notes, filename) if _is_attachment(item) is False]
 
 
 def paths_for_removal(private_notes: pathlib.Path, wi_paths: Iterable[pathlib.Path]) -> list[pathlib.Path]:

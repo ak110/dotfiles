@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, RESENDING, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, retryReadsNow, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, RESENDING, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, retryReadsNow, setDisplayedReadError, withNextAction} from "./common.js";
 import {writeResult} from "./operation.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
@@ -196,12 +196,15 @@ function showSaving(record) {
   writeResult(record.outcome, message, "progress");
 }
 
-const missingCandidates = /に(?:claudeとcodex|claude|codex)の候補がありません/;
+function missingEngines(value) {
+  const candidates = joinList(value).split(",");
+  return ["claude", "codex"].filter(engine => !candidates.some(token => token.startsWith(engine + ":"))).join("と");
+}
 
-function showSaved(row, message, failed, warning, single) {
+function showSaved(row, message, failed, {warning, single, refusal, submitted} = {}) {
   returnResult(row.result);
-  row.candidateError = failed && row.stageControls && missingCandidates.test(message)
-    ? message : null;
+  row.candidateError = failed && row.stageControls && refusal?.code === "missing_candidates"
+    ? {message, missing: missingEngines(submitted[0]), nextAction: refusal.next_action} : null;
   if (failed) {
     writeResult(row.result, message, "error");
     if (isProtectionSetting(row.item.key) && document.activeElement === row.item.submit && row.inputs.length) {
@@ -266,7 +269,7 @@ function saveRows(rows) {
         if (followUp.saved) acceptSaved(row, submitted);
         showSaving(row.item);
         if (followUp.saved) showSaved(row, "保存しました。", false);
-        else if (rows.length === 1) showSaved(row, followUp.reason, true, "", true);
+        else if (rows.length === 1) showSaved(row, followUp.reason, true, {single: true});
         updateUnsaved();
         return;
       }
@@ -299,7 +302,7 @@ function saveRows(rows) {
       message ??= "保存しました。";
       if (!failed) acceptSaved(row, submitted);
       showSaving(row.item);
-      showSaved(row, message, failed, warning, rows.length === 1);
+      showSaved(row, message, failed, {warning, single: rows.length === 1, refusal: outcome.payload, submitted});
       updateUnsaved();
     });
   }
@@ -332,11 +335,11 @@ function filterSettings() {
 
 function refreshCandidateError(row) {
   const value = joinList(row.inputs[0].value);
-  const candidates = value.split(",");
-  const missing = ["claude", "codex"].filter(engine => !candidates.some(token => token.startsWith(engine + ":")));
-  const message = value && missing.length && rowDirty(row)
-    ? row.candidateError.replace(missingCandidates, `に${missing.join("と")}の候補がありません`)
-    : "";
+  const missing = missingEngines(value);
+  const refused = row.candidateError;
+  const message = !value || !missing || !rowDirty(row) ? ""
+    : missing === refused.missing ? refused.message
+      : withNextAction(`${missing}の候補がありません`, refused.nextAction);
   if (row.result.textContent === message) return;
   writeResult(row.result, message, "error");
 }

@@ -35,7 +35,9 @@ export function hostCheck(host) {
   return `${host}の電源とSSHの接続を確かめてください。`;
 }
 
-function updateAdvice(screen, noticed) {
+function updateAdvice(screen, shown) {
+  const noticed = new Map([...shown].filter(([, item]) => item.check !== ""));
+  if (!noticed.size) return "";
   // 種類だけの失敗はサーバーが知らせるため、ほかの失敗があれば、そちらの確かめ方を示す。 pyfltr: allow-comment(判断の理由)
   const outside = new Map([...noticed].filter(([key, item]) => key !== "sse" || !item.check));
   const errors = outside.size ? outside : noticed;
@@ -223,7 +225,7 @@ export function setUpdateError(screen, key, message, retry, {shown, check, settl
   for (const [id, item] of errors) if (item.read === key && !parts.some(part => part.key === id)) errors.delete(id);
   for (const part of parts) {
     const noticeAt = settle ? errors.get(part.key)?.noticeAt ?? Date.now() + NOTICE_DELAY_MS : 0;
-    const located = part.key === "place" || part.key.startsWith("host:");
+    const located = part.key === "place" || part.key.startsWith("host:") || check === "";
     errors.set(part.key, {read: key, message: part.message, retry, shown, check, noticeAt, located});
   }
   if (!parts.length) stopDisplayedRetry(screen, key);

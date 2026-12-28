@@ -10,6 +10,7 @@ import pytest
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import attachments
+from agent_toolkit._testing.screen_order import stale_screen
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -392,6 +393,7 @@ async def test_retry_after_a_lost_response_reports_the_saved_input(browser_harne
     _write_target(harness.root)
     await page.clock.install()
     dialog = await _open_edit(page, harness.base_url)
+    await _wait_connected(page)
     await dialog.locator("#edit-attachment-input").set_input_files(
         {"name": "a.txt", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"}
     )
@@ -466,7 +468,9 @@ async def test_changed_attachments_can_be_saved_again_on_the_screen(browser_harn
     assert (folder / "old.txt").read_bytes() == b"new" and not (folder / "new-2.txt").exists()
     await dialog.get_by_role("button", name="old.txtを外す", exact=True).click()
     (folder / "old.txt").unlink()
-    await save.click()
+    # 保存を始めるまで1回目の案内が残り、2回目の案内と文が同じになる。 pyfltr: allow-comment(判断の理由)
+    async with page.expect_response(lambda response: response.request.method == "PUT"):
+        await save.click()
     await _expect(alert).to_contain_text("もう一度「保存」を押して")
     await _expect(_rows(dialog)).to_have_text(["new.txt", "new-2.txt"])
     await save.click()
@@ -704,6 +708,7 @@ async def test_large_attachment_is_added_on_a_slow_line_and_gives_up_on_a_stalle
     await _expect(_rows(dialog)).to_have_count(1)
 
 
+@stale_screen
 @pytest.mark.cpu_limit(2.0, reason="暗号化の有無ごとに実サーバーを起動し、保存されたファイルを調べる。")
 @pytest.mark.parametrize("encrypted", [False, True])
 @pytest.mark.asyncio(loop_scope="session")

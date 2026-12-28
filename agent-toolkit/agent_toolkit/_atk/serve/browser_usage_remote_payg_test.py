@@ -84,7 +84,8 @@ async def test_weekly_payg_remote_observation_states(
     root = screen_harness.base_url
     await page.set_viewport_size({"width": width, "height": 900})
     try:
-        await page.goto(root + "/")
+        async with page.expect_response("**/api/usage"):
+            await page.goto(root + "/")
         await expect(_rows(page, ready_host)).to_have_count(2)
         await expect(_row(page, "gemini", ready_host)).to_have_count(0)
         assert set(contacted) == {ready_host, delayed_host}

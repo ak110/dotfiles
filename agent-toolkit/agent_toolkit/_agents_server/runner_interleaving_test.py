@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import os
 import pathlib
@@ -23,6 +24,7 @@ from agent_toolkit._agents_server import (
     runner_wait,
     session_handoff,
     state,
+    state_resume,
     steward,
     wait_output,
 )
@@ -179,10 +181,13 @@ def _violations(world: World) -> list[str]:
         found.append(_ANSWERED.violated("取りやめたと返した追送を実行した"))
     found += world.wrong
     if world.operation in CHILDREN and not found:
-        ended = {EARLY, *([LATE] if world.children[EARLY] else [])}
+        ended = {EARLY, *([LATE] if world.late_ended else [])}
         if lost := ended - unread - world.children.keys():
             found.append(CHILD_RESULTS.violated(f"子の結果が渡らず、未受領でも残らない {sorted(lost)}"))
-        if world.operation == "send-children" and unread:
+        # 渡した後、受領の印の前に止まると、続きのターンは本文を読んで終え、印のない結果だけが残る。
+        # pyfltr: allow-comment(判断の理由)
+        unread -= world.delivered_at_kill
+        if world.operation in {"send-children", "receive-children", "send-children-ended"} and unread:
             found.append(CHILD_RESULTS.violated(f"子の結果を渡さずに担当が終わった {sorted(unread)}"))
         if max(world.children.values(), default=0) > (1 if world.kill_at is None else 2):
             found.append(CHILD_RESULTS.violated(f"同じ子の結果を何度も渡した {dict(world.children)}"))
@@ -226,7 +231,10 @@ def _violations(world: World) -> list[str]:
         if (
             lost
             and not replaced
-            and not (world.operation in {"send-overloaded", "send-children"} and world.kill_at is not None)
+            and not (
+                world.operation in {"send-overloaded", "send-children", "receive-children", "send-children-ended"}
+                and world.kill_at is not None
+            )
         ):
             found.append(_RESULT_ONCE.violated(f"次のターンの前に終わったターンの結果が届かない {sorted(lost)}"))
     if agent["state"] not in {"done", "closed"}:
@@ -345,13 +353,31 @@ def _release_hold_first(_real: Any) -> Any:
     return resume
 
 
-def _track_working_only(real: Any) -> Any:
-    def track(self: runner.Runner) -> None:
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(agents_db, "pending_reports", lambda *_arguments: [])
-            real(self)
+def _see_working_only(real: Any) -> Any:
+    return lambda *arguments, **options: agents_db.Children(real(*arguments, **options).working)
 
-    return track
+
+def _keep_first_seen(real: Any) -> Any:
+    seen: list[Any] = [None, {}]
+
+    def view(*arguments: Any, **options: Any) -> agents_db.Children:
+        found = real(*arguments, **options)
+        world = runner_world_support.current
+        if seen[0] is not world:
+            seen[:] = [world, {}]
+        seen[1].update({child: found.since[child] for child in found.reported})
+        gone = {child: moment for child, moment in seen[1].items() if child not in found.reported | found.working}
+        return dataclasses.replace(found, since={**gone, **found.since}, silent={child: f"kept:{child}" for child in gone})
+
+    return view
+
+
+def _count_any_turn_as_resumed(real: Any) -> Any:
+    def initialize(session: state.SessionState, **options: Any) -> None:
+        real(session, **options)
+        session.auto_resumed_turn = session.turn_seq
+
+    return initialize
 
 
 def _receive_children_first(real: Any) -> Any:
@@ -497,10 +523,26 @@ MUTANTS = Mutants(
         ),
         Mutant(
             "forget-undelivered-children",
-            "担当が追跡する前に終わった子の、渡していない結果をDBから拾わない。",
+            "終わった子の、渡していない結果をDBから拾わない。",
             CHILD_RESULTS,
-            (Swap(runner.Runner, "_track_children", _track_working_only),),
+            (Swap(agents_db, "child_view", _see_working_only),),
             ("test_every_kill_and_arrival_keeps_requests_and_results[send-children]",),
+        ),
+        Mutant(
+            "remember-ended-children",
+            "一度見た終わった子を、受け取り済みになった後も覚えておく。",
+            CHILD_RESULTS,
+            (Swap(agents_db, "child_view", _keep_first_seen),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[receive-children]",),
+            detail="裏の待機が受け取った子を、再開の本文に挙げた",
+        ),
+        Mutant(
+            "count-any-turn-as-resumed",
+            "追送が始めたターンも、子の結果を渡して始めたターンとみなす。",
+            CHILD_RESULTS,
+            (Swap(state_resume, "initialize_turn", _count_any_turn_as_resumed),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send-children-ended]",),
+            detail="子の結果を渡さずに担当が終わった",
         ),
         Mutant(
             "receive-children-before-delivery",
@@ -590,4 +632,5 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
     assert explored > 10
     assert operation not in TAKEN_BACK or (operation == "send-taken-back") in taken_back, "狙った時点で取りやめていない"
     assert operation not in OVERLOADED[1:] or overlapped[0] > 0, "中断が自動再開の途中に届いていない"
+    assert operation != "send-children-ended" or overlapped[0] > 0, "追送が自動再開の途中に届いていない"
     assert operation not in UNREAD or received[0] > 10, "追送が実行中のターンへ届いていない"

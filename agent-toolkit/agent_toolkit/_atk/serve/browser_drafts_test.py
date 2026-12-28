@@ -16,7 +16,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
@@ -290,6 +290,7 @@ async def test_unanswered_masked_attachment_is_saved_once_after_reload(browser_h
         path.write_text(_AWI, encoding="utf-8")
     await page.clock.install()
     detail = await _open_target(browser_harness)
+    await _wait_connected(page)
     if reply:
         control = detail.locator("#answer-input")
         await control.fill("これで進めて ")

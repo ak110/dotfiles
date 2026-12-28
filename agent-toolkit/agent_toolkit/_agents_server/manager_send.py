@@ -215,7 +215,7 @@ class ManagerSend(manager_start.ManagerStart):
         self, current: SessionState | SessionResumeState, *, new_assignment: bool
     ) -> manager_types.HandoffReason | None:
         if current.status != "completed" or (
-            isinstance(current, SessionState) and (not current.result_available or current.live_child_session_ids)
+            isinstance(current, SessionState) and (not current.result_available or current.children.working)
         ):
             return None
         if result_projection.is_finalized_wait_statement({"status": current.status, "error": current.error}):

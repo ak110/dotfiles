@@ -97,7 +97,7 @@ def _pause(monkeypatch: pytest.MonkeyPatch, manager: server_manager.AgentsServer
     reached, release = asyncio.Event(), asyncio.Event()
 
     async def paused(*args: Any, **kwargs: Any) -> Any:
-        if resume_waits.AUTO_RESUME.get() is not None:
+        if turn_state.AUTO_RESUME.get() is not None:
             reached.set()
             await release.wait()
         return await proceed(*args, **kwargs)

@@ -4,6 +4,7 @@ import {
 import {
   byId, entryKey, wiState
 } from "./wi_state.js";
+import {focusScreenContent} from "./shell.js";
 import {linkWiReferences} from "./wi_reference.js";
 import {settleAnswer} from "./write_request.js";
 
@@ -181,9 +182,9 @@ function setOperationReferenceText(element, message, filenames) {
   if (names.length) linkWiReferences(element, {referenced_wi_names: [...new Set(names)]}, {allowUnlistedDated: false});
 }
 
-export function setGlobalError(message, key = message) {
+export function setGlobalError(message, key = message, {located = false} = {}) {
   wiState.refreshFocusRequested = false;
-  if (message) reportFailure(withLocation(message), {key, place: 'page'});
+  if (message) reportFailure(located ? message : withLocation(message), {key, place: 'page'});
   else closeOperationNotice();
 }
 
@@ -377,7 +378,10 @@ export function closeDialog(dialog, {restoreFocus = true, read = false} = {}) {
   releaseDialogFailures(dialog.id.replace(/-dialog$/, ''), read);
   const origin = wiState.dialogOrigins.get(dialog.id);
   wiState.dialogOrigins.delete(dialog.id);
-  if (wasOpen && restoreFocus && origin && typeof origin.focus === 'function') origin.focus();
+  if (!wasOpen || !restoreFocus || !origin) return;
+  if (origin.checkVisibility()) origin.focus();
+  else if (document.body.dataset.screen === 'wi') byId('search-input').focus();
+  else focusScreenContent(document.body.dataset.screen);
 }
 
 export function focusBelowAlert(input, alert) {

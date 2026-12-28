@@ -318,6 +318,7 @@ async def test_usage_limit_with_running_children_keeps_waiting_for_them(monkeypa
     client = ProviderClient()
     async with backend_with_client(monkeypatch, client) as backend:
         session = await backend.start("孫の結果を待つ作業", str(tmp_path))
+        session.availability_checked = True
         session.live_child_session_ids.add("child-thread")
         await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
         assert resume_waits.is_background_completion_wait(session)

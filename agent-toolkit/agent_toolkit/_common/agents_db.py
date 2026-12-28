@@ -20,12 +20,14 @@ from agent_toolkit._common.agents_db_reads import (
     OPEN_STATES,
     OPENINGS,
     STOPS,
+    Children,
     Kind,
     Launched,
     State,
     agent,
     agent_of_conversation,
     awaited_agents,
+    child_view,
     children,
     conversation_history,
     conversations,
@@ -91,6 +93,7 @@ from agent_toolkit._common.session_ids import ID_PREFIX, is_agent_id, submitted_
 __all__ = [
     "AGENT_ENV",
     "Answers",
+    "Children",
     "FRESH_RUN",
     "GIVE_WAY_SECONDS",
     "ID_PREFIX",
@@ -115,6 +118,7 @@ __all__ = [
     "awaited_agents",
     "last_requests",
     "begin_run",
+    "child_view",
     "children",
     "connect",
     "consume",
@@ -743,8 +747,10 @@ def _add_result(connection: sqlite3.Connection, agent_id: str, turn_seq: int, re
     )
 
 
-def consume(connection: sqlite3.Connection, message_ids: Iterable[int]) -> None:
+def consume(connection: sqlite3.Connection, message_ids: Iterable[int], *, told: Iterable[str] = ()) -> None:
+    """`told`は、結果のない終わりを伝えた印（`Children.silent`）。 pyfltr: allow-comment(連動先)"""
     with transaction(connection):
+        connection.executemany("INSERT OR IGNORE INTO settings(key, value) VALUES(?,?)", [(mark, now()) for mark in told])
         connection.executemany(
             "UPDATE messages SET consumed_at=? WHERE id=? AND consumed_at IS NULL",
             [(now(), message_id) for message_id in message_ids],

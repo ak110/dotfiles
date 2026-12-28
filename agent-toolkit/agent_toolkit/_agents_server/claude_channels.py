@@ -39,6 +39,7 @@ class ChildCompletionDelivery:
     delivered: bool = False
 
     def available(self, session: SessionState) -> bool:
+        session.read_children()
         return (
             not self.revoked
             and not session.interrupt_requested
@@ -57,10 +58,7 @@ class ChildCompletionDelivery:
         return True
 
     def matches(self, session: SessionState, child: str) -> bool:
-        return (
-            child in session.terminal_child_session_ids
-            and session.claude_child_completion_tokens.get(child) == self.children[child]
-        )
+        return child in session.children.ended and session.claude_child_completion_tokens.get(child) == self.children[child]
 
     def accept(self, session: SessionState) -> bool:
         if not self.available(session):
