@@ -81,7 +81,8 @@ export function rememberReadingPosition() {
   };
 }
 
-function requestHistory(entry, expanded) {
+function requestHistory(entry, previousBody) {
+  const expanded = Boolean(previousBody);
   const details = document.createElement("div");
   details.id = "request-history";
   details.hidden = !expanded;
@@ -100,7 +101,7 @@ function requestHistory(entry, expanded) {
   async function load() {
     if (body.getAttribute("aria-busy") === "true") return;
     body.setAttribute("aria-busy", "true");
-    body.textContent = "元の依頼と続きの取得中";
+    if (!body.children.length) body.textContent = "元の依頼と続きの取得中";
     let restore;
     try {
       const {sections} = await api("/api/request-thread/" + encodeURIComponent(entry.filename));
@@ -148,8 +149,10 @@ function requestHistory(entry, expanded) {
       byId("detail-content").scrollIntoView({block: "start", behavior: "instant"});
     }
   });
-  if (expanded) void load();
-  else if (entry.kind === "uwi" && !entry.content.includes("origin_awi:")) {
+  if (expanded) {
+    body.append(...previousBody.children);
+    void load();
+  } else if (entry.kind === "uwi" && !entry.content.includes("origin_awi:")) {
     label.hidden = true;
     void load();
   }
@@ -169,7 +172,7 @@ export function renderDetailView(entry, part) {
     if (reopened || !previous || ((entry.kind === "awi" || previous.hidden) && previous.requestText !== entry.content)) {
       const expanded = !reopened && byId("request-history-toggle")?.getAttribute("aria-expanded") === "true";
       byId("request-history-toggle")?.remove();
-      const history = requestHistory(entry, expanded);
+      const history = requestHistory(entry, expanded ? previous.firstElementChild : null);
       history.requestText = entry.content;
       previous?.remove();
       part("detail-content").classList.toggle("ui-divided", expanded);
