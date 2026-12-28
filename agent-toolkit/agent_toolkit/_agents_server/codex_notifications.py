@@ -327,9 +327,8 @@ class CodexNotificationsMixin:
             )
             if session.interrupt_requested:
                 session.clear_hold()
-                unobserved = (
-                    session.live_child_session_ids | session.terminal_child_session_ids | session.codex_live_subagent_thread_ids
-                )
+                children = session.read_children()
+                unobserved = {*children.working, *children.ended, *session.codex_live_subagent_thread_ids}
                 resume_waits.record_unobserved_sessions(session, unobserved, touch=False)
             elif status == "interrupted" and session.repeated_lines.stopping:
                 repeated_output.end_turn(session)
@@ -341,17 +340,17 @@ class CodexNotificationsMixin:
                 and self._hold_refused_turn(session, limit, auto_reset=auto_reset)
             ):
                 pass
-            elif unfinished_inside or resume_waits.has_pending_auto_resume_targets(session):
+            elif unfinished_inside or (
+                (session.candidate_settled or limit is None and not resume_waits.is_overload_failure(session))
+                and resume_waits.holds_turn_result(session)
+            ):
                 # 未観測の孫セッションが残るターンは、待機表明を完了報告として公開せずに結果を保留する。
                 # 監査記録は`docs/development/audit-records-agents-server.md`の
                 # 「agent-toolkit/agent_toolkit/_agents_server/codex.py：孫セッションの待機表明と自動再開：2026年10月1日」
                 # にある。
                 # 担当の周回（`_process_auto_resume`）が孫の終了を観測し、同じセッションを再開する。
                 # pyfltr: allow-comment(判断の理由)
-                resume_waits.begin_auto_resume_wait(
-                    session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
-                )
-                session.status = "running"
+                resume_waits.hold_turn_for_children(session)
             elif not resume_waits.is_overload_failure(session):
                 self._record_credit_shortage(session, session.error)
             session.compaction_started_at_ms.clear()
@@ -710,8 +709,8 @@ class CodexNotificationsMixin:
         identifier = session.session_id
         if (
             not session.result_available
-            or session.live_child_session_ids
-            or session.terminal_child_session_ids
+            or session.children.working
+            or session.children.ended
             or session.codex_live_subagent_thread_ids
             or (isinstance(session.error, dict) and session.error.get(resume_waits.UNOBSERVED_SESSIONS_KEY))
             or identifier in self._archive_tasks

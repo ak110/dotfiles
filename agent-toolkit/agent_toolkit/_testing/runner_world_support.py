@@ -37,7 +37,7 @@ AGENT = "a2-model"
 UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
 TAKEN_BACK = ("send-taken-back", "send-taken-back-late")
 OVERLOADED = ("send-overloaded", "interrupt-overloaded", "stop-overloaded")
-CHILDREN = ("send-children", "interrupt-children")
+CHILDREN = ("send-children", "interrupt-children", "receive-children", "send-children-ended")
 EARLY, LATE = "a2-early", "a2-late"
 WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
 TOKENS = ("依頼その1", "依頼その2", "依頼その3", "依頼その4")
@@ -73,7 +73,7 @@ NEXT_RUNNER = Property(
 
 CHILD_RESULTS = Property(
     "子の結果を1回だけ渡す",
-    "先に終わった子の結果は、残りの子を待つ間に担当へ渡り、残りの子の結果は終わった後に渡る。渡す前に追送・中断・強制終了が重なっても、渡るか、未受領で残る。2回渡すのは、強制終了がある時と、送達が不明のままターンが進んだ時だけである（後者は、この試験では起きない）",
+    "先に終わった子の結果は、残りの子を待つ間に担当へ渡り、残りの子の結果は終わった後に渡る。担当の裏の待機が先に受け取った子は、再開の本文に挙がらない。渡す前に追送・中断・強制終了が重なっても、渡るか、未受領で残る。2回渡すのは、強制終了がある時と、送達が不明のままターンが進んだ時だけである（後者は、この試験では起きない）",
     "担当が終わった子の結果を受け取らずに止まるか、同じ結果へ2回処置する",
 )
 
@@ -107,6 +107,9 @@ class World:
     overlapped: int = 0
     shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
     children: Counter[str] = dataclasses.field(default_factory=Counter)
+    collected: bool = False
+    late_ended: bool = False
+    delivered_at_kill: frozenset[str] = frozenset()
     rounds: int = 0
     held_rounds: int = 0
 
@@ -126,6 +129,7 @@ class World:
             self.hidden |= waiting_replacement_is_hidden()
         if self.boundary == self.kill_at:
             self.boundary += 1
+            self.delivered_at_kill = frozenset(self.children)
             self.dead = True
             raise Killed
         self.boundary += 1
@@ -161,6 +165,9 @@ class World:
         if self.operation in WAITS:
             self.wait(self.operation)
             return
+        if self.operation == "receive-children":
+            self.collect_early()
+            return
         kind, body = {
             "send-held": ("send", {"prompt": TOKENS[1]}),
             "send-unread": ("send", {"prompt": TOKENS[1]}),
@@ -169,6 +176,7 @@ class World:
             "send": ("send", {"prompt": TOKENS[1]}),
             "send-overloaded": ("send", {"prompt": TOKENS[1]}),
             "send-children": ("send", {"prompt": TOKENS[1]}),
+            "send-children-ended": ("send", {"prompt": TOKENS[1]}),
             "interrupt-children": ("interrupt", {"timeout": 1.0}),
             "interrupt-overloaded": ("interrupt", {"timeout": 1.0}),
             "stop-overloaded": ("interrupt", {"timeout": 1.0, "stop": True}),
@@ -178,8 +186,16 @@ class World:
             "stop": ("interrupt", {"timeout": 1.0, "stop": True}),
             "close": ("close", {}),
         }[self.operation]
+        if self.operation == "send-children-ended":
+            self.end_late()
         with writes_uncounted(), agents_db.connect() as connection:
             self.posted = agents_db.post(connection, AGENT, kind, body)
+
+    def end_late(self) -> None:
+        if not self.late_ended:
+            self.late_ended = True
+            with writes_uncounted():
+                end_child(LATE, f"{LATE}の結果")
 
     def wait(self, operation: str = "wait") -> list[str]:
         def show(rows: list[dict[str, Any]]) -> None:
@@ -196,6 +212,14 @@ class World:
             return targets
         return []
 
+    def collect_early(self) -> None:
+        with writes_uncounted(), pytest.MonkeyPatch.context() as patch:
+            patch.setattr(wait_output, "print_rows", lambda _rows: None)
+            if runner_wait.collect([EARLY], lambda _agent, result, _notices: result, lambda _items: None):
+                self.collected = True
+                self.children[EARLY] += 1
+                self.end_late()
+
     def deliver(self, prompt: str) -> None:
         self.alive()
         if runner._CONTINUE in prompt:
@@ -208,10 +232,11 @@ class World:
 
     def receive_children(self, prompt: str) -> None:
         received = [child for child in (EARLY, LATE) if f"{child}の結果" in prompt]
+        if self.collected and EARLY in prompt:
+            self.wrong.append(CHILD_RESULTS.violated("裏の待機が受け取った子を、再開の本文に挙げた"))
         self.children.update(received)
         if EARLY in received and self.children[EARLY] == 1:
-            with writes_uncounted():
-                end_child(LATE, f"{LATE}の結果")
+            self.end_late()
 
     def open(self, prompt: str) -> Conversation:
         head, _, inherited = prompt.partition(INHERITED)
@@ -441,15 +466,27 @@ class Engine(FakeBackend):
             await asyncio.sleep(0)
         async with session.turn_control_lock:
             resume_waits.claim_hold(session)
+            overlapped = await self._overlaps_resume(session)
             if session.pending_result is not None:
-                live = set(session.live_child_session_ids)
                 resume_waits.finalize_pending_result(session, touch=False)
-                session.live_child_session_ids |= live
             for _ in range(3):
                 await asyncio.sleep(0)
-            return await self._send(session, prompt)
+            return await self._send(session, prompt, ends_at_once=overlapped)
 
-    async def _send(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
+    async def _overlaps_resume(self, session: state.SessionState) -> bool:
+        """追送が排他を持つ間に、自動再開が子の結果の本文を作り終えて排他を待つまで進める。
+        実際の`turn/start`の応答待ちに当たる。 pyfltr: allow-comment(外部制約)
+        """
+        if self.world.operation != "send-children-ended" or turn_state.AUTO_RESUME.get() is not None:
+            return False
+        # 子は全員終わっているため、巡回は再開を始めるか保留を終える。どちらにも進まなければ、巡回の上限が失敗にする。
+        # pyfltr: allow-comment(判断の理由)
+        while session.auto_resume is None and resume_waits.is_background_completion_wait(session):
+            await asyncio.sleep(0.001)
+        self.world.overlapped += session.auto_resume is not None
+        return session.auto_resume is not None
+
+    async def _send(self, session: state.SessionState, prompt: str, *, ends_at_once: bool = False) -> dict[str, Any]:
         steered = not session.terminal and self.world.operation in (*UNREAD, "renew-unread")
         if steered:
             self.world.alive()
@@ -459,7 +496,10 @@ class Engine(FakeBackend):
             self.world.deliver(prompt)
             self._received(session.session_id, prompt)
         response = await super().send_message(session, prompt)
-        if not steered:
+        if ends_at_once:
+            _complete(session, message=f"待機中: {EARLY}, {LATE}")
+            cli_turn.hold_for_children(session)
+        elif not steered:
             self._run_turn(session)
         return response
 

@@ -45,8 +45,8 @@ def _unstarted(session: SessionState) -> bool:
         or session.plan
         or session.followup_prompts
         or session.live_tasks
-        or session.live_child_session_ids
-        or session.terminal_child_session_ids
+        or session.children.working
+        or session.children.ended
         or session.pending_tool_uses
         or session.codex_subagent_thread_ids
     )
