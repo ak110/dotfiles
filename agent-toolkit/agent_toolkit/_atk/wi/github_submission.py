@@ -127,11 +127,9 @@ def question_body(body: str, now: datetime.datetime) -> str:
     title = lines[0].removeprefix("# ").strip()
     background = "\n".join(lines[1:]).replace(f"\n\n{_QUESTION}\n\n", "\n\n", 1).strip("\n")
     question = uwi_thread.QuestionInput(
-        question="この報告・提案を取り込みますか？",
+        question="投稿者は信頼する作成者の一覧にありません。この報告・提案を取り込みますか？",
         choices=(
-            uwi_thread.Choice(
-                ACCEPT_CHOICE, "作成者は信頼する作成者の一覧にありません。AWIとして登録し、内容を確かめて実装と検証へ進めます。"
-            ),
+            uwi_thread.Choice(ACCEPT_CHOICE, "AWIとして登録し、内容を確かめて実装と検証へ進めます。"),
             uwi_thread.Choice(DECLINE_CHOICE, "このUWIを却下し、取り込みません。"),
         ),
         body=background,

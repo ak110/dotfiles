@@ -88,7 +88,8 @@ def test_saved_question_shows_grounds_after_choices_and_hides_its_review(tmp_pat
     )
     answer = '<!-- atk-uwi-post {"id":"u1","author":"user","kind":"answer","at":"2026-12-20T11:00:00+09:00"} -->'
     content = (
-        "---\ntype: uwi\nstate: inbox\nnote: 残す値\nquestion_review: 点検の記録\n---\n\n# 更新済みですか？\n\n"
+        "---\ntype: uwi\nstate: inbox\nnote: 残す値\nquestion_review: 点検の記録\n"
+        "permission_request: 操作の記録\noperation_approval: 照合値\n---\n\n# 更新済みですか？\n\n"
         + marker % ("a1", "更新済みですか？", "`atk --version`を実行します。")
         + f"\n\n背景の説明。\n\n{answer}\n\n未更新\n\n"
         + marker % ("a2", "今は更新済みですか？", "不要（選好のため）")
@@ -103,7 +104,7 @@ def test_saved_question_shows_grounds_after_choices_and_hides_its_review(tmp_pat
     assert sorted(order, key=past.index) == order
     assert latest.index("案内の後の説明。") < latest.index("手順を案内します。") < latest.index("尋ねる理由: ")
     assert "確かめ方" not in latest
-    assert "残す値" in rendered and "点検の記録" not in rendered
+    assert "残す値" in rendered and not any(value in rendered for value in ("点検の記録", "操作の記録", "照合値"))
     assert [entry["key"]["value"] for entry in detail["frontmatter_entries"]] == ["type", "state", "note"]
     assert detail["content"] == content
 

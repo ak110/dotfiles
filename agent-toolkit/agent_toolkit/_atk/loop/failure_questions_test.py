@@ -33,7 +33,9 @@ def test_recovery_after_lost_save_response(
     stored: list[str] = []
 
     def save(proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str:
-        stored.append(failure_questions.open_question(host.notes, proposal, title, context=context))
+        # 応答を失った後の更新で、同じ提案から作る文が変わる場合もある。 pyfltr: allow-comment(判断の理由)
+        rendered_title = title if not stored else f"【再試行】{title}"
+        stored.append(failure_questions.open_question(host.notes, proposal, rendered_title, context=context))
         if len(stored) == 1:
             raise OSError("保存後の応答を失った")
         return stored[-1]

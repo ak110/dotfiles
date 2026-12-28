@@ -129,6 +129,7 @@ def test_import_and_reopen(
             assert metadata["question_type"] == "choice"
             assert "choices" not in metadata
             question = uwi_thread.parse(body).posts[0]
+            assert question.question and "信頼する作成者の一覧" in question.question
             assert [choice.label for choice in question.choices] == ["取り込む", "取り込まない"]
         path.write_text(text.replace("state: inbox", "state: adopted"), encoding="utf-8")
     assert actual == expected

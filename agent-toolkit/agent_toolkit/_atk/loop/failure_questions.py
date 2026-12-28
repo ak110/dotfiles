@@ -59,12 +59,12 @@ def open_question(
     *,
     context: Mapping[str, Any] | None = None,
 ) -> str:
+    if saved := add_drafts.registered_filename(notes, proposal):
+        return saved
     host = socket.gethostname()
     if context and (budget := context.get("weekly_budget")):
         from agent_toolkit._atk import config_approvals
 
-        if saved := add_drafts.registered_filename(notes, proposal):
-            return saved
         arguments = ["temporary", "set", "claude_payg_weekly_budget_usd", str(budget["amount"]), "--until", budget["until"]]
         operation = config_approvals.normalize(arguments)
         if operation is None:
