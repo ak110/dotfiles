@@ -126,6 +126,7 @@ atk lane submit
 
 `--continue`を付けたWIがなければ、`phase`が`integrated`なら`取り込み完了`、`submitted`なら`取り込み待ち`を1行目に書き、2行目に`報告: <出力のreport>`を書いて終える。
 
-ユーザーだけが決める事項は、`agent-toolkit:confirm-with-user/SKILL.md`に従って自分でUWIを保存し、そのWIだけを依存で待たせて残りを進める。
+ユーザーだけが決める事項は、`agent-toolkit:confirm-with-user/SKILL.md`で確認の要否を決める。
+尋ねる時は`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従い、同じ話題なら元のUWIで尋ね、回答が要るWIだけを依存で待たせて残りを進める。
 自分で直せない失敗と、割り当て全体に関わり自分で決められない事項がある時は、依存しない作業を進めてから、共通の`続行できない区分`と理由の2行で終える（返事が届けば同じ会話で続ける）。
 作業を進めるのに要るユーザーの操作待ち（動作確認は除く）は`external_wait`とし、`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を理由に書く。
