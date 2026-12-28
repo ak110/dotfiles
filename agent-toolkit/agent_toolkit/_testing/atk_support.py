@@ -93,7 +93,7 @@ def _child_config_env() -> dict[str, str]:
     return env
 
 
-SHARED_REFS = "refs/heads/main\torigin\trefs/heads/main\trefs/remotes/origin/main\nrefs/remotes/origin/main\t\t\t\n"
+SHARED_REFS = "*\trefs/heads/main\torigin\trefs/heads/main\trefs/remotes/origin/main\n \trefs/remotes/origin/main\t\t\t\n"
 
 
 def _make_subprocess_fake(
@@ -111,9 +111,8 @@ def _make_subprocess_fake(
             return subprocess.CompletedProcess(
                 cmd, 0 if has_upstream else 128, stdout=counts if has_upstream else empty, stderr=empty
             )
-        if has_upstream and ("for-each-ref" in cmd or "symbolic-ref" in cmd):
-            answer = SHARED_REFS if "for-each-ref" in cmd else "refs/heads/main\n"
-            listed: Any = answer if kwargs.get("text") else answer.encode()
+        if has_upstream and "for-each-ref" in cmd:
+            listed: Any = SHARED_REFS if kwargs.get("text") else SHARED_REFS.encode()
             return subprocess.CompletedProcess(cmd, 0, stdout=listed, stderr=empty)
         return subprocess.CompletedProcess(cmd, returncode=0, stdout=empty, stderr=empty)
 
