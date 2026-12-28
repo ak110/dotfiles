@@ -230,7 +230,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             budgets[engine] = _payg_display(engine)
         except ValueError as error:
             item["error"] = f"{engine}の週予算を読めない: {error}"
-    usage = usage_observation.snapshot(include_history=True)
+    usage = usage_observation.snapshot(include_history="claude_usage")
     windows = config_usage.profile_windows(usage)
     raw_repositories = settings["repositories"]["effective"]
     repositories = json.loads(raw_repositories) if isinstance(raw_repositories, str) else {}

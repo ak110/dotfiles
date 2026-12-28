@@ -43,10 +43,14 @@ def launcher_of(session_id: str, *, state_root: pathlib.Path | None = None) -> s
         return None if selected is None else valid_launcher(selected["launcher"])
 
 
-def launcher_reader(state_root: pathlib.Path | None) -> typing.Callable[[str], str | None]:
+def launcher_reader(
+    state_root: pathlib.Path | None, *, launched: list[agents_db.Launched] | None = None
+) -> typing.Callable[[str], str | None]:
     if state_root is None:
         return lambda _session_id: None
-    runner = {conversation: agent.launcher for agent in agents_db.launched(state_root) for conversation in agent.conversations}
+    if launched is None:
+        launched = agents_db.launched(state_root)
+    runner = {conversation: agent.launcher for agent in launched for conversation in agent.conversations}
     directory = registry_directory(state_root)
     try:
         with os.scandir(directory) as entries:

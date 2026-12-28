@@ -52,18 +52,8 @@ def _list_payload(
     )
     kept = [record for record in collected if record.fields[2] is not False]
     links = session_parents.resolve_parent_paths(
-        [
-            session_parents.ParentSource(
-                path=record.path,
-                engine=record.engine,
-                session_id=record.session_id,
-                subagent_parent_path=record.subagent_parent_path,
-                codex_parent_thread_id=record.fields[3],
-            )
-            for record in kept
-            if not isinstance(record.stat, OSError)
-        ],
-        delegated_ids=lambda path, engine: index.delegated_ids(pathlib.Path(path), engine),
+        [record.parent_source for record in kept if not isinstance(record.stat, OSError)],
+        delegated_ids=index.delegated_ids,
         launcher_of=session_launchers.launcher_reader(_state_dir()),
     )
     index.finish_scan()

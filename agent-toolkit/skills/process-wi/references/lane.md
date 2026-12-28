@@ -63,7 +63,7 @@
 
 ## 実行レビュー
 
-`atk lane submit --check-only`で確かめてから、別の担当に原要求と実物を比べさせる。
+`atk lane submit --check-only`に提出時と同じ指定（`--push`など）を付け、渡し方（`route`）とWIごとの扱いを確かめてから、別の担当に原要求と実物を比べさせる。
 
 ```sh
 atk agents start --role exec-review -C '<作業ツリー>' \
@@ -95,7 +95,7 @@ atk agents send-message '<レビュー担当>' --instruction 再レビューせ�
 
 ```sh
 atk lane submit
-# ブランチで渡す形（--check-onlyの出力とリポジトリの設定で分かる）なら --result <実装・検証・レビューの結果のファイル> を付ける
+# --check-only の route が「ブランチで渡す」なら --result <実装・検証・レビューの結果のファイル> を付ける
 ```
 
 数分から45分かかるのでバックグラウンドで実行する（`timeout`は`4500000`）。

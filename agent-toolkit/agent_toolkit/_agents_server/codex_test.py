@@ -508,7 +508,7 @@ async def test_managed_start_and_order_change_keep_verified_subscription(tmp_pat
         await manager._start_thread(rpc_client, str(tmp_path), None, "delegate")
         assert client.requests[-1][1]["serviceTier"] == "default"
         workspace = ""
-        with pytest.raises(subject.AppServerError, match="現在のCodex認証を確認できない"):
+        with pytest.raises(subject.AppServerError, match="Codex認証の照会が一時的に失敗しました。同じ接続指定で再試行できます"):
             await manager._start_thread(rpc_client, str(tmp_path), None, "delegate")
 
 

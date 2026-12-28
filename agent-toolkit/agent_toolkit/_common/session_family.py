@@ -244,7 +244,7 @@ def _collect_records(
     modified_since: datetime.datetime | None = None,
     main_recoveries: tuple[_RecordRecovery, ...] = (),
     record_loader: Callable[[str], _RecordLoad] = _load_records_checked,
-    state_root: Path | None = None,
+    launches: Callable[[], launch_tree.LaunchTree | None] = launch_tree.current,
 ) -> tuple[list[_CollectedRecord], list[_UnresolvedRecord]]:
     main_records = [
         record if (normalized := _analysis_entry(record.entry)) is record.entry else record._replace(entry=normalized)
@@ -273,7 +273,7 @@ def _collect_records(
     ]
     if main_only or requested_records is not None and requested_records <= {"main", main_id, str(main_path)}:
         return collected, []
-    tree = launch_tree.current(state_root)
+    tree = launches()
     seen_paths = {main_path.resolve()}
     seen_sessions: set[str] = set()
     unresolved: list[_UnresolvedRecord] = []

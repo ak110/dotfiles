@@ -135,7 +135,7 @@ def _payg_remote_hosts() -> tuple[str, ...] | None:
 
 def _display_data(refresh: dict[str, Any] | None = None) -> config_usage.UsageDisplay:
     state = usage_settings.read_settings() if refresh is None else refresh
-    observed = usage_observation.snapshot(include_history=True)
+    observed = usage_observation.snapshot(include_history="claude_usage")
     result = config_usage.usage_display_snapshot(observed, state)
     now = time.time()
     if "last_refresh_at" in result:

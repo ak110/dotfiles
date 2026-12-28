@@ -10,6 +10,7 @@ from agent_toolkit._atk import (
     help_text,
     lane_integration,
     lane_integration_input,
+    lane_judgment,
     lane_merge_queue,
     lane_push,
     lane_records,
@@ -82,7 +83,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--check-only",
         action="store_true",
-        help="何も変えずに、WIごとの扱いと、渡せるかを確かめる（稼働中の担当は、本実行だけが確かめる）。",
+        help="何も変えずに、渡し方（route）、WIごとの扱い、渡せるかを確かめる（稼働中の担当は、本実行だけが確かめる）。",
     )
     parser.add_argument(
         "--push",
@@ -288,6 +289,7 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
         pushed = lane_push.push(handoff, callers, head)
         output = _output(record, "submitted", head, pushed.get("treatments", []), branch=pushed["merge_branch"])
         if args.check_only:
+            output["route"] = lane_judgment.Route.BRANCH.value
             if "waiting" in pushed:
                 output["waiting"] = pushed["waiting"]
             return _checked(output, review)

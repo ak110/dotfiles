@@ -68,6 +68,9 @@ def test_submit_without_arguments_uses_the_worktree_it_runs_in(flow: _Flow, monk
     assert code == 2 and "`atk lane submit --lane <名前>`" in err and _state(flow, wi) == "processing", err
 
     monkeypatch.chdir(pathlib.Path(lane["worktree"]) / "src")
+    checked = json.loads(flow.ok("lane", "submit", "--check-only"))
+    assert checked["route"] == "直接取り込む" and "phase" not in checked
+    assert git_repository.git_output(flow.repo, "rev-parse", "main") == lane["initial_head"]
     result = json.loads(flow.ok("lane", "submit"))
     assert (result["lane_id"], result["phase"], result["integrated_head"]) == ("lane-01", "integrated", head)
     assert result["treatments"] == [f"{wi}: 採用"] and _state(flow, wi) == "adopted"
@@ -277,6 +280,7 @@ def test_the_lane_is_kept_until_the_result_is_saved(flow: _Flow, monkeypatch: py
         with _finalization_stopped(monkeypatch, wi):
             assert flow.atk(*submit)[0] == 2
         assert git_repository.git_output(flow.repo, "rev-parse", "main") == head and _state(flow, wi) == "processing"
+        assert json.loads(flow.ok(*submit, "--check-only"))["route"] == "取り込み済み"
     integrate = lane_integration.integrate
     kept = []
 

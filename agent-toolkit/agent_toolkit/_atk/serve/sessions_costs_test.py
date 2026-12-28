@@ -222,22 +222,31 @@ def test_cost_is_recalculated_when_launched_agents_change(tmp_path: pathlib.Path
     child = record.with_name("child.jsonl")
     usage = {"input_tokens": 1000, "output_tokens": 10}
     child.write_text(
-        json.dumps({"type": "assistant", "message": {"id": "child", "model": "claude-opus-5-5", "usage": usage}}) + "\n",
+        json.dumps({"type": "user", "message": {"content": "子"}})
+        + "\n"
+        + json.dumps({"type": "assistant", "message": {"id": "child", "model": "claude-opus-5-5", "usage": usage}})
+        + "\n",
         encoding="utf-8",
     )
     _age(record, child)
     estimated = _recording_estimates(monkeypatch)
     state = tmp_path / "state"
     context = _context(tmp_path, state_dir=state)
+
+    def listed_parent() -> str | None:
+        return next(item.parent_path for item in sessions.list_local_sessions(context) if item.path == str(child))
+
     alone = sessions.read_local_cost(context, "claude", str(record))
     launch_records_support.add_agent(state, "a2-child", "2026-10-06T09:00:00+09:00", "child", launcher=record.stem)
     together = sessions.read_local_cost(context, "claude", str(record))
+    assert listed_parent() == str(record)
     assert together["known_usd"] > alone["known_usd"]
     assert sessions.read_local_cost(context, "claude", str(record)) == together
     assert sessions.read_local_cost(_context(tmp_path, state_dir=state), "claude", str(record)) == together
     assert len(estimated) == 2
     with agents_db.connect(state) as connection:
         agents_db.take_over(connection, [record.stem], owner_root="r", owner_writer="w", launcher="other", parent_id=None)
+    assert listed_parent() is None
     assert sessions.read_local_cost(context, "claude", str(record)) == alone
     assert len(estimated) == 3
 
@@ -289,9 +298,19 @@ def test_cost_warmer_precomputes_listed_family_in_worker_process(
     ).cost
     assert expected["incomplete"] is oversized
     warmer = _start_warmer(context)
+    idle = threading.Event()
+    wait = warmer._condition.wait
+
+    def waiting(timeout: float | None = None) -> bool:
+        idle.set()
+        return wait(timeout)
+
+    monkeypatch.setattr(warmer._condition, "wait", waiting)
     try:
         assert [entry.path for entry in sessions.list_local_sessions(context)] == [str(record)]
-        _wait_until(lambda: context.state.family_costs.get(record) is not None)
+        assert idle.wait(30)
+        assert context.state.family_costs.get(record) == expected
+        assert not (tmp_path / "state/serve/session-costs.json").exists()
     finally:
         warmer.stop()
     assert context.state.family_costs.get(record) == expected
