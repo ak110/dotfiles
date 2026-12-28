@@ -48,8 +48,9 @@ def test_missing_source_can_be_retried_after_sync(tmp_path):
 def test_numbered_answers_and_standalone_questions(tmp_path, monkeypatch):
     from agent_toolkit._atk.wi import request_thread, sync
 
-    def records(notes):
-        sync.assert_repo_lock_held(notes)
+    def records(notes, *names):
+        if not names:
+            sync.assert_repo_lock_held(notes)
         return {}
 
     monkeypatch.setattr(request_thread.wi_archive, "records", records)
