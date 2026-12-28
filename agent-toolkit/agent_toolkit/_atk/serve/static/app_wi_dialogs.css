@@ -136,3 +136,4 @@ dialog[data-dropping] .ui-dialog-body {
     margin-block-start: var(--space-1);
   }
 }
+#request-history-toggle:not(:hover) { background: var(--color-button); }
