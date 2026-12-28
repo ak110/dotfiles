@@ -66,8 +66,10 @@ uv run --frozen python scripts/interleaving_checks.py run process-loop-superviso
 - 前提:
   - 点検は1つのプロセスが逐次に行う（`run.lock`）。
   - 状態のファイルは書かず、保存した時の状態と外部の状態の写しから、次の点検を続ける。
-    強制終了は`short`と、失敗の記録がそろった状態から始める試験だけで起こす（`short`で点検の回数が約1.6倍になり、全範囲へ足すと所要が延びるため）。
+    強制終了は、`short`と、終了待ちの`failures`と、失敗の記録がそろった状態から始める試験で起こす。
+    `wide`・`deep`では起こさない（`short`で点検の回数が約1.6倍になり、足すと所要が延びるため）。
     外部の操作から次の保存までの間の強制終了と、保存そのものの失敗は範囲の外である。
+    新しいプロセスが始まる時の処理（`Supervisor.__init__`。状態の失敗のUWIを閉じて番号を進める処理を含む）も通らず、`agent-toolkit/agent_toolkit/_atk/loop/failure_questions_test.py`で確かめる。
   - 伝言の受付、配布物の更新、レーン、負荷の告知は起こさない。
   - private-notesを渡さない（`box=None`）ため、オーケストレーターが投入したUWIへの回答の判定と項目化は列挙しない。
     伝言が渡ったかの判定はこの総当たり試験が扱う。
@@ -165,7 +167,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervi
 - その場で始めたGLATasksの取り込みの依頼（`glatasks_request.py`）と、定期の回・未配送の結果・終了待ち・途中の異常終了の重なりは扱わない。
 - 終了待ちで残る仕事の集め方（`drain_remains.py`）、レーンと着手の拒否、伝言の受け取り、起動し直しは扱わない。
 - 待機記録の作り直し、渡るのを待つ伝言の取り消しと置き換え、状態を読めない時の扱いは起こさない。
-- 実際のDBの行、伝言を足す前後の強制終了、ランナーが行を渡す順序、動作中の会話を止めて替える処理は代用の外で、順序は`runner-agent-interleavings`が確かめる。
+- 実際のDBの行、伝言を足した後から次の保存までの強制終了、ランナーが行を渡す順序、動作中の会話を止めて替える処理は代用の外で、順序は`runner-agent-interleavings`が確かめる。
 
 ## 追従
 
