@@ -134,6 +134,7 @@
 .settings-content .settings-item-result > .inline-loading { white-space: nowrap; }
 .settings-content .settings-row-note:empty,
 .settings-content .settings-row-note[hidden] { display: none; }
+.settings-content .settings-row-note[data-running-port]:empty { display: block; min-block-size: 1lh; }
 .settings-content .settings-temporary-form .settings-row-note[data-notice]:empty {
   display: block;
   visibility: hidden;

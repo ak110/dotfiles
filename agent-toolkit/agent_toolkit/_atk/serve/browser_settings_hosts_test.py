@@ -734,3 +734,29 @@ async def test_saved_secret_is_masked_before_the_host_is_read_again(
     await item.locator(":scope > summary").click()
     await expect(item.locator(".settings-current-values")).to_contain_text("[REDACTED]")
     assert secret not in await page.content()
+
+
+@pytest.mark.parametrize("width", [1280, 320])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_first_port_save_keeps_the_next_host_in_place(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    _remotes(tmp_path, monkeypatch, ("alpha",))
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 800})
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.locator("#settings-search").fill("serve_port")
+    port = page.locator('[data-setting="serve_port"]')
+    await _open_setting(port)
+    await port.get_by_label("browser-test", exact=True).fill("54003")
+    field = port.get_by_label("alpha", exact=True)
+    await field.scroll_into_view_if_needed()
+    before = await measured_box(field)
+    await _screenshot(page, f"port-before-{width}")
+    await port.get_by_role("button", name="保存", exact=True).press("Enter")
+    await expect_saved(port)
+    await playwright.async_api.expect(port.locator('[data-host=""] .settings-row-note')).to_contain_text("実行中:")
+    after = await measured_box(field)
+    await _screenshot(page, f"port-after-{width}")
+    assert before and after and before["y"] == after["y"]
