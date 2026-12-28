@@ -17,7 +17,7 @@ flowchart LR
 | 目的 | ページ |
 | --- | --- |
 | 端末・claude.ai・クラウドへ導入して更新する | [導入と更新](installation.md) |
-| 初めて使う時の最初の操作を確かめる | [最初の操作](../../agent-toolkit/README.md#最初の操作) |
+| 初めて使う | [最初の操作](../../agent-toolkit/README.md#最初の操作) |
 
 ## 毎日使う
 
@@ -32,7 +32,7 @@ flowchart LR
 
 | 目的 | ページ |
 | --- | --- |
-| 設定の優先順、共有設定、リポジトリ、週次・自動実行を整える | [設定と共有](settings.md) |
+| 設定を共有し、リポジトリ・外部連携・自動実行を設定する | [設定と共有](settings.md) |
 | 接続の使い分け、従量課金の一時許可、Gemini APIを扱う | [接続と費用](connections.md) |
 | 画面を外から開き、パスキー認証や通知、二重暗号化を使う | [画面を外から使う](remote-access.md) |
 | APIキーなどを伏せ、公開前に非公開の語を調べる | [伏せる値と公開前の語](secrets.md) |
@@ -57,11 +57,12 @@ flowchart LR
 
 | 分類 | ページ |
 | --- | --- |
-| 接続・資格情報 | [接続の使い分け](connections.md#接続の使い分け) |
-| 利用枠 | [利用枠](usage-models.md#利用枠) |
+| 接続・利用枠 | [接続の使い分け](connections.md#接続の使い分け)、[利用枠](usage-models.md#利用枠) |
 | 工程別モデル | [工程別モデル](usage-models.md#工程別モデル) |
-| 週次・自動実行 | [週次・自動実行](settings.md#週次自動実行) |
 | リポジトリ | [リポジトリ](settings.md#リポジトリ) |
+| 外部連携 | [外部連携](settings.md#外部連携)、[Xの接続](settings.md#外部情報の調査でxを読む) |
+| 自動実行 | [週次・自動実行](settings.md#週次自動実行)、[常駐させる](process-loop.md#常駐させる)、[ログの点検を足す](process-loop.md#ログの点検を足す) |
+| 秘匿値 | [伏せる値を足す](secrets.md#伏せる値を足す)、[非公開の語](secrets.md#公開前に非公開の語を調べる) |
 | atk serve | [画面を開く](remote-access.md#画面を開く) |
 | 環境 | [設定の優先順](settings.md#設定の優先順) |
-| 一時指定 | [従量課金を一時的に許可する](connections.md#従量課金を一時的に許可する) |
+| 一時指定 | [従量課金の一時許可](connections.md#従量課金を一時的に許可する) |

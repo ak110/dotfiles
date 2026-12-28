@@ -32,7 +32,7 @@ async def test_registered_names_and_values_are_listed_and_hidden(screen_harness:
 
     page.on("response", record)
     await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続・資格情報", exact=True).click()
+    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="秘匿値", exact=True).click()
     expect = playwright.async_api.expect
     names = page.locator('[data-setting="protected_env_names"]')
     await _open_setting(names)

@@ -1,4 +1,4 @@
-"""返事を担当が始めたことは、報告用UWIの`発話の元`の行だけで、ほかのホストに伝わる。
+"""返事を担当が始めたことは、UWIの`発話の元`の行だけで、ほかのホストに伝わる。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -36,10 +36,10 @@ def find(notes: pathlib.Path, wis: Iterable[pathlib.Path]) -> frozenset[str]:
 
 
 def _same_body(notes: pathlib.Path, report: str, wi: pathlib.Path) -> bool:
-    added = _git(notes, "log", "--diff-filter=A", "-1", "--format=%H", "HEAD", "--", report).strip()
-    if not added:
+    started = _git(notes, "log", f"-S{ORIGIN}{wi.name}", "-1", "--format=%H", "HEAD", "--", report).strip()
+    if not started:
         return True
-    answered = parse_frontmatter(_git(notes, "show", f"{added}:{wi.relative_to(notes).as_posix()}"))
+    answered = parse_frontmatter(_git(notes, "show", f"{started}:{wi.relative_to(notes).as_posix()}"))
     current = parse_frontmatter(wi.read_text(encoding="utf-8"))
     return answered is not None and current is not None and answered[1] == current[1]
 

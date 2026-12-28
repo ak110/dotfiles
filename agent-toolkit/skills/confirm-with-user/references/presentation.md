@@ -30,8 +30,8 @@ Claude Codeの`AskUserQuestion`とAntigravityの`ask_question`は、送信前フ
 
 | 場面 | 協調モード | 自律モード |
 | --- | --- | --- |
-| `方針確認` | `agent-toolkit:intake-request/SKILL.md`「依頼の種類と確認」で必要とした時だけ行う。Claude Codeは`send_to_user`で方針を送り、成功後に`AskUserQuestion`で「〇〇のようにするつもりだが進めてよいか。ほかに要望はあるか」と聞く（`確認区分: 方針確認: <方針の要旨>`）。ツールのないホストは本文で方針を示し返事を待つ | `agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で`方針確認`をすると決まる時は、方針確認UWIで一案を示し追加提案を受ける。それ以外は質問せずWI本文へ方針を記録 |
-| 事前承認・回答待ち確認・外部仕様の認識合わせ | 構造化質問（Claude Codeは`AskUserQuestion`、Codexは構造化質問または`**Q1** - **<表題>**`形式） | 事前承認型/要件UWIへ保存し、元項目に`depends_on`を設定（事前承認だけは、回答期限が働く端末の対話できるメインなら、その場で質問してよい） |
+| `方針確認` | `agent-toolkit:intake-request/SKILL.md`「依頼の種類と確認」で必要とした時だけ行う。Claude Codeは`send_to_user`で方針を送り、成功後に`AskUserQuestion`で「〇〇のようにするつもりだが進めてよいか。ほかに要望はあるか」と聞く（`確認区分: 方針確認: <方針の要旨>`）。ツールのないホストは本文で方針を示し返事を待つ | `agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で`方針確認`をすると決まる時は、同じ話題なら元のUWIを使い（`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」）、方針確認UWIで一案を示し追加提案を受ける。それ以外は質問せずWI本文へ方針を記録 |
+| 事前承認・回答待ち確認・外部仕様の認識合わせ | 構造化質問（Claude Codeは`AskUserQuestion`、Codexは構造化質問または`**Q1** - **<表題>**`形式） | `agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従って同じ話題の元のUWIで尋ね、なければ事前承認型/要件UWIを作り、元項目に`depends_on`を設定（事前承認だけは、回答期限が働く端末の対話できるメインなら、その場で質問してよい） |
 | 事後承認（認可を要する操作を、承認がないまま実施したと後で分かった時だけ。事前承認の代わりには使わない） | その場で構造化質問 | 事後承認型UWIへ保存し作業続行 |
 | 途中経過・完了報告 | 会話本文（Claude Codeの`send_to_user`は、後にツール呼び出しが続く本文と、`agent-toolkit:report-to-user/SKILL.md`「工程」の4が定める完了報告に使う。Codexは後続ツール呼出前に`commentary`） | `agent-toolkit:report-to-user`に従い報告用UWIへ集約 |
 

@@ -39,7 +39,7 @@ async def test_connection_status_is_read_only_when_it_is_shown_or_may_have_chang
     await _redraw(page)
     assert len(reads) == 1
 
-    await page.locator('[data-group="automation"]').click()
+    await page.locator('[data-group="integrations"]').click()
     row = page.locator('[data-setting="glatasks_url"]')
     await _open_setting(row)
     await row.locator("input").first.fill("https://tasks.example.com")
@@ -63,7 +63,7 @@ async def test_late_connection_status_does_not_replace_a_newer_one(screen_harnes
 
     await page.route("**/api/glatasks/status", respond)
     async with page.expect_request("**/api/glatasks/status"):
-        await page.goto(screen_harness.base_url + "/settings?group=automation")
+        await page.goto(screen_harness.base_url + "/settings?group=integrations")
     current = page.locator("#settings-glatasks-oauth .settings-current-values")
     await page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     await _expect(current).to_have_text("未連携")
@@ -93,7 +93,7 @@ async def test_disconnecting_keeps_focus_and_reconnecting_elsewhere_clears_the_r
 
     await page.route("**/api/glatasks/status", status)
     await page.route("**/api/glatasks/oauth/disconnect", disconnect)
-    await page.goto(screen_harness.base_url + "/settings?group=automation")
+    await page.goto(screen_harness.base_url + "/settings?group=integrations")
     card = page.locator("#settings-glatasks-oauth")
     current = card.locator(".settings-current-values")
     await _expect(current).to_have_text("連携済み")

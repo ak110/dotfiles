@@ -269,7 +269,7 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
     await expect(common).to_have_value("3")
     assert posts == [("", {"action": "set", "key": "agents_concurrency", "value": "3", "expected": "2"})]
     host_row = page.locator('[data-setting="claude_credits_env"]')
-    await navigation.get_by_role("button", name="接続・資格情報", exact=True).click()
+    await navigation.get_by_role("button", name="接続・利用枠", exact=True).click()
     await _open_setting(host_row)
     await expect(host_row.get_by_label("browser-test", exact=True)).to_be_visible()
     await expect(host_row.get_by_label("remote")).to_be_visible()

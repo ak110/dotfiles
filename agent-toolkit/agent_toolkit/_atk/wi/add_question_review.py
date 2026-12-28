@@ -102,6 +102,20 @@ def is_understanding_post(body: str) -> bool:
     return bool(rest)
 
 
+def _external_utterance(body: str) -> tuple[str, str] | None:
+    lines = body.strip().splitlines()
+    if not lines or not lines[-1].startswith(("発話の元: WI ", "発話の元: 伝言 ")):
+        return None
+    quoted = []
+    for line in lines:
+        if _UNDERSTANDING_HEADING_RE.fullmatch(line.strip()):
+            break
+        if line.startswith(">"):
+            quoted.append(line[1:].strip())
+    quote = " ".join(quoted).strip()
+    return (lines[-1], quote) if quote else None
+
+
 def is_first_understanding_for_turn(thread_text: str | None, reply_body: str) -> bool:
     if not is_understanding_post(reply_body):
         return False
@@ -113,6 +127,11 @@ def is_first_understanding_for_turn(thread_text: str | None, reply_body: str) ->
     thread = _uwi_thread.parse_or_none(raw_body)
     if thread is None:
         return False
+    if source := _external_utterance(reply_body):
+        return not any(
+            post.is_agent and is_understanding_post(post.body) and _external_utterance(post.body) == source
+            for post in thread.posts
+        )
     last_user_idx = max((i for i, post in enumerate(thread.posts) if post.is_user), default=-1)
     after_last_user = thread.posts[last_user_idx + 1 :]
     return not any(post.is_agent and is_understanding_post(post.body) for post in after_last_user)

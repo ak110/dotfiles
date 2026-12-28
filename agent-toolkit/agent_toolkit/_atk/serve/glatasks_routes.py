@@ -72,7 +72,7 @@ def register(app: quart.Quart) -> None:
     @app.get(CALLBACK_PATH)
     async def glatasks_oauth_callback() -> quart.Response:
         base_path = safe_base_path(quart.request.root_path)
-        settings_url = f"{base_path}/settings"
+        settings_url = f"{base_path}/settings?group=integrations"
         error = quart.request.args.get("error")
         if error:
             return no_store(

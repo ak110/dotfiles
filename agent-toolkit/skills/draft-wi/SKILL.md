@@ -32,7 +32,8 @@ UWIは、答えを求める「質問UWI」、結果を報告する「報告用UW
   本文を取得できなければ、例や見出しだけで判断せず、残る記録と、取得を拒否された時を除いて別の取得手段で補う。
   それでも足りない時は、資料が要る作業を止め、ユーザーに提供を頼めるかを`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。
 - `方針確認`の対象のAWI（本書「方針確認の印」）は、詳細化・実装の前に既存の合意を確かめる。
-  未合意なら、`agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」の方針確認UWIで変更・対象外・補った前提も示し、UWIをAWIの`depends_on`へ加える。
+  未合意なら、同じ話題の元のUWIで聞き直し、なければ方針確認UWIを作る（`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」）。
+  `agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従い、変更・対象外・補った前提も示し、尋ねたUWIをAWIの`depends_on`へ加える。
   本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」（画面の使い方を大きく変える時の試作を含む）に従い、変える部分と変えない部分、理由を会話の文章で示す。
   選択肢は「この方針で進めて」「直してほしい点がある」とし、最新のユーザー回答で合意を確かめる。
   異論や方針変更があれば同じスレッドで改訂案を確かめ直す。

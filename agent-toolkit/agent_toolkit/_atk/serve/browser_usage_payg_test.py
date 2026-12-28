@@ -91,9 +91,9 @@ async def test_weekly_payg_budget_display_and_local_save(
 async def _settings(page, base_url):
     await page.goto(base_url + "/settings")
     if await page.evaluate('matchMedia("(width <= 48rem)").matches'):
-        await page.locator("#settings-group-picker").select_option("usage")
+        await page.locator("#settings-group-picker").select_option("connections")
     else:
-        await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="利用枠", exact=True).click()
+        await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続・利用枠", exact=True).click()
 
 
 @pytest.mark.asyncio(loop_scope="session")

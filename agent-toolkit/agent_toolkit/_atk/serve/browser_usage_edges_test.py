@@ -433,7 +433,7 @@ async def test_main_navigation_opens_local_usage_without_duplicate_settings_link
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("接続・利用枠", exact=True).click()
     settings = page.locator("#screen-settings")
     await expect(settings).not_to_contain_text("fixture-remote-window")
     navigation_started = time.monotonic()

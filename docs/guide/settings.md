@@ -4,10 +4,10 @@
 
 ## 設定の優先順
 
-`ops_sources`、`private_terms`、`process_loop_service`、`serve_auth`、`gemini_credits_api_key`、`gemini_payg_api_key`の6項目は、設定画面か`atk config set`で変更を保存する。
-この6項目は環境変数や一時指定では変更できない。
+`ops_sources`、`private_terms`、`process_loop_service`、`serve_auth`、`gemini_credits_api_key`、`gemini_payg_api_key`は画面か`atk config set`で保存する。
+環境変数や一時指定は使えない。
 
-ほかの項目を複数の場所で指定した時は、図の左にある値が使われる。
+ほかの項目は左から優先する。
 
 ```mermaid
 flowchart LR
@@ -16,37 +16,36 @@ flowchart LR
     saved --> default["既定値"]
 ```
 
-- 今の値は`atk config get <キー>`、一覧は`atk config show`で見る
-- 1台だけしばらく変える時は`atk config temporary set <キー> <値> --until <時差付きの日時>`を使う。
-  使えるのは工程別モデル、従量課金の週予算、Code Mode、`claude_weekly_reserve`である。
+- この端末だけの一時指定には`atk config temporary set <キー> <値> --until <時差付きの日時>`を使う。
+  対象は工程別モデル、従量課金の週予算、Code Mode、`claude_weekly_reserve`である。
   `claude_weekly_reserve`の期限は単独で、`--until`が必ず要る。
   ほかの項目の期限は共通で、最後の指定に置き換わり、`--until`を省くと全部の期限が消える
-- 既定値と違う値を保存すると、その値に固定される。
-  既定値に任せる状態へ戻すには`atk config set <キー> --clear`を実行する
+- 保存した値は既定値が変わっても残る。
+  既定値に戻すには`atk config set <キー> --clear`を実行する
 
 ## 共有される設定
 
-同じprivate-notesを同期する端末は、設定を`atk-config.json`で共有する。
-1台で変えると、次の同期でほかの端末に届く。
+同じprivate-notesを同期する端末で共有する。
+変更は次の同期で届く。
 
 | 保存先 | 主なもの |
 | --- | --- |
 | 共有 | 工程別モデル、Code Mode、非公開の語、リポジトリの編集可否・検証OS・ブランチ、GLATasksのURLとリスト名、メールでの回答に使うIDの設定、週次の自動起動 |
 | 端末ごと | APIキーと接続先、`remote_hosts`、`atk serve`の待受とパスキー、同時に動かす数、process-loopの常駐と対象、リポジトリのクローンの場所 |
-| 従量課金の週予算 | 従量課金アカウント名を付けた端末は同じ名前で共有し、付けていない端末は端末ごと（[接続と費用の「設定例」](connections.md#設定例)） |
+| 従量課金の週予算 | 従量課金アカウント名ごとに共有、名前がなければ端末ごと（[接続と費用の「設定例」](connections.md#設定例)） |
 
-2台で同じキーを変えた時は、先に同期した方の値が残り、使われなかったキーが警告に出る。
+同じキーの変更が競合すると先に同期した値が残り、警告にキーが出る。
 
 ## リポジトリ
 
-リポジトリは`atk config repos add <パス> --edit allow`で登録する。
-`--edit`は、`allow`が直接の編集を許し、`awi`がAWIの登録だけを許し、`deny`が編集を断る。
-登録していないリポジトリは編集を断る。
-ほかの端末で登録済みなら、クローンの場所だけを`atk config repos set github.com/example/project --path ~/project`で足す。
+`atk config repos add <パス> --edit allow`で登録する。
+`--edit`の`allow`は直接編集、`awi`はAWI登録のみ、`deny`は編集不可。
+未登録のリポジトリも編集不可。
+別端末で登録済みなら、場所だけを`atk config repos set github.com/example/project --path ~/project`で足す。
 
 ### 検証OS
 
-`--platforms`は、テストを実行するOSを決める（省くと`linux,windows`）。
+`--platforms`は、テスト対象のOSを指定する（省くと`linux,windows`）。
 Windowsでしかテストできないリポジトリは、`atk config repos set github.com/ak110/gv --platforms windows`とする（`lc`も同じ）。
 Linuxのエージェントも作業し、ビルドを確かめる。
 テストの合否はWindowsのCIで決まる。
@@ -87,12 +86,14 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 ### 外部情報の調査でXを読む
 
 先に[X Developer Consoleの支出上限](https://docs.x.com/x-api/getting-started/pricing#spending-limits)を決める。
-週次の作業を動かす端末で`x_api_env`に`X_BEARER_TOKEN=<値>`を保存し、`weekly_research_x_api`を`true`にする。
+週次の作業を動かす端末で「外部連携」の`x_api_env`に`X_BEARER_TOKEN=<値>`を保存し、「自動実行」の`weekly_research_x_api`を`true`にする。
 資格情報は共有しないため、動かす端末を変えたら、変えた先の端末にも保存する。
 購読するアカウントと検索語は、結果のUWIへの回答かコマンドで変える。
 
 - 足す時は`atk run-script research-sources -- --add-account=<アカウント>`か`--add-query=<検索語>`を使う
 - 外す時は`--remove-account`か`--remove-query`を使う
+
+## 外部連携
 
 ### GLATasksの連携
 
@@ -114,7 +115,7 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 ログインすると、答えを待つUWIがMicrosoft 365の自分宛てのメールで届き、約5分ごとに返信を取り込む。
 アプリは自分のメール全体を読めるようになり、送受信した本文はメールボックスに残る。
 
-設定とログインは、`atk serve`を動かし続ける端末を1台選び、その端末の設定画面で行う。
+`atk serve`を動かし続ける1台の設定画面で設定とログインを行う。
 2台でログインすると、同じUWIが2通届き、送った依頼も2件のAWIになる。
 
 1. `https://`か`http://localhost`で始まるURLで設定画面を開く。
