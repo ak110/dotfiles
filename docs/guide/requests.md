@@ -140,7 +140,8 @@ git -C "$(atk config get private_notes)" status --short
 
 ### 同期していない環境へ移す
 
-1. 移す元で`atk wi show --all`の出力を保存する
+1. 移す元で`atk wi show --all`の出力を保存する。
+   ファイル名で選ぶ時は、通常の表示で省く項目も移すため`atk wi show --full <WI>`を使う
 2. 移す先で`atk wi add --batch --body-file <出力>`か画面の「一括登録（show形式）」で登録する
 3. 添付は別に渡して`atk wi attach`で付ける（`history.md`は予約名のため別の名前にする）
 4. 移す先の内容を確かめてから、移す元で`atk wi rm`を実行する

@@ -12,6 +12,7 @@ from agent_toolkit._atk.serve import uwi_thread_view
 from agent_toolkit._atk.wi import entries, partial_record, sync, uwi_reply, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import uwi as uwi_module
+from agent_toolkit._atk.wi.batch import parse_show_batch
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import plugin_manifest
@@ -248,6 +249,8 @@ def test_shown_example_closes_the_question_at_the_first_attempt(
     path = _question(notes)
     _answer(notes, "A")
     capsys.readouterr()
+    assert _atk(notes, "show", _UWI, "--full") == 0
+    assert parse_show_batch(capsys.readouterr().out)[0].raw_text == path.read_text(encoding="utf-8")
     assert _atk(notes, "show", _UWI) == 0
     shown = re.search(r"--answer-dispositions '(\{.*\})'", capsys.readouterr().out)
     assert shown is not None

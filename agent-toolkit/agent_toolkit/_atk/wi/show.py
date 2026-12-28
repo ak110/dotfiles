@@ -5,7 +5,7 @@ import sys
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.output_file import save_text
-from agent_toolkit._atk.wi import attachments, background_sync, conflict_copy, history_view
+from agent_toolkit._atk.wi import attachments, background_sync, conflict_copy, history_view, lease_owner
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -23,12 +23,26 @@ from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import display_time
 from agent_toolkit._common import wi_show_attachments as _show_attachments
 from agent_toolkit._common.delegated_session import resolve_conversation_session_id
+from agent_toolkit._common.frontmatter import serialize_frontmatter
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.quotation_heading import current_heading
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as _git_remote
 
 THREAD_USER_FIELD = "ユーザーの投稿"
+COMPACT_PREFIX = "---\n#全項目: --full"
+_OMITTED_KEYS = frozenset(
+    {
+        "draft_retry_fingerprint",
+        "proposal_fingerprint",
+        "submitter_session",
+        "adopted_at",
+        "run_skill_run_id",
+        "observation",
+        "question_review",
+        "adopted_components",
+    }
+)
 
 
 def user_field_location(text: str, kind: str | None) -> tuple[str, int] | None:
@@ -61,11 +75,13 @@ class _ShowOutput:
 
     def body(self, name: str, text: str, kind: str | None, args: argparse.Namespace) -> None:
         start = self.line
-        self.write(_display_body(text, kind, args))
-        self._last_user_post(name, text, kind, args)
+        displayed = _display_body(text, kind, args)
+        self.write(displayed)
+        if not _full_output(args) or getattr(args, "section", None):
+            self._last_user_post(name, text, kind, args)
         if self.user_fields is None or getattr(args, "meta", False):
             return
-        field = user_field_location(text, kind)
+        field = user_field_location(displayed, kind)
         if field is None:
             self.without_field += 1
             return
@@ -149,6 +165,26 @@ def _summary_line(text: str, kind: str | None) -> str:
     return summary.removeprefix("# ") if summary.startswith("# ") else summary
 
 
+def _full_output(args: argparse.Namespace) -> bool:
+    return bool(getattr(args, "all", False) or getattr(args, "full", False))
+
+
+def _compact(text: str) -> str:
+    parsed = _frontmatter.parse_frontmatter(text)
+    if parsed is None:
+        return text
+    data, body = parsed
+    if lease_owner.KEY not in data and _OMITTED_KEYS.isdisjoint(data):
+        return text
+    header = COMPACT_PREFIX
+    if lease_owner.KEY in data:
+        owner = lease_owner.Owner.parse(data.pop(lease_owner.KEY))
+        summary = f"{owner.kind}@{owner.place}" if owner else "不明"
+        header += "  owner: " + " ".join(summary.splitlines())
+    visible = {key: value for key, value in data.items() if key not in _OMITTED_KEYS}
+    return header + "\n" + serialize_frontmatter(visible, body).removeprefix("---\n")
+
+
 def _display_body(text: str, kind: str | None, args: argparse.Namespace) -> str:
     if getattr(args, "summary_only", False):
         return _summary_line(text, kind)
@@ -158,7 +194,7 @@ def _display_body(text: str, kind: str | None, args: argparse.Namespace) -> str:
         return "" if parsed is None else normalized.removesuffix(parsed[1]).strip("\n")
     sections_option = getattr(args, "section", None)
     if sections_option is None:
-        return text
+        return text if _full_output(args) else _compact(text)
     names = {current_heading(name) for name in sections_option}
     answer_section = _uwi.ANSWER_HEADING.removeprefix("## ")
     if kind == WI_TYPE_UWI and answer_section in names and (thread := _thread_of(text)) is not None:
