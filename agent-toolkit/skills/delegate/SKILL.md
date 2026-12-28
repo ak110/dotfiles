@@ -181,7 +181,8 @@ Claudeの従量課金の週予算がない場所では、Claudeの枠を対話�
 process-loopのオーケストレーターは、着手済みの作業の仕上げ（公開・取り込み・`実行レビュー`など）と`high`の仕事を始める時、利用枠に余裕があっても`atk agents start`の`--claude-quota-override`に理由を書く。
 ペース保護とホストの負荷が新しい作業として断るのは、オーケストレーターが始める、この指定のない起動だけである。
 ほかの担当と対話の会話の起動は、この指定がなくても断られない（人数の上限は、指定があっても断る）。
-ペース保護が依頼を止めている時は`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で一時解除し、終了後に`clear`で戻す。
+ペース保護が依頼を止めている時は`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で一時解除する。
+終了後に今回の一時解除だけを`atk config temporary clear claude_weekly_reserve`で戻す。
 
 #### ユーザー指定による上書き
 
