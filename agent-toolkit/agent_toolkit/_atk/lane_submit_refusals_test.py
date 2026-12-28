@@ -785,6 +785,17 @@ def test_commits_added_after_the_change_landed_go_out_as_shown(
 
 
 @pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで、コミットした後に不採用で終わったWIを渡そうとする。")
+def test_commits_of_a_rejected_wi_are_only_to_be_dropped(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    lane = _Lane(flow, pushes=True)
+    flow.ok("wi", "reject", lane.first, "--note=行わない", "--target-repo", str(flow.repo))
+    for options in ((), ("--adopt", "{first}")):
+        code, _, err = _submitted(lane, monkeypatch, *_KEEP, *options, pushes=True)
+        assert code == 2 and "不採用で終わったWIのコミットがブランチにある。そのコミットを除いて再レビューする" in err, err
+        assert "起票" not in err and "--adopt" not in err and "atk lane create" not in err, err
+
+
+@pytest.mark.usefixtures("own_process_tree")
 @pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで、手放したWIを別の会話が処理中にして提出する。")
 def test_the_holder_of_a_returned_wi_is_shown_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     lane = _Lane(flow, pushes=False)

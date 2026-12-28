@@ -31,7 +31,13 @@ from agent_toolkit._atk import (
     worktree_usage,
 )
 from agent_toolkit._atk.wi import frontmatter
-from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import (
+    WI_STATE_HOLD,
+    WI_STATE_INBOX,
+    WI_STATE_PROCESSING,
+    WI_STATE_REJECTED,
+    WI_TYPE_UWI,
+)
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import commit_format
@@ -381,6 +387,8 @@ def _not_carried(decided: _Decided) -> Iterable[str]:
                 f"{name}: ブランチで渡す時は、コミットのあるWIを途中のまま続けられない。"
                 f"残りを終えて`--adopt {name}`で渡すか、そのコミットを除いて再レビューする"
             )
+        elif fact.state == WI_STATE_REJECTED:
+            yield f"{name}: 不採用で終わったWIのコミットがブランチにある。そのコミットを除いて再レビューする"
         elif treatment == "done":
             yield f"{name}: 終了済みのWIのコミットがブランチにある。{_relabel(subject, name)}"
         elif treatment != "adopt":
