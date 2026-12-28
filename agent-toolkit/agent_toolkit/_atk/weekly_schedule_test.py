@@ -15,6 +15,7 @@ from agent_toolkit._atk import (
     run_skill_batch,
     run_skill_batch_failures,
     run_skill_batch_hook,
+    run_skill_batch_targets,
     run_skill_state,
     run_skill_weekly,
     weekly_account,
@@ -519,6 +520,7 @@ def test_reviews_start_while_weekly_work_cannot(weekly, monkeypatch, tmp_path, c
     reports = []
     if cause == "path":
         monkeypatch.setattr(run_skill_weekly.config_settings, "repository_settings", lambda **_args: {_REPO: {}})
+        monkeypatch.setattr(run_skill_batch_targets.git_command, "optional_output", lambda *_args, **_kwargs: None)
         monkeypatch.setattr(
             run_skill_batch_failures, "save_failure_report", lambda _key, message: reports.append(message()) or True
         )

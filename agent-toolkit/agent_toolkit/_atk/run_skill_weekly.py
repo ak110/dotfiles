@@ -200,11 +200,16 @@ def run(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespa
             registered = config_settings.repository_settings(check_paths=False).get(source)
             path = None if registered is None else registered.get("path")
             if path is None or not (work_dir := pathlib.Path(path)).is_dir():
-                if definition.failure_policy == "sync-before-start":
-                    raise ValueError(
-                        Check.MISTAKE.explain(f"{definition.title}のGit作業ツリーを `atk config repos` で登録する: {source}")
-                    )
                 work_dir = run_skill_batch_failures.PLUGIN_ROOT
+                if definition.failure_policy == "sync-before-start":
+                    try:
+                        work_dir = run_skill_batch_targets.batch_work_dir(work_dir, private_notes.default_private_notes())
+                    except ValueError as error:
+                        raise ValueError(
+                            Check.MISTAKE.explain(
+                                f"{definition.title}のGit作業ツリーを `atk config repos` で登録する: {source}"
+                            )
+                        ) from error
         stage = "queue"
         args.target_repo = report_target = (
             run_skill_batch_targets.meta_report_target(now=now)
