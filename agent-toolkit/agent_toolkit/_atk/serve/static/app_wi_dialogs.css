@@ -129,3 +129,10 @@ dialog[data-dropping] .ui-dialog-body {
 #request-history .markdown-body h1 { font-size: var(--font-size-base); }
 #detail-view .markdown-body ol:not(.uwi-thread) { padding-inline-start: 3em; }
 #request-history-toggle { font-size: var(--font-size-secondary); padding-inline: var(--space-1); white-space: nowrap; }
+@media (width <= 23rem) {
+  #detail-scroll-actions:has(#request-history-toggle:not([hidden])) {
+    grid-area: 3 / 1 / auto / 4;
+    justify-self: end;
+    margin-block-start: var(--space-1);
+  }
+}
