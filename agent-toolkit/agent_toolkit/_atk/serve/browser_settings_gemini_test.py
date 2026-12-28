@@ -22,7 +22,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 
@@ -66,7 +66,7 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
 
     async def screen_field() -> playwright.async_api.Locator:
         await page.goto(screen_harness.base_url + "/settings")
-        await page.get_by_role("navigation", name="設定の分類").get_by_text("接続・資格情報", exact=True).click()
+        await page.get_by_role("navigation", name="設定の分類").get_by_text("接続・利用枠", exact=True).click()
         row = page.locator('[data-setting="gemini_credits_api_key"]')
         await _open_setting(row)
         await expect(row).not_to_contain_text("既定値:")
@@ -89,9 +89,7 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
         field = await screen_field()
         await field.fill(value)
         await page.locator('[data-setting="gemini_credits_api_key"]').get_by_role("button", name="保存").click()
-        await expect(page.locator('[data-setting="gemini_credits_api_key"] .settings-item-result')).to_have_text(
-            "保存しました。"
-        )
+        await expect_saved(page.locator('[data-setting="gemini_credits_api_key"]'))
 
     async def agree(registered: bool, *, usage: bool = False) -> None:
         await expect(await screen_field()).to_have_value("[REDACTED]" if registered else "")

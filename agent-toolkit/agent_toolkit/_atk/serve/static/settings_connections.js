@@ -55,7 +55,7 @@ const CONNECTIONS = [
   {
     id: "glatasks", title: "GLATasks OAuth連携", search: "glatasks oauth 連携 認証 トークン glatasks_url glatasks_list_name",
     keys: ["glatasks_url"], after: "glatasks_list_name", describe: describeGlatasks,
-    state: "連携状態", start: "連携を始められ", remove: "連携を解除", removed: "GLATasksとの連携を解除しました。", removing: "連携を解除でき",
+    state: "連携状態", start: "連携を始められ", remove: "連携を解除", removed: "連携を解除しました。", removing: "連携を解除でき",
   },
   {
     id: "entra", title: "Entra ID連携", search: `メール mail outlook microsoft 365 microsoft entra oauth ログイン 確認事項 回答 ${ENTRA_KEYS.join(" ")}`,
@@ -110,6 +110,7 @@ function createConnectionCard(connection, {settings, settingsFailing}) {
   }
 
   const operation = createOperation(message, {
+    name: () => connection.title,
     changed(pressed) {
       for (const control of [connectButton, disconnectButton, retryButton]) {
         control.disabled = pressed ? control !== pressed : control === connectButton && unset;
@@ -165,7 +166,6 @@ function createConnectionCard(connection, {settings, settingsFailing}) {
       if (read !== own) return;
       const shown = connection.describe(info);
       retryButton.hidden = true;
-      if (info.connected && message.dataset.tone === "success") operation.show("");
       current.textContent = shown.summary;
       showStatus(shown.text, shown.link);
       connectButton.textContent = shown.label;

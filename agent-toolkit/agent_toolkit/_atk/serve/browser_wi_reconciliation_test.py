@@ -343,7 +343,7 @@ async def test_selecting_deleted_entry_refreshes_list_without_error(
         await playwright.async_api.expect(page.locator("#operation-notice-message")).to_have_text(
             "stale.mdは削除されたため表示できません。"
         )
-        await playwright.async_api.expect(notice).to_have_attribute("data-error", "false")
+        await playwright.async_api.expect(notice).to_have_attribute("data-tone", "error")
         await playwright.async_api.expect(detail).to_be_hidden()
         await playwright.async_api.expect(page.locator('.entry-select[data-key="stale.md"]')).to_have_count(0)
     else:

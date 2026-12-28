@@ -34,7 +34,7 @@ Claude・Codex・Geminiとも同じ順で、クレジットを使い切ると、
 
 ### Claude
 
-[Claude ConsoleのAPI keys](https://platform.claude.com/settings/keys)でキーを作り、「設定」の「接続・資格情報」を開く。
+[Claude ConsoleのAPI keys](https://platform.claude.com/settings/keys)でキーを作り、「設定」の「接続・利用枠」を開く。
 `claude_credits_env`か`claude_payg_env`に、1行1つの`KEY=VALUE`で書く。
 
 ```dotenv

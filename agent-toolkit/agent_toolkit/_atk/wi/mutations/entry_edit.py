@@ -68,6 +68,7 @@ _EDITABLE_STATE_NEXT_ACTION = (
     "`atk wi start-processing`で着手してから編集する"
 )
 _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
+    "origin_awi": "元のAWIは--append --from-wi WI名で追加する",
     "state": "状態はatk wiの状態遷移コマンドで変更する",
     "depends_on": (
         "frontmatterからdepends_onを除き、依存は`atk wi set-dependencies <FILE>`で更新する"

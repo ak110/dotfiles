@@ -198,7 +198,7 @@ class TestUwiAdd:
         assert len(files) == 1
         content = files[0].read_text(encoding="utf-8")
         assert "target_repo: github.com/example/myrepo" in content
-        assert f"target_commit: {_FIXED_HEAD_COMMIT}" in content
+        assert "target_commit:" not in content
         assert "scope: theme1" in content
         assert "question_type: yes-no" in content
         assert "created:" not in content.split("---\n\n", 1)[0]

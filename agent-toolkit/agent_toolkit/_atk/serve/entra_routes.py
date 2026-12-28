@@ -54,7 +54,7 @@ def register(app: quart.Quart, operations: wi_operations.Operations, stopping: t
 
     @app.get(CALLBACK_PATH)
     async def entra_callback() -> quart.Response:
-        settings_url = f"{safe_base_path(quart.request.root_path)}/settings?group=automation"
+        settings_url = f"{safe_base_path(quart.request.root_path)}/settings?group=integrations"
 
         def page(title: str, message: str, *, ok: bool = False) -> quart.Response:
             return no_store(callback_html(title, message, settings_url, ok=ok), "text/html; charset=utf-8")

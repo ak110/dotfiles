@@ -43,7 +43,9 @@ export function draftSent(key) {
     forget: () => forgetDraft(key, raw),
     revise(changes) {
       const draft = readDraft(key);
-      if (draft && known.get(key) === raw && writeDraft(key, {...draft, ...changes})) raw = known.get(key);
+      if (!draft || known.get(key) !== raw || !writeDraft(key, {...draft, ...changes})) return false;
+      raw = known.get(key);
+      return true;
     },
   };
 }

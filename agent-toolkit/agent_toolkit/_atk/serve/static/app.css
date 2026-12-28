@@ -72,6 +72,7 @@
   --layer-notice: 30;
   --control-height: 2.75rem;
   --field-height: 2.5rem;
+  --dismiss-margin: calc((1lh - var(--field-height)) / 2);
   --line-height-compact: 1.35;
   --weight-button: 500;
   --weight-label: 600;

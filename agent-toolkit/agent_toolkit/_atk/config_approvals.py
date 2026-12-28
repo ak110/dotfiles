@@ -307,6 +307,9 @@ def render_message(
 
 def build_parser(sub: argparse._SubParsersAction) -> None:
     parser = _atk_help.add_command(sub, SUBCOMMAND, **_atk_help.HELP[f"atk config {SUBCOMMAND}"])
+    parser.add_argument(
+        "--from-wi", action="append", metavar="WI", help="承認を求める元のAWI・UWI名（複数指定可）。元がない時はnone。"
+    )
     parser.add_argument("--reason", required=True, metavar="TEXT", help="変更する理由。UWIの「理由」の欄にそのまま載る。")
     parser.add_argument("--scope", default="once", metavar="SCOPE", help="承認で実行できる回数。`once`（既定）か`count:N`。")
     parser.add_argument(
@@ -341,7 +344,7 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
     operation = json.load(sys.stdin) if arguments == ["update"] else None
     target = operation.get("key") if isinstance(operation, dict) else _config_set_key(arguments)
     if target in (*env_values.GEMINI_KEYS, "gemini_api_key"):
-        raise ValueError(Check.SECRET.explain("APIキーを承認依頼に書かず、設定画面の「接続・資格情報」で登録してください"))
+        raise ValueError(Check.SECRET.explain("APIキーを承認依頼に書かず、設定画面の「接続・利用枠」で登録してください"))
     tool_input = normalize(arguments, operation)
     if tool_input is None:
         raise ValueError(Check.MISTAKE.explain(f"`atk config`の引数として解析できません: {command_text(arguments)}"))
@@ -353,6 +356,18 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
     request = build_request(tool_input, scope=args.scope)
     command = command_text(arguments, operation)
     message = render_message(request, command=command, reason=args.reason)
+    sources = getattr(args, "from_wi", None)
+    if not sources and is_agent_environment():
+        print("注意: 派生元が未指定。元の依頼があれば--from-wi WI名、なければ--from-wi noneを指定する。", file=sys.stderr)
+    if sources and sources != ["none"]:
+        from agent_toolkit._atk.wi import frontmatter, origins
+
+        notes = _uwi_scan.private_notes_root()
+        if notes is None:
+            raise ValueError("元のWIを読むprivate-notesが見つかりません")
+        data, body = frontmatter.parse_frontmatter(message) or ({}, message)
+        data[origins.KEY] = origins.resolve(notes, sources)
+        message = frontmatter.serialize_frontmatter(data, body)
     if args.dry_run:
         print(message)
         return 0
@@ -423,7 +438,7 @@ def approved_by(tool_input: dict[str, Any]) -> str | None:
     return found.path.name if found is not None else None
 
 
-def consume(tool_input: dict[str, Any], *, session_id: str) -> str | None:
+def consume(tool_input: dict[str, Any]) -> str | None:
     from agent_toolkit._atk.wi import frontmatter as _frontmatter
     from agent_toolkit._atk.wi import sync as _wi_sync
     from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
@@ -445,10 +460,6 @@ def consume(tool_input: dict[str, Any], *, session_id: str) -> str | None:
             metadata = latest[0]
             if not operation_approvals.consume(metadata, question, answer, found.request, choices=choices):
                 return None
-            metadata["operation_approval_last_use"] = {
-                "at": datetime.datetime.now().astimezone().isoformat(),
-                "session_id": session_id,
-            }
             _frontmatter.write_entry_text(found.path, _frontmatter.serialize_frontmatter(metadata, found.body))
             mutation.commit("chore: 設定の変更の承認を消費する", [str(found.path.relative_to(root))])
     except OSError, ValueError, RuntimeError:
@@ -469,7 +480,7 @@ def authorize(args: argparse.Namespace, operation: object = None) -> None:
     _validate_change(tool_input)
     if session_id and config_confirmations.consume(session_id, operation_approvals.fingerprint(tool_input)):
         return
-    if name := consume(tool_input, session_id=session_id):
+    if name := consume(tool_input):
         print(f"UWI {name}でユーザーが承認した変更として実行する。", file=sys.stderr)
         return
     interactive = delegated_session.is_claude_shell(os.environ) and not delegated_session.is_delegated(os.environ)

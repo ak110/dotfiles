@@ -4,6 +4,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk.loop import replied_wis
 from agent_toolkit._atk.loop.selection_test import Run, _change, _name
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
 from agent_toolkit._atk.loop.selection_test import _run as _run
@@ -187,3 +188,18 @@ def test_a_wi_already_answered_on_another_host_is_not_offered_again(notes: pathl
     _change(notes, answered, "本文", "まだ直っていない")
     git_repository.commit_all(notes, "書き換え")
     assert f"対象: {answered}\n" in run("candidates")
+
+    if closed:
+        path = entry_path(notes, _UWI)
+        wi = entry_path(notes, answered)
+        _change(notes, _UWI, "state: adopted", "state: processing")
+        git_repository.commit_all(notes, "再開")
+        assert not replied_wis.find(notes, [wi])
+        reply = uwi_thread.agent_post(f"追記を調べます。\n\n発話の元: WI {answered}", kind=uwi_thread.KIND_REPLY)
+        updated, _ = uwi_thread.add_agent_post(path.read_text("utf-8"), reply, read_post=None)
+        path.write_text(updated, "utf-8")
+        git_repository.commit_all(notes, "追記への返事")
+        assert replied_wis.find(notes, [wi]) == {answered}
+        _change(notes, answered, "まだ直っていない", "もう一つ質問")
+        git_repository.commit_all(notes, "次の発話")
+        assert not replied_wis.find(notes, [wi])

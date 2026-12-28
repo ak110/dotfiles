@@ -27,6 +27,7 @@ from agent_toolkit._testing.serve_browser_layout_support import (
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    expect_saved,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_layout_guard import FIELD_GRID_SCRIPT, GROUP_GAPS_SCRIPT
@@ -37,10 +38,9 @@ _REPO = "github.com/example/layout"
 _CODEX_BUDGET = "codex_payg_weekly_budget_usd"
 _CLAUDE_BUDGET = "claude_payg_weekly_budget_usd"
 _GROUPS = {
-    "connections": "接続・資格情報",
-    "usage": "利用枠",
+    "connections": "接続・利用枠",
     "models": "工程別モデル",
-    "automation": "週次・自動実行",
+    "automation": "自動実行",
     "repos": "リポジトリ",
     "serve": "atk serve",
     "other": "環境",
@@ -193,7 +193,7 @@ async def test_loading_remote_host_keeps_rows_in_place(
             await held.wait()
             rows = [
                 ("repos", f'[data-repository="{_REPO}"]'),
-                ("usage", '[data-setting="claude_payg_account"]'),
+                ("connections", '[data-setting="claude_payg_account"]'),
                 ("automation", '[data-setting="session_review_auto_start"]'),
             ]
             before = {}
@@ -216,7 +216,7 @@ async def test_loading_remote_host_keeps_rows_in_place(
 @pytest.mark.parametrize(
     ("group", "row", "label", "value"),
     [
-        ("usage", '[data-setting="claude_payg_account"]', "browser-test", "layout-account"),
+        ("connections", '[data-setting="claude_payg_account"]', "browser-test", "layout-account"),
         ("automation", '[data-setting="session_review_auto_start"]', "browser-test", "false"),
         ("repos", f'[data-repository="{_REPO}"]', "short_name", "layout-name"),
     ],
@@ -260,7 +260,7 @@ async def test_typing_and_saving_do_not_move_other_settings(
     await expect(save).to_be_enabled()
     assert_unmoved(before, await _relative_boxes(section, watched), context=f"{group}の入力（幅{width}）")
     await save.click()
-    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     item = section.locator(row)
     save = item.locator(".settings-form-actions button[type=submit]")
     await expect(save).to_be_disabled()
@@ -295,10 +295,9 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
             await expect(save).to_be_enabled()
             watched = section.locator(f"{_WATCHED}, {row} .settings-form-actions button")
             added = await _relative_boxes(section, watched)
-            result = section.locator(f"{row} .settings-form-actions .settings-item-result")
             await save.click()
             await expect(clear).to_be_visible()
-            await expect(result).to_have_text("保存しました。")
+            await expect_saved(section.locator(row))
             assert_unmoved(added, await _relative_boxes(section, watched), context=f"一時指定の保存（幅{width}）")
             answer_allowed = asyncio.Event()
 
@@ -315,7 +314,7 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
             finally:
                 answer_allowed.set()
             await expect(clear).to_be_hidden()
-            await expect(section.locator(row).get_by_text("解除しました。", exact=True)).to_be_visible()
+            await expect(section.page.locator("#operation-notice")).to_contain_text("をすべて解除しました。")
             await expect(value).to_have_count(0)
             await expect(section.locator(f"{row} > summary")).to_be_focused()
             await section.page.unroute("**/api/settings", hold)
@@ -343,7 +342,7 @@ async def test_temporary_enter_updates_focused_row_without_moving_next_host(
     for amount in ("12", "29"):
         await value.fill(amount)
         await value.press("Enter")
-        await expect(row.get_by_text("保存しました。", exact=True)).to_be_visible()
+        await expect_saved(row)
         assert config_usage.temporary_settings()[_CLAUDE_BUDGET] == amount
         await expect(count).to_have_text("2件")
         await expect(value).to_be_focused()
@@ -359,7 +358,7 @@ async def test_temporary_enter_updates_focused_row_without_moving_next_host(
     await row.get_by_role("button", name=f"{_CLAUDE_BUDGET}を解除").press("Enter")
     await expect(count).to_have_text("1件")
     await expect(value).to_have_count(0)
-    await expect(row.get_by_text(f"{_CLAUDE_BUDGET}を解除しました。", exact=True)).to_be_visible()
+    await expect(page.locator("#operation-notice")).to_contain_text(f"{_CLAUDE_BUDGET}を解除しました。")
     await expect(row.get_by_label(_CODEX_BUDGET, exact=True)).to_be_focused()
 
 
@@ -408,10 +407,9 @@ async def test_temporary_edit_preserves_other_values_and_shared_deadline(
     assert config_usage.read_settings().get("until") == deadline
     await expect(value).to_have_value(first)
     await value.select_option(second)
-    await expect(row.get_by_text("保存しました。", exact=True)).to_have_count(0)
     await expect(warning).to_have_count(0)
     await save.click()
-    await expect(row.get_by_text("保存しました。", exact=True)).to_be_visible()
+    await expect_saved(row)
     assert config_usage.read_settings().get("until") == deadline
     await page.reload()
     await _show_group(page, "temporary")

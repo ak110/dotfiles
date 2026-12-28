@@ -222,6 +222,8 @@ def _agents_payload(
     tracker: session_watch.RecordChangeTracker | None = None,
     record_index: agent_records.AgentRecordIndex | None = None,
 ) -> dict[str, typing.Any]:
+    from agent_toolkit._atk import usage_review
+
     roots = _agent_listing()
     claude_home, codex_home, ids = host_homes.claude_config_dir(), host_homes.codex_home(), agent_records.agent_ids(roots)
     try:
@@ -233,7 +235,8 @@ def _agents_payload(
         records = None
     if records is not None:
         _TITLES.attach(roots, records)
-    return {"roots": roots, "records": records}
+    issues = usage_review.display_issues()
+    return {"roots": roots, "records": records, **({"allocation_issues": issues} if issues else {})}
 
 
 def _read_failure(error: Exception) -> ReadFailure:

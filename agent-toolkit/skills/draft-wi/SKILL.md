@@ -32,8 +32,9 @@ UWIは、答えを求める「質問UWI」、結果を報告する「報告用UW
   本文を取得できなければ、例や見出しだけで判断せず、残る記録と、取得を拒否された時を除いて別の取得手段で補う。
   それでも足りない時は、資料が要る作業を止め、ユーザーに提供を頼めるかを`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。
 - `方針確認`の対象のAWI（本書「方針確認の印」）は、詳細化・実装の前に既存の合意を確かめる。
-  未合意なら、`agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」の方針確認UWIで変更・対象外・補った前提も示し、UWIをAWIの`depends_on`へ加える。
-  本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」（画面の使い方を大きく変える時の試作を含む）に従い、変える部分と変えない部分、理由を会話の文章で示す。
+  未合意なら、同じ話題の元のUWIで聞き直し、なければ方針確認UWIを作る（`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」）。
+  `agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従い、判断に関わる前提を示し、尋ねたUWIをAWIの`depends_on`へ加える。
+  本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」（画面の使い方を大きく変える時の試作を含む）に従い、変更と理由を会話の文章で示す。
   選択肢は「この方針で進めて」「直してほしい点がある」とし、最新のユーザー回答で合意を確かめる。
   異論や方針変更があれば同じスレッドで改訂案を確かめ直す。
 - 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ`atk wi edit <ファイル名> --body-file <原稿> --detail`で更新する。
@@ -146,6 +147,11 @@ H1と直下の第1文だけで、作業完了後に何がどう変わるかの�
 
 ### 保存前の確認
 
+新規登録と設定の承認依頼には、元のAWIか、そのAWIから作ったUWIごとに`--from-wi <WI名>`を付ける。
+元のAWIがない時は`--from-wi none`とし、回答から作るAWIでは上記の`proposal_id`でUWIと結ぶ。
+回答を待つAWIには別に`--depends-on <UWI名>`を付ける。
+元の依頼と続きは`atk wi show <WI名> --thread`で確かめる。
+
 既存WIを更新する時は保存直前に`atk wi show --pull <ファイル名>`で競合がないか確かめ、関連する回答済みUWIとの整合を確認する。
 
 #### 確定の判定
@@ -164,7 +170,7 @@ H1と直下の第1文だけで、作業完了後に何がどう変わるかの�
 別のホストがすぐ読むなど、共有先に届いたことが次の操作の前提になる時と、`atk`が同期を案内した時だけ、`atk wi commit`で同期し、終了コード0を確かめてから進む。
 
 ```sh
-atk wi add --body-file=<原稿の絶対パス> --source=<投入元の作業かスキル。なければagent> --target-repo=<宛先の作業ツリー>
+atk wi add --from-wi <WI名かnone> --body-file=<原稿の絶対パス> --source=<投入元の作業かスキル。なければagent> --target-repo=<宛先の作業ツリー>
 atk wi edit <ファイル名> --body-file=<原稿の絶対パス>
 ```
 
@@ -181,6 +187,8 @@ atk wi edit <ファイル名> --body-file=<原稿の絶対パス>
 ### 追記
 
 既存AWIへ後から要件を足す時は全文手作業合成を避け、`## 追記: <主題>`の下に足す反映内容・完成条件・逐語引用を書いた原稿で`atk wi edit <ファイル名> --append --body-file <絶対パス>`を使う（UWIは`atk wi reply`を使う）。
+別の依頼を加える追記だけは`atk wi edit <ファイル名> --append --from-wi <元のWI名> --body-file <絶対パス>`とする。
+同じWIの経過や結果の追記、全文の編集には`--from-wi`を付けない。
 `## 追記:`の節は常に本文に残り、着手する担当が通常の`atk wi show`で読む。
 試行や観測など経緯だけを残す節は`## 経緯: <主題>`の見出しで追記すると、本文の読込量を増やさないよう添付の経緯へ移る。
 

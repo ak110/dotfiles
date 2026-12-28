@@ -178,7 +178,10 @@ class TestAddRepoPathOverrideCli:
         content = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")).read_text(encoding="utf-8")
 
         assert "target_repo: github.com/example/myrepo" in content
-        assert f"target_commit: {_FIXED_HEAD_COMMIT}" in content
+        if type_args:
+            assert "target_commit:" not in content
+        else:
+            assert f"target_commit: {_FIXED_HEAD_COMMIT}" in content
 
     @pytest.mark.parametrize("type_args", [[], ["--type=uwi", "--question-type=yes-no"]], ids=["awi", "uwi"])
     def test_message_only_directory_errors(
@@ -223,7 +226,10 @@ class TestAddRepoPathOverrideCli:
         assert exc_info.value.code == 0
         content = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")).read_text(encoding="utf-8")
         assert "target_repo: github.com/example/myrepo" in content
-        assert f"target_commit: {_FIXED_HEAD_COMMIT}" in content
+        if type_args:
+            assert "target_commit:" not in content
+        else:
+            assert f"target_commit: {_FIXED_HEAD_COMMIT}" in content
         assert "本文" in content
 
     def test_directory_followed_by_option_and_body_file_uses_compat_path(

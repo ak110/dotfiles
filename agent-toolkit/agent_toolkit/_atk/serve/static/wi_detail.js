@@ -8,14 +8,15 @@ import {
 } from "./wi_detail_inputs.js";
 import {renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
-  api, clearDialogMessages, closeDialog, deliverOperationMessage, detailFailureMessage, openDetailDialog,
-  resolveFailure, setGlobalError, setTextMessage
+  api, clearDialogMessages, closeDialog, detailFailureMessage, openDetailDialog,
+  reportFailure, resolveFailure, setGlobalError, setTextMessage
 } from "./wi_feedback.js";
 import {loadEntries, renderListLoading} from "./wi_list.js";
 import {emptyListTarget, entrySelectionFromUrl, refreshCooldownDisplays, writeListUrl} from "./wi_list_render.js";
 import {renderMetadata} from "./wi_metadata.js";
 import {closeWiReferences, configureWiReferences} from "./wi_reference.js";
 import {byId, deleteEntrySnapshot, entryKey, pendingDetailButton, wiState} from "./wi_state.js";
+import {noticeHeight, notifySuccess} from "./notice.js";
 import {settleUnansweredMutation} from "./wi_mutations.js";
 import {isUnanswered} from "./write_request.js";
 
@@ -82,9 +83,10 @@ export function displaySentAnswer(entry, message, notice = '') {
   wiState.editingPostId = '';
   resetAnswerInput();
   displayEntry(entry);
-  setTextMessage('detail-status', notice);
+  setTextMessage('detail-status', '');
+  if (notice) notifySuccess({key: entry.filename, message, warning: notice});
+  else announceDetail(message);
   showThreadEnd();
-  announceDetail(message);
   byId('answer-input').focus();
 }
 
@@ -131,7 +133,7 @@ export function receiveLatest(entry, {keep = true, unchanged = false} = {}) {
   const body = byId('detail-dialog-body');
   const known = new Set((shown.posts ?? []).map(post => post.id));
   const arrived = (entry.posts ?? []).some(post => post.author === 'agent' && !known.has(post.id));
-  const follows = arrived && body.scrollHeight - body.scrollTop - body.clientHeight <= FOLLOW_END_PX;
+  const follows = arrived && body.scrollHeight - noticeHeight(body) - body.scrollTop - body.clientHeight <= FOLLOW_END_PX;
   wiState.detailNews.updated = Boolean(input) && !answering;
   displayEntry(entry, {mode: keep && input ? input.mode : 'view'});
   return {arrived, follows, drafting: answering};
@@ -254,7 +256,7 @@ function refuseOpening(error, failure) {
   } else detailRead.leave();
   if (failure !== 'missing') setGlobalError(error.message, `open:${filename}`);
   else if (!ignoreNotFound) {
-    deliverOperationMessage(`${filename}は削除されたため表示できません。`);
+    reportFailure(`${filename}は削除されたため表示できません。`, {key: `open:${filename}`, place: 'page'});
     void reloadFromExternalChange();
   }
 }
@@ -350,8 +352,9 @@ export function showMissingEntry() {
   const {page} = judgeDetail();
   if (wiState.displayMode === 'waiting' || detailInputChanged()) return;
   dropDetailResult();
+  const {filename} = wiState.currentEntry;
   closeDetailDialog();
-  deliverOperationMessage(page);
+  reportFailure(page, {key: `open:${filename}`, place: 'page'});
 }
 
 function showReloadedEntry(entry, {unchanged = false} = {}) {

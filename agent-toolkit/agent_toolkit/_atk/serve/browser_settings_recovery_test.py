@@ -27,6 +27,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    expect_saved,
     press_when_ready,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses, wait_out_resends
@@ -91,7 +92,8 @@ async def test_pending_save_blocks_only_the_latest_requested_value(
         assert sent == ["first-host"]
     finally:
         release_first.set()
-    await expect(result).to_have_text("保存しました。")
+    await expect_saved(editor)
+    await expect(result).to_be_hidden()
     await expect(field).to_have_value(expected[-1])
     assert sent == list(expected)
     assert config_settings.load_config()["serve_host"] == expected[-1]
@@ -144,7 +146,7 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
     await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_visible()
     assert config_settings.load_config()["serve_host"] == "saved-host"
     await editor.get_by_role("button", name="保存", exact=True).click()
-    await expect(editor.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(editor)
     await expect(result).to_have_text("")
     await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_hidden()
     assert config_settings.load_config()["serve_host"] == "draft-host"
@@ -174,7 +176,7 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
     save = editor.get_by_role("button", name="保存", exact=True)
     if next_value == "draft-host":
         await save.click()
-        await expect(editor.locator(".settings-item-result")).to_have_text("保存しました。")
+        await expect_saved(editor)
     else:
         await expect(save).to_be_disabled()
         await expect(editor.get_by_role("alert")).to_have_count(0)
@@ -265,11 +267,11 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
     assert posts == []
     await common.fill("3")
     await editor.get_by_role("button", name="保存", exact=True).click()
-    await expect(editor.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(editor)
     await expect(common).to_have_value("3")
     assert posts == [("", {"action": "set", "key": "agents_concurrency", "value": "3", "expected": "2"})]
     host_row = page.locator('[data-setting="claude_credits_env"]')
-    await navigation.get_by_role("button", name="接続・資格情報", exact=True).click()
+    await navigation.get_by_role("button", name="接続・利用枠", exact=True).click()
     await _open_setting(host_row)
     await expect(host_row.get_by_label("browser-test", exact=True)).to_be_visible()
     await expect(host_row.get_by_label("remote")).to_be_visible()
@@ -555,9 +557,7 @@ async def test_consecutive_temporary_removals_show_each_result(
         alert = item.locator(f'[data-temporary-key="{key}"]').get_by_role("alert")
         await expect(alert).to_have_text(f"解除できませんでした: 合成の失敗{number}。")
     if 2 not in failed:
-        done = item.get_by_text("codex_payg_weekly_budget_usdを解除しました。", exact=True)
-        await expect(done).to_be_visible()
-        await expect(done).to_have_attribute("role", "status")
+        await expect(page.locator("#operation-notice")).to_contain_text("codex_payg_weekly_budget_usdを解除しました。")
     assert sent == list(values)
     assert len(config_screen.settings_snapshot(tmp_path)["temporary"]["values"]) == left
     if len(failed) == 2:
@@ -595,7 +595,7 @@ async def test_value_and_deadline_added_together_are_saved_in_one_request(screen
     await add_temporary(item, key)
     await item.get_by_label(key, exact=True).fill("7")
     await save.click()
-    await expect(item.get_by_text("保存しました。", exact=True)).to_be_visible()
+    await expect_saved(item)
     await expect(item.get_by_role("alert")).to_have_count(0)
     await expect(item.locator(".settings-draft-state")).to_be_hidden()
     assert [(payload["action"], payload["key"], payload["value"]) for payload in sent] == [("temporary", key, "7")]
@@ -675,7 +675,7 @@ async def test_saving_only_the_deadline_never_restores_a_value_changed_elsewhere
         return
     await expect(value).to_have_value("0")
     await item.get_by_role("button", name="一時指定を保存").click()
-    await expect(item.get_by_text("保存しました。", exact=True)).to_be_visible()
+    await expect_saved(item)
     assert config_usage.temporary_settings() == {key: "0"}
     assert config_usage.read_settings()["until"]
 
@@ -709,7 +709,7 @@ async def test_deadline_changed_while_saving_keeps_its_own_result(screen_harness
     await _open_setting(item)
     value, until = item.get_by_label(key, exact=True), item.get_by_label("until", exact=True)
     submit = item.get_by_role("button", name="一時指定を保存")
-    done = item.get_by_text("保存しました。", exact=True)
+    done = page.get_by_text("を保存しました。")
     try:
         await value.fill("7")
         await until.fill("2099-01-02T03:04:05")
@@ -725,7 +725,7 @@ async def test_deadline_changed_while_saving_keeps_its_own_result(screen_harness
         for event in allowed:
             event.set()
     await expect(item.get_by_role("alert")).to_contain_text("合成の拒否")
-    await expect(done).to_have_count(0)
+    await expect(done).to_contain_text(f"（{key}）を保存しました。")
     await expect(until).to_have_value("2099-02-03T04:05:06")
     assert config_usage.temporary_settings() == {key: "7"}
 
@@ -758,7 +758,7 @@ async def test_cancelling_an_addition_whose_save_is_refused_removes_the_row(scre
         await item.get_by_role("button", name=f"{key}の取消").click()
     finally:
         allowed.set()
-    await expect(item.get_by_text(f"{key}を解除しました。", exact=True)).to_be_visible()
+    await expect(page.locator("#operation-notice")).to_contain_text(f"{key}を解除しました。")
     await expect(item.locator(f'[data-temporary-key="{key}"]')).to_have_count(0)
     await expect(item.locator(".settings-draft-state")).to_be_hidden()
     assert not config_usage.temporary_settings()
@@ -804,7 +804,7 @@ async def test_saving_while_a_removal_is_answered_keeps_the_row_and_its_result(
         await value.press("Enter")
         allowed[0].set()
         await started[1].wait()
-        await expect(item.get_by_text(f"{key}を解除しました。", exact=True)).to_be_visible()
+        await expect(page.locator("#operation-notice")).to_contain_text(f"{key}を解除しました。")
         await expect(value).to_have_value("9")
         await expect(saving).to_be_visible()
         if order == "cancelled":
@@ -813,7 +813,7 @@ async def test_saving_while_a_removal_is_answered_keeps_the_row_and_its_result(
         for event in allowed:
             event.set()
     if order == "saved":
-        await expect(item.get_by_text("保存しました。", exact=True)).to_be_visible()
+        await expect_saved(item)
         await expect(row.get_by_role("button", name=f"{key}を解除")).to_be_visible()
     elif order == "refused":
         await expect(row.get_by_role("alert")).to_contain_text("合成の拒否")
@@ -895,7 +895,7 @@ async def test_line_breaks_in_model_candidates_are_not_sent(screen_harness: _Scr
     await field.press_sequentially(second)
     await field.press("Enter")
     await item.get_by_role("button", name="一時指定を保存" if group == "temporary" else "保存", exact=True).click()
-    await expect(item.get_by_text("保存しました。", exact=True)).to_be_visible()
+    await expect_saved(item)
     await expect(item.get_by_role("alert")).to_have_count(0)
     await expect(field).to_have_value(f"{first},{second}")
     saved = config_usage.temporary_settings().get(key) if group == "temporary" else config_screen.saved_setting_value(key)
@@ -956,7 +956,7 @@ async def test_long_model_candidates_and_a_failure_stay_readable(screen_harness:
     async with _at_viewport(page, 320, 640):
         await item.get_by_role("button", name="codex_payg_weekly_budget_usdを解除").press("Enter")
         await item.get_by_role("button", name="claude_payg_weekly_budget_usdを解除").press("Enter")
-        await expect(item.get_by_text("claude_payg_weekly_budget_usdを解除しました。")).to_be_in_viewport(ratio=1)
+        await expect(page.get_by_text("claude_payg_weekly_budget_usdを解除しました。")).to_be_in_viewport(ratio=1)
         await expect(item.get_by_role("alert")).to_be_in_viewport(ratio=1)
 
 
@@ -994,4 +994,4 @@ async def test_saving_again_clears_the_previous_failure(screen_harness: _ScreenH
         await expect(row.get_by_role("alert")).to_have_count(0)
     finally:
         again.set()
-    await expect(row.get_by_text("保存しました。", exact=True)).to_be_visible()
+    await expect_saved(row)

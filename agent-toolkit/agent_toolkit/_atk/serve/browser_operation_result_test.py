@@ -14,7 +14,7 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 pytestmark = [pytest.mark.browser]
 
 _KEY = "codex_payg_weekly_budget_usd"
-_LOOK = "node => ({role: node.getAttribute('role'), tone: node.dataset.tone, color: getComputedStyle(node).color})"
+_LOOK = "node => ({role: node.getAttribute('role'), tone: node.dataset.tone ?? null, color: getComputedStyle(node).color})"
 _URL = "https://tasks.example.com"
 
 
@@ -45,12 +45,13 @@ async def test_every_operation_shows_its_result_alike(
         await page.clock.install()
         await page.route("**/api/**", respond)
         await page.route("**/api/glatasks/status", lambda route: route.fulfill(json=glatasks))
+        notice = page.locator("#operation-notice")
         seen: dict[str, dict] = {}
 
         async def press(name: str, button: playwright.async_api.Locator, result: playwright.async_api.Locator) -> None:
             await button.press("Enter")
-            text = {"done": "", "refused": "合成の拒否", "unanswered": "確かめられません"}[answer]
-            shown = result.filter(has_text=text)
+            text = {"done": "GLATasks連携: 2件を渡した。", "refused": "合成の拒否", "unanswered": "確かめられません"}[answer]
+            shown = (notice if answer == "done" else result).filter(has_text=text)
             for _ in range(60):
                 if await shown.count() and not await button.get_attribute("aria-busy"):
                     break
@@ -68,26 +69,23 @@ async def test_every_operation_shows_its_result_alike(
         await drain.click()
         if answer == "done":
             await page.locator("#process-loop-drain-submit").press("Enter")
-            shown = page.locator("#process-loop-drain-result")
-            await expect(shown).to_contain_text("終了待ちにしました")
+            await expect(notice).to_contain_text("終了待ちにしました")
             await expect(drain).to_be_focused()
-            seen["drain"] = await measure(shown, _LOOK)
+            seen["drain"] = await measure(notice, _LOOK)
         else:
             alert = page.locator("#process-loop-drain-alert:visible")
             await press("drain", page.locator("#process-loop-drain-submit"), alert)
 
-        await page.goto(f"http://127.0.0.1:{port}/settings?group=automation")
+        await page.goto(f"http://127.0.0.1:{port}/settings?group=integrations")
         card = page.locator("#settings-glatasks-oauth")
         await card.locator("summary").click()
         disconnect = card.get_by_role("button", name="連携を解除")
-        # 成功の文は、連携済みと読み直した時に消える。 pyfltr: allow-comment(判断の理由)
         await expect(disconnect).to_be_visible()
         if answer == "done":
             glatasks["connected"] = False
             await disconnect.press("Enter")
-            shown = page.locator("#settings-glatasks-message")
-            await expect(shown).to_have_text("GLATasksとの連携を解除しました。")
-            seen["connection"] = await measure(shown, _LOOK)
+            await expect(notice).to_contain_text("GLATasks OAuth連携: 連携を解除しました。")
+            seen["connection"] = await measure(notice, _LOOK)
         else:
             await press("connection", disconnect, page.locator("#settings-glatasks-message:visible"))
 
@@ -96,21 +94,21 @@ async def test_every_operation_shows_its_result_alike(
         await item.locator("summary").click()
         if answer != "done":
             row = item.locator(f'[data-temporary-key="{_KEY}"]')
-            await press("temporary", row.get_by_role("button"), row.locator(".settings-row-result:visible"))
+            await press("temporary", row.get_by_role("button", name="を解除"), row.locator(".settings-row-result:visible"))
         await page.goto(f"http://127.0.0.1:{port}/settings?group=serve")
         setting = page.locator('[data-setting="serve_port"]')
         await setting.locator("summary").click()
         await setting.locator("input").first.fill("54003")
         await setting.get_by_role("button", name="保存", exact=True).press("Enter")
-        shown = setting.locator(":is(.settings-item-result, .settings-row-result):visible").filter(
-            has_text={"done": "保存しました", "refused": "合成の拒否", "unanswered": "確かめられません"}[answer]
+        shown = (notice if answer == "done" else setting.locator(".settings-row-result:visible")).filter(
+            has_text={"done": "serve_portを保存しました", "refused": "合成の拒否", "unanswered": "確かめられません"}[answer]
         )
         for _ in range(60):
             if await shown.count():
                 break
             await page.clock.run_for(2_000)
         seen["save"] = await measure(shown, _LOOK)
-        expected = {"role": "status", "tone": "success"} if answer == "done" else {"role": "alert", "tone": "error"}
+        expected = {"role": "status", "tone": None} if answer == "done" else {"role": "alert", "tone": "error"}
         assert len(seen) == (4 if answer == "done" else 5)
         for name, value in seen.items():
             assert {key: value[key] for key in expected} == expected, name

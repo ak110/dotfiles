@@ -1,6 +1,6 @@
 import {appIcon, keepEqualNodes, placeNodes, setBusy, setText, valueLabel} from "./common.js";
 import {draftInField, forgetDraft, moveDraft, restoreValues} from "./drafts.js";
-import {resultElement, writeResult} from "./operation.js";
+import {nameResult, resultElement, resultTextId, writeResult} from "./operation.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   SECTION_HEAD, arrayText, button, closeItem, closeRowDrafts, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, onItemClose,
@@ -14,11 +14,12 @@ import {confirmPublisher, createRepositorySection} from "./settings_repositories
 
 const repairTable = "account_settings";
 const GROUPS = [
-  ["connections", "接続・資格情報", "connections.md#接続の使い分け"],
-  ["usage", "利用枠", "usage-models.md#利用枠"],
+  ["connections", "接続・利用枠", "connections.md#接続の使い分け"],
   ["models", "工程別モデル", "usage-models.md#工程別モデル"],
-  ["automation", "週次・自動実行", "settings.md#週次自動実行"],
   ["repos", "リポジトリ", "settings.md#リポジトリ"],
+  ["integrations", "外部連携", "settings.md#外部連携"],
+  ["automation", "自動実行", "settings.md#週次自動実行"],
+  ["secrets", "秘匿値", "secrets.md#伏せる値を足す"],
   ["serve", "atk serve", "remote-access.md#画面を開く"],
   ["other", "環境", "settings.md#設定の優先順"],
   ["temporary", "一時指定", "connections.md#従量課金を一時的に許可する"],
@@ -60,14 +61,6 @@ function reflection(key, item, data) {
   if (key === "serve_service") return "次回のupdate-dotfiles";
   if (key.startsWith("serve_")) return "次回のatk serve起動時";
   return null;
-}
-
-function groupId(key) {
-  if (key.endsWith("_models")) return "models";
-  return key.startsWith("weekly_") || key === "session_review_auto_start" || /^(glatasks|entra)_/.test(key) ? "automation" :
-    (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
-    key === repairTable || /usage|reset|_payg_account$|_payg_weekly_budget_usd$/.test(key) ? "usage" :
-    /provider|_env(?:_file)?$|^protected_|^gemini_(credits|payg)_api_key$/.test(key) ? "connections" : "other";
 }
 
 export function createSettingsView({content, navigation, actions}) {
@@ -272,7 +265,7 @@ export function createSettingsView({content, navigation, actions}) {
       if (key === "serve_port") input.inputMode = "numeric";
       row.element.querySelector("label").htmlFor = input.id;
       const format = isProtectionSetting(key) ? row.item.details.firstElementChild : null;
-      input.setAttribute("aria-describedby", [row.item.description.id, format?.id, row.repair && row.note.id, row.result.id].filter(Boolean).join(" "));
+      input.setAttribute("aria-describedby", [row.item.description.id, format?.id, row.repair && row.note.id, resultTextId(row.result)].filter(Boolean).join(" "));
       value.append(input);
       if (item.stage) {
         const picker = control([]);
@@ -433,7 +426,8 @@ export function createSettingsView({content, navigation, actions}) {
     return hostSummary(parts);
   }
 
-  function newRecord(key, title, searchText) {
+  // `name`は、画面のどこで読んでも、どの設定の結果か分かる名前。 pyfltr: allow-comment(判断の理由)
+  function newRecord(key, title, searchText, name = title) {
     const block = element("details", "", "settings-row ui-disclosure-row");
     const {summary, current, unsaved} = createRowSummary(title);
     const body = element("div", "", "settings-row-body ui-disclosure-row-body");
@@ -455,7 +449,8 @@ export function createSettingsView({content, navigation, actions}) {
     peerNotes.hidden = true;
     body.append(description, defaultValue, form, peerNotes);
     block.append(summary, body);
-    const record = {key, block, summary, current, unsaved, description, defaultValue, peerNotes, rows, form, footer, outcome, submit,
+    nameResult(outcome, () => name);
+    const record = {key, name, saved: [], block, summary, current, unsaved, description, defaultValue, peerNotes, rows, form, footer, outcome, submit,
       details: element("div", "", "settings-setting-details ui-stack secondary-text"), hostRows: new Map(), searchText};
     record.details.dataset.density = "tight";
     defaultValue.after(record.details);
@@ -481,7 +476,7 @@ export function createSettingsView({content, navigation, actions}) {
     record.block.dataset.search = record.searchText;
     record.description.textContent = item.description || "";
     items.set(key, record);
-    sections.get(groupId(key)).append(record.block);
+    sections.get(item.group).append(record.block);
     return record;
   }
 
@@ -576,8 +571,8 @@ export function createSettingsView({content, navigation, actions}) {
     restoreFocus();
     showSharedPeerNotes(record, key, local);
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
-    record.current.textContent = key === repairTable ?
-      (wanted.some(([host]) => data(host)?.settings?.[key]?.error) ? "読めません" : "") : summaryValue(key);
+    setText(record.current, key === repairTable ?
+      (wanted.some(([host]) => data(host)?.settings?.[key]?.error) ? "読めません" : "") : summaryValue(key));
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
   }
 
@@ -595,14 +590,14 @@ export function createSettingsView({content, navigation, actions}) {
       if (!groups.has(id)) groups.set(id, {name, hosts: new Map()});
       groups.get(id).hosts.set(host, item);
     }
-    const section = sections.get("usage");
+    const section = sections.get("connections");
     const restoreFocus = holdFocus(section, {
-      items: recordItems(accounts, record => record.group),
+      items: recordItems(accounts, record => record.block),
       fallback: (item, near) => [firstControl(item), ...near(), firstControl(section)],
     });
     for (const [id, record] of accounts) {
       if (!groups.has(id)) {
-        record.group.remove();
+        record.block.remove();
         accounts.delete(id);
       }
     }
@@ -610,14 +605,11 @@ export function createSettingsView({content, navigation, actions}) {
       let record = accounts.get(id);
       if (!record) {
         const item = hosts.values().next().value;
-        record = newRecord(key, key, [name, key, item.description].join(" ").toLowerCase());
+        record = newRecord(key, `${key}（${name}）`, [name, key, item.description].join(" ").toLowerCase());
         record.block.dataset.setting = key;
         record.block.dataset.search = record.searchText;
         record.description.textContent = item.description;
-        record.group = element("div", "", "account-settings ui-stack ui-divided");
-        record.group.dataset.density = "compact";
-        record.group.append(element("h4", name, "section-heading"), record.block);
-        section.append(record.group);
+        section.insertBefore(record.block, items.get("gemini_credits_api_key").block);
         accounts.set(id, record);
       }
       const restoreRowFocus = holdRowFocus(record, () => record.collect()[0]);
@@ -644,7 +636,7 @@ export function createSettingsView({content, navigation, actions}) {
           row = newSettingRow(record, host, label);
           const input = control(["", ...item.choices], false, {"": "未設定（保存値を削除）"});
           row.element.querySelector("label").htmlFor = input.id;
-          input.setAttribute("aria-describedby", record.description.id + " " + row.result.id);
+          input.setAttribute("aria-describedby", record.description.id + " " + resultTextId(row.result));
           row.element.querySelector(".settings-host-value").append(input);
           row.inputs = [input];
           row.draftKey = `setting:${host}:${key}:${id}`;
@@ -738,26 +730,6 @@ export function createSettingsView({content, navigation, actions}) {
     restoreFocus();
   }
 
-  let pathRecords = new Map();
-  function renderPaths() {
-    const group = sections.get("other");
-    const keys = new Set(state.names.flatMap(host => Object.keys(data(host)?.paths ?? {})));
-    for (const key of keys) {
-      let block = pathRecords.get(key);
-      if (!block) {
-        block = element("details", "", "settings-row ui-disclosure-row");
-        block.dataset.path = key;
-        block.dataset.search = key;
-        block.append(createRowSummary(key).summary, element("div", "", "settings-row-body ui-disclosure-row-body"));
-        pathRecords.set(key, block);
-        group.append(block);
-      }
-      const values = state.names.filter(host => data(host)?.paths?.[key]).map(host => [hostLabel(host), data(host).paths[key]]);
-      setText(block.querySelector(".settings-current-values"), hostSummary(values));
-      keepEqualNodes(block.querySelector(".settings-row-body"), values.map(([host, value]) => element("p", `${host}: ${value}`)));
-    }
-  }
-
   function render(next) {
     state = next;
     ensureSections();
@@ -767,9 +739,7 @@ export function createSettingsView({content, navigation, actions}) {
       showGroup();
       return;
     }
-    const keys = Object.keys(local.settings);
-    const payg = keys.filter(key => /_payg_(account|weekly_budget_usd)$/.test(key)).sort();
-    for (const key of [...payg, ...keys.filter(key => !payg.includes(key))]) {
+    for (const key of Object.keys(local.settings)) {
       if (local.settings[key].account_setting || key === "usage_reset_permissions" || key === "repositories") continue;
       if (key === repairTable && !items.has(key) && !state.names.some(host => data(host)?.settings?.[key]?.error)) continue;
       reconcileSetting(key);
@@ -779,7 +749,6 @@ export function createSettingsView({content, navigation, actions}) {
     if (items.has("serve_auth")) passkeyCard.render(items.get("serve_auth").block);
     connections.render();
     renderWarnings();
-    renderPaths();
     for (const host of state.names) renderTemporary(host);
     const section = sections.get("temporary");
     const restoreFocus = holdFocus(section, {
@@ -828,6 +797,7 @@ export function createSettingsView({content, navigation, actions}) {
   return {
     render, showGroup, records, closeItems, syncConnections: connections.sync,
     setActiveGroup(id) {
+      if (id === "usage") id = "connections";
       if (GROUPS.some(([group]) => group === id)) selectGroup(id);
     },
   };

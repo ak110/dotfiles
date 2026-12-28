@@ -14,7 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, expect_saved  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
@@ -102,8 +102,7 @@ async def test_setting_closed_while_saving_shows_the_result(screen_harness: _Scr
     await _expect(item).not_to_have_attribute("open", "")
     held.release.set()
     await item.locator(":scope > summary").click()
-    result = item.locator(".settings-row-result" if refused else ".settings-item-result")
-    await _expect(result).to_contain_text("合成の理由" if refused else "保存しました。")
+    await (_expect(item.locator(".settings-row-result")).to_contain_text("合成の理由") if refused else expect_saved(item))
     await _expect(field).to_have_value("54003")
     await _expect(_offer(item)).to_have_count(0)
     if refused:
@@ -128,7 +127,7 @@ async def test_saving_one_host_does_not_save_the_value_left_for_another(
     await _leave_and_return(page, item, "row")
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await _expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     assert remotes.updates == [("alpha", {"action": "set", "key": "serve_host", "value": "alpha-new"})]
     await _restore_draft(item)
     await _expect(item.get_by_label("beta")).to_have_value("beta-left")
@@ -163,7 +162,7 @@ async def test_field_changed_elsewhere_follows_the_saved_value_and_does_not_keep
     await _expect(_offer(item)).to_be_visible()
     await item.get_by_label("short_name", exact=True).fill("略称")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await _expect(item).to_contain_text("保存しました。")
+    await expect_saved(item)
     stored = config_settings.repository_settings(check_paths=False)[repo]
     assert stored["short_name"] == "略称"
     assert stored["edit"] == "awi"
@@ -195,7 +194,7 @@ async def test_field_changed_elsewhere_while_saving_follows_the_saved_value(
     await page.evaluate(_RESYNC)
     await _expect(edit).to_have_value("awi")
     held.release.set()
-    await _expect(item).to_contain_text("合成の理由" if refused else "保存しました。")
+    await (_expect(item).to_contain_text("合成の理由") if refused else expect_saved(item))
     await _expect(edit).to_have_value("awi")
     await _expect(platforms).to_have_value("windows")
     state = item.locator(".settings-draft-state")

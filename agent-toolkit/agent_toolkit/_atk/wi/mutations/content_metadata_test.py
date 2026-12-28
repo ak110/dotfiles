@@ -420,12 +420,19 @@ def test_show_body_edit_keeps_or_invalidates_target_commit(
     assert parsed is not None
     data, body = parsed
     data["target_commit"] = "a" * 40
+    retained = {
+        "draft_retry_fingerprint": "retry",
+        "proposal_fingerprint": "proposal",
+        "observation": {"details": "以前の記録"},
+    }
+    data.update(retained)
     path.write_text(frontmatter_parser.serialize_frontmatter(data, body), encoding="utf-8")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     with pytest.raises(SystemExit) as shown:
         atk.main(["wi", "show", filename, "--skip-pull"], home=tmp_path)
     assert shown.value.code == 0
     message = capsys.readouterr().out.split("\n", 2)[2].replace("変更前", "変更後")
+    assert all(key not in message for key in retained)
     if change_repo:
         message = message.replace("github.com/example/foo", "github.com/example/bar")
     args = _edit_body_args(tmp_path, filename, message)
@@ -435,6 +442,7 @@ def test_show_body_edit_keeps_or_invalidates_target_commit(
         assert result.value.code == 0, capsys.readouterr().err
     saved = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
     assert saved is not None and "変更後" in saved[1]
+    assert retained.items() <= saved[0].items()
     assert saved[0].get("target_commit") == (None if change_repo else "a" * 40)
 
 

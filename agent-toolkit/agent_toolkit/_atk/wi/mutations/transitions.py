@@ -36,10 +36,7 @@ from agent_toolkit._atk.wi.constants import (
 )
 from agent_toolkit._atk.wi.entries import CommitMetadata
 from agent_toolkit._atk.wi.mutations import transition_preflight as _preflight
-from agent_toolkit._atk.wi.mutations.targets import (
-    changed_components,
-    commit_values_by_path,
-)
+from agent_toolkit._atk.wi.mutations.targets import commit_values_by_path
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
@@ -121,7 +118,6 @@ def _apply_transition(
     exclusive: bool,
     now: datetime.datetime,
     note: str | None,
-    local_worktree: pathlib.Path | None,
     commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None],
     cooldown: Cooldown,
     answer_notes: dict[pathlib.Path, str],
@@ -147,7 +143,6 @@ def _apply_transition(
     if action == "adopt" and not actor_is_agent:
         _reject_report_with_pending_reply(paths)
     index = _wi_sync.claim_index(private_notes, paths) if exclusive else {}
-    components = {path: changed_components(local_worktree, commit_values[path]) for path in paths} if action == "adopt" else {}
     originals = {path: path.read_bytes() for path in index} if action == "reject" else {}
     claims: dict[pathlib.Path, _wi_sync.Claim] = {}
     _update_transition_metadata(paths, action=action, now=now, cooldown=cooldown, actor_is_agent=actor_is_agent)
@@ -200,10 +195,8 @@ def _apply_transition(
             data["unconfirmed_reply"] = True
         if action == "adopt" and data.get("type") == "awi":
             data["adopted_at"] = now.astimezone().isoformat(timespec="seconds")
-            data["adopted_components"] = components[path]
         else:
             data.pop("adopted_at", None)
-            data.pop("adopted_components", None)
         if lease is not None:
             data.pop(_lease.LEGACY_KEY, None)
             data[_lease.KEY] = lease.to_frontmatter()
@@ -427,7 +420,6 @@ def transition_entries(
                 now=now,
                 note=note,
                 commit_values=commit_values,
-                local_worktree=local_worktree,
                 cooldown=cooldown,
                 answer_notes=answer_notes,
                 lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
@@ -501,7 +493,6 @@ def apply_bulk_transition(
             lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
             note=note,
             commit_values=commit_values,
-            local_worktree=local_worktree,
             cooldown=cooldown,
             answer_notes=answer_notes,
             actor_is_agent=actor_is_agent,

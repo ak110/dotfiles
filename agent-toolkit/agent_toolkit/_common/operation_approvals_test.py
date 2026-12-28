@@ -22,7 +22,10 @@ def test_exact_input_and_consumption() -> None:
     approvals.bind_answer(metadata, question, "許可する")
     assert approvals.matches(metadata, question, "許可する", request)
     assert not approvals.matches(metadata, question, "許可する", {**request, "tool_input": {"command": "echo other"}})
+    other_host = metadata.copy()
     assert approvals.consume(metadata, question, "許可する", request)
+    assert approvals.consume(other_host, question, "許可する", request)
+    assert metadata != other_host
     approvals.bind_answer(metadata, question, "許可する")
     assert not approvals.matches(metadata, question, "許可する", request)
 

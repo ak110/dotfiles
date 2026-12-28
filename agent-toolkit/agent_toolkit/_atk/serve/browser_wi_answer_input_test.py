@@ -323,8 +323,8 @@ async def test_hidden_secret_is_shown_after_answering(browser_harness: _BrowserH
 
     await lose_answers(page, "**/api/entries/answer", int(lost))
     await detail.locator("#answer-input").press("Control+Enter")
-    await _expect(detail.locator("#detail-status")).to_have_text("秘匿値を伏せて保存した添付: server.log")
-    await _expect(detail.locator("#detail-status")).to_be_in_viewport()
+    await _expect(detail.locator(".ui-toast")).to_contain_text("秘匿値を伏せて保存した添付: server.log")
+    await _expect(detail.locator(".ui-toast")).to_be_in_viewport()
     assert len(_bodies(path)) == 1
 
 

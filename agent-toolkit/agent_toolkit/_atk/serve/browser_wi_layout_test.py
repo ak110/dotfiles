@@ -268,8 +268,8 @@ async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
     metrics = await measure(
         error_region,
         """element => {
-          const message = document.getElementById('operation-notice-message').getBoundingClientRect();
-          const close = document.getElementById('operation-notice-close-button').getBoundingClientRect();
+          const message = element.querySelector('.ui-toast-text').getBoundingClientRect();
+          const close = element.querySelector('.ui-toast-close').getBoundingClientRect();
           return {
             scrollWidth: document.documentElement.scrollWidth,
             viewportWidth: window.innerWidth,
@@ -373,7 +373,8 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
             await page.unroute("**/api/sync", fail_sync)
             await page.get_by_role("button", name="操作通知を閉じる").click()
             await playwright.async_api.expect(notice).to_be_hidden()
-            await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
+            pressed = page.locator("#refresh-button") if long_error else copy_button
+            await playwright.async_api.expect(pressed).to_be_focused()
             assert await control_positions() == before
 
             await page.route("**/api/sync", fail_sync)
@@ -394,9 +395,12 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
             last_row = rows.last
             await scroll_area.evaluate("e => { e.scrollTop = e.scrollHeight; }")
             scrolled = (await measure(scroll_area, "e => e.scrollTop"), await measured_box(last_row))
-            await notice.evaluate("e => { e.hidden = true; }")
+            await notice.get_by_role("button", name="操作通知を閉じる").click()
+            await playwright.async_api.expect(notice).to_be_hidden()
             await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
             assert (await measure(scroll_area, "e => e.scrollTop"), await measured_box(last_row)) == scrolled
+            await scroll_area.evaluate("e => { e.scrollTop = 0; }")
+            await playwright.async_api.expect(notice).to_have_attribute("hidden", "")
 
 
 @pytest.mark.asyncio(loop_scope="session")

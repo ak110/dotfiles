@@ -11,7 +11,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
@@ -95,7 +95,7 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     await page.route(re.compile(r"/api/settings(?:\?|$)"), settings)
     await page.set_viewport_size({"width": width, "height": 225 if width == 320 else 900})
     await page.goto(screen_harness.base_url + "/settings?group=usage")
-    row = page.locator(f'#settings-group-usage [data-setting="{key}"]')
+    row = page.locator(f'#settings-group-connections [data-setting="{key}"]')
     await row.locator("summary").click()
     local = row.get_by_label("browser-test", exact=True)
     peer = row.get_by_label(host, exact=True)
@@ -115,13 +115,13 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     await expect(peer).to_have_value("60")
     await expect(local).to_have_value("25")
     if failure == "conflict":
-        retry = page.locator("#settings-group-usage").get_by_role("button", name=f"{host}の設定を再取得", exact=True)
+        retry = page.locator("#settings-group-connections").get_by_role("button", name=f"{host}の設定を再取得", exact=True)
         await retry.click()
         await expect(retry).to_have_count(0)
         await expect(peer).to_have_value("60")
     await expect(row.locator("[data-saving]")).to_have_count(0)
     await save.click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(error).to_have_count(0)
     assert posts.count(("", "25", "20")) == (2 if failure == "local" else 1)
     expected_remote = [(host, "60", "30")]
@@ -146,15 +146,15 @@ async def test_settings_weekly_budgets_change_the_read_only_usage(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="利用枠", exact=True).click()
+    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続・利用枠", exact=True).click()
     for engine in ("claude", "codex", "gemini"):
         for suffix, value in (("account", "team"), ("weekly_budget_usd", "20")):
             key = f"{engine}_payg_{suffix}"
-            row = page.locator(f'#settings-group-usage [data-setting="{key}"]')
+            row = page.locator(f'#settings-group-connections [data-setting="{key}"]')
             await row.locator("summary").click()
             await row.get_by_label("browser-test", exact=True).fill(value)
             await row.get_by_role("button", name="保存", exact=True).click()
-            await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+            await expect_saved(row)
             assert config_screen.saved_setting_value(key) == value
     await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
     for engine in ("claude", "codex", "gemini"):

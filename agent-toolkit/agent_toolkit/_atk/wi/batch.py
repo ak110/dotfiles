@@ -33,6 +33,7 @@ from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_INBOX, WI
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
+from agent_toolkit._atk.wi.show import COMPACT_PREFIX
 from agent_toolkit._atk.wi.uwi_body import is_report_entry
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import wi_archive
@@ -47,7 +48,6 @@ _ENTRY_HEADING_RE = re.compile(
 
 _TYPE_HEADING_RE = re.compile("# (?:" + "|".join(WI_TYPES) + ")")
 _REPO_HEADING_RE = re.compile(r"## target_repo: .*")
-_DEPENDS_ON_HEADING_RE = re.compile(r"depends_on:(?P<inline>.*)")
 _DEPENDS_ON_ELEMENT_RE = re.compile(r"(?P<indent>[ \t]*)- (?P<value>.*)")
 _DEPENDS_ON_VALUE_RE = re.compile(r"(?P<scalar>.*?)(?P<trailing>\s+#.*|\s*)")
 """YAMLでは空白に続く`#`だけがコメントの開始となるため、最初の「空白＋`#`」以降と末尾の空白を`trailing`へ分離する。
@@ -80,6 +80,11 @@ def _entry_boundaries(lines: list[str]) -> list[int]:
 
 
 def _validate_entry(name: str, raw_text: str) -> BatchEntry:
+    if raw_text.startswith(COMPACT_PREFIX):
+        raise WebInputError(
+            Check.MISTAKE.explain(f"frontmatterの一部を省いた表示は取り込めない: {name}"),
+            next_action="`atk wi show --full <ファイル名>`か`atk wi show --all`で取得し直す",
+        )
     parsed = _frontmatter.parse_frontmatter(raw_text)
     if parsed is None:
         raise WebInputError(Check.MISTAKE.explain(f"frontmatterを解析できません: {name}"), next_action=_SHOW_FORMAT_NEXT_ACTION)
@@ -181,7 +186,7 @@ def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> l
         raise WebInputError(
             Check.MISTAKE.explain(f"エントリ見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {name}"),
             next_action=(
-                "`atk wi show`の出力を編集せずに渡すか、"
+                "`atk wi show --full <ファイル名>`か`atk wi show --all`の出力を編集せずに渡すか、"
                 f"エントリ見出しの` {_show_attachments.COUNT_KEY}=<件数>`と本文の後の添付一覧の行を一緒に削除して再実行する"
             ),
         )
@@ -330,18 +335,55 @@ def _has_inline_value(inline: str) -> bool:
     return bool(split.group("scalar").strip())
 
 
+def _transfer_sources(entry: BatchEntry, supplied: set[str], renames: dict[str, str], warnings: list[str]) -> BatchEntry:
+    from agent_toolkit._atk.wi import origins
+
+    data = entry.frontmatter.copy()
+    removed: set[str] = set()
+    if roots := origins.names(data):
+        removed.update(set(roots) - supplied)
+        if retained := [name for name in roots if name in supplied]:
+            data[origins.KEY] = retained
+        else:
+            del data[origins.KEY]
+    for field in ("observes", "observed_by", "proposal_id"):
+        value = data.get(field)
+        if not isinstance(value, str):
+            continue
+        if field == "proposal_id" and not value.startswith("answer/"):
+            continue
+        name = value.split("/", 2)[1] if field == "proposal_id" else value
+        if name not in supplied:
+            removed.add(name)
+            del data[field]
+        elif name in renames:
+            data[field] = value.replace(name, renames[name], 1)
+    if removed:
+        warnings.append(f"{entry.original_name}: 一緒に移さないWIへの参照を外しました: {'、'.join(sorted(removed))}")
+    if data == entry.frontmatter:
+        return entry
+    return dataclasses.replace(entry, frontmatter=data, raw_text=_frontmatter.serialize_frontmatter(data, entry.body))
+
+
 def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sensitive: bool) -> str:
+    content = entry.raw_text
+    for field in ("depends_on", "origin_awi"):
+        content = _rewrite_references(
+            dataclasses.replace(entry, raw_text=content), renames, case_sensitive=case_sensitive, field=field
+        )
+    return content
+
+
+def _rewrite_references(entry: BatchEntry, renames: dict[str, str], *, case_sensitive: bool, field: str) -> str:
     key = functools.partial(_wi_filenames.comparison_key, case_sensitive=case_sensitive)
     renames_by_key = {key(original): saved for original, saved in renames.items()}
-    raw_dependencies = entry.frontmatter.get("depends_on")
+    raw_dependencies = entry.frontmatter.get(field)
     dependencies: list[typing.Any] = raw_dependencies if isinstance(raw_dependencies, list) else []
     renamed = [value for value in dependencies if isinstance(value, str) and key(value) in renames_by_key]
     if not renamed:
         if isinstance(raw_dependencies, str) and key(raw_dependencies) in renames_by_key:
             raise WebInputError(
-                Check.MISTAKE.explain(
-                    f"depends_onがブロック形式シーケンスではないため読み替えできません: {entry.original_name}"
-                ),
+                Check.MISTAKE.explain(f"{field}がブロック形式シーケンスではないため読み替えできません: {entry.original_name}"),
                 next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
             )
         return entry.raw_text
@@ -349,21 +391,19 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sens
     frontmatter_end = lines.index("---", 1)
     heading_index: int | None = None
     for index in range(1, frontmatter_end):
-        heading = _DEPENDS_ON_HEADING_RE.fullmatch(lines[index])
+        heading = re.fullmatch(field + r":(?P<inline>.*)", lines[index])
         if heading is None:
             continue
         if _has_inline_value(heading.group("inline")):
             raise WebInputError(
-                Check.MISTAKE.explain(
-                    f"depends_onがブロック形式シーケンスではないため読み替えできません: {entry.original_name}"
-                ),
+                Check.MISTAKE.explain(f"{field}がブロック形式シーケンスではないため読み替えできません: {entry.original_name}"),
                 next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
             )
         heading_index = index
         break
     if heading_index is None:
         raise WebInputError(
-            Check.MISTAKE.explain(f"depends_onのブロックを特定できないため読み替えできません: {entry.original_name}"),
+            Check.MISTAKE.explain(f"{field}のブロックを特定できないため読み替えできません: {entry.original_name}"),
             next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
         )
     elements: list[tuple[int, str, str]] = []
@@ -374,9 +414,9 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sens
         elements.append((index, element.group("indent"), element.group("value")))
     block = "---\n" + "\n".join(lines[heading_index : heading_index + 1 + len(elements)]) + "\n---\n"
     parsed_block = _frontmatter.parse_frontmatter(block)
-    if parsed_block is None or parsed_block[0].get("depends_on") != dependencies:
+    if parsed_block is None or parsed_block[0].get(field) != dependencies:
         raise WebInputError(
-            Check.MISTAKE.explain(f"depends_onの要素行を一意に特定できないため読み替えできません: {entry.original_name}"),
+            Check.MISTAKE.explain(f"{field}の要素行を一意に特定できないため読み替えできません: {entry.original_name}"),
             next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
         )
     for (index, indent, value), dependency in zip(elements, dependencies, strict=True):
@@ -390,7 +430,7 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sens
                     "depends_onの要素行で値とコメントの境界を特定できないため読み替えできません: "
                     f"{entry.original_name}（{value}）"
                 ),
-                next_action=f"depends_onの要素行から行末のコメントを除き、{_DEPENDS_ON_BLOCK_NEXT_ACTION}",
+                next_action=f"{field}の要素行から行末のコメントを除き、{_DEPENDS_ON_BLOCK_NEXT_ACTION}",
             )
 
         lines[index] = f"{indent}- {renames_by_key[key(dependency)]}{split.group('trailing')}"
@@ -568,6 +608,8 @@ def _save_batch_entries(
             resolutions=resolutions,
         )
         imported = [entry for entry in entries if entry.original_name not in skipped]
+        supplied = {entry.original_name for entry in entries}
+        origin_warnings: list[str] = []
         assignments = _assign_filenames(
             private_notes,
             imported,
@@ -582,6 +624,7 @@ def _save_batch_entries(
                 path = _wi_entries.entry_path(private_notes, assignments[entry.original_name], fallback_date=now.date())
             except ActionableError as error:
                 raise WebInputError(error.reason, next_action=error.next_action) from error
+            entry = _transfer_sources(entry, supplied, renames, origin_warnings)
             content = _rewrite_depends_on(entry, renames, case_sensitive=case_sensitive)
             contents.append((path, _frontmatter.normalize_newlines(_inbox_content(content)).encode("utf-8")))
         attached = _referenced_attachments(imported)
@@ -598,6 +641,7 @@ def _save_batch_entries(
             existing=existing,
             case_sensitive=case_sensitive,
         )
+        warnings.extend(origin_warnings)
         count = len(imported)
         if count:
             mutation.commit(

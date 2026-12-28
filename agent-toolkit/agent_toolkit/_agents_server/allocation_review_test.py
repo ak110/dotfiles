@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit._agents_server import allocation_review, caller_credentials, session_errors
 from agent_toolkit._agents_server.operation_results import OperationResult
-from agent_toolkit._atk import usage_control
+from agent_toolkit._atk import usage_control, usage_review
 from agent_toolkit._common import agents_db, delegated_session, runtime_environment, usage_allocation
 from agent_toolkit._testing.config_support import _isolate_platformdirs
 from agent_toolkit._testing.limit_policies import submit
@@ -89,8 +89,8 @@ async def test_review_refused_while_full_is_due_again_without_new_materials(tmp_
     materials = _materials(work="1")
     monkeypatch.setattr(allocation_review.usage_control, "local_store", lambda: store)
     monkeypatch.setattr(allocation_review, "_begin", lambda process: store.begin_review(materials, process, lambda _: True))
-    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: ("a", _W, False))
-    monkeypatch.setattr(allocation_review, "_checked", lambda: None)
+    monkeypatch.setattr(usage_review, "reset_choice", lambda: ("a", _W, False))
+    monkeypatch.setattr(usage_review, "checked", lambda: None)
     caller = runtime_environment.CallerContext({"HOME": str(tmp_path)}, tmp_path)
 
     async def dispatch(request):
@@ -164,7 +164,7 @@ _W = 2_000_000_000.0
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_isolate_platformdirs")
 async def test_reset_check_runs_for_the_first_and_changed_choice_of_a_window(tmp_path, monkeypatch, checked, after, launched):
-    allocation_review._record_checked(checked)  # noqa: SLF001
+    usage_review.record_checked(checked)  # noqa: SLF001
     roles = []
 
     async def run(_dispatch, role="allocation-review"):
@@ -178,10 +178,10 @@ async def test_reset_check_runs_for_the_first_and_changed_choice_of_a_window(tmp
     monkeypatch.setattr(allocation_review, "_begin", lambda _process: usage_allocation.ReviewState())
     monkeypatch.setattr(allocation_review, "_finish", lambda _process, _failure, _session: None)
     monkeypatch.setattr(allocation_review, "_run", run)
-    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: after)
+    monkeypatch.setattr(usage_review, "reset_choice", lambda: after)
     await allocation_review._review("process", dispatch)  # noqa: SLF001
     assert roles == (["allocation-review", "allocation-reset-check"] if launched else ["allocation-review"])
-    assert allocation_review._checked() == (after if launched else checked)  # noqa: SLF001
+    assert usage_review.checked() == (after if launched else checked)  # noqa: SLF001
 
 
 @pytest.mark.parametrize("status", ["failed", "killed"])
@@ -201,11 +201,11 @@ async def test_failed_reset_check_is_retried_by_the_next_review(tmp_path, monkey
     monkeypatch.setattr(allocation_review, "_begin", lambda _process: usage_allocation.ReviewState())
     monkeypatch.setattr(allocation_review, "_finish", lambda _process, _failure, _session: None)
     monkeypatch.setattr(allocation_review, "_run", run)
-    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: ("a", _W, False))
+    monkeypatch.setattr(usage_review, "reset_choice", lambda: ("a", _W, False))
     for _ in range(2):
         await allocation_review._review("process", dispatch)  # noqa: SLF001
     assert roles == ["allocation-review", "allocation-reset-check"] * 2
-    assert allocation_review._checked() is None  # noqa: SLF001
+    assert usage_review.checked() is None  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
@@ -235,9 +235,9 @@ async def test_reset_check_is_recorded_only_when_the_checker_confirmed_the_windo
     monkeypatch.setattr(allocation_review, "_begin", lambda _process: usage_allocation.ReviewState())
     monkeypatch.setattr(allocation_review, "_finish", lambda _process, _failure, _session: None)
     monkeypatch.setattr(allocation_review, "_run", run)
-    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: choice["value"])
+    monkeypatch.setattr(usage_review, "reset_choice", lambda: choice["value"])
     await allocation_review._review("process", dispatch)  # noqa: SLF001
-    assert allocation_review._checked() is None  # noqa: SLF001
+    assert usage_review.checked() is None  # noqa: SLF001
     choice["value"] = ("a", _W, False)
     await allocation_review._review("process", dispatch)  # noqa: SLF001
     assert roles == ["allocation-review", "allocation-reset-check"] * 2
@@ -262,10 +262,10 @@ async def test_review_that_saved_nothing_keeps_its_failure_and_starts_no_check(t
         raise AssertionError("_runを置き換えたので起動要求は送らない")
 
     monkeypatch.setattr(allocation_review, "_run", run)
-    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: ("a", _W, False))
+    monkeypatch.setattr(usage_review, "reset_choice", lambda: ("a", _W, False))
     await allocation_review._review("process", dispatch)  # noqa: SLF001
     assert roles == ["allocation-review"]
-    assert allocation_review._checked() is None  # noqa: SLF001
+    assert usage_review.checked() is None  # noqa: SLF001
     failure = store.review_state().failure
     assert failure is not None and ("拒否" if outcome == "拒否" else "completed") in failure.reason
     assert not usage_control.review_due(), "同じ材料では始め直さない"
@@ -283,21 +283,23 @@ async def test_review_that_saved_nothing_keeps_its_failure_and_starts_no_check(t
         ("interrupted", True, True),
     ],
 )
+@pytest.mark.usefixtures("_isolate_platformdirs")
 async def test_finished_review_is_discarded_by_its_owner(tmp_path, monkeypatch, caplog, status, saved, confirmed, stop):
     from mcp.types import CallToolResult
 
     choice = ("a", _W, False)
-    revisions = iter([0, int(saved)])
     finished = []
     owners = {}
     stops = []
     checked = []
     monkeypatch.setattr(allocation_review, "_begin", lambda _process: usage_allocation.ReviewState())
-    monkeypatch.setattr(allocation_review, "_revision", lambda: next(revisions))
-    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: choice)
-    monkeypatch.setattr(allocation_review, "_checked", lambda: None)
+    monkeypatch.setattr(usage_control, "local_store", lambda: usage_allocation.Store(tmp_path, "test"))
+    if saved:
+        usage_control.local_store().commit(usage_allocation.Decision(reason="判断"), materials=_materials())
+    monkeypatch.setattr(usage_review, "reset_choice", lambda: choice)
+    monkeypatch.setattr(usage_review, "checked", lambda: None)
     monkeypatch.setattr(allocation_review, "_confirmed", lambda *_: choice if confirmed else None)
-    monkeypatch.setattr(allocation_review, "_record_checked", checked.append)
+    monkeypatch.setattr(usage_review, "record_checked", checked.append)
     monkeypatch.setattr(allocation_review, "_finish", lambda *args: finished.append(args))
 
     async def dispatch(request):
@@ -403,3 +405,144 @@ async def test_failed_review_records_the_missing_input_and_is_not_repeated(tmp_p
         assert "inaccessible_input" in failure.reason and "catalogs.codex" in failure.reason
         await allocation_review._review("proc-2", dispatch)  # noqa: SLF001
     assert starts.count("start") == 1
+
+
+@pytest.mark.usefixtures("_isolate_platformdirs")
+def test_unresolved_review_survives_restarts_and_reaches_each_inspection(tmp_path, monkeypatch):
+    from agent_toolkit._atk import operations
+
+    monkeypatch.setattr(operations, "_journal_available", lambda _: False)
+    monkeypatch.setattr(operations.state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(operations.config_settings, "load_config_strict", dict)
+    store = usage_control.local_store()
+    store.start_failed("起動を拒否", 20)
+    for _ in range(2):
+        rows = operations._inspect()  # noqa: SLF001
+        assert rows[0]["name"] == "利用枠の配分"
+        assert len(rows[0]["candidates"]) == 1
+        assert "起動を拒否" in rows[0]["candidates"][0]["cause"]
+    assert store.begin_review(_materials(work="a"), "dead", lambda _: False)
+    assert "途中で" in usage_review.display_issues()[0][1]
+    assert store.begin_review(_materials(work="a"), "retry", lambda _: False) is None
+    store.commit(usage_allocation.Decision(reason="修正"), materials=_materials(work="a"))
+    assert not usage_review.display_issues()
+    assert not any(row["name"] == "利用枠の配分" for row in operations._inspect())  # noqa: SLF001
+
+
+@pytest.mark.parametrize("sequence", list(itertools.permutations(["save", "stop", "read"])))
+def test_saving_and_stopping_do_not_leave_an_old_failure(tmp_path, sequence):
+    store = usage_allocation.Store(tmp_path, "env")
+    assert store.begin_review(_materials(work="old"), "first", lambda _: False)
+    store.finish_review("first", "保存できない")
+    previous = store.begin_review(_materials(work="a"), "second", lambda _: False)
+    assert previous is not None
+    saved = False
+    for event in sequence:
+        if event == "save":
+            store.commit(usage_allocation.Decision(reason="対処済み"), materials=_materials(work="a"))
+            saved = True
+        elif event == "stop":
+            store.withdraw_review("second", previous)
+        for alive in (True, False):
+            observed = store.review_state().observed(lambda _, alive=alive: alive)
+            assert (observed.failure is None) == saved
+
+
+@pytest.mark.usefixtures("_isolate_platformdirs")
+def test_unconfirmed_reset_is_separate_from_a_failed_save(monkeypatch):
+    monkeypatch.setattr(usage_review, "reset_choice", lambda: ("a", _W, False))
+    monkeypatch.setattr(usage_review, "checked", lambda: None)
+    store = usage_control.local_store()
+    assert store.begin_review(_materials(), "process", lambda _: False)
+    saved = store.commit(usage_allocation.Decision(reason="判断"), materials=_materials(), reset_window=("a", _W))
+    store.check_failed("process", "担当の起動が拒否された", "child")
+    store.finish_review("process", "停止")
+    issues = usage_review.display_issues()
+    assert len(issues) == 1 and "リセット権" in issues[0][1] and "拒否" in issues[0][1]
+    monkeypatch.setattr(usage_review, "reset_choice", lambda: ("b", _W, False))
+    assert not usage_review.display_issues()
+    monkeypatch.setattr(usage_review, "reset_choice", lambda: ("a", _W, False))
+    store.commit(usage_allocation.Decision(reason="確認"), base=saved.revision, reset_window=("a", _W))
+    assert not usage_review.display_issues()
+
+
+@pytest.mark.parametrize("offset", [0, 1, 86400])
+@pytest.mark.parametrize("account", ["a", "b"])
+@pytest.mark.parametrize("running", [True, False])
+def test_confirmation_resolves_only_the_observed_week(tmp_path, offset, account, running):
+    store = usage_allocation.Store(tmp_path, "env")
+    assert store.begin_review(_materials(), "process", lambda _: False)
+    decision = usage_allocation.Decision(reason="判断")
+    saved = store.commit(decision, materials=_materials())
+    store.checking("process", ("a", _W))
+    store.check_failed("process", "確認失敗", "child")
+    if not running:
+        store.finish_review("process", None)
+    store.commit(decision, base=saved.revision, reset_window=(account, _W + offset))
+    state = store.review_state()
+    assert (state.reset_window is None) == (account == "a" and offset <= 1)
+    assert (state.reset_failure is None) == (state.reset_window is None)
+
+
+def test_failure_after_a_saved_review_stops(tmp_path):
+    store = usage_allocation.Store(tmp_path, "env")
+    assert store.begin_review(_materials(), "dead", lambda _: False)
+    store.commit(usage_allocation.Decision(reason="判断"), materials=_materials())
+    saved = store.snapshot().last_decision
+    assert saved
+    store.start_failed("起動できません", saved.updated_at + 1)
+    failure = store.review_state().failure
+    assert failure and failure.reason == "起動できません"
+
+
+def test_start_before_import_and_full_check(tmp_path):
+    import os
+
+    store = usage_allocation.Store(tmp_path, "env")
+    store.start_failed("起動できません", 1, pid=os.getpid())
+    assert store.review_state().observed(lambda _: False).failure is None
+    previous = store.begin_review(_materials(), "process", lambda _: False)
+    assert previous is not None
+    store.commit(usage_allocation.Decision(reason="判断"), materials=_materials(), reset_window=("a", _W))
+    store.withdraw_review("process", previous)
+    assert store.review_state().reset_window is None
+    assert store.begin_review(_materials(), "next", lambda _: False)
+
+
+@pytest.mark.usefixtures("_isolate_platformdirs")
+def test_recovered_probe_clears_only_a_probe_failure(tmp_path):
+    _save(tmp_path)
+    store = usage_control.local_store()
+    saved = store.snapshot().last_decision
+    assert saved
+    at = saved.updated_at + 1
+    store.start_failed("要否不明", at, probe=True)
+    assert usage_review.outstanding()
+    assert not usage_control.review_due()
+    assert not usage_review.outstanding()
+    store.start_failed("起動に失敗", at)
+    assert not usage_control.review_due()
+    assert usage_review.outstanding()
+
+
+@pytest.mark.usefixtures("_isolate_platformdirs")
+@pytest.mark.asyncio
+async def test_check_only_commit_does_not_complete_a_review(monkeypatch):
+    store = usage_control.local_store()
+    decision = usage_allocation.Decision(reason="判断")
+    saved = store.commit(decision, materials=_materials(work="old"))
+    monkeypatch.setattr(
+        allocation_review, "_begin", lambda process: store.begin_review(_materials(work="new"), process, lambda _: False)
+    )
+
+    async def dispatch(_request):
+        raise AssertionError("起動要求は送らない")
+
+    async def run(_dispatch):
+        store.commit(decision, base=saved.revision)
+        return allocation_review._Result("未保存")  # noqa: SLF001
+
+    monkeypatch.setattr(allocation_review, "_run", run)
+    await allocation_review._review("process", dispatch)  # noqa: SLF001
+    failure = store.review_state().failure
+    assert failure and failure.reason == "未保存"

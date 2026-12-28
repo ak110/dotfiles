@@ -803,3 +803,32 @@ async def test_agent_document_scroll_and_compact_values(screen_harness: _ScreenH
             row.locator(".agent-status, .agent-status .status-chip, .agent-elapsed, .agent-usage"),
             "cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth)",
         )
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@routed_responses
+async def test_unresolved_allocation(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    issues = [
+        (1798400000, "利用枠の配分が未保存（解決待ち）　担当の起動を拒否：" + "入力の確認に失敗。" * 18 + "…"),
+        (1798390000, "リセット権の判断が未確認（見直し中）　確認結果を保存できません"),
+    ]
+
+    async def agents(route: playwright.async_api.Route) -> None:
+        await route.fulfill(json={"roots": [], "allocation_issues": issues})
+
+    await page.route("**/api/agents/list*", agents)
+    await page.goto(screen_harness.base_url + "/agents")
+    panel = page.locator("#agents-hosts")
+    expect = playwright.async_api.expect
+    await expect(panel.locator(".empty-state").first).to_be_visible()
+    await page.keyboard.press("Tab")
+    for width in (1280, 390):
+        await page.set_viewport_size({"width": width, "height": 800})
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=pathlib.Path(directory) / f"allocation-{width}.png")
+    await expect(panel.get_by_role("status").filter(has_text=issues[0][1]).first).to_be_visible()
+    issues.clear()
+    await page.reload()
+    await expect(panel.locator(".empty-state").first).to_be_visible()
+    await expect(panel.get_by_text("利用枠の配分が未保存", exact=False)).to_have_count(0)

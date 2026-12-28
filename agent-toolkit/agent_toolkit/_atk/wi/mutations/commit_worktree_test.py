@@ -30,7 +30,10 @@ def test_commit_transition_from_outside_worktree(
         git_repository.init_repository(directory, initial_branch="main")
     source = notes / "2026/10/entry.md"
     source.parent.mkdir(parents=True)
-    original = "---\nstate: processing\ntarget_repo: github.com/example/target\ntype: awi\nsource: test\n---\n\n要求\n"
+    original = (
+        "---\nstate: processing\ntarget_repo: github.com/example/target\ntype: awi\n"
+        f"target_commit: {'a' * 40}\nsource: test\n---\n\n要求\n"
+    )
     source.write_text(original, encoding="utf-8")
     git_repository.git_output(notes, "add", ".")
     git_repository.git_output(notes, "commit", "-q", "-m", "base")
@@ -56,6 +59,7 @@ def test_commit_transition_from_outside_worktree(
         assert f"- 対応commit: {short}\n" in text
         assert "- 対応commit件名: 要求を反映する" in text
         assert oid not in text
+        assert "target_commit:" not in text
         assert "- 対応commit作成者日時:" not in text
         assert source.exists()
     else:
@@ -99,7 +103,7 @@ def test_adopt_without_commit_records_commit_found_by_wi_trailer(
     text = source.read_text(encoding="utf-8")
     assert ("- 対応commit件名: feat: 要求を反映する" in text) is trailer
     assert "adopted_at:" in text
-    assert ("adopted_components:\n- ." in text) is trailer
+    assert "adopted_components:" not in text
     assert "state: processing\n" in other.read_text(encoding="utf-8")
 
 
@@ -138,8 +142,8 @@ def test_adopt_with_commit_also_records_commits_found_by_wi_trailer(
 @pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.parametrize(
     "query",
-    [("rev-parse", "--show-toplevel"), ("remote", "get-url", "origin"), ("log", "--reverse"), ("show", "--format=")],
-    ids=["worktree", "origin", "commits", "components"],
+    [("rev-parse", "--show-toplevel"), ("remote", "get-url", "origin"), ("log", "--reverse")],
+    ids=["worktree", "origin", "commits"],
 )
 def test_adopt_changes_nothing_when_a_query_times_out(
     query: tuple[str, ...], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

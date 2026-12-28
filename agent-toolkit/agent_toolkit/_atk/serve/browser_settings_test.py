@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit._atk import (
     billing_connection,
     config,
+    config_keys,
     config_screen,
     config_settings,
     config_stage_models,
@@ -31,6 +32,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _fetch_json,
     _observe_screen_requests,
+    expect_saved,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
@@ -72,7 +74,7 @@ async def _open_setting(row: playwright.async_api.Locator) -> None:
     await playwright.async_api.expect(row).to_have_attribute("open", "")
 
 
-@pytest.mark.cpu_limit(1.5, reason="実ブラウザーで3分類の設定配置と検索結果を、PC・モバイルの両方で確かめる。")
+@pytest.mark.cpu_limit(1.5, reason="実ブラウザーで各分類の設定配置と検索結果を、PC・モバイルの両方で確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -81,46 +83,37 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
             await page.goto(screen_harness.base_url + "/settings")
             expect = playwright.async_api.expect
             await expect(page.locator('[data-setting="x_api_env"]')).to_have_count(1)
-            for title, group, keys in (
-                (
-                    "週次・自動実行",
-                    "automation",
-                    [
-                        "weekly_research_auto_start",
-                        "weekly_research_x_api",
-                        "weekly_meta_auto_start",
-                        "session_review_auto_start",
-                    ],
-                ),
-                (
-                    "接続・資格情報",
-                    "connections",
-                    [
-                        "claude_credits_env",
-                        "claude_payg_env",
-                        "codex_credits_provider",
-                        "codex_payg_provider",
-                        "gemini_credits_api_key",
-                        "gemini_payg_api_key",
-                        "x_api_env",
-                        "protected_env_names",
-                        "protected_values",
-                    ],
-                ),
-                ("利用枠", "usage", ["gemini_payg_account", "gemini_payg_weekly_budget_usd"]),
-                ("環境", "other", ["agents_concurrency"]),
-            ):
+            await expect(page.locator("#settings-group-connections")).to_be_visible()
+            groups = {
+                "connections": "接続・利用枠",
+                "models": "工程別モデル",
+                "repos": "リポジトリ",
+                "integrations": "外部連携",
+                "automation": "自動実行",
+                "secrets": "秘匿値",
+                "serve": "atk serve",
+                "other": "環境",
+                "temporary": "一時指定",
+            }
+            assert await page.locator("#settings-group-links button").all_text_contents() == list(groups.values())
+            keys = [key for group in config_keys.SETTING_GROUPS.values() for key in group]
+            assert len(keys) == len(set(keys))
+            for group, settings in config_keys.SETTING_GROUPS.items():
+                if group == "repos":
+                    continue
+                title = groups[group]
                 if width == 390:
                     await page.locator("#settings-group-picker").select_option(label=title)
                 else:
                     await (
                         page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
                     )
-                for key in keys:
-                    await expect(page.locator(f'#settings-group-{group} [data-setting="{key}"]')).to_be_visible()
-                if group == "connections":
-                    shown = page.locator("#settings-group-connections [data-setting]")
-                    assert await shown.evaluate_all("rows => rows.map(row => row.dataset.setting)") == keys
+                shown = page.locator(f"#settings-group-{group} [data-setting]:visible")
+                assert await shown.evaluate_all("rows => rows.map(row => row.dataset.setting)") == [
+                    key for key in settings if key not in ("account_settings", "codex_auto_reset")
+                ]
+            await page.locator("#settings-search").fill("config_dir")
+            await expect(page.locator("#settings-content [data-path]")).to_have_count(0)
             await expect(page.locator('[data-setting$="_payg_weekly_budget_usd"]')).to_have_count(3)
             await expect(page.locator('[data-setting$="_model"]')).to_have_count(0)
             await page.locator("#settings-search").fill("weekly_research")
@@ -235,7 +228,7 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     assert config_screen.saved_setting_value("write_models") == value
     await row.locator("textarea").fill("agy:missing,claude:missing,codex:missing")
     await save.click()
-    await expect(row.locator(".settings-row-result")).to_contain_text("未確認")
+    await expect(page.locator("#operation-notice")).to_contain_text("未確認")
     await expect(save).to_be_focused()
     await expect(note).not_to_contain_text("初回の自動選定候補: ")
     assert config_screen.saved_setting_value("write_models") == "agy:missing,claude:missing,codex:missing"
@@ -297,8 +290,9 @@ async def test_stage_summary_keeps_saved_candidates_when_the_effective_list_diff
     field = row.locator("textarea")
     await field.fill(saved)
     await row.get_by_role("button", name="保存", exact=True).click()
-    await expect(row.locator(".settings-row-result")).to_contain_text("保存しました。警告:")
-    await expect(row.locator(".settings-row-result")).to_contain_text("effort medium が未確認")
+    notice = page.locator("#operation-notice")
+    await expect(notice).to_contain_text("orchestrate_modelsを保存しました。警告:")
+    await expect(notice).to_contain_text("effort medium が未確認")
     assert config_settings.load_config()["orchestrate_models"] == saved
     status, settings = await _fetch_json(page, "/api/settings")
     assert status == 200
@@ -371,7 +365,7 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await port.get_by_label("browser-test", exact=True).fill("54002")
     await port.get_by_role("button", name="保存").click()
     expect = playwright.async_api.expect
-    await expect(port.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(port)
     await expect(port.get_by_label("browser-test", exact=True)).to_have_value("54002")
     await expect(port.get_by_role("alert")).to_have_count(0)
     port_note = port.locator(".settings-row-note")
@@ -417,7 +411,7 @@ async def test_saving_the_default_value_removes_the_saved_value(screen_harness: 
     await expect(field).to_have_value("2.5x")
     await field.fill(default)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(note).to_be_empty()
     await expect(field).to_have_value(default)
     assert "agents_concurrency" not in config_settings.load_config()
@@ -435,8 +429,8 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     config_usage.update_temporary("claude_code_mode", config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"], None)
     await _observe_settings_reads(page)
     await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
-    for key, source in (("agents_concurrency", "環境変数"), ("claude_code_mode", "一時指定")):
+    for key, source, group in (("agents_concurrency", "環境変数", "環境"), ("claude_code_mode", "一時指定", "接続・利用枠")):
+        await page.get_by_role("navigation", name="設定の分類").get_by_text(group, exact=True).click()
         row = page.locator(f'[data-setting="{key}"]')
         await _open_setting(row)
         note = row.locator(".settings-row-note")
@@ -454,15 +448,15 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await expect(row.locator(".settings-row-note")).to_have_text(f"実効値: {concurrency}（環境変数）")
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(row.locator(".settings-row-note")).to_have_text(f"実効値: {concurrency}（環境変数）")
     assert "agents_concurrency" not in config_settings.load_config()
     await row.get_by_label("browser-test", exact=True).fill("2x")
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(row.locator(".settings-row-note")).to_have_text(f"実効値: {concurrency}（環境変数）")
     config.save_mutable_settings({"agents_concurrency": "2.5x"})
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "3x")
@@ -473,7 +467,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await _open_setting(row)
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(row.get_by_role("alert")).to_have_count(0)
     await expect(row.locator(".settings-row-note")).to_have_text("実効値: 3x（環境変数）")
     assert "agents_concurrency" not in config_settings.load_config()
@@ -484,14 +478,14 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await _open_setting(row)
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(row.get_by_role("alert")).to_have_count(0)
     assert "agents_concurrency" not in config_settings.load_config()
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
     await page.reload()
     await _wait_settings_read(page)
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
-    for key in ("agents_concurrency", "claude_code_mode"):
+    for key, group in (("agents_concurrency", "環境"), ("claude_code_mode", "接続・利用枠")):
+        await page.get_by_role("navigation", name="設定の分類").get_by_text(group, exact=True).click()
         row = page.locator(f'[data-setting="{key}"]')
         await _open_setting(row)
         await expect(row.locator(".settings-row-note")).to_be_empty()
@@ -578,8 +572,8 @@ async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
     await save.focus()
     await save.evaluate("(button) => { button.closest('main').scrollTop += button.getBoundingClientRect().bottom - 345; }")
     await page.keyboard.press("Enter")
-    notice = port.locator(".settings-item-result")
-    await playwright.async_api.expect(notice).to_have_text("保存しました。")
+    await expect_saved(port)
+    notice = page.locator("#operation-notice")
     await playwright.async_api.expect(notice).to_be_in_viewport()
     await playwright.async_api.expect(save).to_be_focused()
     summary = port.locator(":scope > summary")
@@ -625,21 +619,21 @@ async def test_settings_temporary_repository_and_array_operations(
     await _open_setting(existing)
     await existing.get_by_label("edit", exact=True).select_option("awi")
     short_name = existing.get_by_label("short_name", exact=True)
-    result = existing.locator(".settings-item-result")
     await short_name.fill("短い名前")
     await existing.get_by_role("button", name="保存", exact=True).click()
-    await playwright.async_api.expect(result).to_have_text("保存しました。")
+    await expect_saved(existing)
     assert "github.com/example/project" in config_settings.load_config()["repositories"]
     assert config_settings.repository_settings()["github.com/example/project"]["short_name"] == "短い名前"
     await short_name.fill("")
     await existing.get_by_role("button", name="保存", exact=True).click()
-    await playwright.async_api.expect(result).to_have_text("保存しました。")
+    await expect_saved(existing)
     assert "short_name" not in config_settings.repository_settings()["github.com/example/project"]
     await existing.get_by_role("button", name="登録を削除").click()
     await page.get_by_role("dialog", name="登録の削除の確認").get_by_role("button", name="削除する").click()
     await playwright.async_api.expect(existing).to_have_count(0)
-    done = repos.get_by_text("github.com/example/projectの登録を削除しました。", exact=True)
-    await playwright.async_api.expect(done).to_be_visible()
+    await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text(
+        "github.com/example/projectの登録を削除しました。"
+    )
 
     await nav.get_by_text("一時指定", exact=True).click()
     temporary = page.locator('[data-temporary-host=""]')
@@ -672,7 +666,7 @@ async def test_settings_host_scope_and_native_deadline(
     await _open_setting(page.locator('[data-temporary-host=""]'))
     await expect(page.get_by_label("until", exact=True)).to_have_attribute("type", "datetime-local")
     await expect(page.get_by_role("heading", name="工程別モデル")).not_to_be_visible()
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("接続・利用枠", exact=True).click()
     for key in ("usage_reset_permissions", "claude_auto_reset", *config_settings.ACCOUNT_SETTING_KEYS["codex"]):
         await expect(page.locator(f'[data-setting="{key}"]')).to_have_count(0)
 
@@ -752,7 +746,7 @@ async def test_closed_items_show_values_and_hide_descriptions(
             await page.goto(screen_harness.base_url + "/settings")
             expect = playwright.async_api.expect
             await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
-            groups = ("接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "環境")
+            groups = ("接続・利用枠", "外部連携", "自動実行", "秘匿値", "atk serve", "環境")
             for index, title in enumerate(groups):
                 if width < 600:
                     await page.locator("#settings-group-picker").select_option(label=title)
@@ -798,6 +792,6 @@ async def test_private_terms_edit(screen_harness: _ScreenHarness) -> None:
                 field = row.locator('input:not([type="hidden"]), textarea').first
                 await field.fill(value)
                 await row.get_by_role("button", name="保存", exact=True).click()
-                await playwright.async_api.expect(row.get_by_text("保存しました。", exact=True)).to_contain_text("保存")
+                await expect_saved(row)
                 assert config_settings.saved_private_terms() == tuple(json.loads(value))
                 await page.reload()

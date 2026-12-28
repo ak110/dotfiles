@@ -437,11 +437,6 @@ def _consume_uwi(
                     }
                 elif not operation_approvals.consume(metadata, question, answer, request, choices=choices):
                     return None
-                metadata["operation_approval_last_use"] = {
-                    "at": datetime.datetime.now().astimezone().isoformat(),
-                    "session_id": session,
-                    "tool_use_id": payload["tool_use_id"],
-                }
                 frontmatter.write_entry_text(path, frontmatter.serialize_frontmatter(metadata, body))
                 mutation.commit("chore: 操作承認を消費する", [str(path.relative_to(root))])
             grant_ongoing = not legacy and metadata["operation_approval"].get("state") == "approved"

@@ -11,6 +11,7 @@ from agent_toolkit._atk import (
     config_defaults,
     config_descriptions,
     config_env,
+    config_keys,
     config_repositories_cli,
     config_stage_models,
     config_usage,
@@ -84,6 +85,7 @@ class _AccountRow(TypedDict):
 
 
 class _Setting(TypedDict):
+    group: str
     effective: str | None
     error: NotRequired[str]
     read_only: NotRequired[bool]
@@ -192,6 +194,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
                 failure += f"。次の操作: {error.next_action}"
         description = config_descriptions.setting_description(key)
         settings[key] = {
+            "group": config_keys.SETTING_GROUP[key],
             "effective": env_values.public(key, effective) if isinstance(effective, str) else effective,
             **({"error": failure} if failure else {}),
             **({"read_only": True} if source == "不明" else {}),

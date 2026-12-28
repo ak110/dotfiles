@@ -7,7 +7,7 @@ from agent_toolkit._atk import config_screen, config_settings
 from agent_toolkit._atk.serve.browser_settings_test import _FakeRemotes, _screenshot, isolate_observation_refresh  # noqa: F401
 from agent_toolkit._common import usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import _screen_harness_fixture, _ScreenHarness  # noqa: F401
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -34,7 +34,7 @@ async def test_repair_settings(screen_harness: _ScreenHarness):
         await _screenshot(page, key)
         await field.fill(new)
         await row.get_by_role("button", name="保存").press("Enter")
-        await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+        await expect_saved(row)
     assert config_settings.load_config()[budget] == "100"
     assert config_settings.account_row("codex-payg:team") == {"codex_payg_weekly_budget_usd": "12"}
 
@@ -69,7 +69,7 @@ async def test_repair_deadline(screen_harness: _ScreenHarness):
     await expect(row).not_to_contain_text("invalid")
     await row.get_by_label("until", exact=True).fill("2099-01-01T12:00")
     await row.get_by_role("button", name="一時指定を保存").press("Enter")
-    await expect(row.get_by_text("保存しました。", exact=True)).to_be_visible()
+    await expect_saved(row)
     assert usage_settings.temporary_settings() == {"gemini_payg_weekly_budget_usd": "5"}
     assert usage_settings.deadline(usage_settings.read_settings()["until"]) > usage_settings.deadline("2098-12-30T00:00:00Z")
 
@@ -91,7 +91,7 @@ async def test_remote_repair_uses_the_peer_value(screen_harness: _ScreenHarness,
     await expect(row.locator('[data-host="peer"] .settings-row-note')).to_contain_text(key)
     await row.get_by_label("peer", exact=True).fill("80")
     await row.get_by_role("button", name="保存").press("Enter")
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     assert peer.values["peer"][key] == "80"
     assert config_settings.load_config()[key] == "40"
     table = page.locator('[data-setting="account_settings"]')

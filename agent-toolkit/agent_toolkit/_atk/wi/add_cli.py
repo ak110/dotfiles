@@ -10,7 +10,7 @@ from collections.abc import Callable
 from agent_toolkit._atk import managed_temp, run_skill_state
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import add, notices, prevention
+from agent_toolkit._atk.wi import add, notices, origins, prevention
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
@@ -227,6 +227,7 @@ def _hold_notices(
             (str(data.get("target_repo", prepared.target_repo)), parse_entry_message(message, entry_type=args.type)[1])
             for (data, _), message in zip(prepared.messages, messages, strict=True)
         ],
+        origin_awi=getattr(args, "origin_awi", None),
         kind=args.notice or NOTICE_CHANGE,
         now=now,
         attachment_changes=attachment_changes,
@@ -238,6 +239,8 @@ def _hold_notices(
 
 def _write_classification(args: argparse.Namespace, messages: list[str]) -> None:
     given = {key: value for key in ("kind", WI_PRIORITY_KEY) if (value := getattr(args, key, None)) is not None}
+    if values := getattr(args, "origin_awi", None):
+        given[origins.KEY] = values
     if not given:
         return
     classified = []
@@ -324,6 +327,16 @@ def _cmd_add(
             sys.exit(1)
         messages = [message]
     try:
+        parents = getattr(args, "from_wi", None)
+        if parents and parents != ["none"]:
+            args.origin_awi = origins.resolve(private_notes, parents)
+        elif not parents and is_agent_environment():
+            print("注意: 派生元が未指定。元の依頼があれば--from-wi WI名、なければ--from-wi noneを指定する。", file=sys.stderr)
+        for message in messages:
+            if origins.KEY in (parse_frontmatter(message) or ({}, ""))[0]:
+                raise WebInputError(
+                    Check.MISTAKE.explain("origin_awiは登録処理が記録する"), next_action="原稿から除き--from-wiで元を指定する"
+                )
         _write_classification(args, messages)
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
@@ -428,7 +441,7 @@ def _cmd_add(
         else:
             target_commit = (
                 None
-                if local_worktree is None
+                if args.type != WI_TYPE_AWI or local_worktree is None
                 else add.resolve_head_commit(local_worktree)
                 if commit_branch is None
                 else add.resolve_head_commit(local_worktree, revision=f"refs/remotes/origin/{commit_branch}")

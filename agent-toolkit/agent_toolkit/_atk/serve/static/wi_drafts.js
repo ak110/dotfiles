@@ -51,7 +51,11 @@ export function bindFieldDraft({control, before = control, attachments = null, k
     filesKept = true;
     if (key() === target) markDraftKept(control, textKept);
   });
-  control.addEventListener('input', store);
+  let inputEnd;
+  control.addEventListener('input', () => {
+    inputEnd = control.selectionStart;
+    store();
+  });
   return {
     store,
     hide,
@@ -67,26 +71,50 @@ export function bindFieldDraft({control, before = control, attachments = null, k
       markRestored(control);
       offer.restored(detail);
     },
-    sent() {
-      const sent = offer.waiting ? null : draftSent(key());
-      const forget = () => {
-        sent?.forget();
+    prepareSave({content, answer}) {
+      const remaining = attachments.pendingAfterSave();
+      return () => {
+        const later = remaining();
+        const value = control.value;
+        if (value === (content ?? answer) && !hasFiles(later)) return this.sent();
+        if (content !== undefined) later.base = content;
+        else later.text = unsentAnswer(answer, value, inputEnd);
+        return this.sent(later);
+      };
+    },
+    sent(later) {
+      const target = key();
+      const sent = offer.waiting ? null : draftSent(target);
+      const finish = () => {
+        if (later) {
+          if (sent?.revise(later) && !later.files.length) void writeDraftFiles(target, []).catch(() => {});
+        } else sent?.forget();
         if (offer.waiting && !read()) offer.replaced();
       };
       return {
         send: async request => {
           try {
             const result = await request();
-            forget();
+            finish();
             return result;
           } catch (error) {
-            if (error.payload?.code === 'sync_incomplete') forget();
+            if (error.payload?.code === 'sync_incomplete') finish();
             throw error;
           }
         }
       };
     }
   };
+}
+
+function unsentAnswer(sent, value, caret) {
+  const added = value.length - sent.length;
+  if (added <= 0) return value;
+  const inserted = end => end >= added && value.slice(0, end - added) + value.slice(end) === sent;
+  if (inserted(caret)) return value.slice(caret - added, caret);
+  let end = value.length;
+  while (end > added && value[end - 1] === sent[end - added - 1]) end--;
+  return inserted(end) ? value.slice(end - added, end) : value;
 }
 
 const sameText = (left, right) => (left ?? '').trim() === (right ?? '').trim();

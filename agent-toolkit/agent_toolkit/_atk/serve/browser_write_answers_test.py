@@ -13,7 +13,7 @@ from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
 from agent_toolkit._testing.serve_browser_harness_support import _screen_harness_fixture, _ScreenHarness  # noqa: F401
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve, expect_saved  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 
 pytestmark = [pytest.mark.browser]
@@ -84,7 +84,7 @@ async def test_settings_buttons_explain_a_refusal_and_a_lost_answer(screen_harne
 
     await page.route("**/api/glatasks/status", connected)
     await page.clock.install()
-    await page.goto(screen_harness.base_url + "/settings?group=automation")
+    await page.goto(screen_harness.base_url + "/settings?group=integrations")
     card = page.locator("#settings-glatasks-oauth")
     await _open_setting(card)
     message = card.locator("#settings-glatasks-message")
@@ -129,7 +129,7 @@ async def test_process_loop_action_runs_once_when_its_answer_is_lost(
         await page.locator("#process-loop-intervene-button").click()
         sent = await lose_answers(page, "**/api/process-loop/glatasks", 1)
         await page.locator("#process-loop-glatasks-button").click()
-        await _expect(page.locator("#process-loop-glatasks-result")).to_contain_text("オーケストレーターへ渡した。")
+        await _expect(page.locator("#operation-notice")).to_contain_text("オーケストレーターへ渡した。")
     assert cli.calls == 1
     assert len(sent) == 2 and len(set(sent)) == 1
 
@@ -155,7 +155,7 @@ async def test_setting_is_saved_once_when_its_answer_is_lost(
     await row.locator("input").first.fill("54003")
     sent = await lose_answers(page, "**/api/settings*", 1)
     await row.get_by_role("button", name="保存", exact=True).click()
-    await _expect(row.locator(".settings-item-result")).to_contain_text("保存しました")
+    await expect_saved(row)
     assert len(saves) == 1
     assert len(sent) == 2 and len(set(sent)) == 1
 
@@ -177,4 +177,4 @@ async def test_saved_setting_is_reported_after_every_answer_is_lost(screen_harne
     async with asyncio.timeout(20):
         while len(sent) < SEND_ATTEMPTS:
             await page.clock.run_for(1_000)
-    await _expect(result).to_contain_text("保存しました")
+    await expect_saved(row)

@@ -1,5 +1,5 @@
 import {BASE_PATH, PRESS_AGAIN, loadingState, renderList, setBusy, textWithIdentifiers} from "./common.js";
-import {createOperation, writeResult} from "./operation.js";
+import {createOperation, nameResult, resultElement, showResult, writeResult} from "./operation.js";
 import {askWrite, settleAnswer, writeRequest} from "./write_request.js";
 import {decorateWiReferences} from "./wi_reference.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
@@ -20,6 +20,7 @@ const submit = document.getElementById("process-loop-drain-submit");
 const closeButtons = ["process-loop-drain-close", "process-loop-drain-cancel"].map(id => document.getElementById(id));
 
 let place = null;
+let shownHost = null;
 let status = null;
 let confirmed = null;
 let unknown = "";
@@ -68,14 +69,22 @@ function showReasons(texts) {
 }
 
 const operation = createOperation(result, {
+  name: () => "process-loop",
   changed(pressed) {
     for (const element of [button, submit]) setBusy(element, pressed !== null);
     for (const element of closeButtons) element.disabled = pressed !== null;
   },
 });
 
+// 送った後に場所を替えたら、今の場所の結果と取り違えないよう、操作のそばには出さない。 pyfltr: allow-comment(判断の理由)
+const elsewhere = resultElement("");
+nameResult(alertText, () => "process-loop");
+nameResult(elsewhere, () => "process-loop");
+const resultPlace = host => !section.inert && place?.host === host ? result : elsewhere;
+
 async function send(pressed, host, request, action, texts) {
   waitingWrite = null;
+  writeResult(elsewhere, "");
   const outcome = await operation.run(pressed, onResend => settleAnswer(writeRequest(`${BASE_PATH}/api/process-loop/drain`, {
     method: "POST",
     headers: {"Content-Type": "application/json"},
@@ -101,12 +110,13 @@ async function settleWaitingWrite() {
   const check = "今の状態を確かめ、反映されていなければもう一度操作してください。";
   const outcome = await settleAnswer(answer ?? Promise.reject(new Error("控えがありません。")), {action: waiting.action, check});
   unknown = outcome.state === "unknown" ? outcome.message : "";
+  writeResult(elsewhere, "");
   operation.finish(outcome, waiting.texts);
 }
 
 function closeConfirmation() {
   closeDialog(dialog);
-  if (unknown) operation.show(unknown, "error");
+  if (unknown) showResult(resultPlace(confirmed.host), unknown, "error");
 }
 
 function changed() {
@@ -115,10 +125,12 @@ function changed() {
 
 button.addEventListener("click", async () => {
   if (operation.running) return;
-  operation.show("");
   if (status.drain) {
     const {label, host} = place;
-    await send(button, host, "resume", `${label}の受け付けを再開でき`, {done: () => `${label}の受け付けを再開しました。`});
+    await send(button, host, "resume", `${label}の受け付けを再開でき`, {
+      done: () => `${label}の受け付けを再開しました。`,
+      place: () => resultPlace(host),
+    });
     return;
   }
   confirmed = place;
@@ -147,10 +159,11 @@ form.addEventListener("submit", async event => {
       if (shown()) closeDialog(dialog);
       return `${asked.label}を終了待ちにしました。動いている仕事が終わると止まります。`;
     },
-    place: () => shown() ? alertText : result,
+    place: () => shown() ? alertText : resultPlace(asked.host),
   });
 });
 
+for (const output of [alertText, result]) output.addEventListener("dismiss", () => { unknown = ""; });
 for (const element of closeButtons) element.addEventListener("click", closeConfirmation);
 dialog.addEventListener("cancel", event => {
   event.preventDefault();
@@ -159,7 +172,10 @@ dialog.addEventListener("cancel", event => {
 
 document.addEventListener("atk-loop-place", ({detail}) => {
   const next = detail?.switching ? null : detail;
-  if (next && place && next.host !== place.host) operation.show("");
+  if (next && next.host !== shownHost) {
+    operation.clear();
+    shownHost = next.host;
+  }
   if (next || !detail?.switching) place = next;
   section.toggleAttribute("inert", Boolean(detail?.switching));
   show();

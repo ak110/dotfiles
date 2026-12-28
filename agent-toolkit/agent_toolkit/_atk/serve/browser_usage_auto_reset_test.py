@@ -18,7 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
@@ -92,26 +92,25 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
     await _shot(page, f"usage-read-only-{width}")
 
     await page.goto(screen_harness.base_url + "/settings?group=usage")
-    group = page.locator("#settings-group-usage .account-settings")
-    await expect(group).to_have_count(1)
+    row = page.locator('#settings-group-connections [data-setting="codex_auto_reset"]')
+    await expect(row).to_have_count(1)
     await expect(page.locator('[data-setting$="_permitted"]')).to_have_count(0)
-    row = group.locator('[data-setting="codex_auto_reset"]')
     await row.locator("summary").click()
     field = row.get_by_label("browser-test", exact=True)
     for choice in ("true", "false", ""):
         await field.select_option(choice)
         await row.get_by_role("button", name="保存").click()
-        await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+        await expect_saved(row)
         expected = {"codex:codex-shared": {"codex_auto_reset": choice}} if choice else {}
         assert json.loads(config.resolve_mutable_setting("account_settings")) == expected
         await expect(field).to_have_value(choice)
         await row.locator("summary").click()
         await expect(row.locator("summary .settings-current-values")).to_have_text(choice or "false")
         await row.locator("summary").click()
-    await group.scroll_into_view_if_needed()
+    await row.scroll_into_view_if_needed()
     await _shot(page, f"settings-codex-auto-reset-{width}")
     overflow = await measure(
-        group,
+        row,
         """node => {
           const edge = node.getBoundingClientRect().right;
           return [...node.querySelectorAll("label, input, select, button, span, p")]
@@ -120,7 +119,7 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
     )
     assert overflow == []
 
-    await expect(group.get_by_role("heading")).to_have_text("codex:codex-shared")
+    await expect(row.locator(".settings-row-label")).to_have_text("codex_auto_reset（codex:codex-shared）")
 
 
 @routed_responses
@@ -217,9 +216,9 @@ async def test_settings_target_only_the_selected_account(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.goto(screen_harness.base_url + "/settings?group=usage")
-    accounts = page.locator("#settings-group-usage .account-settings")
-    local = accounts.filter(has=page.get_by_role("heading", name="codex:codex-shared"))
-    remote = accounts.filter(has=page.get_by_role("heading", name=account))
+    accounts = page.locator('#settings-group-connections [data-setting="codex_auto_reset"]')
+    local = accounts.filter(has_text="codex:codex-shared")
+    remote = accounts.filter(has_text=account)
     await expect(accounts).to_have_count(2)
     await local.locator("summary").click()
     await local.get_by_label("browser-test", exact=True).select_option("false")
@@ -228,7 +227,7 @@ async def test_settings_target_only_the_selected_account(
     await expect(remote.locator(".settings-row-note")).to_have_text("実効値: false（既定値）")
     await remote.get_by_label(host, exact=True).select_option("true")
     await remote.get_by_role("button", name="保存").click()
-    await expect(remote.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(remote)
     assert saved == "true"
     await expect(remote.locator(".settings-row-note")).to_have_text("実効値: true（アカウントの設定）")
     await expect(local.get_by_label("browser-test", exact=True)).to_have_value("false")
@@ -277,7 +276,7 @@ async def test_deleted_account_setting_shows_the_default_before_the_host_is_read
     await expect(row.locator(".settings-row-note")).to_have_text("実効値: true（アカウントの設定）")
     await row.get_by_role("combobox").select_option("")
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     assert [post["value"] for post in posts] == [None]
     await expect(row.locator(".settings-row-note")).to_have_text("実効値: false（既定値）")
     await expect(row.locator("summary .settings-current-values")).to_contain_text("false")

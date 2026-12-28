@@ -16,7 +16,10 @@ def test_wi_show_saved_output_reports_user_fields(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     notes = _setup_notes(tmp_path)
-    _write_awi_file(notes, "comment.md", body="# 表題\n\n" + "長い本文\n" * 4000 + "\n## ユーザーコメント\n\n是正要求")
+    item = _write_awi_file(notes, "comment.md", body="# 表題\n\n" + "長い本文\n" * 4000 + "\n## ユーザーコメント\n\n是正要求")
+    item.write_text(
+        item.read_text(encoding="utf-8").replace("type: awi", "type: awi\nobservation:\n  old: value"), encoding="utf-8"
+    )
     _write_awi_file(notes, "plain.md", body="# コメントなし\n\n本文")
     _write_awi_file(notes, "fenced.md", body="# 引用\n\n```text\n## ユーザーコメント\n### 引用.md [inbox]\n---\ntype: awi\n---")
     _write_uwi_file(notes, "answered.md", question="確認しますか？\n\n```text\n## 回答\n```", answer="はい")

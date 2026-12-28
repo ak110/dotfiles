@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import time
 from collections import defaultdict
@@ -17,6 +18,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import exception_excerpt, redact_secrets
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.next_action import for_error
+lazy from agent_toolkit._atk import usage_review
 
 _REPO = "github.com/ak110/dotfiles"
 _JOURNALS = {
@@ -255,7 +257,21 @@ def _inspect() -> list[_Result]:
     with (root / "operations.lock").open("a+b") as handle:
         file_lock.acquire_lock(handle)
         try:
-            return check(root, sources, round(time.time(), 6))
+            results = check(root, sources, round(time.time(), 6))
+            try:
+                issues = usage_review.outstanding()
+            except (OSError, ValueError, sqlite3.Error) as error:
+                results.append(
+                    {"name": "利用枠の配分", "repo": _REPO, "status": "失敗", "candidates": [], "error": _reason(error)}
+                )
+            else:
+                if issues:
+                    candidates: list[_Candidate] = [
+                        {"kind": "error", "cause": message, "count": 1, "first": _iso(at), "last": _iso(at)}
+                        for at, message in issues
+                    ]
+                    results.insert(0, {"name": "利用枠の配分", "repo": _REPO, "status": "ok", "candidates": candidates})
+            return results
         finally:
             file_lock.release_lock(handle)
 

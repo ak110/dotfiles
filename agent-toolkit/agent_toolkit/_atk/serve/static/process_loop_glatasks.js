@@ -5,7 +5,7 @@ import {settleAnswer, writeRequest} from "./write_request.js";
 const section = document.getElementById("process-loop-glatasks");
 const button = document.getElementById("process-loop-glatasks-button");
 const result = document.getElementById("process-loop-glatasks-result");
-const operation = createOperation(result);
+const operation = createOperation(result, {name: () => button.textContent});
 let request = 0;
 let shown = 0;
 

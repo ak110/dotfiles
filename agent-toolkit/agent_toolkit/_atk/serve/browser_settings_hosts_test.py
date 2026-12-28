@@ -29,6 +29,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
     _wait_read_retry,
+    expect_saved,
     press_when_ready,
     retry_pressed,
     watch_retry_presses,
@@ -76,7 +77,7 @@ async def test_all_hosts_are_listed_in_one_item_and_saved_together(
         ("beta", "beta-host", "beta-new"),
     ):
         await expect(item.get_by_label(host or "browser-test", exact=True)).to_have_value(after)
-    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     await expect(item.locator(".settings-draft-state")).to_be_hidden()
     assert config_settings.load_config()["serve_host"] == "local-new"
     assert sorted(remotes.updates, key=lambda update: update[0]) == [
@@ -115,7 +116,7 @@ async def test_saving_keeps_the_screen_usable_and_the_latest_save_wins(
         await _open_setting(port)
         await port.get_by_label("browser-test", exact=True).fill("54003")
         await port.get_by_role("button", name="保存", exact=True).click()
-        await expect(port.locator(".settings-item-result")).to_have_text("保存しました。")
+        await expect_saved(port)
         await item.locator(":scope > summary").click()
         await expect(item).not_to_have_attribute("open", "")
         await _open_setting(item)
@@ -125,7 +126,7 @@ async def test_saving_keeps_the_screen_usable_and_the_latest_save_wins(
         await expect(row).to_have_attribute("data-saving", "")
     finally:
         first.set()
-    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     await expect(field).to_have_value("second")
     await expect(row).not_to_have_attribute("data-saving", "")
     assert [payload["value"] for host, payload in remotes.updates if host == "alpha"] == ["first", "second"]
@@ -165,7 +166,7 @@ async def test_an_older_failed_save_does_not_replace_the_newer_input(
         await save.click()
     finally:
         release.set()
-    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     await expect(row.get_by_role("alert")).to_have_count(0)
     await expect(field).to_have_value("fixed")
 
@@ -240,7 +241,7 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     await _screenshot(page, "settings-unreachable-host")
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
 
     async def recover_on_retry(route: playwright.async_api.Route) -> None:
         assert route.request.method == "POST"
@@ -652,7 +653,7 @@ async def test_saved_value_stays_until_the_host_is_read_again(
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
-    category = "atk serve" if payload == "set" else "利用枠"
+    category = "atk serve" if payload == "set" else "接続・利用枠"
     await page.get_by_role("navigation", name="設定の分類").get_by_text(category, exact=True).click()
     item = page.locator(f'[data-setting="{key}"]')
     field = item.locator('[data-host="alpha"] input')
@@ -661,7 +662,7 @@ async def test_saved_value_stays_until_the_host_is_read_again(
     try:
         await field.fill(after)
         await item.get_by_role("button", name="保存", exact=True).click()
-        await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+        await expect_saved(item)
         await expect(field).to_have_value(after)
         await asyncio.to_thread(reading.wait)
         async with page.expect_response("**/api/settings?host=alpha&selection=1"):
@@ -685,15 +686,15 @@ async def test_saved_value_stays_until_the_host_is_read_again(
 @pytest.mark.parametrize(
     ("key", "category", "secret", "after", "shown"),
     [
-        ("gemini_payg_api_key", "接続・資格情報", "fixture-raw-31", "fixture-raw-31", "[REDACTED]"),
+        ("gemini_payg_api_key", "接続・利用枠", "fixture-raw-31", "fixture-raw-31", "[REDACTED]"),
         (
             "claude_payg_env",
-            "接続・資格情報",
+            "接続・利用枠",
             "fixture-raw-31",
             "ANTHROPIC_API_KEY=fixture-raw-31\nANTHROPIC_BASE_URL=https://example.invalid",
             "ANTHROPIC_API_KEY=[REDACTED]\nANTHROPIC_BASE_URL=https://example.invalid",
         ),
-        ("protected_values", "接続・資格情報", "fixture-raw-31", "社内キー=fixture-raw-31", "社内キー=[REDACTED]"),
+        ("protected_values", "秘匿値", "fixture-raw-31", "社内キー=fixture-raw-31", "社内キー=[REDACTED]"),
     ],
     ids=["gemini", "environment", "protected"],
 )
@@ -727,7 +728,7 @@ async def test_saved_secret_is_masked_before_the_host_is_read_again(
     await page.route("**/api/settings?host=alpha&selection=1", pending)
     await field.fill(after)
     await item.get_by_role("button", name="保存", exact=True).click()
-    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     assert remotes.updates == [("alpha", {"action": "set", "key": key, "value": after})]
     await expect(field).to_have_value(shown)
     await item.locator(":scope > summary").click()

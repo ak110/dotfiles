@@ -16,7 +16,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved, press_usage_refresh  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -80,7 +80,7 @@ async def test_weekly_payg_budget_display_and_local_save(
             assert config_screen.saved_setting_value(key) == initial
         await field.fill(final)
         await row.get_by_role("button", name="保存", exact=True).click()
-        await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+        await expect_saved(row)
         assert config_screen.saved_setting_value(key) == final
     assert config_screen.saved_setting_value(codex) == "unlimited"
     await page.goto(screen_harness.base_url + "/usage")
@@ -91,9 +91,9 @@ async def test_weekly_payg_budget_display_and_local_save(
 async def _settings(page, base_url):
     await page.goto(base_url + "/settings")
     if await page.evaluate('matchMedia("(width <= 48rem)").matches'):
-        await page.locator("#settings-group-picker").select_option("usage")
+        await page.locator("#settings-group-picker").select_option("connections")
     else:
-        await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="利用枠", exact=True).click()
+        await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続・利用枠", exact=True).click()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -151,7 +151,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await local_value.fill("0")
     await peer_value.fill("60")
     await row.get_by_role("button", name="保存", exact=True).click()
-    await expect(row.locator(".settings-item-result").last).to_contain_text("保存")
+    await expect_saved(row)
     await page.goto(screen_harness.base_url + "/usage")
     await expect(card).to_contain_text("無制限")
     await expect(remote).to_contain_text(re.compile(r"/\s*60"))

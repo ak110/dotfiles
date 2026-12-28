@@ -189,7 +189,11 @@ def reset_held(account: str, window_end: float | None) -> bool:
 def review_due() -> bool:
     store = local_store()
     snapshot = usage_materials.synchronize(store)
-    return store.review_state().due(snapshot.last_decision, usage_materials.review_materials(snapshot))
+    review = store.review_state()
+    due = review.due(snapshot.last_decision, usage_materials.review_materials(snapshot))
+    if not due and review.probe_failure:
+        store.clear_probe(review.probe_failure)
+    return due
 
 
 class ReadMark(pydantic.BaseModel):
@@ -555,7 +559,16 @@ def commit(source: Path, *, changes: str | None = None) -> Committed:
     snapshot = usage_materials.synchronize(store)
     decision, dropped = _accept_decision(snapshot, submission.decision)
     read = submission.read
-    saved = store.commit(decision, base=read.revision, read_id=read.id, materials=read.materials)
+    account = config_resolution.current_account("codex")
+    identity = account.removeprefix("codex:") if account else None
+    end = usage_materials.codex_weekly_end(identity) if identity and config_resolution.codex_auto_reset_enabled() else None
+    saved = store.commit(
+        decision,
+        base=read.revision,
+        read_id=read.id,
+        materials=read.materials,
+        reset_window=(identity, end) if identity and end is not None else None,
+    )
     if saved.decision.reset_hold != decision.reset_hold:
         kept = "する" if saved.decision.reset_hold is not None else "しない"
         dropped.append(f"reset_hold: 材料を読んだ後に別の判断が保存されたため、その判断の「温存{kept}」を残した")

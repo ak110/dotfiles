@@ -21,6 +21,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure, measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    expect_saved,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -83,7 +84,7 @@ async def test_hosts_of_one_account_share_one_budget_field(
     await _screenshot(page, f"budget-before-{width}")
     await shared.fill("50")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     await expect(shared).to_have_value("50")
     await expect(item).not_to_contain_text("由来:")
     assert config_settings.account_row(_ROW) == {_KEY: "50"}
@@ -130,7 +131,7 @@ async def test_shared_budget_is_saved_through_a_reachable_host(screen_harness: _
     )
     await item.get_by_label("peer-b", exact=True).fill("50")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     assert saved_hosts == ["peer-b"]
 
 
@@ -213,7 +214,7 @@ async def test_closed_rows_align_their_values_in_every_category(
             expect = playwright.async_api.expect
             await expect(page.locator("#settings-glatasks-oauth .settings-current-values")).to_have_text("未設定")
             checked = 0
-            for group in ("connections", "usage", "models", "automation", "serve", "other", "temporary"):
+            for group in ("connections", "models", "integrations", "automation", "secrets", "serve", "other", "temporary"):
                 if width < 600:
                     await page.locator("#settings-group-picker").select_option(group)
                 else:
@@ -231,7 +232,7 @@ async def test_closed_rows_align_their_values_in_every_category(
                 )
                 checked += len(edges)
                 assert len({tuple(edge) for edge in edges}) == 1, (group, edges)
-                if width > 600 and group == "usage":
+                if width > 600 and group == "connections":
                     row = page.locator('[data-setting="claude_payg_account"]')
                     await row.locator("summary").first.click()
                     field = await measured_box(row.locator(".settings-host-value > input").first)

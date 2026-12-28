@@ -56,7 +56,9 @@ FRAME_PARTS = frozenset(
         "ui-tabs",
         "ui-toast",
         "ui-toast-close",
+        "ui-toast-item",
         "ui-toast-message",
+        "ui-toast-result",
     }
 )
 _COMPOUND = re.compile(r"(?:[.\[][\w-]+(?:=\"[^\"]*\")?\]?)+")

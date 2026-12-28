@@ -311,7 +311,9 @@
   .ui-result { color: var(--color-secondary-text); }
   .ui-result[data-tone="error"] { color: var(--color-danger); }
   .ui-result[data-tone="warning"] { color: var(--color-warning); }
-  .ui-result[data-tone="success"] { color: var(--color-success); }
+  .ui-result:has(> .ui-notice-dismiss) { display: flex; align-items: flex-start; }
+  .ui-result > .ui-notice-dismiss { order: 1; }
+  .ui-result > .ui-notice-dismiss + * { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
   .ui-notice-text { white-space: pre-wrap; }
   .ui-notice-text + .ui-notice-text {
     display: block;
@@ -325,6 +327,11 @@
     border-color: transparent;
     color: inherit;
     background: transparent;
+  }
+  /* 操作のそばに出る文では、1行の文でも枠の高さを変えないよう、1行目の中に収める。
+     上端に留める通知に使うと、行の高さの端数で、入力中の欄が1pxずれる。 pyfltr: allow-comment(判断の理由) */
+  :is(.ui-result, .ui-notice:not([data-pinned])) > .ui-notice-dismiss {
+    margin-block: var(--dismiss-margin);
   }
   /* スクロールする領域の上端に留める通知。領域より高い時だけ通知の中をスクロールする。
      pyfltr: allow-comment(判断の理由) */
@@ -402,9 +409,18 @@
   /* 見出しの行のアイコンの操作は塗らずに詰めて並べ、右端のアイコンを本文の右端にそろえる。
      pyfltr: allow-comment(判断の理由) */
   .ui-dialog-header > .ui-actions { gap: 0; }
+  .ui-dialog-header > .ui-actions > button[aria-expanded] { padding-inline: var(--space-1); }
+  @media (width <= 23rem) {
+    .ui-dialog-header[data-stack-narrow] > .ui-actions:has(> button[aria-expanded]:not([hidden])) {
+      grid-area: 3 / 1 / auto / 4;
+      justify-self: end;
+      margin-block-start: var(--space-1);
+    }
+  }
   .ui-dialog-header > .ui-actions .button-secondary:not(:hover) { background: transparent; }
   .ui-dialog-header > .ui-dialog-close { margin-inline-end: calc(-1 * var(--icon-button-inset)); }
   .ui-dialog-body {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--space-3);

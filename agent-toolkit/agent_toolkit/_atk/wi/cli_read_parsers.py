@@ -187,9 +187,19 @@ def _add_mq_read_parsers(sub: Any) -> None:
         ),
     )
     show_output.add_argument(
+        "--thread",
+        action="store_true",
+        help="ファイル名を指定し、同じ依頼から分けたWIも含め、元の依頼から質問・回答・作業結果まで続けて表示する。",
+    )
+    show_output.add_argument(
+        "--full",
+        action="store_true",
+        help="frontmatterの全項目と本文を表示する。別環境に移す時に使う（--allでも全項目を表示）。",
+    )
+    show_output.add_argument(
         "--meta",
         action="store_true",
-        help="本文を除き、frontmatterの項目だけを表示する。",
+        help="本文を除き、frontmatterの全項目だけを表示する。",
     )
     show_output.add_argument(
         "--history",
