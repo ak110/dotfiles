@@ -272,6 +272,26 @@ def _unlabeled(decided: _Decided) -> Iterable[str]:
         yield unlabeled
 
 
+def _awaiting_commits(decided: _Decided, taken: Collection[str]) -> Iterable[str]:
+    """取り込みを待つ変更は、直接取り込んでも渡し直しても、取り込み担当の検証と採否を飛ばす。
+    pyfltr: allow-comment(判断の理由)
+    """
+    subject = decided.subject
+    for name in sorted(taken):
+        handed = f"{name}: 取り込みを待つ変更（{subject.waiting[name]}）"
+        if decided.facts[name].commits and not decided.landed:
+            message = f"{handed}のコミットが取り込み範囲にある"
+            if not subject.force:
+                yield (
+                    f"{message}。採否は取り込み担当が終えるため、扱いを指定せずに、それまで待つ。"
+                    "誤って含めたなら、除いて再レビューする"
+                )
+                continue
+            subject.warnings.append(f"{message}（--forceにより続行した）")
+        if name in subject.chosen:
+            yield f"{handed}の採否は取り込み担当が終える。扱いの指定を外す"
+
+
 def _idle_commits(decided: _Decided) -> Iterable[str]:
     subject = decided.subject
     if decided.landed:
@@ -283,7 +303,6 @@ def _idle_commits(decided: _Decided) -> Iterable[str]:
             subject.tree, subject.range_base, subject.head, subject.published, planned=planned
         )
         if wi.settlement is None
-        and wi.name not in subject.waiting
         and wi.name not in decided.reported
         and (
             wi.state in {WI_STATE_INBOX, WI_STATE_HOLD}
@@ -584,19 +603,9 @@ def _decide(subject: Subject, landed: bool, judgment: Judgment, foreign: Collect
         no_merge=landed,
     )
     # 手放したWIは、割り当て直すまで、別のレーンが処理していることがある。 pyfltr: allow-comment(判断の理由)
-    names = [
-        name
-        for name in subject.names
-        if name in subject.active or name in subject.waiting or lane_treatments.is_finished(facts[name])
-    ]
-    # 渡したWIの採否は取り込み担当が終える。`inbox`にある間に足したコミットは、渡し直す扱いを決められる。
-    # pyfltr: allow-comment(判断の理由)
-    taken = {
-        name
-        for name in subject.waiting
-        if name in facts and (facts[name].state == WI_STATE_PROCESSING or not facts[name].commits)
-    }
-    names = [name for name in names if name not in taken or lane_treatments.is_finished(facts[name])]
+    names = [name for name in subject.names if name in subject.active or lane_treatments.is_finished(facts[name])]
+    # 渡したWIの採否は取り込み担当が終える。 pyfltr: allow-comment(判断の理由)
+    taken = {name for name in subject.waiting if name in facts and name not in names}
     carried = lane_treatments.carried(
         row for row in subject.interrupted if row["name"] in names and lane_treatments.applies(row, facts[row["name"]])
     )
@@ -622,12 +631,7 @@ def _decide(subject: Subject, landed: bool, judgment: Judgment, foreign: Collect
     ]
     # 割当から外すWIへ扱いの指定も案内すると、外した後にその指定で断られる。 pyfltr: allow-comment(判断の理由)
     decided = _Decided(subject, landed, judgment, facts, decision, {*foreign, *taken})
-    problems = [
-        f"{name}: 渡した変更（{subject.waiting[name]}）の取り込みを待っている。採否は取り込み担当が終えるため、"
-        + ("終わるまで続きのコミットを渡さずに待つ" if facts[name].commits else "扱いの指定を外す")
-        for name in sorted(taken)
-        if name in subject.chosen or facts[name].commits
-    ]
+    problems = list(_awaiting_commits(decided, taken))
     problems += [problem for problem in decision.problems if problem.partition(": ")[0] not in foreign]
     for check, only in _TREATMENT_CHECKS:
         if only is None or only.route is subject.route:

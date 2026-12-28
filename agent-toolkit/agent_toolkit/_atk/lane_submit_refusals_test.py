@@ -707,6 +707,42 @@ def test_a_landed_wi_is_left_to_the_integrator(
 
 
 @pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで一度渡し、統合先に入る前に直接の取り込みを試みる。")
+def test_a_change_waiting_in_the_queue_is_not_integrated_directly(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    lane = _Lane(flow, pushes=True)
+    monkeypatch.setattr(lane_push, "_send", lambda *_args: None)
+    monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
+    code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=True, check_only=False)
+    assert code == 0, err
+    before = lane.unchangeable()
+    for check_only in (True, False):
+        code, _, err = _submitted(lane, monkeypatch, pushes=False, check_only=check_only)
+        assert code == 2 and "取り込みを待つ変更（handoff/lane-01-" in err and err.count(f"{lane.first}: ") == 1, err
+    assert lane.unchangeable() == before
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで一度渡し、統合先に入った後、採用の前に同じWIのコミットを足す。")
+@pytest.mark.parametrize("options", [(), ("--adopt", "{first}")], ids=["plain", "adopt"])
+@pytest.mark.parametrize("started", [False, True], ids=["inbox", "processing"])
+def test_more_commits_of_a_landed_wi_wait_for_the_integrator(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, options: tuple[str, ...], started: bool
+) -> None:
+    lane = _Lane(flow, pushes=True)
+    monkeypatch.setattr(lane_push, "_send", lambda *_args: None)
+    monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
+    code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=True, check_only=False)
+    assert code == 0, err
+    git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", str(lane.record["branch"]))
+    if started:
+        flow.ok("wi", "start-processing", lane.first, "--target-repo", str(flow.repo))
+    lane.commit("more", f"feat: 足した変更\n\nWI: {lane.first}")
+    code, _, err = _submitted(lane, monkeypatch, "--continue", "{second}", *options, pushes=True)
+    assert code == 2 and "取り込みを待つ変更（handoff/lane-01-" in err and "それまで待つ" in err, err
+    assert "--adopt" not in err and err.count(f"{lane.first}: ") == 1, err
+
+
+@pytest.mark.usefixtures("own_process_tree")
 @pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで、手放したWIを別の会話が処理中にして提出する。")
 def test_the_holder_of_a_returned_wi_is_shown_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     lane = _Lane(flow, pushes=False)
