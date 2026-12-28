@@ -133,7 +133,9 @@ def test_append_replayed_onto_another_host_is_still_found(
     capsys.readouterr()
 
     assert _replace(tmp_path) == 1
-    assert _offered(capsys.readouterr().err) == [f"--drop-append {replayed[:10]}"]
+    refused = capsys.readouterr().err
+    assert "実装の前に案を2つ比べる。" in refused
+    assert _replace(tmp_path, *" ".join(_offered(refused)).split()) == 0
 
 
 @pytest.mark.parametrize("append_first", [True, False], ids=["append-made-first", "replacement-made-first"])
@@ -168,6 +170,75 @@ def test_append_that_arrived_under_an_unsent_replacement_is_shown(
     assert "実装の前に案を2つ比べる。" in refused and item.read_bytes() == before
     assert _replace(tmp_path, *" ".join(_offered(refused)).split()) == 0
     assert "案を2つ比べる" not in item.read_text(encoding="utf-8")
+
+
+def _assert_shown_then_droppable(home: pathlib.Path, item: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    before = item.read_bytes()
+    assert "案を2つ比べる" in before.decode()
+    capsys.readouterr()
+    assert _replace(home) == 1
+    refused = capsys.readouterr().err
+    assert "実装の前に案を2つ比べる。" in refused and item.read_bytes() == before
+    assert _replace(home, *" ".join(_offered(refused)).split()) == 0, capsys.readouterr().err
+    assert "案を2つ比べる" not in item.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("recovered", [False, True], ids=["left-uncommitted", "recovered-by-wi-commit"])
+def test_append_whose_commit_was_refused_is_shown(
+    item: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], recovered: bool
+) -> None:
+    notes = item.parents[2]
+    hooks = tmp_path / "refusing-hooks"
+    hooks.mkdir()
+    hook = hooks / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    git.run_git(notes, "config", "core.hooksPath", hooks.as_posix())
+    assert _run(tmp_path, [*_edit_body_args(tmp_path, _ITEM, _APPENDED, append=True), _REPO]) != 0
+    git.run_git(notes, "config", "--unset", "core.hooksPath")
+    assert git.git_output(notes, "status", "--porcelain") != ""
+    if recovered:
+        assert _run(tmp_path, ["wi", "commit"]) == 0
+        assert git.git_output(notes, "log", "-1", "--format=%s") != "chore: append wi item"
+    _assert_shown_then_droppable(tmp_path, item, capsys)
+
+
+@pytest.mark.parametrize("later", ["chore: add 1 awi item", "chore: edit wi item"], ids=["add", "edit"])
+def test_append_carried_by_a_later_commit_after_a_replay_is_shown(
+    item: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], later: str
+) -> None:
+    notes = item.parents[2]
+    second = _write_awi_file(notes, "20261007-010614-902.md", body=AGENT_AWI_BODY, source="test")
+    git.commit_all(notes, "chore: add 1 awi item")
+    git.run_git(notes, "push", "origin", "main")
+    other = tmp_path / "other"
+    git.run_git(tmp_path, "clone", "--quiet", str(tmp_path / "origin.git"), str(other))
+    _append(tmp_path, _APPENDED)
+    second.write_text(second.read_text(encoding="utf-8") + "\n別の項目。\n", encoding="utf-8")
+    git.commit_all(notes, later)
+    remote = other / item.relative_to(notes)
+    settled = remote.read_text(encoding="utf-8").replace("state: inbox", "state: adopted")
+    remote.write_text(settled.rstrip("\n") + "\n\n## 処理結果\n\n- 採用した\n", encoding="utf-8")
+    git.commit_all(other, "chore: process 1 entry (adopted)")
+    git.run_git(other, "push", "origin", "HEAD:main")
+    assert _run(tmp_path, ["wi", "pull"]) == 0
+    assert git.git_output(notes, "log", "-1", "--format=%s", "--", item.relative_to(notes).as_posix()) == later
+    _assert_shown_then_droppable(tmp_path, item, capsys)
+
+
+def test_own_replacement_replayed_onto_another_host_does_not_stop_the_next_one(
+    item: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = item.parents[2]
+    other = tmp_path / "other"
+    git.run_git(tmp_path, "clone", "--quiet", str(tmp_path / "origin.git"), str(other))
+    assert _replace(tmp_path, draft=f"{AGENT_AWI_BODY}\n\n初めの詳細化。\n") == 0
+    (other / "other.txt").write_text("別のホスト\n", encoding="utf-8")
+    git.commit_all(other, "other host")
+    git.run_git(other, "push", "origin", "HEAD:main")
+    assert _run(tmp_path, ["wi", "pull"]) == 0
+    assert git.git_output(notes, "log", "-1", "--skip=1", "--format=%s") == "other host"
+    assert _replace(tmp_path) == 0, capsys.readouterr().err
 
 
 def test_next_action_alone_names_each_append_and_how_to_read_it(

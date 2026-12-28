@@ -384,7 +384,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     edit.add_argument(
         "--drop-append",
         metavar="ID",
-        type=_unread_appends.commit_id,
+        type=_unread_appends.append_id,
         action="append",
         default=None,
         help=(

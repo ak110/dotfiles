@@ -44,7 +44,6 @@ from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
 EDIT_COMMIT = "chore: edit wi item"
-APPEND_COMMIT = "chore: append wi item"
 
 _USER_COMMENT_EDIT_NEXT_ACTION = (
     "本文からユーザーコメント節（`## ユーザーコメント`見出し以降）を除いて再実行する。"
@@ -390,7 +389,7 @@ def append_entry_content(
         target_repo=target_repo,
         storage=storage,
         expected_content=expected_content,
-        commit_message=APPEND_COMMIT,
+        commit_message="chore: append wi item",
         content_validator=reject_incomplete_policy,
         finalized_content=finalized_content,
         dry_run=dry_run,

@@ -498,11 +498,11 @@ def _reject_unread_appends(
         reasons.append(f"指定したIDに当たる追記が無いため、保存していない: {'、'.join(found.unknown)}（{path.name}）")
         actions.append(f"`{unknown}`を外す")
     if found.missing:
-        shown = "\n".join(f"追記 {item.commit}（{item.saved_at}）:\n{item.text}" for item in found.missing)
+        shown = "\n".join(f"追記 {item.id}（{item.saved_at}）:\n{item.text}" for item in found.missing)
         reasons.append(
             f"投入か前回の本文の置き換えの後に届いた追記が原稿に無いため、保存していない: {path.name}\n{shown}\n追記の終わり"
         )
-        titles = "、".join(f"{item.commit}「{item.title}」" for item in found.missing)
+        titles = "、".join(f"{item.id}「{item.title}」" for item in found.missing)
         actions.append(
             f"原稿に無い追記{len(found.missing)}件を`atk wi show {path.name}`で読む: {titles}。"
             "要る内容は原稿へ入れる。入れ終えたか不要と確かめた追記ごとに、今回の引数へ`--drop-append <ID>`を足す"
@@ -515,7 +515,7 @@ def _print_partial_appends(partial: list[_unread_appends.Append]) -> None:
     for item in partial:
         lost = "\n".join(item.lost)
         _outcome.report_info(
-            f"追記 {item.commit}「{item.title}」のうち、次の行は原稿に無かった。要る内容なら足して保存し直す:\n{lost}"
+            f"追記 {item.id}「{item.title}」のうち、次の行は原稿に無かった。要る内容なら足して保存し直す:\n{lost}"
         )
 
 

@@ -11,18 +11,19 @@ import re
 
 from agent_toolkit._atk.wi import frontmatter, user_comment
 from agent_toolkit._atk.wi.legacy import WI_STATES
-from agent_toolkit._atk.wi.mutations.entry_edit import APPEND_COMMIT, EDIT_COMMIT
+from agent_toolkit._atk.wi.mutations.entry_edit import EDIT_COMMIT
 from agent_toolkit._git import command as git
 
 _ID_LENGTH = 10
 _TITLE_LENGTH = 40
+_ENTRY = re.compile(r"\d{4}/\d{2}/[^/]+\.md")
 _RESULT_HEADING = "## 処理結果"
-_COMMIT = re.compile(rf"[0-9a-f]{{{_ID_LENGTH},40}}")
+_ID = re.compile(rf"[0-9a-f]{{{_ID_LENGTH},40}}")
 
 
 @dataclasses.dataclass(frozen=True)
 class Append:
-    commit: str
+    id: str
     saved_at: str
     text: str
     lost: list[str]
@@ -41,42 +42,44 @@ class Found:
     unknown: list[str]
 
 
-def commit_id(value: str) -> str:
-    if _COMMIT.fullmatch(value) is None:
+def append_id(value: str) -> str:
+    if _ID.fullmatch(value) is None:
         raise argparse.ArgumentTypeError(f"保存を断った時に示された追記のIDを指定する: {value}")
     return value
 
 
 def find(notes: pathlib.Path, path: pathlib.Path, *, current: str, draft: str, dropped: list[str]) -> Found:
-    """投入か本文を最後に置き換えた保存の後に届いた追記のうち、原稿に残っていないものを古い順に返す。
-    期限だけの保存や画面のユーザーコメントの保存も同じ件名で残るため、本文が変わったかは内容で見る。
-    作成とコミットの時刻が違う置き換えは、別のホストの追記を見ずに保存した後で載せ直されたかもしれないので、起点にしない
-    （載せ直しでは必ず違う。載せ直していない保存も秒をまたぐと違うが、残っている追記を消す時に1回余分に示すだけで済む）。
-    見出しと、追記の前からある行は、追記を知らない原稿にもあるので数えない。半分以上が無ければ残っていないとみなす
-    （2026年12月の2,679回の置き換えでは118回が当たり、1行でも無ければ断る形では165回だった）。
+    """投入か本文を最後に置き換えた保存の後に届いた行のうち、原稿に残っていないものを古い順に返す。
+    追記は、コミットの件名でなく本文に足された行から拾う。保存を拒まれた追記は未コミットのまま残るか別の件名で確定し、
+    載せ直しで合成できなかった追記は後のコミットに入るためである。
+    作成とコミットの時刻が違う置き換えは、別のホストの追記を見ずに保存した後で載せ直されたものなので、起点にしない。
+    見出しと、前からある行は、追記を知らない原稿にもあるので数えない。半分以上が無ければ残っていないとみなす。
     pyfltr: allow-comment(判断の理由)
     """
     saves = _saves(notes, path)
-    commits = [save.commit for save in saves if save.subject == APPEND_COMMIT]
-    found = Found([], [], [value for value in dropped if not any(commit.startswith(value) for commit in commits)])
-    if not commits:
-        return found
-    texts = _contents(notes, sorted({oid for save in saves for oid in (save.old, save.new)}))
+    if not saves:
+        return Found([], [], dropped)
+    texts = _contents(notes, sorted({save.blob for save in saves}))
+    working = git.output(["hash-object", "--", path.relative_to(notes).as_posix()], notes)
+    if working != saves[0].blob:
+        saves.insert(0, _Save(working, str(int(path.stat().st_mtime)), replaces=False, replayed=False))
+        texts[working] = current
+    found = Found([], [], [value for value in dropped if not any(save.blob.startswith(value) for save in saves)])
     present, kept = set(_significant(_body(current))), set(_significant(_body(draft)))
-    for save in saves:
-        before, after = _body(texts[save.old]), _body(texts[save.new])
-        if save.subject == EDIT_COMMIT:
-            if save.authored == save.committed and _significant(before) != _significant(after):
+    for save, older in itertools.pairwise(saves):
+        before, after = _body(texts[older.blob]), _body(texts[save.blob])
+        if save.replaces:
+            if not save.replayed and _significant(before) != _significant(after):
                 break
             continue
         added = [line for line in _inserted(before, after) if not line.strip() or line.strip() in present]
         lines = [line for line in _significant(added) if line not in set(_significant(before))]
         lines = [line for line in lines if not line.startswith("#")] or lines
         lost = [line for line in lines if line not in kept]
-        if not lost or any(save.commit.startswith(value) for value in dropped):
+        if not lost or any(save.blob.startswith(value) for value in dropped):
             continue
         saved_at = datetime.datetime.fromtimestamp(int(save.authored)).astimezone().isoformat()
-        append = Append(save.commit[:_ID_LENGTH], saved_at, _shown(added), lost)
+        append = Append(save.blob[:_ID_LENGTH], saved_at, _shown(added), lost)
         (found.missing if len(lost) * 2 >= len(lines) else found.partial).insert(0, append)
     return found
 
@@ -89,29 +92,31 @@ def _shown(added: list[str]) -> str:
 
 @dataclasses.dataclass(frozen=True)
 class _Save:
-    commit: str
+    blob: str
     authored: str
-    committed: str
-    subject: str
-    old: str
-    new: str
+    replaces: bool
+    replayed: bool
 
 
 def _saves(notes: pathlib.Path, path: pathlib.Path) -> list[_Save]:
-    paths = [path.relative_to(notes).as_posix(), *(f"{state}/{path.name}" for state in WI_STATES)]
+    """1件の置き換えは1つのWIだけを変える。同じ件名でほかのWIも変わったコミットは、載せ直しで先の変更をまとめて含む。
+    pyfltr: allow-comment(判断の理由)
+    """
+    paths = {path.relative_to(notes).as_posix(), *(f"{state}/{path.name}" for state in WI_STATES)}
     log = git.output(
-        ["log", "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H %at %ct %s", "HEAD", "--", *dict.fromkeys(paths)],
+        ["log", "--raw", "--full-diff", "--no-abbrev", "--no-renames", "--format=%x01%at %ct %s", "HEAD", "--", *sorted(paths)],
         notes,
     )
     result = []
     for record in log.split("\x01")[1:]:
         header, *changes = record.splitlines()
-        commit, authored, committed, subject = header.split(" ", 3)
-        if subject in (APPEND_COMMIT, EDIT_COMMIT):
-            for line in changes:
-                if line.startswith(":"):
-                    _old_mode, _new_mode, old, new, _rest = line.split(maxsplit=4)
-                    result.append(_Save(commit, authored, committed, subject, old, new))
+        authored, committed, subject = header.split(" ", 2)
+        blobs = {name: change.split()[3] for change, _, name in (line.partition("\t") for line in changes) if name}
+        entries = [name for name in blobs if name in paths or _ENTRY.fullmatch(name)]
+        for name in paths & blobs.keys():
+            if blobs[name].strip("0"):
+                replaces = subject == EDIT_COMMIT and len(entries) == 1
+                result.append(_Save(blobs[name], authored, replaces, replayed=authored != committed))
     return result
 
 
