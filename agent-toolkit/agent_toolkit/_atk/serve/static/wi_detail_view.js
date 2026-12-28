@@ -70,14 +70,23 @@ function showAnswerEditControl(content, entry) {
   header.append(button);
 }
 
-export function rememberReadingPosition() {
+export function rememberReadingPosition(trackParagraph = false) {
   const panel = scrollAreaOf(byId("detail-dialog-body"));
   const content = byId("detail-content");
   const top = panel.scrollTop;
   const offset = content.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+  const width = panel.clientWidth;
+  const bounds = panel.getBoundingClientRect();
+  const paragraph = trackParagraph && [...panel.querySelectorAll(".entry-content :is(p, li, h1, h2, h3, pre, tr)")].find(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.height > 0 && rect.bottom > bounds.top && rect.top < bounds.bottom;
+  });
   return () => {
-    if (offset > 0) panel.scrollTop = top;
-    else panel.scrollTop += content.getBoundingClientRect().top - panel.getBoundingClientRect().top - offset;
+    const current = scrollAreaOf(byId("detail-dialog-body"));
+    if (paragraph?.isConnected && (current !== panel || width !== current.clientWidth)) {
+      paragraph.scrollIntoView({block: "start", behavior: "instant"});
+    } else if (offset > 0) current.scrollTop = top;
+    else current.scrollTop += content.getBoundingClientRect().top - current.getBoundingClientRect().top - offset;
   };
 }
 

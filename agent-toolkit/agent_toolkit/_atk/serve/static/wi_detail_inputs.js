@@ -88,7 +88,7 @@ let restoreReadingPosition;
 
 // 前の操作の結果で、新しい入力の停止と案内を決めない。 pyfltr: allow-comment(判断の理由)
 function openInputMode(mode) {
-  restoreReadingPosition = rememberReadingPosition();
+  restoreReadingPosition = rememberReadingPosition(true);
   setDetailMode(mode);
   retireDetailResult();
   judgeDetail();
