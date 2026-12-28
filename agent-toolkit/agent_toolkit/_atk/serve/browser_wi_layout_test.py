@@ -801,3 +801,37 @@ async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
                 assert await measure(fitting, "element => element.scrollWidth <= element.clientWidth")
     async with _at_viewport(page, 1280, 800):
         assert await measure(wide, "element => element.scrollWidth <= element.clientWidth")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHarness) -> None:
+    _entry_path(browser_harness.root, "20261222-215459-201.md").write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n# 対象\n", encoding="utf-8"
+    )
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    await page.locator(".entry-select").first.wait_for()
+    await _wait_connected(page)
+    table = page.locator(".wi-table-scroll")
+    controls = table.locator(".entry-row :is(a[href], button, input, select, textarea, summary, [tabindex='0']):visible")
+    count = await controls.count()
+    assert count >= 4
+    for width in (768, 800):
+        async with _at_viewport(page, width, 800):
+            assert await measure(table, "table => table.scrollWidth > table.clientWidth")
+            await table.focus()
+            for key, indices in (("Tab", range(count)), ("Shift+Tab", range(count - 2, -1, -1))):
+                for index in indices:
+                    await page.keyboard.press(key)
+                    cut = await measure(
+                        controls.nth(index),
+                        """element => {
+                        if (document.activeElement !== element) return null;
+                        const box = element.getBoundingClientRect();
+                        const view = element.closest(".wi-table-scroll").getBoundingClientRect();
+                        const style = getComputedStyle(element);
+                        const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+                        return Math.max(view.left - box.left, box.right - view.right) + reach;
+                    }""",
+                    )
+                    assert cut is not None and cut <= 0.6, (width, key, index, cut)

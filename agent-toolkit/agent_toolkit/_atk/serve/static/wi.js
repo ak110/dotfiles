@@ -198,6 +198,9 @@ function handleClearFilters(event) {
 }
 
 function bindEvents() {
+  byId('entry-list').addEventListener('focusin', ({target}) => {
+    if (target.matches(':focus-visible')) target.scrollIntoView({block: 'nearest', inline: 'nearest', container: 'nearest'});
+  });
   document.addEventListener('focusin', handleFocusIn);
   document.addEventListener('atk-repository-settings-change', () => {
     void initialization.then(() => Promise.all([loadBranchRegistry(), reloadFromExternalChange()]));
