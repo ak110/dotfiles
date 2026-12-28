@@ -98,37 +98,51 @@ def _start(arguments: list[str]) -> int:
     has_command = "N" not in letters and b"sessiontype none" not in resolved.stdout.splitlines()
     keeps_stdout = has_command and not sys.stdout.isatty()
     flags = {"remote": "remoteforward" in config, "verbose": "v" in letters, "stdout": keeps_stdout, "command": has_command}
-    supervisor = subprocess.Popen(
-        [
-            # uvが作る一時の環境のPythonは、`update-dotfiles`のキャッシュの消去で消える。 pyfltr: allow-comment(外部制約)
-            getattr(sys, "_base_executable", sys.executable),
-            os.path.abspath(__file__),
-            "--supervise",
-            ",".join(name for name, enabled in flags.items() if enabled),
-            ssh,
-            *(part for option in forced for part in ("-o", option)),
-            *kept,
-        ],
-        stdin=subprocess.DEVNULL,
-        stdout=None if keeps_stdout else subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-    )
-    assert supervisor.stderr is not None
-    opened = threading.Event()
-    relay = threading.Thread(target=_relay, args=(supervisor.stderr, opened), daemon=True)
-    relay.start()
+    command = [
+        # uvが作る一時の環境のPythonは、`update-dotfiles`のキャッシュの消去で消える。 pyfltr: allow-comment(外部制約)
+        getattr(sys, "_base_executable", sys.executable),
+        os.path.abspath(__file__),
+        "--supervise",
+        ",".join(name for name, enabled in flags.items() if enabled),
+        ssh,
+        *(part for option in forced for part in ("-o", option)),
+        *kept,
+    ]
+    interrupted: queue.SimpleQueue[None] = queue.SimpleQueue()
+    previous = signal.signal(signal.SIGINT, lambda *_: interrupted.put(None))
+    supervisor = None
     try:
-        # Windowsでは、読み取りや期限のない待機をCtrl+Cで中断できない。 pyfltr: allow-comment(外部制約)
-        while relay.is_alive():
-            relay.join(0.2)
-    except KeyboardInterrupt:
-        if _WINDOWS:
-            subprocess.run(_stop_command(supervisor.pid), capture_output=True, check=False)
-        else:
-            _terminate_owned(supervisor)
-        supervisor.wait()
+        try:
+            supervisor = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=None if keeps_stdout else subprocess.DEVNULL, stderr=subprocess.PIPE
+            )
+        finally:
+            signal.signal(signal.SIGINT, previous)
+        if not interrupted.empty():
+            raise KeyboardInterrupt
+        return _await_open(supervisor, has_command=has_command)
+    except BaseException:
+        if supervisor is not None and supervisor.poll() is None:
+            if _WINDOWS:
+                subprocess.run(_stop_command(supervisor.pid), capture_output=True, check=False)
+            else:
+                _terminate_owned(supervisor)
+            supervisor.wait()
         raise
-    if not opened.is_set():
+
+
+def _await_open(supervisor: subprocess.Popen[bytes], *, has_command: bool) -> int:
+    assert supervisor.stderr is not None
+    result: queue.SimpleQueue[bool | OSError] = queue.SimpleQueue()
+    threading.Thread(target=_relay, args=(supervisor.stderr, result), daemon=True).start()
+    # Windowsでは、読み取りや期限のない待機をCtrl+Cで中断できない。 pyfltr: allow-comment(外部制約)
+    while True:
+        with contextlib.suppress(queue.Empty):
+            opened = result.get(timeout=0.2)
+            break
+    if isinstance(opened, OSError):
+        raise opened
+    if not opened:
         code = supervisor.wait()
         if code != 0:
             _say(f"接続できませんでした (exit={code})。")
@@ -141,13 +155,18 @@ def _start(arguments: list[str]) -> int:
     return 0
 
 
-def _relay(stream: io.BufferedIOBase, opened: threading.Event) -> None:
-    for line in stream:
-        if line == _OPENED:
-            opened.set()
-            return
-        sys.stderr.buffer.write(line)
-        sys.stderr.buffer.flush()
+def _relay(stream: io.BufferedIOBase, result: queue.SimpleQueue[bool | OSError]) -> None:
+    try:
+        with stream:
+            for line in stream:
+                if line == _OPENED:
+                    result.put(True)
+                    return
+                sys.stderr.buffer.write(line)
+                sys.stderr.buffer.flush()
+        result.put(False)
+    except OSError as error:
+        result.put(error)
 
 
 class _Supervisor:
@@ -165,7 +184,7 @@ class _Supervisor:
         if sys.platform == "win32":
             ctypes.windll.kernel32.SetConsoleCtrlHandler(None, True)
         else:
-            for number in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP):
+            for number in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP, signal.SIGTSTP):
                 signal.signal(number, signal.SIG_IGN)
             signal.signal(signal.SIGTERM, lambda *_: self._request_stop())
         code = self._connect_first()
@@ -257,6 +276,10 @@ def _main() -> int:
         return _start(sys.argv[1:])
     except KeyboardInterrupt:
         return 130
+    except BrokenPipeError:
+        with open(os.devnull, "wb") as null:
+            os.dup2(null.fileno(), 2)
+        return 1
 
 
 if __name__ == "__main__":

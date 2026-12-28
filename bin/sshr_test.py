@@ -1,21 +1,26 @@
 import contextlib
+import io
 import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import time
 from collections.abc import Callable
+from typing import Any
 
 import psutil
 import pytest
+
+from libexec import sshr_background
 
 _BIN = pathlib.Path(__file__).resolve().parent
 _BACKGROUND = [sys.executable, str(_BIN.parent / "libexec/sshr_background.py")]
 _LAUNCHER = [str(_BIN / ("sshr.cmd" if sys.platform == "win32" else "sshr"))]
 _FAKE_SSH = """
-import json, pathlib, sys, time
+import json, pathlib, signal, sys, time
 root = pathlib.Path(__file__).parent
 arguments = sys.argv[1:]
 if "-G" in arguments:
@@ -37,10 +42,13 @@ if (root / "exit").exists():
 if "LogLevel=DEBUG1" in arguments:
     if any("R" in argument for argument in arguments):
         print("debug1: Entering interactive session.", file=sys.stderr, flush=True)
-        wait("open")
+    if sys.platform != "win32":
+        assert signal.getsignal(signal.SIGTSTP) == signal.SIG_IGN
+    print("waiting for forwarding", file=sys.stderr, flush=True)
+    wait("open")
+    if any("R" in argument for argument in arguments):
         print("debug1: forwarding_success: all expected forwarding replies received", file=sys.stderr, flush=True)
     else:
-        wait("open")
         print("debug1: Entering interactive session.", file=sys.stderr, flush=True)
 wait(f"cut-{number}")
 sys.exit(int((root / f"cut-{number}").read_text() or 255))
@@ -99,21 +107,66 @@ def test_background_removes_only_own_option_and_returns_first_failure(
     assert not any(argument.startswith("-") and "f" in argument for argument in calls[0][: -len(expected)])
 
 
+@pytest.mark.parametrize("failure", ["spawn", "relay", "stop_command"])
+def test_aborted_start_reaps_supervisor(stub: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
+    popen = subprocess.Popen
+    started: list[subprocess.Popen[Any]] = []
+
+    def launch(command: list[str], **kwargs: Any) -> subprocess.Popen[Any]:
+        process = popen(command, **kwargs)
+        if "--supervise" in command:
+            started.append(process)
+            if failure == "spawn":
+                signal.raise_signal(signal.SIGINT)
+        return process
+
+    class Output(io.TextIOWrapper):
+        def write(self, text: str, /) -> int:
+            if failure == "stop_command" and "kill" in text:
+                raise KeyboardInterrupt
+            return super().write(text)
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    if failure != "relay":
+        (stub / "open").touch()
+    read, write = os.pipe()
+    if failure == "relay":
+        os.close(read)
+    try:
+        with Output(os.fdopen(write, "wb", buffering=0), encoding="utf-8") as output:
+            monkeypatch.setattr(sys, "stderr", output)
+            with pytest.raises(BrokenPipeError if failure == "relay" else KeyboardInterrupt):
+                sshr_background._start(["-fN", "host"])
+            assert len(started) == 1
+            assert started[0].poll() is not None
+    finally:
+        if failure != "relay":
+            os.close(read)
+        for process in started:
+            if process.poll() is None:
+                if sys.platform == "win32":
+                    _run(["taskkill", "/PID", str(process.pid), "/T", "/F"])
+                else:
+                    process.terminate()
+                process.wait(5)
+            if process.stderr is not None:
+                process.stderr.close()
+
+
 @pytest.mark.parametrize("forward", ["-L", "-R"])
 def test_background_returns_after_opening_then_reconnects_until_stopped(stub: pathlib.Path, forward: str) -> None:
     with subprocess.Popen(
         [*_BACKGROUND, "-fN", forward, "1:localhost:2", "host"], stderr=subprocess.PIPE, text=True, encoding="utf-8"
     ) as process:
-        _wait(lambda: bool(_calls(stub)))
-        with pytest.raises(subprocess.TimeoutExpired):
-            process.wait(0.5)
-        (stub / "open").touch()
         assert process.stderr is not None
+        ready = process.stderr.readline()
+        (stub / "open").touch()
         output = process.stderr.read()
         assert process.wait(60) == 0, output
     stop = re.search(r"taskkill /PID \d+ /T /F|kill \d+", output)
     assert stop is not None, output
     try:
+        assert ready.strip() == "waiting for forwarding"
         # Windowsの`ssh`は、端末のウィンドウを閉じて接続を失った時も0で終わる。 pyfltr: allow-comment(外部制約)
         (stub / "cut-0.tmp").write_text("0" if sys.platform == "win32" else "255", encoding="utf-8")
         (stub / "cut-0.tmp").replace(stub / "cut-0")
