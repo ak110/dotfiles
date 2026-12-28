@@ -44,6 +44,7 @@ from pytools._internal import (
     install_opencode_toolkit,
     log_format,
     obfuscate_config_secrets,
+    post_apply_cache,
     post_apply_outcome,
     prune_agents_generations,
     prune_claude_plugin_cache,
@@ -279,6 +280,31 @@ class _Update:
     is_installed: Callable[[], bool]
     is_usable: Callable[[], bool]
     postponed_notices: Callable[[], tuple[post_apply_outcome.PostApplyNotice, ...]] = _no_notices
+    daily_record: str | None = None
+    daily_key: Callable[[], str | None] = str
+
+
+def _run_daily(spec: _Update) -> post_apply_outcome.PostApplyOutcome:
+    """process-loopからの更新では、前回の成功から24時間は更新しない。
+
+    各ツールの更新は失敗しても警告だけを出して続けるため、警告のない終了を成功とする。
+    pyfltr: allow-comment(判断の理由)
+    """
+    key = None if spec.daily_record is None else spec.daily_key()
+    if spec.daily_record is None or key is None:
+        return spec.update()
+    if (
+        post_apply_cache.automatic_update_is_fresh(spec.daily_record, key)
+        and spec.is_installed()
+        and spec.is_usable()
+        and not spec.postponed_notices()
+    ):
+        logger.info("    前回の成功から24時間以内のため、%sの更新を省略した", spec.target)
+        return post_apply_outcome.PostApplyOutcome()
+    outcome = spec.update()
+    if outcome.failure is None and not _step_warned() and not any(notice.warning for notice in outcome.notices):
+        post_apply_cache.mark_external_refreshed(spec.daily_record, key)
+    return outcome
 
 
 def _run_update(spec: _Update) -> post_apply_outcome.PostApplyOutcome:
@@ -287,7 +313,7 @@ def _run_update(spec: _Update) -> post_apply_outcome.PostApplyOutcome:
     try:
         with common.deadline(_update_deadline()):
             started = True
-            return spec.update()
+            return _run_daily(spec)
     except common.DeadlineError:
         if not installed:
             return post_apply_outcome.PostApplyOutcome()
@@ -310,8 +336,8 @@ def _update_step(
     )
 
 
-def _cli_update(target: str, module: types.ModuleType) -> _Update:
-    return _Update(target, module.update, module.is_installed, module.is_usable)
+def _cli_update(target: str, module: types.ModuleType, record: str) -> _Update:
+    return _Update(target, module.update, module.is_installed, module.is_usable, daily_record=record)
 
 
 _WINDOWS = ("win32",)
@@ -422,13 +448,17 @@ DEFAULT_STEPS: list[_StepSpec] = [
     # 導入済みのツールの更新は、回線が遅い日にも上の工程が終わるよう、最後に期限付きで行う。
     # miseだけCodex CLIを待つのは、Codex CLIの更新がmiseの古い導入物を消して`mise reshim`を呼ぶためである。
     # pyfltr: allow-comment(判断の理由)
-    _update_step(_CODEX_CLI_UPDATE, _cli_update("Codex CLI", setup_codex_cli)),
-    _update_step("Claude Code CLI の更新", _cli_update("Claude Code CLI", setup_claude_cli)),
-    _update_step("Antigravity CLI の更新", _cli_update("Antigravity CLI", setup_agy_cli), platforms=_WINDOWS),
-    _update_step("Herdr CLI の更新", _cli_update("Herdr CLI", setup_herdr_cli)),
+    _update_step(_CODEX_CLI_UPDATE, _cli_update("Codex CLI", setup_codex_cli, "update-codex")),
+    _update_step("Claude Code CLI の更新", _cli_update("Claude Code CLI", setup_claude_cli, "update-claude")),
+    _update_step("Antigravity CLI の更新", _cli_update("Antigravity CLI", setup_agy_cli, "update-agy"), platforms=_WINDOWS),
+    _update_step("Herdr CLI の更新", _cli_update("Herdr CLI", setup_herdr_cli, "update-herdr")),
     _update_step(
         _MISE_UPDATE,
-        replace(_cli_update("miseとmiseが管理するツール", setup_mise), postponed_notices=setup_mise.working_tree_notices),
+        replace(
+            _cli_update("miseとmiseが管理するツール", setup_mise, "update-mise"),
+            postponed_notices=setup_mise.working_tree_notices,
+            daily_key=setup_mise.update_key,
+        ),
         after=(_CODEX_CLI_UPDATE,),
         full_only=False,
     ),
@@ -658,6 +688,10 @@ def _pytools_install_notices() -> list[post_apply_outcome.PostApplyNotice]:
 _step_log_state = threading.local()
 
 
+def _step_warned() -> bool:
+    return any(record.levelno >= logging.WARNING for record in getattr(_step_log_state, "records", ()))
+
+
 class _StepLogFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         del record
@@ -729,10 +763,11 @@ def _execute_captured_step(label: str, step: _StepSpec) -> _StepOutcome:
     try:
         logger.info("%s", label, extra=log_format.LOG_ONLY)
         result, recommendations, duration = _execute_step(step)
-        result.warned = any(record.levelno >= logging.WARNING for record in records)
+        result.warned = _step_warned()
         return _StepOutcome(result, recommendations, duration, records)
     finally:
         _step_log_state.active = False
+        _step_log_state.records = []
 
 
 def _normalize_step(step: _StepSpec | tuple[str, Callable[[], post_apply_outcome.PostApplyOutcome]]) -> _StepSpec:
