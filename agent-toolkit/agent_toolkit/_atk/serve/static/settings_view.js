@@ -590,12 +590,12 @@ export function createSettingsView({content, navigation, actions}) {
     }
     const section = sections.get("connections");
     const restoreFocus = holdFocus(section, {
-      items: recordItems(accounts, record => record.group),
+      items: recordItems(accounts, record => record.block),
       fallback: (item, near) => [firstControl(item), ...near(), firstControl(section)],
     });
     for (const [id, record] of accounts) {
       if (!groups.has(id)) {
-        record.group.remove();
+        record.block.remove();
         accounts.delete(id);
       }
     }
@@ -603,14 +603,11 @@ export function createSettingsView({content, navigation, actions}) {
       let record = accounts.get(id);
       if (!record) {
         const item = hosts.values().next().value;
-        record = newRecord(key, key, [name, key, item.description].join(" ").toLowerCase());
+        record = newRecord(key, `${key}（${name}）`, [name, key, item.description].join(" ").toLowerCase());
         record.block.dataset.setting = key;
         record.block.dataset.search = record.searchText;
         record.description.textContent = item.description;
-        record.group = element("div", "", "account-settings ui-stack ui-divided");
-        record.group.dataset.density = "compact";
-        record.group.append(element("h4", name, "section-heading"), record.block);
-        section.insertBefore(record.group, items.get("gemini_credits_api_key").block);
+        section.insertBefore(record.block, items.get("gemini_credits_api_key").block);
         accounts.set(id, record);
       }
       const restoreRowFocus = holdRowFocus(record, () => record.collect()[0]);

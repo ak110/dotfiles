@@ -482,8 +482,8 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
     await page.reload()
     await _wait_settings_read(page)
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
-    for key in ("agents_concurrency", "claude_code_mode"):
+    for key, group in (("agents_concurrency", "環境"), ("claude_code_mode", "接続・利用枠")):
+        await page.get_by_role("navigation", name="設定の分類").get_by_text(group, exact=True).click()
         row = page.locator(f'[data-setting="{key}"]')
         await _open_setting(row)
         await expect(row.locator(".settings-row-note")).to_be_empty()

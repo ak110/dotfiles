@@ -1,5 +1,4 @@
 import asyncio
-import re
 import time
 
 import playwright.async_api
@@ -52,7 +51,7 @@ async def test_connecting_glatasks_goes_to_the_other_site_and_comes_back(
     await card.locator(":scope > summary").click()
     await card.get_by_role("button", name="GLATasksと連携").click()
     await page.get_by_role("link", name="許可").click()
-    await expect(page).to_have_url(re.compile(rf"^{re.escape(base)}/settings$"))
+    await expect(page).to_have_url(f"{base}/settings?group=integrations")
     assert finished == ["ok"]
     await expect(card).to_contain_text("連携済み（http://tasks.test）")
 

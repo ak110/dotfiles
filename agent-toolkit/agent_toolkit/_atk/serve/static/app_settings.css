@@ -121,7 +121,6 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-.settings-content .account-settings:has([data-search-excluded]) { display: none; }
 .settings-content .settings-host-error { color: var(--color-warning); }
 .settings-group[data-settings-group="models"] .settings-host-value {
   min-block-size: calc(3lh + 2 * var(--space-2) + 2px);

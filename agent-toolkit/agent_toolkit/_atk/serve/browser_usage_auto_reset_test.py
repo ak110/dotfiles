@@ -92,10 +92,9 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
     await _shot(page, f"usage-read-only-{width}")
 
     await page.goto(screen_harness.base_url + "/settings?group=usage")
-    group = page.locator("#settings-group-connections .account-settings")
-    await expect(group).to_have_count(1)
+    row = page.locator('#settings-group-connections [data-setting="codex_auto_reset"]')
+    await expect(row).to_have_count(1)
     await expect(page.locator('[data-setting$="_permitted"]')).to_have_count(0)
-    row = group.locator('[data-setting="codex_auto_reset"]')
     await row.locator("summary").click()
     field = row.get_by_label("browser-test", exact=True)
     for choice in ("true", "false", ""):
@@ -108,10 +107,10 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
         await row.locator("summary").click()
         await expect(row.locator("summary .settings-current-values")).to_have_text(choice or "false")
         await row.locator("summary").click()
-    await group.scroll_into_view_if_needed()
+    await row.scroll_into_view_if_needed()
     await _shot(page, f"settings-codex-auto-reset-{width}")
     overflow = await measure(
-        group,
+        row,
         """node => {
           const edge = node.getBoundingClientRect().right;
           return [...node.querySelectorAll("label, input, select, button, span, p")]
@@ -120,7 +119,7 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
     )
     assert overflow == []
 
-    await expect(group.get_by_role("heading")).to_have_text("codex:codex-shared")
+    await expect(row.locator(".settings-row-label")).to_have_text("codex_auto_reset（codex:codex-shared）")
 
 
 @routed_responses
@@ -217,9 +216,9 @@ async def test_settings_target_only_the_selected_account(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.goto(screen_harness.base_url + "/settings?group=usage")
-    accounts = page.locator("#settings-group-connections .account-settings")
-    local = accounts.filter(has=page.get_by_role("heading", name="codex:codex-shared"))
-    remote = accounts.filter(has=page.get_by_role("heading", name=account))
+    accounts = page.locator('#settings-group-connections [data-setting="codex_auto_reset"]')
+    local = accounts.filter(has_text="codex:codex-shared")
+    remote = accounts.filter(has_text=account)
     await expect(accounts).to_have_count(2)
     await local.locator("summary").click()
     await local.get_by_label("browser-test", exact=True).select_option("false")
