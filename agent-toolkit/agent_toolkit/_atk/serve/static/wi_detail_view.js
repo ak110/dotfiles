@@ -107,15 +107,17 @@ function requestHistory(entry) {
   retry.className = "button-secondary";
   retry.textContent = "再取得";
   retry.addEventListener("click", () => {
-    if (!body.hasAttribute("aria-busy")) void load(true);
+    if (!retry.hasAttribute("aria-disabled")) void load(true);
   });
   stale.append("元の依頼を更新できず、前の内容を表示しています。 ", retry);
   details.append(body, stale);
   let generation = 0;
   async function load(prompt = false) {
     const request = ++generation;
-    retry.setAttribute("aria-disabled", "true");
-    retry.textContent = "取得中";
+    if (prompt) {
+      retry.setAttribute("aria-disabled", "true");
+      retry.textContent = "取得中";
+    }
     body.setAttribute("aria-busy", "true");
     if (!body.children.length) body.textContent = "元の依頼と続きの取得中";
     let restore;
@@ -123,7 +125,7 @@ function requestHistory(entry) {
       const {sections} = await api("/api/request-thread/" + encodeURIComponent(entry.filename), {prompt});
       if (request !== generation || !details.isConnected) return;
       if (!details.hidden) restore = rememberReadingPosition();
-      if (document.activeElement === retry) label.focus({preventScroll: true});
+      if (document.activeElement === retry) byId("detail-dialog-body").focus({preventScroll: true});
       stale.hidden = true;
       label.hidden = !sections.length && details.hidden;
       if (!sections.length) {
