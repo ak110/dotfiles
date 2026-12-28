@@ -224,8 +224,9 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "repair_kind": "frontmatterからrepair_kindを除いて再実行する（撤去した修復UWIの記録で、新しく書けない）",
 }
 
-_RETIRED_ADD_KEYS = frozenset(
+_UNSAVED_ADD_KEYS = frozenset(
     {
+        "question_review",
         "scope_alignment",
         "confirmation",
         "observation_wait",
@@ -373,7 +374,7 @@ def _validate_add_entries(
             raise WebInputError(
                 Check.MISTAKE.explain(f"{input_name}: {error.reason}"), next_action=error.next_action
             ) from error
-        for key in _RETIRED_ADD_KEYS:
+        for key in _UNSAVED_ADD_KEYS:
             frontmatter.pop(key, None)
         if _constants.priority_of(frontmatter) == "normal":
             frontmatter.pop(_constants.WI_PRIORITY_KEY, None)
@@ -438,7 +439,7 @@ def _validate_add_entries(
 
 _QUESTION_FILE_NEXT_ACTION = (
     "質問は`atk wi add --type=uwi --question-file <JSON>`で、問い（question）、選択肢（choices）、"
-    "尋ねる理由（reason）、確かめ方（verification）、背景（body）を1つのJSONに書いて投入する"
+    "判断に要る背景・理由・確かめる手順（body）を1つのJSONに書いて投入する"
     "（書き方は`agent-toolkit:draft-wi/references/draft-uwi.md`）"
 )
 
@@ -466,6 +467,11 @@ def thread_body(
                 Check.MISTAKE.explain("新しいUWIは投稿を1件だけ持つ"), next_action="続きの投稿は保存後に`atk wi reply`で足す"
             )
         first = thread.posts[0]
+        if first.reason is not None or first.verification is not None:
+            raise WebInputError(
+                Check.MISTAKE.explain("新しいUWIの投稿に、廃止した欄（reason・verification）がある"),
+                next_action=f"投稿の標識からreasonとverificationを除く。{_uwi_thread.GROUNDS_NEXT_ACTION}",
+            )
         if first.kind == _uwi_thread.KIND_REPORT:
             if question_type != _constants.QUESTION_TYPE_REPORT:
                 raise WebInputError(
@@ -478,11 +484,9 @@ def thread_body(
         question = _uwi_thread.QuestionInput(
             question=first.question or "",
             choices=first.choices,
-            reason=first.reason,
-            verification=first.verification,
             body=first.body,
         )
-        checked = _uwi_thread.validate_question(question, require_grounds=agent and not work_report, fixed_choices=fixed)
+        checked = _uwi_thread.validate_question(question, fixed_choices=fixed)
         return thread.with_posts([_replace_question(first, checked)]).render()
     if question_type == _constants.QUESTION_TYPE_REPORT:
         return _uwi_thread.new_report_thread(body, now=now).render()
@@ -490,8 +494,6 @@ def thread_body(
         fixed_question = _uwi_thread.QuestionInput(
             question=_uwi_thread.POST_APPROVAL_QUESTION,
             choices=tuple(_uwi_thread.Choice(label) for label in _constants.POST_APPROVAL_CHOICES),
-            reason=None,
-            verification=None,
         )
         return _uwi_thread.new_report_thread(body, question=fixed_question, now=now).render()
     if agent:
@@ -510,11 +512,8 @@ def thread_body(
         _uwi_thread.QuestionInput(
             question=title,
             choices=tuple(_uwi_thread.Choice(label) for label in labels),
-            reason=None,
-            verification=None,
             body=rest,
-        ),
-        require_grounds=False,
+        )
     )
     return _uwi_thread.new_question_thread(question, now=now, author=_uwi_thread.AUTHOR_USER).render()
 

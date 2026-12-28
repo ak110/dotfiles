@@ -1,6 +1,8 @@
+import dataclasses
 import datetime
 import json
 import pathlib
+from typing import Any
 
 import pytest
 
@@ -74,21 +76,59 @@ def test_user_post_rejects_markers() -> None:
         uwi_thread.user_post(f"回答\n{uwi_thread.THREAD_END_MARKER}")
 
 
-def test_question_validation_requires_choices_reason_and_verification() -> None:
+def test_question_validation_requires_choices_only() -> None:
     for choices in ((), ("A",)):
         with pytest.raises(WebInputError, match="選択肢が2つ以上"):
-            uwi_thread.validate_question(_question(choices=choices), require_grounds=True)
-    for reason in (None, " "):
-        question = uwi_thread.QuestionInput("問い？", _question().choices, reason, "不要（選好）")
-        with pytest.raises(WebInputError, match="尋ねる理由"):
-            uwi_thread.validate_question(question, require_grounds=True)
-    with pytest.raises(WebInputError, match="確かめ方"):
-        uwi_thread.validate_question(
-            uwi_thread.QuestionInput("問い？", _question().choices, "理由", None), require_grounds=True
+            uwi_thread.validate_question(_question(choices=choices))
+    question = uwi_thread.QuestionInput("折り返した\n問い？", _question().choices)
+    assert uwi_thread.validate_question(question).question == "折り返した 問い？"
+
+
+_SAVED_GROUNDS_MARKER = (
+    '<!-- atk-uwi-post {"id":"q1","author":"agent","kind":"question","at":"2026-12-14T00:00:00+09:00",'
+    '"question":"実行してよいですか？","choices":[{"label":"許可する","description":"実行する"},'
+    '{"label":"許可しない","description":""}],"reason":"承認を代行できない","verification":"不要（認可）"} -->'
+)
+
+
+def test_saved_question_with_grounds_keeps_its_marker_and_approval(notes: pathlib.Path) -> None:
+    display = operation_approvals.request_display(_REQUEST)
+    body = f"```json\n{display}\n```"
+    text = f"\n# 実行の承認\n\n{_SAVED_GROUNDS_MARKER}\n\n{body}\n\n{uwi_thread.THREAD_END_MARKER}\n"
+    thread = uwi_thread.parse(text)
+    assert thread.render() == text
+    approved = (
+        "実行してよいですか？\n- 許可する: 実行する\n- 許可しない: \n"
+        f"尋ねる理由: 承認を代行できない\n確かめ方: 不要（認可）\n\n{body}"
+    )
+    assert thread.posts[0].approval_text() == approved
+    metadata: dict[str, object] = {"permission_request": _REQUEST}
+    operation_approvals.bind_answer(metadata, approved, "許可する", choices=["許可する", "許可しない"])
+    answered = thread.with_posts([*thread.posts, uwi_thread.user_post("許可する")])
+    path = _write_thread(notes, "20261214-000000-019.md", answered, **metadata)
+    assert _approval_matches(path)
+    _reply(notes, path, body="実行します。")
+    assert _SAVED_GROUNDS_MARKER in path.read_text(encoding="utf-8")
+    assert _consume(path)
+
+
+@pytest.mark.parametrize("key", ["reason", "verification"])
+@pytest.mark.parametrize("kind", ["question", "report"])
+def test_new_entry_refuses_a_marker_with_retired_fields(key: str, kind: str) -> None:
+    from agent_toolkit._atk.wi import add_validation
+
+    thread = (
+        uwi_thread.new_question_thread(_question())
+        if kind == "question"
+        else uwi_thread.new_report_thread("# 報告: 通知\n\n本文")
+    )
+    fields: dict[str, Any] = {key: "書いた値"}
+    body = thread.with_posts([dataclasses.replace(thread.posts[0], **fields)]).render()
+    with pytest.raises(WebInputError, match="廃止した欄") as refused:
+        add_validation.thread_body(
+            body, {}, question_type="choice" if kind == "question" else "report", choices=None, source="agent"
         )
-    question = uwi_thread.QuestionInput("折り返した\n問い？", _question().choices, "選好のため", "貼り付けるコマンドはない")
-    assert uwi_thread.validate_question(question, require_grounds=True).question == "折り返した 問い？"
-    uwi_thread.validate_question(uwi_thread.QuestionInput("問い？", _question().choices, None, None), require_grounds=False)
+    assert "body" in refused.value.next_action
 
 
 def test_awaiting_and_pending_follow_posts(notes: pathlib.Path) -> None:
@@ -164,8 +204,6 @@ def _permission_thread(notes: pathlib.Path, name: str) -> pathlib.Path:
     question = uwi_thread.QuestionInput(
         "実行してよいですか？",
         (uwi_thread.Choice("許可する"), uwi_thread.Choice("許可しない")),
-        "[出所: なし] 理由",
-        "不要（認可）",
         body="```json\n" + operation_approvals.request_display(_REQUEST) + "\n```",
     )
     return _write_thread(notes, name, uwi_thread.new_question_thread(question), permission_request=_REQUEST)
@@ -193,8 +231,6 @@ def test_reask_invalidates_previous_permission(notes: pathlib.Path) -> None:
     reask = uwi_thread.QuestionInput(
         "条件を変えて実行してよいですか？",
         (uwi_thread.Choice("許可する"), uwi_thread.Choice("許可しない")),
-        "[出所: なし] 理由",
-        "不要（認可）",
         body="```json\n" + operation_approvals.request_display(_REQUEST) + "\n```",
     )
     _reply(notes, path, body="", question=reask)
@@ -240,8 +276,6 @@ def test_post_approval_affirmative_adopts_and_problem_continues(notes: pathlib.P
     fixed = uwi_thread.QuestionInput(
         uwi_thread.POST_APPROVAL_QUESTION,
         (uwi_thread.Choice("その対応で問題無い"), uwi_thread.Choice("問題がある")),
-        None,
-        None,
     )
     adopted = _write_thread(
         notes,

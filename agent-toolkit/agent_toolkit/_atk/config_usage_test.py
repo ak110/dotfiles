@@ -212,7 +212,7 @@ def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fiel
     ("elapsed", "expected"),
     [
         (None, "残高不足の観測なし"),
-        (3599, "残高不足を期限内に観測。同じクレジット設定の会話では使用順の後ろへ回します"),
+        (3599, "不足後に同じ認証で始めた要求が成功すれば、新しい委譲では通常の使用順に戻ります"),
         (3600, "観測の期限切れのため次の委譲で再び試します"),
     ],
 )
@@ -332,7 +332,7 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
 ) -> None:
     now = 2_000_000_000.0
     released = now + 7200.0
-    window = {"used_percent": 50.0, "observed_at": now, "resets_at": now + 3 * 86400.0}
+    window = {"used_percent": 50.0, "observed_at": now, "resets_at": now + 4 * 86400.0}
     prediction = usage_forecast.LimitTime("exhausted", at=now + 3600.0)
     calls = []
 

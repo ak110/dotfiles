@@ -36,8 +36,10 @@
 - `high`は、着手できてから1時間以内に担当が動くようにする。
   コードを変えないものはレーンの外の担当に渡し、変えるものは追加できるか次に空くレーンの最初に入れる。
   `agent-toolkit:manage-wi/references/wi-fields.md`「優先度」に当たらなければ`normal`に戻す。
-- ツールのWIは、`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で、直す費用より損失が大きいものだけをレーンに入れ、ほかは理由を書いて`atk wi reject`で閉じる。
-  `surplus-improvement`と、実装を始めたものは、費用では閉じない。
+- どの製品でも、エージェントが足した案は`agent-basics:quality-principles/SKILL.md`「2つの原則」でこれからの保守の負担と効果を比べ、必要な分をレーンに渡す。
+  ツールのWIは`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」も使う。
+  `surplus-improvement`と実装中のWIも同じように見直すが、一度の修正費だけでは見送らない。
+  見送る案だけのエージェント由来のWIは理由を書いて`atk wi reject`で閉じる。
 - 別の場所の`process_loop`か`delegate`が処理中のWIと同じ所を変える通常のAWIは、自分に重なるレーンがなければ、1回だけその場所に任せてよい。
   処理中のWIは`atk wi list --state=processing --target-repo=<作業ツリー> --skip-pull --no-jsonl`で見て、任せる時は判断を`別の場所に任せる: <場所>`で始めて記録する。
   相手の稼働か一覧を確かめられない時、`high`、先行のレーンへ足すWI、すぐ処置するものは任せず、割り当てる。
@@ -99,7 +101,10 @@ WIへの保存、`方針確認`の合意、`投入前レビュー`はレーン�
 `source`が`surplus-improvement`のWIと、改善の仕事（`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」）として始めるWIを、サブスクの余った枠だけで進める。
 
 - 選ぶのは、ClaudeかCodexの枠が余る見込みの時だけとする。
-  常駐では候補の表の「余る見込みの枠」、単回実行では、通常のWI（`low`を除く）を全部割り当て済みで、`atk config usage`の週の見込みがリセット時点で95%未満の製品である。
+  常駐では候補の表の「余る見込みの枠」に従う。
+  単回実行では、通常のWI（`low`を除く）を先に始め、`atk config usage`で週の枠を見る。
+  Codexは現在の使用率が95%未満なら、通常のWIが残っていても選ぶ。
+  Claudeは通常のWIを全部割り当てた後、リセット時点の見込みが95%未満なら選ぶ。
   当たらなければ、`source`が`surplus-improvement`のWIは未着手のまま残し、`low`のWIは通常どおり「次の割り当て」で割り当てる。
 - 通常のWIと別の新しい`--lane`を、`atk lane create`に`--subscription-only <claude|codex>`を付けて作り、担当をそのレーンの`cwd`で起動する。
   上限は通常のレーンと別に数えるので、通常のレーンが埋まっていても作る。

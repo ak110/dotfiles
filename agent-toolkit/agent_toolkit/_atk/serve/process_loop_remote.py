@@ -108,10 +108,7 @@ def cli_args(op: str, argv: Sequence[str]) -> dict[str, typing.Any]:
 def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | None = None) -> dict[str, typing.Any]:
     root = orchestrator_identity.supervisor_directory() if directory is None else directory
     if op == REPORTS:
-        result = {"reports": report_history.read(root)}
-        if releases := report_history.scheduled(root):
-            return {**result, "scheduled": releases}
-        return result
+        return {"reports": report_history.read(root)}
     if op == DIRECTIVES:
         try:
             reason = loop_judgment.lane_reason(root)

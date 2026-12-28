@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import candidate_exclusions, codex_connection, config, config_resolution
 from agent_toolkit._common import connection_limit, display_time, usage_allocation, usage_observation, usage_settings
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, _manager_with_fake, install_backend
 from agent_toolkit._testing.codex_provider_support import (
@@ -344,6 +345,8 @@ def test_weekly_recovery_cache_uses_paired_fresh_windows(monkeypatch, stamp, cle
         ("openai", "chatgpt", False, "paid-b"),
         ("openai", "chatgpt", None, "openai"),
         ("openai", "apiKey", False, "paid-b"),
+        ("openai", "amazonBedrock", False, "paid-b"),
+        ("openai", "gcp", False, "paid-b"),
     ],
 )
 @pytest.mark.parametrize("launch_kind", ["delegate", "explore", "shell", "write"])
@@ -359,7 +362,7 @@ async def test_provider_environment_start(
         assert session.codex_model_provider == expected
         assert client.connection == expected
         assert all(params["cwd"] == str(tmp_path) for method, params in client.requests if method == "config/read")
-        if primary != "openai" or account == "apiKey":
+        if primary != "openai" or account != "chatgpt":
             assert not any(method == "account/rateLimits/read" for method, _ in client.requests)
         if primary == "openai" and account == "chatgpt" and allowed is False:
             assert not any(method == "thread/resume" for method, _ in client.requests)
@@ -594,6 +597,53 @@ async def test_explicit_codex_connection_never_changes_to_another_provider(monke
     client.account_type = "apiKey"
     with pytest.raises(ValueError, match="認証を確認できません"):
         await codex_providers.select(client.request, str(tmp_path))
+
+
+@pytest.mark.asyncio
+async def test_unknown_auth_precedes_denial_from_unavailable_usage(monkeypatch, tmp_path, provider_environment):
+    del provider_environment
+    monkeypatch.setenv(connection_limit.ENV, "codex:subscription")
+    monkeypatch.setattr(config_resolution, "allocation_kinds", lambda engine: frozenset())
+    request = AsyncMock(side_effect=[{"config": {}}, TimeoutError(), TimeoutError(), TimeoutError()])
+    with pytest.raises(codex.StartCandidateUnavailable, match="再試行"):
+        await codex_providers.select(request, str(tmp_path))
+
+
+@pytest.mark.parametrize("primary", [None, "openai"])
+@pytest.mark.parametrize("account", [None, {"type": "apiKey"}, {"type": "amazonBedrock"}, {"type": "gcp"}])
+@pytest.mark.asyncio
+async def test_subscription_only_rejects_missing_auth(monkeypatch, tmp_path, provider_environment, primary, account):
+    del provider_environment
+    monkeypatch.setenv(connection_limit.ENV, "codex:subscription")
+    request = AsyncMock(side_effect=[{"config": {}}, {"account": account}])
+    with pytest.raises(ValueError) as raised:
+        await codex_providers.select(request, str(tmp_path), primary=primary)
+    assert Check.AUTHORITY in str(raised.value)
+
+
+@pytest.mark.parametrize("primary", [None, "openai"])
+@pytest.mark.parametrize("quota", [TimeoutError(), OSError(), {"accountId": []}])
+@pytest.mark.parametrize(
+    ("failure", "error_type"),
+    [
+        (TimeoutError(), "TimeoutError"),
+        (OSError("access_token=synthetic-token-value"), "OSError"),
+        ({"account": {}}, "ValueError"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_subscription_only_can_retry_unknown_auth(
+    monkeypatch, tmp_path, provider_environment, primary, quota, failure, error_type
+):
+    del provider_environment
+    monkeypatch.setenv(connection_limit.ENV, "codex:subscription")
+    request = AsyncMock(side_effect=[{"config": {}}, failure, failure, quota])
+    with pytest.raises(codex.StartCandidateUnavailable) as raised:
+        await codex_providers.select(request, str(tmp_path), primary=primary)
+    reason = raised.value.reason
+    assert "account/read" in reason and error_type in reason and "再試行" in reason
+    assert Check.AUTHORITY not in reason and "synthetic-token-value" not in reason
+    request.assert_awaited_with("account/rateLimits/read", {})
 
 
 @pytest.mark.asyncio

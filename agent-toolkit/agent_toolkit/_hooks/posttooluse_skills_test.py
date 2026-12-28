@@ -91,7 +91,7 @@ class TestUwiCompletionNotice:
         path = root / "2026" / "12" / name
         path.parent.mkdir(parents=True)
         metadata = {"state": "inbox", "type": "uwi", "target_repo": "example.com/owner/repo", "question_type": "choice"}
-        question = uwi_thread.QuestionInput("方針は？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")), "理由", "不要")
+        question = uwi_thread.QuestionInput("方針は？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")))
         thread = uwi_thread.new_question_thread(question)
 
         def post(*posts):

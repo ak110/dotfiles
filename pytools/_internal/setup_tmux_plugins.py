@@ -3,7 +3,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from pytools._internal import common, git_lock_recovery, log_format, post_apply_outcome
+from pytools._internal import common, git_lock_recovery, log_format, post_apply_cache, post_apply_outcome
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +84,12 @@ def _process_plugin(plugin: _Plugin) -> bool:
     return _update(plugin)
 
 
+def _refresh_record(plugin: _Plugin) -> str:
+    return f"tmux-{plugin.dest.name}"
+
+
 def _clone(plugin: _Plugin) -> bool:
+    post_apply_cache.invalidate_refresh(_refresh_record(plugin))
     plugin.dest.parent.mkdir(parents=True, exist_ok=True)
     result = common.run_subprocess(
         [
@@ -107,6 +112,7 @@ def _clone(plugin: _Plugin) -> bool:
             ),
         )
         return False
+    post_apply_cache.mark_external_refreshed(_refresh_record(plugin), plugin.pin)
     logger.info(log_format.format_status(_TAG, f"クローン: {plugin.dest} ({plugin.pin})"))
     return True
 
@@ -133,6 +139,10 @@ def _update(plugin: _Plugin) -> bool:
     before = _head(plugin)
     if before is None:
         return False
+    if post_apply_cache.automatic_update_is_fresh(_refresh_record(plugin), plugin.pin):
+        logger.info(log_format.format_status(_TAG, f"前回の成功から24時間以内のため更新を省略: {plugin.dest}"))
+        return False
+    post_apply_cache.invalidate_refresh(_refresh_record(plugin))
     if plugin.pin_is_tag:
         if not _run_git(plugin, "fetch", "--depth", "1", "origin", plugin.pin, timeout=_GIT_TRANSFER_TIMEOUT):
             return False
@@ -141,7 +151,10 @@ def _update(plugin: _Plugin) -> bool:
     elif not _run_git(plugin, "pull", "--ff-only", timeout=_GIT_TRANSFER_TIMEOUT):
         return False
     after = _head(plugin)
-    if after is None or before == after:
+    if after is None:
+        return False
+    post_apply_cache.mark_external_refreshed(_refresh_record(plugin), plugin.pin)
+    if before == after:
         return False
     logger.info(log_format.format_status(_TAG, f"更新: {plugin.dest} ({plugin.pin})"))
     return True

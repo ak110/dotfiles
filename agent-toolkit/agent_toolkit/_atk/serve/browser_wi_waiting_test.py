@@ -169,7 +169,9 @@ async def test_moving_does_not_wait_for_the_confirmation(browser_harness: _Brows
 @pytest.mark.asyncio(loop_scope="session")
 async def test_closed_without_reply_shows_result_until_confirmed(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
-    question = uwi_thread.QuestionInput("どちらにしますか？", (), "理由", None, "説明")
+    question, _extra, _type = uwi_thread.question_input_from_json(
+        '{"question": "どちらにしますか？", "choices": ["A", "B"], "body": "説明"}'
+    )
     thread = uwi_thread.new_question_thread(question)
     body = thread.with_posts([*thread.posts, uwi_thread.user_post("何が変わりますか？")]).render()
     previous = _question(harness.root, "20200101-000000-000.md")

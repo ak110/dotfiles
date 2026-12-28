@@ -116,7 +116,7 @@ def test_gap_in_observations_starts_at_the_last_reading_before_the_restart(
     assert window is not None
     assert window.get("started_at") == last_before
     assert prediction == usage_forecast.Sufficient(49)
-    assert not claude_quota_guard.evaluate(prediction, window=window).blocked
+    assert not claude_quota_guard.evaluate(prediction, window=window, now=now).blocked
 
 
 def test_restart_of_the_shared_week_applies_only_to_its_model_windows(monkeypatch: pytest.MonkeyPatch) -> None:

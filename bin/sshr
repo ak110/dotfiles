@@ -5,7 +5,25 @@
 # - exit 0で終了 → ループ脱出
 # - SIGINT (130) / SIGTERM (143) → シグナルに対応する終了コードで終了
 # - その他のexit code → 端末状態を初期化してからメッセージを表示し再実行
+# - -f → 接続後に端末へ戻り、libexec/sshr_background.pyが裏で再接続する
 set -u
+
+# -fらしい引数がある時だけ、値やリモートコマンドの中の文字かどうかを含めて判定させる。
+for arg in "$@"; do
+    [[ "$arg" == -*f* ]] || continue
+    uv="$HOME/.local/bin/uv"
+    if [[ ! -x "$uv" ]]; then
+        echo "[sshr] uvが見つからないため、-f の再接続を使えません。update-dotfiles を実行してください。" >&2
+        break
+    fi
+    root="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
+    # uvは、継承したUV_FROZEN・UV_LOCKEDでロックファイルのないスクリプトの起動を拒否する。
+    env -u UV_FROZEN -u UV_LOCKED "$uv" run --quiet --no-project --script "$root/libexec/sshr_background.py" "$@"
+    code=$?
+    # 200は-fの指定がなかったことを表す。
+    [[ "$code" -eq 200 ]] && break
+    exit "$code"
+done
 
 while :; do
     ssh "$@"

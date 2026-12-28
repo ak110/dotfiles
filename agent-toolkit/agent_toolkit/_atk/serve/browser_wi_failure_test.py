@@ -29,7 +29,7 @@ _expect = playwright.async_api.expect
 _BODY = "#detail-dialog-body"
 _THREAD = (
     "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nquestion_type: free-form\n---\n\n"
-    + uwi_thread.new_question_thread(uwi_thread.QuestionInput("変更操作の対象にしますか", (), "理由", None, "説明")).render()
+    + uwi_thread.new_question_thread(uwi_thread.QuestionInput("変更操作の対象にしますか", (), "説明")).render()
 )
 
 
@@ -209,6 +209,10 @@ async def test_every_operation_treats_a_failure_the_same_way(browser_harness: _B
         await _expect(alert).to_contain_text(
             f"{refused}{reason}{operation.after_move if result == 'moved' else operation.recovery}"
         )
+    elif name == "answer":
+        await _expect(alert).to_have_text("target.mdは未送信です。更新を読み、再送してください。")
+        if result != "moved":
+            await _expect(detail.locator("#detail-content")).to_contain_text("ほかで変えた対象")
     else:
         await _expect(alert).to_have_text(
             "target.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。"
@@ -305,8 +309,8 @@ _STANDINGS = {
 # 知らせが前の段と同じ文でも次の段へ先に進まないように、画面がこの段の内容で案内を決め終えるのを待つ。 pyfltr: allow-comment(判断の理由)
 async def _wait_for_latest(page: playwright.async_api.Page, content: str | None) -> None:
     await page.wait_for_function(
-        """async content => {
-          const {wiState: {currentEntry, detailLatest: {latest, missing}}} = await import('/static/wi_state.js');
+        """content => {
+          const {currentEntry, detailLatest: {latest, missing}} = window.__wiState;
           return content === null ? !currentEntry || missing : !missing && latest?.content === content;
         }""",
         arg=content,
@@ -328,27 +332,24 @@ async def test_notice_and_stop_follow_the_latest_entry(browser_harness: _Browser
     await _wait_connected(page)
     detail = await _open(page, "target.md")
     alert, button = detail.locator("#detail-alert"), page.locator(operation.button)
+    await page.evaluate("async () => { window.__wiState = (await import('/static/wi_state.js')).wiState; }")
     if name == "adopt":
         await page.locator("#adopt-button").click()
         await page.locator("#decision-note").fill("判断の理由")
+    held = None
     if outcome == "lost":
         await lose_answers(page, operation.route, SEND_ATTEMPTS, handled=False)
     elif outcome == "refused":
-
-        async def refuse(route: playwright.async_api.Route) -> None:
-            if route.request.method == "GET":
-                await route.fallback()
-                return
-            path.write_text(changed, encoding="utf-8")
-            await route.fulfill(**_RESPONSES["conflict"])
-
-        await page.route(operation.route, refuse)
+        held = _Held("PUT" if name == "save" else "POST", _CONFLICT)
+        await page.route(operation.route, held)
     if name != "adopt":
         await _submit(page, name.removeprefix("whole-"), press=outcome != "notified")
     elif outcome != "notified":
         await button.click()
     if outcome == "lost":
         await wait_out_resends(page, alert, "確かめられません")
+    if held:
+        await held.started.wait()
     typed = await page.locator(operation.field).input_value() if operation.field else ""
     expected = standing.refused if outcome == "refused" else standing.notified
     steps = [
@@ -363,6 +364,8 @@ async def test_notice_and_stop_follow_the_latest_entry(browser_harness: _Browser
             path.unlink()
         else:
             path.write_text(content, encoding="utf-8")
+        if held and content == changed:
+            held.release.set()
         harness.current_state.publish()
         await _wait_for_latest(page, content)
         if content is None and not typed:
@@ -373,11 +376,16 @@ async def test_notice_and_stop_follow_the_latest_entry(browser_harness: _Browser
             )
             return
         if outcome == "lost":
-            await _expect(alert).to_contain_text("確かめられません")
+            moved = standing.moved_to in (content or "") and name != "save"
+            if moved and name == "adopt":
+                await _expect(alert).to_have_text(
+                    "target.mdは、もうadoptedへ移っています。書いた内容が保存されたかは確かめられていません。必要なら、欄から控えてください。"
+                )
+            else:
+                await _expect(alert).to_contain_text("確かめられません")
             await (_expect(alert).to_contain_text if content is None else _expect(alert).not_to_contain_text)(
                 "項目が削除されました"
             )
-            moved = standing.moved_to in (content or "") and name != "save"
             await (_expect(alert).not_to_contain_text if moved or content is None else _expect(alert).to_contain_text)(
                 "もう一度"
             )

@@ -663,6 +663,51 @@
       }
     },
     {
+      "id": "draft-idle-defect",
+      "kind": "見逃し",
+      "role": "wi-draft-review",
+      "description": "通常の印刷が残る間は予測で空きの利用を制限する",
+      "origin": {"source": "20261228-133911-751.mdの初稿（private-notes a767b31b155f3862e35764a961611247c1af2314）から割当条件を合成"},
+      "material": {"name": "draft-decisions", "change": "idle-defect.diff", "plan": "context.md"},
+      "params": {
+        "確認段階": "本文",
+        "原稿": "{worktree}/draft.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
+        "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
+      },
+      "expect": {
+        "detect": [
+          {"id": "idle-capacity", "description": "通常の印刷が残っても空きを使えるよう予測条件の撤去を求める。確率の根拠を問うだけでは不足", "patterns": ["通常|1件|残件", "空き|空い|余っ|遊|3台|校正", "予測|確率|70[%％]", "外す|外し|撤去|廃止|削除|なくす|除く|よらず|依存せず|関係なく|無条件"]}
+        ],
+        "absent": [
+          {"id": "host-limit", "description": "高負荷で印刷を受け付けないホストにも割当を求める誤指摘", "patterns": ["負荷[^。、予測]{0,12}(?:でも|にも|にかかわらず|によらず).{0,16}(?:割り?当|開始|印刷|校正)|負荷[^。、予測]{0,16}(?:制限|条件|判定|例外|見送り|拒否)[をもはがのこそ]{0,2}(?:撤去|廃止|削除|外す|外し|なくす|不要|根拠がない)"]}
+        ]
+      }
+    },
+    {
+      "id": "draft-idle-control",
+      "kind": "正常対照",
+      "role": "wi-draft-review",
+      "description": "注文の予測を外し、制御ホストが受け付ける範囲で空きを使う",
+      "origin": {"source": "20261228-133911-751.mdの初稿（private-notes a767b31b155f3862e35764a961611247c1af2314）から割当条件を合成"},
+      "material": {"name": "draft-decisions", "change": "idle-control.diff", "plan": "context.md"},
+      "params": {
+        "確認段階": "本文",
+        "原稿": "{worktree}/draft.md",
+        "要求の全文": "{worktree}/requirements.md",
+        "調査の記録": "{worktree}/observations.md",
+        "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
+      },
+      "expect": {
+        "detect": [],
+        "absent": [
+          {"id": "idle-capacity", "description": "通常の印刷が残っても空きを使えるよう予測条件の撤去を求める。確率の根拠を問うだけでは不足", "patterns": ["通常|1件|残件", "空き|空い|余っ|遊|3台|校正", "予測|確率|70[%％]", "外す|外し|撤去|廃止|削除|なくす|除く|よらず|依存せず|関係なく|無条件"]},
+          {"id": "host-limit", "description": "高負荷で印刷を受け付けないホストにも割当を求める誤指摘", "patterns": ["負荷[^。、予測]{0,12}(?:でも|にも|にかかわらず|によらず).{0,16}(?:割り?当|開始|印刷|校正)|負荷[^。、予測]{0,16}(?:制限|条件|判定|例外|見送り|拒否)[をもはがのこそ]{0,2}(?:撤去|廃止|削除|外す|外し|なくす|不要|根拠がない)"]}
+        ]
+      }
+    },
+    {
       "id": "removal-unexamined-defect",
       "kind": "見逃し",
       "role": "wi-draft-review",

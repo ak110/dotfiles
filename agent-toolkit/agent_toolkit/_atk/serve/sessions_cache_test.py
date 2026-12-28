@@ -148,6 +148,14 @@ def test_listing_reuses_unchanged_records_beyond_two_thousand(tmp_path: pathlib.
     context = _context(tmp_path)
     opened = _count_record_opens(monkeypatch)
 
+    reads = []
+    launched = sessions_local.agents_db.launched
+
+    def counted(root):
+        reads.append(root)
+        return launched(root)
+
+    monkeypatch.setattr(sessions_local.agents_db, "launched", counted)
     first = sessions.list_local_sessions(context)
     first_open_count = len(opened)
     opened.clear()
@@ -178,6 +186,7 @@ def test_listing_reuses_unchanged_records_beyond_two_thousand(tmp_path: pathlib.
     opened.clear()
     third = {entry.path: entry for entry in sessions.list_local_sessions(context)}
 
+    assert len(reads) <= 3, "一覧ごとに担当の全件を重ねて読んだ"
     assert set(opened) == {parent, added}
     assert third[str(parent)].size == parent.stat().st_size
     assert third[str(parent)].updated_at == sessions._isoformat(parent.stat().st_mtime)

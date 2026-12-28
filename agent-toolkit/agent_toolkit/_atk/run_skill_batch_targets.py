@@ -11,7 +11,7 @@ lazy from agent_toolkit._atk import (
     run_skill_batch_failures,
     run_skill_batch_records,
 )
-lazy from agent_toolkit._atk.wi import frontmatter, layout, uwi_scan, uwi_thread
+lazy from agent_toolkit._atk.wi import filenames, frontmatter, layout, uwi_scan, uwi_thread
 lazy from agent_toolkit._atk.wi.constants import (
     WI_TYPE_AWI,
     WI_TYPE_UWI,
@@ -79,8 +79,8 @@ def batch_work_dir(preferred: pathlib.Path, notes: pathlib.Path) -> pathlib.Path
 
 
 def meta_report_target(*, now: datetime.datetime) -> str:
-    first = (now - datetime.timedelta(days=7)).strftime("%Y%m%d-%H%M%S")
-    last = now.strftime("%Y%m%d-%H%M%S")
+    first = filenames.timestamp_prefix(now - datetime.timedelta(days=7))
+    last = filenames.timestamp_prefix(now)
     batch_scopes = skill_modes.accepted_scopes("review-session", "batch")
     targets: list[_ReportTarget] = []
     for path in layout.iter_entry_paths(private_notes.default_private_notes()):

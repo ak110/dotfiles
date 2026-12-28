@@ -71,27 +71,17 @@ def _scan_local_sessions(context: SessionsContext, tracker: session_watch.Record
         check=lambda: _atk_serve_remote.raise_if_stopping(context.state.stop_requested),
     )
     kept = [record for record in collected if record.fields[2] is not False]
+    launched = agents_db.launched(context.state_dir)
     links = session_parents.resolve_parent_paths(
-        [
-            session_parents.ParentSource(
-                path=record.path,
-                engine=record.engine,
-                session_id=record.session_id,
-                subagent_parent_path=record.subagent_parent_path,
-                codex_parent_thread_id=record.fields[3],
-            )
-            for record in kept
-        ],
-        delegated_ids=lambda path, engine: index.delegated_ids(pathlib.Path(path), engine),
-        launcher_of=session_launchers.launcher_reader(context.state_dir),
+        [record.parent_source for record in kept],
+        delegated_ids=index.delegated_ids,
+        launcher_of=session_launchers.launcher_reader(context.state_dir, launched=launched),
     )
     kept.sort(key=lambda record: display_time.iso_sort_key(record.fields[1]), reverse=True)
     limited = session_parents.limit_with_ancestors(
         kept, MAX_LIST_ENTRIES, path_of=lambda record: record.path, parent_of=lambda record: links.get(record.path)
     )
-    runner_agents = {
-        conversation: agent.agent_id for agent in agents_db.launched(context.state_dir) for conversation in agent.conversations
-    }
+    runner_agents = {conversation: agent.agent_id for agent in launched for conversation in agent.conversations}
     runner_labels = agents_db.launch_text(
         "label",
         (runner_agents[record.session_id] for record in limited if record.path in links and record.session_id in runner_agents),

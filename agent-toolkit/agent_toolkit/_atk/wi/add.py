@@ -379,7 +379,7 @@ def add_entries_locked(
     if attachment_changes is not None and len(parsed_messages) != 1:
         raise ValueError("添付は1件だけの追加に指定してください")
     effective_branches: list[str | None] = [None for _ in parsed_messages] if item_branches is None else item_branches
-    timestamp = now.strftime("%Y%m%d-%H%M%S")
+    timestamp = _wi_filenames.timestamp_prefix(now)
     counter = _wi_filenames.next_seq(private_notes, timestamp) if insertions is None else 0
     generated: list[tuple[str, str]] = []
     registered_retries = (
@@ -659,7 +659,7 @@ def add_entries(
                 parsed_messages,
                 entry_type=entry_type,
                 namespace=draft_namespace,
-                timestamp=now.strftime("%Y%m%d-%H%M%S"),
+                timestamp=_wi_filenames.timestamp_prefix(now),
                 depends_on=depends_on,
             )
             if not insertions:

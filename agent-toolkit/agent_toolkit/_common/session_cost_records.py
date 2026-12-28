@@ -105,7 +105,7 @@ def estimate_detail_family(
         main_only=not include_descendants,
         session_resolver=resolve,
         record_loader=record_loader,
-        state_root=state_root,
+        launches=lambda: tree,
     )
     conversations = tuple(dict.fromkeys(map(_conversation_id, family)))
     records = [_cost_record(item, engine if index == 0 else "unknown") for index, item in enumerate(family)]

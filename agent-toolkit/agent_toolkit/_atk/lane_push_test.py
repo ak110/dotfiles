@@ -817,12 +817,14 @@ def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.Monk
     args += ["--leave", wis[3]]
     checked = json.loads(flow.ok(*args, "--check-only"))
     assert checked["check_only"] and _states(flow, wis) == ["processing"] * 4
+    assert checked["route"] == "ブランチで渡す" and "phase" not in checked
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
     with monkeypatch.context() as patch:
         patch.setattr(lane_push, "_return", lambda *_args: (_ for _ in ()).throw(OSError("返却の前に停止")))
         assert flow.atk(*args)[0] == 2
     assert _states(flow, wis) == ["processing", "adopted", "rejected", "processing"]
     result = json.loads(flow.ok(*args))
+    assert result["phase"] == "submitted" and result["branch"] == checked["branch"]
     assert [line.split(": ")[1].partition("（")[0] for line in result["treatments"]] == [
         "採用",
         "採用",

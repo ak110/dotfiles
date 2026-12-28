@@ -1,17 +1,23 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+from unittest.mock import AsyncMock
 
 import pytest
+from claude_agent_sdk import AssistantMessage as SDKAssistantMessage
+from claude_agent_sdk import TextBlock, ToolResultBlock, ToolUseBlock, UserMessage
 
 from agent_toolkit._agents_server import (
+    api_credits,
     backends,
     configured_model,
     launch_admission,
     managed_interrupt,
     manager_start,
     manager_start_lifecycle,
+    session_errors,
     tool_arguments,
 )
 from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
@@ -21,6 +27,13 @@ from agent_toolkit._atk.loop import claude_guard, cli
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import claude_quota_guard
 from agent_toolkit._testing import legacy_registry, limit_policies
+from agent_toolkit._testing.agents_server_support_claude import (
+    AssistantMessage,
+    QueueClaudeClient,
+    ResultMessage,
+    SystemMessage,
+    claude_manager,
+)
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
@@ -123,7 +136,8 @@ def test_new_work_is_only_what_the_orchestrator_starts() -> None:
     [
         (0.3 * 168, 31.0, True),
         (0.4 * 168, 39.0, False),
-        (1.0, 5.0, False),
+        (1.0, 5.0, True),
+        (1.0, 0.0, False),
     ],
 )
 def test_pace_compares_the_usage_with_the_elapsed_share_of_the_week(monkeypatch, hours, percent, blocked) -> None:
@@ -205,7 +219,6 @@ _CONDITIONS = ["credits-without-balance", "agy-0", "agy-100", "five-hour", "rese
 @pytest.mark.asyncio
 @pytest.mark.parametrize("condition", _CONDITIONS)
 async def test_process_loop_new_work_does_not_use_the_subscription_over_the_pace(tmp_path, monkeypatch, condition) -> None:
-    from agent_toolkit._agents_server import session_errors
     from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
 
     _observe(monkeypatch, 0.3 * 168, 60.0)
@@ -222,6 +235,114 @@ async def test_process_loop_new_work_does_not_use_the_subscription_over_the_pace
                 await manager.start("execute", "新しいWIの実装", str(tmp_path))
         assert not claude_backend.start_calls
         assert any(candidate[0] == "claude" for candidate in candidates)
+
+
+def _expired_credits(monkeypatch: pytest.MonkeyPatch) -> int:
+    now = _observe(monkeypatch, 12, 17)
+    atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test"})
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
+    credit = claude_connection.candidates("delegate").require_first()
+    assert credit.kind == "credits" and credit.api_env_file
+    source = api_credits.credit_source(credit.api_env_file)
+    assert source
+    api_credits.record_shortage("claude", now=now - _HOUR, source=source)
+    return now
+
+
+def test_expired_shortage_keeps_the_pace_stop_visible(tmp_path, monkeypatch, capsys, claude_only) -> None:
+    from agent_toolkit._testing.config_support import _main
+
+    now = _expired_credits(monkeypatch)
+    assert launch_admission.next_candidate(launch_admission.evaluate("execute")) is None
+    assert "新規起動を停止中" in cli.claude_guard_line(now)
+    assert _main(tmp_path, "config", "usage") == 0
+    output = capsys.readouterr().out
+    assert "Claude APIクレジット: 観測の期限切れ" in output
+    assert "現在停止中" in next(line for line in output.splitlines() if line.startswith("Claude 週次のペース保護:"))
+
+
+@pytest.mark.parametrize("trial", ["success", "rejected", "late"])
+@pytest.mark.asyncio
+async def test_expired_shortage_allows_only_a_credit_trial_during_pace_stop(tmp_path, monkeypatch, claude_only, trial):
+    now = _expired_credits(monkeypatch)
+    client = QueueClaudeClient([[SystemMessage("credit-trial")]])
+    async with claude_manager(monkeypatch, client) as (manager, backend):
+        monkeypatch.setattr(manager, "launcher_session_id", lambda: _ORCHESTRATOR)
+        if trial == "rejected":
+            start = AsyncMock(side_effect=RuntimeError("初期化失敗"))
+            monkeypatch.setattr(backend, "_start_owned_task", start)
+            with pytest.raises(session_errors.ActionableRuntimeError):
+                await manager.start("execute", "新しいWIの実装", str(tmp_path))
+            assert [call.kwargs["connection_kind"] for call in start.await_args_list] == ["credits"]
+            assert launch_admission.claude_new_work_block() is not None
+        else:
+            result = await manager.start("execute", "新しいWIの実装", str(tmp_path))
+            session = manager.sessions[result["session_id"]]
+            assert session.claude_connection == "credits"
+            if trial == "late":
+                assert session.claude_credit_source
+                api_credits.record_shortage("claude", now=now + 1, source=session.claude_credit_source)
+                monkeypatch.setattr(api_credits.time, "time", lambda: now + 2)
+            client.messages.put_nowait(AssistantMessage("開始"))
+            async with asyncio.timeout(15), manager._condition:
+                await manager._condition.wait_for(lambda: session.current_turn_output_observed)
+            if trial == "late":
+                assert launch_admission.claude_new_work_block() is not None
+                return
+            assert launch_admission.claude_new_work_block() is None
+            assert launch_admission.next_candidate(launch_admission.evaluate("execute")) is not None
+            assert "新規起動を停止中" not in cli.claude_guard_line(now)
+
+
+@pytest.mark.parametrize("request_kind", ["reply", "tool"])
+@pytest.mark.parametrize("response", ["success", "late", "error"])
+@pytest.mark.asyncio
+async def test_credit_confirmation_follows_each_request(tmp_path, monkeypatch, claude_only, request_kind, response):
+    _expired_credits(monkeypatch)
+    first = SDKAssistantMessage(content=[TextBlock("開始")], model="opus", message_id="first")
+    if request_kind == "tool":
+        first.content.append(ToolUseBlock(id="read", name="Read", input={}))
+    client = QueueClaudeClient([[SystemMessage("credit-trial"), first], []])
+    async with claude_manager(monkeypatch, client) as (manager, backend):
+        monkeypatch.setattr(manager, "launcher_session_id", lambda: _ORCHESTRATOR)
+        result = await manager.start("execute", "新しいWIの実装", str(tmp_path))
+        session = manager.sessions[result["session_id"]]
+        async with asyncio.timeout(15), manager._condition:
+            await manager._condition.wait_for(lambda: session.agent_message == "開始")
+        assert launch_admission.claude_new_work_block() is None
+        if request_kind == "reply":
+            client.messages.put_nowait(ResultMessage("状態: completed\n結果: 一"))
+            async with asyncio.timeout(15), manager._condition:
+                await manager._condition.wait_for(lambda: session.terminal)
+
+        now = _observe(monkeypatch, 13.25, 17)
+        assert launch_admission.claude_new_work_block() is not None
+        if request_kind == "reply":
+            await backend.send_message(session, "追加の依頼")
+            assert session.turn_seq == 2
+        else:
+            assert "read" in session.pending_tool_uses
+            client.messages.put_nowait(UserMessage(content=[ToolResultBlock(tool_use_id="read", content="結果")]))
+            client.messages.put_nowait(SDKAssistantMessage(content=[TextBlock("末尾")], model="opus", message_id="first"))
+            async with asyncio.timeout(15), manager._condition:
+                await manager._condition.wait_for(lambda: session.agent_message == "末尾")
+            assert launch_admission.claude_new_work_block() is not None
+        if response == "late":
+            assert session.claude_credit_source
+            api_credits.record_shortage("claude", now=now + 1, source=session.claude_credit_source)
+        monkeypatch.setattr(api_credits.time, "time", lambda: now + 2)
+        error = response == "error"
+        client.messages.put_nowait(
+            SDKAssistantMessage(
+                content=[TextBlock("応答")], model="opus", message_id="next", error="rate_limit" if error else None
+            )
+        )
+        client.messages.put_nowait(ResultMessage("状態: completed\n結果: 二", is_error=error))
+        async with asyncio.timeout(15), manager._condition:
+            await manager._condition.wait_for(lambda: session.terminal)
+        assert (launch_admission.claude_new_work_block() is None) is (response == "success")
+        _observe(monkeypatch, 14.25, 17)
+        assert launch_admission.claude_new_work_block() is not None
 
 
 @pytest.mark.asyncio

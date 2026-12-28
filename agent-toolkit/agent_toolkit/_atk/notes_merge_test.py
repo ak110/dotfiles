@@ -204,8 +204,6 @@ def test_revoked_approval_is_not_left_usable_by_a_use_elsewhere(clones: _Clones)
     question = uwi_thread.QuestionInput(
         "実行するか",
         (uwi_thread.Choice("許可する"), uwi_thread.Choice("許可しない")),
-        "理由",
-        "確認",
         body=operation_approvals.request_display(request),
     )
     thread = uwi_thread.new_question_thread(question, now=_NOW).render()
@@ -411,8 +409,6 @@ def test_confirmation_and_automatic_adoption_wait_for_the_copy(clones: _Clones) 
     question = uwi_thread.QuestionInput(
         uwi_thread.POST_APPROVAL_QUESTION,
         tuple(uwi_thread.Choice(choice) for choice in uwi.POST_APPROVAL_CHOICES),
-        "理由",
-        "確認",
     )
     thread = uwi_thread.new_question_thread(question, now=_NOW).render()
     asked = _entry(thread, type="uwi", state="inbox", question_type="post-approval")

@@ -245,8 +245,10 @@ def _checked(
 ) -> dict[str, typing.Any]:
     result: dict[str, typing.Any] = {"check_only": True, "treatments": judged.described}
     if judged.settled is not None or judged.landed is not None:
+        result["route"] = "取り込み済み"
         result["next_action"] = "指定の検査に合格した。変更は統合先に入っている。--check-onlyを外すと残る採否を終える"
         return result
+    result["route"] = lane_judgment.Route.DIRECT.value
     worktree, target_head = judged.worktree, judged.target_head
     project = (
         []

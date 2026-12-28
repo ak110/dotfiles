@@ -21,7 +21,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
-from agent_toolkit._atk.wi.add_question_review import REVIEW_KEY, review_question, review_record_from_args
+from agent_toolkit._atk.wi.add_question_review import review_question, review_record_from_args
 from agent_toolkit._atk.wi.constants import (
     WI_NEXT_STEP_KEY,
     WI_NEXT_STEP_MISSING_KEY,
@@ -128,7 +128,6 @@ def _apply_transition(
     lease: _lease.Owner | None,
     actor_is_agent: bool,
     closing_reply: str | None = None,
-    closing_review: dict[str, str] | None = None,
     handoff: dict[str, tuple[str, str]] | None = None,
     next_step: str | None = None,
     unassigned: bool = False,
@@ -155,10 +154,6 @@ def _apply_transition(
     for path in paths:
         if action in {"adopt", "reject"} and closing_reply is not None:
             updated_text = _uwi_thread.add_closing_post(path.read_text(encoding="utf-8"), closing_reply, now=now)
-            if closing_review is not None and (parsed_closing := _frontmatter.parse_frontmatter(updated_text)) is not None:
-                updated_text = _frontmatter.serialize_frontmatter(
-                    {**parsed_closing[0], REVIEW_KEY: closing_review}, parsed_closing[1]
-                )
             _frontmatter.write_entry_text(path, updated_text)
         if action in {"adopt", "reject"}:
             _wi_entries.stamp_result(
@@ -383,7 +378,6 @@ def transition_entries(
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
         )
-        closing_review: dict[str, str] | None = None
         closing_attachments: dict[pathlib.Path, _attachments.Changes] = {}
         if closing_reply is not None:
             review_override = review_record_from_args(review_session, review_unavailable_reason)
@@ -395,7 +389,7 @@ def transition_entries(
                     parsed_entry = _frontmatter.parse_frontmatter(entry_text)
                     entry_meta = parsed_entry[0] if parsed_entry is not None else {}
                     if entry_meta.get("type") == WI_TYPE_UWI:
-                        closing_review = review_question(
+                        review_question(
                             entry_meta,
                             entry_type=WI_TYPE_UWI,
                             question_type=None,
@@ -439,7 +433,6 @@ def transition_entries(
                 lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
                 actor_is_agent=actor_is_agent,
                 closing_reply=closing_reply,
-                closing_review=closing_review,
                 handoff=handoff,
                 next_step=next_step,
                 unassigned=unassigned,

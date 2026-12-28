@@ -153,7 +153,6 @@ class Detail(_OwnedEntry):
     thread_broken: typing.NotRequired[bool]
     answer_editable: typing.NotRequired[bool]
     awaiting_answer: typing.NotRequired[bool]
-    question_reason: typing.NotRequired[str | None]
     posts: typing.NotRequired[list[dict[str, object]]]
 
 
@@ -401,8 +400,17 @@ def read_detail(private_notes: pathlib.Path, path: pathlib.Path | None, filename
             else None,
         }
         # 撤去した観測待ちの記録は本文の節で読めるので、同じ内容の値と節の終端の目印を画面に出さない。
+        # 質問の送信前レビューの記録は、保存済みのUWIにだけ残る長文で、答える時に使わない。
         # pyfltr: allow-comment(判断の理由)
-        metadata = {key: value for key, value in metadata.items() if key != "observation"}
+        hidden = (
+            "observation",
+            "question_review",
+            "permission_request",
+            "operation_approval",
+            "operation_approval_last_use",
+            "legacy_operation_approval",
+        )
+        metadata = {key: value for key, value in metadata.items() if key not in hidden}
         display_text = text.replace("\n<!-- atk:observation-record:end -->\n", "\n")
         if kind == wi_constants.WI_TYPE_UWI and uwi_mutations.ANSWER_MARKER in text:
             before_answer, answer = text.rsplit(uwi_mutations.ANSWER_MARKER, 1)

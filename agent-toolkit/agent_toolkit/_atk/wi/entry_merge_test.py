@@ -160,7 +160,7 @@ class _Hosts:
                 "---\ntarget_repo: github.com/example/foo\ntype: awi\nstate: inbox\n---\n\n# 題名\n\n本文。\n", encoding="utf-8"
             )
         question = uwi_thread.new_question_thread(
-            uwi_thread.QuestionInput("進めてよいか", (uwi_thread.Choice("はい"), uwi_thread.Choice("いいえ")), None, None)
+            uwi_thread.QuestionInput("進めてよいか", (uwi_thread.Choice("はい"), uwi_thread.Choice("いいえ")))
         )
         entry_path(self.a, _ANSWERED, state="inbox").write_text(
             "---\ntarget_repo: github.com/example/foo\ntype: uwi\nquestion_type: single-choice\nstate: inbox\n---\n"

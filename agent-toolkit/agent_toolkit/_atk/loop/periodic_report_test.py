@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime
 import json
 import pathlib
+import time
 import types
 from collections.abc import Callable
 from typing import Any
@@ -10,7 +11,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import place
-from agent_toolkit._atk.loop import periodic_commands, report_history, snapshot
+from agent_toolkit._atk.loop import periodic_commands, report_history, selection, snapshot
 from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
     NOW,
     REPO,
@@ -27,6 +28,7 @@ from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
 from agent_toolkit._common import storage_locations
 from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
+from agent_toolkit._testing.session_evidence_support import local_time_jst  # noqa: F401
 
 
 @pytest.fixture(name="reported")
@@ -157,6 +159,15 @@ def test_followup_files_the_unchecked_items_once_without_a_handoff(
     assert f"target_repo: {REPO}" in text and "- two\n" in text and "- one\n" not in text
     assert not periodic_commands.execute("followup", context).handoff
     assert _filed(context.notes) == [text], "同じ表題のAWIが終わるまで重ねて起票しない"
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="時刻帯の変更はtime.tzsetがある環境だけを対象にする")
+@pytest.mark.usefixtures("ledger", "local_time_jst")
+def test_followup_is_filed_under_the_local_time(context: periodic_commands.Context) -> None:
+    assert not periodic_commands.execute("followup", context).handoff
+    (path,) = context.notes.glob("2026/12/*.md")
+    assert path.name.startswith("20261218-090000-")
+    assert selection._days(path.name, context.at) == "0.0日"
 
 
 def test_another_place_does_not_file_the_followup_of_a_repository_it_does_not_publish(

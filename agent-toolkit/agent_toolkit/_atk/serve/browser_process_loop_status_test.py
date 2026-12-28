@@ -83,7 +83,7 @@ def _iso(day: int, hour: int) -> str:
     return scheduled_release._iso(datetime.datetime(2026, 12, day, hour).timestamp())
 
 
-@pytest.mark.cpu_limit(1.0, reason="3幅の概要を描画し、履歴と停止のタブをキーボードで切り替える")
+@pytest.mark.cpu_limit(1.0, reason="3幅の概要を描画し、履歴と操作のタブをキーボードで切り替える")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_overview_shows_the_latest_report_and_keeps_history_separate(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -92,7 +92,16 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
     history = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "report-history.json"
     history.parent.mkdir(parents=True, exist_ok=True)
     history.with_name("scheduled-releases.json").write_text(
-        json.dumps({"cut": {"slot": _iso(1, 3), "cutoff": _iso(1, 2), "status": "未処理（公開担当の終了待ち）"}}),
+        json.dumps(
+            {
+                str(day): {
+                    "slot": _iso(day, 3),
+                    "cutoff": _iso(day, 2),
+                    "status": f"公開済み {day:040x} CI https://example.org/run/{day}",
+                }
+                for day in range(1, 11)
+            }
+        ),
         encoding="utf-8",
     )
     filename = "20261212-192036-001.md"
@@ -120,28 +129,7 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         latest = page.locator("#report-latest")
         await expect(page.locator("#process-loop-transcript")).to_be_hidden()
         await expect(notice).to_contain_text("まだ報告はありません")
-        summary = page.locator("#scheduled-releases summary")
-        await summary.press("Enter")
-        await expect(page.locator("#scheduled-releases p")).to_contain_text(
-            "2026-12-01 03:00便（締切 2026-12-01 02:00）: 未処理"
-        )
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / "release.png")
-        await page.locator("#scheduled-releases p").select_text()
-        chosen = await page.evaluate("getSelection().toString()")
-        async with page.expect_response("**/api/process-loop/reports*"):
-            await page.clock.fast_forward(11_000)
-        await page.evaluate("new Promise(requestAnimationFrame)")
-        assert chosen and await page.evaluate("getSelection().toString()") == chosen
-        await expect(summary).to_be_focused()
-        history.with_name("scheduled-releases.json").write_text(
-            json.dumps({"cut": {"slot": _iso(1, 3), "cutoff": _iso(1, 2), "status": "公開済み"}}), encoding="utf-8"
-        )
-        await page.clock.fast_forward(11_000)
-        await expect(page.locator("#scheduled-releases p")).to_contain_text("公開済み")
-        await expect(summary).to_be_focused()
-        await page.keyboard.press("Enter")
-        await expect(page.locator("#scheduled-releases p")).to_be_hidden()
+        await expect(page.get_by_text("定時便の処理状況")).to_have_count(0)
         overview = page.get_by_role("tab", name="概要")
         directives = page.get_by_role("tab", name="指示")
         log = page.get_by_role("tab", name="ログ")
@@ -209,7 +197,7 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             status = page.locator("#process-loop-status")
             summary = status.locator("#process-loop-status-summary")
             await expect(summary.locator("dt")).to_have_text(["スーパーバイザー", "オーケストレーター"])
-            await expect(page.get_by_role("tab", name="停止", exact=True)).to_be_visible()
+            await expect(page.get_by_role("tab", name="操作", exact=True)).to_be_visible()
             excluded = "稼働中のレーン|採用（通常AWI・30分）|要打ち手|回答待ちのUWI|期間別実績|マージ用AWI|診断"
             assert not re.search(excluded, await status.text_content() or "")
             await previous.press("Shift+Tab")
@@ -228,20 +216,14 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await expect(page.locator(".wi-reference-dialog")).to_contain_text("報告から読むWI")
         await page.keyboard.press("Escape")
         third = {**second, "at": 1796565600, "text": "新着報告"}
-        history.write_text(json.dumps([third, second, first]), encoding="utf-8")
+        older = {**first, "at": first["at"] - 1800, "text": "先月の報告"}
+        history.write_text(json.dumps([third, second, first, older]), encoding="utf-8")
         await report.get_by_text("Windowsでの検証").select_text()
         chosen = await page.evaluate("getSelection().toString()")
-        # 新着は選択中の報告の表示を変えない。同じ応答で届く便の状態を後から変え、その表示を新着が届いた合図にする。
-        # pyfltr: allow-comment(判断の理由)
-        async with page.expect_response("**/api/process-loop/reports*"):
-            await page.clock.fast_forward(11_000)
-        history.with_name("scheduled-releases.json").write_text(
-            json.dumps({"cut": {"slot": _iso(1, 3), "cutoff": _iso(1, 2), "status": "公開を確認済み"}}), encoding="utf-8"
-        )
+        # 過去の報告を選んだまま、新着と一緒に届く古い報告へ移れるようになるのを待つ。 pyfltr: allow-comment(判断の理由)
         await page.clock.fast_forward(11_000)
-        await expect(page.locator("#scheduled-releases p")).to_contain_text("公開を確認済み")
+        await expect(previous).to_be_enabled()
         await expect(newer).to_be_enabled()
-        await expect(page.locator("#scheduled-releases p")).to_have_count(1)
         await page.evaluate("new Promise(requestAnimationFrame)")
         assert "Windowsでの検証" in chosen and await page.evaluate("getSelection().toString()") == chosen
         await expect(report).to_contain_text("Windowsでの検証")
@@ -455,7 +437,7 @@ async def test_every_tab_fits_the_width_of_the_body(
             over, document = await measure(body, fits)
             assert over <= 0 and document <= 0, width
         spoken = page.locator("#process-loop-transcript .event-markdown").last
-        for tab in ("概要", "指示", "ログ", "停止"):
+        for tab in ("概要", "指示", "ログ", "操作"):
             await page.get_by_role("tab", name=tab, exact=True).click()
             if tab == "ログ":
                 await expect(spoken).to_contain_text(word)

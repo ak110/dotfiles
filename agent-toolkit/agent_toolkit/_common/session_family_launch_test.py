@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._common import session_cost_records, session_cost_slim, session_family
+from agent_toolkit._common import launch_tree, session_cost_records, session_cost_slim, session_family
 from agent_toolkit._testing.launch_records_support import add_agent
 
 _TIME = "2026-10-06T00:00:00Z"
@@ -270,6 +270,6 @@ def test_boundary_leaves_out_later_agents_and_conversations(tmp_path: pathlib.Pa
         records,
         boundary,
         session_resolver=lambda name: (paths[name], "claude"),
-        state_root=state,
+        launches=lambda: launch_tree.current(state),
     )
     assert [item.path.stem for item in family] == ["parent", "early"] and not unresolved

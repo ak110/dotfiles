@@ -127,10 +127,16 @@ async def refresh_stale(*, reserve_only: bool = False) -> None:
         await refresh()
 
 
-async def check_start(model_type: str | None, *, direct: bool = False) -> None:
+async def refresh_for_start(model_type: str | None, *, direct: bool = False) -> bool:
     if not await run_file_operation(_subscription_applies, model_type, direct=direct):
-        return
+        return False
     await refresh_stale()
+    return True
+
+
+async def check_start(model_type: str | None, *, direct: bool = False) -> None:
+    if not await refresh_for_start(model_type, direct=direct):
+        return
     blocked = await run_file_operation(_subscription_block)
     if blocked is not None:
         raise blocked

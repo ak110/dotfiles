@@ -13,7 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
-from agent_toolkit._testing.serve_browser_layout_support import measured_box
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -179,23 +179,25 @@ async def test_draft_survives_updates_and_is_sent_after_reading_new_post(
     await _expect(alert).to_be_hidden()
     assert _own(path) == ["日付順", "書きかけ"]
 
-    await answer.fill("続きの返信")
+    reply = "続きの返信\n2行目\n3行目"
+    await answer.fill(reply)
     _agent_posts(path, "送る直前の返事。")
     await send.click()
-    await _expect(alert).to_contain_text("まだ処理していません")
+    await _expect(alert).to_contain_text("未送信です。更新を読み、再送してください。")
+    assert await measure(alert, "node => node.scrollHeight <= node.clientHeight")
     await _expect(posts).to_have_count(5)
     shown, notice_box = await measured_box(posts.last), await measured_box(alert)
     assert shown is not None and notice_box is not None
     assert shown["y"] >= notice_box["y"] + notice_box["height"] - 1
     await _expect(posts.last).to_be_in_viewport()
-    await _expect(answer).to_have_value("続きの返信")
+    await _expect(answer).to_have_value(reply)
     await _expect(answer).to_be_focused()
     assert _own(path) == ["日付順", "書きかけ"]
     await _screenshot(page, "5-not-sent")
     await send.click()
     await _expect(posts).to_have_count(6)
     await _expect(alert).to_be_hidden()
-    assert _own(path) == ["日付順", "書きかけ", "続きの返信"]
+    assert _own(path) == ["日付順", "書きかけ", reply]
 
 
 @routed_responses
@@ -379,12 +381,9 @@ async def test_closed_thread_folds_choices_and_moves_on(browser_harness: _Browse
     )
     thread = uwi_thread.new_report_thread(
         "# 報告: 並びを日付順にした\n\n本文",
-        question=uwi_thread.QuestionInput(
-            question=uwi_thread.POST_APPROVAL_QUESTION,
-            choices=(uwi_thread.Choice("その対応で問題無い"), uwi_thread.Choice("問題がある")),
-            reason=None,
-            verification=None,
-        ),
+        question=uwi_thread.question_input_from_json(
+            json.dumps({"question": uwi_thread.POST_APPROVAL_QUESTION, "choices": ["その対応で問題無い", "問題がある"]})
+        )[0],
     )
     head = second.read_text(encoding="utf-8").split("---\n\n", 1)[0]
     second.write_text(head + "---\n\n" + thread.render(), encoding="utf-8")

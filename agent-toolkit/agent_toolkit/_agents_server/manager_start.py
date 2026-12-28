@@ -380,7 +380,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             excluded_candidates=frozenset(item for item in excluded if item != candidate),
                             request_prompt=prompt,
                         )
-                        session = await start_candidate()
+                        with manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(new_work):
+                            session = await start_candidate()
                         if engine == "agy":
                             session = await self._restart_after_credits_rejection(
                                 session,

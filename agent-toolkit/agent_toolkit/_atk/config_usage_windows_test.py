@@ -159,7 +159,9 @@ def test_value_less_five_hour_event_keeps_the_usage_reading_of_the_same_window(
     )
     expected = (46, report_at) if carried else (None, event_at)
     snapshot = usage_observation.snapshot(include_history=True)
-    shown = config_usage.display_windows(config_usage.profile_windows(snapshot), snapshot["history"])
+    display = usage_observation.snapshot(include_history="claude_usage")
+    assert [row["used_percent"] for row in display["history"]] == [46]
+    shown = config_usage.display_windows(config_usage.profile_windows(display), display["history"])
     session = next(row for row in shown if row["window_id"] == "session")
     assert (session["used_percent"], session["usage_observed_at"]) == expected
     assert session["observed_at"] == event_at

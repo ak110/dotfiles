@@ -116,6 +116,12 @@ def is_usable() -> bool:
     return missing is not None and not missing.outdated
 
 
+def update_key() -> str | None:
+    mise_bin = find_mise_binary()
+    paths = None if mise_bin is None else setup_mise_tools.update_inputs(mise_bin)
+    return None if paths is None else post_apply_cache.fingerprint(paths, values=[str(dotfiles_mode.is_minimal())])
+
+
 def _maintain(mise_bin: Path, *, require_latest: bool = False) -> bool:
     changed = setup_mise_binary.ensure_mise_up_to_date(mise_bin, require_latest=require_latest)
     if not dotfiles_mode.is_minimal():
@@ -149,24 +155,16 @@ def _maintain(mise_bin: Path, *, require_latest: bool = False) -> bool:
 
 def _maintenance_key(mise_bin: Path) -> str | None:
     cwd = setup_mise_tools.working_tree_with_config()
-    configs = setup_mise_common.run_mise(mise_bin, ["config", "ls", "--json"], cwd=cwd)
+    configs = setup_mise_tools.config_paths(mise_bin)
     installed = setup_mise_common.run_mise(mise_bin, ["ls", "--json"], cwd=cwd)
     version = setup_mise_common.run_mise(mise_bin, ["--version"])
-    if (
-        configs is None
-        or installed is None
-        or version is None
-        or configs.returncode
-        or installed.returncode
-        or version.returncode
-    ):
+    if configs is None or installed is None or version is None or installed.returncode or version.returncode:
         return None
     try:
-        entries = json.loads(configs.stdout)
         tools = json.loads(installed.stdout)
     except json.JSONDecodeError:
         return None
-    if not isinstance(entries, list) or not isinstance(tools, dict):
+    if not isinstance(tools, dict):
         return None
     paths = [
         Path(__file__),
@@ -174,12 +172,8 @@ def _maintenance_key(mise_bin: Path) -> str | None:
         Path(setup_mise_common.__file__),
         Path(setup_mise_gcloud.__file__),
         Path(setup_mise_tools.__file__),
+        *configs,
     ]
-    for entry in entries:
-        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
-            return None
-        config = Path(entry["path"])
-        paths.extend((config, config.with_suffix(".lock"), config.parent / "mise.lock"))
     data = Path(os.environ.get("MISE_DATA_DIR") or platformdirs.user_data_dir("mise", appauthor=False))
     paths.append(data / "shims")
 

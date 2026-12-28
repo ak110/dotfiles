@@ -38,7 +38,8 @@ def _action_lines(first_step: str, ctx: Mapping[str, Any]) -> str:
     update = ctx.get("update") if isinstance(ctx.get("update"), Mapping) else None
     if update is not None:
         status = update.get("status")
-        reason, _, output = str(update.get("reason") or "理由不明").partition("\n")
+        # 出力に`atk`の標識の行があると、UWIの本文として保存できない。 pyfltr: allow-comment(判断の理由)
+        reason, _, output = str(update.get("reason") or "理由不明").replace("<!--", "< !--").partition("\n")
         if status == "failed":
             lines.append(f"配布物の自動更新に失敗しました（{reason}）。必要に応じて`update-dotfiles`を手動で実行してください。")
         elif status in {"no_candidate", "up_to_date"}:
@@ -58,12 +59,12 @@ def open_question(
     *,
     context: Mapping[str, Any] | None = None,
 ) -> str:
+    if saved := add_drafts.registered_filename(notes, proposal):
+        return saved
     host = socket.gethostname()
     if context and (budget := context.get("weekly_budget")):
         from agent_toolkit._atk import config_approvals
 
-        if saved := add_drafts.registered_filename(notes, proposal):
-            return saved
         arguments = ["temporary", "set", "claude_payg_weekly_budget_usd", str(budget["amount"]), "--until", budget["until"]]
         operation = config_approvals.normalize(arguments)
         if operation is None:
@@ -86,8 +87,8 @@ def open_question(
             uwi_thread.Choice("はい", "復旧後の担当が確認できるよう、秘密情報を含めずに状況を補足してください。"),
             uwi_thread.Choice("いいえ", "追加の対応は不要と伝えます。"),
         ),
-        reason="ログに残らない状況を知るためです。回答は不要で、自動の再試行で復旧すれば閉じます。",
-        verification=(
+        body=(
+            "ログに残らない状況を知るために尋ねます。回答は不要で、自動の再試行で復旧すれば閉じます。\n\n"
             f"失敗の理由: `{cause.strip().replace('`', "'")}`\n\n最初の操作（{host}で）: {_action_lines(first_step, ctx)}"
         ),
         title=title,
