@@ -41,7 +41,7 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
             "実行例:\n\n"
             "  atk config allocation snapshot\n"
             "  atk config allocation claim --save-claim\n"
-            "  atk config allocation commit --decision-file <submissionの絶対パス>"
+            """  atk config allocation commit --decision-file <submissionの絶対パス> --decision-json '{"reason":"期限を優先"}'"""
         ),
     },
     "atk config temporary": {
