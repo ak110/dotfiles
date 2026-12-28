@@ -6,13 +6,18 @@ const section = document.getElementById("process-loop-glatasks");
 const button = document.getElementById("process-loop-glatasks-button");
 const result = document.getElementById("process-loop-glatasks-result");
 const operation = createOperation(result);
+let request = 0;
+let shown = 0;
 
 export async function showGlatasks() {
+  const current = ++request;
   try {
     const response = await fetch(`${BASE_PATH}/api/glatasks/status`, {cache: "no-store"});
     if (!response.ok) return;
     const {url, list_name: listName} = await response.json();
-    section.hidden = !(url && listName);
+    if (current < shown) return;
+    shown = current;
+    section.inert = !(url && listName);
   } catch {
   }
 }

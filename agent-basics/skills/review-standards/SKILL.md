@@ -35,6 +35,7 @@ description: >
 ## 解決案の比較
 
 既存の概念と新設案を、失う情報、増える入力と状態、利用先への影響、保守費で比べる。
+ハッシュ値やGit OIDは、`agent-basics:quality-principles/SKILL.md`「追加と変更の範囲」で用途ごとに必要性を確かめる。
 
 ## 実害の判定
 

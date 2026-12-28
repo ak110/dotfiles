@@ -251,9 +251,7 @@ def register(
                 reports.append(report)
         except Exception:  # noqa: BLE001
             return json_no_store({"host": host, "state": "unavailable"})
-        return json_no_store(
-            {"host": host, "state": "ok" if reports else "none", "reports": reports, "scheduled": result.get("scheduled", [])}
-        )
+        return json_no_store({"host": host, "state": "ok" if reports else "none", "reports": reports})
 
     @app.get("/api/process-loop/directives")
     async def process_loop_directives() -> quart.Response:

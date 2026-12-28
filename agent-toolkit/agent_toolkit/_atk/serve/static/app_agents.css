@@ -47,7 +47,7 @@
   max-inline-size: calc(100% - var(--space-4));
   vertical-align: bottom;
 }
-.agent-action-detail p {
+.agent-action-detail > div {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

@@ -277,9 +277,9 @@ async def test_agent_launch_reason_is_not_listed(
         waiting = panel.locator('[data-agent-id="child-usage_limit"]')
         await expect(waiting.locator(".agent-status")).to_have_count(0)
         await expect(waiting.locator(".agent-reset .agent-value")).to_have_count(0)
-        await expect(waiting.locator("details > p")).to_be_hidden()
+        await expect(waiting.locator("details > :not(summary)")).to_be_hidden()
         await waiting.locator("summary").press("Space")
-        await expect(waiting.locator("details[open] > p")).to_contain_text("利用上限の解除待ち")
+        await expect(waiting.locator("details[open] > :not(summary)")).to_contain_text("利用上限の解除待ち")
         await expect(page.get_by_text("利用上限の解除待ち 1件", exact=True)).to_have_count(0)
         scroll, client = await page.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
         assert scroll <= client
@@ -414,7 +414,9 @@ async def test_agent_activity_records_drive_root_states(
         await playwright.async_api.expect(panel.get_by_text("completed", exact=True)).to_be_visible()
         action = grandchild.locator("summary")
         await action.press("Space")
-        await playwright.async_api.expect(grandchild.locator("details[open] > p")).to_have_text("API再試行 overloaded")
+        await playwright.async_api.expect(grandchild.locator("details[open] > :not(summary)")).to_have_text(
+            "API再試行 overloaded"
+        )
         await playwright.async_api.expect(child.locator(":scope > .agent-row .agent-usage .agent-value")).to_have_text(
             "2.0k/25%"
         )
@@ -484,6 +486,8 @@ async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(
             await expect(badge).to_be_in_viewport()
             await expect(row.locator(":scope[data-attention]")).to_have_count(int(identifier == "failed-record"))
         await expect(page.locator('[data-agent-id="unknown-root"]')).to_have_count(0)
+        names = page.locator('[data-agent-id^="failed-"] > .agent-row .agent-name')
+        assert len(set(await measure_all(names, "nodes => nodes.map(node => node.getBoundingClientRect().left)"))) == 1
         await expect(page.get_by_text("同じIDの記録が複数あり、特定できません。").first).to_be_visible()
         await expect(page.locator('[data-agent-id="active"] > .agent-row .agent-status')).to_have_count(0)
 
@@ -660,7 +664,7 @@ async def test_agent_changes_keep_the_selection_press_and_place_in_other_rows(sc
     row = panel.locator('[data-agent-id="held"] > .agent-row')
     summary = row.locator("summary")
     await summary.click()
-    text = row.locator("details > p")
+    text = row.locator("details > :not(summary)")
     await text.select_text()
     selected = await page.evaluate("getSelection().toString()")
     assert selected == "uv run --frozen pytest -q"
