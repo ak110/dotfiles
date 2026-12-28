@@ -135,7 +135,7 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 6. PRの完全なURLと工程1の候補の完全OID、冒頭の取り込みの許可の条件（受けたとき）を渡して`merge-pr`を起動する。
    `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、リリースブランチの削除、`master`のCIと配布物のReleaseの検収まで行う。
    - 完成条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk run-script merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
-7. 利用環境へ反映する。
+7. `.claude/skills/develop-dotfiles/references/verification-publishing.md`「一時ブランチの片付け」を行い、利用環境へ反映する。
    `master`を追跡するホストでは`update-dotfiles`から稼働中のバージョンの確認まで行う。
    `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡ブランチに対応する公開OID・配布物のバージョンを渡す。

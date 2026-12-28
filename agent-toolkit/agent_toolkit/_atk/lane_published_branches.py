@@ -60,7 +60,7 @@ def _temporary(work: pathlib.Path, repository: str, base: str) -> tuple[dict[str
     candidates, retained = {}, {}
     for branch, head in sorted(heads.items()):
         lane, wi, named = match.groups() if (match := _HANDOFF.fullmatch(branch)) else (None, None, None)
-        if branch in shared or branch.startswith("release/") or (named != head and branch not in settled):
+        if branch in shared or branch.startswith("release/"):
             continue
         # 戻された変更の続きなど、`merge_branch`を外したWIも本文でブランチを指す。 pyfltr: allow-comment(判断の理由)
         mention = re.compile(rf"(?<![\w./-]){re.escape(branch)}(?![\w/-])", re.ASCII)
@@ -76,6 +76,8 @@ def _temporary(work: pathlib.Path, repository: str, base: str) -> tuple[dict[str
             ["cat-file", "-e", f"{head}^{{commit}}"], work, capture_output=True, check=False
         ).returncode or not lane_records.is_ancestor(work, head, published):
             retained[branch] = "未取り込み（先端が公開先の履歴にない）"
+        elif named != head and branch not in settled:
+            retained[branch] = f"用途の確認が必要（取り込み済み、先端 {head}）"
         else:
             candidates[branch] = head
     return candidates, retained
@@ -93,8 +95,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="atk run-script clean-published-branches",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="公開先に入った一時ブランチをoriginから探し、指定したものだけを消す。公開先の作業ツリーで実行する。\n"
-        "結果のJSONは、candidatesが消せるブランチと先端、retainedが使用中か未取り込みの一時ブランチと残す理由を示す。\n"
-        "一時ブランチと分からないもの、共有ブランチ、`release/`のブランチは結果に出さず、--deleteでも消さない。\n"
+        "結果のJSONは、candidatesが消せるブランチと先端、retainedが残したブランチと理由を示す。\n"
+        "用途の確認が必要なものは--deleteでも消さない。共有ブランチと`release/`のブランチは結果に出さずに保護する。\n"
         "CIとPRは調べない。消す前に、プロジェクトの手順で、実行中のCIと開いているPRがないことを確かめる。",
         epilog="実行例:\n"
         "  atk run-script clean-published-branches -- --repository <リポジトリの識別子> --branch <公開先>\n"

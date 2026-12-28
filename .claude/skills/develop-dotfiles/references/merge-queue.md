@@ -73,8 +73,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 ## 終わる時の片付け
 
 `atk lane land`は、入れたブランチだけを消す。
-以前から残っている一時ブランチもたまらないよう、この会話で1件でも取り込んだ時は、`agent-toolkit:publish-changes/SKILL.md`「公開後の片付け」の手順3〜5を`REPO`で、`--branch develop`を渡して1回行う。
-続けて、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「残ったCI用のブランチ」を行う。
+以前から残っている分は、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「一時ブランチの片付け」のとおりに扱う。
 失敗しても取り込みは済んでいるので、やり直さずに続ける。
 原因の調査が要るブランチだけを`atk agents notify`で知らせる。
 

@@ -516,7 +516,7 @@ def eligibility(
     割当の全WIの処置は、取り込みの記録か、最終化後の今の採否か、返却の後に着手し直していないことで確かめる。
     処置を終えた割当も、未コミット・未追跡の変更か中断中のGit操作があれば保持する。取り込みで入らない中身は、採否では不要と決まらないためである。
     Gitの無視対象は保持の理由にしない。作業ツリーを除去するGitに検査をやり直させるため、除去の直前に増えた変更も失わない
-    （サブモジュールがある作業ツリーは、この判定の直後に強制で除去する）。
+    （処置済みでサブモジュールがある作業ツリーは、この判定の直後に強制で除去する）。
     処置を確かめられない割当は、Gitの状態（部分取り込み、最終化の未完了、ブランチの切替、開始HEADのまま）に依らず、
     準備を終えていれば保持する。担当が所有を取る前の再開と回収の競合で作業を失わないためである。
     準備未完了の割当は、未コミット・未追跡の変更がないときだけ回収する。
@@ -657,5 +657,5 @@ def eligibility(
         data.reasons.extend(reason for reason in checked.reasons if reason not in data.reasons)
         data.contents.extend(checked.contents)
         # Gitは、変更がなくてもサブモジュールのある作業ツリーを--forceなしでは除去しない。 pyfltr: allow-comment(外部制約)
-        data.force = data.reason is None and _has_submodules(worktree)
+        data.force = settled and data.reason is None and _has_submodules(worktree)
     return data

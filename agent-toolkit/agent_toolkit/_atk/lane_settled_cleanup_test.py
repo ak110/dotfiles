@@ -238,15 +238,28 @@ def test_retry_delete_only_finishes_the_original_resources(
     assert settled.branch not in lane_records.branches(repo)
 
 
-@pytest.mark.parametrize("dirty", [False, True])
+@pytest.mark.parametrize("case", ["clean", "dirty", "preparing"])
 def test_delete_of_settled_lane_with_submodule_keeps_only_unsaved_work(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], settled: _Settled, dirty: bool
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], settled: _Settled, case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     child = git_repository.init_repository(tmp_path / "child", files={"sub.txt": "original"}, commit_message="submodule")
     git_repository.run_git(settled.worktree, "-c", "protocol.file.allow=always", "submodule", "add", str(child), "sub")
     head = git_repository.commit_all(settled.worktree, "gitlink")
     git_repository.run_git(settled.repo, "merge", "--ff-only", head)
-    if dirty:
+    dirty = case != "clean"
+    if case == "preparing":
+        record = json.loads(settled.path.read_text(encoding="utf-8"))
+        record["ready"] = False
+        record.pop("integration")
+        lane_records.save(settled.path, record)
+        remove = lane_worktree_cleanup.remove_registered_worktree
+
+        def late_write(*args: Any, **kwargs: Any) -> None:
+            (settled.worktree / "sub" / "sub.txt").write_text("未保存", encoding="utf-8")
+            remove(*args, **kwargs)
+
+        monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", late_write)
+    elif dirty:
         (settled.worktree / "sub" / "sub.txt").write_text("未保存", encoding="utf-8")
 
     code, result, stderr = _invoke(capsys, "delete", "--record", str(settled.path))

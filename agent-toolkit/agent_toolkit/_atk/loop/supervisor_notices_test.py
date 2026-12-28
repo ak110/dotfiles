@@ -71,7 +71,6 @@ def test_release_cutoff_lists_only_manual_repositories_responsible_here(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from agent_toolkit._atk import publisher
-    from agent_toolkit._atk.loop import scheduled_release
 
     auto_repo = scheduled_release_support.configure(tmp_path / "dotfiles")
     manual_repo = tmp_path / "pyfltr"
@@ -94,11 +93,6 @@ def test_release_cutoff_lists_only_manual_repositories_responsible_here(
     monkeypatch.setattr(publisher, "here", lambda: here)
     monkeypatch.setattr(publisher, "get_publisher", lambda name: owners.get(name))
 
-    assert scheduled_release.cutoff_repositories() == (
-        ["github.com/ak110/dotfiles"],
-        ["github.com/ak110/pyfltr"],
-    )
-
     cutoff = time.mktime((2026, 12, 9, 11, 0, 0, 0, 0, -1))
     ops = FakeOps(tmp_path)
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
@@ -106,7 +100,14 @@ def test_release_cutoff_lists_only_manual_repositories_responsible_here(
     orchestrator = supervisor.state.orchestrator
     assert orchestrator is not None
     ops.status[orchestrator] = "completed"
+
+    def after_cutoff() -> bool:
+        (auto_repo / "pyproject.toml").unlink()
+        return True
+
+    monkeypatch.setattr(publication_scope, "release_due_here", after_cutoff)
     supervisor.step(cutoff + 2, "gen-1")
+    assert not (auto_repo / "pyproject.toml").exists()
     assert len(ops.sent) == 1
     body = ops.sent[0][1]
     assert "自動便の対象（github.com/ak110/dotfiles）は重ねて起動せず" in body

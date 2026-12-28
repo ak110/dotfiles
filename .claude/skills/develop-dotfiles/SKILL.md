@@ -58,7 +58,7 @@ description: >
   プッシュの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで`--whole`を足して全部を実行し直す。
 - 公開担当は、プッシュの前に`公開前チェック`を実行する。
   CIのpyfltrがこのチェックを無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや`統合時の検証`の合格では代えられない。
-  同じツリーでそのチェック自身が成功した記録があれば省ける。
+  同じツリーでそのチェック自身が成功した記録があれば省ける（`publish-candidate`で必要な記録は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」に従う）。
   `function-hooks-types`は、記録にあるバージョンが今の`claude --version`とも同じ時に限る。
 
 ## 読込表

@@ -63,13 +63,13 @@ def _can_wait(item: PendingItem, now: float) -> bool:
     return now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS and not _urgent(item)
 
 
-def _cutoff_line(cutoff: float, slot: float) -> str:
+def _cutoff_line(cutoff: float, slot: float, plans: list[scheduled_release.ReleasePlan]) -> str:
     prefix = (
         f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。"
         "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」に従い、"
     )
     try:
-        auto, manual = scheduled_release.cutoff_repositories()
+        auto, manual = scheduled_release.cutoff_repositories(plans)
     except OSError, ValueError, RuntimeError:
         auto, manual = [], []
     if auto and manual:

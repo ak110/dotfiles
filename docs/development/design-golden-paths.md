@@ -66,7 +66,7 @@
 | `steward.py`で担当のプロセスに別のIDを渡す | `test_real_steward_and_runner_answer_a_request`が応答を待って時間切れになった |
 
 `test_partial_and_returned_wis_are_recorded_and_published[merge]`は、途中成果と差し戻しの記録が指す先端の確認を`test_mixed_treatments_are_integrated_twice_and_published`に移して削った。
-先に統合先が進んだ場合は取り込みを省くので、その場合の試験を残した。
+レーンの変更が既に統合先に入っている場合は取り込みを省くので、その場合の試験を残した。
 
 ## 形式検証の判定
 

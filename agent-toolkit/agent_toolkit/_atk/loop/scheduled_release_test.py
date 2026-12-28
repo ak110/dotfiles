@@ -156,6 +156,7 @@ def test_repeated_launch_failures_back_off_then_stop_with_the_reason(tmp_path: P
     assert row["stopped"] and not row.get("done")
     (line,) = schedule.history(tmp_path)
     assert "未処理" in line and "6回失敗" in line and "labelの形式が違う" in line
+    assert "「docs/scheduled.md」" in line
     assert not list(tmp_path.glob("release-*")) and not list((tmp_path / "launch").iterdir())
 
 
@@ -188,7 +189,7 @@ def test_quota_shortage_waits_for_the_release_without_counting(tmp_path: Path, r
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 1800)
     (row,) = _rows(tmp_path)
     assert len(ops.keys) == 1 and "failures" not in row
-    assert at in str(row["status"]) and "利用枠" in str(row["status"])
+    assert schedule.display_time.format_display_iso(at) in str(row["status"]) and "利用枠" in str(row["status"])
 
 
 @pytest.mark.parametrize(("branch", "done"), [("release/2026-12-21-03", True), ("release/2026-12-21-urgent-0300", False)])
@@ -251,6 +252,27 @@ def test_older_slot_is_left_to_the_next_one(tmp_path: Path, repo: Path) -> None:
     old, new = _rows(tmp_path)
     assert old["done"] and "見送り" in str(old["status"]) and "起動を受け付けなかった" in str(old["status"])
     assert new["session"] == "publication" and len(later.keys) == 1
+    assert schedule.display_time.format_display_iso(str(new["slot"])) in str(old["status"])
+    assert schedule.display_time.format_display_time(_NOW + 120) in str(old["status"])
+
+
+def test_pending_release_stays_with_its_repository(tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    other = scheduled_release_support.configure(tmp_path / "other")
+    repos = {"repo": {"path": str(repo)}, "other": {"path": str(other)}}
+    monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: repos)
+    monkeypatch.setattr(schedule, "_published", lambda *_args: None)
+    ops = Mock()
+    ops.start.return_value = supervisor_records.Launch("full")
+    schedule.advance(tmp_path, ops, "owner", _NOW)
+    before = _rows(tmp_path)
+    assert len(before) == 1
+    (repo / "pyproject.toml").unlink()
+    ops.start.reset_mock()
+    schedule.advance(tmp_path, ops, "owner", _NOW + 61)
+    ops.start.assert_not_called()
+    schedule.advance(tmp_path, ops, "owner", _NOW + 6 * 3600)
+    assert _rows(tmp_path)[:1] == before
+    assert ops.start.call_args.args[1]["cwd"] == str(other)
 
 
 def test_sweep_removes_expired_attempts_but_keeps_the_open_slot(tmp_path: Path) -> None:
@@ -349,6 +371,7 @@ def test_a_publisher_ending_for_the_same_reason_backs_off_then_stops(tmp_path: P
     (row,) = _rows(tmp_path)
     assert row["stopped"] and not row.get("done")
     (line,) = schedule.history(tmp_path)
+    assert "None" not in line
     assert "6回終わった" in line and "GitHubの認証が切れている" in line and "工程6の公開" in line
 
 

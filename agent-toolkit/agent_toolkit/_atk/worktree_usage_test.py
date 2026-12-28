@@ -649,3 +649,25 @@ def test_readable_registration_of_another_worktree_is_excluded_from_decision(
     assert not _lane_activity.running_sessions(pathlib.Path(record["worktree"]))
     code, result, stderr = _invoke(capsys, "delete")
     assert code == 0 and not result["retained"], stderr
+
+
+def test_orphan_argument_is_not_a_user_of_the_worktree(tmp_path: pathlib.Path) -> None:
+    repo = git_repository.init_repository(tmp_path / "main", initial_branch="main", commit_message="初期状態")
+    work = tmp_path / "orphan"
+    git_repository.run_git(repo, "worktree", "add", "-b", "orch/finished", str(work))
+    command = [sys.executable, "-m", "agent_toolkit.atk", "lane", "delete", "--repo", str(repo)]
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys;print('ready',flush=True);sys.stdin.read()", "--orphan", str(work)],
+        cwd=repo,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as child:
+        try:
+            assert child.stdout and child.stdout.readline().strip() == b"ready"
+            held = subprocess.run([*command, "--orphan", str(work)], cwd=repo, capture_output=True, timeout=30)
+            assert held.returncode == 1 and work.exists(), held
+            assert f"pid={child.pid}".encode() in held.stdout, held
+        finally:
+            child.communicate(input=b"", timeout=30)
+    deleted = subprocess.run([*command, f"--orphan={work}"], cwd=repo, capture_output=True, timeout=30)
+    assert deleted.returncode == 0 and not work.exists(), deleted

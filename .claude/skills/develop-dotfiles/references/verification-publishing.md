@@ -14,7 +14,9 @@
 ## 公開前チェックとCIだけが実行するチェック
 
 次の3つを実行し、成功の行を確かめてから公開する（省ける条件は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」）。
-2と3は`atk run-script verify-command`で実行し、それぞれの`record_path`を`publish-candidate`の`--verification`へ渡す。
+`publish-candidate`で直接送る時だけ、2と3の`atk run-script verify-command`の`record_path`をそれぞれ`--verification`へ渡す。
+この2件はツリーだけでなく候補の完全OIDが一致する成功記録がなければ実行する。
+便の`release_dotfiles.py prepare`は自分で送るので、記録を渡す操作は要らない。
 書き方は`.claude/skills/develop-dotfiles/references/verification-execution.md`「操作例1」にある。
 公開担当の返却の「実行した公開工程」には、それぞれの結果か、再利用した成功記録の所在を書く。
 
@@ -56,14 +58,15 @@ CIへの対策の効果を確かめる時は、対策を含む最初のOIDと反
 
 ## 一時ブランチの片付け
 
-`agent-toolkit:publish-changes/SKILL.md`「公開後の片付け」を、公開担当は公開（`master`への便を含む）のたびに、マージキュー担当は会話を終える前に行う。
+`agent-toolkit:publish-changes/SKILL.md`「公開後の片付け」を、公開担当は公開（`master`への便を含む）のたびに行う。
+マージキュー担当は、その会話で1件でも取り込んだ時に限り、会話を終える前に手順3〜5を1回行う。
 一時ブランチはどれも`develop`へ入るため、`--branch`には`develop`を渡す。
 続けて、次の「残ったCI用のブランチ」も行う。
 
 ### 残ったCI用のブランチ
 
 `ci-candidate/*`と`ci-lane/*`は、作った`scripts/ci_candidate.py`がCIの結果を受けて消す。
-途中で止まった時に残ったものは`clean-published-branches`の結果に出ないので、ここで消す。
+途中で止まった時に残ったものは、次の条件で一時ブランチと確かめて消す。
 `REPO`は`develop`の作業ツリーとする。
 
 ```sh

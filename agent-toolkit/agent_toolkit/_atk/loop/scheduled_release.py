@@ -150,66 +150,73 @@ def active(directory: pathlib.Path) -> list[str]:
     ]
 
 
-def _automatic() -> tuple[str, pathlib.Path, process_loop_release.Settings] | None:
+type ReleasePlan = tuple[str, pathlib.Path, process_loop_release.Settings]
+
+
+def _plans() -> list[ReleasePlan]:
+    plans = []
     failure: OSError | ValueError | None = None
     for name, item in publication_scope.repositories().items():
         repo = pathlib.Path(item["path"])
         try:
-            release = process_loop_release.settings(repo)
+            if release := process_loop_release.settings(repo):
+                plans.append((name, repo, release))
         except (OSError, ValueError) as error:
             failure = failure or error
-            continue
-        if release is not None and publisher.get_publisher(name) == publisher.here():
-            return name, repo, release
-    if failure is not None:
+    if not plans and failure is not None:
         raise failure
-    return None
+    return plans
 
 
-def cutoff_repositories() -> tuple[list[str], list[str]]:
-    found = _automatic()
+def _automatic(plans: list[ReleasePlan]) -> ReleasePlan | None:
+    return next((plan for plan in plans if publisher.get_publisher(plan[0]) == publisher.here()), None)
+
+
+def cutoff_repositories(plans: list[ReleasePlan]) -> tuple[list[str], list[str]]:
+    found = _automatic(plans)
     auto = [found[0]] if found else []
     manual = [name for name in sorted(publication_scope.repositories()) if name not in auto]
     return auto, [name for name in manual if publication_scope.responsible(name)]
 
 
-def last_cutoff(now: float) -> tuple[float, float] | None:
+def last_cutoff(now: float) -> tuple[float, float, list[ReleasePlan]] | None:
     """便を自分で判断するリポジトリの分も含めて起こすため、公開担当が別の場所の設定も使う。
     pyfltr: allow-comment(判断の理由)
     """
-    found = []
     try:
-        paths = [pathlib.Path(item["path"]) for item in publication_scope.repositories().values()]
+        plans = _plans()
     except OSError, ValueError, RuntimeError:
         return None
-    for path in paths:
-        with contextlib.suppress(OSError, ValueError):
-            if release := process_loop_release.settings(path):
-                found.append(release.last_cutoff(now))
-    return max(found, default=None)
+    if not plans:
+        return None
+    cutoff, slot = max(release.last_cutoff(now) for _, _, release in plans)
+    return cutoff, slot, plans
 
 
 def advance(
     directory: pathlib.Path, ops: supervisor_records.Operations, supervisor_id: str, now: float, *, draining: bool = False
 ) -> None:
-    if (found := _automatic()) is None:
+    if (found := _automatic(_plans())) is None:
         return
-    _name, repo, release = found
+    name, repo, release = found
     path = directory / "scheduled-releases.json"
     rows = _read(path)
     cutoff, slot = release.last_cutoff(now)
     key = str(int(cutoff))
     if key not in rows and not draining:
-        rows[key] = {"slot": _iso(slot), "cutoff": _iso(cutoff), "status": "未処理", "attempt": 0}
+        rows[key] = {"repository": name, "slot": _iso(slot), "cutoff": _iso(cutoff), "status": "未処理", "attempt": 0}
         rows = {k: v for k, v in rows.items() if not v.get("done") or k in list(rows)[-10:]}
         atomic_write(path, json.dumps(rows, ensure_ascii=False))
-    for stamp, row in rows.items():
+    owned = {stamp: row for stamp, row in rows.items() if row.get("repository", name) == name}
+    for stamp, row in owned.items():
         if int(stamp) < int(cutoff) and not row.get("done") and _idle(row):
             _launch_ended(directory, supervisor_id, f"release-{stamp}-{row['attempt']}")
             row["done"] = True
-            row["status"] = f"見送り（次の{_iso(slot)}便が新しい候補を扱う）。直前の状態: {row['status']}"
+            row["status"] = (
+                f"見送り（次の{display_time.format_display_time(slot)}便が新しい候補を扱う）。直前の状態: {row['status']}"
+            )
             atomic_write(path, json.dumps(rows, ensure_ascii=False))
-    for stamp, row in sorted(rows.items(), key=lambda entry: entry[1].get("retry", 0)):
+    for stamp, row in sorted(owned.items(), key=lambda entry: entry[1].get("retry", 0)):
         if row.get("done") or row.get("stopped") or now < row.get("retry", 0) or (draining and _idle(row)):
             continue
         row["retry"] = now + 60
@@ -244,18 +251,22 @@ def _launch_failed(row: dict[str, Any], guide: str, launch: supervisor_records.L
     if waits:
         releases = supervisor_records.launch_releases(launch, engines, now, _RETRY_MAX_SECONDS)
         row["retry"] = min(releases.values(), default=now + _RETRY_MAX_SECONDS)
-        row["status"] = f"未処理（利用枠の解除待ち、{_iso(row['retry'])}に起動し直す。理由: {row['failure']}）"
+        row["status"] = (
+            f"未処理（利用枠の解除待ち、{display_time.format_display_time(row['retry'])}に起動し直す。理由: {row['failure']}）"
+        )
         return
     failures = row["failures"] = row.get("failures", 0) + 1
     if failures >= _FAILURE_LIMIT:
         row["stopped"] = True
         row["status"] = (
             f"未処理（起動に{failures}回失敗したため再試行を止めた。理由: {row['failure']}。"
-            f"次の便まで待てなければ{guide}の手順で公開担当を起動する）"
+            f"次の便まで待てなければ「{guide}」の手順で公開担当を起動する）"
         )
         return
     row["retry"] = now + _backoff(failures)
-    row["status"] = f"未処理（起動に{failures}回失敗、{_iso(row['retry'])}に起動し直す。理由: {row['failure']}）"
+    row["status"] = (
+        f"未処理（起動に{failures}回失敗、{display_time.format_display_time(row['retry'])}に起動し直す。理由: {row['failure']}）"
+    )
 
 
 def _advance_one(
@@ -381,14 +392,16 @@ def _finish(
         if not row["resume"].startswith("候補または結果の記録不備"):
             row["resume"] = f"候補または結果の記録不備を確認。{row['resume']}"
     saved = row.get("evidence", {})
-    detail = f"{row['resume']}、候補 {saved.get('candidate')}、CI {saved.get('ci_run')}"
+    detail = row["resume"]
+    if saved:
+        detail += f"、候補 {saved['candidate']}、CI {saved['ci_run']}"
     row["ended"] = [row["resume"], row.get("wait_for")]
     failures = row["failures"] = row.get("failures", 0) + 1 if row["ended"] == ended_before else 1
     if failures >= _FAILURE_LIMIT:
         row["stopped"] = True
         row["status"] = (
             f"未処理（公開担当が同じ理由で{failures}回終わったため再試行を止めた。理由: {detail}。"
-            f"理由を解消し、次の便まで待てなければ{release.guide}の手順で公開担当を起動する）"
+            f"理由を解消し、次の便まで待てなければ「{release.guide}」の手順で公開担当を起動する）"
         )
         return
     row["retry"] = now + _backoff(failures)

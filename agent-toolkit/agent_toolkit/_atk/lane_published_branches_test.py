@@ -79,7 +79,7 @@ def _site(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Site:
 def test_listing_deletes_nothing_and_named_candidates_are_deleted(site: _Site) -> None:
     unrecorded = site.handoff("20261201-120000-001")
     other = site.handoff("20261201-120000-002")
-    site.push(site.base, "topic", "fix/settled")
+    site.push(site.base, "fix/settled")
     # 渡した後に直しを足すと、先端はWIの記録と違う。 pyfltr: allow-comment(判断の理由)
     site.record("20261201-120000-003", "adopted", "merge_branch: fix/settled", body=f"先端: {site.published}")
     before = site.remaining()
@@ -91,7 +91,7 @@ def test_listing_deletes_nothing_and_named_candidates_are_deleted(site: _Site) -
 
     code, result, err = site.run("--delete", f"{unrecorded}={site.base}", f"fix/settled={site.base}")
     assert code == 0 and result["candidates"] == {other: site.base}, err
-    assert site.remaining() == {other, "topic"}
+    assert site.remaining() == {other}
 
 
 def test_shared_and_unknown_branches_are_never_deleted(site: _Site) -> None:
@@ -104,9 +104,22 @@ def test_shared_and_unknown_branches_are_never_deleted(site: _Site) -> None:
 
     code, result, err = site.run("--delete", *(f"{branch}={site.base}" for branch in (*protected, "main")))
     assert code == 1 and "次の操作: " in err
-    assert all(f"- {branch}: 共有ブランチか" in err for branch in (*protected, "main"))
-    assert result == {"candidates": {}, "retained": {}}
+    assert all(f"- {branch}: 共有ブランチか" in err for branch in (*protected[:-1], "main"))
+    assert result["candidates"] == {} and result["retained"].keys() == {"topic"}
+    assert "用途の確認が必要" in result["retained"]["topic"]
     assert site.remaining() == set(protected)
+
+
+def test_replaced_and_advanced_branches_are_visible_but_protected(site: _Site) -> None:
+    advanced = site.handoff("20261201-120000-002")
+    site.push(site.published, advanced, "fix/hunt-old", "fix/hunt-new")
+    site.record("20261201-120000-001", "adopted", "merge_branch: fix/hunt-new", body="前のブランチ: fix/hunt-old")
+    check = {advanced, "fix/hunt-old"}
+    code, result, err = site.run("--delete", *(f"{name}={site.published}" for name in check))
+    assert code == 1 and result["candidates"] == {"fix/hunt-new": site.published}, err
+    assert result["retained"].keys() == check
+    assert all(site.published in reason for reason in result["retained"].values())
+    assert site.remaining() == check | {"fix/hunt-new"}
 
 
 def test_unmerged_and_used_branches_are_retained(site: _Site) -> None:
