@@ -737,26 +737,32 @@ async def test_saved_secret_is_masked_before_the_host_is_read_again(
 
 
 @pytest.mark.parametrize("width", [1280, 320])
+@pytest.mark.parametrize("key", ["serve_port", "serve_host", "serve_encrypted_transport"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_first_port_save_keeps_the_next_host_in_place(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+async def test_first_listen_save_keeps_the_next_host_in_place(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int, key: str
 ) -> None:
     _remotes(tmp_path, monkeypatch, ("alpha",))
+    config_settings.save_config({**config_settings.load_config(), "serve_encrypted_transport": "true"})
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 800})
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
-    await page.locator("#settings-search").fill("serve_port")
-    port = page.locator('[data-setting="serve_port"]')
-    await _open_setting(port)
-    await port.get_by_label("browser-test", exact=True).fill("54003")
-    field = port.get_by_label("alpha", exact=True)
+    await page.locator("#settings-search").fill(key)
+    item = page.locator(f'[data-setting="{key}"]')
+    await _open_setting(item)
+    local = item.get_by_label("browser-test", exact=True)
+    if key == "serve_encrypted_transport":
+        await local.select_option("false")
+    else:
+        await local.fill("54003" if key == "serve_port" else "0.0.0.0")
+    field = item.get_by_label("alpha", exact=True)
     await field.scroll_into_view_if_needed()
     before = await measured_box(field)
-    await _screenshot(page, f"port-before-{width}")
-    await port.get_by_role("button", name="保存", exact=True).press("Enter")
-    await expect_saved(port)
-    await playwright.async_api.expect(port.locator('[data-host=""] .settings-row-note')).to_contain_text("実行中:")
+    await _screenshot(page, f"{key}-before-{width}")
+    await item.get_by_role("button", name="保存", exact=True).press("Enter")
+    await expect_saved(item)
+    await playwright.async_api.expect(item.locator('[data-host=""] .settings-row-note')).to_contain_text("実行中:")
     after = await measured_box(field)
-    await _screenshot(page, f"port-after-{width}")
+    await _screenshot(page, f"{key}-after-{width}")
     assert before and after and before["y"] == after["y"]
