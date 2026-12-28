@@ -22,7 +22,7 @@ description: >
 - agent-toolkitユーザー: マーケットプレイスから`agent-toolkit`を導入して使う（dotfilesユーザーを含む）。
   agent-toolkitのスキルとフックの導入を前提にする案内は、このロール向けに限る。
 - agent-basicsユーザー: `agent-basics`の品質スキルを使う（上の2ロールを含む）。
-- 全プロジェクト編集者: 配布された設定（`agent-toolkit`本体と`~/.config/agent-toolkit/rules/`の規範）を読んで様々なプロジェクトを編集するコーディングエージェント。
+- 全プロジェクト編集者: 配布された設定（`agent-toolkit`本体と`~/.agents/rules/`の規範）を読んで様々なプロジェクトを編集するコーディングエージェント。
 - dotfiles編集者: 本リポジトリと`agent-toolkit`本体を変えるコーディングエージェント。
   全プロジェクト編集者の設定に加えて、リポジトリ直下の`.claude/`と`AGENTS.md`を読む。
   Claude Codeは`CLAUDE.md`と`CLAUDE.local.md`がないプロジェクトでは`AGENTS.md`を直接読む。
@@ -34,7 +34,7 @@ description: >
 | `agent-toolkit/skills/`配下 | 全プロジェクト編集者 | スキルの指示本体 |
 | `agent-basics/README.md` | agent-basicsユーザー | 品質スキルの単独導入と併用の案内 |
 | `agent-toolkit/README.md` | agent-toolkitユーザー | ツールキットの概要・導入・初回操作の案内 |
-| `.chezmoi-source/dot_config/agent-toolkit/rules/`配下 | 全プロジェクト編集者・dotfilesユーザー | 全部のCLIへ届ける個人の常時規範 |
+| `.chezmoi-source/dot_agents/rules/`配下 | 全プロジェクト編集者・dotfilesユーザー | 全部のCLIへ届ける個人の常時規範 |
 | `.chezmoi-source/dot_agents/skills/`配下 | 全プロジェクト編集者・dotfilesユーザー | 全部のCLIへ届ける個人のスキルと参照資料 |
 | `.chezmoi-source/dot_claude/`配下 | 全プロジェクト編集者・dotfilesユーザー | `~/.claude/`へ配る振り返りの資料とClaude Codeの設定 |
 | `.chezmoi-source/dot_codex/`配下 | 全プロジェクト編集者 | Codex向けのユーザー設定 |
@@ -59,12 +59,11 @@ Claude CodeとCodexの設定ディレクトリは複数あり、取り違える�
   - `~/.codex/AGENTS.md`はここから配らず、下の`connect_personal_norms.py`が標識の区間だけを書き換える。
   - `setup_codex_links.py`は`~/.codex/docs`から`.chezmoi-source/dot_claude/docs`へのリンクを作る。
     LinuxとmacOSはシンボリックリンク、Windowsはディレクトリジャンクションにする（chezmoiの`symlink_`はWindowsで特権不足により失敗するため）。
-- `.chezmoi-source/dot_config/agent-toolkit/rules/`と`.chezmoi-source/dot_agents/skills/`: 個人の規範とスキルの配布元。
+- `.chezmoi-source/dot_agents/rules/`と`.chezmoi-source/dot_agents/skills/`: 個人の規範とスキルの配布元。
   全プロジェクトへの誤読込を防ぐため全体で使うものだけを置き、リポジトリ固有のスキルは各リポジトリの`.claude/skills/`へ置く。
-  配った後、`pytools/_internal/connect_personal_norms.py`が、Claude Codeへのリンク、Codexの`AGENTS.md`の区間、Antigravity CLIの規範のファイルを作る。
-  OpenCodeの規範は`install_opencode_toolkit.py`が`instructions`へ登録する。
+  配った後、`pytools/_internal/connect_personal_norms.py`が、Claude Codeへのリンク、Codexの`AGENTS.md`の区間、Antigravity CLIとOpenCodeの規範のファイルを作る。
   この工程は`plugins/`の反映の後に動くため、`plugins/`が配る規範とスキルも同じ更新でつながる。
-  各CLIの読み方の観測は`docs/development/audit-records-project-instructions.md`「個人の規範とスキルの共通の置き場所：2026年12月27日」にある。
+  各CLIの読み方の観測は`docs/development/audit-records-project-instructions.md`「個人の規範とスキルの共通の置き場所：2026年12月27日」「個人の規範の置き場所の移動とサブディレクトリ：2026年12月28日」にある。
 - `.chezmoi-source/dot_gemini/`: Antigravity CLI向けに`~/.gemini/`へ配るファイル群（`GEMINI.md`、`antigravity-cli/skills/`など）。
   共有プラグインは`agent-toolkit/`から`agent-toolkit-agy/`へ、`agent-basics/`から`agent-basics-agy/`へ独立して生成し、`post_apply`が`~/.gemini/config/plugins.json`の登録へ加える。
   toolkitの生成ルートはスキル、サブエージェント、6つのイベントフック、共有MCP、実行リソースを含む。
@@ -76,7 +75,7 @@ Claude CodeとCodexの設定ディレクトリは複数あり、取り違える�
 - `.chezmoi-source/`配下のファイルを削除・改名しても、chezmoiは配布先に残った古いファイルを自動では削除しない。
   削除した旧パスを`pytools/_internal/removed_paths.py`の`_REMOVED_PATHS`の`~/.claude`の項目（Codex側にリンクがあれば`~/.codex`の項目も）へ登録日とともに足す。
   改名では`setup_codex_links.py`の`_LINKS`も新しい名前に直す。
-  個人の規範は`~/.config`、個人のスキルは`~/.agents`の項目へ足す（各CLI向けのリンク・区間・写しは、元がなくなれば更新で消える）。
+  個人の規範とスキルは`~/.agents`の項目へ足す（各CLI向けのリンク・区間・写しは、元がなくなれば更新で消える）。
   登録日から6か月を過ぎた項目は一覧から削除する（運用は`pytools/_internal/removal_registry.py`）。
 - `AGENTS.md`（リポジトリ直下）: dotfiles編集者向けの案内で、Claude CodeとCodexの両方が読む。
   指示の二重管理を防ぐため本リポジトリには`CLAUDE.md`を置かず、ホスト共通で`AGENTS.md`に従う。

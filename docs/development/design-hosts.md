@@ -83,21 +83,26 @@ Claude Codeの`additionalContext`は10,000文字が上限で、最大構成で�
 
 ### 個人の規範とスキルの共通の置き場所
 
-4つのCLIが共通で読むユーザー単位の規範の場所はないため、`~/.config/agent-toolkit/rules/`直下の`*.md`を元とし、CLIごとに次の形でつなぐ。
-処理は`pytools/_internal/connect_personal_norms.py`と`install_opencode_toolkit.py`にある。
+4つのCLIが共通で読むユーザー単位の規範の場所はないため、`~/.agents/rules/`の下の`*.md`を元とし、CLIごとに次の形でつなぐ。
+処理は`pytools/_internal/connect_personal_norms.py`にある。
 スキルは、Codex・Antigravity CLI・OpenCodeが自分で読む`~/.agents/skills/`を元とし、読まないClaude Codeへだけ`~/.claude/skills/<名前>`のリンクを作る。
-観測は`docs/development/audit-records-project-instructions.md`「個人の規範とスキルの共通の置き場所：2026年12月27日」にある。
+観測は`docs/development/audit-records-project-instructions.md`「個人の規範とスキルの共通の置き場所：2026年12月27日」「個人の規範の置き場所の移動とサブディレクトリ：2026年12月28日」にある。
 
 | CLI | 規範のつなぎ方 | 採らなかった案 |
 | --- | --- | --- |
 | Claude Code | `~/.claude/rules/agent-toolkit-personal`からのディレクトリのリンク（Windowsはジャンクション） | `@`での取り込みは、ディレクトリとglobを指定できず、規範の増減のたびに作り直しが要る |
 | Codex | `~/.codex/AGENTS.md`の標識で囲んだ区間 | `config.toml`の`developer_instructions`は、委譲先では起動の指示に置き換わって届かない。chezmoiで配ると、適用のたびに区間が消える |
 | Antigravity CLI | 規範ごとに`trigger: always_on`を付けた写し | `rules.json`は`trigger`のない規範を捨てる。`GEMINI.md`への取り込みは、合計の上限を超えると後ろが切れる |
-| OpenCode | `instructions`のglob | なし |
+| OpenCode | 全部の本文を並べた1つのファイルを作り、`instructions`へ登録 | ディレクトリごとのglobは、更新なしで直した内容が届くが、ディレクトリが増減するたびにユーザーの設定ファイルを書き換え、消えたディレクトリの指定を片付ける処理が要る |
 
 Antigravity CLIの写しは、元のファイルを`@`で指す形にもできるが、本文を写す。
 Windowsでの`~`の展開を確かめられず、写しならCodexと同じく次の更新で反映され、元が消えた時に取り込みの行だけが残らないためである。
 
+- 規範の場所を`~/.config/agent-toolkit/rules/`にする案（2026年12月27日〜28日の配置）は、スキルと親の場所が分かれるため採らない。
+  スキルの側をここへ寄せる案は、スキルを自分で読む3つのCLIにもつなぐ処理が要る。
+- 旧い場所に残るユーザーの規範は、期限まで、`~/.agents/rules/`の下へ写して届ける。
+  ファイルを移す案は、`plugins/`が旧い場所へ配り直した新しい内容が、先に移したファイルに隠れるため採らない。
+  旧い場所をリンクにする案は、Windowsのchezmoiが途中のジャンクションで失敗するため採らない。
 - 場所を`~/.claude/rules/`のままにする案は、Claude Codeの名前の場所に全員向けの規範を書き続けることになるため採らない。
 - スキルをCLIごとの場所へ写す案は、写しの掃除と二重表示の対策が要るため採らない。
 
@@ -108,7 +113,7 @@ Codexへの配送手段を足す・変える担当は、この対応で届かな
 
 | Claude Codeの自動読込対象 | Codexでの届け方 |
 | --- | --- |
-| `~/.config/agent-toolkit/rules/`直下の`*.md`（リンク経由） | `~/.codex/AGENTS.md`の標識で囲んだ区間 |
+| `~/.agents/rules/`の下の`*.md`（リンク経由） | `~/.codex/AGENTS.md`の標識で囲んだ区間 |
 | `~/.claude/rules/`直下の`*.local.md`と`~/.claude/CLAUDE.md` | `agent-toolkit:host-codex`の読み込み指示 |
 | `~/.claude/rules/`に直接置いた、`*.local.md`以外の規範 | 直接開いた会話には届けない。Claude Codeだけに適用する規範の置き場所とし、全CLIに届ける規範は共通の場所へ置く。`agents_server`の委譲先へは起動の指示で届ける |
 | プロジェクト直下の`.claude/rules/` | `agent-toolkit:host-codex`の読み込み指示 |

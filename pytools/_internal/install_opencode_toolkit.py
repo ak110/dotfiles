@@ -2,11 +2,12 @@ import logging
 import os
 import re
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
 
-from pytools._internal import common, connect_personal_norms, log_format, post_apply_outcome, setup_opencode_cli
+from pytools._internal import common, log_format, post_apply_outcome, setup_opencode_cli
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +17,7 @@ _OWNER = ".dotfiles-opencode-skill"
 _PLUGINS = ("agent-toolkit", "agent-basics")
 
 
-def _config_dir() -> Path:
+def config_dir() -> Path:
     # OpenCodeはWindowsでもXDG形式のホーム配下を使う（公式troubleshootingのStorage/Config）。
     # pyfltr: allow-comment(外部制約)
     if custom := os.environ.get("OPENCODE_CONFIG_DIR"):
@@ -82,6 +83,36 @@ def _write(path: Path, data: bytes) -> bool:
     return True
 
 
+def _registration(destination: Path, path: Path, replaced: str | None) -> Callable[[], bool]:
+    config = destination / "opencode.jsonc"
+    if not config.exists() and (destination / "opencode.json").exists():
+        config = destination / "opencode.json"
+    source, original = common.read_settings(config)
+    instructions = original.get("instructions", [])
+    if not isinstance(instructions, list) or not all(isinstance(item, str) for item in instructions):
+        raise ValueError(f"OpenCode設定のinstructionsが文字列配列でない: {config}")
+    updated = [path.as_posix() if item == replaced else item for item in instructions]
+    if path.as_posix() not in updated:
+        updated.append(path.as_posix())
+
+    def register() -> bool:
+        if updated == instructions:
+            return False
+        if not common.write_settings_hybrid(
+            config, original, {**original, "instructions": updated}, tag="OpenCode toolkit", source=source
+        ):
+            raise OSError(f"OpenCode設定の書き込みに失敗: {config}")
+        return True
+
+    return register
+
+
+def sync_instructions(destination: Path, path: Path, text: str, *, replaced: str) -> bool:
+    register = _registration(destination, path, replaced)
+    changed = _write(path, text.encode("utf-8"))
+    return register() or changed
+
+
 def sync(root: Path, destination: Path) -> bool:
     expected: dict[Path, bytes] = {}
     skill_names: set[str] = set()
@@ -113,25 +144,12 @@ def sync(root: Path, destination: Path) -> bool:
     if rules.is_file() and not rules.read_text(encoding="utf-8").startswith(_BEGIN + "\n"):
         raise ValueError(f"ユーザー所有の規範と配置先が重なる: {rules}")
     expected[rules] = _rules_body(root).encode("utf-8")
-    config = destination / "opencode.jsonc"
-    if not config.exists() and (destination / "opencode.json").exists():
-        config = destination / "opencode.json"
-    source, original = common.read_settings(config)
-    instructions = original.get("instructions", [])
-    if not isinstance(instructions, list) or not all(isinstance(item, str) for item in instructions):
-        raise ValueError(f"OpenCode設定のinstructionsが文字列配列でない: {config}")
-    missing = [
-        item for item in (rules.as_posix(), f"~/{connect_personal_norms.RULES.as_posix()}/*.md") if item not in instructions
-    ]
-    updated = {**original, "instructions": [*instructions, *missing]}
+    register = _registration(destination, rules, None)
 
     changed = False
     for path, data in expected.items():
         changed = _write(path, data) or changed
-    if missing:
-        if not common.write_settings_hybrid(config, original, updated, tag="OpenCode toolkit", source=source):
-            raise OSError(f"OpenCode設定の書き込みに失敗: {config}")
-        changed = True
+    changed = register() or changed
     for marker in sorted((destination / "skills").glob(f"*/{_OWNER}")):
         plugin = marker.read_text(encoding="utf-8")
         if plugin not in _PLUGINS or not marker.parent.name.startswith(f"{plugin}-"):
@@ -161,4 +179,4 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         return post_apply_outcome.PostApplyOutcome(
             failure="dotfilesの配布元が見つからない", next_action="dotfilesの作業ツリーから`update-dotfiles`を再実行する"
         )
-    return post_apply_outcome.PostApplyOutcome(changed=sync(root, _config_dir()))
+    return post_apply_outcome.PostApplyOutcome(changed=sync(root, config_dir()))

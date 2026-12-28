@@ -377,6 +377,8 @@ def _collect_value_only_updates(
 ) -> dict[Sequence[str | int], object] | None:
     if path == owned:
         return {} if json_values_equal(original, updated) else {path: updated}
+    if isinstance(original, list) and isinstance(updated, list) and len(original) == len(updated):
+        original, updated = dict(enumerate(original)), dict(enumerate(updated))
     if isinstance(original, dict) and isinstance(updated, dict):
         if original.keys() != updated.keys():
             return None

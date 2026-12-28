@@ -78,10 +78,10 @@ dotfilesの`plugins/<名前>/`に置く（Gitの管理から外れている）�
 
 次の場所（Windowsも同じ）に置いて`update-dotfiles`を実行すると、次の会話からClaude Code・Codex・Antigravity CLI・OpenCodeに届く（直す・消す時も同じ）。
 
-- いつも守らせる規範: `~/.config/agent-toolkit/rules/<名前>.md`（下のフォルダーは対象外）
+- いつも守らせる規範: `~/.agents/rules/<名前>.md`（フォルダーに分けてもよい）
 - スキル: `~/.agents/skills/<名前>/SKILL.md`
 
-複数の端末で使うなら、`plugins/<名前>/.chezmoi-source/`の`dot_config/agent-toolkit/rules/`と`dot_agents/skills/`に置く。
+複数の端末で使うなら、`plugins/<名前>/.chezmoi-source/`の`dot_agents/rules/`と`dot_agents/skills/`に置く。
 直す時も`plugins/`の側を直し、消す時は各端末のホームのファイルも消す。
 自分か環境に固有のものだけを置き、汎用のものはagent-toolkitかagent-basicsに入れる。
 
