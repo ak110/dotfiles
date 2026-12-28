@@ -84,6 +84,7 @@ function requestHistory(entry) {
   label.textContent = "元の依頼";
   const body = document.createElement("div");
   body.className = "ui-stack ui-divided";
+  body.dataset.density = "loose";
   details.append(body);
   async function load() {
     if (body.getAttribute("aria-busy") === "true") return;
