@@ -379,12 +379,9 @@ async def test_closed_thread_folds_choices_and_moves_on(browser_harness: _Browse
     )
     thread = uwi_thread.new_report_thread(
         "# 報告: 並びを日付順にした\n\n本文",
-        question=uwi_thread.QuestionInput(
-            question=uwi_thread.POST_APPROVAL_QUESTION,
-            choices=(uwi_thread.Choice("その対応で問題無い"), uwi_thread.Choice("問題がある")),
-            reason=None,
-            verification=None,
-        ),
+        question=uwi_thread.question_input_from_json(
+            json.dumps({"question": uwi_thread.POST_APPROVAL_QUESTION, "choices": ["その対応で問題無い", "問題がある"]})
+        )[0],
     )
     head = second.read_text(encoding="utf-8").split("---\n\n", 1)[0]
     second.write_text(head + "---\n\n" + thread.render(), encoding="utf-8")

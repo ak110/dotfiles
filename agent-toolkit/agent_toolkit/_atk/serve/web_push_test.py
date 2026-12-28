@@ -136,8 +136,8 @@ def test_item_read_while_being_written_is_sent_once_after_it_is_complete(tmp_pat
     path = wi_entry_files.entry_path(notes, "20261224-000000-001.md")
     whole = path.read_text(encoding="utf-8")
     if threaded:
-        question = uwi_thread.QuestionInput(
-            "確認事項", (uwi_thread.Choice("はい"), uwi_thread.Choice("いいえ")), "理由", "確認"
+        question, _extra, _type = uwi_thread.question_input_from_json(
+            '{"question": "確認事項", "choices": ["はい", "いいえ"], "body": "説明"}'
         )
         whole = whole.partition("\n## 質問")[0] + uwi_thread.new_question_thread(question).render()
     path.unlink()

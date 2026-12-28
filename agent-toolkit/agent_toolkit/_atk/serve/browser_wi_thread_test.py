@@ -27,8 +27,6 @@ _QUESTION = {
         {"label": "日付順", "description": "新しいものが上に並びます。"},
         {"label": "名前順", "description": "ファイル名の昇順に並びます。"},
     ],
-    "reason": "[出所: なし] どちらの並びも機能を満たし、普段の使い方に合う順は試験では判定できません。",
-    "verification": "不要（選好を尋ねる問いのため）",
     "body": "画面の一覧の並び順を決めます。",
 }
 
@@ -53,10 +51,7 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await playwright.async_api.expect(posts.first.locator(".uwi-post-author")).to_have_text("エージェント")
     await playwright.async_api.expect(posts.first.locator("time")).to_have_count(1)
     await playwright.async_api.expect(posts.first.locator(".uwi-post-question-text")).to_have_count(0)
-    reason = posts.first.locator(".uwi-post-reason")
-    await playwright.async_api.expect(reason).to_contain_text("どちらの並びも機能を満たし")
-    await playwright.async_api.expect(reason).not_to_contain_text("[出所: なし]")
-    await playwright.async_api.expect(posts.first.locator(".uwi-post-verification")).to_have_count(0)
+    await playwright.async_api.expect(posts.first.locator(".uwi-post-reason, .uwi-post-verification")).to_have_count(0)
 
     await detail.get_by_role("button", name="日付順").click()
     await detail.get_by_role("button", name="送信", exact=True).click()
@@ -84,6 +79,47 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await playwright.async_api.expect(posts).to_have_count(5)
     await playwright.async_api.expect(posts.nth(3)).to_contain_text("次の並びも日付順で。")
     await playwright.async_api.expect(posts.nth(1)).to_contain_text("日付順")
+
+
+_SAVED_QUESTION = (
+    '<!-- atk-uwi-post {"id":"a1","author":"agent","kind":"question","at":"2026-12-20T10:00:00+09:00",'
+    '"question":"更新済みですか？","choices":[{"label":"更新済み","description":"移行へ進みます。"},'
+    '{"label":"未更新","description":"手順を案内します。"}],"reason":"接続できるのはユーザーだけです。",'
+    '"verification":"次を実行します。\\n\\n```\\natk --version\\n```"} -->'
+)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_question_saved_with_grounds_shows_them_last_and_keeps_them_when_answered(
+    browser_harness: _BrowserHarness,
+) -> None:
+    harness = browser_harness
+    expect = playwright.async_api.expect
+    page = harness.page
+    detail = page.locator("#detail-dialog")
+    for width in [1280, 390]:
+        async with _at_viewport(page, width, 844):
+            path = _entry_path(harness.root, f"20200101-000000-06{0 if width == 1280 else 1}.md")
+            path.write_text(
+                "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nsource: agent\nquestion_type: choice\n"
+                f"question_review: 点検の記録\n---\n\n# 更新済みですか？\n\n{_SAVED_QUESTION}\n\n背景の説明。\n\n"
+                f"{uwi_thread.THREAD_END_MARKER}\n",
+                encoding="utf-8",
+            )
+            await page.goto(harness.base_url + "/")
+            await page.locator(f'.entry-select[data-key="{path.name}"]').click()
+            post = detail.locator(".uwi-post").first
+            parts = [".uwi-post-body", ".uwi-post-choices", ".uwi-post-reason", ".uwi-post-verification"]
+            await expect(post.locator(parts[-1])).to_contain_text("atk --version")
+            boxes = [await measured_box(post.locator(part)) for part in parts]
+            for above, below in zip(boxes, boxes[1:], strict=False):
+                assert above is not None and below is not None
+                assert below["y"] - (above["y"] + above["height"]) >= 8
+            await expect(detail).not_to_contain_text("点検の記録")
+            await detail.get_by_role("button", name="未更新", exact=True).press("Enter")
+            await detail.get_by_role("button", name="送信", exact=True).press("Enter")
+            await expect(detail.locator(".uwi-post")).to_have_count(2)
+            assert _SAVED_QUESTION in path.read_text(encoding="utf-8")
 
 
 def _replied_report(harness: _BrowserHarness, filename: str) -> None:
@@ -405,12 +441,9 @@ async def test_closing_actions_are_next_to_the_answer(browser_harness: _BrowserH
             "post-approval",
             uwi_thread.new_report_thread(
                 "# 報告: 一覧を名前順にした\n\n本文",
-                question=uwi_thread.QuestionInput(
-                    question=uwi_thread.POST_APPROVAL_QUESTION,
-                    choices=(uwi_thread.Choice("その対応で問題無い"), uwi_thread.Choice("問題がある")),
-                    reason=None,
-                    verification=None,
-                ),
+                question=uwi_thread.question_input_from_json(
+                    json.dumps({"question": uwi_thread.POST_APPROVAL_QUESTION, "choices": ["その対応で問題無い", "問題がある"]})
+                )[0],
             ),
         ),
     ):

@@ -80,6 +80,34 @@ def test_detail_renders_frontmatter_as_table(tmp_path: pathlib.Path) -> None:
     assert "<p>本文です。</p>" in rendered
 
 
+def test_saved_question_shows_grounds_after_choices_and_hides_its_review(tmp_path: pathlib.Path) -> None:
+    marker = (
+        '<!-- atk-uwi-post {"id":"%s","author":"agent","kind":"question","at":"2026-12-20T10:00:00+09:00","question":"%s",'
+        '"choices":[{"label":"更新済み","description":"移行へ進みます。"},{"label":"未更新","description":"手順を案内します。"}],'
+        '"reason":"[出所: なし] 接続できるのはユーザーだけです。","verification":"%s"} -->'
+    )
+    answer = '<!-- atk-uwi-post {"id":"u1","author":"user","kind":"answer","at":"2026-12-20T11:00:00+09:00"} -->'
+    content = (
+        "---\ntype: uwi\nstate: inbox\nnote: 残す値\nquestion_review: 点検の記録\n---\n\n# 更新済みですか？\n\n"
+        + marker % ("a1", "更新済みですか？", "`atk --version`を実行します。")
+        + f"\n\n背景の説明。\n\n{answer}\n\n未更新\n\n"
+        + marker % ("a2", "今は更新済みですか？", "不要（選好のため）")
+        + "\n\n案内の後の説明。\n\n<!-- atk-uwi-thread-end -->\n"
+    )
+    _write_detail_entry(tmp_path, content)
+    detail = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")
+    rendered = detail["content_html"]
+    past, latest = rendered.split("今は更新済みですか？")
+    order = ["背景の説明。", "手順を案内します。", "尋ねる理由: </span>接続できるのは", "確かめ方:", "atk --version"]
+    assert [past.count(text) for text in order] == [1] * len(order)
+    assert sorted(order, key=past.index) == order
+    assert latest.index("案内の後の説明。") < latest.index("手順を案内します。") < latest.index("尋ねる理由: ")
+    assert "確かめ方" not in latest
+    assert "残す値" in rendered and "点検の記録" not in rendered
+    assert [entry["key"]["value"] for entry in detail["frontmatter_entries"]] == ["type", "state", "note"]
+    assert detail["content"] == content
+
+
 def test_detail_escapes_frontmatter_values(tmp_path: pathlib.Path) -> None:
     _write_detail_entry(tmp_path, '---\ntype: awi\nnote: "<script>alert(1)</script>"\n---\n\n本文\n')
     rendered = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"]

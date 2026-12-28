@@ -1,3 +1,4 @@
+import json
 import pathlib
 import re
 import typing
@@ -54,8 +55,8 @@ def _write_thread(harness: _BrowserHarness, filename: str, thread: uwi_thread.Th
 
 
 def _question(text: str) -> uwi_thread.QuestionInput:
-    choices = (uwi_thread.Choice("A案"), uwi_thread.Choice("B案"))
-    return uwi_thread.QuestionInput(text, choices, "理由", None, "説明")
+    fields = {"question": text, "choices": ["A案", "B案"], "body": "説明"}
+    return uwi_thread.question_input_from_json(json.dumps(fields))[0]
 
 
 def _add_agent_post(path: pathlib.Path, body: str, *, question: bool = False) -> None:

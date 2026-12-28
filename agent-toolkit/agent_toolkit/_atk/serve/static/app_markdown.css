@@ -51,9 +51,9 @@
   font-weight: var(--weight-strong);
 }
 
-.uwi-post-reason,
-.uwi-post-verification > p:first-child {
-  margin: 0 0 var(--space-1);
+.markdown-body .uwi-post-reason,
+.markdown-body .uwi-post-verification > p:first-child {
+  margin-block: var(--space-2);
   color: var(--color-secondary-text);
 }
 
