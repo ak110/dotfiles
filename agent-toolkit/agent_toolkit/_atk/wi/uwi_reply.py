@@ -153,7 +153,8 @@ def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             f"inbox・processing・holdのいずれにも存在しない: {args.filename}",
             next_action=(
                 "`atk wi list --type=uwi`で対象を確かめる。"
-                "完了済み項目の状態不整合を防ぐため閉じたUWIには投稿せず、必要な連絡は新規項目で行う"
+                "同じ話題で閉じたスレッドを続けるなら状態と担当を確かめ、"
+                "`atk wi return-to-inbox <UWI> --state=<元の状態>`で戻してから着手する。別の話題は新規項目にする"
             ),
             check=Check.MISTAKE,
         )

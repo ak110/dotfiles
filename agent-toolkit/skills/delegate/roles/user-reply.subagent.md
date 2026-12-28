@@ -33,8 +33,9 @@ startup_documents:
 2. 返事を書くUWIを、`atk wi start-processing <UWI>`で自分の担当にする。
    別の担当が持っていて断られたら、返事をせずに終える。
    伝言・WIでは、先に`atk wi grep -l -F '発話の元: <発話>' --type=uwi --state=all --target-repo=all --pull`で前の担当の報告用UWIを探し、開いていればそのUWIで続ける。
-   閉じていて、今の原文に答え終えていれば、何もせずに終える。
-   どちらもなければ手順3で作る。
+   閉じていて、今の原文に答え終え、同じ話題の確認も済んでいれば、何もせずに終える。
+   続きがあれば`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従って元のスレッドを再開する。
+   元のUWIがなければ手順3で作る。
    前の担当の返事と、WI・添付に残る調査の結果があれば、その続きから進める。
 3. 発話と、発話が指すもの（スレッド・WI・画面など）を読んで主題をつかんだら、原因や案の調査に入る前に「発話の理解」を1回書く。
    是正なら、ここで`agent-basics:bugfix/SKILL.md`を読み、「記録」に従って発話を整理する。
@@ -42,7 +43,7 @@ startup_documents:
    書かないことは、「受け取りました」「調査を始めます」などの固定の文、賛否、原因、結論、数値、許可を求める問いである。
    ユーザーの返事を待たずに手順4へ進み、訂正が届いたら調査に反映する（続きを引き受けた時は、書き終えた理解を繰り返さない）。
    - UWI: `atk wi reply <UWI> --post <最後の投稿のID> --body-file <原稿>`で同じスレッドに`## 発話の理解`を書く（題名は変えない）。
-   - 伝言・WI: 主題をつかんでから、`atk wi add --type=uwi --question-type=report --notice now --source=user-reply --target-repo=<宛先> --body-file <原稿>`で報告用UWIを作り、続けて着手する。
+   - 元のUWIがない伝言・WI: `atk wi add --type=uwi --question-type=report --notice now --source=user-reply --target-repo=<宛先> --body-file <原稿>`で報告用UWIを作り、続けて着手する。
      宛先は、発話が扱うリポジトリ（`WI`ならその`target_repo`）を`atk config repos list`のキーから選ぶ。
      題名は`# 報告: <主題>`とし、本文には下の「発話の理解の書式」のとおり、発話の時刻と原文の引用、`## 発話の理解`、`発話の元:`を書く（止まった時に次の担当が`発話の元:`の行で探す）。
      ユーザーの訂正などの投稿が付いた後でも、報告用UWIの題名は主題に合わせて直せる（投稿の区切り行と投稿本文は変えない）。
@@ -81,6 +82,8 @@ startup_documents:
    担当を起動できない時は`--review-unavailable-reason <理由>`を添えて投稿する。
 8. 投稿の直前にスレッドを読み直し、増えた投稿にも答える。
    新しい投稿に調査が要れば手順4へ戻り、返事の本文を変えた場合は手順7で同じ担当の再判定を受けてから投稿する。
+   - AWIの担当が同じ話題で方針を確かめる場合も、AWIの担当から残る判断を受け取り、元のUWIで尋ねる。
+     交代する時はUWIを閉じずに投稿先と残る判断を引き継ぎ、前の回答を処理してから次を尋ねる。
    - 残る判断がなければ、`atk wi adopt <UWI> --reply <返事>`で閉じる（ユーザーの投稿があれば`--answer-dispositions <JSON>`も付ける）。
      ユーザーに尋ねることが残る時だけ、`atk wi reply <UWI> --question-file`で尋ねて、`atk wi return-to-inbox <UWI>`で戻す。
    - 回答を待っていたWIがあれば、答えで変わる内容をそのWIへ追記する。

@@ -12,6 +12,11 @@
   ユーザーの以前の要件を変える問いでは、`body`に出典と変更点を書く。
   環境の状態を尋ねる問いと操作の依頼では、本書「ユーザーへ操作を依頼する場合」の手順を`body`に書く。
 - **スレッドでの往復**: 追加確認は`atk wi reply <UWI> --question-file`、連絡は`atk wi reply <UWI> --body-file`を使う（ユーザーの投稿があれば`--post`も要る）。
+  同じ話題の返事・調査結果・方針確認は、担当が替わっても元のUWIで続ける。
+  元の発話、AWIの依存先、返事担当の報告を確かめ、担当がいれば未解決の判断を伝えて投稿を任せる。
+  終了済みのスレッドは状態と担当を確かめ、`atk wi return-to-inbox <UWI> --state=<元の状態>`で戻してから`atk wi start-processing <UWI>`で引き受ける。
+  直近の問いへの回答だけが有効なので、前の回答を処理してから次を尋ねる。
+  独立した判断、別途の操作依頼、日ごとの通知、実行全体の完了報告は分ける。
   完了時は`atk wi adopt <UWI> --reply "<一言>" --answer-dispositions <JSON>`で閉じる。
   ユーザーの質問への答えは、残る判断がなければ閉じる時の`--reply`で、続きがあれば`atk wi reply`で返す。
   詳細は`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」に従う。
