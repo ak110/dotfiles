@@ -621,8 +621,16 @@ def eligibility(
     data = WorktreeData()
     origin = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
-    if os.path.lexists(_aside(worktree)):
-        return WorktreeData([f"回収の退避先が残っている。中身を確認して元の場所へ戻してから再実行する: {_aside(worktree)}"])
+    aside = _aside(worktree)
+    if os.path.lexists(aside):
+        action = (
+            f"Gitの登録が残っています。元の場所に別の作業がないことを確認し、{worktree}へ戻してください"
+            if state.worktree_registered
+            else "Gitの登録は解除済みです。元の場所へ戻さず、退避先を別の場所へ移してください"
+        )
+        return WorktreeData(
+            [f"回収の退避先が残っています: {aside}。中身を確認して保全してください。{action}。回収を再実行してください"]
+        )
     if state.absent:
         return data
     handed_off = (
