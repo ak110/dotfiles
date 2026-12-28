@@ -81,7 +81,7 @@ async def test_input_started_after_a_lost_response_stays_open_when_an_update_arr
     else:
         await _expect(row).to_contain_text(state)
     done = {"priority": "にしました", "confirm": "確認済みにしました", "adopt": "採用しました"}.get(operation, "保留しました")
-    await _expect(detail.locator("#detail-status")).to_contain_text(done)
+    await _expect(detail.locator(".ui-toast")).to_contain_text(done)
     await _expect(alert).not_to_contain_text("もう一度")
     await _expect(field).to_be_visible()
     await _expect(field).to_have_value("書いている途中の文")
@@ -389,6 +389,6 @@ async def test_failure_after_closing_the_creation_dialog_is_reported(browser_har
         await (_expect(shown).to_contain_text if code == "refused" else _expect(shown).not_to_contain_text)(failed)
         if opened:
             await detail.locator("#detail-close-button").click()
-        await page.locator("#operation-notice-close-button").click()
+        await page.get_by_role("button", name="操作通知を閉じる").click()
         await _expect(notice).to_be_hidden()
         await page.unroute("**/api/entries", held)

@@ -32,6 +32,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _fetch_json,
     _observe_screen_requests,
+    expect_saved,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
@@ -227,7 +228,7 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     assert config_screen.saved_setting_value("write_models") == value
     await row.locator("textarea").fill("agy:missing,claude:missing,codex:missing")
     await save.click()
-    await expect(row.locator(".settings-row-result")).to_contain_text("未確認")
+    await expect(page.locator("#operation-notice")).to_contain_text("未確認")
     await expect(save).to_be_focused()
     await expect(note).not_to_contain_text("初回の自動選定候補: ")
     assert config_screen.saved_setting_value("write_models") == "agy:missing,claude:missing,codex:missing"
@@ -289,8 +290,9 @@ async def test_stage_summary_keeps_saved_candidates_when_the_effective_list_diff
     field = row.locator("textarea")
     await field.fill(saved)
     await row.get_by_role("button", name="保存", exact=True).click()
-    await expect(row.locator(".settings-row-result")).to_contain_text("保存しました。警告:")
-    await expect(row.locator(".settings-row-result")).to_contain_text("effort medium が未確認")
+    notice = page.locator("#operation-notice")
+    await expect(notice).to_contain_text("orchestrate_modelsを保存しました。警告:")
+    await expect(notice).to_contain_text("effort medium が未確認")
     assert config_settings.load_config()["orchestrate_models"] == saved
     status, settings = await _fetch_json(page, "/api/settings")
     assert status == 200
@@ -363,7 +365,7 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await port.get_by_label("browser-test", exact=True).fill("54002")
     await port.get_by_role("button", name="保存").click()
     expect = playwright.async_api.expect
-    await expect(port.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(port)
     await expect(port.get_by_label("browser-test", exact=True)).to_have_value("54002")
     await expect(port.get_by_role("alert")).to_have_count(0)
     port_note = port.locator(".settings-row-note")
@@ -409,7 +411,7 @@ async def test_saving_the_default_value_removes_the_saved_value(screen_harness: 
     await expect(field).to_have_value("2.5x")
     await field.fill(default)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(note).to_be_empty()
     await expect(field).to_have_value(default)
     assert "agents_concurrency" not in config_settings.load_config()
@@ -446,15 +448,15 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await expect(row.locator(".settings-row-note")).to_have_text(f"実効値: {concurrency}（環境変数）")
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(row.locator(".settings-row-note")).to_have_text(f"実効値: {concurrency}（環境変数）")
     assert "agents_concurrency" not in config_settings.load_config()
     await row.get_by_label("browser-test", exact=True).fill("2x")
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(row.locator(".settings-row-note")).to_have_text(f"実効値: {concurrency}（環境変数）")
     config.save_mutable_settings({"agents_concurrency": "2.5x"})
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "3x")
@@ -465,7 +467,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await _open_setting(row)
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(row.get_by_role("alert")).to_have_count(0)
     await expect(row.locator(".settings-row-note")).to_have_text("実効値: 3x（環境変数）")
     assert "agents_concurrency" not in config_settings.load_config()
@@ -476,7 +478,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await _open_setting(row)
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(row.get_by_role("alert")).to_have_count(0)
     assert "agents_concurrency" not in config_settings.load_config()
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
@@ -570,8 +572,8 @@ async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
     await save.focus()
     await save.evaluate("(button) => { button.closest('main').scrollTop += button.getBoundingClientRect().bottom - 345; }")
     await page.keyboard.press("Enter")
-    notice = port.locator(".settings-item-result")
-    await playwright.async_api.expect(notice).to_have_text("保存しました。")
+    await expect_saved(port)
+    notice = page.locator("#operation-notice")
     await playwright.async_api.expect(notice).to_be_in_viewport()
     await playwright.async_api.expect(save).to_be_focused()
     summary = port.locator(":scope > summary")
@@ -617,21 +619,21 @@ async def test_settings_temporary_repository_and_array_operations(
     await _open_setting(existing)
     await existing.get_by_label("edit", exact=True).select_option("awi")
     short_name = existing.get_by_label("short_name", exact=True)
-    result = existing.locator(".settings-item-result")
     await short_name.fill("短い名前")
     await existing.get_by_role("button", name="保存", exact=True).click()
-    await playwright.async_api.expect(result).to_have_text("保存しました。")
+    await expect_saved(existing)
     assert "github.com/example/project" in config_settings.load_config()["repositories"]
     assert config_settings.repository_settings()["github.com/example/project"]["short_name"] == "短い名前"
     await short_name.fill("")
     await existing.get_by_role("button", name="保存", exact=True).click()
-    await playwright.async_api.expect(result).to_have_text("保存しました。")
+    await expect_saved(existing)
     assert "short_name" not in config_settings.repository_settings()["github.com/example/project"]
     await existing.get_by_role("button", name="登録を削除").click()
     await page.get_by_role("dialog", name="登録の削除の確認").get_by_role("button", name="削除する").click()
     await playwright.async_api.expect(existing).to_have_count(0)
-    done = repos.get_by_text("github.com/example/projectの登録を削除しました。", exact=True)
-    await playwright.async_api.expect(done).to_be_visible()
+    await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text(
+        "github.com/example/projectの登録を削除しました。"
+    )
 
     await nav.get_by_text("一時指定", exact=True).click()
     temporary = page.locator('[data-temporary-host=""]')
@@ -790,6 +792,6 @@ async def test_private_terms_edit(screen_harness: _ScreenHarness) -> None:
                 field = row.locator('input:not([type="hidden"]), textarea').first
                 await field.fill(value)
                 await row.get_by_role("button", name="保存", exact=True).click()
-                await playwright.async_api.expect(row.get_by_text("保存しました。", exact=True)).to_contain_text("保存")
+                await expect_saved(row)
                 assert config_settings.saved_private_terms() == tuple(json.loads(value))
                 await page.reload()

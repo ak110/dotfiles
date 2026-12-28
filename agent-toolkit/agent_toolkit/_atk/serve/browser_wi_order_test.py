@@ -101,7 +101,7 @@ async def test_failure_after_closing_the_detail_is_reported(
 
     notice = page.locator("#operation-notice")
     await wait_out_resends(page, notice, reason)
-    await _expect(notice).to_have_attribute("data-error", "true")
+    await _expect(notice).to_have_attribute("data-tone", "error")
     await _expect(notice).to_contain_text("target.md")
     draft = _expect(notice).to_contain_text if kept else _expect(notice).not_to_contain_text
     await draft("書きかけは残っています")
@@ -203,7 +203,11 @@ async def test_failure_remains_until_closed_when_another_operation_ends_later(
     await (_expect(notice).to_contain_text if second_fails else _expect(notice).not_to_contain_text)(later)
     await _expect(notice).to_be_visible()
     await _expect(notice).to_contain_text(failed)
-    await page.locator("#operation-notice-close-button").click()
+    if second_fails:
+        await notice.locator(".ui-toast-item").filter(has_text=later).get_by_role("button", name="操作通知を閉じる").click()
+        await _expect(notice).not_to_contain_text(later)
+        await _expect(notice).to_contain_text(failed)
+    await notice.get_by_role("button", name="操作通知を閉じる").click()
     await _expect(notice).to_be_hidden()
 
 
@@ -318,7 +322,7 @@ async def test_inputs_are_usable_after_overlapping_operations_on_two_entries(bro
     page = browser_harness.page
     detail, first, second = await _answer_then_hold_next(browser_harness)
     first.release.set()
-    await _expect(page.locator("#operation-notice")).to_contain_text("first.mdへ回答しました。")
+    await _expect(detail.locator(".ui-toast")).to_contain_text("first.mdへ回答しました。")
     second.release.set()
     await _expect(detail).to_be_hidden()
     await _open(page, "second.md")
@@ -335,7 +339,7 @@ async def test_only_the_entry_being_sent_is_locked(browser_harness: _BrowserHarn
     detail, first, second = await _answer_then_hold_next(browser_harness)
     await _expect(detail.locator("#priority-select")).to_be_disabled()
     first.release.set()
-    await _expect(page.locator("#operation-notice")).to_contain_text("first.mdへ回答しました。")
+    await _expect(detail.locator(".ui-toast")).to_contain_text("first.mdへ回答しました。")
     await _expect(detail.locator("#priority-select")).to_be_disabled()
     await _expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "true")
     await detail.locator("#detail-close-button").click()
@@ -343,7 +347,7 @@ async def test_only_the_entry_being_sent_is_locked(browser_harness: _BrowserHarn
     await _expect(detail.locator("#priority-select")).to_be_enabled()
     await _expect(detail.locator("#hold-button")).not_to_have_attribute("aria-busy", "true")
     second.release.set()
-    await _expect(page.locator("#operation-notice")).to_contain_text("second.mdを保留しました。")
+    await _expect(detail.locator(".ui-toast")).to_contain_text("second.mdを保留しました。")
     await _expect(detail.locator("#detail-filename")).to_have_text("awi.md")
 
 
@@ -618,7 +622,7 @@ async def test_conflict_check_ending_after_closing_leaves_the_current_input(
             await _expect(submit).to_be_enabled()
             await _expect(detail.locator("#detail-status")).to_be_hidden()
             await detail.locator("#detail-close-button").click()
-        await page.locator("#operation-notice-close-button").click()
+        await page.get_by_role("button", name="操作通知を閉じる").click()
         await _expect(notice).to_be_hidden()
     assert [path.read_text(encoding="utf-8") for path in written] == before
 

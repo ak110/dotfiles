@@ -1,9 +1,10 @@
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, appIcon, diagnostic, placeNodes, setBusy, timedFetch
+  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, placeNodes, setBusy, timedFetch
 } from "./common.js";
 import {
   byId, entryKey, wiState
 } from "./wi_state.js";
+import {dismissButton, showListFailures} from "./notice.js";
 import {focusScreenContent} from "./shell.js";
 import {dismissDetailNotice} from "./wi_detail_standing.js";
 import {linkWiReferences} from "./wi_reference.js";
@@ -57,16 +58,17 @@ export function detailFailureMessage(error, prefix = '', recovery = '') {
 
 export function reportFailure(message, {
   key = message, filenames = [], inputMode = '', result = null, place = 'near', target = openDetailTarget(place),
-  pageMessage = message.includes(target) ? message : `${target}: ${message}`, lasting = false
+  pageMessage = message.includes(target) ? message : `${target}: ${message}`, lasting = false, pressed = false
 } = {}) {
   const dialog = place === 'page' ? '' : noticeDialogName();
   const failure = {
     key, target, message, pageMessage, filenames, inputMode, result, lasting, dialog, page: place !== 'near' || !dialog,
+    // 押した操作の失敗は、ほかの画面へ移った後に届いても、そこで読めるようにする。 pyfltr: allow-comment(判断の理由)
+    away: pressed && document.body.dataset.screen !== 'wi',
     pageFilenames: filenames.length || !target ? filenames : [target]
   };
   wiState.operationFailures = [failure, ...wiState.operationFailures.filter(item => item.key !== key)]
     .sort((first, second) => second.lasting - first.lasting);
-  if (failure.page) rememberNoticeOrigin(true);
   renderFailures();
 }
 
@@ -103,7 +105,17 @@ function releaseDialogFailures(name, read) {
   renderFailures();
 }
 
+document.addEventListener('atk-screen-change', ({detail}) => {
+  if (detail !== 'wi') return;
+  for (const failure of wiState.operationFailures) failure.away = false;
+  renderFailures();
+});
+
 const DIALOG_ALERTS = ['detail', 'create', 'delete'];
+
+function clearDialogStatus(name) {
+  if (name !== 'create') setTextMessage(`${name}-status`, '');
+}
 
 function noticeDialogName() {
   const name = topmostDialog()?.id.replace(/-dialog$/, '') ?? '';
@@ -111,22 +123,23 @@ function noticeDialogName() {
 }
 
 function renderFailures() {
-  renderOperationNotice();
+  showListFailures(wiState.operationFailures.filter(failure => failure.page && failure.message).map(failure => ({
+    owner: failure, away: failure.away, message: failure.pageMessage, filenames: failure.pageFilenames,
+    close: () => dropFailures(shown => shown === failure)
+  })));
   DIALOG_ALERTS.forEach(name => renderDialogMessages(`${name}-alert`));
 }
 
 const messageNodes = new WeakMap();
 
-function messageNode(owner, region, className, message, filenames = []) {
-  const nodes = messageNodes.get(owner) ?? {};
-  messageNodes.set(owner, nodes);
-  if (nodes[region]?.message !== message) {
-    const node = document.createElement('span');
-    node.className = className;
-    setOperationReferenceText(node, message, filenames);
-    nodes[region] = {message, node};
-  }
-  return nodes[region].node;
+function messageNode(owner, message, filenames) {
+  const shown = messageNodes.get(owner);
+  if (shown?.message === message) return shown.node;
+  const node = document.createElement('span');
+  node.className = 'ui-notice-text';
+  setOperationReferenceText(node, message, filenames);
+  messageNodes.set(owner, {message, node});
+  return node;
 }
 
 export function setTextMessage(id, message, {filenames = [], tone = 'success', judged = false} = {}) {
@@ -140,10 +153,10 @@ export function renderDialogMessages(id) {
   const name = id.replace(/-(alert|status)$/, '');
   const nodes = !id.endsWith('-alert') ? [] : wiState.operationFailures.filter(failure => failure.dialog === name && failure.message)
     .map(failure => !concernsOpenDetail(failure)
-      ? messageNode(failure, id, 'ui-notice-text', failure.pageMessage, failure.pageFilenames)
-      : messageNode(failure, id, 'ui-notice-text', failure.message, failure.filenames));
+      ? messageNode(failure, failure.pageMessage, failure.pageFilenames)
+      : messageNode(failure, failure.message, failure.filenames));
   const text = wiState.dialogMessages.get(id);
-  if (text) nodes.push(messageNode(text, id, 'ui-notice-text', text.message, text.filenames));
+  if (text) nodes.push(messageNode(text, text.message, text.filenames));
   if (text && id.endsWith('-status')) element.dataset.tone = text.tone;
   element.hidden = !nodes.length;
   if (!nodes.length) {
@@ -151,33 +164,14 @@ export function renderDialogMessages(id) {
     return;
   }
   const arrived = nodes.some(node => !element.contains(node));
-  placeNodes(element, [element.querySelector('.ui-notice-dismiss') ?? dismissButton(id, name), ...nodes]);
+  placeNodes(element, [element.querySelector('.ui-notice-dismiss') ?? dismissButton('ui-notice-dismiss', () => closeDialogNotice(id, name)), ...nodes]);
   if (arrived && name === 'detail') foldMoreForNotice(element);
 }
 
-function dismissButton(id, name) {
-  const element = byId(id);
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'button-icon ui-notice-dismiss';
-  close.setAttribute('aria-label', '操作通知を閉じる');
-  close.append(appIcon('x'));
-  const dialog = element.closest?.('dialog');
-  const inside = node => Boolean(node && node !== document.body && typeof node.focus === 'function' &&
-    dialog?.contains?.(node) && !element.contains?.(node));
-  const origin = inside(document.activeElement) ? document.activeElement : null;
-  let previous = null;
-  close.addEventListener('focus', event => { previous = inside(event.relatedTarget) ? event.relatedTarget : null; });
-  close.addEventListener('click', () => {
-    setTextMessage(id, '');
-    dropFailures(failure => failure.dialog === name && (id.endsWith('-alert') || !failure.message));
-    if (name === 'detail') dismissDetailNotice();
-    const usable = node => node?.isConnected && !node.closest?.('[hidden]') && !node.disabled && node.getClientRects?.().length;
-    const target = [previous, origin].find(usable);
-    if (target) target.focus({preventScroll: true});
-    else element.closest('.dialog-body').focus({preventScroll: true});
-  });
-  return close;
+function closeDialogNotice(id, name) {
+  setTextMessage(id, '');
+  dropFailures(failure => failure.dialog === name && (id.endsWith('-alert') || !failure.message));
+  if (name === 'detail') dismissDetailNotice();
 }
 
 export function clearDetailInputFailure(mode) {
@@ -191,10 +185,8 @@ function setOperationReferenceText(element, message, filenames) {
   if (names.length) linkWiReferences(element, {referenced_wi_names: [...new Set(names)]}, {allowUnlistedDated: false});
 }
 
-export function setGlobalError(message, key = message, {located = false} = {}) {
-  wiState.refreshFocusRequested = false;
-  if (message) reportFailure(located ? message : withLocation(message), {key, place: 'page'});
-  else closeOperationNotice();
+export function setGlobalError(message, key = message, {located = false, pressed = false} = {}) {
+  reportFailure(located ? message : withLocation(message), {key, place: 'page', pressed});
 }
 
 export function showCopyFailure(message) {
@@ -206,126 +198,13 @@ function withLocation(message) {
   return message.includes('［WI / ') ? message : diagnostic('WI', SERVE_HOST, `${WI_ROOT} / 操作`, message);
 }
 
-function focusRefreshButton() {
-  const refreshButton = byId('refresh-button');
-  if (refreshButton.disabled) {
-    wiState.refreshFocusRequested = true;
-    return;
-  }
-  wiState.refreshFocusRequested = false;
-  refreshButton.focus();
-}
-
-function restoreRefreshFocus() {
-  if (!wiState.refreshFocusRequested) return;
-  const refreshButton = byId('refresh-button');
-  if (refreshButton.disabled) return;
-  wiState.refreshFocusRequested = false;
-  refreshButton.focus();
-}
-
 export function clearDialogMessages(dialogName) {
   if (dialogName === 'detail') {
     byId('detail-announcement').textContent = '';
     wiState.detailNews = {};
   }
   setTextMessage(`${dialogName}-alert`, '');
-  setTextMessage(`${dialogName}-status`, '');
-}
-
-export function showToast(message, filenames = []) {
-  clearTimeout(wiState.noticeTimer);
-  rememberNoticeOrigin(false);
-  const result = {message, filenames};
-  wiState.operationResult = result;
-  renderOperationNotice();
-  if (!byId('operation-notice-message').querySelector('.ui-toast-result a')) {
-    wiState.noticeTimer = setTimeout(() => {
-      wiState.operationResult = null;
-      renderOperationNotice();
-    }, 6000);
-  }
-}
-
-function rememberNoticeOrigin(isError) {
-  wiState.noticeOrigin = isError && wiState.pendingOperations.has('sync') ? byId('refresh-button') :
-    (document.activeElement === document.body ? wiState.lastFocusedElement : document.activeElement);
-}
-
-const failureCounts = new Map();
-
-function renderOperationNotice() {
-  const notice = byId('operation-notice');
-  const output = byId('operation-notice-message');
-  const failures = wiState.operationFailures.filter(failure => failure.page && failure.message);
-  const result = wiState.operationResult;
-  if (!failures.length && !result) {
-    if (!notice.hidden && !('vacated' in notice.dataset)) notice.hidden = true;
-    return;
-  }
-  const nodes = failures.map(failure => messageNode(failure, 'page', 'ui-toast-item', failure.pageMessage, failure.pageFilenames));
-  if (failures.length > 1) {
-    const count = `失敗が${failures.length}件あります。`;
-    if (!failureCounts.has(count)) failureCounts.set(count, {});
-    nodes.unshift(messageNode(failureCounts.get(count), 'page', 'ui-toast-item', count));
-  }
-  if (result) nodes.unshift(messageNode(result, 'page', 'ui-toast-item ui-toast-result', result.message, result.filenames));
-  const first = output.firstChild;
-  placeNodes(output, nodes);
-  if (first !== nodes[0]) output.scrollTop = 0;
-  const isError = failures.length > 0;
-  notice.dataset.error = String(isError);
-  if (isError) notice.dataset.tone = 'error';
-  else delete notice.dataset.tone;
-  notice.setAttribute('role', isError ? 'alert' : 'status');
-  delete notice.dataset.vacated;
-  notice.inert = false;
-  notice.removeAttribute('aria-hidden');
-  notice.hidden = false;
-}
-
-export function closeOperationNotice() {
-  clearTimeout(wiState.noticeTimer);
-  wiState.operationResult = null;
-  dropFailures(failure => failure.page);
-  byId('operation-notice').hidden = true;
-  const returnTarget = wiState.noticeOrigin?.isConnected && !wiState.noticeOrigin.disabled ? wiState.noticeOrigin : byId('refresh-button');
-  if (returnTarget === byId('refresh-button')) focusRefreshButton();
-  else returnTarget.focus();
-  wiState.noticeOrigin = null;
-}
-
-export function keepOperationNoticeSpace() {
-  const notice = byId('operation-notice');
-  const scrollArea = notice.closest('.wi-screen-scroll');
-  const main = scrollArea?.querySelector(':scope > main');
-  if (!main) return;
-  // 消す瞬間に測るとレイアウトが確定してスクロール位置が戻されるため、表示中の状態で先に測っておく。
-  // pyfltr: allow-comment(外部制約)
-  let overlapsEnd = false;
-  const measure = () => {
-    overlapsEnd = !notice.hidden && scrollArea.scrollTop + scrollArea.clientHeight >
-      main.getBoundingClientRect().bottom - scrollArea.getBoundingClientRect().top + scrollArea.scrollTop + 1;
-  };
-  const release = () => {
-    delete notice.dataset.vacated;
-    notice.inert = false;
-    notice.removeAttribute('aria-hidden');
-  };
-  new MutationObserver(() => {
-    if (!notice.hidden) return measure();
-    if ('vacated' in notice.dataset || !overlapsEnd) return release();
-    notice.dataset.vacated = '';
-    notice.inert = true;
-    notice.setAttribute('aria-hidden', 'true');
-    notice.hidden = false;
-  }).observe(notice, {attributes: true, attributeFilter: ['hidden']});
-  new ResizeObserver(measure).observe(scrollArea);
-  new ResizeObserver(measure).observe(main);
-  scrollArea.addEventListener('scroll', () => {
-    measure();
-    if ('vacated' in notice.dataset && !overlapsEnd) notice.hidden = true;
-  }, {passive: true});
+  clearDialogStatus(dialogName);
 }
 
 function topmostDialog() {
@@ -340,25 +219,18 @@ export function deliverOperationFailure(error, {
   prefix = '', unanswered = '', ...failure
 } = {}) {
   if (unanswered && error.status === undefined && error.wiReason !== undefined) {
-    deliverOperationMessage(unanswered, true, [], failure);
+    deliverFailureMessage(unanswered, failure);
     return;
   }
   if (error.outcomeUnknown || error.payload?.code === 'git_interrupted') prefix = '';
-  deliverOperationMessage(noticeDialogName() ? detailFailureMessage(error, prefix) : `${prefix}${error.message}`, true, [], failure);
+  deliverFailureMessage(noticeDialogName() ? detailFailureMessage(error, prefix) : `${prefix}${error.message}`, failure);
 }
 
-export function deliverOperationMessage(message, isError = false, filenames = [], failure = {}) {
+export function deliverFailureMessage(message, details = {}) {
   const dialog = noticeDialogName();
-  // モーダルはtop layerへ描画されるため、ページに固定した通知は`::backdrop`の下に隠れ、暗く表示されて操作も受け
-  // 付けない。 pyfltr: allow-comment(外部制約)
-  if (isError) {
-    if (dialog && !wiState.dialogMessages.get(`${dialog}-status`)?.judged) setTextMessage(`${dialog}-status`, '');
-    reportFailure(dialog ? message : withLocation(message), {filenames, ...failure});
-    if (dialog) revealAlert(byId(`${dialog}-alert`));
-  } else if (dialog) {
-    if (dialog !== 'detail') setTextMessage(`${dialog}-alert`, '');
-    setTextMessage(`${dialog}-status`, message, {filenames});
-  } else showToast(message, filenames);
+  if (dialog && !wiState.dialogMessages.get(`${dialog}-status`)?.judged) clearDialogStatus(dialog);
+  reportFailure(dialog ? message : withLocation(message), {pressed: true, ...details});
+  if (dialog) revealAlert(byId(`${dialog}-alert`));
 }
 
 export function openDialog(dialog, origin, focusTarget) {
@@ -483,6 +355,5 @@ export async function runPending(key, {container, button}, operation) {
     return await Promise.resolve().then(operation);
   } finally {
     restorePendingState();
-    restoreRefreshFocus();
   }
 }

@@ -26,6 +26,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
     _open_filters,
+    expect_saved,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -150,7 +151,7 @@ async def test_repository_short_name_save_refreshes_existing_work_list(screen_ha
             await _open_setting(repository)
         await repository.get_by_label("short_name", exact=True).fill(saved)
         await repository.get_by_role("button", name="保存", exact=True).click()
-        await expect(repository.locator(".settings-item-result")).to_have_text("保存しました。")
+        await expect_saved(repository)
         await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
         await expect(row).to_have_text(shown)
 
@@ -211,7 +212,7 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
 
     await permission.select_option("allow")
     await save.press("Enter")
-    await expect(outcome).to_have_text("保存しました。")
+    await expect_saved(item)
     await expect(result).to_have_text("")
     await _screenshot(page, f"{suffix}-saved")
     await page.goto(screen_harness.base_url + "/")
@@ -281,7 +282,7 @@ async def test_failed_repository_change_is_shown_beside_the_field_being_edited(s
                 await field.fill("")
                 await item.get_by_label("short_name", exact=True).fill(f"{width} {name}")
                 await save.click()
-                await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+                await expect_saved(item)
                 await expect(alert).to_have_count(0)
 
 
@@ -358,7 +359,7 @@ async def test_repository_separates_shared_and_per_host_attributes(
         }""",
         )
     await item.get_by_role("button", name="保存", exact=True).click()
-    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     await expect(item.get_by_role("alert")).to_have_count(0)
     assert json.loads(config_settings.load_config()["repositories"])[repo]["edit"] == "awi"
     await page.set_viewport_size({"width": 375, "height": 900})
@@ -406,7 +407,7 @@ async def test_repository_corrects_local_path_while_a_legacy_reader_is_in_use(
     assert json.loads(config_settings.load_config()["repositories"]) == {repo: registered}
     await path.fill(str(correct))
     await save.click()
-    await playwright.async_api.expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     await playwright.async_api.expect(result).to_have_text("")
     assert json.loads(config_settings.load_config()["repositories"]) == {repo: {**registered, "path": str(correct.resolve())}}
     assert (notes / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8") == shared
@@ -548,7 +549,7 @@ async def test_change_publisher(
         await expect(places).to_have_value(str(target))
         await save.click()
         await confirmation.get_by_role("button", name="保存").click()
-        await expect(item).to_contain_text("保存しました。")
+        await expect_saved(item)
         await expect(save).to_have_attribute("aria-disabled", "true")
         await expect(places).to_have_value(str(target))
         assert publisher.get_publisher(repo) == target
@@ -637,7 +638,7 @@ async def test_pressing_save_twice_does_not_confirm_the_publisher_change(
                     "start => performance.now() - start > 600", arg=await page.evaluate("performance.now()")
                 )
                 await (confirm.tap() if phone else confirm.click())
-                await expect(item).to_contain_text("保存しました。")
+                await expect_saved(item)
                 assert publisher.get_publisher(repo) == here
             await page.close()
     finally:

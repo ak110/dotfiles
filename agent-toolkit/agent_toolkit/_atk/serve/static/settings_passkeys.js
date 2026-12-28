@@ -2,7 +2,7 @@ import {BASE_PATH, SIGNED_IN_PASSKEY, formatDisplayTime} from "./common.js";
 import {forgetKept} from "./kept_reads.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {holdFocus} from "./focus_keeper.js";
-import {createOperation, resultElement, showResult, writeResult} from "./operation.js";
+import {createOperation, nameResult, resultElement, writeResult} from "./operation.js";
 import {deletePasskey, localhostUrl, registerPasskey, signOut, unusableReason} from "./passkey.js";
 import {button, createRowSummary, element, hostLabel, nextFieldId} from "./settings_parts.js";
 
@@ -28,7 +28,6 @@ export function createPasskeyCard({getState, data, actions}) {
   const {summary, current} = createRowSummary("パスキー");
   const body = element("div", "", "settings-row-body ui-disclosure-row-body");
   const lists = element("div", "", "ui-stack");
-  const removed = resultElement("settings-row-result");
   const form = element("form", "", "settings-item-form ui-stack");
   const rows = element("div", "", "ui-fields");
   const field = element("div", "", "ui-field");
@@ -43,7 +42,7 @@ export function createPasskeyCard({getState, data, actions}) {
   field.append(label, input);
   rows.append(field);
   const outcome = resultElement("settings-item-result");
-  const operation = createOperation(outcome);
+  const operation = createOperation(outcome, {name: () => "パスキー"});
   const submit = element("button", "パスキーを登録", "button-primary");
   submit.type = "submit";
   const logout = button("ログアウト", () => void press(logout, async () => {
@@ -57,7 +56,7 @@ export function createPasskeyCard({getState, data, actions}) {
   const guide = element("p", "", "ui-notice");
   guide.dataset.tone = "warning";
   form.append(rows, footer);
-  body.append(removed, lists, guide, form);
+  body.append(lists, guide, form);
   card.append(summary, body);
   let failure = null;
 
@@ -76,10 +75,17 @@ export function createPasskeyCard({getState, data, actions}) {
     form.hidden = !SIGNED_IN_PASSKEY;
   }
 
+  const refused = resultElement("settings-row-result");
+  nameResult(refused, () => `${failure?.name ?? ""}の削除`);
+  refused.addEventListener("dismiss", () => { failure = null; });
+  function forgetFailure() {
+    failure = null;
+    writeResult(refused, "");
+  }
+
   function press(control, action, texts) {
     if (operation.running) return null;
-    writeResult(removed, "");
-    failure = null;
+    forgetFailure();
     return operation.run(control, async () => {
       const outcome = await action().then(() => ({state: "done"}), error => ({state: "refused", message: error.message}));
       await actions.reload();
@@ -89,11 +95,12 @@ export function createPasskeyCard({getState, data, actions}) {
 
   form.addEventListener("submit", event => {
     event.preventDefault();
+    const name = input.value;
     void press(submit, async () => {
       await registerPasskey(BASE_PATH, input.value);
       input.value = "";
       for (const stale of card.previousElementSibling.querySelectorAll('[role="alert"]')) writeResult(stale, "");
-    }, {done: () => "登録しました。"});
+    }, {done: () => `パスキー「${name}」を登録しました。`});
   });
 
   async function remove(item, control) {
@@ -101,17 +108,21 @@ export function createPasskeyCard({getState, data, actions}) {
     if (!await confirmAction({title: "パスキーの削除の確認", text: `${describe(item)}を削除しますか？このパスキーでログインしているブラウザーもログアウトします。`,
       action: "パスキーを削除", danger: true})) return;
     const outcome = await press(control, () => deletePasskey(BASE_PATH, item.id), {
-      failed(message) { failure = {id: item.id, error: message}; },
+      done: () => `パスキー「${item.name}」を削除しました。`,
+      failed(message) {
+        failure = {id: item.id, name: item.name};
+        draw();
+        writeResult(refused, message, "error");
+      },
     });
     if (outcome === null) return;
     draw();
     if (outcome.state === "done") {
       summary.focus();
-      showResult(removed, `${item.name}を削除しました。`, "success");
       return;
     }
     const line = lists.querySelector("[data-delete-failed]");
-    line?.querySelector("button").focus();
+    line?.querySelector("button:not(.ui-notice-dismiss)").focus();
     line?.scrollIntoView({block: "nearest"});
   }
 
@@ -139,8 +150,6 @@ export function createPasskeyCard({getState, data, actions}) {
       }
       if (!host && failure?.id === item.id) {
         line.dataset.deleteFailed = "";
-        const refused = resultElement("settings-row-result");
-        writeResult(refused, failure.error, "error");
         text.append(refused);
       }
       list.append(line);

@@ -8,7 +8,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, expect_saved  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
@@ -150,5 +150,5 @@ async def test_unsaved_setting_blocks_new_assets_until_closed_without_a_prompt(
     await _restore_draft(item)
     await playwright.async_api.expect(field).to_have_value("54003")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await playwright.async_api.expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     assert not prompts

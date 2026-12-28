@@ -33,7 +33,7 @@
 }
 .process-loop-status { flex-shrink: 0; }
 #process-loop-glatasks[inert] { visibility: hidden; }
-.process-loop-body[aria-busy="true"] > [role="tabpanel"]:not(.process-loop-intervene) { visibility: hidden; }
+.process-loop-body[aria-busy="true"] > .ui-column > [role="tabpanel"]:not(.process-loop-intervene) { visibility: hidden; }
 .process-loop-summary { font-size: var(--font-size-secondary); }
 .process-loop-summary > div { align-items: baseline; }
 .process-loop-summary dt { color: var(--color-hint-text); }

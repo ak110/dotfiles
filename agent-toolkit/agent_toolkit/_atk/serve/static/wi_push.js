@@ -1,6 +1,7 @@
 import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, isTransportWorker, readFailure, setBusy} from "./common.js";
 import {holdConnections} from "./connection_recovery.js";
-import {api, reportFailure, resolveFailure, setGlobalError, showToast} from "./wi_feedback.js";
+import {notifySuccess} from "./notice.js";
+import {api, reportFailure, resolveFailure, setGlobalError} from "./wi_feedback.js";
 import {byId} from "./wi_state.js";
 
 const route = '/api/web-push';
@@ -180,18 +181,18 @@ async function changeSubscription(remove) {
       await discardSubscription();
       const created = await registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: publicKey});
       await request('POST', created.toJSON());
-      if (replacing) showToast('この端末のWeb Pushを購読し直しました。');
+      if (replacing) notifySuccess({key: 'push', message: 'この端末のWeb Pushを購読し直しました。'});
     }
   } catch (error) {
     if (error.outcomeUnknown) {
-      setGlobalError(error.message, 'push');
+      setGlobalError(error.message, 'push', {pressed: true});
       return;
     }
     const failed = remove ? 'Web Pushの購読を解除できませんでした。' : 'Web Pushを購読できませんでした。';
     const next = !remove && (Notification.permission === 'denied' || error?.name === 'NotAllowedError')
       ? 'ブラウザーのこのサイトの通知設定で許可してから、もう一度購読してください。'
       : subscriptionRetry;
-    reportFailure(failed + next, {key: 'push', place: 'page'});
+    reportFailure(failed + next, {key: 'push', place: 'page', pressed: true});
   } finally {
     try {
       if (!await syncButtons()) {

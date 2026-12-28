@@ -11,7 +11,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 
@@ -67,7 +67,7 @@ async def test_registered_names_and_values_are_listed_and_hidden(screen_harness:
     await expect(field).to_have_value("社内キー=short-1")
     await field.fill("社内キー=fx+lit.91\n社内の形=/corp_[A-Za-z0-9]{8}/")
     await save.click()
-    await expect(values.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(values)
     await expect(field).to_have_value("社内キー=[REDACTED]\n社内の形=/corp_[A-Za-z0-9]{8}/")
     await expect(listed.filter(has_text="社内キー")).to_have_text("社内キー")
     assert secret_values.redact("fx+lit.91", secret_values.collect()) == secret_values.marker("社内キー")

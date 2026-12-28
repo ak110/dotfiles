@@ -170,7 +170,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
         await expect(dialog).to_be_hidden(timeout=20_000)
         assert len(sent) == SEND_ATTEMPTS
         await expect(section).to_be_visible()
-        await expect(page.locator("#process-loop-drain-result")).to_contain_text("終了待ちにしました")
+        await expect(page.locator("#operation-notice")).to_contain_text("終了待ちにしました")
         status = page.locator("#process-loop-status")
         await expect(_summary_value(status, "終了待ち")).to_have_text("残りの担当 確認中")
         reasons = page.get_by_role("list", name="待っている理由").get_by_role("listitem")
@@ -199,7 +199,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
         await _shot(page, "waiting-320")
 
         await button.click()
-        await expect(page.locator("#process-loop-drain-result")).to_contain_text("受け付けを再開しました")
+        await expect(page.locator("#operation-notice")).to_contain_text("受け付けを再開しました")
         await expect(button).to_have_text("受け付けを止めて、終わったら停止")
         await expect(status.locator("dt", has_text="終了待ち")).to_have_count(0)
         await expect(reasons).to_have_count(0)

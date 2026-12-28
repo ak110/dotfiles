@@ -482,7 +482,7 @@ async def _release_save_when_waiting(page: playwright.async_api.Page, release: t
 
 async def _wait_and_close_operation_notice(page: playwright.async_api.Page, text: str) -> None:
     await page.get_by_role("status").filter(has_text=text).wait_for(state="visible")
-    await page.locator("#operation-notice-close-button").click()
+    await page.get_by_role("button", name="操作通知を閉じる").click()
     await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
 
 

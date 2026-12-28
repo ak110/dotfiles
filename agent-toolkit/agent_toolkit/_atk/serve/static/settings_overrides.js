@@ -2,7 +2,7 @@ import {formatCliTime} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {draftKeys, forgetDraft} from "./drafts.js";
 import {holdFocus, recordItems} from "./focus_keeper.js";
-import {createOperation, resultElement, showResult, writeResult} from "./operation.js";
+import {createOperation, nameResult, resultElement, resultTextId, showResult, writeResult} from "./operation.js";
 import {button, control, createRow, createSettingsHostRow, element, hostLabel, nextFieldId, rowDirty} from "./settings_parts.js";
 
 const RESERVE_KEY = "claude_weekly_reserve";
@@ -20,13 +20,13 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
   function newRow(record, host, key, caption) {
     const {wrapper, label, value} = createSettingsHostRow(host, caption);
     const row = createRow(record, host, wrapper);
-    Object.assign(row, {key, draftKey: `temporary:${host}:${key}`, value});
+    Object.assign(row, {key, savedName: key, draftKey: `temporary:${host}:${key}`, value});
     row.result.id = `settings-row-result-${nextFieldId()}`;
     row.note.id = `${row.result.id}-note`;
     wrapper.append(row.result, row.note);
     row.setInput = input => {
       label.htmlFor = input.id;
-      input.setAttribute("aria-describedby", `${row.result.id} ${row.note.id}`);
+      input.setAttribute("aria-describedby", `${resultTextId(row.result)} ${row.note.id}`);
       value.append(input);
       row.inputs = [input];
     };
@@ -45,7 +45,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       row.value.append(row.text);
     }
     const removed = resultElement("settings-row-result");
-    row.removal = createOperation(removed);
+    row.removal = createOperation(removed, {name: () => `${record.name}の${key}`});
     row.element.append(removed);
     // SSH先への個別の解除は、サーバーがSSH先で変更できる設定だけを受け付ける。 pyfltr: allow-comment(外部制約)
     if (!host || row.inputs.length) {
@@ -60,7 +60,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
   function drop(row) {
     const {item: record} = row;
     forgetDraft(row.draftKey);
-    // 解除の結果は、消えた行の場所に出す。離れた場所では、見える位置へ送った時に、ほかの行の失敗が隠れる。
+    // 解除の失敗は、消えた行の場所に出す。離れた場所では、見える位置へ送った時に、ほかの行の失敗が隠れる。
     // pyfltr: allow-comment(判断の理由)
     if (row.removing) {
       writeResult(record.removed, "");
@@ -89,8 +89,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
           drop(row);
           record.block.dispatchEvent(new Event("change", {bubbles: true}));
         }
-        showResult(record.removed, `${key}を解除しました。`, "success");
-        return "";
+        return `${record.name}の${key}を解除しました。`;
       },
       failed(message) {
         if (row.element.isConnected) row.removal.show(message, "error");
@@ -109,10 +108,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     for (const row of rows) row.removing = true;
     await actions.run(host, {action: "temporary-clear"}, record.clearing, clear, {
       verb: "解除", settled: () => !Object.keys(valuesOf(host)).length,
-      done() {
-        showResult(record.removed, "解除しました。", "success");
-        return "";
-      },
+      done: () => `${record.name}をすべて解除しました。`,
     });
     for (const row of rows) row.removing = false;
   }
@@ -170,7 +166,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
   }
 
   function newTemporaryRecord(host) {
-    const record = newRecord(`temporary:${host}`, hostLabel(host), "");
+    const record = newRecord(`temporary:${host}`, hostLabel(host), "", `一時指定（${hostLabel(host)}）`);
     record.block.dataset.temporaryHost = host;
     record.summary.removeAttribute("aria-describedby");
     record.description.remove();
@@ -189,11 +185,12 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     adder.value.append(record.picker);
     record.adder.append(record.addButton);
     record.removed = resultElement("settings-row-result");
+    nameResult(record.removed, () => record.name);
     // 語は`atk config temporary set`の引数にそろえる。 pyfltr: allow-comment(判断の理由)
     record.untilRow = newUntilRow(record, host);
     record.rows.append(record.removed, record.adder, record.untilRow.element);
     const failure = resultElement("settings-row-result");
-    record.clearing = createOperation(failure);
+    record.clearing = createOperation(failure, {name: () => record.name});
     record.clear = button("一時指定を全解除", () => void removeAll(record, host, record.clear), "button-danger");
     const clearing = element("div", "", "ui-stack");
     clearing.dataset.density = "compact";

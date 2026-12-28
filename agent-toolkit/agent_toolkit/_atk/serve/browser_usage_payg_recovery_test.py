@@ -11,7 +11,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
@@ -121,7 +121,7 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
         await expect(peer).to_have_value("60")
     await expect(row.locator("[data-saving]")).to_have_count(0)
     await save.click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     await expect(error).to_have_count(0)
     assert posts.count(("", "25", "20")) == (2 if failure == "local" else 1)
     expected_remote = [(host, "60", "30")]
@@ -154,7 +154,7 @@ async def test_settings_weekly_budgets_change_the_read_only_usage(
             await row.locator("summary").click()
             await row.get_by_label("browser-test", exact=True).fill(value)
             await row.get_by_role("button", name="保存", exact=True).click()
-            await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+            await expect_saved(row)
             assert config_screen.saved_setting_value(key) == value
     await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
     for engine in ("claude", "codex", "gemini"):
