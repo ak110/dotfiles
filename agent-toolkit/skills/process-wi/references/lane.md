@@ -22,6 +22,7 @@
 | ユーザー原文のWI（`source`がないか、`human`か`user`） | `agent-toolkit:intake-request/SKILL.md` |
 | WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「WI外の条項を基準にする時」 |
 | 条文を足す・移す・消すか、担当の起動の本文に入る資料を変える | `agent-basics:agent-document-standards/SKILL.md`「既存規範による被覆の判定」 |
+| 不具合を直す前（WIの原因分析がない、現物と合わない、同じ失敗が続く、のいずれか） | `agent-basics:bugfix/SKILL.md`で原因を確かめる |
 | 画面・通知を書く・直す前 | `agent-basics:ui-ux-standards/SKILL.md` |
 | テストコードを書く・直す前か、検証方法を選ぶ前 | `agent-basics:testing-standards/SKILL.md` |
 | コード・スクリプト・CI設定を書く・直す前 | `agent-basics:coding-standards/SKILL.md`「実装の共通基準」（言語別の資料は同スキルの表に当たる時だけ） |
@@ -52,7 +53,6 @@
 
 - WIが挙げた箇所は例であり、同じ誤りの残りを、ファイルの種類や件数を絞らずにリポジトリ全体から探して直す。
 - 不具合はWIの`原因分析`が現物と合うことを確かめて直す。
-  分析がないか合わない時と、同じ失敗が続く時は、`agent-basics:bugfix`を読んで原因を確かめる。
 - 今起きている既存の不具合は別コミットで直し、直せないものは`atk agents notify --body-file <本文>`で委譲元へ伝える。
 - 依頼にない設計・画面の判断をしたら、案と理由をWIの`## 処理結果`へ`atk wi edit <WI> --append --body-file <追記>`で残す。
 - 検証はプロジェクトのコマンドで行う。
