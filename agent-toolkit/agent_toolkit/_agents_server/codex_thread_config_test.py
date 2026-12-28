@@ -272,18 +272,19 @@ def test_developer_instructions_include_user_rules_except_embedded(
     nested.write_text("# review.md\n\nレビューは日本語で書く。\n", encoding="utf-8")
     embedded = rules / "shared.md"
     embedded.write_text("# shared.md\n\n埋め込み済みの本文\n", encoding="utf-8")
-    for name, target, body in (
-        ("personal", home / ".config/agent-toolkit/rules", "共通の置き場所の本文\n"),
-        ("work", home / "work", "別の場所の本文\n"),
+    for link, target, body in (
+        (rules / "personal", home / ".agents/rules", "共通の置き場所の本文\n"),
+        (home / ".agents/rules/team", home / "team", "共通の置き場所の本文\n"),
+        (rules / "work", home / "work", "別の場所の本文\n"),
     ):
         target.mkdir(parents=True)
         (target / "linked.md").write_text(body, encoding="utf-8")
         if sys.platform == "win32":
             import _winapi  # noqa: PLC0415  # Windows専用
 
-            _winapi.CreateJunction(str(target), str(rules / name))
+            _winapi.CreateJunction(str(target), str(link))
         else:
-            (rules / name).symlink_to(target, target_is_directory=True)
+            link.symlink_to(target, target_is_directory=True)
     codex_home.mkdir()
     (codex_home / "AGENTS.md").write_text(
         "# 全体指示\n\n"

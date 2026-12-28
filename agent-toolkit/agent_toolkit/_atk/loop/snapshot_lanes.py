@@ -72,7 +72,7 @@ def _stage(record: dict[str, Any]) -> Stage | None:
 def _fully_processed(record: dict[str, Any]) -> bool:
     if (stage := _stage(record)) is None:
         return lane_stage.finalized(record) is not None
-    return stage in lane_stage.INTEGRATED_STAGES
+    return stage is lane_stage.Stage.INTEGRATED
 
 
 def _integrated_at(record: dict[str, Any], record_path: pathlib.Path, now: float) -> float | None:

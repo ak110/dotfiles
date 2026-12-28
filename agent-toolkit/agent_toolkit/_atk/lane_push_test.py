@@ -19,7 +19,7 @@ from agent_toolkit._atk import (
     plans_wi_review,
 )
 from agent_toolkit._atk.wait_ci_records import RunListError
-from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
+from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, partial_record, sync
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
@@ -246,6 +246,24 @@ def test_a_change_of_another_lane_is_kept_until_it_is_published(flow: _Flow, mon
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
     git_repository.run_git(tree, "push", "--quiet", str(bare), f"{other}:refs/heads/main")
     assert [row.partition(":")[0] for row in json.loads(flow.ok(*args, "--check-only"))["treatments"]] == [wi]
+
+
+def test_a_recorded_partial_result_of_an_unassigned_wi_is_handed_off(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, original = (_add_awi(flow, title) for title in ("split", "original"))
+    record = _create_lane(flow, "lane-01", wi)
+    _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    tree = pathlib.Path(record["worktree"])
+    (tree / "part").write_text("元のWIの一部", encoding="utf-8")
+    git_repository.commit_all(tree, f"feat: 一部\n\nWI: {original}（一部）")
+    head = _implement(flow, record, wi)
+    code, _, err = flow.atk(*_submit(flow, head), "--check-only")
+    assert code == 2 and original in err and "（一部）" not in err and partial_record.body(head).strip() in err, err
+    draft = flow.tmp / "partial.md"
+    draft.write_text(partial_record.body(head), encoding="utf-8")
+    flow.ok("wi", "edit", original, "--target-repo=github.com/test/repo", "--append", "--body-file", str(draft))
+    flow.ok(*_submit(flow, head))
+    assert _finished(record) == [wi] and _states(flow, [original]) == ["inbox"]
 
 
 def test_check_shows_mistakes_while_the_previous_branch_waits(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:

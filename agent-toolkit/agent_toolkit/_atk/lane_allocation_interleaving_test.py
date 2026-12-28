@@ -83,7 +83,6 @@ _SCENARIOS = (
         2,
         ("lane", "commit", "integrated", "settled"),
     ),
-    Scenario("handover-early", "handoverと同じ割当を、送信の後に早期回収する", 2, ("lane", "commit", "integrated", "settled")),
     Scenario(
         "handover-leased",
         "handoverと同じ割当で、作った会話がWIを処理中のまま持つ",
@@ -196,11 +195,7 @@ def _actors(world: World, scenario: Scenario) -> dict[str, Callable[[], Any]]:
             found = lane_records.find_records(LANE_X)
             if not found:
                 return {"removed": [], "retained": []}
-            return attempt_operation(
-                lambda: lane_cleanup.cleanup(
-                    frozenset({CONVERSATIONS[name]}), target=found[0], early=scenario.key == "handover-early"
-                )
-            )
+            return attempt_operation(lambda: lane_cleanup.cleanup(frozenset({CONVERSATIONS[name]}), target=found[0]))
 
         return run
 
@@ -264,7 +259,7 @@ def _actors(world: World, scenario: Scenario) -> dict[str, Callable[[], Any]]:
             return {"A": create("A", LANE_X, WI_X), "B": create("B", LANE_Y, WI_Y, WI_X)}
         case "reuse-vs-delete" | "partial-reuse-vs-delete" | "returned-reuse-vs-delete":
             return {"A": reuse_and_commit, "B": delete("B")}
-        case "handover" | "handover-leased" | "handover-early":
+        case "handover" | "handover-leased":
             return {"B": delete("B"), "C": delete("C")}
         case "integrate-vs-delete" | "resume-vs-delete":
             return {"A": integrate, "B": delete("B")}

@@ -9,7 +9,7 @@ import os
 import pathlib
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -162,8 +162,10 @@ def refreshed[T](
     *,
     checkpoint: Checkpoint | None = None,
     prepare: Callable[[list[str]], None] | None = None,
+    retained: Collection[str] = (),
 ) -> dict[str, T]:
     """`prepare`は、読み直す項目の鍵を`derive`を呼ぶ順に受け取る。まとめて並行に読むために使う。
+    `retained`は、今回は値を求めないが、索引に残す項目の鍵。
     pyfltr: allow-comment(判断の理由)
     """
     listed = list(listed)
@@ -188,7 +190,8 @@ def refreshed[T](
         prepare([key for key, value in reused.items() if value is None])
     read_ns = time.time_ns()
     values: dict[str, T] = {}
-    kept: dict[str, list[Any]] = {}
+    requested = {key for key, _, _ in listed}
+    kept: dict[str, list[Any]] = {key: saved[key] for key in retained if key in saved and key not in requested}
     changed = existing and loaded is None
     new_since_checkpoint = 0
     stored_at = time.monotonic()

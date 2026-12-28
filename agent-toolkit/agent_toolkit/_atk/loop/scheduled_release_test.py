@@ -11,29 +11,27 @@ from agent_toolkit._atk import publication_mark
 from agent_toolkit._atk.loop import launches, retention, supervisor_records
 from agent_toolkit._atk.loop import scheduled_release as schedule
 from agent_toolkit._common import agents_db, antigravity_cli
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, scheduled_release_support
 
 
 def test_skip_requires_candidate_evidence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     evidence = {"exit": 1, "cutoff": "cut", "candidate": None, "reason": "変更なし"}
-    assert schedule.verdict(tmp_path, "cut", evidence, {}) == "候補なし（変更なし）"
-    assert schedule.verdict(tmp_path, "other", evidence, {}) is None
+    assert schedule.verdict(tmp_path, "master", "cut", evidence, {}) == "候補なし（変更なし）"
+    assert schedule.verdict(tmp_path, "master", "other", evidence, {}) is None
     evidence["exit"] = 2
-    assert schedule.verdict(tmp_path, "cut", evidence, {}) is None
+    assert schedule.verdict(tmp_path, "master", "cut", evidence, {}) is None
     candidate = {"exit": 0, "cutoff": "cut", "candidate": "abc", "ci_run": "url"}
     result = {"candidate": "abc", "outcome": "未公開"}
-    assert schedule.verdict(tmp_path, "cut", candidate, result) is None
+    assert schedule.verdict(tmp_path, "master", "cut", candidate, result) is None
     monkeypatch.setattr(schedule, "_ancestor", lambda repo, commit, head: commit == "cause")
     result.update(outcome="regression", wi="issue", cause="cause", fix="fix")
-    assert "既知の退行" in (schedule.verdict(tmp_path, "cut", candidate, result) or "")
+    assert "既知の退行" in (schedule.verdict(tmp_path, "master", "cut", candidate, result) or "")
     result["fix"] = "cause"
-    assert schedule.verdict(tmp_path, "cut", candidate, result) is None
+    assert schedule.verdict(tmp_path, "master", "cut", candidate, result) is None
 
 
 def test_publication_retries_after_busy_and_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    marker = tmp_path / ".claude/skills/release-dotfiles/scheduled.md"
-    marker.parent.mkdir(parents=True)
-    marker.touch()
+    scheduled_release_support.configure(tmp_path)
     monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(tmp_path)}})
     monkeypatch.setattr(schedule.publisher, "get_publisher", lambda name: schedule.publisher.here())
     monkeypatch.setattr(schedule, "_busy", Mock(side_effect=[["task"], [], []]))
@@ -48,9 +46,9 @@ def test_publication_retries_after_busy_and_failure(tmp_path: Path, monkeypatch:
     assert ops.start.call_args.args[1]["claude_quota_override"]
     assert "判定中" in schedule.history(tmp_path)[0]
     args = ops.start.call_args.args[1]["params"]
-    assert "developへの取り込みの許可" in (task := args["プロジェクト固有の公開後の操作"]) and "--accepted-head" in task
+    assert "developへの取り込みとプッシュを許可する" in args["プロジェクト固有の公開後の操作"]
     receipt = Path(args["引き継ぎ記録先"]).with_name("candidate.json")
-    cutoff = schedule._iso(schedule.process_loop_release.release_cutoff(1797779137)[0])
+    cutoff = _cutoff(tmp_path, 1797779137)
     receipt.write_text(json.dumps({"cutoff": cutoff, "candidate": None, "exit": 1, "reason": "公開済み"}), encoding="utf-8")
     successor = Mock()
     successor.info.return_value = supervisor_records.SessionInfo("completed")
@@ -66,13 +64,19 @@ _NOW = time.mktime((2026, 12, 21, 2, 1, 0, 0, 0, -1))
 @pytest.fixture(name="repo")
 def _repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     repo = git_repository.init_repository(
-        tmp_path / "repo", files={".claude/skills/release-dotfiles/scheduled.md": "定時便\n"}, commit_message="初回"
+        tmp_path / "repo", files={"pyproject.toml": scheduled_release_support.PYPROJECT}, commit_message="初回"
     )
     _git(repo, "update-ref", "refs/remotes/origin/master", "HEAD")
     monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(repo)}})
     monkeypatch.setattr(schedule.publisher, "get_publisher", lambda name: schedule.publisher.here())
     monkeypatch.setattr(schedule.children, "atk", lambda *_a, **_kw: _listing([]))
     return repo
+
+
+def _cutoff(repo: Path, now: float) -> str:
+    release = schedule.process_loop_release.settings(repo)
+    assert release is not None
+    return schedule._iso(release.last_cutoff(now)[0])
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -152,6 +156,7 @@ def test_repeated_launch_failures_back_off_then_stop_with_the_reason(tmp_path: P
     assert row["stopped"] and not row.get("done")
     (line,) = schedule.history(tmp_path)
     assert "未処理" in line and "6回失敗" in line and "labelの形式が違う" in line
+    assert "「docs/scheduled.md」" in line
     assert not list(tmp_path.glob("release-*")) and not list((tmp_path / "launch").iterdir())
 
 
@@ -184,7 +189,7 @@ def test_quota_shortage_waits_for_the_release_without_counting(tmp_path: Path, r
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 1800)
     (row,) = _rows(tmp_path)
     assert len(ops.keys) == 1 and "failures" not in row
-    assert at in str(row["status"]) and "利用枠" in str(row["status"])
+    assert schedule.display_time.format_display_iso(at) in str(row["status"]) and "利用枠" in str(row["status"])
 
 
 @pytest.mark.parametrize(("branch", "done"), [("release/2026-12-21-03", True), ("release/2026-12-21-urgent-0300", False)])
@@ -247,6 +252,27 @@ def test_older_slot_is_left_to_the_next_one(tmp_path: Path, repo: Path) -> None:
     old, new = _rows(tmp_path)
     assert old["done"] and "見送り" in str(old["status"]) and "起動を受け付けなかった" in str(old["status"])
     assert new["session"] == "publication" and len(later.keys) == 1
+    assert schedule.display_time.format_display_iso(str(new["slot"])) in str(old["status"])
+    assert schedule.display_time.format_display_time(_NOW + 120) in str(old["status"])
+
+
+def test_pending_release_stays_with_its_repository(tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    other = scheduled_release_support.configure(tmp_path / "other")
+    repos = {"repo": {"path": str(repo)}, "other": {"path": str(other)}}
+    monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: repos)
+    monkeypatch.setattr(schedule, "_published", lambda *_args: None)
+    ops = Mock()
+    ops.start.return_value = supervisor_records.Launch("full")
+    schedule.advance(tmp_path, ops, "owner", _NOW)
+    before = _rows(tmp_path)
+    assert len(before) == 1
+    (repo / "pyproject.toml").unlink()
+    ops.start.reset_mock()
+    schedule.advance(tmp_path, ops, "owner", _NOW + 61)
+    ops.start.assert_not_called()
+    schedule.advance(tmp_path, ops, "owner", _NOW + 6 * 3600)
+    assert _rows(tmp_path)[:1] == before
+    assert ops.start.call_args.args[1]["cwd"] == str(other)
 
 
 def test_sweep_removes_expired_attempts_but_keeps_the_open_slot(tmp_path: Path) -> None:
@@ -345,6 +371,7 @@ def test_a_publisher_ending_for_the_same_reason_backs_off_then_stops(tmp_path: P
     (row,) = _rows(tmp_path)
     assert row["stopped"] and not row.get("done")
     (line,) = schedule.history(tmp_path)
+    assert "None" not in line
     assert "6回終わった" in line and "GitHubの認証が切れている" in line and "工程6の公開" in line
 
 
@@ -368,7 +395,7 @@ def test_a_publisher_making_progress_is_counted_from_the_start(tmp_path: Path, r
 
 def test_ci_failed_outcome_finishes_without_relaunching_and_stays_distinct_from_regression(tmp_path: Path, repo: Path) -> None:
     candidate = _git(repo, "rev-parse", "HEAD")
-    cutoff = schedule._iso(schedule.process_loop_release.release_cutoff(_NOW)[0])
+    cutoff = _cutoff(repo, _NOW)
     failed_ci = "https://github.com/ak110/dotfiles/actions/runs/52072821336"
 
     def start(key: str, arguments: dict[str, dict[str, str]]) -> supervisor_records.Launch:
@@ -406,11 +433,12 @@ def test_verdict_distinguishes_released_regression_and_ci_failed(tmp_path: Path,
     _git(repo, "update-ref", "refs/remotes/origin/master", head)
     evidence = {"exit": 0, "cutoff": "cut", "candidate": candidate, "ci_run": "https://example.invalid/ci/1"}
 
-    released = schedule.verdict(repo, "cut", evidence, {"outcome": "released", "candidate": candidate, "head": head})
+    released = schedule.verdict(repo, "master", "cut", evidence, {"outcome": "released", "candidate": candidate, "head": head})
     assert released is not None and released.startswith(f"公開済み {head}")
 
     regression = schedule.verdict(
         repo,
+        "master",
         "cut",
         evidence,
         {
@@ -425,20 +453,24 @@ def test_verdict_distinguishes_released_regression_and_ci_failed(tmp_path: Path,
     assert regression is not None and regression.startswith("既知の退行 ")
 
     ci_failed = schedule.verdict(
-        repo, "cut", evidence, {"outcome": "ci_failed", "candidate": candidate, "ci_run": "52072821336"}
+        repo, "master", "cut", evidence, {"outcome": "ci_failed", "candidate": candidate, "ci_run": "52072821336"}
     )
     assert ci_failed is not None and ci_failed.startswith("CI失敗で候補除外")
     assert candidate in ci_failed and "52072821336" in ci_failed and "既知の退行" not in ci_failed
-    assert schedule.verdict(repo, "cut", evidence, {"outcome": "ci_failed", "candidate": candidate, "ci_run": "  "}) is None
     assert (
-        schedule.verdict(repo, "cut", evidence, {"outcome": "ci_failed", "candidate": cause, "ci_run": "52072821336"}) is None
+        schedule.verdict(repo, "master", "cut", evidence, {"outcome": "ci_failed", "candidate": candidate, "ci_run": "  "})
+        is None
+    )
+    assert (
+        schedule.verdict(repo, "master", "cut", evidence, {"outcome": "ci_failed", "candidate": cause, "ci_run": "52072821336"})
+        is None
     )
     del tmp_path
 
 
 def test_temporary_interruption_still_resumes_on_next_poll(tmp_path: Path, repo: Path) -> None:
     candidate = _git(repo, "rev-parse", "HEAD")
-    cutoff = schedule._iso(schedule.process_loop_release.release_cutoff(_NOW)[0])
+    cutoff = _cutoff(repo, _NOW)
 
     def start(key: str, arguments: dict[str, dict[str, str]]) -> supervisor_records.Launch:
         base = Path(arguments["params"]["引き継ぎ記録先"]).parent

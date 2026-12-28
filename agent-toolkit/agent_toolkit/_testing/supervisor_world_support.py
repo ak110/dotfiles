@@ -100,6 +100,9 @@ class World(LaunchStops):
         self.disabled = False
         self.vacancy_failing_since: float | None = None
         self.closed_unrecovered = False
+        self.last_request: tuple[str, int] | None = None
+        self.relaunched = False
+        self.on_save: Callable[[], None] | None = None
 
     def owed_items(self) -> set[str]:
         return {
@@ -109,6 +112,12 @@ class World(LaunchStops):
     def _items_in(self, text: str) -> list[str]:
         idents = [f"end-{entry['seq']}" for entry in self.entries] + [f"periodic-{run}" for run in self.commands]
         return [ident for ident in idents if f"{ident}]" in text]
+
+    def unadopted(self) -> bool:
+        if self.last_request is None or self.state is None:
+            return False
+        key, generation = self.last_request
+        return self.keys.get(key) in self.sessions and self.state.generation == generation
 
     def _pick(self, label: str, *options: str) -> str:
         return options[0] if self.choices is None else self.choices.pick(label, options)
@@ -150,6 +159,9 @@ class World(LaunchStops):
         self.new_work |= known is None and self.draining and key.startswith("audit:")
         if known is None and key.startswith("audit:"):
             self._check_audit_payg(list(arguments.get("payg_only_engines") or ()))
+        if known is None and key.startswith("orchestrator:"):
+            self.relaunched |= self.unadopted()
+            self.last_request = (key, 0 if self.state is None else self.state.generation)
         if known is None:
             pending = None if self.state is None else self.state.pending_handoff
             self.replaced_resumed |= (
@@ -428,7 +440,9 @@ class World(LaunchStops):
 
 class Supervisor(sv.Supervisor):
     def _save(self) -> None:
-        pass
+        self._unsaved = False
+        if isinstance(self.ops, World) and self.ops.on_save is not None:
+            self.ops.on_save()
 
     def _housekeep(self, now: float) -> None:
         del now

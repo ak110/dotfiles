@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import contextlib
 import json
 import os
@@ -11,7 +10,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
 lazy import psutil
 
@@ -19,8 +18,6 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import file_times, process_identity
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common.atomic_file import atomic_write
-
-type LaneCleanup = Callable[[pathlib.Path | None], dict[str, Any]]
 
 _NO_VALUE = frozenset(
     {
@@ -380,9 +377,7 @@ def request_termination(
     return "terminating", target
 
 
-def main(repo: pathlib.Path | None = None, *, lane_cleanup: LaneCleanup) -> int:
-    cleanup = lane_cleanup(repo)
-
+def main() -> int:
     def _before_signal(target: Target) -> None:
         _outcome.report_success(
             f"現在のセッションへ終了要求を送る: {target.host} pid={target.pid}",
@@ -395,7 +390,6 @@ def main(repo: pathlib.Path | None = None, *, lane_cleanup: LaneCleanup) -> int:
                     "status": "terminating",
                     "host": target.host,
                     "pid": target.pid,
-                    "lane_cleanup": cleanup,
                 },
                 separators=(",", ":"),
             ),
@@ -406,16 +400,14 @@ def main(repo: pathlib.Path | None = None, *, lane_cleanup: LaneCleanup) -> int:
     if status == "terminating":
         return 0
     if status == "unsupported":
-        print(
-            json.dumps({"exit_session_invoked": True, "status": "unsupported", "lane_cleanup": cleanup}, separators=(",", ":"))
-        )
+        print(json.dumps({"exit_session_invoked": True, "status": "unsupported"}, separators=(",", ":")))
         _outcome.report_warning(
             "現在の対話CLI本体を一意に識別できない",
             next_action="対話CLIで実行している場合は /exit または /quit で終了する。IDE拡張やアプリでは操作が不要な場合がある",
         )
         return 0
     if status == "changed":
-        print(json.dumps({"exit_session_invoked": True, "status": "changed", "lane_cleanup": cleanup}, separators=(",", ":")))
+        print(json.dumps({"exit_session_invoked": True, "status": "changed"}, separators=(",", ":")))
         _outcome.report_warning(
             "終了対象が識別後に変化したため停止しない",
             next_action="`atk agents-exit-session`を再実行するか、/exitを入力して終了する",
@@ -435,18 +427,9 @@ def main(repo: pathlib.Path | None = None, *, lane_cleanup: LaneCleanup) -> int:
                 "host": target.host,
                 "pid": target.pid,
                 "next_action": next_action,
-                "lane_cleanup": cleanup,
             },
             separators=(",", ":"),
         ),
         flush=True,
     )
     return 0
-
-
-def build_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--repo", type=pathlib.Path, help="登録外資源の回収基準となる、確認済みの統合先worktree")
-
-
-def dispatch(args: argparse.Namespace, *, lane_cleanup: LaneCleanup) -> int:
-    return main(args.repo, lane_cleanup=lane_cleanup)

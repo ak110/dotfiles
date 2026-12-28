@@ -33,7 +33,6 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "submitは別ホストを含む他のセッションが所有するWIがあれば拒否し、縮小手順を案内する。"
             "操作するセッションは環境から解決し、--session-idで指定もできる。\n"
             "復元・後始末: 利用が終わった割当をdeleteで回収する。"
-            "通常終了時はagents-exit-sessionが同じ条件で回収する。"
             "保持した対象は結果の理由を解消してdeleteを再実行する。"
         ),
         "epilog": (
@@ -286,7 +285,9 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "中断: `--suspend --lane <割当>`は、一部のWIを取り込んだ割当の作業ツリーだけを外して番号を空ける。"
             "ブランチと登録は残る。"
             "担当を止めて変更をコミットした後に使い、残りは同じ引数の`atk lane create`で再開する。\n"
-            "失うもの: 通常の回収は、成果が統合先にあると確かめた後、作業ツリーに残る変更・生成物・中断したGit操作も消す。"
+            "登録外: `atk lane list --repo <統合先>`で確かめた作業ツリーかブランチを、`--repo <統合先> --orphan <対象>`で指定して回収する。\n"
+            "失うもの: 通常の回収は、成果が統合先にあると確かめた後、Gitの無視対象のファイルを作業ツリーごと消す。"
+            "未コミット・未追跡の変更と、中断中のGit操作があれば残す。"
             "`--discard`は不要と確定した割当の指定で、未取り込みの成果も捨て、未処置のWIをinboxへ戻す。"
             "戻せないので、先に成果が要らないことを確かめる。\n"
             "残るもの: 稼働中の担当、主・統合先の作業ツリー、upstreamのあるブランチはどの指定でも消さない。"
@@ -296,6 +297,7 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "実行例:\n\n"
             "  atk lane delete --lane lane-01\n"
             "  atk lane delete --lane lane-01 --repo <統合先worktreeの絶対パス> --discard\n"
+            "  atk lane delete --repo <統合先worktreeの絶対パス> --orphan <worktreeの絶対パス>\n"
             "  atk lane delete --list\n"
             "  atk lane delete --list --summary --repo <統合先worktreeの絶対パス>"
         ),

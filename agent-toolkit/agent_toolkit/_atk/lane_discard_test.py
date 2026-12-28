@@ -77,7 +77,7 @@ def test_unintegrated_lane_is_kept_until_discard_and_then_removed_without_backup
 
 @pytest.mark.usefixtures("idle_lane")
 @pytest.mark.parametrize("content", ["dirty", "generated"])
-def test_integrated_lane_is_removed_with_leftover_content_without_backup(tmp_path, monkeypatch, capsys, content):
+def test_integrated_lane_keeps_unsaved_work_and_drops_generated_content_without_backup(tmp_path, monkeypatch, capsys, content):
     repo, record = _create(tmp_path, monkeypatch, capsys)
     settle(record)
     worktree = pathlib.Path(record["worktree"])
@@ -85,6 +85,10 @@ def test_integrated_lane_is_removed_with_leftover_content_without_backup(tmp_pat
     before = _refs(repo)
 
     code, result, stderr = _invoke(capsys, "delete")
+    if content == "dirty":
+        assert code == 1 and "unfinished.txt" in result["retained"][0]["reason"], stderr
+        assert (worktree / "unfinished.txt").is_file() and _refs(repo) == before
+        code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01", "--discard")
 
     assert code == 0 and result["removed"] == ["lane-01"], stderr
     assert not worktree.exists()
@@ -245,7 +249,7 @@ def test_successor_lists_previous_owner_and_takes_over_or_discards(tmp_path, mon
     finished_worktree = pathlib.Path(finished["worktree"])
     (finished_worktree / "done.txt").write_text("取り込んだ成果\n", encoding="utf-8")
     git_repository.run_git(repo, "merge", "--ff-only", git_repository.commit_all(finished_worktree, "取り込んだ成果"))
-    _leave_content(repo, finished_worktree, "dirty")
+    _leave_content(repo, finished_worktree, "generated")
     _leave_content(repo, pathlib.Path(unfinished["worktree"]), "unmerged")
     leases = hold_leases(monkeypatch, {lane_wi("lane-02"): "lane-test-session"})
     monkeypatch.setenv(lane_records.SESSION_ENV, "successor-session")

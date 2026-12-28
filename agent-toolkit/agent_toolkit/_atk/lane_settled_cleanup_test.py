@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -60,7 +61,7 @@ def _settled(
 
 
 @pytest.mark.parametrize("case", ["ignored", "late-ignored", "link", "pending", "live"])
-def test_early_delete_discards_ignored_outputs_of_settled_lane(
+def test_delete_of_settled_lane_discards_ignored_outputs(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -96,7 +97,7 @@ def test_early_delete_discards_ignored_outputs_of_settled_lane(
 
         monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", late_write)
 
-    code, result, err = _invoke(capsys, "delete", "--early", "--record", str(path))
+    code, result, err = _invoke(capsys, "delete", "--record", str(path))
 
     if case in {"pending", "live"}:
         assert code == 1 and result["retained"], (result, err)
@@ -109,7 +110,7 @@ def test_early_delete_discards_ignored_outputs_of_settled_lane(
 
 @pytest.mark.parametrize("name", ["feature.txt", "new.txt"])
 @pytest.mark.parametrize("at_git", [False, True])
-def test_early_delete_preserves_late_changes(
+def test_delete_of_settled_lane_preserves_late_changes(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     settled: _Settled,
@@ -137,7 +138,7 @@ def test_early_delete_preserves_late_changes(
     with monkeypatch.context() as patch:
         patch.setattr(lane_worktree_cleanup, "eligibility", judge)
         patch.setattr(lane_worktree_cleanup, "remove_registered_worktree", late_write)
-        code, held, stderr = _invoke(capsys, "delete", "--early", "--record", str(path))
+        code, held, stderr = _invoke(capsys, "delete", "--record", str(path))
     assert code == 1 and held["retained"], stderr
     assert checks == 2
     assert marker.read_text(encoding="utf-8") == "新しい成果"
@@ -146,18 +147,20 @@ def test_early_delete_preserves_late_changes(
         marker.unlink()
     else:
         marker.write_text("取り込み済み", encoding="utf-8")
-    code, deleted, stderr = _invoke(capsys, "delete", "--early", "--record", str(path))
+    code, deleted, stderr = _invoke(capsys, "delete", "--record", str(path))
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
     assert not worktree.exists() and not path.exists()
 
 
 @pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
-def test_early_delete_preserves_hidden_edits(capsys: pytest.CaptureFixture[str], settled: _Settled, flag: str) -> None:
+def test_delete_of_settled_lane_preserves_hidden_edits(
+    capsys: pytest.CaptureFixture[str], settled: _Settled, flag: str
+) -> None:
     git_repository.run_git(settled.worktree, "update-index", flag, "feature.txt")
     marker = settled.worktree / "feature.txt"
     marker.write_text("未保存", encoding="utf-8")
 
-    code, result, stderr = _invoke(capsys, "delete", "--early", "--record", str(settled.path))
+    code, result, stderr = _invoke(capsys, "delete", "--record", str(settled.path))
 
     assert code == 1 and result["retained"], (result, stderr)
     assert marker.read_text(encoding="utf-8") == "未保存"
@@ -165,21 +168,8 @@ def test_early_delete_preserves_hidden_edits(capsys: pytest.CaptureFixture[str],
     assert lane_records.worktrees(settled.repo)[str(settled.worktree)] == settled.branch
 
 
-@pytest.mark.parametrize("flag", ["--force", "--discard"])
-def test_early_delete_rejects_overrides(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    flag: str,
-) -> None:
-    _repo, record = _create(tmp_path, monkeypatch, capsys)
-    code, _, stderr = _invoke(capsys, "delete", "--early", "--record", record["record_path"], flag)
-    assert pathlib.Path(record["record_path"]).exists()
-    assert code == 2 and "--early" in stderr
-
-
-@pytest.mark.parametrize("guard", ["共有", "利用中", "削除手順", "フック", "照会失敗"])
-def test_early_delete_requires_exclusive_and_inspectable_worktree(
+@pytest.mark.parametrize("guard", ["共有", "利用中", "照会失敗"])
+def test_delete_of_settled_lane_requires_exclusive_and_inspectable_worktree(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], settled: _Settled, guard: str
 ) -> None:
     worktree, path = settled.worktree, settled.path
@@ -188,31 +178,25 @@ def test_early_delete_requires_exclusive_and_inspectable_worktree(
         lane_records.save(path.with_name("lane-02.json"), dict(saved, lane="lane-02"))
     elif guard == "利用中":
         monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: "使用中")
-    elif guard == "照会失敗":
+    else:
         monkeypatch.setattr(
             lane_worktree_cleanup, "inspect_worktree", lambda *_a, **_k: lane_worktree_cleanup.WorktreeData(["照会失敗"])
         )
-    else:
-        if guard == "削除手順":
-            saved["commands"]["delete"] = [sys.executable, "-c", "open('ran', 'w').close()"]
-        else:
-            saved["project_hook"] = True
-        lane_records.save(path, saved)
 
-    code, held, stderr = _invoke(capsys, "delete", "--record", str(path), "--early")
+    code, held, stderr = _invoke(capsys, "delete", "--record", str(path))
 
     assert code == 1 and held["retained"], stderr
     assert (worktree / "feature.txt").read_text(encoding="utf-8") == "取り込み済み"
-    assert path.exists() and not (worktree / "ran").exists()
+    assert path.exists()
 
 
 @pytest.mark.parametrize("failure", ["ref", "retire"])
-def test_retry_early_delete_only_finishes_the_original_resources(
+def test_retry_delete_only_finishes_the_original_resources(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], settled: _Settled, failure: str
 ) -> None:
     repo, worktree, path = settled.repo, settled.worktree, settled.path
     ref = f"refs/heads/{settled.branch}"
-    args = ("delete", "--early", "--record", str(path))
+    args = ("delete", "--record", str(path))
     git = lane_records.git
 
     def unavailable(*_args: Any, **_kwargs: Any) -> None:
@@ -239,7 +223,8 @@ def test_retry_early_delete_only_finishes_the_original_resources(
     marker.unlink()
     worktree.rmdir()
 
-    replacement = git_repository.git_output(repo, "commit-tree", "HEAD^{tree}", "-m", "別用途")
+    empty = git_repository.git_output(repo, "hash-object", "-t", "tree", "-w", os.devnull)
+    replacement = git_repository.git_output(repo, "commit-tree", empty, "-m", "別用途")
     git_repository.run_git(repo, "update-ref", ref, replacement)
     assert _invoke(capsys, *args)[0] == 1
     assert git_repository.git_output(repo, "rev-parse", ref) == replacement
@@ -251,3 +236,35 @@ def test_retry_early_delete_only_finishes_the_original_resources(
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
     assert not path.exists() and not worktree.exists()
     assert settled.branch not in lane_records.branches(repo)
+
+
+@pytest.mark.parametrize("case", ["clean", "dirty", "preparing"])
+def test_delete_of_settled_lane_with_submodule_keeps_only_unsaved_work(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], settled: _Settled, case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    child = git_repository.init_repository(tmp_path / "child", files={"sub.txt": "original"}, commit_message="submodule")
+    git_repository.run_git(settled.worktree, "-c", "protocol.file.allow=always", "submodule", "add", str(child), "sub")
+    head = git_repository.commit_all(settled.worktree, "gitlink")
+    git_repository.run_git(settled.repo, "merge", "--ff-only", head)
+    dirty = case != "clean"
+    if case == "preparing":
+        record = json.loads(settled.path.read_text(encoding="utf-8"))
+        record["ready"] = False
+        record.pop("integration")
+        lane_records.save(settled.path, record)
+        remove = lane_worktree_cleanup.remove_registered_worktree
+
+        def late_write(*args: Any, **kwargs: Any) -> None:
+            (settled.worktree / "sub" / "sub.txt").write_text("未保存", encoding="utf-8")
+            remove(*args, **kwargs)
+
+        monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", late_write)
+    elif dirty:
+        (settled.worktree / "sub" / "sub.txt").write_text("未保存", encoding="utf-8")
+
+    code, result, stderr = _invoke(capsys, "delete", "--record", str(settled.path))
+
+    assert code == int(dirty) and bool(result["retained"]) is dirty, stderr
+    assert settled.worktree.exists() is dirty
+    if dirty:
+        assert (settled.worktree / "sub" / "sub.txt").read_text(encoding="utf-8") == "未保存"

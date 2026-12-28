@@ -34,7 +34,6 @@ lazy from agent_toolkit._atk import git_sync as _git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help  # noqa: E402
 lazy from agent_toolkit._atk import info as _info
 lazy from agent_toolkit._atk import lane as _lane
-lazy from agent_toolkit._atk import lane_cleanup as _lane_cleanup
 lazy from agent_toolkit._atk import lane_retired as _lane_retired
 lazy from agent_toolkit._atk import managed_temp as _managed_temp  # noqa: E402
 lazy from agent_toolkit._atk import operations as _operations
@@ -92,7 +91,7 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
     ("wait-background", lambda parser: _wait_background.build_parser(parser)),
     ("weekly", lambda parser: _weekly_cmd.build_parser(parser)),
     ("agents", lambda parser: _agents.build_parser(parser)),
-    ("agents-exit-session", lambda parser: _agents_exit_session.build_parser(parser)),
+    ("agents-exit-session", lambda _parser: None),
     ("lane", lambda parser: _lane.build_parser(parser)),
     ("worktree-stash", lambda parser: _worktree_stash.build_parser(parser, command_dest="worktree_stash_subcommand")),
     ("trial-worktree", lambda parser: _trial_worktree.build_parser(parser)),
@@ -240,9 +239,7 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     "wait-background": lambda invocation: _wait_background.dispatch(invocation.args),
     "weekly": lambda invocation: _weekly_cmd.dispatch(invocation.args),
     "agents": lambda invocation: _agents.dispatch(invocation.args),
-    "agents-exit-session": lambda invocation: _agents_exit_session.dispatch(
-        invocation.args, lane_cleanup=lambda repo: _lane_cleanup.cleanup_for_exit(repo)
-    ),
+    "agents-exit-session": lambda _invocation: _agents_exit_session.main(),
     "lane": lambda invocation: _lane.dispatch(invocation.args),
     "run-script": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _run_script.dispatch),
     "run-skill": lambda invocation: _run_skill.dispatch(invocation.args),

@@ -45,14 +45,4 @@ def agents_start_operation(tokens: Sequence[str]) -> str | None:
 
 
 def is_agents_exit_session_command(tokens: Sequence[str]) -> bool:
-    if len(tokens) < 2 or not is_atk_command(tokens) or tokens[1] != "agents-exit-session":
-        return False
-    match tuple(tokens[2:]):
-        case ():
-            return True
-        case ("--repo", path):
-            return bool(path) and not path.startswith("-")
-        case (option,):
-            return option.startswith("--repo=") and bool(option.partition("=")[2])
-        case _:
-            return False
+    return is_atk_command(tokens) and tuple(tokens[1:]) == ("agents-exit-session",)

@@ -48,6 +48,11 @@ AUDIT_END = Property(
     "取り込んだ監査役の終了を、監査の終了として受け取る",
     "数秒で失敗した監査役を1時間待ち、理由も失う",
 )
+ADOPTED = Property(
+    "始まった後任を採用してから次を起動する",
+    "始まった起動の会話を採用して保存するまで、次の番号の起動を頼まない（保存の直後に強制終了した場合を含む）",
+    "オーケストレーターが2つ動くか、始まったばかりの後任を止めて替える",
+)
 WORKER_END = Property(
     "担当の終了を失わない",
     "担当の終了は、届くか、渡ったか確かめられないと知らせるまで項目に残る",
@@ -65,6 +70,8 @@ def _conversations(node: Node) -> Iterator[str]:
             paused = session.role == "orchestrator" and st.failure_pause_until is not None
             if not paused:
                 yield OWNED.violated(f"誰も持たない会話が残った（役割: {session.role}）")
+    if world.relaunched:
+        yield ADOPTED.violated("始まった起動の会話を採用する前に、次の番号で起動した")
     if any(item.get("session") in world.sessions.keys() - unresolved for item in st.pending if "unconfirmed" not in item):
         yield OWN_END_NOT_ITEM.violated("オーケストレーターか監査役の終了を担当の項目にした")
     ended = {entry["row"]["session_id"] for entry in world.entries if entry["seq"] <= st.ingested}
@@ -188,6 +195,7 @@ RECOVERS = Property(
 class Explorer:
     def __init__(self, directory: pathlib.Path) -> None:
         self.supervisor = Supervisor(directory, World())
+        self.supervisor.state.recovered_failures.clear()
         self.directory = directory
         self.violations: dict[str, tuple[str, ...]] = {}
         self.outcomes: dict[str, int] = {}
@@ -215,7 +223,7 @@ class Explorer:
         return outcome
 
     def branches(
-        self, node: Node, advance: float, event: str, *, limit: int | None = None
+        self, node: Node, advance: float, event: str, *, limit: int | None = None, crashes: bool = False
     ) -> Iterator[tuple[Node, sv.Outcome, Choices]]:
         if limit is not None and node.deviations + (event != "なし") > limit:
             return
@@ -226,8 +234,12 @@ class Explorer:
             child.world.now += advance
             events(child.world)[event](child.world)
             child.world.choices = choices
+            saved: list[Node] = []
+            if crashes and (limit is None or node.deviations + (event != "なし") < limit):
+                child.world.on_save = lambda child=child, saved=saved: self._crash_after_save(child, saved)
+            waits = child.world.claude_waits()
             outcome = self.step(child)
-            child.world.choices = None
+            child.world.choices, child.world.on_save = None, None
             results = ", ".join(label for label, _, _ in choices.taken) or "外部の操作なし"
             child.trace = (*node.trace, f"{advance:.0f}秒後、{event}: {results}")
             for label, _, _ in choices.taken:
@@ -237,6 +249,33 @@ class Explorer:
             if limit is None or child.deviations < limit:
                 prefixes.extend(choices.alternatives())
             yield child, outcome, choices
+            for crashed in saved:
+                taken = len(crashed.trace)
+                deviations = node.deviations + (event != "なし") + sum(index > 0 for _, index, _ in choices.taken[:taken]) + 1
+                if taken < len(choices.prefix) or limit is not None and deviations > limit:
+                    continue
+                crashed.trace = (
+                    *node.trace,
+                    f"{advance:.0f}秒後、{event}: {', '.join((*crashed.trace, '保存の直後に強制終了'))}",
+                )
+                crashed.deviations = deviations
+                crashed.world.note_claude_wait(waits)
+                yield crashed, "continue", choices
+
+    def _crash_after_save(self, node: Node, saved: list[Node]) -> None:
+        """メモリーの中だけの値は落ちると消える。続けて同じ状態を保存した時は、後だけを残す。
+        pyfltr: allow-comment(判断の理由)
+        """
+        choices, on_save = node.world.choices, node.world.on_save
+        assert choices is not None
+        node.world.choices, node.world.on_save = None, None
+        node.world.state = self.supervisor.state
+        crashed = copy.deepcopy(Node(self.supervisor.state, node.world, tuple(label for label, _, _ in choices.taken)))
+        node.world.choices, node.world.on_save = choices, on_save
+        crashed.world.waiting, crashed.world.refused = False, set()
+        if saved and saved[-1].trace == crashed.trace and saved[-1].state == crashed.state:
+            saved.pop()
+        saved.append(crashed)
 
     def violate(self, name: str, node: Node) -> None:
         current = self.violations.get(name)
@@ -335,7 +374,9 @@ class Explorer:
         self.probe_recovery(node)
         self._probe_handoff_recovery(node)
 
-    def explore(self, depth: int, deviations: int, probe: Callable[[Node], None] | None = None) -> int:
+    def explore(
+        self, depth: int, deviations: int, probe: Callable[[Node], None] | None = None, *, crashes: bool = False
+    ) -> int:
         probe = probe or self.probe_all
         initial = Node(self.supervisor.state, World(), ())
         initial.world.supervisor_id = initial.state.supervisor_id
@@ -346,7 +387,7 @@ class Explorer:
             for node in frontier:
                 for advance in ADVANCES if level else (0.0,):
                     for event in events(node.world):
-                        for child, _outcome, _choices in self.branches(node, advance, event, limit=deviations):
+                        for child, _outcome, _choices in self.branches(node, advance, event, limit=deviations, crashes=crashes):
                             mark = fingerprint(child)
                             known = seen.get(mark)
                             if known is not None and known <= child.deviations:
@@ -444,6 +485,8 @@ def fingerprint(node: Node) -> str:
             world.overlapping_command,
             relative(world.vacancy_failing_since),
             world.closed_unrecovered,
+            world.unadopted(),
+            world.relaunched,
         ],
         sort_keys=True,
         default=str,

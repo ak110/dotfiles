@@ -25,7 +25,7 @@ from agent_toolkit._atk import (
     lane_submit,
     merge_queue_settings,
 )
-from agent_toolkit._atk.wi import entries, frontmatter, uwi_thread
+from agent_toolkit._atk.wi import entries, frontmatter, partial_record, uwi_thread
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _running
 from agent_toolkit._testing.process_flow_support import (
@@ -377,6 +377,29 @@ def _queued_elsewhere(lane: _Lane) -> None:
     lane.commit("other", f"feat: 別のレーン\n\nWI: {other}")
 
 
+def _commit_outside(lane: _Lane) -> str:
+    other = _add_awi(lane.flow, "other")
+    lane.flow.ok("wi", "start-processing", other, "--target-repo", str(lane.flow.repo))
+    lane.commit("other", f"feat: 元のWIの一部\n\nWI: {other}（一部）")
+    return other
+
+
+def _processing_outside(lane: _Lane) -> None:
+    _commit_outside(lane)
+
+
+def _recorded_outside(lane: _Lane) -> None:
+    other = _commit_outside(lane)
+    head = git_repository.git_output(lane.tree, "rev-parse", "HEAD")
+    draft = lane.flow.tmp / "partial.md"
+    draft.write_text(partial_record.body(head), encoding="utf-8")
+    lane.flow.ok("wi", "edit", other, "--target-repo", str(lane.flow.repo), "--append", "--body-file", str(draft))
+
+
+def _missing_outside(lane: _Lane) -> None:
+    lane.commit("other", "feat: 名前の誤記\n\nWI: 20261023-000000-077.md")
+
+
 _SAME: list[tuple[str, Callable[[_Lane], None], tuple[str, ...], str]] = [
     ("plain", _nothing, _KEEP, ""),
     ("note-only", _nothing, (*_KEEP, "--note", "{first}=採用の根拠"), ""),
@@ -387,6 +410,9 @@ _SAME: list[tuple[str, Callable[[_Lane], None], tuple[str, ...], str]] = [
     ("landed", _already_landed, _KEEP, ""),
     ("unlabeled", _unlabeled, ("--leave", "{uwi}", "--adopt", "{second}"), "付け忘れと見分けられない"),
     ("idle-commit", _queued_elsewhere, _KEEP, "着手していないか、このレーンの割当から外れたWI"),
+    ("processing-outside", _processing_outside, _KEEP, "次の本文を`atk wi edit <WI> --append"),
+    ("recorded-outside", _recorded_outside, _KEEP, ""),
+    ("missing-outside", _missing_outside, _KEEP, "ファイルなしのWIは、`atk wi pull`で取得する"),
     ("dirty", _dirty, _KEEP, "未コミット"),
     ("elsewhere", _elsewhere, _KEEP, "elsewhere"),
     ("unread-answer", _nothing, ("--continue", "{second}", "--adopt", "{uwi}"), "Bでお願いします"),
@@ -451,6 +477,16 @@ def test_a_running_writer_stops_both_routes_until_agreed(flow: _Flow, monkeypatc
     agreed = ("--writer-session", "other-writer")
     code, out, err = _submitted(lane, monkeypatch, *_KEEP, *agreed, pushes=pushes, check_only=False)
     assert code == 0 and '"bypass_warnings"' not in out, err
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(4.0, reason="実Gitのレーンで、途中成果の記録があるコミットだけを、渡すWIなしで渡そうとする。")
+def test_recorded_commits_are_not_dropped_without_a_wi_to_hand_off(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    lane = _Lane(flow, pushes=True)
+    git_repository.run_git(lane.tree, "reset", "--quiet", "--hard", "main")
+    _recorded_outside(lane)
+    code, _, err = _submitted(lane, monkeypatch, "--adopt", "{first}", *_KEEP, pushes=True)
+    assert code == 2 and "未公開のコミットがあるのに、渡すWIがない" in err, err
 
 
 def _killed_then_return_done_elsewhere(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:

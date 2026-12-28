@@ -181,6 +181,8 @@ CHECKS = (
             f"{_ATK}/loop/publication_workers.py",
             f"{_ATK}/publication_mark.py",
             f"{_ATK}/loop/scheduled_release.py",
+            f"{_ATK}/wi/process_loop_release.py",
+            "agent-toolkit/agent_toolkit/_testing/scheduled_release_support.py",
             f"{_ATK}/loop/scheduled_release_interleaving_test.py",
             f"{_ATK}/loop/supervisor.py",
             f"{_ATK}/loop/supervisor_audit.py",

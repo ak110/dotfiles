@@ -79,7 +79,8 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       `master`と`origin/develop`と`merged_head`のOID、止まった理由、再開条件を依頼者（委譲されたときは委譲元）へ返す。
       再開・CI修正の手配は、委譲元がオーケストレーターならそこへ任せ、直接の依頼では自分で行う。
       再開では、上流を取り直し、記録した候補で未完了の工程から進める（上流が進んだ時は、通常のレーンで最新の上流を取り込み、再検証したOIDで公開する）。
-   3. `origin/master`がリリースブランチの先端を含むことを確かめてから、`git push origin --delete <headのブランチ>`でリリースブランチを削除する。
+   3. `origin/master`がリリースブランチの先端を含むことを確かめてから、リリースブランチを削除する。
+      `git push --force-with-lease=refs/heads/<headのブランチ>:<保持したheadRefOid> origin :refs/heads/<headのブランチ>`を使う。
    4. マージコミットの完全OIDと一致する`master` プッシュのCIの結果を確かめる。
       リリースブランチのCIの再利用（`common-ci-owner`の判定。`docs/development/design-release.md`「必須チェックとCIの実処理所有権」）を含む成功を受理し、対象外でスキップしたジョブを失敗として扱わない。
       `master`で必要なプラグインのバージョンのチェックは別に確かめる。
@@ -88,7 +89,8 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    `uv run --frozen python scripts/release_dotfiles.py release-assets --head <マージコミットの完全OID>`が終了0なら、マージしたソースに対応する2つのリリースが公開済みである。
    非0なら、出力が示すタグの公開状態と添付を一度確かめる。
    実物の不足を確かめないまま再公開しない（二重公開は配布物を壊す）。
-7. マージの後に同じセッションで加えた変更は、変更範囲のローカル検証をすべて通してからプッシュする。
+7. マージの後に同じセッションで加えた変更は、変更範囲の検証と`実行レビュー`（`agent-toolkit:exec-review`）を通してからプッシュする。
+   取り消しでレビューを省けるのは、変更が入ってから24時間以内で、手編集なしで戻り、原因の証拠がある時だけとする（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「取り消しの手順」）。
    同じ担当がそのプッシュのCIの完了まで待って検収し、runのURLと結果を完了報告に書く。
    process-loopのオーケストレーターが起動した担当では、この変更を通常の公開単位として扱う。
 8. 完了を判定する。

@@ -417,7 +417,7 @@ def _judge(
     target_head = _lane_records.git(target, "rev-parse", "HEAD")
     if state is not None and _landed(state, worktree, target_head):
         state.update(phase="git-integrated", integrated_head=target_head)
-    closing: list[str] = []
+    closing: dict[str, lane_treatments.Row] = {}
     if state is not None and state["phase"] == "git-integrated":
         lane_judgment.require_owned(record, callers)
         state["input"]["target"] = str(target)
@@ -427,7 +427,7 @@ def _judge(
         if not request.check_only or _lane_records.is_ancestor(worktree, head, target_head):
             return _Judged(target, worktree, target_head, rows, _labels(rows), landed=state), []
         # 本実行は、入った変更の採否を終えてから、その後に足したコミットを判定する。 pyfltr: allow-comment(判断の理由)
-        closing = lane_treatments.of(rows, _lane_records.SETTLED_TREATMENTS)
+        closing = {row["name"]: row for row in rows if row["treatment"] in _lane_records.SETTLED_TREATMENTS}
         names = [name for name in names if name not in closing]
     if (saved := settled(record, head, request.chosen, allocation["remaining_wis"])) is not None:
         lane_judgment.require_owned(record, callers)
@@ -456,6 +456,7 @@ def _judge(
             target_head=target_head,
             range_base=target_head,
             published=lane_publication.published_heads(worktree, branch),
+            closing=closing,
             interrupted=interrupted["input"]["wis"] if interrupted is not None else (),
             check_only=request.check_only,
             force=request.force,

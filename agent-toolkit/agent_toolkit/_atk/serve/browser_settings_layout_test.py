@@ -19,9 +19,9 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import (
-    assert_aligned,
     assert_unmoved,
     element_boxes,
+    measure,
     measure_all,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
@@ -29,7 +29,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
-from agent_toolkit._testing.serve_layout_guard import GROUP_GAPS_SCRIPT
+from agent_toolkit._testing.serve_layout_guard import FIELD_GRID_SCRIPT, GROUP_GAPS_SCRIPT
 
 pytestmark = [pytest.mark.browser]
 
@@ -39,12 +39,14 @@ _CLAUDE_BUDGET = "claude_payg_weekly_budget_usd"
 _GROUPS = {
     "connections": "接続・資格情報",
     "usage": "利用枠",
+    "models": "工程別モデル",
     "automation": "週次・自動実行",
     "repos": "リポジトリ",
+    "serve": "atk serve",
+    "other": "環境",
     "temporary": "一時指定",
 }
-_CONTROLS = ":is(.settings-host-value, .settings-field) > :is(input, select, textarea)"
-_LABELS = ":is(.settings-host-row, .settings-field) > label"
+_LABELS = ".ui-field > :first-child"
 _LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects().length).map(label => {
   const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
   const rects = [];
@@ -57,7 +59,7 @@ _LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects()
   return {text: label.textContent, lines: tops.size, clipped: label.scrollWidth > label.clientWidth + 1};
 })"""
 _WATCHED = ":is(summary, input, select, textarea)"
-_LOADING_WATCHED = ":is(summary, legend, label, button, .settings-host-value)"
+_LOADING_WATCHED = ":is(summary, legend, label, [role=group] > span, button, .settings-host-value)"
 
 
 @pytest.fixture(autouse=True)
@@ -96,35 +98,55 @@ async def _prepare(
     await screen_harness.page.goto(screen_harness.base_url + "/settings")
 
 
-@pytest.mark.cpu_limit(2.0, reason="設定画面の5分類を開き、同じ分類の入力欄の左端と幅を実ブラウザーで比べる。")
+@pytest.mark.cpu_limit(3.0, reason="設定画面の8分類を5つの幅で開き、欄の端と組の間隔を実ブラウザーで測る。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_inputs_in_each_settings_group_share_left_edge_and_width(
+async def test_every_settings_group_uses_one_field_grid(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for width in (1280, 390):
-        async with _at_viewport(screen_harness.page, width, 900):
-            await _prepare(screen_harness, tmp_path, monkeypatch, width)
-            page = screen_harness.page
-            for group in _GROUPS:
-                section = await _show_group(page, group)
-                await section.evaluate("section => section.querySelectorAll('details').forEach(row => { row.open = true; })")
-                if group in ("connections", "usage"):
-                    await playwright.async_api.expect(
-                        section.locator('[data-host="beta"] .settings-host-value > input').first
-                    ).to_be_visible()
-                controls = section.locator(_CONTROLS)
-                if width > 768 and group == "repos":
-                    controls = section.locator(".settings-repository-shared").locator(_CONTROLS)
-                await playwright.async_api.expect(controls.first).to_be_visible()
-                assert_aligned(await element_boxes(controls), context=f"{group}（幅{width}）")
-                labels = await measure_all(section.locator(_LABELS), _LABEL_LINES_SCRIPT)
-                assert labels, f"{group}（幅{width}）: ラベルがありません"
-                broken = [label for label in labels if label["lines"] != 1 or label["clipped"]]
-                assert not broken, f"{group}（幅{width}）: ラベルが折り返すか省略された: {broken}"
-                assert not await page.evaluate(GROUP_GAPS_SCRIPT), f"{group}（幅{width}）"
+    page = screen_harness.page
+    await _prepare(screen_harness, tmp_path, monkeypatch, 1280, temporary=(_CODEX_BUDGET, "5", None))
+    edges: dict[int, tuple[list[float], list[float]]] = {}
+    for group in _GROUPS:
+        section = await _show_group(page, group)
+        await section.evaluate("section => section.querySelectorAll('details').forEach(row => { row.open = true; })")
+        await playwright.async_api.expect(section.locator(".ui-fields .inline-loading")).to_have_count(0)
+        for width in (1280, 800, 768, 390, 320):
+            async with _at_viewport(page, width, 900):
+                context = f"{group}（幅{width}）"
+                measured = await measure(section, FIELD_GRID_SCRIPT)
+                assert len(measured["lefts"]) == len(measured["rights"]) == 1, (
+                    f"{context}: 欄の端が分類の中でそろわない: {measured}"
+                )
+                shared = edges.setdefault(width, (measured["lefts"], measured["rights"]))
+                assert (measured["lefts"], measured["rights"]) == shared, (
+                    f"{context}: 欄の端がほかの分類とそろわない: {measured}"
+                )
+                assert measured["between"] == [16], f"{context}: 組の間の間隔が1通りでない: {measured}"
+                assert set(measured["inside"]) <= {4}, f"{context}: 組の中の間隔が1通りでない: {measured}"
+                assert not measured["awayFromControl"], f"{context}: 文が自分の欄の直後にない: {measured}"
                 if group == "repos":
-                    added = await element_boxes(section.locator(".settings-add-repository").locator(_CONTROLS))
-                    assert len({round(box["left"] + box["width"]) for box in added.values()}) == 1, f"幅{width}: {added}"
+                    # 広い幅では1台を1行に並べ、狭い幅では端末どうしを端末の中の組より離す。 pyfltr: allow-comment(判断の理由)
+                    assert measured["betweenNested"] == [16 if width > 768 else 24], f"{context}: {measured}"
+                    # 場所が読めるかは文字の幅で変わるため、ユーザーの画面に近い字幅のフォントにそろえて測る。
+                    # CIの既定のフォントは字幅が広く、27字が260pxの欄に入らない。 pyfltr: allow-comment(判断の理由)
+                    set_font = "font => document.documentElement.style.setProperty('--font-family-base', font)"
+                    await page.evaluate(set_font, '"Liberation Sans", "DejaVu Sans", sans-serif')
+                    paths = section.locator("[role=group][data-host] .settings-field:first-child input")
+                    for value in ("/home/aki/projects/pytilpack", r"C:\Users\ms\dotfiles"):
+                        await paths.evaluate_all("(items, value) => items.forEach(item => { item.value = value; })", value)
+                        clipped = await measure_all(
+                            paths,
+                            "items => items.filter(item => item.scrollWidth > item.clientWidth).map(item => item.clientWidth)",
+                        )
+                        assert await paths.count() == 3 and not clipped, f"{context}: pathの欄で{value}が切れる: {clipped}"
+                    await page.evaluate(set_font, "")
+                assert not await page.evaluate(GROUP_GAPS_SCRIPT), context
+                labels = await measure_all(section.locator(_LABELS), _LABEL_LINES_SCRIPT)
+                # 幅320では、字幅の広いフォント（CIの既定）で29字の項目名が1行に入らない。欄の上に積むため、欠けなければ折り返してよい。
+                # pyfltr: allow-comment(判断の理由)
+                broken = [label for label in labels if (width > 320 and label["lines"] != 1) or label["clipped"]]
+                assert labels, f"{context}: ラベルがありません"
+                assert not broken, f"{context}: ラベルが折り返すか省略された: {broken}"
 
 
 async def _relative_boxes(

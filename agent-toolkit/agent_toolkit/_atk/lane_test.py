@@ -699,10 +699,10 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
     assert git_repository.git_output(repo, "symbolic-ref", "HEAD") == base_branch
     assert (repo / ".git").is_dir()
     assert not marker.exists()
-    if variant in {"absent", "implicit", "integrated", "dirty"}:
+    if variant in {"absent", "implicit", "integrated"}:
         assert code == 0, (result, stderr)
         assert result["removed"] == ["lane-01"] and not result["retained"]
-        assert [entry["lane"] for entry in result["missing"]] == ([] if variant in {"integrated", "dirty"} else ["lane-01"])
+        assert [entry["lane"] for entry in result["missing"]] == ([] if variant == "integrated" else ["lane-01"])
         assert not record_path.exists() and not worktree.exists()
         assert record["branch"] not in lane_records.branches(repo)
     else:
@@ -711,6 +711,7 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
         assert len(result["retained"]) == 1
         expected_reason = {
             "unmerged": "統合先へ含まれない変更",
+            "dirty": "未コミットまたは未追跡の変更がある: notes.txt",
             "busy": "使用中の対照",
             "replacement": "Git共通ディレクトリ",
             "late-replacement": "Git共通ディレクトリ",
@@ -720,5 +721,7 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
             "custom-delete": "delete",
         }[variant]
         assert expected_reason in result["retained"][0]["reason"]
+        if variant == "dirty":
+            assert (worktree / "notes.txt").read_text(encoding="utf-8") == "残す変更"
         assert record_path.read_bytes() == before
         assert worktree.exists() and record["branch"] in lane_records.branches(repo)

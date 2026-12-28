@@ -30,7 +30,7 @@ from agent_toolkit._atk import (
     outcome,
     worktree_usage,
 )
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi import frontmatter, partial_record
 from agent_toolkit._atk.wi.constants import (
     WI_STATE_HOLD,
     WI_STATE_INBOX,
@@ -78,6 +78,7 @@ class Subject:
     range_base: str
     published: tuple[str, ...] = ()
     interrupted: Sequence[lane_treatments.Row] = ()
+    closing: Mapping[str, lane_treatments.Row] = dataclasses.field(default_factory=dict)
     decided: Judgment | None = None
     previous_waits: bool = False
     check_only: bool = False
@@ -314,7 +315,9 @@ def _idle_commits(decided: _Decided) -> Iterable[str]:
     subject = decided.subject
     if decided.landed:
         return
-    planned = {row["name"]: lane_treatments.PLANNED.get(row["treatment"]) for row in decided.judgment.rows}
+    rows = [*subject.closing.values(), *decided.judgment.rows]
+    planned = {row["name"]: lane_treatments.PLANNED.get(row["treatment"]) for row in rows}
+    judged = {row["name"] for row in rows}
     idle = [
         wi
         for wi in lane_publication.trailer_wis(
@@ -322,24 +325,32 @@ def _idle_commits(decided: _Decided) -> Iterable[str]:
         )
         if wi.settlement is None
         and wi.name not in decided.reported
-        and (
-            wi.state in {WI_STATE_INBOX, WI_STATE_HOLD}
-            or (wi.name in subject.names and wi.name not in subject.active and wi.state == WI_STATE_PROCESSING)
-        )
+        and (wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} or wi.name not in judged)
     ]
     if not idle:
         return
     if subject.force:
         listed = "、".join(wi.describe() for wi in idle)
-        subject.warnings.append(f"着手していないWIのコミットが取り込み範囲にある: {listed}（--forceにより続行した）")
+        subject.warnings.append(f"処置を終えていないWIのコミットが取り込み範囲にある: {listed}（--forceにより続行した）")
         return
     record = subject.record
     holders = lane_records.foreign_holders([wi.name for wi in idle], subject.callers)
     lanes = lane_records.held_elsewhere(
         record["common_dir"], record["base_branch"], pathlib.Path(record["record_path"]), [wi.name for wi in idle]
     )
-    startable = []
+    startable, found = [], []
+    if missing := [wi for wi in idle if wi.state is None]:
+        decided.reported.update(wi.name for wi in missing)
+        found.append(
+            "ファイルのないWIのコミットが取り込み範囲にある:\n"
+            + "\n".join(f"- {wi.describe()}" for wi in missing)
+            + f"\n対処: {lane_settlement.FIND_MISSING}"
+            f"別のレーンが渡した変更を意図して含めたなら、そのコミットが統合先（{subject.base_name}）に入るまで待つ。"
+            "誤って含めたなら、除いて再レビューする"
+        )
     for wi in idle:
+        if wi.state is None:
+            continue
         text = lane_integration_steps.local_wi_text(wi.name) or ""
         handed = (frontmatter.parse_frontmatter(text) or ({}, ""))[0].get("merge_branch")
         other = f"別の会話{holders[wi.name].removeprefix(wi.name)}が処理中" if wi.name in holders else None
@@ -351,12 +362,26 @@ def _idle_commits(decided: _Decided) -> Iterable[str]:
         if other is None:
             startable.append(wi)
             continue
-        yield (
+        found.append(
             f"{wi.name}: {other}のコミットが取り込み範囲にある: {', '.join(oid[:12] for oid in sorted(wi.commits))}\n"
             "対処: 意図して含めたなら、それが統合先に入るまで待つ。誤って含めたなら、除いて再レビューする"
         )
     if startable:
-        yield _start_again(subject, startable, [row["name"] for row in decided.judgment.rows])
+        found.append(_start_again(subject, startable, [row["name"] for row in decided.judgment.rows]))
+    yield from found[:-1]
+    yield f"{found[-1]}\n{_record_partial(subject)}"
+
+
+def _record_partial(subject: Subject) -> str:
+    return f"{lane_settlement.RECORD_PARTIAL}\n\n{partial_record.body(subject.head)}"
+
+
+def _unrecorded(decided: _Decided) -> list[str]:
+    """このレーンが扱わないWIのうち、途中成果の記録がなく、マージキューも受け取らないもの。 pyfltr: allow-comment(判断の理由)"""
+    subject = decided.subject
+    judged = {row["name"] for row in decided.judgment.rows}
+    traced = lane_settlement.wi_commits(subject.tree, subject.range_base, subject.head, subject.published)
+    return lane_merge_queue.unrecorded(subject.tree, {name: oids for name, oids in traced.items() if name not in judged})
 
 
 def _start_again(subject: Subject, wis: Sequence[lane_publication.TrailerWi], names: Sequence[str]) -> str:
@@ -401,12 +426,11 @@ def _not_carried(decided: _Decided) -> Iterable[str]:
                 f"`--adopt {name}`を足す（UWIはブランチと別に閉じる）。"
                 f"割当にAWIがなければ、変更のAWIを起票し、`{_create_command(subject.record, _kept(subject.record, subject.callers))} --wi <AWI>`で足す"
             )
-    traced = lane_settlement.wi_commits(subject.tree, subject.range_base, subject.head, subject.published)
-    if outside := sorted(traced.keys() - {*subject.names, *decided.reported}):
+    if outside := [name for name in _unrecorded(decided) if name not in decided.reported]:
         yield (
             f"割当で扱わないWIのコミットがブランチにある: {'、'.join(outside)}。"
             f"別のレーンが渡した変更を意図して含めたなら、そのコミットが統合先（{subject.base_name}）に入るまで待つ。"
-            "誤って含めたなら、そのコミットを除いて再レビューする"
+            f"誤って含めたなら、そのコミットを除いて再レビューする。\n{_record_partial(subject)}"
         )
 
 
@@ -432,8 +456,8 @@ def _without_recipient(decided: _Decided) -> Iterable[str]:
     subject, judgment = decided.subject, decided.judgment
     if judgment.finished or decided.landed or decided.decision.unlabeled is not None:
         return
-    # `WI:`の行を持つコミットは、ほかの項目が扱いを示す。 pyfltr: allow-comment(判断の理由)
-    if lane_settlement.wi_commits(subject.tree, subject.range_base, subject.head, subject.published):
+    # 割当のWIと記録のないWIのコミットは、ほかの項目が扱いを示す。 pyfltr: allow-comment(判断の理由)
+    if any(decided.facts[row["name"]].commits for row in judgment.rows) or _unrecorded(decided):
         return
     excluded = (f"^{commit}" for commit in (subject.range_base, *subject.published))
     merges = ["--no-merges"] if subject.previous_waits else []
@@ -517,11 +541,6 @@ def _verification(subject: Subject, _judgment: Judgment) -> None:
         raise ValueError(Check.MISTAKE.explain(MISSING_VERIFICATION))
 
 
-def _wi_trailers(tree: pathlib.Path, include: str, exclude: str) -> set[str]:
-    listed = lane_records.git(tree, "log", "--format=%(trailers:key=WI,valueonly)", include, f"^{exclude}")
-    return {line.strip() for line in listed.splitlines() if line.strip()}
-
-
 def _restart(subject: Subject, judgment: Judgment) -> None:
     if subject.verified_before is not None:
         accept_restart_from(subject.tree, subject.verified_before, subject.head, judgment.rows)
@@ -535,7 +554,10 @@ def accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, rows: 
     if lane_records.is_ancestor(tree, previous, reviewed):
         return
     adopting = {row["name"] for row in rows if row["treatment"] == "adopt" and "commit" not in row}
-    if lost := sorted((_wi_trailers(tree, previous, reviewed) & adopting) - _wi_trailers(tree, reviewed, previous)):
+    if lost := sorted(
+        (lane_settlement.wi_commits(tree, reviewed, previous).keys() & adopting)
+        - lane_settlement.wi_commits(tree, previous, reviewed).keys()
+    ):
         raise ValueError(
             Check.MISTAKE.explain(
                 f"再レビューしたHEADが、採用するWIの成果を前回検証したHEAD（{previous}）から外している: {lost}。"

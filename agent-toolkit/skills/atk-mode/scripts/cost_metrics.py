@@ -37,13 +37,13 @@ from agent_toolkit._common import (
     private_notes,
     process_tree,
     record_metadata_index,
+    record_metadata_scan,
     review_batch_observation,
     session_cost,
     session_record_paths,
     state_paths,
 )
 from agent_toolkit._common.next_action import ActionableError, for_error, next_action_line
-from agent_toolkit._common.record_metadata_scan import _scan_record_metadata
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
 from agent_toolkit._review import review_table_format
@@ -319,6 +319,13 @@ def _queue_metrics(
     }
 
 
+@dataclasses.dataclass(frozen=True, eq=False)
+class _RecordSource:
+    root: Path
+    runtime: str
+    records: list[Path]
+
+
 def _scan_sessions(
     roots: dict[str, Path],
     since: datetime.datetime,
@@ -326,14 +333,27 @@ def _scan_sessions(
     *,
     reuse_metadata: bool = False,
 ) -> tuple[list[_Session], dict[str, tuple[Path, _Runtime]], dict[str, Any]]:
+    """期間より前に書き終えた記録は、期間内に書かれた記録から委譲先をたどって届くものだけを読む。
+
+    届かない記録は、期間内に始まった会話の祖先と子孫の間に入らないため、起点の選び方を変えない。
+    更新の後は索引を作り直すため、全部を読むと所要が保持中の記録の総量で決まる。 pyfltr: allow-comment(判断の理由)
+    """
     sessions: list[_Session] = []
     paths: dict[str, list[tuple[Path, _Runtime]]] = collections.defaultdict(list)
     parents: dict[str, set[str]] = collections.defaultdict(set)
+    older: dict[str, list[tuple[_RecordSource, Path]]] = collections.defaultdict(list)
     tree = launch_tree.current()
 
     def refer(parent: str, references: Iterable[tuple[str, int]]) -> None:
         for child, _line in launch_tree.child_references(tree, parent, references):
             parents[child].add(parent)
+
+    def summarize(source: _RecordSource, selected: list[Path]) -> dict[Path, record_metadata_scan.RecordSummary]:
+        if not reuse_metadata:
+            return {path: record_metadata_scan.summary(path) for path in selected}
+        if not selected:
+            return {}
+        return record_metadata_index.summaries(source.root, source.runtime, selected, existing=source.records)
 
     by_runtime: dict[str, dict[str, Any]] = {
         runtime: {"oldest_record_at": None, "unreadable_record_count": 0} for runtime in roots
@@ -355,31 +375,32 @@ def _scan_sessions(
                 or path.name == "transcript.jsonl"
                 and not path.with_name("transcript_full.jsonl").is_file()
             ]
-        summaries: dict[Path, record_metadata_index.RecordSummary] = {}
-        if reuse_metadata:
-            if records:
-                summaries.update(record_metadata_index.summaries(root, runtime, records))
-            if archives and codex_archive is not None:
-                summaries.update(record_metadata_index.summaries(codex_archive, runtime, archives))
-        for path in sorted([*records, *archives]):
-            included = True
-            try:
-                included = file_times.maybe_written_after(path.stat(), since.timestamp())
-                meta = summaries[path] if reuse_metadata else _scan_record_metadata(path)
-                if not included:
-                    identity = (
-                        session_record_format.codex_session_id(path)
-                        if runtime == "codex"
-                        else session_record_format.agy_session_id(path)
-                        if runtime == "agy"
-                        else path.stem
-                    )
-                    paths[identity].append((path, "codex" if runtime == "codex" else "agy" if runtime == "agy" else "claude"))
-                    refer(identity, meta.child_references)
+        sources = [_RecordSource(root, runtime, records)]
+        if codex_archive is not None:
+            sources.append(_RecordSource(codex_archive, runtime, archives))
+        summaries: dict[Path, record_metadata_scan.RecordSummary] = {}
+        for source in sources:
+            selected: list[Path] = []
+            for path in source.records:
+                try:
+                    included = file_times.maybe_written_after(path.stat(), since.timestamp())
+                except OSError:
+                    by_runtime[runtime]["unreadable_record_count"] += 1
                     continue
-            except OSError:
-                by_runtime[runtime]["unreadable_record_count"] += included
-                continue
+                if included:
+                    selected.append(path)
+                    continue
+                identity = (
+                    session_record_format.codex_session_id(path)
+                    if runtime == "codex"
+                    else session_record_format.agy_session_id(path)
+                    if runtime == "agy"
+                    else path.stem
+                )
+                paths[identity].append((path, "codex" if runtime == "codex" else "agy" if runtime == "agy" else "claude"))
+                older[identity].append((source, path))
+            summaries.update(summarize(source, selected))
+        for path, meta in sorted(summaries.items()):
             if meta.failure is not None or meta.runtime is None:
                 by_runtime[runtime]["unreadable_record_count"] += 1
             if meta.runtime is None:
@@ -397,6 +418,14 @@ def _scan_sessions(
                 parents[session_id].add(path.parent.parent.name)
             sessions.append(_Session(item, start, is_subagent=meta.is_subagent))
         by_runtime[runtime]["oldest_record_at"] = oldest.astimezone().isoformat() if oldest else None
+    while reached := parents.keys() & older.keys():
+        pending: dict[_RecordSource, dict[Path, str]] = collections.defaultdict(dict)
+        for identity in reached:
+            for source, path in older.pop(identity):
+                pending[source][path] = identity
+        for source, identities in pending.items():
+            for path, meta in summarize(source, list(identities)).items():
+                refer(identities[path], meta.child_references)
     candidates = {identity: items[0] for identity, items in paths.items() if len(items) == 1}
     linked = [dataclasses.replace(session, ancestors=_ancestors(session.identity, parents)) for session in sessions]
     return linked, candidates, coverage

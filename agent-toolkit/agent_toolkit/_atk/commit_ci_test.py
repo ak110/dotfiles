@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import argparse
-import pathlib
 from typing import Any
 
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import commit_ci, lane_publish, wait_ci_forge
+from agent_toolkit._atk import commit_ci, wait_ci_forge
 from agent_toolkit._atk.commit_ci import State
 from agent_toolkit._atk.wi import merge_verification
 from agent_toolkit._common.next_action import ActionableError
@@ -102,11 +100,6 @@ def _merged() -> str:
     return "success"
 
 
-def _branch_kept() -> str | None:
-    args = argparse.Namespace(forge="github", repository=_REPO)
-    return lane_publish._ci_in_use(args, pathlib.Path.cwd(), "main", _SHA)
-
-
 _FAILED = {wait_ci.EXIT_CI_FAILED, wait_ci.EXIT_NEW_FAILURE}
 _EXITS = {
     State.SUCCESS: {wait_ci.EXIT_SUCCESS},
@@ -146,14 +139,12 @@ def test_every_operation_reads_the_same_runs_the_same_way(forge: dict[str, Any],
     assert _waited() in _EXITS[expected]
     merged = {State.SUCCESS: "success", State.RUNNING: "running", State.UNREGISTERED: "unregistered"}
     assert _merged() == merged.get(expected, "failed")
-    kept = _branch_kept()
-    assert (kept is None) is (expected is not State.UNREGISTERED and not result.running), kept
 
 
 def test_unlisted_run_is_found_through_its_check_suite(forge: dict[str, Any]) -> None:
     forge.update(suites=[_suite()], suite_runs=[_suite_run()])
     assert commit_ci.query("github", _REPO, "main", _SHA, 10.0).state is State.SUCCESS
-    assert (_waited(), _merged(), _branch_kept()) == (wait_ci.EXIT_SUCCESS, "success", None)
+    assert (_waited(), _merged()) == (wait_ci.EXIT_SUCCESS, "success")
 
 
 def test_suite_without_runs_is_not_read_as_success(forge: dict[str, Any]) -> None:
@@ -161,7 +152,6 @@ def test_suite_without_runs_is_not_read_as_success(forge: dict[str, Any]) -> Non
     assert commit_ci.query("github", _REPO, "main", _SHA, 10.0).state is State.RUNNING
     assert _waited() == wait_ci.EXIT_GH_ERROR
     assert _merged() == "running"
-    assert "使用中" in str(_branch_kept())
 
 
 @pytest.mark.parametrize(
@@ -174,7 +164,6 @@ def test_unanswered_query_is_neither_success_nor_failure(forge: dict[str, Any], 
     with pytest.raises(wait_ci.RunListError):
         commit_ci.query("github", _REPO, "main", _SHA, 10.0)
     assert (_waited(), _merged()) == (wait_ci.EXIT_GH_ERROR, "unavailable")
-    assert "照会できない" in str(_branch_kept())
 
 
 def test_skipped_check_does_not_hide_the_executed_tests(forge: dict[str, Any]) -> None:

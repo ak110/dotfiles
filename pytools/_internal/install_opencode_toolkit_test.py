@@ -77,7 +77,6 @@ def test_post_apply_sync_preserves_settings_and_updates_owned_skills(
         "instructions": [
             "/user/rules.md",
             (destination / "agent-toolkit.md").as_posix(),
-            "~/.config/agent-toolkit/rules/*.md",
         ],
     }
     assert agents.read_text(encoding="utf-8") == "# ユーザーの規範\n"
@@ -159,7 +158,6 @@ def test_resync_replaces_legacy_rules_body_and_requires_entry_skill(tmp_path: Pa
 
     assert pytilpack.jsonc.loads(config.read_text(encoding="utf-8"))["instructions"] == [
         legacy.as_posix(),
-        "~/.config/agent-toolkit/rules/*.md",
     ]
 
     (root / "agent-toolkit" / "skills" / "atk-mode" / "SKILL.md").unlink()
@@ -202,6 +200,6 @@ def test_sync_keeps_comments_in_user_settings(tmp_path: Path, instructions: str)
     assert install_opencode_toolkit.sync(root, destination)
     source, after = common.read_settings(config)
     rules = (destination / "agent-toolkit.md").as_posix()
-    assert after == {**before, "instructions": [*before.get("instructions", []), rules, "~/.config/agent-toolkit/rules/*.md"]}
+    assert after == {**before, "instructions": [*before.get("instructions", []), rules]}
     assert source is not None and "消さないこと" in source
     assert ("自分の規範" in source) == bool(instructions)

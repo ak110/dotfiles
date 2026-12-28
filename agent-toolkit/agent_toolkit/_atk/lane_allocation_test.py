@@ -11,7 +11,7 @@ from collections.abc import Iterable
 
 import pytest
 
-from agent_toolkit._atk import lane, lane_cleanup, lane_records
+from agent_toolkit._atk import lane, lane_records
 from agent_toolkit._atk.wi import assignments, lease
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import delegated_session, file_lock
@@ -416,7 +416,7 @@ def test_delete_keeps_switched_worktree_with_unintegrated_head(
 
 @pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.parametrize("discard", [False, True])
-def test_delete_ignores_worktree_contents_once_the_outcome_is_settled(
+def test_delete_drops_only_ignored_contents_of_a_settled_lane_unless_discarded(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], discard: bool
 ) -> None:
     _repo_path, record = lane_support._create(tmp_path, monkeypatch, capsys)
@@ -425,10 +425,11 @@ def test_delete_ignores_worktree_contents_once_the_outcome_is_settled(
     if discard:
         (worktree / "feature").write_text("未取り込み\n", encoding="utf-8")
         git_repository.commit_all(worktree, "未取り込みの成果")
-    (worktree / ".gitignore").write_text(".venv/\n", encoding="utf-8")
+        (worktree / "notes.txt").write_text("手書き\n", encoding="utf-8")
+    with (_repo_path / ".git" / "info" / "exclude").open("a", encoding="utf-8") as exclude:
+        exclude.write("\n.venv/\n")
     (worktree / ".venv").mkdir()
     (worktree / ".venv" / "pyvenv.cfg").write_text("home = /usr\n", encoding="utf-8")
-    (worktree / "notes.txt").write_text("手書き\n", encoding="utf-8")
 
     code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01", *(["--discard"] if discard else []))
 
@@ -437,7 +438,6 @@ def test_delete_ignores_worktree_contents_once_the_outcome_is_settled(
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.parametrize("entry", ["delete", "exit"])
 @pytest.mark.parametrize(
     ("case", "removed"),
     [
@@ -446,14 +446,13 @@ def test_delete_ignores_worktree_contents_once_the_outcome_is_settled(
         ("unready-clean", True),
         ("partial-dirty", False),
         ("switched-dirty", False),
-        ("integrated-dirty", True),
+        ("integrated-dirty", False),
     ],
 )
-def test_lane_without_settled_outcome_keeps_uncommitted_work(
+def test_lane_keeps_uncommitted_work_whatever_its_outcome(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    entry: str,
     case: str,
     removed: bool,
 ) -> None:
@@ -478,14 +477,11 @@ def test_lane_without_settled_outcome_keeps_uncommitted_work(
         (worktree / "work.py").write_text("実装中\n", encoding="utf-8")
 
     _converse(monkeypatch, {"CLAUDE_CODE_SESSION_ID": "another"})
-    if entry == "delete":
-        _code, result, _stderr = _invoke(capsys, "delete")
-    else:
-        result = lane_cleanup.cleanup_for_exit(None)
+    _code, result, _stderr = _invoke(capsys, "delete")
 
     assert worktree.exists() is not removed
     assert result["removed"] == ([_LANE] if removed else [])
-    if case == "unready-dirty":
+    if case in {"unready-dirty", "integrated-dirty"}:
         assert "未コミットまたは未追跡の変更がある: work.py" in result["retained"][0]["reason"]
     elif not removed:
         assert "割当のWIに未処置が残る" in result["retained"][0]["reason"]
