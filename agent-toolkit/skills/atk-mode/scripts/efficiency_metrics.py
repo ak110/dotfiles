@@ -75,7 +75,6 @@ def metrics(
 ) -> dict[str, Any]:
     supervisor = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {}
     counts = {"feature": 0, "bug": 0, "unknown": 0}
-    groups: collections.Counter[tuple[str, str]] = collections.Counter()
     stalled = []
     undated = []
     headers = {path.name: data for path in layout.iter_entry_paths(notes) if (data := _header(path)).get("type") == "awi"}
@@ -104,10 +103,6 @@ def metrics(
             continue
         kind = data.get("kind")
         counts[kind if kind in ("feature", "bug") else "unknown"] += 1
-        if kind != "feature":
-            components = data.get("adopted_components")
-            for component in set(map(str, components)) if isinstance(components, list) and components else {"不明"}:
-                groups[str(data.get("source") or "不明"), component] += 1
     blocks = (
         stop_reasons.guard_blocks(since.timestamp(), until.timestamp(), state_root=state_dir) if state_dir is not None else []
     )
@@ -132,8 +127,5 @@ def metrics(
         "adopted": counts,
         "adopted_per_3h": round(total_adopted / period_3h, 3) if period_3h > 0 else None,
         "bugs_exceed_features": counts["bug"] + counts["unknown"] > counts["feature"],
-        "top_bug_groups_including_unknown": [
-            {"source": source, "component": component, "count": count} for (source, component), count in groups.most_common(5)
-        ],
         "stalled": stalled,
     }

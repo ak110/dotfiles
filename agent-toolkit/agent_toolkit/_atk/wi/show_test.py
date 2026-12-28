@@ -5,6 +5,8 @@ import pytest
 from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
+from agent_toolkit._atk.wi.batch import parse_show_batch
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing.atk_support import _mark_fetched
 from agent_toolkit._testing.git_fakes import make_current_worktree_fake as _make_current_worktree_fake
 from agent_toolkit._testing.git_fakes import make_git_remote_fake as _make_git_remote_fake
@@ -26,6 +28,44 @@ def _git_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class TestShowSingleFile:
+    def test_compact_display_is_not_a_transfer_copy(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+        notes = _setup_notes(tmp_path)
+        path = _write_uwi_file(notes, "old.md", question="question_review: 本文", answer="はい")
+        stored = (
+            path.read_text(encoding="utf-8").replace(
+                "state: inbox",
+                "state: processing\nowner:\n  id: private-id\n  kind: conversation\n  host: elsewhere\n"
+                "  acquired: '2026-12-01T00:00:00+00:00'\nsubmitter_session: original\nrun_skill_run_id: run\n"
+                "question_review:\n  reason: 旧記録\nadopted_components: [example]\nadopted_at: yesterday",
+            )
+            + "\n"
+        )
+        path.write_text(stored, encoding="utf-8")
+        args = ["wi", "show", path.name]
+        compact = _run_wi(capsys, tmp_path, 0, args).out
+        header, body = compact.split("\n---\n")[1:]
+        assert "owner: conversation@elsewhere" in header and "private-id" not in header
+        assert "question_type: free-form" in header and "question_review: 本文" in body
+        assert all(
+            key not in header
+            for key in (
+                "submitter_session",
+                "run_skill_run_id",
+                "question_review",
+                "adopted_components",
+                "adopted_at",
+                "旧記録",
+            )
+        )
+        assert "type: uwi" in header
+        with pytest.raises(WebInputError, match="type"):
+            parse_show_batch(compact.replace("#全項目: --full", "#"))
+        with pytest.raises(WebInputError, match="frontmatter"):
+            parse_show_batch(compact)
+        full = _run_wi(capsys, tmp_path, 0, [*args, "--full"]).out
+        assert parse_show_batch(full)[0].raw_text == stored
+        assert path.read_text(encoding="utf-8") == stored
+
     def test_single_file_shows_only_that_entry(
         self,
         tmp_path: pathlib.Path,

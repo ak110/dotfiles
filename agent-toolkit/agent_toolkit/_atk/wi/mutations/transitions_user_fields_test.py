@@ -87,7 +87,7 @@ def test_public_transitions_locate_user_fields(
         saved_lines = saved.splitlines()
         added_frontmatter_lines = saved_lines.index("---", 1) + 1 - 5
         if destination == "adopted" and kind == "awi":
-            assert added_frontmatter_lines == 2
+            assert added_frontmatter_lines == 1
         else:
             marked = action == "return-to-inbox"
             assert (added_frontmatter_lines > 0) == (destination == "processing" or marked)

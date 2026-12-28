@@ -428,7 +428,7 @@ def _cmd_add(
         else:
             target_commit = (
                 None
-                if local_worktree is None
+                if args.type != WI_TYPE_AWI or local_worktree is None
                 else add.resolve_head_commit(local_worktree)
                 if commit_branch is None
                 else add.resolve_head_commit(local_worktree, revision=f"refs/remotes/origin/{commit_branch}")

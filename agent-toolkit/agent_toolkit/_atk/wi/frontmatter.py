@@ -94,6 +94,8 @@ def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> s
         stale.add(WI_NEXT_STEP_MISSING_KEY)
     if data.get("state") not in WI_ACTIVE_STATES:
         stale.add(WI_NEXT_STEP_KEY)
+        if data.get("type") == WI_TYPE_AWI:
+            stale.add("target_commit")
     if stale & data.keys():
         data = {key: value for key, value in data.items() if key not in stale}
     return frontmatter.serialize_frontmatter(data, body)
