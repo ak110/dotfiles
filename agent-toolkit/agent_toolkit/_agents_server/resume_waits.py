@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import dataclasses
 import datetime
 import logging
 import math
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any, TypedDict, cast
 
 from agent_toolkit._agents_server import (
@@ -163,6 +164,21 @@ def has_pending_auto_resume_targets(session: SessionState) -> bool:
 def holds_turn_result(session: SessionState, message: object = None) -> bool:
     """`message`は、まだ会話へ写していないターンの応答。 pyfltr: allow-comment(連動先)"""
     return bool(session.read_children(message).ended) or has_pending_auto_resume_targets(session)
+
+
+def holds_ended_turn(
+    session: SessionState, result: dict[str, Any], unavailable_reason: Callable[[SessionState], str | None]
+) -> bool:
+    """`result`は、まだ会話へ写していなくてよい。
+    起動の候補を選び終える前に、起動側が候補の問題とみなす失敗は、子が残っていても保留せずに次の候補へ譲る。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if not session.candidate_settled:
+        ended = copy.copy(session)
+        ended.status, ended.error = result["status"], result["error"]
+        if unavailable_reason(ended) is not None:
+            return False
+    return holds_turn_result(session, result["agent_message"])
 
 
 def is_background_completion_wait(session: SessionState) -> bool:

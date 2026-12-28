@@ -17,7 +17,6 @@ from agent_toolkit._agents_server import (
     claude_settings,
     claude_stream,
     connection_plan,
-    engine_availability,
     engine_types,
     launch_requests,
     launch_requests_preflight,
@@ -104,26 +103,6 @@ class ClaudeServerManager(ClaudeStream):
 
     async def __aexit__(self, *_exception: object) -> None:
         await self.close()
-
-    @staticmethod
-    def unavailable_reason(session: SessionState) -> str | None:
-        def api_status_reason(status: Any) -> str:
-            return str(status) if status != 429 else engine_availability.usage_limit_reason(session)
-
-        def other_reason(error: Mapping[str, Any]) -> str | None:
-            if (rejected := engine_availability.model_rejection(error)) is not None:
-                return rejected
-            if engine_availability.is_unstarted_connection_failure(
-                engine=session.engine,
-                status=session.status,
-                error=error,
-                turn_seq=session.turn_seq,
-                model_output_observed=session.model_output_observed,
-            ):
-                return str(error.get("message") or "Claude接続候補が全て不成立")
-            return None
-
-        return engine_availability.unavailable_reason(session, api_status_reason=api_status_reason, other_reason=other_reason)
 
     async def start(
         self,
