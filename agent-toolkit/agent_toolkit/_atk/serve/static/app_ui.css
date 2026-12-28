@@ -321,13 +321,17 @@
     padding-block-start: var(--space-2);
     border-block-start: 1px solid currentcolor;
   }
-  /* 1行の文でも枠の高さを変えないよう、1行目の中に収める。 pyfltr: allow-comment(判断の理由) */
   .ui-notice-dismiss {
     float: inline-end;
-    margin: calc((1lh - var(--field-height)) / 2) 0 calc((1lh - var(--field-height)) / 2) var(--space-2);
+    margin: 0 0 var(--space-1) var(--space-2);
     border-color: transparent;
     color: inherit;
     background: transparent;
+  }
+  /* 操作のそばに出る文では、1行の文でも枠の高さを変えないよう、1行目の中に収める。
+     上端に留める通知に使うと、行の高さの端数で、入力中の欄が1pxずれる。 pyfltr: allow-comment(判断の理由) */
+  :is(.ui-result, .ui-notice:not([data-pinned])) > .ui-notice-dismiss {
+    margin-block: calc((1lh - var(--field-height)) / 2);
   }
   /* スクロールする領域の上端に留める通知。領域より高い時だけ通知の中をスクロールする。
      pyfltr: allow-comment(判断の理由) */
