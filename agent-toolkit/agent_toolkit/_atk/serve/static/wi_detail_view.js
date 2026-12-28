@@ -3,7 +3,7 @@ import {resetCopyButton} from "./copy_button.js";
 import {REFERENCE, attachmentUrl} from "./wi_attachments.js";
 import {AWI_SETTINGS, changedSettings, reportWaitText, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {editAttachments, enterAnswerEdit} from "./wi_detail_inputs.js";
-import {api, setFieldError} from "./wi_feedback.js";
+import {api, scrollAreaOf, setFieldError} from "./wi_feedback.js";
 import {holdFocus} from "./focus_keeper.js";
 import {renderDestinationOptions} from "./wi_list.js";
 import {entryStateText} from "./wi_list_render.js";
@@ -71,7 +71,7 @@ function showAnswerEditControl(content, entry) {
 }
 
 export function rememberReadingPosition() {
-  const panel = byId("detail-dialog-body");
+  const panel = scrollAreaOf(byId("detail-dialog-body"));
   const content = byId("detail-content");
   const top = panel.scrollTop;
   const offset = content.getBoundingClientRect().top - panel.getBoundingClientRect().top;

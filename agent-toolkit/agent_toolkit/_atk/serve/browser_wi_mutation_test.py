@@ -801,3 +801,14 @@ async def test_cancel_edit_restores_reading_position(browser_harness: _BrowserHa
             assert await history.is_visible() == opened
             if opened:
                 await page.locator("#request-history-toggle").click()
+    await page.set_viewport_size({"width": 844, "height": 390})
+    await page.locator("#request-history-toggle").click()
+    await playwright.async_api.expect(history.locator("[aria-busy]")).to_have_count(0)
+    dialog = page.locator("#detail-dialog")
+    await dialog.evaluate("d => { d.scrollTop = d.scrollHeight; }")
+    top = await dialog.evaluate("d => d.scrollTop")
+    edit = page.locator("#edit-button")
+    await edit.click()
+    await page.locator("#cancel-detail-edit-button").click()
+    await playwright.async_api.expect(edit).to_be_in_viewport()
+    assert await dialog.evaluate("d => d.scrollTop") == top
