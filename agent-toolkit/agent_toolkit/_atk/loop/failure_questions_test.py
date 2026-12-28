@@ -218,6 +218,26 @@ def test_stops_failure_uwi_uses_auth_classification(hosts, monkeypatch: pytest.M
     assert "復旧のために操作する必要はありません" not in body
 
 
+def test_a_question_about_the_state_is_closed_by_the_process_that_replaced_its_author(
+    hosts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (host,) = hosts("local")
+    monkeypatch.setattr(
+        host.ops, "open_failure", lambda *asked, context: failure_questions.open_question(host.notes, *asked, context=context)
+    )
+    monkeypatch.setattr(
+        host.ops, "close_failure", lambda proposal, name: failure_questions.close_question(host.notes, proposal, name)
+    )
+    for count in (1, 2):
+        at = NOW + count * supervisor_records.FAILURE_NOTICE_SECONDS * 2
+        loop = supervisor.Supervisor(host.directory, host.ops, box=host.notes)
+        loop._outage_continues(at, OSError("書けない"))
+        loop._outage_continues(at + supervisor_records.FAILURE_NOTICE_SECONDS, OSError("書けない"))
+        assert [layout.entry_state_of(path) for path in layout.iter_entry_paths(host.notes)].count("inbox") == 1
+        supervisor.Supervisor(host.directory, host.ops, box=host.notes).step(at + 2000, "test")
+        assert [layout.entry_state_of(path) for path in layout.iter_entry_paths(host.notes)] == ["adopted"] * count
+
+
 def test_running_orchestrator_receives_note_instead_of_question(hosts) -> None:
     (host,) = hosts("local")
     loop = host.start()

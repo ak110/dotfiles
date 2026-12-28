@@ -15,6 +15,7 @@ import pytest
 
 from agent_toolkit._atk import config_resolution, payg_launch
 from agent_toolkit._atk.loop import (
+    failure_kinds,
     periodic,
     supervisor_audit,
     supervisor_limits,
@@ -171,6 +172,17 @@ def _expire_untried(_real: Any) -> Any:
                 supervisor._failure_ended(key)  # noqa: SLF001
 
     return reconcile
+
+
+def _save_midway(real: Any) -> Any:
+    def ended(supervisor: sv.Supervisor, key: str) -> str | None:
+        found = key in supervisor.state.failure_streaks
+        proposal = real(supervisor, key)
+        if found:
+            supervisor._save()  # noqa: SLF001
+        return proposal
+
+    return ended
 
 
 def _forget_predecessor(real: Any) -> Any:
@@ -421,6 +433,40 @@ def test_a_predecessor_that_resumed_is_not_replaced(
     assert {(True, 1), (False, 2)} <= ends
 
 
+@pytest.mark.parametrize("handoff", [False, True])
+def test_a_crash_after_any_save_keeps_the_started_conversation(
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, handoff: bool
+) -> None:
+    monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
+    monkeypatch.setattr(periodic, "JOBS", _JOBS)
+    explorer = Explorer(tmp_path / "supervisor")
+    _mock_stage_candidates(explorer, monkeypatch)
+    MUTANTS.apply(request)
+    state, world = explorer.supervisor.state, World()
+    world.state = state
+    for key in failure_kinds.KINDS.keys() - {failure_kinds.STATE, failure_kinds.STEP}:
+        state.failure_streaks[key] = {"reason": "失敗", "since": NOW - 60, "notified": False, "last": NOW - 60}
+    if handoff:
+        state.orchestrator = predecessor = world._launch("orchestrator:0")  # noqa: SLF001
+        world.sessions[predecessor].status = "failed"
+        state.generation = state.launch_attempt = 1
+        state.pending_handoff = {"predecessor": predecessor, "reason": "交代", "note": ""}
+        world.replacing["orchestrator:1"] = predecessor
+    requested = f"orchestrator:{state.launch_attempt}"
+    world.keys[requested], state.launch_since = "pending", NOW
+    world.last_request = (requested, state.generation)
+    node = Node(state, world, ())
+    crashed = set()
+    for elapsed in (ADVANCES[0], supervisor_records.LAUNCH_TIMEOUT_SECONDS):
+        for child, _outcome, _choices in explorer.branches(node, elapsed, "なし", limit=3, crashes=True):
+            explorer.judge(child)
+            crashed.add(("強制終了" in child.trace[-1], f"status {requested}=started" in child.trace[-1]))
+            for later, _status, _picked in explorer.branches(child, ADVANCES[0], "なし", limit=child.deviations + 1):
+                explorer.judge(later)
+    assert not explorer.violations, _report(explorer)
+    assert crashed == set(itertools.product((False, True), repeat=2))
+
+
 def _explore(
     request: pytest.FixtureRequest,
     directory: pathlib.Path,
@@ -446,7 +492,7 @@ def _explore(
             for busy in (False, True):
                 explorer.probe_drain(node, busy=busy, failures=drain_failures)
 
-        states = explorer.explore(*bounds, probe=None if drain_failures is None else drained)
+        states = explorer.explore(*bounds, probe=None if drain_failures is None else drained, crashes=bounds[0] == 2)
     seconds = time.monotonic() - started
     print(
         f"点検{bounds[0]}回・出来事と失敗{bounds[1]}個、従量課金{payg}: 状態{states}、点検{explorer.steps}回、{seconds:.1f}秒"
@@ -636,6 +682,14 @@ MUTANTS = Mutants(
             (Swap(sv.Supervisor, "_reconcile_stops", _expire_untried),),
             ("test_an_open_vacancy_question_is_closed_only_after_a_success",),
             detail="成功していない空きの確認のUWIを閉じた",
+        ),
+        Mutant(
+            "failure-end-saved-midway",
+            "失敗の記録を終えるたびに、呼び出し元の値がそろう前に状態を保存する。",
+            supervisor_explorer_support.ADOPTED,
+            (Swap(sv.Supervisor, "_failure_ended", _save_midway),),
+            ("test_a_crash_after_any_save_keeps_the_started_conversation",),
+            detail="始まった起動の会話を採用する前に、次の番号で起動した",
         ),
         Mutant(
             "stop-ignored",
