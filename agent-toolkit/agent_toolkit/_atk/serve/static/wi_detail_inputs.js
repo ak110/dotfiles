@@ -91,8 +91,11 @@ function openInputMode(mode) {
   judgeDetail();
 }
 
+let readingPosition = 0;
+
 export function enterEdit() {
   if (!wiState.currentEntry) return;
+  readingPosition = byId("detail-dialog-body").scrollTop;
   resetEditInput();
   openInputMode('edit');
   offerEditDraft();
@@ -257,6 +260,7 @@ function cancelDetailEdit() {
   const editing = !byId('edit-panel').hidden;
   clearDetailInputFailure(editing ? 'edit' : 'user-comment');
   returnToView(byId(editing ? 'edit-button' : 'user-comment-button'));
+  if (editing) byId("detail-dialog-body").scrollTop = readingPosition;
 }
 
 byId('user-comment-input').addEventListener('input', event => revealActions(event.target));

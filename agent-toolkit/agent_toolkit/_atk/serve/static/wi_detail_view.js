@@ -118,6 +118,7 @@ function requestHistory(entry) {
       body.textContent = "元の依頼と続きを取得できません。閉じてもう一度開いてください。";
     } finally {
       body.removeAttribute("aria-busy");
+      if (entry.kind !== "uwi" && !byId("edit-panel").hidden) label.hidden = true;
     }
   }
   label.addEventListener("click", () => {
@@ -214,7 +215,7 @@ export function setDetailMode(mode) {
   byId('edit-panel').hidden = !editing;
   const historyToggle = byId('request-history-toggle');
   if (historyToggle && wiState.currentEntry?.kind !== 'uwi') {
-    if (editing && !byId("request-history").hidden) historyToggle.click();
+    byId("request-history").hidden = editing || historyToggle.getAttribute("aria-expanded") !== "true";
     historyToggle.hidden = editing;
   }
   if (!editing) editAttachments.reset();
