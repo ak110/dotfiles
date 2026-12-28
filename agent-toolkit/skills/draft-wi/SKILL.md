@@ -33,8 +33,8 @@ UWIは、答えを求める「質問UWI」、結果を報告する「報告用UW
   それでも足りない時は、資料が要る作業を止め、ユーザーに提供を頼めるかを`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。
 - `方針確認`の対象のAWI（本書「方針確認の印」）は、詳細化・実装の前に既存の合意を確かめる。
   未合意なら、同じ話題の元のUWIで聞き直し、なければ方針確認UWIを作る（`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」）。
-  `agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従い、変更・対象外・補った前提も示し、尋ねたUWIをAWIの`depends_on`へ加える。
-  本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」（画面の使い方を大きく変える時の試作を含む）に従い、変える部分と変えない部分、理由を会話の文章で示す。
+  `agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従い、判断に関わる前提を示し、尋ねたUWIをAWIの`depends_on`へ加える。
+  本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」（画面の使い方を大きく変える時の試作を含む）に従い、変更と理由を会話の文章で示す。
   選択肢は「この方針で進めて」「直してほしい点がある」とし、最新のユーザー回答で合意を確かめる。
   異論や方針変更があれば同じスレッドで改訂案を確かめ直す。
 - 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ`atk wi edit <ファイル名> --body-file <原稿> --detail`で更新する。
