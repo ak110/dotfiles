@@ -36,6 +36,8 @@
 - `high`は、着手できてから1時間以内に担当が動くようにする。
   コードを変えないものはレーンの外の担当に渡し、変えるものは追加できるか次に空くレーンの最初に入れる。
   `agent-toolkit:manage-wi/references/wi-fields.md`「優先度」に当たらなければ`normal`に戻す。
+- 潜在的な不具合のWIは、`agent-basics:improve-agent-readiness/references/latent-bug-audit.md`「潜在バグへの対策の採否」でエージェントが足した対策を見直し、必要な分をレーンに渡す。
+  見送る案だけのエージェント由来のWIは理由を書いて`atk wi reject`で閉じる。
 - ツールのWIは、`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で、直す費用より損失が大きいものだけをレーンに入れ、ほかは理由を書いて`atk wi reject`で閉じる。
   `surplus-improvement`と、実装を始めたものは、費用では閉じない。
 - 別の場所の`process_loop`か`delegate`が処理中のWIと同じ所を変える通常のAWIは、自分に重なるレーンがなければ、1回だけその場所に任せてよい。
