@@ -4,7 +4,7 @@ import json
 import sqlite3
 import time
 from collections.abc import Mapping
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._common import agents_db, agents_replies, connection_limit
 
@@ -124,6 +124,7 @@ def take_replacement(connection: sqlite3.Connection, message_id: int, run_id: st
 class Carried(TypedDict):
     received: list[int]
     inherited: list[int]
+    last_result: NotRequired[int]
 
 
 def carried(connection: sqlite3.Connection, agent_id: str) -> Carried:
@@ -134,6 +135,7 @@ def carried(connection: sqlite3.Connection, agent_id: str) -> Carried:
     opened = None if opening is None else agents_db.message(connection, opening)
     since = "" if opened is None else opened["consumed_at"] or ""
     received: list[int] = []
+    turn_since = since
     for request in connection.execute(
         "SELECT * FROM messages WHERE agent_id=? AND kind='send' AND consumed_at>? ORDER BY consumed_at, id",
         (agent_id, since),
@@ -142,6 +144,7 @@ def carried(connection: sqlite3.Connection, agent_id: str) -> Carried:
             continue
         if json.loads(request["response"]).get("delivery") == "reply_started":
             received.clear()
+            turn_since = request["consumed_at"]
         received.append(request["id"])
     completed = connection.execute(
         "SELECT 1 FROM messages WHERE agent_id=? AND kind='result' AND created_at>?"
@@ -149,7 +152,24 @@ def carried(connection: sqlite3.Connection, agent_id: str) -> Carried:
         (agent_id, since),
     ).fetchone()
     previous = None if opened is None or completed is not None else json.loads(opened["body"]).get("carried")
-    return {"received": received, "inherited": [] if previous is None else [*previous["inherited"], *previous["received"]]}
+    result: Carried = {
+        "received": received,
+        "inherited": [] if previous is None else [*previous["inherited"], *previous["received"]],
+    }
+    if received and (last_result := _last_completed_result(connection, agent_id, turn_since)) is not None:
+        result["last_result"] = last_result
+    return result
+
+
+def _last_completed_result(connection: sqlite3.Connection, agent_id: str, turn_since: str) -> int | None:
+    row = connection.execute(
+        "SELECT id, body FROM messages WHERE agent_id=? AND kind='result' AND created_at>?"
+        " ORDER BY created_at DESC, id DESC LIMIT 1",
+        (agent_id, turn_since),
+    ).fetchone()
+    if row is None or json.loads(row["body"]).get("status") != "completed":
+        return None
+    return int(row["id"])
 
 
 def carried_section(connection: sqlite3.Connection, value: Carried) -> str:
@@ -157,4 +177,7 @@ def carried_section(connection: sqlite3.Connection, value: Carried) -> str:
     def bodies(message_ids: list[int]) -> list[str]:
         return [json.loads(agents_db.message(connection, message_id)["body"])["prompt"] for message_id in message_ids]
 
-    return agents_replies.unhandled_section(bodies(value["received"]), bodies(value["inherited"]))
+    last_reply: str | None = None
+    if (result_id := value.get("last_result")) is not None and (row := agents_db.message(connection, result_id)) is not None:
+        last_reply = str(json.loads(row["body"]).get("agent_message") or "")
+    return agents_replies.unhandled_section(bodies(value["received"]), bodies(value["inherited"]), last_reply=last_reply)

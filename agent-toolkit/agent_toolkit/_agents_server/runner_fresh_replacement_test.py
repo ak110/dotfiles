@@ -334,11 +334,56 @@ def test_only_sends_of_the_current_conversation_are_carried(ended: bool) -> None
         assert replace("c2") == {"received": [first, second], "inherited": []}
         third = received("Z", {"delivery": "steered"})
         if ended:
-            agents_db.add_result(connection, "a2-one", 1, {"status": "completed"})
+            agents_db.add_result(connection, "a2-one", 1, {"status": "completed", "agent_message": "Zを処置した"})
         carried = replace("c3")
-        assert carried == {"received": [third], "inherited": [] if ended else [first, second]}
+        assert carried["received"] == [third]
+        assert carried["inherited"] == ([] if ended else [first, second])
+        assert ("last_result" in carried) is ended
         section = agents_replacement.carried_section(connection, carried)
         assert ("さらに前の会話から引き継いだ伝言" in section) is not ended and "前のターン" not in section
+        assert ("前任はこのターンを正常に終えている" in section) is ended
+        assert ("Zを処置した" in section) is ended
+        assert ("前任が処置する前に止まったものを含みうる" in section) is not ended
+
+
+@pytest.mark.parametrize("last_status", [None, "interrupted", "completed"])
+def test_carried_section_attaches_last_reply_only_when_the_last_turn_completed(last_status: str | None) -> None:
+    with agents_db.connect() as connection:
+        agents_db.create(
+            connection,
+            agent_id="a2-turn",
+            owner_root="root",
+            owner_writer="root.json",
+            launcher=None,
+            parent_id=None,
+            cwd="/",
+            caller={},
+            plugin_root="/",
+            launch={},
+            row={"turn_seq": 1},
+        )
+        agents_db.update(connection, "a2-turn", state="active", conv_id="c1", opening=1, resume={})
+        agents_db.answer(connection, 1, {})
+        agents_db.add_result(connection, "a2-turn", 1, {"status": "completed", "agent_message": "前のターンの応答"})
+
+        message_id = agents_db.insert_message(connection, "a2-turn", "send", {"prompt": "更新の点検"})
+        agents_db.take(connection, message_id, "run")
+        agents_db.answer(connection, message_id, {"delivery": "reply_started"})
+        if last_status is not None:
+            agents_db.add_result(connection, "a2-turn", 2, {"status": last_status, "agent_message": "点検の担当を起動した"})
+
+        carried = agents_replacement.carried(connection, "a2-turn")
+        assert carried["received"] == [message_id]
+        assert carried["inherited"] == []
+        section = agents_replacement.carried_section(connection, carried)
+        completed = last_status == "completed"
+        assert ("last_result" in carried) is completed
+        assert ("前任はこのターンを正常に終えている" in section) is completed
+        assert ("点検の担当を起動した" in section) is completed
+        assert ("前任が処置する前に止まったものを含みうる" in section) is not completed
+        assert "前のターンの応答" not in section
+        legacy_section = agents_replacement.carried_section(connection, {"received": [message_id], "inherited": []})
+        assert "前任が処置する前に止まったものを含みうる" in legacy_section and "更新の点検" in legacy_section
 
 
 @pytest.mark.parametrize("replacing", [False, True])
