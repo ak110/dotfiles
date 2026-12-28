@@ -24,14 +24,13 @@ from agent_toolkit._common import (
     session_review,
 )
 
-from pytools._internal import claude_common, codex_runtime, common, install_codex_plugins, log_format
+from pytools._internal import codex_runtime, common, install_codex_plugins, log_format
 
 logger = logging.getLogger(__name__)
 
 _WARMUP_TIMEOUT = 660.0
 _PYTHON_FIND_TIMEOUT = 60.0
 _CODEX_LIST_TIMEOUT = 60.0
-_AGENT_TOOLKIT_ID = f"agent-toolkit@{claude_common.MARKETPLACE_NAME}"
 
 
 def enabled_version(installed: list[object], plugin_id: str) -> str | None:
@@ -250,73 +249,6 @@ def existing_targets(candidates: Sequence[Path | None], *, tag: str) -> list[Pat
             continue
         targets.append(candidate)
     return targets
-
-
-def agent_toolkit_targets(
-    installed_plugins_path: Path,
-    *,
-    claude_relative: Path,
-    codex_relative: Path,
-    tag: str,
-) -> list[Path]:
-    claude = claude_plugin_scripts(
-        installed_plugins_path,
-        plugin_id=_AGENT_TOOLKIT_ID,
-        relative_path=claude_relative,
-        tag=tag,
-    )
-    codex = codex_plugin_script(
-        plugin_id=_AGENT_TOOLKIT_ID,
-        plugin_name="agent-toolkit",
-        relative_path=codex_relative,
-        tag=tag,
-    )
-    return existing_targets([*claude, codex], tag=tag)
-
-
-def claude_plugin_scripts(
-    installed_plugins_path: Path,
-    *,
-    plugin_id: str,
-    relative_path: Path,
-    tag: str,
-) -> list[Path]:
-    try:
-        data = json.loads(installed_plugins_path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        logger.info(
-            log_format.format_status(tag, "Claude Codeプラグイン一覧が存在しないため除外。未導入のため対応不要"),
-        )
-        return []
-    except (OSError, json.JSONDecodeError) as exc:
-        logger.warning(
-            log_format.format_status(
-                tag,
-                f"Claude Codeプラグイン一覧を取得できないため除外: {exc}。`update-dotfiles`を再実行する",
-            ),
-        )
-        return []
-    plugins = data.get("plugins") if isinstance(data, dict) else None
-    entries = plugins.get(plugin_id) if isinstance(plugins, dict) else None
-    if not isinstance(entries, list):
-        logger.info(log_format.format_status(tag, "Claude Codeプラグインが未導入のため除外。未導入のため対応不要"))
-        return []
-    candidates: list[Path] = []
-    for entry in entries:
-        if not isinstance(entry, dict) or not isinstance(install_path := entry.get("installPath"), str):
-            continue
-        candidate = Path(install_path) / relative_path
-        if not candidate.is_file():
-            logger.warning(
-                log_format.format_status(
-                    tag,
-                    f"Claude Code配布物が欠損: plugin={plugin_id}、バージョン={entry.get('version', '不明')}、"
-                    f"期待相対パス={relative_path}、解決先={candidate}。"
-                    "既存のプラグイン導入・更新経路で配布物を回復してから`update-dotfiles`を再実行する",
-                ),
-            )
-        candidates.append(candidate)
-    return candidates
 
 
 def _environment_key(root: Path, python: Path, *, target: Path, tag: str) -> Path | None:

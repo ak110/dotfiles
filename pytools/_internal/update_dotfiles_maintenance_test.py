@@ -1,6 +1,5 @@
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -8,12 +7,7 @@ from typing import Any
 import pytest
 
 from pytools._internal import (
-    claude_common,
-    claude_marketplace,
-    claude_plugin_references,
     common,
-    external_pstack,
-    install_claude_plugins,
     install_codex_plugins,
     plugin_warmup,
     post_apply_cache,
@@ -264,56 +258,6 @@ def test_mise_reuses_only_unchanged_success(mise, change: str) -> None:
     assert [call for call in calls if call[1] == "install"]
     assert [call for call in calls if call[1] == "prune"]
     assert [call for call in calls if call[1] == "reshim"]
-
-
-def test_claude_content_match_skips_install_but_reflects_source_edits(tmp_path: Path, monkeypatch) -> None:
-    root = tmp_path / "repo"
-    source = root / "sample"
-    (source / ".claude-plugin").mkdir(parents=True)
-    (source / ".claude-plugin/plugin.json").write_text('{"name":"sample","version":"1"}', encoding="utf-8")
-    (source / "skill.md").write_text("原本", encoding="utf-8")
-    (root / ".claude-plugin").mkdir()
-    (root / ".claude-plugin/marketplace.json").write_text(
-        json.dumps({"plugins": [{"name": "sample", "version": "1", "source": "./sample"}]}), encoding="utf-8"
-    )
-    installed = tmp_path / "plugins/installed_plugins.json"
-    cache = installed.parent / "cache/ak110-dotfiles/sample/1"
-    shutil.copytree(source, cache)
-    installed.write_text(
-        json.dumps({"plugins": {"sample@ak110-dotfiles": [{"scope": "user", "version": "1", "installPath": str(cache)}]}}),
-        encoding="utf-8",
-    )
-    settings = tmp_path / "settings.json"
-    settings.write_text('{"enabledPlugins":{"sample@ak110-dotfiles":true}}', encoding="utf-8")
-    monkeypatch.setattr(claude_common, "INSTALLED_PLUGINS_PATH", installed)
-    monkeypatch.setattr(claude_common, "SETTINGS_JSON_PATH", settings)
-    monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
-    monkeypatch.setattr(common, "resolve_executable", lambda *args, **kwargs: Path("cli"))
-    monkeypatch.setattr(claude_marketplace, "ensure_marketplace", lambda: True)
-    monkeypatch.setattr(external_pstack, "run", lambda _listing: False)
-    monkeypatch.setattr(claude_marketplace, "is_directory_type_registered", lambda: True)
-    monkeypatch.setattr(claude_plugin_references, "scan", lambda: [])
-    calls: list[list[str]] = []
-
-    def run(args: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
-        calls.append(args)
-        if args[:2] == ["plugin", "install"]:
-            shutil.copytree(source, cache, dirs_exist_ok=True)
-        return subprocess.CompletedProcess(args, 0, "[]", "")
-
-    monkeypatch.setattr(claude_common, "run_claude", run)
-    assert not install_claude_plugins.run().changed
-    assert not [call for call in calls if call[:2] == ["plugin", "install"]]
-    (cache / ".venv").mkdir()
-    assert install_claude_plugins.run().changed
-    assert not (cache / ".venv").exists()
-    assert not [call for call in calls if call[:2] == ["plugin", "install"]]
-    (source / "skill.md").write_text("編集", encoding="utf-8")
-    assert install_claude_plugins.run().changed
-    assert (cache / "skill.md").read_text(encoding="utf-8") == "編集"
-    (cache / "skill.md").unlink()
-    assert install_claude_plugins.run().changed
-    assert (cache / "skill.md").is_file()
 
 
 def test_warmup_always_checks_startup_after_dependencies(tmp_path: Path, monkeypatch) -> None:

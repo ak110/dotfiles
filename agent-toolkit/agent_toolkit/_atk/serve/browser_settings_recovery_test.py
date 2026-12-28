@@ -486,8 +486,8 @@ async def test_merged_host_caption_wraps_between_host_names(screen_harness: _Scr
                   const base = document.querySelector('script[type="module"]').src.replace(/[^/]+$/, '');
                   const {setHostCaption} = await import(base + 'settings_parts.js');
                   const rows = document.createElement('div');
-                  rows.className = 'settings-host-rows';
-                  rows.innerHTML = '<div class="settings-host-row"><label></label>'
+                  rows.className = 'ui-fields';
+                  rows.innerHTML = '<div class="ui-field"><label></label>'
                     + '<div class="settings-host-value"><input></div></div>';
                   document.querySelector('#settings-content > section').append(rows);
                   const label = rows.querySelector('label');
@@ -857,6 +857,8 @@ async def test_each_temporary_failure_stays_nearer_to_its_own_row(
         async def check(count: int) -> None:
             await expect(alerts).to_have_count(count)
             assert await page.evaluate(serve_layout_guard.GROUP_GAPS_SCRIPT) == []
+            measured = await measure(page.locator("#settings-group-temporary"), serve_layout_guard.FIELD_GRID_SCRIPT)
+            assert measured["inside"] == [4] and not measured["awayFromControl"], measured
 
         await item.get_by_role("button", name=f"{removed}を解除").click()
         await check(1)

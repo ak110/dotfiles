@@ -115,7 +115,13 @@ async def test_needle_ticks_and_forecast_start_at_a_restart_within_the_week(
         "refresh_for_display",
         lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
     )
-    agy = {"group": "Gemini Models", "name": "Weekly Remaining", "remaining_fraction": 0.4, "resets_at": reset}
+    agy = {
+        "group": "Gemini Models",
+        "name": "Weekly Remaining",
+        "duration_seconds": _WEEK,
+        "remaining_fraction": 0.4,
+        "resets_at": reset,
+    }
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [{**agy, "started_at": start}])
 
     def remote(account: str, **extra: float) -> dict[str, object]:

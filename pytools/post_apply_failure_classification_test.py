@@ -15,7 +15,6 @@ from pytools import post_apply
 from pytools._internal import (
     antigravity_plugin,
     apply_dotfiles_plugins,
-    claude_common,
     claude_plugin_references,
     cleanup_paths,
     cleanup_user_path,
@@ -59,6 +58,7 @@ from pytools._internal import (
     warmup_agents_server,
     winutils,
 )
+from pytools._internal.warmup_agents_server_test_support import _publish_release
 
 _Simulation = Callable[[pytest.MonkeyPatch, Path], None]
 _PROGRAMMING_ERRORS = ("AttributeError", "TypeError", "KeyError", "NameError", "AssertionError", "StopIteration")
@@ -245,20 +245,12 @@ def test_warmup_failure_reaches_summary_after_later_step(monkeypatch, tmp_path, 
     assert diagnostic in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("missing", ["checkout", "cache"])
+@pytest.mark.parametrize("missing", ["checkout", "release"])
 @pytest.mark.parametrize("other_target", [False, True])
 def test_missing_current_dependency_lock_fails_after_later_step(monkeypatch, tmp_path, capsys, missing, other_target):
     checkout_script, python = _prepare_warmup_failure(monkeypatch, tmp_path)
-    claude_home = tmp_path / "claude"
-    cache = claude_home / "plugins" / "cache" / claude_common.MARKETPLACE_NAME / "agent-toolkit" / "current"
-    cache_script = cache / "agent_toolkit" / "agents_server_mcp.py"
-    cache_script.parent.mkdir(parents=True)
-    cache_script.touch()
-    cache_lock = cache / "scripts" / "launch.py.lock"
-    cache_lock.parent.mkdir(parents=True)
-    cache_lock.write_text("version = 1\n", encoding="utf-8")
-    monkeypatch.setattr(claude_common, "CLAUDE_HOME", claude_home)
-    failed, other = (checkout_script, cache_script) if missing == "checkout" else (cache_script, checkout_script)
+    release_script = _publish_release(tmp_path) / "agent_toolkit" / "agents_server_mcp.py"
+    failed, other = (checkout_script, release_script) if missing == "checkout" else (release_script, checkout_script)
     lock = failed.parents[1] / "scripts" / "launch.py.lock"
     lock.unlink()
     monkeypatch.setattr(warmup_agents_server, "_targets", lambda: [failed, other] if other_target else [failed])

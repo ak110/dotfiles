@@ -14,9 +14,9 @@ from pytools._internal import common as _common
 from pytools._internal import warmup_agents_server as _warmup
 from pytools._internal.warmup_agents_server import _check_startup as _CHECK_STARTUP
 from pytools._internal.warmup_agents_server_test_support import (
-    _PLUGIN_ID,
     _main_checkout_config,
     _prepared,
+    _publish_release,
     _setup,
     _write_script,
 )
@@ -35,7 +35,6 @@ from pytools._internal.warmup_agents_server_test_support import (
         "unregistered-linked",
         "empty-path",
         "unknown",
-        "unapproved-install",
     ],
 )
 def test_warmup_checks_only_registered_locations(
@@ -46,13 +45,8 @@ def test_warmup_checks_only_registered_locations(
     primary.mkdir()
     linked.mkdir()
     repository = linked if origin in {"linked", "registered-linked", "unregistered-linked"} else primary
-    installed = tmp_path / "claude" / "plugins" / "cache" / "ak110-dotfiles" / "agent-toolkit" / "1.0.0"
-    candidate = linked / "agent-toolkit" if origin == "unapproved-install" else installed
-    calls = _setup(
-        monkeypatch,
-        tmp_path,
-        installed_plugins={"version": 2, "plugins": {_PLUGIN_ID: [{"installPath": str(candidate)}]}},
-    )
+    calls = _setup(monkeypatch, tmp_path, published=False)
+    installed = _publish_release(repository)
     registered = linked if origin.startswith("registered-linked") else primary
     unregistered = origin.startswith("unregistered-") or origin == "empty-path"
 
@@ -70,7 +64,6 @@ def test_warmup_checks_only_registered_locations(
     monkeypatch.setattr(_warmup, "_is_primary_checkout", is_primary)
     project = repository / "agent-toolkit"
     _write_script(project / _warmup._SCRIPT_RELATIVE)
-    _write_script(candidate / "agent_toolkit" / "agents_server_mcp.py")
     agy = primary / "agent-toolkit-agy"
     if origin == "primary":
         _write_script(agy / _warmup._SCRIPT_RELATIVE)
@@ -114,10 +107,6 @@ def test_warmup_checks_only_registered_locations(
     if blocked:
         assert not _prepared(calls)
         roots = []
-    elif origin == "unapproved-install":
-        roots = [project]
-        assert str(candidate) in caplog.text
-        assert "通常のプラグイン配布先と一致しません" in caplog.text
     elif origin in {"unregistered-primary", "empty-path"}:
         roots = [installed]
         assert _prepared(calls) == [str(installed / "agent_toolkit" / "agents_server_mcp.py")]

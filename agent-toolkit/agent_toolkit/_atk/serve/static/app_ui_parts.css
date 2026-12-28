@@ -235,25 +235,31 @@
     gap: var(--space-1);
     min-inline-size: 0;
   }
-  /* 広い幅ではラベルを左、欄と補足を右の列に置く組（ui-fieldに重ねる）。 pyfltr: allow-comment(判断の理由) */
-  @media (width > 48rem) {
-    .ui-field-inline {
-      grid-template-columns: max-content minmax(0, 1fr);
-      align-items: baseline;
-      column-gap: var(--space-3);
-    }
-    .ui-field-inline > :not(label) { grid-column: 2; justify-self: end; }
-  }
-  /* 広い幅で、ラベルを左に置く組（ui-field-inline）を同じ行に並べる。ラベルを自分の欄に近づけ、隣の組から離す。
-     pyfltr: allow-comment(判断の理由) */
-  @media (width > 48rem) {
-    .ui-field-row { column-gap: var(--space-4); }
-    .ui-field-row > .ui-field-inline { column-gap: var(--space-2); }
-  }
   .ui-field > * { margin: 0; }
-  /* 広い幅で格子の列にほどいた組（ui-field-grid）の補足と誤りの文は、次の組より自分の欄に近づける。 pyfltr: allow-comment(判断の理由) */
+  /* 組（ui-field）の並び。広い幅ではラベルを左の列、欄と、その補足・誤り・結果の文・ボタンを右の列に置き、狭い幅では1列に積む。
+     列の幅と、組の中（4px）と組の間（16px）の間隔は、ここだけで決める。
+     ラベルの列は、折り返して欄と結果の文が離れないよう、幅の広いフォント（DejaVu Sansで313px）でも、いちばん長い項目名（29字）が1行に収まる幅にする。
+     1つの組の欄の側にui-fieldsを入れると、外側の組の名前を行の見出しとして扱う。広い幅では、名前の列を最長の名前の幅にし、
+     中の組を1行に並べて、最初の組に残りの幅を全部渡す（16rem取れなければ折り返す）。
+     狭い幅では、名前を中の組のラベルから8px離し、外側の組どうしを中の組どうしより広く離す（24px）。
+     pyfltr: allow-comment(判断の理由) */
+  .ui-fields, .ui-fields > .ui-field { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .ui-fields { gap: var(--space-3); }
+  .ui-fields :is(input, select, textarea) { inline-size: 100%; }
+  .ui-fields > .ui-field > button { justify-self: start; }
+  .ui-fields > .ui-field:has(> .ui-fields) { row-gap: var(--space-2); }
+  @media (width <= 48rem) {
+    .ui-fields:has(> .ui-field > .ui-fields) { row-gap: var(--space-4); }
+  }
   @media (width > 48rem) {
-    .ui-field-grid > .ui-field > :nth-child(n + 3) { margin-block-start: calc(-1 * var(--space-1)); }
+    .ui-fields { grid-template-columns: 20rem minmax(0, 1fr); }
+    .ui-fields:has(> .ui-field > .ui-fields) { grid-template-columns: fit-content(18rem) minmax(0, 1fr); }
+    .ui-fields > * { grid-column: 1 / -1; }
+    .ui-fields > .ui-field { grid-template-columns: subgrid; column-gap: var(--space-3); align-items: baseline; }
+    .ui-fields > .ui-field > :not(:first-child) { grid-column: 2; }
+    .ui-field > .ui-fields { display: flex; flex-wrap: wrap; column-gap: var(--space-4); }
+    .ui-field > .ui-fields > .ui-field { flex: 1 0 auto; grid-template-columns: max-content minmax(6rem, 1fr); }
+    .ui-field > .ui-fields > .ui-field:first-child { flex: 999 1 16rem; }
   }
 
   /* 表示の切替（ラジオボタンの組）。タブ（ui-tabs）と同じく、文字と下線で選択中を示す。
@@ -417,6 +423,13 @@
     box-shadow: var(--shadow-overlay);
     color: var(--color-text);
     background: var(--color-surface);
+  }
+  @media (width <= 24rem) {
+    .ui-toast {
+      max-inline-size: calc(100% - 2 * var(--space-2));
+      margin-inline: var(--space-2);
+      padding-inline: var(--space-3);
+    }
   }
   /* 消した後も場所だけを残している間。 pyfltr: allow-comment(判断の理由) */
   .ui-toast[data-vacated] { visibility: hidden; }

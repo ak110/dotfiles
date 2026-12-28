@@ -10,11 +10,11 @@ import math
 import os
 import subprocess
 import time
-from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Generator, Mapping
 from dataclasses import replace
 from typing import Any, NamedTuple
 
-from agent_toolkit._atk import antigravity_usage, claude_connection, claude_usage_refresh, config_usage
+from agent_toolkit._atk import antigravity_usage, claude_connection, claude_usage_refresh, config_usage, usage_failures
 from agent_toolkit._common import (
     claude_usage_limit,
     codex_models,
@@ -340,10 +340,19 @@ def codex_permission_account(auth: dict[str, Any]) -> str:
 
 
 async def read_codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) -> dict[str, Any]:
+    try:
+        return await _read_codex_usage(request)
+    except ValueError as error:
+        if usage_failures.codex_sign_in_lost(error):
+            raise usage_failures.SignInError(str(error)) from error
+        raise
+
+
+async def _read_codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) -> dict[str, Any]:
     auth = await request("account/read", {"refreshToken": False})
     account = auth.get("account")
     if not isinstance(account, dict) or account.get("type") != "chatgpt":
-        raise ValueError("Codexのサブスクリプションアカウントを確認できない")
+        raise usage_failures.SignInError("Codexのサブスクリプションアカウントを確認できない")
     raw = await request("account/rateLimits/read", {})
     record_codex(
         raw,
@@ -355,7 +364,7 @@ async def read_codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) ->
 
 
 class RefreshResult(NamedTuple):
-    failures: list[str]
+    failures: list[usage_failures.Failure]
     timed_out: bool = False
 
 
@@ -369,23 +378,23 @@ def refresh(
     try:
         asyncio.run(codex_models.with_app_server(read_codex_usage))
     except (OSError, RuntimeError, ValueError) as error:
-        errors.append(f"Codex: {type(error).__name__}: {error}")
+        errors.append(usage_failures.from_error("codex", error))
         timed_out = isinstance(error, TimeoutError)
     if antigravity:
         try:
             antigravity_usage.refresh_antigravity()
         except (OSError, ValueError, subprocess.TimeoutExpired, process_tree.ReclaimError) as error:
-            errors.append(_antigravity_failure(error))
+            errors.append(usage_failures.from_error("agy", error))
             timed_out = timed_out or isinstance(error, claude_usage_refresh.TIMEOUT_ERRORS)
     try:
         selected = claude_connection.observation_connection()
         claude_usage_refresh.refresh_claude(selected, environment, force=force)
     except (OSError, ValueError, StopIteration, subprocess.TimeoutExpired, process_tree.ReclaimError) as error:
-        errors.append(f"Claude: {type(error).__name__}: {error}")
+        errors.append(usage_failures.from_error("claude", error))
         timed_out = timed_out or isinstance(error, claude_usage_refresh.TIMEOUT_ERRORS)
     if not quiet:
         for error in errors:
-            print(f"利用枠の取得失敗（過去の観測は保持）: {error}")
+            print(f"利用枠の取得失敗（過去の観測は保持）: {error['message']}")
     _migrate_host_account_settings(quiet=quiet)
     return RefreshResult(errors, timed_out)
 
@@ -404,21 +413,6 @@ def _migrate_host_account_settings(*, quiet: bool) -> None:
         print("端末の保存値からアカウントの設定へ移した: " + "、".join(moved))
 
 
-_ANTIGRAVITY_FAILURE = "agy: "
-
-
-def _antigravity_failure(error: Exception) -> str:
-    return f"{_ANTIGRAVITY_FAILURE}{type(error).__name__}: {error}"
-
-
-def split_failures(failures: Iterable[str]) -> tuple[list[str], list[str]]:
-    rows = list(failures)
-    return (
-        [row for row in rows if not row.startswith(_ANTIGRAVITY_FAILURE)],
-        [row for row in rows if row.startswith(_ANTIGRAVITY_FAILURE)],
-    )
-
-
 def record_antigravity_failure(error: Exception | None) -> None:
     """`atk serve`だけが取得する時も、CLIの利用枠の表示へ失敗を示す。 pyfltr: allow-comment(判断の理由)"""
     if refresh_disabled():
@@ -429,10 +423,10 @@ def record_antigravity_failure(error: Exception | None) -> None:
         acquire_lock(lock)
         try:
             state = usage_settings.read_settings()
-            others, recorded = split_failures(state.get("refresh_failures", []))
-            current = [] if error is None else [_antigravity_failure(error)]
+            others, recorded = usage_failures.split_antigravity(usage_failures.received(state))
+            current = [] if error is None else [usage_failures.from_error("agy", error)]
             if current != recorded:
-                state["refresh_failures"] = [*others, *current]
+                state.update(usage_failures.fields([*others, *current]))
                 atomic_write(path, json.dumps(state, ensure_ascii=False) + "\n")
         finally:
             release_lock(lock)
@@ -467,7 +461,7 @@ def _refresh_locked(
         try:
             state = usage_settings.read_settings()
             previous = state.get("last_refresh_at")
-            failed = split_failures(state.get("refresh_failures", []))[0]
+            failed = usage_failures.split_antigravity(usage_failures.received(state))[0]
             interval = 1 if requested_at is not None and failed else DISPLAY_REFRESH_INTERVAL_SEC
             if (
                 state.get("refresh_context") == usage_settings.context_id()
@@ -483,10 +477,10 @@ def _refresh_locked(
                 try:
                     state = usage_settings.read_settings()
                     if not antigravity:
-                        errors += split_failures(state.get("refresh_failures", []))[1]
+                        errors += usage_failures.split_antigravity(usage_failures.received(state))[1]
                     state.update(
                         last_refresh_at=time.time(),
-                        refresh_failures=errors,
+                        **usage_failures.fields(errors),
                         refresh_timed_out=timed_out,
                         refresh_context=usage_settings.context_id(),
                     )
