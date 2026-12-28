@@ -462,7 +462,7 @@ async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness)
             await page.locator("#process-loop-transcript > *").first.wait_for(state="visible")
             texts = await element_boxes(page.locator(".process-loop-status-tools > :not([hidden])").first)
             await page.locator("#process-loop-intervene-button").click()
-            first = page.locator("#process-loop-intervene > :not([hidden])").first
+            first = page.locator("#process-loop-intervene > :visible").first
             framed = await first.evaluate("element => element.classList.contains('ui-notice')")
             box = next(iter((await element_boxes(first)).values()))
             texts["操作のタブの最初の要素"] = {**box, "contentLeft": box["left"] if framed else box["contentLeft"]}

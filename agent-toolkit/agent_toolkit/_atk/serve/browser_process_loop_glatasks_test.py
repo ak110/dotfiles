@@ -13,6 +13,7 @@ from agent_toolkit._atk import glatasks
 from agent_toolkit._atk.serve import process_loop_drain
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
+from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
@@ -53,15 +54,27 @@ async def test_one_press_starts_once_and_shows_the_result(
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         button = page.locator("#process-loop-glatasks-button")
         result = page.locator("#process-loop-glatasks-result")
-        async with page.expect_response("**/api/glatasks/status"):
-            await page.get_by_role("tab", name="操作", exact=True).click()
-        await expect(page.locator("#process-loop-drain-button")).to_be_visible()
-        await expect(button).to_be_hidden()
-
-        settings[1] = "AI依頼"
-        await page.locator("#process-loop-overview-button").click()
-        await page.get_by_role("tab", name="操作", exact=True).click()
-        await expect(button).to_be_visible()
+        drain = page.locator("#process-loop-drain-button")
+        for name in ("", "AI依頼"):
+            ready = threading.Event()
+            settings[1] = name
+            monkeypatch.setattr(glatasks, "configured_settings", lambda ready=ready: ready.wait(20) and tuple(settings))
+            try:
+                async with page.expect_response("**/api/glatasks/status"):
+                    await page.get_by_role("tab", name="操作", exact=True).click()
+                    await expect(drain).to_be_visible()
+                    before = await measured_box(drain)
+                    await shot("loading" if name else "unconfigured")
+                    ready.set()
+            finally:
+                ready.set()
+            if name:
+                await expect(button).to_be_visible()
+            else:
+                await expect(button).to_be_hidden()
+            assert before and await measured_box(drain) == before
+            if not name:
+                await page.locator("#process-loop-overview-button").click()
         await expect(button).to_have_text("GLATasks連携")
         await button.focus()
         await button.press("Enter")
