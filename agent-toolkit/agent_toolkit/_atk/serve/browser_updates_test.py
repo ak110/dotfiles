@@ -378,9 +378,8 @@ async def test_repeated_retries_leave_connections_when_encrypted(
             # 答えない要求を残したまま、押し直しだけで回復することを見る。 pyfltr: allow-comment(判断の理由)
             answering = "content"
             await retry.press("Enter")
-            while await status.is_visible():
-                await page.clock.run_for(100)
-                await asyncio.sleep(0.02)
+            await page.clock.resume()
+            await expect(status).to_be_hidden(timeout=15_000)
             wi_entry_files.write_uwi(tmp_path, _NEW_ENTRY, state="inbox")
             state.publish()
             await expect(page.locator(f'.entry-select[data-key="{_NEW_ENTRY}"]')).to_be_visible()
