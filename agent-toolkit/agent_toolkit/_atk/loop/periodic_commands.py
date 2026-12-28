@@ -495,7 +495,7 @@ def _glatasks(context: Context) -> CommandResult:
 
 
 def _siblings(home: pathlib.Path) -> set[pathlib.Path]:
-    text = (home / ".config/agent-toolkit/rules/myprojects.md").read_text(encoding="utf-8")
+    text = (home / ".agents/rules/myprojects.md").read_text(encoding="utf-8")
     rows = _PROJECT_ROW.findall(text)
     if not rows and _PROJECT_LIST.search(text):
         raise ValueError("myprojects.mdの姉妹プロジェクトの作業ツリーを読めず、姉妹プロジェクトを除けない")

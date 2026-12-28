@@ -198,7 +198,7 @@ plugin-version = false
 # 配布先で常時読み込まれる規範は、配送境界を示すXML要素で本文全体を囲む。
 # この要素が先頭行と末尾行を占め、先頭行を見出しに限る規則とインラインHTMLを禁じる規則へ抵触する。
 markdownlint-exclude = [
-    ".chezmoi-source/dot_config/agent-toolkit/rules/myprojects-common.md",
+    ".chezmoi-source/dot_agents/rules/myprojects-common.md",
 ]
 textlint-exclude = [
     # Antigravity CLIへ配る外部由来の規範。検査を通すための書き換えは出所の正確さを損なうため、
@@ -536,8 +536,8 @@ targets = [
     ".chezmoi-source/dot_agents/*/*/*.md",
     ".chezmoi-source/dot_agents/*/*/*/*.md",
     ".chezmoi-source/dot_agents/*/*/*/*.md.tmpl",
-    ".chezmoi-source/dot_config/agent-toolkit/rules/*.md",
-    ".chezmoi-source/dot_config/agent-toolkit/rules/*.md.tmpl",
+    ".chezmoi-source/dot_agents/rules/*.md",
+    ".chezmoi-source/dot_agents/rules/*.md.tmpl",
     ".chezmoi-source/dot_gemini/*.md",
     ".chezmoi-source/dot_gemini/*/*/*/*.md",
     ".claude/skills/*/*.md",
