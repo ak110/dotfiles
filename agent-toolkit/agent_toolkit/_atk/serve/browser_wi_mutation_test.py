@@ -771,7 +771,10 @@ async def test_unanswered_delete_is_told_in_its_dialog_and_after_closing_it(brow
 @pytest.mark.asyncio(loop_scope="session")
 async def test_cancel_edit_restores_reading_position(browser_harness: _BrowserHarness) -> None:
     entry = _entry_path(browser_harness.root, "20200101-000000-008.md")
-    entry.write_text("---\ntype: awi\nstate: inbox\n---\n\n# 撮影日\n\n" + "撮影日の扱いを決める。\n\n" * 120, encoding="utf-8")
+    entry.write_text(
+        "---\ntype: awi\nstate: inbox\nsource: session-review\n---\n\n# 撮影日\n\n" + "撮影日の扱いを決める。\n\n" * 120,
+        encoding="utf-8",
+    )
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     await page.locator(f'.entry-select[data-key="{entry.name}"]').click()
@@ -780,6 +783,12 @@ async def test_cancel_edit_restores_reading_position(browser_harness: _BrowserHa
     await playwright.async_api.expect(page.locator("#detail-content")).to_contain_text("撮影日")
     for width in (1280, 390):
         await page.set_viewport_size({"width": width, "height": 800})
+        for action, cancel in (("adopt", "decision"), ("reject", "decision"), ("user-comment", "detail-comment")):
+            await page.locator("#detail-more").evaluate("node => node.open = true")
+            await body.evaluate("b => { b.scrollTop = 1500; }")
+            await page.locator(f"#{action}-button").click()
+            await page.locator(f"#cancel-{cancel}-button").click()
+            assert await body.evaluate("b => b.scrollTop") == 1500
         for opened in (False, True):
             if opened:
                 await page.locator("#request-history-toggle").click()
