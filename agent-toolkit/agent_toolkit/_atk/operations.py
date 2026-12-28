@@ -18,7 +18,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import exception_excerpt, redact_secrets
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.next_action import for_error
-lazy from agent_toolkit._agents_server import allocation_review
+lazy from agent_toolkit._atk import usage_review
 
 _REPO = "github.com/ak110/dotfiles"
 _JOURNALS = {
@@ -259,7 +259,7 @@ def _inspect() -> list[_Result]:
         try:
             results = check(root, sources, round(time.time(), 6))
             try:
-                issues = allocation_review.outstanding()
+                issues = usage_review.outstanding()
             except (OSError, ValueError, sqlite3.Error) as error:
                 results.append(
                     {"name": "利用枠の配分", "repo": _REPO, "status": "失敗", "candidates": [], "error": _reason(error)}

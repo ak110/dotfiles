@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import datetime
 import json
 import logging
 import os
@@ -25,19 +24,16 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
 from agent_toolkit._common import (
     agents_db,
-    agents_generation_index,
-    atomic_file,
     delegated_session,
     diagnostic_redaction,
     inherited_venv,
     runtime_environment,
 )
 lazy from agent_toolkit._agents_server import direct, runner_client
-lazy from agent_toolkit._atk import config_resolution, usage_control, usage_materials
-lazy from agent_toolkit._common import usage_allocation, usage_forecast, usage_observation, usage_settings
+lazy from agent_toolkit._atk import usage_control, usage_materials, usage_review
+lazy from agent_toolkit._common import usage_allocation, usage_forecast
 
 _ROLE, _CHECK_ROLE = allocation_trigger.ROLES
-_CHECKED_NAME = "allocation-reset-check.json"
 _COMPLETED = "判断を保存せずに終了（completed）"
 _LOG = logging.getLogger(__name__)
 _REJECTION_LIMIT = 2000
@@ -50,30 +46,6 @@ def _begin(process: str) -> usage_allocation.ReviewState | None:
     return store.begin_review(materials, process, service_transport.process_alive)
 
 
-def _reset_choice() -> tuple[str, float, bool] | None:
-    account = config_resolution.current_account("codex")
-    if account is None or not config_resolution.codex_auto_reset_enabled():
-        return None
-    count = usage_settings.read_metadata("codex").get("reset_available_count")
-    if isinstance(count, int | float) and not isinstance(count, bool) and count <= 0:
-        return None
-    identity = account.removeprefix("codex:")
-    end = usage_materials.codex_weekly_end(identity)
-    if end is None:
-        return None
-    return identity, end, usage_control.reset_held(identity, end)
-
-
-def _same_choice(first: tuple[str, float, bool] | None, second: tuple[str, float, bool] | None) -> bool:
-    return (
-        first is not None
-        and second is not None
-        and first[0] == second[0]
-        and first[2] == second[2]
-        and usage_forecast.same_window(first[1], second[1])
-    )
-
-
 def _revision() -> int:
     saved = usage_control.local_store().snapshot().last_decision
     return saved.revision if saved is not None else 0
@@ -82,68 +54,10 @@ def _revision() -> int:
 def _confirmed(before: tuple[str, float, bool], reviewed: int) -> tuple[str, float, bool] | None:
     if _revision() <= reviewed:
         return None
-    after = _reset_choice()
+    after = usage_review.reset_choice()
     if after is None or after[0] != before[0] or not usage_forecast.same_window(after[1], before[1]):
         return None
     return after
-
-
-def _checked_path() -> Path:
-    return usage_observation.state_dir() / _CHECKED_NAME
-
-
-def _checked() -> tuple[str, float, bool] | None:
-    try:
-        saved = json.loads(_checked_path().read_text(encoding="utf-8"))
-        return str(saved["account"]), float(saved["window_end"]), bool(saved["held"])
-    except OSError, ValueError, KeyError, TypeError:
-        return None
-
-
-def _record_checked(choice: tuple[str, float, bool] | None) -> None:
-    if choice is None:
-        return
-    account, window_end, held = choice
-    try:
-        atomic_file.atomic_write(_checked_path(), json.dumps({"account": account, "window_end": window_end, "held": held}))
-    except OSError as error:
-        _LOG.warning("リセット権の判断の確認を記録できません: %s", type(error).__name__)
-
-
-def outstanding() -> list[tuple[float, str]]:
-    store = usage_control.local_store()
-    state = store.review_state().observed(agents_generation_index.generation_process_alive)
-    issues = []
-    if failed := state.failure:
-        status = "見直し中" if state.process else "解決待ち"
-        issues.append((failed.at, f"利用枠の配分を保存できません。{failed.reason}（{status}）"))
-    if state.reset_window and (state.process is None or state.reset_failure or not state.saved):
-        account, end = state.reset_window
-        choice = _reset_choice()
-        if (
-            choice
-            and choice[0] == account
-            and usage_forecast.same_window(choice[1], end)
-            and not _same_choice(choice, _checked())
-        ):
-            saved = store.snapshot().last_decision
-            if saved:
-                failed = state.reset_failure
-                reason = failed.reason if failed else "確認済みの記録がありません"
-                status = "見直し中" if state.process else "解決待ち"
-                issues.append(
-                    (failed.at if failed else saved.updated_at, f"リセット権の判断が未確認です。{reason}（{status}）")
-                )
-    return issues
-
-
-def display_issues() -> list[str]:
-    try:
-        return [
-            f"{datetime.datetime.fromtimestamp(at).astimezone():%Y-%m-%d %H:%M %Z}　{message}" for at, message in outstanding()
-        ]
-    except Exception as error:  # noqa: BLE001 -- 配分の記録障害で通常担当の表示を止めない
-        return [f"利用枠の配分の状態を取得できません（{type(error).__name__}）"]
 
 
 def _finish(process: str, failure: str | None, session_id: str | None) -> None:
@@ -178,8 +92,12 @@ async def _review(process: str, dispatch: Dispatch) -> None:
                 reason = None
             elif result.detail:
                 reason = f"{reason}: {result.detail}"
-            choice = await asyncio.to_thread(_reset_choice)
-            if reviewed > before and choice is not None and not _same_choice(choice, await asyncio.to_thread(_checked)):
+            choice = await asyncio.to_thread(usage_review.reset_choice)
+            if (
+                reviewed > before
+                and choice is not None
+                and not usage_review.same_choice(choice, await asyncio.to_thread(usage_review.checked))
+            ):
                 await _check(dispatch, choice, reviewed, process)
         except _Full:
             # 頼み直す会話がないため、次に担当を始める時の見直しへ回す。 pyfltr: allow-comment(判断の理由)
@@ -223,7 +141,7 @@ async def _check(dispatch: Dispatch, before: tuple[str, float, bool], reviewed: 
             result.session_id or "なし",
         )
         return
-    await asyncio.to_thread(_record_checked, confirmed)
+    await asyncio.to_thread(usage_review.record_checked, confirmed)
 
 
 class _Full(Exception):

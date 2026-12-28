@@ -10,7 +10,7 @@ from agent_toolkit._atk.serve.sessions_models import SessionsContext
 from agent_toolkit._atk.serve.sessions_remote import is_safe_remote_record_path
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, read_error_response, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
-lazy from agent_toolkit._agents_server import allocation_review
+lazy from agent_toolkit._atk import usage_review
 
 
 def _attach_record(
@@ -62,7 +62,7 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
         return {
             "roots": roots,
             "records": records,
-            "allocation_issues": await read_thread.run(allocation_review.display_issues),
+            "allocation_issues": await read_thread.run(usage_review.display_issues),
         }
 
     observations.register("local-agents", read_local, 10, watched_only=True)
