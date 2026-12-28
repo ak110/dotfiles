@@ -56,6 +56,8 @@
 - 今起きている既存の不具合は別コミットで直し、直せないものは`atk agents notify --body-file <本文>`で委譲元へ伝える。
 - 依頼にない設計・画面の判断をしたら、案と理由をWIの`## 処理結果`へ`atk wi edit <WI> --append --body-file <追記>`で残す。
 - 検証はプロジェクトのコマンドで行う。
+  Codexで入力不要の検証や提出の終了を待つだけなら、開始から終了までを1つのセルにまとめる（`agent-toolkit:host-codex/SKILL.md`「Codex固有の入出力」）。
+  セルの1行目に`// @exec: {"yield_time_ms": 4510000}`を置き、`exec_command`が返した`session_id`に、終了コードが返るまで同じセルで`write_stdin`（空入力、`yield_time_ms: 300000`）を繰り返す。
   対象外のOSでは静的な確認だけにしてCIで判定する。
   画面の変更は`127.0.0.1`で配信した実描画とキーボード操作でも確かめ、直す前後の同じ画面の画像を`atk wi attach`で添付して、変わった点を`## 処理結果`に書く。
 - コミットは担当分だけを論理単位で作り、末尾に`WI: <ファイル名>`（WIごとに1行）と`Co-Authored-By:`を置く。
@@ -102,7 +104,7 @@ atk lane submit
 # --check-only の route が「ブランチで渡す」なら --result <実装・検証・レビューの結果のファイル> を付ける
 ```
 
-数分から45分かかるのでバックグラウンドで実行する（`timeout`は`4500000`）。
+数分から45分かかるので、Codex以外か、並行して進める仕事がある時はバックグラウンドで実行する（`timeout`は`4500000`）。
 扱いは`WI:`の行とWIの状態で決まり、違うWIだけを次で指定する。
 指定は`--adopt <WI>[=<commit>]`（コミットのないWIや調査。根拠は`--note <WI>=<文>`）、`--reject '<WI>=<理由>'`、`--continue <WI>`、`--return <WI>[=<上流WI>]`、`--leave <WI>`。
 `--check-only`の`project_verification`に検証が出て今の先端の合格記録がなければ`--run-verification`を足す。

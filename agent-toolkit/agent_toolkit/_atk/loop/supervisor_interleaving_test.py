@@ -623,15 +623,15 @@ def test_wake_deadline(
 
 _REMOTE_AUDIT = Property(
     "別の場所の監査と分担する",
-    "別の場所が動かしているか成功した、この場所も含む監査があれば、開始から1時間は監査役を起動せず、過ぎれば起動する。失敗した監査と、この場所を含まない監査では待たない",
+    "この場所を含む進行中か成功した監査を見て見送ったら、相手の次の起動時刻を避けて照会する。失敗や対象外なら待たない",
     "同じ範囲を複数の場所で点検して利用枠を使うか、別の場所の失敗の後も監査が欠ける",
 )
 
 
 @pytest.mark.parametrize("status", ["running", "success", "failed"])
-@pytest.mark.parametrize("age", [0, 3599, 3600])
+@pytest.mark.parametrize("age, retry", [(0, 600), (2880, 600), (3000, 480), (3119, 361), (3120, 600), (3599, 121), (3600, 0)])
 @pytest.mark.parametrize("covered", [True, False])
-def test_remote_audit_retry(request, tmp_path, monkeypatch, status, age, covered):
+def test_remote_audit_retry(request, tmp_path, monkeypatch, status, age, retry, covered):
     MUTANTS.apply(request)
     world = World()
     supervisor = Supervisor(tmp_path / "supervisor", world)
@@ -643,15 +643,41 @@ def test_remote_audit_retry(request, tmp_path, monkeypatch, status, age, covered
     deferred = covered and status != "failed" and age < 3600
     assert supervisor._plan_audit(NOW) is not deferred, _REMOTE_AUDIT.violated("別の場所の監査を見落とした")
     monkeypatch.setattr(world, "audit_remotes", lambda: [])
-    delay = min(600, 3600 - age) if deferred else 0
+    delay = retry if deferred else 0
     if delay:
         assert not supervisor._plan_audit(NOW + delay - 1), _REMOTE_AUDIT.violated("待つ期限の前に起動する")
     assert supervisor._plan_audit(NOW + delay), _REMOTE_AUDIT.violated("待つ期限の後も起動しない")
 
 
+def test_remote_audit_renews_before_the_deferred_place_rechecks(request, tmp_path, monkeypatch):
+    MUTANTS.apply(request)
+    world = World()
+    supervisor = Supervisor(tmp_path / "supervisor", world)
+    interval = supervisor_records.AUDIT_INTERVAL_SECONDS
+    audit = {"age": 0, "status": "success", "places": [supervisor_audit.local_key()]}
+    remote = place_status.RemoteState("peer", "peer", place_status.RUNNING, "Linux", audit)
+    monkeypatch.setattr(world, "audit_remotes", lambda: [remote])
+    for hour in range(2):
+        for age in range(0, interval + 61, 30):
+            audit["age"] = age
+            assert not supervisor._plan_audit(NOW + hour * (interval + 60) + age), _REMOTE_AUDIT.violated(
+                "相手の次の起動と重なる"
+            )
+    audit["age"] = interval + 120
+    assert supervisor._plan_audit(NOW + 2 * interval + 180), _REMOTE_AUDIT.violated("相手が次を始めなくても待ち続ける")
+
+
 MUTANTS = Mutants(
     "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
     (
+        Mutant(
+            "remote-audit-synchronized",
+            "見送った場所が相手の次の起動と同時に照会する。",
+            _REMOTE_AUDIT,
+            (Swap(supervisor_audit, "_REMOTE_START_MARGIN", lambda _: 0),),
+            ("test_remote_audit_renews_before_the_deferred_place_rechecks",),
+            detail="相手の次の起動と重なる",
+        ),
         Mutant(
             "remote-audit-ignored",
             "別の場所の監査を無視して、監査役を起動する。",
