@@ -108,6 +108,8 @@ async def select(
         value = result.get("account")
         if "account" not in result or (value is not None and not isinstance(value, dict)):
             raise ValueError("Codexの認証応答にアカウントがありません")
+        if isinstance(value, dict) and value.get("type") not in ("chatgpt", "apiKey"):
+            raise ValueError("Codexの認証応答から認証の種類を判別できません")
         return result
 
     try:
@@ -164,23 +166,23 @@ async def select(
         _LOG.info("Codex接続先を除外しました: provider=%s reason=undefined_or_no_independent_api_auth", candidate)
         return False
 
-    if limit is not None and usable(*entries[0]) is not True:
-        raise ValueError(Check.AUTHORITY.explain(f"指定されたCodex接続 {limit.kind} の認証を確認できません。"))
-
     available: list[str] = []
     for kind, candidate in entries:
-        if candidate == primary:
+        if candidate == primary and limit is None:
             continue
         state = usable(kind, candidate)
         if state is None:
-            if primary is None and not available:
+            if limit is not None or (primary is None and not available):
+                detail = redact_diagnostic(str(auth_error)) or "利用枠からも作業領域を確認できません"
                 raise StartCandidateUnavailable(
-                    "現在のCodex認証を確認できないため、接続先を選べない"
-                    f"（account/read: {type(auth_error).__name__}: {redact_diagnostic(str(auth_error))}）",
+                    "Codex認証の照会が一時的に失敗しました。同じ接続指定で再試行できます。"
+                    f"（account/read: {type(auth_error).__name__}: {detail}）",
                     scope="launch_engine",
-                    next_action="`codex login status`と`atk config usage`でCodexの認証と利用枠を確かめる",
-                ) from auth_error
+                    next_action="同じ接続指定で再試行し、続く場合は`codex login status`と`atk config usage`で認証と利用枠を確かめる",
+                ) from None
             break
+        if not state and limit is not None:
+            raise ValueError(Check.AUTHORITY.explain(f"指定されたCodex接続 {limit.kind} の認証を確認できません。"))
         if state:
             available.append(candidate)
     if primary is None:
