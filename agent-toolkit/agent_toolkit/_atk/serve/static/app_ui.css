@@ -311,7 +311,7 @@
   .ui-result { color: var(--color-secondary-text); }
   .ui-result[data-tone="error"] { color: var(--color-danger); }
   .ui-result[data-tone="warning"] { color: var(--color-warning); }
-  .ui-result[data-tone="success"] { color: var(--color-success); }
+  .ui-result:has(> .ui-notice-dismiss) { display: flow-root; }
   .ui-notice-text { white-space: pre-wrap; }
   .ui-notice-text + .ui-notice-text {
     display: block;
@@ -319,9 +319,10 @@
     padding-block-start: var(--space-2);
     border-block-start: 1px solid currentcolor;
   }
+  /* 1行の文でも枠の高さを変えないよう、1行目の中に収める。 pyfltr: allow-comment(判断の理由) */
   .ui-notice-dismiss {
     float: inline-end;
-    margin: 0 0 var(--space-1) var(--space-2);
+    margin: calc((1lh - var(--field-height)) / 2) 0 calc((1lh - var(--field-height)) / 2) var(--space-2);
     border-color: transparent;
     color: inherit;
     background: transparent;

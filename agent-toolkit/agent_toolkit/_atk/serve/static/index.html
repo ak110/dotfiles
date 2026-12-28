@@ -37,7 +37,7 @@
     </nav>
   </header>
 
-  <div class="wi-screen-scroll">
+  <div class="wi-screen-scroll" data-notice-area>
   <main class="app-layout ui-page ui-stack" data-density="list" id="wi-workspace" tabindex="-1" aria-labelledby="entry-heading" inert data-starting>
     <aside class="filters" aria-label="フィルター条件" data-view-only>
       <div class="wi-query-bar ui-stack">
@@ -420,10 +420,6 @@
     </form>
   </dialog>
 
-  <div id="operation-notice" class="operation-notice ui-toast" role="status" aria-atomic="false" tabindex="-1" hidden>
-    <span id="operation-notice-message" class="operation-notice-message ui-toast-message"></span>
-    <button id="operation-notice-close-button" class="operation-notice-close button-icon ui-toast-close" type="button" aria-label="操作通知を閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
-  </div>
   </div>
   </section>
 
@@ -530,7 +526,8 @@
       <span id="process-loop-status-at" data-end hidden class="process-loop-status-at secondary-text"></span>
       </div>
     </section>
-    <main id="process-loop-app" class="process-loop-body ui-column" data-scroll tabindex="-1" aria-labelledby="process-loop-heading" inert data-starting>
+    <main id="process-loop-app" class="process-loop-body" data-notice-area tabindex="-1" aria-labelledby="process-loop-heading" inert data-starting>
+      <div class="ui-column" data-scroll>
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
       <p id="process-loop-switching" class="ui-pinned-status" role="status"></p>
       <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="process-loop-panel ui-panel ui-bleed ui-stack" data-plain>
@@ -587,6 +584,7 @@
           </div>
         </section>
       </section>
+      </div>
     </main>
   </section>
 
@@ -695,7 +693,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <main id="settings-app" tabindex="-1" aria-labelledby="settings-heading" inert data-starting>
+    <main id="settings-app" data-notice-area tabindex="-1" aria-labelledby="settings-heading" inert data-starting>
       <div class="ui-page">
         <h2 id="settings-heading" class="visually-hidden">設定</h2>
         <div class="settings-layout ui-grid" data-density="loose">
@@ -738,7 +736,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <main id="usage-workspace" class="usage-workspace" tabindex="-1" aria-labelledby="usage-heading" inert data-starting>
+    <main id="usage-workspace" data-notice-area class="usage-workspace" tabindex="-1" aria-labelledby="usage-heading" inert data-starting>
       <div class="ui-page ui-stack">
         <h2 id="usage-heading" class="visually-hidden">利用枠</h2>
         <section class="monitor-overview ui-stack" data-density="tight" aria-label="利用枠の操作">

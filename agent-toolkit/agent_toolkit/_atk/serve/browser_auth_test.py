@@ -307,7 +307,7 @@ async def test_failures_are_readable_where_the_action_was(
         card = page.locator("[data-passkeys]")
         await card.locator(":scope > summary").click()
         first = card.get_by_role("listitem").first
-        control = first.get_by_role("button")
+        control = first.get_by_role("button", name="を削除")
         name = await measured_box(first.locator("strong"))
         box = await measured_box(control)
         assert name is not None and box is not None
@@ -319,9 +319,9 @@ async def test_failures_are_readable_where_the_action_was(
         await expect(failure).to_contain_text("接続できませんでした")
         await expect(failure).to_be_in_viewport(ratio=1)
         await page.unroute("**/api/auth/passkeys/*/delete")
-        await first.get_by_role("button").click()
+        await first.get_by_role("button", name="を削除").click()
         await page.get_by_role("dialog").get_by_role("button", name="パスキーを削除").click()
-        await expect(card.get_by_role("status").filter(has_text="を削除しました。")).to_be_in_viewport(ratio=1)
+        await expect(page.get_by_text("を削除しました。")).to_be_in_viewport(ratio=1)
         await expect(card.get_by_role("listitem")).to_have_count(5)
 
         await page.goto(f"http://localhost:{port}/settings")

@@ -45,7 +45,7 @@ pytestmark = [
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-async def test_global_error_closed_during_sync_restores_refresh_focus(
+async def test_notice_closed_during_sync_does_not_lose_focus(
     browser_harness: _BrowserHarness,
 ) -> None:
     page = browser_harness.page
@@ -80,10 +80,11 @@ async def test_global_error_closed_during_sync_restores_refresh_focus(
         await close_button.click()
         await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
         await playwright.async_api.expect(refresh_button).to_be_disabled()
+        await playwright.async_api.expect(page.locator("main :focus")).to_have_count(1)
     finally:
         release_sync.set()
     await playwright.async_api.expect(refresh_button).to_be_enabled()
-    await playwright.async_api.expect(refresh_button).to_be_focused()
+    await playwright.async_api.expect(page.locator("main :focus")).to_have_count(1)
     await page.unroute("**/api/sync", delay_sync)
 
 
@@ -433,7 +434,7 @@ async def test_finished_sync_leaves_focus_where_the_user_moved_it(browser_harnes
         await show_failure()
         await close.click()
         await expect(notice).to_be_hidden()
-        await expect(refresh).to_be_focused()
+        await expect(row).to_be_focused()
         await show_failure()
         await close.focus()
         release.set()

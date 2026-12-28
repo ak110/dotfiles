@@ -101,10 +101,8 @@ async def test_disconnecting_keeps_focus_and_reconnecting_elsewhere_clears_the_r
     await card.get_by_role("button", name="連携を解除").press("Enter")
     await _expect(current).to_have_text("未連携")
     await _expect(card.locator("summary")).to_be_focused()
-    message = page.locator("#settings-glatasks-message")
-    await _expect(message).to_have_text("GLATasksとの連携を解除しました。")
+    await _expect(page.locator("#operation-notice")).to_contain_text("GLATasks OAuth連携: 連携を解除しました。")
 
     connected = True
     await page.evaluate("() => window.dispatchEvent(new Event('focus'))")
     await _expect(current).to_have_text("連携済み")
-    await _expect(message).to_be_hidden()

@@ -18,7 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
@@ -101,7 +101,7 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
     for choice in ("true", "false", ""):
         await field.select_option(choice)
         await row.get_by_role("button", name="保存").click()
-        await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+        await expect_saved(row)
         expected = {"codex:codex-shared": {"codex_auto_reset": choice}} if choice else {}
         assert json.loads(config.resolve_mutable_setting("account_settings")) == expected
         await expect(field).to_have_value(choice)
@@ -228,7 +228,7 @@ async def test_settings_target_only_the_selected_account(
     await expect(remote.locator(".settings-row-note")).to_have_text("実効値: false（既定値）")
     await remote.get_by_label(host, exact=True).select_option("true")
     await remote.get_by_role("button", name="保存").click()
-    await expect(remote.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(remote)
     assert saved == "true"
     await expect(remote.locator(".settings-row-note")).to_have_text("実効値: true（アカウントの設定）")
     await expect(local.get_by_label("browser-test", exact=True)).to_have_value("false")
@@ -277,7 +277,7 @@ async def test_deleted_account_setting_shows_the_default_before_the_host_is_read
     await expect(row.locator(".settings-row-note")).to_have_text("実効値: true（アカウントの設定）")
     await row.get_by_role("combobox").select_option("")
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     assert [post["value"] for post in posts] == [None]
     await expect(row.locator(".settings-row-note")).to_have_text("実効値: false（既定値）")
     await expect(row.locator("summary .settings-current-values")).to_contain_text("false")

@@ -1,8 +1,9 @@
 import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, RESENDING, hurryReads, recordUpdateSuccess, recoverRead, requireAnswer, resyncWhenVisible, retryReadsNow, setDisplayedReadError, withNextAction} from "./common.js";
+import {clearSuccess, notifySuccess} from "./notice.js";
 import {writeResult} from "./operation.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
 import {registerScreen, writeSearch} from "./shell.js";
-import {changesRepositoryField, focusedField, isProtectionSetting, joinList, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
+import {changesRepositoryField, focusedField, hostLabel, isProtectionSetting, joinList, keepsFailure, readFailing, returnResult, rowDirty, rowSavable, showResultIn, storeRowDraft, syncDraftOffer, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
@@ -228,13 +229,24 @@ function showSaved(row, message, failed, {warning, single, refusal, submitted} =
     return;
   }
   writeResult(row.result, warning ? message + warning : "", "warning");
+  if (!warning) row.item.savedRows.push(row);
   if (warning) {
     revealResult(row.result, row.item);
     const active = document.activeElement;
     if (row.item.block.contains(active) && active.matches("button")) active.scrollIntoView({block: "nearest"});
   }
-  if (row.item.collect().some(other => other.pending)) return;
-  writeResult(row.item.outcome, warning ? "" : message, "success");
+}
+
+// 1回の保存で送った行の結果がそろってから、保存できた分をまとめて知らせる。 pyfltr: allow-comment(判断の理由)
+function finishSaving(record) {
+  const rows = record.collect();
+  if (rows.some(row => row.pending)) return;
+  writeResult(record.outcome, "");
+  const failed = new Set(rows.filter(row => row.result.getAttribute("role") === "alert").map(({host}) => host));
+  const saved = new Set(record.savedRows.splice(0).map(({host}) => host).filter(host => !failed.has(host)));
+  if (!saved.size) return;
+  const hosts = failed.size ? `（${[...saved].map(hostLabel).join("、")}）` : "";
+  notifySuccess({key: record.outcome, message: `${record.name}${hosts}を保存しました。`});
 }
 
 function revealResult(result, record) {
@@ -250,6 +262,7 @@ function acceptSaved(row, submitted) {
 }
 
 function saveRows(rows) {
+  for (const record of new Set(rows.map(row => row.item))) clearSuccess(record.outcome);
   for (const row of rows) {
     if (!rowSavable(row)) continue;
     // モデル候補は折り返して読ませる欄なので、Enterで入る見えない改行も区切りとして送る。 pyfltr: allow-comment(判断の理由)
@@ -270,6 +283,7 @@ function saveRows(rows) {
         showSaving(row.item);
         if (followUp.saved) showSaved(row, "保存しました。", false);
         else if (rows.length === 1) showSaved(row, followUp.reason, true, {single: true});
+        finishSaving(row.item);
         updateUnsaved();
         return;
       }
@@ -303,6 +317,7 @@ function saveRows(rows) {
       if (!failed) acceptSaved(row, submitted);
       showSaving(row.item);
       showSaved(row, message, failed, {warning, single: rows.length === 1, refusal: outcome.payload, submitted});
+      finishSaving(row.item);
       updateUnsaved();
     });
   }
@@ -353,14 +368,13 @@ function updateUnsaved() {
     showSaving(record);
     for (const row of rows) {
       if (row.candidateError) refreshCandidateError(row);
-      else if (!rowDirty(row) && row.result.getAttribute("role") === "alert") writeResult(row.result, "");
+      else if (!rowDirty(row) && !keepsFailure(row) && row.result.getAttribute("role") === "alert") writeResult(row.result, "");
       if (row.editingError) {
         const error = [row.otherNotes, !rowDirty(row) && row.editingError].filter(Boolean).join(" ");
         if (row.note.textContent !== error) row.note.textContent = error;
         row.note.hidden = !error;
       }
     }
-    if (savable && !rows.some(row => row.pending) && record.outcome.getAttribute("role") === "status") writeResult(record.outcome, "");
     record.unsaved.hidden = !unsaved;
     record.changed?.();
     syncDraftOffer(record);

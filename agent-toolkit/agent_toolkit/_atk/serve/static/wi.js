@@ -9,7 +9,7 @@ import {
 } from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {
-  api, closeOperationNotice, detailFailureMessage, keepOperationNoticeSpace, resolveFailure, runPending, setGlobalError, showCopyFailure
+  api, detailFailureMessage, resolveFailure, runPending, setGlobalError, showCopyFailure
 } from "./wi_feedback.js";
 import {
   byId, wiState
@@ -65,7 +65,7 @@ async function synchronizeAndLoad() {
         // この失敗の文は、`git_failure_next_action`が端末と保存先を操作の中に入れる。 pyfltr: allow-comment(連動先)
         const located = syncFailure.payload?.code === 'git_sync_failed';
         setGlobalError(located ? syncFailure.wiReason :
-          detailFailureMessage(syncFailure, syncFailure.outcomeUnknown ? '' : 'Git同期に失敗しました。'), 'sync', {located});
+          detailFailureMessage(syncFailure, syncFailure.outcomeUnknown ? '' : 'Git同期に失敗しました。'), 'sync', {located, pressed: true});
       }
       await listed;
     }));
@@ -169,11 +169,6 @@ function attachDialogCloseHandlers(dialogId, closeButtonId, close) {
   });
 }
 
-function handleFocusIn(event) {
-  if (!byId('operation-notice').contains(event.target)) wiState.lastFocusedElement = event.target;
-  wiState.refreshFocusRequested = false;
-}
-
 function handleSearchInput(event) {
   cancelSearchTimer();
   const operation = beginUserListOperation();
@@ -212,14 +207,11 @@ function bindEvents() {
     if (!relatedTarget) return;
     if (target.matches(':focus-visible')) target.scrollIntoView({block: 'nearest', inline: 'nearest'});
   });
-  document.addEventListener('focusin', handleFocusIn);
   document.addEventListener('atk-repository-settings-change', () => {
     void initialization.then(() => Promise.all([loadBranchRegistry(), reloadFromExternalChange()]));
   });
   globalThis.addEventListener?.('popstate', () => { void restoreFromUrl(); });
   document.addEventListener('atk-notification-target-will-open', closeIdleDetailForNotification);
-  keepOperationNoticeSpace();
-  byId('operation-notice-close-button').addEventListener('click', closeOperationNotice);
   byId('previous-page-button').addEventListener('click', () => { void movePage(-1); });
   bindSearchScopeTooltip(byId('search-input'));
   const detailFilename = () => byId('detail-filename').textContent;
@@ -388,7 +380,6 @@ async function init() {
     delete byId('detail-more').dataset.answering;
     byId('detail-more').open = false;
   });
-  document.addEventListener('focusin', handleFocusIn);
   restoreListFromUrl();
   initializeApp();
   await initialization;

@@ -2,7 +2,7 @@ import {orderedRepositories, placeNodes, repositoryShortName, saveRepositoryOrde
 import {confirmAction} from "./confirm_dialog.js";
 import {bindFormDraft} from "./drafts.js";
 import {firstControl, holdFocus, recordItems} from "./focus_keeper.js";
-import {createOperation, resultElement, showResult, writeResult} from "./operation.js";
+import {createOperation, resultElement, resultTextId, writeResult} from "./operation.js";
 import {SECTION_HEAD, button, changesRepositoryField, control, createRow, element, focusedField, hostLabel, joinList, onItemClose, rowDirty, setValue, nextFieldId, returnResult, showResultIn} from "./settings_parts.js";
 
 // 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。 pyfltr: allow-comment(判断の理由)
@@ -83,10 +83,6 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.summary.scrollIntoView({block: "nearest"});
   }
 
-  // 登録の削除の結果は、消えた行の場所に出す。 pyfltr: allow-comment(判断の理由)
-  const removed = resultElement("settings-row-result");
-  let removedAt = 0;
-
   function repositoryNames() {
     return orderedRepositories(Object.keys(data("").repositories).sort());
   }
@@ -165,14 +161,11 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.rows.append(common, hostGroup(record.hostFields));
     record.footer.after(shared.result);
     record.sharedRow = shared;
-    const removal = createOperation(record.outcome);
+    const removal = createOperation(record.outcome, {name: () => repo});
     const remove = button("登録を削除", async () => {
       if (await confirmAction({title: "登録の削除の確認", text: `${repo}の登録を削除しますか？`, action: "削除する", danger: true})) void actions.run("", {action: "repo", operation: "remove", repo}, removal, remove, {
         verb: "削除", settled: () => !Object.hasOwn(data("").repositories, repo),
-        done() {
-          showResult(removed, `${repo}の登録を削除しました。`, "success");
-          return "";
-        },
+        done: () => `${repo}の登録を削除しました。`,
       });
     }, "button-danger form-actions-start");
     record.footer.prepend(remove);
@@ -211,7 +204,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const [pathTitle, loopTitle] = REPOSITORY_HOST_FIELDS;
     const path = control();
     path.setAttribute("aria-label", `${hostLabel(row.host)} ${pathTitle}`);
-    path.setAttribute("aria-describedby", row.result.id);
+    path.setAttribute("aria-describedby", resultTextId(row.result));
     const loop = control(["true", "false"], false);
     loop.setAttribute("aria-label", `${hostLabel(row.host)} ${loopTitle}`);
     fields.append(labeledField(pathTitle, path), labeledField(loopTitle, loop));
@@ -233,8 +226,6 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     });
     for (const [repo, record] of repositories) {
       if (repo && !Object.hasOwn(local, repo) && !record.sharedRow.pending && !record.publisherRow.pending) {
-        removedAt = [...repositories.values()].filter(({block}) => block.compareDocumentPosition(record.block) & Node.DOCUMENT_POSITION_FOLLOWING).length;
-        writeResult(removed, "");
         record.block.remove();
         repositories.delete(repo);
       }
@@ -279,7 +270,6 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     }
     // 一覧から消えても、送信中のリポジトリは結果を出すまで後ろに残す。 pyfltr: allow-comment(判断の理由)
     const blocks = [...new Set([...ordered, ...repositories.keys()])].map(repo => repositories.get(repo).block);
-    blocks.splice(removedAt, 0, removed);
     placeNodes(group, [...group.querySelectorAll(SECTION_HEAD), ...blocks, addRepositoryEditor()]);
     restoreFocus();
   }
@@ -292,7 +282,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     addRepository.append(element("summary", "リポジトリを追加"));
     const form = element("form", "", "settings-add-repository ui-stack");
     const output = resultElement("settings-item-result");
-    const operation = createOperation(output);
+    const operation = createOperation(output, {name: () => "リポジトリを追加"});
     const fields = {};
     const sharedFields = element("div", "", "ui-fields");
     const host = hostField("");
@@ -328,14 +318,13 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       if (fields.merge_from.value) payload.merge_from = joinList(fields.merge_from.value);
       const field = focusedField(form);
       if (!operation.running) returnResult(output);
-      writeResult(removed, "");
       void actions.run("", payload, operation, submit, {
         verb: "追加",
         done({warning}) {
           for (const input of Object.values(fields)) input.value = input.dataset.initialValue ?? "";
           if (form.contains(document.activeElement)) addRepository.querySelector("summary").focus();
           addRepository.open = false;
-          return warning ? {message: `追加しました。${warning}`, tone: "warning"} : "";
+          return warning ? {message: `追加しました。${warning}`, tone: "warning"} : `${payload.repo}を追加しました。`;
         },
         failed(message) {
           if (field) showResultIn(output, field);

@@ -16,7 +16,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected, expect_saved  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
@@ -594,7 +594,7 @@ async def test_setting_draft_comes_back_but_secret_is_never_stored(screen_harnes
     await _expect(port.locator(".settings-draft-state")).to_be_visible()
     await field.fill("54003")
     await port.get_by_role("button", name="保存", exact=True).click()
-    await _expect(port.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(port)
     assert not prompts
 
     await page.goto(screen_harness.base_url + "/settings?group=connections")

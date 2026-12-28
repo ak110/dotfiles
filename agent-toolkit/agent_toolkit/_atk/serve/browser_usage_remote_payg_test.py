@@ -16,7 +16,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved, press_usage_refresh  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -290,7 +290,7 @@ async def test_weekly_payg_remote_save_readback_failure_keeps_previous_value(
     await expect(field).to_have_value("40")
     await field.fill("60")
     await row.get_by_role("button", name="保存", exact=True).click()
-    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(row)
     assert saved
     await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
     await expect(_status(page, host)).to_contain_text("再取得を試してください。")

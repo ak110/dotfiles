@@ -2,8 +2,8 @@ import {
   EDITABLE_STATES, MUTABLE_STATES, PROCESSABLE_STATES, SETTABLE_STATES, TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, pendingDetailButton, repositoryName, wiState
 } from "./wi_state.js";
 import {
-  api, clearDialogMessages, deliverOperationFailure, deliverOperationMessage, detailFailureMessage,
-  dropFailures, firstInvalid, focusBelowAlert, focusWithActions, openDialog, resolveFailure, revealAlert, setFieldError, setTextMessage, showToast
+  api, clearDialogMessages, deliverFailureMessage, deliverOperationFailure, detailFailureMessage,
+  dropFailures, firstInvalid, focusBelowAlert, focusWithActions, openDialog, resolveFailure, revealAlert, setFieldError, setTextMessage
 } from "./wi_feedback.js";
 import {
   announceDetail, closeDetailDialog, detailRead, displaySentAnswer, entryButtonForKey,
@@ -30,6 +30,7 @@ import {
 import {
   emptyListTarget, entryStateText, stateLabel
 } from "./wi_list_render.js";
+import {clearSuccess, notifySuccess} from "./notice.js";
 import {askWrite, isUnanswered} from "./write_request.js";
 
 // `doubtful`は、前に送った操作の結果が分からないまま送るか。 pyfltr: allow-comment(判断の理由)
@@ -103,7 +104,7 @@ function reportDetailFailure(mutation, error) {
   }
   if (wiState.detailMutations.get(key)?.operation === operation) return;
   if (closed) {
-    deliverOperationMessage(page, true, [key], {key: failureKey(key, operation), inputMode: mutation.inputMode, target: key, pageMessage: page});
+    deliverFailureMessage(page, {filenames: [key], key: failureKey(key, operation), inputMode: mutation.inputMode, target: key, pageMessage: page});
     return;
   }
   const refusal = uncertain ? '' : `${refused} `;
@@ -116,8 +117,8 @@ function reportDetailFailure(mutation, error) {
 
 function showResult({sent: {filename}, operation, inputMode, typed}, result) {
   retireDetailResult({unseen: true});
-  deliverOperationMessage(filename, true, result.kind === 'lost' ? [filename] : [], {
-    key: failureKey(filename, operation), inputMode, target: filename, result: {...result, typed: Boolean(typed), setting: operation === 'settings'}
+  deliverFailureMessage(filename, {
+    filenames: result.kind === 'lost' ? [filename] : [], key: failureKey(filename, operation), inputMode, target: filename, result: {...result, typed: Boolean(typed), setting: operation === 'settings'}
   });
   judgeDetail();
   revealAlert(byId('detail-alert'));
@@ -129,15 +130,14 @@ function focusAfterFailure({sent, typed, focus = focusWithActions}, {reads = fal
   else if (!document.activeElement?.matches('textarea')) focusDetail(reads ? null : document.activeElement);
 }
 
-function finishDetailMutation(sent, message, timing = {}) {
+function finishDetailMutation(sent, notice, timing = {}) {
   const sameDetail = isCurrentMutationDetail(sent);
   if (sameDetail) closeDetailDialog();
   const reloaded = loadEntriesAfterChange({showLoading: false, timing}).then(() => {
     if (!sameDetail || document.activeElement !== document.body) return;
     (entryButtonForKey(sent.filename) || document.querySelector('.entry-select') || emptyListTarget()).focus();
   });
-  if (sameDetail) deliverOperationMessage(message);
-  else showToast(message);
+  notifySuccess(notice);
   return reloaded;
 }
 
@@ -190,7 +190,7 @@ function hideResending() {
 }
 
 async function runDetailMutation(mutation, {answer, input}) {
-  const {operation: pendingKey, button, request, message: successMessage, onSuccess, sent} = mutation;
+  const {operation: pendingKey, button, request, message: successMessage, warning = () => '', onSuccess, sent} = mutation;
   const operation = beginOperation('wi', `mutation:${pendingKey}`, {trigger: 'click'});
   const {filename, visit} = sent;
   if (!answer) {
@@ -198,6 +198,7 @@ async function runDetailMutation(mutation, {answer, input}) {
     retireDetailResult();
   }
   resolveFailure(failureKey(filename, pendingKey));
+  clearSuccess(filename);
   if (wiState.unansweredMutation?.sent.filename === filename) wiState.unansweredMutation = null;
   operation.timing.answer = answer;
   operation.timing.onResend = () => showResending(sent);
@@ -259,8 +260,9 @@ async function runDetailMutation(mutation, {answer, input}) {
   if (pendingKey === 'delete') dropFailures(failure => failure.key.endsWith(`:${filename}`));
   const reloadDeferred = takeDeferredReload();
   const message = typeof successMessage === 'function' ? successMessage(result) : successMessage;
+  const notice = {key: filename, name: filename, message, warning: warning(result)};
   if (typedLater()) {
-    deliverOperationMessage(message);
+    notifySuccess(notice);
     void loadEntriesAfterChange({showLoading: false, timing: operation.timing});
     operation.end('ok');
     return;
@@ -271,7 +273,7 @@ async function runDetailMutation(mutation, {answer, input}) {
     if (reloadDeferred) void reloadOpenDetailFromExternalChange();
     return;
   }
-  void finishDetailMutation(sent, message, operation.timing)
+  void finishDetailMutation(sent, notice, operation.timing)
     .finally(() => operation.end('ok'));
   if (reloadDeferred) void reloadOpenDetailFromExternalChange();
 }
@@ -300,15 +302,15 @@ export async function saveEntry() {
     button: byId('save-entry-button'), typed: byId('edit-content'), inputMode: 'edit',
     focus: field => focusBelowAlert(field, byId('detail-alert')),
     request: timing => draft.send(() => api(path, {method: 'PUT', body: JSON.stringify(payload), timing})),
-    message: result => `${key}を保存しました。${maskedNotice(result)}`,
+    message: `${key}を保存しました。`, warning: maskedNotice,
     available: ({state}) => EDITABLE_STATES.has(state), refreshAttachments: refreshEditAttachments
   });
 }
 
-function shownInOpenDetail(sent, message, show) {
+function shownInOpenDetail(sent, notice, show) {
   void loadEntriesAfterChange({showLoading: false});
   if (isCurrentMutationDetail(sent)) return show();
-  showToast(message);
+  notifySuccess({key: sent.filename, ...notice});
   return undefined;
 }
 
@@ -362,7 +364,7 @@ export async function saveAnswer() {
     const entry = answer.trim() && (result.entry.posts?.length ?? 0) < (wiState.currentEntry?.posts?.length ?? 0) &&
       wiState.currentEntry.filename === key ? wiState.currentEntry : result.entry;
     const notice = maskedSentNotice(entry, payload);
-    return shownInOpenDetail(sent, message + notice, () => displaySentAnswer(entry, message, notice));
+    return shownInOpenDetail(sent, {message, warning: notice}, () => displaySentAnswer(entry, message, notice));
   };
   await submitDetailMutation({
     operation: 'answer', sent, action: `${key}へ${word}でき`,
@@ -397,7 +399,7 @@ export async function confirmReport() {
     ? {filename: entry.filename, expected_content: entry.content}
     : {filenames: [entry.filename], expected_content: entry.content, ...(entry.state === 'hold' ? {state: 'hold'} : {})};
   clearDialogMessages('detail');
-  const showConfirmed = wiState.displayMode !== 'waiting' ? null : message => shownInOpenDetail(sent, message, async () => {
+  const showConfirmed = wiState.displayMode !== 'waiting' ? null : message => shownInOpenDetail(sent, {message}, async () => {
     await reloadOpenDetailFromExternalChange();
     if (!isCurrentMutationDetail(sent)) return;
     announceDetail(message);

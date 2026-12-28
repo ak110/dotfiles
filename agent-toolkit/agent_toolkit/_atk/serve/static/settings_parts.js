@@ -1,5 +1,5 @@
 import {SERVE_HOST} from "./common.js";
-import {resultElement, writeResult} from "./operation.js";
+import {nameResult, resultElement, writeResult} from "./operation.js";
 import {createDraftOffer, focusRestored, hasRestorableValues, leaveField, restoreValues, storeValues} from "./drafts.js";
 
 export function hostLabel(name) {
@@ -131,6 +131,8 @@ export function createRow(item, host, rowElement) {
     result: resultElement("settings-row-result"),
     note: element("p", "", "settings-row-note secondary-text"),
   };
+  nameResult(row.result, () => host ? `${item.name}（${host}）` : item.name);
+  row.result.addEventListener("dismiss", () => { row.candidateError = null; });
   row.element.dataset.host = host;
   row.result.dataset.rowResult = "";
   row.note.hidden = true;
@@ -160,6 +162,11 @@ export function showResultIn(result, field) {
 
 export function rowDirty(row) {
   return Boolean(row.pending) || row.inputs.some(input => input.value !== input.dataset.initialValue);
+}
+
+// 入力を前回の書きかけへ移した後も、保存できなかった理由は、読んで保存し直すまで残す。 pyfltr: allow-comment(判断の理由)
+export function keepsFailure(row) {
+  return row.offered && row.result.getAttribute("role") === "alert";
 }
 
 export function rowOffersDraft(row) {
@@ -207,8 +214,8 @@ export function closeRowDrafts(item) {
   for (const row of item.collect()) {
     if (row.pending || !rowDirty(row) || !leaveField(row.draftKey, row.inputs)) continue;
     row.candidateError = null;
-    writeResult(row.result, "");
     offerRowDraft(row);
+    if (!keepsFailure(row)) writeResult(row.result, "");
   }
   if (!item.collect().some(rowOffersDraft)) item.draftOffer?.hide();
   item.block.dispatchEvent(new Event("change", {bubbles: true}));

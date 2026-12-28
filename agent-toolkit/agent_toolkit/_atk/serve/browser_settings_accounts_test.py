@@ -21,6 +21,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure, measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    expect_saved,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -83,7 +84,7 @@ async def test_hosts_of_one_account_share_one_budget_field(
     await _screenshot(page, f"budget-before-{width}")
     await shared.fill("50")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     await expect(shared).to_have_value("50")
     await expect(item).not_to_contain_text("由来:")
     assert config_settings.account_row(_ROW) == {_KEY: "50"}
@@ -130,7 +131,7 @@ async def test_shared_budget_is_saved_through_a_reachable_host(screen_harness: _
     )
     await item.get_by_label("peer-b", exact=True).fill("50")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect_saved(item)
     assert saved_hosts == ["peer-b"]
 
 
