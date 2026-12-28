@@ -476,7 +476,7 @@
     border-block-start: 0;
   }
   .ui-toast-close {
-    margin: calc((1lh - var(--field-height)) / 2) calc(-1 * var(--space-2)) calc((1lh - var(--field-height)) / 2) 0;
+    margin: var(--dismiss-margin) calc(-1 * var(--space-2)) var(--dismiss-margin) 0;
     border-color: transparent;
     color: inherit;
     background: transparent;
