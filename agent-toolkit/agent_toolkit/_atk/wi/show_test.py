@@ -57,6 +57,9 @@ class TestShowSingleFile:
                 "旧記録",
             )
         )
+        assert "type: uwi" in header
+        with pytest.raises(WebInputError, match="type"):
+            parse_show_batch(compact.replace("#全項目: --full", "#"))
         with pytest.raises(WebInputError, match="frontmatter"):
             parse_show_batch(compact)
         full = _run_wi(capsys, tmp_path, 0, [*args, "--full"]).out

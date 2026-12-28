@@ -187,7 +187,7 @@ def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> l
         raise WebInputError(
             Check.MISTAKE.explain(f"エントリ見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {name}"),
             next_action=(
-                "`atk wi show`の出力を編集せずに渡すか、"
+                "`atk wi show --full <ファイル名>`か`atk wi show --all`の出力を編集せずに渡すか、"
                 f"エントリ見出しの` {_show_attachments.COUNT_KEY}=<件数>`と本文の後の添付一覧の行を一緒に削除して再実行する"
             ),
         )

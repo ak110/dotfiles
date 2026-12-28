@@ -7,7 +7,7 @@ from collections.abc import Iterable
 import pytest
 
 import agent_toolkit
-from agent_toolkit._atk.wi import add_drafts, branches, lease
+from agent_toolkit._atk.wi import add_drafts, add_validation, branches, lease
 from agent_toolkit._atk.wi.add_question_review import REVIEW_KEY
 from scripts.verification_scan_rules import scan_files
 
@@ -48,6 +48,7 @@ _FIELD_REASONS = {
     "run_skill_report": "報告用UWIと判断を求めるUWIを区別する",
     "run_skill_run_id": "報告を起動した実行に関連付ける。手入力しない",
     "scope": "問いと結果を対象作業へ対応付ける",
+    "session_review_failure_key": "同じ会話の点検失敗を重ねて起票しないために照合する",
     "source": "項目の由来を区別する",
     "kind": "起草時の要望と不具合の区別は由来から復元できない",
     "adopted_at": "本文や更新日時を使わず期間内の採用を選ぶ",
@@ -63,6 +64,7 @@ _FIELD_REASONS = {
 
 # 保存済みの値を扱う関数に限る。投入時の検査も同じ辞書名とキーを使うため。 pyfltr: allow-comment(判断の理由)
 _SAVED_READERS = {
+    "run_skill_batch_failures.py": {"failure_entry"},
     "run_skill_batch_observation.py": {"_has_report_identity"},
     "wi/add_drafts.py": {"_registered", "registered_retries"},
     "wi/add_reports.py": {"check_run_report_sync"},
@@ -214,7 +216,7 @@ def _stored_keys(path: pathlib.Path) -> set[str]:
     return keys.union(*(_expression_keys(module, call.args[0]) for call in calls))
 
 
-def _read_keys(module: _Module, nodes: Iterable[ast.AST]) -> set[str]:
+def _read_keys(module: _Module, nodes: Iterable[ast.AST], *, inputs: bool = False) -> set[str]:
     keys: set[str] = set()
     for node in nodes:
         if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load):
@@ -223,7 +225,10 @@ def _read_keys(module: _Module, nodes: Iterable[ast.AST]) -> set[str]:
             owner, key = node.func.value, node.args[0]
         else:
             continue
-        if (isinstance(owner, ast.Name) and owner.id in {"data", "metadata", "frontmatter", "fields"}) or (
+        if inputs:
+            if isinstance(owner, ast.Name) and owner.id in _METADATA_NAMES:
+                keys |= _key(module, key)
+        elif (isinstance(owner, ast.Name) and owner.id in {"data", "metadata", "frontmatter", "fields"}) or (
             isinstance(owner, ast.Subscript)
             and isinstance(owner.value, ast.Name)
             and owner.value.id == "parsed"
@@ -253,6 +258,13 @@ def test_each_wi_frontmatter_key_has_a_consumer_and_a_reason_to_change_it() -> N
         in_wi = path.is_relative_to(_WI_ROOT)
         if in_wi or f"{_SERIALIZER}(" in path.read_text(encoding="utf-8"):
             stored |= _stored_keys(path)
+        if in_wi:
+            module = _module(path)
+            stored |= (
+                _read_keys(module, module.nodes, inputs=True)
+                - add_validation._UNSAVED_ADD_KEYS
+                - {add_drafts.KEY, add_drafts.NEEDS}
+            )
         readers = _SAVED_READERS.get(path.relative_to(_WI_ROOT.parent).as_posix())
         if readers:
             module = _module(path)

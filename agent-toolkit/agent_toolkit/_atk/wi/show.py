@@ -176,7 +176,8 @@ def _compact(text: str) -> str:
     data, body = parsed
     if lease_owner.KEY not in data and _OMITTED_KEYS.isdisjoint(data):
         return text
-    header = COMPACT_PREFIX
+    # 省略の印を知らない古いバージョンの一括取り込みも、typeがないと受け付けない。 pyfltr: allow-comment(外部制約)
+    header = f"{COMPACT_PREFIX}  type: {data.pop('type', '不明')}"
     if lease_owner.KEY in data:
         owner = lease_owner.Owner.parse(data.pop(lease_owner.KEY))
         summary = f"{owner.kind}@{owner.place}" if owner else "不明"

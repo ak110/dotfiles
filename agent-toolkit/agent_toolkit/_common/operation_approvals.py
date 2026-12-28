@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+import secrets
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 
@@ -27,6 +28,7 @@ class Approval(TypedDict):
     question_hash: str
     state: ApprovalState
     remaining: NotRequired[str]
+    use_id: NotRequired[str]
 
 
 def fingerprint(value: Any) -> str:
@@ -171,6 +173,8 @@ def bind_answer(metadata: dict[str, Any], question: str, answer: str, *, choices
         approval["remaining"] = str(limit)
 
     if isinstance(previous, dict) and previous.get("request_hash") == approval["request_hash"]:
+        if "use_id" in previous:
+            approval["use_id"] = previous["use_id"]
         approval["state"] = previous.get("state", "invalid")
         if thread and approval["state"] == SUPERSEDED:
             approval["state"] = "approved"
@@ -217,5 +221,7 @@ def consume(
             approval["state"] = "consumed"
     else:
         approval["state"] = "consumed"
+    # 別のホストで同じ残り回数から消費した時、同期が同じ変更とみなすと、両方の操作が通る。 pyfltr: allow-comment(判断の理由)
+    approval["use_id"] = secrets.token_hex(8)
     metadata["operation_approval"] = approval
     return True
