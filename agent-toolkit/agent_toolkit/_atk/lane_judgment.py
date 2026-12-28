@@ -272,23 +272,35 @@ def _unlabeled(decided: _Decided) -> Iterable[str]:
         yield unlabeled
 
 
+def _relabel(subject: Subject, name: str) -> str:
+    """採否を終えるWIには、待っても続きのコミットを載せられない。 pyfltr: allow-comment(判断の理由)"""
+    command = f"{_create_command(subject.record, _kept(subject.record, subject.callers))} --wi <AWI>"
+    # 直接取り込んだ後のレーンは、コミットがあると割当を変えられない。 pyfltr: allow-comment(判断の理由)
+    assign = "割り当てる" if lane_stage.finalized(subject.record) is not None else f"`{command}`で割り当てる"
+    return (
+        f"このWIでは渡せないため、続きのAWIを起票し、{assign}。コミットの`WI:`の行は、そのAWIへ替える"
+        "（ほかのAWIのコミットと一緒に渡すなら、行を外すだけでもよい。ツリーが同じなら再レビューは要らない）"
+        + (f"。{name}への扱いの指定は外す" if name in subject.chosen else "")
+    )
+
+
 def _awaiting_commits(decided: _Decided, taken: Collection[str]) -> Iterable[str]:
-    """取り込みを待つ変更は、直接取り込んでも渡し直しても、取り込み担当の検証と採否を飛ばす。
+    """取り込みを待つ変更は、直接取り込んでも渡し直しても、取り込み担当の検証と採否を飛ばすため、`--force`でも断る。
     pyfltr: allow-comment(判断の理由)
     """
     subject = decided.subject
     for name in sorted(taken):
         handed = f"{name}: 取り込みを待つ変更（{subject.waiting[name]}）"
         if decided.facts[name].commits and not decided.landed:
-            message = f"{handed}のコミットが取り込み範囲にある"
-            if not subject.force:
+            handed_head = subject.waiting[name].rpartition("-")[2]
+            if lane_records.is_ancestor(subject.tree, handed_head, subject.target_head):
+                yield f"{name}: 渡した変更が統合先に入った後のコミットがある。{_relabel(subject, name)}"
+            else:
                 yield (
-                    f"{message}。採否は取り込み担当が終えるため、扱いを指定せずに、それまで待つ。"
+                    f"{handed}のコミットが取り込み範囲にある。採否は取り込み担当が終えるため、扱いを指定せずに、それまで待つ。"
                     "誤って含めたなら、除いて再レビューする"
                 )
-                continue
-            subject.warnings.append(f"{message}（--forceにより続行した）")
-        if name in subject.chosen:
+        elif name in subject.chosen:
             yield f"{handed}の採否は取り込み担当が終える。扱いの指定を外す"
 
 
@@ -369,6 +381,8 @@ def _not_carried(decided: _Decided) -> Iterable[str]:
                 f"{name}: ブランチで渡す時は、コミットのあるWIを途中のまま続けられない。"
                 f"残りを終えて`--adopt {name}`で渡すか、そのコミットを除いて再レビューする"
             )
+        elif treatment == "done":
+            yield f"{name}: 終了済みのWIのコミットがブランチにある。{_relabel(subject, name)}"
         elif treatment != "adopt":
             yield (
                 f"{name}: 渡さないWIのコミットがブランチにある。そのコミットを除いて再レビューするか、`--adopt {name}`で渡す"

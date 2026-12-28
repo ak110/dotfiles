@@ -706,40 +706,82 @@ def test_a_landed_wi_is_left_to_the_integrator(
     assert entries.entry_path(flow.notes, lane.first).read_text(encoding="utf-8") == before
 
 
-@pytest.mark.usefixtures("own_process_tree")
-@pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで一度渡し、統合先に入る前に直接の取り込みを試みる。")
-def test_a_change_waiting_in_the_queue_is_not_integrated_directly(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    lane = _Lane(flow, pushes=True)
+_FORCED = ("--force", "--reason", "確認済み")
+
+
+def _handed(lane: _Lane, monkeypatch: pytest.MonkeyPatch, holder: str, *, landed: bool) -> None:
+    """最初のWIをブランチで渡し、取り込み担当の状態を`holder`にする。 pyfltr: allow-comment(判断の理由)"""
+    flow = lane.flow
     monkeypatch.setattr(lane_push, "_send", lambda *_args: None)
     monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
     code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=True, check_only=False)
     assert code == 0, err
+    if landed:
+        git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", str(lane.record["branch"]))
+    if holder in {"same", "another"}:
+        flow.ok("wi", "start-processing", lane.first, "--target-repo", str(flow.repo))
+    if holder == "another":
+        lane.edit(lane.first, owner={"id": "0" * 32, "session": "integrator"})
+    if holder == "adopted":
+        flow.ok("wi", "adopt", lane.first, "--target-repo", str(flow.repo))
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(8.0, reason="実Gitのレーンで一度渡し、統合先に入る前に、直接とブランチの両方の本実行を試みる。")
+@pytest.mark.parametrize("holder", ["inbox", "same", "another"])
+def test_a_change_waiting_in_the_queue_goes_out_only_by_its_integrator(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, holder: str
+) -> None:
+    lane = _Lane(flow, pushes=True)
+    _handed(lane, monkeypatch, holder, landed=False)
     before = lane.unchangeable()
-    for check_only in (True, False):
-        code, _, err = _submitted(lane, monkeypatch, pushes=False, check_only=check_only)
-        assert code == 2 and "取り込みを待つ変更（handoff/lane-01-" in err and err.count(f"{lane.first}: ") == 1, err
+    for forced in ((), _FORCED):
+        for check_only in (True, False):
+            code, _, err = _submitted(lane, monkeypatch, *forced, pushes=False, check_only=check_only)
+            assert code == 2 and "取り込みを待つ変更（handoff/lane-01-" in err and "それまで待つ" in err, err
+            assert err.count(f"{lane.first}: ") == 1, err
+    assert lane.unchangeable() == before
+    lane.commit("more", f"feat: 足した変更\n\nWI: {lane.first}")
+    lane.commit("second", f"feat: 続き\n\nWI: {lane.second}")
+    before = lane.unchangeable()
+    code, _, err = _submitted(lane, monkeypatch, *_FORCED, pushes=True, check_only=False)
+    assert code == 2 and "それまで待つ" in err, err
     assert lane.unchangeable() == before
 
 
 @pytest.mark.usefixtures("own_process_tree")
-@pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで一度渡し、統合先に入った後、採用の前に同じWIのコミットを足す。")
-@pytest.mark.parametrize("options", [(), ("--adopt", "{first}")], ids=["plain", "adopt"])
-@pytest.mark.parametrize("started", [False, True], ids=["inbox", "processing"])
-def test_more_commits_of_a_landed_wi_wait_for_the_integrator(
-    flow: _Flow, monkeypatch: pytest.MonkeyPatch, options: tuple[str, ...], started: bool
+@pytest.mark.cpu_limit(10.0, reason="実Gitのレーンで一度渡した後に足したコミットを、断りの案内どおりに直して渡す。")
+@pytest.mark.parametrize("holder", ["inbox", "same", "another", "adopted"])
+@pytest.mark.parametrize("relabel", [True, False], ids=["new-awi", "with-another-awi"])
+def test_commits_added_after_the_change_landed_go_out_as_shown(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, holder: str, relabel: bool
 ) -> None:
     lane = _Lane(flow, pushes=True)
-    monkeypatch.setattr(lane_push, "_send", lambda *_args: None)
-    monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
-    code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=True, check_only=False)
-    assert code == 0, err
-    git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", str(lane.record["branch"]))
-    if started:
-        flow.ok("wi", "start-processing", lane.first, "--target-repo", str(flow.repo))
+    _handed(lane, monkeypatch, holder, landed=True)
+    text = entries.entry_path(flow.notes, lane.first).read_text(encoding="utf-8")
+    if not relabel:
+        lane.commit("second", f"feat: 続き\n\nWI: {lane.second}")
     lane.commit("more", f"feat: 足した変更\n\nWI: {lane.first}")
-    code, _, err = _submitted(lane, monkeypatch, "--continue", "{second}", *options, pushes=True)
-    assert code == 2 and "取り込みを待つ変更（handoff/lane-01-" in err and "それまで待つ" in err, err
-    assert "--adopt" not in err and err.count(f"{lane.first}: ") == 1, err
+    keep = ("--continue", "{second}") if relabel else ()
+    before = lane.unchangeable()
+    for options in ((), ("--adopt", "{first}"), _FORCED):
+        code, _, err = _submitted(lane, monkeypatch, *keep, *options, pushes=True, check_only=options != _FORCED)
+        assert code == 2 and "続きのAWIを起票し" in err and "それまで待つ" not in err, err
+        assert "--adopt" not in err and ("扱いの指定は外す" in err) is ("--adopt" in options), err
+    assert lane.unchangeable() == before
+
+    message, sent = "feat: 足した変更", lane.second
+    if relabel:
+        sent = _add_awi(flow, "third")
+        shown = re.search(r"`(atk lane create [^`]*)`", err)
+        assert shown is not None, err
+        flow.ok(*shlex.split(shown[1].replace("<AWI>", sent))[1:])
+        message += f"\n\nWI: {sent}"
+    git_repository.run_git(lane.tree, "commit", "--quiet", "--amend", "-m", message)
+    code, _, err = _submitted(lane, monkeypatch, *keep, "--leave", "{uwi}", pushes=True, check_only=False)
+    assert code == 0, err
+    assert "merge_branch: " in entries.entry_path(flow.notes, sent).read_text(encoding="utf-8")
+    assert entries.entry_path(flow.notes, lane.first).read_text(encoding="utf-8") == text
 
 
 @pytest.mark.usefixtures("own_process_tree")
