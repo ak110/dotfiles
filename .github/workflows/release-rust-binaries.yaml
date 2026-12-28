@@ -37,9 +37,16 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
+      # Linuxでは打ち切った初回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
+      # コンテナーのイメージには`pkill`も`kill`コマンドもないため、シェルの組み込みの`kill`を使う。
+      - &stop-first-checkout
+        name: 打ち切った取得の残りを止める
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid" || true; done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
@@ -75,9 +82,10 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
+      - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false

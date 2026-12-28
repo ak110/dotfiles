@@ -38,6 +38,9 @@ env:
   # コンテナーのイメージはバイトコードの保存を止めている。試験は多数のPythonを起動するため、
   # 保存しないと起動のたびに全モジュールをコンパイルし直し、toolkitの1分割のCPU時間が約1.8倍になる。空の値で保存を有効にする。
   PYTHONDONTWRITEBYTECODE: ""
+  # 取り直しの回は上限が長いため、転送が滞ったらGitに失敗を返させ、checkoutの中の再試行へ進める。
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
 jobs:
   test-linux:
     if: inputs.platform != 'false'
@@ -53,9 +56,16 @@ jobs:
         with:
           fetch-depth: 0
           path: dotfiles
+      # Linuxでは打ち切った初回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
+      # コンテナーのイメージには`pkill`も`kill`コマンドもないため、シェルの組み込みの`kill`を使う。
+      - &stop-first-checkout
+        name: 打ち切った取得の残りを止める
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid" || true; done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
         with:
           fetch-depth: 0
           path: dotfiles
@@ -74,9 +84,10 @@ jobs:
         with:
           fetch-depth: 0
           path: dotfiles
+      - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
         with:
           fetch-depth: 0
           path: dotfiles
@@ -99,9 +110,10 @@ jobs:
         continue-on-error: true
         with:
           path: dotfiles
+      - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
         with:
           path: dotfiles
       - uses: ./dotfiles/.github/actions/ci-test-windows
@@ -119,9 +131,10 @@ jobs:
         continue-on-error: true
         with:
           path: dotfiles
+      - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
         with:
           path: dotfiles
       - uses: ./dotfiles/.github/actions/ci-codex-windows
@@ -155,9 +168,10 @@ jobs:
         with:
           fetch-depth: 0
           path: dotfiles
+      - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
         with:
           fetch-depth: 0
           path: dotfiles
@@ -189,9 +203,10 @@ jobs:
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
+      - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
       - name: 直下の仮想環境をメモリーに置く
         run: ln -s /opt/pytest-env .venv
       - name: ブラウザーE2Eの実行
@@ -209,9 +224,10 @@ jobs:
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
+      - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
       - name: Rust検証の実行
         uses: ./.github/actions/ci-rust-lint
       # statuslineの検証が失敗しても、どちらの失敗かを分けて示すために実行する。
@@ -247,9 +263,10 @@ jobs:
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
+      - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
       - name: 直下の仮想環境をメモリーに置く
         run: ln -s /opt/pytest-env .venv
       - uses: ./.github/actions/prepare-python-check
@@ -312,9 +329,10 @@ jobs:
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
+      - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
       - name: 直下の仮想環境をメモリーに置く
         run: ln -s /opt/pytest-env .venv
       - uses: ./.github/actions/prepare-python-check
@@ -383,9 +401,10 @@ jobs:
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
+      - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
       - name: 直下の仮想環境をメモリーに置く
         run: ln -s /opt/pytest-env .venv
       - uses: ./.github/actions/prepare-python-check
@@ -418,9 +437,10 @@ jobs:
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
+      - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
+        timeout-minutes: 3
       - name: どのjobでも動かなかった試験の検出
         env:
           GH_TOKEN: ${{ github.token }}
