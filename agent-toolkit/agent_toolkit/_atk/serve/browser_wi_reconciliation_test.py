@@ -29,7 +29,7 @@ pytestmark = [
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_sse_refreshes_open_detail_preserves_input_and_closes_missing_entry(
+async def test_sse_refreshes_open_detail_preserves_input_even_after_removal(
     browser_harness: _BrowserHarness,
 ) -> None:
     harness = browser_harness
@@ -68,8 +68,8 @@ async def test_sse_refreshes_open_detail_preserves_input_and_closes_missing_entr
 
     awi_path.unlink()
     harness.current_state.publish()
-    await detail.wait_for(state="hidden")
-    await playwright.async_api.expect(page.locator("#entry-list .entry-select").first).to_be_focused()
+    await detail.get_by_role("alert").filter(has_text="項目が削除されました。入力は残っています。").wait_for(state="visible")
+    await playwright.async_api.expect(edit_input).to_have_value("ユーザーの未保存本文")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -309,11 +309,10 @@ async def test_delete_confirmation_closes_on_detail_failure_and_content_conflict
     conflict_path.write_text(original.replace("変更前", "確認後の外部更新"), encoding="utf-8")
     await delete_dialog.get_by_role("button", name="削除する").click()
     await delete_dialog.wait_for(state="hidden")
-    await detail.get_by_role("alert").filter(has_text="削除できませんでした").wait_for(state="visible")
-    assert "詳細を閉じて開き直してから削除してください" in await detail.locator("#detail-alert").inner_text()
+    await detail.get_by_role("alert").filter(has_text="もう一度操作してください").wait_for(state="visible")
+    await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text("確認後の外部更新")
     await playwright.async_api.expect(detail.locator("#detail-dialog-body")).to_be_focused()
-    await playwright.async_api.expect(detail.get_by_role("button", name="削除")).to_be_disabled()
-    await playwright.async_api.expect(detail.get_by_role("button", name="編集")).to_be_disabled()
+    await playwright.async_api.expect(detail.get_by_role("button", name="削除")).to_be_enabled()
     assert conflict_path.exists()
 
 

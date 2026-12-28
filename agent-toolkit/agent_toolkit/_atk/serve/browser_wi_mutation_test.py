@@ -603,8 +603,8 @@ async def test_detail_save_response_lost(
     if recovery == "watch-after":
         await _wait_for_asked_answer(harness, result, done)
     elif not resent:
-        await wait_out_resends(page, alert, "保存結果は未確認です")
-        await playwright.async_api.expect(alert).to_contain_text("同じ入力のまま")
+        await wait_out_resends(page, alert, "確かめられません")
+        await playwright.async_api.expect(alert).to_contain_text("入力は残っています")
         link = alert.get_by_role("link", name="target.md", exact=True)
         await playwright.async_api.expect(link).to_have_attribute("href", "/?filename=target.md")
         assert (path.read_text(encoding="utf-8") == initial) == (recovery == "press-unsent")
@@ -736,7 +736,7 @@ async def test_failed_deletion_is_explained_in_the_confirmation(browser_harness:
     dialog = page.get_by_role("dialog", name="削除の確認")
     await dialog.get_by_role("button", name="削除する").click()
     await expect(dialog.get_by_role("alert")).to_contain_text("削除処理に失敗しました")
-    await expect(dialog.locator("#delete-close-button")).to_be_focused()
+    await expect(dialog.locator("#delete-submit-button")).to_be_focused()
     await expect(detail.locator("#detail-alert")).to_be_hidden()
     await expect(page.locator("#operation-notice")).to_be_hidden()
     assert _entry_path(browser_harness.root, "awi.md").exists()

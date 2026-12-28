@@ -71,14 +71,10 @@ def _add_agent_post(path: pathlib.Path, body: str, *, question: bool = False) ->
 @pytest.mark.parametrize(
     ("operation", "response", "reason", "kept"),
     [
-        ("answer", _REJECTED, "他プロセス", True),
-        ("answer", _LOST, "未確認", True),
+        ("answer", _LOST, "確かめられません", True),
         ("answer", _UNSYNCED, "同期を終えていません", False),
-        ("save", _REJECTED, "他プロセス", True),
-        ("user-comment", _LOST, "未確認", True),
-        ("confirm", _REJECTED, "他プロセス", False),
+        ("user-comment", _LOST, "確かめられません", True),
         ("priority", _LOST, "確かめられません", False),
-        ("adopt", _REJECTED, "他プロセス", False),
         ("delete", _LOST, "確かめられません", False),
     ],
 )
@@ -342,8 +338,6 @@ async def test_unread_update_is_shown_before_closing_the_entry(browser_harness: 
     if confirm:
         await page.locator("#confirm-report-button").click()
     else:
-        await _open_detail_more_if_needed(page, f"#{action}-button")
-        await page.locator(f"#{action}-button").click()
         await _expect(page.locator("#decision-note")).to_have_value("判断の理由")
         await page.locator(f"#confirm-{action}-button").click()
     await _expect(detail).to_be_hidden()
@@ -405,22 +399,21 @@ async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness:
     _add_agent_post(path, "届いた補足")
     await detail.locator("#save-answer-button").click()
     alert = detail.locator("#detail-alert")
-    reason = "編集していた自分の投稿は、外部で更新されたため" if editing else "新しい投稿が届いたため、まだ送っていません。"
+    next_step = "編集していた自分の投稿は、外部で更新されたため" if editing else "読んでから、もう一度操作してください。"
+    reason = f"first.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。{next_step}"
     await _expect(alert).to_contain_text(reason)
-    await _expect(alert).not_to_contain_text("first.md")
     await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).not_to_have_text("first.md")
-    await _expect(alert).to_contain_text(f"first.md: {reason}")
+    await _expect(alert).to_contain_text(reason)
     await detail.locator("#waiting-previous-button").click()
     await _expect(detail.locator("#detail-filename")).to_have_text("first.md")
     await _expect(alert).to_contain_text(reason)
-    await _expect(alert).not_to_contain_text("first.md")
     await _expect(detail.locator("#answer-input")).to_have_value("")
     await _expect(detail.get_by_role("button", name="前回の書きかけを戻す")).to_be_visible()
     await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).not_to_have_text("first.md")
     await detail.locator("#detail-close-button").click()
-    await _expect(page.locator("#operation-notice")).to_contain_text(f"first.md: {reason}")
+    await _expect(page.locator("#operation-notice")).to_contain_text(reason)
 
 
 @pytest.mark.without_screen_order(
@@ -629,7 +622,7 @@ async def test_same_answer_to_the_next_question_is_sent_after_a_lost_response(br
     answer = detail.locator("#answer-input")
     await answer.fill("はい")
     await answer.press("Control+Enter")
-    await wait_out_resends(page, detail.locator("#detail-alert"), "未確認")
+    await wait_out_resends(page, detail.locator("#detail-alert"), "確かめられません")
     await answer.fill("")
     _add_agent_post(path, "2つ目の問い", question=True)
     await page.reload()

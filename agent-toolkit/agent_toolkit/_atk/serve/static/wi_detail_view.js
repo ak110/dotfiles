@@ -1,8 +1,7 @@
 import {mergeDocument, setText} from "./common.js";
 import {resetCopyButton} from "./copy_button.js";
 import {REFERENCE, attachmentUrl} from "./wi_attachments.js";
-import {detailRead} from "./wi_detail.js";
-import {AWI_SETTINGS, reportWaitText, syncDetailMutationAvailability} from "./wi_detail_controls.js";
+import {AWI_SETTINGS, changedSettings, reportWaitText, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {editAttachments, enterAnswerEdit} from "./wi_detail_inputs.js";
 import {setFieldError} from "./wi_feedback.js";
 import {holdFocus} from "./focus_keeper.js";
@@ -11,7 +10,7 @@ import {entryStateText} from "./wi_list_render.js";
 import {renderMetadata} from "./wi_metadata.js";
 import {linkWiReferences} from "./wi_reference.js";
 import {
-  DELETABLE_STATES, EDITABLE_STATES, MUTABLE_STATES, PROCESSABLE_STATES, TERMINAL_STATES, byId, wiState
+  DELETABLE_STATES, EDITABLE_STATES, MUTABLE_STATES, PROCESSABLE_STATES, SETTABLE_STATES, TERMINAL_STATES, byId, wiState
 } from "./wi_state.js";
 
 function renderAttachmentReferences(content, entry) {
@@ -104,21 +103,13 @@ export function renderDetailView(entry, part) {
   renderMetadata(entry, part('detail-metadata'));
 }
 
-const showSaved = {
-  target_repo: () => renderDestinationOptions(),
-  priority: value => { byId('priority-select').value = value; },
-  confirm_plan: value => { byId('confirm-plan-input').checked = value; }
-};
-const shownSettings = new Map();
-
 function renderSettings(hidden) {
   byId('awi-settings').hidden = hidden;
   byId('settings-button').hidden = hidden;
-  for (const [key, {saved}] of Object.entries(AWI_SETTINGS)) {
-    const shown = shownSettings.get(key);
-    const value = saved(wiState.currentEntry);
-    if (!detailRead.isCurrent(shown?.visit ?? null) || shown.value !== value) showSaved[key](value);
-    shownSettings.set(key, {visit: detailRead.visit, value});
+  wiState.detailChosen = changedSettings();
+  renderDestinationOptions();
+  for (const [key, {saved, control, property}] of Object.entries(AWI_SETTINGS)) {
+    byId(control)[property] = wiState.detailChosen[key] ?? saved(wiState.currentEntry);
   }
 }
 
@@ -183,7 +174,7 @@ export function setDetailMode(mode) {
   byId('reject-button').hidden = mutating || !mutable || wiState.currentEntry.kind !== 'awi';
   byId('hold-button').hidden = mutating || !(processable || terminal);
   byId('unhold-button').hidden = mutating || !held;
-  renderSettings(mutating || wiState.currentEntry?.kind !== 'awi' || !['inbox', 'hold'].includes(wiState.currentEntry.state));
+  renderSettings(mutating || wiState.currentEntry?.kind !== 'awi' || !SETTABLE_STATES.has(wiState.currentEntry.state));
   byId('return-to-inbox-button').hidden = mutating || !(terminal || wiState.currentEntry?.state === 'processing');
   byId('delete-button').hidden = mutating || !deletable;
   byId('save-entry-button').hidden = !editing;

@@ -154,9 +154,5 @@ export function offerCommentDraft() {
 export function offerDecisionDraft() {
   decisionDraft.hide();
   const draft = decisionDraft.read();
-  const returned = wiState.returnedDecision === byId('decision-panel').dataset.action;
-  wiState.returnedDecision = '';
-  if (!draft) return;
-  if (returned) decisionDraft.fill(draft, wiState.currentEntry);
-  else decisionDraft.offer();
+  if (draft) decisionDraft.offer();
 }
