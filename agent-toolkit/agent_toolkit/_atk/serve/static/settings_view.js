@@ -1,4 +1,4 @@
-import {keepEqualNodes, placeNodes, setBusy, setText, valueLabel} from "./common.js";
+import {appIcon, keepEqualNodes, placeNodes, setBusy, setText, valueLabel} from "./common.js";
 import {draftInField, forgetDraft, moveDraft, restoreValues} from "./drafts.js";
 import {resultElement, writeResult} from "./operation.js";
 import {createOverrideSections} from "./settings_overrides.js";
@@ -132,7 +132,7 @@ export function createSettingsView({content, navigation, actions}) {
       heading.id = `settings-group-${id}-heading`;
       target.setAttribute("aria-labelledby", heading.id);
       const link = element("a", "", "settings-guide button-icon");
-      link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg>';
+      link.append(appIcon("circle-help"));
       Object.assign(link, {href: GUIDE + url, target: "_blank", rel: "noopener noreferrer"});
       link.setAttribute("aria-label", `${title}のガイド`);
       link.title = `${title}のガイド`;

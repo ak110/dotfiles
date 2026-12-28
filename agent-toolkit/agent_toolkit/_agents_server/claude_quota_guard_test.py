@@ -728,7 +728,7 @@ async def test_unobserved_claude_credit_shortage_during_weekly_guard_switches_to
 async def test_claude_all_connections_failed_reports_weekly_guard_and_keeps_started_session_unaffected(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_toolkit._agents_server import claude, manager, manager_start_lifecycle
+    from agent_toolkit._agents_server import claude, claude_turns, manager, manager_start_lifecycle
     from agent_toolkit._atk import claude_connection_plan
     from agent_toolkit._testing.agents_server_support import install_backend
     from agent_toolkit._testing.agents_server_support_claude import FakeClaudeClient, ResultMessage, SystemMessage
@@ -758,13 +758,13 @@ async def test_claude_all_connections_failed_reports_weekly_guard_and_keeps_star
         assert isinstance(session.error, dict)
         assert claude_connection_plan.SUBSCRIPTION_HELD_DIAGNOSTIC in session.error["message"]
         assert "試した接続: credits" in session.error["message"]
-        assert claude.ClaudeServerManager.unavailable_reason(session) is not None
+        assert claude_turns.ClaudeTurns.unavailable_reason(session) is not None
 
         session.model_output_observed = True
-        assert claude.ClaudeServerManager.unavailable_reason(session) is None
+        assert claude_turns.ClaudeTurns.unavailable_reason(session) is None
         session.model_output_observed = False
         session.turn_seq = 2
-        assert claude.ClaudeServerManager.unavailable_reason(session) is None
+        assert claude_turns.ClaudeTurns.unavailable_reason(session) is None
 
 
 @pytest.mark.asyncio

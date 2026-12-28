@@ -10,7 +10,9 @@ import pytest
 
 from agent_toolkit._atk import config_screen, config_settings, config_usage
 from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
+    _observe_settings_reads,
     _open_setting,
+    _wait_settings_read,
     add_temporary,
     isolate_observation_refresh,
 )
@@ -154,7 +156,9 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, next_value: str
 ) -> None:
     page = screen_harness.page
+    await _observe_settings_reads(page)
     await page.goto(screen_harness.base_url + "/settings")
+    await _wait_settings_read(page)
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
     editor = page.locator('[data-setting="serve_host"]')
     field = editor.get_by_label("browser-test", exact=True)

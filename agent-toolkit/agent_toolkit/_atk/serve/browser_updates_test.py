@@ -208,6 +208,8 @@ async def test_pressed_retry_shows_progress_until_the_result(
     status = page.locator("#update-status")
     retry = status.get_by_role("button", name="再取得")
     await expect(retry).to_be_visible()
+    # 一覧の最初の応答が届いた時にも、案内の文は1回書き換わる。 pyfltr: allow-comment(判断の理由)
+    await expect(status).to_contain_text("表示は最新でないことがあります。")
     await page.evaluate(
         """() => {
           window.rewritten = 0;

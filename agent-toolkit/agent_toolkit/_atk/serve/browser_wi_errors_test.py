@@ -10,6 +10,7 @@ import pytest
 from agent_toolkit._atk.serve import runtime, state, wi_operations
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.screen_order import counted_reads
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -306,6 +307,7 @@ async def test_work_item_list_failure_names_server_and_operation(screen_harness:
     await playwright.async_api.expect(notice).to_contain_text("browser-testで「atk serve」が動いているか確かめてください。")
 
 
+@counted_reads
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_detail_retry_preserves_unsaved_input(browser_harness: _BrowserHarness) -> None:

@@ -152,30 +152,6 @@ class Runner(RequestHandler):
         backend = backends.backend_class(session.engine)
         return backend is not None and backend.ACCEPTS_INPUT_WHILE_RUNNING
 
-    def _track_children(self) -> None:
-        session = self.session
-        if session is None or session.terminal:
-            return
-        if not session.awaiting_auto_resume:
-            # 伝え終える前に追送のターンが始まった子は、次に待つ時にもう一度伝える。 pyfltr: allow-comment(判断の理由)
-            for child in tuple(session.terminal_child_session_ids):
-                session.record_child_activity(child)
-        with agents_db.snapshot(self.connection):
-            started = [
-                child["id"]
-                for child in agents_db.children(self.connection, self.agent_id, unsettled=True)
-                if child["id"] not in session.live_child_session_ids
-                and (
-                    agents_db.working(self.connection, child)
-                    # 追送や中断の後に始まるターンは追跡を消すことがあるため、渡していない結果はDBから戻す。
-                    # pyfltr: allow-comment(判断の理由)
-                    or child["id"] not in session.terminal_child_session_ids
-                    and agents_db.pending_reports(self.connection, [child["id"]])
-                )
-            ]
-        for identifier in started:
-            session.record_child_activity(identifier)
-
     async def _recover(self) -> None:
         continuing = self.agent["state"] == "active"
         unread: dict[int, str] = {}

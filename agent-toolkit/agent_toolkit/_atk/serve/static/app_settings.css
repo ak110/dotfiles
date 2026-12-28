@@ -4,13 +4,6 @@
   position: absolute;
   clip-path: inset(50%);
 }
-.settings-guide {
-  display: inline-grid;
-  place-items: center;
-  min-inline-size: var(--control-height);
-  min-block-size: var(--control-height);
-  border-radius: 50%;
-}
 
 .settings-content [role="alert"]:empty {
   display: none;
@@ -27,7 +20,7 @@
 @media (width <= 48rem) {
   .settings-nav:not([hidden]) { display: flex; align-items: center; }
   .settings-nav > .settings-group-picker { display: block; flex: 1; min-inline-size: 0; }
-  .settings-nav > .settings-guide { display: inline-grid; flex: none; }
+  .settings-nav > .settings-guide { display: inline-grid; }
   .settings-content:not([data-searching="true"]) .settings-section-heading > .settings-guide { display: none; }
   .settings-group-links { display: none; }
 }

@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, holdWhilePressed, identifierElement, keepEqualNodes, readFailure} from "./common.js";
+import {appIcon, bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, holdWhilePressed, identifierElement, keepEqualNodes, readFailure} from "./common.js";
 import {
   BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, placeNodes, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, setUpdateError, createReadRecovery
@@ -167,8 +167,8 @@ function renderSessions() {
         toggle?.remove();
         toggle = document.createElement("button");
         toggle.type = "button";
-        toggle.className = "session-tree-toggle button-icon browse-icon-action";
-        toggle.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>';
+        toggle.className = "session-tree-toggle button-icon";
+        toggle.append(appIcon("chevron-down"));
         toggle.addEventListener("click", () => {
           if (expandedKeys.has(key)) expandedKeys.delete(key);
           else expandedKeys.add(key);
@@ -220,7 +220,7 @@ function renderSessions() {
   const empty = document.getElementById("sessions-empty");
   const searchStatus = document.getElementById("sessions-search-status");
   searchStatus.textContent = fullTextStatus;
-  searchStatus.hidden = !fullTextStatus;
+  document.getElementById("sessions-search-state").hidden = !fullTextStatus;
   document.getElementById("sessions-restart-search").hidden = !searchInterrupted;
   if (fullTextStatus) empty.hidden = true;
   empty.querySelector("p").textContent = sessions.length === 0
@@ -585,12 +585,16 @@ async function init() {
   setTimeout(startInitialLoad, INITIAL_SUBSCRIBE_WAIT_MS);
   void listRead.refresh();
   await initialLoadStart;
+  resyncWhenVisible(resyncFromServer, {focus: false});
   initialDetail = fromUrl && !selected
     ? openSession(fromUrl.host, fromUrl.engine, fromUrl.path, [], false, false) : null;
   // 最初の読み取りが失敗しても、待っていた読み直しが成功すれば、その一覧の先頭を開く。 pyfltr: allow-comment(判断の理由)
   await listRead.settled();
-  if (queryText && document.body.dataset.screen === "sessions") void applySessionFilter();
-  else if (queryText && !sessions.some(matchesFilter)) interruptSearch(queryText);
+  const searching = fullTextRequest !== null || fullTextMatches !== null;
+  if (queryText && document.body.dataset.screen === "sessions") {
+    // 一覧を待つ間に入力した検索は、もう送っている。 pyfltr: allow-comment(判断の理由)
+    if (!searching) void applySessionFilter();
+  } else if (queryText && !sessions.some(matchesFilter)) interruptSearch(queryText);
   const mobile = window.matchMedia("(width <= 48rem)").matches;
   if (initialDetail) {
     await initialDetail;
@@ -598,7 +602,6 @@ async function init() {
   } else if (!selected && sessions.length > 0 && !mobile) {
     await openSession(sessions[0].host, sessions[0].engine, sessions[0].path, [], false, false);
   }
-  resyncWhenVisible(resyncFromServer, {focus: false});
 }
 
 registerScreen("sessions", {init});
