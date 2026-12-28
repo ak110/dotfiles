@@ -218,7 +218,7 @@ function renderArea(dialog) {
   }
   area.hidden = false;
   // 残っている成功が長くても、届いた失敗から読めるようにする。 pyfltr: allow-comment(判断の理由)
-  if (addedFailure) list.scrollTop += addedFailure.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  if (addedFailure && results.length) list.scrollTop += addedFailure.getBoundingClientRect().top - list.getBoundingClientRect().top;
   if (focused && !area.contains(document.activeElement)) focusLayer(dialog);
   if (settleCovered(dialog, area.offsetHeight > height)) renderArea(dialog);
 }
