@@ -63,6 +63,8 @@
   --radius-block: 0.5rem;
   --radius-medium: 0.75rem;
   --shadow-overlay: 0 0.5rem 2rem rgb(0 0 0 / 0.2);
+  --focus-ring-width: 3px;
+  --layer-below: -1;
   --layer-raised: 1;
   --layer-toolbar: 2;
   --layer-tooltip: 4;
