@@ -453,11 +453,11 @@ _DECIDE_ALL = """async () => {
   const text = '合成の失敗。もう一度押してください。';
   const failed = {fact: '合成の失敗。', text, before: read};
   const results = {
-    none: null, dropped: null, conflict: {...failed, kind: 'conflict', reason: '合成の競合。'},
-    'conflict-again': {...failed, kind: 'conflict', reason: '合成の競合。', uncertain: true},
+    none: null, dropped: null, conflict: {...failed, kind: 'conflict', fact: '合成の競合。'},
+    'conflict-again': {...failed, kind: 'conflict', fact: '合成の競合。', uncertain: true},
     refused: failed, interrupted: {...failed, uncertain: true},
     lost: {...failed, kind: 'lost', uncertain: true}, checked: {...failed, kind: 'lost', uncertain: true, checked: true},
-    same: {...failed, kind: 'conflict', reason: '合成の競合。', moved: same, settled: '同じ設定に変わっています'}
+    same: {...failed, kind: 'conflict', fact: '合成の競合。', moved: same, settled: '同じ設定に変わっています'}
   };
   const inputs = {none: [], edit: ['edit', 'processing'], comment: ['user-comment', 'processing'],
     note: ['decide-adopt', 'adopted'], settings: []};

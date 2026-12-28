@@ -240,6 +240,32 @@ async def test_failure_arriving_during_the_next_operation_in_the_same_detail_is_
 
 
 @routed_responses
+@pytest.mark.parametrize("following", ["adopt", "refused-hold"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_answer_stays_known_after_another_operation(browser_harness: _BrowserHarness, following: str) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write(harness, "target.md", _FREE_FORM_UWI)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    failed = {"status": 500, "json": {"error": "保存先の失敗"}}
+    await page.route("**/api/entries/answer", lambda route: route.fulfill(**failed))
+    await page.route("**/api/entries/hold", lambda route: route.fulfill(status=403, json={"error": "保留の断り"}))
+    alert, notice = detail.locator("#detail-alert"), page.locator("#operation-notice")
+    await _submit(page, "answer")
+    await _expect(alert).to_contain_text("保存先の失敗")
+    if following == "refused-hold":
+        await _submit(page, "hold")
+        await _expect(alert).to_contain_text("保留の断り")
+        await _expect(alert).to_contain_text("target.mdへ回答できませんでした。 保存先の失敗。")
+        return
+    await _submit(page, "adopt")
+    await _expect(detail).to_be_hidden()
+    await _expect(notice).to_contain_text("target.mdを採用しました。")
+    await _expect(notice).to_contain_text("target.mdへ回答できませんでした。 保存先の失敗。書きかけは残っています")
+
+
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_failure_in_the_detail_survives_an_unrelated_update(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page

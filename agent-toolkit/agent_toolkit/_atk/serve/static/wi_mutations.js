@@ -18,7 +18,7 @@ import {
   answerWord, answerableEntry, confirmableEntry, setDetailMode
 } from "./wi_detail_view.js";
 import {AWI_SETTINGS, changedSettings, reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
-import {detailResult, dropDetailResult, judgeDetail, settingText, settledBy} from "./wi_detail_standing.js";
+import {detailResult, judgeDetail, retireDetailResult, settingText, settledBy} from "./wi_detail_standing.js";
 import {maskedNotice, maskedSentNotice} from "./wi_attachments.js";
 import {commentDraft, decisionDraft} from "./wi_drafts.js";
 import {
@@ -71,7 +71,13 @@ function reportDetailFailure(mutation, error) {
   const reason = error.wiReason ?? error.message;
   const stop = /[。.]$/.test(reason) ? '' : '。';
   const uncertain = outcomeUnknown(error);
-  const result = {available, moved: mutation.moved, settled: mutation.settled, before: sent.entry, uncertain};
+  const draft = !typed || code === 'sync_incomplete' || missing || latest && !available(latest) ? '' :
+    '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと' +
+      (changed && mutation.inputMode === 'edit' ? '読めます。本文を控えて最新の内容を読み込み、入れ直してください。' : '続けられます。');
+  const unknown = error.status === undefined && error.wiReason !== undefined;
+  const page = unknown ? unansweredText(`${action}た`, PRESS_AGAIN) + draft :
+    detailFailureMessage(error, code === 'sync_incomplete' || uncertain ? `${key}: ` : `${refused} `, stop + draft);
+  const result = {available, moved: mutation.moved, settled: mutation.settled, before: sent.entry, uncertain, page};
   if (usable && !missing && latest?.content === sent.entry.content && mutation.refreshAttachments?.(latest)) {
     const fact = `${refused}外部で添付が更新されました。`;
     showResult(mutation, {
@@ -83,7 +89,7 @@ function reportDetailFailure(mutation, error) {
   }
   if (usable && (missing || changed)) {
     Object.assign(result, {
-      kind: 'conflict', saved: error.payload?.note_saved === true, reason: `${refused} ${reason}${stop}`, uncertain: sent.doubtful
+      kind: 'conflict', saved: error.payload?.note_saved === true, fact: `${refused} ${reason}${stop}`, uncertain: sent.doubtful
     });
     invalidateDeleteConfirmation();
     if (missing) showMissingEntry();
@@ -96,27 +102,20 @@ function reportDetailFailure(mutation, error) {
     return;
   }
   if (wiState.detailMutations.get(key)?.operation === operation) return;
-  const unknown = error.status === undefined && error.wiReason !== undefined;
-  const draft = !typed || code === 'sync_incomplete' || missing || latest && !available(latest) ? '' :
-    '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと' +
-      (changed && mutation.inputMode === 'edit' ? '読めます。本文を控えて最新の内容を読み込み、入れ直してください。' : '続けられます。');
-  const prefix = code === 'sync_incomplete' || uncertain ? `${key}: ` : `${refused} `;
-  const page = unknown ? unansweredText(`${action}た`, PRESS_AGAIN) + draft :
-    detailFailureMessage(error, prefix, stop + draft);
   if (closed) {
     deliverOperationMessage(page, true, [key], {key: failureKey(key, operation), inputMode: mutation.inputMode, target: key, pageMessage: page});
     return;
   }
   const refusal = uncertain ? '' : `${refused} `;
   showResult(mutation, unknown ? {
-    ...result, kind: 'lost', page, uncertain: true, fact: unansweredText(`${action}た`, ''),
+    ...result, kind: 'lost', uncertain: true, fact: unansweredText(`${action}た`, ''),
     text: unansweredText(`${action}た`, (typed ? '入力は残っています。' : '') + PRESS_AGAIN)
-  } : {...result, page, fact: `${refusal}${error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
+  } : {...result, fact: `${refusal}${error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
   focusAfterFailure(mutation);
 }
 
 function showResult({sent: {filename}, operation, inputMode, typed}, result) {
-  dropDetailResult();
+  retireDetailResult({unseen: true});
   deliverOperationMessage(filename, true, result.kind === 'lost' ? [filename] : [], {
     key: failureKey(filename, operation), inputMode, target: filename, result: {...result, typed: Boolean(typed)}
   });
@@ -196,7 +195,7 @@ async function runDetailMutation(mutation, {answer, input}) {
   const {filename, visit} = sent;
   if (!answer) {
     wiState.detailMutations.set(filename, {button, operation: pendingKey});
-    dropDetailResult();
+    retireDetailResult();
   }
   resolveFailure(failureKey(filename, pendingKey));
   if (wiState.unansweredMutation?.sent.filename === filename) wiState.unansweredMutation = null;

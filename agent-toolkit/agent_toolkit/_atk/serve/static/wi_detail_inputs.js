@@ -3,7 +3,7 @@ import {confirmAction} from "./confirm_dialog.js";
 import {REFERENCE, createAttachmentInput} from "./wi_attachments.js";
 import {detailRead, explainUnavailableAction, failureKey, focusDetail, reloadOpenDetailFromExternalChange} from "./wi_detail.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
-import {detailOutdated, dropDetailResult, judgeDetail} from "./wi_detail_standing.js";
+import {detailOutdated, judgeDetail, retireDetailResult} from "./wi_detail_standing.js";
 import {answerableEntry, renderDetailView, setDetailMode} from "./wi_detail_view.js";
 import {
   answerDraftDetail, answerDraftSaved, answerDraftTarget, bindFieldDraft, editDraftSaved,
@@ -87,7 +87,7 @@ export function inputStartedSince(sent) {
 // 前の操作の結果で、新しい入力の停止と案内を決めない。 pyfltr: allow-comment(判断の理由)
 function openInputMode(mode) {
   setDetailMode(mode);
-  dropDetailResult();
+  retireDetailResult();
   judgeDetail();
 }
 

@@ -42,6 +42,16 @@ export function dropDetailResult() {
   if (shown) dropFailures(failure => failure === shown);
 }
 
+// 次の操作や別の入力の判定から、前の結果を外す。書いた内容を持つ失敗と、見る間がなかった失敗（`unseen`）は、起きたことだけを残す。
+// 消すと、次の操作が成功して詳細が閉じた時に、書いた内容が送られていないことに気付けない。 pyfltr: allow-comment(判断の理由)
+export function retireDetailResult({unseen = false} = {}) {
+  const shown = detailResult();
+  if (!shown?.message || !unseen && (!shown.result.typed || shown.result.saved)) return dropDetailResult();
+  const {fact, page} = shown.result;
+  shown.result = null;
+  return restateFailure(shown, fact, page);
+}
+
 function decideShown() {
   const entry = wiState.currentEntry;
   const input = openedInput();
@@ -126,7 +136,7 @@ export function decideDetail({
     guide = `書いた内容${doubtful ? 'が保存されたかは確かめられていません' : 'は保存していません'}。必要なら、欄から控えてください。`;
   } else if (cannot && (typed || !settled && news.moved !== entry.state)) guide = `${state}へ移動したため${input.label}できません。${keep}`;
   else if (behind) {
-    if (!news.refreshing) guide = (conflict ? result.reason : `${lead}外部で項目が更新されました。`) + recovery;
+    if (!news.refreshing) guide = (conflict ? result.fact : `${lead}外部で項目が更新されました。`) + recovery;
     lead = '';
   } else if (conflict && !settled) {
     guide = lostPost || (!result.available(latest) ? barred : doubtful ? '反映されていなければ、もう一度操作してください。' :

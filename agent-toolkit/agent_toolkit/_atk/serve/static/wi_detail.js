@@ -1,7 +1,7 @@
 import {createCurrentRead} from "./current_read.js";
 import {holdFocus, usable} from "./focus_keeper.js";
 import {reloadFromExternalChange} from "./wi.js";
-import {dropDetailResult, judgeDetail, openedInput} from "./wi_detail_standing.js";
+import {dropDetailResult, judgeDetail, openedInput, retireDetailResult} from "./wi_detail_standing.js";
 import {
   answerAttachments, answerInputChanged, detailInputChanged,
   openingAnswer, offerAnswerDraft, resetAnswerInput
@@ -332,7 +332,7 @@ export async function explainUnavailableAction() {
   const {visit} = detailRead;
   await reloadOpenDetailFromExternalChange();
   if (!detailRead.isCurrent(visit) || !byId('detail-dialog').open || wiState.detailRefreshRequired) return;
-  dropDetailResult();
+  retireDetailResult();
   wiState.detailNews.moved = wiState.currentEntry.state;
   judgeDetail();
 }
