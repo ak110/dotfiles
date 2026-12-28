@@ -371,6 +371,9 @@ def dispatch(args: argparse.Namespace) -> int:
                 next_action=result["next_action"],
             )
             return 1
+        if removed := result.get("removed_foreign_wis"):
+            suffix = f"。理由: {result['removal_reason']}" if result.get("removal_reason") else ""
+            print(f"{outcome.INFO_PREFIX}別の会話が処理中のWIを割当から外した: {'、'.join(removed)}{suffix}", file=sys.stderr)
         reason_suffix = f"（理由: {result['bypass_reason']}）" if result.get("bypass_reason") else ""
         for warning in result.get("bypass_warnings", []):
             outcome.report_warning(

@@ -37,7 +37,8 @@ def test_aggregate_is_published_after_every_wi_is_settled(flow: _Flow, monkeypat
     git_repository.run_git(work, "merge", "--no-ff", "-m", "レーンを集約", second_head)
     candidate = git_repository.git_output(work, "rev-parse", "HEAD")
     code, _, err = _integrate(flow, primary, candidate)
-    assert code == 2 and f"- {second}（状態 processing）: {second_head}" in err and f"- {first}" not in err, err
+    assert code == 2 and f"{second}: 別のレーン（" in err and second_head[:12] in err, err
+    assert first not in err, err
     draft = flow.tmp / "partial.md"
     draft.write_text(partial_record.body(candidate), encoding="utf-8")
     flow.ok("wi", "edit", second, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))

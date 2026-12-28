@@ -101,5 +101,8 @@ def test_commit_of_an_unassigned_wi_needs_a_partial_record(
     rc, _, stderr = _invoke(capsys, *_integration_args(lane, repo, head))
 
     assert (rc == 0) is accepted, stderr
-    assert accepted or (f"- {other}（" in stderr and partial_record.body(head).strip() in stderr)
+    if not accepted:
+        assert f"- {other}（" in stderr, stderr
+        shown = partial_record.body(head).strip() in stderr
+        assert shown is (state is not None), "ファイルのないWIには、記録を足せない"
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == (head if accepted else base)

@@ -19,7 +19,7 @@ from agent_toolkit._plan import locations
 
 _ERRORS = (OSError, ValueError, subprocess.SubprocessError)
 _HANDOFF = re.compile(r"handoff/(lane-(\d{8}-\d{6}-\d{3}))-([0-9a-f]{40}(?:[0-9a-f]{24})?)", re.ASCII)
-"""ブランチの名前は`agent-toolkit/agent_toolkit/_atk/lane_push.py`の`_prepare`が付ける。 pyfltr: allow-comment(連動先)"""
+"""ブランチの名前は`agent-toolkit/agent_toolkit/_atk/lane_handoff_draft.py`の`branch_prefix`と`prepare`が付ける。 pyfltr: allow-comment(連動先)"""
 
 
 def _temporary(work: pathlib.Path, repository: str, base: str) -> tuple[dict[str, str], dict[str, str]]:

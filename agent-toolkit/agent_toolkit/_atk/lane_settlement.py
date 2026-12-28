@@ -14,8 +14,8 @@ type Disposition = Literal["adopted", "rejected", "partial"]
 
 _ANNOTATED = re.compile(r"([0-9]{8}-[0-9]{6}-[0-9]{3}\.md)（[^（）]+）")
 
-RECORD_PARTIAL = (
-    "途中成果として送って処理を続けるWIは、次の本文を`atk wi edit <WI> --append --body-file <原稿>`で保存する。"
+RECORD_PARTIAL = "途中成果として送って処理を続けるWIは、次の本文を`atk wi edit <WI> --append --body-file <原稿>`で保存する。"
+FIND_MISSING = (
     "ファイルなしのWIは、`atk wi pull`で取得する。"
     "それでも見つからなければ、トレーラーのファイル名の誤記を訂正して取り込みからやり直す。"
 )

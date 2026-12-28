@@ -643,7 +643,7 @@ def test_hook_cannot_adopt_preexisting_worktree(
 )
 @pytest.mark.cpu_limit(3.0, reason="実Gitで統合先だけが消えた後の回収と保持を公開操作で確認する。")
 def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, capsys, variant):
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     target = tmp_path / "integration"
     git_repository.run_git(repo, "worktree", "add", "--detach", str(target))
@@ -673,12 +673,12 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
     elif variant == "dirty":
         (worktree / "notes.txt").write_text("残す変更", encoding="utf-8")
     elif variant == "busy":
-        monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: "使用中の対照")
+        monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: "使用中の対照")
     elif variant == "replacement":
         git_repository.init_repository(target, initial_branch="main", commit_message="別リポジトリ")
     elif variant == "late-replacement":
 
-        def replace_during_inspection(_worktree):
+        def replace_during_inspection(_worktree, *_args: object):
             git_repository.init_repository(target, initial_branch="main", commit_message="別リポジトリ")
             return None
 

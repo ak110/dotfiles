@@ -955,9 +955,9 @@ def test_every_wi_without_the_prevention_record_is_named_at_once(flow: _Flow, mo
     git_repository.commit_all(locations.private_notes_root(), "test: kind")
     code, _, err = flow.atk(*_submit(flow, head), "--check-only")
     assert code == 2, err
-    failure, _, action = err.partition("次の操作:")
+    failure = err.partition("次の操作:")[0]
     for wi in wis[:2]:
         assert f"{wi}: 不具合の記録の行がない" in failure
-        assert f"`atk wi edit {wi} --append" in action and "再発防止:" in action
+        assert f"`atk wi edit {wi} --append" in failure and "再発防止:" in failure
     assert f"{wis[2]}: 不具合" not in failure
     assert _states(flow, wis) == ["processing"] * 3

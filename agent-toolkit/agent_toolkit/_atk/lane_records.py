@@ -518,6 +518,20 @@ def _foreign_leases(
     }
 
 
+def held_elsewhere(common: str, base_branch: str, path: pathlib.Path, wis: typing.Iterable[str]) -> dict[str, str]:
+    """同じ統合先の別のレーンが未処置のまま持つWIと、そのレーンを返す。
+    同じ会話が作ったレーンのWIは、所有だけでは見分けられない。 pyfltr: allow-comment(判断の理由)
+    """
+    names = set(wis)
+    return {
+        name: str(record.get("lane"))
+        for entry in list_resources()["records"]
+        for record in (entry["record"],)
+        if entry["record_path"] != str(path) and record.get("common_dir") == common and record.get("base_branch") == base_branch
+        for name in names & set(allocation(record)["remaining_wis"])
+    }
+
+
 def delegate_sessions(wis: typing.Iterable[str]) -> list[str]:
     leases = _lease.current_leases(private_notes.default_private_notes(), list(wis))
     return sorted(
@@ -604,18 +618,6 @@ def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> 
                 f"割当{record['lane']}のWIは、別の会話が所有して処理中: {', '.join(foreign)}。"
                 "そのWIを所有する会話から操作するか、"
                 "その会話が終わるか`atk wi return-to-inbox`で返して所有が外れたことを`atk wi list`で確かめてから再実行する"
-            )
-        )
-
-
-def require_integrable_leases(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
-    if foreign := foreign_leases(record, callers, local_only=False):
-        raise ValueError(
-            Check.OWNER.explain(
-                f"割当{record['lane']}のWIは、別の会話が所有して処理中: {', '.join(foreign)}。"
-                f"統合対象から外すには、`atk lane create --repo {record['repo']} --base-branch {record['base_branch']} "
-                f"--lane {record['lane']} --wi <残るWI>`で割当を縮小してから再実行する"
-                "（同一ホストの他の会話が所有するWIを外す場合は、作業ツリーに稼働がないことを確かめて`--force`を付ける）"
             )
         )
 

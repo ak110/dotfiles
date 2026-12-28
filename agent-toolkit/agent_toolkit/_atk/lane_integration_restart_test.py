@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration, lane_treatments
+from agent_toolkit._atk import lane_judgment, lane_treatments
 from agent_toolkit._atk.wi import background_sync, partial_record
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup, _skip_adoption, _verify_with
@@ -158,7 +158,7 @@ def test_ancestor_check_failure_reports_git_diagnostic_and_next_step(tmp_path: p
     missing = "0" * 40
 
     with pytest.raises(ValueError, match="祖先判定.*が終了128で失敗した") as restart:
-        lane_integration._accept_restart_from(tree, missing, head, [])
+        lane_judgment.accept_restart_from(tree, missing, head, [])
     assert missing in str(restart.value) and "診断なし" not in str(restart.value)
     assert "git cat-file -e <OID>" in str(restart.value)
 

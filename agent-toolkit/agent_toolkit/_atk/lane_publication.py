@@ -219,7 +219,7 @@ def check(args: argparse.Namespace) -> Publication:
             ),
             next_action=(
                 "終えるWIは、そのレーンを`atk lane submit`で終えるか、`atk wi adopt`などで処置する。"
-                f"{lane_settlement.RECORD_PARTIAL}"
+                f"{lane_settlement.RECORD_PARTIAL}{lane_settlement.FIND_MISSING}"
                 f"全て済んだら同じコマンドを再実行する\n\n{partial_record.body(args.candidate)}"
             ),
         )
