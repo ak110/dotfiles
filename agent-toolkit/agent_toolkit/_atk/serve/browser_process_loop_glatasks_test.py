@@ -54,13 +54,13 @@ async def test_one_press_starts_once_and_shows_the_result(
         button = page.locator("#process-loop-glatasks-button")
         result = page.locator("#process-loop-glatasks-result")
         async with page.expect_response("**/api/glatasks/status"):
-            await page.locator("#process-loop-intervene-button").click()
+            await page.get_by_role("tab", name="操作", exact=True).click()
         await expect(page.locator("#process-loop-drain-button")).to_be_visible()
         await expect(button).to_be_hidden()
 
         settings[1] = "AI依頼"
         await page.locator("#process-loop-overview-button").click()
-        await page.locator("#process-loop-intervene-button").click()
+        await page.get_by_role("tab", name="操作", exact=True).click()
         await expect(button).to_be_visible()
         await expect(button).to_have_text("GLATasks連携")
         await button.focus()

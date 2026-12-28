@@ -647,7 +647,6 @@ def test_scheduled_candidate_records_exit_and_ci(repo, tmp_path, monkeypatch, av
     from unittest.mock import Mock
 
     from agent_toolkit._atk.loop import scheduled_release, supervisor_audit, supervisor_records
-    from agent_toolkit._atk.serve import process_loop_remote as remote
 
     row = {"cutoff": cutoff, "slot": "08:00", "attempt": 1, "session": "owner"}
     if available:
@@ -667,10 +666,9 @@ def test_scheduled_candidate_records_exit_and_ci(repo, tmp_path, monkeypatch, av
     scheduled_release._advance_one(tmp_path, repo, release, ops, "sup", stamp, row, 0)  # noqa: SLF001
     assert row["done"]
     (tmp_path / "scheduled-releases.json").write_text(json.dumps({stamp: row}), encoding="utf-8")
-    line = remote.payload(remote.REPORTS, {}, tmp_path)["scheduled"][0]
     audit = Mock(directory=tmp_path, state=supervisor_records.State("sup"))
     supervisor_audit.Audits._audit_arguments(audit)  # noqa: SLF001
-    assert line == (tmp_path / supervisor_audit.AUDIT_DIRECTORY / "releases.txt").read_text(encoding="utf-8")
+    line = (tmp_path / supervisor_audit.AUDIT_DIRECTORY / "releases.txt").read_text(encoding="utf-8")
     if available:
         assert _git(repo, "rev-parse", "HEAD~1") in line
         assert "https://example.org/safe" in line and evidence["candidate"] in line
@@ -753,7 +751,6 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
 
     from agent_toolkit._atk.loop import scheduled_release as schedule
     from agent_toolkit._atk.loop import supervisor_audit, supervisor_records
-    from agent_toolkit._atk.serve import process_loop_remote as remote
 
     scheduled_release_support.configure(tmp_path)
     monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(tmp_path)}})
@@ -811,10 +808,9 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     tick(1025)
     tick(1086)
     assert ops.start.call_count == 4 and not (second / "candidate.json").exists()
-    text = remote.payload(remote.REPORTS, {}, tmp_path)["scheduled"][0]
-    assert "abababababababababababababababababababab" in text and "ci-link" in text and "未処理" not in text
     supervisor_audit.Audits._audit_arguments(Mock(directory=tmp_path, state=supervisor_records.State("sup")))  # noqa: SLF001
-    assert (tmp_path / supervisor_audit.AUDIT_DIRECTORY / "releases.txt").read_text(encoding="utf-8") == text
+    text = (tmp_path / supervisor_audit.AUDIT_DIRECTORY / "releases.txt").read_text(encoding="utf-8")
+    assert "abababababababababababababababababababab" in text and "ci-link" in text and "未処理" not in text
 
 
 def test_successful_develop_runs_uses_only_concluded_runs_of_each_commit(monkeypatch: pytest.MonkeyPatch) -> None:

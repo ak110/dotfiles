@@ -148,7 +148,7 @@ async def test_process_loop_actions(
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         opener = page.locator("#process-loop-intervene-button")
-        await assert_shown_and_pressable(opener, "停止")
+        await assert_shown_and_pressable(opener, "操作")
         await opener.click()
         stop = page.locator("#process-loop-drain-button")
         await assert_shown_and_pressable(stop, "受け付けを止めて、終わったら停止")
