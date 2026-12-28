@@ -55,8 +55,11 @@ def test_stop_step_ends_only_the_first_checkout_and_its_git(tmp_path: Path) -> N
     # CIのコンテナーのイメージには外部コマンドの`kill`がない。 pyfltr: allow-comment(外部制約)
     commands = tmp_path / "commands"
     commands.mkdir()
-    for name in ("grep", "cut"):
-        (commands / name).symlink_to(shutil.which(name) or name)
+    (commands / "cut").symlink_to(shutil.which("cut") or "cut")
+    # 走査中にほかのプロセスが終わると、`grep`は一致を出力しても2で終わる。 pyfltr: allow-comment(外部制約)
+    grep = commands / "grep"
+    grep.write_text(f'#!/bin/sh\n{shutil.which("grep")} "$@"\nexit 2\n', encoding="utf-8")
+    grep.chmod(0o755)
     stop = [shutil.which("bash") or "bash", "-eo", "pipefail", str(script)]
     *targets, other = [
         subprocess.Popen(["bash", "-c", "read", f"/{marker}{name}"], stdin=subprocess.PIPE) for name in (*names, "/other")
