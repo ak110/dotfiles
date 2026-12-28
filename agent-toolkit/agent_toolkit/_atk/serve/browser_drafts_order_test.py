@@ -1,9 +1,12 @@
+import typing
+
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_settings, config_usage
+from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.serve.browser_asset_reload_test import _assert_kept, _serve_newer_assets
-from agent_toolkit._atk.serve.browser_drafts_test import _offer
+from agent_toolkit._atk.serve.browser_drafts_test import _AWI, _offer, _open_target, _thread
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
 from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.serve.browser_wi_order_test import _Held, _open, _reopen_while_answering, _write
@@ -22,6 +25,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _AGENT_AWI,
+    _entry_path,
     _open_detail_more_if_needed,
     _restore_draft,
     _wait_create_candidates,
@@ -220,3 +224,93 @@ async def test_restored_field_blocks_the_reload_for_new_assets(screen_harness: _
     await _serve_newer_assets(page)
     await _assert_kept(page)
     await _expect(field).to_have_value(value)
+
+
+@pytest.mark.parametrize("unsynced", [False, True], ids=["saved", "unsynced"])
+@pytest.mark.parametrize(
+    ("reply", "position"),
+    [(True, "fill"), (True, "start"), (True, "middle"), (True, "end"), (False, "end"), (True, ""), (False, "")],
+    ids=["fill-answer", "start-answer", "middle-answer", "append-answer", "append-edit", "unchanged-answer", "unchanged-edit"],
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_draft_during_attachment_read(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, reply: bool, unsynced: bool, position: str
+) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    if reply:
+        _thread(path)
+    else:
+        path.write_text(_AWI, encoding="utf-8")
+    if unsynced:
+        operations = browser_harness.operations
+        save = operations.answer_uwi if reply else operations.edit
+
+        def save_locally(*args: typing.Any, **kwargs: typing.Any) -> None:
+            monkeypatch.setattr(operations, save.__name__, save)
+            save(*args, **kwargs)
+            raise wi_operations.SyncIncompleteError("保存しましたが、同期を終えていません")
+
+        monkeypatch.setattr(operations, save.__name__, save_locally)
+
+    detail = await _open_target(browser_harness)
+    await _wait_connected(page)
+    if not reply:
+        await detail.locator("#edit-button").click()
+    control = detail.locator("#answer-input" if reply else "#edit-content")
+    await control.fill(await control.input_value() + "送る文。 ")
+    await control.press("Control+End")
+    await detail.locator("#answer-attachment-input" if reply else "#edit-attachment-input").set_input_files(
+        {"name": "note.txt", "mimeType": "text/plain", "buffer": b"note"}
+    )
+    await _expect(control).to_have_attribute("data-draft-kept", "")
+    sent = await control.input_value()
+    await page.evaluate("""() => {
+      const read = FileReader.prototype.readAsDataURL;
+      FileReader.prototype.readAsDataURL = function(file) {
+        FileReader.prototype.readAsDataURL = read;
+        window.resumeRead = () => read.call(this, file);
+      };
+    }""")
+    await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
+    await page.wait_for_function("!!window.resumeRead")
+    addition = " 未送信の追記" if position == "fill" else " 未送信の追記。"
+    if position == "fill":
+        await control.fill(sent.replace("送る文。", "送る文。" + addition))
+    elif position:
+        offset = {"start": 0, "middle": len("送る文。"), "end": len(sent)}[position]
+        await control.focus()
+        await control.evaluate("(field, offset) => field.setSelectionRange(offset, offset)", offset)
+        await page.keyboard.insert_text(addition)
+        await control.press("Control+Home" if position == "end" else "Control+End")
+    await page.evaluate("window.resumeRead()")
+    if unsynced:
+        await _expect(detail.locator("#detail-alert")).to_contain_text("同期を終えていません")
+    elif reply:
+        await _expect(detail.locator(".uwi-post-user")).to_contain_text("送る文")
+    else:
+        await _expect(detail).to_be_hidden()
+    saved = path.read_text(encoding="utf-8")
+    assert sent.strip() in saved
+    assert "未送信の追記" not in saved
+    await _open_target(browser_harness)
+    if not reply:
+        await detail.locator("#edit-button").click()
+    await _expect(control).to_be_visible()
+    if position:
+        await _restore_draft(detail)
+        await _expect(control).to_have_value(("" if reply else sent) + addition)
+        names = detail.locator(
+            "#answer-attachment-list .attachment-name" if reply else "#edit-attachment-list .attachment-name"
+        )
+        await _expect(names).to_have_text([] if reply else ["note.txt"])
+        await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
+        if reply:
+            await _expect(detail.locator(".uwi-post-user").last).to_contain_text("未送信の追記")
+        else:
+            await _expect(detail).to_be_hidden()
+        updated = path.read_text(encoding="utf-8")
+        assert updated.count("送る文") == updated.count("未送信の追記") == updated.count("attachment:note.txt") == 1
+        assert [file.name for file in (browser_harness.root / "attachments/target").iterdir()] == ["note.txt"]
+    else:
+        await _expect(_offer(detail)).to_have_count(0)
