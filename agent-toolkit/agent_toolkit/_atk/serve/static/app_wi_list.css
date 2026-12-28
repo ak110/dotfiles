@@ -87,12 +87,16 @@
 .wi-screen .entry-row:hover { background: var(--color-normal-hover); }
 .wi-screen .entry-row:has([aria-current="true"]) { background: var(--color-primary-quiet); }
 .wi-screen .summary-cell { min-inline-size: 0; }
+.wi-screen .summary-cell:has(a:focus-visible) {
+  overflow: clip;
+  overflow-clip-margin: var(--space-2);
+}
 /* 題名の省略を保ち、リンクを行の上に出す間も、元の文字幅で行の高さを保つ。 pyfltr: allow-comment(判断の理由) */
-.wi-screen .summary-cell span:has(> a:focus-visible)::before {
+.wi-screen .summary-cell span:has(> a.clipped-reference:focus-visible)::before {
   content: attr(data-reference);
   visibility: hidden;
 }
-.wi-screen .summary-cell a:focus-visible {
+.wi-screen .summary-cell a.clipped-reference:focus-visible {
   position: absolute;
   inset-inline-end: calc(var(--control-height) + var(--space-4));
   inset-block-start: 50%;
@@ -125,7 +129,7 @@
     overflow: hidden;
   }
   .wi-screen .entry-row { display: flex; flex-wrap: wrap; }
-  .wi-screen .summary-cell a:focus-visible { inset: auto auto var(--space-2) 0; translate: none; max-inline-size: 100%; }
+  .wi-screen .summary-cell a.clipped-reference:focus-visible { inset: auto auto var(--space-2) 0; translate: none; max-inline-size: 100%; }
   .wi-screen .entry-row > * { min-inline-size: 0; max-inline-size: 100%; }
   .wi-screen .entry-row > :not(.filename-cell, .row-copy-cell) { order: 1; }
   .wi-screen .entry-row > .filename-cell { flex: 1 1 calc(100% - var(--control-height)); white-space: normal; overflow-wrap: anywhere; }

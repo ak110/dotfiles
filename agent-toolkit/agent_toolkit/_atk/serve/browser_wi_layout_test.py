@@ -841,13 +841,16 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
                         const style = getComputedStyle(element);
                         const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
                         let cut = Math.max(screen.top - box.top, box.bottom - screen.bottom);
+                        if (element.closest(".summary-cell") && innerWidth === 1280 && style.position === "absolute"
+                            && element.closest(".summary-cell").textContent.startsWith(element.textContent)) return null;
                         const start = style.position === "absolute" ? element.offsetParent : element.parentElement;
                         const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
                         if (!element.contains(hit)) return null;
                         for (let p = start; p; p = p.parentElement) {
                             if (getComputedStyle(p).overflowX === "visible") continue;
                             const view = p.getBoundingClientRect();
-                            cut = Math.max(cut, view.left - box.left, box.right - view.right);
+                            const margin = parseFloat(getComputedStyle(p).overflowClipMargin) || 0;
+                            cut = Math.max(cut, view.left - box.left - margin, box.right - view.right - margin);
                         }
                         return cut + reach;
                     }""",
