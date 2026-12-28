@@ -403,8 +403,7 @@ def test_delete_recovers_permissions_before_checking_untracked_work(
         )
         if dirty:
             assert code == 1, stderr
-            expected = "未コミットまたは未追跡" if operation == "recover" else "untracked files"
-            assert expected in result["retained"][0]["reason"]
+            assert "未コミットまたは未追跡の変更がある: locked/" in result["retained"][0]["reason"]
             assert payload.read_text(encoding="utf-8") == "成果"
             assert pathlib.Path(record["record_path"]).exists()
             assert str(worktree) in git_repository.git_output(repo, "worktree", "list", "--porcelain")

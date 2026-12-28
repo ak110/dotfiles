@@ -653,7 +653,7 @@ def eligibility(
             )
             return data
     if state.worktree_path:
-        checked = inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True)
+        checked = inspect_worktree(worktree, trees, inspect_ignored=False, read_only=read_only)
         data.reasons.extend(reason for reason in checked.reasons if reason not in data.reasons)
         data.contents.extend(checked.contents)
         # Gitは、変更がなくてもサブモジュールのある作業ツリーを--forceなしでは除去しない。 pyfltr: allow-comment(外部制約)
