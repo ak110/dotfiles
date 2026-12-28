@@ -27,7 +27,7 @@ def _steady_status(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(throughput, "read_history", lambda *_args, **_kwargs: throughput.History({}, {}))
 
 
-@pytest.mark.cpu_limit(1.0, reason="発話の記録を実ブラウザーで2幅に描き、停止のタブを開く")
+@pytest.mark.cpu_limit(1.0, reason="発話の記録を実ブラウザーで2幅に描き、操作のタブを開く")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_narrow_status_is_short_and_keeps_its_height_on_the_intervene_tab(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -51,7 +51,7 @@ async def test_narrow_status_is_short_and_keeps_its_height_on_the_intervene_tab(
         intervene = page.locator("#process-loop-intervene")
         await page.locator("#process-loop-intervene-button").click()
         assert (await _status_layout(page))["status"]["height"] == narrow["status"]["height"], (
-            "停止のタブを開くと状況欄の高さが変わった"
+            "操作のタブを開くと状況欄の高さが変わった"
         )
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-intervene-390x844.png")

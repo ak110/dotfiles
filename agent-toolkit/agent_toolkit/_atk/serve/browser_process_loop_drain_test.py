@@ -371,7 +371,7 @@ async def test_waiting_reasons_leave_the_status_as_low_as_a_single_reason(
                 assert heights[width, 1] - heights[width, 0] < 70, heights
 
         await page.set_viewport_size({"width": 390, "height": 844})
-        await page.get_by_role("tab", name="停止", exact=True).click()
+        await page.get_by_role("tab", name="操作", exact=True).click()
         link = reasons.get_by_role("link", name=many[20].removeprefix("処理中のWI: "))
         await link.focus()
         waiting[:] = many[:5] + many[6:]

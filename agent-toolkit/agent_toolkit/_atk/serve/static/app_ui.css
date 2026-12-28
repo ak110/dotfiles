@@ -224,8 +224,6 @@
   /* 枠を持たない入力のまとまり（fieldset）。見出し（legend）を中身に付ける。 pyfltr: allow-comment(判断の理由) */
   .ui-fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   .ui-fieldset > legend { margin-block-end: var(--space-2); padding: 0; }
-  /* 開閉の欄。開いた中身を見出しと後ろの内容から離す。 pyfltr: allow-comment(判断の理由) */
-  .ui-disclosure > :not(summary) { margin-block: var(--space-2); }
   /* 開閉の印。全画面で、ほかのアイコンと同じ線の山形にし、閉じた時は右、開いた時は下を指す。
      山形は升目の中央に描き（--disclosure-mark）、向きを変えても文字との間と縦の中心がずれないようにする。
      文の左端を前の行とそろえる時は、data-marker="end"で文の後ろに置く。 pyfltr: allow-comment(判断の理由) */

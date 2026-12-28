@@ -1,4 +1,4 @@
-import {formatDisplayTime, keepEqualNodes, loadingState} from "./common.js";
+import {formatDisplayTime, loadingState} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {holdFocus} from "./focus_keeper.js";
 import {keptFor, keptLoading, readPlace} from "./process_loop_places.js";
@@ -82,23 +82,6 @@ function reportUnavailable() {
 }
 
 function applyReports(data) {
-  let schedule = document.getElementById("scheduled-releases");
-  if (!schedule) {
-    schedule = document.createElement("details");
-    schedule.id = "scheduled-releases";
-    schedule.className = "ui-disclosure";
-    const title = document.createElement("summary");
-    title.className = "secondary-text";
-    title.textContent = "定時便の処理状況";
-    schedule.append(title);
-    reportState.before(schedule);
-  }
-  schedule.hidden = !data.scheduled?.length;
-  keepEqualNodes(schedule, [schedule.querySelector("summary"), ...(data.scheduled ?? []).map(entry => {
-    const line = document.createElement("p");
-    line.textContent = entry;
-    return line;
-  })]);
   reportState.hidden = data.reports.length > 0;
   reportState.textContent = reportState.hidden ? "" : "まだ報告はありません。";
   if (JSON.stringify(reports) === JSON.stringify(data.reports)) return;
@@ -125,7 +108,6 @@ export function refreshReports(host) {
     void reportRead.refresh();
     return;
   }
-  document.getElementById("scheduled-releases")?.remove();
   reports = [];
   renderReport(0);
   const data = keptFor("reports", host);

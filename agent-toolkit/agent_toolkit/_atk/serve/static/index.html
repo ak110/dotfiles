@@ -524,7 +524,7 @@
         <button id="process-loop-repositories-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-repositories-panel" tabindex="-1">リポジトリ</button>
         <button id="process-loop-directives-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-directives" tabindex="-1">指示</button>
         <button id="process-loop-log-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-transcript" tabindex="-1">ログ</button>
-        <button id="process-loop-intervene-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-intervene" tabindex="-1">停止</button>
+        <button id="process-loop-intervene-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-intervene" tabindex="-1">操作</button>
       </div>
       <dl id="process-loop-status-summary" class="process-loop-summary ui-cluster" data-density="loose"></dl>
       <span id="process-loop-status-at" data-end hidden class="process-loop-status-at secondary-text"></span>
@@ -571,11 +571,11 @@
       </section>
       <article hidden id="process-loop-transcript" role="tabpanel" aria-labelledby="process-loop-log-button" class="markdown-body event-log ui-panel ui-bleed ui-pane-column" data-plain aria-busy="true"></article>
       <section hidden id="process-loop-intervene" role="tabpanel" aria-labelledby="process-loop-intervene-button" class="process-loop-panel process-loop-intervene ui-panel ui-bleed ui-stack" data-plain>
-        <p id="process-loop-drain-unusable" class="empty-state" role="status"></p>
-        <section id="process-loop-glatasks" class="ui-stack" data-density="compact" aria-label="GLATasksの取り込み" hidden>
+        <section id="process-loop-glatasks" class="ui-stack" data-density="compact" aria-label="GLATasksの取り込み" inert>
           <div class="ui-actions" data-align="end"><button id="process-loop-glatasks-button" class="button-secondary" type="button">GLATasks連携</button></div>
           <p id="process-loop-glatasks-result" class="ui-notice" role="status" hidden></p>
         </section>
+        <p id="process-loop-drain-unusable" class="empty-state" role="status"></p>
         <section id="process-loop-drain" class="ui-stack" aria-label="受け付けの停止と再開" hidden>
           <div class="ui-stack" data-density="compact">
             <div class="ui-actions" data-align="end"><span id="process-loop-drain-place" class="visually-hidden"></span><button id="process-loop-drain-button" class="button-secondary" type="button"></button></div>
