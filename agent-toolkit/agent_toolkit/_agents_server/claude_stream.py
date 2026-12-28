@@ -283,6 +283,7 @@ class ClaudeStream(ClaudeTurns):
             query_with_resources = functools.partial(self._query_with_resources, client, reloader, cwd, deliveries)
             if payg is not None and existing_session is not None:
                 payg.bind(existing_session)
+            trial_started = time.time() if connection_kind == "credits" and credit_source else None
             if isinstance(prompt, ChildCompletionPrompt):
                 await prompt.deliver(functools.partial(query_with_resources, child_delivery=prompt.child_delivery))
             elif isinstance(prompt, ResumePrompt):
@@ -433,6 +434,14 @@ class ClaudeStream(ClaudeTurns):
                             elif usage_limit is not None:
                                 await self._notify_waiters()
                         elif session is not None:
+                            if (
+                                trial_started is not None
+                                and credit_source
+                                and name == "AssistantMessage"
+                                and getattr(message, "error", None) is None
+                            ):
+                                await run_file_operation(api_credits.record_claude_success, credit_source, trial_started)
+                                trial_started = None
                             await self._consume_session_message(session, message, name, usage_observer)
 
         except asyncio.CancelledError:
@@ -550,12 +559,6 @@ class ClaudeStream(ClaudeTurns):
         from claude_agent_sdk import TERMINAL_TASK_STATUSES
 
         if name == "AssistantMessage":
-            if (
-                session.claude_connection == "credits"
-                and session.claude_credit_source
-                and getattr(message, "error", None) is None
-            ):
-                await run_file_operation(api_credits.record_claude_success, session.claude_credit_source, time.time())
             resume_waits.release_auto_resume_hold(session)
             consume_assistant_message(session, message)
             if getattr(message, "error", None) is None:

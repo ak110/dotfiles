@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from unittest.mock import AsyncMock
@@ -257,14 +258,14 @@ def test_expired_shortage_keeps_the_pace_stop_visible(tmp_path, monkeypatch, cap
     assert "現在停止中" in next(line for line in output.splitlines() if line.startswith("Claude 週次のペース保護:"))
 
 
-@pytest.mark.parametrize("rejected", [False, True])
+@pytest.mark.parametrize("trial", ["success", "rejected", "late"])
 @pytest.mark.asyncio
-async def test_expired_shortage_allows_only_a_credit_trial_during_pace_stop(tmp_path, monkeypatch, claude_only, rejected):
+async def test_expired_shortage_allows_only_a_credit_trial_during_pace_stop(tmp_path, monkeypatch, claude_only, trial):
     now = _expired_credits(monkeypatch)
-    client = QueueClaudeClient([[SystemMessage("credit-trial"), AssistantMessage("開始")]])
+    client = QueueClaudeClient([[SystemMessage("credit-trial")]])
     async with claude_manager(monkeypatch, client) as (manager, backend):
         monkeypatch.setattr(manager, "launcher_session_id", lambda: _ORCHESTRATOR)
-        if rejected:
+        if trial == "rejected":
             start = AsyncMock(side_effect=RuntimeError("初期化失敗"))
             monkeypatch.setattr(backend, "_start_owned_task", start)
             with pytest.raises(session_errors.ActionableRuntimeError):
@@ -273,7 +274,18 @@ async def test_expired_shortage_allows_only_a_credit_trial_during_pace_stop(tmp_
             assert launch_admission.claude_new_work_block() is not None
         else:
             result = await manager.start("execute", "新しいWIの実装", str(tmp_path))
-            assert manager.sessions[result["session_id"]].claude_connection == "credits"
+            session = manager.sessions[result["session_id"]]
+            assert session.claude_connection == "credits"
+            if trial == "late":
+                assert session.claude_credit_source
+                api_credits.record_shortage("claude", now=now + 1, source=session.claude_credit_source)
+                monkeypatch.setattr(api_credits.time, "time", lambda: now + 2)
+            client.messages.put_nowait(AssistantMessage("開始"))
+            async with asyncio.timeout(15), manager._condition:
+                await manager._condition.wait_for(lambda: session.current_turn_output_observed)
+            if trial == "late":
+                assert launch_admission.claude_new_work_block() is not None
+                return
             assert launch_admission.claude_new_work_block() is None
             assert launch_admission.next_candidate(launch_admission.evaluate("execute")) is not None
             assert "新規起動を停止中" not in cli.claude_guard_line(now)
