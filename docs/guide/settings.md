@@ -7,7 +7,7 @@
 `ops_sources`、`private_terms`、`process_loop_service`、`serve_auth`、`gemini_credits_api_key`、`gemini_payg_api_key`は画面か`atk config set`で保存する。
 環境変数や一時指定は使えない。
 
-ほかの項目は図の左から優先する。
+ほかの項目は左から優先する。
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,7 @@ flowchart LR
 ```
 
 - この端末だけの一時指定には`atk config temporary set <キー> <値> --until <時差付きの日時>`を使う。
-  使えるのは工程別モデル、従量課金の週予算、Code Mode、`claude_weekly_reserve`である。
+  対象は工程別モデル、従量課金の週予算、Code Mode、`claude_weekly_reserve`である。
   `claude_weekly_reserve`の期限は単独で、`--until`が必ず要る。
   ほかの項目の期限は共通で、最後の指定に置き換わり、`--until`を省くと全部の期限が消える
 - 保存した値は既定値が変わっても残る。
@@ -25,8 +25,8 @@ flowchart LR
 
 ## 共有される設定
 
-同じprivate-notesを同期する端末で設定を共有する。
-変更は次の同期でほかの端末に届く。
+同じprivate-notesを同期する端末で共有する。
+変更は次の同期で届く。
 
 | 保存先 | 主なもの |
 | --- | --- |
@@ -39,13 +39,13 @@ flowchart LR
 ## リポジトリ
 
 `atk config repos add <パス> --edit allow`で登録する。
-`--edit`は、`allow`が直接の編集を許し、`awi`がAWIの登録だけを許し、`deny`が編集を断る。
-登録していないリポジトリは編集を断る。
+`--edit`の`allow`は直接編集、`awi`はAWI登録のみ、`deny`は編集不可。
+未登録のリポジトリも編集不可。
 別端末で登録済みなら、場所だけを`atk config repos set github.com/example/project --path ~/project`で足す。
 
 ### 検証OS
 
-`--platforms`は、テストを実行するOSを決める（省くと`linux,windows`）。
+`--platforms`は、テスト対象のOSを指定する（省くと`linux,windows`）。
 Windowsでしかテストできないリポジトリは、`atk config repos set github.com/ak110/gv --platforms windows`とする（`lc`も同じ）。
 Linuxのエージェントも作業し、ビルドを確かめる。
 テストの合否はWindowsのCIで決まる。
@@ -115,7 +115,7 @@ atk config repos set ~/project-a --branches release-1.x,main --default-branch ma
 ログインすると、答えを待つUWIがMicrosoft 365の自分宛てのメールで届き、約5分ごとに返信を取り込む。
 アプリは自分のメール全体を読めるようになり、送受信した本文はメールボックスに残る。
 
-設定とログインは、`atk serve`を動かし続ける端末を1台選び、その端末の設定画面で行う。
+`atk serve`を動かし続ける1台の設定画面で設定とログインを行う。
 2台でログインすると、同じUWIが2通届き、送った依頼も2件のAWIになる。
 
 1. `https://`か`http://localhost`で始まるURLで設定画面を開く。
