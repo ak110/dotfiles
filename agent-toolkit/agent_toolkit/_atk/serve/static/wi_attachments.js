@@ -156,12 +156,12 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
   const clearing = () => owned && !content.value.trim() && !pending.length;
   const hashes = items => Object.fromEntries(items.map(({name, sha256}) => [name, sha256 ?? null]));
 
-  function draft() {
-    const expected = hashes(clearing() ? [...saved, ...removed] : removed);
+  function draft(files = pending, removals = removed) {
+    const expected = hashes(clearing() ? [...saved, ...removals] : removals);
     for (const name of conflicts) expected[name] = null;
     return {
-      files: pending.map(({name, size, before, after}) => ({name, size, before, after})),
-      removed: removed.map(item => item.name),
+      files: files.map(({name, size, before, after}) => ({name, size, before, after})),
+      removed: removals.map(item => item.name),
       hashes: expected
     };
   }
@@ -392,6 +392,11 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     },
     onEdit(callback) { edited = callback; },
     draft,
+    pendingAfterSave() {
+      const sent = new Set([...pending, ...removed]);
+      const later = item => !sent.has(item);
+      return () => draft(pending.filter(later), removed.filter(later));
+    },
     async files() {
       await restoring?.lost;
       return pending.map(({name, file}) => ({name, file}));

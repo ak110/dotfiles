@@ -286,6 +286,7 @@ export async function saveEntry() {
   const path = `/api/entries/${encodeURIComponent(wiState.currentEntry.filename)}`;
   editAttachments.showError('');
   let payload = {content, expected_content: wiState.currentEntry.content};
+  const prepared = editDraft.prepareSave(payload);
   try {
     payload = {...payload, ...await editAttachments.payload()};
   } catch (error) {
@@ -293,7 +294,7 @@ export async function saveEntry() {
     return;
   }
   if (!isCurrentMutationDetail(sent) || byId('edit-panel').hidden) return;
-  const draft = editDraft.sent();
+  const draft = prepared();
   clearDialogMessages('detail');
   await submitDetailMutation({
     operation: 'save', sent, action: `${key}を保存でき`,
@@ -328,6 +329,7 @@ export async function saveAnswer() {
   const key = entryKey(base);
   const sent = sentFromDetail();
   const payload = {filename: base.filename, answer};
+  const prepared = answerDraft.prepareSave(payload);
   if (thread) {
     answerAttachments.showError('');
     try {
@@ -340,8 +342,8 @@ export async function saveAnswer() {
         wiState.editingPostId !== editing) return;
     base = sent.entry = wiState.currentEntry;
   }
-  const draft = answerDraft.sent();
   clearDialogMessages('detail');
+  const draft = prepared();
   const send = timing => draft.send(async () => {
     const request = entry => api('/api/entries/answer', {
       method: 'POST', body: JSON.stringify({...payload, state: entry.state, expected_content: entry.content}), timing,
