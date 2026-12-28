@@ -164,6 +164,9 @@ function heldByScroll(area) {
 
 document.addEventListener("scroll", () => {
   for (const area of areas.values()) if (area.hasAttribute("data-vacated") && !heldByScroll(area)) clearArea(area);
+  if (![...awayFailures.keys()].some(isSeen)) return;
+  settleAway();
+  render();
 }, {capture: true, passive: true});
 
 function vacate(area) {
@@ -192,6 +195,7 @@ function renderArea(dialog) {
     if (focused) focusLayer(dialog);
     return;
   }
+  const height = area.hidden || area.hasAttribute("data-vacated") ? 0 : area.offsetHeight;
   const list = area.firstChild;
   const shown = [
     ...results.map(({node}) => node),
@@ -199,6 +203,7 @@ function renderArea(dialog) {
     ...failures.map(item => itemNode(item.owner ?? item, {...item, failed: true})),
   ];
   const first = list.firstChild;
+  const addedFailure = failures.length ? shown.slice(results.length).find(node => node.parentElement !== list) : null;
   placeNodes(list, shown);
   if (first !== shown[0]) list.scrollTop = 0;
   if (failures.length) area.dataset.tone = "error";
@@ -212,7 +217,10 @@ function renderArea(dialog) {
     area.toggleAttribute("data-over", scrollHeight <= clientHeight);
   }
   area.hidden = false;
+  // 残っている成功が長くても、届いた失敗から読めるようにする。 pyfltr: allow-comment(判断の理由)
+  if (addedFailure) list.scrollTop += addedFailure.getBoundingClientRect().top - list.getBoundingClientRect().top;
   if (focused && !area.contains(document.activeElement)) focusLayer(dialog);
+  if (settleCovered(dialog, area.offsetHeight > height)) renderArea(dialog);
 }
 
 function render() {
@@ -280,11 +288,10 @@ export function showListFailures(failures) {
 const inView = ({isIntersecting, intersectionRatio, intersectionRect}) =>
   isIntersecting && (intersectionRatio >= 0.5 || intersectionRect.height >= innerHeight / 3);
 
-// 失敗の欄が別の画面・タブ・閉じた項目の中か、送った先の外か、開いているダイアログの背後にある間は、右下にも操作名を添えて出す。
+// 失敗の欄が別の画面・タブ・閉じた項目の中か、送った先の外か、開いているダイアログか右下の通知の裏にある間は、右下にも操作名を添えて出す。
 // 対象を替えて欄に出せない失敗は、画面に置いていない欄を渡すと、閉じるまで右下に出る。 pyfltr: allow-comment(判断の理由)
 const nearFailures = new Map();
 const placement = new IntersectionObserver(entries => {
-  const arrived = entries.map(({target}) => target).filter(output => nearFailures.get(output)?.told === false);
   for (const entry of entries) {
     const failure = nearFailures.get(entry.target);
     if (failure) failure.inView = inView(entry);
@@ -292,29 +299,54 @@ const placement = new IntersectionObserver(entries => {
   followDialogs();
   settleAway();
   render();
-  for (const output of arrived) if (!awayFailures.has(output)) uncover(output);
 }, {threshold: [0, 0.25, 0.5]});
 
-// 残っている通知の裏に失敗が隠れた時は、通知より上まで送る。 pyfltr: allow-comment(判断の理由)
-function uncover(output) {
+function isCovered(output) {
   const area = areas.get(output.closest("dialog"));
-  if (!area || area.hidden) return;
+  if (!area || area.hidden || area.hasAttribute("data-vacated")) return false;
   const text = output.getBoundingClientRect();
   const cover = area.getBoundingClientRect();
-  if (text.right > cover.left && text.bottom > cover.top) scrollerOf(area).scrollTop += Math.ceil(text.bottom - cover.top);
+  return text.right > cover.left && text.bottom > cover.top + 1 && text.top < cover.bottom;
+}
+
+// 画面を替えた直後は`inView`が前の画面のままなので、描かれているかも見る。 pyfltr: allow-comment(判断の理由)
+function isSeen(output) {
+  return nearFailures.get(output).inView && output.checkVisibility() && output.closest("dialog") === topDialog() && !isCovered(output);
+}
+
+function showAway(output, failure, dialog) {
+  awayFailures.set(output, {dialog, message: failure.message, close: () => {
+    failure.closed = true;
+    awayFailures.delete(output);
+    render();
+  }});
 }
 
 function settleAway() {
   for (const [output, failure] of nearFailures) {
     if (failure.inView === undefined) continue;
-    const seen = failure.inView && output.closest("dialog") === topDialog();
-    if (seen) awayFailures.delete(output);
-    else if (!failure.told) awayFailures.set(output, {dialog: noticeLayer(), message: failure.message, close: () => {
-      awayFailures.delete(output);
-      render();
-    }});
+    if (isSeen(output)) awayFailures.delete(output);
+    else if (!failure.told) showAway(output, failure, noticeLayer());
     failure.told = true;
   }
+}
+
+// 後から出た通知が、読めていた失敗を隠した時も右下に並べる。通知を避けて画面を送ると、入力中の欄が動く。
+// 読み手が画面を送って裏に入れた時は並べない。 pyfltr: allow-comment(判断の理由)
+function settleCovered(dialog, grown) {
+  let changed = false;
+  for (const [output, failure] of nearFailures) {
+    if (!failure.told || output.closest("dialog") !== dialog) continue;
+    if (awayFailures.has(output)) {
+      if (!isSeen(output)) continue;
+      awayFailures.delete(output);
+    } else {
+      if (!grown || failure.closed || !failure.inView || !isCovered(output)) continue;
+      showAway(output, failure, dialog);
+    }
+    changed = true;
+  }
+  return changed;
 }
 
 export function followFailure(output, name, message) {

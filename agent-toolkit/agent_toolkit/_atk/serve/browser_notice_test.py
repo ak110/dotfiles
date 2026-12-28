@@ -137,7 +137,7 @@ async def test_failure_missed_on_another_screen_stays_near_its_button(screen_har
     await _show(page, "/")
     await _expect(notice).to_contain_text("合成の拒否。")
     await _show(page, "/settings")
-    await near.scroll_into_view_if_needed()
+    await near.evaluate("near => near.scrollIntoView({block: 'start'})")
     await _expect(near).to_have_text("合成の拒否。")
     await _expect(notice).to_be_hidden()
 
@@ -155,18 +155,33 @@ async def test_failure_missed_on_another_screen_stays_near_its_button(screen_har
 
 
 @routed_responses
+@pytest.mark.cpu_limit(3.0, reason="成功と失敗の届く順を入れ替え、狭い画面の実ブラウザーで失敗を読めるか確かめる。")
+@pytest.mark.parametrize("success", ["before", "after"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_failure_near_its_button_is_not_covered_by_a_remaining_notice(browser_harness: _BrowserHarness) -> None:
+async def test_failure_covered_by_another_notice_is_read_in_the_corner(browser_harness: _BrowserHarness, success: str) -> None:
     page = browser_harness.page
+    created = asyncio.Event()
+
+    async def create(route: playwright.async_api.Route) -> None:
+        await created.wait()
+        await route.continue_()
+
     await page.set_viewport_size({"width": 320, "height": 640})
     await page.goto(browser_harness.base_url + "/")
     await _wait_connected(page)
     await page.locator("#create-button").click()
     await page.locator("#create-content").fill("---\ntarget_repo: github.com/example/repo\n---\n\n合成の本文")
-    await page.locator("#create-submit-button").click()
+    await page.route("**/api/entries", create)
+    async with page.expect_request("**/api/entries"):
+        await page.locator("#create-submit-button").click()
     notice = page.locator("#operation-notice")
-    await _expect(notice.get_by_role("link")).to_have_count(1)
-    held = _Held("POST", {"status": 400, "json": {"error": "合成の拒否。" * 8}})
+    link = notice.get_by_role("link")
+    if success == "before":
+        created.set()
+        await _expect(link).to_have_count(1)
+    else:
+        await page.locator("#create-close-button").click()
+    held = _Held("POST", {"status": 400, "json": {"error": "合成の拒否。"}})
     held.release.set()
     await page.route("**/api/settings", held)
     await _show(page, "/settings")
@@ -174,16 +189,26 @@ async def test_failure_near_its_button_is_not_covered_by_a_remaining_notice(brow
     row = page.locator('[data-setting="serve_port"]')
     await _open_setting(row)
     await row.locator("input").first.fill("54003")
-    save = row.get_by_role("button", name="保存", exact=True)
-    assert await measure(save, _REACHABLE)
-    await save.click()
-    near = row.locator("[data-row-result]").first
+    save, near = row.get_by_role("button", name="保存", exact=True), row.locator("[data-row-result]").first
+    await save.evaluate("save => save.scrollIntoView({block: 'end'})")
+    await save.press("Enter")
     await _expect(near).to_contain_text("合成の拒否。")
-    await _expect(near).to_be_in_viewport(ratio=1)
-    await page.wait_for_function(
-        """() => document.querySelector('[data-setting="serve_port"] [data-row-result]').getBoundingClientRect().bottom <=
-          document.getElementById('operation-notice').getBoundingClientRect().top + 1"""
-    )
+    failure = notice.locator(".ui-toast-item").filter(has_text="serve_port: 合成の拒否。")
+    if success == "after":
+        await near.evaluate("near => near.scrollIntoView({block: 'end'})")
+        await _expect(near).to_be_in_viewport(ratio=1)
+        await _expect(notice).to_be_hidden()
+        before = await measured_box(near)
+        # 成功は、他の画面の先読みと一覧の読み直しの後に出る。 pyfltr: allow-comment(判断の理由)
+        async with page.expect_response(lambda response: "/api/entries?" in response.url):
+            created.set()
+        await _expect(link).to_have_count(1)
+        assert await measured_box(near) == before
+    await _expect(failure).to_be_in_viewport(ratio=1)
+    await near.evaluate("near => near.scrollIntoView({block: 'start'})")
+    await _expect(failure).to_have_count(0)
+    await _expect(near).to_contain_text("合成の拒否。")
+    await _expect(link).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -200,7 +225,7 @@ async def test_partly_saved_setting_names_only_the_saved_field(screen_harness: _
     for name in ("略称", "別名"):
         await row.get_by_label("short_name", exact=True).fill(name)
         await save.click()
-        await _expect(notice).to_have_text(f"{repo}（short_name）を保存しました。")
+        await _expect(notice.locator(".ui-toast-result")).to_have_text(f"{repo}（short_name）を保存しました。")
         await _expect(row.get_by_role("alert")).to_contain_text("/nope")
         assert config_settings.repository_settings(check_paths=False)[repo]["short_name"] == name
 
