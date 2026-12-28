@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -12,7 +13,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from pydantic import ValidationError
 
-from agent_toolkit._agents_server import claude_plugins, plugin_root
+from agent_toolkit._agents_server import claude_plugins, plugin_binding, plugin_root
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._testing.claude_plugins_support import (
     _installed,
@@ -92,9 +93,9 @@ async def test_hooks_keep_their_generation_during_switch_and_restore(
         root = _plugin(tmp_path / "cache/mine/agent-toolkit" / version, version)
         hooks = root / "hooks"
         hooks.mkdir()
-        hook = {"command": claude_plugins._CLAUDE_HOOK_LAUNCHER + " " + version}
+        hook = {"command": plugin_binding.CLAUDE_HOOK_LAUNCHER + " " + version}
         (hooks / "hooks.json").write_text(json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}), encoding="utf-8")
-        (hooks / "plugin_launch.ts").write_text(claude_plugins._HOOK_GENERATION_ROOT, encoding="utf-8")
+        (hooks / "plugin_launch.ts").write_text(plugin_binding.HOOK_GENERATION_ROOT, encoding="utf-8")
         scripts = root / "scripts"
         scripts.mkdir()
         module = root / "agent_toolkit" / "_common"
@@ -142,6 +143,69 @@ async def test_hooks_keep_their_generation_during_switch_and_restore(
         assert launch(mirror) == references[0]
         assert all(root.is_dir() for root, _argv in references)
     assert not mirror.parent.exists()
+
+
+@pytest.mark.parametrize("hook_form", ["launch.py", "atk-launcher"])
+@pytest.mark.parametrize("copied_from", ["mirror", "generation"])
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("manual_observer", "own_process_tree")
+async def test_shared_copy_launches_itself_after_its_conversation_input_is_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inventory: SimpleNamespace, hook_form: str, copied_from: str
+) -> None:
+    distribution = Path(__file__).resolve().parents[2]
+    root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
+    for name in (".mcp.json", "hooks/hooks.json", "hooks/plugin_launch.ts"):
+        (root / name).parent.mkdir(exist_ok=True)
+        shutil.copyfile(distribution / name, root / name)
+    hooks = root / "hooks/hooks.json"
+    configuration = json.loads(hooks.read_text(encoding="utf-8"))
+    if hook_form == "atk-launcher":
+        command = 'atk-launcher "${CLAUDE_PLUGIN_ROOT}" --hook agent_toolkit/hook.py pretooluse'
+        configuration["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = command
+        configuration["hooks"] = {"PreToolUse": configuration["hooks"]["PreToolUse"]}
+        hooks.write_text(json.dumps(configuration), encoding="utf-8")
+        server = {"command": "/opt/atk-launcher", "args": ["${CLAUDE_PLUGIN_ROOT}", "agent_toolkit/agents_server_mcp.py"]}
+        (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"agents_server": server}}), encoding="utf-8")
+    (root / "scripts").mkdir()
+    (root / "scripts/launch.py").write_text("print(__file__)\n", encoding="utf-8")
+    runtime = tmp_path / "held-runtime"
+    shutil.copytree(root, runtime)
+    monkeypatch.setattr(plugin_root, "SERVER_PLUGIN_ROOT", runtime)
+    inventory.items = [_installed(root)]
+    options = _options(tmp_path, root)
+    async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
+        mirror = Path(options["plugins"][0]["path"])
+        assert reloader.resource_root is not None
+        source = mirror if copied_from == "mirror" else reloader.resource_root
+        shared = plugin_root.resolve_stable_plugin_root(source, independent=True)
+    shutil.rmtree(runtime)
+    assert not source.exists()
+
+    def expand(value: str) -> str:
+        return value.replace("${CLAUDE_PLUGIN_ROOT}", shared.as_posix())
+
+    commands = [
+        shlex.split(expand(hook["command"]))
+        for matchers in json.loads((shared / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"].values()
+        for matcher in matchers
+        for hook in matcher["hooks"]
+    ]
+    server = json.loads((shared / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["agents_server"]
+    commands.append([expand(argument) for argument in server["args"]])
+    launchers = {
+        f"{argument.removesuffix('/scripts/launch.py')}/scripts/launch.py"
+        for command in commands
+        for argument in command
+        if argument.endswith("/scripts/launch.py") or Path(argument).is_absolute() and argument != "/"
+    }
+    helper = (shared / "hooks/plugin_launch.ts").read_text(encoding="utf-8")
+    generation_root = json.loads(helper.partition("const generationRoot: string = ")[2].partition(";")[0])
+    launchers.add(f"{generation_root or shared.as_posix()}/scripts/launch.py")
+    assert launchers == {f"{shared.as_posix()}/scripts/launch.py"}
+    result = subprocess.run([sys.executable, "-I", "-S", *launchers], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    vanished = {mirror.parent.name.encode(), runtime.name.encode()}
+    assert not [path for path in shared.rglob("*") if path.is_file() and any(name in path.read_bytes() for name in vanished)]
 
 
 @pytest.mark.parametrize("failure", ["disabled", "other-project", "ambiguous"])
