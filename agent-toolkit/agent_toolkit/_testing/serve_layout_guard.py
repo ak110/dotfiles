@@ -170,6 +170,46 @@ GROUP_GAPS_SCRIPT = """() => {
   return found;
 }"""
 
+# 組の並び（ui-fields）ごとに、欄の右端と左端の差、組の中（ラベル・欄・文・ボタンの間）と組の間の間隔を返す。
+# 欄の直後にない文（awayFromControl）と、組を入れ子にした組どうしの間隔（betweenNested）も返す。
+# 組の欄の側に入れた並びは、広い幅では1行になるため、行の右端だけを見る。その外側の組の名前は見出しなので、組の中の間隔に含めない。 pyfltr: allow-comment(判断の理由)
+FIELD_GRID_SCRIPT = """section => {
+  const frame = section.getBoundingClientRect();
+  const round = value => Math.round(value * 10) / 10;
+  const box = item => item.getBoundingClientRect();
+  const shown = item => item.checkVisibility() && box(item).height > 0;
+  const stacked = items => items.slice(1).flatMap((item, index) =>
+    box(item).top >= box(items[index]).bottom - 1 ? [round(box(item).top - box(items[index]).bottom)] : []);
+  const wide = matchMedia('(width > 48rem)').matches;
+  const NOTES = '.ui-result, .settings-row-note';
+  const found = {lefts: [], rights: [], inside: [], between: [], betweenNested: [], awayFromControl: []};
+  for (const fields of [...section.querySelectorAll('.ui-fields')].filter(shown)) {
+    const groups = [...fields.children].filter(shown);
+    const nested = groups.some(group => group.querySelector('.ui-fields'));
+    found[nested ? 'betweenNested' : 'between'].push(...stacked(groups));
+    for (const group of groups) {
+      const parts = [...group.children].filter(shown).flatMap(part =>
+        part.childElementCount && !part.matches('button, select, label, .ui-fields, ' + NOTES) ? [...part.children].filter(shown) : [part])
+        .filter(part => getComputedStyle(part).visibility === 'visible');
+      if (!nested) {
+        found.inside.push(...stacked(parts));
+        found.awayFromControl.push(...parts.filter((part, index) => part.matches(NOTES)
+          && !parts[index - 1].matches('input, textarea, select, ' + NOTES)
+          && parts.some(other => other.matches('input, textarea, select'))).map(part => part.textContent));
+      }
+      if (parts.length > 1 && !(wide && (nested || fields.parentElement.matches('.ui-field')))) {
+        found.lefts.push(round(box(parts[1]).left - frame.left));
+      }
+    }
+    for (const control of [...fields.querySelectorAll('input, select, textarea')].filter(shown)) {
+      const row = control.closest('.ui-fields').parentElement.closest('.ui-field');
+      const last = row && [...row.querySelectorAll('input, select, textarea')].at(-1);
+      if (!last || last === control || box(control).bottom <= box(last).top) found.rights.push(round(frame.right - box(control).right));
+    }
+  }
+  return Object.fromEntries(Object.entries(found).map(([name, values]) => [name, [...new Set(values)].sort((a, b) => a - b)]));
+}"""
+
 
 def _css_violations(name: str, text: str) -> list[tuple[str, ...]]:
     found: list[tuple[str, ...]] = []

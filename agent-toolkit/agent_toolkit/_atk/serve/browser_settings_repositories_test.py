@@ -333,7 +333,7 @@ async def test_repository_separates_shared_and_per_host_attributes(
         await expect(shared.get_by_label(name, exact=True)).to_have_count(1)
     await expect(shared.get_by_label("path", exact=True)).to_have_count(0)
     hosts = item.get_by_role("group", name="端末ごと", exact=True)
-    await expect(hosts.locator("fieldset[data-host]")).to_have_count(2)
+    await expect(hosts.locator("[role=group][data-host]")).to_have_count(2)
     await expect(hosts.locator("select, input, textarea")).to_have_count(4)
     await expect(hosts.get_by_label("edit", exact=True)).to_have_count(0)
     await expect(hosts.get_by_label("browser-test path")).to_have_value("")
@@ -343,11 +343,11 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await hosts.get_by_label("alpha path").fill("/srv/alpha-new")
     await hosts.get_by_label("alpha process_loop").select_option("true")
     await _screenshot(page, "settings-repository")
-    for host in await hosts.locator("fieldset[data-host]").all():
+    for host in await hosts.locator("[role=group][data-host]").all():
         assert await measure(
             host,
             """e => {
-            const boxes = [...e.querySelectorAll("legend,input,select")].map(x=>x.getBoundingClientRect());
+            const boxes = [...e.querySelectorAll(":scope > span,input,select")].map(x=>x.getBoundingClientRect());
             return Math.max(...boxes.map(b=>b.top)) < Math.min(...boxes.map(b=>b.bottom));
         }""",
         )
