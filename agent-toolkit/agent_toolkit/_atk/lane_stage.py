@@ -21,10 +21,6 @@ class Stage(enum.StrEnum):
     INTEGRATING = "取り込みの途中"
     INTEGRATED = "取り込み済み"
     SUSPENDED = "中断"
-    REMOVED = "作業ツリーを回収済み"
-
-
-INTEGRATED_STAGES = frozenset({Stage.INTEGRATED, Stage.REMOVED})
 
 
 def _part(record: dict[str, Any], key: str) -> dict[str, Any]:
@@ -69,7 +65,7 @@ def stage(record: dict[str, Any]) -> Stage:
         return Stage.INTEGRATING
     current = assignments.allocation(dict(record))
     if current["integrated"]:
-        return Stage.REMOVED if "early_removed_head" in record else Stage.INTEGRATED
+        return Stage.INTEGRATED
     if _part(record, "recovery").get("phase") in {"started", "done"}:
         return Stage.SUSPENDED
     if record.get("handoff_pending"):

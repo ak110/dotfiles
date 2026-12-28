@@ -108,7 +108,7 @@ def test_unknown_revision_fails_with_reason(repository: pathlib.Path, capsys: py
         ("agent-toolkit/skills/tool/references/detail.md", "通常"),
         ("agent-toolkit/agents/reviewer.md", "通常"),
         (".claude/skills/tool/references/detail.md", "通常"),
-        (".chezmoi-source/dot_config/agent-toolkit/rules/rule.md.tmpl", "通常"),
+        (".chezmoi-source/dot_agents/rules/rule.md.tmpl", "通常"),
         ("main.py", "通常"),
         ("settings.toml", "通常"),
     ],

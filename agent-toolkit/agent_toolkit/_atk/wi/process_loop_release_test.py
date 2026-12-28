@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import pathlib
 import time
 
 import pytest
 
 from agent_toolkit._atk.wi import process_loop_release
+from agent_toolkit._testing import scheduled_release_support
 
 
 def _local(day: int, hour: int, minute: int = 0, second: int = 0) -> float:
@@ -29,8 +31,42 @@ def _local(day: int, hour: int, minute: int = 0, second: int = 0) -> float:
         pytest.param(_local(9, 23, 59, 59), _local(9, 22), id="before-midnight"),
     ],
 )
-def test_release_cutoff_selects_the_slot_whose_cutoff_passed_last(now: float, expected_slot: float) -> None:
-    cutoff, slot = process_loop_release.release_cutoff(now)
+def test_release_cutoff_selects_the_slot_whose_cutoff_passed_last(
+    tmp_path: pathlib.Path, now: float, expected_slot: float
+) -> None:
+    release = process_loop_release.settings(scheduled_release_support.configure(tmp_path))
+    assert release is not None
+    cutoff, slot = release.last_cutoff(now)
 
     assert slot == expected_slot
     assert cutoff == expected_slot - 3600
+
+
+def test_a_midnight_slot_is_cut_off_on_the_previous_day(tmp_path: pathlib.Path) -> None:
+    text = scheduled_release_support.PYPROJECT.replace("03:00:00, 08:00:00", "00:30:00")
+    (tmp_path / "pyproject.toml").write_text(text, encoding="utf-8")
+    release = process_loop_release.settings(tmp_path)
+    assert release is not None
+    assert release.last_cutoff(_local(8, 23, 30)) == (_local(8, 23, 30), _local(9, 0, 30))
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("[03:00:00,", '["03:00",'),
+        ("cutoff-minutes = 60", "cutoff-minutes = 1441"),
+        ('guide = "docs/scheduled.md"', ""),
+    ],
+)
+def test_broken_settings_are_refused(tmp_path: pathlib.Path, before: str, after: str) -> None:
+    text = scheduled_release_support.PYPROJECT
+    assert before in text
+    (tmp_path / "pyproject.toml").write_text(text.replace(before, after), encoding="utf-8")
+    with pytest.raises(ValueError, match="scheduled-release"):
+        process_loop_release.settings(tmp_path)
+
+
+def test_a_repository_without_the_settings_has_no_schedule(tmp_path: pathlib.Path) -> None:
+    assert process_loop_release.settings(tmp_path) is None
+    (tmp_path / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
+    assert process_loop_release.settings(tmp_path) is None

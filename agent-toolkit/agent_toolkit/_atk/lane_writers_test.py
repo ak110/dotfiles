@@ -155,15 +155,15 @@ def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
     code, _result, stderr = _invoke(capsys, *args)
 
     assert code == 2
-    assert f"ほかの担当が稼働中: {len(counted)}件" in stderr
+    assert f"ほかの担当が{len(counted)}件稼働中" in stderr
     for session_id, cwd in counted.items():
-        assert f"session_id={session_id}, label={session_id}-label" in stderr
-        assert f"cwd={cwd}, 所属worktree={worktree}" in stderr
-    assert f"役割文書={_role_document('exec')}" in stderr
-    assert "--writer-sessionへ反復指定" in stderr
+        line = next(line for line in stderr.splitlines() if line.startswith(f"- {session_id}（{session_id}-label"))
+        assert (f"cwd={cwd}" in line) is (pathlib.Path(cwd) != pathlib.Path(worktree))
+    assert _role_document("exec").name in stderr
+    assert "`--writer-session <ID>`" in stderr.partition("次の操作: ")[2]
     assert "作業ディレクトリをレーンの作業ツリーの外にして起動し直してもよい" in stderr
     for excluded in ("caller", "main", "agreed", "finished", "elsewhere", "outside-reader", "target-writer"):
-        assert f"session_id={excluded}," not in stderr
+        assert f"- {excluded}（" not in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
     assert "integration" not in json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
 

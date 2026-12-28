@@ -133,6 +133,18 @@ precheck = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", 
 carry = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--carry"]
 guide = ".claude/skills/develop-dotfiles/references/merge-queue.md"
 
+[tool.agent-toolkit.scheduled-release]
+# この設定があると、公開担当の場所の常駐が、便の締切のたびにguideの手順でリリースの担当を起動する。
+# 時刻はホストのローカル時刻。変えたら .claude/skills/release-dotfiles/SKILL.md「便」の表も直す。
+slots = [03:00:00, 08:00:00, 12:00:00, 17:00:00, 22:00:00]
+cutoff-minutes = 60
+guide = ".claude/skills/release-dotfiles/scheduled.md"
+# sourceのCIが成功したコミットをtargetへリリースする。
+source = "develop"
+target = "master"
+# 便のブランチ名（strftimeの書式）。targetにこのブランチのマージがあれば、常駐はその便を公開済みとみなす。
+branch = "release/%Y-%m-%d-%H"
+
 [tool.pyfltr]
 preset = "latest"
 python = true
@@ -198,7 +210,7 @@ plugin-version = false
 # 配布先で常時読み込まれる規範は、配送境界を示すXML要素で本文全体を囲む。
 # この要素が先頭行と末尾行を占め、先頭行を見出しに限る規則とインラインHTMLを禁じる規則へ抵触する。
 markdownlint-exclude = [
-    ".chezmoi-source/dot_config/agent-toolkit/rules/myprojects-common.md",
+    ".chezmoi-source/dot_agents/rules/myprojects-common.md",
 ]
 textlint-exclude = [
     # Antigravity CLIへ配る外部由来の規範。検査を通すための書き換えは出所の正確さを損なうため、
@@ -536,8 +548,8 @@ targets = [
     ".chezmoi-source/dot_agents/*/*/*.md",
     ".chezmoi-source/dot_agents/*/*/*/*.md",
     ".chezmoi-source/dot_agents/*/*/*/*.md.tmpl",
-    ".chezmoi-source/dot_config/agent-toolkit/rules/*.md",
-    ".chezmoi-source/dot_config/agent-toolkit/rules/*.md.tmpl",
+    ".chezmoi-source/dot_agents/rules/*.md",
+    ".chezmoi-source/dot_agents/rules/*.md.tmpl",
     ".chezmoi-source/dot_gemini/*.md",
     ".chezmoi-source/dot_gemini/*/*/*/*.md",
     ".claude/skills/*/*.md",

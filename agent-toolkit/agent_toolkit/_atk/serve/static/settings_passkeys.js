@@ -29,9 +29,9 @@ export function createPasskeyCard({getState, data, actions}) {
   const body = element("div", "", "settings-row-body ui-disclosure-row-body");
   const lists = element("div", "", "ui-stack");
   const removed = resultElement("settings-row-result");
-  const form = element("form", "", "settings-item-form");
-  const rows = element("div", "", "settings-host-rows ui-field-grid");
-  const field = element("div", "", "settings-host-row ui-field");
+  const form = element("form", "", "settings-item-form ui-stack");
+  const rows = element("div", "", "ui-fields");
+  const field = element("div", "", "ui-field");
   const input = element("input");
   input.id = `settings-field-${nextFieldId()}`;
   input.maxLength = 60;
@@ -40,9 +40,7 @@ export function createPasskeyCard({getState, data, actions}) {
   input.placeholder = "例: 自宅のノートPC";
   const label = element("label", "新しいパスキーの名前");
   label.htmlFor = input.id;
-  const value = element("div", "", "settings-host-value ui-cluster");
-  value.append(input);
-  field.append(label, value);
+  field.append(label, input);
   rows.append(field);
   const outcome = resultElement("settings-item-result");
   const operation = createOperation(outcome);
@@ -52,7 +50,7 @@ export function createPasskeyCard({getState, data, actions}) {
     await signOut(BASE_PATH);
     await forgetKept();
     location.reload();
-  }), "button-secondary settings-form-start form-actions-start");
+  }), "button-secondary form-actions-start");
   logout.hidden = !SIGNED_IN_PASSKEY;
   const footer = element("div", "", "form-actions settings-form-actions");
   footer.append(logout, outcome, submit);

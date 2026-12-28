@@ -263,7 +263,7 @@ async def test_user_comment_ui_appends_replaces_and_recovers_from_external_updat
     await comment_input.fill("SSE中も保持する入力")
     path.write_text(saved.replace("通常本文", "SSE外部更新本文"), encoding="utf-8")
     harness.current_state.publish()
-    await detail.get_by_role("alert").filter(has_text="最新内容を再取得しました").wait_for(state="visible")
+    await detail.get_by_role("alert").filter(has_text="最新の内容を表示しました").wait_for(state="visible")
     await playwright.async_api.expect(comment_input).to_have_value("SSE中も保持する入力")
     await playwright.async_api.expect(comment_input).to_be_focused()
     await playwright.async_api.expect(detail.locator("#save-user-comment-button")).to_be_enabled()
@@ -273,7 +273,11 @@ async def test_user_comment_ui_appends_replaces_and_recovers_from_external_updat
     await playwright.async_api.expect(detail.locator("#save-user-comment-button")).to_be_enabled()
     path.write_text(latest, encoding="utf-8")
     await page.evaluate("document.getElementById('save-user-comment-button').click()")
-    await detail.get_by_role("alert").filter(has_text="内容を確認して再度保存してください").wait_for(state="visible")
+    await (
+        detail.get_by_role("alert")
+        .filter(has_text="もう一度操作してください。書いた内容は残っています。")
+        .wait_for(state="visible")
+    )
     await playwright.async_api.expect(comment_input).to_have_value("競合後も保持する入力")
     await playwright.async_api.expect(comment_input).to_be_focused()
     assert path.read_text(encoding="utf-8") == latest

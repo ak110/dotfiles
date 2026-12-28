@@ -14,7 +14,7 @@ from agent_toolkit._testing.lane_support import _create_in, _invoke, partially_i
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
 
 
 @pytest.mark.usefixtures("idle_lane")
@@ -120,17 +120,17 @@ def test_lane_prepare_outputs_reclaims_or_lists_all_blockers(tmp_path, monkeypat
     if case == "locked":
         assert code == 1 and "ロック" in result["retained"][0]["reason"], stderr
         assert (worktree / "ignored-output").read_text(encoding="ascii") == "prepare"
-    elif case == "mixed" and operation == "recover":
+    elif case == "mixed":
         assert code == 1, stderr
         reason = result["retained"][0]["reason"]
         for path in (
             "tracked.txt",
             "renamed file.txt",
             "new.txt",
-            ".cache/evidence.txt",
             "MERGE_HEAD",
         ):
             assert path in reason
+        assert (".cache/evidence.txt" in reason) is (operation == "recover")
         assert "node_modules" not in reason
         assert (worktree / ".cache/evidence.txt").read_text(encoding="utf-8") == "証拠"
     elif case == "legacy-preexisting":

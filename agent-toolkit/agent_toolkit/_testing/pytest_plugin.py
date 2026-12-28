@@ -60,7 +60,7 @@ from pytools._internal import pytest_verification_area
 local_time_jst = session_evidence_support.local_time_jst
 
 _SHORT_RUN = pytest.StashKey[bool]()
-_COUNT_BROWSER_TESTS = pytest.StashKey[bool]()
+_COUNT_LANE_TESTS = pytest.StashKey[bool]()
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
@@ -329,8 +329,8 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
     if short or short_pytest.exhaustive_requested(os.environ):
         config.option.numprocesses = 0
     # xdistの親プロセスは試験を集めないため、件数で判定する実行は分割しない。 pyfltr: allow-comment(外部制約)
-    if screen_test_selection.counts_browser_tests(config):
-        config.stash[_COUNT_BROWSER_TESTS] = True
+    if screen_test_selection.counts_lane_tests(config):
+        config.stash[_COUNT_LANE_TESTS] = True
         config.option.numprocesses = 0
     if getattr(config.option, "maxprocesses", "absent") is None:
         config.option.maxprocesses = worker_budget.host_worker_limit(browser=config.option.markexpr == "browser")
@@ -401,7 +401,7 @@ def pytest_configure(config: pytest.Config) -> None:
             ),
         )
         # 件数で断る実行は、共有枠を待たせずに断るため、件数を確かめてから枠を取る。 pyfltr: allow-comment(判断の理由)
-        if config.stash.get(_COUNT_BROWSER_TESTS, False):
+        if config.stash.get(_COUNT_LANE_TESTS, False):
             config.stash[screen_test_selection.SLOT_AFTER_COUNT] = take_slot
         else:
             take_slot()

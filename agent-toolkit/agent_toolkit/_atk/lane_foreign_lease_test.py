@@ -62,7 +62,7 @@ def _setup_two_wi_lane(
     monkeypatch.setenv(lane.SESSION_ENV, "owner-session")
     monkeypatch.setattr(lane_records, "lane_limit", lambda *_args, **_kwargs: 4)
     monkeypatch.setattr(worktree_usage, "released_delegate_leftovers", lambda _worktree: [])
-    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     repo = _repo(tmp_path, with_origin=with_origin)
     code, created, stderr = _create_lane(capsys, repo, "--wi", _WI_A, "--wi", _WI_B)
     assert code == 0, stderr
@@ -200,7 +200,10 @@ def test_local_host_foreign_lease_requires_force_and_idle_worktree_to_shrink(
     monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: None)
     code, shrunk, stderr = _create_lane(capsys, repo, "--wi", _WI_A, "--force", "--reason", "縮小理由")
     assert code == 0 and shrunk["reused"] is True, stderr
-    assert "縮小理由" in stderr
+    (line,) = [line for line in stderr.splitlines() if "割当から外した" in line]
+    assert line.startswith(f"情報: 別の会話が処理中のWIを割当から外した: {_WI_B}（会話other-local-session、")
+    assert line.endswith("。理由: 縮小理由")
+    assert "不具合" not in stderr and "起票" not in stderr
     assert git_repository.git_output(worktree, "rev-parse", "HEAD") == head
     assert json.loads(record_path.read_text(encoding="utf-8"))["wis"] == [_WI_A]
 

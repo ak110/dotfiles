@@ -23,6 +23,7 @@ from agent_toolkit._common import (
     session_release,
     state_paths,
 )
+from agent_toolkit._common import session_activity as conversation_activity
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
@@ -30,6 +31,7 @@ lazy from agent_toolkit._atk import claude_bash_wrapper
 lazy from agent_toolkit._common import (
     agents_db,
     bash_invocations,
+    process_identity,
     process_tree,
     session_registry,
     shell_segments,
@@ -173,8 +175,8 @@ def _registered_candidates(
     return candidates
 
 
-def session_activity(worktree: pathlib.Path) -> str | None:
-    running = running_sessions(worktree)
+def session_activity(worktree: pathlib.Path, own: frozenset[str] = frozenset()) -> str | None:
+    running = [session for session in running_sessions(worktree) if session.session_id not in own]
     return f"担当の終了を確認できない: {running[0].session_id}" if running else None
 
 
@@ -202,7 +204,19 @@ def unowned_writers(trees: tuple[pathlib.Path, ...], excluded: frozenset[str]) -
     ]
 
 
-def process_activity(worktree: pathlib.Path) -> str | None:
+def _own_processes() -> frozenset[int]:
+    """この会話のCLIと、その下のプロセス。CLIの外から実行した時は、このプロセスと祖先だけを返す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    current = psutil.Process()
+    found = {current.pid, *(process.pid for process in process_identity.parents(current))}
+    if (host := conversation_activity.host_process()) is not None:
+        with contextlib.suppress(psutil.Error):
+            found.update(process.pid for process in psutil.Process(host.identity.pid).children(recursive=True))
+    return frozenset(found)
+
+
+def process_activity(worktree: pathlib.Path, skipped: frozenset[int] = frozenset()) -> str | None:
     entries = git_worktrees.list_worktrees(worktree, timeout=_GIT_SECONDS)
     resolved = git_worktrees.resolve_worktrees(entries)
     target = git_worktrees.owning_resolved_worktree(worktree, resolved)
@@ -210,7 +224,7 @@ def process_activity(worktree: pathlib.Path) -> str | None:
         (
             reason
             for path, reason in _external_process_paths()
-            if git_worktrees.owning_canonical_worktree(path, resolved) == target
+            if git_worktrees.owning_canonical_worktree(path, resolved) == target and _holder_pid(reason) not in skipped
         ),
         None,
     )
@@ -437,7 +451,9 @@ def _overlong_shell_paths(body: str) -> Iterator[pathlib.Path]:
 
 
 def _external_process_paths(*, trial: bool = False) -> Iterator[tuple[pathlib.Path, str]]:
-    username = psutil.Process().username()
+    caller = psutil.Process()
+    username = caller.username()
+    deleting: set[int] | None = None
     for process in psutil.process_iter(["username"]):
         if process.info["username"] != username:
             continue
@@ -455,6 +471,12 @@ def _external_process_paths(*, trial: bool = False) -> Iterator[tuple[pathlib.Pa
             continue
         shell_body = _shell_body_index(argv) if trial else None
         for index, argument in enumerate(argv):
+            # 起動元にも同じ回収対象が引数で残るが、作業場所や別の引数は使用中の根拠になる。 pyfltr: allow-comment(判断の理由)
+            if not trial and (argument.startswith("--orphan=") or (index and argv[index - 1] == "--orphan")):
+                if deleting is None:
+                    deleting = {caller.pid, *(parent.pid for parent in process_identity.parents(caller))}
+                if process.pid in deleting:
+                    continue
             try:
                 for resolved in _process_argument_paths(argument, strict=trial, shell_body=index == shell_body):
                     yield resolved, f"外部プロセスが資源を参照中: pid={process.pid}"
@@ -470,7 +492,13 @@ def worktree_activity(
     inspection: ReadOnlyActivityInspection | None = None,
     stop_released_delegates: bool = False,
     results: registry_index.CollectedResults | None = None,
+    own: frozenset[str] | None = None,
 ) -> str | None:
+    """`own`を渡すと、その会話と、実行者自身のプロセスを稼働に数えない（渡すのは、作業ツリーを消さない操作だけ）。
+    pyfltr: allow-comment(判断の理由)
+    """
+    sessions = frozenset() if own is None else own | caller_chain()
+    skipped = frozenset() if own is None else _own_processes()
     state_root = state_paths.state_dir()
     results = results or registry_index.CollectedResults(state_root)
     directory = session_launchers.registry_directory(state_root)
@@ -494,6 +522,8 @@ def worktree_activity(
         relevant=lambda entry: entry.claimed or not entry.released,
         inspection=inspection,
     ):
+        if path.stem in sessions:
+            continue
         resolution = session_registry.resolve(path.stem, state_root=state_root)
         info = resolution.resume_info
         if info is None or not info.cwd or git_worktrees.owning_resolved_worktree(pathlib.Path(info.cwd), resolved) != target:
@@ -530,12 +560,12 @@ def worktree_activity(
             released.append(path.stem)
 
     if inspection is None:
-        activity = session_activity(worktree)
-        if activity is None and (activity := process_activity(worktree)):
+        activity = session_activity(worktree, sessions)
+        if activity is None and (activity := process_activity(worktree, skipped)):
             leftovers = released_delegate_leftovers(worktree)
             if leftovers and stop_released_delegates:
                 stopped = _stop_leftovers(item.process for item in leftovers)
-                activity = stopped or session_activity(worktree) or process_activity(worktree)
+                activity = stopped or session_activity(worktree, sessions) or process_activity(worktree, skipped)
             if activity and (holder := _holder_pid(activity)) is not None:
                 if found := next((item for item in leftovers if holder in item.members), None):
                     activity = f"{activity}。{found.describe()}"

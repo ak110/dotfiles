@@ -16,6 +16,7 @@ import pytest
 
 from agent_toolkit._atk.loop import launches, supervisor_records
 from agent_toolkit._atk.loop import scheduled_release as schedule
+from agent_toolkit._testing import scheduled_release_support
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 from agent_toolkit._testing.interleaving_properties import Property
@@ -398,9 +399,7 @@ def _moves(world: _World) -> Iterator[_Move]:
 @pytest.fixture(name="world")
 def _world(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _World:
     repo, directory = tmp_path / "repo", tmp_path / "supervisor"
-    marker = repo / ".claude/skills/release-dotfiles/scheduled.md"
-    marker.parent.mkdir(parents=True)
-    marker.touch()
+    scheduled_release_support.configure(repo)
     directory.mkdir()
     world = _World(directory, repo)
     monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(repo)}})

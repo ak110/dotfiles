@@ -69,7 +69,7 @@ async def test_input_started_after_a_lost_response_stays_open_when_an_update_arr
     await _hold_asking(page)
     await _submit(page, operation)
     alert = detail.locator("#detail-alert")
-    await wait_out_resends(page, alert, "確かめられません" if operation != "priority" else "未確認")
+    await wait_out_resends(page, alert, "確かめられません")
     if operation == "adopt" and typed != "note":
         await page.locator("#cancel-decision-button").click()
     field = await _start_input(page, typed)
@@ -90,7 +90,7 @@ async def test_input_started_after_a_lost_response_stays_open_when_an_update_arr
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-async def test_input_started_while_reading_a_refused_entry_stays_open(browser_harness: _BrowserHarness) -> None:
+async def test_operation_stays_busy_while_reading_the_latest_entry(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write(harness, "target.md", _AGENT_AWI)
     await page.goto(harness.base_url + "/")
@@ -101,13 +101,13 @@ async def test_input_started_while_reading_a_refused_entry_stays_open(browser_ha
     await page.route("**/api/entries/target.md", latest)
     await _submit(page, "adopt")
     await latest.started.wait()
-    await page.locator("#cancel-decision-button").click()
-    field = await _start_input(page, "edit")
+    confirm = page.locator("#confirm-adopt-button")
+    await _expect(confirm).to_have_attribute("aria-busy", "true")
+    await _expect(page.locator("#decision-note")).to_be_disabled()
     latest.release.set()
-    await _expect(detail.locator("#detail-alert")).to_contain_text("target.mdを採用できませんでした。")
-    await _expect(field).to_be_visible()
-    await _expect(field).to_have_value("書いている途中の文")
-    await _expect(field).to_be_focused()
+    await _expect(detail.locator("#detail-alert")).to_contain_text("読んでから、もう一度操作してください。")
+    await _expect(detail.locator("#detail-content")).to_contain_text("追記")
+    await _expect(confirm).to_be_enabled()
     assert wi_entries.entry_state_of(path) == "inbox"
 
 
@@ -199,10 +199,11 @@ async def test_press_after_a_lost_record_tells_the_reached_state(
     harness, page = browser_harness, browser_harness.page
     path, sent = await _submit_unanswered(harness, action, handled=False)
     path.write_text(_state_text(_AGENT_AWI, state), encoding="utf-8")
-    alert = page.locator("#detail-alert")
-    await _wait_for_asked_answer(harness, alert, "今の内容を確かめ")
+    alert, status = page.locator("#detail-alert"), page.locator("#detail-status")
+    await _wait_for_asked_answer(harness, status, f"もう{state}へ移っています")
+    await _expect(alert).to_be_hidden()
     await page.locator(f"#confirm-{action}-button").click()
-    await _expect(page.locator("#detail-status")).to_contain_text(f"もう{state}へ移っています")
+    await _expect(status).to_contain_text(f"もう{state}へ移っています")
     await _expect(alert).to_be_hidden()
     assert len(sent) == SEND_ATTEMPTS
 
@@ -219,7 +220,8 @@ async def test_saved_decision_shows_its_state_after_the_server_restarts(
     await _expect(status).to_contain_text("自動で送り直しています")
     await harness.restart()
     path.write_text(path.read_text(encoding="utf-8") + "\n再起動の後の追記\n", encoding="utf-8")
-    await _wait_for_asked_answer(harness, alert, "今の内容を確かめ")
+    await _wait_for_asked_answer(harness, status, f"もう{state}へ移っています")
+    await _expect(alert).to_be_hidden()
     await _expect(shown).to_have_text(state)
     await _expect(shown).to_have_attribute("data-state", state)
     await page.locator(f"#confirm-{action}-button").click()
@@ -319,8 +321,10 @@ async def test_decision_on_an_entry_closed_elsewhere_shows_its_state(
     path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {moved_to}"), encoding="utf-8")
     await page.locator(f"#confirm-{action}-button").click()
     await _expect(detail.locator("#detail-alert")).to_have_text(
-        f"target.mdは、もう{moved_to}へ移っています。書いたメモは保存していません。"
+        f"target.mdは、もう{moved_to}へ移っています。書いた内容は保存していません。必要なら、欄から控えてください。"
     )
+    await _expect(page.locator("#decision-note")).to_have_value("判断の理由")
+    await _expect(page.locator(f"#confirm-{action}-button")).to_be_disabled()
     await _expect(detail.locator("#detail-state")).to_have_attribute("data-state", moved_to)
     await _expect(page.locator(f"#{action}-button")).to_be_hidden()
 
@@ -354,7 +358,7 @@ async def test_note_already_saved_elsewhere_is_not_reported_as_lost(
     assert all(line in path.read_text(encoding="utf-8") for line in note.split("\n"))
     moved = f"target.mdは、もう{moved_to}へ移っています。"
     await _expect(detail).to_contain_text(moved)
-    await _expect(detail).not_to_contain_text("書いたメモは保存していません。")
+    await _expect(detail).not_to_contain_text("書いた内容は保存していません。")
     await _expect(page.locator("#detail-dialog-body")).to_be_focused()
 
 

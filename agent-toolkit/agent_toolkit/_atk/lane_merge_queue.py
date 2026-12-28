@@ -13,7 +13,7 @@ import pathlib
 import re
 import subprocess
 import typing
-from collections.abc import Generator, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence
 
 from agent_toolkit._atk import lane_merge_preflight, lane_records, lane_settlement
 from agent_toolkit._atk.loop_state import publication_scope
@@ -24,6 +24,7 @@ from agent_toolkit._atk.wi import (
     entries,
     entry_index,
     frontmatter,
+    partial_record,
     readiness,
     rework,
     sync,
@@ -280,6 +281,13 @@ def _contains(tree: pathlib.Path, branch: str, head: str, base: str, tips: dict[
     return lane_records.is_ancestor(tree, head, base)
 
 
+def _shown_commit(tree: pathlib.Path, revision: str) -> str:
+    try:
+        return (git_command.query(["rev-parse", "--verify", revision], tree, absent=(128,)) or "").strip()
+    except OSError, subprocess.SubprocessError:
+        return ""
+
+
 @contextlib.contextmanager
 def _checking_place(tree: pathlib.Path, *, suspect: typing.Callable[[], bool] = lambda: True) -> Generator[None]:
     """場所を取り違えた担当は、断られた理由だけを見ると正しい候補を作り直す。 pyfltr: allow-comment(判断の理由)"""
@@ -288,8 +296,8 @@ def _checking_place(tree: pathlib.Path, *, suspect: typing.Callable[[], bool] = 
     except ValueError as error:
         if not suspect():
             raise
-        head = git_command.optional_stdout(["rev-parse", "--verify", "HEAD"], tree)
-        checked = f"候補として調べたHEAD: {head.strip()}\n" if head else ""
+        head = _shown_commit(tree, "HEAD")
+        checked = f"候補として調べたHEAD: {head}\n" if head else ""
         raise ActionableError(
             f"{error}\n{checked}候補として調べた場所: {tree}",
             next_action="調べた場所が候補の作業ツリーでなければ、候補は作り直さず、"
@@ -325,11 +333,31 @@ def _verify_merges(tree: pathlib.Path, base: str, candidate: str, heads: set[str
         )
 
 
+def unrecorded(tree: pathlib.Path, commits: Mapping[str, Collection[str]]) -> list[str]:
+    """渡す変更に含まれる別のWIのうち、途中成果の記録がコミットを全部含まないものを返す。
+    マージキューから戻す前の記録は、外した変更をもう一度通すため使わない。 pyfltr: allow-comment(判断の理由)
+    """
+    notes = locations.private_notes_root()
+    found = entries.read_named_entries(notes, [(name, name) for name in commits], target_repo=None)[0] if commits else []
+    texts = {path.name: text for path, _, text, _, _ in found}
+    return sorted(
+        name
+        for name, oids in commits.items()
+        if not lane_settlement.covered(tree, oids, partial_record.heads(_since_return(texts.get(name, ""))))
+    )
+
+
+def _since_return(text: str) -> str:
+    return text[max(text.rfind(_RETURN_HEADING), 0) :]
+
+
 def _verify_wis(tree: pathlib.Path, base: str, candidate: str, names: set[str]) -> None:
     traced = lane_settlement.wi_commits(tree, base, candidate)
-    if extra := sorted(traced.keys() - names):
+    if extra := unrecorded(tree, {name: oids for name, oids in traced.items() if name not in names}):
         raise ActionableError(
-            Check.AUTHORITY.explain(f"入れると指定していないWIのコミットが候補にある: {'、'.join(extra)}"),
+            Check.AUTHORITY.explain(
+                f"入れると指定していないWIのコミットが候補にあり、途中成果の記録もない: {'、'.join(extra)}"
+            ),
             next_action="そのコミットを含むブランチを外して候補を作り直す",
         )
 
@@ -422,13 +450,13 @@ def _dirty_candidate(tree: pathlib.Path, base_branch: str) -> ActionableError:
             next_action=f"`git -C {tree} status`で変更の出所を確かめ、なくしてから同じ引数で再実行する",
         )
     reason = f"候補の作業ツリーに未解決の競合がある:\n{conflicts}"
-    head = git_command.optional_stdout(["rev-parse", "--verify", "MERGE_HEAD"], tree)
+    head = _shown_commit(tree, "MERGE_HEAD")
     if not head:
         return ActionableError(
             Check.MISTAKE.explain(reason), next_action=f"`git -C {tree} status`で進行中の操作を確認してください"
         )
     return ActionableError(
-        Check.MISTAKE.explain(f"{reason}\nマージ中のブランチの先端: {head.strip()}"),
+        Check.MISTAKE.explain(f"{reason}\nマージ中のブランチの先端: {head}"),
         next_action="候補の作業ツリーで`git merge --abort`を実行し、競合相手とファイル名を理由のファイルに書いて、"
         f"`atk lane unqueue --worktree . --target-branch {base_branch} "
         "--branch <マージ中だったブランチ名> --reason-file <理由のファイル>`で担当へ戻してください",
@@ -453,9 +481,10 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
                 Check.MISTAKE.explain("このリポジトリはマージキューを使う設定がない（[tool.agent-toolkit.merge-queue]）")
             )
         _carried_tip(tree, base_branch, base, candidate, config.carry)
+        names = {name for item in items for name in item["wis"]}
         with _checking_place(tree):
             _verify_merges(tree, base, candidate, {item["head"] for item in items})
-            _verify_wis(tree, base, candidate, {name for item in items for name in item["wis"]})
+            _verify_wis(tree, base, candidate, names)
         # マージキューは1本ずつ進み、枠を待つ遅れが後ろの全部のブランチに及ぶ。 pyfltr: allow-comment(判断の理由)
         verify(tree, config.verification, candidate, priority=True)
         # リリースの戻しを待つ間の取り消しも見つけるため、待ってから読み直す。 pyfltr: allow-comment(判断の理由)
@@ -466,6 +495,7 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
                 "検証の間に、入れる変更のWIかブランチが変わった。入れていない",
                 next_action="マージキューの一覧を読み直し、残る変更で候補を作り直す",
             )
+        _verify_wis(tree, base, candidate, names)
         ref = f"refs/heads/{base_branch}"
         if tip != base:
             candidate = _joined(tree, base_branch, tip, candidate)

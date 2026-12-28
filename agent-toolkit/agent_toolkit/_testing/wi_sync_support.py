@@ -1,22 +1,15 @@
 import pathlib
-import subprocess
 
 import pytest
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.git_sync_support import UPSTREAM
 
 
 @pytest.fixture(name="remote_sync")
 def _remote_sync(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = _atk_git_sync._run_git_result
-
-    def query(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        if args == ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]:
-            return subprocess.CompletedProcess(args, 0, "origin/main\n", "")
-        return original(args, cwd)
-
-    monkeypatch.setattr(_atk_git_sync, "_run_git_result", query)
+    monkeypatch.setattr(_atk_git_sync, "sharing", lambda _notes: UPSTREAM)
 
 
 _LEGACY_AWI = "---\ntarget_repo: github.com/example/repo\n---\n\n本文\n"

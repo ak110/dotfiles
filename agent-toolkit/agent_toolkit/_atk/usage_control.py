@@ -427,6 +427,10 @@ def save_claim(*, work_revision: str | None, reset_check: bool) -> dict[str, str
         raise ValueError("材料の保存には会話の識別子が必要")
     directory = managed_temp.resolve_session_temp(session)
     response = claim(work_revision=work_revision, reset_check=reset_check)
+    response["next_action"] = (
+        "submissionはそのまま使い、decisionの変更分だけを指定する。"
+        """atk config allocation commit --decision-file <submission> --decision-json '{"reason":"判断の理由"}'"""
+    )
     with (
         tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False, suffix=".json") as submission,
         tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False, suffix=".json") as materials,
@@ -445,8 +449,9 @@ def _decision_schema() -> dict[str, Any]:
         "type": "boolean",
         "default": False,
         "description": (
-            "Codexのリセット権を、今の週の枠の間だけ温存するか。falseか省略なら、自動使用を許可したアカウントは"
-            "週次の上限に届いた時に使う。判断の前提は役割文書allocation-reviewの手順3にある。"
+            "Codexのリセット権を今の週の枠の間だけ温存するならtrue、自動使用を許可したアカウントで"
+            "週次の上限に届いた時に使うならfalse。--decision-jsonで省くと原稿の値を保ち、原稿にもなければfalse。"
+            "判断の前提は役割文書allocation-reviewの手順3にある。"
         ),
     }
     return schema
@@ -529,9 +534,20 @@ def claim(*, work_revision: str | None = None, reset_check: bool = False) -> Cla
     }
 
 
-def commit(source: Path) -> Committed:
+class DecisionChanges(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(strict=True, extra="forbid", hide_input_in_errors=True)
+    reason: str = ""
+    reset_hold: bool = False
+    next_review_at: pydantic.FiniteFloat | None = None
+    candidates: list[Any] = pydantic.Field(default_factory=list)
+    limits: list[Any] = pydantic.Field(default_factory=list)
+
+
+def commit(source: Path, *, changes: str | None = None) -> Committed:
     try:
         submission = Submission.model_validate_json(source.read_bytes())
+        if changes is not None:
+            submission.decision.update(DecisionChanges.model_validate_json(changes).model_dump(exclude_unset=True))
     except pydantic.ValidationError as error:
         raise ValueError(Check.MISTAKE.explain(f"配分のJSONを読めません（{_brief(error)}）")) from error
     store = local_store()

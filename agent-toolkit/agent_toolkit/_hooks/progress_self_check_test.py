@@ -108,10 +108,11 @@ def test_orphan_worktrees_are_named_until_the_list_changes(
     if mode == "delegated":
         monkeypatch.setenv(OWNER_SESSION_ENV, "test-owner")
     monkeypatch.setattr(lane_cleanup, "repository_at", lambda _path: tmp_path)
-    own, done, old, recent = (str(tmp_path / name) for name in ("own", "done", "old", "recent"))
-    rows = [
+    own, done, others, old, recent = (str(tmp_path / name) for name in ("own", "done", "others", "old", "recent"))
+    rows: list[dict[str, object]] = [
         {"worktree": own, "removable": False, "reason": "呼出元", "age_seconds": 86401},
-        {"worktree": done, "removable": True, "reason": None, "age_seconds": 30},
+        {"worktree": done, "removable": True, "reason": None, "age_seconds": 30, "origin": "agent"},
+        {"worktree": others, "removable": True, "reason": None, "age_seconds": 30, "origin": "unknown"},
         {"worktree": old, "removable": False, "reason": "未追跡あり", "age_seconds": 86401},
         {"worktree": recent, "removable": False, "reason": "未追跡あり", "age_seconds": 86400},
     ]
@@ -137,10 +138,10 @@ def test_orphan_worktrees_are_named_until_the_list_changes(
         assert "一覧を取得できない" in notice and "Gitの一覧エラー" in notice
         return
     assert f"`{done}`" in notice and f"`{old}`" in notice
-    assert own not in notice and recent not in notice
+    assert own not in notice and others not in notice and recent not in notice
     notice_module.record_delivery(notice)
     assert progress_self_check.claim_notice(payload, now=1000.0 + 2 * _INTERVAL) is None
-    rows[3]["age_seconds"] = 86401
+    rows[4]["age_seconds"] = 86401
     changed = progress_self_check.claim_notice(payload, now=1000.0 + 3 * _INTERVAL)
     assert changed is not None and recent in changed
     notice_module.record_delivery(changed)

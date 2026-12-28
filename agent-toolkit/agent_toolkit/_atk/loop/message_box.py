@@ -14,6 +14,7 @@ pyfltr: allow-comment(判断の理由)
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import dataclasses
 import enum
 import json
@@ -23,7 +24,7 @@ import re
 import subprocess
 import time
 from collections.abc import Mapping
-from typing import Any, Required, TypedDict
+from typing import Any, Literal, Required, TypedDict
 
 from agent_toolkit._atk import git_sync, place
 from agent_toolkit._atk.message_records import (
@@ -39,11 +40,14 @@ from agent_toolkit._atk.message_records import (
 )
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi import sync as wi_sync
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git_command
 
 MARKS = "process-loop/marks"
 _MARK = re.compile(rf"{re.escape(MARKS)}/(?P<stem>[^/]+)/(?P<kind>{DELIVERED}|{WITHDRAWN})-(?P<owner>[^/]+)\.json")
 LOCK_TIMEOUT_SECONDS = 30.0
+_DISCARD_TIMEOUT_SECONDS = 10.0
+type _Remains = Literal["nothing", "committed", "file"]
 
 
 def new_stem(now: float | None = None) -> str:
@@ -87,9 +91,9 @@ def _read_mark(path: pathlib.Path, mark: Mark) -> Mark:
 
 
 def _confirmed(private_notes: pathlib.Path) -> bool:
-    if not wi_sync.has_remote(private_notes):
-        return True
-    return git_command.optional_stdout(["merge-base", "--is-ancestor", "HEAD", "@{u}"], private_notes) is not None
+    if git_sync.sharing_target(private_notes) is None:
+        return not git_command.query(["remote"], private_notes)
+    return git_command.query(["merge-base", "--is-ancestor", "HEAD", "@{u}"], private_notes, absent=(1,)) is not None
 
 
 class Outcome(enum.Enum):
@@ -103,9 +107,14 @@ class Outcome(enum.Enum):
 @dataclasses.dataclass(frozen=True)
 class Posted:
     stem: str
-    pushed: bool
-    has_remote: bool
+    shared: bool
+    confirmed: bool
     outcome: Outcome | None = None
+    committed: bool = True
+
+    @property
+    def pushed(self) -> bool:
+        return self.shared and self.confirmed
 
 
 class Message(TypedDict, total=False):
@@ -125,21 +134,58 @@ def post(
     relative = f"{MESSAGES}/{stem}.json"
     with wi_sync.repo_lock(private_notes):
         wi_sync.ensure_mutation_allowed(private_notes)
-        remote = wi_sync.has_remote(private_notes)
-        with contextlib.suppress(subprocess.SubprocessError):
-            wi_sync.pull(private_notes)
+        shared = git_sync.sharing_target(private_notes) is not None
+        if shared:
+            with contextlib.suppress(subprocess.SubprocessError):
+                wi_sync.pull(private_notes)
+            git_sync.sharing_target(private_notes)
         if target is not None:
             _check_target(read_messages(private_notes), target)
         path = private_notes / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(dict(record), ensure_ascii=False) + "\n", encoding="utf-8")
-        wi_sync.commit_and_push(private_notes, f"process-loop: 伝言{ident_of(stem, record)}", [relative], skip_push=True)
-        if remote:
-            with contextlib.suppress(subprocess.SubprocessError):
+        try:
+            atomic_write(path, json.dumps(dict(record), ensure_ascii=False) + "\n")
+            message = f"process-loop: 伝言{ident_of(stem, record)}"
+            wi_sync.commit_and_push(private_notes, message, [relative], skip_push=True)
+        except Exception, KeyboardInterrupt:
+            # コミットの成立後にも失敗が返る。伝言が残る時に失敗を返すと、送り直しで2通になる。
+            # pyfltr: allow-comment(外部制約)
+            remains = _discard(private_notes, relative)
+            if remains == "nothing":
+                raise
+            return Posted(stem, shared, confirmed=False, committed=remains == "committed")
+        # 保存した後の失敗を返すと、送り手が同じ伝言を送り直す。 pyfltr: allow-comment(判断の理由)
+        if shared:
+            with contextlib.suppress(
+                subprocess.SubprocessError, git_sync.SharingUndecidedError, git_sync.RebaseInProgressError
+            ):
                 wi_sync.push_pending_commits(private_notes)
-        confirmed = _confirmed(private_notes)
+        try:
+            confirmed = _confirmed(private_notes)
+        except OSError, subprocess.SubprocessError, git_sync.SharingUndecidedError:
+            confirmed = False
         outcome = None if target is None else _read(private_notes, ident_of(stem, record), confirmed=confirmed).outcome
-        return Posted(stem, remote and confirmed, remote, outcome)
+        return Posted(stem, shared, confirmed, outcome)
+
+
+def _discard(private_notes: pathlib.Path, relative: str) -> _Remains:
+    def discard() -> _Remains:
+        path = private_notes / relative
+        try:
+            if git_command.query(["rev-parse", "--verify", "--quiet", f"HEAD:{relative}"], private_notes, absent=(1,)):
+                return "committed"
+            if path.exists():
+                wi_sync.run_git(["reset", "--quiet", "--", relative], private_notes)
+                path.unlink()
+        except OSError, subprocess.SubprocessError:
+            return "file" if path.exists() else "nothing"
+        return "nothing"
+
+    # ロックの期限を使い切った後も片付けられるよう、期限を引き継がない。 pyfltr: allow-comment(判断の理由)
+    def bounded() -> _Remains:
+        with git_command.timeout_scope(_DISCARD_TIMEOUT_SECONDS):
+            return discard()
+
+    return contextvars.Context().run(bounded)
 
 
 def _check_target(messages: Mapping[str, Mapping[str, Any]], target: str) -> None:
@@ -202,19 +248,18 @@ class Observation:
 
 
 def status(private_notes: pathlib.Path, ident: str) -> Observation:
-    with wi_sync.Storage().mutation(private_notes, push_pending=True):
+    with git_sync.continue_undecided(), wi_sync.Storage().mutation(private_notes, push_pending=True):
         return _read(private_notes, ident, confirmed=_confirmed(private_notes))
+    with wi_sync.repo_lock(private_notes):
+        return _read(private_notes, ident, confirmed=False)
 
 
 def observe(private_notes: pathlib.Path, ident: str) -> Observation:
     with wi_sync.repo_lock(private_notes):
         wi_sync.ensure_mutation_allowed(private_notes)
-        if wi_sync.has_remote(private_notes):
+        if git_sync.sharing_target(private_notes) is not None:
             wi_sync.pull_remote(private_notes)
-            confirmed = _confirmed(private_notes)
-        else:
-            confirmed = not git_command.optional_stdout(["remote"], private_notes)
-        return _read(private_notes, ident, confirmed=confirmed)
+        return _read(private_notes, ident, confirmed=_confirmed(private_notes))
 
 
 def _read(private_notes: pathlib.Path, ident: str, *, confirmed: bool) -> Observation:

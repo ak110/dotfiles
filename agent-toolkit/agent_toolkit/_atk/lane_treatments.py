@@ -114,10 +114,16 @@ def _chosen(row: Row, facts: Facts) -> tuple[Row, str | None]:
 
 
 def decide(
-    names: Iterable[str], chosen: Mapping[str, Row], facts: Mapping[str, Facts], unlabeled: Sequence[str] = ()
+    names: Iterable[str],
+    chosen: Mapping[str, Row],
+    facts: Mapping[str, Facts],
+    unlabeled: Sequence[str] = (),
+    leaving: Collection[str] = (),
 ) -> Decision:
     rows: list[Row] = []
-    problems = [f"{name}: 割当に無いWIには扱いを指定できない" for name in sorted(set(chosen) - set(names))]
+    problems = [
+        f"{name}: 割当に無いWIか、このレーンで処置を終えたWIには扱いを指定できない" for name in sorted(set(chosen) - set(names))
+    ]
     for name in names:
         given = chosen.get(name)
         if given is not None and given["treatment"] != "automatic":
@@ -135,7 +141,8 @@ def decide(
     unlabeled_wis = [
         row["name"]
         for row in rows
-        if not facts[row["name"]].commits
+        if row["name"] not in leaving
+        and not facts[row["name"]].commits
         and row["treatment"] in {"adopt", "continue", "return", "untouched"}
         and "commit" not in row
         and not (row.get("chosen") and row["treatment"] in {"continue", "untouched"})
@@ -145,7 +152,7 @@ def decide(
         kept = [name for name in unlabeled_wis if name in chosen and chosen[name]["treatment"] != "automatic"]
         ways = []
         if len(kept) < len(unlabeled_wis):
-            ways.append("このレーンで続けるWIを`--continue <WI>`、扱わないWIを`--leave <WI>`で示す")
+            ways.append("このレーンで続けるなら`--continue <WI>`、扱わないなら`--leave <WI>`を足す")
         if kept:
             ways.append(
                 f"扱いを指定したWI（{'、'.join(kept)}）は、"
@@ -154,8 +161,8 @@ def decide(
         suspected = (
             f"`WI:`の行がないコミット（{'、'.join(oid[:12] for oid in unlabeled)}）と、"
             f"コミットのないWI（{'、'.join(unlabeled_wis)}）の両方があり、付け忘れと見分けられない。"
-            "コミットメッセージに該当する`WI: <ファイル名>`を付け、ツリーが同じなら再レビューせずに同じ`atk lane submit`を"
-            f"再実行する。付け忘れでなければ、{'。'.join(ways)}"
+            "該当するコミットへ`WI: <ファイル名>`の行を付ける（ツリーが同じなら再レビューは要らない）。"
+            f"付けないWIは、{'。'.join(ways)}"
         )
     return Decision(rows, problems, suspected)
 
@@ -170,6 +177,19 @@ def carried(rows: Iterable[Row]) -> dict[str, Row]:
         for row in rows
         if row.get("chosen") or "note" in row
     }
+
+
+def is_finished(facts: Facts) -> bool:
+    return facts.state in _FINISHED
+
+
+def applies(row: Row, facts: Facts) -> bool:
+    """止まっている間に終わったか戻ったWIの指定は、引き継ぐと、担当が外せない指定で断り続ける。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if (finished := _FINISHED.get(facts.state or "")) is not None:
+        return row["treatment"] == finished
+    return row["treatment"] != "return" or facts.state == WI_STATE_PROCESSING
 
 
 def combined(saved: Mapping[str, Row], given: Mapping[str, Row]) -> dict[str, Row]:

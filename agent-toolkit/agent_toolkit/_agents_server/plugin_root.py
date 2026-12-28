@@ -5,7 +5,7 @@ import logging
 import shutil
 from pathlib import Path
 
-from agent_toolkit._agents_server import role_runtime
+from agent_toolkit._agents_server import plugin_binding, role_runtime
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import plugin_environment, plugin_manifest, plugin_root_leases, service_distribution
 
@@ -123,6 +123,7 @@ def _resolve_shared_root(root: Path) -> Path:
                 if copied != identity["digest"]:
                     copied = service_distribution.content_digest(destination)
                 identity["digest"] = copied
+                plugin_binding.unbind(destination)
                 (area / _SHARED_MARKER).write_text(json.dumps(identity), encoding="utf-8")
                 plugin_root_leases.register_plugin_root_use(area)
         except OSError:

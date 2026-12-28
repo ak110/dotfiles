@@ -155,16 +155,17 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         type=pathlib.Path,
         help=(
             "統合先worktreeの絶対パス。--laneと併せると、その統合先の割当に限定する（同じ割当識別子が複数のリポジトリにある時に要る）。"
-            "--laneを省くと登録外資源の照会先にする。"
+            "--listでは登録外資源の照会先、--orphanでは回収する資源の統合先にする。"
         ),
     )
     delete_parser.add_argument(
-        "--early",
-        action="store_true",
+        "--orphan",
+        action="append",
+        metavar="TARGET",
         help=(
-            "送信済みの証拠を引き継いだ後に、公開の検収を待たずに回収する。"
-            "--laneか--recordで取り込みを終えた割当を指定する。未コミット・未追跡の変更があれば保持する。"
-            "送信と引き継ぎは呼出側で確かめる。"
+            "回収する登録外の資源（反復可）。--repoと併せ、`atk lane list --repo`のorphan_candidatesから選んだ"
+            "worktreeの絶対パス（専用のブランチも消す）か、worktreeのないブランチの名前を渡す。"
+            "取り込んでいない成果、変更、無視対象のファイル、使用中の資源があれば保持する。"
         ),
     )
     delete_parser.add_argument(
@@ -292,7 +293,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 reason = args.reason_file.read_text(encoding="utf-8")
                 result = lane_merge_queue.return_entry(tree, args.target_branch, branch=args.branch, reason=reason)
         elif args.suspend:
-            if args.lane is None or args.discard or args.force or args.early:
+            if args.lane is None or args.discard or args.force or args.orphan:
                 raise ValueError(Check.MISTAKE.explain("--suspendは--laneと指定し、ほかの回収の指定と併用しない"))
             result = _lane_cleanup.recover(callers, args.lane, args.repo.resolve() if args.repo else None)
         else:
@@ -312,19 +313,16 @@ def dispatch(args: argparse.Namespace) -> int:
                 target = _lane_records.find_lane(args.lane, args.repo.resolve() if args.repo else None, record_option=True)
             elif args.record is not None:
                 target = _lane_records.registered_path(args.record)
-            caller = pathlib.Path.cwd()
-            if args.early and (target is None or args.discard or force):
-                raise ValueError(Check.MISTAKE.explain("--earlyは--laneか--recordで指定し、--discard・--forceと併用しない"))
-            result = _lane_cleanup.cleanup(
-                callers, target=target, discard=args.discard, force=force, reason=reason, early=args.early
-            )
-            if target is None:
-                result["trials"] = _trial_worktree.retry()
-                if args.repo is not None:
-                    repo = args.repo.resolve()
-                    base = _lane_records.git(repo, "symbolic-ref", "HEAD")
-                    result["orphans"] = _lane_cleanup.cleanup_orphans(repo, base, caller)
-                    _lane_records.save(pathlib.Path(result["result_path"]), result)
+            if args.orphan:
+                if args.repo is None or target is not None:
+                    raise ValueError(Check.MISTAKE.explain("--orphanは--repoと指定し、--lane・--recordと併用しない"))
+                result = _lane_cleanup.cleanup_orphans(args.repo.resolve(), args.orphan, pathlib.Path.cwd())
+            elif args.repo is not None and target is None:
+                raise ValueError(Check.MISTAKE.explain("--repoは--lane・--orphan・--listのどれかと併せて指定する"))
+            else:
+                result = _lane_cleanup.cleanup(callers, target=target, discard=args.discard, force=force, reason=reason)
+                if target is None:
+                    result["trials"] = _trial_worktree.retry()
         shown = result
         if args.lane_subcommand == "create" and is_agent_environment():
             keys = ("lane", "record_path", "worktree", "branch", "base_branch", "initial_head", "ready", "reused")
@@ -358,7 +356,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 )
             else:
                 outcome.report_warning(
-                    "未回収のレーン資源を保持した", next_action="result_pathの理由を解消し同じlane deleteを再実行してください"
+                    "未回収のレーン資源を保持した", next_action="retainedの理由を解消し同じlane deleteを再実行してください"
                 )
             return 1
         for missing in result.get("missing", []):
@@ -373,6 +371,9 @@ def dispatch(args: argparse.Namespace) -> int:
                 next_action=result["next_action"],
             )
             return 1
+        if removed := result.get("removed_foreign_wis"):
+            suffix = f"。理由: {result['removal_reason']}" if result.get("removal_reason") else ""
+            print(f"{outcome.INFO_PREFIX}別の会話が処理中のWIを割当から外した: {'、'.join(removed)}{suffix}", file=sys.stderr)
         reason_suffix = f"（理由: {result['bypass_reason']}）" if result.get("bypass_reason") else ""
         for warning in result.get("bypass_warnings", []):
             outcome.report_warning(

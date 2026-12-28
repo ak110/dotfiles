@@ -803,6 +803,9 @@ def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
         (["sample_test.py", "scripts"], "lane", True, False, True),
         (["."], "lane", True, False, True),
         (["agent-toolkit/sub"], "lane", True, False, False),
+        (["agent-toolkit/sub"], "lane", True, True, False),
+        (["agent-toolkit/sub"], "lane", False, False, False),
+        (["agent-toolkit/sub"], "develop", True, False, False),
         (["scripts/sample_test.py::test_sample"], "lane", True, False, False),
         ([], "lane", False, False, False),
         ([], "lane", True, True, False),
@@ -821,7 +824,7 @@ def test_lane_targets(
     monkeypatch.setenv("CI", "true" if ci else "")
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner" if delegated else "")
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    monkeypatch.setattr(screen_test_selection._git_command, "optional_stdout", lambda args, cwd: branch + "\n")
+    monkeypatch.setattr(screen_test_selection._git_command, "query", lambda args, cwd, **_kwargs: branch + "\n")
     config = cast(
         pytest.Config,
         SimpleNamespace(
@@ -838,6 +841,9 @@ def test_lane_targets(
         else contextlib.nullcontext()
     ):
         screen_test_selection.check_lane_targets(config)
+    if targets == ["agent-toolkit/sub"]:
+        (tmp_path / targets[0]).mkdir(parents=True)
+        assert screen_test_selection.counts_lane_tests(config) == (delegated and not ci and branch == "lane")
 
 
 _SCREEN = "agent-toolkit/agent_toolkit/_atk/serve/browser_x_test.py"
@@ -869,7 +875,7 @@ def test_lane_limits_the_number_of_browser_test_names(
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner" if changes.get("delegated", True) else "")
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.setattr(
-        screen_test_selection._git_command, "optional_stdout", lambda args, cwd: changes.get("branch", "lane") + "\n"
+        screen_test_selection._git_command, "query", lambda args, cwd, **_kwargs: changes.get("branch", "lane") + "\n"
     )
     option = SimpleNamespace(markexpr=marks, keyword=changes.get("keyword", ""), collectonly=changes.get("collectonly", False))
     config = cast(

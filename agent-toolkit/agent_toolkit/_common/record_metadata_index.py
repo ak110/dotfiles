@@ -5,6 +5,7 @@ pyfltr: allow-comment(判断の理由)
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from pathlib import Path
 
 from agent_toolkit._common import derived_index, record_metadata_scan
@@ -12,7 +13,9 @@ from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.record_metadata_scan import RecordSummary
 
 
-def summaries(root: Path, runtime: str, paths: list[Path]) -> dict[Path, RecordSummary]:
+def summaries(root: Path, runtime: str, paths: Iterable[Path], *, existing: Iterable[Path] = ()) -> dict[Path, RecordSummary]:
+    """`existing`は、今回は読まないが、索引に残す記録。 pyfltr: allow-comment(判断の理由)"""
+    paths = list(paths)
     name = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:32]
     index = _state_paths.state_dir() / "session-review" / "record-index" / f"{runtime}-{name}.json"
     listed = []
@@ -35,5 +38,13 @@ def summaries(root: Path, runtime: str, paths: list[Path]) -> dict[Path, RecordS
         derived_index.code_version(module, executable_only=True)
         for module in (record_metadata_scan.__name__, derived_index.__name__)
     )
-    values = derived_index.refreshed(index, code, listed, derive, record_metadata_scan.encode, record_metadata_scan.decode)
+    values = derived_index.refreshed(
+        index,
+        code,
+        listed,
+        derive,
+        record_metadata_scan.encode,
+        record_metadata_scan.decode,
+        retained={str(path) for path in existing},
+    )
     return {path: unindexed[path] if path in unindexed else values[str(path)] for path in paths}

@@ -88,10 +88,11 @@ def test_step_failure_opens_one_uwi_even_with_a_running_orchestrator(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, stage: str
 ) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    closed: list[str | None] = []
+    closed: list[str] = []
 
     def close(proposal: str, name: str | None) -> bool:
-        closed.append(name)
+        if name is not None:
+            closed.append(name)
         return True
 
     monkeypatch.setattr(ops, "close_failure", close)

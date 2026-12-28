@@ -176,13 +176,24 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch, saved_cla
     bad = ({"model": "unknown"}, {"effort": "low"}, {"payment": "credits"}, {"payment": "payg"}, {"stage": "none"})
     rows = [candidate | {"account": "other"}, *(candidate | change for change in bad), "読めない行"]
     decision = {"reason": "期限と精度を優先", **review_fields(), "candidates": rows}
-    source.write_text(json.dumps({"read": result["read"], "decision": decision}))
-    saved = run("commit", "--decision-file", str(source))
+    if saved_claim:
+        before = source.read_bytes()
+        args = ("commit", "--decision-file", str(source), "--decision-json")
+        assert _main(tmp_path, "config", "allocation", *args, json.dumps({"read": {}, "reason": "不正"})) == 2
+        assert "read" in capsys.readouterr().err and store.snapshot().last_decision is None
+        saved = run(*args, json.dumps({"reason": decision["reason"], "candidates": rows}))
+        assert source.read_bytes() == before
+        assert saved["reason"] == decision["reason"]
+    else:
+        source.write_text(json.dumps({"read": result["read"], "decision": decision}))
+        saved = run("commit", "--decision-file", str(source))
     dropped = saved.pop("dropped")
     assert len(dropped) == len(bad) + 1 and all(f"candidates[{index}]" in row for index, row in enumerate(dropped, 1))
     assert saved["current"] and saved["plan_revision"] == 1 and saved["next_check_at"] is None
     kept = store.snapshot().last_decision
     assert kept and [(row.model, row.account) for row in kept.decision.candidates] == [("gpt-6.3-astra", "fixture")]
+    if saved_claim:
+        assert [policy.model_dump(mode="json") for policy in kept.decision.limits] == result["decision"]["limits"]
     assert _main(tmp_path, "config", "usage", "--json") == 0
     assert json.loads(capsys.readouterr().out)["allocation"] == saved
     assert "allocation" not in config_usage.usage_display_snapshot(usage_observation.snapshot(), {})
@@ -661,7 +672,9 @@ def test_an_older_review_keeps_the_later_choice_of_the_reset_right(tmp_path, mon
         assert "温存する" in kept and usage_control.reset_held("fixture", end)
     current = usage_control.claim()
     assert current["decision_draft"]["reset_hold"] is True
-    submit(tmp_path, current, reset_hold=False)
+    source = tmp_path / "current.json"
+    source.write_text(json.dumps({"read": current["read"], "decision": current["decision_draft"]}), encoding="utf-8")
+    assert not usage_control.commit(source, changes='{"reason":"上限で使う","reset_hold":false}')["dropped"]
     assert not usage_control.reset_held("fixture", end)
 
 

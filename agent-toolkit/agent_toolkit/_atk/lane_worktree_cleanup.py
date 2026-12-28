@@ -12,10 +12,13 @@ import shlex
 import typing
 from collections.abc import Iterable, Mapping
 
+import psutil
+
 from agent_toolkit._atk import lane_launch_cache, lane_retirement, lane_stage, place, prepare_outputs
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
+from agent_toolkit._atk.managed_temp import removal
 from agent_toolkit._atk.wi import frontmatter, lease
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 from agent_toolkit._common import plugin_manifest, registry_index
@@ -278,7 +281,7 @@ class WorktreeData:
     reasons: list[str] = dataclasses.field(default_factory=list)
     contents: list[str] = dataclasses.field(default_factory=list)
     force: bool = False
-    early_head: str | None = None
+    submodules: bool = False
     switched: dict[str, str | None] | None = None
     detached: bool = False
     bypass_warnings: list[str] = dataclasses.field(default_factory=list)
@@ -403,15 +406,103 @@ def inspect_registered_worktree(
 
 def remove_registered_worktree(repo: pathlib.Path, worktree: pathlib.Path, data: WorktreeData) -> None:
     temp_permissions.prepare_tree(worktree)
-    if data.force:
-        _lane_records.git(repo, "worktree", "remove", "--force", str(worktree))
+    if data.submodules:
+        _remove_with_submodules(repo, worktree)
         return
-    _lane_records.git(repo, "worktree", "remove", str(worktree))
+    force = ("--force",) if data.force else ()
+    _lane_records.git(repo, "worktree", "remove", *force, str(worktree))
+
+
+def _aside(worktree: pathlib.Path) -> pathlib.Path:
+    return worktree.with_name(f".{worktree.name}.removing")
+
+
+def _require_closed(aside: pathlib.Path) -> None:
+    # 移動前に開かれたファイルは移動後も書き込める。閉じた後の内容をGitで調べる。 pyfltr: allow-comment(判断の理由)
+    username = psutil.Process().username()
+    for process in psutil.process_iter(["username"]):
+        if process.info["username"] != username:
+            continue
+        try:
+            for opened in process.open_files():
+                if pathlib.Path(opened.path).is_relative_to(aside):
+                    raise ValueError(f"回収対象のファイルが使用中: pid={process.pid}: {opened.path}")
+        except psutil.NoSuchProcess, psutil.AccessDenied:
+            # 常駐プロセスの照会が制限された環境でも、ほかのプロセスを調べる。 pyfltr: allow-comment(外部制約)
+            continue
+
+
+def _remove_with_submodules(repo: pathlib.Path, worktree: pathlib.Path) -> None:
+    # 元のパスへの保存と検査を切り離す。Gitの登録は元のパスのまま残す。 pyfltr: allow-comment(判断の理由)
+    aside = _aside(worktree)
+    worktree.rename(aside)
+    try:
+        _require_closed(aside)
+        _require_clean_checkout(aside)
+        admin = pathlib.Path(_lane_records.git(aside, "rev-parse", "--absolute-git-dir"))
+        if reason := _unsaved_module(admin):
+            raise ValueError(reason)
+        if os.path.lexists(worktree):
+            raise ValueError(f"回収中に作業ツリーが作り直された: {worktree}")
+        _lane_records.git(repo, "worktree", "remove", str(worktree))
+    except BaseException as error:
+        if os.path.lexists(worktree):
+            raise ValueError(f"元の場所に別の作業がある。退避先と中身を比べてから再実行する: {aside}") from error
+        aside.rename(worktree)
+        raise
+    removal.remove_directory(aside)
+
+
+def _require_clean_checkout(path: pathlib.Path) -> None:
+    # 移動前を指す子のcore.worktreeを使わず、各作業ツリーを個別に検査する。 pyfltr: allow-comment(外部制約)
+    def git(*args: str) -> str:
+        return _lane_records.git(path, f"--work-tree={path}", "--no-optional-locks", *args)
+
+    status = git("status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=all")
+    if any(_status_paths(status.split("\0"))) or git("diff", "--cached", "--name-only", "--ignore-submodules=none", "HEAD"):
+        raise ValueError(f"回収直前に未保存の変更がある: {path}")
+    for entry in git("ls-files", "-v", "--stage", "-z").split("\0"):
+        if not entry:
+            continue
+        if not entry.startswith("H "):
+            raise ValueError(f"Gitの索引の印により変更の有無を確認できない: {entry}")
+        if entry.startswith("H 160000 "):
+            metadata, name = entry.split("\t", 1)
+            child = path / name
+            if child.is_symlink() or child.is_junction():
+                raise ValueError(f"サブモジュールがリンクに変わった: {child}")
+            if child.is_dir() and not any(child.iterdir()):
+                continue
+            if not (child / ".git").is_file():
+                raise ValueError(f"サブモジュールの作業ツリーを確認できない: {child}")
+            if _lane_records.git(child, f"--work-tree={child}", "rev-parse", "HEAD") != metadata.split()[2]:
+                raise ValueError(f"サブモジュールの先端が変わった: {child}")
+            _require_clean_checkout(child)
+
+
+def _unsaved_module(admin: pathlib.Path) -> str | None:
+    modules = admin / "modules"
+    if not os.path.lexists(modules):
+        return None
+    for directory, dirs, files in modules.walk(on_error=_raise):
+        if "HEAD" not in files:
+            continue
+        dirs[:] = [name for name in dirs if name == "modules"]
+        if os.path.lexists(directory / "worktrees"):
+            return f"サブモジュールに別のworktreeの管理先がある: {directory}"
+        lost = _lane_records.git(
+            directory, "--git-dir=.", "--work-tree=.", "rev-list", "--all", "--reflog", "--not", "--remotes", "--max-count=1"
+        )
+        if lost:
+            return f"サブモジュールの取得元にないコミットがある: {directory}: {lost}。保存してから再実行する"
+    return None
 
 
 def require_saved_commits(repo: pathlib.Path, record: dict[str, typing.Any]) -> None:
     common = pathlib.Path(record["common_dir"])
     name = trial_git.registered_name(common, pathlib.Path(record["worktree"]))
+    if reason := _unsaved_module(common / "worktrees" / name):
+        raise ActionableError(reason, next_action="サブモジュールの作業を保存してから再実行する")
     if lost := trial_git.unbranched_commits(common, name):
         kept = shlex.join(["git", "-C", str(repo), "branch", f"{record['branch']}-detached-{lost[0][:12]}", lost[0]])
         raise ActionableError(
@@ -478,6 +569,11 @@ def sharing_records(
     ]
 
 
+def _has_submodules(worktree: pathlib.Path) -> bool:
+    entries = _lane_records.git(worktree, "ls-files", "--stage", "-z").split("\0")
+    return any(entry.startswith("160000 ") for entry in entries)
+
+
 def _busy_wis(record: dict[str, typing.Any], *, handed_off: bool) -> list[str]:
     if not handed_off:
         return sorted(set(_lane_records.processing_wis(record)) - _lane_records.taken_elsewhere(record))
@@ -497,9 +593,7 @@ def eligibility(
     state: _lane_records.ResourceState,
     *,
     record_path: pathlib.Path,
-    wait_release: bool,
     callers: frozenset[str],
-    early: bool = False,
     discard: bool = False,
     force: bool = False,
     read_only: bool = False,
@@ -513,12 +607,13 @@ def eligibility(
     終了済みの委譲先だけが使った作業ツリーに残るCLIは、止めてから利用を判定する。
     ブランチのコミットは、統合先から辿れるか、引き渡しの記録の先端と一致するときだけ回収する（`lane_retirement.prove`）。
     ブランチで渡した割当は、列から戻って同じ場所で着手し直したWIの処理中だけ保持する。
-    早期回収では最終化済みの割当も中身を検査し、外部の削除手順と強制除去を使わない。
-    通常の回収では割当の全WIの処置（取り込みの記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
-    最終化後に今の採否か返却の後に着手し直していないことで処置を確かめた登録は回収するが、未コミット・未追跡の変更があれば保持する。
+    割当の全WIの処置は、取り込みの記録か、最終化後の今の採否か、返却の後に着手し直していないことで確かめる。
+    処置を終えた割当も、未コミット・未追跡の変更か中断中のGit操作があれば保持する。取り込みで入らない中身は、採否では不要と決まらないためである。
+    Gitの無視対象は保持の理由にしない。作業ツリーを除去するGitに検査をやり直させるため、除去の直前に増えた変更も失わない
+    （処置済みでサブモジュールがある時は、別名へ移して親子の変更と子の履歴を調べる）。
     処置を確かめられない割当は、Gitの状態（部分取り込み、最終化の未完了、ブランチの切替、開始HEADのまま）に依らず、
     準備を終えていれば保持する。担当が所有を取る前の再開と回収の競合で作業を失わないためである。
-    準備未完了の割当は、未コミット・未追跡の変更がないときだけ回収し、除去は強制せずGitの検査に任せる。
+    準備未完了の割当は、未コミット・未追跡の変更がないときだけ回収する。
     force=Trueのときは、主・呼出元・統合先worktree、共有・upstream付きブランチ、他会話の所有中（foreign_leases）などの
     取り返しのつかない害を防ぐチェックを維持したまま、うっかり対策や誤検出（稼働プロセス・未処置WI・作業ツリーのブランチの不一致）を警告にして通過させる。
     pyfltr: allow-comment(判断の理由)
@@ -526,22 +621,12 @@ def eligibility(
     data = WorktreeData()
     origin = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
-    if early:
-        if discard or force or not record.get("ready") or lane_stage.finalized(record) is None:
-            return WorktreeData(["早期回収には取り込みを終えた割当を指定し、破棄や強制は指定しない"])
-        if record.get("project_hook") or record["commands"].get("delete"):
-            return WorktreeData(["外部の削除手順を持つ割当は公開の検収後に回収する"])
-        if "early_removed_head" in record:
-            if state.worktree_registered or not _lane_records.path_absent(worktree):
-                return WorktreeData(["早期回収で除去した作業ツリーの場所に別の資源がある"])
-            if state.branch and not record["early_removed_head"]:
-                return WorktreeData(["早期回収で除去したブランチが再作成されている"])
-        elif not (state.worktree_registered and state.worktree_path and state.branch):
-            return WorktreeData(["早期回収する作業ツリーとブランチの登録を確認できない"])
-    if state.absent and not early:
+    if os.path.lexists(_aside(worktree)):
+        return WorktreeData([f"回収の退避先が残っている。中身を確認して元の場所へ戻してから再実行する: {_aside(worktree)}"])
+    if state.absent:
         return data
     handed_off = (
-        not (early or discard)
+        not discard
         and state.branch
         and lane_retirement.handed_off(
             record, _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}")
@@ -577,7 +662,7 @@ def eligibility(
         try:
             activity = _lane_activity.worktree_activity(
                 worktree,
-                wait_release=wait_release,
+                wait_release=not read_only,
                 stop_released_delegates=not read_only,
                 read_only=read_only,
                 results=results,
@@ -642,60 +727,35 @@ def eligibility(
         return data
     if state.branch:
         try:
-            head = lane_retirement.prove(record, repo)["head"]
-            if early:
-                if record.get("early_removed_head", head) != head:
-                    return WorktreeData(["早期回収の途中でブランチの先端が変わった"])
-                data.early_head = head
+            lane_retirement.prove(record, repo)
         except _lane_records.record_errors() as error:
             data.reasons.insert(0, str(error))
             return data
-    current = _lane_records.allocation(dict(record))
-    remaining = set(current["remaining_wis"])
-    if handed_off:
-        if state.worktree_path:
-            data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
-        return data
-    if lane_stage.finalized(record) is not None and remaining:
+    remaining = set(_lane_records.allocation(dict(record))["remaining_wis"])
+    settled = handed_off or lane_stage.stage(record) is lane_stage.Stage.INTEGRATED
+    if not settled and remaining and lane_stage.finalized(record) is not None:
         # 統合入力で採否を省いたWIを後から採否したか、成果を残さずに返した割当を処置済みとして扱う。
         # pyfltr: allow-comment(判断の理由)
         remaining -= _lane_records.settled_wis(record, remaining)
-        if not remaining and not early:
-            # 取り込みで取り込まない中身は返却や採否で不要と決まらないため、強制除去にしない。
-            # pyfltr: allow-comment(判断の理由)
-            if state.worktree_path:
-                data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
+        settled = not remaining
+    if not settled:
+        pending = f"割当のWIに未処置が残る（{', '.join(sorted(remaining)) or '処置の記録なし'}）"
+        if force:
+            data.bypass_warnings.append(f"{pending}が--forceにより続行した")
+        elif record.get("ready"):
+            data.reasons.append(
+                f"{pending}。再開は同じ割当識別子で`atk lane create`、不要と確定したら"
+                f"`atk lane delete --lane {record['lane']} --discard`で回収する"
+            )
             return data
-    if early:
-        if data.reason:
-            return data
-        if data.switched is not None:
-            return WorktreeData(["早期回収には割当時のブランチが必要"])
-        if remaining:
-            return WorktreeData(["未処置の割当は早期回収しない"])
-        if state.worktree_path:
-            checked = inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True)
-            checked.early_head = data.early_head
-            return checked
-        return data
-    if lane_stage.stage(record) in lane_stage.INTEGRATED_STAGES:
-        data.discard_contents()
-        return data
-    if force:
-        pending = sorted(remaining)
-        data.bypass_warnings.append(
-            f"割当のWIに未処置が残る（{', '.join(pending) or '処置の記録なし'}）が--forceにより続行した"
-        )
-        if state.worktree_path:
-            data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
-        return data
-    if record.get("ready"):
-        pending = sorted(remaining)
-        data.reasons.append(
-            f"割当のWIに未処置が残る（{', '.join(pending) or '処置の記録なし'}）。"
-            "再開は同じ割当識別子で`atk lane create`、不要と確定したら"
-            f"`atk lane delete --lane {record['lane']} --discard`で回収する"
-        )
-    elif state.worktree_path:
-        data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
+    if state.worktree_path:
+        checked = inspect_worktree(worktree, trees, inspect_ignored=False, read_only=read_only)
+        data.reasons.extend(reason for reason in checked.reasons if reason not in data.reasons)
+        data.contents.extend(checked.contents)
+        if data.reason is None:
+            admin = pathlib.Path(_lane_records.git(worktree, "rev-parse", "--absolute-git-dir"))
+            if reason := _unsaved_module(admin):
+                data.contents.append(reason)
+                return data
+            data.submodules = settled and (_has_submodules(worktree) or os.path.lexists(admin / "modules"))
     return data

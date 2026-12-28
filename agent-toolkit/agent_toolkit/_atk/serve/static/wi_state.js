@@ -8,6 +8,7 @@ export const STATE_LABELS = {
 };
 export const PROCESSABLE_STATES = new Set(['inbox', 'processing']);
 export const MUTABLE_STATES = new Set(['inbox', 'processing', 'hold']);
+export const SETTABLE_STATES = new Set(['inbox', 'hold']);
 export const EDITABLE_STATES = new Set(['inbox', 'processing', 'hold', 'adopted', 'rejected']);
 export const TERMINAL_STATES = new Set(['adopted', 'rejected']);
 export const DELETABLE_STATES = new Set(['inbox', 'processing', 'hold', 'adopted', 'rejected']);
@@ -39,7 +40,15 @@ export const wiState = {
   externalListReloadPending: false,
   pendingListAnnouncement: false,
   detailRefreshRequired: false,
-  detailUpdateHeld: false,
+  // 最後に届いた内容の`latest`と、その後に読めなかったか（`unread`）、削除されたか（`missing`）。 pyfltr: allow-comment(判断の理由)
+  detailLatest: {},
+  // ユーザーが選び、まだ反映していない設定と、それを送って結果が分からないままか。 pyfltr: allow-comment(判断の理由)
+  detailChosen: {},
+  detailChosenSent: false,
+  // 届いた更新のうち、最後に読んだ内容だけからは分からないこと（`wi_detail_standing.js`が読む）。 pyfltr: allow-comment(連動先)
+  detailNews: {},
+  // ×で閉じた案内（`decideDetail`の`told`）。 pyfltr: allow-comment(連動先)
+  detailDismissed: '',
   detailMutations: new Map(),
   unansweredMutation: null,
   deleteDialogEntrySnapshot: '',
@@ -48,7 +57,6 @@ export const wiState = {
   displayMode: 'normal',
   waitingMovePending: false,
   editingPostId: '',
-  returnedDecision: '',
   cooldownTimer: null,
   entryStateDisplays: new Map(),
   currentPage: 1,

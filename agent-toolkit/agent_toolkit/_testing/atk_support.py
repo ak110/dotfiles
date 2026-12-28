@@ -93,6 +93,9 @@ def _child_config_env() -> dict[str, str]:
     return env
 
 
+SHARED_REFS = "*\trefs/heads/main\torigin\trefs/heads/main\trefs/remotes/origin/main\n \trefs/remotes/origin/main\t\t\t\n"
+
+
 def _make_subprocess_fake(
     calls: list[_GitCall],
     *,
@@ -108,8 +111,10 @@ def _make_subprocess_fake(
             return subprocess.CompletedProcess(
                 cmd, 0 if has_upstream else 128, stdout=counts if has_upstream else empty, stderr=empty
             )
-        no_upstream = not has_upstream and cmd[-4:] == ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]
-        return subprocess.CompletedProcess(cmd, returncode=128 if no_upstream else 0, stdout=empty, stderr=empty)
+        if has_upstream and "for-each-ref" in cmd:
+            listed: Any = SHARED_REFS if kwargs.get("text") else SHARED_REFS.encode()
+            return subprocess.CompletedProcess(cmd, 0, stdout=listed, stderr=empty)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout=empty, stderr=empty)
 
     return fake
 

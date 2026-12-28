@@ -32,6 +32,7 @@ SCRIPT_PATHS = {
     "agent-doc-changes": pathlib.Path("skills/atk-mode/scripts/list_agent_doc_changes.py"),
     "check-lane-publication": pathlib.Path("agent_toolkit/_atk/lane_publication.py"),
     "publish-candidate": pathlib.Path("agent_toolkit/_atk/lane_publish.py"),
+    "clean-published-branches": pathlib.Path("agent_toolkit/_atk/lane_published_branches.py"),
     "merge-release": pathlib.Path("agent_toolkit/_atk/lane_release.py"),
     "verify-command": pathlib.Path("agent_toolkit/_atk/run_command.py"),
     "multi-turn-trials": pathlib.Path("skills/atk-mode/scripts/multi_turn_trials.py"),

@@ -1,20 +1,29 @@
 """個人の規範とスキルの共通の置き場所を、各CLIが読む場所へつなぐ。
 
-Codex・Antigravity CLI・OpenCodeはスキルの置き場所を自分で読み、OpenCodeの規範は
-`pytools/_internal/install_opencode_toolkit.py`が`instructions`へ登録する。 pyfltr: allow-comment(連動先)
+Codex・Antigravity CLI・OpenCodeは、スキルの置き場所を自分で読む。 pyfltr: allow-comment(外部制約)
 """
 
 import datetime
+import hashlib
 import logging
 import re
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from pytools._internal import cleanup_paths, common, log_format, post_apply_outcome, setup_codex_links
+from pytools._internal import (
+    cleanup_paths,
+    common,
+    install_opencode_toolkit,
+    log_format,
+    post_apply_outcome,
+    removal_registry,
+    setup_codex_links,
+)
 
 logger = logging.getLogger(__name__)
 
-RULES = Path(".config/agent-toolkit/rules")
+RULES = Path(".agents/rules")
 SKILLS = Path(".agents/skills")
 _NAME = "agent-toolkit-personal"
 _CLAUDE_RULES = Path(".claude/rules")
@@ -22,20 +31,23 @@ _CLAUDE_SKILLS = Path(".claude/skills")
 _CODEX_AGENTS = Path(".codex/AGENTS.md")
 _AGY_RULES = Path(".gemini/config/rules")
 
-# 期限を過ぎたら、`_replace_moved_skill`・`_LEGACY_CODEX_AGENTS`と一緒に消す。 pyfltr: allow-comment(判断の理由)
+# 期限を過ぎたら、`OLD_RULES`・`_replace_moved_skill`・`_LEGACY_CODEX_AGENTS`を使う処理と一緒に消し、
+# 端末に残る写し`_OLD_COPIES`を`removed_paths`へ登録する。 pyfltr: allow-comment(判断の理由)
+OLD_RULES = Path(".config/agent-toolkit/rules")
+_OLD_COPIES = "agent-toolkit-copies-do-not-edit"
 MOVED_RULES = [
-    cleanup_paths.RemovedPath(Path("myprojects-common.md"), datetime.date(2026, 12, 27)),
-    cleanup_paths.RemovedPath(Path("myprojects.md"), datetime.date(2026, 12, 27)),
-    cleanup_paths.RemovedPath(Path("ssh-peer-hosts.local.md"), datetime.date(2026, 12, 27)),
+    cleanup_paths.RemovedPath(Path("myprojects-common.md"), datetime.date(2026, 12, 28)),
+    cleanup_paths.RemovedPath(Path("myprojects.md"), datetime.date(2026, 12, 28)),
+    cleanup_paths.RemovedPath(Path("ssh-peer-hosts.local.md"), datetime.date(2026, 12, 28)),
 ]
 MOVED_SKILLS = [
     cleanup_paths.RemovedPath(Path("apply-followup-ledger"), datetime.date(2026, 12, 27)),
     cleanup_paths.RemovedPath(Path("operate-ak110-projects"), datetime.date(2026, 12, 27)),
 ]
 
-_CODEX_START = f"<!-- {_NAME}:start ~/{RULES.as_posix()}/からupdate-dotfilesが作る。変更は元のファイルに書く。 -->"
-_CODEX_END = f"<!-- {_NAME}:end -->"
-_CODEX_BLOCK = re.compile(rf"\n*<!-- {_NAME}:start[^\n]*\n.*\n{re.escape(_CODEX_END)}\n?", re.DOTALL)
+_START = f"<!-- {_NAME}:start ~/{RULES.as_posix()}/からupdate-dotfilesが作る。変更は元のファイルに書く。 -->"
+_END = f"<!-- {_NAME}:end -->"
+_CODEX_BLOCK = re.compile(rf"\n*<!-- {_NAME}:start[^\n]*\n.*\n{re.escape(_END)}\n?", re.DOTALL)
 _LEGACY_CODEX_AGENTS = re.compile(
     r"\A<!-- dotfilesリポジトリの\.chezmoi-source/dot_codex/AGENTS\.md[^\n]*\n\n<atk-auto [^\n]*\n.*?\n</atk-auto>\n?",
     re.DOTALL,
@@ -46,14 +58,16 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     home = Path.home()
     notices: list[post_apply_outcome.PostApplyNotice] = []
     failures: list[str] = []
-    rules = _read_rules(home, failures)
+    (home / RULES).mkdir(parents=True, exist_ok=True)
+    changed = _copy_old_rules(home, notices, failures)
+    rules = read_rules(home, failures)
     connections: dict[str, Callable[[], bool]] = {
         "Claude Codeのスキル": lambda: _connect_claude_skills(home, notices, failures),
         "Claude Codeの規範": lambda: _connect_claude_rules(home, notices, failures),
         "Codexの規範": lambda: _connect_codex_rules(home, rules),
         "Antigravity CLIの規範": lambda: _connect_agy_rules(home, rules),
+        "OpenCodeの規範": lambda: _connect_opencode_rules(rules),
     }
-    changed = False
     for name, connect in connections.items():
         try:
             connected = connect()
@@ -62,6 +76,8 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             continue
         changed = connected or changed
         logger.info(log_format.format_status(name, "つなぎ直した" if connected else "変更なし"))
+    if not failures:
+        changed = _remove_moved_rules(home, failures) or changed
     return post_apply_outcome.PostApplyOutcome(
         changed=changed,
         notices=tuple(notices),
@@ -74,19 +90,185 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     )
 
 
-def _read_rules(home: Path, failures: list[str]) -> dict[str, str]:
-    directory = home / RULES
-    directory.mkdir(parents=True, exist_ok=True)
+def read_rules(home: Path, failures: list[str]) -> dict[str, str]:
     rules: dict[str, str] = {}
-    for path in sorted(directory.glob("*.md")):
+    for name, path in _rule_files(home / RULES, failures).items():
         try:
             text = path.read_text(encoding="utf-8-sig").strip("\n")
         except (OSError, UnicodeError) as error:
-            failures.append(f"規範を読めない: {path}: {error}")
+            failures.append(f"規範を読めない: ~/{_original(name)}: {error}")
             continue
         if text.strip():
-            rules[path.name] = text
+            rules[name] = text
     return rules
+
+
+def sections(rules: dict[str, str]) -> list[str]:
+    return [
+        text
+        if text.startswith("<atk-auto ")
+        else f'<atk-auto source="dotfiles" kind="rules" path="~/{_original(name)}">\n{text}\n</atk-auto>'
+        for name, text in rules.items()
+    ]
+
+
+def _rule_files(directory: Path, failures: list[str]) -> dict[str, Path]:
+    found: dict[str, Path] = {}
+    seen: set[Path] = set()
+
+    def unreadable(error: OSError) -> None:
+        failures.append(f"規範のディレクトリを読めない: {error}")
+
+    # Claude Codeと同じくリンクの先も読む。循環しないよう、同じ実体は1回だけ入る。 pyfltr: allow-comment(外部制約)
+    for parent, directories, names in directory.walk(on_error=unreadable, follow_symlinks=True):
+        real = parent.resolve()
+        if real in seen:
+            directories.clear()
+            continue
+        seen.add(real)
+        directories.sort()
+        found.update(
+            {(parent / name).relative_to(directory).as_posix(): parent / name for name in names if name.endswith(".md")}
+        )
+    return dict(sorted(found.items()))
+
+
+def _original(name: str) -> str:
+    copied = name.removeprefix(f"{_OLD_COPIES}/")
+    return f"{(RULES if copied == name else OLD_RULES).as_posix()}/{copied}"
+
+
+def _has_old_rules(home: Path) -> bool:
+    old = home / OLD_RULES
+    return old.is_dir() and not old.samefile(home / RULES)
+
+
+# 移行直前（52f2a4af25の親）の配布物。テンプレートはstheno、circe、euryaleの出力順。 pyfltr: allow-comment(判断の理由)
+_DISTRIBUTED = {
+    "myprojects-common.md": {"6f9645b1c0f9c61cf2348c58f4736dcf4b9f67c3d8092960743d57eb9a2c017d"},
+    "myprojects.md": {
+        "ea8a3f6208b16dddbb74d5e45663acdb244788aa0914a5c3068a68e3b539f7fc",
+        "2cdd02f6b5d70aa69490fba50f41ea9306879cbda5c502970339b7bc9cc787b3",
+        "51864132bfb9b3be2ce7427f3964526118af1b999f7074bc2e720c0f51137630",
+    },
+    "ssh-peer-hosts.local.md": {
+        "659725e88f141316b33213218e9cf2f2b16ece29fa52358671485b38ad9923cb",
+        "01a49758a6a8645167fe11b8e67b883f25e6a4818a4ed4c41da8dd843e819c05",
+        "5f3cb26abb62e0797f55ce4c5f69eff613040580539a548ff9be77555f4bbbb9",
+    },
+}
+
+
+def _distributed(path: Path, name: Path) -> bool:
+    return (
+        not path.is_symlink()
+        and path.is_file()
+        and hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest() in _DISTRIBUTED[name.name]
+    )
+
+
+def _moved_rules(home: Path, directory: Path) -> list[Path]:
+    return [
+        entry.path
+        for entry in MOVED_RULES
+        if (new := home / RULES / entry.path).is_file()
+        and _distributed(old := directory / entry.path, entry.path)
+        and not old.samefile(new)
+    ]
+
+
+def _clean_distributed(home: Path, directory: Path, failures: list[str]) -> bool:
+    changed = False
+    for name in _moved_rules(home, directory):
+        old = directory / name
+        aside = directory / f".{name}.{uuid.uuid4().hex}"
+        try:
+            old.rename(aside)
+            if _distributed(aside, name):
+                aside.unlink()
+                changed = True
+            elif not old.exists():
+                old.hardlink_to(aside)
+                aside.unlink()
+                failures.append(f"移行中に内容が変わったため残した: {old}")
+            else:
+                failures.append(f"移行中に別の規範ができたため両方を残した: {old}、{aside}")
+        except OSError as error:
+            failures.append(f"旧い規範の片付けに失敗: {old}、退避先: {aside}: {error}")
+    return changed
+
+
+def _copy_old_rules(home: Path, notices: list[post_apply_outcome.PostApplyNotice], failures: list[str]) -> bool:
+    rules = home / RULES
+    copies = rules / _OLD_COPIES
+    unread: list[str] = []
+    remaining: dict[str, Path] = {}
+    if _has_old_rules(home):
+        moved = {path.as_posix() for path in _moved_rules(home, home / OLD_RULES)}
+        # 新しい場所からのリンクで届く実体と、新しい場所の中の実体は、写すと二重になる。 pyfltr: allow-comment(判断の理由)
+        delivered = {path.resolve() for name, path in _rule_files(rules, unread).items() if not name.startswith(_OLD_COPIES)}
+        remaining = {
+            name: path
+            for name, path in _rule_files(home / OLD_RULES, unread).items()
+            if name not in moved and path.resolve() not in delivered and not path.resolve().is_relative_to(rules.resolve())
+        }
+    covered = [name for name in remaining if (rules / name).exists()]
+    expected = {copies / name: path for name, path in remaining.items() if name not in covered}
+    if expected:
+        expiry = removal_registry.expiry_date(MOVED_RULES[0].registered)
+        notices.append(
+            post_apply_outcome.PostApplyNotice(
+                f"旧い場所~/{OLD_RULES.as_posix()}に残る個人の規範は、"
+                f"{expiry.year}年{expiry.month}月{expiry.day}日を過ぎると届かなくなる（ファイルは残る）。"
+                f"参照するファイルと一緒に~/{RULES.as_posix()}へ移して`update-dotfiles`を再実行する。"
+                "`plugins/`から配るものは、配布元を`.chezmoi-source/dot_agents/rules/`へ移し、旧い場所のファイルを消す。"
+                f"対象: {'、'.join(name for name in remaining if name not in covered)}"
+            )
+        )
+    if covered:
+        notices.append(
+            post_apply_outcome.PostApplyNotice(
+                f"~/{RULES.as_posix()}に同じ名前の規範があるため、旧い場所~/{OLD_RULES.as_posix()}の方は届いていない。"
+                "中身を比べ、要る内容を新しい方へ入れてから、旧い方を消して`update-dotfiles`を再実行する。"
+                "`plugins/`が旧い場所へ配っているなら、配布元も`.chezmoi-source/dot_agents/rules/`へ移す。"
+                f"対象: {'、'.join(covered)}"
+            )
+        )
+    failures.extend(unread)
+    try:
+        # 旧い場所の一部を読めない時は、前の写しを残して届け続ける。 pyfltr: allow-comment(判断の理由)
+        changed = not unread and _remove_other_copies(copies, expected)
+        for copy, source in expected.items():
+            data = source.read_bytes()
+            if copy.is_file() and copy.read_bytes() == data:
+                continue
+            if not common.atomic_write_bytes(copy, data, tag="個人の規範"):
+                raise OSError(f"書き込みに失敗: {copy}")
+            changed = True
+    except OSError as error:
+        failures.append(f"旧い場所の規範: {error}")
+        return True
+    return changed
+
+
+def _remove_other_copies(copies: Path, expected: dict[Path, Path]) -> bool:
+    changed = False
+    for path in [*sorted(copies.rglob("*"), reverse=True), copies]:
+        if path.is_file() and path not in expected:
+            path.unlink()
+            changed = True
+        elif path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
+    return changed
+
+
+def _remove_moved_rules(home: Path, failures: list[str]) -> bool:
+    if not _has_old_rules(home):
+        return False
+    old = home / OLD_RULES
+    changed = _clean_distributed(home, old, failures)
+    cleanup_paths.cleanup_empty_dirs(old.parent, [Path(old.name)], failures=failures)
+    return changed
 
 
 def _claude_directory(home: Path, relative: Path) -> Path:
@@ -173,6 +355,8 @@ def _connect_claude_rules(home: Path, notices: list[post_apply_outcome.PostApply
     if claude.samefile(rules):
         return False
     dest = claude / _NAME
+    if common.is_link_like(dest) and setup_codex_links.points_to(dest, home / OLD_RULES) and _has_old_rules(home):
+        common.remove_link_like(dest)
     changed = _link_or_notify(
         dest,
         rules,
@@ -181,7 +365,7 @@ def _connect_claude_rules(home: Path, notices: list[post_apply_outcome.PostApply
     )
     if not dest.samefile(rules):
         return False
-    return cleanup_paths.cleanup_paths(claude, [entry.path for entry in MOVED_RULES], failures=failures) > 0 or changed
+    return _clean_distributed(home, claude, failures) or changed
 
 
 def _connect_codex_rules(home: Path, rules: dict[str, str]) -> bool:
@@ -190,7 +374,7 @@ def _connect_codex_rules(home: Path, rules: dict[str, str]) -> bool:
     kept = _CODEX_BLOCK.sub("\n", _LEGACY_CODEX_AGENTS.sub("", current)).strip("\n")
     parts = [kept] if kept else []
     if rules:
-        parts.append("\n\n".join([_CODEX_START, *(_bounded(name, text) for name, text in rules.items()), _CODEX_END]))
+        parts.append("\n\n".join([_START, *sections(rules), _END]))
     updated = "\n\n".join(parts) + "\n" if parts else ""
     if updated == current:
         return False
@@ -201,16 +385,14 @@ def _connect_codex_rules(home: Path, rules: dict[str, str]) -> bool:
     return True
 
 
-def _bounded(name: str, text: str) -> str:
-    if text.startswith("<atk-auto "):
-        return text
-    return f'<atk-auto source="dotfiles" kind="rules" path="~/{RULES.as_posix()}/{name}">\n{text}\n</atk-auto>'
-
-
 def _connect_agy_rules(home: Path, rules: dict[str, str]) -> bool:
     directory = home / _AGY_RULES
     # `trigger`のない規範をAntigravity CLIは捨てる（1.6.4で確認）。 pyfltr: allow-comment(外部制約)
-    expected = {directory / f"{_NAME}-{name}": f"---\ntrigger: always_on\n---\n\n{text}\n" for name, text in rules.items()}
+    # 直下のファイルしか読まないため、相対パスを、重ならない1つのファイル名にする。 pyfltr: allow-comment(外部制約)
+    expected = {
+        directory / f"{_NAME}-{name.replace('%', '%25').replace('/', '%2F')}": (f"---\ntrigger: always_on\n---\n\n{text}\n")
+        for name, text in rules.items()
+    }
     changed = False
     for path, text in expected.items():
         if path.is_file() and path.read_text(encoding="utf-8") == text:
@@ -222,6 +404,18 @@ def _connect_agy_rules(home: Path, rules: dict[str, str]) -> bool:
             path.unlink()
             changed = True
     return changed
+
+
+def _connect_opencode_rules(rules: dict[str, str]) -> bool:
+    directory = install_opencode_toolkit.config_dir()
+    if not directory.is_dir():
+        return False
+    return install_opencode_toolkit.sync_instructions(
+        directory,
+        directory / f"{_NAME}.md",
+        "\n\n".join([_START, *sections(rules), _END]) + "\n",
+        replaced=f"~/{OLD_RULES.as_posix()}/*.md",
+    )
 
 
 def _write(path: Path, text: str) -> None:

@@ -116,6 +116,7 @@ def pytest_report_named_excluded(session: pytest.Session) -> Generator[None, obj
     return result
 
 
+_LANE_DIRECTORY_LIMIT = 1000
 _CI_BROWSER_TESTS = "agent-toolkit/agent_toolkit/_atk/serve"
 """CIの`browser-e2e`が画面の試験を動かすディレクトリ。ほかの場所の画面の試験は手元でしか動かない。
 pyfltr: allow-comment(判断の理由)
@@ -134,7 +135,7 @@ def _targets_ci_browser_tests(config: pytest.Config) -> bool:
 def _is_lane_run(config: pytest.Config) -> bool:
     if os.environ.get("CI") or not delegated_session.is_delegated(os.environ) or hasattr(config, "workerinput"):
         return False
-    branch = _git_command.optional_stdout(["branch", "--show-current"], config.rootpath)
+    branch = _git_command.query(["branch", "--show-current"], config.rootpath, absent=(128,))
     return bool(branch) and branch.strip() not in {"develop", "master", "main"}
 
 
@@ -146,7 +147,7 @@ def choose_orders(config: pytest.Config) -> None:
         config.option.screen_orders = screen_order.ALL_ORDERS if chosen else screen_order.AS_IS
 
 
-def counts_browser_tests(config: pytest.Config) -> bool:
+def counts_lane_tests(config: pytest.Config) -> bool:
     """ファイルかディレクトリの指定は、試験を集めた後の件数で断るかを決める。
     pyfltr: allow-comment(判断の理由)
     """
@@ -154,7 +155,11 @@ def counts_browser_tests(config: pytest.Config) -> bool:
         config.args_source is pytest.Config.ArgsSource.ARGS
         and not config.option.keyword
         and not all("::" in arg for arg in config.args)
-        and _targets_ci_browser_tests(config)
+        and not config.option.collectonly
+        and (
+            _targets_ci_browser_tests(config)
+            or any((config.invocation_params.dir / arg).is_dir() for arg in config.args if "::" not in arg)
+        )
         and _is_lane_run(config)
     )
 
@@ -186,17 +191,24 @@ def check_lane_targets(config: pytest.Config) -> None:
         return
     if too_many_names:
         raise _whole_browser_refusal(f"指定は{len(config.args)}件")
-    raise pytest.UsageError(
-        "レーンで広い範囲の試験を実行すると、ほかの検査が共有枠を待ち続けます。"
+    raise _wide_run_refusal("")
+
+
+def _wide_run_refusal(detail: str) -> pytest.UsageError:
+    return pytest.UsageError(
+        f"{detail}レーンで広い範囲の試験を実行すると、ほかの検査が共有枠を待ち続けます。"
         "変更した試験ファイルを指定してください。"
-        "候補全体は、実行レビューの後に次のコマンドで確かめます: uv run --frozen python scripts/ci_candidate.py"
+        "候補全体は実行レビュー後の`atk lane submit`でCIが確かめます。CIだけで起きる失敗の調査には次を使います: uv run --frozen python scripts/ci_candidate.py"
     )
 
 
 def take_slot_after_count(session: pytest.Session) -> None:
     if (take_slot := session.config.stash.get(SLOT_AFTER_COUNT, None)) is None:
         return
-    count = sum(screen_order.of(item) is None for item in session.items)
-    if count > short_pytest.MAX_TARGETS:
-        raise _whole_browser_refusal(f"選ばれた試験は{count}件")
+    if _targets_ci_browser_tests(session.config):
+        count = sum(screen_order.of(item) is None for item in session.items)
+        if count > short_pytest.MAX_TARGETS:
+            raise _whole_browser_refusal(f"選ばれた試験は{count}件")
+    elif len(session.items) > _LANE_DIRECTORY_LIMIT:
+        raise _wide_run_refusal(f"選ばれた試験は{len(session.items)}件で、上限の{_LANE_DIRECTORY_LIMIT}件を超えます。")
     take_slot()

@@ -75,12 +75,15 @@ def main(argv: list[str] | None = None) -> int:
         project = remote.normalize_remote_url(origin) if origin else root.as_posix()
         updates = _updates(args.save, project) if args.save else None
         notes = sync.ensure_environment(storage_locations.home())
+        path = record_path(notes, project)
+        if updates is None:
+            with sync.repo_lock(notes):
+                with git_sync.continue_undecided():
+                    sync.pull(notes)
+                print(json.dumps(read_record(path, project), ensure_ascii=False, indent=2))
+            return 0
         with sync.DEFAULT_STORAGE.mutation(notes, skip_push=True) as mutation:
-            path = record_path(notes, project)
             record = read_record(path, project)
-            if updates is None:
-                print(json.dumps(record, ensure_ascii=False, indent=2))
-                return 0
             if git_sync.is_worktree_dirty(notes):
                 raise ActionableError(
                     "private-notesに未保存の変更がある",
@@ -95,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
             atomic_write(path, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
             mutation.commit("追従一覧の確認結果を保存する", [path.relative_to(notes).as_posix()])
             saved = True
-            shared = sync.has_remote(notes)
+            shared = git_sync.sharing_target(notes) is not None
             if shared:
                 with git_sync.undisplaced([path.relative_to(notes).as_posix()]):
                     sync.push_pending_commits(notes)

@@ -25,7 +25,7 @@ description: >
 | 実装とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」「実行の記録と検証範囲」「テストとCIの所要基準」 |
 | 画面・通知の設計、委譲、レビュー、実ブラウザーでの検証 | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」 |
 | レーンの取り込み | `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証」。合成・競合解消の直後は「合成直後の短いチェック」も使う |
-| 公開 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」「公開前チェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」 |
+| 公開 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」「公開前チェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」「一時ブランチの片付け」 |
 | 公開した変更でCIが失敗したか、反映したホストが止まった時の復旧 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」 |
 | Windowsでの更新全体の試行 | `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」 |
 | 依存更新、ホストの調査、コミット、文書の語調 | 本書の該当節 |
@@ -51,14 +51,15 @@ description: >
 - 初回の`実行レビュー`の前に、未コミットの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`の`レビュー前チェック`を実行し、成功記録をレビューへ渡す。
   このチェックは、別のチェックや別のHEADの成功では代えられず、依頼文が`全体検証`をCIに任せていても省けない。
   レビュー指摘を直した後は、同じコマンドが、前の成功の後に変えたファイルのlintと変わった試験だけを調べる。
-  直しに関係する試験だけを足して`再レビュー`を頼み、統合先を取り込んだだけなら実行しない。
+  `再レビュー`にはこの結果を渡し、直しに関係する試験のうち、このコマンドで動かなかったものだけを足す。
+  統合先を取り込んだだけなら実行しない。
   Pythonか役割文書などを変えた候補は、CIの成功も待つ（条件は`scripts/ci_candidate.py`の`required_reasons`と`platform_reasons`にある）。
   CIを待つ候補では、`atk lane submit`がCIの前に動かす横断テストは`scripts/merge_queue_verify.py`の`_CROSS_FILE_TESTS`だけで、全体の型チェックとほかの横断テストはCIまで動かない。
   直しが変えていない利用先を壊しうる時は、当たる横断テストと、全体の型チェック（`uv run --frozen pyfltr ci --commands=ty`）を先に動かす。
   プッシュの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで`--whole`を足して全部を実行し直す。
 - 公開担当は、プッシュの前に`公開前チェック`を実行する。
   CIのpyfltrがこのチェックを無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや`統合時の検証`の合格では代えられない。
-  同じツリーでそのチェック自身が成功した記録があれば省ける。
+  同じツリーでそのチェック自身が成功した記録があれば省ける（`publish-candidate`で必要な記録は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」に従う）。
   `function-hooks-types`は、記録にあるバージョンが今の`claude --version`とも同じ時に限る。
 
 ## 読込表
