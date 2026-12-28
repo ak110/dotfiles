@@ -10,7 +10,6 @@ from collections.abc import Collection, Iterable
 
 from agent_toolkit._atk import (
     antigravity_usage,
-    codex_global_resets,
     config_usage_view,
     launch_admission_port,
     launch_refresh,
@@ -49,7 +48,6 @@ class Surplus:
     resets_at: float
     running: int
     needed: int = TARGET
-    global_reset: float | None = None
 
     @property
     def short(self) -> bool:
@@ -57,11 +55,9 @@ class Surplus:
 
     @property
     def description(self) -> str:
-        if self.global_reset is not None:
+        if self.engine == "codex":
             return (
-                f"{NAMES[self.engine]}の週の枠は残り{100 - self.percent}%。外部の予測では、"
-                f"{display_time.format_display_time(self.resets_at)}までに全体リセットかリセット権の配布がある確率は{self.global_reset:.0%}。"
-                f"配布だけでは枠は戻らないため、この値は枠が戻る確率の上限。この枠だけで動く担当は{self.running}人（要るのは{self.needed}人）"
+                f"Codexの週の枠は残り{100 - self.percent}%。この枠だけで動く担当は{self.running}人（要るのは{self.needed}人）"
             )
         return (
             f"{NAMES[self.engine]}の週の枠は、{display_time.format_display_time(self.resets_at)}のリセット時点で"
@@ -74,7 +70,7 @@ class Surplus:
             f"{self.needed}人になるまで、範囲の重ならない改善の仕事をこのターンで始める"
             if self.short
             else "1人終わったらすぐ始められるよう、範囲の重ならない次の仕事を用意しておく"
-            if self.global_reset is not None
+            if self.engine == "codex"
             else "見込みが下がり続けるなら、範囲の重ならない改善の仕事を足す"
         )
         return f"- {self.description}。{action}（`--subscription-only {self.engine}`）"
@@ -86,7 +82,7 @@ def unreadable(error: BaseException) -> str:
 
 def status_lines(supervisor_id: str) -> list[str]:
     try:
-        found = find(supervisor_id)
+        found = find(supervisor_id, idle=True)
     except UNREADABLE as error:
         return [unreadable(error)]
     return (
@@ -147,33 +143,20 @@ def subscription_only_working(launcher: str) -> collections.Counter[str]:
     return collections.Counter(limit.engine for limit in limits if limit is not None and limit.kind == "subscription")
 
 
-def _before_global_reset(windows: list[usage_observation.DisplayWindow], now: float, running: int) -> Surplus | None:
-    """期間の平均の速さで求める見込みは使わない。始めに多く使った枠は、その後に使っていなくても、使い切る見込みになる。
+def _codex(windows: list[usage_observation.DisplayWindow], now: float, running: int) -> Surplus | None:
+    """全体リセットは予測より早く来ることも、予測なしに来ることもある。通常のWIと並べて残りの枠を上限の人数で使う。
     pyfltr: allow-comment(判断の理由)
     """
     used = [window["used_percent"] for window in windows if window["used_percent"] is not None and not window["rejected"]]
     if not windows or len(used) < len(windows) or max(used) >= LIMIT_PERCENT:
         return None
-    if (reset := codex_global_resets.imminent(now)) is None:
+    resets_at = min(window["resets_at"] or 0 for window in windows)
+    if resets_at <= now:
         return None
-    if any(window["resets_at"] is None or not reset.by < window["resets_at"] for window in windows):
-        return None
-    # 予測は時刻を示さず、24時間より早く来ることがある。残りと時間から求めた人数では使い残すため、常に上限まで並べる。
-    # pyfltr: allow-comment(判断の理由)
-    return Surplus(
-        "codex",
-        math.floor(max(used)),
-        reset.by,
-        running,
-        plan_selection.host_lane_cap(),
-        reset.probability,
-    )
+    return Surplus("codex", math.floor(max(used)), resets_at, running, plan_selection.host_lane_cap())
 
 
-def find(supervisor_id: str, now: float | None = None, *, idle: bool = True) -> list[Surplus]:
-    """リセット直後や観測のない枠は、余るかを判断できないため数えない。
-    `idle`が偽なら、割り当てる通常のWIが残っていても使う、全体リセットの近い枠だけを探す。 pyfltr: allow-comment(判断の理由)
-    """
+def find(supervisor_id: str, now: float | None = None, *, idle: bool) -> list[Surplus]:
     current = time.time() if now is None else now
     engines = tuple(NAMES) if idle else ("codex",)
     windows = _windows(current, engines)
@@ -181,23 +164,23 @@ def find(supervisor_id: str, now: float | None = None, *, idle: bool = True) -> 
     found = []
     for engine in engines:
         own = [window for window in windows if window["engine"] == engine]
+        if engine == "codex":
+            item = _codex(own, current, running[engine])
+            if item is not None and _startable_models(engine):
+                found.append(item)
+            continue
         if engine == "agy":
             own = [window for window in own if window["account"] == antigravity_cli.USAGE_ACCOUNT]
-        before_reset = _before_global_reset(own, current, running[engine]) if engine == "codex" else None
-        if before_reset is None and (not idle or (engine != "agy" and _forecast(own, current) is None)):
-            continue
-        if not own or not (models := _startable_models(engine)):
-            continue
-        if before_reset is not None:
-            found.append(before_reset)
-            continue
-        if engine == "agy":
+            if not own or not (models := _startable_models(engine)):
+                continue
             # agyの枠はモデルの組ごとに分かれ、片方が尽きてももう片方は使える。 pyfltr: allow-comment(外部制約)
             groups = [window for window in own if any(antigravity_cli.in_group(model, window) for model in models)]
             forecasts = [value for window in groups if (value := _forecast([window], current)) is not None]
             forecast = min(forecasts, default=None)
         else:
             forecast = _forecast(own, current)
+            if forecast is not None and not _startable_models(engine):
+                continue
         if forecast is not None:
             found.append(Surplus(engine, *forecast, running[engine]))
     return found

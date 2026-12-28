@@ -136,7 +136,7 @@ def split(
         if branch is not None:
             _check_branch(str(data.get("target_repo")), branch)
         verify = lease.guard(private_notes, [path], claiming=False) if is_agent_environment() else None
-        timestamp = now.strftime("%Y%m%d-%H%M%S")
+        timestamp = filenames.timestamp_prefix(now)
         created_name = f"{timestamp}-{filenames.next_seq(private_notes, timestamp):03d}.md"
         created_body = _body(path.name, body, procedure)
         attached = attachment_references.changes(created_body, directory, inherited=attachments.paths(private_notes, path.name))

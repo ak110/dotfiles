@@ -305,7 +305,7 @@ def _assign_filenames(
     now: datetime.datetime,
     case_sensitive: bool,
 ) -> dict[str, str]:
-    timestamp = now.strftime("%Y%m%d-%H%M%S")
+    timestamp = _wi_filenames.timestamp_prefix(now)
     key = functools.partial(_wi_filenames.comparison_key, case_sensitive=case_sensitive)
     reserved = {key(name) for name in existing}
     assignments = {entry.original_name: entry.original_name for entry in entries if key(entry.original_name) not in reserved}

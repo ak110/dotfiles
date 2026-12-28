@@ -449,6 +449,8 @@ class Store:
             snapshot = _read(db, self._environment).snapshot
             last = snapshot.last_decision
             review = _read_review(db, self._environment)
+            if materials is None and last is not None:
+                decision = decision.model_copy(update={"next_review_at": last.decision.next_review_at})
             if (
                 last is not None
                 and base is not None

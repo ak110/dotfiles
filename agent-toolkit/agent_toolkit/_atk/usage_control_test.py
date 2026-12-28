@@ -312,12 +312,16 @@ def test_recovery_starts_a_review_without_a_new_observation(tmp_path: Path, monk
 
 def test_review_at_the_time_chosen_by_the_last_decision(tmp_path: Path, monkeypatch):
     _seed()
-    real = time.time
-    submit(tmp_path, usage_control.claim(), next_review_at=real() + 600)
+    deadline = time.time() + 600
+    submit(tmp_path, usage_control.claim(), next_review_at=deadline)
+    submit(tmp_path, usage_control.claim(reset_check=True))
     assert not usage_control.review_due()
-    monkeypatch.setattr(time, "time", lambda: real() + 601)
+    check = usage_control.claim(reset_check=True)
+    monkeypatch.setattr(time, "time", lambda: deadline)
     assert usage_control.review_due()
-    submit(tmp_path, usage_control.claim())
+    submit(tmp_path, check)
+    assert usage_control.review_due()
+    assert submit(tmp_path, usage_control.claim())["next_check_at"] is None
     assert not usage_control.review_due()
 
 

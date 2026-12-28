@@ -46,7 +46,7 @@ from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
-type Entry = Literal["start", "direct", "reply"]
+type Entry = Literal["preview", "start", "direct", "reply"]
 
 CLAUDE_PACE_NEXT_ACTION = (
     "使用率が前回のリセットからの経過の割合を超え、Claudeの従量課金の週予算もないため、"
@@ -125,7 +125,7 @@ def refresh_codex() -> bool:
     return asyncio.run(refresh())
 
 
-def _claude_subscription_applies(model_type: str) -> bool:
+def _claude_subscription_applies(model_type: str, *, try_credits: bool) -> bool:
     if _config_resolution.PAYG_MODE.get() == "only":
         return False
     role = _claude_role(model_type)
@@ -135,6 +135,8 @@ def _claude_subscription_applies(model_type: str) -> bool:
     if limit is None and claude_connection.managed():
         available = claude_connection.candidates(role).connections
         if role == "delegate" and available and available[0].kind == "credits":
+            if not try_credits:
+                return not api_credits.claude_confirmed(available[0].api_env_file)
             available = api_credits.order(
                 available, lambda connection: connection.kind, engine="claude", guard_credit_file=available[0].api_env_file
             )
@@ -197,7 +199,7 @@ def judge(
     model_type: str,
     *,
     new_work: bool,
-    entry: Entry = "start",
+    entry: Entry = "preview",
     env: Mapping[str, str] | None = None,
     refresh: bool = False,
     record: bool = False,
@@ -212,7 +214,7 @@ def judge(
             if entry == "direct":
                 if env is not None and claude_connection.has_api_auth(env):
                     return Admission(candidate, None)
-            elif not _claude_subscription_applies(model_type):
+            elif not _claude_subscription_applies(model_type, try_credits=entry == "start" or not new_work):
                 return Admission(candidate, None)
             return _claude_block(candidate, model_type, new_work=new_work, refresh=refresh, record=record)
         if engine == "codex":
@@ -451,7 +453,7 @@ def _refresh_codex_for_assignment(model_type: str) -> None:
 
 @_config_resolution.budget_preview()
 def assignment_block() -> Admission | None:
-    """割り当ても、担当の起動と同じ判定で決める。
+    """割り当てでは、起動時に再試行できるだけのクレジットを使える枠に数えない。
     動いているレーンへ足したWIは、レーン担当が仕上げとして起動するため、起動の時には止まらない。
     誰も起動しない間も解除に気付けるよう、古い観測は取り直す。 pyfltr: allow-comment(判断の理由)
     """

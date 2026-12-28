@@ -50,7 +50,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_AWI,
     WI_TYPE_UWI,
 )
-from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
+from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION, timestamp_prefix
 from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.frontmatter import normalize_newlines, parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.mutations.transition_preflight import reject_agent_hold
@@ -495,7 +495,7 @@ def _cmd_add(
                     parsed_messages,
                     entry_type=args.type,
                     namespace=namespace,
-                    timestamp=now.strftime("%Y%m%d-%H%M%S") if preview_retries else None,
+                    timestamp=timestamp_prefix(now) if preview_retries else None,
                     depends_on=canonical_dependencies,
                 )
                 if preview_retries:
