@@ -37,10 +37,11 @@ uv run --frozen python scripts/check_file_lines.py --integration-base <統合先
 uv run --frozen python -E scripts/sync_generated_files.py && git diff --exit-code
 uv run --frozen python scripts/removed_paths_check.py <統合先の完全OID>
 uv run --frozen python scripts/removed_names_check.py <統合先の完全OID>
-uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_toolkit_reference_invariant_test.py agent_toolkit_reference_headings_invariant_test.py agent-toolkit/agent_toolkit/_hooks
+uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_toolkit_reference_invariant_test.py agent_toolkit_reference_headings_invariant_test.py
 ```
 
 合成後はコミットのフックを通らず、一方のレーンが消した・改名したファイル・定義・見出しを他方が参照する不整合は、各レーンの検証では見つからないためである。
+通知本文と試験の期待値のずれは、`atk lane submit`が動かす候補のCIで検出する。
 
 ## 統合時の検証の実装と観測
 
