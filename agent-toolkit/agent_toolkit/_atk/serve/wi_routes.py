@@ -350,6 +350,17 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             },
         )
 
+    @app.get("/api/request-thread/<filename>")
+    async def request_thread_view(filename: str) -> quart.Response:
+        from agent_toolkit._atk.wi import request_thread
+
+        sections = await workers.run(request_thread.read, ops.private_notes, filename)
+        if not sections:
+            raise werkzeug.exceptions.NotFound()
+        return quart.jsonify(
+            sections=[{"title": title, "html": _wi_operations.MARKDOWN.render(body)} for title, body in sections]
+        )
+
     @app.get("/api/entries/<state_name>/<filename>")
     async def detail(state_name: str, filename: str) -> quart.Response:
         entry = await workers.run(_detail_with_attachments, ops, state_name, filename)

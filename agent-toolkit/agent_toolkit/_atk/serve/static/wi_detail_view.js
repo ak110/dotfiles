@@ -3,7 +3,7 @@ import {resetCopyButton} from "./copy_button.js";
 import {REFERENCE, attachmentUrl} from "./wi_attachments.js";
 import {AWI_SETTINGS, changedSettings, reportWaitText, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {editAttachments, enterAnswerEdit} from "./wi_detail_inputs.js";
-import {setFieldError} from "./wi_feedback.js";
+import {api, setFieldError} from "./wi_feedback.js";
 import {holdFocus} from "./focus_keeper.js";
 import {renderDestinationOptions} from "./wi_list.js";
 import {entryStateText} from "./wi_list_render.js";
@@ -70,6 +70,39 @@ function showAnswerEditControl(content, entry) {
   header.append(button);
 }
 
+function requestHistory(entry) {
+  const details = document.createElement("details");
+  details.id = "request-history";
+  const label = document.createElement("summary");
+  label.textContent = "元の依頼から読む";
+  const body = document.createElement("div");
+  body.className = "markdown-body";
+  details.append(label, body);
+  details.addEventListener("toggle", async () => {
+    if (!details.open || body.getAttribute("aria-busy") === "true") return;
+    body.setAttribute("aria-busy", "true");
+    body.textContent = "元の依頼と続きの取得中";
+    try {
+      const {sections} = await api("/api/request-thread/" + encodeURIComponent(entry.filename));
+      body.replaceChildren(...sections.map(({title, html}) => {
+        const item = document.createElement("section");
+        const heading = document.createElement("h3");
+        heading.textContent = title;
+        const content = document.createElement("div");
+        content.innerHTML = html;
+        item.append(heading, content);
+        linkWiReferences(item, entry);
+        return item;
+      }));
+    } catch {
+      body.textContent = "元の依頼と続きを取得できません。閉じてもう一度開いてください。";
+    } finally {
+      body.removeAttribute("aria-busy");
+    }
+  });
+  return details;
+}
+
 export function renderDetailView(entry, part) {
   const reopened = part('detail-filename').textContent !== entry.filename;
   if (part === byId && reopened) resetCopyButton(byId('detail-copy'));
@@ -78,6 +111,13 @@ export function renderDetailView(entry, part) {
   status.dataset.state = entry.state;
   status.textContent = entryStateText(entry);
   part('detail-view').hidden = false;
+  if (part === byId) {
+    const previous = document.getElementById("request-history");
+    if (reopened || !previous) {
+      previous?.remove();
+      part("detail-content").before(requestHistory(entry));
+    }
+  }
   const content = document.createElement('div');
   content.innerHTML = entry.body_html ?? entry.content_html ?? '';
   if (entry.source === 'process-loop' && entry.kind === 'uwi') {

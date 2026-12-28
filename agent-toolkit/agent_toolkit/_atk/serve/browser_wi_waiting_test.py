@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import pathlib
 import re
 
@@ -779,3 +780,31 @@ async def test_next_skips_a_missing_question_and_ignores_an_earlier_list(browser
     await expect(rows).to_have_text([first.name, missing.name, following.name, added.name])
     await expect(page.locator("#waiting-progress")).to_have_text("判断待ち 3 / 4件")
     await expect(page.locator("#loading-indicator")).to_be_hidden()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_request_thread(browser_harness: _BrowserHarness) -> None:
+    harness = browser_harness
+    source = wi_entry_files.entry_path(harness.root, "20200101-000000-001.md")
+    source.write_text(
+        "---\ntype: awi\nstate: processing\ntarget_repo: github.com/example/a\n---\n\n# 画像を変換したい\n", encoding="utf-8"
+    )
+    question = _question(harness.root, "20200101-000000-002.md")
+    question.write_text(
+        question.read_text(encoding="utf-8").replace("type: uwi", f"type: uwi\norigin_awi:\n- {source.name}"), encoding="utf-8"
+    )
+    page = harness.page
+    await page.goto(harness.base_url + "/")
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{question.name}"]').click()
+    await playwright.async_api.expect(page.locator("#answer-input")).to_be_visible()
+    history = page.locator("#request-history")
+    await history.locator("summary").focus()
+    await page.keyboard.press("Enter")
+    await playwright.async_api.expect(history).to_contain_text("画像を変換したい")
+    await playwright.async_api.expect(history).to_contain_text("ユーザーの番")
+    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+        for width in (1280, 390):
+            await page.set_viewport_size({"width": width, "height": 800})
+            await page.screenshot(path=pathlib.Path(directory) / f"thread-{width}.png")
