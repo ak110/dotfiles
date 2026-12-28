@@ -447,8 +447,11 @@ async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness:
     _add_agent_post(path, "届いた補足")
     await detail.locator("#save-answer-button").click()
     alert = detail.locator("#detail-alert")
-    next_step = "編集していた自分の投稿は、外部で更新されたため" if editing else "読んでから、もう一度操作してください。"
-    reason = f"first.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。{next_step}"
+    reason = (
+        "first.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。編集していた自分の投稿は、外部で更新されたため"
+        if editing
+        else "first.mdは更新されたため未送信です。最新の内容を読んで再送してください。"
+    )
     await _expect(alert).to_contain_text(reason)
     await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).not_to_have_text("first.md")
