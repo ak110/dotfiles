@@ -63,6 +63,7 @@
 ## GLATasksの取り込み
 
 2か所以上で動く時は公開担当の場所だけで行う。
+UWIを書く担当には、起草前に`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」を読むよう伝える。
 前任が動いていなければ担当1人にまとめて渡す。
 
 1. 処理中のタスクから始め、調査前と保存直前に`atk wi list --count --pull`で同期して、`GLATasks: <リストID>/<タスクID>`を全状態・全リポジトリのUWIから探す。
