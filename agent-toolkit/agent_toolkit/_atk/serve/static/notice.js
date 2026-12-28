@@ -57,7 +57,7 @@ export function dismissButton(part, close, fallback = focusLayer) {
     // 閉じた時に画面の本文へ移したフォーカスは、使っていた場所に数えない。 pyfltr: allow-comment(判断の理由)
     lastFocused = worked;
     const reachable = node => node && usable(node) && node.closest("dialog") === layer;
-    const target = [next, previous, lastFocused, origin].find(reachable);
+    const target = [next, lastFocused, previous, origin].find(reachable);
     if (target) target.focus({preventScroll: true});
     else fallback(layer);
   });
