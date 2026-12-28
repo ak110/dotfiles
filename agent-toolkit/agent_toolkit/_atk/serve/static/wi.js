@@ -199,7 +199,7 @@ function handleClearFilters(event) {
 
 function bindEvents() {
   byId('entry-list').addEventListener('focusin', ({target}) => {
-    if (target.matches(':focus-visible')) target.scrollIntoView({block: 'nearest', inline: 'nearest', container: 'nearest'});
+    if (target.matches(':focus-visible')) target.scrollIntoView({block: 'nearest', inline: 'nearest'});
   });
   document.addEventListener('focusin', handleFocusIn);
   document.addEventListener('atk-repository-settings-change', () => {

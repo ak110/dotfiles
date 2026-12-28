@@ -8,6 +8,7 @@
 .wi-screen .ui-actions > select { inline-size: auto; }
 .wi-screen [hidden] { display: none !important; }
 .wi-screen-scroll {
+  scroll-padding-block: var(--space-2);
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -86,6 +87,12 @@
 .wi-screen .entry-row:hover { background: var(--color-normal-hover); }
 .wi-screen .entry-row:has([aria-current="true"]) { background: var(--color-primary-quiet); }
 .wi-screen .summary-cell { min-inline-size: 0; }
+.wi-screen .entry-row > .summary-cell:has(a:focus-visible) {
+  display: block;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .wi-screen .status-cell { flex-wrap: nowrap; }
 .wi-screen :is(.filename-cell, .status-cell) {
   font-size: var(--font-size-small);

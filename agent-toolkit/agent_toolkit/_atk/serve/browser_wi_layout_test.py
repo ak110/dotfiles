@@ -806,20 +806,25 @@ async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
 @pytest.mark.asyncio(loop_scope="session")
 async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHarness) -> None:
     prefix = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
-    _entry_path(browser_harness.root, f"{prefix}-215459-201.md").write_text(
-        "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n# 対象\n", encoding="utf-8"
-    )
+    ref = f"{prefix}-113139-025.md"
+    titles = (f"{ref}の続き", f"対象は{ref}です", f"一覧の表示を直した{ref}の続きを行い、残りの部品も同じ形にそろえる")
+    for i, title in enumerate(titles):
+        _entry_path(browser_harness.root, f"{prefix}-21545{i}-201.md").write_text(
+            f"---\ntype: awi\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n# {title}\n", encoding="utf-8"
+        )
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     await page.locator(".entry-select").first.wait_for()
     await _wait_connected(page)
     table = page.locator(".wi-table-scroll")
     controls = table.locator(".entry-row :is(a[href], button, input, select, textarea, summary, [tabindex='0']):visible")
+    await playwright.async_api.expect(table.locator(".summary-cell a")).to_have_count(len(titles))
     count = await controls.count()
-    assert count >= 4
-    for width in (768, 800):
+    assert count >= 3 * len(titles)
+    for width in (700, 768, 800, 900, 1280, 320):
         async with _at_viewport(page, width, 800):
-            assert await measure(table, "table => table.scrollWidth > table.clientWidth")
+            if width in (768, 800):
+                assert await measure(table, "table => table.scrollWidth > table.clientWidth")
             await table.focus()
             for key, indices in (("Tab", range(count)), ("Shift+Tab", range(count - 2, -1, -1))):
                 for index in indices:
@@ -829,10 +834,16 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
                         """element => {
                         if (document.activeElement !== element) return null;
                         const box = element.getBoundingClientRect();
-                        const view = element.closest(".wi-table-scroll").getBoundingClientRect();
+                        const screen = element.closest(".wi-screen-scroll").getBoundingClientRect();
                         const style = getComputedStyle(element);
                         const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
-                        return Math.max(view.left - box.left, box.right - view.right) + reach;
+                        let cut = Math.max(screen.top - box.top, box.bottom - screen.bottom);
+                        for (let p = element.parentElement; p; p = p.parentElement) {
+                            if (getComputedStyle(p).overflowX === "visible") continue;
+                            const view = p.getBoundingClientRect();
+                            cut = Math.max(cut, view.left - box.left, box.right - view.right);
+                        }
+                        return cut + reach;
                     }""",
                     )
                     assert cut is not None and cut <= 0.6, (width, key, index, cut)
