@@ -389,7 +389,10 @@ def _processing_outside(lane: _Lane) -> None:
 
 
 def _recorded_outside(lane: _Lane) -> None:
-    other = _commit_outside(lane)
+    _record_partial(lane, _commit_outside(lane))
+
+
+def _record_partial(lane: _Lane, other: str) -> None:
     head = git_repository.git_output(lane.tree, "rev-parse", "HEAD")
     draft = lane.flow.tmp / "partial.md"
     draft.write_text(partial_record.body(head), encoding="utf-8")
@@ -477,16 +480,6 @@ def test_a_running_writer_stops_both_routes_until_agreed(flow: _Flow, monkeypatc
     agreed = ("--writer-session", "other-writer")
     code, out, err = _submitted(lane, monkeypatch, *_KEEP, *agreed, pushes=pushes, check_only=False)
     assert code == 0 and '"bypass_warnings"' not in out, err
-
-
-@pytest.mark.usefixtures("own_process_tree")
-@pytest.mark.cpu_limit(4.0, reason="実Gitのレーンで、途中成果の記録があるコミットだけを、渡すWIなしで渡そうとする。")
-def test_recorded_commits_are_not_dropped_without_a_wi_to_hand_off(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    lane = _Lane(flow, pushes=True)
-    git_repository.run_git(lane.tree, "reset", "--quiet", "--hard", "main")
-    _recorded_outside(lane)
-    code, _, err = _submitted(lane, monkeypatch, "--adopt", "{first}", *_KEEP, pushes=True)
-    assert code == 2 and "未公開のコミットがあるのに、渡すWIがない" in err, err
 
 
 def _killed_then_return_done_elsewhere(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -605,6 +598,88 @@ def test_the_shown_commands_assign_a_returned_wi_again_without_releasing_the_oth
     assert git_repository.git_output(lane.tree, "rev-parse", "HEAD") == head
     code, _, err = _submitted(lane, monkeypatch, *keep, pushes=pushes)
     assert code == 0 and f"{lane.second}: 採用" in err and f"{lane.uwi}: 続ける" in err, err
+
+
+def _accept_pushes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lane_push, "_send", lambda *_args: None)
+    monkeypatch.setattr(lane_push, "_remote_head", lambda tree, _ref: git_repository.git_output(tree, "rev-parse", "HEAD"))
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(8.0, reason="実Gitのレーンで、割当にないWIのコミットだけの断りを案内どおりに解き、本実行で渡す。")
+@pytest.mark.parametrize("recorded", [False, True], ids=["unrecorded", "recorded"])
+@pytest.mark.parametrize("way", ["assign", "together", "held"])
+def test_commits_only_of_an_unassigned_wi_go_out_as_shown(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, recorded: bool, way: str
+) -> None:
+    lane = _Lane(flow, pushes=True)
+    _accept_pushes(monkeypatch)
+    git_repository.run_git(lane.tree, "reset", "--quiet", "--hard", "main")
+    other = _commit_outside(lane)
+    if recorded:
+        _record_partial(lane, other)
+    if way == "held":
+        lane.edit(other, owner={"id": "0" * 32, "session": "another-session"})
+    keep = ("--continue", "{first}", *_KEEP)
+    for forced in ((), _FORCED):
+        code, _, err = _submitted(lane, monkeypatch, *keep, *forced, pushes=True)
+        assert code == 2 and "次のコミットだけでは、ブランチを受け取る担当に届かない" in err, err
+        assert err.count(f"- {other}") == 1 and "atk wi edit" not in err, err
+        assert ("atk lane create" in err) is (way != "held"), err
+    if way == "held":
+        assert "別の会話（会話another-session" in err, err
+        return
+    if way == "assign":
+        assert f"`--adopt {other}`" in err, err
+        _follow(lane, monkeypatch, err)
+        code, _, err = _submitted(lane, monkeypatch, *keep, "--adopt", other, pushes=True, check_only=False)
+    else:
+        _implement(flow, lane.record, lane.first)
+        code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=True, check_only=False)
+        assert (code == 0) is recorded and ("atk wi edit" in err) is not recorded, err
+        if not recorded:
+            _record_partial(lane, other)
+            code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=True, check_only=False)
+    assert code == 0, err
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(6.0, reason="実Gitのレーンで、ファイルのないWIの断りを両方の渡し方で出し、誤記を直して通す。")
+@pytest.mark.parametrize("pushes", _BOTH, ids=["branch", "direct"])
+def test_a_missing_wi_is_never_told_to_be_recorded(flow: _Flow, monkeypatch: pytest.MonkeyPatch, pushes: bool) -> None:
+    lane = _Lane(flow, pushes=pushes)
+    _missing_outside(lane)
+    for forced in ((), _FORCED) if pushes else ((),):
+        code, _, err = _submitted(lane, monkeypatch, *_KEEP, *forced, pushes=pushes)
+        assert code == 2 and "ファイルのないWI" in err and "`atk wi pull`" in err and "誤記" in err, err
+        assert "atk wi edit" not in err and ("`--force`でも通せない" in err) is bool(forced), err
+    git_repository.run_git(lane.tree, "commit", "--quiet", "--amend", "-m", f"feat: 誤記の訂正\n\nWI: {lane.first}")
+    code, _, err = _submitted(lane, monkeypatch, *_KEEP, pushes=pushes)
+    assert code == 0, err
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.cpu_limit(8.0, reason="実Gitのレーンで、手放したWIを`--force`で渡そうとした断りを案内どおりに解く。")
+def test_a_returned_wi_refused_despite_force_shows_how_to_assign_it(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    lane = _Lane(flow, pushes=True)
+    _accept_pushes(monkeypatch)
+    keep = ("--continue", "{uwi}")
+    code, _, err = _submitted(lane, monkeypatch, "--return", "{second}", *keep, pushes=True, check_only=False)
+    assert code == 0, err
+    git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", str(lane.record["branch"]))
+    flow.ok("wi", "adopt", lane.first, "--target-repo", str(flow.repo))
+    third = _add_awi(flow, "third")
+    flow.ok("wi", "start-processing", third, "--target-repo", str(flow.repo))
+    _create_lane(flow, "lane-01", lane.first, lane.uwi, third)
+    lane.commit("again", f"feat: 手放したWI\n\nWI: {lane.second}")
+    lane.commit("third", f"feat: 続き\n\nWI: {third}")
+    code, _, err = _submitted(lane, monkeypatch, *keep, *_FORCED, pushes=True)
+    assert code == 2 and "`--force`でも通せない" in err and "このレーンの割当から外れたWI" in err, err
+
+    _follow(lane, monkeypatch, err)
+
+    code, _, err = _submitted(lane, monkeypatch, *keep, pushes=True, check_only=False)
+    assert code == 0, err
 
 
 def _states(lane: _Lane, *names: str) -> list[str]:

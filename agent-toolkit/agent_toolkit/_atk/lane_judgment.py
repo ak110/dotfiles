@@ -32,6 +32,7 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.wi import frontmatter, partial_record
 from agent_toolkit._atk.wi.constants import (
+    WI_STATE_ADOPTED,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
@@ -333,58 +334,109 @@ def _idle_commits(decided: _Decided) -> Iterable[str]:
         listed = "、".join(wi.describe() for wi in idle)
         subject.warnings.append(f"処置を終えていないWIのコミットが取り込み範囲にある: {listed}（--forceにより続行した）")
         return
-    record = subject.record
-    holders = lane_records.foreign_holders([wi.name for wi in idle], subject.callers)
-    lanes = lane_records.held_elsewhere(
-        record["common_dir"], record["base_branch"], pathlib.Path(record["record_path"]), [wi.name for wi in idle]
-    )
-    startable, found = [], []
-    if missing := [wi for wi in idle if wi.state is None]:
-        decided.reported.update(wi.name for wi in missing)
-        found.append(
-            "ファイルのないWIのコミットが取り込み範囲にある:\n"
+    decided.reported.update(wi.name for wi in idle)
+    yield from _outside(decided, idle)
+
+
+def _outside(decided: _Decided, wis: Sequence[lane_publication.TrailerWi]) -> Iterable[str]:
+    """このレーンが扱わないWIのコミットの断り。記録の追記は、それで渡せる時だけ案内する。 pyfltr: allow-comment(判断の理由)"""
+    subject = decided.subject
+    # `--force`で通せるのは、直接取り込む時だけである。 pyfltr: allow-comment(判断の理由)
+    forced = "（ブランチで渡す時は、`--force`でも通せない）" if subject.force else ""
+    if missing := [wi for wi in wis if wi.state is None]:
+        yield (
+            f"ファイルのないWIのコミットが取り込み範囲にある{forced}:\n"
             + "\n".join(f"- {wi.describe()}" for wi in missing)
             + f"\n対処: {lane_settlement.FIND_MISSING}"
             f"別のレーンが渡した変更を意図して含めたなら、そのコミットが統合先（{subject.base_name}）に入るまで待つ。"
             "誤って含めたなら、除いて再レビューする"
         )
-    for wi in idle:
-        if wi.state is None:
-            continue
-        text = lane_integration_steps.local_wi_text(wi.name) or ""
-        handed = (frontmatter.parse_frontmatter(text) or ({}, ""))[0].get("merge_branch")
-        other = f"別の会話{holders[wi.name].removeprefix(wi.name)}が処理中" if wi.name in holders else None
-        if other is None and (lane := lanes.get(wi.name)) is not None:
-            other = f"別のレーン（{lane}）が処理中"
-        if other is None and handed:
-            other = f"取り込みを待つ変更（{handed}）"
-        decided.reported.add(wi.name)
-        if other is None:
-            startable.append(wi)
-            continue
-        found.append(
-            f"{wi.name}: {other}のコミットが取り込み範囲にある: {', '.join(oid[:12] for oid in sorted(wi.commits))}\n"
-            "対処: 意図して含めたなら、それが統合先に入るまで待つ。誤って含めたなら、除いて再レビューする"
-        )
+    if not (known := [wi for wi in wis if wi.state is not None]):
+        return
+    others = _others(subject, known)
+    startable = [wi for wi in known if wi.name not in others]
+    if not _carries(decided):
+        yield _undeliverable(decided, known, others, startable)
+        return
+    found = [
+        f"{wi.name}: {others[wi.name]}のコミットが取り込み範囲にある{forced}: {', '.join(oid[:12] for oid in sorted(wi.commits))}\n"
+        "対処: 意図して含めたなら、それが統合先に入るまで待つ。誤って含めたなら、除いて再レビューする"
+        for wi in known
+        if wi.name in others
+    ]
     if startable:
-        found.append(_start_again(subject, startable, [row["name"] for row in decided.judgment.rows]))
+        found.append(_start_again(decided, startable, forced))
     yield from found[:-1]
     yield f"{found[-1]}\n{_record_partial(subject)}"
+
+
+def _others(subject: Subject, wis: Sequence[lane_publication.TrailerWi]) -> dict[str, str]:
+    """このレーンへ割り当てられないWIと、その理由。 pyfltr: allow-comment(判断の理由)"""
+    record, names = subject.record, [wi.name for wi in wis]
+    holders = lane_records.foreign_holders(names, subject.callers)
+    lanes = lane_records.held_elsewhere(record["common_dir"], record["base_branch"], pathlib.Path(record["record_path"]), names)
+    others = {}
+    for wi in wis:
+        text = lane_integration_steps.local_wi_text(wi.name) or ""
+        handed = (frontmatter.parse_frontmatter(text) or ({}, ""))[0].get("merge_branch")
+        if wi.name in holders:
+            others[wi.name] = f"別の会話{holders[wi.name].removeprefix(wi.name)}が処理中"
+        elif (lane := lanes.get(wi.name)) is not None:
+            others[wi.name] = f"別のレーン（{lane}）が処理中"
+        elif wi.state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
+            others[wi.name] = f"終了済み（{wi.state}）のWI"
+        elif handed:
+            others[wi.name] = f"取り込みを待つ変更（{handed}）"
+    return others
+
+
+def _carries(decided: _Decided) -> bool:
+    """割当のWIのコミットと一緒なら、記録のあるWIのコミットも渡せる。 pyfltr: allow-comment(判断の理由)"""
+    return (
+        decided.subject.route is Route.DIRECT
+        or decided.decision.unlabeled is not None
+        or any(row["treatment"] != "done" and decided.facts[row["name"]].commits for row in decided.judgment.rows)
+    )
+
+
+def _undeliverable(
+    decided: _Decided,
+    wis: Sequence[lane_publication.TrailerWi],
+    others: Mapping[str, str],
+    startable: Sequence[lane_publication.TrailerWi],
+) -> str:
+    listed = "\n".join(f"- {wi.describe()}" + (f"。{others[wi.name]}" if wi.name in others else "") for wi in wis)
+    text = (
+        "割当のWIのコミットがなく、次のコミットだけでは、ブランチを受け取る担当に届かない"
+        f"（途中成果の記録や`--force`を足しても渡せない）:\n{listed}\n"
+        "対処: 割当のWIのコミットと一緒に渡すまで待つ。誤って含めたなら、除いて再レビューする"
+    )
+    if not startable:
+        return text
+    adopts = " ".join(f"--adopt {wi.name}" for wi in startable)
+    return f"{text}。このレーンで終えるなら、{_assign(decided, startable)}\n  渡す時は`{adopts}`を付ける"
 
 
 def _record_partial(subject: Subject) -> str:
     return f"{lane_settlement.RECORD_PARTIAL}\n\n{partial_record.body(subject.head)}"
 
 
-def _unrecorded(decided: _Decided) -> list[str]:
-    """このレーンが扱わないWIのうち、途中成果の記録がなく、マージキューも受け取らないもの。 pyfltr: allow-comment(判断の理由)"""
+def _unassigned(decided: _Decided) -> list[lane_publication.TrailerWi]:
     subject = decided.subject
     judged = {row["name"] for row in decided.judgment.rows}
-    traced = lane_settlement.wi_commits(subject.tree, subject.range_base, subject.head, subject.published)
-    return lane_merge_queue.unrecorded(subject.tree, {name: oids for name, oids in traced.items() if name not in judged})
+    found = lane_publication.trailer_wis(subject.tree, subject.range_base, subject.head, subject.published)
+    return [wi for wi in found if wi.name not in judged]
 
 
-def _start_again(subject: Subject, wis: Sequence[lane_publication.TrailerWi], names: Sequence[str]) -> str:
+def _unrecorded(decided: _Decided) -> list[lane_publication.TrailerWi]:
+    """このレーンが扱わないWIのうち、途中成果の記録がなく、マージキューも受け取らないもの。 pyfltr: allow-comment(判断の理由)"""
+    wis = _unassigned(decided)
+    names = lane_merge_queue.unrecorded(decided.subject.tree, {wi.name: wi.commits for wi in wis})
+    return [wi for wi in wis if wi.name in names]
+
+
+def _assign(decided: _Decided, wis: Sequence[lane_publication.TrailerWi]) -> str:
+    subject, names = decided.subject, {row["name"] for row in decided.judgment.rows}
     steps = []
     if stopped := [wi.name for wi in wis if wi.state != WI_STATE_PROCESSING]:
         steps.append(shlex.join(["atk", "wi", "start-processing", *stopped]))
@@ -392,11 +444,14 @@ def _start_again(subject: Subject, wis: Sequence[lane_publication.TrailerWi], na
         kept = _kept(subject.record, subject.callers)
         steps += _reassign_steps(subject.record, subject.tree, [*kept, *(wi.name for wi in wis)])
     held = "（holdのWIの着手にはユーザーの指示が要る）" if any(wi.state == WI_STATE_HOLD for wi in wis) else ""
+    return f"レーンの作業ツリーで次を実行する{held}\n" + "\n".join(f"  {step}" for step in steps)
+
+
+def _start_again(decided: _Decided, wis: Sequence[lane_publication.TrailerWi], forced: str) -> str:
     return (
-        "着手していないか、このレーンの割当から外れたWIのコミットが取り込み範囲にある:\n"
+        f"着手していないか、このレーンの割当から外れたWIのコミットが取り込み範囲にある{forced}:\n"
         + "\n".join(f"- {wi.describe()}" for wi in wis)
-        + f"\n対処: このレーンで扱うなら、レーンの作業ツリーで次を実行する{held}。扱わないなら、コミットを除いて再レビューする\n"
-        + "\n".join(f"  {step}" for step in steps)
+        + f"\n対処: 扱わないなら、コミットを除いて再レビューする。このレーンで扱うなら、{_assign(decided, wis)}"
     )
 
 
@@ -426,12 +481,7 @@ def _not_carried(decided: _Decided) -> Iterable[str]:
                 f"`--adopt {name}`を足す（UWIはブランチと別に閉じる）。"
                 f"割当にAWIがなければ、変更のAWIを起票し、`{_create_command(subject.record, _kept(subject.record, subject.callers))} --wi <AWI>`で足す"
             )
-    if outside := [name for name in _unrecorded(decided) if name not in decided.reported]:
-        yield (
-            f"割当で扱わないWIのコミットがブランチにある: {'、'.join(outside)}。"
-            f"別のレーンが渡した変更を意図して含めたなら、そのコミットが統合先（{subject.base_name}）に入るまで待つ。"
-            f"誤って含めたなら、そのコミットを除いて再レビューする。\n{_record_partial(subject)}"
-        )
+    yield from _outside(decided, [wi for wi in _unrecorded(decided) if wi.name not in decided.reported])
 
 
 def _released_silently(decided: _Decided) -> Iterable[str]:
@@ -462,7 +512,10 @@ def _without_recipient(decided: _Decided) -> Iterable[str]:
     excluded = (f"^{commit}" for commit in (subject.range_base, *subject.published))
     merges = ["--no-merges"] if subject.previous_waits else []
     if lane_records.git(subject.tree, "rev-list", "-n1", *merges, subject.head, *excluded):
-        yield "未公開のコミットがあるのに、渡すWIがない。コミットに`WI: <ファイル名>`の行を付けるか、コミットを除く"
+        if recorded := _unassigned(decided):
+            yield from _outside(decided, recorded)
+        else:
+            yield "未公開のコミットがあるのに、渡すWIがない。コミットに`WI: <ファイル名>`の行を付けるか、コミットを除く"
 
 
 _TREATMENT_CHECKS: tuple[tuple[Callable[[_Decided], Iterable[str]], Only | None], ...] = (
