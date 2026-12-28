@@ -76,7 +76,8 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
    WIは`git -C <S>/notes-remote.git`の`log`と`show <commit>:<年>/<月>/<WI名>`で送り先の本文を読む。
    ローカル保存、照会時点の未到達、到達または失敗（終了コードと診断、待機上限と最後の照会結果）を分けて記録する。
    保存で改行などが正規化されるため、送り先の本文は原稿でなく、`<S>/private-notes`の保存結果と比べる。
-   `--target-repo`へ作業ツリーのパスを渡した試行ではfrontmatterの`target_commit`が試行のリビジョンと一致し、URLを渡した試行では`target_commit`がない。
+   `--target-repo`へ作業ツリーのパスを渡したAWIでは、採否を決めるまでfrontmatterの`target_commit`が試行のリビジョンと一致する。
+   URLを渡したAWI、採否を決めたAWI、UWIには`target_commit`がない。
 
 実キューへの誤送信を防ぐためprivate-notesの同期先は「起動」で作った`<S>/notes-remote.git`のままとし、外向きの取得や公開を前提にせず隔離内で完結させる。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。

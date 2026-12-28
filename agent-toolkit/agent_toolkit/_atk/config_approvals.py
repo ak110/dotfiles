@@ -423,7 +423,7 @@ def approved_by(tool_input: dict[str, Any]) -> str | None:
     return found.path.name if found is not None else None
 
 
-def consume(tool_input: dict[str, Any], *, session_id: str) -> str | None:
+def consume(tool_input: dict[str, Any]) -> str | None:
     from agent_toolkit._atk.wi import frontmatter as _frontmatter
     from agent_toolkit._atk.wi import sync as _wi_sync
     from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
@@ -445,10 +445,6 @@ def consume(tool_input: dict[str, Any], *, session_id: str) -> str | None:
             metadata = latest[0]
             if not operation_approvals.consume(metadata, question, answer, found.request, choices=choices):
                 return None
-            metadata["operation_approval_last_use"] = {
-                "at": datetime.datetime.now().astimezone().isoformat(),
-                "session_id": session_id,
-            }
             _frontmatter.write_entry_text(found.path, _frontmatter.serialize_frontmatter(metadata, found.body))
             mutation.commit("chore: 設定の変更の承認を消費する", [str(found.path.relative_to(root))])
     except OSError, ValueError, RuntimeError:
@@ -469,7 +465,7 @@ def authorize(args: argparse.Namespace, operation: object = None) -> None:
     _validate_change(tool_input)
     if session_id and config_confirmations.consume(session_id, operation_approvals.fingerprint(tool_input)):
         return
-    if name := consume(tool_input, session_id=session_id):
+    if name := consume(tool_input):
         print(f"UWI {name}でユーザーが承認した変更として実行する。", file=sys.stderr)
         return
     interactive = delegated_session.is_claude_shell(os.environ) and not delegated_session.is_delegated(os.environ)

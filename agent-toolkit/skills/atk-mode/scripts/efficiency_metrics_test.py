@@ -47,7 +47,7 @@ def test_efficiency_uses_only_headers(tmp_path: Path) -> None:
     assert result["adopted"] == {"bug": 1, "feature": 1, "unknown": 1}
     assert result["bugs_exceed_features"]
     assert result["stalled"] == [{"wi": name, "state": "inbox", "cooldown_count": 2}]
-    assert {"source": "process-loop", "component": "toolkit", "count": 1} in result["top_bug_groups_including_unknown"]
+    assert "top_bug_groups_including_unknown" not in result
 
 
 def test_a_bundled_request_is_counted_once_and_a_solo_merge_counts(tmp_path: Path) -> None:

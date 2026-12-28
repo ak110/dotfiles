@@ -148,6 +148,7 @@ def test_uwi_creation_answer_and_pretooluse(
         assert revoked == {"changed": True, "complete": True}
     saved = frontmatter.parse_frontmatter(entries.entry_path(notes, filename).read_text(encoding="utf-8"))
     assert saved is not None
+    assert "operation_approval_last_use" not in saved[0]
     if legacy:
         assert ("legacy_operation_approval" in saved[0]) is allowed
         if allowed:
