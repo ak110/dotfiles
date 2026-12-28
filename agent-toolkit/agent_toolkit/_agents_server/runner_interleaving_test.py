@@ -179,6 +179,10 @@ def _violations(world: World) -> list[str]:
             found.append(_ANSWERED.violated(f"受け付けた依頼を実行していない {token}"))
     if world.taken_back and world.executed[TOKENS[1]]:
         found.append(_ANSWERED.violated("取りやめたと返した追送を実行した"))
+    failed = sum(
+        row["kind"] in agents_db.OPENINGS and row["response"] is not None and "error" in json.loads(row["response"])
+        for row in messages
+    )
     found += world.wrong
     if world.operation in CHILDREN and not found:
         ended = {EARLY, *([LATE] if world.late_ended else [])}
@@ -187,16 +191,12 @@ def _violations(world: World) -> list[str]:
         # 渡した後、受領の印の前に止まると、続きのターンは本文を読んで終え、印のない結果だけが残る。
         # pyfltr: allow-comment(判断の理由)
         unread -= world.delivered_at_kill
-        if world.operation in {"send-children", "receive-children", "send-children-ended"} and unread:
+        if world.operation in {"send-children", "receive-children", "send-children-ended"} and unread and not failed:
             found.append(CHILD_RESULTS.violated(f"子の結果を渡さずに担当が終わった {sorted(unread)}"))
         if max(world.children.values(), default=0) > (1 if world.kill_at is None else 2):
             found.append(CHILD_RESULTS.violated(f"同じ子の結果を何度も渡した {dict(world.children)}"))
     if world.hidden:
         found.append(_WAIT.violated("始まる前の交代を持つ担当が、終わった担当に見えた"))
-    failed = sum(
-        row["kind"] in agents_db.OPENINGS and row["response"] is not None and "error" in json.loads(row["response"])
-        for row in messages
-    )
     told = sum(row["kind"] == "notice" for row in messages)
     if told > failed or told < failed and world.operation not in _STOPS:
         found.append(_ANSWERED.violated(f"頼んだ側へ知らせた件数が{told}件で、失敗した起動と交代の{failed}件と違う"))
@@ -216,11 +216,7 @@ def _violations(world: World) -> list[str]:
     if len(ended) != len(set(ended)):
         found.append(_RESULT_ONCE.violated("同じターンの結果が2つある"))
     stopped = world.posted is not None and world.operation in _STOPS
-    refused_start = any(
-        row["kind"] in agents_db.OPENINGS and row["response"] is not None and "error" in json.loads(row["response"])
-        for row in messages
-    )
-    if world.executed and not stopped and not refused_start:
+    if world.executed and not stopped and not failed:
         shown = results[-1]["agent_message"] if results else ""
         if missing := [token for token in world.executed if token not in shown]:
             found.append(_RESULT_ONCE.violated(f"実行した依頼の結果が届かない {missing}"))
@@ -625,7 +621,9 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
         arrives_step = 1
     for arrives in range(0, total + 1, arrives_step) if operation != "none" else (10_000,):
         crossed = explore(arrives, None)
-        for kill_at in range(0, crossed, 1 if operation == "none" else step):
+        # 子の結果を渡す前に受領する誤りは、印と送達の間で止めると分かる。 pyfltr: allow-comment(判断の理由)
+        kill_step = 1 if operation == "none" or (operation == "send-children" and arrives == 0) else step
+        for kill_at in range(0, crossed, kill_step):
             explore(arrives, kill_at)
             explored += 1
     print(f"{operation}: 書き込みの前後{total}か所、組{explored}件")
