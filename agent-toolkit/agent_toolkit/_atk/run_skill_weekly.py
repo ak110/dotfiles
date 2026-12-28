@@ -14,6 +14,7 @@ lazy from collections.abc import Callable
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import (
     config_settings,
+    git_sync,
     outcome,
     research_sources,
     run_skill_batch_evidence,
@@ -61,7 +62,7 @@ def weekly_auto_start_due(work: str, *, now: float) -> bool:
 def _receive_latest() -> bool:
     notes = private_notes.default_private_notes()
     try:
-        if notes.is_dir() and sync.has_remote(notes):
+        if notes.is_dir() and git_sync.sharing_target(notes) is not None:
             with sync.repo_lock(notes):
                 sync.pull_remote(notes)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:

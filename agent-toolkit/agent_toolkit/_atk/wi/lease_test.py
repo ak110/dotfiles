@@ -615,7 +615,7 @@ def test_processless_conversation_timeout(tmp_path, monkeypatch, capsys, attachm
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, "reject", "--note", "古い担当の結果") != 0
     _assert_guidance_order(capsys.readouterr().err)
     body = tmp_path / "body.md"
-    body.write_text("# 表題\n\n新しい本文。\n", encoding="utf-8")
+    body.write_text("# 表題\n\n新しい本文。\n\n進捗\n", encoding="utf-8")
     edit = ("edit", "--body-file", str(body))
     entry = host_a / "2026" / "12" / _NAME
     before = entry.read_bytes()

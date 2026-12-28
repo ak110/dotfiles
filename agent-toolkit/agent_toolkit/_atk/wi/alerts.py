@@ -165,7 +165,8 @@ def _now_display() -> str:
 
 
 def _run_git_capture(local_path: pathlib.Path, args: list[str]) -> str | None:
-    return _git_command.optional_output(args, local_path, timeout=_GIT_SUBPROCESS_TIMEOUT)
+    output = _git_command.query(args, local_path, absent=(1, 128), timeout=_GIT_SUBPROCESS_TIMEOUT)
+    return None if output is None else output.strip()
 
 
 def resolve_target_branch(local_path: pathlib.Path, *, git_fn: GitCaptureFn = _run_git_capture) -> str | None:
@@ -739,24 +740,31 @@ def check_and_submit_alerts(
 ) -> AlertCheckResult:
     collected = [] if failures is None else failures
     start = len(collected)
-    alerts = collect_new_alerts(
-        repo_id,
-        branch if branch is not None else resolve_target_branch(local_path, git_fn=git_fn),
-        private_notes,
-        forge=forge,
-        run_list_fn=run_list_fn,
-        ci_list_fn=ci_list_fn,
-        glab_api_fn=glab_api_fn,
-        failures=collected,
-        repository_url=(
+    alerts: list[Alert] = []
+    try:
+        target_branch = branch if branch is not None else resolve_target_branch(local_path, git_fn=git_fn)
+        repository_url = (
             _git_remote.origin_url(local_path, timeout=_GIT_SUBPROCESS_TIMEOUT)
             if forge == "gitlab" or forge == "auto" and not repo_id.startswith("github.com/")
             else None
-        ),
-        include_repository_alerts=include_repository_alerts,
-        branches=branches,
-        now=now,
-    )
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        collected.append(f"CI監視対象のブランチとリモートを照会できません: {error}")
+    else:
+        alerts = collect_new_alerts(
+            repo_id,
+            target_branch,
+            private_notes,
+            forge=forge,
+            run_list_fn=run_list_fn,
+            ci_list_fn=ci_list_fn,
+            glab_api_fn=glab_api_fn,
+            failures=collected,
+            repository_url=repository_url,
+            include_repository_alerts=include_repository_alerts,
+            branches=branches,
+            now=now,
+        )
     reasons = tuple(collected[start:])
     if failures is None and reasons:
         _outcome.report_warning("；".join(reasons), next_action=ALERT_FAILURE_NEXT_ACTION)

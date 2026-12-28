@@ -22,6 +22,7 @@ from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import prevention
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
@@ -77,6 +78,7 @@ from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.wi import history as _history
+lazy from agent_toolkit._atk.wi.mutations import unread_appends as _unread_appends
 
 
 def _resolve_edit_message(args: argparse.Namespace) -> str | None:
@@ -244,6 +246,8 @@ def _cmd_edit(
         assert message is not None
     elif message is not None and args.filename is None:
         args.subparser.error("--body-fileを指定する場合はFILENAMEも指定してください。")
+    if args.drop_append and (message is None or args.append or deadline is not None):
+        args.subparser.error("--drop-appendは--body-fileによるAWIの本文置換に指定してください。")
     if args.force and args.draft_base is None:
         args.subparser.error("--forceには--draft-baseを指定してください。")
     if args.draft_base is not None and (message is None or args.append or deadline is not None):
@@ -341,6 +345,11 @@ def _cmd_edit(
     is_uwi = _wi_entries.entry_type_of(path, original) == WI_TYPE_UWI
     if is_uwi and args.draft_base is not None:
         args.subparser.error("--draft-baseはAWIに指定してください。")
+    if is_uwi and args.drop_append:
+        args.subparser.error("--drop-appendはAWIに指定してください。")
+    partial: list[_unread_appends.Append] = []
+    if message is not None and not is_uwi and is_agent_environment():
+        partial = _reject_unread_appends(private_notes, path, original, edited, args.drop_append or [])
 
     def prepare_content(previous: str, updated: str) -> str:
         updated = invalidate_repo_bound_metadata(previous, updated)
@@ -415,6 +424,7 @@ def _cmd_edit(
             sys.exit(1)
         target = f"{path.name}（保存するとAWIのマージ指定が外れる。対象リポジトリのGitブランチは変更しない）"
         _add.report_dry_run_result("編集前の検証", target if merge_cleared else path.name)
+        _print_partial_appends(partial)
         if not is_uwi:
             _add.print_deferral_candidates([message], [str(pathlib.Path(args.body_file).expanduser().resolve())])
         if _replaces_requirements(args, original, edited, is_uwi=is_uwi, message=message):
@@ -442,7 +452,7 @@ def _cmd_edit(
         _outcome.report_failure(
             f"編集中に他プロセスが対象を変更した: {path.name}。編集は反映していない",
             next_action=(
-                "同じFILENAMEと--body-fileで再実行する"
+                f"`atk wi show {path.name}`で変わった内容を読み、原稿へ反映してから再実行する"
                 if tmp_path is None
                 else f"再度atk wi edit {path.name}を実行し、残した編集内容を反映し直す"
             ),
@@ -452,6 +462,7 @@ def _cmd_edit(
     _wi_cli_input.discard_draft()
     change = "（AWIのマージ指定を解除した。対象リポジトリのGitブランチは変更していない）" if merge_cleared else ""
     _outcome.report_success(f"編集を反映した: {path.name}{change}")
+    _print_partial_appends(partial)
     details = _add.read_saved_entry_details(
         path,
         expected_body=finalized_content["content"],
@@ -474,6 +485,40 @@ def _cmd_edit(
         _add_reports.print_requirement_review_notice("本文の置換", path.name)
     if deadline is not None:
         _print_cooldown_result(finalized_content["content"])
+
+
+def _reject_unread_appends(
+    private_notes: pathlib.Path, path: pathlib.Path, original: str, edited: str, dropped: list[str]
+) -> list[_unread_appends.Append]:
+    found = _unread_appends.find(private_notes, path, current=original, draft=edited, dropped=dropped)
+    if not found.missing and not found.unknown:
+        return found.partial
+    _lease.check_expired_owner(private_notes, path.name)
+    reasons, actions = [], []
+    if found.unknown:
+        unknown = " ".join(f"--drop-append {value}" for value in found.unknown)
+        reasons.append(f"指定したIDに当たる追記が無いため、保存していない: {'、'.join(found.unknown)}（{path.name}）")
+        actions.append(f"`{unknown}`を外す")
+    if found.missing:
+        shown = "\n".join(f"追記 {item.id}（{item.saved_at}）:\n{item.text}" for item in found.missing)
+        reasons.append(
+            f"投入か前回の本文の置き換えの後に届いた追記が原稿に無いため、保存していない: {path.name}\n{shown}\n追記の終わり"
+        )
+        titles = "、".join(f"{item.id}「{item.title}」" for item in found.missing)
+        actions.append(
+            f"原稿に無い追記{len(found.missing)}件を`atk wi show {path.name}`で読む: {titles}。"
+            "要る内容は原稿へ入れる。入れ終えたか不要と確かめた追記ごとに、今回の引数へ`--drop-append <ID>`を足す"
+        )
+    _outcome.report_failure("\n".join(reasons), next_action="。".join([*actions, "そのうえで再実行する"]), check=Check.MISTAKE)
+    sys.exit(1)
+
+
+def _print_partial_appends(partial: list[_unread_appends.Append]) -> None:
+    for item in partial:
+        lost = "\n".join(item.lost)
+        _outcome.report_info(
+            f"追記 {item.id}「{item.title}」のうち、次の行は原稿に無かった。要る内容なら足して保存し直す:\n{lost}"
+        )
 
 
 def _attached_draft(args: argparse.Namespace, text: str) -> _attachment_references.Draft:

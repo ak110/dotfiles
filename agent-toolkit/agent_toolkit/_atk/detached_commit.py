@@ -14,25 +14,6 @@ class Upstream:
     tracking: str
 
 
-def upstream(notes: pathlib.Path) -> Upstream:
-    fields = git.output(
-        [
-            "for-each-ref",
-            "--format=%(upstream:remotename)%09%(upstream:remoteref)%09%(upstream)",
-            git.output(["symbolic-ref", "HEAD"], notes),
-        ],
-        notes,
-    ).split("\t")
-    if (
-        len(fields) != 3
-        or not fields[0]
-        or not fields[1].startswith("refs/heads/")
-        or not fields[2].startswith("refs/remotes/")
-    ):
-        raise RuntimeError("private-notesの送受信先を解決できない")
-    return Upstream(*fields)
-
-
 @dataclasses.dataclass(frozen=True)
 class Blob:
     mode: str

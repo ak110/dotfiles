@@ -238,7 +238,8 @@ def check_and_submit(
             target_branch = branches.resolve_for_save(repo_id, branch, registry)
         with sync.DEFAULT_STORAGE.mutation(private_notes) as mutation:
             sync.ensure_guarded_update_clean(private_notes)
-            upstream = git.output(["rev-parse", "@{u}"], private_notes) if sync.has_remote(private_notes) else None
+            shared = git_sync.sharing_target(private_notes) is not None
+            upstream = git.output(["rev-parse", "@{u}"], private_notes) if shared else None
 
             def verify_unchanged_upstream() -> None:
                 if git.output(["rev-parse", "@{u}"], private_notes) != upstream:

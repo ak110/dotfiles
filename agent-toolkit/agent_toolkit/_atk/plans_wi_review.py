@@ -3,6 +3,7 @@ import re
 from typing import Literal, TypedDict
 
 from agent_toolkit._atk import git_sync, plans_bundle, plans_storage
+from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import private_notes
 from agent_toolkit._common.rejection import Check
@@ -60,11 +61,11 @@ def archive_review(
     snapshots = plans_storage.working_snapshots(sources)
     contents = {source.name: snapshots[source][1] for source in sources}
     with git_sync.repo_lock(notes, timeout=lock_timeout):
-        sync = not skip_push and git_sync.has_remote(notes)
+        wi_sync.ensure_mutation_allowed(notes)
+        sync = not skip_push and git_sync.sharing_target(notes) is not None
         if sync:
             git_sync.push_pending_commits(notes)
             git_sync.pull(notes)
-        git_sync.ensure_not_rebasing(notes)
         relative = _saved_relative(notes, directory, table)
         saved_table = locations.saved_plan_path(notes, directory, relative)
         members = tuple(saved_table.with_name(name) for name in plans_bundle.member_names(table.name))
@@ -116,9 +117,10 @@ def checkout_wi_review(
     notes: pathlib.Path, relative: pathlib.Path, home: pathlib.Path | str | None, *, directory: locations.PlanDirectory | None
 ) -> tuple[pathlib.Path, ...]:
     with git_sync.repo_lock(notes):
-        if git_sync.has_remote(notes):
-            git_sync.push_pending_commits(notes)
-            git_sync.pull(notes)
+        with git_sync.continue_undecided():
+            if git_sync.sharing_target(notes) is not None:
+                git_sync.push_pending_commits(notes)
+                git_sync.pull(notes)
         directory = plans_bundle.saved_source_directory(notes, relative, directory)
         saved = locations.saved_plan_path(notes, directory, relative)
         root = locations.working_lists_root(home, directory)

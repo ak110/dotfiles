@@ -7,6 +7,7 @@ import pathlib
 import re
 import socket
 import stat
+import subprocess
 import sys
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict
@@ -183,10 +184,13 @@ def plugin_source(root: pathlib.Path, version: str) -> PluginSource:
         install = item.get("installPath")
         if isinstance(install, str) and pathlib.Path(install).resolve() == resolved:
             return {"version": version, "commit": item["gitCommitSha"], "source": "Claude Codeの導入記録（導入先が一致）"}
-    if git_command.optional_stdout(["ls-files", "--error-unmatch", ".claude-plugin/plugin.json"], root) is not None:
-        head = git_command.optional_stdout(["rev-parse", "HEAD"], root)
-        if head:
-            return {"version": version, "commit": head.strip(), "source": "Gitの作業ツリーのHEAD"}
+    try:
+        tracked = git_command.query(["ls-files", "--error-unmatch", ".claude-plugin/plugin.json"], root, absent=(1, 128))
+        head = git_command.query(["rev-parse", "HEAD"], root) if tracked is not None else None
+    except OSError, subprocess.SubprocessError:
+        head = None
+    if head:
+        return {"version": version, "commit": head.strip(), "source": "Gitの作業ツリーのHEAD"}
     commits = sorted({item["gitCommitSha"] for item in entries if item.get("version") == version})
     if len(commits) == 1:
         return {"version": version, "commit": commits[0], "source": "Claude Codeの導入記録（バージョンが一致）"}

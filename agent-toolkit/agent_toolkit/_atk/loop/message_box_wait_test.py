@@ -214,6 +214,18 @@ def test_a_remote_without_an_upstream_is_unconfirmed(hosts) -> None:
     assert code == tell_cli.WAIT_UNCONFIRMED and out.splitlines()[0] == "結果: 確認不能"
 
 
+def test_a_history_that_cannot_be_checked_is_unconfirmed(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
+    sender = hosts("circe")[0]
+    sent = message_id(sender.tell("--note", "lane-07を見直す")[1])
+    git_repository.run_git(sender.notes, "branch", "--unset-upstream")
+    git_repository.time_out(monkeypatch, "git", "remote")
+
+    code, out = sender.tell("--status", sent, "--wait", "1")
+
+    assert code == tell_cli.WAIT_UNCONFIRMED and out.splitlines()[0] == "結果: 確認不能"
+    assert "再実行" in out
+
+
 @pytest.mark.usefixtures("wait_clock")
 def test_an_unknown_id_is_a_usage_error_only_when_the_history_is_confirmed(hosts) -> None:
     sender = hosts("circe")[0]

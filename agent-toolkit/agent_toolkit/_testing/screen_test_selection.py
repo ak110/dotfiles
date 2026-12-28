@@ -135,7 +135,7 @@ def _targets_ci_browser_tests(config: pytest.Config) -> bool:
 def _is_lane_run(config: pytest.Config) -> bool:
     if os.environ.get("CI") or not delegated_session.is_delegated(os.environ) or hasattr(config, "workerinput"):
         return False
-    branch = _git_command.optional_stdout(["branch", "--show-current"], config.rootpath)
+    branch = _git_command.query(["branch", "--show-current"], config.rootpath, absent=(128,))
     return bool(branch) and branch.strip() not in {"develop", "master", "main"}
 
 
