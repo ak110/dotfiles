@@ -147,6 +147,7 @@ def split(
             "state": WI_STATE_INBOX,
             DETAILED_KEY: True,
             WI_OBSERVES_KEY: path.name,
+            "origin_awi": data.get("origin_awi") or [path.name],
             **({} if branch is None else {WI_OBSERVES_BRANCH_KEY: branch}),
             "depends_on": [path.name],
         }

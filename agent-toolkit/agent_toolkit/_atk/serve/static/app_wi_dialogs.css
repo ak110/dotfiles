@@ -118,3 +118,9 @@ dialog[data-dropping] .ui-dialog-body {
   }
 }
 }
+
+@layer screens {
+#request-history .markdown-body h1 { font-size: var(--font-size-base); }
+#request-history-toggle { font-size: var(--font-size-secondary); white-space: nowrap; }
+#request-history-toggle:not(:hover) { background: var(--color-button); }
+}

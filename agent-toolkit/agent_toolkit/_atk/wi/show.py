@@ -267,6 +267,8 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if getattr(args, "expect_revisions", None) is not None and not args.filenames and not args.all:
         return
     output = _ShowOutput(getattr(args, "_saved_show_fields", None))
+    if getattr(args, "thread", False) and not args.filenames:
+        args.subparser.error("--threadにはファイル名を指定する")
     if not args.filenames and not args.all:
         args.subparser.error("表示するファイル名または--allを指定してください。")
     validated_filenames = _wi_entries.validate_named_filenames(private_notes, args.filenames)
@@ -301,6 +303,12 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 f"### {path.name}{label}{_branch_label(text, target_repo, branch_settings)}"
                 f"{_show_attachments.heading_suffix(len(attached))}"
             )
+            if getattr(args, "thread", False):
+                from agent_toolkit._atk.wi import request_thread
+
+                for title, content in request_thread.read(private_notes, path.name):
+                    output.write(f"\n### {title}\n\n{content}")
+                continue
             output.body(path.name, text, kind, args)
             output.attachment_list(private_notes, path.name, attached, args)
             if len(selected_by_name) > 1:

@@ -547,3 +547,27 @@ def test_user_cannot_confirm_report_with_pending_reply(notes: pathlib.Path, monk
     _reply(notes, other, body="できます。")
     assert transitions.transition_entries(notes, action="adopt", filenames=[other.name], now=now)
     assert entries.entry_state_of(other) == "adopted"
+
+
+def test_request_history_tracks_each_turn_without_using_dependencies(notes: pathlib.Path) -> None:
+    from agent_toolkit._atk.wi import request_thread
+
+    name = "20260101-000000-001.md"
+    root = _fixed_path(notes, name)
+    root.write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/foo\n---\n# 写真を整理する\n", encoding="utf-8"
+    )
+    question = uwi_thread.new_question_thread(_question())
+    child = "20260101-000000-002.md"
+    _write_thread(notes, "20260101-000000-003.md", question)
+    answer = uwi_thread.user_post("A")
+    for thread, turn in (
+        (question, "ユーザーの番"),
+        (question.with_posts([*question.posts, answer]), "エージェントの番"),
+        (question.with_posts([*question.posts, answer, uwi_thread.question_post(_question("どの形式？"))]), "ユーザーの番"),
+    ):
+        _write_thread(notes, child, thread, origin_awi=[name])
+        sections = request_thread.read(notes, child)
+        assert any("写真を整理する" in body for _, body in sections)
+        assert turn in sections[-1][0]
+        assert not any("000000-003.md" in title for title, _ in sections)

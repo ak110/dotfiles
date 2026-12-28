@@ -234,7 +234,7 @@ class TestAddCompletionNoQueueOverview:
         assert "  うち" not in captured.out
         assert "編集する場合:" not in captured.out
         assert existing.name not in captured.out
-        assert not captured.err
+        assert ("派生元が未指定" in captured.err) == agent_environment
         assert existing.is_file()
 
 

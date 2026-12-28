@@ -8,7 +8,7 @@ import uuid
 
 from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
-from agent_toolkit._atk.wi import add, attachments, frontmatter, sync, uwi_thread
+from agent_toolkit._atk.wi import add, attachments, frontmatter, origins, sync, uwi_thread
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi.add_validation import thread_body
 from agent_toolkit._atk.wi.constants import (
@@ -36,6 +36,7 @@ class _Notice(typing.NamedTuple):
     kind: str
     title: str
     body: str
+    roots: tuple[str, ...] = ()
 
 
 def held_here() -> bool:
@@ -56,6 +57,7 @@ def hold(
     *,
     kind: str,
     now: datetime.datetime,
+    origin_awi: list[str] | None = None,
     attachment_changes: attachments.Changes | None = None,
 ) -> None:
     with sync.DEFAULT_STORAGE.mutation(private_notes) as mutation:
@@ -64,7 +66,13 @@ def hold(
             path = private_notes / DIRECTORY / f"{now.astimezone():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}.md"
             path.parent.mkdir(parents=True, exist_ok=True)
             content = frontmatter.serialize_frontmatter(
-                {"target_repo": repo, "notice": kind, "at": now.astimezone().isoformat()}, f"\n{body.strip()}\n"
+                {
+                    **({origins.KEY: origin_awi} if origin_awi else {}),
+                    "target_repo": repo,
+                    "notice": kind,
+                    "at": now.astimezone().isoformat(),
+                },
+                f"\n{body.strip()}\n",
             )
             if attachment_changes is None:
                 frontmatter.write_entry_text(path, content)
@@ -81,7 +89,9 @@ def _read(path: pathlib.Path) -> _Notice:
     title, rest = uwi_thread.split_title(body)
     at = datetime.datetime.fromisoformat(str(fields["at"]))
     title = title.removeprefix(REPORT_TITLE_PREFIX.removeprefix("# "))
-    return _Notice(path, at, str(fields["target_repo"]), str(fields["notice"]), title, rest.strip("\n"))
+    return _Notice(
+        path, at, str(fields["target_repo"]), str(fields["notice"]), title, rest.strip("\n"), tuple(origins.names(fields))
+    )
 
 
 def _lowered(body: str) -> str:
@@ -110,6 +120,8 @@ def _compose(notices: list[_Notice], at: datetime.datetime) -> str:
         else:
             section = "行ってほしい操作" if notice.kind == NOTICE_ACTION else "調べた結果など"
             title = f"{name}: {notice.title}"
+        if notice.roots:
+            title += "（元のAWI: " + "、".join(notice.roots) + "）"
         sections[section].append(f"{'#' * _ITEM_LEVEL} {title}\n\n{_lowered(notice.body)}".strip())
     head = f"{REPORT_TITLE_PREFIX}{at.month}月{at.day}日のお知らせ（{'、'.join(dict.fromkeys(names.values()))}）"
     return "\n\n".join([head, *(f"# {name}\n\n" + _SEPARATOR.join(items) for name, items in sections.items() if items)])
@@ -162,11 +174,12 @@ def deliver(private_notes: pathlib.Path, now: datetime.datetime, *, stopping: bo
             return None
         composed, added, sources = _with_attachments(private_notes, notices)
         changes = attachments.Changes(added=added, reports=False) if added else None
+        roots = list(dict.fromkeys(root for notice in notices for root in notice.roots))
         ((filename, _content),) = add.add_entries_locked(
             private_notes,
             parsed_messages=[
                 (
-                    {},
+                    {origins.KEY: roots} if roots else {},
                     thread_body(
                         _compose(composed, at), {}, question_type=QUESTION_TYPE_REPORT, choices=None, source=SOURCE, now=now
                     ),

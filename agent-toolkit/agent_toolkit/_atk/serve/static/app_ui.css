@@ -409,6 +409,14 @@
   /* 見出しの行のアイコンの操作は塗らずに詰めて並べ、右端のアイコンを本文の右端にそろえる。
      pyfltr: allow-comment(判断の理由) */
   .ui-dialog-header > .ui-actions { gap: 0; }
+  .ui-dialog-header > .ui-actions > button[aria-expanded] { padding-inline: var(--space-1); }
+  @media (width <= 23rem) {
+    .ui-dialog-header[data-stack-narrow] > .ui-actions:has(> button[aria-expanded]:not([hidden])) {
+      grid-area: 3 / 1 / auto / 4;
+      justify-self: end;
+      margin-block-start: var(--space-1);
+    }
+  }
   .ui-dialog-header > .ui-actions .button-secondary:not(:hover) { background: transparent; }
   .ui-dialog-header > .ui-dialog-close { margin-inline-end: calc(-1 * var(--icon-button-inset)); }
   .ui-dialog-body {

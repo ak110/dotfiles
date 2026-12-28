@@ -246,6 +246,8 @@ def _cmd_edit(
         assert message is not None
     elif message is not None and args.filename is None:
         args.subparser.error("--body-fileを指定する場合はFILENAMEも指定してください。")
+    if getattr(args, "from_wi", None) and not args.append:
+        args.subparser.error("--from-wiは--appendと一緒に指定する")
     if args.drop_append and (message is None or args.append or deadline is not None):
         args.subparser.error("--drop-appendは--body-fileによるAWIの本文置換に指定してください。")
     if args.force and args.draft_base is None:
@@ -656,6 +658,15 @@ def cmd_append(
             require_visible_user_comment(base, content.decode("utf-8"))
     finalized_content: dict[str, str] = {}
     try:
+        if sources := getattr(args, "from_wi", None):
+            from agent_toolkit._atk.wi import origins
+
+            data, body = _frontmatter.parse_frontmatter(content.decode()) or ({}, "")
+            roots = origins.resolve(private_notes, sources)
+            if path.name in roots or not data:
+                raise WebInputError(Check.MISTAKE.explain("派生元を追加できない"), next_action="自分自身以外の元を指定する")
+            data[origins.KEY] = list(dict.fromkeys([*origins.names(data), *roots]))
+            content = _frontmatter.serialize_frontmatter(data, body).encode()
         append_entry_content(
             private_notes,
             state=_wi_entries.entry_state_of(path),
