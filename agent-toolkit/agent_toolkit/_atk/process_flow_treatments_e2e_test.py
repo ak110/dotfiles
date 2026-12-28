@@ -69,6 +69,8 @@ def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> Non
         done: "adopted",
     }
     settled = {adopted: "adopted", continued: "partial", returned: "partial", done: "adopted"}
+    for wi in (continued, returned):
+        assert partial_record.heads(wi_entry_files.entry_path(flow.notes, wi).read_text(encoding="utf-8")) == {head}
     assert _published(flow, base, head) == settled
     ready = _ready(flow)
     assert upstream in ready and returned not in ready
@@ -273,17 +275,15 @@ def test_integration_rejects_commit_of_left_wi(flow: _Flow) -> None:
     assert _state(flow, continuing) == "processing"
 
 
-@pytest.mark.parametrize("no_merge", [False, True], ids=["merge", "no-merge"])
-@pytest.mark.cpu_limit(5.0, reason="途中成果と差し戻しを1回の取り込みで最終化し、記録が示す先端と公開前の照合を見る。")
-def test_partial_and_returned_wis_are_recorded_and_published(flow: _Flow, no_merge: bool) -> None:
+@pytest.mark.cpu_limit(5.0, reason="先に取り込んだ途中成果と差し戻しを最終化し、記録が示す先端と公開前の照合を見る。")
+def test_partial_and_returned_wis_already_in_target_are_recorded_and_published(flow: _Flow) -> None:
     partial, returned = (_add_awi(flow, title) for title in ("継続", "差し戻し"))
     base = _track(flow)
     lane = _publication_lane(flow, partial, returned)
     _start(flow, partial, returned)
     _implement(flow, lane, partial)
     head = _implement(flow, lane, returned)
-    if no_merge:
-        git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", head)
+    git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", head)
     _finalize(flow, lane, head, "--continue", partial, "--return", returned)
     for wi in (partial, returned):
         assert partial_record.heads(wi_entry_files.entry_path(flow.notes, wi).read_text(encoding="utf-8")) == {head}

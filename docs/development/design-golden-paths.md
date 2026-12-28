@@ -35,7 +35,6 @@
 最初は、壊した24か所のうち15か所で流れの試験が落ちず、うち6か所は広い範囲の試験でも落ちなかった。
 変更の後は、`run_after_post-apply.sh.tmpl`が渡す引数の1か所を除き、流れの試験が落ちる。
 壊した所と落ちた試験の対応は`20261224-142713-084.md`の`## 処理結果`にある。
-`process-loop-lanes`は、その流れの作り替えの後に別のAWIで確かめる。
 
 - process-loopは、オーケストレーターの起動から、担当の終了の案内、伝言、停止までを、モデルのCLIを替え、伝言と状態の確認の間隔を短くした実プロセスで通す試験を1本置いた（`process_loop_real_test.py`）。
   偽の担当・待機・記録を使う速い試験は、状態の組み合わせを確かめるために残した。
@@ -48,6 +47,26 @@
   CIで更新を確かめるスクリプト（`scripts/check_update_dotfiles_upgrade.py`）は旧バージョンの更新スクリプトを動かすので、`init`の引数を壊したバージョンでもCI全体が成功した（run 51533261705）。
 - `run_after_post-apply.sh.tmpl`が渡す引数は、その更新の確認が守る。
   壊したバージョンでは`test-linux`が失敗した（run 51533424835）。
+
+### レーンの作り替え後の確認（2026年12月28日）
+
+`process-loop-lanes`では、作成と回収の試験は取り込み済みの記録を、提出はレビューの返却を、公開前の確認は追跡ブランチを用意する。
+列はGitに渡す送信先を手元のリポジトリに替え、検証に小さなコマンドを使う。
+公開とブランチの削除では手元の送信先を対象のリポジトリと認識させ、プッシュの引数か作業場所を試験から確かめる。
+リリースの取り込みは実際のGitを通し、検証の時間制限の試験はファイルの選定と起動を置き換える。
+
+次の変更を1つずつ加え、一覧の試験の失敗と、戻した後の合格を確かめた。
+後半の2件は担当の起動を変えた後の`agents-delegation`の再確認である。
+
+| 壊した処理 | 落ちた試験と観測 |
+| --- | --- |
+| `lane_merge_queue.py`で送信先を替えるGit呼び出しに候補の代わりに基点を渡す | `test_batch_lands_together_and_adopts_every_wi`が2本とも統合先に入っていないと報告した |
+| `lane_publish.py`で検証記録の確認を省く | 一覧へ加えた`test_publication_requires_passed_verification_of_the_candidate`で不合格や別の候補など5通りの送信が通った |
+| `runner_wait.py`で受け取った結果を消費済みにしない | `test_start_followup_wait_and_stop`が前の結果も受け取った |
+| `steward.py`で担当のプロセスに別のIDを渡す | `test_real_steward_and_runner_answer_a_request`が応答を待って時間切れになった |
+
+`test_partial_and_returned_wis_are_recorded_and_published[merge]`は、途中成果と差し戻しの記録が指す先端の確認を`test_mixed_treatments_are_integrated_twice_and_published`に移して削った。
+先に統合先が進んだ場合は取り込みを省くので、その場合の試験を残した。
 
 ## 形式検証の判定
 
