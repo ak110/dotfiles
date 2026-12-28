@@ -49,6 +49,20 @@ def _replace(home: pathlib.Path, *options: str, draft: str = _DRAFT) -> object:
     return _run(home, [*_edit_body_args(home, _ITEM, draft), _REPO, *options])
 
 
+def _clone(home: pathlib.Path) -> pathlib.Path:
+    other = home / "other"
+    git.run_git(home, "clone", "--quiet", str(home / "origin.git"), str(other))
+    return other
+
+
+def _settle_on_another_host(item: pathlib.Path, other: pathlib.Path) -> None:
+    remote = other / item.relative_to(item.parents[2])
+    settled = remote.read_text(encoding="utf-8").replace("state: inbox", "state: adopted")
+    remote.write_text(settled.rstrip("\n") + "\n\n## 処理結果\n\n- 採用した\n", encoding="utf-8")
+    git.commit_all(other, "chore: process 1 entry (adopted)")
+    git.run_git(other, "push", "origin", "HEAD:main")
+
+
 def _offered(err: str) -> list[str]:
     action = err.partition("次の操作: ")[2]
     return [f"--drop-append {value}" for value in re.findall(r"([0-9a-f]{10})「", action)]
@@ -91,6 +105,19 @@ def test_replacement_that_keeps_the_append_is_saved_at_once(item: pathlib.Path, 
     assert "案を2つ比べる" not in item.read_text(encoding="utf-8")
 
 
+def _save_without_body_change(item: pathlib.Path, home: pathlib.Path, monkeypatch: pytest.MonkeyPatch, save: str) -> None:
+    if save == "cooldown":
+        until = ["--cooldown-until", "2099-01-01T00:00:00+09:00", "--cooldown-reason", "外部の期日"]
+        assert _run(home, ["wi", "edit", _ITEM, _REPO, *until]) == 0
+    else:
+        parsed = frontmatter.parse_frontmatter(item.read_text(encoding="utf-8"))
+        assert parsed is not None
+        with monkeypatch.context() as human:
+            human.delenv("CLAUDECODE")
+            assert _replace(home, draft=user_comment.update_user_comment(parsed[1], "ユーザーの要求")) == 0
+        assert "ユーザーの要求" in item.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("save", ["cooldown", "user-comment"])
 def test_save_that_keeps_the_body_does_not_hide_an_append(
     item: pathlib.Path,
@@ -100,16 +127,7 @@ def test_save_that_keeps_the_body_does_not_hide_an_append(
     save: str,
 ) -> None:
     _append(tmp_path, _APPENDED)
-    if save == "cooldown":
-        until = ["--cooldown-until", "2099-01-01T00:00:00+09:00", "--cooldown-reason", "外部の期日"]
-        assert _run(tmp_path, ["wi", "edit", _ITEM, _REPO, *until]) == 0
-    else:
-        parsed = frontmatter.parse_frontmatter(item.read_text(encoding="utf-8"))
-        assert parsed is not None
-        with monkeypatch.context() as human:
-            human.delenv("CLAUDECODE")
-            assert _replace(tmp_path, draft=user_comment.update_user_comment(parsed[1], "ユーザーの要求")) == 0
-        assert "ユーザーの要求" in item.read_text(encoding="utf-8")
+    _save_without_body_change(item, tmp_path, monkeypatch, save)
     capsys.readouterr()
 
     assert _replace(tmp_path) == 1
@@ -122,8 +140,7 @@ def test_append_replayed_onto_another_host_is_still_found(
     notes = item.parents[2]
     _append(tmp_path, _APPENDED)
     local = git.git_output(notes, "rev-parse", "HEAD")
-    other = tmp_path / "other"
-    git.run_git(tmp_path, "clone", "--quiet", str(tmp_path / "origin.git"), str(other))
+    other = _clone(tmp_path)
     (other / "other.txt").write_text("別のホスト\n", encoding="utf-8")
     git.commit_all(other, "other host")
     git.run_git(other, "push", "origin", "HEAD:main")
@@ -148,8 +165,7 @@ def test_append_that_arrived_under_an_unsent_replacement_is_shown(
 ) -> None:
     notes = item.parents[2]
     first = f"{AGENT_AWI_BODY}\n\n初めの詳細化。\n"
-    other = tmp_path / "other"
-    git.run_git(tmp_path, "clone", "--quiet", str(tmp_path / "origin.git"), str(other))
+    other = _clone(tmp_path)
     assert _replace(tmp_path, draft=first) == 0
     saved = int(git.git_output(notes, "log", "-1", "--format=%at"))
     remote = other / item.relative_to(notes)
@@ -183,9 +199,13 @@ def _assert_shown_then_droppable(home: pathlib.Path, item: pathlib.Path, capsys:
     assert "案を2つ比べる" not in item.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("recovered", [False, True], ids=["left-uncommitted", "recovered-by-wi-commit"])
+@pytest.mark.parametrize("then", ["left-uncommitted", "recovered-by-wi-commit", "cooldown", "user-comment"])
 def test_append_whose_commit_was_refused_is_shown(
-    item: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], recovered: bool
+    item: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    then: str,
 ) -> None:
     notes = item.parents[2]
     hooks = tmp_path / "refusing-hooks"
@@ -197,7 +217,10 @@ def test_append_whose_commit_was_refused_is_shown(
     assert _run(tmp_path, [*_edit_body_args(tmp_path, _ITEM, _APPENDED, append=True), _REPO]) != 0
     git.run_git(notes, "config", "--unset", "core.hooksPath")
     assert git.git_output(notes, "status", "--porcelain") != ""
-    if recovered:
+    if then in ("cooldown", "user-comment"):
+        _save_without_body_change(item, tmp_path, monkeypatch, then)
+        assert git.git_output(notes, "status", "--porcelain") == ""
+    if then == "recovered-by-wi-commit":
         assert _run(tmp_path, ["wi", "commit"]) == 0
         assert git.git_output(notes, "log", "-1", "--format=%s") != "chore: append wi item"
     _assert_shown_then_droppable(tmp_path, item, capsys)
@@ -211,18 +234,29 @@ def test_append_carried_by_a_later_commit_after_a_replay_is_shown(
     second = _write_awi_file(notes, "20261007-010614-902.md", body=AGENT_AWI_BODY, source="test")
     git.commit_all(notes, "chore: add 1 awi item")
     git.run_git(notes, "push", "origin", "main")
-    other = tmp_path / "other"
-    git.run_git(tmp_path, "clone", "--quiet", str(tmp_path / "origin.git"), str(other))
+    other = _clone(tmp_path)
     _append(tmp_path, _APPENDED)
     second.write_text(second.read_text(encoding="utf-8") + "\n別の項目。\n", encoding="utf-8")
     git.commit_all(notes, later)
-    remote = other / item.relative_to(notes)
-    settled = remote.read_text(encoding="utf-8").replace("state: inbox", "state: adopted")
-    remote.write_text(settled.rstrip("\n") + "\n\n## 処理結果\n\n- 採用した\n", encoding="utf-8")
-    git.commit_all(other, "chore: process 1 entry (adopted)")
-    git.run_git(other, "push", "origin", "HEAD:main")
+    _settle_on_another_host(item, other)
     assert _run(tmp_path, ["wi", "pull"]) == 0
     assert git.git_output(notes, "log", "-1", "--format=%s", "--", item.relative_to(notes).as_posix()) == later
+    _assert_shown_then_droppable(tmp_path, item, capsys)
+
+
+@pytest.mark.parametrize("save", ["cooldown", "user-comment"])
+def test_append_carried_by_a_save_without_body_change_after_a_replay_is_shown(
+    item: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    save: str,
+) -> None:
+    other = _clone(tmp_path)
+    _append(tmp_path, _APPENDED)
+    _save_without_body_change(item, tmp_path, monkeypatch, save)
+    _settle_on_another_host(item, other)
+    assert _run(tmp_path, ["wi", "pull"]) == 0
     _assert_shown_then_droppable(tmp_path, item, capsys)
 
 
@@ -230,8 +264,7 @@ def test_own_replacement_replayed_onto_another_host_does_not_stop_the_next_one(
     item: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = item.parents[2]
-    other = tmp_path / "other"
-    git.run_git(tmp_path, "clone", "--quiet", str(tmp_path / "origin.git"), str(other))
+    other = _clone(tmp_path)
     assert _replace(tmp_path, draft=f"{AGENT_AWI_BODY}\n\n初めの詳細化。\n") == 0
     (other / "other.txt").write_text("別のホスト\n", encoding="utf-8")
     git.commit_all(other, "other host")

@@ -52,6 +52,7 @@ def find(notes: pathlib.Path, path: pathlib.Path, *, current: str, draft: str, d
     """投入か本文を最後に置き換えた保存の後に届いた行のうち、原稿に残っていないものを古い順に返す。
     追記は、コミットの件名でなく本文に足された行から拾う。保存を拒まれた追記は未コミットのまま残るか別の件名で確定し、
     載せ直しで合成できなかった追記は後のコミットに入るためである。
+    本文を変えない保存は別の件名にしているが、以前のバージョンは置き換えと同じ件名で残すため、本文が変わったかも見る。
     作成とコミットの時刻が違う置き換えは、別のホストの追記を見ずに保存した後で載せ直されたものなので、起点にしない。
     見出しと、前からある行は、追記を知らない原稿にもあるので数えない。半分以上が無ければ残っていないとみなす。
     pyfltr: allow-comment(判断の理由)
@@ -72,9 +73,11 @@ def find(notes: pathlib.Path, path: pathlib.Path, *, current: str, draft: str, d
             if not save.replayed and _significant(before) != _significant(after):
                 break
             continue
-        added = [line for line in _inserted(before, after) if not line.strip() or line.strip() in present]
-        lines = [line for line in _significant(added) if line not in set(_significant(before))]
+        inserted = _inserted(before, after)
+        added = [line for line in inserted if not line.strip() or line.strip() in present]
+        lines = [line for line in _significant(inserted) if line not in set(_significant(before))]
         lines = [line for line in lines if not line.startswith("#")] or lines
+        lines = [line for line in lines if line in present]
         lost = [line for line in lines if line not in kept]
         if not lost or any(save.blob.startswith(value) for value in dropped):
             continue
@@ -82,6 +85,10 @@ def find(notes: pathlib.Path, path: pathlib.Path, *, current: str, draft: str, d
         append = Append(save.blob[:_ID_LENGTH], saved_at, _shown(added), lost)
         (found.missing if len(lost) * 2 >= len(lines) else found.partial).insert(0, append)
     return found
+
+
+def same_body(left: str, right: str) -> bool:
+    return _significant(_body(left)) == _significant(_body(right))
 
 
 def _shown(added: list[str]) -> str:
