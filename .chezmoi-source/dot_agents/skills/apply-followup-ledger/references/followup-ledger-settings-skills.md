@@ -74,19 +74,21 @@
 - 適用済みの見分け方: 固有の規範に残る取り込み・反映・リリースの記述が、共通と違う点とその理由か、固有のコマンドと確認方法だけになっている。
   手元で開発環境が動くプロジェクトでは、反映の起点が手元の統合先への取り込みになっているか、違う理由が書かれている
 
-## 個人の規範とスキルの配布先を、全部のCLIに届く共通の場所へ移す
+## 個人の規範とスキルの配布先を、全部のCLIに届く`~/.agents/`へ移す
 
-- 項目ID: personal-norms-common-location
+- 項目ID: personal-norms-agents-directory
 - 実施日: 2026年12月
-- 内容: 個人の規範は`~/.config/agent-toolkit/rules/`へ、個人のスキルは`~/.agents/skills/`へ1つずつ配り、CLIごとの配布をやめる
-- 理由: `~/.claude/`・`~/.codex/`へ別々に配ると、届かないCLIが残り、同じ内容の写しがずれる
-- 当てはまる条件: `~/dotfiles/plugins/<名前>/`のリポジトリが、個人の規範かスキルを`~/.claude/`か`~/.codex/`へ配っている
+- 内容: 個人の規範は`~/.agents/rules/`へ、個人のスキルは`~/.agents/skills/`へ1つずつ配り、CLIごとの配布と、旧い共通の場所`~/.config/agent-toolkit/rules/`への配布をやめる
+- 理由: `~/.claude/`・`~/.codex/`へ別々に配ると、届かないCLIが残り、同じ内容の写しがずれる。
+  旧い共通の場所へ配った規範は、2027年6月28日を過ぎると届かなくなる
+- 当てはまる条件: `~/dotfiles/plugins/<名前>/`のリポジトリが、個人の規範かスキルを`~/.claude/`・`~/.codex/`・`~/.config/agent-toolkit/rules/`のどれかへ配っている
 - 適用方法: 先に`update-dotfiles`を実行し、新しい場所をつなぐ処理が入ったdotfilesにする。
-  配布元の規範を`.chezmoi-source/dot_config/agent-toolkit/rules/`（直下の`*.md`だけが対象）へ、スキルを`.chezmoi-source/dot_agents/skills/`へ移す。
+  配布元の規範を`.chezmoi-source/dot_agents/rules/`（サブディレクトリに分けてよい）へ、スキルを`.chezmoi-source/dot_agents/skills/`へ移す。
+  移す先（配布元と、各PCの`~/.agents/`）に同じ名前で中身の違うものがある時は、上書きせずに中身を比べ、要る内容を1つにまとめる。
   CLIごとに配る処理（`post_apply.py`など）は、要らなくなった分を外す。
   chezmoiは配布元から消したファイルを配布先に残すため、旧い配備を消す処理を`post_apply.py`に書き、同じリポジトリを使うLinuxとWindowsの別のPCでも、更新だけで片付くようにする。
-  消すのは移した名前だけにし、新しい場所に同じ名前のファイルがあることを確かめてから、次を消す。
-  - `~/.claude/rules/`の旧い規範
+  消すのは移した名前だけにし、新しい場所に同じ名前のファイルがあることと、旧い側の中身が配布した内容のままであることを確かめてから、次を消す。
+  - `~/.claude/rules/`と`~/.config/agent-toolkit/rules/`の旧い規範
   - `~/.codex/AGENTS.md`のうち、旧い配布が書いた部分（`agent-toolkit-personal`の標識の区間とユーザーの記述は残す）
   - `~/.claude/skills/<名前>`と`~/.codex/skills/<名前>`。
     リンク（Windowsはジャンクション）はリンクだけを消し、先の実体は残す。

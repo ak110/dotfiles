@@ -129,7 +129,7 @@ def _ledger(
     ledgers = home / ".agents/skills/apply-followup-ledger/references"
     ledgers.mkdir(parents=True)
     (ledgers / "followup-ledger-a.md").write_text("- 項目ID: one\n- 項目ID: two\n", encoding="utf-8")
-    rules = home / ".config/agent-toolkit/rules"
+    rules = home / ".agents/rules"
     rules.mkdir(parents=True)
     (rules / "myprojects.md").write_text("| `~/other` | 説明 |\n", encoding="utf-8")
     monkeypatch.setattr(storage_locations, "home", lambda: home)
@@ -217,7 +217,7 @@ def test_followup_hands_over_only_unreadable_sources(context: periodic_commands.
     _followup_record(ledger, "壊れた記録")
     result = periodic_commands.execute("followup", context)
     assert result.handoff and "確認記録を読めない" in result.text and not _filed(context.notes)
-    (ledger / ".config/agent-toolkit/rules/myprojects.md").unlink()
+    (ledger / ".agents/rules/myprojects.md").unlink()
     result = periodic_commands.execute("followup", context)
     assert result.handoff and "追従一覧を読めない" in result.text and not _filed(context.notes)
 
@@ -225,7 +225,7 @@ def test_followup_hands_over_only_unreadable_sources(context: periodic_commands.
 def test_followup_continues_where_no_sibling_project_is_listed(
     context: periodic_commands.Context, ledger: pathlib.Path
 ) -> None:
-    (ledger / ".config/agent-toolkit/rules/myprojects.md").write_text("# myprojects.md\n\n説明だけを置く。\n", encoding="utf-8")
+    (ledger / ".agents/rules/myprojects.md").write_text("# myprojects.md\n\n説明だけを置く。\n", encoding="utf-8")
     result = periodic_commands.execute("followup", context)
     assert not result.handoff and _filed(context.notes)
 
@@ -238,6 +238,6 @@ def test_followup_continues_where_no_sibling_project_is_listed(
 def test_followup_hands_over_when_listed_siblings_have_no_readable_checkout(
     context: periodic_commands.Context, ledger: pathlib.Path, listed: str
 ) -> None:
-    (ledger / ".config/agent-toolkit/rules/myprojects.md").write_text(f"# myprojects.md\n\n{listed}", encoding="utf-8")
+    (ledger / ".agents/rules/myprojects.md").write_text(f"# myprojects.md\n\n{listed}", encoding="utf-8")
     result = periodic_commands.execute("followup", context)
     assert result.handoff and "追従一覧を読めない" in result.text and not _filed(context.notes)

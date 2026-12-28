@@ -7,7 +7,7 @@ function Write-VerificationFailure([string]$message) {
   exit 1
 }
 
-foreach ($required in '.config/agent-toolkit/rules/myprojects-common.md', '.ssh/authorized_keys') {
+foreach ($required in '.agents/rules/myprojects-common.md', '.ssh/authorized_keys') {
   if (-not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE $required) -PathType Leaf)) {
     Write-VerificationFailure "${required}がありません。chezmoi適用ログと配布元を確認してください"
   }

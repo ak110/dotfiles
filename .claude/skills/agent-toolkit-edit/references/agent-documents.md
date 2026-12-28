@@ -24,7 +24,7 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 | --- | --- | --- | --- | --- |
 | agent-toolkitのスキル | 届く | 届く | Claude・Codex `explore`は届かない（Codex `write`・`shell`とAntigravityは届く） | 未確認 |
 | `agent-toolkit:delegate/references/subagent.md`と役割文書 | 届かない | 起動の本文で届く | 起動の本文で必要節が届く | 依頼文の指示で読む |
-| 個人の規範（`~/.config/agent-toolkit/rules/`直下） | 届く | 各CLIの設定で届く | 各CLIの設定で届く | 組み込み`Explore`・`Plan`を除き届く |
+| 個人の規範（`~/.agents/rules/`配下） | 届く | 各CLIの設定で届く | 各CLIの設定で届く | 組み込み`Explore`・`Plan`を除き届く |
 | `~/.claude/rules/`に直接置いた規範 | Claudeだけに届く（Codexは`*.local.md`読込指示） | 初期指示で届く | 初期指示で届く | 組み込み`Explore`・`Plan`を除き届く |
 | 作業ツリーの`AGENTS.md`等 | 届く | 届く | Claude・Codexは届かない（Antigravityは届く） | 組み込み`Explore`・`Plan`を除き届く |
 

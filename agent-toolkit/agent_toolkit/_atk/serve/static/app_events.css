@@ -29,7 +29,10 @@
   cursor: pointer;
 }
 .event > summary:hover { background: var(--color-normal-hover); }
-.event > summary:focus-visible { outline-offset: -2px; }
+/* 発話の面ははみ出しを隠すため、枠は内側に描く。 pyfltr: allow-comment(判断の理由) */
+.event > summary:focus-visible, .event > summary :is(.event-name, .event-input-summary) a:focus-visible { outline-offset: -3px; }
+.event > .event { outline-offset: -2px; }
+.event > summary a[data-wi-reference-name] { padding: var(--focus-ring-width) var(--space-1); }
 .event .event-time {
   flex: 0 0 auto;
   color: var(--color-hint-text);
@@ -112,7 +115,6 @@
   border-radius: var(--radius-small);
   color: var(--color-primary);
   background: var(--color-primary-quiet);
-  outline-offset: -2px;
 }
 .event:has(.event-link:is(:hover, :focus-visible)) { overflow: visible; }
 .event-link-caption { display: none; }
@@ -153,7 +155,8 @@
   .event > summary a[data-wi-reference-name] {
     display: inline-flex;
     align-items: center;
-    min-block-size: var(--control-height);
+    min-block-size: var(--field-height);
+    padding: 0;
   }
   .event > summary a[data-wi-reference-name]::after {
     content: "WI" / "";

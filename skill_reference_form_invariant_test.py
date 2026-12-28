@@ -190,9 +190,7 @@ def test_missing_reference_is_reported_for_each_form(tmp_path: pathlib.Path) -> 
         ),
     )
 
-    distributed = _write(
-        tmp_path, ".chezmoi-source/dot_config/agent-toolkit/rules/guide.md", "`.claude/skills/other/SKILL.md`\n"
-    )
+    distributed = _write(tmp_path, ".chezmoi-source/dot_agents/rules/guide.md", "`.claude/skills/other/SKILL.md`\n")
 
     assert _missing_references(tmp_path, [source, distributed]) == [
         f"{source}:2: 参照先が無い: agent-toolkit:sample/references/absent.md",

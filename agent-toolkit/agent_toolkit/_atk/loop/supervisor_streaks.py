@@ -27,6 +27,7 @@ class FailureStreaks:
     ops: Operations
     state: State
     _outage: Outage | None = None
+    _unsaved: bool = False
     _orchestrator_seen: tuple[str, SessionInfo] | None = None
 
     if TYPE_CHECKING:
@@ -150,16 +151,24 @@ class FailureStreaks:
         self._save()
 
     def _failure_ended(self, key: str) -> str | None:
+        """ここで保存すると、呼び出し元がまだそろえていない値（起動の番号と採用した会話など）まで途中の組で残り、
+        直後に落ちると二重に起動する。保存は呼び出し元の保存か、点検の終わりに任せる。 pyfltr: allow-comment(判断の理由)
+        """
         streak = self.state.failure_streaks.pop(key, None)
         if streak is None:
             return None
         if "proposal" in streak:
             self.state.recovered_failures[streak["proposal"]] = streak.get("uwi")
-        self._save()
+        self._unsaved = True
         return streak.get("proposal")
+
+    def _save_unsaved(self) -> None:
+        if self._unsaved:
+            self._save()
 
     def _reconcile_failure_questions(self, now: float) -> None:
         self._reconcile_stops(now)
+        self._save_unsaved()
         for proposal in list(self.state.recovered_failures):
             self._close_recovered_failure(proposal)
 
@@ -185,8 +194,7 @@ class FailureStreaks:
         pyfltr: allow-comment(判断の理由)
         """
         if self._outage is None:
-            proposal = f"{self.state.supervisor_id}/failure-state-{int(now * 1000)}"
-            self._outage = {"since": now, "proposal": proposal}
+            self._outage = {"since": now, "proposal": self._outage_proposal()}
         outage = self._outage
         if "uwi" in outage or now - outage["since"] < FAILURE_NOTICE_SECONDS:
             return
@@ -200,11 +208,18 @@ class FailureStreaks:
                 flush=True,
             )
 
+    def _outage_proposal(self) -> str:
+        return f"{self.state.supervisor_id}/failure-state-{self.state.outages}"
+
+    def _close_outage(self, proposal: str, uwi: str | None) -> None:
+        self.state.recovered_failures[proposal] = uwi
+        self.state.outages += 1
+
     def _outage_ended(self) -> None:
         if self._outage is None:
             return
         if "title" in self._outage:
-            self.state.recovered_failures[self._outage["proposal"]] = self._outage.get("uwi")
+            self._close_outage(self._outage["proposal"], self._outage.get("uwi"))
         # 状態を書かずに終わった点検は、書けるようになった証拠にならない。 pyfltr: allow-comment(判断の理由)
         self._save()
         self._outage = None

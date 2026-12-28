@@ -490,6 +490,7 @@ class State:
     user_policies: dict[str, list[Any]] | None = None
     recovered_failures: dict[str, str | None] = dataclasses.field(default_factory=dict)
     failure_streaks: dict[str, FailureStreak] = dataclasses.field(default_factory=dict)
+    outages: int = 0
     undelivered: int = 0
     undelivered_at: float | None = None
     journal_restarts: int = 0
