@@ -136,6 +136,9 @@ class Supervisor(Commands, Drains):
         (directory / "contract.md").unlink(missing_ok=True)
         if self.state.periodic_origin is None and self.state.orchestrators:
             self.state.periodic_origin = float(self.state.orchestrators[0].get("started_at") or 0) or None
+        # 状態を読み書きできない間に前のプロセスが作ったUWIは、状態に残らない。ここを通れば直っているため、番号から閉じる。
+        # pyfltr: allow-comment(判断の理由)
+        self._close_outage(self._outage_proposal(), None)
         self._save()
         self._swept_at = None
         self._reload = False
@@ -146,6 +149,7 @@ class Supervisor(Commands, Drains):
 
     def _save(self) -> None:
         atomic_write(self.directory / state_file.NAME, json.dumps(dataclasses.asdict(self.state), ensure_ascii=False))
+        self._unsaved = False
 
     def add_note(self, ident: str, text: str) -> None:
         self.state.pending.append({"id": ident, "note": text})
@@ -160,7 +164,9 @@ class Supervisor(Commands, Drains):
                 self._check_budget_wait(now)
             self._outage_ended()
             self._reconcile_failure_questions(now)
-            if proposal := self._failure_ended(STEP):
+            proposal = self._failure_ended(STEP)
+            self._save_unsaved()
+            if proposal:
                 self._close_recovered_failure(proposal)
         except Exception as error:  # noqa: BLE001  # 常駐を終えないため
             print(redact_secrets(traceback.format_exc()), end="", file=sys.stderr, flush=True)
@@ -188,7 +194,7 @@ class Supervisor(Commands, Drains):
             )
             self._outage_continues(now, error)
             return False
-        self._reload = False
+        self._reload = self._unsaved = False
         return True
 
     def _check_budget_wait(self, now: float) -> None:
@@ -349,8 +355,6 @@ class Supervisor(Commands, Drains):
         quota = info.quota or quota_failure.from_public(seen)
         if quota is not None and quota.engine is None and info.engine is not None:
             quota = dataclasses.replace(quota, engine=info.engine)
-        if seen is not None:
-            self._save()
         authentication_failed = info.authentication_failed or quota_failure.is_authentication(seen)
         return dataclasses.replace(info, quota=quota, authentication_failed=authentication_failed)
 
@@ -541,7 +545,7 @@ class Supervisor(Commands, Drains):
         if info is not None and info.authentication_failed:
             st.auth_stops.append([now, info.engine or ""])
         st.failures = [at for at in st.failures if now - at < FAILURE_WINDOW_SECONDS] + [now]
-        self._save()
+        self._unsaved = True
         return len(st.failures) >= FAILURE_LIMIT
 
     def _failed(self, now: float, detail: str, cause: str | None = None) -> Outcome:

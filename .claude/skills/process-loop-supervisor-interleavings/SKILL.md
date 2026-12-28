@@ -52,6 +52,7 @@ uv run --frozen python scripts/interleaving_checks.py run process-loop-superviso
 | 失敗のUWI | 保存・終了の成功と失敗（空きの確認のUWIだけは、開いた状態からも列挙し、確認が成功するまで閉じないことを確かめる） | `Operations.open_failure`・`Operations.close_failure` |
 | 定期の仕事のコマンド | 起動の成功と失敗。結果は、渡すものなし、渡す、実行中、結果を残さず消失 | `Operations.start_command`・`Operations.command_result` |
 | 別の場所の監査 | なし、この場所を点検中、照会不能 | `Operations.audit_remotes` |
+| 保存の直後の強制終了 | 点検の中のどの保存の直後にも強制終了する（出来事と失敗の数に1を足す）。メモリーの中だけの値は消える | `Supervisor._save` |
 | 残る仕事の照会と、サービスの無効化 | 照会は担当の有無と照会不能、無効化は成功と失敗 | `Operations.drain_remains`・`Operations.disable_service` |
 | 担当の破棄 | 破棄済み（待っている伝言は、渡らなかったか確かめられないに決まる） | `Operations.stop` |
 
@@ -64,8 +65,9 @@ uv run --frozen python scripts/interleaving_checks.py run process-loop-superviso
 - 同じ振る舞いをする状態は、時刻を今からの差に直して1つにまとめる（`fingerprint`）。
 - 前提:
   - 点検は1つのプロセスが逐次に行う（`run.lock`）。
-  - 状態の保存は省く。
-    保存の前後で落ちたときの復帰は範囲の外である。
+  - 状態のファイルは書かず、保存した時の状態と外部の状態の写しから、次の点検を続ける。
+    強制終了は`short`と、失敗の記録がそろった状態から始める試験だけで起こす（`short`で点検の回数が約1.6倍になり、全範囲へ足すと所要が延びるため）。
+    外部の操作から次の保存までの間の強制終了と、保存そのものの失敗は範囲の外である。
   - 伝言の受付、配布物の更新、レーン、負荷の告知は起こさない。
   - private-notesを渡さない（`box=None`）ため、オーケストレーターが投入したUWIへの回答の判定と項目化は列挙しない。
     伝言が渡ったかの判定はこの総当たり試験が扱う。
