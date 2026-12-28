@@ -800,7 +800,7 @@ async def test_request_thread(browser_harness: _BrowserHarness) -> None:
     await page.locator(f'.entry-select[data-key="{question.name}"]').click()
     await playwright.async_api.expect(page.locator("#answer-input")).to_be_visible()
     history = page.locator("#request-history")
-    await history.locator("summary").focus()
+    await page.get_by_role("button", name="元の依頼から読む").focus()
     await page.keyboard.press("Enter")
     await playwright.async_api.expect(history).to_contain_text("画像を変換したい")
     await playwright.async_api.expect(history).to_contain_text("エージェントの番")

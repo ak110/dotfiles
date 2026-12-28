@@ -71,20 +71,27 @@ function showAnswerEditControl(content, entry) {
 }
 
 function requestHistory(entry) {
-  const details = document.createElement("details");
+  const details = document.createElement("div");
   details.id = "request-history";
-  const label = document.createElement("summary");
+  details.hidden = true;
+  const label = document.createElement("button");
+  label.type = "button";
+  label.id = "request-history-toggle";
+  label.className = "button-secondary";
+  label.setAttribute("aria-controls", details.id);
+  label.setAttribute("aria-expanded", "false");
+  byId("detail-heading").append(label);
   label.textContent = "元の依頼から読む";
   const body = document.createElement("div");
   body.className = "ui-stack ui-divided";
-  details.append(label, body);
+  details.append(body);
   async function load() {
     if (body.getAttribute("aria-busy") === "true") return;
     body.setAttribute("aria-busy", "true");
     body.textContent = "元の依頼と続きの取得中";
     try {
       const {sections} = await api("/api/request-thread/" + encodeURIComponent(entry.filename));
-      details.hidden = !sections.length && !details.open;
+      label.hidden = !sections.length && details.hidden;
       if (!sections.length) {
         body.textContent = "この本文が最初の依頼です。続きはありません。";
         return;
@@ -105,20 +112,25 @@ function requestHistory(entry) {
         return item;
       }));
     } catch {
-      details.hidden = false;
+      label.hidden = false;
       body.textContent = "元の依頼と続きを取得できません。閉じてもう一度開いてください。";
     } finally {
       body.removeAttribute("aria-busy");
     }
   }
-  details.addEventListener("toggle", () => {
-    if (details.open) {
-      if (document.activeElement === label) details.scrollIntoView({block: "start"});
-      if (!details.hidden && !body.children.length) void load();
-    } else body.replaceChildren();
+  label.addEventListener("click", () => {
+    details.hidden = !details.hidden;
+    label.setAttribute("aria-expanded", String(!details.hidden));
+    if (!details.hidden) {
+      if (!body.children.length) void load();
+      details.scrollIntoView({block: "start", behavior: "instant"});
+    } else {
+      body.replaceChildren();
+      byId("detail-content").scrollIntoView({block: "start", behavior: "instant"});
+    }
   });
   if (entry.kind === "uwi" && !entry.content.includes("origin_awi:")) {
-    details.hidden = true;
+    label.hidden = true;
     void load();
   }
   return details;
@@ -134,7 +146,8 @@ export function renderDetailView(entry, part) {
   part('detail-view').hidden = false;
   if (part === byId) {
     const previous = document.getElementById("request-history");
-    if (reopened || !previous || (!previous.open && previous.requestText !== entry.content)) {
+    if (reopened || !previous || (previous.hidden && previous.requestText !== entry.content)) {
+      byId("request-history-toggle")?.remove();
       const history = requestHistory(entry);
       history.requestText = entry.content;
       previous?.remove();
