@@ -853,13 +853,7 @@ async def test_queued_save_detects_external_change_to_another_setting(screen_har
     assert config_settings.load_config()["serve_port"] == "54002"
 
 
-@routed_responses
-@pytest.mark.parametrize("external", [True, False])
-@pytest.mark.parametrize("host", ["", "remote"])
-@pytest.mark.asyncio(loop_scope="session")
-async def test_queued_temporary_save_checks_absence_or_previous_normalized_value(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, external: bool, host: str
-) -> None:
+def _temporary_host(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str) -> None:
     def run(_host: str, operation: str, payload: dict) -> subprocess.CompletedProcess[bytes]:
         assert operation == "atk config update"
         try:
@@ -873,6 +867,16 @@ async def test_queued_temporary_save_checks_absence_or_previous_normalized_value
         monkeypatch.setattr(
             config_access, "remote_snapshot", lambda *_a, **_kw: (config_screen.settings_snapshot(tmp_path), run)
         )
+
+
+@routed_responses
+@pytest.mark.parametrize("external", [True, False])
+@pytest.mark.parametrize("host", ["", "remote"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_queued_temporary_save_checks_absence_or_previous_normalized_value(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, external: bool, host: str
+) -> None:
+    _temporary_host(tmp_path, monkeypatch, host)
     page = screen_harness.page
     started, release = asyncio.Event(), asyncio.Event()
 

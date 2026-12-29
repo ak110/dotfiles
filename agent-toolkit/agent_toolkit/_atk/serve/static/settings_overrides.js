@@ -3,7 +3,7 @@ import {confirmAction} from "./confirm_dialog.js";
 import {draftKeys, forgetDraft} from "./drafts.js";
 import {holdFocus, recordItems} from "./focus_keeper.js";
 import {createOperation, nameResult, resultElement, resultTextId, showResult, writeResult} from "./operation.js";
-import {button, control, createRow, createSettingsHostRow, element, hostLabel, nextFieldId, rowDirty} from "./settings_parts.js";
+import {button, control, createRow, createSettingsHostRow, element, hostLabel, nextFieldId, rowDirty, withSaved} from "./settings_parts.js";
 
 const RESERVE_KEY = "claude_weekly_reserve";
 const isoTime = value => value ? new Date(value).toISOString() : null;
@@ -79,8 +79,8 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       record.picker.focus();
       return;
     }
-    const removal = {};
-    row.removing = removal;
+    const removal = record.track();
+    row.removing = true;
     await actions.run(host, {action: "temporary-remove", key}, row.removal, row.remove, {
       verb: "解除", removal, settled: () => !Object.hasOwn(valuesOf(host), key),
       done() {
@@ -104,11 +104,14 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
   async function removeAll(record, host, clear) {
     const size = Object.keys(valuesOf(host)).length;
     if (!size || record.clearing.running) return;
+    const removal = record.track();
     if (!await confirmAction({title: "全解除の確認", text: `${hostLabel(host)}の一時指定${size}件をすべて解除しますか？指定した値は残りません。`,
-      action: "全解除する", danger: true})) return;
+      action: "全解除する", danger: true})) {
+      removal.finish();
+      return;
+    }
     const rows = [...record.hostRows.values()].filter(row => !row.added);
-    const removal = {};
-    for (const row of rows) row.removing = removal;
+    for (const row of rows) row.removing = true;
     await actions.run(host, {action: "temporary-clear"}, record.clearing, clear, {
       verb: "解除", removal, settled: () => !Object.keys(valuesOf(host)).length,
       done: () => `${record.name}をすべて解除しました。`,
@@ -146,13 +149,14 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     row.payload = () => ({action: "temporary"});
     // 値と一緒に変えた期限は、期限のない値を残さないように値の保存へ載せる。ここでは、載せて保存できなかった分だけを送る。
     // pyfltr: allow-comment(判断の理由)
-    row.followUp = ([submitted]) => {
+    row.followUp = ([submitted], {values}, conflict) => {
+      if (conflict) return {saved: false};
       if (input.dataset.initialValue === submitted) return {saved: true};
       const {settings} = data(host);
       const rank = key => Number(Boolean(settings[key]?.error)) * 2 + Number(Boolean(settings[key]?.stage));
-      const [key] = sharedKeys(host).filter(name => editable(host, name)).sort((left, right) => rank(left) - rank(right));
+      const [key] = Object.keys(values).filter(name => name !== RESERVE_KEY && editable(host, name)).sort((left, right) => rank(left) - rank(right));
       if (!key) return {reason: "期限は項目と一緒に保存します。「追加」で項目を選んでください。"};
-      return {payload: {action: "temporary", key, value: valuesOf(host)[key], expected: valuesOf(host)[key], until: isoTime(submitted)}};
+      return {payload: {action: "temporary", key, value: values[key], until: isoTime(submitted)}};
     };
     return row;
   }
@@ -170,6 +174,29 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
 
   function newTemporaryRecord(host) {
     const record = newRecord(`temporary:${host}`, hostLabel(host), "", `一時指定（${hostLabel(host)}）`);
+    // 押した時の値と期限を控え、待っている間はこの画面で成功した操作だけを反映する。再取得には他端末の変更も混ざる。
+    // pyfltr: allow-comment(判断の理由)
+    const waiting = new Set();
+    record.track = () => {
+      const edit = {
+        temporary: data(host).temporary,
+        check(request) {
+          const {values, until, claude_weekly_reserve_until: reserveUntil} = edit.temporary;
+          if (request.key) request.expected = values[request.key] ?? null;
+          if (request.action === "temporary-value") return;
+          if (request.key !== RESERVE_KEY) request.expected_until = until ?? null;
+          if (!request.key || request.key === RESERVE_KEY) request.expected_reserve_until = reserveUntil ?? null;
+          if (request.action !== "temporary-remove") request.expected_values = values;
+        },
+        finish(request, result) {
+          waiting.delete(edit);
+          if (!result) return;
+          for (const next of waiting) next.temporary = withSaved(next, request, result.public_value).temporary;
+        },
+      };
+      waiting.add(edit);
+      return edit;
+    };
     record.block.dataset.temporaryHost = host;
     record.summary.removeAttribute("aria-describedby");
     record.description.remove();
@@ -226,7 +253,6 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     const {host, key} = row;
     const {errors = {}, until, [`${RESERVE_KEY}_until`]: reserveUntil} = data(host).temporary;
     const saved = valuesOf(host)[key];
-    row.expected = saved ?? null;
     if (row.inputs.length) {
       reconcileInputs(row, {raw: saved ?? null, fields: [saved ?? ""], label: saved ?? "なし"});
       const item = data(host).settings[key];

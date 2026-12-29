@@ -863,3 +863,40 @@ async def test_temporary_save_is_refused_when_the_shown_value_was_changed_elsewh
     assert usage.temporary_settings() == ({key: latest} if latest else {})
     assert (await client.post("/api/settings", json=payload)).status_code == 200
     assert usage.temporary_settings() == {key: "5"}
+
+
+@pytest.mark.parametrize("action", ["temporary", "temporary-value", "temporary-remove", "temporary-clear"])
+def test_old_remote_cannot_ignore_temporary_preconditions(monkeypatch, action):
+    key = "codex_payg_weekly_budget_usd"
+    snapshot = {"settings": {key: {}}, "temporary": {"individual": True}}
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host: (snapshot, None))
+    payload = (
+        {"action": action, "expected_values": {key: "5"}}
+        if action == "temporary-clear"
+        else {"action": action, "key": key, "expected": "5"}
+    )
+    with pytest.raises(ValueError, match="SSH先のatkを更新"):
+        settings_routes._remote_update("remote", payload)  # noqa: SLF001
+
+
+@pytest.mark.parametrize("action", ["temporary-remove", "temporary-clear"])
+@pytest.mark.parametrize("reserve", [False, True])
+def test_removal_checks_deadline_even_when_the_value_matches(action, reserve):
+    usage = config_screen.config_usage
+    key = usage_settings.CLAUDE_RESERVE_KEY if reserve else "codex_payg_weekly_budget_usd"
+    value = "off" if reserve else "5"
+    if reserve:
+        usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
+    current = "2099-01-01T00:00:00Z"
+    usage.update_temporary(key, value, current)
+    payload = {"action": action}
+    if action == "temporary-clear":
+        payload["expected_values"] = {key: value}
+    else:
+        payload.update(key=key, expected=value)
+    deadline = "expected_reserve_until" if reserve else "expected_until"
+    with pytest.raises(config_screen.SettingConflict, match="期限がほかで変更"):
+        config_screen.update_settings({**payload, deadline: "2098-01-01T00:00:00Z"})
+    assert usage.temporary_settings() == {key: value}
+    config_screen.update_settings({**payload, deadline: current})
+    assert not usage.temporary_settings()

@@ -268,24 +268,26 @@ function acceptSaved(row, submitted) {
 }
 
 function saveRows(rows) {
+  let deadlineConflict = false;
   for (const record of new Set(rows.map(row => row.item))) clearSuccess(record.outcome);
   for (const row of rows) {
     if (!rowSavable(row)) continue;
     // モデル候補は折り返して読ませる欄なので、Enterで入る見えない改行も区切りとして送る。 pyfltr: allow-comment(判断の理由)
     if (entries.get(row.host)?.data?.settings[row.key ?? row.item.key]?.stage) row.inputs[0].value = joinList(row.inputs[0].value);
     const payload = row.payload();
-    const previous = row.removing || row.pending;
+    const edit = row.item.track?.();
+    const previous = row.pending;
     const expected = row.expected;
     const submitted = row.inputs.map(input => input.value);
     const save = {payload, values: submitted, changed: row.inputs.map((_input, index) => changesRepositoryField(row, index)), name: row.changedNames?.() || row.savedName};
     row.pending = save;
-    if (row.removing) row.removing = save;
     row.candidateError = null;
     returnResult(row.result);
     writeResult(row.result, "");
     void enqueue(row.host, async () => {
-      const followUp = row.followUp?.(submitted);
+      const followUp = row.followUp?.(submitted, edit.temporary, deadlineConflict);
       if (followUp && !followUp.payload) {
+        edit.finish();
         if (row.pending !== save) return;
         row.pending = null;
         if (followUp.saved) acceptSaved(row, submitted);
@@ -297,11 +299,13 @@ function saveRows(rows) {
         return;
       }
       const request = followUp?.payload ?? payload;
-      const followPrevious = !followUp && ["set", "temporary", "temporary-value"].includes(payload.action) && payload.key !== "account_settings";
+      edit?.check(request);
+      const followPrevious = payload.action === "set" && payload.key !== "account_settings";
       if (followPrevious) request.expected = previous?.savedValue === undefined ? expected : previous.savedValue;
       const outcome = await send(row.host, request, "保存", () => {
         if (row.pending === save) writeResult(row.item.outcome, RESENDING, "warning");
       });
+      if (request.action === "temporary" && outcome.status === 409) deadlineConflict = true;
       let failed = outcome.state !== "done";
       const unknown = outcome.state === "unknown";
       let result = failed ? undefined : outcome.payload;
@@ -317,6 +321,7 @@ function saveRows(rows) {
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       }
       await reloadSaved(row.peers ?? [row.host], request, result);
+      edit?.finish(request, result);
       if (row.pending !== save) return;
       row.pending = null;
       // 読み直した保存済みの値が、送った値になっている。 pyfltr: allow-comment(判断の理由)
@@ -335,12 +340,13 @@ function saveRows(rows) {
 
 function runAction(host, payload, operation, button, {verb = "保存", settled = () => false, removal, ...texts} = {}) {
   return operation.run(button, onResend => enqueue(host, async () => {
+    removal?.check(payload);
     const outcome = await send(host, payload, verb, onResend);
     const result = outcome.state === "done" ? outcome.payload : undefined;
     if (result && !host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
     await reloadSaved([host], payload, result);
     const saved = outcome.state === "unknown" && settled() ? {state: "done", payload: {}} : outcome;
-    if (removal && saved.state === "done") removal.savedValue = null;
+    removal?.finish(payload, result);
     return saved;
   }), {done: () => `${verb}しました。`, ...texts});
 }

@@ -306,7 +306,7 @@ def update_temporary(
     *,
     keep_until: bool = False,
     settings_form: bool = False,
-    check_current: Callable[[str | None], None] | None = None,
+    check_current: Callable[[dict[str, str], object, object], None] | None = None,
 ) -> tuple[str | None, tuple[str, ...]] | None:
     validate_temporary(key, value, until, settings_form=settings_form)
     if key is not None and value is not None:
@@ -322,16 +322,19 @@ def update_temporary(
             values: dict[str, str] = {}
             errors: dict[str, str] = {}
             shared_until = release = None
-            if key is not None:
-                if settings_form:
-                    values, errors = temporary_for_edit(state)
-                    if "until" in errors and value is not None and (not until or (values and key not in values)):
-                        raise ValueError(errors["until"])
-                else:
-                    values = temporary_settings(state)
-                shared_until, _ = usage_settings.temporary_deadlines(state)
+            if settings_form:
+                values, errors = temporary_for_edit(state)
+                shared_until, reserve_until = usage_settings.temporary_deadlines(state)
                 if check_current is not None:
-                    check_current(values.get(key))
+                    check_current(values, shared_until, reserve_until)
+                if "until" in errors and value is not None and (not until or (values and key not in values)):
+                    raise ValueError(errors["until"])
+            if key is None:
+                values = {}
+            else:
+                if not settings_form:
+                    values = temporary_settings(state)
+                    shared_until, _ = usage_settings.temporary_deadlines(state)
                 release = usage_settings.claude_reserve_release(state) if usage_settings.CLAUDE_RESERVE_KEY in values else None
                 values.pop(usage_settings.CLAUDE_RESERVE_KEY, None)
             if key == usage_settings.CLAUDE_RESERVE_KEY:

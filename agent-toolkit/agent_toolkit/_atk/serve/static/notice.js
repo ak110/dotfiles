@@ -37,7 +37,7 @@ document.addEventListener("focusin", ({target}) => {
   if (target.closest(".ui-toast")) return;
   lastFocused = target;
   // クリックで押し始めたボタンを、指を離す前に動かすと押せない。 pyfltr: allow-comment(判断の理由)
-  if (!target.matches("button:focus-visible")) return;
+  if (!target.matches(":focus-visible")) return;
   const place = target.closest("[data-notice-area]");
   if (!place || place === target) return;
   const area = place.querySelector(":scope > .ui-toast:not([hidden], [data-vacated])");

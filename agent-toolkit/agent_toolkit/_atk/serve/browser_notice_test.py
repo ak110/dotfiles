@@ -152,6 +152,16 @@ async def test_failure_missed_on_another_screen_stays_near_its_button(screen_har
     await expect_saved(row)
     assert await measure(save, _REACHABLE)
     assert config_settings.load_config()["serve_port"] == "54004"
+    await field.evaluate("input => input.scrollIntoView({block: 'end'})")
+    await save.press("Shift+Tab")
+    await _expect(field).to_be_focused()
+    assert await measure(
+        field,
+        """input => {
+          const box = input.getBoundingClientRect();
+          return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === input;
+        }""",
+    )
 
 
 @routed_responses
