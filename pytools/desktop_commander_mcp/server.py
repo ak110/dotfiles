@@ -68,6 +68,7 @@ import base64
 import hashlib
 import hmac
 import html as _htmlmod
+import http.client
 import ipaddress
 import json
 import logging
@@ -1031,12 +1032,20 @@ button {{ padding: 8px 24px; }}
         session = self.headers.get(SESSION_HEADER)
         try:
             conn, resp, head = _upstream.forward(self.command, body, fwd)
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             LOGGER.error("%s upstream error: %s", self.address_string(), e)
             return _send_json(self, 502, {"error": "upstream unavailable"})
         try:
+            headers = resp.getheaders()
+            streaming = any(k.lower() == "content-type" and v.startswith("text/event-stream") for k, v in headers)
+            if not streaming:
+                try:
+                    head += resp.read()
+                except (OSError, http.client.HTTPException) as e:
+                    LOGGER.error("%s upstream error: %s", self.address_string(), e)
+                    return _send_json(self, 502, {"error": "upstream unavailable"})
             self.send_response(resp.status)
-            for k, v in resp.getheaders():
+            for k, v in headers:
                 if k.lower() in HOP_BY_HOP:
                     continue
                 if session and k.lower() == SESSION_HEADER.lower():
@@ -1046,8 +1055,12 @@ button {{ padding: 8px 24px; }}
             self.end_headers()
             if head:
                 self.wfile.write(head)
-            while True:
-                chunk = resp.read(65536)
+            while streaming:
+                try:
+                    chunk = resp.read(65536)
+                except (OSError, http.client.HTTPException) as e:
+                    LOGGER.error("%s upstream stream error: %s", self.address_string(), e)
+                    break
                 if not chunk:
                     break
                 try:

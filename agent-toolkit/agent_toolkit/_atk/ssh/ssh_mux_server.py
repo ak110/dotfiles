@@ -11,11 +11,13 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from typing import Literal
 
 _CHUNK = 65536
 _SIGNAL_EXIT = 255
 _SPAWN_FAILED = 127
+_STOP_GRACE = 0.3
 
 
 def parse_frame(line: bytes) -> dict:
@@ -56,11 +58,11 @@ def _shell_command(command: str) -> dict:
 
 
 def _stop_tree(process: subprocess.Popen, force: bool) -> None:
-    if process.poll() is not None:
-        return
     if os.name == "nt":
+        if process.poll() is not None:
+            return
         subprocess.run(
-            ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+            ["taskkill", "/T", *(["/F"] if force else []), "/PID", str(process.pid)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -95,7 +97,8 @@ class _Channel:
             reader.start()
         if self._use_stdin:
             threading.Thread(target=self._feed, daemon=True).start()
-        threading.Thread(target=self._finish, args=(readers,), daemon=True).start()
+        self.finished = threading.Thread(target=self._finish, args=(readers,), daemon=True)
+        self.finished.start()
 
     def _pump(self, stream, kind: Literal["out", "err"]) -> None:
         with stream:
@@ -139,6 +142,30 @@ def serve(source, sink) -> None:
     output = _Output(sink)
     channels: dict = {}
     output.send("ready", 0, v=1)
+    try:
+        _dispatch(source, output, channels)
+    finally:
+        remaining = list(channels.values())
+        for channel in remaining:
+            _stop_tree(channel.process, False)
+            channel.close_input()
+        deadline = time.monotonic() + _STOP_GRACE
+        for channel in remaining:
+            channel.finished.join(max(0, deadline - time.monotonic()))
+            if os.name != "nt" and not channel.finished.is_alive():
+                try:
+                    while time.monotonic() < deadline:
+                        os.killpg(channel.process.pid, 0)
+                        time.sleep(0.01)
+                except ProcessLookupError:
+                    continue
+            _stop_tree(channel.process, True)
+        deadline = time.monotonic() + _STOP_GRACE
+        for channel in remaining:
+            channel.finished.join(max(0, deadline - time.monotonic()))
+
+
+def _dispatch(source, output: _Output, channels: dict) -> None:
     for line in iter(source.readline, b""):
         try:
             frame = parse_frame(line)
@@ -164,8 +191,6 @@ def serve(source, sink) -> None:
             channel.close_input()
         elif kind == "kill":
             _stop_tree(channel.process, frame.get("sig") == "kill")
-    for channel in list(channels.values()):
-        channel.close_input()
 
 
 if __name__ == "__main__":

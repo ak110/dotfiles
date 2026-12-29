@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import pathlib
 import re
@@ -242,8 +241,13 @@ def commit_entries(private_notes: pathlib.Path) -> CommitEntriesResult:
     with _wi_sync.repo_lock(private_notes):
         _wi_sync.ensure_mutation_allowed(private_notes)
         shared = _atk_git_sync.sharing_target(private_notes) is not None
-        with contextlib.suppress(ActionableError):
+        try:
             restore.resolve_duplicates(private_notes)
+        except ActionableError as error:
+            _outcome.report_warning(
+                f"退避台帳とWIの重複を解消できないため、外部編集の保存をそのまま続けます: {error}",
+                next_action=error.next_action,
+            )
         changed = _atk_git_sync.unsaved_paths(private_notes)
         if changed:
             # ステージ済みの削除は、パスがインデックスにもなく`git add`へ渡せない。 pyfltr: allow-comment(外部制約)

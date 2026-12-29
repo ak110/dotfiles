@@ -111,8 +111,8 @@ def defer_delivery() -> Generator[None]:
         _output_context["deferred"] -= 1
 
 
-def record_delivery(text: str) -> None:
-    if _output_context["deferred"]:
+def record_delivery(text: str, *, immediate: bool = False) -> None:
+    if _output_context["deferred"] and not immediate:
         return
     for receipt in sorted(delivery_receipts(text), key=lambda item: not item.get("effect")):
         if receipt.get("effect") == "progress":
@@ -188,7 +188,7 @@ def model_context_fields(response: Mapping[str, Any]) -> Iterator[tuple[Any, str
         decision = specific.get("decision")
         if isinstance(decision, dict) and decision.get("behavior") == "deny" and isinstance(decision.get("message"), str):
             yield decision, "message"
-    if response.get("decision") in ("block", "deny", "continue") and isinstance(response.get("reason"), str):
+    if response.get("decision") in ("block", "deny", "continue", "allow") and isinstance(response.get("reason"), str):
         yield response, "reason"
     steps = response.get("injectSteps")
     if isinstance(steps, list):

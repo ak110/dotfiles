@@ -19,7 +19,7 @@ from agent_toolkit._agents_server import (
     service_start_requests,
     steward,
 )
-from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
+from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult, OperationText
 from agent_toolkit._atk import usage_control
 from agent_toolkit._common import agents_db, connection_limit, runtime_environment, session_activity, state_paths
 from agent_toolkit._common.next_action import ActionableError
@@ -92,6 +92,27 @@ async def test_an_agent_outlives_the_connection_that_started_it(
         assert runner_client.shown(agent_id)["status"] == "completed"
         await _call(second, "stop", session_id=agent_id)
         assert (await _listed(second))["sessions"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("conversation_id")
+async def test_legacy_start_errors_keep_the_original_guidance(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    reason = "旧サービスで受付済み\n次の操作: 同じ要求IDで照会する"
+
+    def refuse(*_args: Any) -> dict[str, Any]:
+        return {"isError": True, "content": [{"type": "text", "text": reason}]}
+
+    async def status(*_args: Any, **_options: Any) -> None:
+        raise OperationText(reason)
+
+    monkeypatch.setattr(legacy_service, "targets", lambda *_args: ["legacy"])
+    monkeypatch.setattr(legacy_service, "call", refuse)
+    predecessor = str(uuid.uuid4())
+    request_id = f"handoff-{predecessor}"
+    async with _tools(tmp_path) as tools:
+        assert await _refused(tools, "start_submit", request_id=request_id, arguments={"handoff_from": predecessor}) == reason
+        monkeypatch.setattr(service_start_requests.StartRequests, "call", status)
+        assert await _refused(tools, "start_status", request_id=request_id) == reason
 
 
 @pytest.mark.asyncio

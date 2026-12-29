@@ -168,10 +168,10 @@ def terminal_session_ids(text: str) -> set[str]:
 
 def terminal_line(result: Mapping[str, Any]) -> str:
     fields = [
-        f"session_id={result.get('session_id')}",
-        f"label={result.get('label') or 'なし'}",
-        f"status={result.get('status')}",
-        f"agent_message_path={result.get('agent_message_path') or 'なし'}",
+        f"session_id={_summary_value(result.get('session_id'))}",
+        f"label={_summary_value(result.get('label') or 'なし')}",
+        f"status={_summary_value(result.get('status'))}",
+        f"agent_message_path={_summary_value(result.get('agent_message_path') or 'なし')}",
         *(
             f"{key}={_summary_value(value)}"
             for key, value in result.items()
@@ -184,7 +184,8 @@ def terminal_line(result: Mapping[str, Any]) -> str:
 def _summary_value(value: object) -> str:
     if isinstance(value, str) and value and not value.startswith('"') and not any(char.isspace() for char in value):
         return value
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return re.sub(r"[\x85\u2028\u2029]|\s(?=status=)", lambda m: f"\\u{ord(m[0]):04x}", encoded)
 
 
 def _terminal_body(result: Mapping[str, Any]) -> tuple[str, str] | None:

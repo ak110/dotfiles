@@ -129,5 +129,5 @@ async def test_a_result_read_by_a_cancelled_call_is_returned_again(
     finally:
         returned.set()
     assert runner_wait.targets("root-session", "root.json", None) == [_AGENT], "読まれなかった結果を受領した"
-    assert (await mcp_tools.atk_agents(["wait"], str(tmp_path)))["exit_code"] == 0
+    assert (await mcp_tools.atk_agents(["wait", "--", _AGENT], str(tmp_path)))["exit_code"] == 0
     assert runner_wait.targets("root-session", "root.json", None) == []

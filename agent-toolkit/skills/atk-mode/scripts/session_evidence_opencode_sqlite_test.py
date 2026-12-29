@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from agent_toolkit import atk
-from agent_toolkit._common import session_review
+from agent_toolkit._common import opencode_records, session_cost, session_review
 
 
 def _invoke(arguments: list[str]) -> int:
@@ -324,3 +324,23 @@ def test_opencode_sqlite_input_failure_is_actionable_and_read_only(
     assert "次の操作:" in captured.err and "--opencode-session-id" in captured.err
     assert not (work / "conversation.md").exists()
     assert (database.read_bytes() if database.is_file() else None) == before
+
+
+def test_sqlite_usage_is_priced_once_per_assistant_message(tmp_path: Path) -> None:
+    database = tmp_path / "opencode.db"
+    _database(database)
+    with contextlib.closing(sqlite3.connect(database)) as connection:
+        connection.execute("UPDATE message SET data=json_set(data, '$.modelID', 'gpt-6.1-terra') WHERE id='msg-02'")
+        connection.commit()
+    records, _ = opencode_records.collect_records("ses_main", database, main_only=True)
+    entries = [row.entry for row in records[0].records]
+    prices = list(session_cost.response_prices("opencode", entries))
+    assert len(prices) == 2
+    assert prices[0].tokens == {
+        "input_tokens": 100,
+        "output_tokens": 10,
+        "cache_read_input_tokens": 5,
+        "cache_creation_input_tokens": 2,
+    }
+    estimate = session_cost.estimate_record(session_cost.CostRecord("ses_main", "opencode", entries))
+    assert estimate.usage_estimate_usd == pytest.approx((100 + 10 * 5 + 5 * 0.05 + 2 * 1.25) / 1_000_000)

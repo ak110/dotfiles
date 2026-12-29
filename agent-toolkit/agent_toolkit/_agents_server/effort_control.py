@@ -91,9 +91,9 @@ async def resume_changed(
     sessions: Mapping[str, SessionState], send: Callable[[SessionState, str], Awaitable[engine_types.DeliveryResult]]
 ) -> None:
     for session in tuple(sessions.values()):
-        reserved = session.effort_resume_turn is not None
+        reserved = session.effort_resume_turn
         if not session.begin_effort_resume():
-            if reserved and session.effort_resume_turn is None:
+            if reserved is not None and session.effort_resume_turn is None:
                 session.touch()
             continue
         body = message_format.auto_message(
@@ -110,8 +110,12 @@ async def resume_changed(
         except resume_waits.HeldResultTakenError:
             pass
         except Exception as error:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
+            if session.turn_seq != reserved:
+                continue
+            session.status = "failed"
             session.error = {
-                "message": str(error),
+                "message": str(error) or type(error).__name__,
                 "nextAction": "`atk agents show`で状態を確認し、親から`atk agents send-message`で続きを指示する",
             }
+            session.record_turn_completed()
         session.touch()

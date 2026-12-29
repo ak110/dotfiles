@@ -407,8 +407,6 @@ def evaluate(
     refused: dict[ModelCandidate, Admission] = {}
     for payment, batch in passes:
         skipped = metered_skipped if payment == "only" else regular_skipped
-        if payment == "all":
-            skipped.update(recorded)
         mode: _config_resolution.PaygMode = "exclude" if payment == "recorded" else payment
         for candidate in batch:
             if candidate in skipped or candidate in admitted:

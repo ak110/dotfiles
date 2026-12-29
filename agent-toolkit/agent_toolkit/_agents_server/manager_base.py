@@ -71,7 +71,6 @@ class ManagerBase:
         self.expired_sessions: dict[str, SessionResumeState] = {}
         self._pending_resumes: dict[str, PendingResume] = {}
         self._condition = asyncio.Condition()
-        self._resume_locks: dict[str, asyncio.Lock] = {}
         self._backends: dict[str, backends.Backend] = {}
         self._auto_resume_in_flight: set[str] = set()
         self._recovery_checks: dict[

@@ -8,6 +8,8 @@ import logging
 import sys
 from pathlib import Path
 
+from agent_toolkit._common import host_homes
+
 from pytools._internal import cleanup_paths, common, log_format, post_apply_outcome, setup_codex_links
 
 logger = logging.getLogger(__name__)
@@ -250,6 +252,8 @@ def cleanup() -> post_apply_outcome.PostApplyOutcome:
     total_removed = 0
     failures: list[str] = []
     for base_dir, content_entries in _REMOVED_PATHS_IF_CONTENT.items():
+        if base_dir == Path.home() / ".claude" and base_dir != host_homes.claude_config_dir():
+            continue
         total_removed += cleanup_paths.cleanup_paths_if_content_matches(
             base_dir,
             {e.path: e.expected for e in content_entries if not e.windows_only or sys.platform == "win32"},
@@ -257,6 +261,8 @@ def cleanup() -> post_apply_outcome.PostApplyOutcome:
         )
     root = common.find_dotfiles_root()
     for base_dir, entries in _REMOVED_PATHS.items():
+        if base_dir == Path.home() / ".claude" and base_dir != host_homes.claude_config_dir():
+            continue
         total_removed += cleanup_paths.cleanup_paths(
             base_dir, [e.path for e in entries if not e.empty_dir_only], failures=failures
         )

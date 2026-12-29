@@ -11,6 +11,8 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+from agent_toolkit._common import host_homes
+
 from pytools._internal import (
     cleanup_paths,
     common,
@@ -26,8 +28,8 @@ logger = logging.getLogger(__name__)
 RULES = Path(".agents/rules")
 SKILLS = Path(".agents/skills")
 _NAME = "agent-toolkit-personal"
-_CLAUDE_RULES = Path(".claude/rules")
-_CLAUDE_SKILLS = Path(".claude/skills")
+_CLAUDE_RULES = Path("rules")
+_CLAUDE_SKILLS = Path("skills")
 _CODEX_AGENTS = Path(".codex/AGENTS.md")
 _AGY_RULES = Path(".gemini/config/rules")
 
@@ -110,7 +112,7 @@ _SKILL_FILES = {
 
 _START = f"<!-- {_NAME}:start ~/{RULES.as_posix()}/からupdate-dotfilesが作る。変更は元のファイルに書く。 -->"
 _END = f"<!-- {_NAME}:end -->"
-_CODEX_BLOCK = re.compile(rf"\n*<!-- {_NAME}:start[^\n]*\n.*\n{re.escape(_END)}\n?", re.DOTALL)
+_CODEX_BLOCK = re.compile(rf"^<!-- {_NAME}:start[^\n]*\n.*?^{re.escape(_END)}$", re.DOTALL | re.MULTILINE)
 _LEGACY_CODEX_AGENTS = re.compile(
     r"\A<!-- dotfilesリポジトリの\.chezmoi-source/dot_codex/AGENTS\.md[^\n]*\n\n<atk-auto [^\n]*\n.*?\n</atk-auto>\n?",
     re.DOTALL,
@@ -335,7 +337,7 @@ def _remove_moved_rules(home: Path, failures: list[str]) -> bool:
 
 
 def _claude_directory(home: Path, relative: Path) -> Path:
-    directory = home / relative
+    directory = host_homes.claude_config_dir(home=home) / relative
     directory.mkdir(parents=True, exist_ok=True)
     # 置き場所の途中がリンクだと、字面から求めた相対リンクが別の場所を指す。 pyfltr: allow-comment(判断の理由)
     return directory.resolve()
@@ -376,7 +378,7 @@ def _connect_claude_skills(home: Path, notices: list[post_apply_outcome.PostAppl
 
 def release_skill_links(targets: set[str]) -> None:
     """Windowsのchezmoiは、配布先の途中にジャンクションがあると失敗する（2.74.2で確認）。 pyfltr: allow-comment(外部制約)"""
-    claude = Path.home() / _CLAUDE_SKILLS
+    claude = host_homes.claude_config_dir() / _CLAUDE_SKILLS
     names = {Path(target).relative_to(claude).parts[0] for target in targets if Path(target).is_relative_to(claude)}
     for name in names:
         if common.is_link_like(claude / name) and setup_codex_links.points_to(claude / name, Path.home() / SKILLS / name):
@@ -479,11 +481,14 @@ def _connect_claude_rules(home: Path, notices: list[post_apply_outcome.PostApply
 def _connect_codex_rules(home: Path, rules: dict[str, str]) -> bool:
     path = home / _CODEX_AGENTS
     current = path.read_text(encoding="utf-8") if path.exists() else ""
-    kept = _CODEX_BLOCK.sub("\n", _LEGACY_CODEX_AGENTS.sub("", current)).strip("\n")
-    parts = [kept] if kept else []
-    if rules:
-        parts.append("\n\n".join([_START, *sections(rules), _END]))
-    updated = "\n\n".join(parts) + "\n" if parts else ""
+    kept = _LEGACY_CODEX_AGENTS.sub("", current)
+    block = "\n\n".join([_START, *sections(rules), _END]) if rules else ""
+    updated, replaced = _CODEX_BLOCK.subn(lambda _: block, kept, count=1)
+    if not replaced and block:
+        updated = "\n\n".join(filter(None, (kept.rstrip("\n"), block)))
+    updated = updated.rstrip("\n")
+    if updated:
+        updated += "\n"
     if updated == current:
         return False
     if updated:

@@ -17,6 +17,26 @@ from ._test_helpers import _marketplace_paths as _marketplace_paths
 from ._test_helpers import _resolve_claude as _resolve_claude
 
 
+def test_custom_claude_home(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    custom = tmp_path / "custom"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(custom))
+    code = """
+from pathlib import Path
+from pytools._internal import claude_common, claude_marketplace, update_claude_settings
+from pytools._internal import common
+common.find_dotfiles_root = Path.cwd
+assert not update_claude_settings.run().failure
+print(claude_common.INSTALLED_PLUGINS_PATH)
+print(claude_marketplace._KNOWN_MARKETPLACES_PATH)
+"""
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", check=True)
+    assert (custom / "settings.json").is_file()
+    assert (custom / ".claude.json").is_file()
+    assert result.stdout.splitlines() == [
+        str(custom / "plugins" / name) for name in ("installed_plugins.json", "known_marketplaces.json")
+    ]
+
+
 class TestMarketplaceAlreadyRegistered:
     @pytest.fixture(autouse=True)
     def _no_files(
