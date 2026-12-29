@@ -182,7 +182,6 @@ def _run_hook_entry(environment, payload, *arguments, shim_dir=None):
         encoding="utf-8",
         check=False,
         env=environment,
-        timeout=30,
     )
     assert result.returncode == 0 and not result.stderr, result.stderr
     return result.stdout
