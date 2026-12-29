@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit._atk import antigravity_usage, usage_refresh
 from agent_toolkit._common import usage_settings
-from agent_toolkit._testing import isolation
+from agent_toolkit._testing import fixed_responses, isolation
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
     _ScreenHarness,
@@ -36,7 +36,7 @@ _GROUP_BOXES = """groups => groups.map(group =>
 )"""
 
 
-def _record_scoped_claude_limits(monkeypatch: pytest.MonkeyPatch, *, now: int | None = None) -> None:
+def _record_scoped_claude_limits(*, now: int | None = None) -> None:
     now = int(time.time()) if now is None else now
     fable = {"model": {"display_name": "Fable"}, "surface": None}
     limits = [
@@ -57,11 +57,10 @@ def _record_scoped_claude_limits(monkeypatch: pytest.MonkeyPatch, *, now: int | 
     ]
     usage_settings.record_metadata("claude", {"account": "local-claude", "contract": "team"})
     usage_refresh.record_claude_report({"rate_limits": {"limits": limits}}, contract="team")
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
 
 
 async def test_quota_rows_sit_under_their_target(screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_scoped_claude_limits(monkeypatch)
+    _record_scoped_claude_limits()
     page = screen_harness.page
     await screen_harness.prepare_values()
     for width in [1280, 390]:
@@ -91,7 +90,7 @@ async def test_same_usage_redraw_keeps_metric_section_node(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     base = (int(time.time()) // 60) * 60
-    _record_scoped_claude_limits(monkeypatch, now=base)
+    _record_scoped_claude_limits(now=base)
     page = screen_harness.page
     await page.set_viewport_size({"width": 1280, "height": 900})
     await screen_harness.prepare_values()
@@ -134,7 +133,7 @@ async def test_antigravity_five_hour_keeps_an_unknown_reset_row(
         )
     ]
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
+    fixed_responses.display(monkeypatch, refresh_failures=[])
     page = screen_harness.page
     await screen_harness.prepare_values()
     for width in [1280, 390]:

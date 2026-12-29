@@ -10,7 +10,7 @@ import pytest
 from agent_toolkit._agents_server import claude, configured_model, connection_plan, resume_waits, state
 from agent_toolkit._atk import claude_connection, claude_connection_plan, config_resolution
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import fixed_responses, limit_policies
 from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -44,7 +44,7 @@ async def test_every_scene_gives_the_same_connection_for_the_same_state(
     if wait is not None:
         limit_policies.use(monkeypatch, "claude", wait=wait)
     connections = tuple(claude_connection.Connection(kind) for kind in _KINDS)
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: claude_connection.Candidates(connections))
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates(connections))
     fits = other = False
     monkeypatch.setattr(config_resolution, "payg_turn_fits", lambda *_a, **_kw: fits)
     monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _session: other)

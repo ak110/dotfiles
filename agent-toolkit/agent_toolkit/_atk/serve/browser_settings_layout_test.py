@@ -5,7 +5,7 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_screen, config_settings, config_usage, usage_refresh
+from agent_toolkit._atk import config_screen, config_settings, config_usage
 from agent_toolkit._atk.serve.browser_settings_test import (
     _observe_settings_reads,
     _open_setting,
@@ -61,11 +61,6 @@ _LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects()
 })"""
 _WATCHED = ":is(summary, input, select, textarea)"
 _LOADING_WATCHED = ":is(summary, legend, label, [role=group] > span, button, .settings-host-value)"
-
-
-@pytest.fixture(autouse=True)
-def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
 
 
 async def _show_group(page: playwright.async_api.Page, group: str) -> playwright.async_api.Locator:

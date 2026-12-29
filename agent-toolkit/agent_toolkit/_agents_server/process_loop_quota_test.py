@@ -35,7 +35,7 @@ from agent_toolkit._atk.loop import children, cli, orchestrator_status, runner, 
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._common import agents_db, display_time, quota_failure, state_paths, stop_reasons, usage_settings
-from agent_toolkit._testing import legacy_status_files, limit_policies, manager_conversation
+from agent_toolkit._testing import fixed_responses, legacy_status_files, limit_policies, manager_conversation
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.status_file_checkpoints import StartedBackend
@@ -368,7 +368,7 @@ async def test_always_policy_makes_the_server_wait_on_the_same_connection(
     session.availability_checked = True
     session.status = "running"
     session.usage_limit = samples.UsageLimitState("rejected", "seven_day", samples.WEEKLY_RESETS_AT)
-    monkeypatch.setattr(samples.claude_connection, "candidates", lambda *_a, **_k: samples._connections("subscription"))
+    fixed_responses.connections(monkeypatch, samples._connections("subscription"))
     weekly = {"message": samples.WEEKLY_LIMIT_MESSAGE, "apiErrorStatus": 429}
     assert samples.resume_waits.begin_usage_limit_wait(session, {"status": "failed", "error": weekly, "agent_message": ""})
     assert session.claude_connection == "subscription", "待つ上限では接続を変えない"

@@ -7,8 +7,7 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import usage_refresh
-from agent_toolkit._testing import serve_browser_manual
+from agent_toolkit._testing import fixed_responses, serve_browser_manual
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
@@ -36,7 +35,7 @@ async def _wait_for_calls(log: pathlib.Path, host: str) -> list[str]:
 async def test_browser_fixture_blocks_real_ssh(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {})
+    fixed_responses.display(monkeypatch)
     guard = shutil.which("ssh")
     assert guard is not None
     log = pathlib.Path(guard).parent / "calls.log"

@@ -10,10 +10,10 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import usage_refresh
 from agent_toolkit._atk.serve import retained, sessions_local, sessions_remote
 from agent_toolkit._atk.ssh import remote
 from agent_toolkit._common import session_activity, session_layout, session_registry, state_paths
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.agents_server_commands_support import (
     _agent_row_status,
     _write_completed_child_result,
@@ -45,7 +45,7 @@ def isolate_background_backends(monkeypatch: pytest.MonkeyPatch) -> None:
         pass
 
     monkeypatch.setattr(sessions_remote.RemoteSessionClient, "run", skip_resident_connection)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {})
+    fixed_responses.display(monkeypatch)
 
 
 @pytest.mark.cpu_limit(

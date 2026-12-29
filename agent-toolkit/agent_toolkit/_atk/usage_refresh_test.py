@@ -15,6 +15,7 @@ import pytest
 
 from agent_toolkit._atk import (
     antigravity_usage,
+    claude_connection,
     claude_usage_refresh,
     config_usage,
     launch_refresh,
@@ -24,7 +25,7 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._common import file_lock, process_tree, state_paths, usage_observation, usage_settings, windows_job
 from agent_toolkit._common.claude_connection import Connection
-from agent_toolkit._testing import claude_usage, isolation
+from agent_toolkit._testing import claude_usage, fixed_responses, isolation
 
 
 @pytest.fixture(autouse=True)
@@ -170,11 +171,7 @@ def test_failed_refresh_preserves_verified_identity_unless_account_changed(
         return SimpleNamespace(returncode=0 if auth is not None and "auth" in argv else 1, stdout=auth or "")
 
     monkeypatch.setattr(usage_refresh.codex_models, "with_app_server", unavailable)
-    monkeypatch.setattr(
-        usage_refresh.claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: SimpleNamespace(connections=[SimpleNamespace(kind="subscription")]),
-    )
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((claude_connection.Connection("subscription"),)))
     monkeypatch.setattr(usage_refresh.claude_connection, "connection_environment", lambda *_args: {})
     monkeypatch.setattr(usage_refresh.claude_connection, "isolation_keys", lambda *_args: frozenset())
     monkeypatch.setattr(claude_usage_refresh.claude_settings, "merge_settings", lambda *_args, **_kwargs: "{}")

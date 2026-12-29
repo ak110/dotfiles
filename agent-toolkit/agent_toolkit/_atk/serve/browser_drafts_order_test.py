@@ -8,7 +8,7 @@ from agent_toolkit._atk import config_settings, config_usage
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.serve.browser_asset_reload_test import _assert_kept, _serve_newer_assets
 from agent_toolkit._atk.serve.browser_drafts_test import _AWI, _offer, _open_target, _thread
-from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
+from agent_toolkit._atk.serve.browser_settings_test import _open_setting
 from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.serve.browser_wi_order_test import _Held, _open, _reopen_while_answering, _write
 from agent_toolkit._atk.wi import uwi_thread

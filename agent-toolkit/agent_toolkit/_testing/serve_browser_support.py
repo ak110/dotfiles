@@ -20,7 +20,7 @@ import playwright.async_api
 import pytest
 import pytest_asyncio
 
-from agent_toolkit._atk import antigravity_usage, config_stage_models, status_resources, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config_stage_models, status_resources
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import cli as serve_cli
@@ -41,6 +41,7 @@ from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import (
     browser_evidence,
+    fixed_responses,
     pytest_cpu_budget,
     screen_order,
     serve_browser_transport,
@@ -488,7 +489,7 @@ async def _browser_fixture(
     if os.name != "posix":
         pytest.skip("ブラウザー試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: usage_refresh.RefreshResult([]))
+    fixed_responses.empty_refresh(monkeypatch)
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     async with browser_evidence.recorded(request, shared_serve_browser, browser_evidence_root, monkeypatch) as browser:
         yield browser

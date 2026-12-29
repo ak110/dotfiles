@@ -4,7 +4,6 @@ import playwright.async_api
 import pytest
 import quart
 
-from agent_toolkit._atk import usage_refresh
 from agent_toolkit._testing.serve_browser_harness_support import _isolate_screen_server
 from agent_toolkit._testing.serve_browser_support import (
     _browser_app,
@@ -22,7 +21,6 @@ _FILENAME = "20261001-100000-001.md"
 
 def _app(tmp_path, monkeypatch) -> quart.Quart:
     _isolate_screen_server(tmp_path, monkeypatch)
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **kwargs: [])
     _entry_path(tmp_path, _FILENAME).write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n# 表示する項目\n", encoding="utf-8"
     )
