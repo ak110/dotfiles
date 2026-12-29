@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 import subprocess
 from typing import Any
@@ -369,6 +370,7 @@ def test_gitlab_can_recover_from_initial_wrong_pipeline_id(tmp_path, monkeypatch
         return subprocess.CompletedProcess(command, 0, json.dumps(payload).encode(), b"")
 
     monkeypatch.setattr(json_command.subprocess, "run", run)
+    monkeypatch.setattr(wait_ci, "wait_for_ci", functools.partial(wait_ci.wait_for_ci, sleep_fn=lambda _seconds: None))
     opts = _port_endpoint_options("group/repo")
     original = tmp_path / "original.json"
     corrected = tmp_path / "corrected.json"
