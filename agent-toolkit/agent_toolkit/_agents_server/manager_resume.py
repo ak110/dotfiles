@@ -160,14 +160,21 @@ class ManagerResume(responses.ManagerResponses):
             raise
         finally:
             session.auto_resume = None
-            if session.result_available:
+            if session.result_available and (resume.result is not None or resume.cancelled):
                 session.touch()
             if resume.cancelled:
                 self._schedule_archive(session)
             await self._notify_waiters()
 
     async def _send_auto(self, session: SessionState, prompt: str, **options: Any) -> manager_types.BackendReply:
-        return await self._auto_resume(session, functools.partial(self._send_with_resources, session, prompt, **options))
+        delivery = await self._auto_resume(session, functools.partial(self._send_with_resources, session, prompt, **options))
+        if delivery.get("delivery") == "reply_failed":
+            if options.get("result_recovery"):
+                raise RuntimeError("返却形式の回復入力を配送できませんでした")
+            failure = delivery.get("error")
+            reason = failure.get("beforeSendReason") if isinstance(failure, dict) else None
+            raise RuntimeError("再開の入力を配送できなかった" + (f": {reason}" if reason else ""))
+        return delivery
 
     async def _advance_child_session_wait(self, session: SessionState) -> None:
         if not session.awaiting_auto_resume or session.pending_result is None:
@@ -224,7 +231,7 @@ class ManagerResume(responses.ManagerResponses):
             reason = session.result_contract_recovery_reason or "返却形式を検査できません"
             session.result_contract_recovery_consumed = True
             try:
-                delivery = await self._send_auto(
+                await self._send_auto(
                     session,
                     wrap_delivery_body(
                         (
@@ -243,8 +250,6 @@ class ManagerResume(responses.ManagerResponses):
                     ),
                     result_recovery=True,
                 )
-                if delivery.get("delivery") == "reply_failed":
-                    raise RuntimeError("返却形式の回復入力を配送できませんでした")
             except resume_waits.HeldResultTakenError:
                 if owns_recovery():
                     session.result_contract_recovery_consumed = False
@@ -431,7 +436,7 @@ class ManagerResume(responses.ManagerResponses):
         delivered = False
         try:
             delivery = await self._send_auto(session, prompt)
-            delivered = delivery.get("delivery") != "reply_failed"
+            delivered = True
         except resume_waits.HeldResultTakenError:
             return False
         except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
@@ -452,8 +457,6 @@ class ManagerResume(responses.ManagerResponses):
         finally:
             if repair_message and not delivered:
                 session.codex_self_message_repair_consumed = False
-        if not delivered:
-            return False
 
         session.discard_child_completions(identifiers)
         session.codex_terminal_subagent_thread_ids.difference_update(identifiers)
@@ -662,11 +665,7 @@ class ManagerResume(responses.ManagerResponses):
             return False
         turn_seq = session.turn_seq
         try:
-            delivery = await self._send_auto(session, prompt)
-            if delivery.get("delivery") == "reply_failed":
-                failure = delivery.get("error")
-                reason = failure.get("beforeSendReason") if isinstance(failure, dict) else None
-                raise RuntimeError("再開の入力を配送できなかった" + (f": {reason}" if reason else ""))
+            await self._send_auto(session, prompt)
         except resume_waits.HeldResultTakenError:
             return False
         except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
@@ -746,8 +745,8 @@ class ManagerResume(responses.ManagerResponses):
         prompt: ResumePrompt,
     ) -> SessionState:
         session_id = resume_state.session_id
-        await run_file_operation(connection_limit.require_session_scope, session_id)
         try:
+            await run_file_operation(connection_limit.require_session_scope, session_id)
             backend = self._backend(resume_state.engine)
             prompt.deliveries = ContextDeliveries(resume_state.context_deliveries)
             prompt.context = await run_file_operation(
@@ -885,24 +884,4 @@ class ManagerResume(responses.ManagerResponses):
         self.expired_sessions.pop(session.session_id, None)
         if self._pending_resumes.get(session.session_id) is pending:
             self._pending_resumes.pop(session.session_id, None)
-        session.status = "interrupted"
-        session.record_turn_completed()
-        session.interrupt_requested = False
-        session.touch()
-        await self._notify_waiters()
-        return session, False
-
-    async def _resume_and_reply(
-        self,
-        resume_state: SessionResumeState,
-        prompt: str,
-        previous_result: manager_types.StoppedResult | None = None,
-    ) -> manager_types.Delivered:
-        await self._wait_for_resource_release(resume_state.session_id)
-        await launch_requests.reject_stale_role_reply(resume_state)
-        pending, ticket = self._start_resume(
-            resume_state,
-            prompt,
-            previous_result,
-        )
-        return cast(manager_types.Delivered, await self._resume_response(pending, ticket))
+        return session, session.interrupt_requested
