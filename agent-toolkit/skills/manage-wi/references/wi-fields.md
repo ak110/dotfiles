@@ -40,7 +40,7 @@ UWIの`choices`は、`--question-file`のJSONに書く。
 ### 優先度
 
 AWIの`priority`は、割り当ての順を`high`・`normal`・`low`で決める（省略は`normal`）。
-同じ優先度では登録の古い順に割り当てる。
+同じ優先度では登録の古い順に割り当てる（余った利用枠で進める仕事は`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」の着手の順に従う）。
 登録する人が付け、理由を本文に書く。
 変える時は`atk wi edit`の原稿に`priority: <値>`を書く。
 
