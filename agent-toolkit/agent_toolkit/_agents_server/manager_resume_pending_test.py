@@ -4,6 +4,7 @@ import asyncio
 import pathlib
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -89,7 +90,7 @@ async def test_concurrent_followup_takes_over_a_cancelled_resume(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ending", ["kill", "failure"])
+@pytest.mark.parametrize("ending", ["kill", "kill-after-delivery", "failure"])
 async def test_waiting_followup_is_delivered_after_the_earlier_resume_ends(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ending: str
 ) -> None:
@@ -106,6 +107,8 @@ async def test_waiting_followup_is_delivered_after_the_earlier_resume_ends(
             if backend.resume_started.is_set():
                 backend.release_resume.set()
                 return await resume(*args, **kwargs)
+            if ending == "kill-after-delivery":
+                await args[1].deliver(AsyncMock())
             backend.resume_started.set()
             await fail_first.wait()
             raise RuntimeError("先行の再開に失敗")
@@ -124,7 +127,7 @@ async def test_waiting_followup_is_delivered_after_the_earlier_resume_ends(
         monkeypatch.setattr(pending.prompt, "submit_or_observe", observe)
         second = asyncio.create_task(manager.send_message(session.session_id, "後続", timeout=5))
         await observed.wait()
-        if ending == "kill":
+        if ending.startswith("kill"):
             with pytest.raises(ActionableError, match="中断要求は未配送"):
                 await manager.kill(session.session_id, timeout=1)
         else:
@@ -132,8 +135,9 @@ async def test_waiting_followup_is_delivered_after_the_earlier_resume_ends(
             pending.prompt.close()
             fail_first.set()
         assert (await second)["delivery"] == "reply_started"
-        with pytest.raises(asyncio.CancelledError if ending == "kill" else RuntimeError):
+        with pytest.raises(RuntimeError if ending == "failure" else asyncio.CancelledError):
             await first
+        assert session.session_id not in manager.expired_sessions
         assert manager.sessions[session.session_id].followup_prompts == ("後続",)
 
 

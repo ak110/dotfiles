@@ -12,6 +12,7 @@ from agent_toolkit._agents_server import session_errors, state
 from agent_toolkit._atk import lane_records, lane_workers
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import delivery_class, session_registry, task_documents
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
@@ -137,6 +138,63 @@ async def test_finished_worker_is_not_resumed_beside_its_successor(lane: lane_wo
         _publish("successor", "続きの仕事", lane, running=False)
         await manager.send_message(identifier, "再開せよ")
         assert backend.send_calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["kill", "failure"])
+async def test_followup_waiting_for_a_resume_keeps_the_lane(
+    lane: lane_workers.Lane, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    async with _manager_with_fake("codex") as (manager, backend), _manager_with_fake("codex") as (other, other_backend):
+        for item in (manager, other):
+            item.launcher_session_id = lambda: _SUPERVISOR  # type: ignore[method-assign]
+        worktree = str(lane.record["worktree"])
+        identifier = (await manager.start("execute", "レーンの仕事", worktree))["session_id"]
+        session = manager.sessions[identifier]
+        session.status = "completed"
+        session.record_turn_completed()
+        _publish(identifier, "レーンの仕事", lane, running=False)
+        manager._expire_session(identifier)
+        entered = [asyncio.Event(), asyncio.Event()]
+        release = [asyncio.Event(), asyncio.Event()]
+        resume = backend.resume
+        calls = iter(range(2))
+
+        async def hold(*args: Any, **kwargs: Any) -> state.SessionState:
+            index = next(calls)
+            entered[index].set()
+            await release[index].wait()
+            if index == 0:
+                raise RuntimeError("先行の再開に失敗")
+            return await resume(*args, **kwargs)
+
+        monkeypatch.setattr(backend, "resume", hold)
+        first = asyncio.create_task(manager.send_message(identifier, "先行"))
+        await entered[0].wait()
+        observed = asyncio.Event()
+        prompt = manager._pending_resumes[identifier].prompt
+        submit = prompt.submit_or_observe
+
+        def observe(body: str) -> tuple[int | None, asyncio.Event | None]:
+            observed.set()
+            return submit(body)
+
+        monkeypatch.setattr(prompt, "submit_or_observe", observe)
+        second = asyncio.create_task(manager.send_message(identifier, "後続"))
+        await observed.wait()
+        if ending == "kill":
+            with pytest.raises(ActionableError, match="中断要求は未配送"):
+                await manager.kill(identifier, timeout=1)
+        else:
+            release[0].set()
+        await entered[1].wait()
+        await asyncio.gather(first, return_exceptions=True)
+        with pytest.raises(lane_workers.LaneWorkerConflict):
+            await other.start("execute", "別の依頼", worktree)
+        assert not other_backend.start_calls
+        release[1].set()
+        assert (await second)["delivery"] == "reply_started"
+        assert not manager._lane_reservations
 
 
 def test_only_lane_workers_are_counted(lane: lane_workers.Lane, tmp_path: pathlib.Path) -> None:

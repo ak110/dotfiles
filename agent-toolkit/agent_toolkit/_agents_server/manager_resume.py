@@ -877,10 +877,11 @@ class ManagerResume(responses.ManagerResponses):
         session = self.sessions.get(resume_state.session_id)
         if session is None or session.turn_seq <= resume_state.turn_seq:
             identifier = resume_state.session_id
-            if session is None:
-                self.expired_sessions[identifier] = resume_state
+            # 待っていた追送が先に次の再開を始めていれば、古い状態へ戻さない。 pyfltr: allow-comment(判断の理由)
             if self._pending_resumes.get(identifier) is pending:
                 self._pending_resumes.pop(identifier, None)
+                if session is None:
+                    self.expired_sessions[identifier] = resume_state
             await self._notify_waiters()
             raise ActionableError(
                 "再開待ちを取り消した。新しいターンが成立しておらず、中断要求は未配送です",
