@@ -133,6 +133,10 @@ class _RecordSources:
             session_record_paths.RecordLocator(codex_home=codex, claude_home=claude, state_root=state) if indexed else None
         )
         self.table_since: datetime.datetime | None = None
+        self.index_prefix = ""
+        """前日の集計は、直近の集計のために残した読み取り結果を期間の外として捨てるため、索引を分ける。
+        pyfltr: allow-comment(判断の理由)
+        """
         self._requested: set[str] = set()
         self.lanes: set[str] = set()
         self.orchestrators: set[str] = set()

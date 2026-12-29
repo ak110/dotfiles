@@ -12,6 +12,7 @@ import sqlite3
 from typing import Any
 
 from agent_toolkit._common import display_time, effort, model_pricing, usage_consumption, usage_observation
+from wi_stage_costs_daily import kind_shares, purpose
 from wi_stage_costs_index import load_records
 from wi_stage_costs_methods import method_costs, method_shares, method_table
 from wi_stage_costs_records import (
@@ -118,6 +119,7 @@ def period_price(
     merge_shares: dict[str, float],
     pruned: bool,
     has_wi_data: bool,
+    surplus: dict[str, float],
     *,
     registration_gap: bool = False,
 ) -> dict[str, Any]:
@@ -143,6 +145,7 @@ def period_price(
     roles: dict[str, float] = collections.defaultdict(float)
     without_role: dict[tuple[str, str], float] = collections.defaultdict(float)
     methods: dict[str, float] = collections.defaultdict(float)
+    by_cell: dict[tuple[str, str, str], list[float]] = collections.defaultdict(lambda: [0.0, 0.0])
     by_use: dict[str, dict[str, float]] = {use: collections.defaultdict(float) for use in USES}
     by_document: dict[str, float] = collections.defaultdict(float)
     conversations = {}
@@ -186,6 +189,8 @@ def period_price(
             continue
         role = "オーケストレーター" if sid in roots else item.role if item else None
         shares = method_shares(sid, sessions, merge_shares)
+        kinds = kind_shares(sid, sessions, surplus)
+        models_seen: set[str] = set()
         if not usage.responses and (started is None or started >= since):
             missing.add(sid)
         context = responses = 0
@@ -227,13 +232,21 @@ def period_price(
                 group["unpriced"] += 1
             else:
                 group["known_usd"] += response.usd
+                name = role or "不明"
                 if role is None and item is not None and item.launch_kind is not None:
                     without_role[item.launch_kind, item.label] += response.usd
+                    name = purpose(item.launch_kind, item.label)
                 else:
-                    roles[role or "不明"] += response.usd
+                    roles[name] += response.usd
+                model = response.model or "不明"
+                for kind, part in kinds.items():
+                    cell = by_cell[name, model, kind]
+                    cell[0] += response.usd * part
+                    cell[1] += 0.0 if model in models_seen else part
+                models_seen.add(model)
                 for use, part in uses.items():
-                    kind, document = split_document(use)
-                    by_use[kind][usage.runtime or "不明"] += part
+                    use_kind, document = split_document(use)
+                    by_use[use_kind][usage.runtime or "不明"] += part
                     if document is not None:
                         by_document[document] += part
                 for method, part in shares.items():
@@ -279,6 +292,7 @@ def period_price(
         "usd_per_adopted": known / len(accepted) if accepted and complete and not uncertain else None,
         "missing_sessions": sorted(missing),
         "by_model": by_model,
+        "usd_by_role_model_kind": [[*key, *value] for key, value in sorted(by_cell.items())],
         "known_usd_by_role": roles,
         "known_usd_by_use": by_use,
         "known_usd_by_document": dict(sorted(by_document.items(), key=lambda item: -item[1])),

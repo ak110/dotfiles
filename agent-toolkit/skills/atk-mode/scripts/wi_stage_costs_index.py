@@ -131,7 +131,7 @@ def load_records(
 
     roots = hashlib.sha256(json.dumps([str(homes.codex), str(homes.claude)]).encode()).hexdigest()[:32]
     entries = derived_index.refreshed(
-        homes.state / "session-review" / "wi-stage-costs" / f"{roots}-{name}.json",
+        homes.state / "session-review" / "wi-stage-costs" / f"{roots}-{homes.index_prefix}{name}.json",
         _code(),
         listed,
         derive,
