@@ -2,32 +2,25 @@ import datetime
 import math
 import sqlite3
 from collections.abc import Callable
+from typing import Literal
 
 from agent_toolkit._atk import claude_connection, config_resolution, config_stage_models
 from agent_toolkit._atk.loop.supervisor_records import Operations, State
-from agent_toolkit._common import payg_spending
+from agent_toolkit._common import payg_spending, usage_permissions
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 NOTICE = "オーケストレーターはClaudeの週予算で停止中、設定で解除できる"
 
 
-def proposal() -> tuple[int, str] | None:
-    if not claude_connection.payg_configured():
+def proposal() -> tuple[int, str] | Literal["unknown"] | None:
+    configured = claude_connection.payg_configured()
+    if configured is None:
+        return "unknown"
+    if not configured:
         return None
-    if "payg" not in config_resolution.allocation_kinds("claude"):
-        return None
-    status = config_resolution.payg_budget_status("claude", reservations_when_spent=True)
-    if (
-        not (budget := status.budget_usd)
-        or status.unlimited
-        or status.reason
-        or status.stale_hosts
-        or status.missing_hosts
-        or status.shared_unresolved
-        or status.requires_shared_authority
-        and not status.wallet_protocol
-    ):
-        return None
+    kinds, reason = config_resolution.allocation_with_reason("claude")
+    if "payg" not in kinds:
+        return "unknown" if reason == usage_permissions.Reason.PERMISSION_UNKNOWN else None
     candidates, _ = config_resolution.stage_model_candidates("orchestrate")
     estimates = []
     for raw in candidates.split(","):
@@ -35,6 +28,18 @@ def proposal() -> tuple[int, str] | None:
         if engine == "claude" and (price := payg_spending.default().estimate_usd(engine, model, "orchestrate")) is not None:
             estimates.append(price)
     if not estimates:
+        return None
+    status = config_resolution.payg_budget_status("claude", reservations_when_spent=True)
+    if (
+        status.reason
+        or status.stale_hosts
+        or status.missing_hosts
+        or status.shared_unresolved
+        or status.requires_shared_authority
+        and not status.wallet_protocol
+    ):
+        return "unknown"
+    if not (budget := status.budget_usd) or status.unlimited:
         return None
     needed = status.used_usd + status.reserved_usd + status.margin_usd + min(estimates)
     if status.allowed and round(needed, 6) <= budget:
@@ -53,6 +58,8 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
                 f"WARNING process-loop: Claudeの週予算を確認できない。次の点検で再試行する: {redact_secrets(str(error))}",
                 flush=True,
             )
+            return
+        if change == "unknown":
             return
         if change is not None:
             if wait is not None and (wait.get("replacing") or change[0] > wait["amount"] or change[1] != wait["until"]):
