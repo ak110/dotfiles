@@ -118,12 +118,12 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
      未検収の差分を混ぜないため、リリースブランチへは直接修正を積まない。
 5. リリースPRを作る。
    同じheadとbaseを持つopenなPRを確かめ、1件なら再利用し、複数なら番号とURLを報告して止まる。
-   0件なら`agent-basics:writing-standards/SKILL.md`「人が読む部分」の変更説明の基準でタイトルと本文を一時領域へ書く。
-   - 本文はユーザーへの影響と必要な操作を先に短く示し、詳しい証拠は記録（計画、WI、CIのrun）の所在で示す。
-   - エンドユーザーに影響する変更を先頭の章に置き、変更の種類ごとに章を分け、1件ずつエンドユーザーが読んで分かる粒度で書く。
-   - バージョンは末尾の`## バージョン`の章にまとめる。
+   0件なら、タイトルは変更の内容が分かる表現にし（バージョンや便の時刻を入れない）、本文は`agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」に従って`write`の担当へ起草を任せ、一時領域へ保存する（`write`の担当を起動できない時は理由を報告に残す）。
+   - 読み手は`atk`の用語と普段の`update-dotfiles`による更新を知っているユーザーとし、変更説明の基準は`agent-basics:writing-standards/SKILL.md`「人が読む部分」に従う。
+   - 本文は普段の更新と違う操作が要る時だけ冒頭へ短く示す（通常の`update-dotfiles`だけで済む時は書かず、冒頭のコミットIDやバージョンの一覧も書かない）。
+   - エンドユーザーに影響する変更を先頭の章に置き、変更の種類ごとに章を分け、1件ずつ何がどう変わったか分かる粒度で書く。
 
-   作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含める）、headを`release/<名前>`、baseを`master`としてPRを作る。
+   作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含め、`投稿先と目的`へ上記の読み手を渡す）、headを`release/<名前>`、baseを`master`としてPRを作る。
    - 完成条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
 6. PRの完全なURLと工程1の候補の完全OID、冒頭の取り込みの許可の条件（受けたとき）を渡して`merge-pr`を起動する。
    `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、リリースブランチの削除、`master`のCIと配布物のReleaseの検収まで行う。

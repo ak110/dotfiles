@@ -29,5 +29,5 @@ PR・MR・Issue・Release・外部チャット等の第三者が読む文面に�
 ### 起動と投稿
 
 1. 対象の日本語本文は`agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」に従って起草・改稿し、タイトル込みの確定文面をUTF-8ファイルへ保存する。
-2. `atk agents start --role external-write-review`へ`文面ファイル`・`投稿先と目的`・`根拠の所在`を渡して起動し、指摘を反映してから認可範囲内で投稿する。
+2. `atk agents start --role external-write-review`へ`文面ファイル`・`投稿先と目的`（想定する読み手を含める）・`根拠の所在`を渡して起動し、指摘を反映してから認可範囲内で投稿する。
    事実の主張が変わった時は、変えた主張と根拠を同じ担当へ`atk agents send-message`で送り、`再レビュー`の要否を尋ねる。
