@@ -10,7 +10,7 @@ uvはブートストラップ自身の実行基盤であるため、ルートの
 mise bootstrap
 ```
 
-`mise bootstrap`はリポジトリ用ツールを導入し、`bootstrap`タスクでPython依存、prekフック、
+`mise bootstrap`はリポジトリ用ツールを導入し、`bootstrap`タスクでPython依存、prekフック、プラグインのバージョンを調べる`pre-push`、
 コミットメッセージテンプレート、ローカルCLIを設定する。
 Python依存の同期では、Makefileから継承する`UV_FROZEN=1`を解除して`uv sync --locked`を実行する。
 `make setup`も同じタスクを呼ぶため、`uv.lock`が不整合な場合はどちらも失敗する。
