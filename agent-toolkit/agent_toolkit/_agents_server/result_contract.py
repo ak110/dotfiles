@@ -91,6 +91,7 @@ RECOVERY_NEXT_ACTION = (
     "返却の本文を読む。求めた結果がそろっていれば、そのまま受け取る。"
     "途中の報告なら、この結果のsession_idへ`atk agents send-message`で残りを続けるよう指示する。"
 )
+_NOT_RECHECKED = frozenset({"external_wait", CONTEXT_HANDOFF_CLASSIFICATION})
 _VALID_CLASSIFICATIONS = frozenset(
     {
         "user_decision",
@@ -272,7 +273,7 @@ def _needs_recheck(session: SessionState, result: dict[str, Any]) -> bool:
         (session.launch_kind == "explore" or role)
         and result.get("status") == "completed"
         and isinstance(message, str)
-        and not reported_classifications(message) <= {CONTEXT_HANDOFF_CLASSIFICATION}
+        and not reported_classifications(message) <= _NOT_RECHECKED
         and not (document is not None and _awaits_ci_fix(document, message))
     )
 
