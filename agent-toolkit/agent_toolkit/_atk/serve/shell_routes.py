@@ -21,7 +21,7 @@ from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import updates as serve_updates
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.ssh.remote import read_failure_payload, read_failure_status
-from agent_toolkit._atk.wi import attachments
+from agent_toolkit._atk.wi import attachments, uwi
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -48,12 +48,14 @@ def reason_without_cli_guidance(text: str) -> str:
     return reason if separator and guidance in Check else text
 
 
-def attachment_result() -> dict[str, object]:
+def saved_fields() -> dict[str, object]:
+    saved: uwi.SavedAnswer | None = quart.g.get("saved_answer")
+    post = {"saved_post_id": saved.post_id} if saved is not None and saved.post_id else {}
     changes: attachments.Changes | None = quart.g.get("attachment_changes")
     if changes is None:
-        return {}
+        return {**post}
     return {
-        **({"saved_post_id": changes.saved_post_id} if changes.saved_post_id else {}),
+        **post,
         **({"masked_attachments": changes.masked} if changes.masked else {}),
         **({"added_hashes": changes.added_hashes} if changes.added_hashes else {}),
     }
@@ -121,7 +123,7 @@ def register_error_handlers(app: quart.Quart) -> None:
     @app.errorhandler(_wi_operations.SyncIncompleteError)
     async def sync_incomplete(error: _wi_operations.SyncIncompleteError) -> tuple[quart.Response, int]:
 
-        return quart.jsonify(error=str(error), code="sync_incomplete", **attachment_result()), 500
+        return quart.jsonify(error=str(error), code="sync_incomplete", **saved_fields()), 500
 
     @app.errorhandler(subprocess.CalledProcessError)
     async def git_error(error: subprocess.CalledProcessError) -> tuple[quart.Response, int]:

@@ -147,9 +147,15 @@ async def deliver_refresh(state: BroadcastState) -> None:
     await _broadcast(state, "refresh", _SSE_REFRESH_PAYLOAD)
 
 
-async def deliver_host_status(state: BroadcastState, host: str, status: str) -> None:
+async def deliver_host_status(state: BroadcastState, host: str, status: str | None) -> None:
     payload = json.dumps({"type": "host-status", "host": host, "status": status}, ensure_ascii=False)
     await _broadcast(state, f"host-status:{host}", payload)
+
+
+async def deliver_host_removed(state: BroadcastState, host: str) -> None:
+    await deliver_host_status(state, host, None)
+    await deliver_root_info(state, host, None)
+    await deliver_root_status(state, host, {})
 
 
 async def deliver_host_info(state: BroadcastState, host: str, info: dict[str, str] | None) -> None:

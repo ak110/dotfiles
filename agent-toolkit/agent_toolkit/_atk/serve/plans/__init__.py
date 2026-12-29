@@ -4,6 +4,8 @@ from agent_toolkit._atk.serve.plans.local_scan import (
 )
 from agent_toolkit._atk.serve.plans.roots import (
     BroadcastState,
+    deliver_host_removed,
+    deliver_refresh,
     schedule_broadcast,
     subscribe,
     unsubscribe,
@@ -45,6 +47,8 @@ __all__ = [
     "all_entries",
     "create_context",
     "create_context_async",
+    "deliver_host_removed",
+    "deliver_refresh",
     "is_review_table_path",
     "read_pygments_css",
     "render_file_html",

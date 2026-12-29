@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from agent_toolkit._atk.serve import runtime, shell_routes, wi_operations
+from agent_toolkit._atk.serve import runtime, shell_routes, state, wi_operations
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing.serve_support import _BlockingSync, _sync_app, _three_screen_app
 
@@ -38,6 +38,23 @@ async def test_concurrent_sync_requests_share_one_pull(
     responses = await asyncio.gather(*tasks)
     assert synchronize.calls == 1
     assert [await response.get_json() for response in responses] == [{"synced": True}] * 4
+
+
+@pytest.mark.asyncio
+async def test_sync_after_a_save_does_not_join_the_one_in_progress(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    synchronize = _BlockingSync()
+    monkeypatch.setattr(_wi_sync, "synchronize", synchronize)
+    operations = wi_operations.Operations(tmp_path)
+    current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), state.ServeState(tmp_path))
+    earlier = asyncio.create_task(current.synchronize())
+    await asyncio.to_thread(synchronize.started.wait)
+    later = asyncio.create_task(current.synchronize_after_save())
+    await asyncio.sleep(0)
+    synchronize.release.set()
+    await asyncio.gather(earlier, later)
+    assert synchronize.calls == 2
 
 
 @pytest.mark.asyncio

@@ -543,6 +543,13 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
         return 0
     names = "、".join(name or "名前なし" for name in parts)
     outcome.report_success(f"段取りの記録を更新した。後任の起動の依頼に載る（記録にある部分: {names}）")
+    if running := judgment.running_agents(text, _own_session()):
+        outcome.report_warning(
+            f"段取りに、動いている担当のIDか進み具合がある: {'、'.join(running)}",
+            next_action="この記録は有効なので、書き直さない。担当とその進み具合は後任へ自動で届く。"
+            "次からは、返却の後にすることだけを、起動か追送と同じコマンドの中で、`<リポジトリ> <表示名>`で担当を指して書く",
+            source="process-loop-lane-reason",
+        )
     if "" in parts and len(parts) > 1:
         outcome.report_warning(
             "名前のない段取りが残り、部分ごとの記録と重なるおそれがある",

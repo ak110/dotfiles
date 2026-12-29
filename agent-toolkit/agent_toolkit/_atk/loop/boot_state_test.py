@@ -11,8 +11,10 @@ import pytest
 
 from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.loop import boot_state, children, release_items, runner, snapshot, supervisor_records
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops, _started  # noqa: F401
 from agent_toolkit._atk.wi import provisional
 from agent_toolkit._common import agents_db, private_notes, state_paths
+from agent_toolkit._testing import agent_rows
 from agent_toolkit._testing.lane_support import hold_leases
 from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes
 from agent_toolkit._testing.runner_support import add_child, add_failed_start
@@ -292,3 +294,28 @@ def test_lane_names_the_listed_worker_after_its_conversation_changes(
     _answer(monkeypatch, "接続できない", returncode=1)
     unread = lanes()
     assert "委譲先: a2-lane\n" in unread and "send-message" not in unread
+
+
+def test_same_lane_labels_of_two_repositories_are_told_apart(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    rows = []
+    for index, repository in enumerate(("dotfiles", "glatasks")):
+        agent_id = f"a2-0d1e2f3{index}"
+        cwd = str(tmp_path / repository / ".claude" / "worktrees" / "process-wi-lane-51")
+        rows.append({"session_id": agent_id, "label": "lane-51-exec", "cwd": cwd, "status": "running"})
+        agent_rows.start(agent_id, orchestrator)
+        with agents_db.connect() as connection:
+            agents_db.update(connection, agent_id, row={"turn_seq": 1, "label": "lane-51-exec", "cwd": cwd})
+        ops.end(agent_id)
+    _answer(monkeypatch, json.dumps({"sessions": rows}))
+    listed = _parts(boot_state.text(tmp_path / "supervisor", tmp_path, "sup-session-1", now=_NOW))["担当"]
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    ends = ops.sent[0][1].splitlines()
+    for row, repository in zip(rows, ("dotfiles", "glatasks"), strict=True):
+        name = f"{repository} lane-51-exec"
+        assert f"- {name}: {row['session_id']}（running）" in listed
+        [end] = [line for line in ends if f"担当 {row['session_id']} のターンが終わった" in line]
+        assert name in end

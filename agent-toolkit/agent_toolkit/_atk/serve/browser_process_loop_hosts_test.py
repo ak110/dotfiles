@@ -3,6 +3,7 @@ import functools
 import json
 import os
 import pathlib
+import re
 import shutil
 import typing
 
@@ -638,6 +639,72 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         await page.clock.run_for(5_000)
         await expect(places).to_be_hidden()
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["aki@euryale"][1][-1])
+
+
+def _is_read(kind: str) -> typing.Callable[[playwright.async_api.Response], bool]:
+    return lambda response: f"/api/process-loop/{kind}" in response.url
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_log_says_it_is_being_read_until_the_first_utterances_arrive(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=False)
+    directory, texts = _host_records(tmp_path, "remote", 7, 3)
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+    release = asyncio.Event()
+
+    async def places(*_args: object) -> tuple[RunningPlace, ...]:
+        return _places("remote")
+
+    async def read(_context: object, _host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"]}}
+        await release.wait()
+        return process_loop_remote.payload(op, args, directory=directory)
+
+    monkeypatch.setattr(process_loop_remote, "running_places", places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    expect = playwright.async_api.expect
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    async with _serve(app, browser) as (_context, page, port):
+        answers = {kind: page.wait_for_event("response", _is_read(kind)) for kind in ("reports", "directives")}
+        await asyncio.gather(page.goto(f"http://127.0.0.1:{port}/process-loop"), *answers.values())
+        reports, directives = page.locator("#process-loop-report-state"), page.locator("#process-loop-directives-state")
+        await expect(reports.get_by_role("progressbar", name="点検報告を取得中")).to_be_visible()
+        await page.locator("#process-loop-directives-button").click()
+        await expect(directives.get_by_role("progressbar", name="指示を取得中")).to_be_visible()
+        await expect(page.locator("#process-loop-directives-body")).to_be_hidden()
+        await page.locator("#process-loop-log-button").click()
+        transcript = page.locator("#process-loop-transcript")
+        try:
+            await expect(transcript).to_have_text(re.compile("の発話を読み込んでいます。$"))
+            await expect(transcript).to_have_attribute("aria-busy", "true")
+        finally:
+            release.set()
+        await expect(transcript.locator(".event").last).to_contain_text(texts[-1])
+        await expect(reports).to_have_text("まだ報告はありません。")
+        await expect(directives).to_be_hidden()
+        await expect(transcript).not_to_contain_text("読み込んでいます")
+        await expect(transcript).not_to_have_attribute("aria-busy", "true")
+        await _wait_async_condition(page, KEPT, ["/api/shell", "/api/process-loop/status", "/api/process-loop/transcript"])
+
+        release.clear()
+        store.request("loop-log", "remote", invalidate=True)
+        replaced = "読み直した応答"
+        record = next((tmp_path / "claude" / "projects" / "-hosts").glob("*.jsonl"))
+        record.write_text(record.read_text(encoding="utf-8").replace(texts[-1], replaced), encoding="utf-8")
+        try:
+            async with page.expect_response(lambda response: "/transcript" in response.url) as answered:
+                await page.reload()
+            assert (await (await answered.value).json())["state"] == "reading"
+            await expect(transcript.locator(".event").last).to_contain_text(texts[-1])
+            await expect(transcript).to_have_attribute("aria-busy", "true")
+        finally:
+            release.set()
+        await expect(transcript.locator(".event").last).to_contain_text(replaced)
+        await expect(transcript).not_to_have_attribute("aria-busy", "true")
 
 
 @pytest.mark.asyncio(loop_scope="session")

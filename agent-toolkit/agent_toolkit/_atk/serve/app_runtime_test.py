@@ -20,7 +20,7 @@ from agent_toolkit._atk.serve import runtime as serve_runtime
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import sessions_remote, state, timings, wi_operations
 from agent_toolkit._atk.serve.plans import remote as serve_plan_remote
-from agent_toolkit._atk.ssh import ssh_transport
+from agent_toolkit._atk.ssh import config_access, ssh_transport
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing.serve_app_support import _REBASE_AWI, _rebasing_notes
 from agent_toolkit._testing.serve_support import serving
@@ -107,6 +107,8 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
     monkeypatch.setattr(ssh_transport, "_can_own_control", lambda *_args: True)
     monkeypatch.setattr(sessions_remote, "BACKOFF_INITIAL_SEC", 0.01)
     monkeypatch.setattr(serve_plan_remote, "REMOTE_BACKOFF_INITIAL_SEC", 0.01)
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("remote-host",))
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda *_args, **_options: ({"settings": {}}, None))
     current_state = state.ServeState(tmp_path)
     sessions_context = serve_sessions.create_context(
         hostname="local-host",

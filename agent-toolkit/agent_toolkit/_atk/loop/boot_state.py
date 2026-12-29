@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_stage
-from agent_toolkit._atk.loop import children, intake_status, lane_timeline, snapshot
+from agent_toolkit._atk.loop import agent_names, children, intake_status, lane_timeline, snapshot
 from agent_toolkit._common import agents_db, display_time
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
@@ -130,7 +130,7 @@ def _agents(supervisor_id: str, visible: set[str]) -> Iterable[str]:
         if uncollected and parent is not None:
             facts.append(f"起動した担当{parent}は終了")
             left = True
-        yield f"- {row.get('label') or '名前なし'}: {row['session_id']}（{'、'.join(filter(None, facts))}）"
+        yield f"- {agent_names.name(row)}: {row['session_id']}（{'、'.join(filter(None, facts))}）"
     if left:
         yield (
             "\n起動した担当が終了した行は、"

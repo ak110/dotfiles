@@ -98,12 +98,16 @@ function requestShell(worker) {
   shellRequestedAt = performance.now();
   worker.postMessage({type: "atk-shell-refresh"});
 }
+// 端末の一覧は、開いている画面が知らせを受けて読み直す。画面全体を読み直すと、開いた行が閉じる。 pyfltr: allow-comment(判断の理由)
+function sameShell(latest) {
+  return JSON.stringify({...latest, remote_hosts: null}) === JSON.stringify({...bootstrap, remote_hosts: null});
+}
 const serviceWorker = globalThis.isSecureContext && globalThis.navigator?.serviceWorker;
 if (serviceWorker) {
   serviceWorker.addEventListener("message", ({data}) => {
     if (data?.type !== "atk-shell" || data.scope !== `${BASE_PATH}/`) return;
     shellRequestedAt = -Infinity;
-    if (data.bootstrap ? JSON.stringify(data.bootstrap) === JSON.stringify(bootstrap) : !keptPage) return;
+    if (data.bootstrap ? sameShell(data.bootstrap) : !keptPage) return;
     assetsChanged = true;
     reloadForNewAssets();
   });

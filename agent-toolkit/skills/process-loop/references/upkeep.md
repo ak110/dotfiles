@@ -34,7 +34,7 @@
   ずっと守る要件は、規範か設定に反映し、プロジェクトの決定の文書にも残してから外す。
   一時設定は、`agent-toolkit:draft-wi/SKILL.md`「先行適用」に従い、各設定先で解除後の値と期限を確かめてから外す。
   同じAWIに未完の作業があれば、本文に理由を残して該当の節だけを外し、作業を続ける。
-  古い段取りは`judgment lane-reason`の`--part <名前>`でその部分だけを直すか消す。
+  判断が古くなった段取りは`judgment lane-reason`の`--part <名前>`でその部分だけを直すか消す。
   終えたら`atk wi process-loop periodic-done efficiency`（つないだWIがあれば`--wi <WI>`付き）を実行する。
 
 ## 費用を減らす変更の採否

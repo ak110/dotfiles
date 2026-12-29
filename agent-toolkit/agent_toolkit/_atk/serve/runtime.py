@@ -321,6 +321,12 @@ class ServeRuntime:
             self.sync_task.add_done_callback(self._sync_finished)
         return await asyncio.shield(self.sync_task)
 
+    async def synchronize_after_save(self) -> bool:
+        # 進行中の同期は、保存より前の内容を受け取っていることがある。 pyfltr: allow-comment(判断の理由)
+        if self.sync_task is not None:
+            await asyncio.wait([self.sync_task])
+        return await self.synchronize()
+
     def _sync_finished(self, task: asyncio.Task[bool]) -> None:
         if self.sync_task is task:
             self.sync_task = None
