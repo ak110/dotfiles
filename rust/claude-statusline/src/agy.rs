@@ -1,8 +1,7 @@
 use serde_json::Value;
 
 use crate::statusline::{
-    color, get_nested_number, get_nested_str, home_dir, shorten_home, shorten_worktree_path,
-    threshold_color, BLUE, CYAN, GRAY, LABEL_CONTEXT,
+    build_context_segment, build_head_segment, get_nested_number, get_nested_str, home_dir,
 };
 
 const LABEL_STATE: &str = "状態";
@@ -41,31 +40,20 @@ fn render_lines(data: &Value, cwd: Option<&str>, home: Option<&str>) -> Vec<Stri
 
 fn render_primary_line(data: &Value, cwd: Option<&str>, home: Option<&str>) -> String {
     let mut segments: Vec<String> = Vec::new();
-    let mut head: Vec<String> = Vec::new();
-    if let Some(model) = get_nested_str(data, &["model", "display_name"]) {
-        head.push(color(&format!("[{model}]"), CYAN));
-    }
-    if let Some(cwd) = cwd {
-        head.push(color(
-            &shorten_worktree_path(&shorten_home(cwd, home)),
-            BLUE,
-        ));
-    }
+    let model = get_nested_str(data, &["model", "display_name"]);
+    let head = build_head_segment(model.as_deref(), None, cwd, home);
     if !head.is_empty() {
-        segments.push(head.join(" "));
+        segments.push(head);
     }
     if let Some(pct) = get_nested_number(data, &["context_window", "used_percentage"]) {
-        segments.push(color(
-            &format!("{LABEL_CONTEXT}: {pct:.0}%"),
-            threshold_color(pct),
-        ));
+        segments.push(build_context_segment(pct));
     }
     if let Some(state) = get_nested_str(data, &["agent_state"]) {
-        segments.push(color(&format!("{LABEL_STATE}: {state}"), GRAY));
+        segments.push(format!("{LABEL_STATE}: {state}"));
     }
     if let Some(tasks) = get_nested_number(data, &["task_count"]) {
         if tasks > 0.0 {
-            segments.push(color(&format!("{LABEL_TASKS}: {tasks:.0}"), GRAY));
+            segments.push(format!("{LABEL_TASKS}: {tasks:.0}"));
         }
     }
     if let Some(Value::Bool(enabled)) = data
@@ -75,7 +63,7 @@ fn render_primary_line(data: &Value, cwd: Option<&str>, home: Option<&str>) -> S
         .and_then(|sandbox| sandbox.get("enabled"))
     {
         let text = if *enabled { "on" } else { "off" };
-        segments.push(color(&format!("{LABEL_SANDBOX}: {text}"), GRAY));
+        segments.push(format!("{LABEL_SANDBOX}: {text}"));
     }
     segments.join(" | ")
 }
@@ -92,13 +80,12 @@ fn render_vcs_line(data: &Value) -> String {
         Some(Value::Bool(true))
     );
     let suffix = if dirty { "*" } else { "" };
-    color(&format!("{LABEL_BRANCH}: {branch}{suffix}"), BLUE)
+    format!("{LABEL_BRANCH}: {branch}{suffix}")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::statusline::RESET;
 
     #[test]
     fn empty_input_produces_no_lines() {
@@ -111,10 +98,7 @@ mod tests {
 
         let line = render_primary_line(&data, Some("/home/test/work"), Some("/home/test"));
 
-        assert_eq!(
-            line,
-            format!("{CYAN}[gemini-3.8-flash]{RESET} {BLUE}~/work{RESET}")
-        );
+        assert_eq!(line, "\x1b[1m[gemini-3.8-flash]\x1b[0m ~/work");
     }
 
     #[test]
@@ -128,7 +112,7 @@ mod tests {
 
         let line = render_primary_line(&data, None, None);
 
-        assert!(line.contains("コンテキスト: 12%"));
+        assert!(line.contains("コンテキスト:\x1b[42m \x1b[0m12%"));
         assert!(line.contains("状態: working"));
         assert!(line.contains("タスク: 2"));
         assert!(line.contains("sandbox: on"));
@@ -139,10 +123,7 @@ mod tests {
     fn dirty_branch_carries_an_asterisk() {
         let data = serde_json::json!({"vcs": {"branch": "develop", "dirty": true}});
 
-        assert_eq!(
-            render_vcs_line(&data),
-            format!("{BLUE}ブランチ: develop*{RESET}")
-        );
+        assert_eq!(render_vcs_line(&data), "ブランチ: develop*");
     }
 
     #[test]
