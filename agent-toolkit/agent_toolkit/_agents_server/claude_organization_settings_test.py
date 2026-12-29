@@ -9,7 +9,7 @@ import pytest
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import session_errors, state
 from agent_toolkit._atk import claude_connection
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import fixed_responses, manager_conversation
 from agent_toolkit._testing.agents_server_support_claude import (
     AssistantMessage,
     FakeClaudeClient,
@@ -49,7 +49,7 @@ class _Blocked(FakeClaudeClient):
 def _connections(monkeypatch: pytest.MonkeyPatch) -> None:
     kinds: tuple[claude_connection.ConnectionKind, ...] = ("credits", "subscription")
     connections = tuple(claude_connection.Connection(kind) for kind in kinds)
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: claude_connection.Candidates(connections))
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates(connections))
     monkeypatch.setattr(claude_connection, "apply_current_settings", lambda connection, **_kw: connection)
     monkeypatch.setattr(state, "SESSION_INITIALIZATION_RETRY_INTERVAL", 0)
 

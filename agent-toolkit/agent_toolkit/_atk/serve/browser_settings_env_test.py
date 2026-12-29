@@ -6,7 +6,7 @@ import re
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, config_settings, usage_refresh
+from agent_toolkit._atk import config, config_settings
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting
 from agent_toolkit._common import env_values
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -24,7 +24,6 @@ pytestmark = [pytest.mark.browser]
     1.0, reason="ホストのenvの伏せ字表示・保持・上書き・削除を実サーバーとブラウザーで確かめる（CIのCPU実測0.58秒）。"
 )
 async def test_host_env_editor_masks_preserves_overwrites_and_deletes(screen_harness: _ScreenHarness, tmp_path, monkeypatch):
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "shared"))
     config.save_mutable_settings(
         {

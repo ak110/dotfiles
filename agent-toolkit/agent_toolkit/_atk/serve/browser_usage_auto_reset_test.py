@@ -9,10 +9,11 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import antigravity_usage, config, config_screen, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config, config_screen
 from agent_toolkit._atk.serve import settings_routes, usage_routes
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -49,11 +50,7 @@ def _observe_codex(now: float, stock: int | None) -> None:
 
 
 def _serve_local_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        usage_refresh,
-        "refresh_for_display",
-        lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
-    )
+    fixed_responses.current_display(monkeypatch, include_settings=True)
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ())
 
@@ -178,7 +175,7 @@ async def test_settings_target_only_the_selected_account(
     account = "codex:peer"
     account_key = hashlib.sha256(account.encode()).hexdigest()
     saved: str | None = None
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: (host,))
+    fixed_responses.hosts(monkeypatch, (host,))
 
     def snapshot(target: str, **_options: bool) -> tuple[dict, None]:
         assert target == host

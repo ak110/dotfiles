@@ -24,6 +24,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._atk import claude_connection
 from agent_toolkit._common import delegated_session, inherited_venv, plugin_environment, runtime_environment
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.agents_server_support import AssistantMessage, QueueClaudeClient
 
 _ROOT = pathlib.Path(child_environment.__file__).resolve().parents[2]
@@ -122,7 +123,7 @@ async def test_claude_sdk_child_receives_caller_project_environment(
     monkeypatch.setattr(child_environment, "_INHERITED", {})
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", None)
     selected = claude_connection.Connection("inherit")
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: claude_connection.Candidates((selected,)))
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((selected,)))
     effective: list[dict[str, str]] = []
 
     def factory(options: Any) -> QueueClaudeClient:

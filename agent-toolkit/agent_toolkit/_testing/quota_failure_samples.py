@@ -15,7 +15,7 @@ from agent_toolkit._agents_server import resume_waits, state
 from agent_toolkit._atk import claude_connection, claude_connection_plan
 from agent_toolkit._common import quota_failure
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import fixed_responses, limit_policies
 
 WEEKLY_LIMIT_MESSAGE = "You've hit your weekly limit · resets Dec 13, 2am (Asia/Tokyo) · out of usage credits"
 CREDIT_SHORTAGE_MESSAGE = (
@@ -50,7 +50,7 @@ def compound_error(
     subscription_first: bool = True,
 ) -> dict[str, Any]:
     order = ("subscription", "credits") if subscription_first else ("credits", "subscription")
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: _connections(*order))
+    fixed_responses.connections(monkeypatch, _connections(*order))
     session = state.SessionState("orchestrator", str(cwd), engine="claude", claude_connection=order[0])
     session.availability_checked = True
     session.usage_limit = UsageLimitState("rejected", "seven_day", WEEKLY_RESETS_AT)
@@ -71,7 +71,7 @@ def compound_error(
 
 
 def unrelated_error(monkeypatch: pytest.MonkeyPatch, cwd: pathlib.Path, message: str, status: int) -> dict[str, Any]:
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: _connections("subscription", "credits"))
+    fixed_responses.connections(monkeypatch, _connections("subscription", "credits"))
     session = state.SessionState("orchestrator", str(cwd), engine="claude", claude_connection="subscription")
     session.availability_checked = True
     error = {"message": message, "apiErrorStatus": status}
