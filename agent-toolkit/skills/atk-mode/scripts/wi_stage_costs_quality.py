@@ -24,7 +24,7 @@ _CHANNELS: dict[review_quality.Channel, str] = {
 }
 
 
-def _defects(wi_dir: pathlib.Path, names: dict[datetime.date, set[str]]) -> dict[datetime.date, review_quality.Summary]:
+def defects_by_day(wi_dir: pathlib.Path, names: dict[datetime.date, set[str]]) -> dict[datetime.date, review_quality.Summary]:
     saved = review_quality_sources.reports(wi_dir)
     found = {}
     for day, cohort in names.items():
@@ -48,7 +48,7 @@ def quality_rows(
             names[day].add(wi["name"])
     failure = None
     try:
-        summaries = _defects(wi_dir, names)
+        summaries = defects_by_day(wi_dir, names)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         summaries, failure = {}, f"不備の記録を読めない: {error}"
     lines = [
