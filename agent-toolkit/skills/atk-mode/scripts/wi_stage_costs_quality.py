@@ -67,6 +67,13 @@ def _rate(adopted: dict[str, datetime.datetime], defects: list[_Defect], days: i
     return f"{len(hit) / len(tracked):.1%}（{len(hit)}/{len(tracked)}）", "・".join(f"{way}{ways[way]}" for way in sorted(ways))
 
 
+def _recorded(defects: list[_Defect], counted: list[_Defect], blank: int, last: datetime.date) -> bool:
+    """記入を始める前の期間を0%と読ませない。種別のない頃は、不具合の件数も0に見える。 pyfltr: allow-comment(判断の理由)"""
+    if counted:
+        return blank * 2 <= len(counted)
+    return any(defect.origin.written and defect.at.date() <= last for defect in defects)
+
+
 def _defect_cells(
     adopted: dict[str, datetime.datetime], defects: list[_Defect], days: Iterable[datetime.date], now: datetime.datetime
 ) -> list[str]:
@@ -82,7 +89,7 @@ def _defect_cells(
         for defect in registered
     )
     rest = [f"不明{unknown}・記入なし{blank}／{len(counted)}", f"{noticed}"]
-    if counted and blank == len(counted):
+    if not _recorded(defects, counted, blank, max(period)):
         return ["不明"] * (len(TRACKED_DAYS) + 1) + rest
     rates = [_rate(adopted, [defect for defect in defects if not defect.separate], span, now) for span in TRACKED_DAYS]
     return [*(rate for rate, _ in rates), rates[0][1] or "なし", *rest]

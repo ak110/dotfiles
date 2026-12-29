@@ -80,6 +80,15 @@ def test_periods_before_the_records_began_are_unknown_not_zero(tmp_path: pathlib
     assert _cells(quality_table(tmp_path, processed, LAST, NOW))["前の7日"][5:8] == ["不明"] * 3
 
 
+def test_only_periods_after_the_first_record_can_have_no_defects(tmp_path: pathlib.Path) -> None:
+    processed = [_adopted(tmp_path, OLD, 0, "kind: feature")]
+    assert _cells(quality_table(tmp_path, processed, LAST, NOW))["前の7日"][5] == "不明"
+    _bug(tmp_path, LAST, 10, "- 持ち込んだAWI: 不明\n- 見つかり方: 点検")
+    assert _cells(quality_table(tmp_path, processed, LAST, NOW))["前の7日"][5] == "不明"
+    _bug(tmp_path, OLD - datetime.timedelta(days=5), 11, "- 持ち込んだAWI: 不明\n- 見つかり方: 点検")
+    assert _cells(quality_table(tmp_path, processed, LAST, NOW))["前の7日"][5] == "0.0%（0/1）"
+
+
 def test_unreadable_records_are_unknown_not_zero(tmp_path: pathlib.Path) -> None:
     processed = [_adopted(tmp_path, LAST, 0, "kind: bug")]
     broken = tmp_path / f"{LAST:%Y/%m}" / f"{LAST:%Y%m%d}-130000-001.md"
