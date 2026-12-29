@@ -19,6 +19,7 @@ from agent_toolkit._common import (
     payg_budget,
     payg_ledgers,
     payg_spending,
+    process_identity,
     session_registry,
     state_paths,
     usage_observation,
@@ -208,12 +209,19 @@ def test_unbound_claude_launch_expires_after_the_initialization_week(spending, c
     assert spending.reserved_usd("claude") == 60
 
 
-def test_unbound_run_skill_stays_reserved_until_it_reports_completion(spending, clock, monkeypatch):
+@pytest.mark.parametrize(("engine", "turn"), [("claude", "abc123"), ("gemini", "1"), ("codex", "abc123")])
+def test_unbound_run_skill_stays_reserved_until_it_reports_completion(spending, clock, monkeypatch, engine, turn):
     monkeypatch.setattr(spending, "estimate_usd", lambda *_: 10.0)
-    spending.open(_status(), launch="cli", turn="abc123", model="opus", role="orchestrate")
+    spending.open(_status(engine), launch="cli", turn=turn, model="opus", role="orchestrate")
     clock.now += datetime.timedelta(days=14)
-    spending.refresh("claude")
-    assert spending.reserved_usd("claude") == 10
+    spending.refresh(engine)
+    assert spending.reserved_usd(engine) == 10
+    monkeypatch.setattr(process_identity.ProcessIdentity, "exists", lambda _identity: False)
+    spending.refresh(engine)
+    assert spending.reserved_usd(engine) == 10
+    clock.now += datetime.timedelta(days=7)
+    spending.refresh(engine)
+    assert spending.reserved_usd(engine) == 0
 
 
 @pytest.mark.parametrize("report", ["bind", "end"])
