@@ -1,3 +1,4 @@
+import collections
 import json
 import os
 import pathlib
@@ -5,6 +6,7 @@ import stat
 import subprocess
 import sys
 import time
+from typing import Any
 
 import atk_sandbox
 import psutil
@@ -135,6 +137,58 @@ def test_setup_rejects_non_empty_scratch_and_evidence_inside(tmp_path: pathlib.P
         atk_sandbox.setup(empty, empty)
 
 
+def _report_child_wait(pid: int) -> None:
+    print(f"sandbox child={pid} cpus={os.process_cpu_count()} loadavg={psutil.getloadavg()}", file=sys.stderr)
+    for resource in ("cpu", "io", "memory"):
+        try:
+            pressure = (pathlib.Path("/proc/pressure") / resource).read_text(encoding="ascii")
+            print(f"{resource} pressure: {pressure.strip()}", file=sys.stderr)
+        except OSError as error:
+            print(error, file=sys.stderr)
+    root = psutil.Process(pid)
+    processes = [root, *root.children(recursive=True)]
+    for process in processes:
+        try:
+            args = process.cmdline()
+            stages = [arg for arg in args if arg in {"run", "--prepare-if-missing", "sync", "info", "wi", "config"}]
+            print(
+                f"pid={process.pid} ppid={process.ppid()} {process.name()} {stages} {process.status()} "
+                f"age={time.time() - process.create_time():.2f}s {process.cpu_times()} {process.io_counters()}",
+                file=sys.stderr,
+            )
+            tasks = pathlib.Path("/proc") / str(process.pid) / "task"
+            waits = collections.Counter(path.read_text(encoding="ascii").strip() for path in tasks.glob("*/wchan"))
+            print(f"wchan={dict(waits)}", file=sys.stderr)
+            connections = [(c.status, c.raddr.port if c.raddr else None) for c in process.net_connections()]
+            print(f"network (status, remote port)={connections}", file=sys.stderr)
+            files = process.open_files()
+            for suffix in (".lock", ".prepare-lock"):
+                print(f"open {suffix} files={sum(f.path.endswith(suffix) for f in files)}", file=sys.stderr)
+        except (OSError, psutil.Error, ValueError, RuntimeError) as error:
+            print(f"pid={process.pid}: {error}", file=sys.stderr)
+    pids = {str(process.pid) for process in processes}
+    for line in pathlib.Path("/proc/locks").read_text(encoding="ascii").splitlines():
+        fields = line.split()
+        if len(fields) >= 4 and fields[-4] in pids:
+            print(f"/proc/locks: {line}", file=sys.stderr)
+
+
+def _diagnose_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    communicate = subprocess.Popen.communicate
+
+    def report_before_kill(process: subprocess.Popen[Any], *args: Any, **kwargs: Any) -> tuple[Any, Any]:
+        try:
+            return communicate(process, *args, **kwargs)
+        except pytest.fail.Exception:
+            try:
+                _report_child_wait(process.pid)
+            except (OSError, psutil.Error) as error:
+                print(error, file=sys.stderr)
+            raise
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", report_before_kill)
+
+
 @pytest.mark.windows
 @pytest.mark.real_host
 @pytest.mark.cpu_limit(
@@ -148,6 +202,8 @@ def test_sandbox_atk_writes_only_isolated_private_notes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     del share_package_caches, share_mise_storage
+    if sys.platform == "linux":
+        _diagnose_timeout(monkeypatch)
     outside = pathlib.Path(os.environ[storage_locations.PRIVATE_NOTES_ENV])
     outside.mkdir(parents=True)
     scratch = tmp_path / "scratch"
