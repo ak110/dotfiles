@@ -40,8 +40,9 @@ WIの待機手段・着手・主要frontmatterキーの動作を示す。
 次のキーはCLIに任せる: `owner`・`lease`・`rework`・`next_step_missing`・`detailed`・`target_commit`・`cooldown_recheck`・`upstream_releases`など。
 `submitter_session`・`adopted_at`・`observes`・`observed_by`と各種の`fingerprint`も同じである。
 `公開後の確認`で不合格のAWIを通常のAWIに変える時の`observes: ""`と、確認のAWIが待つブランチを後から変える時の`observes_branch: <ブランチ>`だけは、原稿に書く。
-基本属性（`target_repo`・`target_branch`・`type`・`kind`・`depends_on`・`cooldown_until`・`cooldown_reason`・`source`・`proposal_id`）はCLIまたは原稿frontmatterで指定する。
-UWI用の`question_type`・`choices`・`scope`およびマージAWI用の`merge_branch`・`merge_ci_workflow`・`merge_local_verification`も目的に応じて指定する。
+原稿のfrontmatterには、`target_repo`・`target_branch`・`kind`・`priority`・`source`・`proposal_id`と、マージAWI用の`merge_branch`・`merge_ci_workflow`・`merge_local_verification`を書ける。
+`type`・`depends_on`・`cooldown_until`・`cooldown_reason`と、UWI用の`question_type`・`scope`は、`atk wi add`の同じ名前のオプション（`--depends-on`など）で指定する。
+UWIの`choices`は、`--question-file`のJSONに書く。
 
 ### 優先度
 

@@ -223,24 +223,40 @@ def test_a_waiting_check_starts_between_the_sections_of_a_full_run(
     assert order[:3] == [_HEAVY[0], "待っていた検査", _HEAVY[1]]
 
 
-def test_parallel_run_overlaps_and_keeps_each_output_together(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+def test_parallel_run_overlaps_cases_and_names_only_the_failed_check(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], tmp_path: pathlib.Path
 ) -> None:
-    monkeypatch.setattr(short_pytest, "exhaustive_lock_dir", lambda: tmp_path / "locks")
-    together = threading.Barrier(2, timeout=30)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    (tmp_path / "pytest.ini").write_text(
+        "[pytest]\naddopts = -p agent_toolkit._testing.pytest_plugin --maxfail=1\n", encoding="utf-8"
+    )
+    source = """
+import os, pathlib, time
+import pytest
 
-    def run(argv: list[str], *, env: dict[str, str], **_kwargs: object) -> SimpleNamespace:
-        together.wait()
-        broken = "AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS" in env
-        return SimpleNamespace(returncode=int(broken), stdout=f"反例1 {argv[-1]}\n反例2" if broken else "合格")
-
-    monkeypatch.setattr(checks.subprocess, "run", run)
-    assert checks.main(["run", "--jobs", "2", "runner-agent", "operation-approval"]) == 1
-    output = capsys.readouterr().out
-    [test] = [test for check in checks.CHECKS if check.name == "operation-approval" for test in check.candidate[0].tests]
-    assert f"総当たり試験の出力: operation-approval\n反例1 {test}\n反例2\n総当たり試験の終了: operation-approval" in output
-    assert "総当たり試験の出力: runner-agent\n合格\n総当たり試験の終了: runner-agent" in output
-    assert "operation-approval-interleavings/SKILL.md" in output and "runner-agent-interleavings/SKILL.md" not in output
+@pytest.mark.parametrize("case", [0, 1])
+def test_case(case):
+    assert os.environ["AGENT_TOOLKIT_{variable}_INTERLEAVINGS"] == "all"
+    here = pathlib.Path(__file__).parent
+    (here / f"{name}-{{case}}.started").touch()
+    while len(list(here.glob("*.started"))) < 2:
+        time.sleep(0.01)
+    assert {passes}, f"{name}の反例{{case}}"
+"""
+    selected = []
+    for name, passes in (("broken", False), ("sound", True), ("wrong", False)):
+        variable = name.upper()
+        (tmp_path / f"{name}_test.py").write_text(source.format(name=name, variable=variable, passes=passes), encoding="utf-8")
+        run = checks.Run((f"{name}_test.py",), (f"AGENT_TOOLKIT_{variable}_INTERLEAVINGS", "all"))
+        selected.append(checks.Check(name, targets=(), candidate=(run,)))
+    monkeypatch.setattr(checks, "CHECKS", tuple(selected))
+    monkeypatch.setattr(checks, "ROOT", tmp_path)
+    assert checks.main(["run", "--jobs", "2", "broken", "sound", "wrong"]) == 1
+    output = capfd.readouterr().out
+    assert all(f"{name}の反例{case}" in output for name in ("broken", "wrong") for case in (0, 1))
+    notice = output[output.index("失敗した総当たり試験がある") :]
+    assert "broken-interleavings/SKILL.md" in notice and "wrong-interleavings/SKILL.md" in notice
+    assert "sound-interleavings/SKILL.md" not in notice
 
 
 @pytest.mark.parametrize("arguments", [["--jobs", "0"], ["--full", "--jobs", "2"]])

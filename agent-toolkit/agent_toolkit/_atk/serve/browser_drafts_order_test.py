@@ -23,7 +23,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _wait_connected,
     _wait_screen_requests_consumed,
-    assert_screen_layout,
+    looped_case,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -248,15 +248,12 @@ async def test_draft_during_attachment_read(
 ) -> None:
     for reply, position in cases:
         shutil.rmtree(browser_harness.root / "attachments" / "target", ignore_errors=True)
-        try:
+        async with looped_case(
+            browser_harness.page, f"reply={reply}, unsynced={unsynced}, position={position!r}", clear_storage=True
+        ):
             await _verify_draft_during_attachment_read(
                 browser_harness, monkeypatch, reply=reply, unsynced=unsynced, position=position
             )
-            await assert_screen_layout(browser_harness.page)
-        except BaseException as error:
-            error.add_note(f"reply={reply}, unsynced={unsynced}, position={position!r}")
-            raise
-        await browser_harness.page.evaluate("localStorage.clear()")
 
 
 async def _verify_draft_during_attachment_read(

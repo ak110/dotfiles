@@ -78,7 +78,7 @@ APIクレジットの残高不足を観測してから1時間たっても、入�
   起動（`effective_recorded_exclusions`）、引き継ぎ先の判定（`has_other_pass1_candidate`・`changed_model_error`）、表示が使う。
 - `launch_admission.evaluate`は、この2つを起動と同じ順に当てた結果を、`atk config usage`・`atk serve`・監査へ示す。
   担当の起動は呼ばないため、起動の可否を変える時は上の2つを直す。
-  通常のWIを割り当てるか決める`assignment_block`は、この結果からClaude以外に使える候補があるかを調べる。
+  通常のWIを割り当てるか決める`assignment_block`は、この結果に使える候補が1つもない時だけ止める。
   process-loopのスーパーバイザーは、オーケストレーターを起こす前にこの結果を読み、起こせる候補がない間は起動を頼まない。
   `orchestrate`工程は仕上げの起動として判定し、Claudeのペース保護を止める理由に入れない。
 

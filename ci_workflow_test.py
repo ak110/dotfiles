@@ -342,7 +342,7 @@ def test_container_jobs_keep_dependencies_in_job_local_memory(workflow_data: dic
         found.add(name)
         assert "--tmpfs /opt/pytest-env:exec,size=3g" in str(workflow_mapping(job["container"])["options"]), name
         assert "ln -s /opt/pytest-env .venv" in [step.get("run") for step in steps[:sync]], name
-    assert found == {"pytest-root", "pytest-toolkit", "interleaving", "python-lint-other"}
+    assert found == {"pytest-root", "pytest-toolkit", "python-lint-other"}
 
 
 def test_root_pytest_runs_every_shard(workflow_data: dict[str, object]) -> None:

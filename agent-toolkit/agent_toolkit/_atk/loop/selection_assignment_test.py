@@ -252,6 +252,7 @@ def test_surplus_quota_asks_for_improvement_work_only_when_nothing_else_is_assig
     assert [row["engine"] for row in found] == (["claude"] if reported else [])
 
 
+@pytest.mark.usefixtures("subscription_only_backend")
 @pytest.mark.parametrize(("ordinary", "draining"), [(False, False), (True, False), (True, True)])
 def test_codex_improvements_run_alongside_ordinary_wis_even_with_a_low_reset_probability(
     ordinary: bool,

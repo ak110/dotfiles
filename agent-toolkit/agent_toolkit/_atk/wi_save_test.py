@@ -153,6 +153,36 @@ def test_keep_replaced_index_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert not git.git_output(notes, "status", "--porcelain")
 
 
+def test_save_succeeds_when_its_index_lock_disappears_during_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = _repository(tmp_path, "inbox")
+    lock = notes / ".git/index.lock"
+    same = os.path.samestat
+    removed: list[bool] = []
+
+    def disappear(first: os.stat_result, second: os.stat_result) -> bool:
+        result = same(first, second)
+        if lock.exists() and same(second, lock.stat()):
+            lock.unlink()
+            removed.append(True)
+        return result
+
+    monkeypatch.setattr(os.path, "samestat", disappear)
+    _change(notes, "adopt", 1)
+    assert removed
+    assert "state: adopted" in git.git_output(tmp_path / "remote.git", "show", f"main:{_FIRST}")
+
+
+def test_release_keeps_an_index_lock_taken_over_by_another_git(tmp_path: Path) -> None:
+    notes = _repository(tmp_path, "inbox")
+    lock = notes / ".git/index.lock"
+    journal = wi_save.Journal(notes)
+    journal.directory.mkdir()
+    with pytest.raises(FileExistsError), journal.update_index():
+        lock.unlink()
+        lock.write_bytes(b"another git")
+    assert lock.read_bytes() == b"another git"
+
+
 @pytest.mark.skipif(os.name != "posix", reason="SIGSTOP")
 @pytest.mark.usefixtures("own_process_tree")
 @pytest.mark.parametrize("operation", ["add", "commit"])

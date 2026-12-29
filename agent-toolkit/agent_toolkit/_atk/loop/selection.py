@@ -445,7 +445,7 @@ def _quota_block() -> tuple[bool, str]:
     if block is None:
         return False, ""
     release = claude_quota_guard.format_release_estimate(
-        None if block.review_at is None else block.review_at.timestamp(), explain=block.cause == "pace"
+        None if block.retry_at is None else block.retry_at.timestamp(), explain=block.cause == "pace"
     )
     return True, "。".join(filter(None, (block.reason, "`execute`のほかの候補も使えない", release)))
 
