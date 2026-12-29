@@ -671,3 +671,42 @@ def test_every_wi_without_the_prevention_record_is_named_at_once(flow: _Flow, mo
         assert f"`atk wi edit {wi} --append" in failure and "再発防止:" in failure
     assert f"{wis[2]}: 不具合" not in failure
     assert _states(flow, wis) == ["processing"] * 3
+
+
+@pytest.mark.parametrize(
+    ("connected", "queue", "count"),
+    [(None, True, 4), (None, True, 3), (None, False, 4), ("file", True, 4), ("depends_on", True, 4)],
+)
+def test_unrelated_wis_are_not_handed_over_in_one_large_branch(
+    connected: str | None, queue: bool, count: int, flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wis = [_add_awi(flow, title) for title in ("first", "second", "third", "fourth")[:count]]
+    record = _create_lane(flow, "lane-01", *wis)
+    _bare_origin(flow, monkeypatch)
+    if queue:
+        _use_queue(monkeypatch)
+    monkeypatch.setattr(merge_verification, "check", lambda _text, *, head: merge_verification.Verification(f"CI成功: {head}"))
+    tree, head = pathlib.Path(record["worktree"]), ""
+    for before, wi in zip((None, *wis), wis, strict=False):
+        if connected == "file":
+            (tree / "shared").write_text(wi, encoding="utf-8")
+        elif connected == "depends_on" and before is not None:
+            path = entries.entry_path(flow.notes, wi)
+            path.write_text(
+                path.read_text(encoding="utf-8").replace("---\n", f"---\ndepends_on: [{before}]\n", 1), encoding="utf-8"
+            )
+        head = _implement(flow, record, wi)
+    args = _submit(flow, head)
+    if connected is None and queue and count == 4:
+        for options in (["--check-only"], []):
+            code, _, err = flow.atk(*args, *options)
+            assert code == 2 and "互いに関係のないWIを4件" in err and "`--together <理由>`" in err, err
+            assert all(f"- {wi}\n" in err for wi in wis)
+        assert _states(flow, wis) == ["processing"] * 4
+        args += ["--together", "分けると動かない"]
+    flow.ok(*args, "--check-only")
+    flow.ok(*args)
+    assert _states(flow, wis) == ["inbox"] * count
+    assert ("まとめて渡す理由: 分けると動かない" in entries.entry_path(flow.notes, wis[0]).read_text(encoding="utf-8")) == (
+        "--together" in args
+    )
