@@ -36,6 +36,7 @@ from agent_toolkit._common import (
     agents_db,
     agents_server_tools,
     connection_limit,
+    delegated_session,
     delivery_class,
     runtime_environment,
     startup_features,
@@ -343,18 +344,39 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
                 launcher_session_id=launcher,
             )
             delegate_prompt = await subagent_contract.prepare_launch(delegate_prompt, body, warnings)
+            caller_env = runtime_environment.current()
+            same_lane = await run_file_operation(
+                lane_naming.caller_in_same_lane,
+                place,
+                launcher,
+                caller_cwd=None if caller_env is None else caller_env.cwd,
+                delegated=caller_env is not None and delegated_session.is_delegated(caller_env.environment),
+            )
             start_operation = started(
                 step,
                 delegate_prompt,
                 launch_kind="delegate",
-                label=await run_file_operation(lane_naming.write_label, place, launch_label),
+                label=await run_file_operation(
+                    functools.partial(lane_naming.write_label, place, launch_label, caller_in_same_lane=same_lane)
+                ),
                 excluded_candidates=await run_file_operation(_excluded_engine_candidates, step, excluded_engines or ()),
             )
         elif launch_mode in {"explore", "write"}:
             assert body is not None
             delivered = await subagent_contract.prepare_launch(body, body, warnings)
             if launch_mode == "write":
-                launch_label = await run_file_operation(lane_naming.write_label, place, launch_label)
+                launcher = await run_file_operation(direct_context.caller().launcher_session_id)
+                caller_env = runtime_environment.current()
+                same_lane = await run_file_operation(
+                    lane_naming.caller_in_same_lane,
+                    place,
+                    launcher,
+                    caller_cwd=None if caller_env is None else caller_env.cwd,
+                    delegated=caller_env is not None and delegated_session.is_delegated(caller_env.environment),
+                )
+                launch_label = await run_file_operation(
+                    functools.partial(lane_naming.write_label, place, launch_label, caller_in_same_lane=same_lane)
+                )
             start_operation = started(
                 model_type or tool_names.START_MODE_MODEL_TYPES[launch_mode],
                 delivered,

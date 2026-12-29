@@ -103,7 +103,7 @@ def _review_role(value: object) -> str | None:
     if not isinstance(value, str):
         return None
     role = value.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".subagent.md")
-    role = re.sub(r"^lane-[0-9]+-", "", role)
+    role = re.sub(r"^(?:improvement-)?lane-[0-9]+-", "", role)
     return role if role in (_DRAFT_ROLE, *OTHER_ROLES) else None
 
 

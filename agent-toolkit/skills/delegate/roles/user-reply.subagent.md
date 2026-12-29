@@ -77,6 +77,7 @@ startup_documents:
      ユーザーに尋ねるかは`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。
 6. 最後の返事を書く。
    方針や変更の案は、先に`agent-toolkit:intake-request/SKILL.md`「方針の組み立て」と`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」を読んで組む。
+   調査案の表示項目と動作を案に取り込む時は、項目ごとに`agent-toolkit:draft-wi/SKILL.md`「依頼のない画面要素と処理」の順で採否を決める。
    質問だけなら答えを返し、改善の依頼には調査の説明だけで終えず対策を進めて結果を示す。
    前に約束した確認も含めて今できる調査を終え、残る未確認と理由は調査記録に残す。
    返事に載せる範囲は`agent-basics:writing-standards/SKILL.md`「人が読む部分」で決める。

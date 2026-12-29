@@ -26,13 +26,20 @@ def _start(environment: dict[str, str], role: str | None = None) -> None:
 
 
 def test_a_due_review_runs_outside_the_starting_process(spawned: list[Any]) -> None:
-    _start({"HOME": "/home/x", agents_db.AGENT_ENV: "a2-1", agents_db.RUN_ENV: "run"}, "explore.subagent.md")
+    caller = runtime_environment.CallerContext(
+        {"HOME": "/home/x", agents_db.AGENT_ENV: "a2-1", agents_db.RUN_ENV: "run"},
+        pathlib.Path("/work"),
+        parent_settings=json.dumps({"model": "x"}),
+    )
+    with runtime_environment.bind(caller):
+        allocation_trigger.after_start(caller, "explore.subagent.md", pathlib.Path("/kept"), display_parent="a2-1")
     [(arguments, options)] = spawned
     assert arguments == ("allocation_review", str(pathlib.Path("/work")))
     assert options["plugin_root"] == pathlib.Path("/kept")
     environment = options["environment"]
     assert environment["HOME"] == "/home/x"
     assert environment[allocation_trigger.PARENT_SETTINGS_ENV] == json.dumps({"model": "x"})
+    assert environment[allocation_trigger.DISPLAY_PARENT_ENV] == "a2-1"
     assert not environment.keys() & {agents_db.AGENT_ENV, agents_db.RUN_ENV}, "見直しの担当が、起動した担当の子になる"
 
 

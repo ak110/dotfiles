@@ -146,15 +146,196 @@ def test_ordinary_and_surplus_lanes_are_limited_by_their_own_wis(
     assert limits() == (2, 1), "21件を合わせて数えると3になる"
     assert limits(ordinary[0]) == (2, 2)
     code, first, stderr = create(surplus[0], *limited)
-    assert code == 0 and first["display_lane"] == "lane-51", stderr
+    assert code == 0 and first["display_lane"] == "improvement-lane-01", stderr
     code, _refused, stderr = create(surplus[1], *limited)
-    assert code == 2 and "上限1の内側に空き番号が無い（lane-51" in stderr
+    assert code == 2 and "上限1の内側に空き番号が無い（improvement-lane-01" in stderr
+    ordinary_records: list[dict] = []
     for number, name in enumerate(ordinary[:2], 1):
         code, record, stderr = create(name)
         assert code == 0 and record["display_lane"] == f"lane-0{number}", stderr
+        ordinary_records.append(record)
+    assert first["worktree"] != ordinary_records[0]["worktree"] and first["branch"] != ordinary_records[0]["branch"]
     code, moved, stderr = create(ordinary[2], *limited)
-    assert code == 0 and moved["display_lane"] == "lane-52", stderr
+    assert code == 0 and moved["display_lane"] == "improvement-lane-02", stderr
     assert limits() == (1, 2), "余り枠のレーンへ入れたWIは、通常の件数から外れる"
+
+
+@pytest.mark.cpu_limit(4.0, reason="実Gitで通常と改善の同番号レーンの分離・起動順・明示・再開・回収を確かめる。")
+@pytest.mark.parametrize("improvement_first", [False, True])
+def test_ordinary_and_improvement_lanes_separate_slots_paths_branches_and_limits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], improvement_first: bool
+) -> None:
+    repo = _repo(tmp_path)
+    monkeypatch.setattr(lane_records, "lane_limit", lambda *_a, **_k: 1)
+    ord_wi, imp_wi, extra_wi = "20261229-100000-001.md", "20261229-100000-002.md", "20261229-100000-003.md"
+    ord_args = ("--lane", "lane-01", "--wi", ord_wi)
+    imp_args = ("--lane", "improvement-lane-01", "--wi", imp_wi, "--subscription-only", "claude")
+    order = (imp_args, ord_args) if improvement_first else (ord_args, imp_args)
+    created: list[dict] = []
+    for args in order:
+        code, rec, stderr = _create(capsys, monkeypatch, "a", repo, *args)
+        assert code == 0, stderr
+        created.append(rec)
+    imp_rec, ord_rec = created if improvement_first else (created[1], created[0])
+    assert ord_rec["display_lane"] == "lane-01"
+    assert imp_rec["display_lane"] == "improvement-lane-01"
+    assert ord_rec["worktree"] != imp_rec["worktree"]
+    assert imp_rec["worktree"].endswith("process-wi-improvement-lane-01")
+    assert ord_rec["branch"] != imp_rec["branch"]
+    assert "improvement-lane-01" in imp_rec["branch"]
+    code, reused, stderr = _create(capsys, monkeypatch, "a", repo, *imp_args)
+    assert code == 0 and reused["reused"] and reused["display_lane"] == "improvement-lane-01", stderr
+    code, _over_ord, stderr = _create(capsys, monkeypatch, "a", repo, "--lane", "lane-02", "--wi", extra_wi)
+    assert code == 2 and "上限1" in stderr
+    code, _over_imp, stderr = _create(
+        capsys, monkeypatch, "a", repo, "--lane", "improvement-lane-02", "--wi", extra_wi, "--subscription-only", "claude"
+    )
+    assert code == 2 and "上限1" in stderr
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", "improvement-lane-01", "--discard")
+    assert code == 0 and deleted["removed"] == ["improvement-lane-01"], stderr
+    assert not pathlib.Path(imp_rec["worktree"]).exists()
+    assert pathlib.Path(ord_rec["worktree"]).is_dir()
+    code, recreated, stderr = _create(
+        capsys, monkeypatch, "a", repo, "--lane", "lane-20261229-100000-003", "--wi", extra_wi, "--subscription-only", "claude"
+    )
+    assert code == 0 and recreated["display_lane"] == "improvement-lane-01", stderr
+
+
+@pytest.mark.parametrize(
+    "lane_arg", ["improvement-lane-01", "improvement-lane-20261229-100000-001", "lane-20261229-100000-001"]
+)
+def test_improvement_lane_records_are_visible_to_all_readers_and_respect_legacy_lane_51(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_arg: str
+) -> None:
+    repo = _repo(tmp_path)
+    monkeypatch.setattr(lane_records, "lane_limit", lambda *_a, **_k: 1)
+    code, created, stderr = _create(
+        capsys, monkeypatch, "a", repo, "--lane", lane_arg, "--wi", _WI, "--subscription-only", "claude"
+    )
+    assert code == 0, stderr
+    listed = lane_records.list_resources()["records"]
+    assert len(listed) == 1 and listed[0]["record"]["display_lane"] == "improvement-lane-01"
+    assert listed[0]["record"]["worktree"] == created["worktree"]
+    assert listed[0]["record"]["subscription_only"] == "claude"
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", lane_arg, "--discard")
+    assert code == 0 and deleted["removed"] == [lane_arg], stderr
+
+    legacy_path = lane_records.record_directory(lane_records.common(repo), "main") / "lane-51.json"
+    legacy_path.parent.mkdir(parents=True, exist_ok=True)
+    lane_records.save(
+        legacy_path,
+        {
+            "lane": "lane-51",
+            "display_lane": "lane-51",
+            "repo": str(repo),
+            "common_dir": lane_records.common(repo),
+            "base_branch": "main",
+            "worktree": str(tmp_path / "legacy-51"),
+            "branch": "process-wi-main-lane-51",
+            "subscription_only": "claude",
+            "wis": [_WI],
+            "ready": True,
+        },
+    )
+    code, _refused, stderr = _create(
+        capsys, monkeypatch, "a", repo, "--lane", lane_arg, "--wi", _OTHER_WI, "--subscription-only", "claude"
+    )
+    assert code == 2 and "lane-51" in stderr and "上限1" in stderr
+    legacy_path.unlink()
+    code, after, stderr = _create(
+        capsys, monkeypatch, "a", repo, "--lane", lane_arg, "--wi", _OTHER_WI, "--subscription-only", "claude"
+    )
+    assert code == 0 and after["display_lane"] == "improvement-lane-01", stderr
+
+
+@pytest.mark.parametrize("surplus", [False, True])
+def test_branch_scoped_repository_counts_limit_per_branch_including_legacy_lane_51(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], surplus: bool
+) -> None:
+    repo = _repo(tmp_path)
+    git_repository.run_git(repo, "branch", "release")
+    monkeypatch.setattr(lane_records, "lane_limit", lambda *_a, **_k: 1)
+    monkeypatch.setattr(lane_records, "branch_scope", lambda _repo, branch: branch)
+    extra = ("--subscription-only", "claude") if surplus else ()
+    expected = "improvement-lane-01" if surplus else "lane-01"
+    monkeypatch.setenv(lane.SESSION_ENV, "a")
+
+    code, main_rec, stderr = _invoke(
+        capsys,
+        "create",
+        "--repo",
+        str(repo),
+        "--base-branch",
+        "main",
+        "--lane",
+        "lane-20261229-100001-001",
+        "--wi",
+        _WI,
+        *extra,
+    )
+    assert code == 0 and main_rec["display_lane"] == expected, stderr
+    code, rel_rec, stderr = _invoke(
+        capsys,
+        "create",
+        "--repo",
+        str(repo),
+        "--base-branch",
+        "release",
+        "--lane",
+        "lane-20261229-100002-001",
+        "--wi",
+        _OTHER_WI,
+        *extra,
+    )
+    assert code == 0 and rel_rec["display_lane"] == expected, stderr
+    code, _dup, stderr = _invoke(
+        capsys,
+        "create",
+        "--repo",
+        str(repo),
+        "--base-branch",
+        "main",
+        "--lane",
+        "lane-20261229-100003-001",
+        "--wi",
+        "20261229-100003-001.md",
+        *extra,
+    )
+    assert code == 2 and "上限1" in stderr
+    if surplus:
+        code, deleted, stderr = _invoke(capsys, "delete", "--record", rel_rec["record_path"], "--discard")
+        assert code == 0 and deleted["removed"] == ["lane-20261229-100002-001"], stderr
+        legacy_path = lane_records.record_directory(lane_records.common(repo), "release") / "lane-51.json"
+        legacy_path.parent.mkdir(parents=True, exist_ok=True)
+        lane_records.save(
+            legacy_path,
+            {
+                "lane": "lane-51",
+                "display_lane": "lane-51",
+                "repo": str(repo),
+                "common_dir": lane_records.common(repo),
+                "base_branch": "release",
+                "worktree": str(tmp_path / "legacy-rel-51"),
+                "branch": "process-wi-release-lane-51",
+                "subscription_only": "claude",
+                "wis": [_OTHER_WI],
+                "ready": True,
+            },
+        )
+        code, _blocked, stderr = _invoke(
+            capsys,
+            "create",
+            "--repo",
+            str(repo),
+            "--base-branch",
+            "release",
+            "--lane",
+            "lane-20261229-100004-001",
+            "--wi",
+            "20261229-100004-001.md",
+            *extra,
+        )
+        assert code == 2 and "lane-51" in stderr and "上限1" in stderr
 
 
 @pytest.mark.cpu_limit(4.0, reason="実Gitで作成・引き継ぎ・回収を別の会話から通す。")

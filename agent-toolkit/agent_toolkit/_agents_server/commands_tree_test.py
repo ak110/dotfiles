@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 import re
 from typing import Any
@@ -10,7 +11,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import commands, resume_waits, session_listing, shared_layout
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import process_identity, session_activity, state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_commands_support import _human_environment, _write_root_sessions
 
@@ -179,6 +180,13 @@ def test_agents_list_watch_redraws_until_interrupted(
     for key in ("CLAUDE_CODE_SESSION_ID", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    identity = process_identity.ProcessIdentity.of(os.getpid())
+    assert identity is not None
+    session_activity.record_activity(
+        {"session_id": "root-a", "hook_event_name": "SessionStart"},
+        process=session_activity.HostProcess("claude", identity),
+        state_root=tmp_path,
+    )
     timestamps = {"started_at": "2026-09-30T00:00:00+00:00", "updated_at": "2026-09-30T00:00:00+00:00"}
     first = {"session_id": "session-first", "status": "running", **timestamps}
     done = {"session_id": "session-done", "status": "completed", **timestamps}

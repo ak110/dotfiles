@@ -63,6 +63,11 @@ def test_handoff_label_keeps_role_and_takes_current_number(tmp_path: pathlib.Pat
     assert session_handoff.successor_label(str(tmp_path / "wt"), "lane-01-exec") == "lane-04-exec"
     assert session_handoff.successor_label(str(tmp_path / "wt"), "設計レビュー") == "設計レビュー"
     assert session_handoff.successor_label(str(tmp_path / "outside"), "lane-01-exec") == "lane-01-exec"
+    _register(tmp_path / "imp", "lane-20261229-100000-001", "improvement-lane-01")
+    assert session_handoff.successor_label(str(tmp_path / "imp"), "improvement-lane-02-exec") == "improvement-lane-01-exec"
+    assert session_handoff.successor_label(str(tmp_path / "imp"), "improvement-lane-02-exec-review") == (
+        "improvement-lane-01-exec-review"
+    )
 
 
 @pytest.mark.asyncio
@@ -128,6 +133,59 @@ def test_named_lane_delegates_keep_their_name_and_guidance_across_handoff(tmp_pa
     assert result_projection.result_guidance(completed, "lane-04-sec-check") == [], (
         "レビューでもexecでもない名前に案内を付けない"
     )
+    assert result_projection.result_guidance(completed, "improvement-lane-01-exec") == (
+        result_projection.result_guidance(completed, "lane-01-exec")
+    )
+
+
+@pytest.mark.parametrize("display", ["lane-01", "improvement-lane-01"])
+def test_freeform_unnamed_delegate_names_lane_owner_and_leaves_same_lane_child_unnamed(
+    tmp_path: pathlib.Path, display: str
+) -> None:
+    worktree = tmp_path / display
+    _register(worktree, f"lane-20261229-100000-{display[-2:]}", display)
+    assert lane_naming.write_label(str(worktree)) == f"{display}-exec"
+    assert lane_naming.write_label(str(worktree), caller_in_same_lane=True) is None
+    assert lane_naming.write_label(str(worktree), "comparison-a", caller_in_same_lane=True) == f"{display}-comparison-a"
+    assert lane_naming.write_label(str(worktree), f"{display}-review", caller_in_same_lane=True) == f"{display}-review"
+    assert lane_naming.caller_in_same_lane(str(worktree), None, caller_cwd=str(worktree), delegated=True) is True
+    assert lane_naming.caller_in_same_lane(str(worktree), None, caller_cwd=str(worktree), delegated=False) is False
+    assert lane_naming.caller_in_same_lane(str(worktree), None, caller_cwd=str(tmp_path), delegated=True) is False
+
+
+@pytest.mark.parametrize(
+    "lane_arg", ["improvement-lane-01", "improvement-lane-20261229-100000-001", "lane-20261229-100000-001"]
+)
+def test_improvement_lane_record_filename_is_visible_to_lane_naming(tmp_path: pathlib.Path, lane_arg: str) -> None:
+    worktree = tmp_path / lane_arg
+    path = _register(worktree, lane_arg, "improvement-lane-01")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["subscription_only"] = "claude"
+    lane_records.save(path, record)
+    assert lane_naming.write_label(str(worktree)) == "improvement-lane-01-exec"
+    assert lane_naming.subscription_only(str(worktree)) == "claude"
+
+
+@pytest.mark.parametrize("display", ["lane-01", "improvement-lane-01"])
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_public_freeform_unnamed_delegate_separates_lane_owner_and_child_trial(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, display: str
+) -> None:
+    from agent_toolkit._common import delegated_session, runtime_environment
+
+    worktree = tmp_path / display
+    _register(worktree, f"lane-20261229-100000-{display[-2:]}", display)
+    _recording_candidates(monkeypatch)
+    async with _manager_with_fake("codex") as (manager, _):
+        manager_conversation.use(monkeypatch, manager)
+        owner = await agent_operations.start(str(worktree), mode="delegate", prompt="本体", model_type="execute")
+        env = {**runtime_environment.environment(), delegated_session.DELEGATED_SESSION_ENV: "1"}
+        with runtime_environment.bind(runtime_environment.CallerContext(env, worktree)):
+            trial = await agent_operations.start(str(worktree), mode="delegate", prompt="比較試行", model_type="execute")
+        rows = {row["session_id"]: row for row in (await agent_calls.listing())["sessions"]}
+        assert rows[owner["session_id"]]["label"] == f"{display}-exec"
+        assert rows[trial["session_id"]]["label"] == "delegate"
 
 
 def test_wi_name_label_is_kept_for_model_evidence() -> None:

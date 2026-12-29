@@ -206,6 +206,13 @@ async def test_agent_launch_reason_is_not_listed(
     state_root = tmp_path / "state" / "agent-toolkit"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
     root_id = "launch-fixture"
+    identity = session_registry.ProcessIdentity.of(os.getpid())
+    assert identity is not None
+    session_activity.record_activity(
+        {"session_id": root_id, "hook_event_name": "SessionStart"},
+        process=session_activity.HostProcess("codex", identity),
+        state_root=state_root,
+    )
     started = datetime.datetime.now(datetime.UTC).isoformat()
     reasons = ("preferred", "usage_limit", "unavailable", "unknown")
     snapshot = {
@@ -366,6 +373,8 @@ async def test_agent_activity_records_drive_root_states(
                 "status": "running",
                 "label": "再試行中の委譲先",
                 "engine": "claude",
+                "started_at": started,
+                "updated_at": started,
                 "context_tokens": 92500,
                 "context_window": 840000,
                 "api_error": {"type": "overloaded", "first_at": started, "http_status": 529, "count": 3},
@@ -396,7 +405,7 @@ async def test_agent_activity_records_drive_root_states(
             else:
                 await playwright.async_api.expect(status).to_have_text(expected)
         for identifier in ("missing", "broken"):
-            await playwright.async_api.expect(page.locator(f'li[data-agent-id="{identifier}"]')).to_have_count(0)
+            await playwright.async_api.expect(page.locator(f'li[data-agent-id="{identifier}"]')).to_have_count(1)
             await playwright.async_api.expect(page.locator(f'li[data-agent-id="{identifier}-child"]')).to_be_visible()
         await playwright.async_api.expect(
             page.locator('li[data-agent-id="live"] > .agent-row .agent-elapsed .agent-value')
@@ -408,6 +417,9 @@ async def test_agent_activity_records_drive_root_states(
         grandchild = child.locator(':scope > ul > li[data-agent-id="live-grandchild"]')
         await playwright.async_api.expect(grandchild.locator(".agent-action")).to_have_text("API再試行 overloaded")
         await playwright.async_api.expect(grandchild.locator(".agent-http .agent-value")).to_have_text("HTTP 529")
+        await playwright.async_api.expect(grandchild.locator(".agent-elapsed .agent-value")).to_have_text(
+            re.compile(r"^\d+[smhd]")
+        )
         await playwright.async_api.expect(grandchild.locator(".agent-count .agent-value")).to_have_text("3回")
         await playwright.async_api.expect(page.get_by_text("API再試行 1件", exact=True)).to_have_count(0)
         await playwright.async_api.expect(page.get_by_text("unknown 2件", exact=True)).to_have_count(0)
@@ -425,18 +437,19 @@ async def test_agent_activity_records_drive_root_states(
         )
         await playwright.async_api.expect(grandchild.locator(".agent-usage .agent-value")).to_have_text("92.5k/11%")
         await page.set_viewport_size({"width": 1280, "height": 900})
-        parent_boxes, child_boxes = await measure(
+        parent_boxes, child_boxes, finished_boxes = await measure(
             panel,
             """(panel) =>
-            ["live", "live-child"].map(id => ["elapsed", "usage"].map(column => {
+            ["live", "live-child", "finished-child"].map(id => ["elapsed", "usage"].map(column => {
               const cell = panel.querySelector(`[data-agent-id="${id}"] > .agent-row .agent-${column}`);
               const {x, width} = cell.getBoundingClientRect();
               return [x, width];
             }))""",
         )
-        for parent_box, child_box in zip(parent_boxes, child_boxes, strict=True):
-            assert parent_box[1] > 0 and child_box[1] > 0
+        for parent_box, child_box, finished_box in zip(parent_boxes, child_boxes, finished_boxes, strict=True):
+            assert parent_box[1] > 0 and child_box[1] > 0 and finished_box[1] > 0
             assert parent_box == pytest.approx(child_box)
+            assert parent_box == pytest.approx(finished_box)
         for width in (1280, 360):
             await page.set_viewport_size({"width": width, "height": 900})
             await playwright.async_api.expect(grandchild.locator(".agent-elapsed")).to_have_css(
@@ -456,8 +469,9 @@ async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(
             json={
                 "roots": [
                     {
-                        "id": "unknown-root",
-                        "status": "不明",
+                        "id": "process-loop-root",
+                        "name": "process-loop",
+                        "status": "稼働中",
                         "children": [
                             {"id": "failed-result", "name": "失敗結果を保持", "status": "failed", "result_available": True},
                             {
@@ -485,7 +499,7 @@ async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(
             await expect(badge).to_be_visible()
             await expect(badge).to_be_in_viewport()
             await expect(row.locator(":scope[data-attention]")).to_have_count(int(identifier == "failed-record"))
-        await expect(page.locator('[data-agent-id="unknown-root"]')).to_have_count(0)
+        await expect(page.locator('[data-agent-id="process-loop-root"]')).to_have_count(1)
         names = page.locator('[data-agent-id^="failed-"] > .agent-row .agent-name')
         assert len(set(await measure_all(names, "nodes => nodes.map(node => node.getBoundingClientRect().left)"))) == 1
         await expect(page.get_by_text("同じIDの記録が複数あり、特定できません。").first).to_be_visible()
@@ -832,3 +846,130 @@ async def test_unresolved_allocation(screen_harness: _ScreenHarness) -> None:
     await page.reload()
     await expect(panel.locator(".empty-state").first).to_be_visible()
     await expect(panel.get_by_text("利用枠の配分が未保存", exact=False)).to_have_count(0)
+
+
+@pytest.mark.cpu_limit(2.0, reason="元画像相当のDBから実ブラウザーで親子階層・経路見出し・同名リンクの遷移先を確認する。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_agent_tree_nests_cross_owner_trials_under_process_loop(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._atk.loop_state import orchestrator_identity
+    from agent_toolkit._common import agents_db
+
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    state_root = tmp_path / "state" / "agent-toolkit"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
+    supervisor = "sup-f4a0f9a6"
+    sup_dir = orchestrator_identity.supervisor_directory(state_root)
+    sup_dir.mkdir(parents=True, exist_ok=True)
+    (sup_dir / "state.json").write_text(json.dumps({"supervisor_id": supervisor}), encoding="utf-8")
+    parent_id = "a2-62ba69da-0000-4000-8000-000000000001"
+    parent_conv = "01a2bf25-0000-4000-8000-000000000001"
+    started = datetime.datetime.now(datetime.UTC).isoformat()
+    trials = [
+        ("a2-28e24f39-0000-4000-8000-000000000001", "conv-trial-1", "比較試行1の記録"),
+        ("a2-662152e7-0000-4000-8000-000000000002", "conv-trial-2", "比較試行2の記録"),
+        ("a2-7dfc61c9-0000-4000-8000-000000000003", "conv-trial-3", "比較試行3の記録"),
+    ]
+    for conv_id, text in ((parent_conv, "親の記録"), *((conv, text) for _, conv, text in trials)):
+        record = tmp_path / "claude" / "projects" / "fixture" / f"{conv_id}.jsonl"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(
+            json.dumps({"type": "user", "message": {"content": text}, "timestamp": started}, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    parent_row = {
+        "session_id": parent_id,
+        "turn_seq": 1,
+        "status": "completed",
+        "label": "lane-01-exec",
+        "launch_kind": "delegate",
+        "engine": "claude",
+        "model": "opus",
+        "effort": "high",
+        "connection": "subscription",
+        "started_at": started,
+        "updated_at": started,
+    }
+    with agents_db.connect(state_root) as connection:
+        opening = agents_db.create(
+            connection,
+            agent_id=parent_id,
+            owner_root=supervisor,
+            owner_writer="root.json",
+            launcher=supervisor,
+            parent_id=None,
+            cwd="/work",
+            caller={"environment": {}},
+            plugin_root="/plugin",
+            launch={},
+            row=parent_row,
+        )
+        agents_db.update(connection, parent_id, state="active", conv_id=parent_conv)
+        agents_db.finish_turn(connection, parent_id, turn_seq=1, row=parent_row, result=None, answers={opening: {}})
+        for trial_id, conv_id, _text in trials:
+            trial_row = {
+                "session_id": trial_id,
+                "turn_seq": 1,
+                "status": "completed",
+                "label": "delegate",
+                "launch_kind": "delegate",
+                "engine": "claude",
+                "model": "opus",
+                "effort": "high",
+                "connection": "subscription",
+                "started_at": started,
+                "updated_at": started,
+            }
+            trial_opening = agents_db.create(
+                connection,
+                agent_id=trial_id,
+                owner_root=parent_conv,
+                owner_writer="root.json",
+                launcher=parent_conv,
+                parent_id=parent_id,
+                cwd="/work",
+                caller={"environment": {}},
+                plugin_root="/plugin",
+                launch={},
+                row=trial_row,
+            )
+            agents_db.update(connection, trial_id, state="active", conv_id=conv_id)
+            agents_db.finish_turn(
+                connection,
+                trial_id,
+                turn_seq=1,
+                row=trial_row,
+                result={"status": "completed", "agent_message": "完了"},
+                answers={trial_opening: {}},
+            )
+
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    app = _browser_app(tmp_path, plans, agent_listing=atk.serve_agent_listing)
+    async with _serve(app, browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/agents")
+        panel = page.locator("#agents-hosts")
+        expect = playwright.async_api.expect
+        top_items = panel.locator("section > div > ul > li")
+        await expect(top_items).to_have_count(1)
+        await expect(top_items.first).to_have_attribute("data-agent-id", supervisor)
+        parent_item = panel.locator(f'li[data-agent-id="{supervisor}"] > ul > li[data-agent-id="{parent_id}"]')
+        await expect(parent_item).to_be_visible()
+        await expect(parent_item.locator(":scope > .agent-row .agent-name")).to_have_text("lane-01-exec (claude:opus/high)")
+        await expect(parent_item.locator(":scope > .agent-row .agent-status")).to_have_count(0)
+        await expect(parent_item.locator(":scope > .agent-row[data-attention]")).to_have_count(0)
+        child_items = parent_item.locator(":scope > ul > li")
+        await expect(child_items).to_have_count(3)
+        hrefs: list[str] = []
+        for trial_id, _conv_id, _text in trials:
+            item = parent_item.locator(f':scope > ul > li[data-agent-id="{trial_id}"]')
+            link = item.locator(":scope > .agent-row a.agent-name")
+            await expect(link).to_have_text("delegate (claude:opus/high)")
+            href = await link.get_attribute("href")
+            assert href is not None
+            hrefs.append(href)
+        assert len(set(hrefs)) == 3
+        await parent_item.locator(f':scope > ul > li[data-agent-id="{trials[1][0]}"] > .agent-row a.agent-name').click()
+        await expect(page.locator("#screen-sessions")).to_be_visible()
+        await expect(page.get_by_text("比較試行2の記録", exact=True).first).to_be_visible()

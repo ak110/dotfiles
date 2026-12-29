@@ -51,7 +51,19 @@ ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 
 LANE = selection.LANE_ID
 
-LANE_SLOT = re.compile(r"lane-[0-9]{2}\Z")
+LANE_SLOT = re.compile(r"(?:improvement-)?lane-[0-9]{2}\Z")
+
+_SLOT_PARTS = re.compile(r"(?P<prefix>(?:improvement-)?lane)-(?P<number>[0-9]{2})\Z")
+
+
+def slot_prefix(subscription_only: str | None) -> str:
+    return "lane" if subscription_only is None else "improvement-lane"
+
+
+def slot_parts(name: str) -> tuple[str, int] | None:
+    matched = _SLOT_PARTS.fullmatch(name)
+    return None if matched is None else (matched["prefix"], int(matched["number"]))
+
 
 TIMEOUT = 120
 
@@ -125,7 +137,9 @@ def _find_displayed(display: str, common_dir: str | None, base_branch: str | Non
 
 def find_lane(lane: str, repo: pathlib.Path | None, *, record_option: bool = False) -> pathlib.Path:
     if not LANE.fullmatch(lane):
-        raise ValueError(Check.MISTAKE.explain("レーンは割当識別子（lane-<先頭WIのID>）か表示番号（lane-NN）で指定する"))
+        raise ValueError(
+            Check.MISTAKE.explain("レーンは割当識別子（lane-<先頭WIのID>）か表示番号（lane-NN・improvement-lane-NN）で指定する")
+        )
     scope = (None, None) if repo is None else (common(repo), git(repo, "symbolic-ref", "--short", "HEAD"))
     found = find_records(lane, *scope) or _find_displayed(lane, *scope)
     if len(found) == 1:
@@ -225,7 +239,7 @@ def sweep(state_root: pathlib.Path | None = None) -> None:
                     if not directory.joinpath(item.name.removesuffix("-integration") + ".json").exists():
                         shutil.rmtree(item)
                 elif item.is_dir() and item.name == "reports":
-                    for report in sorted(item.glob("lane-*.json")):
+                    for report in sorted(item.glob("*lane-*.json")):
                         owner = _REPORT_LANE.match(report.name)
                         if owner is None or not directory.joinpath(f"{owner.group(0)}.json").exists():
                             report.unlink()
@@ -236,7 +250,7 @@ def sweep(state_root: pathlib.Path | None = None) -> None:
             directory.rmdir()
 
 
-_REPORT_LANE = re.compile(r"lane-(?:[0-9]{8}-[0-9]{6}-[0-9]{3}|[0-9]{2})(?=-[0-9])")
+_REPORT_LANE = re.compile(r"(?:improvement-)?lane-(?:[0-9]{8}-[0-9]{6}-[0-9]{3}|[0-9]{2})(?=-[0-9])")
 
 
 def target_locked(record: dict[str, typing.Any], branch: str) -> contextlib.AbstractContextManager[None]:

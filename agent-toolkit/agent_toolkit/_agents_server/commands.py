@@ -326,7 +326,7 @@ def _human_list(
     )
     columns = shutil.get_terminal_size().columns
     while True:
-        tree = _human_tree(groups, columns=columns, now=now)
+        tree = _human_tree(groups, columns=columns, now=now, restrict_roots=True)
         note = _released_note(groups, omitted)
         excess = 0 if height is None else len(tree.splitlines()) + _line_count(note, columns) - height
         groups, dropped = session_listing.drop_oldest_ended(groups, -(-excess // _MAX_ROW_LINES))
@@ -365,8 +365,8 @@ def _watch_list(viewer: session_views.Viewer, *, include_terminated: bool) -> in
         return 0
 
 
-def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.datetime) -> str:
-    rows = session_listing.tree_rows(groups)
+def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.datetime, restrict_roots: bool = False) -> str:
+    rows = session_listing.tree_rows(groups, restrict_roots=restrict_roots)
     if not rows:
         return "セッションはありません"
     session_rows = [row for row in rows if isinstance(row, tuple)]

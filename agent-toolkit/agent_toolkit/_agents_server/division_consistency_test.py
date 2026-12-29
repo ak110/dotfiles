@@ -58,7 +58,7 @@ def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
         (lanes / "lane-01.json", {"wis": [running]}, {"worker_running": True, "delete_action": "retained"}),
         (lanes / "lane-02.json", {"wis": [stopped]}, {"worker_running": False, "delete_action": "retained"}),
         (lanes / "lane-03.json", {"wis": [done], "processed_wis": [done]}, {"delete_action": "removable"}),
-        (lanes / "lane-51.json", {"wis": [], "subscription_only": "claude"}, {"worker_running": True}),
+        (lanes / "improvement-lane-01.json", {"wis": [], "subscription_only": "claude"}, {"worker_running": True}),
     ]
     listed = [
         {

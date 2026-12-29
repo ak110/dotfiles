@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import pathlib
 import sqlite3
 import time
@@ -12,7 +13,7 @@ import pytest
 
 from agent_toolkit._agents_server import logging_config, shared_layout, state
 from agent_toolkit._agents_server import plugin_root as plugin_roots
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import process_identity, session_activity, state_paths
 from agent_toolkit._testing import agents_wait_support, service_lifetime
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 
@@ -23,6 +24,13 @@ def session_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    identity = process_identity.ProcessIdentity.of(os.getpid())
+    assert identity is not None
+    session_activity.record_activity(
+        {"session_id": "root-session", "hook_event_name": "SessionStart"},
+        process=session_activity.HostProcess("claude", identity),
+        state_root=tmp_path,
+    )
     directory = shared_layout.status_directory("root-session", tmp_path)
     directory.mkdir(parents=True)
     (directory / "root.json").write_text(
