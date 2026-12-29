@@ -146,6 +146,7 @@ export function renderOrigins(entry, content, reopened = false) {
         const item = document.createElement("section");
         item.className = "ui-stack";
         item.dataset.density = "compact";
+        item.dataset.originFilename = filename;
         const heading = document.createElement("h3");
         heading.className = "section-heading";
         heading.textContent = (previous ? "元のAWI（前回分）: " : "元のAWI: ") + filename;
@@ -153,6 +154,7 @@ export function renderOrigins(entry, content, reopened = false) {
         requestBody.className = "entry-content markdown-body";
         requestBody.dataset.density = "compact";
         requestBody.innerHTML = html;
+        requestBody.dataset.originText = normalizedOriginText(requestBody);
         renderAttachmentReferences(requestBody, {filename, attachments});
         item.append(heading, requestBody);
         linkWiReferences(item, entry);
@@ -170,6 +172,7 @@ export function renderOrigins(entry, content, reopened = false) {
 }
 
 const UTTERANCE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:の発話|に書かれた発話)[:：]?$/;
+const UTTERANCE_ORIGIN_WI = /^発話の元:\s*WI\s+(\S+)$/;
 
 function normalizedOriginText(element) {
   return (element.textContent ?? "").replace(REFERENCE, "").replace(/\s+/g, " ").trim();
@@ -181,15 +184,29 @@ function duplicateOriginQuote(postBody, originTexts) {
   const timestamp = first.tagName === "P" && UTTERANCE_TIMESTAMP.test(first.textContent.trim()) ? first : null;
   const quote = timestamp ? timestamp.nextElementSibling : first;
   if (quote?.tagName !== "BLOCKQUOTE") return [];
-  return originTexts.has(normalizedOriginText(quote)) ? (timestamp ? [timestamp, quote] : [quote]) : [];
+  const quoteText = quote.dataset.plainText ?? normalizedOriginText(quote);
+  if (!quoteText || !originTexts.some(text => text.includes(quoteText))) return [];
+  return timestamp ? [timestamp, quote] : [quote];
 }
 
 function syncDuplicateOriginQuotes(originsBody, content) {
   if (!originsBody || !content) return;
-  const originTexts = new Set(
-    originsBody.hidden
-      ? []
-      : [...originsBody.querySelectorAll(".markdown-body")].map(normalizedOriginText).filter(Boolean),
+  const userTexts = [...content.querySelectorAll(".uwi-post-user .uwi-post-body")]
+    .map(node => node.dataset.plainText ?? normalizedOriginText(node))
+    .filter(Boolean);
+  const visibleSections = [];
+  for (const section of originsBody.querySelectorAll(":scope > section")) {
+    const originText = section.querySelector(".markdown-body")?.dataset.originText ?? "";
+    const duplicatedByUser = Boolean(originText && userTexts.some(text => originText === text || text.includes(originText)));
+    section.hidden = duplicatedByUser;
+    if (!duplicatedByUser) visibleSections.push(section);
+  }
+  originsBody.hidden = Boolean(originsBody.editing) || visibleSections.length === 0;
+  const originTexts = originsBody.hidden
+    ? []
+    : visibleSections.map(section => section.querySelector(".markdown-body")?.dataset.originText ?? "").filter(Boolean);
+  const originFilenames = new Set(
+    originsBody.hidden ? [] : visibleSections.map(section => section.dataset.originFilename).filter(Boolean),
   );
   for (const postBody of content.querySelectorAll(".uwi-post-body")) {
     for (const node of postBody.querySelectorAll("[data-origin-duplicate]")) {
@@ -199,6 +216,12 @@ function syncDuplicateOriginQuotes(originsBody, content) {
     for (const node of duplicateOriginQuote(postBody, originTexts)) {
       node.hidden = true;
       node.dataset.originDuplicate = "";
+    }
+    const last = postBody.lastElementChild;
+    const match = last?.tagName === "P" ? UTTERANCE_ORIGIN_WI.exec(last.textContent.trim()) : null;
+    if (match && originFilenames.has(match[1])) {
+      last.hidden = true;
+      last.dataset.originDuplicate = "";
     }
   }
 }
@@ -235,6 +258,9 @@ export function renderDetailView(entry, part) {
       const next = heading.nextElementSibling;
       if (!next || next.matches('h1, h2, h3')) heading.remove();
     }
+  }
+  for (const node of content.querySelectorAll(".uwi-post-user .uwi-post-body, .uwi-post-body > blockquote")) {
+    node.dataset.plainText = normalizedOriginText(node);
   }
   renderAttachmentReferences(content, entry);
   linkWiReferences(content, entry);

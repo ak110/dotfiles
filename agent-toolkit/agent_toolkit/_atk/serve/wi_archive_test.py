@@ -104,3 +104,24 @@ async def test_origin_without_awi_and_missing_parent(tmp_path: pathlib.Path, mon
     assert [item["filename"] for item in result["sections"]] == [awi]
     assert "依頼" in result["sections"][0]["html"]
     assert not result["sections"][0]["attachments"]
+
+
+@pytest.mark.asyncio
+async def test_origin_ignores_quotation_heading_after_append_section(tmp_path: pathlib.Path) -> None:
+    initial_awi, refined_awi = "20250101-123456-001.md", "20250101-123456-002.md"
+    (tmp_path / "2025/01").mkdir(parents=True)
+    (tmp_path / "2025/01" / initial_awi).write_text(
+        "---\ntype: awi\nstate: inbox\n---\n\n最初の発話\n\n## 追記: 方針改訂\n\n追記本文\n\n"
+        "## ユーザー発言の逐語引用\n\n後日の回答\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "2025/01" / refined_awi).write_text(
+        "---\ntype: awi\nstate: inbox\n---\n\n要約\n\n## ユーザー発言の逐語引用\n\n> 詳細化前の発話\n\n"
+        "## 追記: 補足\n\n## ユーザー発言の逐語引用\n\n追記の発話\n",
+        encoding="utf-8",
+    )
+    client = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28767), state.ServeState(tmp_path)).test_client()
+    result = await (await client.get(f"/api/wi-origins?parent={initial_awi}&parent={refined_awi}")).get_json()
+    sections = {item["filename"]: item["html"] for item in result["sections"]}
+    assert "最初の発話" in sections[initial_awi] and "後日の回答" not in sections[initial_awi]
+    assert "詳細化前の発話" in sections[refined_awi] and "追記の発話" not in sections[refined_awi]
