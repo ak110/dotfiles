@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import pathlib
 import time
@@ -385,6 +386,40 @@ async def test_manager_does_not_start_codex_at_observed_limit(monkeypatch, tmp_p
             failure = session_errors.start_failure(raised.value)
             assert failure is not None and failure["kind"] == "quota_exhausted"
     assert not codex.start_calls
+
+
+@pytest.mark.asyncio
+async def test_quota_for_resolved_family_explains_exhaustion_and_fallback(monkeypatch, tmp_path) -> None:
+    reset = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=1)
+
+    async def limited(_stage, *, direct):
+        raise backends.StartCandidateUnavailable(
+            "usageLimitExceeded", scope="launch_engine", retain_until=reset, next_action="解除後に再開"
+        )
+
+    monkeypatch.setattr(codex_weekly_reserve, "check_start", limited)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:astra/high")
+    config.save_mutable_settings({"codex_payg_weekly_budget_usd": "0"})
+    async with _manager_with_fake("claude") as (manager, _):
+        codex = FakeBackend(manager.sessions, "codex")
+        _install_backend(manager, "codex", codex)
+        with pytest.raises(session_errors.CandidatesQuotaExhausted) as raised:
+            await manager.start("execute", "作業", str(tmp_path))
+        failure = session_errors.start_failure(raised.value)
+        assert failure is not None and failure["kind"] == "quota_exhausted"
+        [excluded] = failure["excluded"]
+        assert excluded["model"] == "gpt-6-astra"
+        assert datetime.datetime.fromisoformat(excluded["resets_at"]) == reset
+        assert "解除後に再開" in raised.value.next_action
+
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:astra/high,claude:opus/medium")
+        result = await manager.start("execute", "作業", str(tmp_path))
+        assert result["engine"] == "claude"
+        assert result["launch_preference"]["reason"] == "usage_limit"
+        assert result["excluded_candidates"] == [
+            {"engine": "codex", "model": "gpt-6-astra", "effort": "high", "reason": "usageLimitExceeded"}
+        ]
+        assert not codex.start_calls
 
 
 @pytest.mark.parametrize("fallback", [True, False], ids=["with_other_candidate", "codex_only"])

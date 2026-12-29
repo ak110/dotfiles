@@ -14,7 +14,7 @@ from agent_toolkit._common import agents_db, usage_observation
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs import main
 from wi_stage_costs_lane import _LANE_REVIEW_SPAN, _lane_phase, _requested_round, review_reruns
-from wi_stage_costs_period import weekly_quota_percent_used
+from wi_stage_costs_period import place_summary, quota_efficiency, weekly_quota_percent_used
 from wi_stage_costs_records import _is_read, _read_paths, _turn_inputs, role_of
 
 LANE = "10000000-0000-4000-8000-000000000001"
@@ -757,6 +757,29 @@ def test_weekly_quota_of_the_merged_history_equals_every_observation(
     assert merged == raw == {"claude": 8.0}
 
 
+def test_antigravity_quota_for_costs_and_responses() -> None:
+    since = datetime.datetime(2026, 12, 6, tzinfo=datetime.UTC)
+    until = since + datetime.timedelta(hours=3)
+    api = {
+        "adopted": None,
+        "known_usd": 10,
+        "by_model": {
+            "claude-opus-5-xhigh": {"known_usd": 1, "responses": 2},
+            "claude-sonnet-5-max": {"known_usd": 2, "responses": 3},
+            "helium": {"known_usd": 3, "responses": 4},
+            "claude-opus-5": {"known_usd": 4, "responses": 5},
+        },
+    }
+    models = quota_efficiency(None, since, until, api, [])["by_model"]
+    assert {name: (row["quota_bucket"], row["responses"]) for name, row in models.items()} == {
+        "claude-opus-5-xhigh": ("agy:3p", 2),
+        "claude-sonnet-5-max": ("agy:3p", 3),
+        "helium": ("agy:gemini", 4),
+        "claude-opus-5": ("claude", 5),
+    }
+    assert place_summary(api, {}, "host", since, until)["usd_by_quota"] == {"agy:3p": 3, "agy:gemini": 3, "claude": 4}
+
+
 def test_quota_efficiency_reports_model_quota(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     homes = {name: tmp_path / name for name in ("state", "claude", "codex")}
     notes = tmp_path / "notes"
@@ -774,7 +797,7 @@ def test_quota_efficiency_reports_model_quota(tmp_path: pathlib.Path, capsys: py
         [
             model,
             _usage(at_1, 10, 11),
-            _finalized(at_2, LANE, [WI_1, WI_2]),
+            _finalized(at_2, LANE, [WI_1]),
         ],
     )
     reset = _epoch(13, 0)
@@ -796,12 +819,14 @@ def test_quota_efficiency_reports_model_quota(tmp_path: pathlib.Path, capsys: py
     table = capsys.readouterr()
     assert "週枠の観測履歴" in table.err
     assert "| codex | 不明 |" in table.out
+    assert "採用: 2件" in table.out
     _observe(homes["state"], "codex", "codex:primary", [(_epoch(6, 0), reset, 10.0)])
     result = _run(homes, capsys, *flags)
     assert not any("週枠の観測履歴" in warning for warning in result["warnings"])
     assert result["api_cost"] == partial["api_cost"]
     qe = result["quota_efficiency"]
-    assert qe["adopted"] == 2
+    assert result["api_cost"]["unassigned_adoptions"] == [WI_2]
+    assert qe["adopted"] == result["api_cost"]["methods"]["by_method"]["exec"]["adopted"] == 2
     assert qe["adopted_per_3h"] == pytest.approx(1.0)
     assert qe["weekly_quota_percent_used"] == {"codex": 2.0}
     assert qe["by_model"]["gpt-6.3-astra"]["adopted_per_weekly_percent"] == pytest.approx(1.0)

@@ -6,8 +6,8 @@ import time
 import pytest
 
 from agent_toolkit._agents_server import configured_model, engine_availability, state
-from agent_toolkit._atk import claude_connection, usage_refresh
-from agent_toolkit._common import usage_settings
+from agent_toolkit._atk import claude_connection, config, usage_refresh
+from agent_toolkit._common import stop_reasons, usage_settings
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
@@ -96,6 +96,25 @@ async def test_limit_hands_off_only_to_a_candidate_that_can_start_first(
     error = await configured_model.changed_model_error(session)
 
     assert (error is not None and error["configuredModelChanged"] is True) is changed
+
+
+@pytest.mark.parametrize("launch_kind", ["explore", "shell"])
+@pytest.mark.asyncio
+async def test_limit_and_credit_fallback_use_stops_for_the_session_kind(tmp_path, launch_kind):
+    config.save_mutable_settings({"review_models": "codex:gpt-test/medium,claude:opus/medium"})
+    _record_codex_reserve(10.0)
+    session = state.SessionState(
+        "limited", str(tmp_path), engine="claude", model="opus", model_type="review", launch_kind=launch_kind
+    )
+    candidate = ("codex", "gpt-test", "medium")
+    now = datetime.datetime.now(datetime.UTC)
+    stop_reasons.record("review", "delegate", candidate, "unavailable", now=now)
+    assert await configured_model.changed_model_error(session) is not None
+    assert configured_model.has_other_pass1_candidate(session)
+
+    stop_reasons.record("review", launch_kind, candidate, "unavailable", now=now)
+    assert await configured_model.changed_model_error(session) is None
+    assert not configured_model.has_other_pass1_candidate(session)
 
 
 @pytest.mark.parametrize("catalog_failure", [False, True])

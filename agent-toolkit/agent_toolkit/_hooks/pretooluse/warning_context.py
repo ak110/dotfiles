@@ -70,9 +70,10 @@ def bounded_codex_context(  # noqa: PLR0913 -- 配送枠と通知の記録をキ
             output_budget.shrink_codex(field, limit - reference_bytes - 2)
             saved = field.saved()
             path = directory / f"codex-pretooluse-notices-{hashlib.sha256(saved.encode('utf-8')).hexdigest()}.md"
-            reference = format_notice(notice_render.codex_notice_reference(path=str(path)), tag="warn")
-            if reference:
-                output_budget.save_if_missing(path, saved, atomic_write)
+            output_budget.save_if_missing(path, saved, atomic_write)
+            reference = notice.warning_formatter("pretooluse")(
+                notice_render.codex_notice_reference(path=str(path)), cause="reference", session_id=""
+            )
         except (OSError, ValueError, managed_temp.ManagedTempError) as error:
             return unavailable("storage", type(error).__name__)
         bounded = "\n\n".join(filter(None, (field.inline(), reference)))

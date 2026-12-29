@@ -235,12 +235,8 @@ def test_invalid_session_id_warning_keeps_event_output_contract(subcommand: str,
 
 
 @pytest.mark.parametrize("session_id", ["bad id/..", "valid-id\n"])
-def test_invalid_session_id_is_not_used_as_a_state_key(session_id: str) -> None:
-    roots = {
-        pathlib.Path.home(),
-        *(pathlib.Path(value) for key, value in os.environ.items() if key.startswith(("XDG_", "TMP"))),
-    }
-    before = {path for root in roots if root.is_dir() for path in root.rglob("*")}
+def test_invalid_session_id_is_not_used_as_a_state_key(session_id: str, tmp_path: pathlib.Path) -> None:
+    before = set(tmp_path.rglob("*"))
 
     result = _run_hook_in_process(
         "posttooluse",
@@ -254,7 +250,7 @@ def test_invalid_session_id_is_not_used_as_a_state_key(session_id: str) -> None:
     )
 
     assert result.returncode == 0
-    created = {path for root in roots if root.is_dir() for path in root.rglob("*")} - before
+    created = [path.relative_to(tmp_path) for path in tmp_path.rglob("*") if path not in before]
     assert not [path for path in created if "bad" in str(path) or "valid-id" in str(path)]
 
 
