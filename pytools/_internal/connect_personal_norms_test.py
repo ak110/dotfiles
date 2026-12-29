@@ -329,9 +329,15 @@ def test_occupied_rules_location_is_kept_and_reported(home: Path, kind: str) -> 
 def _moved_skill(home: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> tuple[Path, Path]:
     name = request.param
     monkeypatch.setitem(
-        connect_personal_norms._SKILL_FILES, name, {"SKILL.md": {hashlib.sha256("旧い本文\n".encode()).hexdigest()}}
+        connect_personal_norms._SKILL_FILES,
+        name,
+        {
+            "SKILL.md": {hashlib.sha256("旧い本文\n".encode()).hexdigest()},
+            "references/guide.md": {hashlib.sha256(text.encode()).hexdigest() for text in ("初版\n", "移行直前\n")},
+        },
     )
     source = _write(home / connect_personal_norms.SKILLS / name / "SKILL.md", "新しい本文\n")
+    _write(home / ".claude/skills" / name / "references/guide.md", "初版\n")
     return source, _write(home / ".claude/skills" / name / "SKILL.md", "旧い本文\n")
 
 
@@ -368,7 +374,7 @@ def test_interrupted_move_is_resumed(moved_skill: tuple[Path, Path]) -> None:
 
 
 @pytest.mark.parametrize("interrupted", [False, True])
-@pytest.mark.parametrize("edit", ["body", "extra", "both"])
+@pytest.mark.parametrize("edit", ["body", "reference", "extra", "both"])
 def test_custom_skill_survives_repeated_updates(moved_skill: tuple[Path, Path], interrupted: bool, edit: str) -> None:
     source, body = moved_skill
     dest = body.parent
@@ -376,16 +382,18 @@ def test_custom_skill_survives_repeated_updates(moved_skill: tuple[Path, Path], 
     if interrupted:
         saved = dest.rename(dest.with_name(f".{dest.name}.agent-toolkit-personal"))
         setup_codex_links.sync_directory_link(dest, source.parent)
-    if edit != "extra":
+    if edit in {"body", "both"}:
         _write(saved / "SKILL.md", "mine")
-    if edit != "body":
+    if edit == "reference":
+        _write(saved / "references/guide.md", "mine")
+    if edit in {"extra", "both"}:
         _write(saved / "extra.txt", "private")
+    expected = {path: path.read_bytes() for path in saved.rglob("*") if path.is_file()}
     for changed in (True, False):
         (notice,) = _connect(changed=changed)
         assert dest.name in notice
-        assert (saved / "SKILL.md").read_text(encoding="utf-8") == ("旧い本文\n" if edit == "extra" else "mine")
-        if edit != "body":
-            assert (saved / "extra.txt").read_text(encoding="utf-8") == "private"
+        for path, data in expected.items():
+            assert path.read_bytes() == data
         assert source.read_text(encoding="utf-8") == "新しい本文\n"
 
 
