@@ -49,7 +49,7 @@ from agent_toolkit._agents_server.claude_options import (
     plugin_roots,
 )
 from agent_toolkit._agents_server.claude_stream import ClaudeStream
-from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError, SessionOwnerGoneError
 from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState, begin_reply
@@ -585,7 +585,7 @@ class ClaudeServerManager(ClaudeStream):
                 if completed:
                     await diagnostic.mcp_recovery_task
         except TimeoutError as exc:
-            await finish_failed_initialization(exc)
+            await finish_task(asyncio.create_task(finish_failed_initialization(exc)))
             diagnostic.record_exception(exc)
             details = await diagnostic.public_async()
             _LOG.error("Claudeセッション初期化タイムアウト: diagnostic=%s", details)
@@ -599,7 +599,7 @@ class ClaudeServerManager(ClaudeStream):
             blocked = (
                 None if diagnostic.init_received else session_errors.organization_settings_unavailable(exc, connection_kind)
             )
-            await finish_failed_initialization(blocked or exc)
+            await finish_task(asyncio.create_task(finish_failed_initialization(blocked or exc)))
             diagnostic.record_exception(exc)
             _LOG.error("Claudeセッション初期化失敗: diagnostic=%s", await diagnostic.public_async())
             if blocked is None:
@@ -835,7 +835,7 @@ class ClaudeServerManager(ClaudeStream):
                 existing_session=session,
                 finish_on_init_error=finish_on_init_error and child_delivery is None,
             )
-        except Exception:
+        except BaseException:
             if (
                 child_delivery is not None
                 and child_delivery.outcome == "not_sent"

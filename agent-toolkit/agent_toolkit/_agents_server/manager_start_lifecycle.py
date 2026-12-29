@@ -25,10 +25,11 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server import model_override as _model_override
 from agent_toolkit._agents_server.codex_protocol import AppServerError
-from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd, validate_prompt
 from agent_toolkit._agents_server.launch_requests import MODEL_TYPE_NEXT_ACTION
 from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
+from agent_toolkit._agents_server.manager_base import SharedReservation
 from agent_toolkit._agents_server.responses import excluded_candidate_payload
 from agent_toolkit._agents_server.session_errors import (
     OrganizationSettingsUnavailable,
@@ -282,6 +283,38 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
         finally:
             if reserved:
                 await run_file_operation(scopes.close)
+
+    @contextlib.asynccontextmanager
+    async def _resumed_lane_worker(
+        self, session_id: str, prompt: str, cwd: str, launch_kind: LaunchKind
+    ) -> AsyncGenerator[None]:
+        """同じ会話への並行する追送は1つの予約を共有する。別々に取ると、自分の会話の予約と衝突するか、先行の終了から次の再開までの間に別の担当が起動する。
+        pyfltr: allow-comment(判断の理由)
+        """
+        shared = self._lane_reservations.setdefault(session_id, SharedReservation())
+        shared.users += 1
+
+        async def leave() -> None:
+            async with shared.lock:
+                shared.users -= 1
+                if shared.users:
+                    return
+                if self._lane_reservations.get(session_id) is shared:
+                    del self._lane_reservations[session_id]
+                if shared.held is not None:
+                    await shared.held.aclose()
+
+        try:
+            async with shared.lock:
+                if shared.held is None:
+                    stack = contextlib.AsyncExitStack[bool | None]()
+                    await stack.enter_async_context(
+                        self._lane_worker(prompt, cwd, launch_kind, replaces=session_id, resumed=True)
+                    )
+                    shared.held = stack
+            yield
+        finally:
+            await finish_task(asyncio.create_task(leave()))
 
     async def has_weekly_limit_for_all(self, phase: str, launch_kind: LaunchKind, launch: manager_types.Launch) -> bool:
         try:

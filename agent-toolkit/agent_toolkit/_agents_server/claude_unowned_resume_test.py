@@ -119,17 +119,24 @@ async def test_ended_claude_reply_without_init_can_be_waited_for_and_recovered(
 
 
 class _ConnectingClaudeClient(QueueClaudeClient):
+    def __init__(self, turns: list[list[object]]) -> None:
+        super().__init__(turns)
+        self.connecting = asyncio.Event()
+
     async def connect(self) -> None:
+        self.connecting.set()
         await asyncio.Event().wait()
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
+@pytest.mark.parametrize("cancelled", [False, True])
 @pytest.mark.asyncio
 async def test_child_completion_before_sdk_connect_restores_previous_hold(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, cancelled: bool
 ) -> None:
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
-    monkeypatch.setattr(state, "SESSION_INITIALIZATION_TIMEOUT", 0.1)
+    if not cancelled:
+        monkeypatch.setattr(state, "SESSION_INITIALIZATION_TIMEOUT", 0.1)
     client = _ConnectingClaudeClient([])
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         session = state.SessionState("parent", str(tmp_path), engine="claude", turn_seq=2)
@@ -140,8 +147,12 @@ async def test_child_completion_before_sdk_connect_restores_previous_hold(
         assert held is not None
         delivery = ChildCompletionDelivery(held, dict(session.claude_child_completion_tokens))
 
-        with pytest.raises(session_errors.SessionInitializationTimeoutError):
-            await backend._resume_next_turn(session, "子が終了した", child_delivery=delivery)
+        resumed = asyncio.create_task(backend._resume_next_turn(session, "子が終了した", child_delivery=delivery))
+        if cancelled:
+            await client.connecting.wait()
+            resumed.cancel()
+        with pytest.raises(asyncio.CancelledError if cancelled else session_errors.SessionInitializationTimeoutError):
+            await resumed
 
         assert not client.queries
         assert delivery.outcome == "not_sent"
