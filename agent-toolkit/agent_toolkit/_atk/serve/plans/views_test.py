@@ -460,6 +460,39 @@ async def test_remote_search_partial_results_and_targeted_recovery(tmp_path: pat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("source_id", [plans.NEW_SOURCE_ID, plan_viewer_files.WI_LISTS_SAVED_SOURCE_ID])
+@pytest.mark.parametrize("stopped", [True, False], ids=["stopped", "unsynced"])
+async def test_search_finds_a_shared_record_whose_representative_host_does_not_match(
+    tmp_path: pathlib.Path, source_id: str, stopped: bool
+) -> None:
+    offline = stopped
+
+    async def runner(_host: str, _operation: str, _args: list[str]) -> str:
+        if offline:
+            raise TimeoutError
+        return json.dumps({"matches": []})
+
+    root = plan_viewer_files.RootSpec(source_id, tmp_path, str(tmp_path))
+    context = plans.create_context(roots=[root], hostname="local-host", remote_hosts=["peer"], ssh_runner=runner)
+    name = _plan(tmp_path, "shared.md", "needle").name
+    context.state.remote_files["peer"] = [
+        plans_roots.FileEntry("peer", name, name, "", "", 0, 0, source_id),
+        plans_roots.FileEntry("peer", name, name, "", "", 0, 0, plans.LEGACY_SOURCE_ID),
+    ]
+    app = quart.Quart(__name__)
+    shell_routes.register_plan_routes(app, context)
+    client = app.test_client()
+    answer = await (await client.get("/api/review-records/search", query_string={"q": "needle"})).get_json()
+    entries = answer["entries"] if stopped else answer
+    assert [(entry["host"], entry["source_id"]) for entry in entries] == [("peer", source_id)]
+    if stopped:
+        assert answer["failures"] == {"peer": 503}
+    offline = False
+    answer = await (await client.get("/api/review-records/search", query_string={"q": "needle", "host": "peer"})).get_json()
+    assert answer == {"entries": [], "failures": {}}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("rpc", [False, True])
 @pytest.mark.parametrize(
     ("kind", "status"),

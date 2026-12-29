@@ -45,10 +45,16 @@ function updateHostState(host, status) {
       timedFetch("plans", BASE_PATH + "/api/review-records/retry-host?" + new URLSearchParams({host}), {
         method: "POST", signal: AbortSignal.timeout(10_000),
       }).catch(() => {}), {settle: true});
-  } else if (status === "connected") {
+  } else if (status === "connected" || status === null) {
     setUpdateError("plans", `host:${host}`);
   }
-  hostStatus[host] = status;
+  if (status !== null) {
+    hostStatus[host] = status;
+  } else if (host in hostStatus) {
+    delete hostStatus[host];
+    // 外した端末だけを読み直す検索は、断られ続ける。 pyfltr: allow-comment(判断の理由)
+    if (document.getElementById("plans-filter").value.trim()) scheduleFullTextSearch();
+  }
 }
 
 function fileSource(file) { return file.source_id || file.source || ""; }
@@ -269,6 +275,7 @@ function scheduleFullTextSearch() {
   let targets = [];
   const problems = new Map();
   const matched = new Map(query === lastSearchQuery ? lastSearchEntries : undefined);
+  const confirmed = new Set();
   const run = createReadRecovery(signal, async failures => {
     loading.hidden = false;
     try {
@@ -295,9 +302,14 @@ function scheduleFullTextSearch() {
       for (const host of targets) problems.delete(host);
       for (const [host, status] of nextProblems) problems.set(host, status);
       for (const [key, entry] of matched) {
+        // 共有の記録は、項目の端末が失敗しても、ほかの端末で一致している。 pyfltr: allow-comment(判断の理由)
+        if (confirmed.has(key)) continue;
         if (problems.get(entry.host) !== 503 && (!targets.length || targets.includes(entry.host))) matched.delete(key);
       }
-      for (const entry of entries) matched.set(fileKey(entry), entry);
+      for (const entry of entries) {
+        matched.set(fileKey(entry), entry);
+        confirmed.add(fileKey(entry));
+      }
       targets = [...problems].filter(([, code]) => code === 503).map(([host]) => host);
       const denied = [...problems].filter(([, code]) => code !== 503);
       serverSearchKeys = new Set(matched.keys());
@@ -340,6 +352,7 @@ function createStateRead(key, show, fallback) {
 }
 
 const hostStatusRead = createStateRead("host-status", info => {
+  for (const host of Object.keys(hostStatus)) if (!(host in info)) updateHostState(host, null);
   for (const [host, status] of Object.entries(info)) updateHostState(host, status);
 });
 

@@ -10,7 +10,7 @@ import quart
 
 from agent_toolkit._atk import config_screen, config_stage_models, git_sync
 from agent_toolkit._atk.loop_state import service as loop_service
-from agent_toolkit._atk.serve import settings_routes, shell_routes
+from agent_toolkit._atk.serve import retained, settings_routes, shell_routes
 from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access, ssh_transport
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -901,3 +901,44 @@ def test_removal_checks_deadline_even_when_the_value_matches(action, reserve):
     assert usage.temporary_settings() == {key: value}
     config_screen.update_settings({**payload, deadline: current})
     assert not usage.temporary_settings()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reachable", [True, False])
+async def test_budget_saved_on_another_host_is_read_again_after_syncing(monkeypatch, reachable):
+    shared = {"remote": "10", "local": "10"}
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("peer",))
+    monkeypatch.setattr(
+        settings_routes, "_remote_update", lambda _host, payload, _expected: shared.update(remote=payload["value"])
+    )
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda *_args, **_options: ({"settings": {}}, None))
+    monkeypatch.setattr(config_screen, "settings_snapshot", lambda _home: {"settings": {"budget": shared["local"]}})
+
+    async def synchronize():
+        if not reachable:
+            raise OSError("切断")
+        shared["local"] = shared["remote"]
+
+    async def read(_host):
+        return {"budget": shared["local"]}
+
+    app = quart.Quart(__name__)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080), synchronize)
+    store = retained.for_app(app)
+    del store.sources["catalog"]
+    for kind in ("budget", "local-usage"):
+        store.register(kind, read, 600)
+    await app.startup()
+    try:
+        kinds = ("local-settings", "budget", "local-usage")
+        await asyncio.gather(*(store.get(kind).ready.wait() for kind in kinds))
+        finished = [store.get(kind).finished for kind in kinds]
+        payload = {"action": "set", "key": "codex_payg_weekly_budget_usd", "value": "20"}
+        assert (await app.test_client().post("/api/settings?host=peer", json=payload)).status_code == 200
+        await asyncio.gather(*(event.wait() for event in finished))
+        expected = "20" if reachable else "10"
+        assert [store.get(kind).value for kind in kinds[1:]] == [{"budget": expected}] * 2
+        local = store.get("local-settings").value
+        assert local is not None and local["settings"] == {"budget": expected}
+    finally:
+        await app.shutdown()
