@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from agent_toolkit._agents_server import session_errors
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries, ContextPrefix, Source
 from agent_toolkit._agents_server.state import LaunchKind
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import (
     delegated_session,
     message_format,
@@ -386,6 +387,7 @@ def plugin_resource_instructions(
     starting: bool = False,
     launch_kind: LaunchKind = "delegate",
     role_document: pathlib.Path | None = None,
+    caller_launcher: bool = True,
 ) -> str:
     if not toolkit_root.is_dir() or not (toolkit_root / "skills").is_dir():
         raise plugin_roots.PluginRootError(f"agent-toolkitの実在するskillsを確認できません: {toolkit_root}")
@@ -408,7 +410,7 @@ def plugin_resource_instructions(
         "それぞれの実在する絶対パスを使い、他方のバージョンからキャッシュパスを組み立てないでください。" + completion,
         kind="plugin-resources",
     )
-    caller = caller_runtime_instructions(toolkit_root)
+    caller = caller_runtime_instructions(toolkit_root, project, launcher=caller_launcher)
     return resources if caller is None else f"{resources}\n\n{caller}"
 
 
@@ -427,21 +429,23 @@ def resource_prefix(
     text = plugin_resource_instructions(
         toolkit_root, host, project, starting=starting, launch_kind=launch_kind, role_document=role_document
     )
-    recorded = plugin_resource_instructions(toolkit_root, host, project) if starting else None
+    # 委譲元の起動部分のパスは、内容が同じでも委譲元のターンごとに変わるため、送り直しの判定に使わない。
+    # pyfltr: allow-comment(判断の理由)
+    recorded = plugin_resource_instructions(toolkit_root, host, project, caller_launcher=False)
     return deliveries.prefix(source, text, recorded=recorded, required=required)
 
 
-def caller_runtime_instructions(toolkit_root: pathlib.Path) -> str | None:
+def caller_runtime_instructions(toolkit_root: pathlib.Path, project: str, *, launcher: bool = True) -> str | None:
     caller = runtime_environment.current()
     if caller is None or delegated_session.is_delegated(caller.environment):
         return None
     value = caller.environment.get(delegated_session.CALLER_PLUGIN_ROOT_ENV)
-    caller_root = pathlib.Path(value) if value else None
-    caller_version = (
-        plugin_roots.installed_plugin_version(caller_root, "agent-toolkit")
-        if caller_root is not None and caller_root.is_absolute()
-        else None
-    )
+    # 委譲元のCLIは自分の配布物を必ず渡す。渡さない起動元と、オーケストレーターを起動するスーパーバイザーには、
+    # 委譲先の検査をやり直すCLIがない。 pyfltr: allow-comment(判断の理由)
+    if not value or orchestrator_identity.is_orchestrator_cwd(project):
+        return None
+    caller_root = pathlib.Path(value)
+    caller_version = plugin_roots.installed_plugin_version(caller_root, "agent-toolkit") if caller_root.is_absolute() else None
     server_version = plugin_roots.installed_plugin_version(toolkit_root, "agent-toolkit")
     if caller_version is None:
         command, _argument_note = plugin_environment.launcher_command(toolkit_root)
@@ -455,16 +459,16 @@ def caller_runtime_instructions(toolkit_root: pathlib.Path) -> str | None:
             "委譲元へ、その作業の起動部分で再実行するサブコマンド・引数と原稿の絶対パスを返せ。",
             kind="caller-runtime",
         )
-    if caller_root is None or caller_version == server_version:
+    if caller_version == server_version:
         return None
-    command, _argument_note = plugin_environment.launcher_command(caller_root)
+    command = f"（起動部分: {plugin_environment.launcher_command(caller_root)[0]}）" if launcher else ""
     comparison = (
         f"この委譲先の配布物（バージョン {server_version}）とはバージョンが異なる。"
         if server_version is not None
         else "この委譲先の配布物とバージョンが同じか確認できない。"
     )
     return _normative(
-        f"委譲元のCLIのバージョンは {caller_version}（起動部分: {command}）であり、{comparison}\n"
+        f"委譲元のCLIのバージョンは {caller_version}{command}であり、{comparison}\n"
         "委譲元がやり直す検査（WI原稿のドライラン、保存時の書式の検査など）の合否は、委譲元の起動部分で実行した結果で決めよ。"
         "委譲先の結果は比較にだけ使い、異なった時は両方のバージョンと結果を返せ。"
         "委譲元の起動部分で実行できなければ、CLIの判定は未確認とし、委譲元へ再実行に必要なサブコマンド・引数を返せ。",

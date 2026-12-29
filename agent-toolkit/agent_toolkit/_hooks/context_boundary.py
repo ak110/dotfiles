@@ -1,5 +1,4 @@
 import os
-import pathlib
 from collections.abc import Mapping
 
 from agent_toolkit._common import context_policy, context_usage_record, delegated_session
@@ -108,9 +107,4 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
 
 def _is_orchestrator(payload: dict) -> bool:
     cwd = payload.get("cwd")
-    if not isinstance(cwd, str) or not cwd:
-        return False
-    try:
-        return pathlib.Path(cwd).resolve() == orchestrator_identity.orchestrator_cwd().resolve()
-    except OSError:
-        return False
+    return isinstance(cwd, str) and bool(cwd) and orchestrator_identity.is_orchestrator_cwd(cwd)

@@ -100,12 +100,12 @@ _SERVER_ROOT = pathlib.Path(__file__).resolve().parents[2]
         ("2.305.2", False, "caller"),
         ("9999.0.0", False, "caller"),
         ("same", False, None),
-        (None, False, "unknown"),
+        (None, False, None),
         ("relative", False, "unknown"),
         ("missing", False, "unknown"),
         ("2.305.2", True, None),
     ],
-    ids=["older-caller", "newer-caller", "same-version", "old-forwarder", "relative-root", "missing-root", "delegated-caller"],
+    ids=["older-caller", "newer-caller", "same-version", "no-caller-cli", "relative-root", "missing-root", "delegated-caller"],
 )
 def test_resource_instructions_name_caller_launcher_on_version_skew(
     tmp_path: pathlib.Path, starting: bool, caller_version: str | None, delegated: bool, expected: str | None
@@ -143,6 +143,19 @@ def test_resource_instructions_name_caller_launcher_on_version_skew(
         assert "委譲先の起動部分での結果だけで合否を確定したり、原稿を差し戻したりしてはいけない" in text
         assert "CLIの判定は未確認" in text
         assert "サブコマンド・引数と原稿の絶対パスを返せ" in text
+
+
+def test_orchestrator_started_by_supervisor_gets_no_caller_version_notice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    supervisor = tmp_path / "caller"
+    _toolkit(supervisor, "1.0.0")
+    work = tmp_path / "work"
+    monkeypatch.setattr(launch_prompts.orchestrator_identity, "orchestrator_cwd", lambda: work)
+    environment = {delegated_session.CALLER_PLUGIN_ROOT_ENV: str(supervisor)}
+    with runtime_environment.bind(runtime_environment.CallerContext(environment, tmp_path)):
+        notices = [launch_prompts.plugin_resource_instructions(_SERVER_ROOT, "claude", str(cwd)) for cwd in (work, tmp_path)]
+    assert ['kind="caller-runtime"' in notice for notice in notices] == [False, True]
 
 
 _MARKERS = {

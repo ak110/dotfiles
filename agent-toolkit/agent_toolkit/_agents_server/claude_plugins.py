@@ -365,6 +365,7 @@ class ClaudePluginReloader:
         self._area: Path | None = None
         self._mirror: Path | None = None
         self.resource_root: Path | None = None
+        self._shared_root: Path | None = None
         self._toolkit_index: int | None = None
         self._source: Path | None = None
         self._follow_installation = False
@@ -386,7 +387,7 @@ class ClaudePluginReloader:
     @property
     def plugin_path(self) -> Path | None:
         plugins = self.options.get("plugins", [])
-        return self.resource_root or (Path(plugins[0]["path"]) if plugins else None)
+        return self._shared_root or self.resource_root or (Path(plugins[0]["path"]) if plugins else None)
 
     @property
     def pending(self) -> bool:
@@ -484,6 +485,7 @@ class ClaudePluginReloader:
             staged = self._stage(source)
             self._switch(staged)
             self.resource_root = staged
+            self._shared_root = self._share(source)
             self._staged_fingerprint = fingerprint
             assert self._toolkit_index is not None
             plugins = [dict(item) for item in self.options["plugins"]]
@@ -705,6 +707,19 @@ class ClaudePluginReloader:
             raise
         return generation
 
+    @staticmethod
+    def _share(source: Path) -> Path | None:
+        """案内に載せるルートを、内容が同じなら会話を再開しても変わらない共有の写しにする。
+
+        世代の写しはターンごとに別名で作って消すため、案内に使うと、毎ターン送り直しになり、前の案内のパスも消える。
+        pyfltr: allow-comment(判断の理由)
+        """
+        try:
+            return plugin_root.resolve_stable_plugin_root(source, independent=True)
+        except (OSError, ValueError, managed_temp.ManagedTempError) as error:
+            _LOG.warning("配布物の共有の写しを用意できないため、会話用の写しを案内する: source=%s error=%s", source, error)
+            return None
+
     def _switch(self, generation: Path) -> None:
         assert self._area is not None and self._mirror is not None
         candidate = None
@@ -805,7 +820,9 @@ class ClaudePluginReloader:
                 await run_file_operation(functools.partial(shutil.rmtree, staged, ignore_errors=True))
             raise
         if staged is not None:
+            assert source is not None
             self.resource_root = staged
+            self._shared_root = await run_file_operation(self._share, source)
             self._staged_fingerprint = fingerprint
             assert self._area is not None
             await run_file_operation(shutil.rmtree, self._area / "previous")
