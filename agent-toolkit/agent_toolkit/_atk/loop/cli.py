@@ -207,9 +207,10 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     except OSError, ValueError, AttributeError:
         pass
     print(claude_guard_line(time.time()))
-    print("工程別の候補（`atk config usage`と同じ判定）:")
-    for line in config_usage_view.stage_model_lines():
-        print(f"  {line}")
+    if blocked := config_usage_view.blocked_stage_lines():
+        print("起動できないか、判定できない工程（全工程の候補は`atk config usage`）:")
+        for line in blocked:
+            print(f"  {line}")
     if state.get("supervisor_id") and drain.read(directory) is None:
         from agent_toolkit._atk.loop import surplus  # noqa: PLC0415
 
@@ -229,8 +230,8 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         print(
             "リポジトリ・ブランチ:" if queue is not None else "リポジトリ・ブランチ: WIのキューを読めず、区分とレーン数は未取得"
         )
-        for row in [] if queue is None else queue["repositories"] or []:
-            print(f"- {row['line']}")
+        for line in snapshot.repository_lines([] if queue is None else queue["repositories"] or []):
+            print(f"- {line}")
         if waiting is None:
             observation = snapshot.observe_neglect(directory, entries, queue, rows, now)
             print(neglect.line(snapshot.neglect_summary(state, observation)))

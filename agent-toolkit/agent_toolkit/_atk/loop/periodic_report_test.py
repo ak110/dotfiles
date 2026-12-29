@@ -57,12 +57,10 @@ def _taken(
     _ctx: periodic_commands.Context,
     _tree: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    *,
-    host: str | None = None,
 ) -> None:
     holder = types.SimpleNamespace(
         acquired=datetime.datetime.fromtimestamp(SINCE + 10, datetime.UTC),
-        place=place.Place(host) if host else place.current(),
+        place=place.current(),
     )
     monkeypatch.setattr(lease, "statuses", lambda *_args, **_kwargs: {"new.md": (holder, None)})
 
@@ -76,7 +74,7 @@ def _stopped(context: periodic_commands.Context, _tree: pathlib.Path, _monkeypat
     (context.directory / "state.json").write_text(json.dumps({"failures": [SINCE + 10]}), encoding="utf-8")
 
 
-@pytest.mark.parametrize(("kind", "change"), [("採用", _adopted), ("着手", _taken), ("公開", _pushed), ("停止", _stopped)])
+@pytest.mark.parametrize(("kind", "change"), [("採用", _adopted), ("公開", _pushed), ("停止", _stopped)])
 def test_report_is_handed_over_after_a_change(
     context: periodic_commands.Context,
     reported: pathlib.Path,
@@ -90,21 +88,29 @@ def test_report_is_handed_over_after_a_change(
     assert "checked_at" not in report_history.read(context.directory)[0]
 
 
+def test_report_is_not_handed_over_for_starts_alone(
+    context: periodic_commands.Context, reported: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _taken(context, reported, monkeypatch)
+    assert not periodic_commands.execute("report", context).handoff
+
+
 def _elsewhere(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(publication_scope, "publishing_place", lambda: False)
     monkeypatch.setattr(publication_scope, "responsible", lambda _repo: False)
 
 
-@pytest.mark.parametrize(("host", "handoff"), [("far-away-host", False), (None, True)], ids=["other-place", "here"])
-def test_another_place_reports_only_its_own_starts_and_stops(
-    context: periodic_commands.Context, reported: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str | None, handoff: bool
+@pytest.mark.parametrize("stopped", [False, True])
+def test_another_place_reports_only_its_own_stops(
+    context: periodic_commands.Context, reported: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stopped: bool
 ) -> None:
     _elsewhere(monkeypatch)
     _adopted(context, reported, monkeypatch)
     _pushed(context, reported, monkeypatch)
-    _taken(context, reported, monkeypatch, host=host)
+    if stopped:
+        _stopped(context, reported, monkeypatch)
     result = periodic_commands.execute("report", context)
-    assert result.handoff is handoff and ("着手" in result.text) is handoff
+    assert result.handoff is stopped and ("停止" in result.text) is stopped
 
 
 def test_another_place_leaves_unpublished_commits_to_the_publisher(

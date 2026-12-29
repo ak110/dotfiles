@@ -64,6 +64,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--root-session-id",
         help="agents_serverの起動応答が返した待機ルート。環境からルートを解決できない場合に指定する。",
     )
+    wait.add_argument(
+        "--foreground",
+        action="store_true",
+        help="Claude CodeのBashの前景で待つ時に付ける。前景の上限（600秒）で打ち切られる前に返るよう、待機上限を最大540秒にする。",
+    )
     wait.add_argument("--receipt-file", type=pathlib.Path, help=argparse.SUPPRESS)
     notify = _help.add_command(sub, "notify", **_help.HELP["atk agents notify"])
     notify.set_defaults(error_parser=notify)
@@ -164,6 +169,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             root_session_id=args.root_session_id,
             receipt=args.receipt_file,
             requested_ids=args.session_id,
+            foreground=args.foreground,
         )
     if args.agents_subcommand == "notify":
         body = args.body if args.message is None else args.message

@@ -299,7 +299,7 @@
 
 ### 結果待機
 
-- CLIで待つ: 委譲先の結果は引数なしの`atk agents wait`で、最初に届く結果・通知を1回で受ける。
+- CLIで待つ: 委譲先の結果は`atk agents wait`（Claude Codeの前景では`--foreground`を付ける）で、最初に届く結果・通知を1回で受ける。
   MCPへ待機ツールを残す案は、同じ結果を回収する手段が2つになるため採らない。
 - 上限の決め方は[design-agents-server.md](design-agents-server.md)「`atk agents wait`の待機上限」にある。
 - 待機所有権: 待機中は書き込み主体ごとの待機所有権を状態ディレクトリへ置き、Stopフックはそれが有効な間の待機を未観測の警告から外す。

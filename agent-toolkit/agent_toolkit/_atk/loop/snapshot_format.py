@@ -4,10 +4,11 @@ from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk.loop import lane_timeline, lead_time, neglect, throughput
 from agent_toolkit._atk.loop_state import drain
+from agent_toolkit._atk.wi import listing_candidates
 from agent_toolkit._common import display_time
 
 if TYPE_CHECKING:
-    from agent_toolkit._atk.loop.snapshot import Snapshot, Summary
+    from agent_toolkit._atk.loop.snapshot import RepositoryRow, Snapshot, Summary
 
 
 def _fmt_duration(seconds: int | None) -> str:
@@ -83,6 +84,21 @@ def _throughput_lines(data: Summary, waiting: dict[str, Any] | None) -> list[str
     ]
 
 
+def repository_lines(rows: list[RepositoryRow]) -> list[str]:
+    def idle(row: RepositoryRow) -> bool:
+        lanes = row.get("lanes")
+        return (
+            lanes is not None
+            and not any(row["divisions"].values())
+            and not lanes["used"]
+            and not (lanes.get("surplus") or {}).get("used")
+        )
+
+    busy = [row["line"] for row in rows if not idle(row)]
+    rest = len(rows) - len(busy)
+    return busy if not rest else [*busy, listing_candidates.idle_repositories(rest, others=bool(busy))]
+
+
 def _capacity_lines(data: Summary) -> list[str]:
     lines = []
     queue = data["queue"]
@@ -95,7 +111,7 @@ def _capacity_lines(data: Summary) -> list[str]:
             f"キュー: マージ用({merge_text})"
             f" / hold {queue['hold']}件 / cooldown {queue['cooldown']}件 / 未回答UWI {queue['unanswered_uwi']}件"
         )
-        lines += [f"- {row['line']}" for row in queue["repositories"] or []]
+        lines += [f"- {line}" for line in repository_lines(queue["repositories"] or [])]
         if elsewhere := queue.get("merge_elsewhere", {}).get("count"):
             oldest = queue["merge_elsewhere"]["oldest"]
             lines.append(

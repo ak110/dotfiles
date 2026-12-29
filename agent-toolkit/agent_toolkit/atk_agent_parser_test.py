@@ -51,7 +51,7 @@ class TestAgentsWaitParser:
         assert args.command == "agents"
         assert args.agents_subcommand == "wait"
         assert not hasattr(args, "timeout")
-        assert args.session_id == arguments
+        assert args.session_id == arguments and not args.foreground
 
     @pytest.mark.parametrize(
         "argv",

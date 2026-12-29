@@ -11,6 +11,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_LINE_QUIET,
     PendingItem,
 )
+from agent_toolkit._atk.wi import listing_candidates
 from agent_toolkit._common import display_time, message_format, user_utterance
 
 NOTE_HEADING = "送り手の注記・依頼（ユーザーの指示ではない。依頼の採否はオーケストレーターが決める）"
@@ -229,17 +230,26 @@ def _throughput(item: PendingItem) -> str:
 def _capacity(item: PendingItem) -> str:
     counts = item.get("queue_counts") or {}
     suffixes = [key.removeprefix("使用中") for key in counts if key.startswith("使用中:")]
+    surplus_used = "余り枠のレーンの使用中"
     lines = []
+    idle = 0
     for suffix in suffixes or [""]:
+        present = (*listing_candidates.BESIDES, surplus_used)
+        unused = counts.get("使用中" + suffix) == counts.get("未割当" + suffix) == 0
+        if suffix and unused and not any(counts.get(label + suffix) for label in present):
+            idle += 1
+            continue
         target = f"{suffix[1:]} " if suffix else ""
         values = []
         for label in ("使用中", "上限", "未割当"):
             value = counts.get(label + suffix)
             values.append(f"{label}{value if value is not None else '不明'}")
-        for label in ("余り枠のレーンの使用中", "余り枠のレーンの上限"):
+        for label in (*listing_candidates.BESIDES, surplus_used, "余り枠のレーンの上限"):
             if (value := counts.get(label + suffix)) is not None:
                 values.append(f"{label}{value}")
         lines.append(target + "、".join(values))
+    if idle:
+        lines.append(listing_candidates.idle_repositories(idle, others=bool(lines)))
     return "。".join(lines) + "。"
 
 
