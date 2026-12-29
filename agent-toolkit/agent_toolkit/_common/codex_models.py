@@ -1,17 +1,14 @@
 import asyncio
-import json
 import re
-import tempfile
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from agent_toolkit._common import next_action as _next_action
-from agent_toolkit._common import process_tree, stream_lines
+from agent_toolkit._common import stdio_rpc
 from agent_toolkit._common.next_action import for_error
 
 FAMILIES = frozenset({"astra", "sol", "terra", "luna"})
 _VERSIONED_MODEL = re.compile(r"^gpt-(\d+)(?:\.(\d+))?-(astra|sol|terra|luna)$")
-_MODEL_LIST_TIMEOUT_SECONDS = 30.0
 _APP_SERVER_COMMAND = ("codex", "app-server", "--stdio")
 _CHANGE_CANDIDATES_NEXT_ACTION = (
     "`atk config usage`で工程別の候補を確認し、期間配分を見直すか、`--model-type`で別の候補を指定する"
@@ -138,25 +135,6 @@ async def fetch_catalog(request: Callable[[str, dict[str, Any]], Awaitable[dict[
         cursor = next_cursor
 
 
-_CANCEL_POLL_SECONDS = 0.2
-
-
-async def _next_line(lines: AsyncIterator[bytes], method: str) -> bytes:
-    reader = asyncio.ensure_future(anext(lines, b""))
-    deadline = asyncio.get_running_loop().time() + _MODEL_LIST_TIMEOUT_SECONDS
-    try:
-        while not reader.done():
-            if process_tree.cancellation_requested():
-                raise process_tree.ProcessCancelled
-            remaining = deadline - asyncio.get_running_loop().time()
-            if remaining <= 0:
-                raise ValueError(f"Codex App Serverの{method}が時間内に応答しませんでした")
-            await asyncio.wait({reader}, timeout=min(_CANCEL_POLL_SECONDS, remaining))
-        return reader.result()
-    finally:
-        reader.cancel()
-
-
 async def with_app_server(
     operation: Callable[[Callable[..., Awaitable[dict[str, Any]]]], Awaitable[Any]],
     *,
@@ -164,72 +142,19 @@ async def with_app_server(
     cwd: str | None = None,
     environment: dict[str, str] | None = None,
 ) -> Any:
-    with tempfile.TemporaryFile(mode="w+b") as diagnostics:
-        try:
-            process = await asyncio.create_subprocess_exec(
-                *(command if command is not None else _APP_SERVER_COMMAND),
-                cwd=cwd,
-                env=environment,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=diagnostics,
-            )
-        except OSError as error:
-            raise ValueError(f"Codex App Serverを起動できません: {error}") from error
-        stdin = process.stdin
-        stdout = process.stdout
-        assert stdin is not None and stdout is not None
-        lines = stream_lines.iter_lines(stdout)
-        next_id = 0
-
-        async def request(method: str, params: dict[str, Any]) -> dict[str, Any]:
-            nonlocal next_id
-            next_id += 1
-            request_id = next_id
-            message = {"id": request_id, "method": method, "params": params}
-            stdin.write((json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8"))
-            await stdin.drain()
-            while True:
-                line = await _next_line(lines, method)
-                if not line:
-                    diagnostics.seek(0)
-                    detail = diagnostics.read(4096).decode("utf-8", errors="replace").strip()
-                    raise ValueError(f"Codex App Serverが{method}の応答前に終了しました: {detail}")
-                try:
-                    response = json.loads(line)
-                except json.JSONDecodeError as error:
-                    raise ValueError("Codex App Serverが不正なJSONを返しました") from error
-                if not isinstance(response, dict) or response.get("id") != request_id:
-                    continue
-                if "error" in response:
-                    raise ValueError(f"Codex App Serverの{method}が失敗しました: {response['error']}")
-                result = response.get("result")
-                if not isinstance(result, dict):
-                    raise ValueError(f"Codex App Serverの{method}が不正な結果を返しました")
-                return result
-
-        try:
-            await request(
-                "initialize",
-                {"clientInfo": {"name": "agent-toolkit-config", "version": "1.0"}, "capabilities": {"experimentalApi": True}},
-            )
-            stdin.write(b'{"method":"initialized","params":{}}\n')
-            await stdin.drain()
-            return await operation(request)
-        finally:
-            stdin.close()
-
-            result = None
-            if process.returncode is None:
-                result = await asyncio.to_thread(process_tree.stop_tree_by_pid, process.pid)
-            try:
-                await asyncio.wait_for(process.wait(), 5)
-            except TimeoutError:
-                process.kill()
-                await process.wait()
-            await process_tree.close_pipes(process)
-            if result is not None:
-                process_tree.log_residual(result.descriptions(exclude_pid=process.pid), context="model/list")
+    async with stdio_rpc.connect(
+        "Codex App Server",
+        command if command is not None else _APP_SERVER_COMMAND,
+        context="model/list",
+        cwd=cwd,
+        environment=environment,
+    ) as client:
+        await client.request(
+            "initialize",
+            {"clientInfo": {"name": "agent-toolkit-config", "version": "1.0"}, "capabilities": {"experimentalApi": True}},
+        )
+        await client.notify("initialized", {})
+        return await operation(client.request)
 
 
 async def list_models_from_app_server() -> list[dict[str, Any]]:

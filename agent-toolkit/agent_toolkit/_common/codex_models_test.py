@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._common import codex_models, next_action
+from agent_toolkit._common import codex_models, next_action, process_tree
 from agent_toolkit._testing import late_descendant
 
 _UNPATCHED_LIST_MODELS = codex_models.list_models
@@ -179,7 +179,7 @@ def test_app_server_closes_pipes_held_by_grandchild_before_loop_closes(monkeypat
         return await request("probe", {})
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
-    monkeypatch.setattr(codex_models.process_tree, "stop_tree_by_pid", lambda _pid: None)
+    monkeypatch.setattr(process_tree, "stop_tree_by_pid", lambda _pid: None)
     command = (sys.executable, "-c", _GRANDCHILD_HOLDING_STDOUT_SERVER)
     assert asyncio.run(codex_models.with_app_server(operation, command=command)) == {}
     [process] = processes
