@@ -111,10 +111,13 @@ def test_markdown_exports_all_files_of_one_conversation(
         output.index(f"{first}-終了") < output.index("追記-x") < output.index("追記-y") < output.index(_boundary(first, second))
     )
     assert _boundary(first, first) not in output
+    assert output.count(f"| セッションID | {first} |") == 1
+    assert output.count("# Session:") == len(_CONVERSATIONS)
     saved = tmp_path / "saved"
     _logs(first, "--format", "markdown", "--output-dir", str(saved))
     contents = [path.read_text(encoding="utf-8") for path in saved.glob("*.md")]
     assert len(contents) == 3
+    assert all(item.count("# Session:") == 1 for item in contents)
     for text in (f"{first}-開始", "追記-x", "追記-y"):
         assert sum(text in item for item in contents) == 1
 

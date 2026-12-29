@@ -102,6 +102,7 @@ def export_logs(
             outcome.report_failure(f"出力先を準備できません: {error}", next_action=_OUTPUT_DIR_NEXT_ACTION)
             return 2
 
+    parts: list[tuple[pathlib.Path, list[dict[str, typing.Any]]]] = []
     for index, target in enumerate(targets):
         try:
             records, broken = session_record_format.parse_records(
@@ -115,15 +116,25 @@ def export_logs(
         if broken:
             report(f"解析できない行: {broken}: {target.path}", next_action=BROKEN_LINES_NEXT_ACTION)
         if output_format == "markdown":
+            parts.append((target.path, records))
+            if (
+                destinations is None
+                and session_id is not None
+                and index + 1 < len(targets)
+                and targets[index + 1].session_id == target.session_id
+            ):
+                continue
             rendered = logs_markdown.render_session(
                 target.engine,
-                records,
+                parts[0][1],
                 target.session_id,
-                target.path,
+                parts[0][0],
+                additional=parts[1:],
                 include_thinking=include_thinking,
                 include_subagents=include_subagents,
                 tool_details=tool_details,
             )
+            parts.clear()
         else:
             rendered = _render_text(target, records, bulk=session_id is None, verbose=verbose)
         if destinations is None:
