@@ -163,6 +163,7 @@ def wait_for_result(
     root_session_id: str | None = None,
     requested_ids: Iterable[str] = (),
     deadline: float | None = None,
+    timeout: float | None = None,
     receipt: pathlib.Path | None = None,
 ) -> int:
     logging_config.configure_logging()
@@ -181,7 +182,8 @@ def wait_for_result(
         )
     started = time.monotonic()
     if deadline is None:
-        deadline = started + get_cli_wait_timeout("main")
+        limit = get_cli_wait_timeout("main")
+        deadline = started + (limit if timeout is None else min(timeout, limit))
     route = _Route(
         root_session_id=identity.root_session_id,
         writer=identity.file_name,
