@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import (
+    lane_claims,
     lane_merge_queue,
     lane_records,
     lane_stage,
@@ -467,3 +468,24 @@ def test_a_continued_wi_started_elsewhere_stops_before_any_change(flow: _Flow, m
     assert code == 2 and second in err and "elsewhere" in err, err
     assert _states(flow, [first, second]) == ["processing", "processing"]
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+
+
+def test_continue_starts_none_if_one_wi_is_claimed_after_preview(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second, third = (_add_awi(flow, title) for title in ("first", "second", "third"))
+    record = _create_lane(flow, "lane-01", first, second, third)
+    _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    args = _submit(flow, _implement(flow, record, first), "--continue", second, "--continue", third)
+    flow.ok("wi", "return-to-inbox", second, third, "--target-repo", str(flow.repo))
+    claim = lane_claims.claim
+
+    def race(*args: Any, **kwargs: Any) -> lane_claims.Claims:
+        _edit_elsewhere(flow, second, _claim, pull=False)
+        return claim(*args, **kwargs)
+
+    monkeypatch.setattr(lane_claims, "claim", race)
+    code, _, err = flow.atk(*args)
+    assert code == 2 and second in err, err
+    assert _states(flow, [second, third]) == ["processing", "inbox"]
+    saved = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    assert not {second, third} & lane_records.held_wis(saved)

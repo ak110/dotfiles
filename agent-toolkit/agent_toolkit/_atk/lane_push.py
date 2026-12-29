@@ -420,7 +420,7 @@ def _continue(record: dict[str, typing.Any], rows: Iterable[lane_treatments.Row]
             record[lane_records.RETURNED_KEY] = [entry for entry in previous if entry["wi"] not in resumed]
             lane_records.save(path, record)
     try:
-        lane_judgment.require_claimed(lane_claims.claim(names, callers, handed=lane_claims.handed_off(record)))
+        lane_claims.claim(names, callers, handed=lane_claims.handed_off(record), validate=lane_judgment.require_claimed)
     except BaseException:
         if resumed:
             record[lane_records.RETURNED_KEY] = previous

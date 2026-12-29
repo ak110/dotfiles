@@ -52,7 +52,7 @@ _RUN_ONLY: dict[tuple[str, str], tuple[int, str]] = {
         "取り込み待ちは、事前の確認は`waiting`で示す",
     ),
     ("lane_push", "_continue"): (
-        3,
+        2,
         "事前の`require_continuable`の後に変わったレーンの割当とWIの持ち主・状態を再確認し、失敗時は返却記録を戻して再送出する",
     ),
     ("lane_push", "_hand_off"): (2, "CIを待つ間に変わった統合先と回答"),

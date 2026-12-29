@@ -159,6 +159,7 @@ def claim(
     names: collections.abc.Iterable[str],
     callers: frozenset[str],
     *,
+    validate: collections.abc.Callable[[Claims], None] | None = None,
     requested: collections.abc.Set[str] = frozenset(),
     handed: collections.abc.Mapping[str, str] = types.MappingProxyType({}),
 ) -> Claims:
@@ -169,6 +170,8 @@ def claim(
     for attempt in range(1, _ATTEMPTS + 1):
         plan = _plan(notes, targets, callers, handed)
         _require_available(plan, targets, requested)
+        if validate is not None:
+            validate(plan)
         _inherit(notes, targets, callers)
         if not plan.started:
             return plan
