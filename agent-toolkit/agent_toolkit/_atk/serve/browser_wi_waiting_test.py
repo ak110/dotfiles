@@ -191,8 +191,32 @@ async def test_closed_without_reply_shows_result_until_confirmed(browser_harness
     await expect(row).to_have_accessible_name(re.compile("、rejected、未確認の返事、"))
     await expect(row).to_have_attribute("data-unconfirmed-reply", "true")
     await expect(entry).to_have_attribute("data-terminal", "false")
-    await page.locator(f'.entry-select[data-key="{previous.name}"]').click()
+
+    async def check_background(link: playwright.async_api.Locator, token: str) -> None:
+        background, shadow, expected = await link.evaluate(
+            """(link, token) => {
+                const style = getComputedStyle(link.closest(".entry-row"));
+                const canvas = document.createElement("canvas").getContext("2d");
+                canvas.fillStyle = style.backgroundColor;
+                return [canvas.fillStyle, style.boxShadow.split(style.backgroundColor).length - 1,
+                        style.getPropertyValue("--color-" + token).trim()];
+            }""",
+            token,
+        )
+        assert background == expected
+        assert shadow == 2
+
+    first = page.locator(f'.entry-select[data-key="{previous.name}"]')
+    for link in (first, row):
+        await check_background(link, "warning-quiet")
+        await link.hover()
+        await check_background(link, "normal-hover")
+    await first.press("Enter")
+    await expect(detail).to_be_visible()
+    await check_background(first, "primary-quiet")
     await detail.locator("#waiting-next-button").click()
+    await expect(row).to_have_attribute("aria-current", "true")
+    await check_background(row, "primary-quiet")
     await expect(detail.locator("#detail-filename")).to_have_text(closed.name)
     await expect(detail.get_by_role("heading", name="処理結果")).to_be_visible()
     await expect(detail.get_by_text("見送りの理由のメモ")).to_be_visible()
