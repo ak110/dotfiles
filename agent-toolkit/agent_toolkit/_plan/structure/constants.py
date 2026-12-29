@@ -78,7 +78,7 @@ CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
         "`<今回と原因が違うのに、同じ害が起きる例1つ> → <それを止めるか気付かせる変更>`と、"
         "変える成果物、同じ害への既存の対策を探した検索の結果。"
         f"採らない場合は{_PREVENTION_NOT_ADOPTED_WORDS}のどれかの区分名で始めて理由、"
-        "未解決で調査へ引き継ぐ場合は`引き継ぎ`と観測した事象・次に確かめる問い・引継先（書き方は`agent-basics:bugfix/references/prevention-and-ci.md`「再発防止の選び方」にある）"
+        "未解決で調査へ引き継ぐ場合は`引き継ぎ`と観測した事象・次に確かめる問い・引継先（ユーザーの是正で使う過去の指摘と書き方は、`agent-basics:bugfix/references/prevention-and-ci.md`「再発防止の選び方」にある）"
     ),
     "確認": "直ったことを確かめた方法と結果",
 }
