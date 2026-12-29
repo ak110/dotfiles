@@ -9,12 +9,6 @@ from pytools._internal import claude_common, codex_plugin_manifests, common, log
 logger = logging.getLogger(__name__)
 
 
-_KNOWN_MARKETPLACES_PATH = claude_common.CLAUDE_HOME / "plugins" / "known_marketplaces.json"
-
-
-_SETTINGS_JSON_PATH = claude_common.SETTINGS_JSON_PATH
-
-
 def is_directory_type_registered() -> bool:
     return _check_marketplace_from_file() is True
 
@@ -176,7 +170,7 @@ def _check_marketplace_from_file() -> bool | None:
 
 
 def _load_known_marketplace_entry() -> dict[str, object] | None:
-    data = common.load_json_dict(_KNOWN_MARKETPLACES_PATH)
+    data = common.load_json_dict(claude_common.known_marketplaces_path())
     if data is None:
         return None
     entry = data.get(claude_common.MARKETPLACE_NAME)
@@ -185,7 +179,7 @@ def _load_known_marketplace_entry() -> dict[str, object] | None:
 
 def _load_extra_known_marketplace_entry() -> dict[str, object] | None:
     try:
-        _, data = common.read_settings(_SETTINGS_JSON_PATH)
+        _, data = common.read_settings(claude_common.settings_json_path())
     except (OSError, ValueError) as error:
         logger.info(
             log_format.format_status("marketplace", f"設定を読めないため登録を確かめられない: {error}"), extra=log_format.SHOW
@@ -233,7 +227,7 @@ def _rewrite_known_marketplaces_entry(dotfiles_root: Path) -> bool:
     """``lastUpdated`` を欠落させると後続の ``marketplace update`` が``Invalid input: expected string, received
     undefined`` で失敗するため、現在時刻をISO 8601文字列として書き込む。 pyfltr: allow-comment(外部制約)
     """
-    path = _KNOWN_MARKETPLACES_PATH
+    path = claude_common.known_marketplaces_path()
     data = common.load_json_dict(path, tag="marketplace")
     if data is None:
         return False
@@ -249,7 +243,7 @@ def _rewrite_settings_extra_known_entry(dotfiles_root: Path) -> bool:
     """`known_marketplaces.json`側が健全ならそれだけでClaude Codeは動作するため、ユーザーが作成していない`settings.json`
     を生成しない。 pyfltr: allow-comment(判断の理由)
     """
-    path = _SETTINGS_JSON_PATH
+    path = claude_common.settings_json_path()
     if not path.exists():
         return True
     try:

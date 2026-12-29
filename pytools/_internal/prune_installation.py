@@ -16,7 +16,7 @@ from pathlib import Path
 import filelock
 import platformdirs
 import psutil
-from agent_toolkit._common import dotfiles_mode, plugin_environment, windows_job
+from agent_toolkit._common import dotfiles_mode, host_homes, plugin_environment, windows_job
 
 from pytools._internal import (
     codex_processes,
@@ -80,7 +80,7 @@ def removal_paths() -> tuple[Path, ...]:
     local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local")
     data = Path(os.environ.get("MISE_DATA_DIR") or platformdirs.user_data_dir("mise", appauthor=False))
     codex_home = codex_runtime.codex_home()
-    claude_home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")
+    claude_home = host_homes.claude_config_dir()
     rustup = _rustup_home()
     cargo = Path(os.environ.get("CARGO_HOME") or home / ".cargo")
     paths = [

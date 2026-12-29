@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
-from agent_toolkit._common import dotfiles_mode, private_directory
+from agent_toolkit._common import dotfiles_mode, host_homes, private_directory
 
 from pytools._internal import claude_common, codex_runtime, common, post_apply_cache
 
@@ -47,7 +47,7 @@ def _restore_claude_registration(path: Path, previous: dict) -> None:
 def _home(host: str) -> Path:
     if host == "codex":
         return codex_runtime.codex_home()
-    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    return host_homes.claude_config_dir()
 
 
 def _is_installed(host: str, listing: claude_common.PluginListing | None) -> bool:

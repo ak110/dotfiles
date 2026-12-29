@@ -819,6 +819,7 @@ async def test_cancel_edit_restores_reading_position(browser_harness: _BrowserHa
             await body.evaluate("b => { b.scrollTop = 1500; }")
             await page.locator(f"#{action}-button").click()
             await page.locator(f"#cancel-{cancel}-button").click()
+            assert await page.locator("#detail-dialog").get_attribute("data-stable-height") is not None
             assert await measure(body, "b => b.scrollTop") == 1500
         await body.evaluate("b => { b.scrollTop = 1500; }")
         await page.locator("#edit-button").click()
