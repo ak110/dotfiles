@@ -233,8 +233,7 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
     if release is None:
         return post_apply_outcome.PostApplyOutcome()
     registry = Path.home() / ".gemini/config/plugins.json"
-    with local_plugin_release.registering(release, registry):
-        return _install(root.resolve(), release.resolve(), plugins, registry)
+    return _install(root.resolve(), release.resolve(), plugins, registry)
 
 
 def _install(checkout: Path, root: Path, plugins: tuple[str, ...], registry: Path) -> post_apply_outcome.PostApplyOutcome:
@@ -269,6 +268,7 @@ def _install(checkout: Path, root: Path, plugins: tuple[str, ...], registry: Pat
         "path": selected_path,
         "include_only": [plugin_directory(name) for name in PLUGIN_NAMES if plugin_directory(name) in names],
     }
+    local_plugin_release.record_registration_target(root, registry)
     if previous != entry:
         if previous is None:
             entries.append(entry)

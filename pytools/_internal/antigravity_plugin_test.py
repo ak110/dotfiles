@@ -15,7 +15,13 @@ from agent_toolkit._common import plugin_environment, plugin_roots, task_documen
 from agent_toolkit._testing import git_repository
 
 from pytools._internal import antigravity_plugin as subject
-from pytools._internal import codex_plugin_manifests, install_opencode_toolkit, setup_agy_cli, setup_opencode_cli
+from pytools._internal import (
+    codex_plugin_manifests,
+    install_opencode_toolkit,
+    local_plugin_release,
+    setup_agy_cli,
+    setup_opencode_cli,
+)
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 from pytools._internal.common import find_dotfiles_root
 from pytools._internal.warmup_agents_server_test_support import _publish_release
@@ -159,6 +165,50 @@ def _source(tmp_path: Path) -> Path:
     (basics / "README.md").write_text("# basics\n\n[ライセンス](LICENSE)\n", encoding="utf-8")
     (basics / "LICENSE").write_text("MIT basics\n", encoding="utf-8")
     return root
+
+
+@pytest.mark.windows
+@pytest.mark.usefixtures("own_process_tree")
+def test_failed_registrations_keep_only_the_registered_release(source: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    checkout = source.parents[2]
+    monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: checkout)
+    monkeypatch.setattr(subject.common, "resolve_executable", lambda _name: Path("agy"))
+    assert subject.run().changed
+    registry = Path.home() / ".gemini/config/plugins.json"
+    original = registry.read_bytes()
+
+    def publish(version: str) -> Path:
+        root = _publish_release(checkout, version).parent
+        for plugin in subject.PLUGIN_NAMES:
+            shutil.copytree(source / plugin, root / plugin, dirs_exist_ok=True)
+        local_plugin_release._remove_unused_releases(root.parent.parent, root)  # noqa: SLF001
+        return root
+
+    with monkeypatch.context() as patch:
+        patch.setattr(subject.common, "write_settings_hybrid", lambda *_args, **_kwargs: False)
+        for name in ("failed1", "failed2"):
+            publish(name)
+            with pytest.raises(OSError, match="登録"):
+                subject.run()
+            assert registry.read_bytes() == original
+    interrupted = publish("interrupted")
+    assert source.is_dir()
+    assert not any(source.parent.glob("failed*"))
+    write = subject.common.write_settings_hybrid
+
+    def stop_after_write(*args: Any, **kwargs: Any) -> bool:
+        assert write(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(subject.common, "write_settings_hybrid", stop_after_write)
+        subject.run()
+    recovered = publish("recovered")
+    assert Path(json.loads(registry.read_text())["entries"][0]["path"]) == interrupted
+    assert (interrupted / "agent-toolkit-agy/hooks.json").is_file()
+    assert subject.run().changed
+    local_plugin_release._remove_unused_releases(source.parent.parent, recovered)  # noqa: SLF001
+    assert not interrupted.exists() and not source.exists()
 
 
 @pytest.mark.windows

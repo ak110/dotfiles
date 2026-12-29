@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import yaml
+from agent_toolkit._common import published_distribution
 
 from pytools._internal import common, local_plugin_release, log_format, post_apply_outcome, setup_opencode_cli
 
@@ -13,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 _BEGIN = '<atk-auto source="dotfiles" kind="opencode-host">'
 _END = "</atk-auto><!-- opencode-host -->"
-_OWNER = ".dotfiles-opencode-skill"
+_OWNER = local_plugin_release.OPENCODE_SKILL_OWNER
 _PLUGINS = ("agent-toolkit", "agent-basics")
 
 
@@ -153,6 +154,8 @@ def sync(root: Path, destination: Path) -> bool:
         raise ValueError(f"ユーザー所有の規範と配置先が重なる: {rules}")
     expected[rules] = _rules_body(root).encode("utf-8")
     register = _registration(destination, rules, None)
+    if published_distribution.is_released(root / "agent-toolkit"):
+        local_plugin_release.record_registration_target(root, rules)
 
     changed = False
     for path, data in expected.items():
@@ -190,6 +193,4 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     release = local_plugin_release.local_release(root)
     if release is None:
         return post_apply_outcome.PostApplyOutcome()
-    destination = config_dir()
-    with local_plugin_release.registering(release, destination / "agent-toolkit.md"):
-        return post_apply_outcome.PostApplyOutcome(changed=sync(release, destination))
+    return post_apply_outcome.PostApplyOutcome(changed=sync(release, config_dir()))

@@ -123,7 +123,7 @@ def test_switch_interrupted_between_skill_and_rules_keeps_each_destination(
     checkout = tmp_path / "dotfiles"
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: checkout)
     monkeypatch.setattr(setup_opencode_cli, "find_launcher", lambda: tmp_path / "opencode")
-    first = tmp_path / "first"
+    first = tmp_path / "opencode"
     second = tmp_path / "second"
     entry = Path("skills/agent-toolkit-atk-mode/SKILL.md")
     source = Path("agent-toolkit/skills/atk-mode")
@@ -144,10 +144,19 @@ def test_switch_interrupted_between_skill_and_rules_keeps_each_destination(
         assert skill.splitlines()[-1] == (release / source / reference).read_text() == release.name
 
     old = publish("old")
-    monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(first))
+    monkeypatch.delenv("OPENCODE_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert install_opencode_toolkit.run().changed
-    current = publish("current")
     monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(second))
+    conflict = second / "skills/agent-toolkit-manual-task"
+    conflict.mkdir(parents=True)
+    for version in ("failed1", "failed2"):
+        publish(version)
+        with pytest.raises(ValueError, match="ユーザー所有"):
+            install_opencode_toolkit.run()
+    conflict.rmdir()
+    current = publish("current")
+    assert not any(current.parent.glob("failed*"))
     assert install_opencode_toolkit.run().changed
     new = publish("new")
     check(first, old)

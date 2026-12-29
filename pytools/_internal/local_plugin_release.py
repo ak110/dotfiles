@@ -17,7 +17,7 @@ import stat
 import subprocess
 import tarfile
 import time
-from collections.abc import Generator, Iterable
+from collections.abc import Iterable
 from concurrent import futures
 from pathlib import Path
 
@@ -38,6 +38,7 @@ _LEGACY_RETIREMENTS = Path("retired-releases.json")
 _PUBLISHED_SOURCE = Path(published_distribution.PUBLISHED_SOURCE)
 _LOCAL_CATALOGS = (MARKETPLACE_TARGET, MARKETPLACE_SOURCE)
 _REGISTRATION_PREFIX = ".registered-"
+OPENCODE_SKILL_OWNER = ".dotfiles-opencode-skill"
 _SOURCE_PATHS = (Path("agent-toolkit"), Path("agent-basics"), MARKETPLACE_SOURCE.parent)
 
 
@@ -226,18 +227,58 @@ def _point_catalog(path: Path, content: bytes, release_id: str) -> bytes:
     return (json.dumps(catalog, ensure_ascii=False, indent=2) + "\n").encode()
 
 
-@contextlib.contextmanager
-def registering(release: Path, destination: Path) -> Generator[None]:
-    # 登録の切替中に中断しても、新旧両方を次回の公開時の回収から守る。 pyfltr: allow-comment(判断の理由)
-    key = os.fsencode(os.path.normcase(destination.resolve()))
+def record_registration_target(release: Path, destination: Path) -> None:
+    # 登録直後の中断に備えて、登録前に照合先を残す。保持の要否は回収時の登録内容で決める。 pyfltr: allow-comment(判断の理由)
+    target = destination.absolute()
+    key = os.fsencode(os.path.normcase(target))
     marker = _REGISTRATION_PREFIX + hashlib.sha256(key).hexdigest()
     pin = release / marker
-    if not pin.exists():
-        pin.touch()
-    yield
-    for previous in release.parent.glob(f"*/{marker}"):
-        if previous != pin:
-            previous.unlink(missing_ok=True)
+    if not pin.exists() and not common.atomic_write_bytes(pin, os.fsencode(target), tag="plugin registration"):
+        raise OSError(f"配布物の登録先を記録できない: {pin}")
+
+
+def _opencode_references(target: Path, release: Path) -> bool:
+    # 中断時は規範と各スキルが別々の配布物を参照しうる。 pyfltr: allow-comment(判断の理由)
+    needle = f"`{release.as_posix()}/agent-toolkit`".encode()
+    with contextlib.suppress(FileNotFoundError):
+        if needle in target.read_bytes():
+            return True
+    try:
+        skills = list((target.parent / "skills").iterdir())
+    except FileNotFoundError:
+        return False
+    for skill in skills:
+        if not skill.name.startswith(("agent-toolkit-", "agent-basics-")) or common.is_link_like(skill):
+            continue
+        with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+            (skill / OPENCODE_SKILL_OWNER).stat()
+            if needle in (skill / "SKILL.md").read_bytes():
+                return True
+    return False
+
+
+def _registered(release: Path) -> bool:
+    try:
+        for pin in release.iterdir():
+            if not pin.name.startswith(_REGISTRATION_PREFIX):
+                continue
+            target = Path(os.fsdecode(pin.read_bytes()))
+            if target.name == "plugins.json":
+                _, settings = common.read_settings(target)
+                if any(
+                    isinstance(item, dict) and item.get("path") == str(release.resolve())
+                    for item in settings.get("entries", [])
+                ):
+                    return True
+            elif target.name == "agent-toolkit.md":
+                if _opencode_references(target, release):
+                    return True
+            else:
+                return True
+    except (OSError, ValueError, TypeError) as error:
+        logger.warning("登録先を確認できないため配布物の回収を次回に回す: %s: %s", release, error, extra=log_format.LOG_ONLY)
+        return True
+    return False
 
 
 def _remove_unused_releases(local: Path, current: Path) -> None:
@@ -248,7 +289,7 @@ def _remove_unused_releases(local: Path, current: Path) -> None:
             with contextlib.suppress(OSError):
                 if time.time() - path.stat().st_mtime >= datetime.timedelta(days=1).total_seconds():
                     _discard(path, releases)
-        elif path != current and path.is_dir() and not any(path.glob(f"{_REGISTRATION_PREFIX}*")):
+        elif path != current and path.is_dir() and not _registered(path):
             replaced.append(path)
     (local / _LEGACY_RETIREMENTS).unlink(missing_ok=True)
     if not replaced:
