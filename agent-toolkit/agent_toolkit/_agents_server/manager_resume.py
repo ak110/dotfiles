@@ -43,7 +43,7 @@ from agent_toolkit._agents_server.resume_waits import (
     has_pending_auto_resume_targets,
     is_final_response_with_unobserved_children,
 )
-from agent_toolkit._agents_server.state import ResumePrompt, SessionResumeState, SessionState
+from agent_toolkit._agents_server.state import ResumePrompt, SessionResumeState, SessionState, cancelled_by_resume_stop
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wait_background_outputs_async
 from agent_toolkit._atk import claude_connection, claude_connection_plan, codex_connection
 from agent_toolkit._common import (
@@ -563,6 +563,8 @@ class ManagerResume(responses.ManagerResponses):
                     finish_on_init_error=False,
                 )
             except BaseException as exc:  # noqa: BLE001  # 失敗・取り消しをセッションの`error`へ記録する
+                if cancelled_by_resume_stop(exc):
+                    raise
                 if isinstance(exc, payg_spending.Refused) and resume_waits.hold_after_payg_refusal(session, held, exc):
                     await self._notify_waiters()
                     return

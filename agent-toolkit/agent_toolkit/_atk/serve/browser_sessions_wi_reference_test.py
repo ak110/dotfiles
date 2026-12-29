@@ -15,6 +15,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import _show_all_even
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _isolate_screen_server,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -101,32 +102,43 @@ async def _open_reference_in_new_page(page: playwright.async_api.Page, link: pla
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.cpu_limit(0.7, reason="セッション詳細の所有ワーカーと別タブを含む。正常な単独実行で0.634秒。")
-@pytest.mark.parametrize("surface", ["label", "tool_call", "tool_result", "injected", "initial_work", "delegate", "missing"])
-async def test_session_reference_links_keep_their_own_actions(screen_harness: _ScreenHarness, surface: str) -> None:
+@pytest.mark.cpu_limit(3.0, reason="7箇所のセッション内WI参照リンクの動作を同じサーバーとブラウザーで順に検証する。")
+async def test_session_reference_links_keep_their_own_actions(screen_harness: _ScreenHarness) -> None:
     _write_reference(screen_harness)
     page = screen_harness.page
     await _add_session_references(page)
-    url = screen_harness.base_url + "/sessions"
-    if surface != "label":
-        (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
-        url += "?" + urlencode({"host": "browser-test", "engine": "claude", "path": record.as_posix(), "view": "all"})
-    await page.goto(url)
     expect = playwright.async_api.expect
 
-    if surface == "label":
-        await page.locator("#sessions-filter").fill("検索用")
-        await expect(page.locator('.session-item[data-engine="codex"]')).to_have_count(0)
-        row = page.locator(".session-tree-row", has_text=_LABEL)
-        assert await row.locator("b").count() == 0
-        link = row.get_by_role("link", name=_FILENAME, exact=True)
-        original_url = page.url
-        await _open_reference(page, link)
-        await _open_reference_in_new_page(page, link)
-        assert page.url == original_url
-        return
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator("#sessions-filter").fill("検索用")
+    await expect(page.locator('.session-item[data-engine="codex"]')).to_have_count(0)
+    row = page.locator(".session-tree-row", has_text=_LABEL)
+    assert await row.locator("b").count() == 0
+    link = row.get_by_role("link", name=_FILENAME, exact=True)
+    original_url = page.url
+    await _open_reference(page, link)
+    await _open_reference_in_new_page(page, link)
+    assert page.url == original_url
+    await assert_screen_layout(page)
 
-    if surface in {"tool_call", "tool_result", "injected"}:
+    (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
+    detail_url = (
+        screen_harness.base_url
+        + "/sessions?"
+        + urlencode({"host": "browser-test", "engine": "claude", "path": record.as_posix(), "view": "all"})
+    )
+    await page.goto(detail_url)
+
+    initial = page.locator("#detail > .kind-injected[open]")
+    await expect(initial.locator(":scope > pre")).to_contain_text(f'<atk-auto file="{_FILENAME}">')
+    await expect(initial.locator("details")).to_have_count(0)
+    source = initial.locator(":scope > pre").get_by_role("link", name=_FILENAME, exact=True)
+    await _open_reference(page, source)
+    await _open_reference_in_new_page(page, source)
+    await expect(initial).to_have_attribute("open", "")
+    await assert_screen_layout(page)
+
+    for surface in ("tool_call", "tool_result", "injected"):
         block = page.locator(f"#detail > .kind-{surface}").first
         summary = block.locator(":scope > summary")
         await expect(summary).to_contain_text(_PREVIEW)
@@ -139,34 +151,26 @@ async def test_session_reference_links_keep_their_own_actions(screen_harness: _S
         assert not await block.evaluate("element => element.open")
         await summary.locator(".event-kind").click()
         await expect(block).to_have_attribute("open", "")
-        return
-
-    if surface == "initial_work":
-        initial = page.locator("#detail > .kind-injected[open]")
-        await expect(initial.locator(":scope > pre")).to_contain_text(f'<atk-auto file="{_FILENAME}">')
-        await expect(initial.locator("details")).to_have_count(0)
-        source = initial.locator(":scope > pre").get_by_role("link", name=_FILENAME, exact=True)
-        await _open_reference(page, source)
-        await _open_reference_in_new_page(page, source)
-        await expect(initial).to_have_attribute("open", "")
-        return
+        await assert_screen_layout(page)
 
     delegates = page.locator("#detail .subagents")
     await delegates.locator(":scope > summary").click()
     rows = delegates.locator(".subagent-reference-row")
     await expect(rows).to_have_count(2)
     await expect(rows.first.get_by_role("link", name="question.md", exact=True)).to_be_visible()
-    row = rows.first if surface == "delegate" else rows.last
-    description = row.get_by_role("link", name=_FILENAME, exact=True)
-    await _open_reference(page, description)
-    await _open_reference_in_new_page(page, description)
-    assert await page.locator(".detail-back").count() == 0
-    if surface == "missing":
-        await expect(row.get_by_role("button")).to_be_disabled()
-    else:
-        await row.get_by_role("button").click()
-        await expect(page.locator(".detail-back")).to_be_visible()
-        await expect(page.locator("#detail")).to_contain_text("サブエージェントの発話")
+    for surface, subagent_row in (("missing", rows.last), ("delegate", rows.first)):
+        description = subagent_row.get_by_role("link", name=_FILENAME, exact=True)
+        await _open_reference(page, description)
+        await _open_reference_in_new_page(page, description)
+        assert await page.locator(".detail-back").count() == 0
+        if surface == "missing":
+            await expect(subagent_row.get_by_role("button")).to_be_disabled()
+            await assert_screen_layout(page)
+        else:
+            await assert_screen_layout(page)
+            await subagent_row.get_by_role("button").click()
+            await expect(page.locator(".detail-back")).to_be_visible()
+            await expect(page.locator("#detail")).to_contain_text("サブエージェントの発話")
 
 
 @routed_responses

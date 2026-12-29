@@ -481,6 +481,72 @@ def test_force_hands_off_a_wi_adopted_without_a_wi_trailer_and_reports_it(flow: 
     assert _states(flow, [first, second]) == ["inbox", "adopted"]
 
 
+@pytest.mark.parametrize("stop", ["before-save", "legacy", "second", "dependency"])
+def test_changed_submission_keeps_a_return_completed_before_interruption(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, stop: str
+) -> None:
+    first, second = sorted(_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    _bare_origin(flow, monkeypatch)
+    path = pathlib.Path(record["record_path"])
+    table = locations.working_plans_root() / f"wi-{record['initial_head'][:10]}-{pathlib.Path(first).stem}.exec-review.tsv"
+    table.parent.mkdir(parents=True, exist_ok=True)
+    table.write_bytes(b"review\n")
+    args = ["lane", "submit", "--push", "--lane", "lane-01"]
+    command = lane_push.lane_integration_steps.integration_command
+
+    def interrupt(record, state, key, *args: Any, **kwargs: Any) -> None:
+        if key == f"wis:{second}:0":
+            raise OSError("処置を中断")
+        command(record, state, key, *args, **kwargs)
+
+    save = lane_records.save
+    choice = f"{first}={second}" if stop == "dependency" else first
+
+    def interrupt_save(target, current):
+        completed = current.get("handoff_pending", {}).get("completed", [])
+        if f"wis:{first}:0" in completed:
+            if stop != "before-save":
+                save(target, current)
+            raise OSError("完了の記録で中断")
+        save(target, current)
+
+    with monkeypatch.context() as patch:
+        if stop == "second":
+            patch.setattr(lane_push.lane_integration_steps, "integration_command", interrupt)
+        else:
+            patch.setattr(lane_records, "save", interrupt_save)
+        assert flow.atk(*args, "--return", choice, "--return", second)[0] == 2
+    assert _states(flow, [first, second]) == ["processing" if stop == "dependency" else "inbox", "processing"]
+    stopped = json.loads(path.read_text(encoding="utf-8"))
+    changed = [*args, "--return", choice, "--reject", f"{second}=不要"]
+    flow.ok(*changed, "--check-only")
+    if stop == "second":
+        assert stopped["treatments"][first] == "return"
+        other = table.with_name(f"wi-0123456789-{pathlib.Path(first).stem}.exec-review.tsv")
+        other.write_bytes(b"other")
+        with monkeypatch.context() as patch:
+            patch.setattr(lane_push.lane_integration_steps, "integration_command", interrupt)
+            assert flow.atk(*changed)[0] == 2
+        flow.ok(*changed)
+        assert other.read_bytes() == b"other"
+    elif stop == "legacy":
+        flow.ok(*args, "--return", first, "--return", second)
+    elif stop == "before-save":
+        _use_queue(monkeypatch)
+        head = _implement(flow, record, second)
+        flow.ok(*_submit(flow, head, "--adopt", second))
+    else:
+        assert first in lane_records.allocation(stopped)["remaining_wis"]
+        flow.ok(*changed)
+        assert _states(flow, [first, second]) == ["inbox", "rejected"]
+    final = json.loads(path.read_text(encoding="utf-8"))
+    assert first not in lane_records.allocation(final)["remaining_wis"]
+    assert final["treatments"][first] == "return"
+    assert not table.exists()
+    assert [saved.read_bytes() for saved in flow.notes.glob(f"plans/*/*/{table.name}")] == [b"review\n"]
+
+
 def test_a_lane_without_changes_does_not_push(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     wi = _add_awi(flow, "survey")
     record = _create_lane(flow, "lane-01", wi)

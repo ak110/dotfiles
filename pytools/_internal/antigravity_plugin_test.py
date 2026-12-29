@@ -3,24 +3,111 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import yaml
-from agent_toolkit._common import plugin_environment, task_documents
+from agent_toolkit._common import plugin_environment, plugin_roots, task_documents
+from agent_toolkit._testing import git_repository
 
 from pytools._internal import antigravity_plugin as subject
+from pytools._internal import (
+    codex_plugin_manifests,
+    install_opencode_toolkit,
+    local_plugin_release,
+    setup_agy_cli,
+    setup_opencode_cli,
+)
+from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 from pytools._internal.common import find_dotfiles_root
+from pytools._internal.warmup_agents_server_test_support import _publish_release
 
 _CHECK_SKILL = Path("skills/check/SKILL.md")
 _GUIDE = Path("skills/sample/references/guide.md")
 _REVIEW_ROLE = f"{task_documents.ROLE_DOCUMENT_DIRECTORY}/review.subagent.md"
 
 
+@pytest.mark.windows
+@pytest.mark.usefixtures("own_process_tree")
+def test_install_uses_one_published_revision(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = manifest_root
+    monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: root)
+    monkeypatch.setattr(setup_opencode_cli, "find_launcher", lambda: root / "opencode")
+    monkeypatch.setattr(plugin_environment, "native_launcher", lambda: None)
+    destination = root / "opencode"
+    monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(destination))
+    registry = Path.home() / ".gemini/config/plugins.json"
+    for plugin in subject.PLUGIN_NAMES:
+        for name in ("README.md", "LICENSE"):
+            (root / plugin / name).write_text(name)
+        skill = root / plugin / "skills/atk-mode/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("---\nname: atk-mode\n---\nA\n")
+    module = root / "agent-toolkit/agent_toolkit/version.py"
+    module.parent.mkdir()
+    (module.parent / "__init__.py").touch()
+    module.write_text("VALUE = 'A'\n")
+    entry = root / "agent-toolkit/scripts" / ("atk-hook.cmd" if os.name == "nt" else "atk-hook")
+    entry.parent.mkdir()
+    entry.write_text("import sys\nsys.path.insert(0, '..')\nfrom agent_toolkit.version import VALUE\nprint(VALUE)\n")
+    published = git_repository.commit_all(root, "A")
+    git_repository.run_git(root, "branch", "upstream")
+    git_repository.run_git(root, "branch", "--set-upstream-to=upstream")
+    skill = root / "agent-toolkit/skills/atk-mode/SKILL.md"
+    skill.write_text("---\nname: atk-mode\n---\nB\n")
+    module.write_text("VALUE = 'B'\n")
+    git_repository.commit_all(root, "B")
+    skill.write_text("編集中")
+    module.write_text("編集中")
+
+    assert codex_plugin_manifests.sync_install(root).held_commits == 1
+    monkeypatch.setenv("LOCALAPPDATA", str(root / "local"))
+    launcher = root / "local/agy/bin/agy.exe" if os.name == "nt" else Path.home() / ".local/bin/agy"
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    with monkeypatch.context() as patch:
+        patch.setenv("PATH", "")
+        assert not subject.run().changed
+        launcher.touch(mode=0o755)
+        assert not setup_agy_cli.run().changed
+        assert not subject.run().changed
+    assert not install_opencode_toolkit.run().changed
+    assert not registry.exists() and not destination.exists()
+
+    def install(expected: str) -> Path:
+        with monkeypatch.context() as patch:
+            patch.setenv("PATH", "")
+            assert subject.run().changed
+        assert install_opencode_toolkit.run().changed
+        (registration,) = json.loads(registry.read_text())["entries"]
+        release = Path(registration["path"])
+        assert release == codex_plugin_manifests.local_release(root)
+        toolkit = release / "agent-toolkit-agy"
+        assert plugin_roots.sibling_plugin_root("agent-basics", toolkit) == release / "agent-basics-agy"
+        assert (toolkit / "skills/atk-mode/SKILL.md").read_text().splitlines()[-1] == expected
+        assert (destination / "skills/agent-toolkit-atk-mode/SKILL.md").read_text().splitlines()[-1] == expected
+        assert (release / "agent-toolkit").as_posix() in (destination / "agent-toolkit.md").read_text()
+        command = json.loads((toolkit / "hooks.json").read_text())["agent-toolkit"]["SessionStart"][0]["command"]
+        return Path(shlex.split(command, posix=os.name != "nt")[0].strip('"'))
+
+    assert codex_plugin_manifests.sync_install(root, published_head=published).changed
+    old = install("A")
+    assert codex_plugin_manifests.sync_install(root).held_commits == 1
+    assert not subject.run().changed and not install_opencode_toolkit.run().changed
+    git_repository.run_git(root, "branch", "-f", "upstream", "HEAD")
+    assert codex_plugin_manifests.sync_install(root).changed
+    current = install("B")
+    for script, value in ((old, "A"), (current, "B")):
+        result = subprocess.run([sys.executable, "-I", str(script)], cwd=script.parent, check=True, capture_output=True)
+        assert result.stdout.strip() == value.encode()
+
+
 @pytest.fixture(name="source")
 def _source(tmp_path: Path) -> Path:
-    root = tmp_path / "空白を含む source"
+    root = _publish_release(tmp_path / "空白を含む source").parent
     files = {
         ".claude-plugin/plugin.json": json.dumps(
             {"name": "agent-toolkit", "version": "1.2.3", "description": "共通指針", "types": "./hooks/state.d.ts"}
@@ -78,6 +165,50 @@ def _source(tmp_path: Path) -> Path:
     (basics / "README.md").write_text("# basics\n\n[ライセンス](LICENSE)\n", encoding="utf-8")
     (basics / "LICENSE").write_text("MIT basics\n", encoding="utf-8")
     return root
+
+
+@pytest.mark.windows
+@pytest.mark.usefixtures("own_process_tree")
+def test_failed_registrations_keep_only_the_registered_release(source: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    checkout = source.parents[2]
+    monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: checkout)
+    monkeypatch.setattr(subject.common, "resolve_executable", lambda _name: Path("agy"))
+    assert subject.run().changed
+    registry = Path.home() / ".gemini/config/plugins.json"
+    original = registry.read_bytes()
+
+    def publish(version: str) -> Path:
+        root = _publish_release(checkout, version).parent
+        for plugin in subject.PLUGIN_NAMES:
+            shutil.copytree(source / plugin, root / plugin, dirs_exist_ok=True)
+        local_plugin_release._remove_unused_releases(root.parent.parent, root)  # noqa: SLF001
+        return root
+
+    with monkeypatch.context() as patch:
+        patch.setattr(subject.common, "write_settings_hybrid", lambda *_args, **_kwargs: False)
+        for name in ("failed1", "failed2"):
+            publish(name)
+            with pytest.raises(OSError, match="登録"):
+                subject.run()
+            assert registry.read_bytes() == original
+    interrupted = publish("interrupted")
+    assert source.is_dir()
+    assert not any(source.parent.glob("failed*"))
+    write = subject.common.write_settings_hybrid
+
+    def stop_after_write(*args: Any, **kwargs: Any) -> bool:
+        assert write(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(subject.common, "write_settings_hybrid", stop_after_write)
+        subject.run()
+    recovered = publish("recovered")
+    assert Path(json.loads(registry.read_text())["entries"][0]["path"]) == interrupted
+    assert (interrupted / "agent-toolkit-agy/hooks.json").is_file()
+    assert subject.run().changed
+    local_plugin_release._remove_unused_releases(source.parent.parent, recovered)  # noqa: SLF001
+    assert not interrupted.exists() and not source.exists()
 
 
 @pytest.mark.windows
@@ -154,7 +285,7 @@ def test_post_apply_preserves_other_registrations_and_updates(source: Path, tmp_
     original = {"entries": [{"path": "/other/plugins"}], "inherits": [{"path": "/team/plugins.json"}]}
     registry.write_text(json.dumps(original))
     monkeypatch.setattr(Path, "home", lambda: home)
-    monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: source)
+    monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: source.parents[2])
     monkeypatch.setattr(subject.common, "resolve_executable", lambda _name: Path("agy"))
     assert subject.run().changed
     registered = json.loads(registry.read_text())
@@ -214,14 +345,17 @@ def test_sync_includes_readme_and_license(source: Path, plugin_name: str) -> Non
         assert (target / name).read_bytes() == (source / plugin_name / name).read_bytes()
 
 
-def test_registration_upgrades_managed_entry_and_preserves_preferences(source: Path, tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+def test_registration_upgrades_managed_entry_and_preserves_preferences(
+    source: Path, tmp_path: Path, monkeypatch, platform: str
+) -> None:
     home = tmp_path / "home"
     registry = home / ".gemini/config/plugins.json"
     registry.parent.mkdir(parents=True)
     original: dict[str, Any] = {
         "entries": [
             {"path": str(source), "include_only": ["team-.*"]},
-            {"path": str(source), "include_only": ["agent-toolkit-agy"]},
+            {"path": str(source.parents[2]), "include_only": ["agent-toolkit-agy"]},
         ],
         "inherits": [{"path": "/team/plugins.json"}],
         "custom": {"keep": True},
@@ -231,12 +365,21 @@ def test_registration_upgrades_managed_entry_and_preserves_preferences(source: P
     config.write_text('{"plugins":{"agent-toolkit-agy":{"enabled":false}}}')
     before = config.read_bytes()
     monkeypatch.setattr(Path, "home", lambda: home)
-    monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: source)
-    monkeypatch.setattr(subject.common, "resolve_executable", lambda _name: Path("agy"))
+    monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: source.parents[2])
+    monkeypatch.setattr(setup_agy_cli, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setenv("LOCALAPPDATA", str(home / "local"))
+    monkeypatch.setenv("PATH", "")
+    assert not subject.run().changed
+    assert json.loads(registry.read_text()) == original
+    launcher = home / ("local/agy/bin/agy.exe" if platform == "win32" else ".local/bin/agy")
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.touch(mode=0o755)
+    assert not setup_agy_cli.run().changed
     assert subject.run().changed
     value = json.loads(registry.read_text())
     assert len(value["entries"]) == 2
     assert value["entries"][0] == original["entries"][0]
+    assert value["entries"][1]["path"] == str(source)
     assert value["entries"][1]["include_only"] == ["agent-toolkit-agy", "agent-basics-agy"]
     assert value["inherits"] == original["inherits"] and value["custom"] == original["custom"]
     assert config.read_bytes() == before
@@ -247,7 +390,7 @@ def test_standalone_registration_does_not_require_toolkit(source: Path, tmp_path
     shutil.rmtree(source / "agent-toolkit")
     home = tmp_path / "home"
     monkeypatch.setattr(Path, "home", lambda: home)
-    monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: source)
+    monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: source.parents[2])
     monkeypatch.setattr(subject.common, "resolve_executable", lambda _name: Path("agy"))
     assert subject.run(("agent-basics",)).changed
     value = json.loads((home / ".gemini/config/plugins.json").read_text())

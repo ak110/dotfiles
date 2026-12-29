@@ -213,15 +213,44 @@ def _was_returned(previous: dict[str, typing.Any], notes: pathlib.Path) -> bool:
 def _settle(
     record: dict[str, typing.Any], state: dict[str, typing.Any], rows: Iterable[lane_treatments.Row], tree: pathlib.Path
 ) -> None:
+    treatments = record.setdefault("treatments", {})
     for row in rows:
-        if row["name"] in state["finished"]:
+        name = row["name"]
+        if name in state["finished"] or name in treatments or row["treatment"] not in lane_records.SETTLED_TREATMENTS:
             continue
         note = f"レーンの変更を渡さずに終えた（レーンの先端 {state['head'][:7]}）"
-        for index, argv in enumerate(
-            lane_treatments.commands(row, lane_records.integration_directory(record), note, record["lane"])
-        ):
-            key = f"wis:{row['name']}:{index}"
+        commands = lane_treatments.commands(row, lane_records.integration_directory(record), note, record["lane"])
+        for index, argv in enumerate(commands):
+            key = f"wis:{name}:{index}"
+            state["settling"] = key
+            lane_records.save(pathlib.Path(record["record_path"]), record)
             lane_integration_steps.integration_command(record, state, key, argv, tree, timeout=record["procedure_timeout"])
+        # 割当を離れると、別のレーンが同じWIの表を作れる。 pyfltr: allow-comment(判断の理由)
+        _archive_review([name])
+        treatments[name] = row["treatment"]
+        lane_records.save(pathlib.Path(record["record_path"]), record)
+
+
+def _recover(record: dict[str, typing.Any]) -> list[str]:
+    pending = record.get("handoff_pending")
+    if not pending:
+        return []
+    treatments = record.setdefault("treatments", {})
+    recovered = []
+    for row in pending.get("rows", ()):
+        name, treatment = row["name"], row["treatment"]
+        if name in treatments or name in pending["finished"] or treatment not in lane_records.FINALIZED_TREATMENTS:
+            continue
+        # 差し戻しの前に依存だけを追加した時は、最後のコマンドがまだ残る。 pyfltr: allow-comment(判断の理由)
+        index = int(bool(row.get("upstream")))
+        target = {"return": "inbox", "adopt": "adopted", "reject": "rejected"}[treatment]
+        key = f"wis:{name}:{index}"
+        if key in pending.get("completed", ()) or (
+            pending.get("settling") == key and lane_integration_steps.local_wi_state(name) == target
+        ):
+            treatments[name] = treatment
+            recovered.append(name)
+    return recovered
 
 
 class _Judged(typing.NamedTuple):
@@ -261,7 +290,14 @@ def _judge(
     )
     pending = record.get("handoff_pending")
     if pending:
-        subject = dataclasses.replace(subject, interrupted=_unsettled(pending))
+        settled = {row["name"]: row for row in pending.get("chosen", ()) if row["name"] in record.get("treatments", {})}
+        subject = dataclasses.replace(
+            subject,
+            interrupted=[row for row in pending.get("chosen", ()) if row["name"] not in settled],
+            chosen={
+                name: row for name, row in request.chosen.items() if not lane_treatments.same_choice(row, settled.get(name))
+            },
+        )
     previous = record.get("handoff")
     if previous and not _was_returned(previous, notes):
         if _same_request(previous, request, head) and allocation["lane_wis"] == previous.get(
@@ -285,19 +321,12 @@ def _judge(
     return _Judged(judgment, tuple(resumed.get("completed", [])) if resumed is not None else ())
 
 
-def _unsettled(pending: dict[str, typing.Any]) -> list[lane_treatments.Row]:
-    """済ませた採否や差し戻しの指定を引き継ぐと、変わった状態に合わず、外せない指定で止まる。
-    pyfltr: allow-comment(判断の理由)
-    """
-    settled = {key.split(":")[1] for key in pending.get("completed", ()) if key.startswith("wis:")}
-    return [row for row in pending.get("chosen", ()) if row["name"] not in settled]
-
-
 def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typing.Any]:
     path = request.record
     record = json.loads(path.read_text(encoding="utf-8"))
     tree = lane_records.require_worktree(record)
     notes = locations.private_notes_root()
+    recovered = _recover(record)
     judged = _judge(request, record, tree, callers, head, notes)
     if request.check_only:
         return _checked(judged, head)
@@ -306,6 +335,9 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
     lane_judgment.require_no_writers(
         tree, callers, request.writer_sessions, force=request.force, warnings=request.bypass_warnings
     )
+    if recovered:
+        _archive_review(recovered)
+        lane_records.save(path, record)
     if judged.handed is not None:
         _continue(record, judged.handed.get("chosen", []), callers)
         return judged.handed
@@ -342,6 +374,12 @@ def _hand_off(
     path, draft = request.record, plan.draft
     assert draft is not None
     branch, ref = draft.branch, draft.ref
+    chosen = {
+        row["name"]: row
+        for row in record.get("handoff_pending", {}).get("chosen", ())
+        if row["name"] in record.get("treatments", {})
+    }
+    chosen.update({row["name"]: row for row in plan.rows if row.get("chosen") or "note" in row})
     _continue(record, plan.rows, callers)
     state = {
         "phase": "submitting",
@@ -350,7 +388,7 @@ def _hand_off(
         "finished": plan.finished,
         "unfinished": plan.returned,
         "wis": lane_records.allocation(record)["lane_wis"],
-        "chosen": [row for row in plan.rows if row.get("chosen") or "note" in row],
+        "chosen": list(chosen.values()),
         "rows": plan.rows,
         "treatments": plan.described,
         "completed": list(completed),
@@ -373,12 +411,6 @@ def _hand_off(
         # CIを待つ間に書き直された回答を、読まずに閉じない。 pyfltr: allow-comment(判断の理由)
         lane_treatments.check_answers(plan.rows)
         _settle(record, state, plan.rows, tree)
-        record["treatments"] = record.get("treatments", {}) | {
-            row["name"]: row["treatment"]
-            for row in plan.rows
-            if row["treatment"] in lane_records.SETTLED_TREATMENTS and row["name"] not in plan.finished
-        }
-        lane_records.save(path, record)
         _return(plan, tree, ref, head, branch, f"{draft.report}\n\n{_head_line(head)}\nCI: {ci}\n", draft.texts, notes)
         rollback.pop_all()
     return _finish(path, record)
@@ -479,20 +511,21 @@ def _finish(path: pathlib.Path, record: dict[str, typing.Any]) -> dict[str, typi
     keys = ("head", "merge_branch", "finished", "unfinished", "wis", "chosen", "treatments")
     record["handoff"] = {key: pending[key] for key in keys if key in pending}
     lane_records.save(path, record)
-    _archive_review(pending)
+    _archive_review(pending["finished"])
     return record["handoff"]
 
 
-def _archive_review(pending: dict[str, typing.Any]) -> None:
+def _archive_review(names: list[str]) -> None:
     """ブランチがマージキューから戻された時に、別のホストの担当もレビューの続きを始められるようにする。
     受け渡しは済んでいるので、保存の失敗では止めない。 pyfltr: allow-comment(判断の理由)
     """
-    settled = lane_treatments.of(pending.get("rows", ()), lane_records.SETTLED_TREATMENTS)
+    if not names:
+        return
     try:
-        plans_wi_review.archive_lane_review([*pending["finished"], *settled])
+        plans_wi_review.archive_lane_review(names)
     except (ValueError, OSError, subprocess.SubprocessError, git_sync.RebaseInProgressError) as error:
         outcome.report_warning(
-            f"変更は渡したが、レビュー指摘管理表を保存できなかった: {error}",
+            f"レビュー指摘管理表を保存できなかった: {error}",
             next_action=for_error(
                 error,
                 hint="作業先に残る表は`atk review-records list`で確かめ、"

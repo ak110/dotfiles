@@ -73,6 +73,7 @@ UWIを書く担当には、起草前に`agent-toolkit:draft-wi/references/draft-
    - (1) 不満の改善案: まだ満足していないこと（dotfilesでは`docs/development/concepts-priorities.md`）ごとに束ね、不満を減らす案を作る。
    - (2) プロンプトを改善できるキーフレーズ: 言い回しそのものを今の条文と小さく作り比べる案にし、得にならなければ理由をUWIに書く。
    - (3) ニュース: 一次資料で確かめ、今の設定や手順への影響と、使い道を見る。
+     利用枠の発表は`agent-toolkit:usage-planning/SKILL.md`で実際の仕事への影響まで確かめる。
 
    不満が残る間とキーフレーズでは、「すでにある」を見送る理由にしない。
 3. 案は`agent-toolkit:draft-wi/references/review.md`「資料起点の比較」の順で作り、`投入前レビュー`を受けて、対象リポジトリと不満かテーマごとの方針確認UWI（`source: glatasks`）にする。

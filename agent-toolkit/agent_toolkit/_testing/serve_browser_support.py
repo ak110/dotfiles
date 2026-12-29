@@ -20,7 +20,7 @@ import playwright.async_api
 import pytest
 import pytest_asyncio
 
-from agent_toolkit._atk import antigravity_usage, status_resources, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config_stage_models, status_resources, usage_refresh
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import cli as serve_cli
@@ -615,6 +615,7 @@ def _isolate_screen_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(plan_creation_times, "index_path", lambda: tmp_path / "cache" / "index.json")
     _isolate_process_loop_pressure(monkeypatch)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
+    monkeypatch.setattr(config_stage_models, "refresh_model_catalogs", lambda: None)
     monkeypatch.setattr(session_costs, "_start_worker", lambda: contextlib.nullcontext(_InlineCostWorker()))
 
 
@@ -651,6 +652,16 @@ class _Server:
         await _wait_for_server(self._port)
 
 
+async def assert_screen_layout(page: playwright.async_api.Page, *, extra_misused: tuple[str, ...] = ()) -> None:
+    misused, scattered, uneven = await page.evaluate(serve_layout_guard.END_OF_TEST_CHECKS_SCRIPT)
+    all_misused = [*extra_misused, *misused]
+    assert not all_misused, (
+        f"取り消せない操作に、危険の部品（app.cssのbutton-dangerの説明）を使っていない: {sorted(set(all_misused))}"
+    )
+    assert not scattered, f"一組の中の間隔が、隣の組までの間隔より狭くない: {sorted(set(scattered))}"
+    assert not uneven, f"アイコンだけのボタンに、部品（app.cssのbutton-iconの説明）を使っていない: {sorted(set(uneven))}"
+
+
 @contextlib.asynccontextmanager
 async def _serve(
     app: Any,
@@ -667,8 +678,6 @@ async def _serve(
             context = await browser.new_context(timezone_id="Asia/Tokyo")
             await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
             misused: list[str] = []
-            scattered: list[str] = []
-            uneven: list[str] = []
 
             def record_misused(found: list[str]) -> None:
                 misused.extend(found)
@@ -681,15 +690,9 @@ async def _serve(
             with screen_order.applied(app):
                 yield context, page, port
             for shown in context.pages:
-                misused += await shown.evaluate(serve_layout_guard.DANGER_ROLES_SCRIPT)
-                scattered += await shown.evaluate(serve_layout_guard.GROUP_GAPS_SCRIPT)
-                uneven += await shown.evaluate(serve_layout_guard.ICON_BUTTONS_SCRIPT)
+                await assert_screen_layout(shown, extra_misused=tuple(misused))
             assert not misused, (
                 f"取り消せない操作に、危険の部品（app.cssのbutton-dangerの説明）を使っていない: {sorted(set(misused))}"
-            )
-            assert not scattered, f"一組の中の間隔が、隣の組までの間隔より狭くない: {sorted(set(scattered))}"
-            assert not uneven, (
-                f"アイコンだけのボタンに、部品（app.cssのbutton-iconの説明）を使っていない: {sorted(set(uneven))}"
             )
         finally:
             try:

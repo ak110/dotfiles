@@ -20,6 +20,7 @@ description: >
    レーンに属さない担当は、`status`が示すスーパーバイザーのセッションIDを使い、`CLAUDE_CODE_SESSION_ID=<そのID> atk agents list`で見る。
    別ホスト稼働時は、その稼働ホスト上で同じコマンドと`atk agents logs`・`atk config usage`を使う（SSHでは、`atk agents list`を`--json`なしで実行すると別の会話の担当も出る）。
    利用枠や仕事の状況は、`agent-toolkit:process-loop/SKILL.md`「制約」に従い、全部の場所の分を答える。
+   利用枠の判断には`agent-toolkit:usage-planning/SKILL.md`を使う。
 2. **要望の実行と指示**: オーケストレーターが稼働中であれば二重操作を避けるため、方針や優先指示は本書「指示と連絡の伝え方」に従って伝え、次の反応や状態変化まで確かめる。
    停止は「止め方の選び方」で選ぶコマンドで行う。
 3. **停止時の直接引き取り**: オーケストレーターの停止を`atk wi process-loop status`で、引き取るレーンの担当の停止・利用枠切れを手順1の方法で確認でき、二重操作が起きない場面では、ユーザーの介入依頼を承認源として既存レーンの引き継ぎや緊急対応を直接完遂する。

@@ -11,7 +11,7 @@ from agent_toolkit._atk import config_settings as _settings
 from agent_toolkit._atk import interrupted_save, outcome
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import config_repository_readers, git_sync, sync_record
+lazy from agent_toolkit._atk import config_repositories, config_repository_readers, git_sync, sync_record
 lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._atk.wi import sync as wi_sync
 lazy from agent_toolkit._git import command as git_command
@@ -97,6 +97,10 @@ def update_shared_settings(
             changed = update(dict(current))
             if changed.get(_REPOSITORIES) != current.get(_REPOSITORIES):
                 config_repository_readers.require_compatible_readers()
+                if _REPOSITORIES in current and _REPOSITORIES in changed:
+                    changed[_REPOSITORIES] = config_repositories.preserve_unknown_attributes(
+                        current[_REPOSITORIES], changed[_REPOSITORIES]
+                    )
             saved = unknown | changed
             if changed != current:
                 commit_values(path, saved, "chore: update shared agent settings", notes_root=notes_root)
