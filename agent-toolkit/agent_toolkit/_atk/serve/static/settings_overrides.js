@@ -119,7 +119,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     const size = Object.keys(valuesOf(host)).length;
     if (!size || record.clearing.running) return;
     const removal = record.track();
-    if (!await confirmAction({title: "全解除の確認", text: `${hostLabel(host)}の一時指定${size}件をすべて解除しますか？指定した値は残りません。`,
+    if (!await confirmAction({title: "全解除の確認", text: `${hostLabel(host)}の一時指定${size}件をすべて解除しますか？`,
       action: "全解除する", danger: true})) {
       removal.finish();
       return;
