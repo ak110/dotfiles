@@ -85,7 +85,9 @@ description: >
   対象OSは`_StepSpec.platforms`だけで指定する。
 - post_applyのステップで外部ツールがないことを理由にステップ全体を省く場合は、そのツールを同じか先行するステップで自動導入するか、`README.md`に手動の復旧手順を書く（導入先をユーザーが選ぶアプリケーションは除く）。
 - post_applyが配置するファイル（ランチャー、フラグファイル、systemdユニットなど）はchezmoiの管理外である。
-  配置先を変えたか処理を廃止した場合は、同じ変更で旧パスを`pytools/_internal/removed_paths.py`の`_REMOVED_PATHS`（ユーザーが編集しうるファイルは`_REMOVED_PATHS_IF_CONTENT`）へ登録する。
+  配置先を変えたか処理を廃止した場合は、同じ変更で旧パスを`pytools/_internal/removed_paths.py`へ登録する。
+  同名の自作ファイルを残すため、状態ファイルも含めて`_REMOVED_PATHS_IF_CONTENT`で旧配布物のSHA-256かバイト列と一致するか確かめる。
+  ディレクトリは`_REMOVED_PATHS`に`empty_dir_only=True`で登録する（`~/.codex`の配布元を指すリンクはリンクだけを削除する）。
   撤去テーブル（この2つと`update_claude_settings.py`の除去テーブル）の登録日と6か月後の削除は`.claude/skills/dotfiles-repo-layout/SKILL.md`「ディレクトリ構造に関する注意点」に従う。
   登録日の有無は`pytools/removed_paths_invariant_test.py`が確かめ、期限は定期実行のAuditワークフローが14日前から報告する。
 
