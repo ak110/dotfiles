@@ -77,28 +77,50 @@ export function bindFieldDraft({control, before = control, attachments = null, k
         const later = remaining();
         const value = control.value;
         if (value === (content ?? answer) && !hasFiles(later)) return this.sent();
-        if (content !== undefined) later.base = content;
-        else later.text = unsentAnswer(answer, value, inputEnd);
+        later.post = editingPost();
+        later.base = content ?? base();
+        later.text = content !== undefined || later.post || later.removed.length ? value : unsentAnswer(answer, value, inputEnd);
         return this.sent(later);
       };
     },
     sent(later) {
       const target = key();
+      const filename = wiState.currentEntry?.filename;
       const sent = offer.waiting ? null : draftSent(target);
-      const finish = () => {
+      const sendingReply = !later && target.startsWith('answer:') && wiState.currentEntry?.thread;
+      const finish = async result => {
         if (later) {
-          if (sent?.revise(later) && !later.files.length) void writeDraftFiles(target, []).catch(() => {});
+          for (const name of later.removed) {
+            if (result?.added_hashes?.[name]) later.hashes[name] = result.added_hashes[name];
+          }
+          const next = (later.post || later.removed.length) && result?.saved_post_id;
+          if (!sent?.revise(later, {create: true})) return;
+          if (!later.files.length) void writeDraftFiles(target, []).catch(() => {});
+          if (next && next !== later.post) {
+            const destination = `answer-edit:${filename}:${next}`;
+            const files = later.files.length ? await readDraftFiles(target) : [];
+            if (readDraft(destination) || !sent.revise(later)) return;
+            if (!writeDraft(destination, {...later, post: next, base: next})) return;
+            try {
+              if (files.length) await writeDraftFiles(destination, files);
+              sent.forget();
+            } catch {
+              forgetDraft(destination);
+            }
+          }
         } else sent?.forget();
         if (offer.waiting && !read()) offer.replaced();
       };
       return {
         send: async request => {
+          if (sendingReply) sent?.revise({sending: true});
           try {
             const result = await request();
-            finish();
+            await finish(result);
             return result;
           } catch (error) {
-            if (error.payload?.code === 'sync_incomplete') finish();
+            if (error.payload?.code === 'sync_incomplete') await finish(error.payload);
+            else if (sendingReply) sent?.revise({sending: false});
             throw error;
           }
         }
@@ -122,7 +144,10 @@ const sameText = (left, right) => (left ?? '').trim() === (right ?? '').trim();
 const hasFiles = draft => Boolean(draft.files?.length || draft.removed?.length);
 
 export function answerDraftSaved(entry, draft) {
-  return entry.thread !== true && sameText(entry.answer, draft.text);
+  if (entry.thread !== true) return sameText(entry.answer, draft.text);
+  if (!draft.sending || !entry.posts?.some(post => post.id === draft.base)) return false;
+  const first = newPosts(entry, draft)[0];
+  return first?.author === 'user' && first.kind === 'answer' && sameText(first.body, draft.text);
 }
 
 export function editDraftSaved(entry, draft) {

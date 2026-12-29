@@ -48,6 +48,17 @@ def reason_without_cli_guidance(text: str) -> str:
     return reason if separator and guidance in Check else text
 
 
+def attachment_result() -> dict[str, object]:
+    changes: attachments.Changes | None = quart.g.get("attachment_changes")
+    if changes is None:
+        return {}
+    return {
+        **({"saved_post_id": changes.saved_post_id} if changes.saved_post_id else {}),
+        **({"masked_attachments": changes.masked} if changes.masked else {}),
+        **({"added_hashes": changes.added_hashes} if changes.added_hashes else {}),
+    }
+
+
 def register_error_handlers(app: quart.Quart) -> None:
 
     @app.errorhandler(wi_web_input.MissingTargetRepoError)
@@ -110,7 +121,7 @@ def register_error_handlers(app: quart.Quart) -> None:
     @app.errorhandler(_wi_operations.SyncIncompleteError)
     async def sync_incomplete(error: _wi_operations.SyncIncompleteError) -> tuple[quart.Response, int]:
 
-        return quart.jsonify(error=str(error), code="sync_incomplete"), 500
+        return quart.jsonify(error=str(error), code="sync_incomplete", **attachment_result()), 500
 
     @app.errorhandler(subprocess.CalledProcessError)
     async def git_error(error: subprocess.CalledProcessError) -> tuple[quart.Response, int]:

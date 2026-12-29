@@ -452,7 +452,7 @@ async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness:
     await detail.locator("#save-answer-button").click()
     alert = detail.locator("#detail-alert")
     reason = (
-        "first.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。編集していた自分の投稿は、外部で更新されたため"
+        "first.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。元の投稿は編集・取消できません。"
         if editing
         else "first.mdは未送信です。更新を読み、再送してください。"
     )

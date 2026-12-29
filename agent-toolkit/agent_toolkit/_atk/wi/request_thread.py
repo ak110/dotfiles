@@ -91,7 +91,7 @@ def read(notes: Path, name: str) -> list[tuple[str, str]]:
             continue
         lines = []
         for post in section.thread.posts:
-            author = "ユーザー" if post.is_user else "エージェント"
+            author = "ユーザー" if post.author == uwi_thread.AUTHOR_USER else "エージェント"
             lines.extend([f"{author} · {post.at}", post.question or "", post.body])
             lines.extend(f"- {choice.label} {choice.description}".rstrip() for choice in post.choices)
         lines.append(section.thread.tail.strip())

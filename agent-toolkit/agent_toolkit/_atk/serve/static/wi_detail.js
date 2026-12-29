@@ -155,7 +155,7 @@ export function displayEntry(entry, {mode = 'view'} = {}) {
   const keepTypedAnswer = sameEntry && answerInputChanged();
   const editable = entry.answer_editable === true && entry.posts?.at(-1)?.id === wiState.editingPostId;
   if (!sameEntry) forgetDetail();
-  if (!sameEntry || !editable && !(keepTypedAnswer && isUnanswered(entry.filename))) {
+  if (!sameEntry || !editable && !(keepTypedAnswer && wiState.unansweredMutation?.sent.filename === entry.filename)) {
     if (sameEntry && wiState.editingPostId) wiState.detailNews.lostPost = true;
     wiState.editingPostId = '';
   }

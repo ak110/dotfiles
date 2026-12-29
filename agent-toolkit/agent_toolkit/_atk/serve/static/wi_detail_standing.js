@@ -109,8 +109,8 @@ export function decideDetail({
   const unapplied = !settings || !missing && SETTABLE_STATES.has(latest.state) ? '' :
     `選んだ設定（${settings}）${asking || doubtful || chosenSent ? 'が反映されたかは確かめられていません' : 'は反映していません'}。`;
   const lostPost = !(news.lostPost || result?.lostPost) ? '' :
-    '編集していた自分の投稿は、外部で更新されたため、直すことも取り消すこともできません。' +
-      (typed && input?.mode === 'view' ? '書いた文は新しい投稿として送れます。' : '続きは新しい投稿で書いてください。');
+    '元の投稿は編集・取消できません。' +
+      (typed && input?.mode === 'view' ? '新しい投稿として送れます。' : '続きは新しい投稿で書いてください。');
   const recovery = input?.mode === 'edit' ? '本文をコピーして退避してください。最新の本文を読み込んでも添付の変更は残ります。' :
     `詳細を開き直して最新の内容を読み、操作をやり直してください。${typed ? '書きかけの入力は、「前回の書きかけを戻す」を押すと戻ります。' : ''}` +
       (settings && '設定は選び直してください。');

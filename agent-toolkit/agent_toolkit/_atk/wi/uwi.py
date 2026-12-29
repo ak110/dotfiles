@@ -245,6 +245,8 @@ def _post_user_answer(
         )
     else:
         posts.append(_uwi_thread.user_post(answer))
+    if attachment_changes is not None and answer.strip():
+        attachment_changes.saved_post_id = posts[-1].id
     updated = thread.with_posts(posts)
     metadata.pop("unconfirmed_reply", None)
     if closed:
