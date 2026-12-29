@@ -38,11 +38,10 @@ pytestmark = [pytest.mark.browser]
 
 
 @routed_responses
-@pytest.mark.parametrize("recover", [False, True])
 @pytest.mark.cpu_limit(1.0, reason="2か所の発話・報告・指示・件数を描画し、場所を切り替える")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_switching_places_shows_prepared_content_without_waiting(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, recover: bool
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=False)
     hosts = {"euryale": _host_records(tmp_path, "host-a", 7, 2), "stheno": _host_records(tmp_path, "host-b", 1, 3)}
@@ -77,12 +76,6 @@ async def test_switching_places_shows_prepared_content_without_waiting(
     monkeypatch.setattr(process_loop_remote, "running_places", running_places)
     monkeypatch.setattr(process_loop_remote, "read", read)
     expect = playwright.async_api.expect
-    release = asyncio.Event()
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        await release.wait()
-        await route.continue_()
-
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
     async with _serve(app, browser) as (_context, page, port):
@@ -108,33 +101,44 @@ async def test_switching_places_shows_prepared_content_without_waiting(
         store.request("loop-log", "euryale")
         await page.clock.fast_forward(11_000)
         await expect(notice).to_be_visible()
-        if recover:
-            failing = False
-            store.request("loop-log", "euryale")
-            await page.clock.fast_forward(11_000)
-            await expect(notice).to_be_hidden()
-        await page.route("**/api/process-loop/**", hold)
-        try:
-            await places.select_option("stheno")
-            await expect(_summary_value(page.locator("#process-loop-status"), "オーケストレーター")).to_have_text("待機中")
-            await expect(page.locator("#process-loop-report")).to_have_text("sthenoの新しい報告")
-            await page.locator("#process-loop-repositories-button").click()
-            await expect(page.locator("#process-loop-repositories-body")).to_contain_text("stheno-repo")
-            await page.locator("#process-loop-directives-button").click()
-            await expect(page.locator("#process-loop-lane-reason-list")).to_contain_text("sthenoの段取り")
-            await page.locator("#process-loop-log-button").click()
-            await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["stheno"][1]))
-            await page.locator("#process-loop-intervene-button").click()
-            await expect(page.locator("#process-loop-drain-place")).to_have_text("stheno")
-            await places.select_option("euryale")
-            await expect(page.locator("#process-loop-drain-place")).to_have_text("euryale")
-            await page.locator("#process-loop-log-button").click()
-            await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["euryale"][1]))
-            await expect(notice).to_be_visible(visible=not recover)
-            if directory_name := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.screenshot(path=pathlib.Path(directory_name) / f"process-loop-recovered-{recover}.png")
-        finally:
-            release.set()
+
+        async def round_trip(*, recover: bool) -> None:
+            release = asyncio.Event()
+
+            async def hold(route: playwright.async_api.Route) -> None:
+                await release.wait()
+                await route.continue_()
+
+            await page.route("**/api/process-loop/**", hold)
+            try:
+                await places.select_option("stheno")
+                await expect(_summary_value(page.locator("#process-loop-status"), "オーケストレーター")).to_have_text("待機中")
+                await expect(page.locator("#process-loop-report")).to_have_text("sthenoの新しい報告")
+                await page.locator("#process-loop-repositories-button").click()
+                await expect(page.locator("#process-loop-repositories-body")).to_contain_text("stheno-repo")
+                await page.locator("#process-loop-directives-button").click()
+                await expect(page.locator("#process-loop-lane-reason-list")).to_contain_text("sthenoの段取り")
+                await page.locator("#process-loop-log-button").click()
+                await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["stheno"][1]))
+                await page.locator("#process-loop-intervene-button").click()
+                await expect(page.locator("#process-loop-drain-place")).to_have_text("stheno")
+                await places.select_option("euryale")
+                await expect(page.locator("#process-loop-drain-place")).to_have_text("euryale")
+                await page.locator("#process-loop-log-button").click()
+                await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["euryale"][1]))
+                await expect(notice).to_be_visible(visible=not recover)
+                if directory_name := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                    await page.screenshot(path=pathlib.Path(directory_name) / f"process-loop-recovered-{recover}.png")
+            finally:
+                release.set()
+                await page.unroute_all(behavior="wait")
+
+        await round_trip(recover=False)
+        failing = False
+        store.request("loop-log", "euryale")
+        await page.clock.fast_forward(11_000)
+        await expect(notice).to_be_hidden()
+        await round_trip(recover=True)
 
 
 def _two_places(

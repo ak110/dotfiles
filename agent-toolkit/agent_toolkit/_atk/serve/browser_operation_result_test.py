@@ -64,6 +64,7 @@ async def test_every_operation_shows_its_result_alike(
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-intervene-button").click()
         result = page.locator("#process-loop-glatasks-result:visible")
+        await expect(page.locator("#process-loop-glatasks")).to_have_js_property("inert", False)
         await press("glatasks", page.locator("#process-loop-glatasks-button"), result)
         drain = page.locator("#process-loop-drain-button")
         await drain.click()

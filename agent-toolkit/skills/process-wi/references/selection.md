@@ -64,8 +64,8 @@
 1. `atk wi start-processing <WI>`で着手し、途中で止まった分は、元のAWIのファイル名を`atk wi grep`で探して続ける。
 2. 話ごとに分け、行き先を`atk config repos list`から決める。
    決めきれない時も尋ねず、一番近いリポジトリにする。
-3. 行き先に同じ話の未着手のAWIがあれば`atk wi edit <既存のWI> --append`で`## 追記: <主題>`として足す。
-   なければ、最初の1つは元のAWIを使い、残りは`atk wi add --target-repo=<リポジトリ> --source=user`で足す。
+3. 行き先に同じ話の未着手のAWIがあれば`atk wi edit <既存のWI> --append --from-wi <元のAWI> --body-file <追記>`で`## 追記: <主題>`として足す。
+   なければ、最初の1つは元のAWIを使い、残りは`atk wi add --target-repo=<リポジトリ> --source=user --from-wi <元のAWI> --body-file <原稿>`で足す。
 4. 足した先には、担当する話、元のAWIのファイル名、「## 行き先の判断」（理由）、元の本文の全文（「## ユーザー発言の逐語引用」）を書く。
    `confirm_plan`と添付は全部の先へ、`priority`は関わる先だけへ引き継ぐ。
    足すAWIでは`--confirm-plan`と、原稿と同じディレクトリに置いた添付で付く。
