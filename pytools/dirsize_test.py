@@ -495,3 +495,23 @@ def test_report_history_distinguishes_file_names(tmp_path: pathlib.Path, monkeyp
         path = row["path"]
         recorded.setdefault(json.loads(path) if path.startswith('"') else path, []).append(int(row["size"]))
     assert recorded == {str(path): [size, size, size + 2 if path == raw else size] for path, size in sizes.items()}
+
+
+def test_history_without_final_newline_stays_readable(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "file").write_bytes(b"1")
+    output = tmp_path / "out"
+    history = output / "history.csv"
+    run_report(monkeypatch, target, output)
+    history.write_bytes(history.read_bytes().removesuffix(b"\r\n"))
+
+    for _ in range(2):
+        assert run_report(monkeypatch, target, output)["previous"]
+
+    with history.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream, strict=True))
+    assert [(row["path"], row["size"], row["status"]) for row in rows] == [
+        (str(target), "1", "success"),
+        (str(target / "file"), "1", "success"),
+    ] * 3
