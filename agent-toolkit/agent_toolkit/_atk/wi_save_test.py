@@ -3,6 +3,7 @@ import datetime
 import hashlib
 import multiprocessing
 import os
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -11,7 +12,7 @@ from unittest import mock
 import psutil
 import pytest
 
-from agent_toolkit._atk import git_sync, wi_save
+from agent_toolkit._atk import git_sync, git_sync_lock, wi_save
 from agent_toolkit._atk.wi import attachments, background_sync, mutations, sync
 from agent_toolkit._common import atomic_file, process_tree
 from agent_toolkit._common.next_action import ActionableError
@@ -156,7 +157,10 @@ def test_keep_replaced_index_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 @pytest.mark.usefixtures("own_process_tree")
 @pytest.mark.parametrize("operation", ["add", "commit"])
 @pytest.mark.parametrize("parent_first", [True, False])
-def test_interrupted_git(tmp_path: Path, operation: str, parent_first: bool) -> None:
+def test_interrupted_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str, parent_first: bool) -> None:
+    monkeypatch.setattr(stale_lock, "DEFAULT_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.01)
+    monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([]))
     notes = _repository(tmp_path, "inbox")
     script = notes / (".git/filter" if operation == "add" else ".git/hooks/pre-commit")
     script.write_text(
@@ -438,3 +442,144 @@ def test_recover_reports_uncommitted_when_index_lock_persists(tmp_path: Path, mo
     lock.unlink()
     _change(notes, "adopt", 1)
     assert "state: adopted" in git.git_output(tmp_path / "remote.git", "show", f"main:{_FIRST}")
+
+
+@pytest.mark.real_host
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.parametrize("phase", ["add", "commit", "recover"])
+@pytest.mark.parametrize("with_git", [False, True])
+def test_index_lock_diagnosis_works_after_hold_timeout_expires(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str, with_git: bool
+) -> None:
+    monkeypatch.setattr(git_sync_lock, "LOCK_HOLD_TIMEOUT_SECONDS", 1.2)
+    monkeypatch.setattr(git_sync, "_ROLLBACK_RESERVE_SECONDS", 0.1)
+    monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.05)
+    monkeypatch.setattr(stale_lock, "scan_update_dotfiles_processes", stale_lock.ProcessScan)
+    notes = _repository(tmp_path, "inbox")
+    lock = notes / ".git/index.lock"
+    if phase == "recover":
+        _kill(notes, "written")
+        lock.write_bytes(b"persistent lock")
+    else:
+        original = wi_save.Journal.update_index
+        calls = 0
+
+        @contextlib.contextmanager
+        def inject(self: wi_save.Journal):
+            nonlocal calls
+            calls += 1
+            if calls == (1 if phase == "add" else 2):
+                lock.write_bytes(b"persistent lock")
+            with original(self) as guard:
+                yield guard
+
+        monkeypatch.setattr(wi_save.Journal, "update_index", inject)
+
+    with contextlib.ExitStack() as stack:
+        holder: subprocess.Popen[bytes] | None = None
+        if with_git:
+            holder = stack.enter_context(
+                subprocess.Popen(
+                    ["git", "cat-file", "--batch"],
+                    cwd=notes,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+            )
+            stack.callback(holder.wait)
+            stack.callback(holder.kill)
+            assert holder.pid is not None
+        with pytest.raises(ActionableError) as caught:
+            _change(notes, "adopt", 1)
+        message = str(caught.value)
+        assert "今回の依頼は未保存です" in message
+        assert caught.value.next_action
+        assert lock.read_bytes() == b"persistent lock"
+        if with_git:
+            assert holder is not None
+            assert "確認結果: git-active" in message
+            assert f"PID {holder.pid}" in message
+        else:
+            assert "確認結果: orphan" in message
+            assert "候補プロセス: なし" in message
+
+
+@pytest.mark.real_host
+@pytest.mark.skipif(os.name != "posix", reason="SIGSTOP")
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.parametrize("operation", ["add", "commit"])
+@pytest.mark.parametrize("finishes_in_time", [True, False])
+def test_recover_waits_for_interrupted_child_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str, finishes_in_time: bool
+) -> None:
+    monkeypatch.setattr(git_sync_lock, "LOCK_HOLD_TIMEOUT_SECONDS", 8.0 if finishes_in_time else 1.2)
+    monkeypatch.setattr(git_sync, "_ROLLBACK_RESERVE_SECONDS", 0.1)
+    monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.05)
+    notes = _repository(tmp_path, "inbox")
+    script = notes / (".git/filter" if operation == "add" else ".git/hooks/pre-commit")
+    script.write_text(
+        '#!/bin/sh\nif test -f .git/index.lock; then kill -STOP "$PPID"; touch .git/paused; fi\ncat\n', encoding="utf-8"
+    )
+    script.chmod(0o755)
+    if operation == "add":
+        (notes / ".git/info/attributes").write_text("*.md filter=pause\n", encoding="utf-8")
+        git.run_git(notes, "config", "filter.pause.clean", ".git/filter")
+    process = multiprocessing.get_context("spawn").Process(target=_change, args=(notes, "adopt", 1))
+    process.start()
+    assert process.pid
+    parent = psutil.Process(process.pid)
+    children: list[psutil.Process] = []
+    releaser: threading.Thread | None = None
+    try:
+        while True:
+            if (notes / ".git/paused").exists():
+                children = parent.children()
+                if any(child.status() == psutil.STATUS_STOPPED for child in children):
+                    break
+            assert process.is_alive()
+            time.sleep(0.02)
+        git_pids = [child.pid for child in children if child.cmdline()[1] == operation]
+        assert git_pids
+        process.kill()
+        process.join()
+        lock = notes / ".git/index.lock"
+        identity = lock.stat()
+        script.unlink(missing_ok=True)
+        if operation == "add":
+            (notes / ".git/info/attributes").unlink(missing_ok=True)
+        if finishes_in_time:
+
+            def _stop_children() -> None:
+                time.sleep(0.2)
+                for child in children:
+                    with contextlib.suppress(psutil.NoSuchProcess):
+                        child.kill()
+
+            releaser = threading.Thread(target=_stop_children)
+            releaser.start()
+            _change(notes, "adopt", 1)
+            assert "state: adopted" in git.git_output(tmp_path / "remote.git", "show", f"main:{_FIRST}")
+        else:
+            with pytest.raises(ActionableError) as caught:
+                _change(notes, "adopt", 1)
+            message = str(caught.value)
+            assert "今回の依頼は未保存です" in message
+            assert "確認結果: git-active" in message
+            assert any(f"PID {pid}" in message for pid in git_pids), message
+            assert caught.value.next_action
+            assert os.path.samestat(identity, lock.stat())
+    finally:
+        if releaser is not None:
+            releaser.join()
+        if process.is_alive():
+            process.kill()
+            process.join()
+        for child in children:
+            if child.is_running():
+                with contextlib.suppress(psutil.NoSuchProcess):
+                    child.kill()
+        process_tree.wait_until_released(children, timeout=5.0)
+        script.unlink(missing_ok=True)
+        if operation == "add":
+            (notes / ".git/info/attributes").unlink(missing_ok=True)

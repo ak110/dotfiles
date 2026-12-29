@@ -12,7 +12,7 @@ from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import BinaryIO
 
-from agent_toolkit._common import atomic_file, display_time, file_lock, wi_archive
+from agent_toolkit._common import atomic_file, file_lock, wi_archive
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command, environment, stale_lock
 lazy from agent_toolkit._atk import git_sync_lock
@@ -137,15 +137,8 @@ class Journal:
         try:
             return stale_lock.wait_for_release(lock, self.notes, wait_seconds=wait_seconds, attempt=attempt)
         except stale_lock.LockBusy as busy:
-            diagnosis = busy.diagnosis
-            modified = display_time.format_display_time(
-                None if diagnosis.modified_ns is None else diagnosis.modified_ns / 1e9, seconds=True
-            )
-            candidates = ", ".join(f"{item.name}(PID {item.pid})" for item in diagnosis.assessment.candidates) or "なし"
             raise ActionableError(
-                f"今回の依頼は未保存です。他者のindex.lockと競合しました: {diagnosis.lock}"
-                f"（更新日時 {modified}、待機 {diagnosis.waited_seconds:.0f}秒、"
-                f"確認結果: {diagnosis.assessment.verdict}、候補プロセス: {candidates}）",
+                f"今回の依頼は未保存です。{busy.diagnosis.text(guidance='')}",
                 next_action="ロックの所有者が終了していることを確かめ、index.lockが残っていれば解消してから再実行する",
             ) from None
 
@@ -187,25 +180,39 @@ class Journal:
         owner = self.directory / "owner"
         lock = self.directory.parent / "index.lock"
 
-        def _own_or_absent() -> bool | None:
+        def _clear_own_or_absent() -> bool | None:
             try:
                 lock_stat = lock.stat()
             except FileNotFoundError:
-                return False
+                return True
             try:
                 owner_stat = owner.stat()
             except FileNotFoundError:
                 return None
-            return True if os.path.samestat(owner_stat, lock_stat) else None
+            if not os.path.samestat(owner_stat, lock_stat):
+                return None
+            if os.name != "nt":
+                try:
+                    with owner.open("rb") as guard:
+                        file_lock.acquire_lock(guard, blocking=False)
+                        file_lock.release_lock(guard)
+                except OSError:
+                    return None
+            try:
+                lock.unlink()
+            except FileNotFoundError:
+                return True
+            except PermissionError:
+                return None
+            return True
 
         if wait_other:
-            if not self._wait_index_lock(lock, _own_or_absent):
-                return
-        else:
-            if not lock.exists():
-                return
-            if not owner.exists() or not owner.samefile(lock):
-                raise FileExistsError(lock)
+            self._wait_index_lock(lock, _clear_own_or_absent)
+            return
+        if not lock.exists():
+            return
+        if not owner.exists() or not owner.samefile(lock):
+            raise FileExistsError(lock)
         # Windowsでは子が標準入力を閉じるまで同じファイルの削除が拒否される。 pyfltr: allow-comment(外部制約)
         if os.name != "nt":
             with owner.open("rb") as guard:

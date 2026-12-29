@@ -388,18 +388,20 @@ def command_context(lock: pathlib.Path, cwd: pathlib.Path | str | None) -> LockC
     probe_cwd = pathlib.Path(cwd) if cwd is not None else pathlib.Path.cwd()
 
     def scan() -> ProcessScan:
-        target = resolve_target(probe_cwd)
-        if target is None:
-            return ProcessScan((), True)
-        if lock.parent.resolve() == target.git_dir:
-            target = Target(target.git_dir)
-        return scan_git_processes(target, probe_cwd=probe_cwd)
+        # 待機で外側のtimeout_scopeの期限に達した後の診断でもrev-parseを実行するため独立した期限を使う。 pyfltr: allow-comment(判断の理由)
+        with command.independent_timeout_scope(command.LOCAL_QUERY_TIMEOUT_SECONDS):
+            target = resolve_target(probe_cwd)
+            if target is None:
+                return ProcessScan((), True)
+            if lock.parent.resolve() == target.git_dir:
+                target = Target(target.git_dir)
+            return scan_git_processes(target, probe_cwd=probe_cwd)
 
     def blocked() -> bool:
         result = scan()
         return bool(result.processes) or result.indeterminate
 
-    return LockContext(git_operation=blocked, scan_git=scan)
+    return LockContext(git_operation=blocked, scan_git=scan, scan_updaters=lambda: scan_update_dotfiles_processes())
 
 
 def assess(lock: pathlib.Path, context: LockContext) -> Assessment:
