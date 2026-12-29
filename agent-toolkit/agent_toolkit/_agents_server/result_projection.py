@@ -285,7 +285,11 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
                 ),
             )
         )
-    elif result.get("status") == "completed" and isinstance(label, str) and re.fullmatch(r"lane-[0-9]+-exec", label):
+    elif (
+        result.get("status") == "completed"
+        and isinstance(label, str)
+        and re.fullmatch(r"(?:improvement-)?lane-[0-9]+-exec", label)
+    ):
         guidance.append((_LANE_RECEIPT_ACTION, (_LANE_RECEIPT_DOCUMENT,)))
     error = result.get("error")
     if result.get("status") == "completed" and isinstance(error, dict) and error.get("type") == CLAUDE_UNCHECKED_ERROR:
