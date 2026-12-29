@@ -29,13 +29,22 @@ def error_payload(error: BaseException) -> dict[str, Any]:
     return payload
 
 
-def undelivered(agent_id: str, reason: str) -> dict[str, Any]:
-    error = ActionableError(
-        f"{reason}。追送は届いていない: {agent_id}",
-        next_action="渡らなかった理由を確かめ、まだ必要な時だけ`atk agents send-message`で送り直す",
-    )
+def undelivered(
+    agent_id: str,
+    reason: str,
+    next_action: str = "渡らなかった理由を確かめ、まだ必要な時だけ`atk agents send-message`で送り直す",
+) -> dict[str, Any]:
+    error = ActionableError(f"{reason}。追送は届いていない: {agent_id}", next_action=next_action)
     delivery_class.mark(error, delivery_class.RESENDABLE)
     return {"error": error_payload(error)}
+
+
+def unavailable(agent_id: str, reason: str) -> dict[str, Any]:
+    return undelivered(
+        agent_id,
+        f"担当のターンが利用枠の上限などで終わり、同じ会話を続けられない（{reason}）",
+        f"`atk agents start --handoff-from {agent_id}`で後任へ交代し、この追送のうちまだ必要な内容を依頼に書く",
+    )
 
 
 def unfinished(

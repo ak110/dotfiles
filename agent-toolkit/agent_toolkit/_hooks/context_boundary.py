@@ -1,5 +1,4 @@
 import os
-import pathlib
 from collections.abc import Mapping
 
 from agent_toolkit._common import context_policy, context_usage_record, delegated_session
@@ -32,8 +31,10 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
     delegated = delegated_session.is_delegated(os.environ if environ is None else environ)
     orchestrator = agent_id is None and delegated and _is_orchestrator(payload)
     due = context_policy.orchestrator_boundary_due if orchestrator else context_policy.boundary_due
-    if not due(tokens, engine):
+    if tokens is None or not due(tokens, engine):
         return None
+    handoff = not orchestrator and (delegated or agent_id is not None)
+    final = handoff and tokens > context_policy.ROTATION_CEILING_TOKENS
 
     claimed = False
     key = _STATE_KEY if agent_id is None else f"{_STATE_KEY}:{agent_id}"
@@ -43,6 +44,7 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
         previous = state.get(key)
         marker = usage.compacted_at
         last_end = 0
+        final_notified = False
         if isinstance(previous, dict) and previous.get("session_id") == session_id and type(previous.get("checked_to")) is int:
             last_end = previous["checked_to"]
             if last_end > usage.checked_to:
@@ -54,12 +56,14 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
                 if found is None:
                     return None
                 marker = found
-            claimed = marker > last_end
+            compacted = marker > last_end
+            final_notified = previous.get("final") is True and not compacted
+            claimed = compacted or (final and not final_notified)
         else:
             claimed = True
         if not claimed and last_end == usage.checked_to:
             return None
-        return {**state, key: {"session_id": session_id, "checked_to": usage.checked_to}}
+        return {**state, key: {"session_id": session_id, "checked_to": usage.checked_to, "final": final or final_notified}}
 
     if not update_state(session_id, claim) or not claimed:
         return None
@@ -70,12 +74,16 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
             f"現在のセッションは約{tokens:,}トークンです。{price}作業の区切りで引き継ぎをファイルに書き、"
             "`atk wi process-loop handoff --file <ファイル>`で交代を求めてターンを終えてください。"
         )
+    scope = (
+        "残る作業の応答数の見込みによらず、このセッションでは続けず、"
+        if final
+        else f"残る作業に{context_policy.HANDOFF_MIN_RESPONSES}応答を超えてかかる見込みなら、このセッションで終えられる場合も、"
+    )
     if agent_id is not None:
         # 組み込みの子も自分で圧縮を予約できないため、委譲先と同じく後任へ渡す。 pyfltr: allow-comment(外部制約)
         return (
             f"現在のセッションは約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
-            f"残る作業に{context_policy.HANDOFF_MIN_RESPONSES}応答を超えてかかる見込みなら、"
-            "このセッションで終えられる場合も、書き込みと自分が起動した処理を終えてから、"
+            f"{scope}書き込みと自分が起動した処理を終えてから、"
             "完了した工程、確定した判断、残る工程を返却に書き、"
             "未完の単位を`続行できない区分: context_handoff`で返してターンを終えてください。"
             "委譲元が後任を起動します。"
@@ -84,8 +92,8 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
         # 軽量起動の委譲先はスキルを読まないため、処置の要点を通知に含める。 pyfltr: allow-comment(判断の理由)
         return (
             f"現在のセッションは約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
-            f"残る作業に{context_policy.HANDOFF_MIN_RESPONSES}応答を超えてかかる見込みなら、"
-            "このセッションで終えられる場合も、再開情報を引き継ぎ記録先（無ければ返却）へ書き、"
+            f"{scope}{'書き込みと自分が起動した処理を終えてから、' if final else ''}"
+            "再開情報を引き継ぎ記録先（無ければ返却）へ書き、"
             "未完の単位を`続行できない区分: context_handoff`で返してターンを終えてください"
             "（agent-toolkit:delegate/references/subagent.md「返却と終了」）。"
         )
@@ -99,9 +107,4 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
 
 def _is_orchestrator(payload: dict) -> bool:
     cwd = payload.get("cwd")
-    if not isinstance(cwd, str) or not cwd:
-        return False
-    try:
-        return pathlib.Path(cwd).resolve() == orchestrator_identity.orchestrator_cwd().resolve()
-    except OSError:
-        return False
+    return isinstance(cwd, str) and bool(cwd) and orchestrator_identity.is_orchestrator_cwd(cwd)

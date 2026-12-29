@@ -443,8 +443,8 @@ def cli_instructions(root: Path, *, windows: bool | None = None) -> str:
     shell = "Windows PowerShell 5.1で" if is_windows else ""
     return (
         f"起動部分: {command}\n{shell}この起動部分へサブコマンドと引数を続けよ。"
-        "長い出力は`atk`が保存先を示すので、原則として`--help`でもパイプやリダイレクト（`2>&1`を含む）を使わず"
-        "単独で呼ぶ。Claude Codeでは、`atk agents wait`以外をパイプやファイルへ送ってよく、全文が届く"
+        "長い出力は`atk`が保存先を示すので、原則としてパイプやリダイレクト（`2>&1`を含む）を使わず"
+        "単独で呼ぶ（`--help`は絞ってよい）。Claude Codeでは、`atk agents wait`以外をパイプやファイルへ送ってよく、全文が届く"
         "（例外と詳細は`agent-toolkit:run-commands/SKILL.md`「`atk`の呼び出し」を参照）。"
         f"{version_note}{argument_note}"
     )

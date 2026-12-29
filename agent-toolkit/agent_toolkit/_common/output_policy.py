@@ -15,6 +15,13 @@ CODEX_BATCH_READING = (
     '1行目の`// @exec: {"max_output_tokens":20000}`と各`exec_command`の`max_output_tokens`の両方に20000を指定'
 )
 
+CODEX_WAITING = (
+    "`// @exec`と`functions.wait`の`yield_time_ms`の単位はミリ秒である。"
+    "終了を待つほかにすることがない時は、どちらにも完了の見込みより長い値を渡す。"
+    "`1`〜`1000`のような短い値と、`functions.wait`での省略は、結果のない応答を増やす。"
+    "30秒を超える待ちの書き方は`agent-toolkit:host-codex/SKILL.md`「Codex固有の入出力」にある。"
+)
+
 
 def has_read_review_guidance(state: dict, subject: str, documents: tuple[str, ...]) -> bool:
     subjects = state.get(REVIEW_RECEIPT_STATE)

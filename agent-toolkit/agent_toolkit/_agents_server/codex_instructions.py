@@ -24,7 +24,14 @@ from agent_toolkit._agents_server.launch_prompts import (
 )
 from agent_toolkit._agents_server.state import LaunchKind
 from agent_toolkit._atk import codex_connection, config_resolution
-from agent_toolkit._common import codex_fast_mode, inherited_venv, mcp_environment, plugin_environment, runtime_environment
+from agent_toolkit._common import (
+    codex_fast_mode,
+    inherited_venv,
+    mcp_environment,
+    output_policy,
+    plugin_environment,
+    runtime_environment,
+)
 from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common.message_format import auto_message
@@ -140,6 +147,7 @@ def _developer_instructions(launch_kind: LaunchKind) -> str:
     )
     return (
         f"{launch_prompt(launch_kind, notice_in_base=True)}\n{auto_resume_notice()}{runtime}{web_tools}\n"
+        f"{output_policy.CODEX_WAITING}\n"
         f"{cli_runtime_instructions(plugin_root)}\n\n"
         f"agent-toolkit plugin root: {plugin_root}\n"
         "担当自身が使うagent-toolkitのスキルと実行基盤のプラグイン内部資源は、この実在する絶対パスを起点に読む。"

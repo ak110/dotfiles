@@ -3,6 +3,10 @@ mode: delegate
 model_type: review
 required_inputs: []
 writes_worktree: false
+skills:
+- agent-toolkit:handle-permission-denial
+- agent-toolkit:run-commands
+- agent-toolkit:usage-planning
 ---
 
 # リセット権の判断の確認

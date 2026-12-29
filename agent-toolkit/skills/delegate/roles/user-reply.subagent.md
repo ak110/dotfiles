@@ -9,6 +9,19 @@ writes_worktree: false
 startup_documents:
 - agent-toolkit:manage-wi/references/records.md
 - agent-toolkit:delegate/references/neutral-investigation.md
+skills:
+- agent-toolkit:atk-mode
+- agent-toolkit:confirm-with-user
+- agent-toolkit:delegate
+- agent-toolkit:draft-wi
+- agent-toolkit:handle-permission-denial
+- agent-toolkit:intake-request
+- agent-toolkit:manage-wi
+- agent-toolkit:process-loop
+- agent-toolkit:run-commands
+- agent-toolkit:usage-planning
+- agent-basics:bugfix
+- agent-basics:review-standards
 ---
 
 # ユーザーの発話への返事の担当

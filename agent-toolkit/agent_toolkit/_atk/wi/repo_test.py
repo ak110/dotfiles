@@ -1,9 +1,11 @@
+import json
 import pathlib
 import shlex
 
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import repo as repo_module
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
@@ -25,7 +27,7 @@ def test_resolve_repo_id_or_raise_guides_target_repo_option() -> None:
     with pytest.raises(WebInputError, match="パスが存在せずリモートURLとしても解析できない") as error_info:
         repo_module.resolve_repo_id_or_raise("not-a-repository")
 
-    assert "`--target-repo`へローカルworktreeのパスかリモートURLを指定" in error_info.value.next_action
+    assert "`--target-repo`へローカルworktreeのパス、リモートURL、登録済みの短縮名" in error_info.value.next_action
 
 
 def test_resolve_repo_id_reports_one_failure_line(capsys: pytest.CaptureFixture[str]) -> None:
@@ -126,3 +128,34 @@ def test_verify_target_repo_content_mismatch_guides_actual_value(
     assert exc_info.value.code == 2
     _failure, next_action = _failure_and_next_action(capsys.readouterr().err, Check.MISTAKE)
     assert "`--target-repo=github.com/example/other`" in next_action
+
+
+def _register(monkeypatch: pytest.MonkeyPatch, **short_names: str) -> None:
+    repositories = {
+        repo_id: {"edit": "allow", "short_name": short_names.get(repo_id.rpartition("/")[2], "")}
+        for repo_id in ("github.com/me/dotfiles", "github.com/me/tasks", "github.com/you/tasks")
+    }
+    monkeypatch.setenv(config_settings.config_env_name("repositories"), json.dumps(repositories))
+
+
+def test_registered_name_selects_its_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+    _register(monkeypatch, dotfiles="Dots")
+    assert repo_module.resolve_repo_id_or_raise("dotfiles") == "github.com/me/dotfiles"
+    assert repo_module.resolve_repo_id_or_raise("dots") == "github.com/me/dotfiles"
+    for unknown in ("absent", "me/dotfiles"):
+        with pytest.raises(WebInputError, match="パスが存在せずリモートURLとしても解析できない"):
+            repo_module.resolve_repo_id_or_raise(unknown)
+
+
+def test_registered_name_shared_by_repositories_is_refused_with_the_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
+    _register(monkeypatch, dotfiles="docs")
+    with pytest.raises(WebInputError, match=r"github\.com/me/tasks、github\.com/you/tasks"):
+        repo_module.resolve_repo_id_or_raise("tasks")
+
+
+def test_local_directory_is_preferred_to_a_registered_name(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _register(monkeypatch)
+    git_repository.init_repository(tmp_path / "dotfiles")
+    git_repository.run_git(tmp_path / "dotfiles", "remote", "add", "origin", "https://github.com/fork/dotfiles.git")
+    monkeypatch.chdir(tmp_path)
+    assert repo_module.resolve_repo_id_or_raise("dotfiles") == "github.com/fork/dotfiles"

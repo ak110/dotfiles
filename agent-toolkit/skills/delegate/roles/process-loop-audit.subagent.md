@@ -7,6 +7,11 @@ required_inputs:
 optional_inputs:
 - 点検する場所
 writes_worktree: false
+skills:
+- agent-toolkit:draft-wi
+- agent-toolkit:handle-permission-denial
+- agent-toolkit:query-session-records
+- agent-toolkit:run-commands
 ---
 
 # process-loopの監査役

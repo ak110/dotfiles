@@ -37,14 +37,15 @@ description: >
 同時に動く人数が上限に達していれば（満員）、新しい起動は、担当を作らずにすぐ断られる。
 `atk agents wait`で空きを待ち（ほかの担当の結果も同じコマンドで届く）、空いたら、始めたい順に、断られるまで続けて頼む（途中でやめると、残した仕事の空きは知らされない）。
 動いた担当への追送と後任への交代は、満員でも始まる。
-ホスト組み込み（Claude Code `Agent`・Codex `spawn_agent`）で代えてよいのは、次の時だけである。
+ホスト組み込み（Claude Code `Agent`・Codex `spawn_agent`・Antigravity `invoke_subagent`と`run_workflow`）で代えてよいのは、次の時だけである。
 
 - `atk agents`が使えない（Codexでは、シェルでもMCPの`atk_agents`でも使えない時に限る。使い分けは`agent-toolkit:host-codex/SKILL.md`「サンドボックス環境での`atk`実行」）。
 - 利用枠を使い切って、全部のモデルの候補が起動できない（満員は含まない）。
 - 専用のエージェント定義を使うか、フォークの条件（本書「会話を引き継ぐ委譲」）を満たす。
-- ユーザーが`Agent`を明示した。
+- ユーザーが組み込みの委譲を明示した。
 
-汎用の定義（`general-purpose`・`claude`・省略）で代える時は、依頼本文に`Agentを使う理由: <理由>`の行を書く（ないと起動が拒否される）。
+汎用の定義（`general-purpose`・`claude`・省略、Antigravityでは`self`・`research`と役割名も）で代える時は、依頼本文に`Agentを使う理由: <理由>`の行を書く（ないと起動が拒否される）。
+`run_workflow`では、同じ行を`Description`に書く。
 組み込みの委譲で役割文書を渡す時は、共通の返却契約が届かないため、`agent-toolkit:delegate/references/subagent.md`も読むよう依頼文に書く。
 Codex CLIを直接起動する時は、`< /dev/null`等で標準入力を閉じる。
 

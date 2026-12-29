@@ -42,6 +42,17 @@ continuations:
   condition: WIにない認可や基準が加わった場合はWI記録、前回レビュー後の履歴書換えではrewrite_map、検証結果が更新された場合は今回の対象HEADと検証結果のファイルを渡す
 startup_documents:
 - agent-toolkit:exec-review/references/reviewer.md
+skills:
+- agent-toolkit:confirm-with-user
+- agent-toolkit:draft-wi
+- agent-toolkit:exec-review
+- agent-toolkit:handle-permission-denial
+- agent-toolkit:run-commands
+- agent-basics:agent-document-standards
+- agent-basics:coding-standards
+- agent-basics:review-standards
+- agent-basics:testing-standards
+- agent-basics:writing-standards
 ---
 
 # 実行レビュータスク
