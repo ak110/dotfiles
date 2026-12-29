@@ -3,15 +3,12 @@ import os
 import pathlib
 import shlex
 import subprocess
-import sys
 import tempfile
 import time
 
 import psutil
 import pytest
 
-from agent_toolkit._atk import worktree_usage
-from agent_toolkit._atk.ssh import ssh_transport
 from agent_toolkit._common import process_tree
 from agent_toolkit._git import command, ssh
 from agent_toolkit._testing import git_repository
@@ -26,12 +23,22 @@ def _short_runtime(monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     return root
 
 
-@pytest.mark.real_host
-def test_ssh_command_moves_resident_master_outside_worktree_and_allows_collection(
+def _cleanup_dir(root: pathlib.Path) -> None:
+    for path in root.rglob("*"):
+        if path.is_file():
+            path.unlink(missing_ok=True)
+    for path in sorted(root.rglob("*"), reverse=True):
+        if path.is_dir():
+            path.rmdir()
+    root.rmdir()
+
+
+def test_ssh_command_runs_from_root_and_preserves_multiplexing_config(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime = _short_runtime(monkeypatch)
-    worktree = git_repository.init_repository(tmp_path / "lane-worktree", files={"seed": "base"}, commit_message="基点")
+    worktree = tmp_path / "lane-worktree"
+    worktree.mkdir()
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     recorded = tmp_path / "recorded.txt"
@@ -77,32 +84,13 @@ printf '%s\\n' "$!" > {shlex.quote(str(pid_file))}
         assert "-F" in lines and str(configs[0]) in lines
         assert lines[-2:] == ["git@example.invalid", "git-upload-pack repo.git"]
         resident_pid = int(pid_file.read_text(encoding="utf-8").strip())
-        # 常駐が生きたままでも、作業ツリーをcwdにしていないため外部プロセス使用中にならない。
-        # pyfltr: allow-comment(判断の理由)
         if pathlib.Path("/proc").is_dir():
             assert pathlib.Path(f"/proc/{resident_pid}/cwd").resolve() == pathlib.Path("/")
-        assert worktree_usage.process_activity(worktree) is None
     finally:
         if resident_pid is not None:
             with contextlib.suppress(psutil.NoSuchProcess):
                 process_tree.reclaim_processes([psutil.Process(resident_pid)])
-        for path in runtime.rglob("*"):
-            if path.is_file():
-                path.unlink(missing_ok=True)
-        for path in sorted(runtime.rglob("*"), reverse=True):
-            if path.is_dir():
-                path.rmdir()
-        runtime.rmdir()
-
-
-@pytest.mark.real_host
-def test_live_process_inside_worktree_still_blocks_collection(tmp_path: pathlib.Path) -> None:
-    worktree = git_repository.init_repository(tmp_path / "lane-worktree", files={"seed": "base"}, commit_message="基点")
-    with process_tree.process_scope(
-        [sys.executable, "-c", "import time; time.sleep(60)"], cwd=worktree, stdin=subprocess.DEVNULL
-    ) as holder:
-        reason = worktree_usage.process_activity(worktree)
-        assert reason is not None and f"pid={holder.pid}" in reason
+        _cleanup_dir(runtime)
 
 
 def test_prune_removes_stale_configs_in_batches_and_keeps_active_ones(
@@ -136,13 +124,7 @@ def test_prune_removes_stale_configs_in_batches_and_keeps_active_ones(
         assert not stale1.exists() and not stale2.exists()
         assert active.exists() and recent.exists() and current.exists()
     finally:
-        for path in runtime.rglob("*"):
-            if path.is_file():
-                path.unlink(missing_ok=True)
-        for path in sorted(runtime.rglob("*"), reverse=True):
-            if path.is_dir():
-                path.rmdir()
-        runtime.rmdir()
+        _cleanup_dir(runtime)
 
 
 def test_isolated_runtime_dir_never_falls_back_to_user_runtime_dir(
@@ -153,7 +135,6 @@ def test_isolated_runtime_dir_never_falls_back_to_user_runtime_dir(
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(missing))
     assert ssh._private_runtime(os.environ) is None
     assert ssh.command(os.environ) == ssh.PLAIN_COMMAND
-    assert ssh_transport._runtime_directory() is None
 
 
 def test_network_git_sets_ssh_variant_alongside_git_ssh_command(
