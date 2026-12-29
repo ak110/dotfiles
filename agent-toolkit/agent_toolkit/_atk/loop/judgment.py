@@ -2,13 +2,21 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
+import sqlite3
 import time
 from typing import Any, NotRequired, TypedDict, TypeGuard
 
+from agent_toolkit._atk.loop import agent_names
 from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._atk.wi import assignments
+from agent_toolkit._common import agents_db
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
+
+_WRITTEN_AGENT = re.compile(rf"(?<![0-9A-Za-z-]){agents_db.ID_PREFIX}[0-9a-f]{{8}}[0-9a-f-]*")
+_PROGRESS = re.compile(r"(?:実行|処理|稼働|動作|作業|進行|起票|起草|反証|調査|点検|依頼|提出|取り込み|扱い)中|起動済み")
+_LANE = re.compile(r"(?:improvement-)?lane-[0-9]{2}(?=-)")
 
 
 class LaneReason(TypedDict):
@@ -82,6 +90,32 @@ def lane_reason(directory: pathlib.Path) -> LaneReason | None:
     if record is None:
         raise ValueError("段取りの記録が壊れている")
     return record.get("lane_reason")
+
+
+def running_agents(text: str, orchestrator: str | None) -> list[str]:
+    written = tuple(_WRITTEN_AGENT.findall(text))
+    progress = [sentence for sentence in re.split(r"[。\n;]", text) if _PROGRESS.search(sentence)]
+    if not written and not progress:
+        return []
+    try:
+        rows = agents_db.rows(states=("starting", "active"))
+    except OSError, sqlite3.Error:
+        return []
+    return [
+        f"{agent_names.name(row)}（{row['session_id']}）"
+        for row in rows
+        if row["session_id"] != orchestrator
+        and ((written and row["session_id"].startswith(written)) or _named(str(row.get("label") or ""), progress))
+    ]
+
+
+def _named(label: str, sentences: list[str]) -> bool:
+    if not label:
+        return False
+    lane = _LANE.match(label)
+    name = re.escape(lane.group() if lane else label)
+    pattern = re.compile(rf"(?<![0-9A-Za-z-]){name}(?!-?[0-9A-Za-z])" if lane is None else rf"(?<![0-9A-Za-z-]){name}(?![0-9])")
+    return any(pattern.search(sentence) for sentence in sentences)
 
 
 def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: str, *, part: str | None = None) -> list[str]:

@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import pathlib
+import sqlite3
 import subprocess
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import filelock
 
-from agent_toolkit._atk.loop import intake_status, message_box, retention, user_awis
+from agent_toolkit._atk.loop import agent_names, intake_status, message_box, retention, user_awis
 from agent_toolkit._atk.loop.supervisor_audit import Audits
 from agent_toolkit._atk.loop.supervisor_records import PendingItem
 from agent_toolkit._atk.wi import provisional, uwi_answers
@@ -76,6 +77,7 @@ class Inbox(Audits):
                     "notice": True,
                     "body": self._keep_body(entry["seq"], row.get("notice_path")),
                 }
+                _add_agent_name(item)
                 _capture_improvements(item, notices=item["body"])
                 st.pending.append(item)
             elif session not in own and entry.get("recipient") == st.supervisor_id and _turn_end(entry):
@@ -85,6 +87,7 @@ class Inbox(Audits):
                     "status": row.get("status"),
                     "body": self._keep_body(entry["seq"], row.get("agent_message_path")),
                 }
+                _add_agent_name(item)
                 if isinstance(row.get("next_action"), str) and row["next_action"]:
                     item["next_action"] = row["next_action"]
                 if isinstance(diagnostic := row.get(delivery_diagnostic.JOURNAL_KEY), Mapping) and diagnostic:
@@ -295,6 +298,15 @@ class Inbox(Audits):
             target.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(target, text)
         return str(target)
+
+
+def _add_agent_name(item: PendingItem) -> None:
+    try:
+        row = agents_db.read(str(item.get("session")))
+    except OSError, sqlite3.Error:
+        return
+    if row is not None and row.get("label"):
+        item["agent_name"] = agent_names.name(row)
 
 
 def _capture_improvements(item: PendingItem, result: str | None = None, notices: str | None = None) -> None:
