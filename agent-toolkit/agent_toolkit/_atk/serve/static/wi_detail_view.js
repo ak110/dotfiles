@@ -175,7 +175,12 @@ const UTTERANCE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:の発話|に書
 const UTTERANCE_ORIGIN_WI = /^発話の元:\s*WI\s+(\S+)$/;
 
 function normalizedOriginText(element) {
-  return (element.textContent ?? "").replace(REFERENCE, "").replace(/\s+/g, " ").trim();
+  return (element.textContent ?? "")
+    .replace(REFERENCE, "")
+    .split(/\r?\n/)
+    .map(line => line.replace(/^\s*(?:>\s*)*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)?/, "").replaceAll("`", ""))
+    .join("")
+    .replace(/\s+/g, "");
 }
 
 function duplicateOriginQuote(postBody, originTexts) {
@@ -191,22 +196,15 @@ function duplicateOriginQuote(postBody, originTexts) {
 
 function syncDuplicateOriginQuotes(originsBody, content) {
   if (!originsBody || !content) return;
-  const userTexts = [...content.querySelectorAll(".uwi-post-user .uwi-post-body")]
-    .map(node => node.dataset.plainText ?? normalizedOriginText(node))
-    .filter(Boolean);
-  const visibleSections = [];
-  for (const section of originsBody.querySelectorAll(":scope > section")) {
-    const originText = section.querySelector(".markdown-body")?.dataset.originText ?? "";
-    const duplicatedByUser = Boolean(originText && userTexts.some(text => originText === text || text.includes(originText)));
-    section.hidden = duplicatedByUser;
-    if (!duplicatedByUser) visibleSections.push(section);
-  }
-  originsBody.hidden = Boolean(originsBody.editing) || visibleSections.length === 0;
   const originTexts = originsBody.hidden
     ? []
-    : visibleSections.map(section => section.querySelector(".markdown-body")?.dataset.originText ?? "").filter(Boolean);
+    : [...originsBody.querySelectorAll(".markdown-body")]
+        .map(node => node.dataset.originText ?? normalizedOriginText(node))
+        .filter(Boolean);
   const originFilenames = new Set(
-    originsBody.hidden ? [] : visibleSections.map(section => section.dataset.originFilename).filter(Boolean),
+    originsBody.hidden
+      ? []
+      : [...originsBody.querySelectorAll(":scope > section")].map(section => section.dataset.originFilename).filter(Boolean),
   );
   for (const postBody of content.querySelectorAll(".uwi-post-body")) {
     for (const node of postBody.querySelectorAll("[data-origin-duplicate]")) {
@@ -259,7 +257,7 @@ export function renderDetailView(entry, part) {
       if (!next || next.matches('h1, h2, h3')) heading.remove();
     }
   }
-  for (const node of content.querySelectorAll(".uwi-post-user .uwi-post-body, .uwi-post-body > blockquote")) {
+  for (const node of content.querySelectorAll(".uwi-post-body > blockquote")) {
     node.dataset.plainText = normalizedOriginText(node);
   }
   renderAttachmentReferences(content, entry);

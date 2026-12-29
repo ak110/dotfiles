@@ -261,7 +261,11 @@ async def test_duplicate_origin_quote_hidden_when_origin_shown(browser_harness: 
         "要約\n\n"
         "## ユーザー発言の逐語引用\n\n"
         "2020-01-01 00:02の発話:\n\n"
-        "> 詳細化済みの発話です。\n\n"
+        "```text\n"
+        "詳細化済みの発話です。\n\n"
+        "> 引用行と `code` を含む。\n"
+        "- 箇条書きの項目。\n"
+        "```\n\n"
         "> 2つ目の発話です。\n",
         encoding="utf-8",
     )
@@ -279,12 +283,15 @@ async def test_duplicate_origin_quote_hidden_when_origin_shown(browser_harness: 
         f"発話の元: WI {source.name}\n\n"
         '<!-- atk-uwi-post {"id":"p2","author":"agent","kind":"reply","at":"2020-01-01T00:06:00+09:00"} -->\n\n'
         "2020-01-01 00:02の発話:\n\n"
-        "> 詳細化済みの発話です。\n\n"
+        "> 詳細化済みの発話です。\n"
+        ">\n"
+        "> > 引用行と `code` を含む。\n"
+        "> - 箇条書きの項目。\n\n"
         "## 発話の理解\n\n"
         "- 詳細化済み発話の理解。\n\n"
         f"発話の元: WI {refined.name}\n\n"
         '<!-- atk-uwi-post {"id":"u1","author":"user","kind":"answer","at":"2020-01-01T00:07:00+09:00"} -->\n\n'
-        "UWIの回答本文です。\n\n"
+        "UWIの回答本文です。余り枠の改善が細かなバグ修正ばかりになっていないか？品質改善にもっと注力してほしい。\n\n"
         '<!-- atk-uwi-post {"id":"p3","author":"agent","kind":"reply","at":"2020-01-01T00:10:00+09:00"} -->\n\n'
         "2020-01-01 00:08の発話:\n\n"
         "> 追記の質問です。\n\n"
@@ -317,7 +324,7 @@ async def test_duplicate_origin_quote_hidden_when_origin_shown(browser_harness: 
     await expect(first_post.get_by_text("2020-01-01 00:00の発話:")).to_be_hidden()
     await expect(first_post.get_by_text(f"発話の元: WI {source.name}")).to_be_hidden()
     await expect(first_post.get_by_text("余り枠の使い方を品質改善へ寄せてほしい要望。")).to_be_visible()
-    await expect(second_post.locator("blockquote")).to_be_hidden()
+    await expect(second_post.locator(":scope > blockquote")).to_be_hidden()
     await expect(second_post.get_by_text("2020-01-01 00:02の発話:")).to_be_hidden()
     await expect(second_post.get_by_text(f"発話の元: WI {refined.name}")).to_be_hidden()
     await expect(third_post.locator("blockquote")).to_be_visible()
