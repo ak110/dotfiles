@@ -16,7 +16,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
-from agent_toolkit._atk.wi import prevention
+from agent_toolkit._atk.wi import origins, prevention
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import waits as _waits
@@ -46,6 +46,7 @@ from agent_toolkit._atk.wi.constants import (
     UNDECIDED_REPO,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
+    WI_PRIORITY_KEY,
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_TYPE_AWI,
@@ -521,6 +522,9 @@ def prepare_entries(
     wait_releases: tuple[str, ...] = (),
     draft_sources: list[str] | None = None,
     allow_undecided: bool = False,
+    draft_namespace: str | None = None,
+    initial_state: str = WI_STATE_INBOX,
+    depends_on: tuple[str, ...] = (),
 ) -> PreparedEntries:
     """保存と`--dry-run`で同じ入力を同じ理由で断るため、保存先を変える前の検証を全てここで行う。
     pyfltr: allow-comment(判断の理由)
@@ -581,6 +585,29 @@ def prepare_entries(
                 Check.MISTAKE.explain("起草の基点が保存対象と一致しない"), next_action=_add_drafts.DRAFT_BASIS_NEXT
             )
         _add_drafts.ensure_destinations(draft_basis, parsed_messages, item_branches, target_commit_branch)
+    if draft_namespace:
+        for (data, _), branch in zip(parsed_messages, item_branches, strict=True):
+            key = data.get(_add_drafts.KEY)
+            if isinstance(key, str) and _add_drafts.PROPOSAL_ID_KEY not in data:
+                options = {
+                    "target_repo": data.get("target_repo", normalized_target_repo),
+                    "target_branch": branch,
+                    "type": entry_type,
+                    "state": initial_state,
+                    "source": item_source(data, source),
+                    "scope": item_scope(data, scope),
+                    "question_type": question_type,
+                    "depends_on": list(depends_on),
+                    "cooldown_until": normalized_cooldown,
+                    "cooldown_reason": _waits.normalize_reason(cooldown_reason, option="--cooldown-reason"),
+                    "recheck": recheck,
+                    "wait_releases": list(wait_releases),
+                    "detailed": detailed,
+                    "confirm_plan": confirm_plan,
+                }
+                options.update({name: data[name] for name in ("kind", WI_PRIORITY_KEY, origins.KEY) if name in data})
+                identity = _add_drafts.retry_fingerprint(draft_namespace, options, "")
+                data[_add_drafts.PROPOSAL_ID_KEY] = f"{identity}/{key}"
     return PreparedEntries(
         source, parsed_messages, normalized_target_repo, normalized_cooldown, item_branches, target_commit_branch
     )
@@ -647,6 +674,9 @@ def add_entries(
         wait_releases=wait_releases,
         draft_sources=draft_sources,
         allow_undecided=allow_undecided,
+        draft_namespace=draft_namespace if resolve_draft_links else None,
+        initial_state=initial_state,
+        depends_on=depends_on,
     )
     source, parsed_messages, normalized_target_repo, normalized_cooldown, item_branches, target_commit_branch = prepared
     if prepare_storage is not None:
@@ -663,7 +693,6 @@ def add_entries(
                 private_notes,
                 parsed_messages,
                 entry_type=entry_type,
-                namespace=draft_namespace,
                 timestamp=_wi_filenames.timestamp_prefix(now),
                 depends_on=depends_on,
             )

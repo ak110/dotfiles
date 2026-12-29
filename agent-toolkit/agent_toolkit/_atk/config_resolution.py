@@ -109,11 +109,12 @@ def payg_turn_fits(engine: str, *, model: str | None, role: str, refresh_peers: 
 
 
 def open_payg_turn(
-    engine: str, *, launch: str, turn: str, model: str | None, role: str, session_id: str | None = None
+    engine: str, *, launch: str, turn: str, model: str | None, role: str, session_id: str | None = None, priority: bool = False
 ) -> payg_spending.Turn:
     return payg_spending.default().open(
         payg_budget_status(engine, refresh_peers=True, include_reservations=False),
         reserve_shared=payg_remote.reserve,
+        priority=priority,
         launch=launch,
         turn=turn,
         model=model,

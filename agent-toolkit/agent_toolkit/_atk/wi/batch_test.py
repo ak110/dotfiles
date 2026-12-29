@@ -21,6 +21,14 @@ from agent_toolkit._testing.wi_batch_support import setup_notes as _setup_notes
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 
 
+@pytest.mark.parametrize("fence", ["~~~", "```"])
+def test_unclosed_fence_cannot_absorb_a_following_entry(fence):
+    first = _entry_text("20260101-000000-001.md")
+    second = _entry_text("20260101-000000-002.md")
+    with pytest.raises(WebInputError, match="境界"):
+        batch.parse_show_batch(f"{first}\n{fence}text\ncode\n{second}")
+
+
 @pytest.mark.parametrize("invalid_date", [True, False], ids=["invalid-date", "blocked-directory"])
 def test_failed_batch_leaves_no_partial_files(tmp_path: pathlib.Path, invalid_date: bool) -> None:
     notes = git.init_repository(tmp_path / "notes", files={"2026/02": "既存"}, commit_message="initial")
@@ -422,7 +430,9 @@ def _show_all_output(notes: pathlib.Path, capsys: pytest.CaptureFixture[str]) ->
     return capsys.readouterr().out
 
 
+@pytest.mark.parametrize("fence", ["~~~", "```"])
 def test_show_all_output_round_trips_into_another_repository(
+    fence: str,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -430,11 +440,14 @@ def test_show_all_output_round_trips_into_another_repository(
     source_notes = _setup_notes(tmp_path, "source-notes")
     target_notes = _setup_notes(tmp_path, "target-notes")
     _patch_repo_operations(monkeypatch)
-    _patch_repo_operations(monkeypatch)
+    quoted = _entry_text("20260101-000000-003.md")
     monkeypatch.setattr(add_module, "resolve_repo_id_or_raise", lambda value, **_kwargs: value)
     generated = add_module.add_entries(
         source_notes,
-        messages=["AWI本文", f"---\nsource: session-review\nscope_alignment: sha256:old\n---\n\n{AGENT_AWI_BODY}\n"],
+        messages=[
+            f"AWI本文\n\n~~~~md\n{quoted}~~~~\n\n末尾\n\n- {fence}\n  code\n  {fence}",
+            f"---\nsource: session-review\nscope_alignment: sha256:old\n---\n\n{AGENT_AWI_BODY}\n\n{fence}\ncode\n{fence}\n",
+        ],
         target_repo="github.com/example/foo",
         source=None,
         now=_FIXED_DT,

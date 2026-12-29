@@ -3,7 +3,9 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import datetime
+import json
 import math
+import os
 import secrets
 import socket
 import sqlite3
@@ -21,6 +23,7 @@ from agent_toolkit._common import (
     model_pricing,
     payg_budget,
     payg_ledgers,
+    process_identity,
     session_registry,
     state_paths,
     usage_observation,
@@ -61,7 +64,9 @@ CREATE TABLE IF NOT EXISTS payg_turn(
     outcome TEXT,
     actual INTEGER,
     estimate INTEGER,
-    closed_at REAL
+    closed_at REAL,
+    launcher TEXT,
+    priority INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS payg_recorded(
     request TEXT NOT NULL,
@@ -93,6 +98,7 @@ class Refused(ValueError):
 class Turn:
     engine: str
     request: str
+    priority: bool = False
 
 
 class Balance(NamedTuple):
@@ -142,6 +148,8 @@ class _Row:
     role: str
     following: float | None
     earlier: int
+    launcher: str | None
+    priority: bool
 
     @property
     def until(self) -> float:
@@ -171,6 +179,8 @@ class _Row:
         if self.ended_at is None:
             return None
         if total > 0:
+            if not measured and self.actual is None:
+                return -1 if self.ended_at <= week_start else None
             return max(total, self.actual or 0)
         if self.actual is not None:
             return self.actual
@@ -237,13 +247,18 @@ class Spending:
 
     @staticmethod
     def _execute_schema(db: sqlite3.Connection) -> None:
-        if _ready(db):
+        if _current_schema(db):
             return
         for statement in _SCHEMA.split(";"):
             if statement.strip():
                 db.execute(statement)
         columns = {row[1] for row in db.execute("PRAGMA table_info(payg_turn)")}
-        for name, kind in (("estimate", "INTEGER"), ("closed_at", "REAL")):
+        for name, kind in (
+            ("estimate", "INTEGER"),
+            ("closed_at", "REAL"),
+            ("launcher", "TEXT"),
+            ("priority", "INTEGER NOT NULL DEFAULT 0"),
+        ):
             if name not in columns:
                 db.execute(f"ALTER TABLE payg_turn ADD COLUMN {name} {kind}")
 
@@ -272,7 +287,7 @@ class Spending:
         rows = [
             _Row(**dict(row))
             for row in db.execute(
-                "SELECT request, turn, session_id, started_at, ended_at, closed_at, outcome, actual, estimate, model, role,"
+                "SELECT request, turn, session_id, started_at, ended_at, closed_at, outcome, actual, estimate, model, role, launcher, priority,"
                 " (SELECT MIN(later.started_at) FROM payg_turn later WHERE later.session_id=payg_turn.session_id"
                 "   AND later.started_at>payg_turn.started_at) AS following,"
                 " (SELECT COALESCE(SUM(amount), 0) FROM payg_recorded WHERE payg_recorded.request=payg_turn.request"
@@ -295,7 +310,7 @@ class Spending:
         with self._read() as db:
             if db is None or not _exists(db, "payg_turn"):
                 return True
-            ready = _ready(db)
+            ready = _current_schema(db)
         if not ready:
             with self._write() as db:
                 assert db is not None
@@ -327,6 +342,9 @@ class Spending:
         amounts = _attributed(weekly, charges)
         for row in weekly:
             if row.session_id not in measured:
+                found = charges.get(row.session_id or "")
+                if found and any(row.started_at <= at < row.until for at in found.unpriced):
+                    row.actual = None
                 amounts[row.request] = max(amounts[row.request], stored.get(row.request, 0))
         for row in rows:
             row.actual = row.settled(
@@ -387,6 +405,11 @@ class Spending:
             deadline = row.started_at + CLAUDE_INIT_GRACE_SECONDS
             if deadline <= now:
                 row.ended_at = deadline
+
+        elif row.ended_at is None and row.session_id is None and row.launcher is not None:
+            launcher = json.loads(row.launcher)
+            if launcher["host"] == self._host and not process_identity.ProcessIdentity.parse(launcher["process"]).exists():
+                row.ended_at = now
 
     def _completion(self, session_id: str, engine: str, started_at: float) -> float | None:
         """異常終了と追送の仕事は、担当のDBに残るターンの名前が起動時と違う。会話は1つずつ仕事をするため、時刻だけで決める。
@@ -454,6 +477,7 @@ class Spending:
         model: str | None,
         role: str,
         session_id: str | None = None,
+        priority: bool = False,
         reserve_shared: Callable[[payg_budget.PaygBudgetStatus, int, int], str] | None = None,
     ) -> Turn:
         engine = status.engine
@@ -510,9 +534,12 @@ class Spending:
                     raise Refused(Check.AUTHORITY.explain(_refusal(status, balance._replace(used=used), estimate, reserve)))
             request = running or f"{launch}/{turn}#{attempt}"
             if not running:
+                launcher = None
+                if session_id is None and (process := process_identity.ProcessIdentity.of(os.getpid())) is not None:
+                    launcher = json.dumps({"host": self._host, "process": process.payload()})
                 db.execute(
                     "INSERT INTO payg_turn(request, engine, account, launch, turn, attempt, model, role, session_id,"
-                    " started_at, estimate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " started_at, estimate, launcher, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         request,
                         engine,
@@ -525,9 +552,11 @@ class Spending:
                         session_id,
                         now,
                         _micro(estimate),
+                        launcher,
+                        priority,
                     ),
                 )
-        return Turn(engine, request)
+        return Turn(engine, request, priority)
 
     def fits(self, status: payg_budget.PaygBudgetStatus, model: str | None, role: str) -> bool:
         status = self.with_reservations(status)
@@ -572,9 +601,9 @@ class Spending:
                 "UPDATE payg_turn SET ended_at=COALESCE("
                 " CASE WHEN session_id IS NOT NULL OR closed_at IS NOT NULL THEN ended_at END, ?),"
                 " actual=CASE WHEN session_id IS NULL AND closed_at IS NULL THEN NULL ELSE actual END,"
-                " outcome=?, session_id=COALESCE(session_id, ?)"
+                " outcome=?, session_id=COALESCE(session_id, ?), priority=?"
                 " WHERE request=? AND outcome IS NULL",
-                (self._clock().timestamp(), outcome, session_id, turn.request),
+                (self._clock().timestamp(), outcome, session_id, turn.priority, turn.request),
             )
 
     def leave(self, session_id: str | None) -> None:
@@ -699,6 +728,10 @@ def _ready(db: sqlite3.Connection) -> bool:
     return _exists(db, "payg_recorded")
 
 
+def _current_schema(db: sqlite3.Connection) -> bool:
+    return _ready(db) and any(row[1] == "priority" for row in db.execute("PRAGMA table_info(payg_turn)"))
+
+
 def _balance(db: sqlite3.Connection, engine: str, start: float) -> Balance:
     (used,) = db.execute(
         "SELECT COALESCE(SUM(amount), 0) FROM payg_recorded JOIN payg_turn USING(request) WHERE engine=? AND week=?",
@@ -739,9 +772,13 @@ def _attributed(rows: list[_Row], charges: dict[str, payg_ledgers.Charges]) -> d
     counted: set[str] = set()
     for row in sorted(rows, key=lambda row: -row.started_at):
         found = charges.get(row.session_id or "")
-        for key, (moment, usd) in (found.amounts if found is not None else {}).items():
+        if found is None:
+            continue
+        for key, (moment, usd) in found.amounts.items():
             if key not in counted and row.started_at <= moment < row.until:
                 counted.add(key)
+                if row.priority and key not in found.tier_recorded:
+                    usd *= model_pricing.CODEX_PRIORITY_MULTIPLIER
                 amounts[row.request] += usd
     return {request: _micro(amount) for request, amount in amounts.items()}
 

@@ -6,7 +6,7 @@ import re
 import typing
 import uuid
 
-from agent_toolkit._atk import wi_save
+from agent_toolkit._atk import outcome, wi_save
 from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
 from agent_toolkit._atk.wi import add, attachments, frontmatter, origins, sync, uwi_thread
 from agent_toolkit._atk.wi import entries as wi_entries
@@ -14,11 +14,13 @@ from agent_toolkit._atk.wi.add_validation import thread_body
 from agent_toolkit._atk.wi.constants import (
     NOTICE_ACTION,
     NOTICE_CHANGE,
+    NOTICE_KINDS,
     QUESTION_TYPE_REPORT,
     REPORT_TITLE_PREFIX,
     WI_TYPE_UWI,
 )
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
+from agent_toolkit._common.next_action import for_error
 
 DIRECTORY = pathlib.PurePosixPath("process-loop/notices")
 DELIVERY_HOUR = 5
@@ -86,8 +88,11 @@ def hold(
 
 def _read(path: pathlib.Path) -> _Notice:
     fields, body = frontmatter.parse_frontmatter(frontmatter.decode_entry_text(path.read_bytes())) or ({}, "")
+    uwi_thread.reject_reserved_markup(body, what="お知らせ")
     title, rest = uwi_thread.split_title(body)
     at = datetime.datetime.fromisoformat(str(fields["at"]))
+    if at.tzinfo is None or not title or not fields.get("target_repo") or fields.get("notice") not in NOTICE_KINDS:
+        raise ValueError("日時、表題、対象リポジトリまたは通知種別が不正")
     title = title.removeprefix(REPORT_TITLE_PREFIX.removeprefix("# "))
     return _Notice(
         path, at, str(fields["target_repo"]), str(fields["notice"]), title, rest.strip("\n"), tuple(origins.names(fields))
@@ -163,8 +168,19 @@ def deliver(private_notes: pathlib.Path, now: datetime.datetime, *, stopping: bo
     at = now.astimezone() if stopping else cutoff(now)
     missed = at - datetime.timedelta(days=1)
     with sync.DEFAULT_STORAGE.mutation(private_notes) as mutation:
-        notices = sorted(map(_read, (private_notes / DIRECTORY).glob("*.md")), key=operator.attrgetter("at"))
-        notices = [notice for notice in notices if notice.at < at]
+        notices = []
+        for path in (private_notes / DIRECTORY).glob("*.md"):
+            try:
+                notice = _read(path)
+            except (OSError, ValueError, KeyError) as error:
+                outcome.report_warning(
+                    f"お知らせの配信から除外した: {path} ({error})",
+                    next_action=for_error(error, hint="ファイルの形式と読取権限を確認してください"),
+                )
+                continue
+            if notice.at < at:
+                notices.append(notice)
+        notices.sort(key=operator.attrgetter("at"))
         takes_over = stopping or publication_scope.publishing_place() or any(notice.at < missed for notice in notices)
         if not takes_over:
             return None

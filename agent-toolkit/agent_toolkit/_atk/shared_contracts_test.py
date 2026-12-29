@@ -22,7 +22,9 @@ def test_pending_preserves_optional_and_external_fields(tmp_path: Path, monkeypa
 def test_weekly_window_absence_and_sample_time() -> None:
     assert usage_forecast.codex_weekly_window({}, {}) is None
     raw = {"engine": "codex", "window_id": "weekly", "used_percent": 50, "resets_at": 604800}
-    window = usage_forecast.codex_weekly_window({"windows": [raw]}, {})
+    individual = {**raw, "scope": "model", "observed_at": 123}
+    assert usage_forecast.codex_weekly_window({"windows": [individual]}, {}) is None
+    window = usage_forecast.codex_weekly_window({"windows": [raw, individual]}, {})
     assert window is not None
     assert "duration_seconds" not in raw
     assert usage_forecast.forecast(window, now=151200).kind == "missing"

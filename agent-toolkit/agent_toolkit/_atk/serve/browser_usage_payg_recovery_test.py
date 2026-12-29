@@ -6,13 +6,13 @@ import pytest
 
 from agent_toolkit._atk import config_screen, usage_refresh
 from agent_toolkit._atk.ssh import config_access
-from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.usage_routes_support import measured_spend
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -140,8 +140,7 @@ async def test_settings_weekly_budgets_change_the_read_only_usage(
 ) -> None:
     config_screen.update_settings({"action": "set", "key": "gemini_payg_api_key", "value": "dummy-browser"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *_args, **_kwargs: 5)
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    measured_spend(monkeypatch, 5)
     await screen_harness.prepare_values()
     page = screen_harness.page
     expect = playwright.async_api.expect

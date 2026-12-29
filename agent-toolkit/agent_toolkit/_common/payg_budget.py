@@ -306,8 +306,10 @@ def display_fields(status: PaygBudgetStatus, *, key_configured: bool) -> Display
     fields: DisplayFields = {}
     if gemini and not key_configured:
         fields["key_configured"] = False
-    if round(status.used_usd, 4) == 0:
-        fields["usage_state"] = "positive" if status.used_usd > 0 else "zero" if known else "unknown"
+    if not known:
+        fields["usage_state"] = "unknown"
+    elif round(status.used_usd, 4) == 0:
+        fields["usage_state"] = "positive" if status.used_usd > 0 else "zero"
     if status.reason and not is_record_notice(status):
         fields["reason"] = status.reason
     return fields
