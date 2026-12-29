@@ -21,6 +21,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_filters,
     _wait_connected,
     assert_screen_layout,
+    looped_case,
 )
 from agent_toolkit._testing.serve_browser_transport import (
     SEND_ATTEMPTS,
@@ -226,14 +227,8 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
     harness = browser_harness
     page = harness.page
     for case_name in case_names:
-        try:
+        async with looped_case(page, f"操作: {case_name}"):
             await _verify_detail_mutation_self_write(harness, page, case_name)
-            await assert_screen_layout(page)
-        except BaseException as error:
-            error.add_note(f"操作: {case_name}")
-            raise
-        finally:
-            await page.unroute_all(behavior="ignoreErrors")
 
 
 async def _verify_detail_mutation_self_write(harness: _BrowserHarness, page: playwright.async_api.Page, case_name: str) -> None:
@@ -589,16 +584,8 @@ async def test_detail_save_response_lost(
     harness, page = browser_harness, browser_harness.page
     await page.clock.install()
     for recovery in recoveries:
-        try:
+        async with looped_case(page, f"操作: {operation}、回復: {recovery}", clear_storage=True, leave_page=True):
             await _verify_detail_save_response_lost(harness, page, operation, recovery)
-            await assert_screen_layout(page)
-        except BaseException as error:
-            error.add_note(f"操作: {operation}、回復: {recovery}")
-            raise
-        finally:
-            await page.unroute_all(behavior="ignoreErrors")
-            await page.evaluate("localStorage.clear()")
-            await page.goto("about:blank")
 
 
 async def _verify_detail_save_response_lost(
