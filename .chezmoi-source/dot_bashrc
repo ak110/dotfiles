@@ -403,8 +403,11 @@ if [ -x "$HOME/.local/bin/claude" ]; then
     # レビューの記録の確認用コマンド
     wi-processing-lists() {
         local private_notes_root root
-        local claude_config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+        local claude_config_dir="$HOME/.claude"
         local -a plan_roots
+        if [[ "${CLAUDE_CONFIG_DIR:-}" == /* ]]; then
+            claude_config_dir="$CLAUDE_CONFIG_DIR"
+        fi
         if ! command -v atk >/dev/null 2>&1; then
             return 1
         fi
