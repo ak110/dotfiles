@@ -407,9 +407,25 @@ def _judge_next(subject: lane_judgment.Subject, previous: dict[str, typing.Any])
 
 
 def _continue(record: dict[str, typing.Any], rows: Iterable[lane_treatments.Row], callers: frozenset[str]) -> None:
-    lane_judgment.require_claimed(
-        lane_claims.claim(lane_treatments.of(rows, {"continue"}), callers, handed=lane_claims.handed_off(record))
-    )
+    names = lane_treatments.of(rows, {"continue"})
+    resumed = set(names) & lane_records.returned_at(record).keys()
+    path = pathlib.Path(record["record_path"])
+    previous = record.get(lane_records.RETURNED_KEY, [])
+    if resumed:
+        # 同じ会話の別レーンも着手できるため、配置を確保してからWIを更新する。 pyfltr: allow-comment(判断の理由)
+        common, base = record["common_dir"], record["base_branch"]
+        scope = lane_records.branch_scope(pathlib.Path(record["repo"]), base)
+        with lane_records.placement_locked(common, scope):
+            lane_records.require_unshared_wis(common, base, path, names)
+            record[lane_records.RETURNED_KEY] = [entry for entry in previous if entry["wi"] not in resumed]
+            lane_records.save(path, record)
+    try:
+        lane_judgment.require_claimed(lane_claims.claim(names, callers, handed=lane_claims.handed_off(record)))
+    except BaseException:
+        if resumed:
+            record[lane_records.RETURNED_KEY] = previous
+            lane_records.save(path, record)
+        raise
 
 
 def _return(

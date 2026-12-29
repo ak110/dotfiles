@@ -791,7 +791,28 @@ def test_a_continued_wi_left_in_the_inbox_is_started_again(flow: _Flow, monkeypa
         flow.ok("wi", "return-to-inbox", second, "--target-repo", str(flow.repo))
         flow.ok(*args)
         assert _states(flow, [first, second]) == ["inbox", "processing"]
+        saved = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+        assert second in lane_records.held_wis(saved)
     assert git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_continue_respects_reassignment_in_the_same_session(flow: _Flow, monkeypatch: pytest.MonkeyPatch, retry: bool) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    args = _submit(flow, _implement(flow, record, first), "--continue", second)
+    if retry:
+        flow.ok(*args)
+    flow.ok("wi", "return-to-inbox", second, "--target-repo", str(flow.repo))
+    monkeypatch.setattr(lane_records, "lane_limit", lambda *_args, **_kwargs: 2)
+    _create_lane(flow, "lane-02", second)
+    before = entries.entry_path(flow.notes, second).read_bytes()
+    code, _, err = flow.atk(*args)
+    assert code == 2 and second in err, err
+    assert entries.entry_path(flow.notes, second).read_bytes() == before
+    assert bool(git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")) == retry
 
 
 def test_a_continued_wi_put_on_hold_stops_before_the_push(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:

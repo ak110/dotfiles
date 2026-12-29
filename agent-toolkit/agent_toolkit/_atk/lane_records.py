@@ -520,6 +520,21 @@ def _foreign_leases(
     }
 
 
+def require_unshared_wis(common: str, base_branch: str, path: pathlib.Path, wis: list[str]) -> None:
+    """同じ統合先の他の割当が未処置のまま持つWIを、別の割当へ重ねて割り当てない。 pyfltr: allow-comment(判断の理由)"""
+    shared: dict[str, list[str]] = {}
+    for name, lane in sorted(held_elsewhere(common, base_branch, path, wis).items()):
+        shared.setdefault(lane, []).append(name)
+    if shared:
+        held = "; ".join(f"{lane}: {', '.join(names)}" for lane, names in sorted(shared.items()))
+        raise ValueError(
+            Check.OWNER.explain(
+                f"WIが他の割当に割り当て済み（{held}）。成果を引き継ぐなら元の割当識別子でatk lane createを実行し、"
+                "元の割当を使わないなら`atk lane delete --lane <割当識別子>`で回収してから再実行する"
+            )
+        )
+
+
 def held_elsewhere(common: str, base_branch: str, path: pathlib.Path, wis: typing.Iterable[str]) -> dict[str, str]:
     """同じ統合先の別のレーンが未処置のまま持つWIと、そのレーンを返す。
     同じ会話が作ったレーンのWIは、所有だけでは見分けられない。 pyfltr: allow-comment(判断の理由)
