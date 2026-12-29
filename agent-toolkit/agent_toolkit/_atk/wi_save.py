@@ -8,13 +8,13 @@ import json
 import os
 import shutil
 import stat
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import BinaryIO
 
-from agent_toolkit._common import atomic_file, file_lock, wi_archive
+from agent_toolkit._common import atomic_file, display_time, file_lock, wi_archive
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._git import command, environment
+from agent_toolkit._git import command, environment, stale_lock
 lazy from agent_toolkit._atk import git_sync_lock
 
 _DIRECTORY = "agent-toolkit-wi-save"
@@ -132,6 +132,23 @@ class Journal:
         stage = {"before": before, "after": after}
         atomic_file.atomic_write(self.directory / "stage", json.dumps(stage), fsync=True)
 
+    def _wait_index_lock[T](self, lock: Path, attempt: Callable[[], T | None]) -> T:
+        wait_seconds = stale_lock.lock_wait_seconds(command.remaining_timeout())
+        try:
+            return stale_lock.wait_for_release(lock, self.notes, wait_seconds=wait_seconds, attempt=attempt)
+        except stale_lock.LockBusy as busy:
+            diagnosis = busy.diagnosis
+            modified = display_time.format_display_time(
+                None if diagnosis.modified_ns is None else diagnosis.modified_ns / 1e9, seconds=True
+            )
+            candidates = ", ".join(f"{item.name}(PID {item.pid})" for item in diagnosis.assessment.candidates) or "なし"
+            raise ActionableError(
+                f"今回の依頼は未保存です。他者のindex.lockと競合しました: {diagnosis.lock}"
+                f"（更新日時 {modified}、待機 {diagnosis.waited_seconds:.0f}秒、"
+                f"確認結果: {diagnosis.assessment.verdict}、候補プロセス: {candidates}）",
+                next_action="ロックの所有者が終了していることを確かめ、index.lockが残っていれば解消してから再実行する",
+            ) from None
+
     @contextlib.contextmanager
     def update_index(self) -> Generator[BinaryIO]:
         index = self.directory.parent / "index"
@@ -139,7 +156,15 @@ class Journal:
         owner = self.directory / "owner"
         temporary = self.directory / "index"
         owner.touch()
-        os.link(owner, lock)
+
+        def _link_index() -> bool | None:
+            try:
+                os.link(owner, lock)
+            except FileExistsError:
+                return None
+            return True
+
+        self._wait_index_lock(lock, _link_index)
         try:
             if index.exists():
                 shutil.copyfile(index, temporary)
@@ -158,13 +183,29 @@ class Journal:
         finally:
             self._release_index()
 
-    def _release_index(self) -> None:
+    def _release_index(self, *, wait_other: bool = False) -> None:
         owner = self.directory / "owner"
         lock = self.directory.parent / "index.lock"
-        if not lock.exists():
-            return
-        if not owner.exists() or not owner.samefile(lock):
-            raise FileExistsError(lock)
+
+        def _own_or_absent() -> bool | None:
+            try:
+                lock_stat = lock.stat()
+            except FileNotFoundError:
+                return False
+            try:
+                owner_stat = owner.stat()
+            except FileNotFoundError:
+                return None
+            return True if os.path.samestat(owner_stat, lock_stat) else None
+
+        if wait_other:
+            if not self._wait_index_lock(lock, _own_or_absent):
+                return
+        else:
+            if not lock.exists():
+                return
+            if not owner.exists() or not owner.samefile(lock):
+                raise FileExistsError(lock)
         # Windowsでは子が標準入力を閉じるまで同じファイルの削除が拒否される。 pyfltr: allow-comment(外部制約)
         if os.name != "nt":
             with owner.open("rb") as guard:
@@ -187,7 +228,7 @@ class Journal:
             change = _Change(**json.loads(record.read_bytes()))
             self.changes[change.name] = change
         conflicts: set[str] = set()
-        self._release_index()
+        self._release_index(wait_other=True)
         stage_path = self.directory / "stage"
         stage = json.loads(stage_path.read_bytes()) if stage_path.exists() else None
         head_path = self.directory / "head"

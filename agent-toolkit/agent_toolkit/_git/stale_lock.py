@@ -534,6 +534,31 @@ def _settle[T](
         interval = min(interval * 2, POLL_MAX_SECONDS)
 
 
+def wait_for_release[T](
+    lock: pathlib.Path,
+    cwd: pathlib.Path | str | None,
+    *,
+    wait_seconds: float,
+    attempt: Callable[[], T | None],
+    context: LockContext | None = None,
+) -> T:
+    started = time.monotonic()
+    deadline = started + max(wait_seconds, 0.0)
+    interval = POLL_INITIAL_SECONDS
+    while True:
+        result = attempt()
+        if result is not None:
+            return result
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            assessment = assess(lock, context or command_context(lock, cwd))
+            if assessment.verdict == "gone" and (result := attempt()) is not None:
+                return result
+            raise LockBusy(_diagnose(lock, assessment, time.monotonic() - started))
+        time.sleep(min(interval, remaining))
+        interval = min(interval * 2, POLL_MAX_SECONDS)
+
+
 def acquire(lock: pathlib.Path, *, index: pathlib.Path, context: LockContext, wait_seconds: float) -> os.stat_result:
     def attempt() -> os.stat_result | None:
         try:

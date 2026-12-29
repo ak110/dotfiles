@@ -3,6 +3,7 @@ import datetime
 import hashlib
 import multiprocessing
 import os
+import threading
 import time
 from pathlib import Path
 from unittest import mock
@@ -14,6 +15,7 @@ from agent_toolkit._atk import git_sync, wi_save
 from agent_toolkit._atk.wi import attachments, background_sync, mutations, sync
 from agent_toolkit._common import atomic_file, process_tree
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._git import stale_lock
 from agent_toolkit._testing import git_repository as git
 
 _NAMES = ["20260101-120000-001.md", "20260101-120000-002.md"]
@@ -134,7 +136,10 @@ def test_manual_commit_before_add(tmp_path: Path) -> None:
     assert b"state: inbox" in (notes / _SECOND).read_bytes()
 
 
-def test_keep_replaced_index_lock(tmp_path: Path) -> None:
+def test_keep_replaced_index_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stale_lock, "DEFAULT_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.01)
+    monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([]))
     notes = _repository(tmp_path, "inbox")
     _kill(notes, "commit-index")
     lock = notes / ".git/index.lock"
@@ -325,3 +330,111 @@ def test_finished_git_releases_guard_inherited_by_another_process(tmp_path: Path
         assert not (notes / ".git/index.lock").exists()
         with journal.update_index():
             pass
+
+
+@pytest.mark.parametrize("stage", ["add", "commit"])
+def test_save_waits_for_released_index_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str) -> None:
+    monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.02)
+    notes = _repository(tmp_path, "inbox")
+    lock = notes / ".git/index.lock"
+    original = wi_save.Journal.update_index
+    calls = 0
+    release_thread: threading.Thread | None = None
+
+    @contextlib.contextmanager
+    def inject(self: wi_save.Journal):
+        nonlocal calls, release_thread
+        calls += 1
+        target_call = 1 if stage == "add" else 2
+        if calls == target_call:
+            lock.write_bytes(b"transient lock")
+            release_thread = threading.Thread(target=lambda: (time.sleep(0.08), lock.unlink(missing_ok=True)))
+            release_thread.start()
+        with original(self) as guard:
+            yield guard
+
+    monkeypatch.setattr(wi_save.Journal, "update_index", inject)
+    _change(notes, "adopt", 1)
+    assert release_thread is not None
+    release_thread.join()
+    assert not lock.exists()
+    assert "state: adopted" in git.git_output(tmp_path / "remote.git", "show", f"main:{_FIRST}")
+
+
+@pytest.mark.parametrize("stage", ["add", "commit"])
+def test_save_reports_uncommitted_when_index_lock_persists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str) -> None:
+    monkeypatch.setattr(stale_lock, "DEFAULT_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.01)
+    monkeypatch.setattr(
+        stale_lock,
+        "command_context",
+        lambda *_args, **_kwargs: stale_lock.LockContext(
+            git_operation=lambda: True,
+            scan_git=lambda: stale_lock.ProcessScan((stale_lock.ProcessInfo(4242, "git"),), False),
+            scan_updaters=lambda: stale_lock.ProcessScan(),
+        ),
+    )
+    notes = _repository(tmp_path, "inbox")
+    lock = notes / ".git/index.lock"
+    original = wi_save.Journal.update_index
+    calls = 0
+
+    @contextlib.contextmanager
+    def inject(self: wi_save.Journal):
+        nonlocal calls
+        calls += 1
+        target_call = 1 if stage == "add" else 2
+        if calls == target_call:
+            lock.write_bytes(b"persistent lock")
+        with original(self) as guard:
+            yield guard
+
+    monkeypatch.setattr(wi_save.Journal, "update_index", inject)
+    with pytest.raises(ActionableError) as caught:
+        _change(notes, "adopt", 1)
+    assert "今回の依頼は未保存です" in str(caught.value)
+    assert "確認結果: git-active" in str(caught.value)
+    assert "候補プロセス: git(PID 4242)" in str(caught.value)
+    assert caught.value.next_action
+    assert lock.read_bytes() == b"persistent lock"
+    assert "state: inbox" in git.git_output(tmp_path / "remote.git", "show", f"main:{_FIRST}")
+    lock.unlink()
+    monkeypatch.setattr(wi_save.Journal, "update_index", original)
+    _change(notes, "adopt", 1)
+    assert "state: adopted" in git.git_output(tmp_path / "remote.git", "show", f"main:{_FIRST}")
+
+
+def test_recover_waits_for_released_index_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.02)
+    notes = _repository(tmp_path, "inbox")
+    _kill(notes, "written")
+    lock = notes / ".git/index.lock"
+    lock.write_bytes(b"transient lock")
+    releaser = threading.Thread(target=lambda: (time.sleep(0.08), lock.unlink(missing_ok=True)))
+    releaser.start()
+    try:
+        wi_save.recover_if_pending(notes)
+    finally:
+        releaser.join()
+    assert not lock.exists()
+    assert not git.git_output(notes, "status", "--porcelain")
+
+
+def test_recover_reports_uncommitted_when_index_lock_persists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stale_lock, "DEFAULT_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.01)
+    monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([]))
+    notes = _repository(tmp_path, "inbox")
+    _kill(notes, "written")
+    lock = notes / ".git/index.lock"
+    lock.write_bytes(b"persistent lock")
+    with pytest.raises(ActionableError) as caught:
+        _change(notes, "adopt", 1)
+    assert "今回の依頼は未保存です" in str(caught.value)
+    assert "確認結果: orphan" in str(caught.value)
+    assert "候補プロセス: なし" in str(caught.value)
+    assert caught.value.next_action
+    assert lock.read_bytes() == b"persistent lock"
+    lock.unlink()
+    _change(notes, "adopt", 1)
+    assert "state: adopted" in git.git_output(tmp_path / "remote.git", "show", f"main:{_FIRST}")
