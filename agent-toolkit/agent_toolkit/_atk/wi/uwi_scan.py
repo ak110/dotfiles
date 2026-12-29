@@ -94,9 +94,12 @@ def has_user_post(text: str) -> bool:
 
 
 def has_final_post(text: str) -> bool:
+    """最初の投稿が報告のUWIは、閉じずに出しただけのものを含むため、2つ目から後を見る。 pyfltr: allow-comment(判断の理由)"""
     body = _thread_body(text)
     thread = uwi_thread.parse_or_none(body) if body is not None else None
-    return thread is not None and any(post.kind in (uwi_thread.KIND_CLOSING, uwi_thread.KIND_REPORT) for post in thread.posts)
+    return thread is not None and any(
+        post.kind in (uwi_thread.KIND_CLOSING, uwi_thread.KIND_REPORT) for post in thread.posts[1:]
+    )
 
 
 def pending_delivery_key(filename: str, text: str) -> str | None:

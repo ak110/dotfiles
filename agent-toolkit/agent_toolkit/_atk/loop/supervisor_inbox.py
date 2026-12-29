@@ -102,7 +102,15 @@ class Inbox(Audits):
         for target_repo, filenames in sorted(answered.items()):
             for filename in filenames:
                 key = next((key for key in keys if key.partition("#")[0] == filename), filename)
-                self._add_uwi(self.box, target_repo, filename, key)
+                self._add_uwi(
+                    user_awis.Post(
+                        filename,
+                        target_repo,
+                        key,
+                        held=self.box is not None and uwi_answers.held_by_delegate(self.box, filename),
+                        choice_only=self.box is not None and uwi_answers.only_choices_pending(self.box, filename),
+                    )
+                )
         if entries or claimed or answered:
             self._save()
         if finished or keys:
@@ -183,7 +191,7 @@ class Inbox(Audits):
             st.awis_seen = head
             changed = True
             if changes is not None:
-                self._offer_posts(box, changes)
+                self._offer_posts(changes)
         policies = {path: list(policy) for path, policy in provisional.user_instructions(box).items()}
         if policies == st.user_policies:
             return changed
@@ -198,12 +206,12 @@ class Inbox(Audits):
         st.user_policies = policies
         return True
 
-    def _offer_posts(self, box: pathlib.Path, changes: user_awis.Changes) -> None:
+    def _offer_posts(self, changes: user_awis.Changes) -> None:
         st = self.state
         recorded = read_state(st.supervisor_id)
         posts = [post for post in changes.posts if not uwi_answers.delivered(recorded, post.key)]
         for post in posts:
-            self._add_uwi(box, post.repo, post.name, post.key)
+            self._add_uwi(post)
         if posts:
             # 届けた印を先に付けると、保存の前に落ちた時に知らせを失う。 pyfltr: allow-comment(判断の理由)
             self._save()
@@ -211,14 +219,14 @@ class Inbox(Audits):
         if posts or closed:
             uwi_answers.forget(st.supervisor_id, closed, {}, [post.key for post in posts])
 
-    def _add_uwi(self, box: pathlib.Path | None, repo: str, filename: str, key: str) -> None:
-        ident = f"uwi-{key}"
+    def _add_uwi(self, post: user_awis.Post) -> None:
+        ident = f"uwi-{post.key}"
         if any(item["id"] == ident for item in self.state.pending):
             return
-        item: PendingItem = {"id": ident, "uwi_answered": filename, "target_repo": repo}
-        if box is not None and uwi_answers.only_choices_pending(box, filename):
+        item: PendingItem = {"id": ident, "uwi_answered": post.name, "target_repo": post.repo}
+        if post.choice_only:
             item["choice_only"] = True
-        if box is not None and uwi_answers.held_by_delegate(box, filename):
+        if post.held:
             item["held"] = True
         self.state.pending.append(item)
 

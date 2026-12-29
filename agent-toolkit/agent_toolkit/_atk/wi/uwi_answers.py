@@ -83,7 +83,11 @@ def handled_elsewhere(root: pathlib.Path, filename: str) -> bool:
 
 
 def held_by_delegate(root: pathlib.Path, filename: str) -> bool:
-    holder = lease_owner.holder_of(_processing(root, filename))
+    return owned_by_delegate(_processing(root, filename))
+
+
+def owned_by_delegate(processing: dict) -> bool:
+    holder = lease_owner.holder_of(processing)
     return isinstance(holder, lease_owner.Owner) and holder.kind is lease_owner.Kind.DELEGATE
 
 

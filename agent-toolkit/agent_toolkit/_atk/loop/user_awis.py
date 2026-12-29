@@ -9,7 +9,7 @@ import subprocess
 from typing import NamedTuple
 
 from agent_toolkit._atk.loop_state import publication_scope
-from agent_toolkit._atk.wi import constants, frontmatter, lease_owner, provisional, user_comment, uwi_scan
+from agent_toolkit._atk.wi import constants, frontmatter, lease_owner, provisional, user_comment, uwi_answers, uwi_scan
 from agent_toolkit._git import command as git
 
 INTERVENE = "intervene"
@@ -34,6 +34,8 @@ class Post(NamedTuple):
     name: str
     repo: str
     key: str
+    held: bool
+    choice_only: bool
 
 
 class Changes(NamedTuple):
@@ -63,7 +65,7 @@ def find(notes: pathlib.Path, before: str, after: str) -> Changes:
 
 
 def _find_post(name: str, old: str | None, new: str | None, found: Changes) -> None:
-    """一度も閉じていない`inbox`のUWIは、投入した場所の監視（`uwi_watch`）が知らせる。
+    """投入元の記録があり、一度も閉じていない`inbox`のUWIは、投入した場所の監視（`uwi_watch`）が知らせる。
     ここでも知らせると、投入した場所と公開担当の場所が同じ回答を2重に受け取る。 pyfltr: allow-comment(判断の理由)
     """
     parsed = frontmatter.parse_frontmatter(new) if new is not None else None
@@ -77,21 +79,27 @@ def _find_post(name: str, old: str | None, new: str | None, found: Changes) -> N
     if not isinstance(repo, str) or not uwi_scan.is_thread_text(new):
         return
     key = uwi_scan.pending_delivery_key(name, new)
-    if key is None or (old is not None and key == uwi_scan.pending_delivery_key(name, old)):
+    before = (frontmatter.parse_frontmatter(old) or ({}, ""))[0] if old is not None else {}
+    # 別の場所の担当が返事をせずに戻すと、その場所が知らせていないことがある。 pyfltr: allow-comment(判断の理由)
+    released = state == constants.WI_STATE_INBOX and lease_owner.held_elsewhere(_processing(before))
+    if key is None or (old is not None and not released and key == uwi_scan.pending_delivery_key(name, old)):
         return
-    if state == constants.WI_STATE_PROCESSING:
+    processing = _processing(meta)
+    if processing:
         mine = lease_owner.holder_of(meta) is not None and not lease_owner.held_elsewhere(meta)
     elif state == constants.WI_STATE_INBOX:
-        mine = (_was_closed(old) or uwi_scan.has_final_post(new)) and _responsible(repo)
+        unwatched = "submitter_session" not in meta or before.get("state") in _CLOSED or uwi_scan.has_final_post(new)
+        mine = unwatched and _responsible(repo)
     else:
         mine = False
     if mine:
-        found.posts.append(Post(name, repo, key))
+        # 作業ツリーのファイルは、裏の同期が置き換える間だけ無くなる。 pyfltr: allow-comment(判断の理由)
+        held, choice_only = uwi_answers.owned_by_delegate(processing), uwi_scan.only_choices_pending(new)
+        found.posts.append(Post(name, repo, key, held, choice_only))
 
 
-def _was_closed(text: str | None) -> bool:
-    parsed = frontmatter.parse_frontmatter(text) if text is not None else None
-    return parsed is not None and parsed[0].get("state") in _CLOSED
+def _processing(meta: dict) -> dict:
+    return meta if meta.get("state") == constants.WI_STATE_PROCESSING else {}
 
 
 def waiting(notes: pathlib.Path, name: str, *, commented: bool) -> bool:
