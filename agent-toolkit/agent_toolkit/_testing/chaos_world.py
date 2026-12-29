@@ -122,8 +122,20 @@ class World:
         self._supervisor: subprocess.Popen[bytes] | None = None
         self._supervisor_entry = "atk.py"
         self._base = self._environment()
-        for path in (self.home, self.work, self.logs, self.faults, self.storage, self.root / "tmp", self.root / "bin"):
+        runtime_dir = pathlib.Path(self._base["XDG_RUNTIME_DIR"])
+        for path in (
+            self.home,
+            self.work,
+            self.logs,
+            self.faults,
+            self.storage,
+            self.root / "tmp",
+            self.root / "bin",
+            runtime_dir,
+        ):
             path.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            runtime_dir.chmod(0o700)
         self._commands()
         self.remote = self.root / "notes-remote.git"
         self._notes(shared)

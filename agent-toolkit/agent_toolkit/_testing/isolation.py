@@ -183,8 +183,15 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     """
     for name in (*isolated_environment.development_session_names(tuple(os.environ)), *_VENV_ENVIRONMENT_NAMES):
         monkeypatch.delenv(name, raising=False)
-    for name, value in isolated_environment.directory_variables(tmp_path).items():
+    variables = isolated_environment.directory_variables(tmp_path)
+    for name, value in variables.items():
         monkeypatch.setenv(name, value)
+    # XDG Base Directory Specification では XDG_RUNTIME_DIR は起動前から 0700 で存在する前提で、
+    # systemd-analyze --user verify などが親ディレクトリを作らず失敗する。 pyfltr: allow-comment(外部制約)
+    runtime_dir = pathlib.Path(variables["XDG_RUNTIME_DIR"])
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        runtime_dir.chmod(0o700)
     monkeypatch.setenv(storage_locations.TEST_ISOLATION_ENV, "1")
     for name in ("TMPDIR", "TEMP", "TMP"):
         monkeypatch.setenv(name, str(tmp_path))
@@ -597,6 +604,10 @@ def assert_development_state_isolated(tmp_path: pathlib.Path) -> None:
         assert os.environ[name] == str(home), name
     for name in CONFIG_DIRECTORY_ENVIRONMENT_NAMES:
         assert pathlib.Path(os.environ[name]).is_relative_to(tmp_path), name
+    runtime_dir = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
+    assert runtime_dir.is_dir()
+    if os.name != "nt":
+        assert (runtime_dir.stat().st_mode & 0o777) == 0o700
     # WindowsのKnownFolder APIは通常のAPPDATA指定より優先される。 pyfltr: allow-comment(外部制約)
     directories = platformdirs.PlatformDirs("isolation-probe", appauthor=False)
     for name in ("user_config_dir", "user_data_dir", "user_state_dir", "user_cache_dir", "site_data_dir"):
