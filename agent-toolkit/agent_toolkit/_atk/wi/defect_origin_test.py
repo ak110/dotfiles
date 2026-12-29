@@ -18,6 +18,9 @@ _BUG = {"kind": "bug", "source": "implement"}
         ("- 持ち込んだAWI: `不明`\n- 見つかり方: 使用中に発生（監視の警告）", set(), True, {"使用中に発生"}),
         ("- 持ち込んだAWI: <AWI名>\n- 見つかり方: ", set(), False, set()),
         (f"原因は`{_A}`である。", set(), False, set()),
+        (f"持ち込んだAWI: 不明（`{_A}`より前からある）", set(), True, set()),
+        (f"持ち込んだAWI: `不明`（`{_A}`より前からある）\n持ち込んだAWI: {_B}", {_B}, False, set()),
+        (f"持ち込んだAWI: 採用した変更の不備ではない（依頼は`{_A}`）", set(), False, set()),
     ],
 )
 def test_reads_what_the_investigator_wrote(body: str, names: set[str], found: set[str], *, unknown: bool) -> None:
@@ -44,6 +47,22 @@ def test_asks_only_for_what_is_missing(data: dict[str, object], body: str, lacki
     gap = defect_origin.gap(data, body)
     assert (gap is None) == (not lacking)
     assert all(key in (gap or "") for key in lacking)
+
+
+def test_a_conclusion_without_a_defect_keeps_its_meaning_with_an_awi_name() -> None:
+    assert defect_origin.read(f"持ち込んだAWI: 採用した変更の不備ではない（依頼は`{_A}`）").not_defect
+
+
+@pytest.mark.parametrize(
+    ("origin", "settling", "asked"),
+    [("不明", True, True), ("不明", False, False), (_B, True, False), ("採用した変更の不備ではない", True, False)],
+)
+def test_asks_to_replace_unknown_when_the_work_is_done(
+    capsys: pytest.CaptureFixture[str], origin: str, *, settling: bool, asked: bool
+) -> None:
+    body = f"## 原因分析\n\n- 持ち込んだAWI: {origin}\n- 見つかり方: 点検\n"
+    defect_origin.warn(_A, _BUG, body, settling=settling)
+    assert ("`不明`のまま" in capsys.readouterr().err) == asked
 
 
 def test_waits_for_the_cause_until_the_awi_is_settled(capsys: pytest.CaptureFixture[str]) -> None:

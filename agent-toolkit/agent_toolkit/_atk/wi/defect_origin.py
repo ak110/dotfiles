@@ -39,12 +39,15 @@ class Origin(NamedTuple):
 
 
 def read(body: str) -> Origin:
-    """問題ごとに行があるので全部を合わせる。`不明`は、ほかの行で分かっていれば数えない。 pyfltr: allow-comment(判断の理由)"""
+    """問題ごとに行があるので全部を合わせる。`不明`は、ほかの行で分かっていれば数えない。
+    `不明`などの結論に理由として添えたAWI名は、持ち込んだAWIではない。 pyfltr: allow-comment(判断の理由)
+    """
     values: dict[str, list[str]] = {INTRODUCED_BY: [], FOUND_BY: []}
     for key, value in _LINE.findall(body):
         values[key].append(value.strip(" \t*`。"))
     introduced = values[INTRODUCED_BY]
-    names = frozenset(f"{name}.md" for value in introduced for name in _NAME.findall(value))
+    named = [value for value in introduced if not value.startswith((UNKNOWN, NOT_DEFECT))]
+    names = frozenset(f"{name}.md" for value in named for name in _NAME.findall(value))
     not_defect = not names and any(value.startswith(NOT_DEFECT) for value in introduced)
     unknown = not names and not not_defect and any(value.startswith(UNKNOWN) for value in introduced)
     found = frozenset(choice for value in values[FOUND_BY] for choice in FOUND_CHOICES if value.startswith(choice))
@@ -72,6 +75,11 @@ def warn(name: str, data: Mapping[str, object], body: str, *, settling: bool = F
     """原因を確かめる前の原稿には求めない。 pyfltr: allow-comment(判断の理由)"""
     if not settling and REQUEST_H2_CAUSE not in dict(markdown_headings.h2_section_bodies(body)):
         return
+    if settling and expected(data, body) and read(body).unknown:
+        outcome.report_warning(
+            f"{name}: `{INTRODUCED_BY}`が`{UNKNOWN}`のまま",
+            next_action=f"実装で原因が分かっていれば、AWI名か`{NOT_DEFECT}`に直す。調べても分からなければ、このままでよい（{GUIDE}）",
+        )
     if (lacking := gap(data, body)) is not None:
         outcome.report_warning(
             f"{name}: {lacking}",
