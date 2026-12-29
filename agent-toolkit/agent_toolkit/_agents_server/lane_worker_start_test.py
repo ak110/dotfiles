@@ -11,7 +11,7 @@ import pytest
 from agent_toolkit._agents_server import session_errors, state
 from agent_toolkit._atk import lane_records, lane_workers
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
-from agent_toolkit._common import delivery_class, session_registry, task_documents
+from agent_toolkit._common import connection_limit, delivery_class, session_registry, task_documents
 from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
@@ -137,6 +137,21 @@ async def test_finished_worker_is_not_resumed_beside_its_successor(lane: lane_wo
         _publish("successor", "続きの仕事", lane, running=False)
         await manager.send_message(identifier, "再開せよ")
         assert backend.send_calls
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_only_the_product_registered_for_a_surplus_lane_can_work(
+    lane: lane_workers.Lane, monkeypatch: pytest.MonkeyPatch, engine: str
+) -> None:
+    lane.record_path.write_text(json.dumps({**lane.record, "subscription_only": "claude"}), encoding="utf-8")
+    monkeypatch.setenv(connection_limit.ENV, f"{engine}:subscription")
+    if engine == "claude":
+        with lane_workers.reserve(lane):
+            assert lane_workers.is_working(lane)
+        return
+    with pytest.raises(lane_workers.LaneWorkerConflict, match="claudeの余り枠"), lane_workers.reserve(lane):
+        pass
+    assert not lane_workers.is_working(lane)
 
 
 @pytest.mark.asyncio

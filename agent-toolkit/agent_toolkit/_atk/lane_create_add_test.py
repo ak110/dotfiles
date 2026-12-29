@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import lane, lane_records, lane_submit
+from agent_toolkit._atk import lane, lane_records, lane_submit, lane_workers
 from agent_toolkit._testing import git_repository, lane_support, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args
 from agent_toolkit._testing.lane_support import _invoke
@@ -228,11 +228,43 @@ def test_surplus_lane_keeps_its_product_and_an_ordinary_lane_never_becomes_one(
     assert code == 0 and _stored(created)["subscription_only"] == "claude", stderr
     assert _stored(created)["wis"] == [_ADDED, more]
 
-    for lane_id, record, option in ((_LANE, ordinary, limited), (surplus, created, ("--subscription-only", "codex"))):
-        before = _stored(record)
-        code, _result, stderr = create(lane_id, (*before["wis"], "20261207-100000-005.md"), *option)
-        assert code == 2 and "後からは変えられない" in stderr
-        assert _stored(record) == before
+    before = _stored(ordinary)
+    code, _result, stderr = create(_LANE, (*before["wis"], "20261207-100000-005.md"), *limited)
+    assert code == 2 and "後から付けられない" in stderr
+    assert _stored(ordinary) == before
+
+
+def test_a_surplus_lane_continues_with_another_product_only_after_its_worker_stopped(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, _ordinary, _head = _ready_lane(tmp_path, monkeypatch, capsys, None)
+    lane_id = "lane-20261207-100000-003"
+
+    def create(engine: str) -> tuple[int, dict, str]:
+        return _invoke(
+            capsys,
+            *("create", "--repo", str(repo), "--base-branch", "main", "--lane", lane_id),
+            *("--wi", _ADDED, "--subscription-only", engine),
+        )
+
+    code, created, stderr = create("codex")
+    assert code == 0, stderr
+    worktree = pathlib.Path(created["worktree"])
+    (worktree / "done.txt").write_text("前の製品で進めた成果\n", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "前の製品で進めた成果")
+    (worktree / "draft.txt").write_text("コミット前の続き\n", encoding="utf-8")
+    before = _stored(created)
+
+    with lane_workers.reserve(lane_workers.Lane(pathlib.Path(created["record_path"]), created)):
+        code, _result, stderr = create("claude")
+    assert code == 2 and "同じレーンの担当は1人に限る" in stderr
+    assert _stored(created) == before
+
+    code, moved, stderr = create("claude")
+    assert code == 0 and moved["subscription_only"] == _stored(created)["subscription_only"] == "claude", stderr
+    assert (moved["worktree"], moved["branch"]) == (created["worktree"], created["branch"])
+    assert git_repository.run_git(worktree, "rev-parse", "HEAD").stdout.strip() == head
+    assert (worktree / "draft.txt").read_text(encoding="utf-8") == "コミット前の続き\n"
 
 
 def test_adding_a_wi_during_a_submission_ends_at_once_and_works_afterwards(

@@ -20,7 +20,7 @@ from agent_toolkit._common import private_notes, worktree_hooks
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
-lazy from agent_toolkit._atk import lane_worktree_cleanup
+lazy from agent_toolkit._atk import lane_workers, lane_worktree_cleanup
 
 
 def _initial_launch_time() -> str:
@@ -299,15 +299,23 @@ def _require_single_creator(project_hook: bool, commands: dict[str, typing.Any])
         raise ValueError(Check.MISTAKE.explain("WorktreeCreateフックとcreate手順は同時に指定できない"))
 
 
-def _require_same_subscription(existing: dict[str, typing.Any], requested: str | None) -> None:
+def _change_subscription(
+    path: pathlib.Path, existing: dict[str, typing.Any], requested: str | None, callers: frozenset[str]
+) -> None:
     current = existing.get("subscription_only")
     if requested is None or requested == current:
         return
-    state = "付いていない" if current is None else f"{current}である"
-    raise ActionableError(
-        Check.MISTAKE.explain(f"既存の割当{existing['lane']}の--subscription-onlyは{state}。後からは変えられない"),
-        next_action="余った枠だけで進めるWIは、別の--laneで新しいレーンを作って割り当てる",
-    )
+    if current is None:
+        raise ActionableError(
+            Check.MISTAKE.explain(f"既存の割当{existing['lane']}は通常のレーンで、--subscription-onlyを後から付けられない"),
+            next_action="余った枠だけで進めるWIは、別の--laneで新しいレーンを作って割り当てる",
+        )
+    _require_no_unfinished_integration(existing)
+    _lane_records.require_writable(existing, callers)
+    # 担当の起動と再開も同じ予約を取るため、元の製品の担当が動き出すのと重ならない。 pyfltr: allow-comment(判断の理由)
+    with lane_workers.reserve(lane_workers.Lane(path, existing)):
+        existing["subscription_only"] = requested
+        _lane_records.save(path, existing)
 
 
 def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool = False) -> dict[str, typing.Any]:
@@ -345,7 +353,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             existing = json.loads(path.read_text(encoding="utf-8"))
             if not _same_target(existing, repo, common, args.base_branch, bounded):
                 raise ValueError(Check.MISTAKE.explain("既存レーンのリポジトリか統合先が入力と異なる。登録の値で再実行する"))
-            _require_same_subscription(existing, subscription_only)
+            _change_subscription(path, existing, subscription_only, callers)
             _lane_records.drop_selection_file(existing)
             previous_wis = list(existing.get("wis", []))
             active = _lane_claims.active(existing)
