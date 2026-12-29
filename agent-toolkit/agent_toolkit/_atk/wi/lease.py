@@ -41,7 +41,6 @@ from agent_toolkit._atk.wi.lease_owner import holder_of as holder_of
 from agent_toolkit._atk.wi.lease_owner import holder_sessions as holder_sessions
 from agent_toolkit._atk.wi.lease_owner import host_name as host_name
 from agent_toolkit._atk.wi.lease_owner import lease_id as lease_id
-from agent_toolkit._atk.wi.lease_owner import leased as leased
 from agent_toolkit._atk.wi.lease_owner import owns as owns
 from agent_toolkit._atk.wi.lease_owner import remember as remember
 from agent_toolkit._common import delegated_session

@@ -262,6 +262,7 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
         named_options=lambda: {
             **_closing_options(args, resolve_worktree=args.commit is not None),
             "state": WI_STATE_INBOX if args.if_inbox else None,
+            "initial_reject_states": {},
         },
     )
 

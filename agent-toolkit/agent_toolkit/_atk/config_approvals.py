@@ -127,6 +127,8 @@ def pace_release_guidance(changes: Sequence[Mapping[str, Any]]) -> str:
 
 
 def is_protected(values: Mapping[str, Any]) -> bool:
+    if values.get("shared_budgets"):
+        return True
     subcommand = values.get("config_subcommand")
     if subcommand == "update":
         return _protects_operation(values.get("operation"))
@@ -150,10 +152,51 @@ def _protects_operation(operation: object) -> bool:
     return action not in ("set", "clear") or not isinstance(key, str) or key in PROTECTED_POLICY_KEYS
 
 
+@dataclasses.dataclass(frozen=True)
+class BudgetApproval:
+    budgets: dict[str, str]
+    previous_until: str | None
+
+    def check(self, values: Mapping[str, str], others: Sequence[str], until: str | None) -> None:
+        for key in others:
+            if key in _config_settings.PAYG_BUDGET_KEYS and (
+                self.budgets.get(key) != values[key] or until != self.previous_until
+            ):
+                raise ActionableError(
+                    Check.AUTHORITY.explain("週予算の一時指定が変わったため、期限の変更には承認が必要です。"),
+                    next_action="`atk config temporary show`で週予算と期限を確認してから再実行する",
+                )
+
+
 def _change_values(namespace: argparse.Namespace, operation: object = None) -> dict[str, Any]:
     found = {name: getattr(namespace, name, None) for name in _CHANGE_FIELDS}
     values = {name: value for name, value in found.items() if value is not None and value is not False}
-    return {**values, "operation": operation} if values.get("config_subcommand") == "update" else values
+    if values.get("config_subcommand") == "update":
+        values["operation"] = operation
+        if not isinstance(operation, dict) or operation.get("action") != "temporary":
+            return values
+        fields = operation
+    elif values.get("temporary_action") == "set":
+        fields = values
+    else:
+        return values
+    key, until = fields.get("key"), fields.get("until")
+    if key == usage_settings.CLAUDE_RESERVE_KEY or not isinstance(key, str):
+        return values
+    try:
+        state = usage_settings.read_settings()
+        current = temporary_settings(state)
+        before = state.get("until")
+        old_time = usage_settings.deadline(before) if isinstance(before, str) else None
+        new_time = usage_settings.deadline(until) if isinstance(until, str) else None
+    except OSError, ValueError:
+        # SAFETY: 保存時はロック内で実際に期限が変わる予算を照合し、ここで取得できなかった予算の変更を拒む。
+        return values
+    if old_time != new_time:
+        budgets = {name: current[name] for name in sorted(current.keys() & _config_settings.PAYG_BUDGET_KEYS - {key})}
+        if budgets:
+            values.update(shared_budgets=budgets, previous_until=before)
+    return values
 
 
 def normalize(arguments: Sequence[str], operation: object = None) -> dict[str, Any] | None:
@@ -254,23 +297,28 @@ def render_message(
 
     tool_input = request["tool_input"]
     limit = operation_approvals.operation_limit(request)
-    if tool_input.get("temporary_action") == "set":
-        until = tool_input.get("until")
+    if tool_input.get("temporary_action") == "set" or tool_input.get("shared_budgets"):
+        until = tool_input.get("operation", tool_input).get("until")
         deadline = until if isinstance(until, str) else "明示解除まで"
     elif tool_input.get("config_subcommand") == "temporary":
         deadline = "なし（一時指定を解除する）"
     else:
         deadline = "なし（保存値として残る）"
-    rows = "\n".join(f"| `{_cell(key)}` | {_cell(before)} | {_cell(after)} |" for key, before, after in _changes(tool_input))
+    changes = _changes(tool_input)
+    budgets = tool_input.get("shared_budgets", {})
+    for key, amount in budgets.items():
+        changes.append((key, amount, amount))
+    if budgets:
+        changes.append(("共通の期限", tool_input["previous_until"] or "明示解除まで", deadline))
+    rows = "\n".join(f"| `{_cell(key)}` | {_cell(before)} | {_cell(after)} |" for key, before, after in changes)
     allow = f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"
     deny = "エージェントは設定を変えずに作業を続けます。"
     if proposal is not None:
         allow = f"エージェントに同じコマンドの実行を{limit}回まで許可します。回答だけでは設定は変わりません。"
         deny = "設定を変えず、利用枠の回復を待ちます。"
-    background = f"""このホストの`atk`の設定について、エージェントが次のコマンドを実行してよいかを尋ねます。
-値・並び・期限・キーのどれかが違うコマンドは通らず、エージェントは承認のUWIを出し直します。
-
-実行するコマンド:
+    setting = "週予算の期限を含む設定" if budgets else "接続・課金の設定"
+    period = "" if budgets else f"\n\n期限: {deadline}"
+    background = f"""実行するコマンド:
 
 ```sh
 {command}
@@ -280,9 +328,7 @@ def render_message(
 
 | キー | 現在の実効値 | 変更後 |
 | --- | --- | --- |
-{rows}
-
-期限: {deadline}
+{rows}{period}
 
 理由: {reason.strip()}
 
@@ -292,7 +338,7 @@ def render_message(
 {operation_approvals.request_display(request)}
 ```"""
     question = _uwi_thread.QuestionInput(
-        question=f"接続・課金の設定の変更 `{_cell(command.splitlines()[0])}` を許可しますか？",
+        question=f"このホストの{setting}の変更を許可しますか？",
         choices=(
             _uwi_thread.Choice(ALLOW_CHOICE, allow),
             _uwi_thread.Choice(DENY_CHOICE, deny),
@@ -467,22 +513,23 @@ def consume(tool_input: dict[str, Any]) -> str | None:
     return found.path.name
 
 
-def authorize(args: argparse.Namespace, operation: object = None) -> None:
+def authorize(args: argparse.Namespace, operation: object = None) -> BudgetApproval | None:
     """保存の直前で、解析済みの引数から判定する。フックは実行前の文字列しか読めず、書き方によって見逃す。
     pyfltr: allow-comment(判断の理由)
     """
     session_id = delegated_session.current_conversation_session_id(os.environ) or ""
     if not (is_agent_environment() or session_id or delegated_session.is_delegated(os.environ)):
-        return
+        return None
     tool_input = _change_values(args, operation)
+    approval = BudgetApproval(tool_input.get("shared_budgets", {}), tool_input.get("previous_until"))
     if not is_protected(tool_input):
-        return
+        return approval
     _validate_change(tool_input)
     if session_id and config_confirmations.consume(session_id, operation_approvals.fingerprint(tool_input)):
-        return
+        return approval
     if name := consume(tool_input):
         print(f"UWI {name}でユーザーが承認した変更として実行する。", file=sys.stderr)
-        return
+        return approval
     interactive = delegated_session.is_claude_shell(os.environ) and not delegated_session.is_delegated(os.environ)
     raise ActionableError(
         Check.AUTHORITY.explain(

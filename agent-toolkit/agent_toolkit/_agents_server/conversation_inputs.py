@@ -31,6 +31,9 @@ def _find(engine: str, conversation_id: str, message_id: int, *, answered: bool)
     needle = message_format.request_marker(message_id).strip("<!->").lstrip()
     if engine == "opencode":
         return opencode_records.has_user_text(conversation_id, needle, runtime_environment.environment())
+    marks = _USER_LINES.get(engine)
+    if marks is None:
+        return None
     if engine == "claude":
         paths = session_record_paths.find_claude_records(conversation_id)
     elif engine == "codex":
@@ -40,6 +43,9 @@ def _find(engine: str, conversation_id: str, message_id: int, *, answered: bool)
         paths = () if record is None else (record,)
     if not paths:
         return None
-    with paths[0].open(encoding="utf-8", errors="replace") as stream:
-        found = any(needle in line and any(mark in line.replace(" ", "") for mark in _USER_LINES[engine]) for line in stream)
-        return found and (not answered or any('"type":"assistant"' in line.replace(" ", "") for line in stream))
+    for path in paths:
+        with path.open(encoding="utf-8", errors="replace") as stream:
+            found = any(needle in line and any(mark in line.replace(" ", "") for mark in marks) for line in stream)
+            if found and (not answered or any('"type":"assistant"' in line.replace(" ", "") for line in stream)):
+                return True
+    return False

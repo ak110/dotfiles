@@ -206,6 +206,8 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, scenario: _Scenario, run_ref: C
             modelcheck.report_write(False)
             return False
         written = real_update(session_id, mutator)
+        if written:
+            run.events.append(("saved", _actor()))
         modelcheck.report_write(written)
         return written
 
@@ -260,7 +262,7 @@ _WITHIN_APPROVAL = Property(
 )
 _REVOKED = Property(
     "取り消した承認で許可しない",
-    "取消が完了した後に始まった要求を、取り消した承認で許可しない。取消と重なった要求で、取消の前に消費が成立したものは対象外とする",
+    "セッションに取消を保存した後は、消費中の要求も含め、取り消した承認で許可を記録しない",
     "取り消した承認で操作が実行される",
 )
 _VALID_ACCEPTED = Property(
@@ -289,6 +291,10 @@ def _violations(
         found.append(_WITHIN_APPROVAL.violated("承認の回数を超えて許可した"))
     if used is not None and granted > used:
         found.append(_WITHIN_APPROVAL.violated("消費した回数を超えて許可した"))
+    if ("saved", _REVOKER) in run.events:
+        after = run.events[run.events.index(("saved", _REVOKER)) + 1 :]
+        if any(kind == "saved" and (actor in recorded or allowed.get(actor)) for kind, actor in after):
+            found.append(_REVOKED.violated("取消の保存後に許可を記録した"))
     revoked_at = next((index for index, event in enumerate(run.events) if event[0] == "revoked"), None)
     if revoked_at is not None:
         late = [actor for index, (kind, actor) in enumerate(run.events) if kind == "begin" and index > revoked_at]
@@ -322,10 +328,22 @@ MUTANTS = Mutants(
             "approval-state-ignored",
             "承認の状態を見ず、消費や取消の後も有効とみなして照合する。",
             _WITHIN_APPROVAL,
-            (Swap(operation_approvals, "matches", _approval_state_ignored),),
+            (
+                Swap(operation_approvals, "matches", _approval_state_ignored),
+                Swap(operation_permissions, "_still_pending", lambda _real: lambda *_args: True),
+            ),
             detail="承認の回数を超えて許可した",
         ),
+        Mutant(
+            "approval-revocation-ignored",
+            "消費中の取消を見落とし、UWIのコミット後にそのまま許可を記録する。",
+            _REVOKED,
+            (Swap(operation_permissions, "_still_pending", lambda _real: lambda *_args: True),),
+            tests=("test_every_interleaving_keeps_approval_contract[uwi-once-revoke]",),
+            detail="取消の保存後に許可を記録した",
+        ),
     ),
+    extended={"AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS": "all"},
 )
 
 
@@ -433,3 +451,26 @@ def test_every_interleaving_keeps_approval_contract(
     print(summary)
     found = [f"{violation}。順序: {schedule}" for violation, (schedule,) in sorted(report["violations"].items())]
     assert not found, "\n".join([summary, *found])
+
+
+def test_revocation_during_uwi_commit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fixture = _prepare(tmp_path, monkeypatch, _Scenario("uwi-once-revoke", "uwi", "once", True))
+    revoked: dict[str, bool] = {}
+    original = sync.Mutation.commit
+
+    def busy(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("UWIの保存中")
+
+    def commit(_self: sync.Mutation, _message: str, _paths: Any) -> None:
+        original(_self, _message, _paths)
+        monkeypatch.setattr(sync.Storage, "mutation", busy)
+        revoked.update(operation_permissions.revoke_permission(_SESSION, fixture.request["request_id"]))
+
+    monkeypatch.setattr(sync, "DEFAULT_STORAGE", sync.Storage(local_only=True))
+    monkeypatch.setattr(sync.Mutation, "commit", commit)
+    payload = {**fixture.payload, "hook_event_name": "PreToolUse", "tool_use_id": "use-A"}
+    payload.pop("reason")
+    result = operation_permissions.pretooluse(payload)
+    assert revoked == {"changed": True, "complete": False}
+    assert result is not None and not result.allow
+    assert not _recorded(fixture)

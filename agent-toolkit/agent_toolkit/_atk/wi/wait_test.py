@@ -21,7 +21,7 @@ def _item(notes: Path, name: str, kind: str, *, answer: str = "", repo: str = _R
     )
 
 
-@pytest.mark.parametrize("change", ["answered", "awi", "none", "failure"])
+@pytest.mark.parametrize("change", ["answered", "awi", "none", "failure", "transient"])
 def test_wait_reports_change_timeout_or_index_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str
 ) -> None:
@@ -40,13 +40,17 @@ def test_wait_reports_change_timeout_or_index_failure(
     def sleep(seconds: float) -> None:
         nonlocal clock
         clock += seconds
+        if change == "transient" and clock > 2:
+            _item(tmp_path, _NAME, "uwi", answer="回答済み")
+            index.touch()
+            return
         if clock != 2:
             return
         if change == "answered":
             _item(tmp_path, _NAME, "uwi", answer="回答済み")
         elif change == "awi":
             _item(tmp_path, "20261125-123456-005.md", "awi")
-        elif change == "failure":
+        elif change in {"failure", "transient"}:
             index.unlink()
             return
         else:
@@ -59,16 +63,16 @@ def test_wait_reports_change_timeout_or_index_failure(
     timeout = 125 if change == "none" else 5
     rc = wait.cmd_wait(argparse.Namespace(uwi=[_NAME], new_since=baseline, target_repo=_REPO, timeout=timeout), tmp_path)
     output = capsys.readouterr()
-    if change in {"answered", "awi"}:
+    if change in {"answered", "awi", "transient"}:
         assert rc == 0
         expected = (
-            {"type": "uwi", "filename": _NAME}
-            if change == "answered"
-            else {"type": "awi", "filename": "20261125-123456-005.md"}
+            {"type": "uwi", "filename": _NAME} if change != "awi" else {"type": "awi", "filename": "20261125-123456-005.md"}
         )
         assert json.loads(output.out) == expected
     else:
         assert rc == (3 if change == "none" else 1)
+        if change == "failure":
+            assert 2 < clock < timeout
         assert not output.out
     assert sync_times == ([0, 60, 120] if change == "none" else [0])
 

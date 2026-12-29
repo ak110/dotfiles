@@ -340,11 +340,10 @@ class TestSkipPush:
         capsys.readouterr()
 
         with pytest.raises(SystemExit) as second_exc_info:
-            atk.main(["wi", "reject", "fb-002.md"], home=tmp_path)
+            atk.main(["wi", "adopt", "fb-002.md"], home=tmp_path)
         assert second_exc_info.value.code == 0
         commands = [call["cmd"] for call in git_calls]
-        assert sum(command[:4] == ["git", "commit", "-m", "chore: process 1 entry (adopted)"] for command in commands) == 1
-        assert sum(command[:4] == ["git", "commit", "-m", "chore: process 1 entry (rejected)"] for command in commands) == 1
+        assert sum(command[:4] == ["git", "commit", "-m", "chore: process 1 entry (adopted)"] for command in commands) == 2
         assert commands.count(["git", "push"]) == 0
         assert scheduled == [notes]
         assert "--skip-push" not in capsys.readouterr().err
@@ -390,7 +389,8 @@ class TestSkipPush:
         env.wait_for_sync(env.run_transition("adopt", "default-adopt.md"))
         env.assert_entry_state("default-adopt.md", "adopted")
 
-        env.wait_for_sync(env.run_transition("reject", "default-reject.md"))
+        assert not env.run_transition("reject", "default-reject.md")
+        assert env.local_head() == env.remote_head()
         env.assert_entry_state("default-reject.md", "rejected")
 
         git_repository.run_git(second_notes, "pull", "--ff-only")
@@ -412,7 +412,8 @@ class TestSkipPush:
         git_repository.run_git(second_notes, "push")
         remote_update_head = git_repository.run_git(second_notes, "rev-parse", "HEAD").stdout.strip()
 
-        env.wait_for_sync(env.run_transition("reject", "following.md"))
+        assert not env.run_transition("reject", "following.md")
+        assert env.local_head() == env.remote_head()
         assert (
             git_repository.run_git(notes, "merge-base", "--is-ancestor", remote_update_head, "HEAD", check=False).returncode
             == 0
@@ -450,7 +451,8 @@ class TestSkipPush:
             if held_lock.is_locked:
                 held_lock.release(force=True)
 
-        env.wait_for_sync(env.run_transition("reject", "released.md"))
+        assert not env.run_transition("reject", "released.md")
+        assert env.local_head() == env.remote_head()
         env.assert_entry_state("released.md", "rejected")
         env.assert_history(["chore: process 1 entry (rejected)", "chore: process 1 entry (adopted)"])
         with pytest.raises(AssertionError, match="同期完了後の本文が不正"):

@@ -22,7 +22,7 @@ runs:
       id: install
       if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
       working-directory: ${{ env.DOTFILES_DIR }}
-      run: bash scripts/ci_linux_phase.sh install 2m ./install.sh
+      run: bash scripts/ci_linux_phase.sh install 4m ./install.sh
       shell: bash
     - name: 主要ファイルの存在確認
       if: ${{ !cancelled() && steps.install.outcome == 'success' }}

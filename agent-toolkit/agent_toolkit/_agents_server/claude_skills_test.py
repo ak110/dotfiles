@@ -91,8 +91,9 @@ def test_launch_without_declaration_is_not_filtered(project: pathlib.Path, promp
     assert options.skills is None and options.disallowed_tools == []
 
 
-def test_unreadable_inventory_leaves_the_list_whole(tmp_path: pathlib.Path, project: pathlib.Path) -> None:
-    (host_homes.claude_config_dir() / "plugins" / "installed_plugins.json").write_text("{", encoding="utf-8")
+@pytest.mark.parametrize("inventory", ["{", "{}", '{"plugins":{"design@market":[{}]}}'])
+def test_unreadable_inventory_leaves_the_list_whole(tmp_path: pathlib.Path, project: pathlib.Path, inventory: str) -> None:
+    (host_homes.claude_config_dir() / "plugins" / "installed_plugins.json").write_text(inventory, encoding="utf-8")
     options = claude._build_options(str(project), "model", "high", handoff_prompt=_exec_prompt(tmp_path))
     assert options.skills is None
 

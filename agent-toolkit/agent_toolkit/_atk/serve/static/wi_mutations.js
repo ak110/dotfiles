@@ -25,7 +25,7 @@ import {
   loadEntriesAfterChange
 } from "./wi_list.js";
 import {
-  PRESS_AGAIN, RESENDING, beginOperation, unansweredText
+  PRESS_AGAIN, RESENDING, beginOperation, setBusy, unansweredText
 } from "./common.js";
 import {
   emptyListTarget, entryStateText, stateLabel
@@ -280,6 +280,8 @@ async function runDetailMutation(mutation, {answer, input}) {
 
 export async function saveEntry() {
   if (!wiState.currentEntry || wiState.detailRefreshRequired) return;
+  const button = byId('save-entry-button');
+  if (button.ariaBusy === 'true') return;
   const sent = sentFromDetail();
   const content = byId('edit-content').value;
   setFieldError(byId('edit-content'), byId('edit-content-error'), content.trim() ? '' : '全文を入力してください。');
@@ -289,18 +291,21 @@ export async function saveEntry() {
   editAttachments.showError('');
   let payload = {content, expected_content: wiState.currentEntry.content};
   const prepared = editDraft.prepareSave(payload);
+  setBusy(button, true);
   try {
     payload = {...payload, ...await editAttachments.payload()};
   } catch (error) {
     editAttachments.showError(error.message);
     return;
+  } finally {
+    setBusy(button, false);
   }
   if (!isCurrentMutationDetail(sent) || byId('edit-panel').hidden) return;
   const draft = prepared();
   clearDialogMessages('detail');
   await submitDetailMutation({
     operation: 'save', sent, action: `${key}を保存でき`,
-    button: byId('save-entry-button'), typed: byId('edit-content'), inputMode: 'edit',
+    button, typed: byId('edit-content'), inputMode: 'edit',
     focus: field => focusBelowAlert(field, byId('detail-alert')),
     request: timing => draft.send(() => api(path, {method: 'PUT', body: JSON.stringify(payload), timing})),
     message: `${key}を保存しました。`, warning: maskedNotice,
@@ -317,6 +322,8 @@ function shownInOpenDetail(sent, notice, show) {
 
 export async function saveAnswer() {
   if (!wiState.currentEntry || wiState.detailRefreshRequired || wiState.waitingMovePending || pendingDetailButton()) return;
+  const button = byId('save-answer-button');
+  if (button.ariaBusy === 'true') return;
   let base = wiState.currentEntry;
   const thread = base.thread === true;
   const word = answerWord(base);
@@ -334,15 +341,19 @@ export async function saveAnswer() {
   const prepared = answerDraft.prepareSave(payload);
   if (thread) {
     answerAttachments.showError('');
+    setBusy(button, true);
     try {
       Object.assign(payload, {edit_latest: editing !== ''}, await answerAttachments.payload({clear: clearing}));
     } catch (error) {
       answerAttachments.showError(error.message);
       return;
+    } finally {
+      setBusy(button, false);
     }
     if (!isCurrentMutationDetail(sent) || wiState.waitingMovePending || pendingDetailButton() ||
         wiState.editingPostId !== editing) return;
-    base = sent.entry = wiState.currentEntry;
+    const latest = wiState.currentEntry;
+    base = sent.entry = editing && (!latest.answer_editable || latest.posts.at(-1)?.id !== editing) ? wiState.editingEntry : latest;
   }
   clearDialogMessages('detail');
   const draft = prepared();
@@ -370,7 +381,7 @@ export async function saveAnswer() {
   };
   await submitDetailMutation({
     operation: 'answer', sent, action: `${key}へ${word}でき`,
-    button: byId('save-answer-button'), typed: byId('answer-input'),
+    button, typed: byId('answer-input'),
     request: send,
     message: result =>
       result.state === 'adopted' ? `${key}の${word}を保存し、採用済みへ移しました。` :

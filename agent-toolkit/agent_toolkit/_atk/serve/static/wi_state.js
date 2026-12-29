@@ -57,6 +57,7 @@ export const wiState = {
   displayMode: 'normal',
   waitingMovePending: false,
   editingPostId: '',
+  editingEntry: null,
   cooldownTimer: null,
   entryStateDisplays: new Map(),
   currentPage: 1,

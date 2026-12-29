@@ -128,10 +128,17 @@ def cmd_wait(args: argparse.Namespace, notes: Path) -> int:
         index = index_path(notes)
         previous = None
         next_sync = 0.0
+        failures = 0
         while True:
             stamp = index_stamp(index)
             if stamp is None:
-                raise OSError(f"Gitインデックスの変更目印を取得できない: {index}")
+                remaining = deadline - time.monotonic()
+                if failures >= 3 or remaining <= 0:
+                    raise OSError(f"Gitインデックスの変更目印を取得できない: {index}")
+                time.sleep(min(0.05 * 2**failures, remaining))
+                failures += 1
+                continue
+            failures = 0
             if stamp != previous:
                 matches = _matches(notes, names, args.target_repo, baseline)
                 if matches:
