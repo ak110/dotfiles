@@ -103,6 +103,17 @@ def timeout_scope(seconds: float) -> Generator[None]:
         _DEADLINE.reset(token)
 
 
+@contextlib.contextmanager
+def independent_timeout_scope(seconds: float) -> Generator[None]:
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("Gitの期限は正の有限秒数で指定する")
+    token = _DEADLINE.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _DEADLINE.reset(token)
+
+
 def remaining_timeout() -> float | None:
     deadline = _DEADLINE.get()
     return None if deadline is None else max(0.0, deadline - time.monotonic())

@@ -157,7 +157,7 @@ def test_the_orchestrator_gets_the_audit_without_the_notes_for_the_next_audit(
     assert auditor is not None
     report = (
         "状態: completed\n"
-        "点検できた場所: a@host[Linux]\n"
+        f"点検できた場所：{supervisor_audit.local_key()}\n"
         f"オーケストレーターへの伝言{messages}\n"
         "別の場所への依頼: なし\n"
         "停滞の原因:\n- 取り込みの待ち: CIの順番待ち\n\n| ブランチ | WI |\n| --- | --- |\n"
@@ -172,6 +172,7 @@ def test_the_orchestrator_gets_the_audit_without_the_notes_for_the_next_audit(
     ops.end("worker-a")
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
     delivered = ops.sent[-1][1]
+    assert supervisor.state.audit_places == {supervisor_audit.local_key(): ""}
     for kept in (f"オーケストレーターへの伝言{messages}", "別の場所への依頼: なし", "CIの順番待ち", "| ブランチ | WI |"):
         assert kept in delivered
     assert "誤りの記録" in delivered and "気付いた改善点: 照会が遅い" in delivered

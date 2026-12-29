@@ -296,13 +296,65 @@ def test_mail_is_taken_in_once_while_the_notice_about_it_cannot_be_sent(
     assert len(notices) == 3 and "新しいメールで送ってください" in notices[2]
 
 
-def test_corrected_answer_stays_last_when_saving_the_first_reply_fails_once(
+async def _last_error(notes: pathlib.Path, sync: mail_sync.MailSync, monkeypatch: pytest.MonkeyPatch) -> str | None:
+    app = quart.Quart(__name__)
+    with monkeypatch.context() as patch:
+        patch.setattr(mail_sync, "MailSync", lambda *_args: sync)
+        entra_routes.register(app, wi_operations.Operations(notes), threading.Event())
+    status = await (await app.test_client().get("/api/entra/status")).get_json()
+    return status["last"]["error"]
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        b"",
+        b"{",
+        b"[]",
+        b"{}",
+        b"\xff",
+        {"processed": {"id": None}},
+        {"sent": {"id": None}},
+        {"threads": {"wi": {}}},
+        {"notes": [None]},
+        {"since": 1e30},
+        {"last": {"at": None}},
+    ],
+)
+@pytest.mark.asyncio
+async def test_unreadable_state_stops_mail_until_repaired(
+    microsoft: FakeMicrosoft,
+    notes: pathlib.Path,
+    sync: mail_sync.MailSync,
+    monkeypatch: pytest.MonkeyPatch,
+    broken: bytes | dict[str, Any],
+) -> None:
+    microsoft.write("AWI: 依頼", "本文")
+    sync.run()
+    path = mail_sync.default_path()
+    saved = path.read_bytes()
+    if isinstance(broken, dict):
+        broken = json.dumps(json.loads(saved) | broken).encode()
+    path.write_bytes(broken)
+    microsoft.mails.pop()
+    sync.run()
+    assert path.read_bytes() == broken
+    assert len(_awis(notes)) == len(microsoft.received) == 1
+    assert "mail.json" in (await _last_error(notes, sync, monkeypatch) or "")
+    path.write_bytes(saved)
+    sync.run()
+    assert await _last_error(notes, sync, monkeypatch) is None
+
+
+@pytest.mark.asyncio
+async def test_corrected_answer_stays_last_when_saving_the_first_reply_fails_once(
     microsoft: FakeMicrosoft, notes: pathlib.Path, sync: mail_sync.MailSync, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sync.run()
     subject = f"RE: {microsoft.received[0]['subject']}"
     microsoft.write(subject, "1")
     microsoft.write(subject, "2")
+    microsoft.write("AWI: 別件", "本文", attached=True)
     with monkeypatch.context() as patch:
         answer = wi_operations.Operations.answer_uwi
         failures = iter([RuntimeError("別の操作と競合しました")])
@@ -314,7 +366,10 @@ def test_corrected_answer_stays_last_when_saving_the_first_reply_fails_once(
 
         patch.setattr(wi_operations.Operations, "answer_uwi", answer_after_a_conflict)
         sync.run()
+    assert "取り込" in (await _last_error(notes, sync, monkeypatch) or "")
+    assert len(_awis(notes)) == 1 and len(microsoft.received) == 2
     sync.run()
+    assert await _last_error(notes, sync, monkeypatch) is None
     assert [post.body.strip() for post in _thread(notes).posts if post.is_user] == ["A案", "B案"]
 
 

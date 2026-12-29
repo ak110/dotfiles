@@ -256,11 +256,17 @@ def _restored_hook_input(*, antigravity: bool) -> Generator[None]:
     payload = json.loads(raw)
     cwd = payload.get("cwd") if isinstance(payload, dict) else None
     if antigravity and isinstance(payload, dict):
-        workspace = payload.get("workspacePaths")
+        workspace = payload.get("workspacePaths", [])
         cwd = next((value for value in workspace if isinstance(value, str)), None) if isinstance(workspace, list) else None
+        if workspace == []:
+            cwd = str(Path.cwd())
     if not isinstance(cwd, str) or not Path(cwd).is_absolute():
         raise ValueError("フック入力のcwdには絶対パスが必要です")
-    os.chdir(cwd)
+    try:
+        os.chdir(cwd)
+    except FileNotFoundError:
+        if sys.argv[1] not in {"session_end_cleanup", "session_activity"}:
+            raise
     with tempfile.TemporaryFile() as stream:
         stream.write(raw)
         stream.seek(0)
@@ -276,7 +282,8 @@ def main(*, restore_cwd: bool = False) -> int:
         print("次の操作: フック定義の起動コマンドへホスト形式とイベント名を渡す", file=sys.stderr)
         return 2
     source = Path(__file__).resolve()
-    if restore_cwd:
+    bundled = source.parent.name == "scripts"
+    if restore_cwd and not bundled:
         try:
             with _restored_hook_input(antigravity=antigravity):
                 return main()
@@ -285,7 +292,6 @@ def main(*, restore_cwd: bool = False) -> int:
             print("次の操作: ホスト入力のJSONと、cwdまたはworkspacePathsの実在する絶対パスを確認する", file=sys.stderr)
             return 1
     try:
-        bundled = source.parent.name == "scripts"
         root = source.parent.parent if bundled else _external_root()
         launcher = root / "scripts" / "launch.py"
         # プラグイン外の旧呼出し用shimは、更新失敗・延期中の導入済み旧バージョンも起動する。

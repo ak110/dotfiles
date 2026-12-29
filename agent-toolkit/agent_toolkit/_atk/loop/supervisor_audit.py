@@ -310,10 +310,12 @@ class Audits(FailureStreaks):
                 flush=True,
             )
             return
-        checked = next(
-            (line.partition(":")[2].strip().split(",") for line in text.splitlines() if line.startswith("点検できた場所:")), []
-        )
-        st.audit_places = {key: host for key, host in st.audit_places.items() if key in {name.strip() for name in checked}}
+        checked: set[str] = set()
+        for line in text.splitlines():
+            if (field := _REPORT_FIELD.match(line)) and field[1].strip() == "点検できた場所":
+                checked = {name.strip() for name in line[field.end() :].split(",")}
+                break
+        st.audit_places = {key: host for key, host in st.audit_places.items() if key in checked}
         st.audit_succeeded_at = now
         st.audit_failure_count = 0
         st.audit_last_failure_at = None
