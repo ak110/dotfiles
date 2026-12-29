@@ -88,7 +88,7 @@ def test_handoff_prompt_keeps_the_declared_skills(tmp_path: pathlib.Path) -> Non
 @pytest.mark.parametrize("prompt", ["自由本文の委譲", ""])
 def test_launch_without_declaration_is_not_filtered(project: pathlib.Path, prompt: str) -> None:
     options = claude._build_options(str(project), "model", "high", handoff_prompt=prompt)
-    assert options.skills is None and options.disallowed_tools == []
+    assert options.skills is None and options.disallowed_tools == list(claude_skills.UNUSED_TOOLS)
 
 
 @pytest.mark.parametrize("inventory", ["{", "{}", '{"plugins":{"design@market":[{}]}}'])
@@ -96,6 +96,27 @@ def test_unreadable_inventory_leaves_the_list_whole(tmp_path: pathlib.Path, proj
     (host_homes.claude_config_dir() / "plugins" / "installed_plugins.json").write_text(inventory, encoding="utf-8")
     options = claude._build_options(str(project), "model", "high", handoff_prompt=_exec_prompt(tmp_path))
     assert options.skills is None
+
+
+def _delegate_roles() -> list[str]:
+    root = pathlib.Path(claude_skills.__file__).parents[2]
+    return [
+        document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
+        for document in task_documents.role_documents(root)
+        if isinstance(declaration := task_documents.read_declaration(document), task_documents.TaskDocumentDeclaration)
+        and declaration.launch_kind == "delegate"
+    ]
+
+
+@pytest.mark.parametrize("role", _delegate_roles())
+def test_every_delegate_role_lists_only_its_own_skills_from_our_plugins(project: pathlib.Path, role: str) -> None:
+    root = pathlib.Path(claude_skills.__file__).parents[2]
+    prompt = f"{task_documents.task_prompt_header(task_documents.require_role_document(root, role))}\n入力:\n"
+    options = claude._build_options(str(project), "model", "high", handoff_prompt=prompt)
+    declared = claude_skills.role_skills(prompt)
+    assert declared is not None
+    assert {name for name in options.skills if name.startswith(("agent-toolkit:", "agent-basics:"))} == set(declared)
+    assert "personal" in options.skills
 
 
 def test_declared_skills_exist_in_the_distribution() -> None:

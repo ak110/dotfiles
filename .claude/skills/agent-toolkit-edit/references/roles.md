@@ -113,7 +113,7 @@ continuations:
 | `startup_documents` | 起動の本文へ全文を入れる資料の配列。要素は`<プラグイン名>:<スキル名>/<相対パス>.md`か、条件付きの`{document, when}` |
 | `writes_worktree` | 起動cwdの作業ツリーへ書く役割は`true`、書き込み先をその外へ限った役割は`false` |
 | `continuations` | 継続指示の配列 |
-| `skills` | 起動時の一覧に残す`agent-toolkit`・`agent-basics`のスキルの完全名の配列。プロジェクト・ユーザー・ほかのプラグインのスキルは常に残る。省くと一覧を絞らない。`mode: delegate`のClaude Codeの担当だけに適用され、使わないツール（`_agents_server/claude_skills.py`の`UNUSED_TOOLS`）も外れる。外したスキルは`Skill`で起動できないので、担当が使う資料はファイルのパスで示す |
+| `skills` | 起動時の一覧に残す`agent-toolkit`・`agent-basics`のスキルの完全名の配列。プロジェクト・ユーザー・ほかのプラグインのスキルは常に残る。省くと一覧を絞らない。`mode: delegate`のClaude Codeの担当だけに適用される。`mode: delegate`の役割には必ず書く。使わないツール（`_agents_server/claude_skills.py`の`UNUSED_TOOLS`）は、この宣言によらずClaude Codeの通常の委譲の全部で外れる。外したスキルは`Skill`で起動できないので、担当が使う資料はファイルのパスで示す |
 | `result_heads` | 返却形式が共通の状態行（`状態:`）のほかに定める固定行の配列。agents_serverが、終わったかを示す行がないことを理由に1回続きを求めるのは、完了・判定・続行不能・待機の行も、この固定行も、返却のどこにもない時だけである。行の位置、箇条書き、コードブロックは問わない。ほかに続きを求める条件は`docs/development/design-delegation.md`「固定書式の返却」にある |
 
 必須入力が足りない時は、依頼本文があれば起動して応答の`warnings`で知らせ、本文もなければ起動前に断る。

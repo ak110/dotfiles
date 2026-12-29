@@ -15,6 +15,20 @@ continuations:
   - 要求識別子
   references: []
   condition: ''
+skills:
+- agent-toolkit:confirm-with-user
+- agent-toolkit:delegate
+- agent-toolkit:draft-wi
+- agent-toolkit:handle-permission-denial
+- agent-toolkit:report-to-user
+- agent-toolkit:run-commands
+- agent-basics:agent-document-standards
+- agent-basics:bugfix
+- agent-basics:design-standards
+- agent-basics:fetch-sources
+- agent-basics:review-standards
+- agent-basics:reviewee-standards
+- agent-basics:writing-standards
 ---
 
 # WI投入担当タスク
