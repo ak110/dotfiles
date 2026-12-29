@@ -131,6 +131,35 @@ def test_only_an_unanswered_write_is_sent_again_with_its_id() -> None:
     assert result["left"] is True
 
 
+def test_shutdown_preserves_the_write_until_the_server_refuses_or_answers() -> None:
+    result = _run(
+        """
+      const sent = [];
+      let now = 0;
+      Date.now = () => now;
+      for (const [path, payload] of [["batch", {text: "本文"}], ["answer", {filename: "a.md", answer: "はい"}]]) {
+        const attempts = [];
+        sent.push(attempts);
+        for (const [status, code] of [[503, "shutdown"], [409, "shutdown"], [500, "git_interrupted"], [503, "busy"], [200]]) {
+          globalThis.fetch = async (_url, {headers}) => {
+            attempts.push([headers["X-Atk-Write-Id"], headers["X-Atk-Write-Age"]]);
+            return new Response(JSON.stringify({code}), {status, headers: {"Content-Type": "application/json"}});
+          };
+          await writeRequest("/api/entries/" + path, {method: "POST", body: JSON.stringify(payload)});
+          now += 30000;
+        }
+      }
+      return {sent};
+    """
+    )
+    assert len(result["sent"]) == 2
+    for attempts in result["sent"]:
+        first, restarted, interrupted, busy, success = attempts
+        assert restarted == [first[0], "30000"]
+        assert len({first[0], interrupted[0], busy[0], success[0]}) == 4
+        assert all(age is None for _, age in (first, interrupted, busy, success))
+
+
 def test_an_operation_done_again_after_another_one_is_not_answered_from_the_first() -> None:
     result = _run(
         _SENDS
