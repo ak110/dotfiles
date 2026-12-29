@@ -5,19 +5,51 @@ import pathlib
 
 import pytest
 import session_review_evidence as evidence
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, host_homes, session_layout
 from agent_toolkit._testing import delegated_threads
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_stats_support import _write_rollout
 from agent_toolkit._testing.session_evidence_support import (
+    agy_step,
     assistant_usage_entry,
+    claude_call,
     codex_tool_result_entry,
     codex_tool_use_entry,
     events_by_kind,
     read_jsonl,
     usage_record,
+    write_jsonl,
     write_subagent,
 )
+
+
+def test_stats_orders_mixed_threads_by_total_tokens(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    at = "2026-08-19T00:00:01Z"
+    codex = delegated_threads.CODEX_THREAD_ID
+    claude = delegated_threads.CLAUDE_THREAD_ID
+    agy = "a9244465-1577-44a9-a7b0-500b1f976b0e"
+    opencode = "ses_example"
+    _write_rollout(host_homes.codex_home(), codex, [(at, {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20})])
+    write_jsonl(
+        host_homes.claude_config_dir() / "projects" / "repo" / f"{claude}.jsonl",
+        [assistant_usage_entry(at, "m1", usage_record(25, 5))],
+    )
+    write_jsonl(
+        session_layout.session_log_path("root", agy),
+        [agy_step(1, "agent_response", "DONE", usage={"input_tokens": 7, "output_tokens": 3, "total_tokens": 10})],
+    )
+    tokens = {"input": 10, "output": 5, "cache": {"read": 25, "write": 0}}
+    write_jsonl(
+        session_layout.session_log_path("root", opencode, engine="opencode"),
+        [{"type": "step_finish", "sessionID": opencode, "part": {"type": "step-finish", "tokens": tokens}}],
+    )
+    entries = []
+    for engine, sid in (("codex", codex), ("agy", agy), ("claude", claude), ("opencode", opencode)):
+        entries.append(claude_call(at, engine, "mcp__agents_server__start", {"engine": engine}))
+        entries.append(codex_tool_result_entry(at, engine, sid, engine=engine))
+    assert evidence.main([str(_write_transcript(tmp_path, entries)), "--stats"]) == 0
+    rows = events_by_kind(read_jsonl(capsys), "stats-agent-thread")
+    assert [row["thread"] for row in rows] == [opencode, claude, codex, agy]
 
 
 def test_stats_reports_breakdown_of_each_agent_thread(
