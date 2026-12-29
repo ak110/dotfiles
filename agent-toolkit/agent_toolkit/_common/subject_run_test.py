@@ -13,6 +13,8 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 _REPLY = {"type": "result", "result": "終えた"}
 _TURN_END = {"type": "assistant", "message": {"stop_reason": "end_turn"}}
+_STOP_SEQUENCE = {"type": "assistant", "message": {"stop_reason": "stop_sequence"}}
+_API_ERROR = {**_STOP_SEQUENCE, "isApiErrorMessage": True}
 _NOTIFIED = {"type": "system", "subtype": "task_notification"}
 _TIMEOUT = 60
 
@@ -46,6 +48,10 @@ def test_reply_is_found_in_the_output(tmp_path: pathlib.Path, events: tuple[dict
     ("events", "expected"),
     [
         ((_TURN_END, {"type": "system", "subtype": "stop_hook_summary"}, {"type": "cost-state"}), 0),
+        ((_STOP_SEQUENCE,), 0),
+        ((_API_ERROR,), 1),
+        (({**_TURN_END, "isApiErrorMessage": True},), 1),
+        ((_API_ERROR, _TURN_END), 0),
         (({"type": "user"}, {"type": "attachment", "attachment": {"type": "max_turns_reached"}}), 1),
         ((_TURN_END, {"type": "queue-operation", "operation": "enqueue"}), None),
         (({"type": "assistant", "message": {"stop_reason": "tool_use"}},), None),
@@ -67,15 +73,16 @@ time.sleep(600)
 """
 
 
-def test_subject_left_with_background_work_is_ended_and_marked(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize(("reply", "expected"), [(_REPLY, 0), (_API_ERROR, 1)])
+def test_subject_left_with_background_work_is_ended_and_marked(tmp_path: pathlib.Path, reply: dict, expected: int) -> None:
     record = tmp_path / "subject.jsonl"
     late = {"type": "late"}
-    command = [sys.executable, "-c", _LINGERING, json.dumps(_REPLY), json.dumps(late)]
+    command = [sys.executable, "-c", _LINGERING, json.dumps(reply), json.dumps(late)]
     with record.open("a", encoding="utf-8") as out:
         outcome = subject_run.run(command, record, linger=0.1, stdout=out, timeout=_TIMEOUT)
 
-    assert outcome == subject_run.Outcome(0, background_stopped=True)
-    assert record.read_text(encoding="utf-8") == _lines(_REPLY, late, {"type": subject_run.BACKGROUND_STOPPED})
+    assert outcome == subject_run.Outcome(expected, background_stopped=True)
+    assert record.read_text(encoding="utf-8") == _lines(reply, late, {"type": subject_run.BACKGROUND_STOPPED})
 
 
 _WORKING = """import pathlib, sys, time

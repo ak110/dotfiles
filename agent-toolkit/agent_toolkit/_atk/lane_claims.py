@@ -83,7 +83,7 @@ def active(record: dict[str, typing.Any]) -> set[str]:
     """このレーンが今も担当するWIを返す。所有・扱い・返却・割り当て直しの判定は、どれもこれで決める。
     処置を終えたWIと、渡して取り込みを待つWIは、別のレーンか会話が処理していることがある。 pyfltr: allow-comment(判断の理由)
     """
-    return set(_lane_records.allocation(record)["remaining_wis"]) - waiting(record).keys()
+    return _lane_records.held_wis(record) - waiting(record).keys()
 
 
 def _plan(notes: pathlib.Path, names: list[str], callers: frozenset[str], handed: collections.abc.Mapping[str, str]) -> Claims:
@@ -159,6 +159,7 @@ def claim(
     names: collections.abc.Iterable[str],
     callers: frozenset[str],
     *,
+    validate: collections.abc.Callable[[Claims], None] | None = None,
     requested: collections.abc.Set[str] = frozenset(),
     handed: collections.abc.Mapping[str, str] = types.MappingProxyType({}),
 ) -> Claims:
@@ -169,6 +170,8 @@ def claim(
     for attempt in range(1, _ATTEMPTS + 1):
         plan = _plan(notes, targets, callers, handed)
         _require_available(plan, targets, requested)
+        if validate is not None:
+            validate(plan)
         _inherit(notes, targets, callers)
         if not plan.started:
             return plan

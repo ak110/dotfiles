@@ -14,7 +14,6 @@ _PUBLICATION = re.compile(
 )
 _RENAMED = re.compile(r"\b(\w+)\s+as\s+(?!\1\b)\w+")
 _CALLED_FROM_TESTS = {
-    "subscription_first",
     "save_config",
     "list_files",
     "saved_slot",

@@ -85,6 +85,12 @@ fn execute(mut command: Command, hook: bool) -> Result<i32> {
 
 fn git_paths(directory: &Path, queries: &[&str], errors: Stdio) -> Vec<PathBuf> {
     let output = Command::new("git")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_IMPLICIT_WORK_TREE")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .env_remove("GIT_CEILING_DIRECTORIES")
         .args(["rev-parse", "--path-format=absolute"])
         .args(queries)
         .current_dir(directory)
