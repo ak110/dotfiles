@@ -30,7 +30,7 @@ from agent_toolkit._atk import (
     outcome,
     worktree_usage,
 )
-from agent_toolkit._atk.wi import frontmatter, partial_record
+from agent_toolkit._atk.wi import defect_origin, frontmatter, partial_record
 from agent_toolkit._atk.wi.constants import (
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
@@ -599,6 +599,14 @@ def _merge_groups(_subject: Subject, judgment: Judgment) -> None:
     require_merge_groups(judgment.rows)
 
 
+def _defect_origins(_subject: Subject, judgment: Judgment) -> None:
+    """原因を知っている担当が会話を終える前の、最後の機会に知らせる。 pyfltr: allow-comment(判断の理由)"""
+    for wi in lane_treatments.of(judgment.rows, {"adopt"}):
+        parsed = frontmatter.parse_frontmatter(lane_integration_steps.local_wi_text(wi))
+        if parsed is not None:
+            defect_origin.warn(wi, *parsed, settling=True)
+
+
 def _verification(subject: Subject, _judgment: Judgment) -> None:
     if subject.verification_missing:
         raise ValueError(Check.MISTAKE.explain(MISSING_VERIFICATION))
@@ -690,6 +698,7 @@ _CHECKS: tuple[tuple[Callable[[Subject, Judgment], None], _When, Only | None], .
     (_something_to_do, _When.OWNED, Only(Route.BRANCH, "直接の取り込みは、コミットだけを入れて全件を続けられる")),
     (_answers, _When.DECIDED, None),
     (_merge_groups, _When.CARRYING, Only(Route.DIRECT, "マージ用AWIを採用するのは、統合先へ入れる側だけである")),
+    (_defect_origins, _When.DECIDED, None),
     (_verification, _When.CHANGED, Only(Route.DIRECT, "統合先を取り込んだ後の検証は、統合先へ入れる側だけが動かす")),
     (_restart, _When.ANY, Only(Route.DIRECT, "検証した先端の記録は、統合先へ入れる側だけが持つ")),
     (_merge_awis, _When.DECIDED, Only(Route.BRANCH, "マージ用AWIへ変えられないWIは、渡した後に受け取られない")),

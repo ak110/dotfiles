@@ -90,7 +90,7 @@ JSONを1つ返す。
 | レーン1つの内訳 | `lane --agents-session-id <レーン担当のID>` | `wi_stage_costs_lane.py`・`wi_stage_costs_records.py` |
 | 期間の合計と1件あたり | `period --since <開始> --until <終了> --table` | `wi_stage_costs_period.py`・`wi_stage_costs_methods.py` |
 | 全部の場所の合計 | 別の場所で`period --summary`、手元で`--table --remote <JSON>`（受け取れない場所は`--exclude`） | `wi_stage_costs_period.py` |
-| 日ごとの費用・採用の種別・採用の後の不備と、前の7日・前の4週の同じ曜日との比較 | `period --table`の末尾 | `wi_stage_costs_daily.py`・`wi_stage_costs_quality.py` |
+| 日ごとの費用・採用の種別・不備の率と、前の7日・前の4週の同じ曜日との比較 | `period --table`の末尾 | `wi_stage_costs_daily.py`・`wi_stage_costs_quality.py` |
 | 使い道（手順書の読み取り、待つだけの応答など） | `period --table`か`api_cost`の`known_usd_by_use` | `wi_stage_costs_use.py` |
 | 実行レビューの指摘とラウンドの消費 | `period --private-notes <作業ツリー>` | `wi_review_findings.py` |
 | セルフレビューの指摘と消費 | `period --self-reviews` | `wi_review_findings.py` |
