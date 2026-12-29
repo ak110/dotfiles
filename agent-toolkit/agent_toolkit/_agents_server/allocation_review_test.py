@@ -3,13 +3,15 @@ from __future__ import annotations
 import itertools
 import json
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import allocation_review, caller_credentials, session_errors
+from agent_toolkit._agents_server import allocation_review, caller_credentials, runner_client, session_errors
 from agent_toolkit._agents_server.operation_results import OperationResult
 from agent_toolkit._atk import usage_control, usage_review
 from agent_toolkit._common import agents_db, delegated_session, runtime_environment, usage_allocation
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.config_support import _isolate_platformdirs
 from agent_toolkit._testing.limit_policies import submit
 
@@ -89,6 +91,26 @@ async def test_stalled_review_is_interrupted_and_releases_the_next_review(tmp_pa
     failure = store.review_state().failure
     assert failure is not None and failure.session_id == "child" and "時間切れ" in failure.reason
     assert store.begin_review(_materials(work="2"), "second", lambda _: True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["allocation-review", "allocation-reset-check"])
+async def test_unconfirmed_start_is_interrupted(tmp_path, monkeypatch, role):
+    monkeypatch.setattr(runner_client, "_response", AsyncMock(side_effect=TimeoutError))
+    requests = []
+
+    async def dispatch(request):
+        if request.name == "start":
+            with pytest.raises(ActionableError) as raised:
+                await runner_client._opening_response(1, "pending", 0)  # noqa: SLF001
+            return OperationResult.refused(str(raised.value), raised.value)
+        requests.append((request.name, request.arguments))
+        return OperationResult({"status": "interrupted"})
+
+    with runtime_environment.bind(runtime_environment.CallerContext({"HOME": str(tmp_path)}, tmp_path)):
+        result = await allocation_review._run(dispatch, role)  # noqa: SLF001
+    assert requests == [("kill", {"session_id": "pending", "stop": True})]
+    assert result.session_id == "pending" and "時間切れ" in result.reason
 
 
 @pytest.mark.asyncio

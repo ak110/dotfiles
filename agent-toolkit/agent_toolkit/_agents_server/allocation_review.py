@@ -224,6 +224,9 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
     with runtime_environment.bind(owner):
         started = await dispatch(OperationRequest("start", {"cwd": str(caller.cwd), "role": role}))
         if started.error is not None:
+            if isinstance(pending := (started.value or {}).get("pending_start_id"), str):
+                await _discard(dispatch, pending, interrupt=True)
+                return _Result("担当の起動待ちが時間切れ", pending)
             if session_errors.refused_full(started.value):
                 raise _Full
             return _Result(f"見直しの起動が拒否された: {' '.join(started.error.split())[:_REJECTION_LIMIT]}")

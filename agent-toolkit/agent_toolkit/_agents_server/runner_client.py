@@ -605,10 +605,7 @@ async def _opening_response(message_id: int, agent_id: str, deadline: float) -> 
     try:
         return await _response(message_id, deadline - time.monotonic())
     except TimeoutError:
-        raise ActionableError(
-            f"依頼は保存済みですが、期限内に起動の結果を確認できませんでした: {agent_id}",
-            next_action=f"同じ依頼を再発行せず、`atk agents show {agent_id}`で状態を確かめる",
-        ) from None
+        raise session_errors.OpeningTimeout(agent_id) from None
 
 
 async def _response(message_id: int, timeout: float) -> dict[str, Any]:
