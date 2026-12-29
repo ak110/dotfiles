@@ -19,7 +19,7 @@ from agent_toolkit._agents_server import (
     session_errors,
 )
 from agent_toolkit._agents_server.state import LaunchKind
-from agent_toolkit._common import delegated_session, plugin_roots, runtime_environment, task_documents
+from agent_toolkit._common import delegated_session, output_policy, plugin_roots, runtime_environment, task_documents
 from agent_toolkit._testing.agents_server_claude_support import _capture_options
 
 
@@ -320,6 +320,9 @@ def test_every_backend_delivers_the_same_launch_body(
     assert developer.count(_MARKERS[kind]) == 1
     assert developer.count(_MARKERS["result"]) == 1
     assert ("WebFetch・WebSearch" in developer) is (kind == "explore")
+    for engine, prompt in delivered.items():
+        assert isinstance(prompt, str)
+        assert prompt.count(output_policy.CODEX_WAITING) == (engine == "codex"), engine
     assert launch_prompts.base_instructions() == _MARKERS["notice"]
 
 
