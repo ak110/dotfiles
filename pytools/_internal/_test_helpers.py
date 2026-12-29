@@ -18,7 +18,6 @@ from agent_toolkit._common import process_tree
 from agent_toolkit._testing import isolation
 
 from pytools._internal import claude_common as _claude_common
-from pytools._internal import claude_marketplace as _claude_marketplace
 from pytools._internal import claude_plugin_references as _claude_plugin_references
 from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
@@ -59,10 +58,10 @@ def _dotfiles_root(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> p
 
 @pytest.fixture(name="marketplace_paths")
 def _marketplace_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
-    known = tmp_path / "known_marketplaces.json"
+    known = tmp_path / "plugins/known_marketplaces.json"
+    known.parent.mkdir()
     settings = tmp_path / "settings.json"
-    monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", known)
-    monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", settings)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     return known, settings
 
 

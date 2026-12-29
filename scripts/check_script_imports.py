@@ -34,7 +34,7 @@ _DEPENDENCY_IMPORT_NAMES = {
     "pytilpack2": "pytilpack",
     "pyyaml": "yaml",
 }
-_LAYER_ORDER = ("_common", "_git", "_plan", "_atk", "_agents_server", "_hooks")
+_LAYER_ORDER = ("_common", "_git", "_plan", "_review", "_atk", "_agents_server", "_hooks")
 # `importlib.import_module`で後の層を読み込んでよい箇所。新しく足す前に、双方が使う処理を前の層へ移せないかを確かめる。
 # pyfltr: allow-comment(判断の理由)
 _DYNAMIC_LAYER_EDGES: dict[tuple[str, str], str] = {
@@ -458,7 +458,13 @@ def _may_break_layers(text: str, higher_layers: tuple[str, ...]) -> bool:
 def _check_agent_toolkit_layers() -> list[str]:
     scripts_root = _REPO_ROOT / "agent-toolkit/agent_toolkit"
     order = {name: index for index, name in enumerate(_LAYER_ORDER)}
-    problems: list[str] = []
+    packages = {path.name for path in scripts_root.glob("_*") if path.name != "__pycache__" and any(path.rglob("*.py"))}
+    problems = [
+        f"{_display_path(scripts_root / name)}: 層の順序に登録されていない内部サブパッケージ。"
+        "次の操作: 依存の順の位置を決めて、`scripts/check_script_imports.py`の`_LAYER_ORDER`と"
+        "`.claude/skills/agent-toolkit-edit/references/implementation.md`「agent_toolkitパッケージの配置と層」へ加える"
+        for name in sorted(packages - {*_LAYER_ORDER, "_testing"})
+    ]
     dynamic_edges: set[tuple[str, str]] = set()
     for layer in (*_LAYER_ORDER, "_testing"):
         layer_root = scripts_root / layer

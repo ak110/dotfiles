@@ -112,7 +112,7 @@ def test_tool_failures_reach_summary(
     plugins = install_claude_plugins
     monkeypatch.setattr(claude_common, "run_claude", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(claude_common, "resolve_claude", lambda: tmp_path / "claude")
-    monkeypatch.setattr(claude_common, "INSTALLED_PLUGINS_PATH", tmp_path / "plugins.json")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
     monkeypatch.setattr(common, "resolve_executable", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(plugins.codex_plugin_manifests, "local_marketplace", lambda root: root)

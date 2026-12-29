@@ -48,8 +48,7 @@ def test_marketplace_write_operations_use_extended_timeout(monkeypatch, tmp_path
     checks = iter((None, False, True))
     monkeypatch.setattr(claude_common, "run_claude", fake_run_claude)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
-    monkeypatch.setattr(claude_marketplace, "_KNOWN_MARKETPLACES_PATH", tmp_path / "known_marketplaces.json")
-    monkeypatch.setattr(claude_marketplace, "_SETTINGS_JSON_PATH", tmp_path / "settings.json")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(claude_marketplace, "_check_marketplace_from_file", lambda: next(checks))
 
     assert claude_marketplace.ensure_marketplace()

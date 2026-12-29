@@ -158,7 +158,7 @@ def test_review_static_types_whole_repository_and_runs_changed_and_always_target
     assert tests_env is not None and tests_env["PYTEST_TIMEOUT"] == (configured or "60")
 
     previous = run_git(repo, "rev-parse", "HEAD").stdout.strip()
-    monkeypatch.setattr(pyfltr_precommit.verification_records, "previous_review_static_head", lambda _: previous)
+    monkeypatch.setattr(pyfltr_precommit.verification_records, "previous_review_static_head", lambda _root, _base: previous)
     (repo / "src" / "a.py").unlink()
     commit_all(repo, "削除")
     assert pyfltr_precommit.main(["--review-static", base]) == 0

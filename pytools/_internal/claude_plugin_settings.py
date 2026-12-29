@@ -40,7 +40,7 @@ def restore_disabled_plugins(plugin_ids: list[str]) -> None:
 
 
 def read_enabled_plugins() -> dict[str, bool]:
-    path = claude_common.SETTINGS_JSON_PATH
+    path = claude_common.settings_json_path()
     try:
         _, data = common.read_settings(path)
     except ValueError as error:

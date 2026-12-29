@@ -139,8 +139,7 @@ def test_normal_main_applies_host_settings_and_preserves_user_values(
     monkeypatch.setattr(post_apply.update_claude_settings, "sys", type("_Platform", (), {"platform": platform}))
     claude_path = home / ".claude/settings.json"
     gemini_path = home / ".gemini/settings.json"
-    monkeypatch.setattr(post_apply.update_claude_settings, "_SETTINGS_PATH", claude_path)
-    monkeypatch.setattr(post_apply.update_claude_settings, "_CONFIG_PATH", home / ".claude.json")
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     original_claude = {
         "outputStyle": "Explanatory",
         "includeGitInstructions": True,

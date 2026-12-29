@@ -105,7 +105,7 @@ def _branch(repo_root: pathlib.Path) -> str | None:
     return _git(repo_root, "symbolic-ref", "--quiet", "HEAD").stdout.strip() or None
 
 
-def previous_review_static_head(repo_root: pathlib.Path) -> str | None:
+def previous_review_static_head(repo_root: pathlib.Path, current_base: str) -> str | None:
     """同じブランチで最後に全体に成功した、まだ統合先に入っていないコミット。
 
     レビューの指摘は`git commit --amend`でも直すため、今のHEADの祖先かは問わない。
@@ -118,8 +118,12 @@ def previous_review_static_head(repo_root: pathlib.Path) -> str | None:
         head = item.get("head")
         if item.get("branch") != branch or not isinstance(head, str):
             continue
-        if _git(repo_root, "cat-file", "-e", f"{head}^{{commit}}").returncode == 0 and not needs_review_static(repo_root, head):
-            return None if any(_is_ancestor(repo_root, head, ref) for ref in refs) else head
+        base = item.get("base")
+        if not isinstance(base, str) or base == head or not _is_ancestor(repo_root, base, head):
+            continue
+        if any(_is_ancestor(repo_root, head, ref) for ref in refs):
+            return None
+        return head if _is_ancestor(repo_root, base, current_base) else None
     return None
 
 
