@@ -37,6 +37,7 @@ _ROLE, _CHECK_ROLE = allocation_trigger.ROLES
 _COMPLETED = "判断を保存せずに終了（completed）"
 _LOG = logging.getLogger(__name__)
 _REJECTION_LIMIT = 2000
+_WAIT_SECONDS = 30 * 60
 type Dispatch = Callable[[OperationRequest], Awaitable[OperationResult]]
 
 
@@ -156,9 +157,14 @@ class _Result:
     detail: str | None = None
 
 
-async def _discard(dispatch: Dispatch, session_id: str) -> None:
+async def _discard(dispatch: Dispatch, session_id: str, *, interrupt: bool = False) -> None:
     try:
-        result = await dispatch(OperationRequest("stop", {"session_id": session_id}))
+        request = (
+            OperationRequest("kill", {"session_id": session_id, "stop": True})
+            if interrupt
+            else OperationRequest("stop", {"session_id": session_id})
+        )
+        result = await dispatch(request)
         if result.is_error:
             _LOG.warning("期間配分の担当の破棄が拒否されました: %s", session_id)
     except Exception as error:  # noqa: BLE001 -- 破棄に失敗しても見直しの成否は変わらず、保持期間の後に消える
@@ -223,9 +229,17 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
             return _Result(f"見直しの起動が拒否された: {' '.join(started.error.split())[:_REJECTION_LIMIT]}")
         details = started.value or {}
         session_id = details["session_id"]
-        while details.get("status") not in turn_state.TERMINAL_STATUSES:
-            await asyncio.sleep(5)
-            details = await asyncio.to_thread(runner_client.shown, session_id)
+        wait = asyncio.timeout(_WAIT_SECONDS)
+        try:
+            async with wait:
+                while details.get("status") not in turn_state.TERMINAL_STATUSES:
+                    await asyncio.sleep(5)
+                    details = await asyncio.to_thread(runner_client.shown, session_id)
+        except TimeoutError:
+            if not wait.expired():
+                raise
+            await _discard(dispatch, session_id, interrupt=True)
+            return _Result("担当の完了待ちが時間切れ", session_id)
         detail = await asyncio.to_thread(_completion_detail, owner_root_id, session_id, details)
         await _discard(dispatch, session_id)
         return _Result(f"判断を保存せずに終了（{details['status']}）", session_id, detail)

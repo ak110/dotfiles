@@ -68,6 +68,30 @@ def test_an_ended_review_does_not_finish_its_successor(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_stalled_review_is_interrupted_and_releases_the_next_review(tmp_path, monkeypatch):
+    store = usage_allocation.Store(tmp_path, "env")
+    monkeypatch.setattr(usage_control, "local_store", lambda: store)
+    monkeypatch.setattr(
+        allocation_review, "_begin", lambda process: store.begin_review(_materials(work="1"), process, lambda _: True)
+    )
+    monkeypatch.setattr(allocation_review, "_WAIT_SECONDS", 0)
+    requests = []
+
+    async def dispatch(request):
+        if request.name == "start":
+            return OperationResult({"status": "running", "session_id": "child"})
+        requests.append((request.name, request.arguments, store.review_state().process))
+        return OperationResult({"status": "interrupted"})
+
+    with runtime_environment.bind(runtime_environment.CallerContext({"HOME": str(tmp_path)}, tmp_path)):
+        await allocation_review._review("first", dispatch)  # noqa: SLF001
+    assert requests == [("kill", {"session_id": "child", "stop": True}, "first")]
+    failure = store.review_state().failure
+    assert failure is not None and failure.session_id == "child" and "時間切れ" in failure.reason
+    assert store.begin_review(_materials(work="2"), "second", lambda _: True)
+
+
+@pytest.mark.asyncio
 async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
     caller = runtime_environment.CallerContext({"CODEX_THREAD_ID": str(uuid.uuid4()), "HOME": str(tmp_path)}, tmp_path)
     requests = []
