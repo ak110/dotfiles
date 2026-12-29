@@ -284,7 +284,7 @@ process-loopの会話は個別の振り返りの対象にならないため、�
 手順3・4で決めた質問UWIのほかに、採用した提案のAWIと、結果の報告用UWIを1件残す。
 
 - 「直す」と決めた提案は、`agent-toolkit:draft-wi/SKILL.md`に従い検収して、提案の所属リポジトリへ`proposal_id`と`source: session-review`を付けたAWIとして登録する。
-- 報告用UWIは、表題を`# 報告:`で始め、`atk wi add --type=uwi --question-type=post-approval --target-repo <起動入力のtarget_repo> --body-file <原稿>`で保存する。
+- 報告用UWIは、表題を`# 報告:`で始め、`atk wi add --type=uwi --from-wi <WI名かnone> --question-type=post-approval --target-repo <起動入力のtarget_repo> --body-file <原稿>`で保存する。
   `source`・起動単位（`scope`）・週枠はCLIが補うため、指定しない。
   登録したAWI（提案IDとファイル名）と、見送った提案ごとの理由を書く。
 - 全登録先について、完全OIDと、次の区別を書く。

@@ -64,12 +64,13 @@ description: >
 入力の先頭に`--uwi`がある時は、ユーザーが端末を離れて`atk serve`から答えられるように、`方針確認`の後の質問と完了報告を、1つのUWIに続けて書く。
 `方針確認`は、指定がない時と同じく端末で行う。
 
-1. 最初の質問か報告でUWIを作り（`atk wi add --type=uwi --source=implement`）、その後は`atk wi reply <UWI>`で同じUWIに足す（ユーザーの投稿がある時は、`atk wi show`で読んだ最後の投稿のIDを`--post <ID>`で渡す）。
+1. 最初の質問か報告でUWIを作る（`atk wi add --type=uwi --from-wi <WI名かnone> --source=implement`）。
+   その後は`atk wi reply <UWI>`で同じUWIに足す（ユーザーの投稿がある時は、`atk wi show`で読んだ最後の投稿のIDを`--post <ID>`で渡す）。
    質問は`--question-file`で1問ずつ渡し、前の問いが未回答なら、回答を受けてから次を足す（先に足すと、前の問いへの回答が承認として扱われない）。
    完了報告は、`atk wi adopt <UWI> --reply-file <報告>`で最後の投稿として残して閉じる（画面に「未確認の返事」と出る）。
    ユーザーの投稿がある時だけ`--answer-dispositions <JSON>`も要り、`post`に最後の投稿のIDを書く。
    この投稿は、`agent-toolkit:report-to-user`の見出しの書式を使わず、会話の文章で書く。
-   質問が1度もなかった時は、`atk wi add`の`--question-type=report --notice=now --body-file`で作る（本文の1行目は`# 報告: <結果>`。閉じるのは読んだユーザーで、`adopt`しない）。
+   質問が1度もなかった時は、`atk wi add --from-wi <WI名かnone>`の`--question-type=report --notice=now --body-file`で作る（本文の1行目は`# 報告: <結果>`。閉じるのは読んだユーザーで、`adopt`しない）。
    本文は、端末の会話を読んでいない人が読むものとして、`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」に従って書く。
 2. 端末には、書いたUWIの名前だけを出す（完了報告の`send_to_user`も同じ）。
 3. 質問を書いたら、待つ間にできる作業を進め、`atk wi wait --uwi <UWI> --timeout <秒>`を背景で実行して回答を受ける。

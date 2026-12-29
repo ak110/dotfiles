@@ -19,6 +19,7 @@
 報告用UWIの`自ら確定した判断:`は、WIの`## 処理結果`から集める。
 書式と省略条件は`agent-toolkit:report-to-user/SKILL.md`「作業完了報告のフォーマット」と同じく変えやすさの2分類・番号ラベル・推測フラグに従う。
 画面の見た目を変えた時は、WIに添付した変更前後の画像を`成果:`に添える。
-新規は`atk wi add --type=uwi --question-type=post-approval --body-file <絶対パス> --source <source>`、更新は`atk wi edit`またはスレッド返信で保存する（終了コード0と`成功:`の表示で保存は終わりである）。
+新規は`atk wi add --type=uwi --from-wi <WI名かnone> --question-type=post-approval --body-file <絶対パス> --source <source>`で保存する。
+更新は`atk wi edit`またはスレッド返信で保存する（終了コード0と`成功:`の表示で保存は終わりである）。
 `atk run-skill`の完了報告は起動元指定のリポジトリに`--source`を省いて新規保存する（`source`と`scope`は`atk wi add`が書く）。
 起動元は実行IDで保存を確かめる。
