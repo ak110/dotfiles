@@ -18,7 +18,14 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.state import SessionResumeState
 from agent_toolkit._atk.loop_state import orchestrator_identity
-from agent_toolkit._common import agents_db, agents_replacement, process_identity, session_registry, status_reader
+from agent_toolkit._common import (
+    agents_db,
+    agents_replacement,
+    process_identity,
+    session_activity,
+    session_registry,
+    status_reader,
+)
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import legacy_registry, legacy_status_files
@@ -137,17 +144,16 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
     assert shown["finished-unread"]["result_available"] is True
     assert shown["finished-unread"]["status"] == "completed"
     assert admission.observe(state_root).working_sessions == (_SAME_LABEL_LIVE, "next-turn")
-    [screen_root] = session_listing.serve_agent_listing()
-    assert {child["id"]: child["running"] for child in screen_root["children"]} == {
-        _SAME_LABEL_LIVE: True,
-        "next-turn": True,
-        "finished-unread": False,
-    }
-    assert "name" not in screen_root and screen_root["status"] == "不明"
+    assert session_listing.serve_agent_listing() == []
     directory = orchestrator_identity.supervisor_directory(state_root)
     directory.mkdir(parents=True)
     (directory / "state.json").write_text(json.dumps({"supervisor_id": _ROOT}), encoding="utf-8")
     [stopped] = session_listing.serve_agent_listing()
+    assert {child["id"]: child["running"] for child in stopped["children"]} == {
+        _SAME_LABEL_LIVE: True,
+        "next-turn": True,
+        "finished-unread": False,
+    }
     assert (stopped.get("name"), stopped["status"]) == ("process-loop", "終了")
     process = process_identity.ProcessIdentity.of(os.getpid())
     assert process is not None
@@ -160,6 +166,13 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
 @pytest.mark.parametrize("kind", ["send", "replace"])
 async def test_ended_agent_waiting_to_continue_is_running_everywhere(state_root: pathlib.Path, kind: str) -> None:
     _write_projection(state_root, [])
+    identity = process_identity.ProcessIdentity.of(os.getpid())
+    assert identity is not None
+    session_activity.record_activity(
+        {"session_id": _ROOT, "hook_event_name": "SessionStart"},
+        process=session_activity.HostProcess("claude", identity),
+        state_root=state_root,
+    )
     now = agents_db.now()
     row = {"turn_seq": 1, "status": "completed", "label": "作業", "engine": "claude", "started_at": now, "updated_at": now}
 

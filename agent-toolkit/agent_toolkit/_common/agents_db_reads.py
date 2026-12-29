@@ -256,6 +256,19 @@ def public_row(
     connection: sqlite3.Connection, selected: sqlite3.Row | Mapping[str, Any], recorded_row: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
     row = json.loads(selected["row"]) if recorded_row is None else dict(recorded_row)
+    try:
+        caller_raw = selected["caller"]
+    except KeyError, IndexError:
+        caller_raw = None
+    if isinstance(caller_raw, str) and caller_raw:
+        try:
+            caller_data = json.loads(caller_raw)
+        except ValueError:
+            caller_data = None
+        if isinstance(caller_data, dict):
+            display_parent = caller_data.get("display_parent_id")
+            if isinstance(display_parent, str) and display_parent:
+                row["display_parent_id"] = display_parent
     row.update(
         session_id=selected["id"],
         owner_status_file=selected["owner_writer"],
@@ -308,6 +321,40 @@ def rows_by_owner(state_root: pathlib.Path | None = None, *, unsettled: bool) ->
     with connect(state_root) as connection, snapshot(connection):
         for place in _places(connection, "state<>'closed'", source=_UNSETTLED if unsettled else _LISTED):
             found.setdefault(place["owner_root"], []).append(public_row(connection, _full(connection, place["id"])))
+    return found
+
+
+def ancestor_rows(
+    identifiers: Iterable[str], state_root: pathlib.Path | None = None
+) -> dict[str, tuple[str, dict[str, Any], tuple[str, ...]]]:
+    """一覧に載っていない親を、指定されたIDの系統だけ既存DBからたどる。 pyfltr: allow-comment(判断の理由)"""
+    found: dict[str, tuple[str, dict[str, Any], tuple[str, ...]]] = {}
+    if not exists(state_root):
+        return found
+    pending = [value for value in identifiers if value]
+    seen: set[str] = set()
+    with connect(state_root) as connection, snapshot(connection):
+        while pending:
+            current = pending.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            selected = agent(connection, current) if is_agent_id(current) else agent_of_conversation(connection, current)
+            if selected is None:
+                continue
+            agent_id = selected["id"]
+            if agent_id in found:
+                continue
+            row = public_row(connection, selected)
+            convs = conversations(connection, agent_id)
+            found[agent_id] = (selected["owner_root"], row, convs)
+            for next_id in (
+                selected["parent_id"],
+                row.get("display_parent_id"),
+                selected["owner_root"],
+            ):
+                if isinstance(next_id, str) and next_id and next_id not in seen:
+                    pending.append(next_id)
     return found
 
 

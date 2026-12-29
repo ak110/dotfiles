@@ -187,6 +187,10 @@ async def start(
     launch_kind = cast(state.LaunchKind, mode)
     payload, withheld = await asyncio.to_thread(caller_credentials.split, caller)
     await asyncio.to_thread(_require_credentials_of, parent or place.orchestrator, caller, withheld)
+    display_parent = runtime_environment.environment().get(allocation_trigger.DISPLAY_PARENT_ENV)
+    payload["environment"].pop(allocation_trigger.DISPLAY_PARENT_ENV, None)
+    if display_parent and parent is None:
+        payload["display_parent_id"] = display_parent
     if place.orchestrator is not None:
         payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
     engine = await asyncio.to_thread(_first_engine, resolved, launch_kind)
@@ -251,7 +255,13 @@ async def start(
     try:
         message_id = await asyncio.shield(creation)
         role = None if startup_document is None else startup_document.name
-        await asyncio.to_thread(allocation_trigger.after_start, caller, role, pathlib.Path(root))
+        await asyncio.to_thread(
+            allocation_trigger.after_start,
+            caller,
+            role,
+            pathlib.Path(root),
+            display_parent=place.parent_id or place.orchestrator or place.owner_root,
+        )
         await asyncio.to_thread(steward.ensure)
         _accepted()
         try:
