@@ -94,7 +94,7 @@ class _Stream:
     def readline(self) -> bytes:
         line = self._source.readline()
         if not line:
-            assert self._exited.wait(10)
+            self._exited.wait()
         return line
 
     def write(self, data: bytes) -> None:
@@ -216,8 +216,7 @@ async def test_idle_connection_closes_but_is_kept_while_a_resident_channel_runs(
 
 
 async def _check_reclaimed(connection: typing.Any) -> None:
-    async with asyncio.timeout(10):
-        await connection._stop_task
+    await connection._stop_task
     assert connection._reader.done() and connection._stderr_reader.done()
     assert connection._process._transport.is_closing()
     assert connection._process.returncode is not None

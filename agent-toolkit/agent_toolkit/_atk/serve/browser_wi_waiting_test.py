@@ -15,6 +15,7 @@ from agent_toolkit._testing.screen_order import counted_reads
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
@@ -193,7 +194,8 @@ async def test_closed_without_reply_shows_result_until_confirmed(browser_harness
     await expect(entry).to_have_attribute("data-terminal", "false")
 
     async def check_background(link: playwright.async_api.Locator, token: str) -> None:
-        background, shadow, expected = await link.evaluate(
+        background, shadow, expected = await measure(
+            link,
             """(link, token) => {
                 const style = getComputedStyle(link.closest(".entry-row"));
                 const canvas = document.createElement("canvas").getContext("2d");
