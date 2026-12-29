@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+import time
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeGuard
 
@@ -82,6 +83,13 @@ def _handoff_text(note: str, text: str) -> tuple[str, str]:
     return guide, "\n".join([*lines[:kept], "", index])
 
 
+def _stale_note(reason: judgment.LaneReason) -> str:
+    if not (stale := judgment.stale_parts(reason, time.time())):
+        return ""
+    ages = "、".join(f"{name}（{int(age // 3600)}時間前）" for name, age in stale)
+    return f"\n- 24時間以上書き直していない部分: {ages}。今も当てはまるか確かめ、済んだ条件を消す。"
+
+
 class Handoffs(Wakes):
     _swept_at: float | None
     waiting: bool
@@ -140,7 +148,7 @@ class Handoffs(Wakes):
         sections = [] if self.state.drain is None else [DRAIN_SECTION]
         try:
             reason = judgment.lane_reason(self.directory)
-            line = None if reason is None else f"- {clock(reason['at'])}記録: {reason['text']}"
+            line = None if reason is None else f"- {clock(reason['at'])}記録: {reason['text']}{_stale_note(reason)}"
         except OSError as error:
             line = (
                 f"- `judgment.json`を読めなかった（{error}）。"

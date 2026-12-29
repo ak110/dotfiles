@@ -168,6 +168,56 @@ def test_claude_child_is_told_once_to_hand_off_from_its_own_usage(tmp_path: Path
     assert boundary_notice(_SESSION, {"transcript_path": str(parent)}, environ)
 
 
+@pytest.mark.parametrize("child", [False, True], ids=["delegated", "agent-child"])
+def test_delegate_is_told_once_more_at_ceiling_to_hand_off_regardless_of_remaining_work(tmp_path: Path, child: bool) -> None:
+    trace = tmp_path / f"{_SESSION}.jsonl"
+    payload = {"transcript_path": str(trace)}
+    environ = {} if child else {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}
+    record, extra = trace, {}
+    if child:
+        record = tmp_path / _SESSION / "subagents" / "agent-a1.jsonl"
+        record.parent.mkdir(parents=True)
+        payload["agent_id"] = "a1"
+        extra = {"isSidechain": True, "agentId": "a1"}
+
+    def notice(tokens: int) -> str | None:
+        _append(record, {**_usage(tokens), **extra})
+        return boundary_notice(_SESSION, payload, environ)
+
+    first, ceiling = context_policy.BOUNDARY_TOKENS + 1, context_policy.ROTATION_CEILING_TOKENS
+    compact = {"type": "system", "subtype": "compact_boundary", "sessionId": _SESSION, **extra}
+    conditional = f"{context_policy.HANDOFF_MIN_RESPONSES}応答を超えて"
+    for _ in range(2):
+        text = notice(first)
+        assert text is not None and conditional in text
+        assert notice(ceiling) is None
+        text = notice(ceiling + 1)
+        assert text is not None and conditional not in text
+        assert "見込みによらず" in text and "context_handoff" in text
+        assert notice(ceiling + 2) is None
+        assert notice(first) is None
+        assert notice(ceiling + 3) is None
+        _append(record, compact)
+    text = notice(ceiling + 1)
+    assert text is not None and conditional not in text
+    assert notice(first) is None
+    assert notice(ceiling + 2) is None
+
+
+@pytest.mark.parametrize("orchestrator", [True, False], ids=["orchestrator", "interactive"])
+def test_ceiling_does_not_repeat_notice_for_sessions_that_do_not_hand_off(tmp_path: Path, orchestrator: bool) -> None:
+    trace = tmp_path / f"{_SESSION}.jsonl"
+    payload = {"transcript_path": str(trace)}
+    environ = {}
+    if orchestrator:
+        payload["cwd"] = str(orchestrator_identity.orchestrator_cwd())
+        environ = {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"}
+    _append(trace, _usage(context_policy.BOUNDARY_TOKENS + 1))
+    assert boundary_notice(_SESSION, payload, environ)
+    _append(trace, _usage(context_policy.ROTATION_CEILING_TOKENS + 1))
+    assert boundary_notice(_SESSION, payload, environ) is None
+
+
 def test_codex_child_is_not_told_to_hand_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     day = tmp_path / "sessions" / "2026" / "12" / "05"

@@ -80,6 +80,19 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
             f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのターンで行う。コマンドの出力 {item.get('body')}"
             + _inlined(item.get("body"), shown, "出力の全文", item)
         )
+    if "intake_ready" in item:
+        return (
+            f"{head} 見直し時刻か契機を迎えた改善点の保留が{item['intake_ready']}件ある。"
+            "atk run-script improvement-intake -- list --undecidedで読み、処置をまとめて決めてdecideで残す。"
+            "同じ項目は繰り返し知らせない。"
+        )
+    if "expiring" in item:
+        rows = "".join(f"\n  - {row['title']}（担当 {row['agent']}）: {row['text']}" for row in item["expiring"])
+        return (
+            f"{head} 数時間で尽きる見込みの利用枠を使う、未提出のレーンがある。"
+            "`agent-toolkit:process-loop`「レーンの進め方」に従い、担当へ先行提出を頼む。"
+            "同じ枠について同じレーンを繰り返し知らせない。" + rows
+        )
     if "awi" in item:
         what = "にコメントした" if item.get("commented") else "を登録した"
         return (
@@ -97,7 +110,11 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
         )
     if "uwi_answered" in item:
         if item.get("held"):
-            guidance = "着手した担当がこの投稿にも返事を書くため、返事も担当の起動もしない（担当が止まれば、候補の表に出る）。"
+            guidance = (
+                "着手した担当がこの投稿にも返事を書くため、返事も別の担当の起動もしない。"
+                "担当が`atk agents list`で動作中なら、古い前提で進めないよう、投稿の全文を`atk agents send-message`で送る"
+                "（止まっていれば、候補の表に出る）。"
+            )
         elif item.get("choice_only"):
             guidance = ""
         else:

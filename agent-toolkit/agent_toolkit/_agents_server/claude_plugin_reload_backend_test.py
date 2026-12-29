@@ -2,7 +2,6 @@ import asyncio
 import contextlib
 import json
 import pathlib
-import shutil
 import subprocess
 from types import SimpleNamespace
 from typing import Any, cast
@@ -72,6 +71,7 @@ async def test_cli_reloads_at_its_original_launch_path(
             ),
             encoding="utf-8",
         )
+    monkeypatch.setattr(launch_prompts.plugin_roots, "resolve_plugin_root", lambda *_args: basics)
     options_builder = claude._build_options
     reloaders: list[claude_plugins.ClaudePluginReloader] = []
     reloaded = asyncio.Queue()
@@ -85,7 +85,6 @@ async def test_cli_reloads_at_its_original_launch_path(
     class Reloader(claude_plugins.ClaudePluginReloader):
         async def prepare(self) -> None:
             await super().prepare()
-            shutil.copytree(basics, pathlib.Path(self.options["plugins"][0]["path"]).parent / "agent-basics")
             reloaders.append(self)
 
         def _inventory(self) -> list[claude_plugins._InstalledPlugin | claude_plugins._WatchPlugin]:
@@ -292,16 +291,13 @@ async def test_reload_failure_keeps_connection_and_completes_followup(
     manifest.write_text(json.dumps({"name": "agent-toolkit", "version": "1.0.0"}), encoding="utf-8")
     (root / "skills").mkdir()
     (root / "skills/content.md").write_text("旧入力", encoding="utf-8")
+    monkeypatch.setattr(launch_prompts.plugin_roots, "resolve_plugin_root", lambda *_args: tmp_path)
     broken = False
 
     class Reloader(claude_plugins.ClaudePluginReloader):
         async def prepare(self) -> None:
             self.options["plugins"] = [{"type": "local", "path": str(root)}]
             await super().prepare()
-            basics = pathlib.Path(self.options["plugins"][0]["path"]).parent / "agent-basics"
-            (basics / ".claude-plugin").mkdir(parents=True)
-            (basics / ".claude-plugin/plugin.json").write_text(json.dumps({"name": "agent-basics"}), encoding="utf-8")
-            (basics / "skills").mkdir()
             reloaders.append(self)
 
         def _inventory(self) -> list[claude_plugins._InstalledPlugin | claude_plugins._WatchPlugin]:
@@ -373,6 +369,10 @@ async def test_real_prepare_inventory_and_optional_monitor_preserve_backend_work
         json.dumps({"name": "agent-toolkit", "version": "1.0.0"}), encoding="utf-8"
     )
     (source / "skills").mkdir()
+    basics = tmp_path / "agent-basics"
+    (basics / ".claude-plugin").mkdir(parents=True)
+    (basics / ".claude-plugin/plugin.json").write_text(json.dumps({"name": "agent-basics"}), encoding="utf-8")
+    monkeypatch.setattr(launch_prompts.plugin_roots, "resolve_plugin_root", lambda *_args: basics)
     reloaders: list[claude_plugins.ClaudePluginReloader] = []
     inventory_calls: list[list[str]] = []
     control_calls: list[dict[str, str]] = []
@@ -393,10 +393,6 @@ async def test_real_prepare_inventory_and_optional_monitor_preserve_backend_work
         async def prepare(self) -> None:
             self.options["plugins"] = [{"type": "local", "path": str(source)}]
             await super().prepare()
-            basics = pathlib.Path(self.options["plugins"][0]["path"]).parent / "agent-basics"
-            (basics / ".claude-plugin").mkdir(parents=True)
-            (basics / ".claude-plugin/plugin.json").write_text(json.dumps({"name": "agent-basics"}), encoding="utf-8")
-            (basics / "skills").mkdir()
             reloaders.append(self)
 
         def _inventory(self) -> list[claude_plugins._InstalledPlugin | claude_plugins._WatchPlugin]:

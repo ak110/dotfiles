@@ -611,7 +611,7 @@ def read_many(requests: list[ReadRequest]) -> Iterator[_Usage]:
     if workers < 2 or len(requests) < 32:
         yield from itertools.starmap(_read_files, requests)
         return
-    with concurrent.futures.ProcessPoolExecutor(max_workers=workers, initializer=background_priority.lower_after_grace) as pool:
+    with concurrent.futures.ProcessPoolExecutor(max_workers=workers, initializer=background_priority.start_pool_worker) as pool:
         yield from pool.map(_read_files, *zip(*requests, strict=True), buffersize=workers * 2)
 
 

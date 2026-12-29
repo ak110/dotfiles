@@ -16,6 +16,11 @@ required_inputs:
 optional_inputs:
 - レーン識別子
 writes_worktree: true
+skills:
+- agent-toolkit:handle-permission-denial
+- agent-toolkit:run-commands
+- agent-basics:review-standards
+- agent-basics:ui-ux-standards
 ---
 
 # UI/UXレビュータスク

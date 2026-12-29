@@ -221,7 +221,7 @@ async def test_claude_reload_replaces_caller_version_with_resources(tmp_path: pa
     caller = tmp_path / "caller"
     (caller / ".claude-plugin").mkdir(parents=True)
     (caller / ".claude-plugin/plugin.json").write_text('{"name": "agent-toolkit", "version": "1.0.0"}', encoding="utf-8")
-    environment = {delegated_session.CALLER_PLUGIN_ROOT_ENV: str(caller)}
+    environment = {"HOME": str(tmp_path), delegated_session.CALLER_PLUGIN_ROOT_ENV: str(caller)}
     deliveries = ContextDeliveries()
     client = QueueClaudeClient([[]])
     reloader = cast(Any, SimpleNamespace(plugin_path=plugin_root.SERVER_PLUGIN_ROOT, updated=True))
@@ -234,6 +234,28 @@ async def test_claude_reload_replaces_caller_version_with_resources(tmp_path: pa
     assert client.queries[0].count('kind="caller-runtime"') == 1
     assert "バージョンは 1.0.0" in client.queries[0]
     assert client.queries == [prefix.apply(follow_up)]
+
+
+def test_caller_notice_is_resent_for_new_version_but_not_for_new_copy(tmp_path: pathlib.Path) -> None:
+    deliveries = ContextDeliveries()
+
+    def deliver(name: str, version: str) -> str:
+        caller = tmp_path / name
+        (caller / ".claude-plugin").mkdir(parents=True)
+        manifest = {"name": "agent-toolkit", "version": version}
+        (caller / ".claude-plugin/plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+        environment = {"HOME": str(tmp_path), delegated_session.CALLER_PLUGIN_ROOT_ENV: str(caller)}
+        with runtime_environment.bind(runtime_environment.CallerContext(environment, tmp_path)):
+            prefix = launch_prompts.resource_prefix(
+                deliveries, "server", plugin_root.SERVER_PLUGIN_ROOT, "claude", str(tmp_path)
+            )
+        deliveries.record(prefix)
+        return prefix.text
+
+    first = deliver("turn-1", "1.0.0")
+    assert str(tmp_path / "turn-1") in first
+    assert deliver("turn-2", "1.0.0") == ""
+    assert "バージョンは 2.0.0" in deliver("turn-3", "2.0.0")
 
 
 def test_resource_prefix_is_composed_only_through_delivery_records() -> None:

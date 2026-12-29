@@ -23,7 +23,13 @@ def occupying(state_root: pathlib.Path | None = None) -> list[dict[str, Any]]:
         working = [place["id"] for place in agents_db.unsettled(connection) if agents_db.working(connection, place)]
         selected = [row for agent_id in working if (row := agents_db.agent(connection, agent_id)) is not None]
     return [
-        {**json.loads(row["row"]), "session_id": row["id"], "conversation_id": row["conv_id"], "status": "running"}
+        {
+            **json.loads(row["row"]),
+            "session_id": row["id"],
+            "conversation_id": row["conv_id"],
+            "parent_id": row["parent_id"],
+            "status": "running",
+        }
         for row in selected
     ]
 

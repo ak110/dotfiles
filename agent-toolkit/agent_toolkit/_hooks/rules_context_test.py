@@ -113,13 +113,13 @@ def test_session_start_carries_no_rule_bodies_and_only_expected_document_referen
         str(rules_context.SUBAGENT_PLAYBOOK_PATH),
     }
     announced = plugin_environment.cli_instructions(rules_context.PLUGIN_ROOT) in output
-    assert announced is not (delegated and host == "claude")
+    assert announced is not delegated
 
 
 _DELEGATED_ENVIRONMENTS = [None, ("AGENT_TOOLKIT_DELEGATED_SESSION", "1"), ("AGENT_TOOLKIT_OWNER_SESSION", "owner")]
 
 
-@pytest.mark.parametrize("host", ["claude", "codex"])
+@pytest.mark.parametrize("host", ["claude", "codex", "agy"])
 @pytest.mark.parametrize("run_skill", [False, True])
 @pytest.mark.parametrize("entrypoint", [None, "cli", "sdk-cli"])
 @pytest.mark.parametrize("agent_id", [None, "builtin-child"])
@@ -146,8 +146,10 @@ def test_session_start_delegated_requests_reread_only_after_compaction(
     if environment is not None:
         monkeypatch.setenv(*environment)
     payload = {"hook_event_name": "SessionStart", "source": source} | ({"agent_id": agent_id} if agent_id else {})
-    handler = rules_context.main if host == "claude" else rules_context_codex.main
-    handler(json.dumps(payload))
+    if host == "codex":
+        rules_context_codex.main(json.dumps(payload))
+    else:
+        rules_context.main(json.dumps(payload), host=host)
     output = _output(capsys)
     delegated = environment is not None or agent_id is not None
     without_screen = run_skill or entrypoint == "sdk-cli"
@@ -157,7 +159,7 @@ def test_session_start_delegated_requests_reread_only_after_compaction(
     assert (re.search(r"操作の承認[^。]*AskUserQuestion", output) is not None) == interactive
     assert ("ユーザー向けの本文は最終応答に書いてください" in output) == (host == "claude" and not delegated and without_screen)
     assert output.count(notice_text.DELEGATED_COMPACT_NOTICE) == (1 if delegated and source == "compact" else 0)
-    in_system_prompt = host == "claude" and environment is not None and agent_id is None
+    in_system_prompt = environment is not None and agent_id is None
     assert ("起動部分: " in output) is not in_system_prompt
     if delegated:
         assert rules_context.ENTRY_START_NOTICE not in output

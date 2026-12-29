@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     engine_types,
     launch_prompts,
     mcp_tools,
+    plugin_root,
     session_errors,
     shared_roots,
 )
@@ -94,8 +95,10 @@ async def test_cli_inherits_prepared_conversation_environment(monkeypatch: pytes
             "agent_toolkit_owner_session",
             "agent_toolkit_delegated_session",
             "agent_toolkit_status_host_session",
+            "agent_toolkit_delegated_plugin_root",
         }
         assert not forbidden.intersection(name.casefold() for name in captured)
+        assert captured["AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT"] == str(plugin_root.SERVER_PLUGIN_ROOT)
         assert captured["AGENT_TOOLKIT_OWNER_SESSION"] == "selected-owner"
         assert captured["AGENT_TOOLKIT_DELEGATED_SESSION"] == "1"
         assert captured["AI_AGENT"] == "1"
@@ -216,7 +219,7 @@ def test_delegate_prompt_carries_language_condition(tmp_path: pathlib.Path, monk
     asyncio.run(scenario())
 
     prompt = captured.read_text(encoding="utf-8")
-    assert prompt.startswith(launch_prompts.launch_prompt("delegate"))
+    assert prompt.startswith(launch_prompts.launch_prompt("delegate", auto_resume=False))
     assert launch_prompts.base_instructions() in prompt
     assert "原稿を推敲して" not in prompt
 
@@ -602,3 +605,39 @@ async def test_pending_child_result_is_held_and_continues_same_conversation(
         assert session.awaiting_auto_resume
         assert session.live_child_session_ids == {"second-child"}
         assert session.pending_result == {"status": "completed", "agent_message": "状態: completed\n結果: 完了", "error": None}
+
+
+def _message_after(*updates: tuple[str, str]) -> tuple[str, int]:
+    session = shared_state.SessionState(session_id="conv-1", cwd=".", engine="agy", status="running")
+
+    async def scenario() -> None:
+        async with antigravity.AntigravityManager() as manager:
+            for kind, text in updates:
+                update = {"sessionUpdate": kind, "content": {"type": "text", "text": text}}
+                await manager.process_event(
+                    session, {"method": "session/update", "params": {"sessionId": session.session_id, "update": update}}
+                )
+
+    asyncio.run(scenario())
+    return session.agent_message, session.repeated_lines._count
+
+
+@pytest.mark.parametrize("boundary", ["agent_thought_chunk", "tool_call"])
+def test_answer_after_a_background_completion_replaces_the_waiting_line(boundary: str) -> None:
+    line = "`atk lane submit`の完了を待っている。\n"
+    message, repeated = _message_after(
+        ("agent_message_chunk", line),
+        (boundary, "再開"),
+        ("agent_message_chunk", "取り込み完了\n"),
+        ("agent_message_chunk", "報告: /report.json"),
+    )
+    assert message == "取り込み完了\n報告: /report.json"
+    assert repeated == _message_after(("agent_message_chunk", "取り込み完了\n"))[1]
+
+
+@pytest.mark.parametrize("interleaved", ["usage_update", "tool_call_update"])
+def test_updates_within_an_answer_keep_its_text(interleaved: str) -> None:
+    message, _ = _message_after(
+        ("agent_message_chunk", "状態: completed\n"), (interleaved, ""), ("agent_message_chunk", "結果: 完了")
+    )
+    assert message == "状態: completed\n結果: 完了"

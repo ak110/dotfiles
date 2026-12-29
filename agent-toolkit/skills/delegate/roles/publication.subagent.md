@@ -15,6 +15,18 @@ optional_inputs:
 writes_worktree: false
 startup_documents:
 - document: agent-toolkit:publish-changes/SKILL.md
+skills:
+- agent-toolkit:draft-wi
+- agent-toolkit:handle-permission-denial
+- agent-toolkit:publish-changes
+- agent-toolkit:review-external-writes
+- agent-toolkit:run-commands
+- agent-basics:bugfix
+- agent-basics:check-execution
+- agent-basics:design-standards
+- agent-basics:review-standards
+- agent-basics:reviewee-standards
+- agent-basics:writing-standards
 ---
 
 # 公開担当タスク

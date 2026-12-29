@@ -6,6 +6,11 @@ required_inputs:
 - 引き継ぎ記録先
 optional_inputs: []
 writes_worktree: false
+skills:
+- agent-toolkit:handle-permission-denial
+- agent-toolkit:query-session-records
+- agent-toolkit:run-commands
+- agent-basics:bugfix
 ---
 
 # 既存不良の調査担当タスク

@@ -17,7 +17,7 @@ import pathlib
 import sqlite3
 import sys
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 
 from agent_toolkit._agents_server import session_errors, shared_layout
 from agent_toolkit._atk import config_settings, status_resources
@@ -42,6 +42,11 @@ LOAD_CLAIM_MARGIN = 0.1
 """空きを知らせた会話の最初の1件に、断る線からの超過を許す割合。
 負荷は線の前後で揺れ、2026年12月26日のeuryale（線は18）では、知らせの17〜48秒後に18.0〜18.8で断ったことが7回あった。
 pyfltr: allow-comment(判断の理由)
+"""
+PARENT_SHARE = 2
+"""1人の親が枠を埋めると、ほかのレーンとオーケストレーターの起動が断られ続ける（2026年12月27日〜29日のcirceでは、12件の
+うち6〜9件を1人が占めていた）。オーケストレーターの起動はスーパーバイザーの名前で頼まれるため、当たらない。
+半分より小さくすると、ほかに頼む担当がいない時の並列の作業が遅くなる。 pyfltr: allow-comment(判断の理由)
 """
 CLAIM_SECONDS = 60.0
 """一度に全員を起こすと、起きた親どうしが互いを作業中とみなし、全員がまた断られ続けうる。 pyfltr: allow-comment(判断の理由)"""
@@ -166,6 +171,7 @@ class Asker:
 class Observation:
     working_sessions: tuple[str, ...] = ()
     failures: tuple[str, ...] = ()
+    parents: Mapping[str, str] = dataclasses.field(default_factory=dict)
 
     @property
     def working(self) -> int:
@@ -213,7 +219,8 @@ def _observe(
         and key not in only_waiting
         and value.get("conversation_id") not in only_waiting
     )
-    return Observation(tuple(working), tuple(failures))
+    parents = {key: parent for key in working if isinstance(parent := sessions[key].get("parent_id"), str)}
+    return Observation(tuple(working), tuple(failures), parents)
 
 
 def _claimed(refusal: agents_capacity.Refusal | None, now: float) -> bool:
@@ -233,9 +240,17 @@ def _block(asker: str | None, *, new_work: bool, reserved: int, state_root: path
         return None
     now = time.time()
     refusals = _refusals(state_root)
-    working = _observe(state_root, refusals, now, asker).working
+    observed = _observe(state_root, refusals, now, asker)
+    working = observed.working
     if working + reserved >= limit.value:
         return Block(f"作業中の担当が上限に達している（{working}件、{limit.source}）")
+    if asker is not None and agents_db.is_agent_id(asker):
+        own = sum(parent == asker for parent in observed.parents.values())
+        if own >= (share := max(1, limit.value // PARENT_SHARE)):
+            return Block(
+                f"この担当の作業中の子が、1人の親の上限に達している（{own}件、上限{share}件はホスト全体の上限の半分）。"
+                "子が終われば空く"
+            )
     if not new_work:
         return None
     # 仕上げの空きの知らせは、負荷を確かめずに出している。 pyfltr: allow-comment(判断の理由)

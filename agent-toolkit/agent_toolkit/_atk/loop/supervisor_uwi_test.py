@@ -5,6 +5,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._atk.wi import frontmatter, lease_owner, uwi_answers, uwi_thread
@@ -98,7 +99,7 @@ def test_only_a_written_answer_nobody_is_replying_to_asks_for_a_reply_delegate(
     data: dict[str, object] = {"state": "inbox", "target_repo": _REPO, "type": "uwi", "question_type": "choice"}
     if holder is not None:
         kind = lease_owner.Kind(holder)
-        owner = lease_owner.Owner("a" * 32, "host", kind, "s", None, datetime.datetime.now(datetime.UTC))
+        owner = lease_owner.Owner("a" * 32, place.current().host, kind, "s", None, datetime.datetime.now(datetime.UTC))
         data |= {"state": "processing", "owner": owner.to_frontmatter()}
     body = thread.with_posts([*thread.posts, uwi_thread.user_post(answer)]).render()
     (notes / "2026" / "12" / name).write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")

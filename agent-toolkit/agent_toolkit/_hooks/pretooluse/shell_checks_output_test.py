@@ -142,12 +142,41 @@ def test_atk_output_loss_shows_the_repeat_count_for_another_command() -> None:
     assert "直接受領できない" in again and "処置したが" in again, "パイプなしの実行を処置として扱う"
 
 
-@pytest.mark.parametrize("command", ["atk agents wait --help | head -5", "atk agents wait -h 2>&1 | tail -3"])
-def test_wait_help_is_not_a_wait(command: str) -> None:
+@pytest.mark.parametrize("fields", [{}, {"turn_id": "codex-turn"}, {"runtime": "agy"}], ids=["claude-code", "codex", "agy"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "atk agents wait --help | head -20",
+        "atk agents wait -h 2>&1 | tail -3",
+        "atk wi --help | grep list",
+        "atk wi edit --help | head -70",
+        "atk wi list --help > help.txt",
+    ],
+)
+def test_help_may_be_narrowed_on_every_host(command: str, fields: dict[str, str]) -> None:
     result = _run(
-        {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "wait-help"}, env_overrides={"CLAUDECODE": "1"}
+        {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "help", **fields},
+        env_overrides={"CLAUDECODE": "1"},
     )
     assert "直接受領できない" not in _additional_context(result)
+
+
+_LOST_IN_CLAUDE_CODE = {
+    "atk agents wait &",
+    "atk agents wait >/dev/null",
+    "atk agents wait 1>/dev/null",
+    'atk agents wait &>"/dev/null"',
+    "atk agents wait &>>/dev/null",
+    "env X=1 /opt/tools/atk agents wait >'/dev/null' &",
+    "atk agents wait 1>\\\n/dev/null",
+    "(atk agents wait; printf done) &",
+    "(atk agents wait) >/dev/null",
+    "printf '%s' `atk agents wait >/dev/null`",
+    "cat <(atk agents wait >/dev/null)",
+    "sh -c 'atk agents wait &'; printf done",
+    "atk agents wait >/dev/null 2>&1",
+    "while test -f marker; do atk agents wait; done &",
+}
 
 
 class TestBashAtkOutputLoss:
@@ -210,7 +239,7 @@ class TestBashAtkOutputLoss:
             env_overrides={"CLAUDECODE": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "0"},
         )
         assert result.returncode == 0
-        if not extra_payload and "agents wait" not in command:
+        if not extra_payload and command not in _LOST_IN_CLAUDE_CODE:
             assert "直接受領できない" not in _additional_context(result), "Claude Codeでは送り先へ全文が届く"
             return
         assert auto_message_opening_attributes(_additional_context(result))["source"] == "pretooluse"
@@ -291,7 +320,7 @@ class TestBashAtkOutputLoss:
         context = _additional_context(result)
         assert result.returncode == 0
         assert context.count("次回の呼び出しでは") == 1
-        assert "出力のリダイレクトを外し" in context and "パイプ" not in context
+        assert ("出力のリダイレクトを外し" in context) is bool(fields) and "パイプ" not in context
         assert ("run_in_background" in context) is host_background
         assert "timeout=600000" not in context
 
@@ -325,14 +354,17 @@ class TestBashAtkOutputLoss:
         ("command", "warned"),
         [
             ("atk wi list --state=all | grep 20261222", False),
-            ("atk wi list --help | head -40", False),
             ("atk wi list 2>&1 | tail", False),
             ("atk wi list |& cat", False),
-            ("atk agents wait | tail", True),
+            ("atk agents wait | tail -120", False),
+            ("atk agents wait 2>&1 | head -c 3000", False),
+            ("atk agents wait | cut -c1-200", False),
+            ("atk agents wait 2>/dev/null", False),
+            ("atk agents wait >/dev/null", True),
             ("atk agents wait &", True),
             ("atk wi list > saved.txt", False),
             ("atk wi list 2>/dev/null | grep x", False),
-            ("atk agents wait > saved.txt", True),
+            ("atk agents wait > saved.txt", False),
         ],
     )
     @pytest.mark.parametrize("fields", [{}, {"turn_id": "codex-turn"}], ids=["claude-code", "codex"])

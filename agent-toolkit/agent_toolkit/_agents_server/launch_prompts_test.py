@@ -15,10 +15,11 @@ from agent_toolkit._agents_server import (
     codex_instructions,
     launch_prompts,
     opencode,
+    result_contract,
     session_errors,
 )
 from agent_toolkit._agents_server.state import LaunchKind
-from agent_toolkit._common import delegated_session, plugin_roots, runtime_environment, task_documents
+from agent_toolkit._common import delegated_session, output_policy, plugin_roots, runtime_environment, task_documents
 from agent_toolkit._testing.agents_server_claude_support import _capture_options
 
 
@@ -100,12 +101,12 @@ _SERVER_ROOT = pathlib.Path(__file__).resolve().parents[2]
         ("2.305.2", False, "caller"),
         ("9999.0.0", False, "caller"),
         ("same", False, None),
-        (None, False, "unknown"),
+        (None, False, None),
         ("relative", False, "unknown"),
         ("missing", False, "unknown"),
         ("2.305.2", True, None),
     ],
-    ids=["older-caller", "newer-caller", "same-version", "old-forwarder", "relative-root", "missing-root", "delegated-caller"],
+    ids=["older-caller", "newer-caller", "same-version", "no-caller-cli", "relative-root", "missing-root", "delegated-caller"],
 )
 def test_resource_instructions_name_caller_launcher_on_version_skew(
     tmp_path: pathlib.Path, starting: bool, caller_version: str | None, delegated: bool, expected: str | None
@@ -143,6 +144,19 @@ def test_resource_instructions_name_caller_launcher_on_version_skew(
         assert "委譲先の起動部分での結果だけで合否を確定したり、原稿を差し戻したりしてはいけない" in text
         assert "CLIの判定は未確認" in text
         assert "サブコマンド・引数と原稿の絶対パスを返せ" in text
+
+
+def test_orchestrator_started_by_supervisor_gets_no_caller_version_notice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    supervisor = tmp_path / "caller"
+    _toolkit(supervisor, "1.0.0")
+    work = tmp_path / "work"
+    monkeypatch.setattr(launch_prompts.orchestrator_identity, "orchestrator_cwd", lambda: work)
+    environment = {delegated_session.CALLER_PLUGIN_ROOT_ENV: str(supervisor)}
+    with runtime_environment.bind(runtime_environment.CallerContext(environment, tmp_path)):
+        notices = [launch_prompts.plugin_resource_instructions(_SERVER_ROOT, "claude", str(cwd)) for cwd in (work, tmp_path)]
+    assert ['kind="caller-runtime"' in notice for notice in notices] == [False, True]
 
 
 _MARKERS = {
@@ -195,6 +209,8 @@ atk agents notify
 ```text
 {markers["fenced"]}
 ```
+
+{launch_prompts.WAIT_STATEMENT_START}のみ、最終行を`待機中: <識別子>`として終えてよい。
 
 <!-- subagent-result-contract:end -->
 
@@ -279,7 +295,6 @@ def test_every_backend_delivers_the_same_launch_body(
     monkeypatch.setattr(opencode.host_homes, "claude_config_dir", lambda: tmp_path / "claude")
     captured = _capture_options(monkeypatch)
     claude_options._build_options(str(tmp_path), "model", "medium", launch_kind=kind)
-    body = launch_prompts.launch_prompt(kind)
     codex = codex_instructions.codex_instruction_fields(kind)
     delivered = {
         "claude": captured["system_prompt"],
@@ -293,8 +308,9 @@ def test_every_backend_delivers_the_same_launch_body(
         for adjacent in ("delegation", "worktree"):
             assert (_MARKERS[adjacent] in prompt) is (kind == "delegate"), (engine, adjacent)
         if engine != "codex":
-            assert prompt.count(body) == 1, engine
+            assert prompt.count(launch_prompts.launch_prompt(kind, auto_resume=engine != "agy")) == 1, engine
             assert "WebFetch・WebSearch" not in prompt
+        assert (launch_prompts.WAIT_STATEMENT_START in prompt) is (engine != "agy"), engine
         assert prompt.count(antigravity.SCRIPT_INPUT_NOTICE) == (engine == "agy"), engine
     assert codex["baseInstructions"] == _MARKERS["notice"]
     developer = codex["developerInstructions"]
@@ -304,6 +320,9 @@ def test_every_backend_delivers_the_same_launch_body(
     assert developer.count(_MARKERS[kind]) == 1
     assert developer.count(_MARKERS["result"]) == 1
     assert ("WebFetch・WebSearch" in developer) is (kind == "explore")
+    for engine, prompt in delivered.items():
+        assert isinstance(prompt, str)
+        assert prompt.count(output_policy.CODEX_WAITING) == (engine == "codex"), engine
     assert launch_prompts.base_instructions() == _MARKERS["notice"]
 
 
@@ -472,6 +491,17 @@ def test_delegate_notification_rejects_malformed_native_notice_without_affecting
         assert "atk agents notify" not in launch_prompts.launch_prompt(kind)
 
 
+@pytest.mark.parametrize("kind", _KINDS)
+def test_antigravity_is_only_told_not_to_end_its_turn_while_waiting(kind: LaunchKind) -> None:
+    prompt = antigravity._system_prompt(kind)
+    assert launch_prompts.PUBLIC_WAIT_NOTICE in prompt
+    rest = prompt.replace(launch_prompts.PUBLIC_WAIT_NOTICE, "")
+    assert "待機中: <" not in rest + result_contract.initial_result_guidance(kind, None, "agy")
+    for engine in ("claude", "codex", "opencode"):
+        guidance = result_contract.initial_result_guidance("delegate", None, engine)
+        assert guidance.endswith("待機中: <実行識別子>")
+
+
 def _project_skill(directory: pathlib.Path, name: str) -> pathlib.Path:
     path = directory / ".claude/skills" / name / "SKILL.md"
     path.parent.mkdir(parents=True)
@@ -501,6 +531,26 @@ def test_project_skill_paths_reach_engines_that_do_not_discover_them(
     assert (f"verify: {nearer}" in lines) is listed
     assert str(shadowed) not in text
     assert str(outside) not in text
+
+
+@pytest.mark.parametrize("host", ["codex", "agy"])
+def test_project_skills_the_host_reads_by_itself_are_not_listed_again(tmp_path: pathlib.Path, host: str) -> None:
+    repository = tmp_path / "repo"
+    (repository / ".git").mkdir(parents=True)
+    native = _project_skill(repository, "verify")
+    only_claude = _project_skill(repository, "code-review")
+    shared = repository / ".agents/skills/verify"
+    shared.mkdir(parents=True)
+    (shared / "SKILL.md").write_text(native.read_text(encoding="utf-8"), encoding="utf-8")
+
+    text = launch_prompts.plugin_resource_instructions(_SERVER_ROOT, host, str(repository), starting=True)
+    assert f"code-review: {only_claude}" in text.splitlines()
+    assert str(native) not in text
+
+    (shared.parent / "code-review").mkdir()
+    (shared.parent / "code-review/SKILL.md").write_text("---\nname: x\n---\n", encoding="utf-8")
+    text = launch_prompts.plugin_resource_instructions(_SERVER_ROOT, host, str(repository), starting=True)
+    assert "プロジェクトのスキル" not in text
 
 
 def test_project_without_skills_adds_no_notice(tmp_path: pathlib.Path) -> None:

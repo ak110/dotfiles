@@ -323,11 +323,17 @@ def _record_source(root: Path, target: Path) -> None:
 
 
 def cli_environment(root: Path, environment: Mapping[str, str]) -> dict[str, str]:
+    """`root`の`atk`が最初に解決される環境を返す。
+
+    起動元の`PATH`には、消えうる一時ディレクトリや旧バージョンの`scripts`が積まれている。
+    `root`の`scripts`が後ろにあっても、先頭へ移して旧い`atk`の実行を防ぐ。
+    pyfltr: allow-comment(判断の理由)
+    """
     result = dict(environment)
     scripts = str(root.resolve() / "scripts")
     path = result.get("PATH", "")
-    if scripts not in path.split(os.pathsep):
-        result["PATH"] = scripts + (os.pathsep + path if path else "")
+    entries = [entry for entry in path.split(os.pathsep) if entry != scripts] if path else []
+    result["PATH"] = os.pathsep.join([scripts, *entries])
     result[RUNTIME_DATA_ENV] = str(runtime_data(environment))
     return result
 
@@ -437,8 +443,8 @@ def cli_instructions(root: Path, *, windows: bool | None = None) -> str:
     shell = "Windows PowerShell 5.1で" if is_windows else ""
     return (
         f"起動部分: {command}\n{shell}この起動部分へサブコマンドと引数を続けよ。"
-        "長い出力は`atk`が保存先を示すので、原則として`--help`でもパイプやリダイレクト（`2>&1`を含む）を使わず"
-        "単独で呼ぶ。Claude Codeでは、`atk agents wait`以外をパイプやファイルへ送ってよく、全文が届く"
+        "長い出力は`atk`が保存先を示すので、原則としてパイプやリダイレクト（`2>&1`を含む）を使わず"
+        "単独で呼ぶ（`--help`は絞ってよい）。Claude Codeでは、`atk agents wait`以外をパイプやファイルへ送ってよく、全文が届く"
         "（例外と詳細は`agent-toolkit:run-commands/SKILL.md`「`atk`の呼び出し」を参照）。"
         f"{version_note}{argument_note}"
     )

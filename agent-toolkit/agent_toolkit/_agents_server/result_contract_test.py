@@ -157,6 +157,17 @@ async def test_freeform_explore_publishes_common_contract(tmp_path: pathlib.Path
             "続行できない区分: owner_input\n続行できない理由: 委譲元の入力が必要",
             True,
         ),
+        ("続行できない区分: external_wait\n続行できない理由: 回答待ち", False),
+        (
+            "続行できない区分: external_wait\n続行できない理由: 回答待ち\n"
+            "続行できない区分: context_handoff\n続行できない理由: 残りは検証",
+            False,
+        ),
+        (
+            "続行できない区分: external_wait\n続行できない理由: 回答待ち\n"
+            "続行できない区分: owner_input\n続行できない理由: 委譲元の入力が必要",
+            True,
+        ),
         ("待機中: session-1", False),
     ],
 )
@@ -583,3 +594,13 @@ async def test_each_instruction_gets_one_retry(tmp_path: pathlib.Path, monkeypat
         finish("再び不正")
         assert session.status == "completed" and "resultContract" in session.error
         owner.sessions.pop(session.session_id)
+
+
+def test_external_wait_is_returned_as_is_after_every_followup(tmp_path: pathlib.Path) -> None:
+    session = _task_session(tmp_path)
+    for reply in ("続行できない区分: external_wait", "別件は完了\n続行できない区分: external_wait"):
+        message = f"{reply}\n続行できない理由: 冷却の期限待ち"
+        result = {"status": "completed", "agent_message": message, "error": None}
+        assert not result_contract.hold_invalid_result(session, result)
+        assert result["agent_message"] == message and result["error"] is None
+        state.begin_reply(session)
