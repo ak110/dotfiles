@@ -117,5 +117,15 @@ dialog[data-dropping] .ui-dialog-body {
     transition: none !important;
   }
 }
+/* 上に依頼が届いても、短い質問を元の位置までスクロールできる高さを残す。 pyfltr: allow-comment(判断の理由) */
+@media (height > 30rem) {
+  .detail-dialog[data-stable-height] .ui-dialog-body > .ui-stack:has(> .detail-body):not(:has(~ section:not([hidden]))) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    block-size: 100%;
+  }
+  .detail-body > .entry-content { min-block-size: calc(100% + var(--space-4)); }
+}
 .wi-origins .markdown-body h1 { font-size: var(--font-size-base); }
 }

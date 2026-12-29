@@ -6,7 +6,7 @@ import {
   answerAttachments, answerInputChanged, detailInputChanged,
   openingAnswer, offerAnswerDraft, resetAnswerInput
 } from "./wi_detail_inputs.js";
-import {rememberReadingPosition, renderDetailView, setDetailMode} from "./wi_detail_view.js";
+import {rememberReadingPosition, renderDetailView, renderOrigins, setDetailMode} from "./wi_detail_view.js";
 import {
   api, clearDialogMessages, closeDialog, detailFailureMessage, openDetailDialog,
   reportFailure, resolveFailure, setGlobalError, setTextMessage
@@ -121,12 +121,14 @@ export function receiveLatest(entry, {keep = true, unchanged = false} = {}) {
   wiState.detailNews.readFailure = '';
   if (input && !answering && (input.rewrites || !changed || isUnanswered(entry.filename))) {
     keepOpenedInput(input, entry);
+    renderOrigins(shown, byId("detail-content"));
     judgeDetail();
     return {kept: true};
   }
   if (unchanged && !wiState.detailRefreshRequired) {
     wiState.currentEntry = entry;
     renderMetadata(entry, byId('detail-metadata'));
+    renderOrigins(entry, byId('detail-content'));
     judgeDetail();
     return {};
   }

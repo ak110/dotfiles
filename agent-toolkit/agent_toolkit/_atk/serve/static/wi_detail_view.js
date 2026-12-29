@@ -92,12 +92,12 @@ export function rememberReadingPosition(trackParagraph = false, content = byId("
       const rect = paragraph.getBoundingClientRect();
       const within = Math.max(0, fraction * rect.height - current.clientHeight / 8);
       current.scrollTop += rect.top - current.getBoundingClientRect().top + within;
-    } else if (offset > 0) current.scrollTop = top;
+    } else if (offset >= bounds.height) current.scrollTop = top;
     else current.scrollTop += content.getBoundingClientRect().top - current.getBoundingClientRect().top - offset;
   };
 }
 
-function renderOrigins(entry, content, reopened) {
+export function renderOrigins(entry, content, reopened = false) {
   const body = content.parentElement.querySelector(".wi-origins");
   const error = content.parentElement.querySelector(".origin-error");
   const retry = error.querySelector("button");
@@ -108,34 +108,42 @@ function renderOrigins(entry, content, reopened) {
     body.path = path;
     body.replaceChildren();
     body.hidden = error.hidden = true;
-    content.classList.remove("ui-divided");
-  } else if (body.requestText === entry.content) return;
-  body.requestText = entry.content;
-  body.load = null;
-  body.failed = false;
+    body.failed = false;
+    body.sections = [];
+    body.load = null;
+    setBusy(retry, false);
+  }
+  content.closest("dialog")?.toggleAttribute("data-stable-height", Boolean(query.size));
   if (!query.size) return;
 
   async function load(prompt = false) {
-    setBusy(retry, true);
-    const result = await api(path, {prompt}).catch(() => null);
-    if (body.load !== load || !body.isConnected) return;
+    if (prompt) setBusy(retry, true);
+    const request = api(path, {prompt}).catch(() => null);
+    body.load = request;
+    const result = await request;
+    if (body.load !== request || !body.isConnected) return;
     setBusy(retry, false);
     const restore = body.editing ? null : rememberReadingPosition(false, content);
-    const failed = !result || result.incomplete;
+    const missing = result?.missing ?? entry.origin_parents;
+    const failed = missing.length > 0;
     if (!failed && document.activeElement === retry) content.closest(".dialog-body").focus({preventScroll: true});
+    const stale = body.sections
+      .filter(item => !result || missing.includes(item.filename))
+      .map(item => ({...item, previous: true}));
     if (failed) {
-      error.querySelector("span").textContent = body.children.length
-        ? "元のAWIを更新できず、前の内容を表示しています。"
-        : "読み込めない元のAWIがあります。";
+      setText(error.querySelector("span"), stale.length ? "更新失敗。前回分を表示" : "元のAWIを取得できません");
+      setText(error.querySelector(".ui-notice-text"), missing.join("\n"));
     }
-    if (result && (!failed || !body.children.length)) {
-      mergeDocument(body, result.sections.map(({html, filename, attachments}) => {
+    const sections = [...(result?.sections ?? []), ...stale];
+    if (JSON.stringify(sections) !== JSON.stringify(body.sections)) {
+      body.sections = sections;
+      mergeDocument(body, sections.map(({html, filename, attachments, previous}) => {
         const item = document.createElement("section");
         item.className = "ui-stack";
         item.dataset.density = "compact";
         const heading = document.createElement("h3");
         heading.className = "section-heading";
-        heading.textContent = "元のAWI: " + filename;
+        heading.textContent = (previous ? "元のAWI（前回分）: " : "元のAWI: ") + filename;
         const requestBody = document.createElement("div");
         requestBody.className = "entry-content markdown-body";
         requestBody.dataset.density = "compact";
@@ -153,14 +161,12 @@ function renderOrigins(entry, content, reopened) {
   retry.onclick = () => {
     if (!retry.hasAttribute("aria-disabled")) void load(true);
   };
-  body.load = load;
   void load();
 }
 
 function setOriginVisibility(body, editing) {
   body.editing = editing;
   body.hidden = editing || !body.children.length;
-  body.nextElementSibling.classList.toggle("ui-divided", !body.hidden);
   body.parentElement.querySelector(".origin-error").hidden = editing || !body.failed;
 }
 

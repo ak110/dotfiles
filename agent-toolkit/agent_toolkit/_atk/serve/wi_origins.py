@@ -11,7 +11,7 @@ def read(notes: Path, names: list[str]) -> dict[str, object]:
     pending = list(names)
     visited: set[str] = set()
     sections = []
-    incomplete = False
+    missing = []
     for name in pending:
         if name in visited:
             continue
@@ -19,24 +19,36 @@ def read(notes: Path, names: list[str]) -> dict[str, object]:
         try:
             text = _local_text(notes, name)
             data, body = frontmatter.parse_frontmatter(text) or ({}, "")
+            kind = constants.normalized_wi_type(data.get("type"))
             if parents := origins.parents(data):
                 pending.extend(parents)
-            elif constants.normalized_wi_type(data.get("type")) == constants.WI_TYPE_AWI:
+            elif kind == constants.WI_TYPE_AWI:
                 html = MARKDOWN.render(_request(body))
-                files = []
-                if "attachment:" in html:
-                    for path in attachments.paths(notes, name):
-                        image = (
-                            path.stat().st_size <= attachments.SCREEN_LIMITS["file"]
-                            and attachments.raster_type(path.read_bytes()) is not None
-                        )
-                        files.append({"name": path.name, "image": image})
+                files = _attachments(notes, name) if "attachment:" in html else []
                 sections.append({"filename": name, "html": html, "attachments": files})
-            else:
-                incomplete = True
+            elif kind != constants.WI_TYPE_UWI:
+                missing.append(name)
         except OSError, UnicodeError, ActionableError:
-            incomplete = True
-    return {"sections": sections, "incomplete": incomplete or not sections}
+            missing.append(name)
+    return {"sections": sections, "incomplete": bool(missing), "missing": missing}
+
+
+def _attachments(notes: Path, name: str) -> list[dict[str, str | bool]]:
+    try:
+        paths = attachments.paths(notes, name)
+    except FileNotFoundError:
+        return []
+    files = []
+    for path in paths:
+        try:
+            image = (
+                path.stat().st_size <= attachments.SCREEN_LIMITS["file"]
+                and attachments.raster_type(path.read_bytes()) is not None
+            )
+        except FileNotFoundError:
+            continue
+        files.append({"name": path.name, "image": image})
+    return files
 
 
 def _local_text(notes: Path, name: str) -> str:
@@ -44,7 +56,11 @@ def _local_text(notes: Path, name: str) -> str:
         raise FileNotFoundError(name)
     path = layout.unique_dated_entry_path(notes, name)
     if path:
-        return path.read_text(encoding="utf-8")
+        try:
+            return path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            # 探した直後に退避された時も台帳から読む。 pyfltr: allow-comment(判断の理由)
+            pass
     records = wi_archive.records(notes, [name])
     if name not in records:
         raise FileNotFoundError(name)
