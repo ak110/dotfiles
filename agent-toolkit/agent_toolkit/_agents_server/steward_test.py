@@ -570,3 +570,10 @@ def test_collect_uses_one_snapshot(monkeypatch, spawned, running):
     assert len(opened) == 1
     with connect() as connection:
         assert not pending(connection, ids)
+
+
+def test_normal_start_leaves_the_last_lock_attempt_to_the_successor() -> None:
+    with agents_db.hold(steward.SUCCESSOR_LOCK), steward._claim(successor=False) as claimed:
+        assert not claimed
+        with agents_db.hold(steward.LOCK) as last_attempt:
+            assert last_attempt is not None

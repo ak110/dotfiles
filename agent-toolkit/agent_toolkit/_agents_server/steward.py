@@ -190,8 +190,11 @@ def ensure_for_open_agents(connection: sqlite3.Connection) -> None:
 @contextlib.contextmanager
 def _claim(successor: bool) -> Generator[bool | None]:
     if not successor:
+        if agents_db.held(SUCCESSOR_LOCK):
+            yield False
+            return
         with agents_db.hold(LOCK) as handle:
-            yield handle is not None and not agents_db.held(SUCCESSOR_LOCK)
+            yield handle is not None
         return
     with contextlib.ExitStack() as waiting:
         if waiting.enter_context(agents_db.hold(SUCCESSOR_LOCK)) is None:
