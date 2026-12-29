@@ -2,7 +2,7 @@ import {contentShown, hurryReads, orderedRepositories} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {recheckPush, showPageNotifications} from "./wi_push.js";
 import {
-  ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, entryKey, repositoryName, wiState
+  ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, repositoryName, wiState
 } from "./wi_state.js";
 import {
   reloadFromExternalChange
@@ -209,10 +209,6 @@ function showList(payload) {
       item.append(`${name} `, number);
       return item;
     }));
-  }
-  const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
-  if (selected) {
-    wiState.currentEntry = {...wiState.currentEntry, ...selected, priority: wiState.currentEntry.priority};
   }
   const shouldAnnounce = wiState.pendingListAnnouncement;
   wiState.pendingListAnnouncement = false;

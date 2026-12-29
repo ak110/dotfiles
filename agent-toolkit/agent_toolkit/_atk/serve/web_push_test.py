@@ -3,6 +3,7 @@ import base64
 import gc
 import json
 import logging
+import pathlib
 import threading
 import warnings
 from typing import Any
@@ -127,6 +128,54 @@ def test_only_current_question_retries_pending_recipients(tmp_path, monkeypatch,
     sent.clear()
     restarted.scan([thread("q2", ["old", "q1", "q2"])])
     assert sent == []
+
+
+@pytest.mark.parametrize("failure", ["rewrite", "unreadable", "deleted"])
+def test_pending_recipients_after_interrupted_read(tmp_path, monkeypatch, failure):
+    notes = tmp_path / "notes"
+    path = wi_entry_files.entry_path(notes, "20261224-000000-001.md")
+    operations = wi_operations.Operations(notes)
+    push = web_push.WebPush(tmp_path)
+    endpoints = [ENDPOINT, ENDPOINT + "2"]
+    for endpoint in endpoints:
+        push.update_subscription(endpoint, {"endpoint": endpoint})
+    attempts = []
+
+    def deliver(endpoint, _payload):
+        attempts.append(endpoint)
+        if endpoint == endpoints[1] and attempts.count(endpoint) == 1:
+            raise web_push._DeliveryPending
+        return True
+
+    monkeypatch.setattr(push, "_deliver", deliver)
+    push.scan(*operations.notification_entries())
+    wi_entry_files.write_uwi(notes, path.name)
+    push.scan(*operations.notification_entries())
+    assert attempts == endpoints
+
+    wi_entry_files.write_uwi(notes, path.name, source="first")
+    read = pathlib.Path.read_text
+
+    def interrupt(candidate, *args: Any, **kwargs: Any):
+        text = read(candidate, *args, **kwargs)
+        if candidate == path:
+            if failure == "unreadable":
+                raise PermissionError
+            if failure == "deleted":
+                path.unlink()
+            else:
+                wi_entry_files.write_uwi(notes, path.name, source="second")
+        return text
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pathlib.Path, "read_text", interrupt)
+        push.scan(*operations.notification_entries())
+    assert attempts == endpoints
+    if failure == "deleted":
+        wi_entry_files.write_uwi(notes, path.name)
+    push.scan(*operations.notification_entries())
+    push.scan(*operations.notification_entries())
+    assert attempts == (endpoints if failure == "deleted" else [*endpoints, endpoints[1]])
 
 
 @pytest.mark.parametrize("threaded", [False, True])

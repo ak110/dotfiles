@@ -11,7 +11,9 @@
   尋ねる理由は、問いと選択肢だけでは明らかでなく、判断に要る時だけ`body`に書く。
   ユーザーの以前の要件を変える問いでは、`body`に出典と変更点を書く。
   環境の状態を尋ねる問いと操作の依頼では、本書「ユーザーへ操作を依頼する場合」の手順を`body`に書く。
-- **スレッドでの往復**: 追加確認は`atk wi reply <UWI> --question-file`、連絡は`atk wi reply <UWI> --body-file`を使う（ユーザーの投稿があれば`--post`も要る）。
+- **スレッドでの往復**: 追加確認は`atk wi reply <UWI> --question-file <JSON絶対パス>`、連絡は`atk wi reply <UWI> --body-file <原稿>`を使う。
+  どちらも投稿の直前に`atk wi show <UWI> --pull`でスレッドを読み直す。
+  ユーザーの投稿があれば`--post <最後に読んだユーザーの投稿のID>`を付け、なければ`--post`を省く。
   同じ話題の返事・調査結果・質問・方針確認は、担当が替わっても元のUWIで続ける。
   元のUWIがあれば上の`reply`で尋ね、なければ質問UWIを作る。
   回答を待つAWIの`depends_on`には、実際に尋ねるUWIを指定する。
@@ -126,7 +128,9 @@ WIの経緯（`atk wi show <WI> --history`）に残る別のセッションで�
 対象は質問新規・聞き直し・通常返信（`--body-file`）・終了時返信（`--reply` / `--reply-file`）・完了報告（`post-approval`）・操作依頼・`--notice=change`以外の`report`（`now`・`action`・`findings`）・GLATasks方針確認である。
 例外は次の4つだけとする。
 
-- `## 発話の理解`の見出しで始まる最初の返事（ユーザーの発話ごとに1回。書き方は`agent-toolkit:delegate/roles/user-reply.subagent.md`手順3）
+- ユーザーの発話ごとに1回、`agent-toolkit:delegate/roles/user-reply.subagent.md`「発話の理解の書式」で送る最初の返事。
+  伝言・WIでは、`## 発話の理解`の前に発話の時刻と原文の引用を置く既存スレッドへの返信と、さらに冒頭に題名を置く新規の報告を含む。
+  聞き直しと最後の返事は送信前レビューの対象
 - 通常変更通知（`--question-type=report --notice=change`、省略時を含む）
 - 選択のみ回答への短い進行連絡（この方針で進める旨のみ）
 - 担当を起動できない時の理由付き保存（`question_review: {"status": "unavailable", "reason": "<理由>"}`または`--review-unavailable-reason <理由>`）

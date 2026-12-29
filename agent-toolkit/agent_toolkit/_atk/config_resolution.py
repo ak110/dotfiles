@@ -768,6 +768,8 @@ def resolve_mutable_setting(
         if local_error is not None:
             raise local_error
         value = config_settings.raw_mutable_setting(key, fallback=fallback, local=local, shared=shared, account=account)
+        if key == "repositories":
+            return value
     try:
         config_settings.validate_mutable_setting(key, value, stored=stored)
     except ValueError as error:

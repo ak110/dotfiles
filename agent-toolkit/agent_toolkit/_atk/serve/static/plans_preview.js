@@ -248,10 +248,12 @@ export function createPlanPreview({
   }
 
   function showMissingSelection(message = planDiagnostic(MISSING_SELECTION_MESSAGE), clearUrl = true) {
+    const focus = document.querySelector("#plans-app main").contains(document.activeElement);
     previewRead.leave();
     selection.host = null;
     selection.source = "";
     selection.path = null;
+    updatePlanIdentity();
     clearCopyResult();
     document.getElementById("copy-btn").disabled = true;
     document.getElementById("copy-path-btn").disabled = true;
@@ -265,7 +267,12 @@ export function createPlanPreview({
     const sidebarStatus = document.getElementById("plans-selection-status");
     sidebarStatus.textContent = message;
     sidebarStatus.hidden = false;
-    if (isMobileViewport()) showPlanList({focus: document.querySelector("#plans-app main").contains(document.activeElement)});
+    if (isMobileViewport()) showPlanList();
+    if (focus) {
+      const search = document.getElementById("plans-filter");
+      search.focus();
+      search.closest(".browse-search-field").setAttribute("data-dismissed", "");
+    }
     void refreshFiles();
   }
 
