@@ -11,7 +11,12 @@ import pytest
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._common import mcp_environment, plugin_environment, published_distribution
 
-from pytools._internal import claude_plugin_references, local_plugin_release, setup_atk_launcher
+from pytools._internal import (
+    claude_plugin_references,
+    local_plugin_release,
+    release_binary,
+    setup_atk_launcher,
+)
 from pytools._internal import codex_plugin_manifests as subject
 from pytools._internal.codex_plugin_manifests_test_helpers import (
     _CODEX_HOOK_PREFIX,
@@ -46,7 +51,7 @@ def test_worktree_and_install_catalogs_have_distinct_names(manifest_root: Path) 
 
 def test_local_marketplace_uses_native_launcher(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     launcher = manifest_root / "user bin" / "atk-launcher"
-    monkeypatch.setattr(plugin_environment, "native_launcher", lambda: launcher)
+    monkeypatch.setattr(release_binary, "verified_path", lambda *args, **kwargs: launcher)
     assert _install(manifest_root)
     local = _release(manifest_root)
     claude = json.loads((local / subject.MCP_SOURCE).read_text(encoding="utf-8"))["mcpServers"]["agents_server"]

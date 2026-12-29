@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 import subprocess
@@ -9,8 +10,9 @@ import pytest
 from agent_toolkit._common import native_launch
 from agent_toolkit._testing import git_repository
 
-from pytools._internal import http_retry, release_binary
+from pytools._internal import antigravity_plugin, codex_plugin_manifests, http_retry, release_binary
 from pytools._internal import setup_atk_launcher as mod
+from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
 pytestmark = [
     pytest.mark.windows,
@@ -218,3 +220,47 @@ def test_in_use_windows_launcher_is_preserved_until_next_update(launcher_tree: p
             assert destination.read_bytes() == b"existing launcher"
         assert mod.setup_atk_launcher(launcher_tree, client=client).changed
     assert destination.read_bytes() == _CONTENT
+
+
+@pytest.mark.usefixtures("own_process_tree")
+def test_plugin_manifests_fall_back_until_launcher_is_replaced(
+    manifest_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(release_binary.platform, "machine", lambda: "AMD64")
+    crate = manifest_root / _MANIFEST
+    crate.parent.mkdir(parents=True)
+    crate.write_text('[package]\nname = "atk-launcher"\n', encoding="utf-8")
+    for name in ("README.md", "LICENSE"):
+        (manifest_root / "agent-toolkit" / name).touch()
+    (manifest_root / codex_plugin_manifests.MCP_SOURCE).write_text(
+        '{"mcpServers":{"agents_server":{"command":"uv"}}}', encoding="utf-8"
+    )
+    git_repository.commit_all(manifest_root, "initial")
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=_CONTENT + b"old"))) as client:
+        assert mod.setup_atk_launcher(manifest_root, client=client).changed
+    launcher = mod.BINARY.install_path
+    crate.with_name("main.rs").write_text("fn main() {}", encoding="utf-8")
+    git_repository.commit_all(manifest_root, "new launcher")
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=_CONTENT + b"new"))) as client:
+        with monkeypatch.context() as locked:
+            locked.setattr(release_binary.common, "atomic_write_bytes", lambda *args, **kwargs: False)
+            assert not mod.setup_atk_launcher(manifest_root, client=client).changed
+        assert launcher.read_bytes() == _CONTENT + b"old"
+        for native in (False, True):
+            if native:
+                assert mod.setup_atk_launcher(manifest_root, client=client).changed
+            assert codex_plugin_manifests.sync_install(manifest_root).changed
+            local = codex_plugin_manifests.local_release(manifest_root)
+            assert local is not None
+            codex = local / codex_plugin_manifests.CODEX_PLUGIN_ROOT_TARGET
+            agy = antigravity_plugin.outputs(manifest_root)
+            for hooks, mcp in (
+                (
+                    (local / codex_plugin_manifests.HOOKS_SOURCE).read_bytes(),
+                    (local / codex_plugin_manifests.MCP_SOURCE).read_bytes(),
+                ),
+                ((codex / "hooks/hooks.codex.json").read_bytes(), (codex / ".mcp.codex.json").read_bytes()),
+                (agy[pathlib.Path("hooks.json")][0], agy[pathlib.Path("mcp_config.json")][0]),
+            ):
+                assert (b"atk-launcher" in hooks) is native
+                assert json.loads(mcp)["mcpServers"]["agents_server"]["command"] == (str(launcher) if native else "uv")

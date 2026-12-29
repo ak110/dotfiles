@@ -7,9 +7,9 @@ import subprocess
 from pathlib import Path
 
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
-from agent_toolkit._common import plugin_environment, plugin_manifest, published_distribution
+from agent_toolkit._common import plugin_manifest, published_distribution
 
-from pytools._internal import common, post_apply_outcome
+from pytools._internal import common, post_apply_outcome, release_binary, setup_atk_launcher
 
 PLUGIN_DIRECTORY = "agent-toolkit-agy"
 PLUGIN_NAMES = ("agent-toolkit", "agent-basics")
@@ -138,7 +138,7 @@ def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[
         )
         result[Path("agents") / f"{name}.md"] = (definition.encode("utf-8"), 0o644)
     handlers = {}
-    native = plugin_environment.native_launcher()
+    native = release_binary.verified_path(root, setup_atk_launcher.BINARY)
     for event in EVENTS:
         args = (
             [str(native), str(target), "--hook", "agent_toolkit/hook.py", "antigravity", event]
