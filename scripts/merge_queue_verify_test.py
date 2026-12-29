@@ -231,6 +231,9 @@ def test_local_checks_do_not_wait_for_the_shared_slot() -> None:
         "retired_terms_invariant_test.py",
         "agent-toolkit/browser_measurement_invariant_test.py",
         "guide_size_invariant_test.py",
+        "agent-toolkit/agent_toolkit/_atk/serve/assets_style_tokens_test.py",
+        "agent-toolkit/agent_toolkit/_atk/serve/assets_layout_guard_test.py",
+        "decision_dates_invariant_test.py",
     } <= {part for arguments in tests for part in arguments}
     assert all(short_pytest.arguments_are_short(arguments, root) for arguments in tests)
     validated = next(argv for argv in checks if "scripts/validate-claude-plugins.sh" in argv)
