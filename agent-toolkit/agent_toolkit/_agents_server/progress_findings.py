@@ -130,10 +130,7 @@ def inspect_scope(
     key = scope.repository.key
     others = elsewhere(scope)
     ready = set(scope.readiness.ready).intersection(entry[0].name for entry in scope.candidates) - others
-    registered = [
-        (assignments.is_surplus(record), lane_records.allocation(record))
-        for _path, record in lane_create.slot_records(scope.repository)
-    ]
+    registered = [record for _path, record in lane_create.slot_records(scope.repository)]
     here = selection.observer(runner.root())
     divisions = here.divisions(scope)
     checks = {
@@ -142,7 +139,7 @@ def inspect_scope(
         if frontmatter.is_observation((frontmatter.parse_frontmatter(text) or ({}, ""))[0])
     }
     unassigned = set(divisions.names(listing_candidates.UNASSIGNED)).difference(
-        checks, *(allocation["remaining_wis"] for _surplus, allocation in registered)
+        checks, *(assignments.held_wis(record) for record in registered)
     )
     rows = lane_presence.resources()[0] if lane_rows is None else lane_rows
     usage = lane_presence.usage(scope, rows)
@@ -164,7 +161,11 @@ def inspect_scope(
         live_lanes,
         unattended,
         overruns,
-        tuple(frozenset(allocation["lane_wis"]) for surplus, allocation in registered if not surplus),
+        tuple(
+            frozenset(lane_records.allocation(record)["lane_wis"])
+            for record in registered
+            if not assignments.is_surplus(record)
+        ),
         divisions,
         usage,
     )

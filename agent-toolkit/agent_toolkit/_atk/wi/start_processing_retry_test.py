@@ -280,11 +280,13 @@ def test_claim_is_withdrawn_even_if_the_delivery_check_uses_up_its_time(
 
 @pytest.mark.parametrize("agent", [True, False])
 @pytest.mark.parametrize("when", ["before", "while-sending", "never"])
+@pytest.mark.parametrize("targets", [(_TARGET, "--if-inbox"), (*_ALL, "--state=inbox")])
 def test_reject_if_inbox_leaves_a_wi_that_another_place_started(
     places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
     monkeypatch: pytest.MonkeyPatch,
     agent: bool,
     when: str,
+    targets: tuple[str, ...],
 ) -> None:
     remote, notes, peer = places
     _set_agent_environment(monkeypatch, agent=agent)
@@ -301,9 +303,9 @@ def test_reject_if_inbox_leaves_a_wi_that_another_place_started(
         _before_first_push(monkeypatch, peer, start_elsewhere)
 
     with pytest.raises(SystemExit) as result:
-        atk.main(["wi", "reject", _TARGET, "--if-inbox", "--target-repo=github.com/example/repo"], home=notes.parent)
+        atk.main(["wi", "reject", *targets, "--target-repo=github.com/example/repo"], home=notes.parent)
 
-    assert (result.value.code == 0) is (when == "never")
+    assert (result.value.code == 0) is (when == "never" or "--all" in targets)
     assert _shared(remote)["state"] == ("rejected" if when == "never" else "processing")
     assert not list(notes.rglob("conflict-*.md"))
     _assert_nothing_left(notes)

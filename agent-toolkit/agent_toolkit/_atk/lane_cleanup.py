@@ -191,7 +191,7 @@ def cleanup(
         result["pending"] = [record["lane"] for _path, record, _lock in records]
         _lane_records.save(result_path, result)
         metrics = retired_lane_metrics.prepare([(path, record) for path, record, _lock in records], time.time())
-        assigned = {path: _lane_records.allocation(dict(record)) for path, record, _lock in records if discard or force}
+        assigned = {path: _lane_records.held_wis(record) for path, record, _lock in records if discard or force}
         for path, record, lock in records:
             try:
                 _remove(
@@ -218,7 +218,7 @@ def cleanup(
         _lane_records.save(result_path, result)
     _lane_records.sweep()
     retired_lane_metrics.prune(time.time())
-    abandoned = {name for path, current in assigned.items() if not path.exists() for name in current["remaining_wis"]}
+    abandoned = {name for path, current in assigned.items() if not path.exists() for name in current}
     if abandoned:
         result["returned_wis"] = _lane_claims.release(abandoned, callers)
         _lane_records.save(result_path, result)
@@ -656,16 +656,17 @@ def summarize_resources(
         if target_repo is not None and (not isinstance(rec_repo, str) or pathlib.Path(rec_repo).resolve() != target_repo):
             continue
         alloc = _lane_records.allocation(dict(raw)) if isinstance(raw.get("lane"), str) else None
+        held = sorted(_lane_records.held_wis(raw)) if alloc else []
         is_recovered = _lane_records.recovered(raw)
         base_entry: dict[str, typing.Any] = {
             "lane": raw.get("lane") or path.stem,
             "display_lane": _lane_records.display_lane(raw) if isinstance(raw.get("lane"), str) else None,
             "repo": rec_repo,
             "base_branch": raw.get("base_branch"),
-            "remaining_wis": alloc["remaining_wis"] if alloc else [],
-            "delegate_sessions": _lane_records.delegate_agents(alloc["lane_wis"]) if alloc else [],
+            "remaining_wis": held,
+            "delegate_sessions": _lane_records.delegate_agents(held) if held else [],
             "wis_count": len(alloc["lane_wis"]) if alloc is not None else None,
-            "processed_count": len(alloc["lane_wis"]) - len(alloc["remaining_wis"]) if alloc is not None else None,
+            "processed_count": len(alloc["lane_wis"]) - len(held) if alloc is not None else None,
             "stage": str(lane_stage.stage(raw)) if alloc is not None else None,
             "recovered": is_recovered,
             "record_path": str(path),

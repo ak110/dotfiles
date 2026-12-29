@@ -20,12 +20,14 @@ lazy import psutil
 from agent_toolkit._atk import config_repositories, config_settings, managed_temp, outcome
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.wi.assignments import RETURNED_KEY as RETURNED_KEY
 from agent_toolkit._atk.wi.assignments import (
-    RETURNED_KEY,
     SETTLED_TREATMENTS,
     LaneLock,
     allocation,
+    held_wis,
     lanes_root,
+    returned_at,
     save,
 )
 from agent_toolkit._atk.wi.assignments import SUBMITTING as SUBMITTING
@@ -528,7 +530,7 @@ def held_elsewhere(common: str, base_branch: str, path: pathlib.Path, wis: typin
         for entry in list_resources()["records"]
         for record in (entry["record"],)
         if entry["record_path"] != str(path) and record.get("common_dir") == common and record.get("base_branch") == base_branch
-        for name in names & set(allocation(record)["remaining_wis"])
+        for name in names & held_wis(record)
     }
 
 
@@ -561,7 +563,8 @@ def lane_wi_ownership(
     record: dict[str, typing.Any], callers: frozenset[str]
 ) -> tuple[typing.Literal["owned", "unleased", "foreign"], list[str]]:
     notes = private_notes.default_private_notes()
-    wis = list(allocation(record)["lane_wis"])
+    returned = returned_at(record)
+    wis = [name for name in allocation(record)["lane_wis"] if name not in returned]
     leases = _lease.current_leases(notes, wis)
     if not leases:
         return "unleased", wis
@@ -571,16 +574,8 @@ def lane_wi_ownership(
 _SETTLED_STATES = frozenset({"adopted", "rejected"})
 
 
-def _returned_at(record: dict[str, typing.Any]) -> dict[str, float]:
-    return {
-        str(entry["wi"]): float(entry["at"])
-        for entry in record.get(RETURNED_KEY, [])
-        if isinstance(entry, dict) and isinstance(entry.get("wi"), str) and isinstance(entry.get("at"), (int, float))
-    }
-
-
 def taken_elsewhere(record: dict[str, typing.Any]) -> set[str]:
-    returned = _returned_at(record)
+    returned = returned_at(record)
     if not returned:
         return set()
     here = _place.current()
@@ -590,7 +585,7 @@ def taken_elsewhere(record: dict[str, typing.Any]) -> set[str]:
 
 def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
     notes = private_notes.default_private_notes()
-    returned = _returned_at(record)
+    returned = returned_at(record)
     settled = taken_elsewhere(record) & names
     inbox: list[pathlib.Path] = []
     for name in names:

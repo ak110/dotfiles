@@ -180,21 +180,41 @@ def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
 RETURNED_KEY = "returned_wis"
 
 
+def returned_at(record: dict[str, typing.Any]) -> dict[str, float]:
+    return {
+        str(entry["wi"]): float(entry["at"])
+        for entry in record.get(RETURNED_KEY, [])
+        if isinstance(entry, dict) and isinstance(entry.get("wi"), str) and isinstance(entry.get("at"), (int, float))
+    }
+
+
+def held_wis(record: dict[str, typing.Any]) -> set[str]:
+    # 回収には再着手の履歴の確認も要るため、返却の印だけで取り込み済みにはしない。 pyfltr: allow-comment(判断の理由)
+    return set(allocation(dict(record))["remaining_wis"]) - returned_at(record).keys()
+
+
 def record_returns(names: set[str], at: float) -> list[str]:
+    failures: list[str] = []
     recorded: list[str] = []
     for row in list_resources()["records"]:
-        if not names & set(allocation(dict(row["record"]))["lane_wis"]):
+        matched = names & set(allocation(dict(row["record"]))["lane_wis"])
+        if not matched:
             continue
         path = pathlib.Path(row["record_path"])
-        with lane_locked(path, operation="WIの差し戻しの記録", blocking=False):
-            record = json.loads(path.read_text(encoding="utf-8"))
-            returned = names & set(allocation(dict(record))["lane_wis"])
-            if not returned:
-                continue
-            kept = [entry for entry in record.get(RETURNED_KEY, []) if entry.get("wi") not in returned]
-            record[RETURNED_KEY] = [*kept, *({"wi": name, "at": at} for name in sorted(returned))]
-            save(path, record)
-        recorded.append(str(record.get("lane")))
+        try:
+            with lane_locked(path, operation="WIの差し戻しの記録", blocking=False):
+                record = json.loads(path.read_text(encoding="utf-8"))
+                returned = names & set(allocation(dict(record))["lane_wis"])
+                if not returned:
+                    continue
+                kept = [entry for entry in record.get(RETURNED_KEY, []) if entry.get("wi") not in returned]
+                record[RETURNED_KEY] = [*kept, *({"wi": name, "at": at} for name in sorted(returned))]
+                save(path, record)
+            recorded.append(str(record.get("lane")))
+        except (OSError, ValueError) as error:
+            failures.append(f"{path.stem}（{', '.join(sorted(matched))}）: {error}")
+    if failures:
+        raise ValueError("、".join(failures))
     return recorded
 
 
@@ -229,7 +249,7 @@ def remaining_wis(*, surplus_only: bool = False) -> frozenset[str]:
         name
         for row in list_resources()["records"]
         if not surplus_only or is_surplus(row["record"])
-        for name in allocation(dict(row["record"]))["remaining_wis"]
+        for name in held_wis(row["record"])
     )
 
 
@@ -242,9 +262,7 @@ def lane_wis() -> dict[str, frozenset[str]] | None:
         if registrations["errors"]:
             return None
         return {
-            f"{row['record_path']}:{row['record'].get('created_at', '')}": frozenset(
-                map(str, allocation(dict(row["record"]))["remaining_wis"])
-            )
+            f"{row['record_path']}:{row['record'].get('created_at', '')}": frozenset(held_wis(row["record"]))
             for row in registrations["records"]
             if row["record"].get("ready") is True and not allocation(dict(row["record"]))["integrated"]
         }

@@ -45,13 +45,16 @@ def test_return_during_integration_warns_and_keeps_the_return(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = _registered(monkeypatch, tmp_path, "lane-20261207-133253-001", [_RETURNED])
+    other = _registered(monkeypatch, tmp_path, "lane-20261207-140000-001", [_WORKING])
     with lane_records.lane_locked(path):
-        wi_transitions._record_lane_returns([_RETURNED])  # noqa: SLF001
+        wi_transitions._record_lane_returns([_RETURNED, _WORKING])  # noqa: SLF001
     error = capsys.readouterr().err
     assert "返却として残せなかった" in error
     assert 'source="lane-return-record"' in error
     assert "--discard" in error, "差し戻しを再発行せずに進められる回収の手段を示す"
     assert lane_records.RETURNED_KEY not in json.loads(path.read_text(encoding="utf-8"))
+    assert path.stem in error and other.stem not in error and _WORKING not in error
+    assert [entry["wi"] for entry in json.loads(other.read_text(encoding="utf-8"))[lane_records.RETURNED_KEY]] == [_WORKING]
 
 
 @pytest.mark.parametrize(("started", "settled"), [(None, True), (99.0, True), (100.0, False), (101.0, False)])
