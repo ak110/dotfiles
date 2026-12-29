@@ -83,7 +83,7 @@ GENERIC_AGENT_LAUNCH = NoticeText(
     "当たる時は、依頼本文に`Agentを使う理由: <理由>`の行を足して出し直してください。",
 )
 NATIVE_AGENT_LAUNCH = NoticeText(
-    "Antigravityの組み込みの委譲（`invoke_subagent`・`run_workflow`）で担当を起動しようとした。"
+    "組み込みの委譲（`invoke_subagent`・`run_workflow`）で担当を起動しようとした。"
     "この担当は、同時に動かす人数の上限に数えられず、利用枠と工程別のモデルの選択も通らない。",
     "同じ依頼を`atk agents start`（役割があるものは`--role <役割名>`）で出してください。"
     "満員で断られたら、`atk agents wait`で空きを待ってから頼み直します。"
