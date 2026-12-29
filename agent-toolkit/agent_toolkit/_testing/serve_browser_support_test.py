@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from pathlib import Path
 from typing import Any, cast
 
@@ -111,13 +112,17 @@ async def test_served_requests_record_when_the_body_left_and_what_was_active(
 ) -> None:
     _isolate_screen_server(tmp_path, monkeypatch)
     browser_evidence._SERVED_REQUESTS.clear()
-    release = asyncio.Event()
+    release = threading.Event()
+
+    def wait_for_release() -> None:
+        release.wait()
+
     # ブラウザーを通さず、試験用のクライアントから要求を直接送る。 pyfltr: allow-comment(判断の理由)
     app = _browser_app(tmp_path, tmp_path / "plans", encrypted_transport=False)
 
     @app.get("/held")
     async def held() -> str:
-        await release.wait()
+        await asyncio.to_thread(wait_for_release)
         return "x"
 
     client = app.test_client()
@@ -129,6 +134,9 @@ async def test_served_requests_record_when_the_body_left_and_what_was_active(
     assert (slow["path"], slow["active"], "body_sent" in slow) == ("/held", [], False)
     assert (fast["path"], fast["active"]) == ("/static/login.js", ["/held"])
     assert fast["started"] <= fast["head_sent"] <= fast["body_sent"]
+    while "in wait_for_release" not in (state := browser_evidence._server_state()):
+        await asyncio.sleep(0)
+    assert "held()" in state
     release.set()
     await waiting
     assert slow["body_sent"] >= fast["body_sent"]
