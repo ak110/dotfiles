@@ -35,7 +35,7 @@ jobs:
   audit:
     if: ${{ !inputs.interleaving_full_only }}
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 9
     container:
       image: ghcr.io/ak110/pyfltr:latest
     defaults:
@@ -49,7 +49,7 @@ jobs:
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
-      # Linuxでは打ち切った初回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
+      # Linuxでは打ち切った回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
       # コンテナーのイメージには`pkill`も`kill`コマンドもないため、シェルの組み込みの`kill`を使う。
       - &stop-first-checkout
         name: 打ち切った取得の残りを止める
@@ -57,7 +57,17 @@ jobs:
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+      - &stop-second-checkout
+        name: 打ち切った取り直しの残りを止める
+        if: steps.checkout-retry.outcome == 'failure'
+        shell: bash
+        run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
 
       - name: Install dependencies
@@ -115,7 +125,7 @@ jobs:
     # 期限の14日前から失敗させ、通知を受けた開発者が期限前に表から外せるようにする（規則はpytools/_internal/removal_registry.py）。
     if: ${{ !inputs.interleaving_full_only }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     container:
       image: ghcr.io/ak110/pyfltr:latest
     permissions:
@@ -133,7 +143,13 @@ jobs:
         continue-on-error: true
       - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+      - *stop-second-checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
 
       - name: Install dependencies
@@ -149,7 +165,7 @@ jobs:
     # 所要は変異の件数とともに延びるため、変異を足した時は、このジョブの所要から算出し直す。
     if: ${{ !inputs.interleaving_full_only }}
     runs-on: ubuntu-latest
-    timeout-minutes: 26
+    timeout-minutes: 31
     container:
       image: ghcr.io/ak110/pyfltr:latest
       options: --user root --init
@@ -168,7 +184,13 @@ jobs:
         continue-on-error: true
       - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+      - *stop-second-checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
 
       - uses: ./.github/actions/prepare-python-check
@@ -182,7 +204,7 @@ jobs:
   interleaving-names:
     # 定期実行はmasterのワークフローで動くため、検査の一覧とコードはdevelopから読む。手動実行では指定したブランチを読む。
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 7
     permissions:
       contents: read
     outputs:
@@ -196,7 +218,15 @@ jobs:
           ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
       - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+      - *stop-second-checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
@@ -215,7 +245,7 @@ jobs:
     needs: interleaving-names
     name: interleaving-full (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 95
     strategy:
       fail-fast: false
       matrix:
@@ -242,7 +272,15 @@ jobs:
           ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
       - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+      - *stop-second-checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
@@ -261,7 +299,7 @@ jobs:
     # Rustはpyfltrイメージに含まれないため、ci-rust-lintと同じく、ホストのランナーでmiseのRustを使う。
     if: ${{ !inputs.interleaving_full_only }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     # Rustの検出はCode Scanningへ送らず、ジョブの失敗とログに残すため書き込み権限は要らない。
     permissions:
       contents: read
@@ -278,7 +316,13 @@ jobs:
         continue-on-error: true
       - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+      - *stop-second-checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
 
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
