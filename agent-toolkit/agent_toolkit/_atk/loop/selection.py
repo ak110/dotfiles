@@ -26,6 +26,7 @@ from agent_toolkit._common import claude_quota_guard, display_time, file_lock, u
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import exception_guidance
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk.loop import quota_deadline
 
 NAME = "selection.json"
 PENDING_MARKS = "selection-low-*.pending.json"
@@ -450,6 +451,13 @@ def _quota_block() -> tuple[bool, str]:
     return True, "。".join(filter(None, (block.reason, "`execute`のほかの候補も使えない", release)))
 
 
+def _deadlines() -> list[quota_deadline.Deadline]:
+    try:
+        return quota_deadline.find()
+    except surplus.UNREADABLE:
+        return []
+
+
 def _queue(
     record: Record,
     snapshots: tuple[RepositorySnapshot, ...],
@@ -475,7 +483,8 @@ def _queue(
     checks = {entry[0].name for _snapshot, entry in entries if _is_check(entry)}
     immediate |= checks - prerequisites.keys()
     surplus = {entry[0].name for _snapshot, entry in entries if parse_source(entry[2]) == SURPLUS_SOURCE} - immediate
-    own = {item.repository.key: selection_lanes.own_lanes(item.repository, supervisor_id) for item in snapshots}
+    deadlines = _deadlines()
+    own = {item.repository.key: selection_lanes.own_lanes(item.repository, supervisor_id, deadlines) for item in snapshots}
     targets = [
         assignment.Target(
             item.repository.key,
@@ -621,14 +630,20 @@ def _surplus_lanes(queue: _Queue) -> list[str]:
         lanes = [
             f"{registered.title}（{registered.record['subscription_only']}）"
             for lane, registered in queue.own[target].items()
-            if registered.subscription_only and lane.submitting_since is None
+            if registered.subscription_only and lane.addable
         ]
         place = f"{target_name(snapshot)}で今足せる" if len(queue.own) > 1 else "今足せる"
         lines.append(f"{place}余り枠のレーン: {'、'.join(sorted(lanes)) or 'なし（始める時は新しいレーン）'}")
     return lines
 
 
-def _submitting_lines(queue: _Queue) -> list[str]:
+def _closed_reason(lane: assignment.Lane) -> str:
+    if lane.submitting_since is not None:
+        return f"取り込みの検証中（{lane.submitting_since}に開始）で、終わるまでWIを足せない"
+    return f"担当の{lane.expiring}で、途中で止まるためWIを足さない"
+
+
+def _closed_lines(queue: _Queue) -> list[str]:
     joining = {
         (group.target, lane): [row.name for other in queue.assignable if other.lane == lane for row in other.members]
         for group in queue.assignable
@@ -636,11 +651,15 @@ def _submitting_lines(queue: _Queue) -> list[str]:
     }
     outside = _targets_of(queue, queue.surplus | queue.immediate)
     return [
-        f"{registered.title}は取り込みの検証中（{lane.submitting_since}に開始）で、終わるまでWIを足せない"
-        + (f"。終わった後に足すWI: {'、'.join(names)}" if (names := joining.get((target, lane))) else "")
+        f"{registered.title}は{_closed_reason(lane)}"
+        + (
+            f"。{'終わった' if lane.submitting_since else '枠が戻った'}後に足すWI: {'、'.join(names)}"
+            if (names := joining.get((target, lane)))
+            else ""
+        )
         for target in dict.fromkeys([*(group.target for group in queue.assignable), *outside])
         for lane, registered in queue.own[target].items()
-        if lane.submitting_since is not None and (target in outside or not registered.subscription_only)
+        if not lane.addable and (target in outside or not registered.subscription_only)
     ]
 
 
@@ -648,7 +667,7 @@ def _following(queue: _Queue, snapshots: Mapping[str, RepositorySnapshot]) -> st
     if queue.draining:
         return "次の割り当て: なし（終了待ちの間は新しいWIを割り当てない）"
     if (found := queue.following) is None:
-        busy = _submitting_lines(queue)
+        busy = _closed_lines(queue)
         if any(
             lane.submitting_since is not None and not registered.subscription_only
             for group in queue.assignable
@@ -671,10 +690,10 @@ def _following(queue: _Queue, snapshots: Mapping[str, RepositorySnapshot]) -> st
         if others := [
             entry.title
             for key, entry in own[found.target].items()
-            if key != found.lane and key.submitting_since is None and not entry.subscription_only
+            if key != found.lane and key.addable and not entry.subscription_only
         ]:
             lines.append(f"ほかに追加を受けられるレーン: {'、'.join(sorted(others))}")
-    return "\n".join([*lines, *_submitting_lines(queue), selection_lanes.command(item.repository, found.names, lane)])
+    return "\n".join([*lines, *_closed_lines(queue), selection_lanes.command(item.repository, found.names, lane)])
 
 
 def table(

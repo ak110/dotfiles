@@ -1,19 +1,22 @@
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import publisher
+from agent_toolkit._atk import place, publisher
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_lines, supervisor_records, user_awis
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops  # noqa: F401
 from agent_toolkit._atk.loop_state import drain
-from agent_toolkit._atk.wi import frontmatter, user_comment
+from agent_toolkit._atk.wi import frontmatter, lease_owner, user_comment, uwi_answers, uwi_thread
+from agent_toolkit._common import session_state, uwi_watch
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.message_box_support import boxed, clone
+from agent_toolkit._testing.wi_bodies import question_json
 
 pytestmark = pytest.mark.cpu_limit(1.5, reason="実Gitのprivate-notesの複製とベアのリモートで、保存ごとに同期する")
 
@@ -180,3 +183,150 @@ def test_a_lost_position_starts_from_the_present(started: sv.Supervisor, ops: Fa
     notes.save("\n依頼\n")
     assert _woken(started, ops, NOW + 10) is None
     assert started.state.awis_seen == user_awis.head(clone(started.box.parents[1], "host"))
+
+
+_UWI = "20270115-090000-001.md"
+
+
+class Thread:
+    def __init__(self, notes: Notes) -> None:
+        self.notes = notes
+        question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
+        self.thread = uwi_thread.new_question_thread(question)
+        self.submitter: str | None = "author"
+
+    def user(self, text: str) -> str:
+        post = uwi_thread.user_post(text)
+        self.thread = self.thread.with_posts([*self.thread.posts, post])
+        return f"uwi-{_UWI}#{post.id}"
+
+    def agent(self, kind: str) -> None:
+        self.thread = self.thread.with_posts([*self.thread.posts, uwi_thread.agent_post("返事", kind=kind)])
+
+    def save(self, state: str, holder: place.Place | None = None) -> None:
+        meta: dict[str, Any] = {"type": "uwi", "state": state, "question_type": "choice"}
+        if self.submitter is not None:
+            meta["submitter_session"] = self.submitter
+        if holder is not None:
+            now = datetime.datetime.now(datetime.UTC)
+            kind = lease_owner.Kind.DELEGATE
+            owner = lease_owner.Owner("a" * 32, holder.host, kind, "s", None, now, holder.user, holder.system)
+            meta["owner"] = owner.to_frontmatter()
+        self.notes.save(self.thread.render(), name=_UWI, **meta)
+
+
+def _posts(supervisor: sv.Supervisor, at: float) -> list[str]:
+    supervisor.step(at, "gen-1")
+    return [item["id"] for item in supervisor.state.pending if "uwi_answered" in item]
+
+
+def test_each_reply_to_a_closed_uwi_is_offered_once_without_the_watch_of_its_author(
+    started: sv.Supervisor, notes: Notes
+) -> None:
+    uwi = Thread(notes)
+    uwi.save("inbox")
+    uwi.user("A")
+    uwi.save("inbox")
+    assert not _posts(started, NOW + 10), "一度も閉じていないUWIの回答は、投入した場所が知らせる"
+    uwi.agent(uwi_thread.KIND_CLOSING)
+    uwi.save("adopted")
+    assert not _posts(started, NOW + 20)
+    first = uwi.user("やはりBで")
+    uwi.save("inbox")
+    assert _posts(started, NOW + 30) == [first]
+    started.state.pending = []
+    uwi.save("processing", place.current())
+    assert not _posts(started, NOW + 40), "同じ投稿を、着手でもう一度知らせる"
+    second = uwi.user("急いで")
+    uwi.save("inbox")
+    assert _posts(started, NOW + 50) == [second]
+    uwi.agent(uwi_thread.KIND_CLOSING)
+    uwi.save("adopted")
+    _posts(started, NOW + 60)
+    assert not uwi_answers.tracked(session_state.read_state(started.supervisor_id), _UWI), "閉じたUWIの印が溜まる"
+
+
+@pytest.mark.parametrize("watched", [False, True], ids=["made-elsewhere", "made-here"])
+def test_a_post_to_a_uwi_in_progress_is_offered_only_where_its_owner_is(
+    started: sv.Supervisor, ops: FakeOps, notes: Notes, watched: bool
+) -> None:
+    if watched:
+        assert uwi_watch.add(started.supervisor_id, [_UWI])
+    uwi = Thread(notes)
+    uwi.save("processing", place.Place("elsewhere", "user", "Linux"))
+    _posts(started, NOW + 10)
+    uwi.user("別の場所の担当へ")
+    uwi.save("processing", place.Place("elsewhere", "user", "Linux"))
+    assert not _posts(started, NOW + 20)
+    uwi.agent(uwi_thread.KIND_REPLY)
+    uwi.save("processing", place.current())
+    assert not _posts(started, NOW + 30)
+    post = uwi.user("前提が違う")
+    uwi.save("processing", place.current())
+    assert _posts(started, NOW + 40) == [post]
+    text = _woken(started, ops, NOW + 50)
+    assert text is not None and "atk agents send-message" in text and "--role user-reply" not in text
+    assert not _posts(started, NOW + 60)
+
+
+def test_a_post_left_by_the_owner_elsewhere_is_offered_when_the_uwi_is_released(started: sv.Supervisor, notes: Notes) -> None:
+    elsewhere = place.Place("elsewhere", "user", "Linux")
+    uwi = Thread(notes)
+    uwi.agent(uwi_thread.KIND_CLOSING)
+    uwi.save("processing", elsewhere)
+    _posts(started, NOW + 10)
+    post = uwi.user("続き")
+    uwi.save("processing", elsewhere)
+    assert not _posts(started, NOW + 20)
+    uwi.save("inbox")
+    assert _posts(started, NOW + 30) == [post], "所有者の場所が知らせる前に戻した投稿を失う"
+    assert _posts(started, NOW + 40) == [post]
+
+
+def test_a_post_to_a_held_uwi_keeps_its_guidance_while_a_sync_replaces_the_file(
+    started: sv.Supervisor, ops: FakeOps, notes: Notes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uwi = Thread(notes)
+    uwi.save("processing", place.current())
+    _posts(started, NOW + 10)
+    post = uwi.user("前提が違う")
+    uwi.save("processing", place.current())
+    find = user_awis.find
+
+    def replacing(box: pathlib.Path, before: str, after: str) -> user_awis.Changes:
+        changes = find(box, before, after)
+        (box / _UWI[:4] / _UWI[4:6] / _UWI).unlink(missing_ok=True)
+        return changes
+
+    monkeypatch.setattr(user_awis, "find", replacing)
+    assert _posts(started, NOW + 20) == [post]
+    text = _woken(started, ops, NOW + 30)
+    assert text is not None and "atk agents send-message" in text and "--role user-reply" not in text
+
+
+def test_a_reply_to_a_report_never_closed_is_left_to_its_author(started: sv.Supervisor, notes: Notes) -> None:
+    uwi = Thread(notes)
+    uwi.thread = uwi_thread.Thread("報告", (uwi_thread.agent_post("報告", kind=uwi_thread.KIND_REPORT),))
+    uwi.save("inbox")
+    _posts(started, NOW + 10)
+    uwi.user("続き")
+    uwi.save("inbox")
+    assert not _posts(started, NOW + 20), "投入した場所と公開担当の場所の両方が知らせる"
+    uwi.submitter = None
+    post = uwi.user("日次のお知らせのように、投入した会話がない報告への続き")
+    uwi.save("inbox")
+    assert _posts(started, NOW + 30) == [post], "投入した場所がない報告への投稿を、誰も知らせない"
+
+
+def test_only_the_publisher_offers_a_reply_to_a_closed_uwi(
+    started: sv.Supervisor, notes: Notes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = publisher.here()
+    monkeypatch.setattr(publisher, "get_publisher", lambda _repo: publisher.Publisher("elsewhere", here.user, here.system))
+    uwi = Thread(notes)
+    uwi.agent(uwi_thread.KIND_CLOSING)
+    uwi.save("adopted")
+    _posts(started, NOW + 10)
+    uwi.user("続き")
+    uwi.save("inbox")
+    assert not _posts(started, NOW + 20)
