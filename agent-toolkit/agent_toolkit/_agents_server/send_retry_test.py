@@ -72,6 +72,11 @@ async def test_rejected_delivery_with_unknown_result_is_not_replayed(tmp_path, m
     with pytest.raises(ValueError, match="未送達記録を確認できない"):
         await send_retry.deliver(request, {"message": body}, sid, {"response-language"}, body)
     request.assert_awaited_once()
+    assert send_misdetection.remember_rejection(sid, "response-language", body, "new-call")
+    request.side_effect = None
+    request.return_value = {"ok": True}
+    result, sources = await send_retry.deliver(request, {"message": body}, sid, {"response-language"}, body)
+    assert result == {"ok": True} and sources == {"response-language": "new-call"}
 
 
 @pytest.mark.asyncio

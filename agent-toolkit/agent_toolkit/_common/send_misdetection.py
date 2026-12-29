@@ -76,7 +76,7 @@ def remember_rejection(session_id: str, check: str, message: str, location: str)
     def update(state: dict) -> dict:
         seen: dict[str, _Rejection] = state.setdefault(_REJECTIONS, {})
         entry = seen.pop(key, None)
-        if entry is None or entry["status"] not in {"pending", "reserved"}:
+        if entry is None or entry["status"] != "pending":
             entry = _Rejection(status="pending", sources={})
         entry["sources"][check] = location
         seen[key] = entry

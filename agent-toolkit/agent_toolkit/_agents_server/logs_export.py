@@ -75,7 +75,11 @@ def export_logs(
     verbose: bool = False,
 ) -> int:
     if session_id is not None:
-        targets = [_target(item.record.engine, item.record.paths[0], item.session_id) for item in conversations_of(session_id)]
+        targets = [
+            _target(item.record.engine, path, item.session_id)
+            for item in conversations_of(session_id)
+            for path in item.record.paths
+        ]
         if not targets:
             return 2
     else:
@@ -126,7 +130,7 @@ def export_logs(
             sys.stdout.write(rendered)
             if index + 1 < len(targets):
                 sys.stdout.write("\n")
-                if session_id is not None:
+                if session_id is not None and target.session_id != targets[index + 1].session_id:
                     sys.stdout.write(f"{replaced_line(target.session_id, targets[index + 1].session_id)}\n\n")
         else:
             destination = destinations[index]
@@ -208,8 +212,13 @@ def _destinations(output_dir: pathlib.Path, targets: list[RecordTarget]) -> list
         )
         primary = output_dir / f"{stem}.md"
         if primary.exists() or primary in chosen:
-            primary = output_dir / f"{stem}_{_safe_stem(target.session_id)}.md"
-        if primary.exists() or primary in chosen:
+            base = f"{stem}_{_safe_stem(target.session_id)}"
+            primary = output_dir / f"{base}.md"
+            suffix = 2
+            while primary in chosen:
+                primary = output_dir / f"{base}_{suffix}.md"
+                suffix += 1
+        if primary.exists():
             raise FileExistsError(primary)
         chosen.add(primary)
         destinations.append(primary)

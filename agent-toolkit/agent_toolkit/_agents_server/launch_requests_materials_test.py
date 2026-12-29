@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import pathlib
 import subprocess
@@ -89,7 +90,9 @@ def test_review_does_not_start_on_a_head_whose_commit_failed(tmp_path: pathlib.P
 
 
 @pytest.mark.parametrize(("code", "stopped"), [(0, False), (1, True), (2, False)])
-def test_review_asks_the_project_whether_the_head_passed_its_check(tmp_path: pathlib.Path, code: int, stopped: bool) -> None:
+def test_review_asks_the_project_whether_the_head_passed_its_check(
+    tmp_path: pathlib.Path, code: int, stopped: bool, caplog: pytest.LogCaptureFixture
+) -> None:
     repo = init_repository(tmp_path)
     (repo / "check.py").write_text(f"import sys\nprint('検査が失敗した', sys.argv[1])\nsys.exit({code})\n", encoding="utf-8")
     command = json.dumps([sys.executable, "check.py"])
@@ -102,6 +105,13 @@ def test_review_asks_the_project_whether_the_head_passed_its_check(tmp_path: pat
             continuation_prompt(launch, instruction="再レビューせよ", extra_params=params, cwd=str(repo))
     else:
         assert head in continuation_prompt(launch, instruction="再レビューせよ", extra_params=params, cwd=str(repo))
+    warnings = [
+        record.message for record in caplog.records if record.levelno == logging.WARNING and "head-check" in record.message
+    ]
+    if code == 2:
+        assert any("returncode=2" in message and "検査が失敗した" in message for message in warnings)
+    else:
+        assert not warnings
 
 
 def _review_launch(basis: str, tmp_path: pathlib.Path) -> str:

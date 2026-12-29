@@ -96,6 +96,29 @@ def test_conversation_identifier_shows_only_that_conversation(agent_id: str, cap
     assert _lines(capsys.readouterr().out) == [f"{_CONVERSATIONS[0]}-開始", f"{_CONVERSATIONS[0]}-終了"]
 
 
+def test_markdown_exports_all_files_of_one_conversation(
+    agent_id: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first, second, _ = _CONVERSATIONS
+    for project in ("x", "y"):
+        _write_jsonl(
+            tmp_path / "projects" / project / f"{first}.jsonl",
+            [{"type": "user", "timestamp": "2026-12-25T06:00:00Z", "message": {"content": f"追記-{project}"}}],
+        )
+    _logs(agent_id, "--format", "markdown")
+    output = capsys.readouterr().out
+    assert (
+        output.index(f"{first}-終了") < output.index("追記-x") < output.index("追記-y") < output.index(_boundary(first, second))
+    )
+    assert _boundary(first, first) not in output
+    saved = tmp_path / "saved"
+    _logs(first, "--format", "markdown", "--output-dir", str(saved))
+    contents = [path.read_text(encoding="utf-8") for path in saved.glob("*.md")]
+    assert len(contents) == 3
+    for text in (f"{first}-開始", "追記-x", "追記-y"):
+        assert sum(text in item for item in contents) == 1
+
+
 def test_follow_keeps_to_the_latest_conversation(
     agent_id: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
