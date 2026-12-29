@@ -32,6 +32,7 @@
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出たか、指定された手段を替えたくなった | `agent-toolkit:confirm-with-user/SKILL.md` |
 | 差し戻し・途中成果・処置しないWIがある、割当にないWIのコミットを含む、`merge_branch`を持つAWIを取り込む | `agent-toolkit:process-wi/references/integration.md` |
+| 費用を減らすために、モデル・手順・読む量・レビューの範囲を変える | `agent-toolkit:process-loop/references/upkeep.md`「費用を減らす変更の採否」 |
 | 履歴を書き換える | `agent-toolkit:commit-changes/SKILL.md` |
 | 誤ると作り直しが大きい判断、常駐・定期の仕組みの追加か動く数・場所・主体の変更、並行する処理の順序かそれに依る試験の変更 | 実装の前に`agent-toolkit:implement/references/pre-check.md`の`実装前確認` |
 

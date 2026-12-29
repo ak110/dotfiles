@@ -36,6 +36,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import for_error, report
+from wi_stage_costs_daily import adoptions_by_day, compared_days, comparison, needed, saved_days, start_of, surplus_shares
 from wi_stage_costs_index import load_records
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_methods import merge_shares
@@ -48,6 +49,7 @@ from wi_stage_costs_period import (
     weekly_quota_percent_by_account,
     weekly_quota_percent_used,
 )
+from wi_stage_costs_quality import quality_table
 from wi_stage_costs_records import (
     _LANE_ROLE,
     _STAGES,
@@ -499,6 +501,7 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
     if not args.self_reviews:
         for _ in range(2):
             homes = _homes(args, indexed=True)
+            homes.index_prefix = getattr(args, "index_prefix", "")
             layout = homes.record_layout()
             if layout is None:
                 break
@@ -590,6 +593,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         merge_shares(price_instances, processed),
         pruned,
         args.wi_dir is not None and args.wi_dir.is_dir(),
+        surplus_shares(price_instances, cache, args.wi_dir),
         registration_gap=registration_gap,
     )
     if homes.table_since is not None:
@@ -804,12 +808,12 @@ def build_parser() -> argparse.ArgumentParser:
     output.add_argument(
         "--table",
         action="store_true",
-        help="JSONの代わりに、週枠別の1件あたりの上限と実績、進め方別の採用1件あたりの費用と週の総額の見込み、役割別の費用、使い道別・エンジン別の費用、オーケストレーターを起こした契機別の費用の表だけを出す。",
+        help="JSONの代わりに、週枠別の1件あたりの上限と実績、進め方別の採用1件あたりの費用と週の総額の見込み、役割別の費用、使い道別・エンジン別の費用、オーケストレーターを起こした契機別の費用、最後に終わった日の費用・採用の種別・採用の後の不備と過去の比較の表だけを出す。",
     )
     output.add_argument(
         "--summary",
         action="store_true",
-        help="別の場所の--remoteへ渡す、この場所の費用・週枠の消費（アカウント別）・採用の作業項目だけをJSONで出す。",
+        help="別の場所の--remoteへ渡す、この場所の費用・週枠の消費（アカウント別）・採用の作業項目・比較に使う日ごとの費用だけをJSONで出す。",
     )
     period.add_argument("--host", default=socket.gethostname(), help="この場所の識別名。既定はホスト名。")
     period.add_argument(
@@ -870,6 +874,28 @@ def _places(
     return places, excluded
 
 
+def _daily(args: argparse.Namespace) -> tuple[dict[str, Any], datetime.date]:
+    """日ごとの費用の記録と、比べる日（最後に終わった日）。 pyfltr: allow-comment(判断の理由)"""
+
+    def price(day: datetime.date) -> dict[str, Any]:
+        since, until = start_of(day), start_of(day + datetime.timedelta(days=1))
+        one = {**vars(args), "since": since, "until": until, "table": True, "summary": False, "private_notes": None}
+        one["index_prefix"] = "daily-"
+        return period_costs(argparse.Namespace(**one))["api_cost"]
+
+    return saved_days(args.state_dir, args.until, price), args.until.astimezone().date() - datetime.timedelta(days=1)
+
+
+def _comparison(args: argparse.Namespace, places: list[dict[str, Any]], days: dict[str, Any], last: datetime.date) -> str:
+    if args.wi_dir is None:
+        return ""
+    oldest = compared_days(last)[1][-1]
+    processed = processed_wis(args.wi_dir, start_of(oldest), start_of(last + datetime.timedelta(days=1)))
+    by_place = {args.host: days, **{place["host"]: place.get("daily", {}) for place in places if place["host"] != args.host}}
+    costs = comparison(by_place, adoptions_by_day(processed, args.wi_dir), last)
+    return "\n".join(["", "", *costs, *quality_table(args.wi_dir, processed, last)])
+
+
 def _conversations(session_id: str, state_dir: pathlib.Path) -> list[str]:
     return [
         value for value in sorted(agents_db.with_conversations([session_id], state_dir)) if not agents_db.is_agent_id(value)
@@ -918,6 +944,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "period" and args.wi_dir is None:
         args.wi_dir = args.private_notes or (private_notes.default_private_notes() if args.state_dir is None else None)
     args.state_dir = args.state_dir or _state_paths.state_dir()
+    days: dict[str, Any] = {}
+    last = datetime.date.max
     try:
         if args.command == "lane":
             result: dict[str, Any] = {"kind": "wi-stage-costs-lane", "lanes": _requested_lanes(args)}
@@ -927,6 +955,8 @@ def main(argv: list[str] | None = None) -> int:
             result = period_costs(args)
             for warning in result["warnings"]:
                 print(f"警告: {warning}", file=sys.stderr)
+            if args.wi_dir and (args.table or args.summary):
+                days, last = _daily(args)
     except (OSError, ValueError) as error:
         report(
             f"工程別の消費を集計できない: {error}",
@@ -946,13 +976,15 @@ def main(argv: list[str] | None = None) -> int:
         for warning in warnings:
             print(f"警告: {warning}", file=sys.stderr)
         if args.summary:
-            print(json.dumps(places[0], ensure_ascii=False))
+            print(json.dumps({**places[0], "daily": needed(days, last)}, ensure_ascii=False))
             return 0
         weekly = result["quota_efficiency"]["weekly_quota_percent_used"]
-        print(cost_table(result["api_cost"], weekly, args.since, args.until, places=places, excluded=excluded))
+        table = cost_table(result["api_cost"], weekly, args.since, args.until, places=places, excluded=excluded)
+        print(table + _comparison(args, places, days, last))
         return 0
     if args.command == "period" and args.table:
-        print(cost_table(result["api_cost"], result["quota_efficiency"]["weekly_quota_percent_used"], args.since, args.until))
+        weekly = result["quota_efficiency"]["weekly_quota_percent_used"]
+        print(cost_table(result["api_cost"], weekly, args.since, args.until) + _comparison(args, [], days, last))
         return 0
     print(json.dumps(result, ensure_ascii=False, default=str))
     return 0
