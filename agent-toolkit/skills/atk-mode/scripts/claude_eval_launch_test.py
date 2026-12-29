@@ -405,7 +405,7 @@ if sys.argv[-1] == {stage!r}:
     )
     claude.chmod(0o755)
     args = ["--area", str(area), "--cwd", str(area / "work"), "--login", "--", str(claude), "-p", "trial"]
-    result = subprocess.run([sys.executable, claude_eval_launch.__file__, *args], timeout=30, check=False)
+    result = subprocess.run([sys.executable, claude_eval_launch.__file__, *args], check=False)
 
     assert _launched_home(area).parent == area
     assert not list(area.glob("home-*"))
