@@ -133,6 +133,47 @@ def test_gemini_recent_pace_finds_surplus_even_when_period_average_is_high() -> 
     assert "直近の速さだと" in line and "約93%の見込み" in line
 
 
+def test_gemini_detects_slowdown_right_after_burst_consumption() -> None:
+    base = time.time() - 7200
+    resets_at = base + 8.3 * 3600
+    recovery = [
+        (base - 19 * 3600, 80.0),
+        (base - 18 * 3600, 0.0),
+    ]
+    points = [
+        (base + 23 * 60, 66.2),
+        (base + 38 * 60, 69.0),
+        (base + 48 * 60, 69.8),
+        (base + 69 * 60, 69.97),
+        (base + 79 * 60, 70.1),
+    ]
+    _observe_gemini(
+        base + 38 * 60,
+        [*recovery, *points[:2]],
+        remaining_seconds=resets_at - (base + 38 * 60),
+        short_percent=50.0,
+    )
+    assert not surplus.find("sup", now=base + 38 * 60, idle=True)
+
+    _observe_gemini(
+        base + 69 * 60,
+        points[2:4],
+        remaining_seconds=resets_at - (base + 69 * 60),
+        short_percent=60.0,
+    )
+    [at_0109] = surplus.find("sup", now=base + 69 * 60, idle=True)
+    assert at_0109.engine == "agy" and at_0109.recent is True and at_0109.notify is False and at_0109.percent < 95
+
+    _observe_gemini(
+        base + 79 * 60,
+        points[4:],
+        remaining_seconds=resets_at - (base + 79 * 60),
+        short_percent=65.0,
+    )
+    [at_0119] = surplus.find("sup", now=base + 79 * 60, idle=True)
+    assert at_0119.engine == "agy" and at_0119.recent is True and at_0119.notify is False and at_0119.percent < 95
+
+
 @pytest.mark.parametrize(
     ("points", "remaining", "short_percent", "short_remaining", "stale"),
     [

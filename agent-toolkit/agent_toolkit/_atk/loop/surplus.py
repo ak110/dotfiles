@@ -39,7 +39,10 @@ pyfltr: allow-comment(判断の理由)
 UNREADABLE = (OSError, ValueError, RuntimeError, sqlite3.Error)
 _STAGE = "execute"
 _STALE_SECONDS = 1800.0
-_RECENT_WINDOW_SECONDS = 3600.0
+_RECENT_WINDOW_SECONDS = 1800.0
+"""1時間幅では集中した消費の直後（約30分後）も高消費が混ざり「なし」が続くため、30分幅で直近の減速を捉える。
+pyfltr: allow-comment(判断の理由)
+"""
 _MIN_RECENT_SPAN_SECONDS = 900.0
 _MAX_RECENT_SPAN_SECONDS = 6 * 3600.0
 _GEMINI_SHORT_LIMIT_PERCENT = 80
