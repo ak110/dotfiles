@@ -275,6 +275,7 @@ def verify(repo: pathlib.Path, head: str) -> None:
         version = _claude_version(repo)
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         raise ValueError(f"{_TYPES}: PATH上のClaude Codeのバージョンを確認できない: {error}") from error
+    _output(repo, "claude", "plugin", "test", "agent-toolkit")
     for command in (_TYPES, _PLUGINS):
         path = _record_path(tree, command)
         environment = _environment(repo, command, version)
