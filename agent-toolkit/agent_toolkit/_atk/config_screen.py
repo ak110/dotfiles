@@ -410,18 +410,21 @@ def _update_temporary(payload: dict[str, Any]) -> None:
     next_action = temporary_conflict_action(action)
 
     def check_current(values: dict[str, str], until: object, reserve_until: object) -> None:
+        changes = []
+        if "expected_until" in payload and until != payload["expected_until"]:
+            changes.append(f"最新の期限: {until or 'なし'}。一時指定の期限がほかで変更されました")
+        if "expected_reserve_until" in payload and reserve_until != payload["expected_reserve_until"]:
+            changes.append(f"利用枠の保護の期限がほかで変更されました。最新の期限: {reserve_until or 'なし'}")
         # 新規追加はnullで未指定を照合し、照合を求めない呼び出しはexpectedを省く。 pyfltr: allow-comment(判断の理由)
         if key is not None and "expected" in payload and values.get(key) != expected:
             current = values.get(key)
             changed = "解除されました" if current is None else "変更されました"
             latest = "" if current is None else f"最新の値: {current}。"
-            raise SettingConflict(f"{latest}{key}の一時指定が、ほかで{changed}", next_action=next_action)
-        if "expected_values" in payload and values != payload["expected_values"]:
-            raise SettingConflict("一時指定の項目か値がほかで変更されました", next_action=next_action)
-        if ("expected_until" in payload and until != payload["expected_until"]) or (
-            "expected_reserve_until" in payload and reserve_until != payload["expected_reserve_until"]
-        ):
-            raise SettingConflict("一時指定の期限がほかで変更されました", next_action=next_action)
+            changes.insert(0, f"{latest}{key}の一時指定が、ほかで{changed}")
+        elif "expected_values" in payload and values != payload["expected_values"]:
+            changes.append("一時指定の項目か値がほかで変更されました")
+        if changes:
+            raise SettingConflict("。".join(changes), next_action=next_action)
 
     config_usage.update_temporary(
         key,

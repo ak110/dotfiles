@@ -79,6 +79,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       record.picker.focus();
       return;
     }
+    const addition = row.added && row.pending;
     const removal = record.track();
     row.removing = true;
     await actions.run(host, {action: "temporary-remove", key}, row.removal, row.remove, {
@@ -93,6 +94,10 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
         return `${record.name}の${key}を解除しました。`;
       },
       failed(message) {
+        if (addition?.conflict) {
+          writeResult(row.result, "");
+          message = `追加は保存されず、外部で変更された値が残っています。${message}`;
+        }
         if (row.element.isConnected) row.removal.show(message, "error");
         else showResult(record.removed, `${key}: ${message}`, "error");
       },

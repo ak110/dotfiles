@@ -579,6 +579,9 @@ async def test_removal_does_not_delete_an_external_write(
     alert = item.get_by_role("alert").filter(has_text="解除できませんでした")
     await playwright.async_api.expect(alert).to_contain_text("変更されました")
     await playwright.async_api.expect(alert).to_contain_text("もう一度解除する")
+    if operation == "cancel-refused":
+        await playwright.async_api.expect(item.get_by_role("alert")).to_have_count(1)
+        await playwright.async_api.expect(alert).to_contain_text("追加は保存されず")
     assert config_usage.temporary_settings() == ({key: "5", other: "9"} if operation == "clear" else {key: "9"})
 
 
@@ -637,6 +640,7 @@ async def test_deadline_conflict_keeps_external_changes_until_explicit_save(
     await expect(item.get_by_role("alert").first).to_contain_text("変更されました")
     await expect(item.locator(".settings-item-result")).to_be_hidden()
     assert statuses == ([200, 409] if change == "after-first" else [409])
+    await expect(item.get_by_role("alert").first).to_contain_text(f"最新の期限: {external}")
     assert config_usage.read_settings()["until"] == external
     await expect(until).to_have_value("2099-01-02T03:04")
     await submit.press("Enter")

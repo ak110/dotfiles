@@ -305,7 +305,8 @@ function saveRows(rows) {
       const outcome = await send(row.host, request, "保存", () => {
         if (row.pending === save) writeResult(row.item.outcome, RESENDING, "warning");
       });
-      if (request.action === "temporary" && outcome.status === 409) deadlineConflict = true;
+      save.conflict = outcome.status === 409;
+      if (request.action === "temporary" && save.conflict) deadlineConflict = true;
       let failed = outcome.state !== "done";
       const unknown = outcome.state === "unknown";
       let result = failed ? undefined : outcome.payload;
