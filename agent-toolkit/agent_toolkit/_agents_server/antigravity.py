@@ -57,7 +57,6 @@ def _system_prompt(launch_kind: LaunchKind) -> str:
         PUBLIC_WAIT_NOTICE,
         SCRIPT_INPUT_NOTICE,
         cli_runtime_instructions(root),
-        f"agent-toolkit plugin root: {root}",
     ]
     if launch_kind in LIGHTWEIGHT_LAUNCH_KINDS:
         parts.append(python_runtime_instructions())

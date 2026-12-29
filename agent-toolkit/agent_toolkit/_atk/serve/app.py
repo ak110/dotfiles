@@ -136,7 +136,7 @@ def create_app(
     process_loop_status.register(app, runtime.operations, sessions)
     process_loop_drain.register(app, sessions)
     process_loop_glatasks.register(app, sessions)
-    settings_routes.register_settings_routes(app, config)
+    settings_routes.register_settings_routes(app, config, runtime.synchronize_after_save)
     glatasks_routes.register(app)
     entra_routes.register(app, runtime.operations, state.stop_requested)
     usage_routes.register_usage_routes(app)

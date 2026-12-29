@@ -134,22 +134,19 @@ class LocalSettings(config_screen.SettingsSnapshot):
     listen: dict[str, list[str | int]]
 
 
-def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
+def register_settings_routes(
+    app: quart.Quart, serve: ServeConfig, synchronize: typing.Callable[[], typing.Awaitable[object]] | None = None
+) -> None:
     locks: dict[str, asyncio.Lock] = {}
     observations = retained.for_app(app)
 
-    async def current_hosts() -> tuple[str, ...]:
-        hosts = await read_thread.run(config_access.remote_hosts)
-        await observations.follow_hosts("settings", hosts)
-        return hosts
-
     async def read_local(host: str) -> LocalSettings:
         async with locks.setdefault(host, asyncio.Lock()):
+            # 画面を開いていない間も、変えた接続先へ合わせる。 pyfltr: allow-comment(判断の理由)
+            await observations.follow_hosts("settings")
             # 利用枠の確認でclaudeやcodexを起動することがあり、終わりを待つと停止の上限を超える。
             # pyfltr: allow-comment(判断の理由)
             snapshot = await remote_reads.run(app, config_screen.settings_snapshot, storage_locations.process_home())
-            # 画面を開いていない間に減った端末の取得も止める。 pyfltr: allow-comment(判断の理由)
-            await current_hosts()
             listen: dict[str, list[str | int]] = {
                 "serve_host": [serve.host, serve.host_source],
                 "serve_port": [serve.port, serve.port_source],
@@ -219,7 +216,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     @app.post("/api/settings/refresh")
     async def settings_refresh() -> quart.Response:
         host = await read_thread.run(_request_host)
-        await current_hosts()
+        await observations.follow_hosts("settings")
         if host:
             sample = observations.get("settings", host)
             if sample.shown_error is not None:
@@ -233,7 +230,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     async def settings_get() -> quart.Response:
         try:
             host = await read_thread.run(_request_host)
-            hosts = await current_hosts()
+            hosts = await observations.follow_hosts("settings")
             if host:
                 return select_remote(host, hosts)
             snapshot = await observations.local("local-settings")
@@ -243,6 +240,22 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             raise web_input_error_from(
                 message, next_action=for_error(error, hint="ホストの設定とSSHの接続を確認する")
             ) from error
+
+    async def read_again(shares_budget: bool) -> None:
+        observations.request("local-settings", invalidate=True)
+        observations.request("budget")
+        observations.request("local-usage", invalidate=True)
+        if shares_budget:
+            for name in await read_thread.run(config_access.remote_hosts):
+                observations.request("settings", name, invalidate=True)
+                observations.request("usage", name, invalidate=True)
+
+    async def read_synchronized_budget() -> None:
+        assert synchronize is not None
+        # 失敗した同期は裏でやり直す。 pyfltr: allow-comment(判断の理由)
+        with contextlib.suppress(Exception):
+            await synchronize()
+        await read_again(True)
 
     @app.post("/api/settings")
     async def settings_post() -> quart.Response:
@@ -296,16 +309,15 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             # pyfltr: allow-comment(判断の理由)
             known = config_screen.RELOAD_ACTION if isinstance(error, (TypeError, ValueError)) else None
             raise web_input_error_from(error, next_action=for_error(error, known=known)) from error
-        if not host:
-            observations.request("local-settings", invalidate=True)
-            observations.request("budget")
-            observations.request("local-usage", invalidate=True)
-        if payload.get("key") in config_settings.PAYG_BUDGET_KEYS:
-            for name in await read_thread.run(config_access.remote_hosts):
-                observations.request("settings", name, invalidate=True)
-                observations.request("usage", name, invalidate=True)
+        shares_budget = payload.get("key") in config_settings.PAYG_BUDGET_KEYS
+        if host and shares_budget and synchronize is not None:
+            # SSH先が共有の設定へ送った値は、同期するまでこのホストの設定に入らない。共有先が応答しない時も、済んだ保存の
+            # 応答を待たせない。 pyfltr: allow-comment(判断の理由)
+            app.add_background_task(read_synchronized_budget)
+        elif not host or shares_budget:
+            await read_again(shares_budget)
         if not host and payload.get("key") == "remote_hosts":
-            await observations.replace_hosts(await read_thread.run(config_access.remote_hosts))
+            await observations.follow_hosts("settings")
         key, value = payload.get("key"), payload.get("value")
         if payload.get("action") in ("set", "temporary", "temporary-value") and isinstance(key, str) and isinstance(value, str):
             public = env_values.public(key, value)

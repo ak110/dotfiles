@@ -75,7 +75,9 @@ async def test_start_followup_wait_and_stop(
         assert code == 0 and agent_id in out and "依頼1件" in out, out
         request = message_format.delegation_delivery_body(place.prompts[0])
         assert request is not None and _REQUEST in request and "<!-- atk m" not in request, "起動の依頼として読めない"
-        assert session_registry.resolve(agent_id).phase is session_registry.Phase.ENDED
+        registered = session_registry.resolve(agent_id)
+        assert registered.phase is session_registry.Phase.ENDED and registered.resume_info is not None
+        assert registered.resume_info.launch_info.model_output_observed
 
         reply = await agent_operations.send_message(agent_id, "追加: 書き込み順も調べる", delivery_id="d1")
         assert reply["delivery"] == "reply_started", reply

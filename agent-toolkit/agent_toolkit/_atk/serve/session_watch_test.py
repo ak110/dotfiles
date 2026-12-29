@@ -159,20 +159,12 @@ def test_record_watch_detects_records_under_roots_created_after_start(tmp_path: 
         watch.stop()
 
 
-def test_record_watch_reports_a_directory_moved_out_of_the_roots(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tracker = _tracker(tmp_path, _Collector())
+@pytest.mark.real_observer
+def test_record_watch_refreshes_list_when_a_directory_leaves_the_roots(tmp_path: pathlib.Path) -> None:
+    collector = _Collector()
+    tracker = _tracker(tmp_path, collector)
     project = tmp_path / "claude" / "projects" / "p"
     _write(project / "s.jsonl", [{"type": "user", "message": {"content": "a"}}])
-    removed = threading.Event()
-    original = tracker.directory_removed
-
-    def directory_removed() -> None:
-        original()
-        removed.set()
-
-    monkeypatch.setattr(tracker, "directory_removed", directory_removed)
     watch = session_watch.RecordWatch(tracker)
     watch.start()
 
@@ -187,8 +179,12 @@ def test_record_watch_reports_a_directory_moved_out_of_the_roots(
 
     try:
         assert listed() == [str(project / "s.jsonl")]
+        tracker.flush()
+        collector.flushes.clear()
+        tracker.take_list_changes()
         project.rename(tmp_path / "moved")
-        assert removed.wait(30)
+        assert collector.wait(lambda: collector.refreshed)
+        assert tracker.take_list_changes()[0]
         assert not listed()
     finally:
         watch.stop()

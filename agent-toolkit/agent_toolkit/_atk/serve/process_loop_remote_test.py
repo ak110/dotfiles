@@ -16,6 +16,7 @@ from agent_toolkit._atk import config, place
 from agent_toolkit._atk.loop import host_status, repository_counts, throughput
 from agent_toolkit._atk.loop_state import orchestrator_identity, place_status
 from agent_toolkit._atk.serve import (
+    loop_observations,
     process_loop_intervene,
     process_loop_remote,
     process_loop_status,
@@ -23,6 +24,7 @@ from agent_toolkit._atk.serve import (
     resident_client,
     retained,
     sessions,
+    sessions_events,
     sessions_models,
     shell_routes,
 )
@@ -250,6 +252,46 @@ async def test_unrelated_record_change_does_not_reread_the_transcript(
         await _until(lambda: len(returned) == 4)
         await _until(lambda: [event["text"] for event in (store.get("loop-log", "busy").value or {})["events"]] == texts)
         assert peer.ops.count(process_loop_remote.RUNNING) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("notified", [True, False])
+async def test_new_utterances_are_read_without_a_record_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, notified: bool
+) -> None:
+    texts = ["応答0"]
+    reading = asyncio.Event()
+
+    async def read(_context: object, _host: str, op: str, _args: object) -> dict[str, typing.Any]:
+        if op != process_loop_remote.TRANSCRIPT:
+            return {"reports": [], "lane_reason_state": "none"}
+        await reading.wait()
+        events = [{"kind": "assistant", "text": text, "position": [1, index, 0]} for index, text in enumerate(texts)]
+        return {"events": events, "before": None}
+
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    if not notified:
+        monkeypatch.setattr(loop_observations, "TRANSCRIPT_INTERVAL", 0.01)
+    context = _context(tmp_path, remote_hosts=["busy"])
+    context.state.clients["busy"] = typing.cast(typing.Any, _Peer(running=True))
+    client = _transcript_app(context, _supervisor(tmp_path / "local", running=False))
+    store = retained.for_app(client.app)
+
+    async def shown() -> dict[str, typing.Any]:
+        return await (await client.get("/api/process-loop/transcript")).get_json()
+
+    async with serving(client.app):
+        await _until(lambda: ("loop-log", "busy") in store.samples)
+        first = await shown()
+        assert (first["host"], first["state"]) == ("busy", "reading")
+        reading.set()
+        await _until(lambda: store.get("loop-log", "busy").value)
+        assert "state" not in await shown()
+        texts.append("応答1")
+        if notified:
+            await sessions_events._relay_remote_notification(context.state, "busy", {"type": "refresh"})
+        await _until(lambda: len((store.get("loop-log", "busy").value or {})["events"]) == 2)
+        assert [event["text"] for event in (await shown())["events"]] == texts
 
 
 @pytest.mark.usefixtures("no_repository_counts")

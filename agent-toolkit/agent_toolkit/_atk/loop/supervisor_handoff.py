@@ -160,7 +160,8 @@ class Handoffs(Wakes):
             sections.append(
                 f"{LANE_REASON_HEADING}\n\n前任のオーケストレーターが`judgment lane-reason`で残した、この場所だけの段取り"
                 "（レーンを増やさない理由、枠待ち、起動の順番など）。"
-                "当てはまらなくなれば、その部分を`--part <名前>`で書き直すか、`--clear`を付けて消す。\n\n" + line + "\n"
+                "担当・レーン・公開の進み具合だけが古い部分は、起動時点の状態と伝言で読み替え、書き直さない。"
+                "判断が変わった時に、その部分を`--part <名前>`で書き直すか、`--clear`を付けて消す。\n\n" + line + "\n"
             )
         return sections
 

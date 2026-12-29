@@ -12,8 +12,8 @@
 
 ## dotfilesの公開後の利用環境への反映
 
-作者の私用ホストでは、dotfiles公開後の環境不整合を防ぐため、当該ホスト自身と`atk`設定`remote_hosts`の全ホストでの公開後`update-dotfiles`実行を恒常認可する。
-別ブランチの誤更新を防ぐため公開したブランチを追跡するホストだけで実行し、検収と再開は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従う（Windows遠隔書込は`ssh-unelevated`を使う）。
+作者の私用ホストでは、当該ホスト自身と`atk`設定`remote_hosts`の全ホストでの公開後`update-dotfiles`実行を恒常認可する。
+公開したブランチを追跡するホストだけで実行し、検収と再開は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従う（Windows遠隔書込は`ssh-unelevated`を使う）。
 {{- end }}
 {{- if has $hostname .host_roles.windows_apps }}
 
@@ -47,7 +47,7 @@
 
 検証を実行するOSは`atk config repos`の`platforms`で確かめる。
 `~/dotfiles`の`agent-basics`は単体でも外部エンドユーザーや業務プロジェクトへ配布され、`agent-toolkit`もクラウド・公開マーケットプレイス経由で外部エンドユーザーへ届く（ローカル単体導入のみ対象外）。
-外部エンドユーザーの用途を損なわないよう、両プラグインの規範や機能の要否・適用範囲はこの一覧のプロジェクトに場面があるかだけで狭めず汎用利用を含めて判断する。
+両プラグインの規範や機能の要否・適用範囲は、この一覧のプロジェクトに場面があるかだけで狭めず汎用利用を含めて判断する。
 
 {{- end }}
 </atk-auto>

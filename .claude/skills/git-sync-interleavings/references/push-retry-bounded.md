@@ -2,7 +2,6 @@
 
 この資料は、private-notesのプッシュが拒否された後の送り直しを変える担当が、送り直しを範囲を限って確かめる試験の範囲・性質・負の対照を確かめて再実行するためにある。
 裏の同期も同じ`push_with_retry`を使うが、受信・送信・待ちの間は作業ツリーのロックを持たないため、排他ロックの保持期限の性質は当たらない（`wi/background_sync_refused_test.py`で確かめる）。
-`.claude/skills/git-sync-interleavings/SKILL.md`「プッシュの送り直しを範囲を限って確かめる試験」から、`git_sync.push_with_retry`とその呼び出し元を変えるときに読む。
 
 `agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、リモートが直前のプッシュの処理中に返す一時的な拒否からの送り直しと、リモートが手元のHEADを既に持つときの拒否からの回復を列挙する。
 製品の`git_sync.push_pending_commits`（通常のプッシュ）と`wi/sync.py`の`commit_guarded`（上流の状態を確かめてから送るプッシュ）へ、リモートを模したGitの応答と時計を与える。

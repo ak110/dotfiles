@@ -41,6 +41,12 @@ class _SlowRead:
             self.finished.set()
 
 
+@pytest.fixture(autouse=True)
+def _without_resident_connections(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(serve_sessions, "start_remote_clients", lambda _context: None)
+    monkeypatch.setattr(serve_plans, "start_remote_watchers", lambda _context: None)
+
+
 def _app(tmp_path: pathlib.Path) -> quart.Quart:
     return serve_app.create_app(
         tmp_path,

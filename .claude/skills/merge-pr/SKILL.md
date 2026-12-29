@@ -7,10 +7,8 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
 # PRマージの完遂手順
 
 守る結果: 検証済みのPRだけを取り込み、マージ後のブランチ同期・CI・配布物検収まで完遂して不整合な公開状態を残さない。
-明示的なマージの依頼か`release-dotfiles`の手順から受けたPRを、マージ、統合先への取り込み、リモートの検収まで進める。
 本書の「リリースPR」はheadが`release/`で始まりbaseが`master`のPRを指し、手順2の3・5と手順5・6はリリースPRだけに行う。
 状態の照会なら1回取得して報告する。
-`gh`の引数の形式と取得できる項目は、操作の直前にヘルプで確かめる。
 どの段で止まっても、本書「失敗時の対応」に従う。
 
 ## 手順
@@ -31,7 +29,6 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       成功の後、`headRefOid`が保持した値と一致したまま`mergeStateStatus=CLEAN`になるまで上限回数付きで待つ。
    5. 保持した`headRefOid`に対応するatk-launcherとstatusLineのリリースが公開済みであることを確かめる。
       `uv run --frozen python scripts/release_dotfiles.py release-assets --head <保持したheadRefOid>`が終了0であれば公開済みである。
-      理由は`release-dotfiles`の工程4にある。
       非0ならマージせずに、`release-dotfiles`の工程4の対処に従う（リリースのrunが失敗していれば、本書「失敗時の対応」のCIの項目で決める）。
    6. 照会の途中でheadが変わったら直ちに停止する。
       待機の上限、照会の失敗、対象の不一致、headの変更、`CLEAN`以外の状態のどれかでも、マージせずに停止する。

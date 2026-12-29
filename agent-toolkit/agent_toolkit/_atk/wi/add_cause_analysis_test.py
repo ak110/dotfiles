@@ -180,3 +180,35 @@ def test_bug_prevention_notice_before_submission(
         atk.main(["wi", "start-processing", path.name], home=tmp_path)
     assert started.value.code == 0
     assert ("再発防止:" in capsys.readouterr().err) == warn_start
+
+
+def test_defect_origin_is_asked_when_saving_starting_and_adopting(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "11111111-2222-4333-8444-555555555555")
+    cause = "## 原因分析\n\n- 再発防止: 別の入口 → 共通の検査\n"
+    lines = "- 持ち込んだAWI: 不明\n- 見つかり方: 点検\n"
+
+    def asked(*arguments: str) -> bool:
+        with pytest.raises(SystemExit) as finished:
+            atk.main(["wi", *arguments], home=tmp_path)
+        shown = capsys.readouterr()
+        assert finished.value.code == 0, shown.err
+        return "`持ち込んだAWI: " in shown.err
+
+    args = _cmd_add_args(tmp_path, f"---\nkind: bug\n---\n\n{_AGENT_AWI_BODY}\n\n{cause}", source="test")
+    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    assert "`持ち込んだAWI: " in capsys.readouterr().err
+    [path] = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    assert asked("start-processing", path.name)
+    draft = tmp_path / "append.md"
+    draft.write_text("## 追記\n\n補足\n", encoding="utf-8")
+    assert asked("edit", path.name, "--append", "--body-file", str(draft))
+    assert asked("adopt", path.name, "--note", "直した")
+    assert asked("return-to-inbox", path.name, "--state", "adopted") is False
+    draft.write_text(f"## 追記: 原因\n\n{lines}", encoding="utf-8")
+    assert not asked("edit", path.name, "--append", "--body-file", str(draft))
+    assert not asked("start-processing", path.name)

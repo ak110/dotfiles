@@ -39,14 +39,17 @@ export async function readPlace(kind, host, {screen = SCREEN, ...options} = {}) 
   const response = await recoverRead(screen, placeUrl(kind, host), options);
   const data = await response.json();
   const ready = {
-    reports: () => Array.isArray(data.reports),
-    directives: () => data.state === "ok" && Array.isArray(data.policies),
-    repositories: () => data.state === "reading" || (data.state === "ok" && Array.isArray(data.repositories)),
+    reports: () => isReading(data) || Array.isArray(data.reports),
+    directives: () => isReading(data) || data.state === "ok" && Array.isArray(data.policies),
+    repositories: () => isReading(data) || (data.state === "ok" && Array.isArray(data.repositories)),
   }[kind] ?? (() => true);
   if (!response.ok || (data.host ?? "") !== host || !ready()) throw new Error(`${kind}を取得できません（HTTP ${response.status}）。`);
-  if (data.state !== "reading" && !options.kept) kept.set(`${kind} ${host}`, data);
+  if (isReading(data) && options.kept) throw new Error(`${kind}の控えはまだ読み終えていません。`);
+  if (!isReading(data) && !options.kept) kept.set(`${kind} ${host}`, data);
   return data;
 }
+
+export const isReading = page => page.state === "reading";
 
 export function keepTranscript(host, page) {
   const last = keptFor("transcript", host);
@@ -71,7 +74,7 @@ export async function prepare(kind, host, options) {
     }
     const newest = keptFor(kind, host)?.events.at(-1)?.position;
     const page = await fetchPage(null, {limit: newest ? REFRESH_SIZE : PAGE_SIZE, after: newest, place: host, screen: OTHER_PLACES});
-    if ((page.host ?? "") === host && host !== view.wanted) keepTranscript(host, page);
+    if (!isReading(page) && (page.host ?? "") === host && host !== view.wanted) keepTranscript(host, page);
   } catch {}
 }
 

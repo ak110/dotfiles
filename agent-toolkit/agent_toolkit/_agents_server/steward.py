@@ -94,7 +94,7 @@ def spawn(
     yields = module == "runner" and _yields_cpu(arguments[0])
     if yields and _agent_scopes_work(environment):
         command = [*loop_cgroup.AGENT_SCOPE, *command]
-    elif loop_cgroup.in_service(os.getpid()) or loop_cgroup.in_agent_scope(os.getpid()):
+    elif loop_cgroup.in_service(os.getpid()) or (loop_cgroup.in_agent_scope(os.getpid()) and _agent_scopes_work(environment)):
         command = [*loop_cgroup.SCOPE, *command]
     log = agents_db.directory() / f"{module}.log"
     log.parent.mkdir(parents=True, exist_ok=True)

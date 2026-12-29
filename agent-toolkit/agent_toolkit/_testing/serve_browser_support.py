@@ -20,7 +20,7 @@ import playwright.async_api
 import pytest
 import pytest_asyncio
 
-from agent_toolkit._atk import antigravity_usage, config_stage_models, status_resources
+from agent_toolkit._atk import antigravity_usage, config_settings, config_stage_models, status_resources
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import cli as serve_cli
@@ -419,20 +419,9 @@ class _BrowserOperations(wi_operations.Operations):
         self.batch_calls.append(text)
         return super().add_batch(text)
 
-    def answer_uwi(
-        self,
-        filename: str,
-        answer: str,
-        expected_content: str | None = None,
-        state: str | None = None,
-        *,
-        edit_latest: bool = True,
-        attachment_changes: attachments.Changes | None = None,
-    ) -> bool:
+    def answer_uwi(self, *args: Any, **kwargs: Any) -> bool:
         self.answer_calls += 1
-        return super().answer_uwi(
-            filename, answer, expected_content, state, edit_latest=edit_latest, attachment_changes=attachment_changes
-        )
+        return super().answer_uwi(*args, **kwargs)
 
     def arm_edit_delay(self) -> None:
         self.delay_edit = True
@@ -805,6 +794,9 @@ def _browser_app(
             **{f"計画{index}": spec.path for index, spec in enumerate(plan_roots)},
         },
     )
+    if remote_hosts := sessions_options.get("remote_hosts"):
+        # `Observations.follow_hosts`が、動いている間も接続先を設定に合わせる。 pyfltr: allow-comment(連動先)
+        config_settings.save_config({**config_settings.load_config(), "remote_hosts": json.dumps(list(remote_hosts))})
     app = serve_app.create_app(
         tmp_path,
         config.ServeConfig(

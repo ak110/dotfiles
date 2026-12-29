@@ -377,6 +377,7 @@ class PendingItem(TypedDict, total=False):
     unconfirmed: list[str]
     lost: int
     session: str | None
+    agent_name: str
     status: str | None
     notice: bool
     body: str | None

@@ -290,28 +290,6 @@ def _seconds_ago(seconds: float) -> str:
     return (datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=seconds)).isoformat()
 
 
-def test_agents_wait_notifies_long_codex_api_retry_once_per_retry(
-    wait_environment: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    first_at = _seconds_ago(state.API_RETRY_NOTICE_SECONDS + 60)
-    _write_own_status(wait_environment, [_codex_retrying(first_at)])
-
-    assert _wait_for_session_1_result(wait_environment) == 0
-    response = json.loads(capsys.readouterr().out)
-    assert response["status"] == "running"
-    assert response["api_error"]["elapsed_seconds"] >= state.API_RETRY_NOTICE_SECONDS
-    assert "kill" in response["next_action"] and "--handoff-from" in response["next_action"]
-
-    with pytest.raises(SystemExit, match="3"):
-        atk.main(["agents", "wait"])
-    assert "handoff_from" not in json.loads(capsys.readouterr().out)["next_action"]
-
-    _write_own_status(wait_environment, [_codex_retrying(_seconds_ago(state.API_RETRY_NOTICE_SECONDS + 5))])
-    assert _wait_for_session_1_result(wait_environment) == 0
-    assert "--handoff-from" in json.loads(capsys.readouterr().out)["next_action"]
-
-
 def _usage_limited(
     cwd: pathlib.Path, first_at: str, engine: str = "claude", *, switching: bool = False
 ) -> result_types.SessionRow:
@@ -409,27 +387,14 @@ def test_timeout_guides_waiting_and_active_sessions_without_basing_hold_on_elaps
     assert re.search(r"session-1 6\d\d秒", action) and not re.search(r"session-2 \d+秒", action)
 
 
-def test_agents_wait_does_not_notify_short_codex_api_retry(
-    wait_environment: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _write_own_status(wait_environment, [_codex_retrying(_seconds_ago(state.API_RETRY_NOTICE_SECONDS - 60))])
-
-    with pytest.raises(SystemExit, match="3"):
-        atk.main(["agents", "wait"])
-    response = json.loads(capsys.readouterr().out)
-    assert "api_error" in response
-    assert "handoff_from" not in response["next_action"]
-
-
 def test_agents_wait_reuses_diagnostic_projection_for_many_targets(
     wait_environment: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    first_at = _seconds_ago(state.API_RETRY_NOTICE_SECONDS + 60)
+    limited = _usage_limited(wait_environment.parent, _seconds_ago(1))
     path = _write_own_status(
         wait_environment,
         [{"session_id": f"session-{index:02d}"} for index in range(32)]
-        + [{**_codex_retrying(first_at), "session_id": "session-z", "label": "retrying"}],
+        + [{**limited, "session_id": "session-z", "label": "limited"}],
     )
     reads = 0
     original = wait_status.read_sessions
@@ -444,7 +409,7 @@ def test_agents_wait_reuses_diagnostic_projection_for_many_targets(
     assert _wait_for_session_1_result(wait_environment) == 0
     response = json.loads(capsys.readouterr().out)
     assert response["session_id"] == "session-z"
-    assert response["label"] == "retrying"
+    assert response["label"] == "limited"
     assert "--handoff-from" in response["next_action"]
     assert reads < 8
 

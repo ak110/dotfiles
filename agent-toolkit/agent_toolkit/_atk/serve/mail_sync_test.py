@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import datetime
+import functools
 import json
 import pathlib
 import threading
@@ -21,6 +22,7 @@ from agent_toolkit._atk import config, mail_graph
 from agent_toolkit._atk.serve import entra_routes, mail_sync, wi_operations
 from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._atk.wi import sync as wi_sync
+from agent_toolkit._common import wi_archive
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_bodies import question_message
 from agent_toolkit._testing.wi_entry_files import entry_path
@@ -402,6 +404,171 @@ def test_reply_and_question_wait_while_git_rewrites_the_uwi(
     writer.join()
     assert _thread(notes).has_user_post()
     assert len(microsoft.received) == 1
+
+
+def _restarted(notes: pathlib.Path) -> mail_sync.MailSync:
+    return mail_sync.MailSync(wi_operations.Operations(notes), mail_sync.default_path(), threading.Event())
+
+
+@pytest.mark.parametrize("later", ["nothing", "reply", "question"])
+def test_mail_reflected_before_an_interruption_is_not_reflected_again(
+    microsoft: FakeMicrosoft, notes: pathlib.Path, sync: mail_sync.MailSync, monkeypatch: pytest.MonkeyPatch, later: str
+) -> None:
+    sync.run()
+    sync.run()
+    microsoft.write(f"RE: {microsoft.received[0]['subject']}", "1")
+    microsoft.write("AWI: 依頼", "本文")
+
+    save = mail_sync.atomic_write
+
+    def stop(path: pathlib.Path, text: str, *, reflected: str, **options: Any) -> None:
+        if reflected == "回答" or _awis(notes):
+            raise KeyboardInterrupt
+        save(path, text, **options)
+
+    for reflected in ("回答", "AWI"):
+        with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+            patch.setattr(mail_sync, "atomic_write", functools.partial(stop, reflected=reflected))
+            _restarted(notes).run()
+        assert _thread(notes).has_user_post()
+        if reflected == "回答" and later != "nothing":
+            _agent_post(notes, _follow_up(later))
+    assert len(_awis(notes)) == 1
+
+    resumed = _restarted(notes)
+    resumed.run()
+    resumed.run()
+    assert len(_awis(notes)) == 1
+    assert [post.body.strip() for post in _thread(notes).posts if post.is_user] == ["A案"]
+    assert not [mail for mail in microsoft.received if "お知らせ" in mail["text"]]
+    assert len(microsoft.received) == (1 if later == "nothing" else 2)
+
+
+def _follow_up(kind: str) -> uwi_thread.Post:
+    if kind == "reply":
+        return uwi_thread.agent_post("A案で進める。", kind=uwi_thread.KIND_REPLY)
+    question, _more, _type = uwi_thread.question_input_from_json(
+        json.dumps({"question": "いつ始めますか？", "choices": [{"label": "今日"}, {"label": "明日"}]})
+    )
+    return uwi_thread.agent_post("", kind=uwi_thread.KIND_QUESTION, question=question)
+
+
+@pytest.mark.parametrize("broken", ["identity", "sharing"])
+@pytest.mark.asyncio
+async def test_mail_waits_until_the_repository_is_repaired(
+    microsoft: FakeMicrosoft, notes: pathlib.Path, sync: mail_sync.MailSync, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    sync.run()
+    git_repository.commit_all(notes, "UWI")
+    branch = git_repository.git_output(notes, "branch", "--show-current")
+    if broken == "sharing":
+        git_repository.run_git(notes, "remote", "add", "origin", str(notes / "missing"))
+    microsoft.write(f"RE: {microsoft.received[0]['subject']}", "1")
+    microsoft.write("AWI: 依頼", "本文")
+    with monkeypatch.context() as patch:
+        if broken == "identity":
+            patch.setenv("GIT_AUTHOR_NAME", "")
+        else:
+            git_repository.run_git(notes, "checkout", "--detach")
+        for _ in range(2):
+            sync.run()
+            assert "取り込" in (await _last_error(notes, sync, monkeypatch) or "")
+            assert len(microsoft.received) == 1
+    if broken == "sharing":
+        git_repository.run_git(notes, "checkout", branch)
+    sync.run()
+    assert await _last_error(notes, sync, monkeypatch) is None
+    (awi,) = _awis(notes)
+    assert "依頼" in awi.read_text(encoding="utf-8")
+    assert [post.body.strip() for post in _thread(notes).posts if post.is_user] == ["A案"]
+    assert len(microsoft.received) == 1
+    assert git_repository.git_output(notes, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("failed", ["interrupted", "commit"])
+def test_resumed_mail_commits_only_its_own_item(
+    microsoft: FakeMicrosoft, notes: pathlib.Path, sync: mail_sync.MailSync, monkeypatch: pytest.MonkeyPatch, failed: str
+) -> None:
+    sync.run()
+    git_repository.commit_all(notes, "UWI")
+    microsoft.write(f"RE: {microsoft.received[0]['subject']}", "1")
+    microsoft.write("AWI: 依頼", "本文")
+    save = mail_sync.atomic_write
+
+    def stop(path: pathlib.Path, text: str, **options: Any) -> None:
+        if _thread(notes).has_user_post():
+            raise KeyboardInterrupt
+        save(path, text, **options)
+
+    with monkeypatch.context() as patch:
+        if failed == "commit":
+            patch.setenv("GIT_AUTHOR_NAME", "")
+            sync.run()
+        else:
+            patch.setattr(mail_sync, "atomic_write", stop)
+            with pytest.raises(KeyboardInterrupt):
+                sync.run()
+    assert _thread(notes).has_user_post()
+    (notes / "memo.txt").write_text("書きかけ", encoding="utf-8")
+    git_repository.run_git(notes, "add", "memo.txt")
+    _restarted(notes).run()
+    assert len(_awis(notes)) == 1
+    assert git_repository.git_output(notes, "status", "--porcelain") == "A  memo.txt"
+
+
+@pytest.mark.parametrize("corrected", ["B案", ""])
+def test_answer_corrected_on_the_screen_is_not_followed_by_the_mailed_one(
+    microsoft: FakeMicrosoft, notes: pathlib.Path, sync: mail_sync.MailSync, monkeypatch: pytest.MonkeyPatch, corrected: str
+) -> None:
+    sync.run()
+    git_repository.commit_all(notes, "UWI")
+    microsoft.write(f"RE: {microsoft.received[0]['subject']}", "1")
+    with monkeypatch.context() as patch:
+        patch.setenv("GIT_AUTHOR_NAME", "")
+        sync.run()
+    assert _thread(notes).has_user_post()
+    wi_operations.Operations(notes).answer_uwi(_UWI, corrected)
+    _restarted(notes).run()
+    assert [post.body.strip() for post in _thread(notes).posts if post.is_user] == [corrected] * bool(corrected)
+    assert len(microsoft.received) == 1
+    assert git_repository.git_output(notes, "status", "--porcelain") == ""
+
+
+def test_resumed_reply_to_an_archived_item_commits_the_ledger_too(
+    microsoft: FakeMicrosoft, notes: pathlib.Path, sync: mail_sync.MailSync, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync.run()
+    path = entry_path(notes, _UWI)
+    closed = path.read_text(encoding="utf-8").replace("state: inbox", "state: rejected")
+    path.write_text(closed, encoding="utf-8")
+    git_repository.commit_all(notes, "閉じたUWI")
+    relative = path.relative_to(notes).as_posix()
+    commit, blob = (git_repository.git_output(notes, "rev-parse", name) for name in ("HEAD", f"HEAD:{relative}"))
+    metadata = {"type": "uwi", "state": "rejected", "target_repo": "github.com/example/repo"}
+    ledger = wi_archive.ledger_path(notes, _UWI[:6])
+    ledger.parent.mkdir()
+    ledger.write_bytes(wi_archive.encode({_UWI: wi_archive.Record(relative, commit, blob, metadata, False, None, "")}))
+    path.unlink()
+    git_repository.commit_all(notes, "退避")
+    microsoft.write(f"RE: {microsoft.received[0]['subject']}", "1")
+    with monkeypatch.context() as patch:
+        patch.setenv("GIT_AUTHOR_NAME", "")
+        sync.run()
+    _restarted(notes).run()
+    assert [post.body.strip() for post in _thread(notes).posts if post.is_user] == ["A案"]
+    assert not wi_archive.records(notes)
+    assert git_repository.git_output(notes, "status", "--porcelain") == ""
+
+
+def test_resumed_approval_commits_only_the_item_made_from_the_same_report(notes: pathlib.Path) -> None:
+    names = [_UWI, "20261227-090000-002.md", "20261227-090000-003.md"]
+    for name, source in zip(names, ("issues/1", "issues/1", "issues/2"), strict=True):
+        text = frontmatter.serialize_frontmatter({"type": "awi", "state": "inbox", "github_source": source}, "本文")
+        entry_path(notes, name).write_text(text, encoding="utf-8")
+    git_repository.run_git(notes, "add", "-A")
+    wi_operations.Operations(notes).commit_saved(filename=_UWI)
+    left = entry_path(notes, names[2]).relative_to(notes).as_posix()
+    assert git_repository.git_output(notes, "status", "--porcelain") == f"A  {left}"
 
 
 def test_mail_deleted_after_it_was_listed_does_not_stop_the_exchange(

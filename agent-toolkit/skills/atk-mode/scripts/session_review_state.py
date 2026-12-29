@@ -15,7 +15,6 @@ from typing import Any
 import filelock
 from agent_toolkit._atk import (
     config,
-    review_quality_sources,
     run_skill_batch,
     run_skill_batch_lines,
     session_review_uwi_threads,
@@ -120,21 +119,6 @@ def _finish() -> dict[str, str | bool]:
             next_action="保存先を確認し、同じ実行IDの報告用UWIを保存・コミットしてからバッチ内でfinishを再実行する",
         )
 
-    quality_preparation = next(
-        (
-            step
-            for step in reversed((batch.model_extra or {}).get("report_steps", ()))
-            if step.get("step") == "quality-prepared"
-        ),
-        None,
-    )
-    if quality_preparation is not None and not review_quality_sources.committed_report(
-        notes, batch.run_id, quality_preparation.get("notes_revision")
-    ):
-        raise _AnalysisIncomplete(
-            "準備した品質判定の添付がコミットされていない",
-            next_action="品質判定を既存の報告用UWIへ添付し、同じバッチでfinishを実行する",
-        )
     try:
         manifest = writer.analyze()
     except ValueError as error:

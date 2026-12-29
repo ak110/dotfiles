@@ -10,7 +10,6 @@ description: >
 # dotfilesのロールとファイル配置
 
 守る結果: 配布元と配布先の対応および対象ロールを確かめてから配布元のファイルを直し、ユーザー環境への意図しない配布や旧ファイルの残留を防ぐ。
-配布する設定・スキル・案内を改める担当は、誰の利用に作用するかと、配布元・配布先の対応を確かめてから配布元のファイルを変更する。
 エージェント向け規範をどの層・スキルへ置くかは`.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`が扱う。
 
 ## ロールとファイル群の対応
@@ -52,7 +51,7 @@ Claude CodeとCodexの設定ディレクトリは複数あり、取り違える�
 `libexec/`配下はchezmoiで配らず、`~/dotfiles`の作業ツリーからエンドユーザーの環境で直接実行するため、LinuxとWindowsの両方で動くように書く。
 
 - `.chezmoi-source/dot_claude/`: `~/.claude/`への配布元。
-  `~/.claude/`配下は`chezmoi apply`で上書きされるため直接編集しない（「`~/.claude`の設定を変えて」はここの編集を指す）。
+  「`~/.claude`の設定を変えて」はここの編集を指す。
 - `.claude/`（リポジトリ直下）: 本リポジトリ自身のClaude Codeのプロジェクト設定で、配布しない。
   Codexにも同じスキルを見せるときは`.agents/skills`から`.claude/skills`へのシンボリックリンクを作る。
 - `.chezmoi-source/dot_codex/`: `~/.codex/`への配布元。
@@ -66,8 +65,6 @@ Claude CodeとCodexの設定ディレクトリは複数あり、取り違える�
   各CLIの読み方の観測は`docs/development/audit-records-project-instructions.md`「個人の規範とスキルの共通の置き場所：2026年12月27日」「個人の規範の置き場所の移動とサブディレクトリ：2026年12月28日」にある。
 - `.chezmoi-source/dot_gemini/`: Antigravity CLI向けに`~/.gemini/`へ配るファイル群（`GEMINI.md`、`antigravity-cli/skills/`など）。
   共有プラグインは`agent-toolkit/`から`agent-toolkit-agy/`へ、`agent-basics/`から`agent-basics-agy/`へ独立して生成し、`post_apply`が`~/.gemini/config/plugins.json`の登録へ加える。
-  toolkitの生成ルートはスキル、サブエージェント、6つのイベントフック、共有MCP、実行リソースを含む。
-  basicsの生成ルートは品質スキルだけで単独で使え、元の名前空間と品質基準の本文を保つ。
 - `.chezmoi-source/dot_config/`: XDGに従う各種ツール設定（`git`、`uv`、`pyfltr`など）の配布元。
   「`~/.config/<tool>`の設定を変えて」は`.chezmoi-source/dot_config/<tool>/`の編集を指す。
 - `.chezmoi-source/AppData/`: Windowsの`%APPDATA%`（`~/AppData/Roaming`）配下への配布元で、`.chezmoiignore`がWindows以外では除外する。
