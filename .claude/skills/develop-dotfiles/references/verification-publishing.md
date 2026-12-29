@@ -9,8 +9,8 @@
 レーンか取り込みで対象と同じツリーに対して済んだ`全体検証`は繰り返さない（次節の3つのチェックを除く）。
 リリースの候補はプッシュ時のCIが成功した`develop`のコミットから選ぶため、`develop`のCIの失敗はリリースを止めない。
 
-- `mise bootstrap`でプラグインのバージョンを調べるフックを導入する。
-  公開用の作業ツリーにこのフックだけを入れる時は、最初のプッシュ前に`make install-plugin-version-hook`を実行する。
+- 恒久作業ツリーにプラグインのバージョンを調べるフックだけを追加する時は、最初のプッシュ前に`make install-plugin-version-hook`を実行する。
+  回収予定の作業ツリーでは、初期化もフックの導入も行わない。
 
 ## 公開前チェックとCIだけが実行するチェック
 
@@ -329,4 +329,5 @@ Python 3.15のpytestは、直下の`pytest (3.15, 1/1)`と、toolkitを5分割�
 通常ブランチのプッシュは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（`rust/`と、Rustの試験が読む`rust/`の外のファイル）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。
 共有設定、未知の変更、比較不能、初回プッシュ、`master`・`develop`・リリースブランチ・`ci-candidate/*`へのプッシュは両方を実行する。
 `ci-lane/*`へのプッシュでは、`rust-lint`は`rust/`・共有設定・`scripts/ci_scope.py`の`RUST_TEST_INPUTS`を変えた時と比較不能の時だけ実行する。
-`browser-e2e`は`_atk/serve/`・名前に`browser`を含むファイル・`_testing/`・共有設定（`_affects_browser`）を変えた時と比較不能の時だけ実行する。
+画面試験の対象は`scripts/ci_scope.py`の`_affects_browser`で確かめる。
+比較元を決められない時も画面試験を実行する。

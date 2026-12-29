@@ -190,6 +190,7 @@ def test_registered_public_repository_uses_dotfiles_checker(repo: pathlib.Path, 
         assert hook.is_symlink() and not (hook.parent / "pre-commit").exists()
 
 
+@pytest.mark.windows
 def test_bootstrap_installs_only_pre_push_and_reports_a_conflict(repo: pathlib.Path) -> None:
     command = [sys.executable, "-m", "pytools._internal.setup_commit_hook"]
     hook = repo / ".git/hooks/pre-push"
