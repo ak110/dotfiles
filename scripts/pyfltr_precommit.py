@@ -261,7 +261,20 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             print(text)
         if removed.blocking:
             return 1
-        if not whole and (previous := verification_records.previous_review_static_head(root)) is not None:
+        if not whole:
+            previous = verification_records.previous_review_static_head(root)
+        deleted = bool(
+            git_command.run(
+                ["diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=D", previous or commit, "HEAD", "--"],
+                root,
+                capture_output=True,
+                check=True,
+                timeout=_QUERY_TIMEOUT_SECONDS,
+            ).stdout
+        )
+        if deleted:
+            previous = None
+        if previous is not None:
             since = verification_records.own_files_changed_since(root, previous)
             paths = [path for path in paths if pathlib.Path(path).relative_to(root).as_posix() in since]
             print(
@@ -274,15 +287,6 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             if not paths:
                 verification_records.finish_review_static(root)
                 return 0
-        deleted = bool(
-            git_command.run(
-                ["diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=D", commit, "HEAD", "--"],
-                root,
-                capture_output=True,
-                check=True,
-                timeout=_QUERY_TIMEOUT_SECONDS,
-            ).stdout.strip()
-        )
     if not paths and not deleted:
         print(f"{label}: 検査対象の変更ファイルなし")
         if not tests:

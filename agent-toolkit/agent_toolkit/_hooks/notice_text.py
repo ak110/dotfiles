@@ -257,6 +257,8 @@ ASSEMBLY: dict[str, str] = {
     "SETTING_SAVED": "保存する設定：{item}",
     "SETTING_TEMPORARY": "一時指定：{item}",
     "SETTING_UNTIL": "（{until}まで）",
+    "SETTING_BUDGET_DEADLINE": "{item}（{amount}）の期限：{before} → {after}",
+    "SETTING_INDEFINITE": "明示解除まで",
     "SETTING_RESET": "保存値を削除して既定値に戻す：{item}",
     "SETTING_CLEAR": "一時指定を解除：{item}",
     "SETTING_CLEAR_ALL": "すべての一時指定を解除",

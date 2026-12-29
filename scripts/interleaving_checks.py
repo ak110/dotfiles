@@ -85,6 +85,8 @@ CHECKS = (
             f"{_ATK}/wi/restore_test.py",
             f"{_ATK}/wi/bulk_sync.py",
             f"{_ATK}/wi/bulk_sync_test.py",
+            f"{_ATK}/wi/cli.py",
+            f"{_ATK}/wi/mutations/transition_cli.py",
             f"{_ATK}/wi/mutations/transitions.py",
             f"{_ATK}/wi/mutations/targets.py",
             f"{_ATK}/wi/legacy.py",

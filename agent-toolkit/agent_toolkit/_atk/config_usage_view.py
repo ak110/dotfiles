@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import (
+    config_approvals,
     config_descriptions,
     config_resolution,
     config_settings,
@@ -305,6 +306,7 @@ def update_temporary(
     until: str | None,
     *,
     keep_until: bool = False,
+    approved_budgets: config_approvals.BudgetApproval | None = None,
     settings_form: bool = False,
     check_current: Callable[[dict[str, str], object, object], None] | None = None,
 ) -> tuple[str | None, tuple[str, ...]] | None:
@@ -350,6 +352,8 @@ def update_temporary(
                 )
                 new_time = deadline(until) if until is not None else None
                 if others and old_time != new_time:
+                    if approved_budgets is not None:
+                        approved_budgets.check(values, others, shared_until)
                     changed_deadline = (shared_until, others)
                 values[key] = config_settings.normalize_setting(key, value)
                 shared_until = until

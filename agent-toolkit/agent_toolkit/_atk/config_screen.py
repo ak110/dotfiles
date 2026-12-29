@@ -8,6 +8,7 @@ import subprocess
 from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._atk import (
+    config_approvals,
     config_defaults,
     config_descriptions,
     config_env,
@@ -402,7 +403,7 @@ def temporary_conflict_action(action: str) -> str:
     return "最新の内容を確かめ、もう一度保存する"
 
 
-def _update_temporary(payload: dict[str, Any]) -> None:
+def _update_temporary(payload: dict[str, Any], approved_budgets: config_approvals.BudgetApproval | None) -> None:
     action = payload["action"]
     key = None if action == "temporary-clear" else operation_text(payload, "key")
     value = operation_text(payload, "value") if action in ("temporary", "temporary-value") else None
@@ -431,16 +432,17 @@ def _update_temporary(payload: dict[str, Any]) -> None:
         value,
         operation_text(payload, "until", optional=True) if action == "temporary" else None,
         keep_until=action == "temporary-value",
+        approved_budgets=approved_budgets,
         settings_form=True,
         check_current=check_current,
     )
 
 
-def update_settings(payload: dict[str, Any]) -> None:
+def update_settings(payload: dict[str, Any], *, approved_budgets: config_approvals.BudgetApproval | None = None) -> None:
     validate_update(payload)
     action = payload.get("action")
     if action in TEMPORARY_ACTIONS:
-        _update_temporary(payload)
+        _update_temporary(payload, approved_budgets)
         return
     if action == "account-setting":
         config_accounts.update_account_setting(*_account_setting_target(payload))

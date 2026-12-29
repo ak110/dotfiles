@@ -308,7 +308,9 @@ def test_unregistered_run_of_another_worktree_is_replaced_by_an_own_run(
     run_git(repository, "worktree", "add", "--detach", str(worktree), sha)
     monkeypatch.chdir(worktree)
     calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_NO_RUNS, 0])
-    assert ci_candidate.main([sha]) == 0
+    monkeypatch.setattr(ci_candidate, "_check_previous_failures", lambda *_: pytest.fail("前回失敗を照会した"))
+    monkeypatch.setattr(ci_candidate, "_record_pending_run", lambda *_: pytest.fail("前回失敗用に記録した"))
+    assert ci_candidate.verify(sha, prefix="ci-candidate/", timeout=60, check_previous_failures=False) == 0
     assert [call[0] for call in calls] == ["--baseline", "--write-baseline", "--baseline"]
     assert f"refs/heads/{_own_branch()}" in calls[1]
     assert _branches(origin) == branches
@@ -407,8 +409,13 @@ def test_run_that_cannot_be_rerun_starts_the_whole_ci(
 ) -> None:
     _, origin, _ = _candidate(tmp_path, monkeypatch)
     calls = _fake_ci(monkeypatch, origin, [0])
-    _FakeRun(monkeypatch, "cancelled" if case == "cancelled" else "failure", "success", refuses=case == "refused")
+    run = _FakeRun(monkeypatch, "failure", "cancelled", refuses=case == "refused")
+    run.finish_after = 2
+    elapsed = _sleeps(monkeypatch)
     assert ci_candidate.main([]) == 0
+    if case == "cancelled":
+        assert sum(elapsed) > 0
+        assert float(calls[-1][calls[-1].index("--timeout") + 1]) == 1800 - sum(elapsed)
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
 
 

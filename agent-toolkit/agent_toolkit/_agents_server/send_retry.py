@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -13,8 +14,9 @@ async def deliver(
     retry: set[str],
     message: str,
 ) -> tuple[dict[str, Any], dict[str, str]]:
+    reservation_id = uuid.uuid4().hex
     try:
-        sources = await run_file_operation(send_misdetection.take_rejections, session_id or "", retry, message)
+        sources = await run_file_operation(send_misdetection.take_rejections, session_id or "", retry, message, reservation_id)
     except send_misdetection.RejectionStateError as error:
         raise ActionableError(
             str(error), next_action="状態の保存先を確認し、元の本文は再掲せず未送達と確認できた場合だけ再試行する"
@@ -26,8 +28,8 @@ async def deliver(
     except ActionableError as error:
         cause = error.__cause__
         if sources and session_id and isinstance(cause, function_hook_requests.HookRequestRejected) and cause.not_delivered:
-            await run_file_operation(send_misdetection.finish_rejection, session_id, message, failed=True)
+            await run_file_operation(send_misdetection.finish_rejection, session_id, message, reservation_id, failed=True)
         raise
     if sources and session_id:
-        await run_file_operation(send_misdetection.finish_rejection, session_id, message, failed=False)
+        await run_file_operation(send_misdetection.finish_rejection, session_id, message, reservation_id, failed=False)
     return result, sources

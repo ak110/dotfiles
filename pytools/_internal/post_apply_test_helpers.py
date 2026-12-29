@@ -64,7 +64,11 @@ def _redirect_removed_paths_to(
         "_REMOVED_PATHS",
         {ipython_dir: removed_paths._REMOVED_PATHS[_IMPORT_HOME / ".ipython"]},  # noqa: SLF001
     )
-    monkeypatch.setattr(removed_paths, "_REMOVED_PATHS_IF_CONTENT", {})
+    monkeypatch.setattr(
+        removed_paths,
+        "_REMOVED_PATHS_IF_CONTENT",
+        {ipython_dir: removed_paths._REMOVED_PATHS_IF_CONTENT[_IMPORT_HOME / ".ipython"]},  # noqa: SLF001
+    )
     return ipython_dir
 
 

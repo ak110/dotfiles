@@ -36,6 +36,19 @@ _FILE = "100644"
 _SETTINGS = config_settings.SHARED_SETTINGS_FILENAME
 
 
+def warn_pending_copies(notes: pathlib.Path, *, include_wi: bool) -> None:
+    folder = notes / OTHER_COPIES
+    if copies := sorted(path.relative_to(notes).as_posix() for path in folder.rglob("*") if path.is_file()):
+        outcome.report_warning(
+            f"別の場所での変更と重なったファイルの、使わなかったバージョンが残っている: {'、'.join(copies)}",
+            next_action=OTHER_COPIES_ACTION,
+        )
+    if include_wi:
+        stems = {path.parent.name for path in (notes / "attachments").glob("*/conflict-*") if path.is_file()}
+        for stem in sorted(stems):
+            conflict_copy.warn_pending(notes, f"{stem}.md")
+
+
 @dataclasses.dataclass
 class Replayed:
     head: str

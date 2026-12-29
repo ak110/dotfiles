@@ -56,11 +56,16 @@ def require_ready(head: str, cwd: str | None, *, undelivered: str) -> None:
             next_action="変更をコミットして検査し、検証結果と`対象HEAD`を新しい先端に直して再実行する。"
             "レビューに含めない変更は、別のコミットか作業ツリーへ移す",
         )
-    if result is not None and result.returncode == 1:
+    if result is None or result.returncode == 0:
+        return
+    if result.returncode == 1:
         raise LaunchInputError(
             Check.MISTAKE.explain(f"`対象HEAD`（{head[:12]}）は検査に成功していない: {result.stdout.strip()}。{undelivered}"),
             next_action="検査を成功させ、検証結果に実際の終了コードと先端を書き直して再実行する",
         )
+    _LOG.warning(
+        "head-check returncode=%s head=%s: %s", result.returncode, head, (result.stderr.strip() or result.stdout.strip())[:500]
+    )
 
 
 def _check_command(tree: pathlib.Path) -> list[str]:

@@ -49,7 +49,16 @@ def _setting_change(change: Mapping[str, object]) -> str:
         item += f" → {value}"
     if temporary:
         until = fields.get("until")
-        return text["SETTING_TEMPORARY"].format(item=item) + (text["SETTING_UNTIL"].format(until=until) if until else "")
+        result = text["SETTING_TEMPORARY"].format(item=item) + (text["SETTING_UNTIL"].format(until=until) if until else "")
+        if isinstance(budgets := change.get("shared_budgets"), dict):
+            for name, amount in budgets.items():
+                result += "\n" + text["SETTING_BUDGET_DEADLINE"].format(
+                    item=setting_description(name),
+                    amount=amount,
+                    before=change.get("previous_until") or text["SETTING_INDEFINITE"],
+                    after=until or text["SETTING_INDEFINITE"],
+                )
+        return result
     return text["SETTING_SAVED"].format(item=item)
 
 
