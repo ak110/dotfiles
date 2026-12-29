@@ -280,7 +280,7 @@ def test_agents_logs_reports_missing_record(
         assert "atk agents list --include-terminated" in error.split(NEXT_ACTION_PREFIX, 1)[1]
 
 
-def test_agents_logs_shows_first_of_ambiguous_codex_records(
+def test_agents_logs_shows_all_matching_codex_records(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     thread_id = "55555555-5555-4555-8555-555555555555"
@@ -307,8 +307,7 @@ def test_agents_logs_shows_first_of_ambiguous_codex_records(
         atk.main(["agents", "logs", thread_id])
 
     output = capsys.readouterr().out
-    assert "先頭の記録" in output
-    assert "後続の記録" not in output
+    assert output.index("先頭の記録") < output.index("後続の記録")
 
 
 def test_agents_logs_reads_and_follows_antigravity_events(

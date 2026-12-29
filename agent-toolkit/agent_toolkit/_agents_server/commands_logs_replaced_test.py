@@ -44,7 +44,7 @@ def _logs(*argv: str) -> None:
 
 
 def _lines(output: str) -> list[str]:
-    return [line.split("user: ")[-1] for line in output.splitlines() if line]
+    return [line.split("] ", 1)[1].split(": ", 1)[1] if line.startswith("[") else line for line in output.splitlines() if line]
 
 
 def _boundary(previous: str, following: str) -> str:
@@ -119,10 +119,52 @@ def test_markdown_exports_all_files_of_one_conversation(
         assert sum(text in item for item in contents) == 1
 
 
+@pytest.mark.parametrize(
+    "options", [[], ["--verbose"], ["--responses"], ["--since", "2026-12-25T07:30:00Z", "--until", "2026-12-25T07:45:00Z"]]
+)
+def test_text_covers_all_files_of_one_conversation(
+    agent_id: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], options: list[str]
+) -> None:
+    first, second, third = _CONVERSATIONS
+    for project, minute in (("x", 45), ("y", 46)):
+        _write_jsonl(
+            tmp_path / "projects" / project / f"{second}.jsonl",
+            [
+                {
+                    "type": "assistant",
+                    "timestamp": f"2026-12-25T07:{minute}:00Z",
+                    "message": {"content": [{"type": "text", "text": f"追記-{project}"}]},
+                }
+            ],
+        )
+    expected = ["追記-x", "追記-y"]
+    if "--since" in options:
+        expected = ["追記-x"]
+    elif "--responses" not in options:
+        expected = [f"{second}-開始", f"{second}-終了", *expected]
+    _logs(second, *options)
+    assert _lines(capsys.readouterr().out) == expected
+    if not options or "--verbose" in options:
+        expected = [
+            f"{first}-開始",
+            f"{first}-終了",
+            _boundary(first, second),
+            *expected,
+            _boundary(second, third),
+            f"{third}-開始",
+            f"{third}-終了",
+        ]
+    _logs(agent_id, *options)
+    assert _lines(capsys.readouterr().out) == expected
+
+
 def test_follow_keeps_to_the_latest_conversation(
     agent_id: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     latest = _CONVERSATIONS[-1]
+    other = tmp_path / "projects" / "x" / f"{latest}.jsonl"
+    other.parent.mkdir()
+    other.write_bytes(b'{"type":"user","message":{"content":"')
     appended = False
 
     def append_then_stop(_duration: float) -> None:
@@ -132,11 +174,13 @@ def test_follow_keeps_to_the_latest_conversation(
         row = {"type": "user", "timestamp": "2026-12-25T09:00:00Z", "message": {"content": "新着"}}
         with _path(tmp_path, latest).open("a", encoding="utf-8") as stream:
             print(json.dumps(row, ensure_ascii=False), file=stream)
+        with other.open("a", encoding="utf-8") as stream:
+            print('別の新着"}}', file=stream)
         appended = True
 
     monkeypatch.setattr(commands.time, "sleep", append_then_stop)
     _logs(agent_id, "--follow")
-    assert _lines(capsys.readouterr().out) == [f"{latest}-開始", f"{latest}-終了", "新着"]
+    assert _lines(capsys.readouterr().out) == [f"{latest}-開始", f"{latest}-終了", "新着", "別の新着"]
 
 
 def test_missing_conversation_is_reported(agent_id: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
