@@ -17,7 +17,6 @@
 次の3つを実行し、成功の行を確かめてから公開する（省ける条件は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」）。
 `publish-candidate`で直接送る時だけ、2と3の`atk run-script verify-command`の`record_path`をそれぞれ`--verification`へ渡す。
 この2件はツリーだけでなく候補の完全OIDが一致する成功記録がなければ実行する。
-便の`release_dotfiles.py prepare`は自分で送るので、記録を渡す操作は要らない。
 書き方は`.claude/skills/develop-dotfiles/references/verification-execution.md`「操作例1」にある。
 公開担当の返却の「実行した公開工程」には、それぞれの結果か、再利用した成功記録の所在を書く。
 
@@ -50,7 +49,6 @@ CIの領域選択を変えるときは、選ばずに成功とした結果と判
 ## CI試験の初回結果を確認する
 
 `develop`へ送ったCIは、送り方によらず`agent-toolkit:publish-changes/SKILL.md`「CIの待機」のとおり、baselineと`--timeout 1200`で待つ。
-1200秒は、12分かかった実績（run 49299098729）と順番待ちの余裕を見込んだ待機の上限で、CIの所要の改善判断値とは別の値である。
 
 所要の記録と改善判断には `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」を使う。
 CIへの対策の効果を確かめる時は、対策を含む最初のOIDと反映日時を起点に、その後のプッシュ（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分けて数える。
@@ -274,15 +272,9 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`ci-lane/*`・`handoff/*`・`tmp/*`以外のブランチ（一時ブランチ。再プッシュを含む）: 送るコミットに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
   前の成功の後に変えた分だけを調べた実行は記録を作らないため、`--whole`を足して実行する。
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
-- 次は`--review-static`の成功記録を求める対象から外す。
-  - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`ci-lane/*`・`handoff/*`・`tmp/*`。
-  - ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるコミット、ブランチ以外のref。
+- ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるコミット、ブランチ以外のrefには、`--review-static`の成功記録を求めない。
 
-  `ci-candidate/*`と`ci-lane/*`は、`scripts/ci_candidate.py`がプッシュの前に同じ条件の成功記録があるかを確かめ、なければチェックを動かす。
-  `scripts/merge_queue_verify.py`から呼ぶ時は、この確認を省く。
-  `handoff/*`は、`atk lane submit`がプッシュの前に`scripts/merge_queue_verify.py`で先端を確かめる。
-  取り消しの手順が直接プッシュする`handoff/revert-*`は確かめる仕組みがないため、手順どおり先に`--review-static`を通す。
-  `tmp/*`は、わざと落とす変更でCIの失敗の出方を確かめるなど、取り込まない確認にだけ使い、取り込む変更には使わない。
+`tmp/*`は、わざと落とす変更でCIの失敗の出方を確かめるなど、取り込まない確認にだけ使い、取り込む変更には使わない。
 
 ## CIで持つ検証
 
@@ -312,8 +304,6 @@ Windows・更新・導入・Rust・CIの定義など、省くジョブだけが�
 外すチェックは`.github/workflows/python-lint.yaml`の`--disable`にある。
 PowerShellの静的チェックは、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint-other`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
 Python 3.15のpytestは、直下の`pytest (3.15, 1/1)`と、toolkitを5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`が担う（分割は`--test-shard`）。
-どれもコンテナーのGitで各テストを1回実行する。
-共通の検証が動くrunは、どのブランチでも同じコマンドで全件を実行する。
 これらと次のジョブはローカルの`make test`の外にある。
 
 - `test-windows`で始まるジョブは3種類ある。
@@ -332,4 +322,3 @@ Python 3.15のpytestは、直下の`pytest (3.15, 1/1)`と、toolkitを5分割�
 共有設定、未知の変更、比較不能、初回プッシュ、`master`・`develop`・リリースブランチ・`ci-candidate/*`へのプッシュは両方を実行する。
 `ci-lane/*`へのプッシュでは、`rust-lint`は`rust/`・共有設定・`scripts/ci_scope.py`の`RUST_TEST_INPUTS`を変えた時と比較不能の時だけ実行する。
 画面試験の対象は`scripts/ci_scope.py`の`_affects_browser`で確かめる。
-比較元を決められない時も画面試験を実行する。

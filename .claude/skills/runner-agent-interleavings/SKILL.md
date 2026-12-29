@@ -16,7 +16,7 @@ description: >
 この試験は`agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py`にあり、実際の`runner`・`agents_db`・`runner_wait`とSQLiteを、模擬のエンジンで動かす。
 届く依頼と模擬のエンジンは`agent-toolkit/agent_toolkit/_testing/runner_world_support.py`にある。
 設計は`docs/development/design-agents-server.md`「ランナーで動く担当」にある。
-変異の適用、反例の扱い、対象を変えた後の追従、提出の条件と全範囲の動かし方、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、提出の条件と全範囲の動かし方は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
@@ -27,12 +27,8 @@ uv run --frozen python scripts/interleaving_checks.py run runner-agent
 上のコマンドは候補のCIと同じ短い範囲になり、届く位置と止める位置を原則5か所おきに試す。
 間隔が違う場面と間引かない場面は「範囲と前提」に示す。
 1つの場面だけを直接起動する時は、環境変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`に`short`（短い範囲）か`all`（全範囲）を渡す。
-変数がなければ、このファイルだけの起動は収集0件の終了5になる。
-短い範囲の所要は約3分と推定する（全範囲の1組あたりのCPU時間0.14秒から求めた）。
-出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
-「過負荷の待ちの後」の3個と「子を待つ間」の4個を足す前の全範囲は30,456組である。
-「停止が期限を過ぎる追送」と「追送の取りやめ」を足す前の26,954組は、2026年12月24日に、負荷平均20〜30の12コアのホストで優先度を最も低くして140分、CPU時間は63分だった。
-負荷のないホストの所要は測っておらず、CPU時間に近い1時間余りと推定する。
+短い範囲の所要は約3分と推定する。
+全範囲は3万組余りで、負荷のないホストの所要は1時間余りと推定する。
 
 ## 範囲と前提
 
@@ -72,7 +68,6 @@ uv run --frozen python scripts/interleaving_checks.py run runner-agent
   起動と交代は、どちらも応答を待たない受付（`atk agents start-submit`）で頼んだものとする。
   結果と所有が別の会話へ移る交代と、前の所有者の待機との重なりは範囲の外である。
   終わった会話の担当の引き取り（`agents_db.take_over`）も範囲の外である。
-  1回のトランザクションで、ランナーが書かない所有者・起動元・親の列だけを替えるため、依頼と結果の書き込みとは重ならない。
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
   追送、強制終了、中断の順の重なり（落ちた担当を止めた時の、先の追送の取りやめ）は、試験が直接確かめる。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
@@ -93,8 +88,6 @@ uv run --frozen python scripts/interleaving_checks.py run runner-agent
 - 追送の取りやめ（`agents_db.take_back`）は、受け取りの前と後の2つの位置で行う。
   前は届いた後の1つ目の書き込みの位置、後は受け取られた後の最初の書き込みの位置とし、届く位置を全て動かす。
 - 引き受ける者のない起動の取り下げ（`agents_db.withdraw`・`settle_unstarted`）と、ランナーの引き受け（`begin_run`）の重なりは、範囲の外で、試験が両方の順を確かめる。
-  `withdraw`は`run_id`が空で`state`が`starting`であることを、`begin_run`は破棄済みでなく仕事が残ることを、それぞれ1回のトランザクションで確かめる。
-  `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
 - 模擬のエンジンは利用上限に当たらない。
   接続を替える間の強制終了と依頼の重なりは範囲の外で、どの試験も確かめていない。
   強制終了がない時に、接続を替える間に届いた追送が1回だけ渡ることと、週予算の拒否で待ちへ戻ることは、試験が確かめる（未読の追送の一覧は固定値へ差し替えている）。

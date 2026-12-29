@@ -17,8 +17,7 @@ description: >
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
 準備と手順の止め方は`agent-toolkit/agent_toolkit/_testing/lane_allocation_world_support.py`にある。
 並行する順序の性質と判定は同じ場所の`lane_allocation_judgment_support.py`、公開担当と組の性質は試験ファイルにある。
-変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
-主要な流れの一覧`scripts/golden_paths.json`の`process-loop-lanes`がこのスキルを`formal_verification`に持つ。
+変異の適用、反例の扱い、対象を変えた後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
@@ -85,7 +84,6 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - 判定とプッシュの間にリリースが戻るとプッシュは断られ、同じ引数の再実行で入る。
 - Uは`canceled`、Rは`release`のシナリオだけに加わる。
 - 範囲の外: WIの保留かプッシュ後の強制終了とリリースの戻しが重なる順序、候補の形と中身のチェック、採番と合わせたコミットの中身、`master`へのマージから戻しまでの待ち、ブランチの先端の更新、実Gitでのプッシュの拒否、スーパーバイザーが担当を1人だけ起こすこと。
-  マージキューの操作を、Gitの現物を使わずに組み立てているためである。
 - 総当たりでは`_verify_wis`を置き換える。
   `land`の検証中に別のWIの途中成果の記録が変わる順序は、`lane_merge_queue_test.py`の`test_only_a_valid_partial_record_lets_the_commit_of_another_wi_land`で確かめる。
 
@@ -98,8 +96,6 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file lane_al
 ```
 
 `--list`と`--file`の代わりに変異の名前を渡すと、その変異を当てて検出を確かめる。
-
-性質は、`docs/development/design-lanes.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
 
 ## 範囲外
 

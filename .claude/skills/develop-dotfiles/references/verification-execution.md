@@ -51,10 +51,8 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 `scripts/ci_candidate.py`の`required_reasons`か`platform_reasons`に当たる候補は、CIにも通す。
 
 候補のCI全体（引数なしの`scripts/ci_candidate.py`）は、`実行レビュー`（`再レビュー`を含む）の結果を待つ間は始めない。
-指摘を直すとCIを出し直すことになり、捨てた分がほかの変更のCIを待たせるためである。
 レビューが収束した先端のCIは、`atk lane submit`が動かす。
-レーンでは自分で空きを待たずに実行する。
-`scripts/ci_candidate.py`が、マージキューかリリースの候補のCIに未開始のジョブがある時と、マージキューの候補の終了から5分未満で手元のAWIから次の候補を作れる時に、合わせて最長20分待つ。
+空きは`scripts/ci_candidate.py`が最長20分待つので、自分では待たずに実行する。
 レビューの前か途中に始めてよいのは、次の2つに限る。
 
 - 画面の試験が6件以上になるファイル指定など、手元で動かさないと決めた検証のうち、CIだけで起きる失敗を直していて、結果を見ないと次の直し方を決められないもの。
@@ -91,11 +89,10 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 以下の「試験」は、`scripts/interleaving_checks.py`の`CHECKS`に載る、順序などを列挙する試験を指す。
 対象に固有の追従は各スキルに、変異の定義は試験のファイルの`MUTANTS`だけに置く。
 性質は、守ることと破れた時の害を、判定する処理のすぐ上に`Property`（`agent-toolkit/agent_toolkit/_testing/interleaving_properties.py`）で定義し、名前で呼ぶ。
-並行するレーンの間で番号や表の行を取り合わないよう、番号を付けず、スキルの文書にも写さない。
+番号を付けず、スキルの文書にも写さない。
 試験の一般的な作り方と追従は`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
 
 - 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で各スキルの変異を1つずつ適用し、試験が失敗することを確かめる。
-  未検出と判定不能（時間切れなど）を分け、試験のファイル名と変異の名前をエラーの注釈とログに出してジョブを失敗させる。
 - 対象の順序・ロック・保存の仕方か、試験を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
   性質と害、変異の名前・ねらい・破れる性質は`--list`で出す（`--file`で試験のファイルを絞る）。
 - 性質やシナリオを足したときは、それを破る変異を、同じ試験のファイルの`MUTANTS`へ足す。
@@ -121,13 +118,9 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
      結果は`gh run view <run ID> --json jobs`と`gh run view <run ID> --log-failed`で読む。
   4. 確認を終えたら`git push origin --delete audit/<識別名>`で一時ブランチを消す。
 - 試験をCIかAuditが動かすため、`verifies`・`verified-digest`も、本文の最終同期コミットなどの同期の記録も、どこにも書かない。
-  全部のレーンが書き換える行は、並行するレーンの取り込みを競合で止めるためである。
   この扱いは`agent-basics:formal-verification/SKILL.md`が定める記録の手順に優先し、追従の基点には、試験のファイルを最後に変えたコミットを使う。
 - `uv run --frozen python scripts/interleaving_checks.py run --full <試験の名前>`はAuditが使う全範囲の実行コマンドであり、長い試験を10分ほどの区切り（`CHECKS`の`heavy_per_section`）で起動し直す。
-- 環境変数で動かす重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）が試験全体の打ち切りを外し、CPU上限を列挙の量に合わせる。
-  どの起動の形でも打ち切りで落ちず、ハングは手順ごとの上限（`step_timeout`、60秒か30秒）で検出する。
-  変数がなければ`skip`になる。
-  次の試験は、変数なしで単独に起動すると、収集0件の終了5になる。
+- 次の試験は、変数なしで単独に起動すると、収集0件の終了5になる。
   何も確かめていないので、スキルのコマンドで起動し直す。
   - `git_sync_interleaving_test.py`と`message_box_interleaving_test.py`（変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS`）: `.claude/skills/git-sync-interleavings/SKILL.md`
   - `runner_interleaving_test.py`（変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`）: `.claude/skills/runner-agent-interleavings/SKILL.md`
@@ -216,12 +209,6 @@ UV_PROJECT_ENVIRONMENT=.venv uv run --frozen python scripts/pyfltr_precommit.py 
 ```
 
 ### 操作例4
-
-```text
-uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>
-```
-
-### 操作例5
 
 ```text
 env --unset=UV_PYTHON UV_NO_SYNC=true PYTHONDEVMODE=1 uv run --frozen pytest -v -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin -m browser <node ID...>

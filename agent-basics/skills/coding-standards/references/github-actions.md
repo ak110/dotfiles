@@ -4,7 +4,7 @@ GitHub Actionsのワークフローと公開設計で注入脆弱性・二重リ
 
 ## 検証・依存・CIと公開の設計
 
-- 外部actionは改ざんを防ぐため`uses: owner/repo@<commit-sha> # vX.Y.Z`で固定し、Renovateやpinact等でメジャーバージョンまで更新する。
+- 外部actionは`uses: owner/repo@<commit-sha> # vX.Y.Z`で固定し、Renovateやpinact等でメジャーバージョンまで更新する。
 - 変更検証・統合・全体CI・配布の順に守る対象と品質を定め、初公開と全公開までの所要時間・Runner稼働量・手作業・保守費の計測と見込みから重複削除・集約・結果再利用（条件はcheck-executionで確認）を比べる。
   統合ブランチ経由のリリース制御方式と既定ブランチ直結方式はリリース分離の要否で選ぶ。
 - キャッシュの採否は`agent-basics:coding-standards/SKILL.md`「依存と自動生成物」で判断する。

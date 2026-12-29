@@ -47,7 +47,6 @@ description: >
   広い範囲の試験（`make test`など）と試験が6件以上になる画面の試験のファイル指定は手元で実行せず、候補のCIに任せる（画面は`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
   候補のCI全体は、`実行レビュー`の結果を待つ間は始めない（例外は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」）。
   共通設定・`conftest.py`・依存を変えて全テストが対象になる時も、手元は代表の試験に絞る。
-  並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
 - 初回の`実行レビュー`の前に、未コミットの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`の`レビュー前チェック`を実行し、成功記録をレビューへ渡す。
   レーン内で実装を分担する時は、分担先は担当範囲の検証に絞り、レーン担当が全員の変更をまとめた先端で初回の`レビュー前チェック`を1回実行する。
   このチェックは、別のチェックや別のHEADの成功では代えられず、依頼文が`全体検証`をCIに任せていても省けない。
@@ -101,7 +100,6 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 | 前後の文 | `timeout 60 rg -a -o -- '.{0,200}<正規表現にエスケープした検索文字列>.{0,200}' "$B"` |
 
 正規表現の `.` は改行や不正なUTF-8シーケンスで止まるため、前後の文は指定より短いことがある。
-`rg`を使うのは、組み込みのugrepとGNU grepでは`.{0,N}`の取得が30秒以内に終わらなかったためである。
 観測は`docs/development/audit-records-project-environment.md`「develop-dotfiles：ホスト本体のバイナリの検索：2026年10月4日」にある。
 
 ## 所要時間と完成条件
@@ -110,7 +108,6 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 目安を超えた時は長くかかった工程を確かめ、繰り返す遅れや削れる負担の改善策は、既存WIへ追記するか`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従って登録する。
 
 1レーンの件数と費用の要件は`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」に従い、その枠内で配分・順序・共有検証と成功の再利用を比べる。
-共有実行枠の競合遅延を防ぐため方式・性能の全量比較計測は必須検証と重ならない時間へ置く（`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」）。
 別セッションの計測はその担当と合意した空き時間で行う。
 マシン飽和を防ぐため内部担当の同時数は委譲先上限（`atk config`の`agents_concurrency`、初期値は論理CPU数×1.5）以下で見込む。
 計測範囲は`.chezmoi-source/dot_claude/docs/session-review-dotfiles.md`「セッションの所要時間目標」、比較の基準値は`docs/development/design-session-review.md`「所要分析の基準値」に従う。
@@ -134,6 +131,5 @@ dotfilesの`develop`向けの新しいレーンは、取得した`origin/develop
 手元が先行している時は、未プッシュの取り込みを失わないよう戻さず、その先端から作る。
 CIの結果は待たず、失敗が分かっている時だけ、不具合を並行作業へ広げないよう通常の新規作業を保留する。
 既存のレーンは作り直さず独立した作業を続け、オーケストレーターは公開や復旧と結果確認を先に進める。
-不具合のある変更の取り消しと復旧は、CIの失敗でも、反映したホストが止まった時でも、同じ節に従う（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」）。
 
 環境を作る前、変更した `atk` を起動する前、試行を回収する前に、作業場所に応じた準備と後始末を `.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」で確認する。

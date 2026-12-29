@@ -14,7 +14,7 @@ description: >
 `agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序をすべて列挙して性質を確かめる有界の総当たり試験である。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担い、試験側はGit操作の分類と性質の判定を渡す。
 主体と操作の再現は`agent-toolkit/agent_toolkit/_testing/git_sync_world_support.py`、性質と判定は同じ場所の`git_sync_judgment_support.py`にある。
-変異の適用、反例の扱い、対象を変えた後の追従、提出の条件と全範囲の動かし方、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、提出の条件と全範囲の動かし方は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
@@ -26,15 +26,6 @@ WIの保存は、子プロセスを途中で強制終了させてから、次の
 uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/wi/{background_sync_test,background_sync_refused_test,bulk_sync_test}.py
 uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/{wi_save_test,wi/restore_test}.py
 ```
-
-WIの保存は、次の位置で中断して復旧を確かめる。
-
-- 本文の1件目の置換後、全件の書き込み後、`git add`後、`git commit`後、コミット後のインデックスの置換直前に強制終了させる。
-  2件目の置換時に例外が出る場合と、全件の書き込み後に中断してから1件だけを手動でコミットする場合も確かめる。
-- POSIXでは、実際の`git add`と`git commit`の実行中にそれぞれGitを一時停止し、親だけを強制終了させる場合とGitだけを強制終了させる場合を試す。
-  裏の同期がGitの生存中はロックを残し、Gitの終了後に書き残しを取り消すことを確かめる。
-- 添付の削除では退避直後、差し替えでは新しい添付の書き込み後に強制終了させる。
-  退避後に人が同じ名前で作ったファイルを残し、競合を解消してから退避した内容を戻せることも確かめる。
 
 同期と一括操作の補助試験は、指定した停止位置に各主体が1回だけ更新する場合に限る。
 別の停止位置、継続的な書き込み、プロセス停止、認証失敗、Windowsでの子プロセス起動順は列挙しない。
@@ -48,7 +39,6 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 - 反例を早く出すには、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first uv run --frozen pytest -s -n0 -p no:cacheprovider '<試験ファイル>::<試験名>[<シナリオ>]'`で1シナリオだけを直接起動する。
   `first`では、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける（登録したら、反例と扱いを本書に書く）。
-  変数がなければ、通常のテスト（`make test`、CIのpytest）はこの総当たり試験を省いて進み、このファイルだけの起動は収集0件の終了5になる。
 - 全シナリオは約50分かかるため、通常のテストと手元の検証から外している。
   総当たり試験はホスト全体で1つずつ動くため、プロセスを分けて同時に起動しても速くならない。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、終了状態の分布である。
@@ -57,19 +47,14 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 
 ## 対応と前提
 
-- 共有ロックの保持者記録は、取得できなかった照会の診断に使う。
-  記録はロックの取得・保持・解放の判断から独立している。
 - 1手順は、`agent_toolkit._git.command._launch`を通る1回のGitの起動、`git_sync_lock._RepoLock.acquire`の最初の取得、1つの項目の書き換えである。
 - 止める手順は、リモートへの操作（`ls-remote`、`fetch`、`push`）、複数の主体が使うクローンのロックの取得、そのクローンへのロックの外の操作である。
   共有しないクローンへの操作と、ロックの保持者のそのクローンへの操作は止めずに続けて実行する。
   配置の照会（`rev-parse --git-common-dir`・`--git-path`）と、構成を変更しないシナリオでのupstreamの有無や`core.sshCommand`の照会も停止の対象外とする。
   ロックの外の操作は、性質の違反として記録する。
 - sleep set（入れ替えても結果が変わらない操作の順序を、既に探索した分として省く仕組み）は、別の資源への操作やリモートの読み取り同士の重複探索を省く。
-  参照を変えなかった`push`は実行後に読み取りとして報告し、分岐点に戻るときの判定には実行前の操作種別を使う。
-  等価と記された実行も最後まで進め、性質を判定して順序数に含める。
   ワーカーを含むときは、リモートへの操作と共有クローンへの操作を独立とせずに列挙する。
   フェッチが同期専用refへ書き、プッシュが通常の追跡refへ及ぶことがあるためである。
-- 停止の上限を超えた主体の終了が確認できない場合は、主体名と手順の列を出力し、そのpytestプロセスで後続のシナリオを実行しない。
 - 主体の更新は`wi/mutations/transitions.py`の状態遷移と同じ`Storage.mutation(push_pending=True)`、`wi_save.write`、`Mutation.commit`で行う。
   主体Cは`atk`を使わない別ホストで、取得・コミット・プッシュを1手順で行う。
   非同期のAは`wi_sync.local_save(True)`を使う。

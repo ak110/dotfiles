@@ -13,9 +13,7 @@ description: >
 # dotfilesの`atk` CLIの検証
 
 守る結果: 変更した`atk`を実環境から完全に隔離された作業領域で実プロセス実行し、ユーザーデータやキューを汚さずに動作証拠を得る。
-検証対象のworktreeの`atk`を、実ユーザーのホーム、設定、private-notes、依存環境から切り離した作業領域で、実プロセスとして動かす。
 本書の操作と証拠の保存はLinuxとWindowsのCLIを対象とする。
-CLIを確かめるときは「起動」から「後始末」までと、対象の「機能一覧」を使う。
 画面・フック・MCPは「機能一覧」から該当する隔離手順を選ぶ。
 テストの選び方は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
@@ -28,8 +26,6 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
    `<E>`は後始末の後も読むため、セッションのmanaged-tempの中に`mktemp -d`で作る。
 2. `<sandbox> setup <S> <E>`を実行する。
    `<S>`に、隔離したホーム（`<S>/home`）、private-notesとその送り先のベアリポジトリ、git設定を作り、`<E>`とuv・miseの位置を`<S>/sandbox.json`へ記録する。
-   uvとmiseは、取得し直しとmiseの信頼登録の不足を避けるため、実環境の取得物と状態を使う。
-   最後に`atk info`で依存環境を`<S>/home/agent_toolkit_runtime_data`へ準備し（uvのキャッシュからのリンクで数秒）、導入の出力は`<E>`へだけ残す。
 3. 次の「状態確認」が成功したら使える状態とする。
 
 ### 隔離保存先でagents_serverを起動する場合の前提
@@ -68,13 +64,11 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 5. 外部通信とリポジトリ識別子のずれを防ぐため、対象のGit通信は`git init --bare <S>/target.git`で作った専用裸リポジトリとだけ行い、識別用のoriginのURLは変えない。
    送信は`git -C <S>/target config remote.origin.pushurl <S>/target.git`でそのベアリポジトリへ向ける。
    取得は`git -C <S>/target fetch <S>/target.git '+refs/heads/*:refs/remotes/origin/*'`のようにパスを直接指定する。
-   `git fetch origin`や`ls-remote origin`のようにoriginを名指しする取得は、識別用のURLへ向かって失敗する。
    `url.<base>.insteadOf`は`git remote get-url`の結果も書き換えて識別子を変える害があるため使わない。
    ブランチの登録（`atk config repos add --branches`）は`ls-remote origin`失敗を招くため隔離試行では行わず、ブランチなしの投入で検証する。
 6. `atk wi add`・`atk wi adopt`・`atk review-records commit`など、裏で同期する操作の成功は`<S>/private-notes`への保存だけを示し、裏の同期の完了を待たない。
    送り先への到達を確かめる時は、履歴を読む前に`<sandbox> run <S> notes-sync atk wi commit`で同期し、終了コード0を確かめる。
    WIは`git -C <S>/notes-remote.git`の`log`と`show <commit>:<年>/<月>/<WI名>`で送り先の本文を読む。
-   ローカル保存、照会時点の未到達、到達または失敗（終了コードと診断、待機上限と最後の照会結果）を分けて記録する。
    保存で改行などが正規化されるため、送り先の本文は原稿でなく、`<S>/private-notes`の保存結果と比べる。
    `--target-repo`へ作業ツリーのパスを渡したAWIでは、採否を決めるまでfrontmatterの`target_commit`が試行のリビジョンと一致する。
    URLを渡したAWI、採否を決めたAWI、UWIには`target_commit`がない。
@@ -86,7 +80,6 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 
 `run`と`doctor`はコマンドごとに`<E>/<連番>-<ラベル>.{cmd,out,err,rc}`へ証拠を保存する。
 `.cmd`に記録するのは実行ファイル名だけで、引数は保存しない。
-`.out`は標準出力、`.err`は標準エラー、`.rc`は終了コードである。
 
 - 公開CLI導線の欠陥見逃しを防ぐため、CLIの検証操作は公開サブコマンドだけで行い、内部関数やテスト補助で得た出力はCLIの動作の証拠として扱わない。
 - 状態を変えた操作は、`成功:`で始まる行と終了コード0に加えて、送り先のベアリポジトリの履歴で確かめる。
@@ -96,7 +89,6 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 ## 後始末
 
 成功した後も失敗した反復の後も、裏の同期ワーカーの終了を確かめてから`<sandbox> cleanup <S>`を実行する。
-「操作」の手順6で送り先へ届いた後もワーカーが残ることがある。
 次のコマンドで`cleanup`と同じ条件で調べ、残存PIDの一覧が空になるまで最長60秒待つ。
 
 ```sh
@@ -119,7 +111,6 @@ while processes := remaining_processes(pathlib.Path(sys.argv[1])):
 1. 起動した担当を、起動した会話から`atk agents wait`で受け取るか`atk agents kill`で止める。
    起動した会話が残っていなければ、別のシェルの`atk agents kill`でも止められる。
    どちらも`<R>`を指定した環境で実行する。
-   指定しない実行は実環境の担当へ向かう。
    期間配分の見直しの担当（`allocation-review`）は、隔離した保存先では何も指定しなければ起動しない（`AGENT_TOOLKIT_ALLOW_ISOLATED_ALLOCATION_REVIEW=1`を明示したときだけ起動する）。
 2. 検証で起動したMCPのクライアントを、起動時のPIDで終える。
 3. `pgrep -af 'agent_toolkit[.]_agents_server[.](runner|steward)'`で担当と常駐のプロセスを探す。
@@ -129,7 +120,6 @@ while processes := remaining_processes(pathlib.Path(sys.argv[1])):
 
 ## 機能一覧
 
-CLIは「起動」と「状態確認」の後に対象の操作を実行する。
 主要な流れの一覧（`scripts/golden_paths.json`）に載る流れは、一覧の対応する試験も実行する。
 対応する項目は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-add-sync`、フックが`hook-delivery`、`atk serve`のprocess-loop画面が`process-loop-screen`である。
 CLI以外を確かめる場合は、次の表のうち該当する手段で、使った条件と回収の結果を別に記録する。
@@ -152,8 +142,6 @@ MCPの代表操作は、リポジトリルートで次を実行する。
 uv run --frozen pytest agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_mcp_serves_tools_without_a_management_service
 ```
 
-公開ランチャーの`initialize`と`tools/list`、管理サービスを起動しないこと、標準入力を閉じた後の終了を確かめるテストである。
-
 フック入力には`hook_event_name: SessionStart`、`source: startup`、合成の`session_id`、`cwd`として`<S>/work`を持つJSONオブジェクトを使う。
 
 ### 障害を重ねた確認
@@ -172,7 +160,6 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 ### 委譲先の起動の本文とフックの案内の参照の確認
 
 スキル・参照資料・役割文書の移動、改名、節名の変更の後と、役割の起動入力に求める内容を変えたときに行う。
-起動の本文と案内は実装が組み立てるため、組み立て後に残る古い参照は、スキルや役割文書のファイルの検索では見つからない。
 隔離はpytestのフィクスチャが行うため、`<sandbox>`の準備は要らない。
 
 1. 結果の置き場所`<B>`を、セッションのmanaged-tempの中に`mktemp -d`で作る。
@@ -236,8 +223,6 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 5. 「操作」の手順6で同期する。
    `<sandbox> run <S> table-remote-log git -C <S>/notes-remote.git log --stat -1`の出力で、`plans/ci/ci-0123456.exec-review.tsv`を足している。
 
-以前のバージョンが作った処理対象WI一覧（`<日>-<名称>.md`）も、手順3と4の操作で保存・取得できる。
-
 ### 設定の取得と変更
 
 1. `<sandbox> run <S> config-before atk config get session_review_auto_start`を実行する。
@@ -254,8 +239,6 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 
 - ホストのディスクの空きが容量の10%を割ると、`atk`が標準エラーへ空きの警告を書く。
   隔離した一時ルートの使用量とは無関係のため、機能の失敗と区別する。
-- ホームを隔離する。
-  取得・保存はホーム配下の新旧の作業先を読み書きする。
 - この隔離環境には資格情報を入れず、実認証での委譲起動は合成CLIの試験と分ける。
   実認証で`atk run-skill`を観測する場合は、LinuxのClaude Codeで試行専用のHOME・ホスト設定・XDG状態・cwdを使う。
   同じ試行領域にある別のキューを`--isolated-private-notes <別のGitキュー>`で指定する。
