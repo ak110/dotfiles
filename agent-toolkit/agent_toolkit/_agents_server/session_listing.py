@@ -644,12 +644,19 @@ def add_output_activity(session: dict[str, Any] | RetainedRow) -> None:
     updated_at = session.get("updated_at")
     output_updated_at = session.get("output_updated_at")
     started_at = session.get("started_at")
+    raw_api_error = session.get("api_error") if isinstance(session.get("api_error"), dict) else None
     activity = result_projection.activity_projection(
         updated_at=updated_at if isinstance(updated_at, str) else None,
         output_updated_at=output_updated_at if isinstance(output_updated_at, str) else None,
         started_at=started_at if isinstance(started_at, str) else None,
-        api_error=session.get("api_error") if isinstance(session.get("api_error"), dict) else None,
+        api_error=raw_api_error,
     )
+    if raw_api_error is not None and isinstance(projected := activity.get("api_error"), dict):
+        raw_map = cast(Mapping[str, Any], raw_api_error)
+        projected_map = cast(dict[str, Any], projected)
+        for key in ("first_at", "count"):
+            if raw_map.get(key) is not None:
+                projected_map[key] = raw_map[key]
     session.update(**activity)
 
 

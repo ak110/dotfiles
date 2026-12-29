@@ -164,11 +164,13 @@ def _slot_range(
     return prefix, range(1, limit + 1)
 
 
-def _same_kind_held(common: str, path: pathlib.Path, *, surplus: bool) -> list[str]:
+def _same_kind_held(common: str, path: pathlib.Path, *, surplus: bool, scope: str | None) -> list[str]:
     found: list[str] = []
     for entry in _lane_records.list_resources()["records"]:
         record = entry["record"]
         if not _lane_records.holds_slot(record, common) or entry["record_path"] == str(path):
+            continue
+        if scope is not None and config_repositories.branch_slug(str(record.get("base_branch") or "")) != scope:
             continue
         if (record.get("subscription_only") is not None) == surplus:
             found.append(f"{_lane_records.display_lane(record)}: {record.get('lane')}")
@@ -219,7 +221,9 @@ def _resume_suspended(
         branch_head = _lane_records.git(repo, "rev-parse", f"refs/heads/{record['branch']}")
         if branch_head != record["recovery"]["head"]:
             raise ValueError(Check.DATA.explain("中断した専用ブランチのHEADが変わっている。保存した成果を確認する"))
-        same_kind = _same_kind_held(record["common_dir"], path, surplus=prefix == _lane_records.slot_prefix("claude"))
+        same_kind = _same_kind_held(
+            record["common_dir"], path, surplus=prefix == _lane_records.slot_prefix("claude"), scope=scope
+        )
         slot, worktree = _free_slot(repo, scope, _occupied(record["common_dir"], path), prefix, numbers, same_kind=same_kind)
         _lane_records.exclude_placement(_lane_records.main_worktree(repo))
         worktree.parent.mkdir(parents=True, exist_ok=True)
@@ -454,7 +458,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         with _lane_records.placement_locked(common, scope):
             display = args.lane
             occupied = _occupied(common, path)
-            same_kind = _same_kind_held(common, path, surplus=subscription_only is not None)
+            same_kind = _same_kind_held(common, path, surplus=subscription_only is not None, scope=scope)
             parts = _lane_records.slot_parts(display)
             if not automatic and (parts is None or parts[0] != prefix or parts[1] not in numbers):
                 if args.worktree is not None:
