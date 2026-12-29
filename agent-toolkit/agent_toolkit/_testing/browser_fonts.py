@@ -14,7 +14,6 @@ import tarfile
 import tempfile
 import urllib.request
 
-# CIの`browser-e2e`のコンテナーが描画に使うフォントと同じ。 pyfltr: allow-comment(連動先)
 _PACKAGES = (
     (
         "fonts-wqy-zenhei_0.9.45-8_all.deb",
