@@ -17,7 +17,7 @@ import stat
 import subprocess
 import tarfile
 import time
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
 from concurrent import futures
 from pathlib import Path
 
@@ -37,6 +37,7 @@ _LEGACY_LOCAL_ROOTS = (Path("agent-toolkit"), Path("agent-basics"), CODEX_PLUGIN
 _LEGACY_RETIREMENTS = Path("retired-releases.json")
 _PUBLISHED_SOURCE = Path(published_distribution.PUBLISHED_SOURCE)
 _LOCAL_CATALOGS = (MARKETPLACE_TARGET, MARKETPLACE_SOURCE)
+_HOST_PINS = {"agy": ".registered-agy", "opencode": ".registered-opencode"}
 _SOURCE_PATHS = (Path("agent-toolkit"), Path("agent-basics"), MARKETPLACE_SOURCE.parent)
 
 
@@ -225,6 +226,19 @@ def _point_catalog(path: Path, content: bytes, release_id: str) -> bytes:
     return (json.dumps(catalog, ensure_ascii=False, indent=2) + "\n").encode()
 
 
+@contextlib.contextmanager
+def registering(release: Path, host: str) -> Generator[None]:
+    # 登録の切替中に中断しても、新旧両方を次回の公開時の回収から守る。 pyfltr: allow-comment(判断の理由)
+    marker = _HOST_PINS[host]
+    pin = release / marker
+    if not pin.exists():
+        pin.touch()
+    yield
+    for previous in release.parent.glob(f"*/{marker}"):
+        if previous != pin:
+            previous.unlink(missing_ok=True)
+
+
 def _remove_unused_releases(local: Path, current: Path) -> None:
     releases = local / LOCAL_RELEASES
     replaced = [path for name in _LEGACY_LOCAL_ROOTS if (path := local / name).exists()]
@@ -233,7 +247,7 @@ def _remove_unused_releases(local: Path, current: Path) -> None:
             with contextlib.suppress(OSError):
                 if time.time() - path.stat().st_mtime >= datetime.timedelta(days=1).total_seconds():
                     _discard(path, releases)
-        elif path != current and path.is_dir():
+        elif path != current and path.is_dir() and not any((path / pin).exists() for pin in _HOST_PINS.values()):
             replaced.append(path)
     (local / _LEGACY_RETIREMENTS).unlink(missing_ok=True)
     if not replaced:

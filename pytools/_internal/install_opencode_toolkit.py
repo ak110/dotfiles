@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from pytools._internal import common, log_format, post_apply_outcome, setup_opencode_cli
+from pytools._internal import common, local_plugin_release, log_format, post_apply_outcome, setup_opencode_cli
 
 logger = logging.getLogger(__name__)
 
@@ -179,4 +179,8 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         return post_apply_outcome.PostApplyOutcome(
             failure="dotfilesの配布元が見つからない", next_action="dotfilesの作業ツリーから`update-dotfiles`を再実行する"
         )
-    return post_apply_outcome.PostApplyOutcome(changed=sync(root, config_dir()))
+    release = local_plugin_release.local_release(root)
+    if release is None:
+        return post_apply_outcome.PostApplyOutcome()
+    with local_plugin_release.registering(release, "opencode"):
+        return post_apply_outcome.PostApplyOutcome(changed=sync(release, config_dir()))

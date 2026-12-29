@@ -39,6 +39,7 @@ class ReferencingProcess:
     claude: bool
     values: tuple[str, ...]
     complete: bool
+    other_plugin_host: bool = False
 
 
 def scan() -> tuple[ReferencingProcess, ...]:
@@ -85,7 +86,8 @@ def _referencing_process(pid: int, info: dict[str, typing.Any]) -> ReferencingPr
     identified = bool(name or exe or cmdline)
     claude = not identified or _is_claude(name, exe, cmdline)
     label = common.executable_name(name or exe or (cmdline[0] if cmdline else "")) or "不明"
-    return ReferencingProcess(pid, f"{label} (pid {pid})", claude, values, complete and identified)
+    other_plugin_host = any(common.executable_name(value).lower() in {"agy", "opencode"} for value in (name, exe, *cmdline[:1]))
+    return ReferencingProcess(pid, f"{label} (pid {pid})", claude, values, complete and identified, other_plugin_host)
 
 
 def holding_reasons(processes: tuple[ReferencingProcess, ...], directory: pathlib.Path) -> list[str]:
@@ -136,13 +138,13 @@ def _retired_holders(
     except FileNotFoundError:
         holders = []
         for process in processes:
-            if not process.claude:
+            if not process.claude and not (directory.parent.name == "releases" and process.other_plugin_host):
                 continue
             try:
                 holders.append(process_identity.ProcessIdentity.capture(psutil.Process(process.pid)))
             except psutil.NoSuchProcess:
                 continue
-        # 初回観測の全Claudeを候補とし、導入履歴や壁時計に依存せず参照中の実体を守る。
+        # 初回観測時のホストを候補とし、引数にフックやスキルのパスが現れない会話も守る。
         # 後から起動した世代は加えず、長期稼働中の保持が新規起動で延びるのを防ぐ。 pyfltr: allow-comment(判断の理由)
         atomic_file.atomic_write(
             path, json.dumps({"version": 1, "processes": [item.payload() for item in holders]}), fsync=True

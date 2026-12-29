@@ -6,6 +6,7 @@ import yaml
 
 from pytools import post_apply
 from pytools._internal import common, install_opencode_toolkit, setup_opencode_cli
+from pytools._internal.warmup_agents_server_test_support import _publish_release
 
 
 def _source(root: Path) -> None:
@@ -42,7 +43,8 @@ def test_post_apply_sync_preserves_settings_and_updates_owned_skills(
     *,
     custom_config_dir: bool,
 ) -> None:
-    root = tmp_path / "dotfiles"
+    checkout = tmp_path / "dotfiles"
+    root = _publish_release(checkout).parent
     _source(root)
     config_root = tmp_path / "config"
     destination = config_root / "opencode"
@@ -66,7 +68,7 @@ def test_post_apply_sync_preserves_settings_and_updates_owned_skills(
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "unused-config"))
     else:
         monkeypatch.delenv("OPENCODE_CONFIG_DIR", raising=False)
-    monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
+    monkeypatch.setattr(common, "find_dotfiles_root", lambda: checkout)
     monkeypatch.setattr(setup_opencode_cli, "find_launcher", lambda: tmp_path / "opencode")
 
     results, _ = post_apply.run([("OpenCode toolkit", install_opencode_toolkit.run)])
@@ -117,7 +119,7 @@ def test_missing_cli_and_owned_path_conflict_do_not_overwrite_user_files(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     root = tmp_path / "dotfiles"
-    _source(root)
+    _source(_publish_release(root).parent)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.delenv("OPENCODE_CONFIG_DIR", raising=False)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
