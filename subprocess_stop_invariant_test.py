@@ -486,10 +486,6 @@ _EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
         "release_due_here",
     ): "便の判定を見送り、次の点検で確かめ直す",
     (
-        "agent-toolkit/agent_toolkit/_atk/review_quality_sources.py",
-        "candidates",
-    ): "取得できなかったことを欠けの一覧へ書き、確認済みの位置を進めない",
-    (
         "agent-toolkit/agent_toolkit/_atk/run_command.py",
         "capture",
     ): "作業ツリーの状態を取得できないと警告する",

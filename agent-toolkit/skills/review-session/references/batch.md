@@ -21,34 +21,10 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
    日時は時差付きで渡す。
    終了コードと保存先の出力を確かめ、欠測と0件を分けて比べる。
    不採用の指摘は理由も読み、レビュー担当の誤り、渡した情報の不足、基準の不備に分け、減らせるものを対策の候補にする。
-3. オーケストレーターの会話が対象になくても、毎回「採用したAWIの不備の率」を集計する。
-
-### 採用したAWIの不備の率
-
-1. `atk run-script process-loop-quality -- prepare --manifest <batch_manifest> --since <前期開始> --output <候補JSON>`で候補を取り、ユーザーの指摘、UWIの回答、是正候補のAWIと前回の未確定分を調べる。
-   候補の`wi`は出典であり、不備のあったAWIとは限らない。
-   `atk wi show`で元の要求と採用の結果を比べ、採用時の不備と確かめたものだけを不備とし、新しい要求は除く。
-   調べて決められなかったものは未確定とし、手を付けていない候補は判定を省いてよい（`record`が未確定として保存する）。
-2. 判定を次のコマンドで保存する。
-
-   ```text
-   atk run-script process-loop-quality -- record --prepared <候補JSON> --judgments <判定JSON> --output <保存先>/process-loop-quality.json
-   ```
-
-   書式と再判定の仕方は`record --help`にある。
-3. 当期と前期それぞれを次のコマンドで集計し、採用したAWI数、不備を確認した数と割合、未確定と欠測の数を並べて報告する。
-
-   ```text
-   atk run-script process-loop-quality -- summary --notes <private-notes> --since <開始> --until <次期開始> --include <保存先>/process-loop-quality.json
-   ```
-
-   採用0件なら率は対象外とし、`incomplete_rate_partial`が真なら確認済みの下限と明記する。
-   算出できなければ、読めなかった記録と試した操作を示す。
 
 ## 報告と終了
 
 1. 対策ごとに採否を決め、`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」の基準に当たるものをAWI（`source: session-review`）に登録する。
 2. 分析結果、登録したAWIのファイル名、見送った対策と理由を、報告用UWI（`--source`は省く）へ保存する。
    「改善点と振り返り候補の行」は、採否ごとの件数を書く。
-3. そのUWIへ`atk wi attach`で`process-loop-quality.json`を添付する。
-4. `atk run-script session-review-state -- finish`を実行して回答を待たずに終了する。
+3. `atk run-script session-review-state -- finish`を実行して回答を待たずに終了する。
