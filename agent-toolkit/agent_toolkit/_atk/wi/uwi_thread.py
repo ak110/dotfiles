@@ -493,9 +493,9 @@ def new_report_thread(body: str, *, now: datetime.datetime | None = None, questi
     return Thread(title=title, posts=(post,))
 
 
-def user_post(body: str, *, now: datetime.datetime | None = None) -> Post:
+def user_post(body: str, *, now: datetime.datetime | None = None, post_id: str | None = None) -> Post:
     reject_reserved_markup(body, what="回答")
-    return Post(id=new_id(), author=AUTHOR_USER, kind=KIND_ANSWER, at=now_iso(now), body=body.strip())
+    return Post(id=post_id or new_id(), author=AUTHOR_USER, kind=KIND_ANSWER, at=now_iso(now), body=body.strip())
 
 
 def agent_post(body: str, *, kind: str, now: datetime.datetime | None = None, question: QuestionInput | None = None) -> Post:

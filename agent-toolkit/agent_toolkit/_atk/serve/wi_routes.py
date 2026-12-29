@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import filters as wi_filters
+from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi.mutations import awi_settings
 
 logger = logging.getLogger(__name__)
@@ -211,7 +212,26 @@ class _DetailWithAttachments(_wi_operations.Detail):
 
 
 def _detail_with_attachments(ops: _wi_operations.Operations, state_name: str, filename: str) -> _DetailWithAttachments:
-    entry = ops.detail(state_name, filename)
+    return _with_attachments(ops, ops.detail(state_name, filename))
+
+
+def _answered_detail(
+    ops: _wi_operations.Operations, state_name: str, filename: str, saved: uwi_mutations.SavedAnswer
+) -> _DetailWithAttachments:
+    # 保存の後にGitの受信などで一時的に読めなくても、保存を失敗と返さない。 pyfltr: allow-comment(判断の理由)
+    try:
+        return _detail_with_attachments(ops, state_name, filename)
+    except OSError, UnicodeError:
+        if saved.path is None:
+            raise
+        entry = ops.saved_detail(saved)
+    try:
+        return _with_attachments(ops, entry)
+    except OSError:
+        return {**entry, "attachments": []}
+
+
+def _with_attachments(ops: _wi_operations.Operations, entry: _wi_operations.Detail) -> _DetailWithAttachments:
     name = str(entry["filename"])
     files: list[_Attachment] = []
     for path in attachments.paths(ops.private_notes, name):
@@ -457,7 +477,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         expected_content = _specified_string(data, "expected_content")
         changes = _attachment_changes(data)
         changed = await workers.run(ops.edit, state_name, filename, data["content"], expected_content, changes)
-        return quart.jsonify(changed=changed, **_shell_routes.attachment_result())
+        return quart.jsonify(changed=changed, **_shell_routes.saved_fields())
 
     @app.put("/api/entries/<filename>")
     async def stable_edit_entry(filename: str) -> quart.Response:
@@ -574,7 +594,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             confirm_plan=confirm_plan,
             attachment_changes=attachment_changes,
         )
-        return quart.jsonify(filenames=filenames, **_shell_routes.attachment_result()), 201
+        return quart.jsonify(filenames=filenames, **_shell_routes.saved_fields()), 201
 
     @app.post("/api/entries/batch")
     async def add_batch() -> tuple[quart.Response, int]:
@@ -616,6 +636,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         ):
             raise _wi_operations.WebApiInputError("stateはinbox、processing、hold、adoptedまたはrejectedで指定してください")
         changes = _attachment_changes(data)
+        answered = quart.g.saved_answer = uwi_mutations.SavedAnswer()
         changed = await workers.run(
             ops.answer_uwi,
             data["filename"],
@@ -624,11 +645,12 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             state_name,
             edit_latest=edit_latest,
             attachment_changes=changes,
+            saved=answered,
         )
         saved = await runtime.read_workers.run(
-            _detail_with_attachments, ops, state_name or wi_constants.WI_STATE_INBOX, data["filename"]
+            _answered_detail, ops, state_name or wi_constants.WI_STATE_INBOX, data["filename"], answered
         )
-        return quart.jsonify(changed=changed, state=saved["state"], entry=saved, **_shell_routes.attachment_result())
+        return quart.jsonify(changed=changed, state=saved["state"], entry=saved, **_shell_routes.saved_fields())
 
     @app.post("/api/entries/confirm-reply")
     async def confirm_reply() -> quart.Response:

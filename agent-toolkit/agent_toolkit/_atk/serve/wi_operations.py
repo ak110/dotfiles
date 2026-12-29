@@ -26,7 +26,7 @@ from agent_toolkit._atk.serve.wi_presentation import _entry as _entry
 from agent_toolkit._atk.serve.wi_presentation import _json_compatible, read_detail
 from agent_toolkit._atk.serve.wi_presentation import _without_source_frontmatter as _without_source_frontmatter
 from agent_toolkit._atk.wi import add as awi_add
-from agent_toolkit._atk.wi import attachments, entry_index, frontmatter
+from agent_toolkit._atk.wi import add_drafts, attachments, entry_index, frontmatter
 from agent_toolkit._atk.wi import background_sync as wi_background_sync
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import branches as wi_branches
@@ -42,6 +42,7 @@ from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
 from agent_toolkit._atk.wi.mutations import awi_settings
 from agent_toolkit._common.wi_layout import DATED_NAME
+from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
 lazy from agent_toolkit._atk.wi import listing as wi_listing
 
@@ -299,6 +300,10 @@ class Operations:
         path = self._entry_file(normalized)
         return read_detail(self.private_notes, path, filename, normalized)
 
+    def saved_detail(self, saved: uwi_mutations.SavedAnswer) -> Detail:
+        assert saved.path is not None
+        return read_detail(self.private_notes, saved.path, saved.path.name, saved.path.name, saved.text)
+
     def _entry_file(self, filename: str) -> pathlib.Path | None:
         dated = unique_dated_entry_path(self.private_notes, filename)
         if dated is not None:
@@ -500,6 +505,8 @@ class Operations:
         *,
         edit_latest: bool = True,
         attachment_changes: attachments.Changes | None = None,
+        new_post_id: str | None = None,
+        saved: uwi_mutations.SavedAnswer | None = None,
     ) -> bool:
         return uwi_mutations.answer_uwi(
             self.private_notes,
@@ -511,7 +518,20 @@ class Operations:
             allow_clear=True,
             edit_latest=edit_latest,
             attachment_changes=attachment_changes,
+            new_post_id=new_post_id,
+            saved=saved,
         )
+
+    def commit_saved(self, *, filename: str | None = None, proposal: str | None = None) -> None:
+        """保存の後のコミットに失敗した項目を、書き直さずにコミットする。済んでいれば何もしない。 pyfltr: allow-comment(判断の理由)"""
+        with self._storage.mutation(self.private_notes) as mutation:
+            if proposal is not None:
+                filename = add_drafts.registered_filename(self.private_notes, proposal, reject_duplicates=False)
+            staged = _git_command.output(["diff", "--cached", "--name-only", "-z"], self.private_notes)
+            paths = [name for name in staged.split("\0") if name]
+            if filename is not None and (path := self._entry_file(filename)) is not None:
+                paths.append(path.relative_to(self.private_notes).as_posix())
+            mutation.commit("chore: commit saved mail item", paths)
 
     def confirm_reply(self, filename: str, expected_content: str) -> bool:
         return uwi_mutations.confirm_reply(
