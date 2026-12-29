@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from agent_toolkit._agents_server import runner_client, tool_commands
+from agent_toolkit._agents_server import responses, runner_client, tool_commands
 from agent_toolkit._atk import lane_workers
 from agent_toolkit._common import agents_db, delivery_class, private_notes, task_documents
 from agent_toolkit._common.next_action import ActionableError
@@ -118,6 +118,7 @@ def test_only_a_confirmed_other_worker_receives_a_message(
     git_repository.commit_all(notes, "次の待ちを解く")
     notice = _create(capsys, repo, _NEW, _WAITING, _BLOCKED)["notification"]
     assert notice["status"] == "届かなかった" and notice["reason"] == "担当なし" and "起動" in notice["next_action"]
+    assert "atk agents show" in notice["next_action"] and "record_path" in notice["next_action"]
     assert len(place.prompts) == 1
 
 
@@ -132,16 +133,19 @@ def test_another_registration_in_the_same_worktree_is_not_the_target(
     assert code == 2
     notice = _create(capsys, repo, _NEW)["notification"]
     assert notice["status"] == "判定不能" and len(place.prompts) == 1
+    assert all(word in notice["next_action"] for word in ("atk agents show", "prompt", "所有登録", "record_path"))
 
 
-@pytest.mark.parametrize("delivery", ["reply_queued", "reply_ambiguous", "refused", "unknown"])
+@pytest.mark.parametrize(
+    "delivery", ["queued", "reply_queued", "reply_ambiguous", "refused", "unknown", "reply_failed", "reply_handoff_required"]
+)
 @pytest.mark.usefixtures("notes", "place")
 def test_failed_or_pending_delivery_preserves_the_claim(
     repo: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, delivery: str
 ) -> None:
     record = _create(capsys, repo)
     worker = asyncio.run(_start(record, monkeypatch))
-    send = Mock(return_value={"delivery": delivery})
+    send = Mock(return_value={"delivery": delivery, "next_action": responses.REPLY_NEXT_ACTIONS.get(delivery)})
     if delivery == "refused":
         send.side_effect = delivery_class.mark(ActionableError("交代済み", next_action="後任を確認"), delivery_class.RESENDABLE)
     if delivery == "unknown":
@@ -150,12 +154,20 @@ def test_failed_or_pending_delivery_preserves_the_claim(
     result = _create(capsys, repo, _NEW)
     assert result["started_wis"] == [_NEW]
     notice = result["notification"]
-    if delivery == "refused":
+    if delivery in {"reply_failed", "reply_handoff_required"}:
+        action = notice["next_action"]
+        assert notice["status"] == "届かなかった" and notice["reason"]
+        assert responses.REPLY_NEXT_ACTIONS[delivery] in action
+        assert all(word in action for word in ("着手", "started_wis", "atk agents send-message", "所有登録", "record_path"))
+        if delivery == "reply_handoff_required":
+            assert action.index("担当の不在") < action.index("atk agents start --handoff-from")
+            assert action.count("atk agents start --handoff-from") == 1 and "レーン担当を起動する" not in action
+    elif delivery == "refused":
         assert notice["status"] == "届かなかった" and "atk agents send-message" in notice["next_action"]
         assert "後任を確認" in notice["next_action"] and "着手" in notice["next_action"]
     else:
         assert notice["status"] == "判定不能" and f"atk agents show {worker} --delivery-id" in notice["next_action"]
-        assert "到達" in notice["reason"] and ("保存済み" in notice["reason"]) == (delivery == "reply_queued")
+        assert "到達" in notice["reason"] and ("保存済み" in notice["reason"]) == (delivery in {"queued", "reply_queued"})
         if delivery == "unknown":
             assert "受信記録を確認" in notice["next_action"] and "着手" in notice["next_action"]
     assert "notification" not in _create(capsys, repo, _NEW)

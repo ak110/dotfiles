@@ -134,13 +134,17 @@ def _workers(lane: Lane, excluded: Collection[str], lanes: list[Lane]) -> Genera
             yield identifier, launch
 
 
+_CHECK_WORKER = (
+    "`atk agents list`で候補を探し、`atk agents show <session_id>`のpromptでレーン担当の所有登録と"
+    "record_pathを照合する。一致する稼働中の担当が1人なら`atk agents send-message`でstarted_wisを伝える。"
+    "判定できなければ送信と起動を保留する。担当の不在を確認した場合だけ、"
+)
+_FOLLOW = _CHECK_WORKER + "所有登録にrecord_pathを渡してレーン担当を起動する"
+
+
 def notify_started(result: dict[str, Any], session_id: str | None, send: Callable[..., dict[str, Any]]) -> dict[str, str]:
     path = pathlib.Path(result["record_path"])
-    follow = (
-        "`atk agents list`で担当の状態と所有登録を確かめ、稼働中なら`atk agents send-message`で"
-        "started_wisを伝え、担当がいなければ起動する"
-    )
-    unknown = {"status": "判定不能", "reason": "担当がいるか判定できない", "next_action": follow}
+    unknown = {"status": "判定不能", "reason": "担当がいるか判定できない", "next_action": _FOLLOW}
     try:
         current = _read(path)
         if (
@@ -152,7 +156,7 @@ def notify_started(result: dict[str, Any], session_id: str | None, send: Callabl
         lane = Lane(path, current)
         workers = list(_workers(lane, (), [lane]))
         if not workers and _activity(lane) is False:
-            return {"status": "届かなかった", "reason": "担当なし", "next_action": follow}
+            return {"status": "届かなかった", "reason": "担当なし", "next_action": _FOLLOW}
         if len(workers) != 1:
             return unknown
         identifier, launch = workers[0]
@@ -169,13 +173,13 @@ def notify_started(result: dict[str, Any], session_id: str | None, send: Callabl
         return {
             "status": "判定不能",
             "reason": f"担当の照合に失敗: {diagnostic_redaction.exception_excerpt(error)}",
-            "next_action": f"割当と着手は有効。{for_error(error, known=follow)}",
+            "next_action": f"割当と着手は有効。{for_error(error, known=_FOLLOW)}",
         }
 
-    return _deliver(target, result["started_wis"], send, follow)
+    return _deliver(target, result["started_wis"], send)
 
 
-def _deliver(target: str, started: list[str], send: Callable[..., dict[str, Any]], follow: str) -> dict[str, str]:
+def _deliver(target: str, started: list[str], send: Callable[..., dict[str, Any]]) -> dict[str, str]:
     delivery_id = f"lane-{uuid.uuid4().hex}"
     check = f"`atk agents show {target} --delivery-id {delivery_id}`で受領を確かめ、未配送と分かるまで送り直さない"
     unconfirmed = {"status": "判定不能", "session_id": target, "next_action": check}
@@ -194,14 +198,27 @@ def _deliver(target: str, started: list[str], send: Callable[..., dict[str, Any]
             "status": "届かなかった",
             "session_id": target,
             "reason": diagnostic_redaction.exception_excerpt(error),
-            "next_action": f"割当と着手は有効。{for_error(error, known='通知の失敗原因を解消する')}。{follow}",
+            "next_action": f"割当と着手は有効。{for_error(error, known='通知の失敗原因を解消する')}。{_FOLLOW}",
         }
     delivery = reply.get("delivery")
     if delivery in {"steered", "reply_started"}:
         return {"status": "届いた", "session_id": target, "next_action": "追加の事実は再送せず、必要な事情だけを別に伝える"}
     if delivery in {"reply_failed", "reply_handoff_required"}:
-        return {"status": "届かなかった", "session_id": target, "next_action": reply.get("next_action") or follow}
-    return {**unconfirmed, "reason": "保存済み・到達未確認" if delivery == "reply_queued" else "到達未確認"}
+        action = reply["next_action"]
+        if delivery == "reply_handoff_required":
+            reason = "前任には未配送。後任への引き継ぎが必要"
+            action = f"{_CHECK_WORKER}次の手順で後任を起動する。「元の入力」は所有登録（record_path）とstarted_wis。{action}"
+        else:
+            reason = "担当の次のターンを開始できなかった"
+            action = f"{action}。原因の解消後、{_FOLLOW}"
+        return {
+            "status": "届かなかった",
+            "session_id": target,
+            "reason": reason,
+            "next_action": f"割当と着手は有効。{action}",
+        }
+    saved = delivery in {"queued", "reply_queued"}
+    return {**unconfirmed, "reason": "保存済み・到達未確認" if saved else "到達未確認"}
 
 
 def is_working(lane: Lane) -> bool | None:
