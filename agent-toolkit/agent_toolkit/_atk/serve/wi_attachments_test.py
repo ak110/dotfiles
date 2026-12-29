@@ -1,6 +1,8 @@
 import base64
 import hashlib
 import pathlib
+import shutil
+from collections.abc import Iterator
 
 import pytest
 import quart
@@ -333,10 +335,51 @@ async def test_answer_posts_and_edits_keep_attachments_in_the_same_commit(
         return read(ops, state_name, filename)
 
     monkeypatch.setattr(wi_routes, "_detail_with_attachments", another_reply)
-    response = await answer("修正 attachment:d.txt", edit_latest=True, attachments=[_item("d.txt", b"d")])
+    response = await answer("修正 attachment:a.txt", edit_latest=True)
     saved = await response.get_json()
-    assert bodies() == ["修正 attachment:d.txt", "別の回答"]
+    assert bodies() == ["修正 attachment:a.txt", "別の回答"]
     assert saved["saved_post_id"] == saved["entry"]["posts"][-2]["id"]
+
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "")
+    response = await answer("コミットできない修正", edit_latest=True)
+    refused = await response.get_json()
+    assert (response.status_code, refused["code"]) == (500, "sync_incomplete")
+    posts = uwi_thread.parse(uwi_thread.body_of(entry.read_text(encoding="utf-8"))).posts
+    assert (posts[-1].body, posts[-1].id) == ("コミットできない修正", refused["saved_post_id"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", ["entry", "folder"])
+async def test_saved_answer_succeeds_while_its_files_are_briefly_missing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    notes, app, _content = _repository(tmp_path)
+    entry = notes / "2026" / "12" / _NAME
+    header = "---\nstate: inbox\ntype: uwi\ntarget_repo: github.com/example/repo\nquestion_type: report\n---\n"
+    entry.write_text(header + uwi_thread.new_report_thread("# 報告: 並び順\n\n本文").render(), encoding="utf-8")
+    git.commit_all(notes, "UWI")
+    folder = notes / "attachments" / _STEM
+    detail = wi_operations.Operations.detail
+    iterdir = pathlib.Path.iterdir
+
+    def lose_entry(ops: wi_operations.Operations, state_name: str, filename: str) -> wi_operations.Detail:
+        entry.unlink()
+        return detail(ops, state_name, filename)
+
+    def lose_folder(path: pathlib.Path) -> Iterator[pathlib.Path]:
+        if path == folder:
+            shutil.rmtree(folder)
+        return iterdir(path)
+
+    if missing == "entry":
+        monkeypatch.setattr(wi_operations.Operations, "detail", lose_entry)
+    else:
+        monkeypatch.setattr(pathlib.Path, "iterdir", lose_folder)
+    response = await app.test_client().post("/api/entries/answer", json={"filename": _NAME, "answer": "保存する回答"})
+    saved = await response.get_json()
+    assert response.status_code == 200, saved
+    assert saved["entry"]["posts"][-1]["body"] == "保存する回答"
+    assert "保存する回答" in git.git_output(notes, "show", f"HEAD:2026/12/{_NAME}")
 
 
 @pytest.mark.asyncio

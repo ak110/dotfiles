@@ -677,3 +677,43 @@ async def test_pressing_again_while_the_lost_answer_is_asked_does_not_write_twic
         await _expect(detail).to_be_hidden()
     assert len(set(sent)) == 1
     assert path.read_text(encoding="utf-8").count("送る文") == 1
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(2.0, reason="応答を失った訂正の結果を尋ねる間の続きを、実ブラウザーで再読み込みの後まで確かめる。")
+async def test_text_added_to_an_edited_answer_before_its_result_moves_to_the_saved_post(
+    browser_harness: _BrowserHarness,
+) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    _thread(path, uwi_thread.user_post("元の回答"))
+    await page.clock.install()
+    detail = await _open_target(browser_harness)
+    await _wait_connected(page)
+    await detail.locator("#edit-answer-button").click()
+    control = detail.locator("#answer-input")
+    await control.fill("訂正した回答")
+    await lose_answers(page, "**/api/entries/answer", SEND_ATTEMPTS)
+    asking = _Held("GET")
+    await page.route("**/api/write-answers/*", asking)
+    await detail.locator("#save-answer-button").click()
+    await wait_out_resends(page, detail.locator("#detail-alert"), "確かめられません")
+    browser_harness.current_state.publish()
+    await asyncio.wait_for(asking.started.wait(), 20)
+    await control.press("Control+End")
+    await control.press_sequentially("、続き")
+    asking.release.set()
+    await wait_out_resends(page, page.locator("body"), "target.mdへ回答しました。")
+    await _expect(control).to_have_value("訂正した回答、続き")
+    await _expect(detail.locator("#cancel-answer-edit-button")).to_be_visible()
+    saved = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).posts[-1]
+    assert saved.body == "訂正した回答"
+    await _open_target(browser_harness)
+    await detail.locator("#edit-answer-button").click()
+    await _restore_draft(detail)
+    await _expect(control).to_have_value("訂正した回答、続き")
+    await detail.locator("#save-answer-button").click()
+    await _expect(detail.locator(".uwi-post-user")).to_contain_text("、続き")
+    posts = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).posts
+    assert [post.body for post in posts if post.is_user] == ["訂正した回答、続き"]

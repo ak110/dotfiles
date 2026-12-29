@@ -1,5 +1,6 @@
 import argparse
 import contextlib
+import dataclasses
 import datetime
 import os
 import pathlib
@@ -44,6 +45,7 @@ __all__ = [
     "ANSWER_HEADING",
     "ANSWER_MARKER",
     "QUESTION_HEADING",
+    "SavedAnswer",
     "answer_uwi",
     "cmd_answer",
     "confirm_reply",
@@ -104,6 +106,15 @@ def _answer_noninteractive(private_notes: pathlib.Path, *, filename: str, answer
         _outcome.report_success(f"差分なし（変更は無い）: {filename}")
 
 
+@dataclasses.dataclass
+class SavedAnswer:
+    """コミットの失敗でも呼び出し元へ届くように、戻り値でなく引数で渡す。 pyfltr: allow-comment(判断の理由)"""
+
+    post_id: str | None = None
+    path: pathlib.Path | None = None
+    text: str = ""
+
+
 def answer_uwi(
     private_notes: pathlib.Path,
     *,
@@ -115,6 +126,7 @@ def answer_uwi(
     allow_clear: bool = False,
     edit_latest: bool = False,
     attachment_changes: attachments.Changes | None = None,
+    saved: SavedAnswer | None = None,
 ) -> bool:
     if ANSWER_MARKER in answer:
         raise WebInputError(
@@ -133,69 +145,102 @@ def answer_uwi(
             raise RuntimeError("編集中に他プロセスが対象を変更しました") from error
         if expected_content is not None and text != expected_content:
             raise RuntimeError("編集中に他プロセスが対象を変更しました")
-        require_uwi_entry(path, text)
-        parsed_text = _frontmatter.parse_frontmatter(text)
-        if parsed_text is not None and _uwi_thread.is_thread(parsed_text[1]):
-            return _post_user_answer(
-                private_notes,
-                path,
-                parsed_text,
-                answer,
-                edit_latest=edit_latest,
-                allow_clear=allow_clear,
-                attachment_changes=attachment_changes,
-                mutation=mutation,
-                restoration=restoration,
-            )
-        if _wi_entries.entry_state_of(path, text) not in _ANSWER_TARGET_STATES:
-            raise FileNotFoundError(filename)
-        if attachment_changes is not None:
-            raise WebInputError(
-                Check.MISTAKE.explain("以前の形式のUWIへの回答には添付を付けられません"),
-                next_action="添付を外して、回答の本文だけを保存する",
-            )
-        if not answer.strip() and not _wi_uwi_scan.is_uwi_answered(text):
-            raise WebInputError(
-                Check.MISTAKE.explain("削除できる回答がありません"), next_action="現在の回答を確認してから再実行する"
-            )
-        if ANSWER_MARKER not in text:
-            raise WebInputError(
-                Check.MISTAKE.explain(f"回答欄マーカーがありません: {path.name}"),
-                next_action=recover_from_failure(
-                    component="UWIの回答反映",
-                    evidence="保存されたUWIのファイル",
-                    first_step="回答を反映できなかったUWIの構造を確認する",
-                    retry="元の内容を保持し、保存内容を修復してから未反映の回答を反映する",
-                ),
-            )
+        saved = saved or SavedAnswer()
+        changed = _save_answer(
+            private_notes,
+            path,
+            text,
+            answer,
+            edit_latest=edit_latest,
+            allow_clear=allow_clear,
+            attachment_changes=attachment_changes,
+            saved=saved,
+            mutation=mutation,
+            restoration=restoration,
+        )
+        with contextlib.suppress(OSError):
+            saved.text = _frontmatter.decode_entry_text(path.read_bytes())
+            saved.path = path
+    return changed
 
-        content = text.rsplit(ANSWER_MARKER, maxsplit=1)[0] + ANSWER_MARKER + "\n" + answer.strip() + "\n"
-        parsed_content = _frontmatter.parse_frontmatter(content)
-        if parsed_content is not None:
-            metadata, body = parsed_content
-            if (state_after_answer := _github_approval.resolution(metadata, answer)) is not None:
-                question = body.rsplit(ANSWER_MARKER, maxsplit=1)[0].strip()
-                question = question.removeprefix(QUESTION_HEADING).strip().removesuffix(ANSWER_HEADING).rstrip()
-                changed = _github_approval.apply(private_notes, path, metadata, body, question, state_after_answer)
-                mutation.commit("chore: answer GitHub submission", changed)
-                return True
-            if "permission_request" in metadata or "operation_approval" in metadata:
-                question, saved_answer = body.rsplit(ANSWER_MARKER, maxsplit=1)
-                operation_approvals.bind_answer(metadata, question, saved_answer)
-                content = _frontmatter.serialize_frontmatter(metadata, body)
-        auto_adopt = _is_affirmative_post_approval(text, answer) and not conflict_copy.pending(private_notes, path.name)
-        if text == content and not auto_adopt:
-            return False
-        if text != content:
-            _frontmatter.write_entry_text(path, content)
-        if auto_adopt:
-            _adopt_answered(path)
-            mutation.commit(
-                "chore: answer and adopt uwi item",
-                [str(path.relative_to(private_notes))],
-            )
-        else:
-            mutation.commit("chore: answer uwi item", [str(path.relative_to(private_notes))])
+
+def _save_answer(
+    private_notes: pathlib.Path,
+    path: pathlib.Path,
+    text: str,
+    answer: str,
+    *,
+    edit_latest: bool,
+    allow_clear: bool,
+    attachment_changes: attachments.Changes | None,
+    saved: SavedAnswer,
+    mutation: _wi_sync.Mutation,
+    restoration: restore.Restoration,
+) -> bool:
+    require_uwi_entry(path, text)
+    parsed_text = _frontmatter.parse_frontmatter(text)
+    if parsed_text is not None and _uwi_thread.is_thread(parsed_text[1]):
+        return _post_user_answer(
+            private_notes,
+            path,
+            parsed_text,
+            answer,
+            edit_latest=edit_latest,
+            allow_clear=allow_clear,
+            attachment_changes=attachment_changes,
+            saved=saved,
+            mutation=mutation,
+            restoration=restoration,
+        )
+    if _wi_entries.entry_state_of(path, text) not in _ANSWER_TARGET_STATES:
+        raise FileNotFoundError(path.name)
+    if attachment_changes is not None:
+        raise WebInputError(
+            Check.MISTAKE.explain("以前の形式のUWIへの回答には添付を付けられません"),
+            next_action="添付を外して、回答の本文だけを保存する",
+        )
+    if not answer.strip() and not _wi_uwi_scan.is_uwi_answered(text):
+        raise WebInputError(
+            Check.MISTAKE.explain("削除できる回答がありません"), next_action="現在の回答を確認してから再実行する"
+        )
+    if ANSWER_MARKER not in text:
+        raise WebInputError(
+            Check.MISTAKE.explain(f"回答欄マーカーがありません: {path.name}"),
+            next_action=recover_from_failure(
+                component="UWIの回答反映",
+                evidence="保存されたUWIのファイル",
+                first_step="回答を反映できなかったUWIの構造を確認する",
+                retry="元の内容を保持し、保存内容を修復してから未反映の回答を反映する",
+            ),
+        )
+
+    content = text.rsplit(ANSWER_MARKER, maxsplit=1)[0] + ANSWER_MARKER + "\n" + answer.strip() + "\n"
+    parsed_content = _frontmatter.parse_frontmatter(content)
+    if parsed_content is not None:
+        metadata, body = parsed_content
+        if (state_after_answer := _github_approval.resolution(metadata, answer)) is not None:
+            question = body.rsplit(ANSWER_MARKER, maxsplit=1)[0].strip()
+            question = question.removeprefix(QUESTION_HEADING).strip().removesuffix(ANSWER_HEADING).rstrip()
+            changed = _github_approval.apply(private_notes, path, metadata, body, question, state_after_answer)
+            mutation.commit("chore: answer GitHub submission", changed)
+            return True
+        if "permission_request" in metadata or "operation_approval" in metadata:
+            question, saved_answer = body.rsplit(ANSWER_MARKER, maxsplit=1)
+            operation_approvals.bind_answer(metadata, question, saved_answer)
+            content = _frontmatter.serialize_frontmatter(metadata, body)
+    auto_adopt = _is_affirmative_post_approval(text, answer) and not conflict_copy.pending(private_notes, path.name)
+    if text == content and not auto_adopt:
+        return False
+    if text != content:
+        _frontmatter.write_entry_text(path, content)
+    if auto_adopt:
+        _adopt_answered(path)
+        mutation.commit(
+            "chore: answer and adopt uwi item",
+            [str(path.relative_to(private_notes))],
+        )
+    else:
+        mutation.commit("chore: answer uwi item", [str(path.relative_to(private_notes))])
     return True
 
 
@@ -208,6 +253,7 @@ def _post_user_answer(
     edit_latest: bool,
     allow_clear: bool,
     attachment_changes: attachments.Changes | None,
+    saved: SavedAnswer,
     mutation: _wi_sync.Mutation,
     restoration: restore.Restoration,
 ) -> bool:
@@ -245,8 +291,8 @@ def _post_user_answer(
         )
     else:
         posts.append(_uwi_thread.user_post(answer))
-    if attachment_changes is not None and answer.strip():
-        attachment_changes.saved_post_id = posts[-1].id
+    if answer.strip():
+        saved.post_id = posts[-1].id
     updated = thread.with_posts(posts)
     metadata.pop("unconfirmed_reply", None)
     if closed:

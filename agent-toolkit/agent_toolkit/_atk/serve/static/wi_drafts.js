@@ -58,6 +58,21 @@ export function bindFieldDraft({control, before = control, attachments = null, k
     inputEnd = control.selectionStart;
     store();
   });
+  async function moveLateText(source, filename, edited, next) {
+    const draft = edited && next ? readDraft(source) : null;
+    const destination = `answer-edit:${filename}:${next}`;
+    if (draft?.post !== edited || next === edited || readDraft(destination) || !writeDraft(destination, {...draft, post: next, base: next})) return;
+    if (key() === source) {
+      wiState.editingPostId = next;
+      post = next;
+    }
+    try {
+      if (draft.files?.length) await writeDraftFiles(destination, await readDraftFiles(source));
+      forgetDraft(source);
+    } catch {
+      // 添付を移せなければ、元の下書きを残す。 pyfltr: allow-comment(判断の理由)
+    }
+  }
   return {
     store,
     hide,
@@ -88,6 +103,7 @@ export function bindFieldDraft({control, before = control, attachments = null, k
     sent(later) {
       const target = key();
       const filename = wiState.currentEntry?.filename;
+      const edited = editingPost();
       const sent = offer.waiting ? null : draftSent(target);
       const sendingReply = !later && target.startsWith('answer:') && wiState.currentEntry?.thread;
       const finish = async result => {
@@ -110,7 +126,10 @@ export function bindFieldDraft({control, before = control, attachments = null, k
               forgetDraft(destination);
             }
           }
-        } else sent?.forget();
+        } else if (sent) {
+          sent.forget();
+          await moveLateText(target, filename, edited, result?.saved_post_id);
+        }
         if (offer.waiting && !read()) offer.replaced();
       };
       return {

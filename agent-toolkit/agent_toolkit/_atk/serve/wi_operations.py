@@ -299,6 +299,10 @@ class Operations:
         path = self._entry_file(normalized)
         return read_detail(self.private_notes, path, filename, normalized)
 
+    def saved_detail(self, saved: uwi_mutations.SavedAnswer) -> Detail:
+        assert saved.path is not None
+        return read_detail(self.private_notes, saved.path, saved.path.name, saved.path.name, saved.text)
+
     def _entry_file(self, filename: str) -> pathlib.Path | None:
         dated = unique_dated_entry_path(self.private_notes, filename)
         if dated is not None:
@@ -500,6 +504,7 @@ class Operations:
         *,
         edit_latest: bool = True,
         attachment_changes: attachments.Changes | None = None,
+        saved: uwi_mutations.SavedAnswer | None = None,
     ) -> bool:
         return uwi_mutations.answer_uwi(
             self.private_notes,
@@ -511,6 +516,7 @@ class Operations:
             allow_clear=True,
             edit_latest=edit_latest,
             attachment_changes=attachment_changes,
+            saved=saved,
         )
 
     def confirm_reply(self, filename: str, expected_content: str) -> bool:
