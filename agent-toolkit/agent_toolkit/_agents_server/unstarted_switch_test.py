@@ -213,8 +213,10 @@ async def test_credit_shortage_wait_moves_on_once_the_subscription_can_be_confir
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     kinds: list[claude_connection.ConnectionKind] = ["credits"]
-    fixed_responses.connections(
-        monkeypatch, claude_connection.Candidates(tuple(claude_connection.Connection(kind) for kind in kinds))
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *_a, **_kw: claude_connection.Candidates(tuple(claude_connection.Connection(kind) for kind in kinds)),
     )
     session = state.SessionState("waiting", str(tmp_path), engine="claude", claude_connection="credits")
     session.status = "running"
