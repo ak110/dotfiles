@@ -89,5 +89,6 @@ else
     if [ -n "$DOTFILES_PYTOOLS_INSTALL_DETAIL" ]; then
         printf '  [pytools] %s\n' "$DOTFILES_PYTOOLS_INSTALL_DETAIL" >&2
     fi
-    echo "  [pytools] $post_apply_bin が見つからないため後処理スキップ。次の操作: uv tool install --exclude-newer-package pyfltr2=false --exclude-newer-package pytilpack2=false --editable \"{{ .chezmoi.workingTree }}\"を実行し、update-dotfilesを再実行してください。"
+    echo "  [pytools] $post_apply_bin が見つからないため後処理スキップ。次の操作: uv tool install --exclude-newer-package pyfltr2=false --exclude-newer-package pytilpack2=false --editable \"{{ .chezmoi.workingTree }}\"を実行し、update-dotfilesを再実行してください。" >&2
+    exit 1
 fi
