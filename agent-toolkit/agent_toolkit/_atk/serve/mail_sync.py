@@ -10,9 +10,10 @@ import re
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 import httpx
+import pydantic
 import quart
 
 from agent_toolkit._atk import mail_graph
@@ -81,6 +82,37 @@ def repository_of(text: str, repositories: Iterable[str], short_names: Mapping[s
     return found[0] if len(found) == 1 else None
 
 
+class _Thread(TypedDict):
+    message: str
+    post: str
+    at: pydantic.FiniteFloat
+
+
+class _Note(TypedDict):
+    subject: str
+    text: str
+    reply_to: str
+
+
+class _Last(TypedDict):
+    at: pydantic.FiniteFloat
+    error: str | None
+
+
+class _State(TypedDict):
+    address: str
+    since: pydantic.FiniteFloat
+    sent: dict[str, pydantic.FiniteFloat]
+    processed: dict[str, pydantic.FiniteFloat]
+    threads: dict[str, _Thread]
+    notes: list[_Note]
+    link: NotRequired[str | None]
+    last: NotRequired[_Last]
+
+
+_STATE = pydantic.TypeAdapter(_State)
+
+
 class _HaltedError(Exception):
     pass
 
@@ -90,12 +122,13 @@ class MailSync:
         self._operations = operations
         self._path = path
         self._state: dict[str, Any] = {}
+        self._read_failure: dict[str, Any] | None = None
         self.stopping = stopping
         self.wake: Callable[[], object] = lambda: None
 
     def last(self, login: float) -> dict[str, Any] | None:
-        last = (json_file.read_object(self._path) or {}).get("last")
-        return last if last is not None and last["at"] >= login else None
+        last = self._read_failure or (json_file.read_object(self._path) or {}).get("last")
+        return last if isinstance(last, dict) and isinstance(last.get("at"), (int, float)) and last["at"] >= login else None
 
     def run(self) -> None:
         settings = mail_graph.configured_settings()
@@ -107,12 +140,16 @@ class MailSync:
             mailbox = mail_graph.open_mailbox(settings, client)
             if mailbox is None:
                 return
-            stored = json_file.read_object(self._path) or {}
-            self._state = stored if stored.get("address") == mailbox.address else {"address": mailbox.address}
-            for key, empty in (("since", mailbox.since), ("sent", {}), ("processed", {}), ("threads", {}), ("notes", [])):
-                self._state.setdefault(key, empty)
             try:
-                self._exchange(mailbox, started)
+                self._state = self._load(mailbox)
+            except (OSError, ValueError, OverflowError, RecursionError) as failure:
+                message = "メール同期の状態を読めません。mail.json の内容と読み取り権限を確認してください。"
+                self._read_failure = {"at": started, "error": message}
+                _LOGGER.warning("%s (%s)", message, type(failure).__name__)
+                return
+            try:
+                if not self._exchange(mailbox, started):
+                    error = "一部のメールを取り込めませんでした。"
             except _HaltedError:
                 return
             except mail_graph.MailError as failure:
@@ -120,8 +157,23 @@ class MailSync:
                 _LOGGER.warning("メールを送受信できませんでした: %s", failure)
         self._state["last"] = {"at": started, "error": error}
         self._save()
+        self._read_failure = None
 
-    def _exchange(self, mailbox: mail_graph.Mailbox, started: float) -> None:
+    def _load(self, mailbox: mail_graph.Mailbox) -> dict[str, Any]:
+        try:
+            stored = json.loads(self._path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            pass
+        else:
+            state = _STATE.validate_python(stored, strict=True)
+            if not state["address"]:
+                raise ValueError("address")
+            datetime.datetime.fromtimestamp(state["since"], datetime.UTC)
+            if state["address"] == mailbox.address:
+                return stored
+        return {"address": mailbox.address, "since": mailbox.since, "sent": {}, "processed": {}, "threads": {}, "notes": []}
+
+    def _exchange(self, mailbox: mail_graph.Mailbox, started: float) -> bool:
         try:
             complete = self._receive(mailbox)
         except mail_graph.SyncLostError:
@@ -138,6 +190,7 @@ class MailSync:
             mailbox.send(note["subject"], note["text"], reply_to=note["reply_to"])
             self._state["notes"].remove(note)
             self._save()
+        return complete
 
     def _proceed(self, mailbox: mail_graph.Mailbox) -> None:
         if self.stopping.is_set() or not mailbox.logged_in():
