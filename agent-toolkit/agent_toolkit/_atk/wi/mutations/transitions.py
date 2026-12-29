@@ -404,8 +404,13 @@ def transition_entries(
         states = {path: _wi_entries.entry_state_of(path) for path in paths}
         if initial_reject_states is not None:
             if initial_reject_states and states != initial_reject_states:
+                names = sorted(
+                    path.name
+                    for path in states.keys() | initial_reject_states.keys()
+                    if states.get(path) != initial_reject_states.get(path)
+                )
                 raise WebInputError(
-                    Check.DATA.explain("送信をやり直す間に不採用の対象の状態が変わった"),
+                    Check.DATA.explain(f"送信をやり直す間に不採用の対象の状態が変わった: {', '.join(names)}"),
                     next_action="atk wi showで現在の状態を確認し、不採用にするWIを選び直す",
                 )
             initial_reject_states.update(states)

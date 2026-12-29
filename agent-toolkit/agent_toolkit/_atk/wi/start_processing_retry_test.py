@@ -536,6 +536,28 @@ def test_agent_transition_checks_peer_owner_before_changing_stale_inbox(
     _assert_nothing_left(notes)
 
 
+def test_reject_retry_names_only_the_changed_wi(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, notes, peer = places
+    _set_agent_environment(monkeypatch, agent=False)
+    write_awi(peer, _OTHER)
+    git_repository.commit_all(peer, "2件目")
+    git_repository.run_git(peer, "push", "--quiet")
+
+    def start_elsewhere() -> None:
+        path = entry_path(peer, _OTHER)
+        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox\n", _PEER_OWNER), encoding="utf-8")
+
+    _before_first_push(monkeypatch, peer, start_elsewhere)
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "reject", _TARGET, _OTHER, "--target-repo=github.com/example/repo"], home=notes.parent)
+
+    assert result.value.code == 1
+    error = capsys.readouterr().err
+    assert _OTHER in error and _TARGET not in error
+
+
 def test_reject_mixed_states_retries_when_another_place_only_changed_an_unrelated_file(
     places: tuple[pathlib.Path, pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
