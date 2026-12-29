@@ -284,11 +284,21 @@ def parse_shared(value: str) -> Repositories:
             raise ValueError(Check.MISTAKE.explain(f"共有する登録は正規化したリモートURLで指定する: {key}"))
         if not isinstance(raw, dict) or "path" in raw:
             raise ValueError(Check.MISTAKE.explain(f"共有する登録{key}にはpathを含めない"))
-        item = _parse_item(key, raw, None, check_paths=False, require_path=False)
+        known = {name: value for name, value in raw.items() if name in RepositoryAttributes.model_fields}
+        item = _parse_item(key, known, None, check_paths=False, require_path=False)
         if "process_loop" not in raw:
             item.pop("process_loop")
         repositories[key] = item
     return repositories
+
+
+def preserve_unknown_attributes(previous: str, updated: str) -> str:
+    before = _load_object(previous)
+    after = _load_object(updated)
+    for repo in before.keys() & after.keys():
+        for name in before[repo].keys() - RepositoryAttributes.model_fields.keys():
+            after[repo].setdefault(name, before[repo][name])
+    return json.dumps(after, ensure_ascii=False, sort_keys=True)
 
 
 def is_link(item: RepositoryEntry) -> bool:

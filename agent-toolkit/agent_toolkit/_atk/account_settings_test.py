@@ -27,6 +27,7 @@ def _table(**rows: Mapping[str, object]) -> str:
         _table(**{"claude:abc": {"claude_subscription_permitted": "maybe"}}),
         _table(**{"claude:abc": {"claude_worker_quota_guard": "false"}}),
         _table(**{"codex:abc": {"codex_usage_limit_wait": "always"}}),
+        _table(**{"codex:abc": {"codex_auto_reset": "future"}}),
         _table(**{"claude:unknown": {"claude_subscription_permitted": "false"}}),
         _table(**{"claude:unknown:1": {"claude_subscription_permitted": "false"}}),
         _table(**{"claude:local-claude": {"claude_subscription_permitted": "false"}}),
@@ -236,6 +237,7 @@ def test_shared_rows_written_by_a_newer_version_stay_readable_and_are_kept(
     table = _table(
         **{
             "codex:a": {"codex_credits_permitted": "true", "codex_future_guard": "true"},
+            "codex:b": {"codex_auto_reset": "future"},
             "future:x": {"future_setting": "1"},
         }
     )
@@ -250,10 +252,12 @@ def test_shared_rows_written_by_a_newer_version_stay_readable_and_are_kept(
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     assert config.resolve_mutable_setting("claude_code_mode") == "false"
     assert config.resolve_mutable_setting("codex_auto_reset", account="codex:a") == "false"
+    assert config.resolve_mutable_setting("codex_auto_reset", account="codex:b") == "false"
     config_accounts.update_account_setting("codex:a", "codex_auto_reset", "true")
     shared = json.loads(git_repository.git_output(remote, "show", "main:atk-config.json"))
     assert json.loads(shared["account_settings"]) == {
         "codex:a": {"codex_credits_permitted": "true", "codex_future_guard": "true", "codex_auto_reset": "true"},
+        "codex:b": {"codex_auto_reset": "future"},
         "future:x": {"future_setting": "1"},
     }
     with pytest.raises(ValueError, match="置けないキー"):
