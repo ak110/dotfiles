@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, ReadOnly, TypedDict, cast
 
 from agent_toolkit._agents_server import (
+    allocation_trigger,
     context_usage,
     delegation_ownership,
     owner_lost,
@@ -267,11 +268,18 @@ def tree_rows(
     return rows
 
 
+def _is_unrooted_auto_review(session: ListingRow) -> bool:
+    return session.get("label") in allocation_trigger.ROLES and not session.get("display_parent_id")
+
+
 def _is_allowed_root(
     root_id: str,
     supervisor: str | None,
     living_roots: frozenset[str],
     activities: dict[str, session_activity.RootActivity],
+    *,
+    seated_convs: frozenset[str],
+    has_non_auto_member: bool,
 ) -> bool:
     if supervisor is not None and root_id == supervisor:
         return True
@@ -281,7 +289,13 @@ def _is_allowed_root(
     if activity is None:
         activity = session_activity.root_activity(root_id)
         activities[root_id] = activity
-    return "engine" in activity
+    if "engine" in activity:
+        return True
+    if not has_non_auto_member:
+        return False
+    if agents_db.is_agent_id(root_id) or root_id in seated_convs:
+        return False
+    return session_registry.resolve(root_id).resume_info is None
 
 
 def _resolve_host_trees(
@@ -378,13 +392,25 @@ def _resolve_host_trees(
 
     living_roots = session_activity.living_root_session_ids() if restrict_roots else frozenset()
     supervisor = orchestrator_identity.supervisor() if restrict_roots else None
+    seated_convs = agents_db.seated_conversations() if restrict_roots else frozenset()
     activity_cache = {} if activities is None else activities
+
+    non_auto_roots = {
+        root_of[sid] for sid, session in by_id.items() if not session.get("path_only") and not _is_unrooted_auto_review(session)
+    }
 
     keep: set[str] = set()
     for sid, session in by_id.items():
         if session.get("path_only"):
             continue
-        if restrict_roots and not _is_allowed_root(root_of[sid], supervisor, living_roots, activity_cache):
+        if restrict_roots and not _is_allowed_root(
+            root_of[sid],
+            supervisor,
+            living_roots,
+            activity_cache,
+            seated_convs=seated_convs,
+            has_non_auto_member=root_of[sid] in non_auto_roots,
+        ):
             continue
         cursor: str | None = sid
         while cursor is not None and cursor not in keep:
@@ -404,7 +430,14 @@ def _resolve_host_trees(
         if root_id in seen_roots:
             continue
         seen_roots.add(root_id)
-        if restrict_roots and not _is_allowed_root(root_id, supervisor, living_roots, activity_cache):
+        if restrict_roots and not _is_allowed_root(
+            root_id,
+            supervisor,
+            living_roots,
+            activity_cache,
+            seated_convs=seated_convs,
+            has_non_auto_member=root_id in non_auto_roots,
+        ):
             continue
         children_map = grouped_children.get(root_id)
         if not children_map and root_id not in living_roots:
@@ -454,6 +487,8 @@ def serve_agent_listing() -> list[RootRow]:
         if root_id == supervisor:
             root["name"] = "process-loop"
             root["status"] = "稼働中" if state_file.is_running(orchestrator_identity.supervisor_directory()) else "終了"
+        elif root["status"] == "不明":
+            root["status"] = "終了"
         roots.append({"id": root_id, **root, "children": children, "root": True})
     return roots
 

@@ -164,9 +164,35 @@ def _slot_range(
     return prefix, range(1, limit + 1)
 
 
+def _same_kind_held(common: str, path: pathlib.Path, *, surplus: bool) -> list[str]:
+    found: list[str] = []
+    for entry in _lane_records.list_resources()["records"]:
+        record = entry["record"]
+        if not _lane_records.holds_slot(record, common) or entry["record_path"] == str(path):
+            continue
+        if (record.get("subscription_only") is not None) == surplus:
+            found.append(f"{_lane_records.display_lane(record)}: {record.get('lane')}")
+    return found
+
+
 def _free_slot(
-    repo: pathlib.Path, scope: str | None, occupied: dict[str, str], prefix: str, numbers: range
+    repo: pathlib.Path,
+    scope: str | None,
+    occupied: dict[str, str],
+    prefix: str,
+    numbers: range,
+    *,
+    same_kind: list[str] | None = None,
 ) -> tuple[str, pathlib.Path]:
+    if same_kind is not None and len(same_kind) >= len(numbers):
+        raise ValueError(
+            Check.OWNER.explain(
+                f"上限{len(numbers)}の内側に空き番号が無い（{'; '.join(same_kind)}）。上限外の番号では作らない。"
+                "`atk lane delete --list --summary`で各割当の保持理由を確かめ、"
+                "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
+                "取り込みを終えた割当は公開前でも回収できる"
+            )
+        )
     registered = _lane_records.worktrees(repo)
     held = []
     for number in numbers:
@@ -193,7 +219,8 @@ def _resume_suspended(
         branch_head = _lane_records.git(repo, "rev-parse", f"refs/heads/{record['branch']}")
         if branch_head != record["recovery"]["head"]:
             raise ValueError(Check.DATA.explain("中断した専用ブランチのHEADが変わっている。保存した成果を確認する"))
-        slot, worktree = _free_slot(repo, scope, _occupied(record["common_dir"], path), prefix, numbers)
+        same_kind = _same_kind_held(record["common_dir"], path, surplus=prefix == _lane_records.slot_prefix("claude"))
+        slot, worktree = _free_slot(repo, scope, _occupied(record["common_dir"], path), prefix, numbers, same_kind=same_kind)
         _lane_records.exclude_placement(_lane_records.main_worktree(repo))
         worktree.parent.mkdir(parents=True, exist_ok=True)
         record.update(
@@ -427,6 +454,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         with _lane_records.placement_locked(common, scope):
             display = args.lane
             occupied = _occupied(common, path)
+            same_kind = _same_kind_held(common, path, surplus=subscription_only is not None)
             parts = _lane_records.slot_parts(display)
             if not automatic and (parts is None or parts[0] != prefix or parts[1] not in numbers):
                 if args.worktree is not None:
@@ -438,7 +466,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                     )
                 fixed, automatic = None, True
             if automatic:
-                display, worktree = _free_slot(repo, scope, occupied, prefix, numbers)
+                display, worktree = _free_slot(repo, scope, occupied, prefix, numbers, same_kind=same_kind)
+            elif len(same_kind) >= len(numbers):
+                _free_slot(repo, scope, occupied, prefix, numbers, same_kind=same_kind)
+                raise AssertionError
             elif fixed is None:
                 worktree = args.worktree.resolve()
                 if worktree.exists():
@@ -452,7 +483,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             else:
                 worktree = fixed
                 if str(worktree) in occupied or _lane_records.resource_name(display, scope) in occupied:
-                    display, worktree = _free_slot(repo, scope, occupied, prefix, numbers)
+                    display, worktree = _free_slot(repo, scope, occupied, prefix, numbers, same_kind=same_kind)
                 elif worktree.exists() or str(worktree) in _lane_records.worktrees(repo):
                     raise ValueError(
                         Check.DATA.explain(

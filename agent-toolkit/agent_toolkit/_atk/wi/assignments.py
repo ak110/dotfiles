@@ -233,7 +233,7 @@ def list_resources() -> dict[str, typing.Any]:
     for directory in sorted(root.iterdir()) if root.is_dir() else []:
         if not directory.is_dir():
             continue
-        for path in sorted(directory.glob("lane-*.json")):
+        for path in sorted((*directory.glob("lane-*.json"), *directory.glob("improvement-lane-*.json"))):
             try:
                 value = json.loads(path.read_text(encoding="utf-8"))
                 if not isinstance(value, dict):

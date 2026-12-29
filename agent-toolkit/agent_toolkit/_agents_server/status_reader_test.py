@@ -144,16 +144,17 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
     assert shown["finished-unread"]["result_available"] is True
     assert shown["finished-unread"]["status"] == "completed"
     assert admission.observe(state_root).working_sessions == (_SAME_LABEL_LIVE, "next-turn")
-    assert session_listing.serve_agent_listing() == []
-    directory = orchestrator_identity.supervisor_directory(state_root)
-    directory.mkdir(parents=True)
-    (directory / "state.json").write_text(json.dumps({"supervisor_id": _ROOT}), encoding="utf-8")
-    [stopped] = session_listing.serve_agent_listing()
-    assert {child["id"]: child["running"] for child in stopped["children"]} == {
+    [screen_root] = session_listing.serve_agent_listing()
+    assert {child["id"]: child["running"] for child in screen_root["children"]} == {
         _SAME_LABEL_LIVE: True,
         "next-turn": True,
         "finished-unread": False,
     }
+    assert "name" not in screen_root and screen_root["status"] == "終了"
+    directory = orchestrator_identity.supervisor_directory(state_root)
+    directory.mkdir(parents=True)
+    (directory / "state.json").write_text(json.dumps({"supervisor_id": _ROOT}), encoding="utf-8")
+    [stopped] = session_listing.serve_agent_listing()
     assert (stopped.get("name"), stopped["status"]) == ("process-loop", "終了")
     process = process_identity.ProcessIdentity.of(os.getpid())
     assert process is not None

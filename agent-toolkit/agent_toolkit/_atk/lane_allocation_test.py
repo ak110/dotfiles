@@ -201,6 +201,55 @@ def test_ordinary_and_improvement_lanes_separate_slots_paths_branches_and_limits
     assert code == 0 and recreated["display_lane"] == "improvement-lane-01", stderr
 
 
+@pytest.mark.parametrize(
+    "lane_arg", ["improvement-lane-01", "improvement-lane-20261229-100000-001", "lane-20261229-100000-001"]
+)
+def test_improvement_lane_records_are_visible_to_all_readers_and_respect_legacy_lane_51(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_arg: str
+) -> None:
+    from agent_toolkit._agents_server import lane_naming
+
+    repo = _repo(tmp_path)
+    monkeypatch.setattr(lane_records, "lane_limit", lambda *_a, **_k: 1)
+    code, created, stderr = _create(
+        capsys, monkeypatch, "a", repo, "--lane", lane_arg, "--wi", _WI, "--subscription-only", "claude"
+    )
+    assert code == 0, stderr
+    listed = lane_records.list_resources()["records"]
+    assert len(listed) == 1 and listed[0]["record"]["display_lane"] == "improvement-lane-01"
+    assert lane_naming.write_label(created["worktree"]) == "improvement-lane-01-exec"
+    assert lane_naming.subscription_only(created["worktree"]) == "claude"
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", lane_arg, "--discard")
+    assert code == 0 and deleted["removed"] == [lane_arg], stderr
+
+    legacy_path = lane_records.record_directory(lane_records.common(repo), "main") / "lane-51.json"
+    legacy_path.parent.mkdir(parents=True, exist_ok=True)
+    lane_records.save(
+        legacy_path,
+        {
+            "lane": "lane-51",
+            "display_lane": "lane-51",
+            "repo": str(repo),
+            "common_dir": lane_records.common(repo),
+            "base_branch": "main",
+            "worktree": str(tmp_path / "legacy-51"),
+            "branch": "process-wi-main-lane-51",
+            "subscription_only": "claude",
+            "wis": [_WI],
+            "ready": True,
+        },
+    )
+    code, _refused, stderr = _create(
+        capsys, monkeypatch, "a", repo, "--lane", lane_arg, "--wi", _OTHER_WI, "--subscription-only", "claude"
+    )
+    assert code == 2 and "lane-51" in stderr and "上限1" in stderr
+    legacy_path.unlink()
+    code, after, stderr = _create(
+        capsys, monkeypatch, "a", repo, "--lane", lane_arg, "--wi", _OTHER_WI, "--subscription-only", "claude"
+    )
+    assert code == 0 and after["display_lane"] == "improvement-lane-01", stderr
+
+
 @pytest.mark.cpu_limit(4.0, reason="実Gitで作成・引き継ぎ・回収を別の会話から通す。")
 def test_allocation_belongs_to_the_wi_lease_not_the_creating_conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

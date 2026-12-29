@@ -268,3 +268,69 @@ def test_handoff_direct_root_auto_review_and_unknown_root_rules(state_root: path
     all_ids = [c["id"] for root in roots.values() for c in root["children"]]
     assert len(all_ids) == len(set(all_ids))
     assert unknown_auto not in all_ids
+
+
+def test_direct_root_keeps_running_and_unsettled_children_after_session_end_and_sweep(
+    state_root: pathlib.Path,
+) -> None:
+    direct_root = "direct-ended-conv"
+    _register_direct_root(state_root, direct_root, engine="claude")
+    running_child = "a2-77777777-7777-4777-8777-777777777771"
+    unsettled_child = "a2-77777777-7777-4777-8777-777777777772"
+    with agents_db.connect() as connection:
+        _insert_agent(
+            connection,
+            agent_id=running_child,
+            owner_root=direct_root,
+            conv_id="conv-run",
+            label="delegate",
+            state="active",
+            status="running",
+            started_at="2026-12-29T09:00:00+09:00",
+        )
+        _insert_agent(
+            connection,
+            agent_id=unsettled_child,
+            owner_root=direct_root,
+            conv_id="conv-done",
+            label="delegate",
+            state="done",
+            status="completed",
+            started_at="2026-12-29T09:01:00+09:00",
+            result_waiting=True,
+        )
+
+    def assert_both_visible() -> None:
+        [root] = session_listing.serve_agent_listing()
+        assert root["id"] == direct_root
+        assert [c["id"] for c in root["children"]] == [running_child, unsettled_child]
+        groups = session_listing.list_groups(human=True, root_session_id=None, include_terminated=False)
+        cli_rows = session_listing.tree_rows(groups, restrict_roots=True)
+        assert cli_rows[0] == f"root {direct_root}"
+        assert [row["session_id"] for row in (item[1] for item in cli_rows[1:] if isinstance(item, tuple))] == [
+            running_child,
+            unsettled_child,
+        ]
+
+    assert_both_visible()
+    session_activity.record_activity(
+        {"session_id": direct_root, "hook_event_name": "SessionEnd"},
+        state_root=state_root,
+    )
+    assert_both_visible()
+    session_activity.sweep_exited_records(state_root=state_root)
+    assert_both_visible()
+    [after_end] = session_listing.serve_agent_listing()
+    assert after_end["status"] == "終了"
+
+    with agents_db.connect() as connection:
+        agents_db.finish_turn(
+            connection,
+            running_child,
+            turn_seq=1,
+            row={"session_id": running_child, "turn_seq": 1, "status": "completed", "label": "delegate"},
+            result=None,
+        )
+        pending = agents_db.pending_reports(connection, [unsettled_child])
+        agents_db.consume(connection, [row["id"] for row in pending])
+    assert session_listing.serve_agent_listing() == []

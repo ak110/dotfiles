@@ -403,8 +403,8 @@ async def test_agent_activity_records_drive_root_states(
             else:
                 await playwright.async_api.expect(status).to_have_text(expected)
         for identifier in ("missing", "broken"):
-            await playwright.async_api.expect(page.locator(f'li[data-agent-id="{identifier}"]')).to_have_count(0)
-            await playwright.async_api.expect(page.locator(f'li[data-agent-id="{identifier}-child"]')).to_have_count(0)
+            await playwright.async_api.expect(page.locator(f'li[data-agent-id="{identifier}"]')).to_have_count(1)
+            await playwright.async_api.expect(page.locator(f'li[data-agent-id="{identifier}-child"]')).to_be_visible()
         await playwright.async_api.expect(
             page.locator('li[data-agent-id="live"] > .agent-row .agent-elapsed .agent-value')
         ).to_have_text(re.compile(r"^\d+[smhd]"))
