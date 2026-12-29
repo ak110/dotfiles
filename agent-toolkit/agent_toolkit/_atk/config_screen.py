@@ -8,6 +8,7 @@ import subprocess
 from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._atk import (
+    config_approvals,
     config_defaults,
     config_descriptions,
     config_env,
@@ -393,7 +394,7 @@ def check_expected(expected: object, latest: object) -> None:
         )
 
 
-def update_settings(payload: dict[str, Any]) -> None:
+def update_settings(payload: dict[str, Any], *, approved_budgets: config_approvals.BudgetApproval | None = None) -> None:
     validate_update(payload)
     action = payload.get("action")
     if action == "temporary-remove":
@@ -475,6 +476,7 @@ def update_settings(payload: dict[str, Any]) -> None:
             value,
             operation_text(payload, "until", optional=True) if action == "temporary" else None,
             keep_until=action == "temporary-value",
+            approved_budgets=approved_budgets,
             settings_form=True,
             check_current=check_current,
         )

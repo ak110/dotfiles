@@ -13,14 +13,14 @@ from typing import Any, Literal
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import config_approvals
+from agent_toolkit._atk import config_approvals, config_resolution, config_stage_models, config_usage
 from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._atk.wi import entries, frontmatter, sync, uwi, uwi_body, uwi_thread
-from agent_toolkit._common import config_confirmations, delegated_session, usage_observation, usage_settings
+from agent_toolkit._common import config_confirmations, delegated_session, payg_spending, usage_observation, usage_settings
 from agent_toolkit._hooks import posttooluse
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
+from agent_toolkit._testing.config_support import _isolate_platformdirs, _main, _write_config
 
 __all__ = ["_isolate_platformdirs"]
 
@@ -342,6 +342,69 @@ def test_unprotected_changes_need_no_approval(
         {"action": "temporary", "key": "review_models", "value": "claude:opus/medium"},
     ):
         assert _run_update(tmp_path, monkeypatch, operation) == 0
+
+
+_MODEL = ("temporary", "set", "execute_models", "claude:sonnet/medium")
+_MODEL_UPDATE = {"action": "temporary", "key": _MODEL[2], "value": _MODEL[3]}
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex", "gemini"])
+def test_shared_budget_deadline_needs_approval(tmp_path, agent, monkeypatch, capsys, engine):
+    key = f"{engine}_payg_weekly_budget_usd"
+    _write_config(tmp_path, {key: "0", "codex_payg_provider": "fixture"})
+    config_usage.update_temporary(key, "20", _UNTIL)
+    agent("codex")
+    for until in (None, "2099-02-01T12:00:00+09:00", "2098-01-01T12:00:00+09:00"):
+        assert _main(tmp_path, "config", *_MODEL, *(("--until", until) if until else ())) == 2
+        assert config_approvals.SUBCOMMAND in capsys.readouterr().err
+        assert _run_update(tmp_path, monkeypatch, {**_MODEL_UPDATE, "until": until}) == 2
+        assert config_approvals.SUBCOMMAND in capsys.readouterr().err
+        assert usage_settings.read_settings() == {"values": {key: "20"}, "until": _UNTIL}
+    assert _main(tmp_path, "config", *_MODEL, "--until", "2099-01-01T03:00:00+00:00") == 0
+    assert _run_update(tmp_path, monkeypatch, {**_MODEL_UPDATE, "action": "temporary-value"}) == 0
+    assert _main(tmp_path, "config", "temporary", "clear", _MODEL[2]) == 0
+    assert config_resolution.resolve_mutable_setting(key) == "20"
+    monkeypatch.setattr(time, "time", lambda: usage_settings.deadline(_UNTIL) + 1)
+    assert config_resolution.resolve_mutable_setting(key) == "0"
+    if engine == "codex":
+        with pytest.raises(payg_spending.Refused, match="週予算"):
+            config_resolution.open_payg_turn(engine, launch="test", turn="1", model=None, role="execute")
+    assert _main(tmp_path, "config", *_MODEL) == 0
+    assert key not in usage_settings.temporary_settings()
+
+
+def test_model_change_approval_covers_only_shown_budgets(tmp_path, agent, notes, monkeypatch, capsys):
+    config_usage.update_temporary(_KEY, "20", _UNTIL)
+    filename = _request(tmp_path, capsys, *_MODEL)
+    _answer(notes, filename, config_approvals.ALLOW_CHOICE)
+    agent("claude")
+    config_usage.update_temporary(_KEY, "50", _UNTIL)
+    question = _decide(capsys, _command(*_MODEL))["permissionDecisionReason"]
+    assert "Codex" in question and "50" in question and "明示解除まで" in question
+    assert _main(tmp_path, "config", *_MODEL) == 2
+    config_usage.update_temporary(_KEY, "20", _UNTIL)
+    assert _main(tmp_path, "config", *_MODEL) == 0
+    assert usage_settings.read_settings()["until"] is None
+    operation = {**_MODEL_UPDATE, "until": _UNTIL}
+    _approve(monkeypatch, _decide(capsys, config_approvals.command_text(["update"], operation), attempt="2"))
+    assert _run_update(tmp_path, monkeypatch, operation) == 0
+    assert usage_settings.read_settings()["until"] == _UNTIL
+
+
+@pytest.mark.parametrize("update", [True, False])
+def test_budget_added_after_authorization_keeps_deadline(tmp_path, agent, monkeypatch, update):
+    agent("codex")
+    check = config_stage_models.check_new_candidates
+
+    def add_budget(key, value, **kwargs):
+        check(key, value, **kwargs)
+        if key == _MODEL[2]:
+            config_usage.update_temporary(_KEY, "20", _UNTIL)
+
+    monkeypatch.setattr(config_stage_models, "check_new_candidates", add_budget)
+    result = _run_update(tmp_path, monkeypatch, _MODEL_UPDATE) if update else _main(tmp_path, "config", *_MODEL)
+    assert result == 2
+    assert usage_settings.read_settings() == {"values": {_KEY: "20"}, "until": _UNTIL}
 
 
 def test_user_terminal_saves_protected_changes(tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch) -> None:
