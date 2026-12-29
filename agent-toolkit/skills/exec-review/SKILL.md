@@ -58,7 +58,7 @@ WIにない認可・基準や、判定の対象から外すコミットがある
 ### レビュー指摘管理表
 
 指摘と応答を追跡するレビュー指摘管理表（7列TSV）は`atk review-table`で操作する。
-初回レビュー担当が本スキルの`references/reviewer.md`「指摘の登録と再レビュー」に従って作成する（評価用の指定がない単一AWIレビューで指摘0件なら表を省略できる）。
+初回レビュー担当が`agent-toolkit:exec-review/references/reviewer.md`「指摘の登録と再レビュー」に従って作成する（評価用の指定がない単一AWIレビューで指摘0件なら表を省略できる）。
 レビュー指摘ではない実装側の自主メモ（条件除外や競合解消の記録）を表へ残す時だけ、箇所列を`担当の記録:`で書き始める。
 WI単独の表は、`atk lane submit`がprivate-notesへ保存する（`atk lane submit`を使わずに渡す実装とCI対応の表は、収束したら`atk review-records commit <表の絶対パス>`で保存する）。
 保存した表を続ける時は、別のホストでも`atk review-records checkout <保存先の絶対パス>`で取り出す。
