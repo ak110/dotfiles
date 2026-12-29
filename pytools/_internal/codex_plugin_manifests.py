@@ -10,7 +10,7 @@ from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
 from agent_toolkit._common import mcp_environment, next_action, plugin_environment, published_distribution
 
-from pytools._internal import common, local_plugin_release, setup_atk_launcher
+from pytools._internal import common, local_plugin_release, release_binary, setup_atk_launcher
 from pytools._internal.codex_hook_projection import CODEX_EVENTS as CODEX_EVENTS
 from pytools._internal.codex_hook_projection import CODEX_HOOK_ALLOWLIST as CODEX_HOOK_ALLOWLIST
 from pytools._internal.codex_hook_projection import CODEX_HOOK_FAILURE_POLICY as CODEX_HOOK_FAILURE_POLICY
@@ -427,7 +427,7 @@ def _local_marketplace_outputs(root: Path, commit: str) -> _Files:
         path.relative_to("agent-toolkit"): item for path, item in plugin_files.items() if path.parts[0] == "agent-toolkit"
     }
     result.update(plugin_files)
-    launcher = plugin_environment.native_launcher()
+    launcher = release_binary.verified_path(root, setup_atk_launcher.BINARY, commit=commit)
     if launcher is not None:
         for path, project in ((MCP_SOURCE, local_claude_native_mcp), (HOOKS_SOURCE, local_claude_native_hooks)):
             if path in result:

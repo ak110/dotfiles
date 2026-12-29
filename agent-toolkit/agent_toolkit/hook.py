@@ -121,7 +121,7 @@ def main(argv: list[str]) -> int:
         module = importlib.import_module(f"agent_toolkit._hooks.{argv[0]}")
     except Exception as exc:  # noqa: BLE001 -- 読込障害でも操作を継続する
         timing.record(payload, argv[0], started, "import-error")
-        _failure_response(argv[0], exc, payload=payload, warning_event=warning_event)
+        _failure_response(argv, exc, payload=payload, warning_event=warning_event)
         return 0
     cycle: contextlib.AbstractContextManager[None] = contextlib.nullcontext()
     if isinstance(payload, dict) and payload.get("session_id") and argv[0] != "pretooluse":
@@ -134,7 +134,7 @@ def main(argv: list[str]) -> int:
         return result
     except Exception as exc:  # noqa: BLE001 -- フック障害でも操作を継続する
         timing.record(payload, argv[0], started, "error")
-        _failure_response(argv[0], exc, payload=payload, warning_event=warning_event)
+        _failure_response(argv, exc, payload=payload, warning_event=warning_event)
         return 0
 
 
@@ -159,17 +159,20 @@ def _append_warning(result: dict, event: str | None, warning: str) -> None:
 
 
 def _failure_response(
-    subcommand: str,
+    argv: list[str],
     error: Exception,
     response: dict | None = None,
     *,
     payload: object,
     warning_event: str | None,
 ) -> dict:
+    subcommand = argv[0]
+    agy_event = argv[1] if subcommand == "antigravity" and len(argv) == 2 else None
     result = response if response is not None else {}
-    if warning_event is not None:
+    if warning_event is not None or agy_event in {"PreToolUse", "Stop", "PreInvocation", "PostInvocation"}:
+        operation = f"{subcommand} {agy_event}" if agy_event else subcommand
         warning = _notice_formatter("hook")(
-            f"agent-toolkitの自動処理{subcommand}で想定外のエラーが起きた: {type(error).__name__}: {error}。"
+            f"agent-toolkitの自動処理{operation}で想定外のエラーが起きた: {type(error).__name__}: {error}。"
             "この診断は元の操作の成否を示さない。",
             tag="warn",
             fix=(
@@ -177,7 +180,12 @@ def _failure_response(
                 "直せなければ`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従ってください。"
             ),
         )
-        _append_warning(result, warning_event, warning)
+        if agy_event in {"PreToolUse", "Stop"}:
+            result = {"decision": "allow", "reason": warning}
+        elif agy_event:
+            result.setdefault("injectSteps", []).append({"ephemeralMessage": warning})
+        else:
+            _append_warning(result, warning_event, warning)
     if response is None and result:
         _bound_pretooluse_context(result, payload, subcommand, ())
         output_budget.bound_response(result, _budget_session(payload))
@@ -285,7 +293,7 @@ def _invoke_module(
             response = parsed
     if error is not None:
         with _common_message_format.record_generated() as failure_notices:
-            response = _failure_response(argv[0], error, response or {}, payload=payload, warning_event=warning_event)
+            response = _failure_response(argv, error, response or {}, payload=payload, warning_event=warning_event)
         generated.extend(failure_notices)
         raw = json.dumps(response, ensure_ascii=False) if response else ""
     if input_warning and warning_event is not None:

@@ -185,7 +185,8 @@ if (Test-Path $postApplyBin) {
     exit $LASTEXITCODE
 } else {
     if ($env:DOTFILES_PYTOOLS_INSTALL_STATE -eq 'failed') { Write-UpdateError $env:DOTFILES_PYTOOLS_INSTALL_DETAIL }
-    Write-Host "  [pytools] $postApplyBin が見つからないため後処理スキップ。次の操作: uv tool install --exclude-newer-package pyfltr2=false --exclude-newer-package pytilpack2=false --editable `"{{ .chezmoi.workingTree }}`"を実行し、update-dotfilesを再実行してください。"
+    Write-UpdateError "  [pytools] $postApplyBin が見つからないため後処理スキップ。次の操作: uv tool install --exclude-newer-package pyfltr2=false --exclude-newer-package pytilpack2=false --editable `"{{ .chezmoi.workingTree }}`"を実行し、update-dotfilesを再実行してください。"
+    exit 1
 }
 } finally {
     if ($resumeHere) {
