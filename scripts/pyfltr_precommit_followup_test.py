@@ -4,7 +4,6 @@ import pyfltr_precommit
 import pytest
 import verification_records
 from _pyfltr_precommit_test_support import _record_pyfltr as _record_pyfltr
-from _pyfltr_precommit_test_support import _record_pyfltr_with_env
 from _pyfltr_precommit_test_support import _repository as _repository
 from _pyfltr_precommit_test_support import slot_events as slot_events
 from agent_toolkit._testing.git_repository import commit_all, git_output, run_git
@@ -39,7 +38,12 @@ def _targets(repo: pathlib.Path, argv: list[str]) -> list[str]:
 
 @pytest.mark.parametrize("amend", [False, True])
 def test_after_a_success_only_the_fixed_files_are_checked(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, amend: bool
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    slot_events: list[str],
+    *,
+    amend: bool,
 ) -> None:
     repo, base = _reviewed_lane(tmp_path, monkeypatch)
     (repo / "first_test.py").write_text(_TEST.format(value=2), encoding="utf-8")
@@ -51,37 +55,45 @@ def test_after_a_success_only_the_fixed_files_are_checked(
     run_git(repo, "checkout", "--quiet", "lane")
     run_git(repo, "merge", "--quiet", "--no-edit", "develop")
     whole: list[list[str]] = []
-    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
-    launched = _record_pyfltr_with_env(monkeypatch, whole=whole)
+    launched = _record_pyfltr(monkeypatch, whole=whole)
+    slot_events.clear()
+    capsys.readouterr()
 
     assert pyfltr_precommit.main(["--review-static", base]) == 0
 
-    (lint, _), (tests, env) = launched
-    assert env and env["PYTEST_ADDOPTS"] == "-n0"
+    [lint] = launched
     assert whole == []
-    assert _targets(repo, lint) == _targets(repo, tests) == ["first_test.py"]
+    assert not slot_events, "少数の試験だけの再レビューが、ほかのレーンの重い検証を待つ"
+    assert _targets(repo, lint) == ["first_test.py"]
     disabled = lint[3].split(",")
     assert "ty" not in disabled and {"arid", "pytest"} <= set(disabled)
-    assert "再レビュー" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "再レビュー" in out
+    assert "first_test.py 1件" in out and "second_test.py" not in out
     head = git_output(repo, "rev-parse", "HEAD")
     assert verification_records.needs_review_static(repo, head), "絞った実行を、全部の成功として扱わせない"
     assert not verification_records.review_static_unfinished(repo, head), "再レビューを頼める"
 
     launched.clear()
     assert pyfltr_precommit.main(["--review-static", base, "--whole"]) == 0
-    tests, env = launched[-1]
-    assert len(whole) == 1 and "scan_invariant_test.py" in _targets(repo, tests)
-    assert env and "PYTEST_ADDOPTS" not in env
+    assert len(whole) == 1 and "scan_invariant_test.py" in _targets(repo, launched[-1])
+    assert slot_events == ["acquire", "release"]
     assert not verification_records.needs_review_static(repo, head)
 
 
-def test_failure_in_the_fixed_files_is_returned(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_failure_in_the_fixed_files_is_returned(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     repo, base = _reviewed_lane(tmp_path, monkeypatch)
     (repo / "first_test.py").write_text(_TEST.format(value=0), encoding="utf-8")
     commit_all(repo, "誤った修正")
-    _record_pyfltr(monkeypatch, pytest_code=1)
+    _record_pyfltr(monkeypatch)
     assert pyfltr_precommit.main(["--review-static", base]) == 1
     assert verification_records.review_static_unfinished(repo, git_output(repo, "rev-parse", "HEAD"))
+    out = capsys.readouterr().out
+    assert "first_test.py::test_it" in out and "assert 0" in out
+    log = pathlib.Path(out.rpartition("詳細ログ: ")[2].strip())
+    assert "first_test.py" in log.read_text(encoding="utf-8")
 
 
 def test_followup_without_own_changes_is_finished(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
