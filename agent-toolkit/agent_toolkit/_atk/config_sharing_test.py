@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import pathlib
 from collections.abc import Callable
+from typing import Literal
 
+import pydantic
 import pytest
 
 from agent_toolkit._atk import (
@@ -526,6 +528,48 @@ def test_new_shared_repository_attributes_survive_settings_and_repository_edits(
     assert saved["session_review_auto_start"] == "false"
     updated = json.loads(saved["repositories"])[repo]
     assert updated["edit"] == "awi" and updated["future"] == attributes["future"]
+
+
+def test_new_repository_choices_stay_denied_and_survive_other_edits(hosts, capsys, monkeypatch):
+    new_attributes = pydantic.create_model(
+        "NewAttributes",
+        __base__=config_repositories.RepositoryAttributes,
+        edit=(Literal["allow", "awi", "deny", "future"], ...),
+        platforms=(list[Literal["linux", "windows", "macos"]], ["linux", "windows"]),
+    )
+
+    first = "example.test/team/first"
+    second = "example.test/team/second"
+    third = "example.test/team/third"
+    hosts.use("a")
+    with monkeypatch.context() as newer:
+        newer.setattr(config_repositories, "RepositoryAttributes", new_attributes)
+        assert _main(hosts.tmp_path, "config", "repos", "add", first, "--edit", "deny", "--platforms", "macos") == 0
+        config_screen.update_settings({"action": "repo", "operation": "add", "repo": second, "edit": "future"})
+        original = config_settings.repository_settings()
+
+    hosts.use("b")
+    local = {first: {"process_loop": True}, second: {"edit": "allow"}}
+    hosts.write_local("b", {"repositories": json.dumps(local)})
+    assert _get(hosts, capsys, "session_review_auto_start")[0] == ["true"]
+    assert _main(hosts.tmp_path, "config", "set", "session_review_auto_start", "false") == 0
+    effective = config_settings.repository_settings()
+    for repo in (first, second):
+        assert effective[repo]["edit"] == "deny" and not effective[repo]["process_loop"]
+    assert json.loads(hosts.local("b")["repositories"]) == local
+    assert _main(hosts.tmp_path, "config", "repos", "set", second, "--edit", "allow") == 2
+    assert _main(hosts.tmp_path, "config", "repos", "add", third, "--edit", "allow", "--platforms", "macos") == 2
+    with pytest.raises(ValueError, match="edit"):
+        config_screen.update_settings({"action": "repo", "operation": "add", "repo": third, "edit": "future"})
+    assert _main(hosts.tmp_path, "config", "repos", "add", third, "--edit", "awi") == 0
+    assert _main(hosts.tmp_path, "config", "get", "repositories") == 0
+
+    hosts.use("a")
+    monkeypatch.setattr(config_repositories, "RepositoryAttributes", new_attributes)
+    assert _get(hosts, capsys, "session_review_auto_start")[0] == ["false"]
+    saved = config_settings.repository_settings()
+    assert saved.pop(third)["edit"] == "awi"
+    assert saved == original
 
 
 def test_host_credentials_and_connections_are_not_carried_over(tmp_path, local_notes):

@@ -104,6 +104,8 @@ def _plan(local: dict[str, Any], shared: dict[str, str], *, weekly_place: bool |
             continue
         if not config_repositories.is_shared_id(repo_id):
             continue
+        if repo_id in shared_repositories and not shared_repositories[repo_id]:
+            continue
         if not config_repositories.is_link(item):
             plan.repositories[key] = item
         elif repo_id not in shared_repositories:
