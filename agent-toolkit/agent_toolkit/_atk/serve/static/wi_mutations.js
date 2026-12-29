@@ -53,8 +53,6 @@ async function readLatest({filename}) {
 
 const repliedPost = entry => entry.posts?.findLast(post => post.author === 'agent')?.id;
 
-const DRAFT_KEPT = '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと';
-
 const outcomeUnknown = error => Boolean(error.write || error.outcomeUnknown || error.payload?.code === 'git_interrupted');
 
 // 操作ごとに違うのは、`submitDetailMutation`へ渡す値だけである。`typed`は書いた内容を持つ欄、`available`は最新の内容でも同じ操作を
@@ -75,7 +73,8 @@ function reportDetailFailure(mutation, error) {
   const stop = /[。.]$/.test(reason) ? '' : '。';
   const uncertain = outcomeUnknown(error);
   const draft = !typed || code === 'sync_incomplete' || missing || latest && !available(latest) ? '' :
-    DRAFT_KEPT + (changed && mutation.inputMode === 'edit' ? '読めます。本文を控えて最新の内容を読み込み、入れ直してください。' : '続けられます。');
+    '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと' +
+      (changed && mutation.inputMode === 'edit' ? '読めます。本文を控えて最新の内容を読み込み、入れ直してください。' : '続けられます。');
   const unknown = error.status === undefined && error.wiReason !== undefined;
   const page = unknown ? unansweredText(`${action}た`, PRESS_AGAIN) + draft :
     detailFailureMessage(error, code === 'sync_incomplete' || uncertain ? `${key}: ` : `${refused} `, stop + draft);
@@ -175,7 +174,8 @@ async function readAttachments({filename}, {button, operation, action, inputMode
     return {files, ...left ?? capture()};
   } catch (error) {
     if (left) {
-      const message = `${action}ませんでした。 ${error.message}${DRAFT_KEPT}続けられます。`;
+      // 添付の名前は、開き直して送り直すと欄のそばに出る。狭い幅でも読み切れる長さにする。 pyfltr: allow-comment(判断の理由)
+      const message = `添付を読めず、${action}ませんでした。開き直して書きかけを戻し、添付し直してください。`;
       deliverFailureMessage(message, {
         filenames: [filename], key: failureKey(filename, operation), inputMode, target: filename, pageMessage: message
       });

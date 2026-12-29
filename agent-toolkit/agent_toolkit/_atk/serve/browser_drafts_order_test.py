@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _observe_screen_requests,
@@ -598,6 +599,13 @@ async def test_closing_while_the_attachment_is_read_does_not_drop_the_save(
     _entry_path(browser_harness.root, "other.md").write_text(_AWI, encoding="utf-8")
     await _open_target(browser_harness)
     detail, control = await _press_while_reading(browser_harness, reply=reply)
+
+    async def clipped() -> list[list[int]]:
+        return await page.evaluate("""() => [...document.querySelectorAll('.ui-toast, .ui-toast *')]
+          .filter(node => node.checkVisibility() && node.scrollHeight > node.clientHeight + 1 && node.clientHeight > 0
+            && getComputedStyle(node).overflowY !== 'visible')
+          .map(node => [node.clientHeight, node.scrollHeight])""")
+
     await control.press("Control+End")
     await control.press_sequentially("、続き")
     if reply:
@@ -613,8 +621,17 @@ async def test_closing_while_the_attachment_is_read_does_not_drop_the_save(
     await page.evaluate("fails => fails ? window.failRead() : window.resumeRead()", fails)
     if fails:
         shown = page.locator("#detail-alert, #operation-notice").filter(has_text="target.md")
-        await _expect(shown).to_contain_text("note.txtを読み取れません。")
-        await _expect(shown).to_contain_text("書きかけは残っています。")
+        await _expect(shown).to_contain_text("添付を読めず、")
+        await _expect(shown).to_contain_text("開き直して書きかけを戻し、添付し直してください。")
+        async with _at_viewport(page, 320, 640):
+            assert not await clipped()
+            await detail.locator(".dialog-close").first.click()
+            await _expect(detail).to_be_hidden()
+            await _expect(page.locator(".ui-toast-item").filter(has_text="target.md")).to_be_visible()
+            await page.locator(".ui-toast-item .identifier, .ui-toast-item a, .ui-toast-item .ui-toast-text").last.evaluate(
+                "node => { node.textContent = node.textContent.replace('target.md', '20261229-174418-015.md'); }"
+            )
+            assert not await clipped()
     else:
         result = page.locator(".ui-toast-result").filter(has_text="target.md")
         await _expect(result).to_contain_text("回答しました。" if reply else "保存しました。")
