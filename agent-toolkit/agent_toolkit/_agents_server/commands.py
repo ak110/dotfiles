@@ -5,7 +5,6 @@ import asyncio
 import contextlib
 import datetime
 import json
-import math
 import os
 import pathlib
 import shutil
@@ -66,10 +65,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help="agents_serverの起動応答が返した待機ルート。環境からルートを解決できない場合に指定する。",
     )
     wait.add_argument(
-        "--timeout",
-        type=float,
-        metavar="SECONDS",
-        help="待つ上限の秒数。省略時と、待機上限より長い指定は、その上限に収める。",
+        "--foreground",
+        action="store_true",
+        help="Claude CodeのBashの前景で待つ時に付ける。前景の上限（600秒）で打ち切られる前に返るよう、待機上限を最大540秒にする。",
     )
     wait.add_argument("--receipt-file", type=pathlib.Path, help=argparse.SUPPRESS)
     notify = _help.add_command(sub, "notify", **_help.HELP["atk agents notify"])
@@ -166,14 +164,12 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
     if args.agents_subcommand not in tool_commands.TOOLS and (broken := tool_arguments.check_text(vars(args), ())) is not None:
         args.error_parser.error(broken)
     if args.agents_subcommand == "wait":
-        if args.timeout is not None and (not math.isfinite(args.timeout) or args.timeout < 0):
-            args.error_parser.error("--timeoutには有限の0以上の秒数を指定してください。")
         return agents_wait.wait_for_result(
             environment=environment,
             root_session_id=args.root_session_id,
             receipt=args.receipt_file,
             requested_ids=args.session_id,
-            timeout=args.timeout,
+            foreground=args.foreground,
         )
     if args.agents_subcommand == "notify":
         body = args.body if args.message is None else args.message

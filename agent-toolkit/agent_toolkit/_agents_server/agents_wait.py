@@ -47,7 +47,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
-from agent_toolkit._common.wait_schedule import get_cli_wait_timeout
+from agent_toolkit._common.wait_schedule import WAIT_TIMEOUT_FOR_FOREGROUND, get_cli_wait_timeout
 lazy from agent_toolkit._agents_server import agents_wait_changes
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.wait")
@@ -163,7 +163,7 @@ def wait_for_result(
     root_session_id: str | None = None,
     requested_ids: Iterable[str] = (),
     deadline: float | None = None,
-    timeout: float | None = None,
+    foreground: bool = False,
     receipt: pathlib.Path | None = None,
 ) -> int:
     logging_config.configure_logging()
@@ -183,7 +183,7 @@ def wait_for_result(
     started = time.monotonic()
     if deadline is None:
         limit = get_cli_wait_timeout("main")
-        deadline = started + (limit if timeout is None else min(timeout, limit))
+        deadline = started + (min(limit, WAIT_TIMEOUT_FOR_FOREGROUND) if foreground else limit)
     route = _Route(
         root_session_id=identity.root_session_id,
         writer=identity.file_name,

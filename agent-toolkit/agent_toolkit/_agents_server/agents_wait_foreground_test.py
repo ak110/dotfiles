@@ -8,7 +8,7 @@ from agent_toolkit._agents_server import agents_wait, shared_layout, shared_root
 from agent_toolkit._common import state_paths
 
 
-@pytest.mark.parametrize("option", [[], ["--timeout", "540"]], ids=["background-disabled", "requested"])
+@pytest.mark.parametrize("option", [[], ["--foreground"]], ids=["background-disabled", "requested"])
 def test_foreground_wait_returns_at_540_seconds_and_next_wait_collects(tmp_path, monkeypatch, capsys, option):
     for key in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION", "CODEX_THREAD_ID", "FORCE_PROMPT_CACHING_5M"):
         monkeypatch.delenv(key, raising=False)

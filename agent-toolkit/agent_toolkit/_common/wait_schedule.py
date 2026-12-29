@@ -17,7 +17,7 @@ _WAIT_TIMEOUT_FOR_1H_TTL = 1740.0
 # Codexは1回のツール呼び出しへ300秒の上限を課し、これを超える待機は`timed out awaiting tools/call after 300s`で失敗する
 # ため、この上限より短い値とする。 pyfltr: allow-comment(外部制約)
 _WAIT_TIMEOUT_FOR_UNKNOWN_HOST = 270.0
-_WAIT_TIMEOUT_FOR_FOREGROUND = 540.0
+WAIT_TIMEOUT_FOR_FOREGROUND = 540.0
 _BUCKET_TTL_ENV = {
     "main": "CLAUDE_CODE_PROMPT_CACHE_TTL",
     "subagent": "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
@@ -125,5 +125,5 @@ def get_cli_wait_timeout(request_bucket: str) -> float:
     if "CLAUDECODE" not in os.environ:
         timeout = min(timeout, _WAIT_TIMEOUT_FOR_UNKNOWN_HOST)
     elif background_tasks_disabled():
-        timeout = min(timeout, _WAIT_TIMEOUT_FOR_FOREGROUND)
+        timeout = min(timeout, WAIT_TIMEOUT_FOR_FOREGROUND)
     return timeout
