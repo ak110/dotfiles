@@ -299,6 +299,8 @@ export function closeDetailDialog({updateUrl = true, read = false} = {}) {
   closeWiReferences();
   const returnTarget = detailReturnTarget();
   detailRead.leave();
+  const origins = byId('detail-view')?.querySelector('.wi-origins');
+  if (origins) origins.load = origins.path = null;
   closeDeleteDialog({restoreFocus: false, read});
   closeDialog(detailDialog, {restoreFocus: false, read});
   wiState.currentEntry = null;

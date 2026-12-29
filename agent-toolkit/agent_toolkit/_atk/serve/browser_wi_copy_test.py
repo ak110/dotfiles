@@ -190,9 +190,9 @@ async def test_detail_header_actions_are_one_evenly_spaced_group(screen_harness:
             header = page.locator("#detail-dialog .dialog-header")
             await playwright.async_api.expect(header.get_by_role("button", name="末尾へ")).to_be_visible()
             groups = await measure(header, ACTION_GAPS_SCRIPT)
-            assert [group["labels"] for group in groups] == [["元の依頼", "ファイル名をコピー", "先頭へ", "末尾へ"]]
+            assert [group["labels"] for group in groups] == [["ファイル名をコピー", "先頭へ", "末尾へ"]]
             gaps = groups[0]["gaps"]
-            assert gaps == [0, 0, 0], groups
+            assert gaps == [0, 0], groups
             assert len(set(groups[0]["tops"])) == 1, groups
             close = await measured_box(header.get_by_role("button", name="閉じる"))
             last = await measured_box(header.get_by_role("button", name="末尾へ"))

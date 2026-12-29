@@ -1,6 +1,6 @@
 import asyncio
+import functools
 import json
-import os
 import pathlib
 import re
 
@@ -10,7 +10,7 @@ import pytest
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import frontmatter, uwi_thread
-from agent_toolkit._testing import wi_entry_files
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.screen_order import counted_reads
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
+    _hold_route,
     _observe_screen_requests,
     _open_filters,
     _pause_clock,
@@ -787,28 +788,100 @@ async def test_next_skips_a_missing_question_and_ignores_an_earlier_list(browser
 async def test_request_thread(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     source = wi_entry_files.entry_path(harness.root, "20200101-000000-001.md")
+    header = "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/a\n"
+    source.write_text(header + "---\n\n初版", encoding="utf-8")
+    git_repository.init_repository(harness.root, commit_message="初版")
     source.write_text(
-        "---\ntype: awi\nstate: processing\ntarget_repo: github.com/example/a\n---\n\n# 画像を変換したい\n", encoding="utf-8"
+        header + "---\n\n要約\n\n## ユーザー発言の逐語引用\n\n> 画像を変換したい\n\n## 完成条件\n\n条件",
+        encoding="utf-8",
     )
+    other = source.with_name("20200101-000000-002.md")
+    other.write_text(header + "---\n\n向きを保って\n\n## 追記: メモ\n\n調査\n\n## 処理結果\n\n結果", encoding="utf-8")
+    branch = source.with_name("20200101-000000-003.md")
+    branch.write_text(header + f"origin_awi: [{source.name}]\n---\n\n途中", encoding="utf-8")
+    question = _question(harness.root, "20200101-000000-004.md")
+    question.write_text(
+        question.read_text(encoding="utf-8")
+        .replace("type: uwi", f"type: uwi\norigin_awi: [{source.name}, {branch.name}, {other.name}]")
+        .replace("## 質問", "## 質問\n\n" + "説明\n\n" * 60),
+        encoding="utf-8",
+    )
+    branch.with_name("20200101-000000-005.md").write_text(
+        header + f"origin_awi: [{source.name}]\n---\n\n後発", encoding="utf-8"
+    )
+    git_repository.commit_all(harness.root, "追記と分割")
+    page = harness.page
+    expect = playwright.async_api.expect
+    started, release = asyncio.Event(), asyncio.Event()
+
+    await page.route("**/api/wi-origins?*", functools.partial(_hold_route, started=started, release=release))
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{question.name}"]').press("Enter")
+    answer = page.locator("#answer-input")
+    content = page.locator("#detail-content")
+    try:
+        await expect(content).to_contain_text("この方針で進めてよいか？")
+        await started.wait()
+        await answer.fill("はい")
+        await page.locator("#detail-dialog-body").evaluate("b => b.scrollTop = 800")
+        top = await content.evaluate("c => c.getBoundingClientRect().top")
+    finally:
+        release.set()
+    requests = page.locator(".wi-origins section")
+    await expect(requests.get_by_role("link")).to_have_text([source.name, other.name])
+    await expect(requests.locator(".markdown-body")).to_have_text(["画像を変換したい", "向きを保って"])
+    assert await content.evaluate("c => c.getBoundingClientRect().top") == pytest.approx(top, abs=1)
+    await expect(answer).to_have_value("はい")
+    await expect(answer).to_be_focused()
+    await page.locator("#save-answer-button").press("Enter")
+    await expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
+    assert question.read_text(encoding="utf-8").endswith("はい\n")
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_missing_origin_retry_and_switch(browser_harness: _BrowserHarness) -> None:
+    harness = browser_harness
+    page = harness.page
+    expect = playwright.async_api.expect
+    source = wi_entry_files.entry_path(harness.root, "20200101-000000-001.md")
     question = _question(harness.root, "20200101-000000-002.md")
     question.write_text(
-        question.read_text(encoding="utf-8").replace("type: uwi", f"type: uwi\norigin_awi:\n- {source.name}"), encoding="utf-8"
+        question.read_text(encoding="utf-8").replace("type: uwi", f"type: uwi\norigin_awi: [{source.name}]"), encoding="utf-8"
     )
-    page = harness.page
+    following = _question(harness.root, "20200101-000000-003.md")
+    git_repository.init_repository(harness.root, commit_message="元のAWIが未到着")
+    await _observe_screen_requests(page, "/api/wi-origins")
     await page.goto(harness.base_url + "/")
+    await _wait_wi_initial_load(page)
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     await page.locator(f'.entry-select[data-key="{question.name}"]').click()
-    await playwright.async_api.expect(page.locator("#answer-input")).to_be_visible()
-    history = page.locator("#request-history")
-    await page.get_by_role("button", name="元の依頼").focus()
-    await page.keyboard.press("Enter")
-    await playwright.async_api.expect(history).to_contain_text("画像を変換したい")
-    await playwright.async_api.expect(history).to_contain_text("エージェントの番")
-    await playwright.async_api.expect(history).not_to_contain_text(question.name)
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        for width in (1280, 390, 320):
-            await page.set_viewport_size({"width": width, "height": 800})
-            await page.screenshot(path=pathlib.Path(directory) / f"thread-{width}.png")
-    await page.get_by_role("button", name="はい", exact=True).click()
-    await page.locator("#save-answer-button").click()
-    await playwright.async_api.expect(history).not_to_contain_text("ユーザーの番")
+    alert = page.locator(".origin-error")
+    await expect(alert).to_contain_text("元のAWI")
+    await page.locator("#answer-input").fill("下書き")
+    source.write_text("---\ntype: awi\nstate: inbox\n---\n\n依頼\n\n## 処理結果\n\n結果", encoding="utf-8")
+    await alert.get_by_role("button", name="再取得").press("Enter")
+    await expect(page.locator(".wi-origins .markdown-body")).to_have_text("依頼")
+    await expect(alert).to_be_hidden()
+    await expect(page.locator("#answer-input")).to_have_value("下書き")
+    await page.locator("#waiting-next-button").click()
+    await expect(page.locator("#detail-filename")).to_have_text(following.name)
+    await expect(page.locator(".wi-origins")).to_be_hidden()
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route("**/api/wi-origins?*", functools.partial(_hold_route, started=started, release=release))
+    try:
+        await page.locator("#waiting-previous-button").click()
+        await started.wait()
+        await page.locator("#answer-input").fill("はい")
+        await page.locator("#save-answer-button").press("Enter")
+        await expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
+        assert question.read_text(encoding="utf-8").endswith("はい\n")
+        await page.locator("#waiting-next-button").click()
+        await expect(page.locator("#detail-filename")).to_have_text(following.name)
+    finally:
+        release.set()
+    await page.wait_for_function("() => window.__screenRequests.pending === 0")
+    await expect(page.locator(".wi-origins")).to_be_hidden()
+    await expect(alert).to_be_hidden()

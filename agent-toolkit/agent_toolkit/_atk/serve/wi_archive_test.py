@@ -54,3 +54,8 @@ async def test_archived_entries_from_synced_repository(tmp_path: pathlib.Path) -
     assert failure.status_code == 500
     assert "git fetch" in (await failure.get_json())["next_action"]
     assert (await client.get("/api/entries/20250101-123456-003.md")).status_code == 404
+    origins = await (await client.get(f"/api/wi-origins?parent={name}&parent={other}")).get_json()
+    assert origins["incomplete"]
+    assert [item["filename"] for item in origins["sections"]] == [name]
+    assert "過去の項目" in origins["sections"][0]["html"]
+    assert origins["sections"][0]["attachments"] == [{"name": "log.txt", "image": False}]
