@@ -1,7 +1,7 @@
 import {
   setBusy
 } from "./common.js";
-import {byId, wiState} from "./wi_state.js";
+import {byId, preparingDetailMutation, wiState} from "./wi_state.js";
 import {
   adoptDisplayedList, applyPagination, beginUserListOperation, endUserListOperation
 } from "./wi_list.js";
@@ -26,7 +26,7 @@ export function renderWaitingNavigation() {
   byId('waiting-progress').textContent = index < 0
     ? `判断待ち${wiState.pagination.total_count === null ? '' : ` ${wiState.pagination.total_count}件`}`
     : `判断待ち ${(wiState.currentPage - 1) * wiState.pagination.page_size + index + 1} / ${wiState.pagination.total_count}件`;
-  const waitingFor = button => wiState.waitingMovePending && button.getAttribute('aria-busy') !== 'true';
+  const waitingFor = button => preparingDetailMutation() || wiState.waitingMovePending && button.getAttribute('aria-busy') !== 'true';
   const [previous, next] = [byId('waiting-previous-button'), byId('waiting-next-button')];
   previous.disabled = Boolean(waitingFor(previous)) ||
     !(wiState.currentPage > 1 || wiState.entries.some(item => item.filename < entry.filename));
@@ -57,7 +57,7 @@ function applyWaitingList(payload) {
 
 export async function moveWaiting(direction) {
   const origin = wiState.currentEntry;
-  if (!origin || wiState.displayMode !== 'waiting' || wiState.waitingMovePending) return;
+  if (!origin || wiState.displayMode !== 'waiting' || wiState.waitingMovePending || preparingDetailMutation()) return;
   const {visit} = detailRead;
   const button = byId(direction > 0 ? 'waiting-next-button' : 'waiting-previous-button');
   const stillCurrent = () => wiState.displayMode === 'waiting' && byId('detail-dialog').open &&

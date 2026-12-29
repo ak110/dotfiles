@@ -12,6 +12,7 @@ const RELEASE_READ_MESSAGE = "pytilpack-transport-release-read";
 const RESEND_AFTER_HIDDEN_MS = 10_000;
 
 let ready = Promise.resolve();
+let held = Promise.resolve();
 let returns = 0;
 let hiddenAt = Infinity;
 let checking = null;
@@ -22,7 +23,16 @@ export async function connectionsReady() {
   do {
     awaited = ready;
     await awaited;
+    await holdEnded();
   } while (awaited !== ready);
+}
+
+async function holdEnded() {
+  let awaited;
+  do {
+    awaited = held;
+    await awaited;
+  } while (awaited !== held);
 }
 
 export async function sendWhenConnected(send, signal, screen) {
@@ -87,8 +97,8 @@ function resendReads({once = false} = {}) {
 const RELEASE_ACK_MS = 500;
 
 export async function holdConnections(until) {
-  ready = until;
-  holdTimings(until);
+  held = Promise.all([held, until]);
+  holdTimings(held);
   if (!ENCRYPTED_TRANSPORT || !navigator.serviceWorker?.controller) return releaseConnections();
   const {port1, port2} = new MessageChannel();
   const received = Promise.withResolvers();
@@ -111,6 +121,7 @@ async function recover() {
   checking = controller;
   try {
     for (let count = 0; count < MAX_CHECKS; count += 1) {
+      await holdEnded();
       if (await connectionsAnswer(controller.signal) || current !== returns) return;
       releaseConnections();
     }

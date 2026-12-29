@@ -433,9 +433,9 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     async payload({clear = false} = {}) {
       const dropped = hashes(clear ? [...saved, ...removed] : removed);
       const additions = pending.map(item => ({item, name: item.name}));
+      if (owned && conflicts.length && (clear || !reviewed)) throw new Error(conflictMessage());
       const lost = await restoring?.lost ?? [];
       if (lost.length) throw new Error(lostMessage(lost));
-      if (owned && conflicts.length && (clear || !reviewed)) throw new Error(conflictMessage());
       const attachments = await Promise.all(additions.map(async ({item, name}) => ({name, data: await readBase64(item)})));
       return {
         ...(attachments.length ? {attachments} : {}),
