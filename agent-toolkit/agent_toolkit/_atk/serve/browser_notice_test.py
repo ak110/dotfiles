@@ -11,7 +11,7 @@ from agent_toolkit._atk import config_screen, config_settings
 from agent_toolkit._atk.serve import process_loop_remote
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
-from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
+from agent_toolkit._atk.serve.browser_settings_test import _open_setting
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,

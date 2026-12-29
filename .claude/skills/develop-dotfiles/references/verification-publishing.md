@@ -9,7 +9,8 @@
 レーンか取り込みで対象と同じツリーに対して済んだ`全体検証`は繰り返さない（次節の3つのチェックを除く）。
 リリースの候補はプッシュ時のCIが成功した`develop`のコミットから選ぶため、`develop`のCIの失敗はリリースを止めない。
 
-- 既存の公開用チェックアウトでは、反映後の最初のプッシュより前に`make install-plugin-version-hook`でバージョンのチェックを導入する。
+- 恒久作業ツリーにプラグインのバージョンを調べるフックだけを追加する時は、最初のプッシュ前に`make install-plugin-version-hook`を実行する。
+  回収予定の作業ツリーでは、初期化もフックの導入も行わない。
 
 ## 公開前チェックとCIだけが実行するチェック
 
@@ -199,8 +200,10 @@ frontmatterには`kind: bug`と`priority: high`を書く。
   - `- 対象のWI: <全部のファイル名>`
 - `## 完成条件`
 
+対象のWIごとに`--from-wi <元のWI>`を付ける。
+
 ```sh
-atk wi add --source revert --target-repo <REPO> --body-file <本文>
+atk wi add --source revert --from-wi <元のWI> --target-repo <REPO> --body-file <本文>
 ```
 
 #### 4. コミットしてブランチを送る
@@ -308,7 +311,7 @@ Windows・更新・導入・Rust・CIの定義など、省くジョブだけが�
 `compare-base-lint`で動く時の名前は`compare-base-lint / python-lint-other (3.15)`になる。
 外すチェックは`.github/workflows/python-lint.yaml`の`--disable`にある。
 PowerShellの静的チェックは、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint-other`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
-Python 3.15のpytestは、直下を2分割した`pytest (3.15, 1/2)`・`(3.15, 2/2)`と、toolkitを5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`が担う（分割は`--test-shard`）。
+Python 3.15のpytestは、直下の`pytest (3.15, 1/1)`と、toolkitを5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`が担う（分割は`--test-shard`）。
 どれもコンテナーのGitで各テストを1回実行する。
 共通の検証が動くrunは、どのブランチでも同じコマンドで全件を実行する。
 これらと次のジョブはローカルの`make test`の外にある。
@@ -323,9 +326,10 @@ Python 3.15のpytestは、直下を2分割した`pytest (3.15, 1/2)`・`(3.15, 2
 - `skip-check`: どのジョブでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
 - `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。
 - `plugin-version`: リリースブランチと`master`へのプッシュ、`master`向けPRで、配布物が変わったプラグインのバージョンが上がっていること。
-- `browser-e2e (1/3)`〜`(3/3)`: 実ブラウザーE2E（ローカルでは`make test-browser`）。
+- `browser-e2e (1/4)`〜`(4/4)`: 実ブラウザーE2E（ローカルでは`make test-browser`）。
 
 通常ブランチのプッシュは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（`rust/`と、Rustの試験が読む`rust/`の外のファイル）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。
 共有設定、未知の変更、比較不能、初回プッシュ、`master`・`develop`・リリースブランチ・`ci-candidate/*`へのプッシュは両方を実行する。
 `ci-lane/*`へのプッシュでは、`rust-lint`は`rust/`・共有設定・`scripts/ci_scope.py`の`RUST_TEST_INPUTS`を変えた時と比較不能の時だけ実行する。
-`browser-e2e`は`_atk/serve/`・名前に`browser`を含むファイル・`_testing/`・共有設定（`_affects_browser`）を変えた時と比較不能の時だけ実行する。
+画面試験の対象は`scripts/ci_scope.py`の`_affects_browser`で確かめる。
+比較元を決められない時も画面試験を実行する。

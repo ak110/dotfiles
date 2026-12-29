@@ -22,7 +22,7 @@
 コミット・ワークフロー・ブランチ・起動元リポジトリが同じrunのうち実行番号が最小のrunを初回とし、先行runは期間の開始の7日前から探す。
 `--previous-since` で前期と当期を比べるときは、両期の早い方（前期の開始）の7日前から1回だけ照会し、両期に同じ一覧を使う。
 単位はプッシュしたコミットの単位（`push:<リポジトリ>:<ブランチかタグ>:<SHA>:<ワークフロー名>`）とする。
-初回の成否は最初の試行の結論で決め、結論の読み方は[コミットのCIの判定](design-release.md#コミットのciの判定)に従う（一覧の値は最新の試行のため、再試行されたrunは試行1を照会する）。
+初回の成否は最初の試行の結論で決め、結論の読み方は`agent-toolkit/agent_toolkit/_atk/ci_conclusions.py`に従う（一覧の値は最新の試行のため、再試行されたrunは試行1を照会する）。
 成功・失敗の件数は `observed_count` に数え、取消は `cancelled_count`、未完了は `incomplete_count`、スキップなど他の結論は `not_performed_count` に分ける。
 `unresolved_count` は最新の試行が成功していない単位の数である。
 取得したrunのうち、照会の失敗・一覧の上限到達・必要な値の欠落で初回か成否を確定できないrunは、`rerun_comparison_missing` に理由を示し、`unknown_count` に数える。
@@ -90,6 +90,7 @@ JSONを1つ返す。
 | レーン1つの内訳 | `lane --agents-session-id <レーン担当のID>` | `wi_stage_costs_lane.py`・`wi_stage_costs_records.py` |
 | 期間の合計と1件あたり | `period --since <開始> --until <終了> --table` | `wi_stage_costs_period.py`・`wi_stage_costs_methods.py` |
 | 全部の場所の合計 | 別の場所で`period --summary`、手元で`--table --remote <JSON>`（受け取れない場所は`--exclude`） | `wi_stage_costs_period.py` |
+| 日ごとの費用・採用の種別・採用の後の不備と、前の7日・前の4週の同じ曜日との比較 | `period --table`の末尾 | `wi_stage_costs_daily.py`・`wi_stage_costs_quality.py` |
 | 使い道（手順書の読み取り、待つだけの応答など） | `period --table`か`api_cost`の`known_usd_by_use` | `wi_stage_costs_use.py` |
 | 実行レビューの指摘とラウンドの消費 | `period --private-notes <作業ツリー>` | `wi_review_findings.py` |
 | セルフレビューの指摘と消費 | `period --self-reviews` | `wi_review_findings.py` |
@@ -113,6 +114,11 @@ JSONを1つ返す。
 
 `--table`と`--summary`は、会話ごとの読み取り結果を状態ディレクトリの`session-review/wi-stage-costs/`に残し、変わった会話だけを読み直す（`wi_stage_costs_index.py`）。
 期間の結果を残す案は、開始と終了が実行のたびにずれて使い回せないため採らない。
+
+比較の表は、終わった日の役割・モデル別の合計を状態ディレクトリの`session-review/daily-costs.json`に残して作るため、元の記録が消えた後も比べられる。
+別の場所の日ごとの合計は、`--summary`のJSONで受け取る。
+`--table`か`--summary`を実行しなかった日は、6日前までさかのぼって補う。
+`役割なし:`の行は、役割の文書を使わない担当を名前の語で分けたもので、境目は誤りうる。
 
 登録記録とセッション記録は、保持期間を過ぎると母集団から外れる。
 別のホストの記録は`--state-dir`・`--codex-home`・`--claude-home`に読み取り専用のコピーを渡して集計する。

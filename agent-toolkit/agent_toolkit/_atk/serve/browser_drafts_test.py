@@ -7,7 +7,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_usage
-from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes, isolate_observation_refresh  # noqa: F401
+from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes
 from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.wi import attachments, uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401

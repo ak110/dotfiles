@@ -87,6 +87,16 @@ def test_exclusion_covers_only_the_named_function(tmp_path: pathlib.Path, capsys
     assert "test_heavy" not in output
 
 
+@pytest.mark.parametrize("skip", [False, True])
+def test_browser_shard_requires_every_case(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], skip: bool) -> None:
+    path = tmp_path / "browser-e2e-junit.xml"
+    cases = _case("browser_test", "test_first") + _case("browser_test", "test_second", _SKIP.format("依存") if skip else "")
+    path.write_text(f"<testsuites><testsuite>{cases}</testsuite></testsuites>", encoding="utf-8")
+
+    assert ci_skipped_tests.main(["--browser", str(path)]) == (1 if skip else 0)
+    assert ("browser_test::test_second" in capsys.readouterr().out) is skip
+
+
 def test_missing_job_result_fails(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     _write(tmp_path)
     (tmp_path / "linux-vm-junit" / "linux-vm-junit.xml").unlink()

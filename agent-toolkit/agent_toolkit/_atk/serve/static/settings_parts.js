@@ -1,6 +1,6 @@
 import {SERVE_HOST} from "./common.js";
 import {nameResult, resultElement, writeResult} from "./operation.js";
-import {createDraftOffer, focusRestored, hasRestorableValues, leaveField, restoreValues, storeValues} from "./drafts.js";
+import {createDraftOffer, focusRestored, forgetDraft, hasRestorableValues, leaveField, restoreValues, storeValues} from "./drafts.js";
 
 export function hostLabel(name) {
   return name || SERVE_HOST;
@@ -176,6 +176,8 @@ export function rowOffersDraft(row) {
 }
 
 export function storeRowDraft(row) {
+  if (row.typedDraft) forgetDraft(row.typedDraft);
+  row.typedDraft = "";
   if (row.secret || rowOffersDraft(row) && !rowDirty(row)) return;
   row.offered = false;
   storeValues(row.draftKey, row.inputs, row.saved);

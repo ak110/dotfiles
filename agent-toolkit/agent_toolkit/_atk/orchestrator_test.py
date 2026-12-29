@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit._atk import claude_connection, claude_usage_refresh, orchestrator
 from agent_toolkit._common import claude_usage_limit, codex_usage_limit, mcp_environment, process_tree
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import fixed_responses, limit_policies
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 
@@ -24,10 +24,8 @@ def _subscriptions() -> None:
 def test_no_claude_connection_still_probes_configured_codex(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, claude_first: bool
 ) -> None:
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *args, **kwargs: claude_connection.Candidates((), ("subscription: 認証がありません",), role="orchestrator"),
+    fixed_responses.connections(
+        monkeypatch, claude_connection.Candidates((), ("subscription: 認証がありません",), role="orchestrator")
     )
     attempts: list[str] = []
 

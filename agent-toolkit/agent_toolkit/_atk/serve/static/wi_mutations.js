@@ -25,13 +25,13 @@ import {
   loadEntriesAfterChange
 } from "./wi_list.js";
 import {
-  PRESS_AGAIN, RESENDING, beginOperation, setBusy, unansweredText
+  PRESS_AGAIN, RESENDING, beginOperation, unansweredText
 } from "./common.js";
 import {
   emptyListTarget, entryStateText, stateLabel
 } from "./wi_list_render.js";
 import {clearSuccess, notifySuccess} from "./notice.js";
-import {askWrite, isUnanswered} from "./write_request.js";
+import {askWrite, forgetWrite, isUnanswered} from "./write_request.js";
 
 // `doubtful`は、前に送った操作の結果が分からないまま送るか。 pyfltr: allow-comment(判断の理由)
 const sentFromDetail = () => ({
@@ -152,11 +152,39 @@ export async function settleUnansweredMutation() {
   const answer = await askWrite(waiting.write).catch(() => undefined);
   waiting.asking = false;
   if (!usable()) return;
-  if (answer) await waiting.settle(answer);
+  if (answer) {
+    forgetWrite(waiting.write);
+    await waiting.settle(answer);
+  }
   if (answer !== null) return;
   wiState.unansweredMutation = null;
   const shown = isCurrentMutationDetail(waiting.sent) && detailResult();
   if (shown) shown.result.checked = true;
+}
+
+// 添付を読む間に別の操作が始まると、読み終えた保存を送れない。
+// 読む間に詳細を閉じても送れるように、欄が空になる前の値を`capture`で控える。 pyfltr: allow-comment(判断の理由)
+async function readAttachments({filename}, {button, operation, action, inputMode, attachments, options, capture}) {
+  let left;
+  attachments.showError('');
+  wiState.detailMutations.set(filename, {button, operation, preparing: true, leave: () => { left ??= capture(); }});
+  syncDetailMutationAvailability();
+  try {
+    const files = await attachments.payload(options);
+    return {files, ...left ?? capture()};
+  } catch (error) {
+    if (left) {
+      // 添付の名前は、開き直して送り直すと欄のそばに出る。狭い幅でも読み切れる長さにする。 pyfltr: allow-comment(判断の理由)
+      const message = `添付を読めず、${action}ませんでした。開き直して書きかけを戻し、添付し直してください。`;
+      deliverFailureMessage(message, {
+        filenames: [filename], key: failureKey(filename, operation), inputMode, target: filename, pageMessage: message
+      });
+    } else attachments.showError(error.message);
+    return null;
+  } finally {
+    wiState.detailMutations.delete(filename);
+    syncDetailMutationAvailability();
+  }
 }
 
 async function submitDetailMutation(mutation) {
@@ -175,7 +203,7 @@ async function submitDetailMutation(mutation) {
       syncDetailMutationAvailability();
     }
   };
-  if (!pendingDetailButton()) await attempt();
+  if (!wiState.detailMutations.has(sent.filename)) await attempt();
 }
 
 function showResending(sent) {
@@ -195,7 +223,7 @@ async function runDetailMutation(mutation, {answer, input}) {
   const {filename, visit} = sent;
   if (!answer) {
     wiState.detailMutations.set(filename, {button, operation: pendingKey});
-    retireDetailResult();
+    if (isCurrentMutationDetail(sent)) retireDetailResult();
   }
   resolveFailure(failureKey(filename, pendingKey));
   clearSuccess(filename);
@@ -279,33 +307,24 @@ async function runDetailMutation(mutation, {answer, input}) {
 }
 
 export async function saveEntry() {
-  if (!wiState.currentEntry || wiState.detailRefreshRequired) return;
+  if (!wiState.currentEntry || wiState.detailRefreshRequired || pendingDetailButton()) return;
   const button = byId('save-entry-button');
-  if (button.ariaBusy === 'true') return;
   const sent = sentFromDetail();
   const content = byId('edit-content').value;
   setFieldError(byId('edit-content'), byId('edit-content-error'), content.trim() ? '' : '全文を入力してください。');
   if (firstInvalid([byId('edit-content')])) return;
   const key = entryKey(wiState.currentEntry);
   const path = `/api/entries/${encodeURIComponent(wiState.currentEntry.filename)}`;
-  editAttachments.showError('');
-  let payload = {content, expected_content: wiState.currentEntry.content};
+  const payload = {content, expected_content: wiState.currentEntry.content};
   const prepared = editDraft.prepareSave(payload);
-  setBusy(button, true);
-  try {
-    payload = {...payload, ...await editAttachments.payload()};
-  } catch (error) {
-    editAttachments.showError(error.message);
-    return;
-  } finally {
-    setBusy(button, false);
-  }
-  if (!isCurrentMutationDetail(sent) || byId('edit-panel').hidden) return;
-  const draft = prepared();
-  clearDialogMessages('detail');
+  const target = {operation: 'save', action: `${key}を保存でき`, button, inputMode: 'edit'};
+  const read = await readAttachments(sent, {...target, attachments: editAttachments, capture: () => ({draft: prepared()})});
+  if (!read) return;
+  const {files, draft} = read;
+  Object.assign(payload, files);
+  if (isCurrentMutationDetail(sent)) clearDialogMessages('detail');
   await submitDetailMutation({
-    operation: 'save', sent, action: `${key}を保存でき`,
-    button, typed: byId('edit-content'), inputMode: 'edit',
+    ...target, sent, typed: byId('edit-content'),
     focus: field => focusBelowAlert(field, byId('detail-alert')),
     request: timing => draft.send(() => api(path, {method: 'PUT', body: JSON.stringify(payload), timing})),
     message: `${key}を保存しました。`, warning: maskedNotice,
@@ -323,7 +342,6 @@ function shownInOpenDetail(sent, notice, show) {
 export async function saveAnswer() {
   if (!wiState.currentEntry || wiState.detailRefreshRequired || wiState.waitingMovePending || pendingDetailButton()) return;
   const button = byId('save-answer-button');
-  if (button.ariaBusy === 'true') return;
   let base = wiState.currentEntry;
   const thread = base.thread === true;
   const word = answerWord(base);
@@ -339,24 +357,20 @@ export async function saveAnswer() {
   const sent = sentFromDetail();
   const payload = {filename: base.filename, answer};
   const prepared = answerDraft.prepareSave(payload);
+  const target = {operation: 'answer', action: `${key}へ${word}でき`, button};
+  let draft;
   if (thread) {
-    answerAttachments.showError('');
-    setBusy(button, true);
-    try {
-      Object.assign(payload, {edit_latest: editing !== ''}, await answerAttachments.payload({clear: clearing}));
-    } catch (error) {
-      answerAttachments.showError(error.message);
-      return;
-    } finally {
-      setBusy(button, false);
-    }
-    if (!isCurrentMutationDetail(sent) || wiState.waitingMovePending || pendingDetailButton() ||
-        wiState.editingPostId !== editing) return;
-    const latest = wiState.currentEntry;
+    const read = await readAttachments(sent, {
+      ...target, attachments: answerAttachments, options: {clear: clearing},
+      capture: () => ({draft: prepared(), latest: wiState.currentEntry, lost: wiState.editingPostId !== editing})
+    });
+    if (!read || read.lost) return;
+    const {files, latest} = read;
+    ({draft} = read);
+    Object.assign(payload, {edit_latest: editing !== ''}, files);
     base = sent.entry = editing && (!latest.answer_editable || latest.posts.at(-1)?.id !== editing) ? wiState.editingEntry : latest;
-  }
-  clearDialogMessages('detail');
-  const draft = prepared();
+  } else draft = prepared();
+  if (isCurrentMutationDetail(sent)) clearDialogMessages('detail');
   const send = timing => draft.send(async () => {
     const request = entry => api('/api/entries/answer', {
       method: 'POST', body: JSON.stringify({...payload, state: entry.state, expected_content: entry.content}), timing,
@@ -380,8 +394,7 @@ export async function saveAnswer() {
     return shownInOpenDetail(sent, {message, warning: notice}, () => displaySentAnswer(entry, message, notice));
   };
   await submitDetailMutation({
-    operation: 'answer', sent, action: `${key}へ${word}でき`,
-    button, typed: byId('answer-input'),
+    ...target, sent, typed: byId('answer-input'),
     request: send,
     message: result =>
       result.state === 'adopted' ? `${key}の${word}を保存し、採用済みへ移しました。` :

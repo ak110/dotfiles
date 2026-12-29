@@ -18,7 +18,7 @@
   流れの試験は、スーパーバイザー・CLI・レーン・WIの所有などコードの契約に置く。
 - 変更に当たる流れの試験だけを選ぶ仕組みは、CIに置かない。
   作業ブランチのCIには影響する試験を選ぶ仕組みがあったが、バージョンや設定の変更でほぼ毎回全件に戻っていたため、2026年12月25日に撤去した（`20261225-104618-652.md`）。
-  今はどのCIも全件を実行するため、流れの試験は常に動く。
+  レーンの候補では、変更内容によって画面試験などを省く（[CIの設計](design-release.md)）。
 
 ## 載せる流れと守りへの反映
 
@@ -48,25 +48,8 @@
 - `run_after_post-apply.sh.tmpl`が渡す引数は、その更新の確認が守る。
   壊したバージョンでは`test-linux`が失敗した（run 51533424835）。
 
-### レーンの作り替え後の確認（2026年12月28日）
-
-`process-loop-lanes`では、作成と回収の試験は取り込み済みの記録を、提出はレビューの返却を、公開前の確認は追跡ブランチを用意する。
-列はGitに渡す送信先を手元のリポジトリに替え、検証に小さなコマンドを使う。
-公開とブランチの削除では手元の送信先を対象のリポジトリと認識させ、プッシュの引数か作業場所を試験から確かめる。
-リリースの取り込みは実際のGitを通し、検証の時間制限の試験はファイルの選定と起動を置き換える。
-
-次の変更を1つずつ加え、一覧の試験の失敗と、戻した後の合格を確かめた。
-後半の2件は担当の起動を変えた後の`agents-delegation`の再確認である。
-
-| 壊した処理 | 落ちた試験と観測 |
-| --- | --- |
-| `lane_merge_queue.py`で送信先を替えるGit呼び出しに候補の代わりに基点を渡す | `test_batch_lands_together_and_adopts_every_wi`が2本とも統合先に入っていないと報告した |
-| `lane_publish.py`で検証記録の確認を省く | 一覧へ加えた`test_publication_requires_passed_verification_of_the_candidate`で不合格や別の候補など5通りの送信が通った |
-| `runner_wait.py`で受け取った結果を消費済みにしない | `test_start_followup_wait_and_stop`が前の結果も受け取った |
-| `steward.py`で担当のプロセスに別のIDを渡す | `test_real_steward_and_runner_answer_a_request`が応答を待って時間切れになった |
-
-`test_partial_and_returned_wis_are_recorded_and_published[merge]`は、途中成果と差し戻しの記録が指す先端の確認を`test_mixed_treatments_are_integrated_twice_and_published`に移して削った。
-レーンの変更が既に統合先に入っている場合は取り込みを省くので、その場合の試験を残した。
+`process-loop-lanes`も、レーンの作り替えの後、2026年12月28日に同じ方法で確かめた。
+取り込みの列へ渡す候補を基点に替えた変更と、公開前に検証の記録を確かめる処理を省いた変更で、どちらも流れの試験が落ちた。
 
 ## 形式検証の判定
 
@@ -74,6 +57,7 @@
 - process-loop-supervisor: 当てない（`run.lock`でスーパーバイザーは1つで、起動し直しも状態をファイルだけに持つ。流れの試験で届く）
 - process-loop-orchestration: 当てる（書き手は1つだが、外部の操作の失敗・待ち・停止要求の組み合わせが多く、12月9日と10日の異常終了と止まり続けは個別の試験が届かない組で起きた）
 - process-loop-orchestrator-instructions・process-loop-screen・hook-delivery・update-dotfiles: 当てない（並行する更新や状態遷移を持たないか、逐次の処理である）
+- tool-result-redaction・serve-passkey・wi-mail: 当てない（一覧の取得失敗、ログイン状態による許可と拒否、返信の反映と日次通知の重複を結合試験で直接確かめる）
 - dialogue-completion-exit: 当てない（1つの会話の中の逐次の処理で、終了の途中に入力が届く順序は`session_exit.test.ts`が1つずつ確かめる）
 - process-loop-selection・wi-add-sync: 当てる（所有とWIの同期の競合）
 - agents-delegation: 当てる（委譲の受領、担当のプロセスの終わりと依頼の競合）
@@ -81,6 +65,9 @@
   `.claude/skills/lane-allocation-interleavings`が総当たり試験を持つ
 
 ## 載せた流れと外した流れ
+
+- 会話への秘匿値の混入と未認証の操作を防ぐため、ツール結果の置換とパスキー認証を載せた。
+  返事や完了記録を失うと処理を再開できないため、メール返信・日次通知を載せ、WIの同期に自動退避と復元を含めた。
 
 - ユーザーが別環境へWIを移すbatで使う`atk wi list --pull`・`show --all --skip-pull`・`rm --all --skip-pull`を、ユーザーの要望で流れ`wi-transfer`として載せた（2026年12月7日）。
 - 対話の完了報告から自動の終了までを、流れ`dialogue-completion-exit`として載せた（2026年12月25日）。

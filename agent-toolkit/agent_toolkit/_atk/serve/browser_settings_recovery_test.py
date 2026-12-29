@@ -12,9 +12,9 @@ from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     _open_setting,
     _wait_settings_read,
     add_temporary,
-    isolate_observation_refresh,
 )
 from agent_toolkit._atk.ssh import config_access
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -103,7 +103,7 @@ async def test_remote_host_settings_are_limited_to_the_local_setting_list(
 ) -> None:
     config_settings.save_config({"remote_hosts": '["demo-host"]'})
     snapshot = {"settings": {"retired_remote_setting": {"saved": '[{"id":"retired-saved-value"}]'}}, "paths": {}}
-    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host, **_kwargs: (snapshot, None))
+    fixed_responses.snapshot(monkeypatch, snapshot)
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")

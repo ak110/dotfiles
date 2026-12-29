@@ -10,6 +10,9 @@ import os
 import typing
 from pathlib import Path, PureWindowsPath
 
+import filelock
+import platformdirs
+
 from pytools._internal import log_format
 
 logger = logging.getLogger(__name__)
@@ -211,7 +214,18 @@ def path_key(entry: str) -> str:
     return str(PureWindowsPath(expanded)).lower()
 
 
+def user_path_lock() -> filelock.FileLock:
+    path = Path(platformdirs.user_state_dir("dotfiles", appauthor=False)) / "locks" / "user-path.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return filelock.FileLock(path, timeout=60, preserve_lock_file=True)
+
+
 def append_user_path(entry: str) -> bool:
+    with user_path_lock():
+        return _append_user_path(entry)
+
+
+def _append_user_path(entry: str) -> bool:
     wr = import_winreg()
     current, reg_type = read_user_env_var("Path")
     if current is None:

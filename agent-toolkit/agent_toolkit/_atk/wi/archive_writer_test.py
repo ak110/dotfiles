@@ -1,6 +1,7 @@
 import datetime
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -202,3 +203,24 @@ def test_edit_during_preparation_cancels_push(tmp_path: Path, monkeypatch: pytes
     assert not records(second)
     assert (second / _PATH).read_text(encoding="utf-8") == _CLOSED
     assert (first / _PATH).read_text(encoding="utf-8") == _CLOSED + "編集中"
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_periodic_worker_records_archive_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed: bool) -> None:
+    notes, _ = _clones(tmp_path, {_PATH: _CLOSED})
+    clock = SimpleNamespace(
+        UTC=datetime.UTC, datetime=SimpleNamespace(now=lambda tz: _NOW.astimezone(tz)), timedelta=datetime.timedelta
+    )
+    monkeypatch.setattr(archive_writer, "datetime", clock)
+
+    def fail(_notes: Path, _now: datetime.datetime) -> bool:
+        raise OSError("archive unavailable")
+
+    if failed:
+        monkeypatch.setattr(archive_writer, "run", fail)
+    assert background_sync._main([str(notes), "--periodic"]) == 0
+    assert archive_writer.due(notes)
+    assert background_sync._main([str(notes), "--periodic", "--archive"]) == 0
+    assert not archive_writer.due(notes)
+    assert archive_writer.failure_today(notes) == ("OSError: archive unavailable" if failed else None)
+    assert set(records(notes)) == (set() if failed else {_NAME})

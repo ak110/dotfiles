@@ -493,6 +493,7 @@ def main() -> None:
         return
     old, head, *cases = a.args
     jobs = [(c, rev, label) for c in cases for rev, label in ((old, "old-1"), (head, "head-1"))]
+    failed = False
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         futures = [pool.submit(run, out_dir, c, rev, label, a.model, a.effort, a.host, a.max_turns) for c, rev, label in jobs]
         for fut in concurrent.futures.as_completed(futures):
@@ -500,6 +501,9 @@ def main() -> None:
                 print(json.dumps(fut.result(), ensure_ascii=False), flush=True)
             except (QuotaBlocked, subject_sandbox.SandboxError) as error:
                 print(error, file=sys.stderr, flush=True)
+                failed = True
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -51,8 +51,7 @@ def _disable_file_reads(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path)
         json.dumps({"enabledPlugins": {"agent-toolkit@ak110-dotfiles": True, "sample-plugin@ak110-dotfiles": True}}),
         encoding="utf-8",
     )
-    monkeypatch.setattr(_claude_common, "SETTINGS_JSON_PATH", settings)
-    monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", settings)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # 引数注入では到達不能（グローバル状態の差し替え）
     monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
 
@@ -83,7 +82,7 @@ class TestRunFlow:
         encoding: str,
     ) -> None:
         plugin_id = "agent-toolkit@ak110-dotfiles"
-        settings = _claude_common.SETTINGS_JSON_PATH
+        settings = _claude_common.settings_json_path()
 
         def write_settings(value: bool | None) -> None:
             enabled = {"sample-plugin@ak110-dotfiles": True}
@@ -130,7 +129,7 @@ class TestRunFlow:
     @pytest.mark.parametrize("disable_exit", [0, 1])
     def test_failed_restore_reports_reason(self, monkeypatch: pytest.MonkeyPatch, disable_exit: int) -> None:
         plugin_id = "agent-toolkit@ak110-dotfiles"
-        settings = _claude_common.SETTINGS_JSON_PATH
+        settings = _claude_common.settings_json_path()
         settings.write_text(json.dumps({"enabledPlugins": {plugin_id: False}}), encoding="utf-8")
         install = make_fresh_install_fake([])
 
@@ -148,7 +147,7 @@ class TestRunFlow:
 
     @pytest.mark.parametrize("content", [None, "{}", '{"enabledPlugins": {}}', "{broken"])
     def test_installed_without_activation_setting(self, monkeypatch: pytest.MonkeyPatch, content: str | None) -> None:
-        settings = _claude_common.SETTINGS_JSON_PATH
+        settings = _claude_common.settings_json_path()
         if content is None:
             settings.unlink()
         else:

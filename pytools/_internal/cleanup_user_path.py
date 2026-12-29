@@ -44,6 +44,20 @@ _WINDOWS_VARIABLES = frozenset(
 
 def run() -> post_apply_outcome.PostApplyOutcome:
     try:
+        with winutils.user_path_lock():
+            outcome = _clean()
+    except OSError as e:
+        return post_apply_outcome.PostApplyOutcome(
+            failure=f"ユーザー PATH の更新の排他に失敗: {e}",
+            next_action="同時に動いている`update-dotfiles`の終了後に、`update-dotfiles`を再実行する。",
+        )
+    if outcome.changed:
+        winutils.broadcast_environment_change()
+    return outcome
+
+
+def _clean() -> post_apply_outcome.PostApplyOutcome:
+    try:
         user_value, reg_type = winutils.read_user_env_var("Path")
     except OSError as e:
         return post_apply_outcome.PostApplyOutcome(
@@ -113,7 +127,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         logger.info(log_format.format_status(_LOG_LABEL, f"ユーザー PATH を整理: {original} → {new_entry}"))
     for entry in removed:
         logger.info(log_format.format_status(_LOG_LABEL, f"ユーザー PATH から除外: {entry}"))
-    winutils.broadcast_environment_change()
     return post_apply_outcome.PostApplyOutcome(changed=True)
 
 

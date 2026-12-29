@@ -42,7 +42,7 @@ class TestDefaultSteps:
         },
         "Claude 設定": {"Claude Codeプラグインのインストール"},
         "claude-statusline バイナリの取得": {"Codex CLI の導入"},
-        "libarchive (Windows)": {"mise セットアップ"},
+        "libarchive (Windows)": {"mise セットアップ", "mise 管理ツールと重複する導入物の削除"},
         "agents_server 旧世代の片付け": {"agents_serverのuv環境ウォームアップ"},
         "atk config の資格情報の難読化": {"agents_server 旧世代の片付け"},
         "atk serve の導入設定": {"Claude Codeプラグインのインストール", "agents_serverのuv環境ウォームアップ"},

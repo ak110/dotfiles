@@ -28,7 +28,7 @@ def _no_running_processes(monkeypatch: pytest.MonkeyPatch) -> None:
 def _plugins_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "plugins"
     (root / "cache").mkdir(parents=True)
-    monkeypatch.setattr(prune_claude_plugin_cache, "_INSTALLED_PLUGINS_PATH", root / "installed_plugins.json")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     return root
 
 

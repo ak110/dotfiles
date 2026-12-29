@@ -8,7 +8,7 @@ import typing
 import pytest
 import quart
 
-from agent_toolkit._atk import config_screen, usage_refresh
+from agent_toolkit._atk import config_screen
 from agent_toolkit._atk.serve import retained
 from agent_toolkit._testing.screen_order import SLOW_READS
 from agent_toolkit._testing.serve_browser_harness_support import _isolate_screen_server
@@ -29,7 +29,6 @@ async def test_initial_read_uses_preloaded_or_inflight_local_sample(
     browser, tmp_path, monkeypatch, screen, selector, preloaded, direct
 ):
     _isolate_screen_server(tmp_path, monkeypatch)
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **kwargs: usage_refresh.RefreshResult([]))
     original = config_screen.settings_snapshot
     times: list[float] = []
     started = threading.Event()
@@ -97,7 +96,6 @@ async def test_initial_read_uses_preloaded_or_inflight_local_sample(
 @pytest.mark.asyncio(loop_scope="session")
 async def test_only_the_shown_screen_reads_beside_the_first_agents_listing(browser, tmp_path, monkeypatch, screen, wanted):
     _isolate_screen_server(tmp_path, monkeypatch)
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **kwargs: usage_refresh.RefreshResult([]))
     monkeypatch.setattr(retained, "_FOREMOST_LIMIT_SECONDS", 600.0)
     plans = tmp_path / "plans"
     plans.mkdir()

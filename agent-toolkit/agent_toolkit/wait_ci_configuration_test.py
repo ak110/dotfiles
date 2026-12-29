@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 import subprocess
 from typing import Any
@@ -369,18 +370,19 @@ def test_gitlab_can_recover_from_initial_wrong_pipeline_id(tmp_path, monkeypatch
         return subprocess.CompletedProcess(command, 0, json.dumps(payload).encode(), b"")
 
     monkeypatch.setattr(json_command.subprocess, "run", run)
+    monkeypatch.setattr(wait_ci, "wait_for_ci", functools.partial(wait_ci.wait_for_ci, sleep_fn=lambda _seconds: None))
     opts = _port_endpoint_options("group/repo")
     original = tmp_path / "original.json"
     corrected = tmp_path / "corrected.json"
     if with_baseline:
         assert wait_ci.main(["--write-baseline", str(original), "--sha", _FULL_SHA, *opts]) == 0
         corrected.write_bytes(original.read_bytes())
-        args = ["--baseline", str(original), "--sha", _FULL_SHA]
-        recovery = ["--baseline", str(corrected), "--sha", _FULL_SHA]
+        mode = ["--sha", _FULL_SHA, "--baseline"]
     else:
-        args = ["--wait-sha", _FULL_SHA, "--failure-record", str(original), *opts]
-        recovery = ["--wait-sha", _FULL_SHA, "--failure-record", str(corrected), *opts]
-    assert wait_ci.main([*args, "--pipeline-id", "41"]) == 3
+        mode = ["--wait-sha", _FULL_SHA, "--failure-record"]
+    args = [*opts, *mode]
+    recovery = [*args, str(corrected)]
+    assert wait_ci.main([*args, str(original), "--pipeline-id", "41"]) == 3
     assert "初回のIDを誤指定" in capsys.readouterr().err
     unchanged = original.read_bytes()
     assert wait_ci.main([*recovery, "--pipeline-id", "42"]) == 0
@@ -407,5 +409,5 @@ def test_gitlab_exclusion_needs_a_complete_lookup_of_matching_pipelines(monkeypa
         return subprocess.CompletedProcess(command, 0, json.dumps(payload).encode(), b"")
 
     monkeypatch.setattr(json_command.subprocess, "run", run)
-    assert wait_ci.main(["--wait-sha", _FULL_SHA, "--poll-interval", "0.01", *_port_endpoint_options("group/repo")]) == expected
+    assert wait_ci.main(["--wait-sha", _FULL_SHA, *_port_endpoint_options("group/repo")]) == expected
     assert lookups == min(failed + 1, 3)

@@ -139,6 +139,40 @@ async def test_finished_worker_is_not_resumed_beside_its_successor(lane: lane_wo
         assert backend.send_calls
 
 
+@pytest.mark.asyncio
+async def test_resume_holds_the_lane_until_failure(lane: lane_workers.Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with _manager_with_fake("codex") as (manager, backend), _manager_with_fake("codex") as (other, other_backend):
+        for item in (manager, other):
+            item.launcher_session_id = lambda: _SUPERVISOR  # type: ignore[method-assign]
+        worktree = str(lane.record["worktree"])
+        identifier = (await manager.start("execute", "レーンの仕事", worktree))["session_id"]
+        session = manager.sessions[identifier]
+        session.status = "completed"
+        session.record_turn_completed()
+        _publish(identifier, "レーンの仕事", lane, running=False)
+        manager._expire_session(identifier)
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def hold(*args: Any, **kwargs: Any) -> state.SessionState:
+            entered.set()
+            await release.wait()
+            raise RuntimeError("再開に失敗")
+
+        monkeypatch.setattr(backend, "resume", hold)
+        attempt = asyncio.create_task(manager.send_message(identifier, "再開せよ"))
+        await entered.wait()
+        try:
+            with pytest.raises(lane_workers.LaneWorkerConflict):
+                await other.start("execute", "別の依頼", worktree)
+            assert not other_backend.start_calls
+        finally:
+            release.set()
+        with pytest.raises(RuntimeError, match="再開に失敗"):
+            await attempt
+        await other.start("execute", "別の依頼", worktree)
+        assert other_backend.start_calls
+
+
 def test_only_lane_workers_are_counted(lane: lane_workers.Lane, tmp_path: pathlib.Path) -> None:
     other = _record(tmp_path, "lane-02")
     cwd = str(lane.record["worktree"])

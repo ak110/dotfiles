@@ -58,25 +58,12 @@ update-actions:
 # 開発環境のセットアップ
 setup: check-worktree-venv
 	mise run bootstrap
-	$(MAKE) install-plugin-version-hook
 	@command -v pwsh >/dev/null 2>&1 || echo "警告: pwsh が未導入。PowerShell スクリプトの検証がスキップされる。Ubuntu/Debian なら 'make setup-pwsh' で一括導入可能"
 	@command -v chezmoi >/dev/null 2>&1 || echo "警告: chezmoi が未導入。template 検証がスキップされる可能性あり。mise install chezmoiで導入してください。"
 
 # prekは複数refのプッシュで最初のrefしか検査しないため、Gitの入力を直接読む。
-# 本文はupdate-dotfilesの導入（pytools/_internal/setup_commit_hook.py）と共有する。
 install-plugin-version-hook:
-	@set -eu; \
-	hook="$$(git rev-parse --git-path hooks/pre-push)"; \
-	content="$$(uv run --frozen python -c 'import sys; from pytools._internal.setup_commit_hook import PRE_PUSH; sys.stdout.write(PRE_PUSH)')"; \
-	if test -e "$$hook" || test -L "$$hook"; then \
-	    test -f "$$hook" && test ! -L "$$hook" && \
-	        printf '%s\n' "$$content" | cmp -s - "$$hook" || \
-	        { echo "既存のpre-pushを保持しました: $$hook。バージョン検査を既存のフックへ統合してください。" >&2; exit 1; }; \
-	else \
-	    mkdir -p "$$(dirname "$$hook")"; \
-	    (set -C; printf '%s\n' "$$content" > "$$hook"); \
-	    chmod +x "$$hook"; \
-	fi
+	uv run --frozen python -m pytools._internal.setup_commit_hook
 
 # ChromiumとLinuxのシステム依存を初期環境へ導入
 setup-browser: check-worktree-venv

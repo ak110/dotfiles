@@ -158,6 +158,8 @@ class _LocalChecks:
     def run(self, repo, *args, timeout=None):
         if args == ("claude", "--version"):
             return subprocess.CompletedProcess(args, 0, f"{self.version} (Claude Code)\n", "")
+        if args == ("claude", "plugin", "test", "agent-toolkit"):
+            return subprocess.CompletedProcess(args, int("plugin-test" in self.failure), "", "フック試験失敗")
         if args[:4] != ("uv", "run", "--frozen", "pyfltr"):
             return self._original_run(repo, *args, timeout=timeout)
         if args[4] == "run":
@@ -249,6 +251,14 @@ def test_changed_archive_rechecks_only_affected_command(repo, local_checks, fiel
     record[key] = value
     release_verification.verify(repo, head)
     assert [call[0] for call in local_checks.calls[2:]] == ["claude-plugin-validate"]
+
+
+def test_failed_hook_tests_block_release_even_with_cached_checks(repo, local_checks):
+    head = _git(repo, "rev-parse", "HEAD")
+    release_verification.verify(repo, head)
+    local_checks.failure["plugin-test"] = "nonzero"
+    with pytest.raises(subprocess.CalledProcessError, match="plugin.*test"):
+        release_verification.verify(repo, head)
 
 
 def test_archive_records_preserve_unicode_separators_within_json_strings():

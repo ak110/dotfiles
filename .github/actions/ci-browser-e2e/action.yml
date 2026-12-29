@@ -7,10 +7,11 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: safe.directory の設定
-      id: safe-directory
-      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      shell: bash
+    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      id: uv
+      with:
+        enable-cache: 'false'
+        cache-local-path: ${{ runner.temp }}/setup-uv-cache
     - name: Install dependencies
       id: dependencies
       run: uv sync --all-groups --all-extras
@@ -32,6 +33,7 @@ runs:
         printf 'junit=%s\nartifact=%s\n' "$junit" "$artifact" >> "$GITHUB_OUTPUT"
         uv run pytest -v -m browser agent-toolkit/agent_toolkit/_atk/serve -o addopts='' \
           -n 4 --dist=worksteal -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin --junitxml="$junit" --test-shard="$TEST_SHARD"
+        uv run python scripts/ci_skipped_tests.py --browser "$junit"
       shell: bash
     - name: 失敗した試験を注釈に出す
       if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
@@ -65,7 +67,7 @@ runs:
       continue-on-error: true
       shell: bash
       env:
-        SAFE_STATUS: ${{ steps.safe-directory.outcome }}
+        UV_STATUS: ${{ steps.uv.outcome }}
         DEPENDENCY_STATUS: ${{ steps.dependencies.outcome }}
         CHROMIUM_STATUS: ${{ steps.chromium.outcome }}
         JUNIT_ID: ${{ steps.junit.outputs.artifact-id }}
@@ -73,9 +75,9 @@ runs:
       run: |
         {
           printf '### ブラウザーE2Eの成果物\n\n'
-          for check in 'safe.directory の設定' '依存の導入' 'Playwright Chromiumの導入'; do
+          for check in 'uvの導入' '依存の導入' 'Playwright Chromiumの導入'; do
             case "$check" in
-              'safe.directory の設定') status=$SAFE_STATUS ;;
+              'uvの導入') status=$UV_STATUS ;;
               '依存の導入') status=$DEPENDENCY_STATUS ;;
               *) status=$CHROMIUM_STATUS ;;
             esac

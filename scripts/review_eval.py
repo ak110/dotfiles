@@ -776,11 +776,15 @@ def _run_changes(args: argparse.Namespace) -> int:
         args.model, args.effort, args.norms, args.private_notes, args.judge_model or args.model
     )
     selected = [change for change in changes if not args.case or change.id in args.case]
-    results = review_eval_changes.run(selected, reviewer, _REPO, args.out, args.parallel)
+    results, failures = review_eval_changes.run(selected, reviewer, _REPO, args.out, args.parallel)
     for result in results:
         print(json.dumps(result, ensure_ascii=False))
     print(json.dumps({"total": review_eval_changes.summarize(results)}, ensure_ascii=False))
-    return 0
+    for case, reason in failures.items():
+        print(f"{case}の評価に失敗したため、合計に含めていない: {reason}", file=sys.stderr)
+    if failures:
+        print("同じ引数で再実行すると、終わった題材の結果を使い、失敗した題材だけを評価する", file=sys.stderr)
+    return 1 if failures else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -809,7 +813,7 @@ def main(argv: list[str] | None = None) -> int:
         "changes",
         help="後で不具合が見つかった過去の変更を隔離した場所でレビューさせ、見つけた件数を出す（利用枠を使う。Linuxだけ）",
     )
-    ch.add_argument("--out", required=True, type=pathlib.Path, help="未存在の出力先の絶対パス")
+    ch.add_argument("--out", required=True, type=pathlib.Path, help="出力先の絶対パス。同じ条件の結果があれば再利用する")
     ch.add_argument("--case", action="append", default=[], help="対象の題材ID（反復指定。省略時は全件）")
     ch.add_argument(
         "--role", choices=review_eval_changes.ROLES, default=review_eval_changes.EXEC_REVIEW, help="読ませるレビューの役割"

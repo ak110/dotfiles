@@ -1,6 +1,6 @@
 import {BASE_PATH, PRESS_AGAIN, loadingState, renderList, setBusy, textWithIdentifiers} from "./common.js";
 import {createOperation, nameResult, resultElement, showResult, writeResult} from "./operation.js";
-import {askWrite, settleAnswer, writeRequest} from "./write_request.js";
+import {askWrite, forgetWrite, settleAnswer, writeRequest} from "./write_request.js";
 import {decorateWiReferences} from "./wi_reference.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
@@ -106,6 +106,7 @@ async function settleWaitingWrite() {
   const answer = await askWrite(waiting.write).catch(() => undefined);
   waiting.asking = false;
   if (answer === undefined || waitingWrite !== waiting || operation.running) return;
+  if (answer) forgetWrite(waiting.write);
   waitingWrite = null;
   const check = "今の状態を確かめ、反映されていなければもう一度操作してください。";
   const outcome = await settleAnswer(answer ?? Promise.reject(new Error("控えがありません。")), {action: waiting.action, check});

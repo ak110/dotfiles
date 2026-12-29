@@ -9,6 +9,7 @@ from agent_toolkit._atk import claude_connection as connection
 from agent_toolkit._atk import config, config_env, orchestrator
 from agent_toolkit._common import claude_connection as settings
 from agent_toolkit._common import payg_budget
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 
@@ -230,9 +231,7 @@ def test_probe_settings_are_reclaimed_on_interrupt(monkeypatch: pytest.MonkeyPat
     api = tmp_path / "api.env"
     api.write_text("ANTHROPIC_API_KEY=key\nCUSTOM_CONNECTION=selected\n", encoding="utf-8")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
-    monkeypatch.setattr(
-        connection, "candidates", lambda *_args, **_kwargs: connection.Candidates((connection.Connection("payg", str(api)),))
-    )
+    fixed_responses.connections(monkeypatch, connection.Candidates((connection.Connection("payg", str(api)),)))
     monkeypatch.setattr(orchestrator, "_probe_model", lambda *_args: "model")
     captured: list[pathlib.Path] = []
 

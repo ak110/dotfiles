@@ -77,16 +77,27 @@ def _stale_prek_hook(hook: Path) -> bool:
 _PUBLIC_REPOS = {f"github.com/ak110/{name}" for name in ("pyfltr", "pytilpack", "glatasks", "lc", "gv", ".github")}
 
 
-def _install_pre_push(root: Path, body: str = PRE_PUSH) -> tuple[bool, post_apply_outcome.PostApplyNotice | None]:
+def _install_pre_push(
+    root: Path, body: str = PRE_PUSH, *, explicit: bool = False
+) -> tuple[bool, post_apply_outcome.PostApplyNotice | None]:
     hook = _hook_path(root, "pre-push")
     if hook is None:
+        if explicit:
+            return False, post_apply_outcome.PostApplyNotice(
+                f"{root}のGit設定とcore.hooksPathを確認し、バージョン検査を追加する。"
+            )
         if body != PRE_PUSH:
             return False, post_apply_outcome.PostApplyNotice(f"{root}のpre-pushの場所を確認し、非公開の語の照合を追加する。")
         return False, None
     try:
         if hook.exists() or hook.is_symlink():
-            if body != PRE_PUSH and (hook.is_symlink() or hook.read_bytes() != body.encode() or not os.access(hook, os.X_OK)):
-                return False, post_apply_outcome.PostApplyNotice(f"既存の{hook}に非公開の語の照合を追加する。")
+            if (explicit or body != PRE_PUSH) and (
+                hook.is_symlink() or not hook.is_file() or hook.read_bytes() != body.encode() or not os.access(hook, os.X_OK)
+            ):
+                check = "プラグインのバージョン検査" if explicit else "非公開の語の照合"
+                return False, post_apply_outcome.PostApplyNotice(
+                    f"既存の{hook}を保持した。{check}を組み込み、実行権限を確認する。"
+                )
             return False, None
         hook.parent.mkdir(parents=True, exist_ok=True)
         with hook.open("x", encoding="utf-8", newline="\n") as stream:
@@ -95,7 +106,7 @@ def _install_pre_push(root: Path, body: str = PRE_PUSH) -> tuple[bool, post_appl
     except OSError as error:
         if body != PRE_PUSH:
             return False, post_apply_outcome.PostApplyNotice(f"{hook}を導入できない（{error}）。権限を確認して再度更新する。")
-        return False, _notice(root, hook, str(error), "make install-plugin-version-hook")
+        return False, _notice(root, hook, str(error), "uv run --frozen python -m pytools._internal.setup_commit_hook")
     return True, None
 
 
@@ -128,3 +139,9 @@ def _prek(root: Path) -> str | None:
         return found
     scripts = root / ".venv" / ("Scripts" if os.name == "nt" else "bin")
     return shutil.which("prek", path=str(scripts))
+
+
+if __name__ == "__main__":
+    _, notice = _install_pre_push(Path.cwd(), explicit=True)
+    if notice is not None:
+        raise SystemExit(notice.render())

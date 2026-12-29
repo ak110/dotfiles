@@ -195,7 +195,7 @@ class ManagerSend(manager_start.ManagerStart):
         if pathlib.PurePath(current.cwd).is_absolute():
             require_working_directory(current.cwd, session_id)
         delivery_prompt = subagent_contract.mark_contract_update(prompt) if contract_changes else prompt
-        resuming = current if pending is None and (not isinstance(current, SessionState) or current.turn_completed) else None
+        resuming = current if not isinstance(current, SessionState) or current.turn_completed else None
         response = await self._deliver_message(session_id, delivery_prompt, resuming=resuming)
         snapshot: manager_types.Delivered = {"delivery": response["delivery"], "label": response["label"]}
         if "error" in response:
@@ -317,7 +317,7 @@ class ManagerSend(manager_start.ManagerStart):
                     if changed is not None:
                         await changed.wait()
                     else:
-                        await asyncio.shield(pending.task)
+                        await asyncio.wait({pending.task})
                     continue
                 return cast(manager_types.Delivered, await self._resume_response(pending, ticket))
             if (resume_state := self.expired_sessions.get(session_id)) is not None:

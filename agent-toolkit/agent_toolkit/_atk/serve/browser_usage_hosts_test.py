@@ -13,6 +13,7 @@ from agent_toolkit._atk import antigravity_usage, usage_refresh
 from agent_toolkit._atk.serve import usage_routes
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -68,15 +69,11 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
 ) -> None:
     now = time.time()
     _observe_local(now)
-    monkeypatch.setattr(
-        usage_refresh,
-        "refresh_for_display",
-        lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
-    )
+    fixed_responses.current_display(monkeypatch, include_settings=True)
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     hosts = ("stheno", "eco@circe", "no-account", "old-host", "old-empty", "down-host")
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: hosts)
+    fixed_responses.hosts(monkeypatch, hosts)
     codex = {"key": _key("codex", "codex-shared")}
 
     def display(claude_key: str, percent: float) -> dict[str, object]:
@@ -172,11 +169,7 @@ async def test_usage_merge_drops_windows_missing_from_the_accounts_latest_comple
     usage_observation.observe(
         [window("claude", "euryale-claude", "weekly_all", 4, now + 6 * _DAY, local_fetch, contract="max")],
     )
-    monkeypatch.setattr(
-        usage_refresh,
-        "refresh_for_display",
-        lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
-    )
+    fixed_responses.current_display(monkeypatch, include_settings=True)
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("stheno",))
     remote_fetch = {
@@ -195,7 +188,7 @@ async def test_usage_merge_drops_windows_missing_from_the_accounts_latest_comple
         "report_fetch": remote_fetch,
         "refresh_failures": ["Claude: 取得失敗"] if latest == "remote-failed" else [],
     }
-    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": remote}, None))
+    fixed_responses.snapshot(monkeypatch, {"settings": {}, "usage_display": remote})
     page = screen_harness.page
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
@@ -208,11 +201,7 @@ async def test_usage_merge_drops_windows_missing_from_the_accounts_latest_comple
 
 
 def _serve_local_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        usage_refresh,
-        "refresh_for_display",
-        lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
-    )
+    fixed_responses.current_display(monkeypatch, include_settings=True)
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ())
 
@@ -374,9 +363,7 @@ async def test_value_less_five_hour_event_does_not_hide_the_usage_of_the_same_wi
             "accounts": {"claude": {"key": _key("claude", "mail-a")}, "codex": {"key": None}},
             "refresh_failures": [],
         }
-        monkeypatch.setattr(
-            config_access, "remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": remote}, None)
-        )
+        fixed_responses.snapshot(monkeypatch, {"settings": {}, "usage_display": remote})
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": 1280, "height": 900})
@@ -472,7 +459,7 @@ async def test_merged_claude_weekly_forecast_comes_from_the_adopted_reading(
         "report_fetch": {"at": now, "windows": [["weekly_all", "all"]]},
         "refresh_failures": [],
     }
-    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": remote}, None))
+    fixed_responses.snapshot(monkeypatch, {"settings": {}, "usage_display": remote})
     page = screen_harness.page
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()

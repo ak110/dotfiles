@@ -17,7 +17,6 @@ from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     _remotes,
     _screenshot,
     _wait_settings_read,
-    isolate_observation_refresh,
 )
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401

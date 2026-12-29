@@ -8,6 +8,7 @@ import typing
 
 import playwright.async_api
 import pytest
+import quart
 
 from agent_toolkit._atk import glatasks
 from agent_toolkit._atk.serve import process_loop_drain
@@ -104,3 +105,29 @@ async def test_one_press_starts_once_and_shows_the_result(
             await expect(button).to_be_focused()
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             await shot(f"failed-{width}x{height}")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_button_appears_after_a_failed_status_without_reopening_the_tab(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    monkeypatch.setattr(glatasks, "configured_settings", lambda: ("https://tasks.example.com", "AI依頼"))
+    app = _app(tmp_path)
+    assert isinstance(app, quart.Quart)
+    failing = True
+
+    @app.before_request
+    async def fail() -> tuple[str, int] | None:
+        return ("", 503) if failing and quart.request.path == "/api/glatasks/status" else None
+
+    async with _serve(app, browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        async with page.expect_response("**/api/glatasks/status") as refused:
+            await page.get_by_role("tab", name="操作", exact=True).click()
+        assert (await refused.value).status == 503
+        button = page.locator("#process-loop-glatasks-button")
+        await playwright.async_api.expect(button).to_be_hidden()
+        failing = False
+        await playwright.async_api.expect(button).to_be_visible(timeout=20_000)

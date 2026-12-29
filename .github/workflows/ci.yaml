@@ -21,14 +21,14 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 env:
-  # 取り直しの回は上限が長いため、転送が滞ったらGitに失敗を返させ、checkoutの中の再試行へ進める。
+  # 最後の取り直しは上限が長いため、転送が滞ったらGitに失敗を返させ、checkoutの中の再試行へ進める。
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "60"
 jobs:
   common-ci-owner:
     name: common-ci-owner
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 7
     permissions:
       actions: read
       contents: read
@@ -59,7 +59,7 @@ jobs:
           fetch-depth: '0'
           # 判定に使うのは履歴とファイルの一覧だけのため、過去のファイルの中身を取得しない。
           filter: blob:none
-      # Linuxでは打ち切った初回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
+      # Linuxでは打ち切った回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
       # コンテナーのイメージには`pkill`も`kill`コマンドもないため、シェルの組み込みの`kill`を使う。
       - &stop-first-checkout
         name: 打ち切った取得の残りを止める
@@ -67,7 +67,20 @@ jobs:
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: '0'
+          filter: blob:none
+      - &stop-second-checkout
+        name: 打ち切った取り直しの残りを止める
+        if: steps.checkout-retry.outcome == 'failure'
+        shell: bash
+        run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
           fetch-depth: '0'
@@ -156,7 +169,7 @@ jobs:
           - os: windows-latest
             asset: claude-statusline-x86_64-pc-windows-msvc.exe
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
@@ -172,7 +185,16 @@ jobs:
           persist-credentials: false
       - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - *stop-second-checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
           ref: ${{ github.sha }}
@@ -217,7 +239,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             binary: atk-launcher.exe
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
@@ -237,7 +259,16 @@ jobs:
           persist-credentials: false
       - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - *stop-second-checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
           ref: ${{ github.sha }}
@@ -267,7 +298,7 @@ jobs:
       (github.event_name == 'pull_request' && github.base_ref == 'master') ||
       (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/')))
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
@@ -277,14 +308,22 @@ jobs:
           fetch-depth: '0'
       - *stop-first-checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: '0'
+      - *stop-second-checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
           fetch-depth: '0'
       - name: 配布プラグインのバージョン据置きを検査
         working-directory: ${{ github.workspace }}
         env:
-          # リリースブランチのプッシュでは空にし、スクリプトが取得した公開済みのmasterと比べる。
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || '' }}
+          # リリースブランチのプッシュではcheckoutが取得済みの公開済みmaster（refs/remotes/origin/master）と比べる。
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || 'refs/remotes/origin/master' }}
           CURRENT_SHA: ${{ github.sha }}
         run: python3 scripts/check_plugin_version.py

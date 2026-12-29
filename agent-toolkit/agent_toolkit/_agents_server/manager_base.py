@@ -70,6 +70,7 @@ class ManagerBase:
         self.sessions: dict[str, SessionState] = {}
         self.expired_sessions: dict[str, SessionResumeState] = {}
         self._pending_resumes: dict[str, PendingResume] = {}
+        self._close_task: asyncio.Task[None] | None = None
         self._condition = asyncio.Condition()
         self._backends: dict[str, backends.Backend] = {}
         self._auto_resume_in_flight: set[str] = set()

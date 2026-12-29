@@ -17,6 +17,8 @@ export function bindFieldDraft({control, before = control, attachments = null, k
   });
   function hide() {
     post = undefined;
+    filesKept = true;
+    filesGeneration += 1;
     offer.hide();
   }
   function store() {

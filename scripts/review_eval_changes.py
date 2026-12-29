@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import dataclasses
+import hashlib
 import json
 import os
 import pathlib
@@ -18,6 +19,7 @@ from typing import Any
 
 from agent_toolkit._common import model_pricing
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.process_tree import process_scope
 from agent_toolkit._git.environment import repository_environment
 
 _INPUT = pathlib.PurePosixPath("/mnt/review")
@@ -27,6 +29,8 @@ _HISTORY_DEPTH = 200
 _MAX_USD = 6.0
 AGY = "agy:"
 _AGY_TIMEOUT = "3600s"
+# agyが自分の時限（`_AGY_TIMEOUT`）で終える方を先にする。 pyfltr: allow-comment(連動先)
+_TIMEOUT_SECONDS = 3900.0
 _OID = re.compile(r"[0-9a-f]{40}")
 _WI = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
 EXEC_REVIEW = "exec-review"
@@ -252,18 +256,22 @@ def _isolated(directory: pathlib.Path, name: str, command: Sequence[str]) -> tup
     environment.pop("UV", None)
     environment["PATH"] = os.pathsep.join([str(home / "bin"), "/usr/local/bin", "/usr/bin", "/bin"])
     environment["PYTEST_XDIST_AUTO_NUM_WORKERS"] = "2"
-    result = subprocess.run(
+    with process_scope(
         ["nice", "-n", "19", "unshare", "-Urm", "bash", "-c", _ISOLATE, "isolate"]
         + [str(home), str(directory), str(program), str(uv), *command],
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         env=environment,
         stdin=subprocess.DEVNULL,
-        check=False,
-    )
-    (directory / f"{name}.jsonl").write_text(result.stdout, encoding="utf-8")
-    return [json.loads(line) for line in split_lines(result.stdout) if line.startswith("{")], result.stderr.strip()[-500:]
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError(f"{directory.name}の{name}が{_TIMEOUT_SECONDS:g}秒以内に終わらないため止めた") from error
+    (directory / f"{name}.jsonl").write_text(stdout, encoding="utf-8")
+    return [json.loads(line) for line in split_lines(stdout) if line.startswith("{")], stderr.strip()[-500:]
 
 
 def _claude(
@@ -313,8 +321,47 @@ def agy_usd(model: str, usage: dict[str, int]) -> float:
     return sum(prices)
 
 
+def _conditions(change: Change, reviewer: Reviewer) -> dict[str, Any]:
+    return json.loads(
+        json.dumps(
+            {
+                "change": dataclasses.asdict(change),
+                "model": reviewer.model,
+                "effort": reviewer.effort,
+                "judge_model": reviewer.judge_model,
+                "norms": _norms_digest(reviewer.norms),
+            }
+        )
+    )
+
+
+def _norms_digest(norms: pathlib.Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(path for name in ("agent-toolkit", "agent-basics") for path in (norms / name / "skills").rglob("*.md")):
+        content = path.read_bytes()
+        digest.update(f"{path.relative_to(norms).as_posix()}\0{len(content)}\0".encode())
+        digest.update(content)
+    return digest.hexdigest()
+
+
+def _saved_result(directory: pathlib.Path, conditions: dict[str, Any]) -> dict[str, Any] | None:
+    path = directory / "result.json"
+    if not path.is_file():
+        return None
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    if saved.pop("conditions", None) != conditions:
+        raise RuntimeError(f"{path}は別の条件（モデル・手順書・題材）の結果である。別の--outを指定する")
+    del saved["list"]
+    return saved
+
+
 def evaluate(change: Change, reviewer: Reviewer, repo: pathlib.Path, out: pathlib.Path) -> dict[str, Any]:
     directory = out / change.id
+    conditions = _conditions(change, reviewer)
+    if (saved := _saved_result(directory, conditions)) is not None:
+        return saved
+    if directory.exists():
+        shutil.rmtree(directory)
     directory.mkdir(parents=True)
     _prepare(change, reviewer, repo, directory)
     common = (reviewer.norms / _SKILLS / "delegate/references/subagent.md").read_text(encoding="utf-8")
@@ -347,7 +394,7 @@ def evaluate(change: Change, reviewer: Reviewer, repo: pathlib.Path, out: pathli
             "reasons": [verdict["reason"] for verdict in verdicts],
         }
     (directory / "result.json").write_text(
-        json.dumps(result | {"list": findings}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps(result | {"list": findings, "conditions": conditions}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     shutil.rmtree(directory / "repo")
     return result
@@ -368,9 +415,17 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 def run(
     changes: Sequence[Change], reviewer: Reviewer, repo: pathlib.Path, out: pathlib.Path, parallel: int
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
     for program in {"claude", "agy" if reviewer.model.startswith(AGY) else "claude"}:
         _executables(program)
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=True)
+    results: list[dict[str, Any]] = []
+    failures: dict[str, str] = {}
     with concurrent.futures.ThreadPoolExecutor(parallel) as pool:
-        return list(pool.map(lambda change: evaluate(change, reviewer, repo, out), changes))
+        futures = {change.id: pool.submit(evaluate, change, reviewer, repo, out) for change in changes}
+        for case, future in futures.items():
+            try:
+                results.append(future.result())
+            except Exception as error:  # noqa: BLE001 -- 1件の失敗で、費用のかかったほかの題材の結果を失わない
+                failures[case] = f"{type(error).__name__}: {error}"
+    return results, failures

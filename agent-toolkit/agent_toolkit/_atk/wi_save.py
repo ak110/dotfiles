@@ -180,45 +180,31 @@ class Journal:
         owner = self.directory / "owner"
         lock = self.directory.parent / "index.lock"
 
-        def _clear_own_or_absent() -> bool | None:
+        def _release() -> None:
             try:
                 lock_stat = lock.stat()
             except FileNotFoundError:
-                return True
-            try:
-                owner_stat = owner.stat()
-            except FileNotFoundError:
-                return None
-            if not os.path.samestat(owner_stat, lock_stat):
-                return None
+                return
+            if not owner.exists() or not os.path.samestat(owner.stat(), lock_stat):
+                raise FileExistsError(lock)
+            # Windowsでは子が標準入力を閉じるまで同じファイルの削除が拒否される。 pyfltr: allow-comment(外部制約)
             if os.name != "nt":
-                try:
-                    with owner.open("rb") as guard:
-                        file_lock.acquire_lock(guard, blocking=False)
-                        file_lock.release_lock(guard)
-                except OSError:
-                    return None
+                with owner.open("rb") as guard:
+                    file_lock.acquire_lock(guard, blocking=False)
+                    file_lock.release_lock(guard)
+            lock.unlink(missing_ok=True)
+
+        def _try_release() -> bool | None:
             try:
-                lock.unlink()
-            except FileNotFoundError:
-                return True
-            except PermissionError:
+                _release()
+            except FileExistsError, FileNotFoundError, PermissionError, BlockingIOError:
                 return None
             return True
 
         if wait_other:
-            self._wait_index_lock(lock, _clear_own_or_absent)
-            return
-        if not lock.exists():
-            return
-        if not owner.exists() or not owner.samefile(lock):
-            raise FileExistsError(lock)
-        # Windowsでは子が標準入力を閉じるまで同じファイルの削除が拒否される。 pyfltr: allow-comment(外部制約)
-        if os.name != "nt":
-            with owner.open("rb") as guard:
-                file_lock.acquire_lock(guard, blocking=False)
-                file_lock.release_lock(guard)
-        lock.unlink()
+            self._wait_index_lock(lock, _try_release)
+        else:
+            _release()
 
     def finish(self) -> None:
         if self.directory.exists():

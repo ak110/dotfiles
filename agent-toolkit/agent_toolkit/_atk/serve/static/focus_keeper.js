@@ -1,6 +1,10 @@
 const CONTROLS = "a[href], button, input, select, textarea, summary, [tabindex]";
 
 export const usable = node => node.isConnected && !node.disabled && node.checkVisibility({visibilityProperty: true});
+
+// 待つ間にユーザーが別の欄へ移っていたら、フォーカスを動かさない。隠れたボタンの後は`body`になる。 pyfltr: allow-comment(判断の理由)
+export const focusStayedOn = button => [button, document.body].includes(document.activeElement);
+
 const operationOf = node => node.dataset.focusKey || node.id || node.getAttribute("href") || node.getAttribute("aria-label") ||
   (node.localName === "button" ? node.textContent.trim() : "");
 

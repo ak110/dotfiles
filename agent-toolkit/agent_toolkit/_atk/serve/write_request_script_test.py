@@ -243,7 +243,7 @@ def test_a_success_without_a_body_is_an_answer() -> None:
     assert result == {"states": ["done", "done"], "sent": ["id-1", "id-2"]}
 
 
-def test_only_a_kept_answer_ends_the_wait() -> None:
+def test_asking_leaves_the_record_to_the_user_of_the_answer() -> None:
     result = _run(
         """
       let kept;
@@ -259,10 +259,12 @@ def test_only_a_kept_answer_ends_the_wait() -> None:
         const answer = await askWrite(write).then(found => found && found.headers.get("X-Url"), () => "failed");
         outcomes.push([answer, isUnanswered("a.md")]);
       }
+      forgetWrite(write);
+      outcomes.push(isUnanswered("a.md"));
       return outcomes;
     """
     )
-    assert result == [["failed", True], ["failed", True], [None, True], ["/api/write-answers/id-1", False]]
+    assert result == [["failed", True], ["failed", True], [None, True], ["/api/write-answers/id-1", True], False]
 
 
 def _fetches(source: str) -> list[str]:

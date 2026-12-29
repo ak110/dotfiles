@@ -7,17 +7,19 @@ from collections.abc import Callable
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_screen, usage_failures, usage_refresh
+from agent_toolkit._atk import config_screen, usage_failures
 from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
 from agent_toolkit._atk.ssh import config_access
-from agent_toolkit._common import payg_budget, payg_spending, usage_settings
+from agent_toolkit._common import payg_budget, payg_spending
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved, press_usage_refresh  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _UnansweredReads, expect_saved, press_usage_refresh  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.usage_routes_support import measured_spend
 
 pytestmark = [pytest.mark.browser]
 
@@ -32,11 +34,8 @@ async def test_weekly_payg_budget_display_and_local_save(
     codex = "codex_payg_weekly_budget_usd"
     config_screen.update_settings({"action": "set", "key": claude, "value": "20"})
     config_screen.update_settings({"action": "set", "key": codex, "value": "unlimited"})
-    monkeypatch.setattr(
-        payg_budget, "weekly_payg_spend_usd", lambda engine, **_: {"claude": 7.5, "codex": 3.25, "gemini": 1.75}[engine]
-    )
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
+    measured_spend(monkeypatch, {"claude": 7.5, "codex": 3.25, "gemini": 1.75})
+    fixed_responses.current_display(monkeypatch, include_settings=False)
     rate = {"jpy_per_usd": 150, "reference_date": "2026-12-02"} if has_rate else None
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: rate)
 
@@ -105,8 +104,8 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     config_screen.update_settings({"action": "set", "key": key, "value": "20"})
     config_screen.update_settings({"action": "temporary", "key": key, "value": "unlimited"})
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([host])})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: (host,))
+    fixed_responses.display(monkeypatch)
+    fixed_responses.hosts(monkeypatch, (host,))
     remote_value = "40"
 
     def snapshot(target, **_):
@@ -204,6 +203,7 @@ async def test_transient_usage_failures_stay_quiet_while_values_are_recent(scree
         }
 
     remote_calls: list[bool] = []
+    reads = _UnansweredReads(page)
 
     async def observation(route: playwright.async_api.Route) -> None:
         remote_calls.append(healthy)
@@ -220,10 +220,10 @@ async def test_transient_usage_failures_stay_quiet_while_values_are_recent(scree
     await expect(content).to_contain_text(re.compile(r"Codex\s*週40%"))
 
     healthy = False
-    # 画面は取得を1件ずつ行うため、2件目の要求が届けば、1件目の失敗は画面へ反映されている。 pyfltr: allow-comment(判断の理由)
     for failed in (1, 2):
         await page.clock.run_for(301_000)
         await _until(lambda failed=failed: remote_calls.count(False) >= failed)
+        await reads.wait_followed()
     await expect(content).not_to_contain_text("取得できません")
     await expect(page.locator("#update-status")).to_be_hidden()
 
@@ -294,8 +294,7 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
     page = screen_harness.page
     expect = playwright.async_api.expect
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "20"})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 7.5)
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    measured_spend(monkeypatch, 7.5)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: {"jpy_per_usd": 150, "reference_date": "2026-12-02"})
     root = screen_harness.base_url
     await screen_harness.prepare_values()
@@ -348,8 +347,7 @@ async def test_weekly_payg_rate_expires_only_while_the_server_is_unreachable(
     page = screen_harness.page
     expect = playwright.async_api.expect
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "20"})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 7.5)
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    measured_spend(monkeypatch, 7.5)
     rate = {"jpy_per_usd": 150, "reference_date": "2026-12-02"}
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: rate)
     root = screen_harness.base_url
@@ -439,7 +437,7 @@ async def test_weekly_payg_zero_sessions_is_measured_and_merged_with_peers(
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "20"})
     config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
+    fixed_responses.current_display(monkeypatch, include_settings=False)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: {"jpy_per_usd": 150, "reference_date": "2026-12-02"})
 
     page = screen_harness.page

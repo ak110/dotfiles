@@ -7,7 +7,7 @@ from agent_toolkit._atk import config_screen, config_settings, config_usage
 from agent_toolkit._atk.serve.browser_drafts_order_test import _RESYNC
 from agent_toolkit._atk.serve.browser_drafts_test import _AWI, _offer, _open_target
 from agent_toolkit._atk.serve.browser_settings_repositories_test import _seed_shared_repository
-from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes, isolate_observation_refresh  # noqa: F401
+from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes
 from agent_toolkit._atk.serve.browser_wi_order_test import _Held
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,

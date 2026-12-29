@@ -22,6 +22,7 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runner_client as _runner_client
+lazy from agent_toolkit._agents_server import tool_commands as _tool_commands
 lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
 lazy from agent_toolkit._agents_server import wait_origins as _wait_origins
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
@@ -240,7 +241,7 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     "weekly": lambda invocation: _weekly_cmd.dispatch(invocation.args),
     "agents": lambda invocation: _agents.dispatch(invocation.args),
     "agents-exit-session": lambda _invocation: _agents_exit_session.main(),
-    "lane": lambda invocation: _lane.dispatch(invocation.args),
+    "lane": lambda invocation: _lane.dispatch(invocation.args, send=lambda **kwargs: _tool_commands.send_message(**kwargs)),
     "run-script": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _run_script.dispatch),
     "run-skill": lambda invocation: _run_skill.dispatch(invocation.args),
     "serve": lambda invocation: _serve_command.dispatch(

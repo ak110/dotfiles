@@ -11,7 +11,7 @@ from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk.loop.selection_test import Run, _assignment_repo, _change, _name, _next, _wis
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
 from agent_toolkit._atk.loop.selection_test import _run as _run
-from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._common import connection_limit, stop_reasons, usage_observation, usage_settings
 from agent_toolkit._testing import git_repository, isolation, limit_policies
 from agent_toolkit.atk_test import _write_awi_file
 
@@ -208,3 +208,45 @@ def test_assignment_judges_codex_after_refreshing_a_stale_observation(
         else:
             assert _wis(_next(table)) == [ordinary]
     assert len(fetched) == fetches
+
+
+@pytest.mark.parametrize(
+    ("candidates", "claude", "stopped", "limit", "reason"),
+    [
+        ([_CODEX], 20, False, None, "Codexの上限"),
+        ([_CODEX], 40, False, None, "Codexの上限"),
+        ([_CLAUDE, _CODEX], 20, True, None, "起動に失敗した"),
+        ([_CLAUDE], 20, True, None, "起動に失敗した"),
+        ([_CODEX], 20, False, "claude:subscription", "接続の制限に合う候補が`execute`にない"),
+    ],
+    ids=["claude_not_configured", "unconfigured_claude_paced", "claude_stopped", "only_claude_stopped", "limited"],
+)
+def test_ordinary_wis_wait_when_no_execute_candidate_can_start(
+    candidates: list[tuple[str, str, str]],
+    claude: float,
+    stopped: bool,
+    limit: str | None,
+    reason: str,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    launch_admission: Any = launch_admission_port.admissions()
+    monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
+    block = launch_admission.backends.StartCandidateUnavailable("Codexの上限")
+    monkeypatch.setattr(launch_admission.codex_weekly_reserve, "start_block", lambda *_args, **_kwargs: block)
+    _observe(monkeypatch, 0.3, claude)
+    if stopped:
+        now = time.time()
+        connection = stop_reasons.ConnectionStop(
+            "claude", stop_reasons.SUBSCRIPTION, "起動に失敗した", until=now + 3600, recorded_at=now
+        )
+        stop_reasons.record_connection("execute", connection)
+    if limit is not None:
+        monkeypatch.setenv(connection_limit.ENV, limit)
+    _write_awi_file(notes, _name(1))
+
+    table = run("candidates")
+    assert "atk lane create " not in table
+    section = table[table.index("## 利用枠を待つもの") :]
+    assert reason in section and "使用率=" not in section

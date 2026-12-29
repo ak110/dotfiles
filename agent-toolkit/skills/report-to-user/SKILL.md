@@ -31,6 +31,7 @@ process-loopの`judgment lane-reason`とAWIの先行適用は、後任への引�
 3. **完了報告前の次の一手と改善点の回収**: この会話で始めた変更の残りと、その場の操作で片付く次の一手は報告前に済ませ、`agent-toolkit:atk-mode/SKILL.md`「手段の選び方」でAWIにするものと、先送り条件に当たるものを登録する。
    `process-wi`・`process-loop`中の発見は`atk run-script improvement-intake`で受付IDと処置結果を対応付け、途中報告で残した改善点は、直した・WIにした・見送ったのどれかに確定させる。
 4. **報告の作成と送達**:
+   最終回答の前に`agent-toolkit:confirm-with-user/SKILL.md`「画面だけで伝わる説明」で、調査に戻る問いがあるか確かめる。
    - 協調モード: 「作業完了報告のフォーマット」で本文を組む。
      Claude Codeで次の会話を終える時は、`send_to_user`の`kind: "completion"`で送る。
      - ユーザーが`/atk-mode`（作業名なしを含み、`process-wi`・`process-loop`を除く）か`/intervene`を入力した会話

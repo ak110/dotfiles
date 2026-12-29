@@ -8,16 +8,18 @@ import re
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, config_screen, payg_peers, usage_refresh
+from agent_toolkit._atk import config, config_screen, payg_peers
 from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import payg_budget
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved, press_usage_refresh  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.usage_routes_support import measured_spend
 
 pytestmark = [pytest.mark.browser]
 
@@ -44,9 +46,8 @@ async def test_weekly_payg_remote_observation_states(
     ready_host, delayed_host = "remote-ready", "remote-delayed"
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([ready_host, delayed_host])})
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "12"})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 1)
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    fixed_responses.display(monkeypatch)
+    measured_spend(monkeypatch, 1)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 
     def unavailable(_host: str, **_options: bool) -> None:
@@ -147,7 +148,7 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
 ) -> None:
     host = "remote-expired"
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: [host])
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    fixed_responses.display(monkeypatch)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
     page = screen_harness.page
     expect = playwright.async_api.expect
@@ -204,7 +205,7 @@ async def test_weekly_payg_rereads_host_list_after_failure(
     saved_hosts = usage_routes._payg_remote_hosts
     fail = True
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: None if fail else saved_hosts())
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    fixed_responses.display(monkeypatch)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 
     period = payg_budget.week_start_jst().isoformat()
@@ -257,7 +258,7 @@ async def test_weekly_payg_remote_save_readback_failure_keeps_previous_value(
     period = payg_budget.week_start_jst().isoformat()
     saved = False
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([host])})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    fixed_responses.display(monkeypatch)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 
     def snapshot(target: str, **_options: bool):
@@ -308,9 +309,8 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps(["peer-a", "peer-b"])})
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "10"})
     config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 6)
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    fixed_responses.display(monkeypatch)
+    measured_spend(monkeypatch, 6)
     monkeypatch.setattr(payg_peers, "_cache", {})
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
     period = payg_budget.week_start_jst().isoformat()
@@ -381,7 +381,7 @@ async def test_refresh_pressed_during_an_automatic_read_is_not_lost(
 ) -> None:
     page = screen_harness.page
     expect = playwright.async_api.expect
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    fixed_responses.display(monkeypatch)
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     button = page.locator("#usage-refresh")
@@ -416,9 +416,8 @@ def _same_account_peer(monkeypatch: pytest.MonkeyPatch, *, store: bool) -> None:
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps(["peer-a"])})
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "10"})
     config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 6)
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    fixed_responses.display(monkeypatch)
+    measured_spend(monkeypatch, 6)
     monkeypatch.setattr(payg_peers, "_cache", {})
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
     period = payg_budget.week_start_jst().isoformat()

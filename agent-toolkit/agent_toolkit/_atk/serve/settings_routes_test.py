@@ -10,13 +10,14 @@ import quart
 
 from agent_toolkit._atk import config_screen, config_stage_models, git_sync
 from agent_toolkit._atk.loop_state import service as loop_service
-from agent_toolkit._atk.serve import settings_routes, shell_routes
+from agent_toolkit._atk.serve import retained, settings_routes, shell_routes
 from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access, ssh_transport
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import network_retry, usage_settings
 from agent_toolkit._common.next_action import ActionableError, for_error, with_next_action
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._testing import fixed_responses
 
 
 @pytest.fixture(autouse=True)
@@ -125,7 +126,7 @@ async def test_remote_save_timeout_only_instructs_to_read_the_current_value(monk
         raise subprocess.TimeoutExpired(command, kwargs["timeout"])
 
     monkeypatch.setattr(config_access, "run_with_timeout", run)
-    monkeypatch.setattr(config_access, "remote_hosts", lambda **_: ("host",))
+    fixed_responses.hosts(monkeypatch, ("host",))
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
@@ -227,7 +228,7 @@ async def test_refused_stage_models_say_whether_a_candidate_is_missing(monkeypat
     monkeypatch.setattr(config_stage_models, "_connection_levels", lambda *_args: (["medium"], ""))
     monkeypatch.setattr(config_screen, "update_settings", refuse)
     monkeypatch.setattr(config_access, "run_with_timeout", run)
-    monkeypatch.setattr(config_access, "remote_hosts", lambda **_: ("host",))
+    fixed_responses.hosts(monkeypatch, ("host",))
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
@@ -265,7 +266,7 @@ def test_background_snapshot_never_falls_back_to_legacy_reads(monkeypatch, suppo
 @pytest.mark.asyncio
 async def test_startup_prefetches_unselected_hosts_without_migrating_them(monkeypatch):
     calls = []
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("current", "legacy"))
+    fixed_responses.hosts(monkeypatch, ("current", "legacy"))
     monkeypatch.setattr(settings_routes.config_screen, "settings_snapshot", lambda *_args, **_kwargs: {"settings": {}})
 
     def run(command, **_kwargs):
@@ -315,7 +316,7 @@ async def test_selection_joins_one_read_and_saves_only_over_the_displayed_value(
     reads: list[str] = []
     saved = {"serve_host": "shown"}
     updates: list[dict] = []
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: (host,))
+    fixed_responses.hosts(monkeypatch, (host,))
 
     def snapshot(target, *, read_only=False):
         reads.append(target)
@@ -363,7 +364,7 @@ async def test_selection_joins_one_read_and_saves_only_over_the_displayed_value(
 
 @pytest.mark.asyncio
 async def test_remote_read_failure_reason_is_returned_for_the_host_row(monkeypatch):
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("offline",))
+    fixed_responses.hosts(monkeypatch, ("offline",))
 
     def snapshot(_target, **_kwargs):
         raise WebInputError("SSH先に接続できません", next_action="接続先とSSHの接続を確認する")
@@ -430,7 +431,7 @@ async def test_settings_save_distinguishes_unsent_from_unconfirmed_and_never_rep
 
     monkeypatch.setattr(ssh_transport, "control_path", connect)
     monkeypatch.setattr(config_access, "run_with_timeout", run)
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
+    fixed_responses.hosts(monkeypatch, ("host",))
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
@@ -538,7 +539,7 @@ def test_remote_temporary_remove_never_becomes_clear_all(monkeypatch, tmp_path, 
 @pytest.mark.asyncio
 async def test_temporary_actions_do_not_allow_retired_keys_or_account_writes(monkeypatch):
     sent = []
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
+    fixed_responses.hosts(monkeypatch, ("host",))
     monkeypatch.setattr(settings_routes, "_remote_update", lambda *args: sent.append(args))
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
@@ -588,7 +589,7 @@ async def test_a_refused_save_shows_an_action_only_when_the_reason_does_not_tell
         return subprocess.CompletedProcess(operation, 2, b"", text.encode())
 
     monkeypatch.setattr(config_screen, "update_settings", refuse)
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("peer",))
+    fixed_responses.hosts(monkeypatch, ("peer",))
     monkeypatch.setattr(config_access, "remote_snapshot", lambda _host: ({"settings": {"serve_host": {}}}, run))
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
@@ -625,7 +626,7 @@ async def test_stage_model_save_reports_only_the_destination_diagnosis(monkeypat
             err = f"内部の診断\n警告: {key} の {candidate} は未確認です\n次の操作: モデル名を確認する"
         return subprocess.CompletedProcess(operation, 2 if reject else 0, b"", err.encode())
 
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("peer",))
+    fixed_responses.hosts(monkeypatch, ("peer",))
     monkeypatch.setattr(
         config_access, "remote_snapshot", lambda host: ({"settings": {key: {}}, "temporary": {"individual": True}}, run)
     )
@@ -646,7 +647,7 @@ async def test_stage_model_save_reports_only_the_destination_diagnosis(monkeypat
 
 @pytest.mark.asyncio
 async def test_refresh_rejects_removed_host(monkeypatch):
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("current",))
+    fixed_responses.hosts(monkeypatch, ("current",))
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
@@ -710,7 +711,7 @@ async def test_hosts_changed_outside_the_screen_are_read_without_a_restart(monke
 
 @pytest.mark.asyncio
 async def test_retry_remote_snapshot_does_not_replay_previous_timeout(monkeypatch, caplog):
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
+    fixed_responses.hosts(monkeypatch, ("host",))
     app = quart.Quart(__name__)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
     observations = settings_routes.retained.for_app(app)
@@ -729,7 +730,7 @@ async def test_retry_remote_snapshot_does_not_replay_previous_timeout(monkeypatc
     await client.post("/api/settings/refresh?host=host")
     assert sample.wake.is_set()
     assert (await (await client.get(url)).get_json())["settings_state"] == "pending"
-    monkeypatch.setattr(config_access, "remote_snapshot", lambda *_args, **_kwargs: ({"settings": {}}, None))
+    fixed_responses.snapshot(monkeypatch, {"settings": {}})
     await observations.refresh("settings", "host", sample)
     assert (await (await client.get(url)).get_json())["settings_state"] == "ready"
 
@@ -764,7 +765,7 @@ async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, 
 
 @pytest.mark.asyncio
 async def test_single_periodic_failure_keeps_the_previous_settings(monkeypatch, caplog):
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
+    fixed_responses.hosts(monkeypatch, ("host",))
     app = quart.Quart(__name__)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
     observations = settings_routes.retained.for_app(app)
@@ -798,7 +799,7 @@ async def test_single_periodic_failure_keeps_the_previous_settings(monkeypatch, 
 
 @pytest.mark.asyncio
 async def test_refresh_after_a_hidden_failure_keeps_the_displayed_value(monkeypatch):
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
+    fixed_responses.hosts(monkeypatch, ("host",))
     app = quart.Quart(__name__)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
     observations = settings_routes.retained.for_app(app)
@@ -817,7 +818,7 @@ async def test_table_repair_checks_expected_at_destination(monkeypatch, remote):
     key = "account_settings"
     shown = "{"
     settings_routes.config_settings.save_config({key: shown})
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
+    fixed_responses.hosts(monkeypatch, ("host",))
     update = config_screen.update_settings
 
     def save_after_another_writer(payload):
@@ -851,7 +852,7 @@ async def test_table_repair_checks_expected_at_destination(monkeypatch, remote):
 async def test_temporary_save_is_refused_when_the_shown_value_was_changed_elsewhere(monkeypatch, action, latest):
     key = "codex_payg_weekly_budget_usd"
     usage = config_screen.config_usage
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ())
+    fixed_responses.hosts(monkeypatch, ())
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
@@ -869,7 +870,7 @@ async def test_temporary_save_is_refused_when_the_shown_value_was_changed_elsewh
 def test_old_remote_cannot_ignore_temporary_preconditions(monkeypatch, action):
     key = "codex_payg_weekly_budget_usd"
     snapshot = {"settings": {key: {}}, "temporary": {"individual": True}}
-    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host: (snapshot, None))
+    fixed_responses.snapshot(monkeypatch, snapshot)
     payload = (
         {"action": action, "expected_values": {key: "5"}}
         if action == "temporary-clear"
@@ -900,3 +901,35 @@ def test_removal_checks_deadline_even_when_the_value_matches(action, reserve):
     assert usage.temporary_settings() == {key: value}
     config_screen.update_settings({**payload, deadline: current})
     assert not usage.temporary_settings()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["temporary", "temporary-value", "temporary-remove", "temporary-clear"])
+async def test_remote_temporary_conflict_rereads_the_destination_before_answering(monkeypatch, action):
+    key = "codex_payg_weekly_budget_usd"
+    snapshot = {"settings": {key: {}}, "temporary": {"individual": True, "checked_updates": True}}
+    next_action = config_screen.temporary_conflict_action(action)
+    reads = []
+
+    def refuse(host, operation, payload):
+        assert host == "peer" and payload["action"] == action
+        return subprocess.CompletedProcess(operation, 2, b"", f"失敗: 競合\n次の操作: {next_action}".encode())
+
+    async def reread(kind, host):
+        reads.append((kind, host))
+
+    fixed_responses.hosts(monkeypatch, ("peer",))
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host: (snapshot, refuse))
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    monkeypatch.setattr(retained.for_app(app), "reread", reread)
+    payload = (
+        {"action": action, "expected_values": {key: "5"}}
+        if action == "temporary-clear"
+        else {"action": action, "key": key, "expected": "5"}
+    )
+    response = await app.test_client().post("/api/settings?host=peer", json=payload)
+    assert response.status_code == 409
+    assert (await response.get_json())["next_action"] == next_action
+    assert reads == [("settings", "peer")]

@@ -61,7 +61,7 @@ description: >
 
 ### 指示と連絡の伝え方
 
-- **ユーザーの指示**: 1回限りでも続けて守るものでも、AWIに登録する（新規は`atk wi add --source=intervene`）。
+- **ユーザーの指示**: 1回限りでも続けて守るものでも、AWIに登録する（新規は`atk wi add --source=intervene --from-wi <WI名かnone>`）。
   数分で読むのは、宛先のリポジトリの公開担当の場所のオーケストレーターだけである。
   `--target-repo`は、指示が扱うリポジトリ（process-loopの動き方なら`agent-toolkit`を持つリポジトリ）を`atk config repos list`のキーから選ぶ。
   レーンや担当の停止など、場所の決まった操作では、対象の`<ユーザー>@<ホスト>`を本文に書く。

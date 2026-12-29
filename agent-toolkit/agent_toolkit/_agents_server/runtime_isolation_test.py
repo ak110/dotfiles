@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._atk import claude_connection, config_env
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.agents_server_support import AssistantMessage, QueueClaudeClient, configure_claude_payg
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 
@@ -48,7 +49,7 @@ async def test_sdk_child_environment(
     monkeypatch.setattr(child_environment, "_INHERITED", {})
     child_environment.prepare(os.environ)
     selected = claude_connection.Connection(kind, api if kind == "payg" else None, (api,))
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: claude_connection.Candidates((selected,)))
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((selected,)))
     effective: list[dict[str, str]] = []
 
     def factory(options: Any) -> QueueClaudeClient:

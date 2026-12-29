@@ -329,13 +329,13 @@ def _same_distinction(judged: str | None, current: str) -> bool:
     return judged is None or _PREREQUISITES.sub("", _unmarked(judged)) == _PREREQUISITES.sub("", _unmarked(current))
 
 
-def _reply_guidance(entry: tuple[pathlib.Path, str, str, str, str | None]) -> str:
+def _reply_guidance(entry: tuple[pathlib.Path, str, str, str, str | None], shown: set[str]) -> str:
     path, _repo, text, _state, kind = entry
     if kind != WI_TYPE_UWI or uwi_scan.only_choices_pending(text):
         return ""
-    if parse_source(text) == GLATASKS_SOURCE:
-        return f"\n  - 要求の全文の添付があれば割り当てる。なければ: {user_utterance.launch_for_uwi(path.name)}"
-    return f"\n  - {user_utterance.launch_for_uwi(path.name)}"
+    glatasks = parse_source(text) == GLATASKS_SOURCE
+    condition = "要求の全文の添付があれば割り当てる。なければ: " if glatasks else ""
+    return f"\n  - {condition}{user_utterance.launch_for_uwi(path.name, shown=shown)}"
 
 
 def _full(rows: list[_Row]) -> list[str]:
@@ -445,7 +445,7 @@ def _quota_block() -> tuple[bool, str]:
     if block is None:
         return False, ""
     release = claude_quota_guard.format_release_estimate(
-        None if block.review_at is None else block.review_at.timestamp(), explain=block.cause == "pace"
+        None if block.retry_at is None else block.retry_at.timestamp(), explain=block.cause == "pace"
     )
     return True, "。".join(filter(None, (block.reason, "`execute`のほかの候補も使えない", release)))
 
@@ -709,10 +709,11 @@ def table(
         lines.append(found.quota)
     if not found.draining and here.supervisor_id is not None:
         lines += _surplus_lines(here.supervisor_id, idle=found.idle)
+    guidance_shown: set[str] = set()
     if found.immediate:
-        replies = {entry[0].name: _reply_guidance(entry) for item in snapshots for entry in item.candidates}
+        replies = {entry[0].name: entry for item in snapshots for entry in item.candidates}
         lines += ["", f"## すぐ処置するもの {len(found.immediate)}件"]
-        lines += [row.line + replies[row.name] for row in found.immediate]
+        lines += [row.line + _reply_guidance(replies[row.name], guidance_shown) for row in found.immediate]
     written = [
         path
         for item in snapshots
@@ -731,7 +732,10 @@ def table(
             f"## ユーザーが直接書いた新しいWI {len(written)}件（同じ本文では1回だけ出す）",
             f"対象: {'、'.join(path.name for path in written)}",
         ]
-        lines.append(f"作業の完了を待たずに答える問いか是正が本文にあれば: {user_utterance.launch_for_wi()}")
+        lines.append(
+            user_utterance.classification(guidance_shown)
+            + f"作業の完了を待たずに答える問いか是正が本文にあれば: {user_utterance.launch_for_wi()}"
+        )
     counts = "、".join(f"〔{mark}〕{sum(row.mark == mark for row in found.queue)}件" for mark in "新変済")
     lines += ["", f"## 割り当ての列 {len(found.queue)}件（{counts}）"]
 

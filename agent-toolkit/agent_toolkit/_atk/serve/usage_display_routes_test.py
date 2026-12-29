@@ -21,7 +21,7 @@ from agent_toolkit._common import (
     usage_allocation,
     usage_settings,
 )
-from agent_toolkit._testing import limit_policies, usage_routes_support
+from agent_toolkit._testing import fixed_responses, limit_policies, usage_routes_support
 
 usage_client = usage_routes_support.usage_client
 
@@ -40,7 +40,9 @@ async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_c
         week = payg_budget.week_start_jst(current)
         budget = payg_budget.parse_budget(raw[engine])
         amount = usage[engine] if week.day == 22 else 0.0
-        return payg_budget.PaygBudgetStatus(engine, raw[engine], budget, budget is None, amount, week, False)
+        return payg_budget.PaygBudgetStatus(
+            engine, raw[engine], budget, budget is None, amount, week, False, usage_measured=True
+        )
 
     monkeypatch.setattr(config, "payg_budget_status", snapshot)
 
@@ -362,7 +364,7 @@ async def test_account_setting_is_saved_for_the_hosts_account(usage_client, monk
     usage_settings.record_metadata("codex", {"account": "mail-org", "contract": "pro"})
     key = hashlib.sha256(b"codex:mail-org").hexdigest()
     remote_updates = []
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("remote-host",))
+    fixed_responses.hosts(monkeypatch, ("remote-host",))
     monkeypatch.setattr(
         settings_routes, "_remote_update", lambda host, payload, _expected: remote_updates.append((host, payload))
     )
@@ -417,7 +419,7 @@ async def test_remote_account_setting_is_not_shown_with_a_read_started_before_sa
     def remote_update(_host: str, payload: dict, _expected: object) -> None:
         saved["value"] = payload["value"]
 
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: (host,))
+    fixed_responses.hosts(monkeypatch, (host,))
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: (host,))
     monkeypatch.setattr(usage_routes, "_remote_usage", remote_usage)
     monkeypatch.setattr(settings_routes, "_remote_update", remote_update)

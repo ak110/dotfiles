@@ -23,7 +23,7 @@ from pathlib import Path
 
 from agent_toolkit._common import plugin_root_leases, private_directory, published_distribution, service_distribution
 
-from pytools._internal import claude_plugin_references, common, log_format, winutils
+from pytools._internal import claude_plugin_references, common, log_format, plugin_registrations, winutils
 
 logger = logging.getLogger(__name__)
 _WINDOWS = os.name == "nt"
@@ -38,7 +38,6 @@ _LEGACY_RETIREMENTS = Path("retired-releases.json")
 _PUBLISHED_SOURCE = Path(published_distribution.PUBLISHED_SOURCE)
 _LOCAL_CATALOGS = (MARKETPLACE_TARGET, MARKETPLACE_SOURCE)
 _REGISTRATION_PREFIX = ".registered-"
-OPENCODE_SKILL_OWNER = ".dotfiles-opencode-skill"
 _SOURCE_PATHS = (Path("agent-toolkit"), Path("agent-basics"), MARKETPLACE_SOURCE.parent)
 
 
@@ -237,43 +236,13 @@ def record_registration_target(release: Path, destination: Path) -> None:
         raise OSError(f"配布物の登録先を記録できない: {pin}")
 
 
-def _opencode_references(target: Path, release: Path) -> bool:
-    # 中断時は規範と各スキルが別々の配布物を参照しうる。 pyfltr: allow-comment(判断の理由)
-    needle = f"`{release.as_posix()}/agent-toolkit`".encode()
-    with contextlib.suppress(FileNotFoundError):
-        if needle in target.read_bytes():
-            return True
-    try:
-        skills = list((target.parent / "skills").iterdir())
-    except FileNotFoundError:
-        return False
-    for skill in skills:
-        if not skill.name.startswith(("agent-toolkit-", "agent-basics-")) or common.is_link_like(skill):
-            continue
-        with contextlib.suppress(FileNotFoundError, NotADirectoryError):
-            (skill / OPENCODE_SKILL_OWNER).stat()
-            if needle in (skill / "SKILL.md").read_bytes():
-                return True
-    return False
-
-
 def _registered(release: Path) -> bool:
     try:
         for pin in release.iterdir():
             if not pin.name.startswith(_REGISTRATION_PREFIX):
                 continue
             target = Path(os.fsdecode(pin.read_bytes()))
-            if target.name == "plugins.json":
-                _, settings = common.read_settings(target)
-                if any(
-                    isinstance(item, dict) and item.get("path") == str(release.resolve())
-                    for item in settings.get("entries", [])
-                ):
-                    return True
-            elif target.name == "agent-toolkit.md":
-                if _opencode_references(target, release):
-                    return True
-            else:
+            if plugin_registrations.is_registered(target, release):
                 return True
     except (OSError, ValueError, TypeError) as error:
         logger.warning("登録先を確認できないため配布物の回収を次回に回す: %s: %s", release, error, extra=log_format.LOG_ONLY)

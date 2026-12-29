@@ -15,7 +15,7 @@ from claude_agent_sdk._internal.message_parser import parse_message
 from agent_toolkit._agents_server import claude, manager, result_contract, resume_waits, state, state_publication
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._common import host_homes, quota_recovery
-from agent_toolkit._testing import late_descendant, limit_policies, manager_conversation
+from agent_toolkit._testing import fixed_responses, late_descendant, limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     FakeBackend,
@@ -199,10 +199,9 @@ async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkey
     credit_file = tmp_path / "credits.env"
     credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
     caplog.set_level("INFO", logger="agent-toolkit.agents-server.claude")
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates(
+    fixed_responses.connections(
+        monkeypatch,
+        claude_connection.Candidates(
             (claude_connection.Connection("credits", str(credit_file)), claude_connection.Connection("subscription"))
         ),
     )
@@ -618,10 +617,9 @@ async def test_sleeping_retry_resumes_when_usage_recovers(
 ) -> None:
     credit_file = tmp_path / "credits.env"
     credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates(
+    fixed_responses.connections(
+        monkeypatch,
+        claude_connection.Candidates(
             (claude_connection.Connection("credits", str(credit_file)), claude_connection.Connection("subscription"))
         ),
     )

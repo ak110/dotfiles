@@ -12,6 +12,7 @@ import sqlite3
 from typing import Any
 
 from agent_toolkit._common import display_time, effort, model_pricing, usage_consumption, usage_observation
+from wi_stage_costs_daily import kind_shares, purpose
 from wi_stage_costs_index import load_records
 from wi_stage_costs_methods import method_costs, method_shares, method_table
 from wi_stage_costs_records import (
@@ -118,6 +119,9 @@ def period_price(
     merge_shares: dict[str, float],
     pruned: bool,
     has_wi_data: bool,
+    surplus: dict[str, float],
+    *,
+    registration_gap: bool = False,
 ) -> dict[str, Any]:
     since, until = period
     children = _children(sessions)
@@ -141,6 +145,7 @@ def period_price(
     roles: dict[str, float] = collections.defaultdict(float)
     without_role: dict[tuple[str, str], float] = collections.defaultdict(float)
     methods: dict[str, float] = collections.defaultdict(float)
+    by_cell: dict[tuple[str, str, str], list[float]] = collections.defaultdict(lambda: [0.0, 0.0])
     by_use: dict[str, dict[str, float]] = {use: collections.defaultdict(float) for use in USES}
     by_document: dict[str, float] = collections.defaultdict(float)
     conversations = {}
@@ -184,6 +189,8 @@ def period_price(
             continue
         role = "オーケストレーター" if sid in roots else item.role if item else None
         shares = method_shares(sid, sessions, merge_shares)
+        kinds = kind_shares(sid, sessions, surplus)
+        models_seen: set[str] = set()
         if not usage.responses and (started is None or started >= since):
             missing.add(sid)
         context = responses = 0
@@ -225,13 +232,21 @@ def period_price(
                 group["unpriced"] += 1
             else:
                 group["known_usd"] += response.usd
+                name = role or "不明"
                 if role is None and item is not None and item.launch_kind is not None:
                     without_role[item.launch_kind, item.label] += response.usd
+                    name = purpose(item.launch_kind, item.label)
                 else:
-                    roles[role or "不明"] += response.usd
+                    roles[name] += response.usd
+                model = response.model or "不明"
+                for kind, part in kinds.items():
+                    cell = by_cell[name, model, kind]
+                    cell[0] += response.usd * part
+                    cell[1] += 0.0 if model in models_seen else part
+                models_seen.add(model)
                 for use, part in uses.items():
-                    kind, document = split_document(use)
-                    by_use[kind][usage.runtime or "不明"] += part
+                    use_kind, document = split_document(use)
+                    by_use[use_kind][usage.runtime or "不明"] += part
                     if document is not None:
                         by_document[document] += part
                 for method, part in shares.items():
@@ -257,7 +272,7 @@ def period_price(
     accepted = adopted - uncertain
     known = sum(roles.values()) + sum(without_role.values())
     roles.update(_without_role(without_role, known))
-    complete = bool(counted) and not missing and not pruned
+    complete = bool(counted) and not missing and not pruned and not registration_gap
     return {
         "scope": (
             "開始以上終了未満の、スーパーバイザーの配下の全レーン・起動元・配下の応答（未取り込み・却下・再試行も含む）。"
@@ -269,6 +284,7 @@ def period_price(
         "unassigned_adoption_reasons": dict(collections.Counter(unassigned[name] for name in sorted(uncertain)).most_common()),
         "adopted_wis": sorted(accepted),
         "pruned": pruned,
+        "registration_gap": registration_gap,
         "responses": len(counted) + len(unmeasured),
         "unmeasured_responses": len(unmeasured),
         "known_usd": known,
@@ -276,15 +292,20 @@ def period_price(
         "usd_per_adopted": known / len(accepted) if accepted and complete and not uncertain else None,
         "missing_sessions": sorted(missing),
         "by_model": by_model,
+        "usd_by_role_model_kind": [[*key, *value] for key, value in sorted(by_cell.items())],
         "known_usd_by_role": roles,
         "known_usd_by_use": by_use,
         "known_usd_by_document": dict(sorted(by_document.items(), key=lambda item: -item[1])),
-        "methods": method_costs(methods, processed, adopted, has_wi_data, WEEKLY_TARGET),
+        "methods": method_costs(methods, processed, adopted, has_wi_data, WEEKLY_TARGET, cost_gap=not complete),
         "orchestrator_wakes": _wake_costs(wakes),
         "lane_conversations": conversations,
         "outside_usd": outside_usd,
         "outside_sessions": sorted(outside_sessions),
     }
+
+
+def _cost_gap(cost: dict[str, Any]) -> bool:
+    return bool(cost.get("registration_gap") or cost.get("missing_sessions") or cost.get("pruned"))
 
 
 def _quota_rows(api_cost: dict[str, Any], weekly_used: dict[str, float]) -> list[str]:
@@ -298,13 +319,15 @@ def _quota_rows(api_cost: dict[str, Any], weekly_used: dict[str, float]) -> list
         bucket = _quota_bucket_for_model(str(model))
         if bucket:
             spent[bucket] += stats.get("known_usd", 0.0)
-    adopted = _all_adopted(api_cost)
+    adopted = None if _cost_gap(api_cost) else _all_adopted(api_cost)
     used_by_bucket = {bucket: weekly_used.get(bucket, 0.0) for bucket in spent}
     limits = {
         bucket: usd / used_by_bucket[bucket] * 100 / WEEKLY_TARGET for bucket, usd in spent.items() if used_by_bucket[bucket]
     }
 
     def row(name: str, used: str, usd: float, limit: float | None) -> str:
+        if _cost_gap(api_cost):
+            limit = None
         actual = usd / adopted if adopted else None
         cells = [
             used,
@@ -343,6 +366,9 @@ def place_summary(
             spent[bucket] += stats.get("known_usd", 0.0)
     return {
         "kind": PLACE_KIND,
+        "registration_gap": api_cost.get("registration_gap", False),
+        "missing_sessions": len(api_cost.get("missing_sessions", [])),
+        "pruned": api_cost.get("pruned", False),
         "host": host,
         "since": since.isoformat(),
         "until": until.isoformat(),
@@ -407,10 +433,14 @@ def _places_lines(api_cost: dict[str, Any], places: list[dict[str, Any]], exclud
     adopted = len(names) if names or all(place["adopted_wis"] is not None for place in places) else None
     if adopted is None:
         adopted = _all_adopted(api_cost)
-    complete = not excluded
+    gaps = [place["host"] for place in places if place.get("registration_gap")]
+    cost_gap = any(_cost_gap(place) for place in places)
+    complete = not excluded and not cost_gap
     total = sum(place["known_usd"] for place in places)
 
     def row(name: str, used: str, usd: float, limit: float | None) -> str:
+        if cost_gap:
+            limit = None
         actual = usd / adopted if adopted and complete else None
         cells = [
             used,
@@ -424,8 +454,20 @@ def _places_lines(api_cost: dict[str, Any], places: list[dict[str, Any]], exclud
     known_limits = [value for value in limits.values() if value is not None]
     lines = [
         f"合計（API換算、{len(places)}か所）: {total:.2f}ドル、採用: {'不明' if adopted is None else adopted}件"
-        + ("" if complete else f"（受け取れない場所{len(excluded)}か所の分を含まない。採用1件あたりと倍率は不明）"),
+        + (f"（受け取れない場所{len(excluded)}か所の分を含まない。採用1件あたりと倍率は不明）" if excluded else "")
+        + (
+            f"（{'、'.join(gaps)}の担当の登録に欠落の可能性。件数不明。合計は既知分、採用1件あたりと倍率は不明）"
+            if gaps
+            else ""
+        ),
         "",
+        *(
+            f"欠測: {place['host']}で費用を読めない会話{place.get('missing_sessions', 0)}件"
+            + ("、保持期間を過ぎた世代は件数不明" if place.get("pruned") else "")
+            + "。合計は既知分、採用1件あたりと倍率は不明"
+            for place in places
+            if place.get("missing_sessions") or place.get("pruned")
+        ),
         "| 場所 | ドル | process-loopの外の会話の分（合計外） |",
         "| --- | ---: | ---: |",
         *(f"| {place['host']} | {place['known_usd']:.2f} | {place.get('outside_usd', 0.0):.2f} |" for place in places),
@@ -461,16 +503,20 @@ def cost_table(
     known = api_cost["known_usd"]
     adopted = _all_adopted(api_cost)
 
+    gap = _cost_gap(api_cost)
+
     def share(value: float) -> str:
         return f"{value / known:.1%}" if known else "不明"
 
     def per_adopted(value: float) -> str:
-        return f"{value / adopted:.2f}" if adopted else "不明"
+        return f"{value / adopted:.2f}" if adopted and not gap else "不明"
 
     lines = [
         f"期間: {display_time.format_display_time(since.timestamp())}〜{display_time.format_display_time(until.timestamp())}",
         f"合計（API換算）: {known:.2f}ドル、採用: {'不明' if adopted is None else adopted}件",
     ]
+    if api_cost.get("registration_gap"):
+        lines.append("欠測: 担当の登録が回収対象の期間を含む。欠けた件数と金額は不明。合計は既知分のみで、採用1件あたりは不明")
     if reasons := api_cost["unassigned_adoption_reasons"]:
         details = "、".join(f"{reason} {count}件" for reason, count in reasons.items())
         lines.append(f"うち、この場所のレーンに付かない採用: {sum(reasons.values())}件（{details}）")
@@ -478,7 +524,9 @@ def cost_table(
         lines.append("このホストに、期間内のprocess-loopの記録がない。process-loopを動かしているホストで実行する")
     if api_cost["missing_sessions"] or api_cost["pruned"]:
         pruned = "、保持期間を過ぎたオーケストレーターの世代を含まない" if api_cost["pruned"] else ""
-        lines.append(f"欠測: 費用を読めない会話{len(api_cost['missing_sessions'])}件{pruned}。合計と割合は読めた分だけを示す")
+        lines.append(
+            f"欠測: 費用を読めない会話{len(api_cost['missing_sessions'])}件{pruned}。合計と割合は既知分、採用1件あたりは不明"
+        )
     if outside := api_cost.get("outside_usd"):
         sessions = len(api_cost["outside_sessions"])
         lines.append(f"process-loopの外の会話が起動した分（合計に含めない）: {outside:.2f}ドル（会話{sessions}件）")
