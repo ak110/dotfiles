@@ -468,10 +468,11 @@ def test_default_without_shared_file(tmp_path, local_notes, capsys):
     assert git.git_output(local_notes, "rev-parse", "HEAD") == head
 
 
-def test_same_value_preserves_unknown_shared_keys(tmp_path, local_notes):
+def test_saving_preserves_unknown_shared_keys(tmp_path, local_notes):
     key = "session_review_auto_start"
     path = local_notes / config_settings.SHARED_SETTINGS_FILENAME
-    saved = {key: "false", "future_setting": "kept"}
+    future = {"future_setting": "kept", "number": 7, "object": {"enabled": True}, "array": [None, 3]}
+    saved = {key: "false", **future}
     path.write_text(json.dumps(saved), encoding="utf-8")
     assert _main(tmp_path, "config", "set", key, "false") == 2
     assert json.loads(path.read_text(encoding="utf-8")) == saved
@@ -480,6 +481,11 @@ def test_same_value_preserves_unknown_shared_keys(tmp_path, local_notes):
     assert _main(tmp_path, "config", "set", key, "false") == 0
     assert git.git_output(local_notes, "rev-parse", "HEAD") == head
     assert not git.git_output(local_notes, "status", "--porcelain")
+    assert _main(tmp_path, "config", "set", key, "--clear") == 0
+    assert json.loads(path.read_text(encoding="utf-8")) == future
+    assert _main(tmp_path, "config", "set", key, "false") == 0
+    assert json.loads(git.git_output(local_notes, "show", f"HEAD:{path.name}")) == saved
+    assert config_settings.load_shared_settings(path) == {key: "false"}
 
 
 def test_changed_value_requires_local_commit(tmp_path, local_notes, monkeypatch, capsys):
