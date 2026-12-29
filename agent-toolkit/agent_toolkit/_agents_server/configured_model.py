@@ -61,7 +61,9 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
     ):
         return None
     try:
-        candidates = await run_file_operation(config.parse_unresolved_model_candidates, model_type)
+        candidates = await run_file_operation(
+            config.parse_unresolved_model_candidates, model_type, launch_kind=session.launch_kind
+        )
         if limit := connection_limit.current():
             candidates = [candidate for candidate in candidates if candidate[0] == limit.engine]
         excluded: dict[tuple[str, str, str], str] = {}
@@ -196,7 +198,7 @@ def has_other_pass1_candidate(session: SessionState) -> bool:
     if model_type is None or model_type == "cli":
         return False
     try:
-        candidates = config.parse_unresolved_model_candidates(model_type)
+        candidates = config.parse_unresolved_model_candidates(model_type, launch_kind=session.launch_kind)
         recorded = candidate_exclusions.current_reasons(
             model_type,
             session.launch_kind,
