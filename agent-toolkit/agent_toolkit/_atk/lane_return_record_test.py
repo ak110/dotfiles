@@ -53,7 +53,8 @@ def test_return_during_integration_warns_and_keeps_the_return(
     assert 'source="lane-return-record"' in error
     assert "--discard" in error, "差し戻しを再発行せずに進められる回収の手段を示す"
     assert lane_records.RETURNED_KEY not in json.loads(path.read_text(encoding="utf-8"))
-    assert path.stem in error and other.stem not in error and _WORKING not in error
+    assert error.count(path.stem) == 1 and other.stem not in error and _WORKING not in error
+    assert _RETURNED in error and "再実行" not in error
     assert [entry["wi"] for entry in json.loads(other.read_text(encoding="utf-8"))[lane_records.RETURNED_KEY]] == [_WORKING]
 
 

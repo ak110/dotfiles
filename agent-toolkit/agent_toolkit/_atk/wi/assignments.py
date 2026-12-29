@@ -92,6 +92,12 @@ def submitting_since(record_path: pathlib.Path) -> str | None:
         return None
 
 
+class _LaneBusy(ValueError):
+    def __init__(self, reason: str) -> None:
+        super().__init__(Check.OWNER.explain(f"{reason}。その終了後に同じ操作を再実行する"))
+        self.reason = reason
+
+
 def _acquire(stream: typing.IO[str], record_path: pathlib.Path, *, blocking: bool) -> None:
     deadline = None
     while True:
@@ -102,7 +108,7 @@ def _acquire(stream: typing.IO[str], record_path: pathlib.Path, *, blocking: boo
             holder = _read_holder(record_path)
             reason = f"レーン{record_path.stem}を{holder.description}が使っている"
             if not blocking:
-                raise ValueError(Check.OWNER.explain(f"{reason}。その終了後に同じ操作を再実行する")) from error
+                raise _LaneBusy(reason) from error
             now = time.monotonic()
             if holder.submitting_since is not None or (deadline is not None and now >= deadline):
                 raise ActionableError(
@@ -211,6 +217,8 @@ def record_returns(names: set[str], at: float) -> list[str]:
                 record[RETURNED_KEY] = [*kept, *({"wi": name, "at": at} for name in sorted(returned))]
                 save(path, record)
             recorded.append(str(record.get("lane")))
+        except _LaneBusy as error:
+            failures.append(f"{error.reason}（{'、'.join(sorted(matched))}）")
         except (OSError, ValueError) as error:
             failures.append(f"{path.stem}（{', '.join(sorted(matched))}）: {error}")
     if failures:
