@@ -193,3 +193,27 @@ def test_missing_conversation_is_reported(agent_id: str, tmp_path: pathlib.Path,
     output = capsys.readouterr()
     assert _boundary(first, third) in output.out
     assert second in output.err and "3件のうち1件" in output.err
+
+
+def test_markdown_identifies_each_workspace(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    for project in ("one", "two"):
+        _write_jsonl(
+            tmp_path / "projects" / project / "sample.jsonl",
+            [
+                {
+                    "type": "user",
+                    "cwd": f"/project-{project}",
+                    "gitBranch": f"branch-{project}",
+                    "message": {"content": f"発話-{project}"},
+                }
+            ],
+        )
+    _logs("sample", "--format", "markdown")
+    output = capsys.readouterr().out
+    assert output.count("# Session:") == output.count("| セッションID |") == 1
+    for project in ("one", "two"):
+        assert output.index(f"/project-{project}") < output.index(f"branch-{project}") < output.index(f"発話-{project}")
+    assert output.index("発話-one") < output.index("/project-two")

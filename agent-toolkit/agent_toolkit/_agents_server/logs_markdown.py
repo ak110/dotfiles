@@ -85,17 +85,26 @@ def render_session(
 ) -> str:
     parts = [(record_path, records), *additional]
     metadata = metadata_from_records(engine, [row for _, rows in parts for row in rows] if additional else records, session_id)
-    lines = [f"# Session: {metadata.title}", "", "| 項目 | 値 |", "| --- | --- |"]
+    sources = [metadata_from_records(engine, rows, session_id) for _, rows in parts] if additional else [metadata]
+    fields = {
+        "プロジェクト": [item.cwd for item in sources],
+        "ブランチ": [item.branch for item in sources],
+        "タイトル": [item.title for item in sources],
+    }
+    common = {name: values[0] for name, values in fields.items() if len(set(values)) == 1}
+    title = common.get("タイトル") or session_id[:8]
+    lines = [f"# Session: {title}", "", "| 項目 | 値 |", "| --- | --- |"]
     for label, value in (
         ("セッションID", metadata.session_id),
-        ("プロジェクト", metadata.cwd),
-        ("ブランチ", metadata.branch),
-        ("タイトル", metadata.title),
+        *common.items(),
         ("期間", _period(metadata.started_at, metadata.ended_at)),
     ):
         lines.append(f"| {label} | {_escape_cell(value or '記録なし')} |")
     lines.append("")
-    for record_path, records in parts:
+    for index, (record_path, records) in enumerate(parts):
+        for name, values in fields.items():
+            if name not in common:
+                lines.extend([f"{name}: {_escape_cell(values[index] or '記録なし')}", ""])
         _render_events(
             lines,
             session_record_format.record_events(engine, _display_records(engine, records)),
