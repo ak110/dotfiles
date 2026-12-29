@@ -179,9 +179,9 @@
       "formal_verification": []
     },
     "wi-add-sync": {
-      "summary": "WIを投入・編集し、private-notesへコミットしてリモートへ届ける",
-      "entry": "atk wi add / edit / commit",
-      "state": "private-notesのWIファイル、コミット、リモートへのプッシュ、同期ロック",
+      "summary": "WIを投入・編集し、private-notesへコミットしてリモートへ届ける。完了したWIを月ごとに退避し、再開時に復元する",
+      "entry": "atk wi add / edit / commit、裏同期の自動退避、WIの再開",
+      "state": "private-notesのWIファイル、コミット、リモートへのプッシュ、同期ロック、月別の退避記録と復元先",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/wi/add*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/sync*.py",
@@ -192,13 +192,20 @@
         "agent-toolkit/agent_toolkit/_atk/notes_merge*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/conflict_copy.py",
         "agent-toolkit/agent_toolkit/_git/command.py",
-        "agent-toolkit/agent_toolkit/_git/environment.py"
+        "agent-toolkit/agent_toolkit/_git/environment.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/archive*.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/restore.py",
+        "agent-toolkit/agent_toolkit/_common/wi_archive.py"
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/git_sync_test.py::test_notes_cli_with_upstream_states",
         "agent-toolkit/agent_toolkit/_atk/git_environment_test.py::test_worker_sends_private_notes_only_to_their_remote",
         "agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py::test_worker_pushes_locally_committed_changes_without_holding_git_lock_during_network",
-        "agent-toolkit/agent_toolkit/_atk/wi/mutations/targets_test.py::TestSkipPush::test_real_git_transitions_push_and_recover_after_remote_advances"
+        "agent-toolkit/agent_toolkit/_atk/wi/mutations/targets_test.py::TestSkipPush::test_real_git_transitions_push_and_recover_after_remote_advances",
+        "agent-toolkit/agent_toolkit/_atk/wi/archive_test.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/archive_merge_test.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/archive_writer_test.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/restore_test.py"
       ],
       "formal_verification": [
         "git-sync-interleavings",
@@ -287,6 +294,56 @@
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/wi/transfer_commands_test.py::test_transfer_commands_select_only_the_listed_repositories"
+      ]
+    },
+    "tool-result-redaction": {
+      "summary": "会話と記録に入る前にツール結果の秘匿値を伏せ、一覧の取得失敗を知らせる",
+      "entry": "session.append（tool-result）",
+      "state": "置換後のツール結果、会話ごとの失敗通知",
+      "owners": [
+        "agent-toolkit/hooks/redact_secrets.ts",
+        "agent-toolkit/hooks/secret_patterns.json",
+        "agent-toolkit/hooks/plugin_launch.ts",
+        "agent-toolkit/hooks/automated_message.ts",
+        "agent-toolkit/skills/atk-mode/scripts/secret_catalog.py",
+        "agent-toolkit/agent_toolkit/_atk/secret_values.py"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/secret_values_test.py"
+      ]
+    },
+    "serve-passkey": {
+      "summary": "パスキーで本人を確認し、認証が必要な画面と操作を保護する",
+      "entry": "atk serveのログインとパスキー管理",
+      "state": "登録したパスキーとログイン状態",
+      "owners": [
+        "agent-toolkit/agent_toolkit/_atk/auth_store.py",
+        "agent-toolkit/agent_toolkit/_atk/serve/auth.py",
+        "agent-toolkit/agent_toolkit/_atk/serve/static/login.html",
+        "agent-toolkit/agent_toolkit/_atk/serve/static/login.js",
+        "agent-toolkit/agent_toolkit/_atk/serve/static/passkey.js",
+        "agent-toolkit/agent_toolkit/_atk/serve/static/settings_passkeys.js"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/serve/auth_test.py",
+        "agent-toolkit/agent_toolkit/_atk/serve/browser_auth_test.py"
+      ]
+    },
+    "wi-mail": {
+      "summary": "UWIの返信を取り込み、日次通知をまとめて届ける",
+      "entry": "メール同期と日次通知の定期実行",
+      "state": "UWIの返信と通知の配達記録",
+      "owners": [
+        "agent-toolkit/agent_toolkit/_atk/mail_graph.py",
+        "agent-toolkit/agent_toolkit/_atk/oauth.py",
+        "agent-toolkit/agent_toolkit/_atk/serve/mail_sync.py",
+        "agent-toolkit/agent_toolkit/_atk/serve/entra_routes.py",
+        "agent-toolkit/agent_toolkit/_atk/serve/notice_queue.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/notices.py"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/serve/mail_sync_test.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/notices_test.py"
       ]
     }
   }
