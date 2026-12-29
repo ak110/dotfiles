@@ -652,7 +652,12 @@ def _precheck(subject: Subject, _judgment: Judgment) -> None:
 
 
 def require_continuable(record: dict[str, typing.Any], rows: Iterable[lane_treatments.Row], callers: frozenset[str]) -> None:
-    require_claimed(lane_claims.preview(lane_treatments.of(rows, {"continue"}), callers, handed=lane_claims.handed_off(record)))
+    names = lane_treatments.of(rows, {"continue"})
+    if set(names) & lane_records.returned_at(record).keys():
+        lane_records.require_unshared_wis(
+            record["common_dir"], record["base_branch"], pathlib.Path(record["record_path"]), names
+        )
+    require_claimed(lane_claims.preview(names, callers, handed=lane_claims.handed_off(record)))
 
 
 def require_claimed(claims: lane_claims.Claims) -> None:
@@ -710,7 +715,17 @@ def _decide(subject: Subject, landed: bool, judgment: Judgment, foreign: Collect
         no_merge=landed,
     )
     # 手放したWIは、割り当て直すまで、別のレーンが処理していることがある。 pyfltr: allow-comment(判断の理由)
-    names = [name for name in subject.names if name in subject.active or lane_treatments.is_finished(facts[name])]
+    returning = set(lane_treatments.of(subject.interrupted, {"return"}))
+    if subject.route is Route.BRANCH:
+        continued = set(lane_treatments.of(subject.chosen.values(), {"continue"}))
+        returning.update(continued.intersection(lane_records.allocation(record)["remaining_wis"]) - subject.waiting.keys())
+    names = [
+        name
+        for name in subject.names
+        if name in subject.active
+        or lane_treatments.is_finished(facts[name])
+        or (name in returning and facts[name].state == WI_STATE_INBOX)
+    ]
     # 渡したWIの採否は取り込み担当が終える。 pyfltr: allow-comment(判断の理由)
     taken = {name for name in subject.waiting if name in facts and name not in names}
     carried = lane_treatments.carried(

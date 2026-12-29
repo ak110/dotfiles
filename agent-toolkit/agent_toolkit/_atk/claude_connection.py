@@ -90,8 +90,9 @@ def _api_env_file(kind: str) -> tuple[str | None, str | None]:
     )
 
 
-def payg_configured() -> bool:
-    return managed() and _api_env_file("payg")[0] is not None
+def payg_configured() -> bool | None:
+    path, warning = _api_env_file("payg")
+    return None if warning else path is not None
 
 
 def isolation_env_files() -> tuple[str, ...]:

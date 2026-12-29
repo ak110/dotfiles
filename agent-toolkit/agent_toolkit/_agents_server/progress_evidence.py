@@ -104,11 +104,10 @@ def _current_lane(info: ResumeInfo, inputs: dict[str, str]) -> _LaneAssignment |
     selected = record.get("wis", [])
     if not isinstance(selected, list) or not all(isinstance(name, str) and DATED_NAME.fullmatch(name) for name in selected):
         return None
-    allocation = lane_records.allocation(dict(record))
     return _LaneAssignment(
         lane_records.display_lane(record),
         pathlib.Path(record["common_dir"]).resolve(),
-        frozenset(allocation["remaining_wis"]),
+        frozenset(lane_records.held_wis(record)),
         record.get("initial_head") if isinstance(record.get("initial_head"), str) else None,
         record.get("lane_started_at"),
     )

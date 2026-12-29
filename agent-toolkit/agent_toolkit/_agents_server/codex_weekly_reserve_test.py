@@ -1,13 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import pathlib
 import time
 
 import pytest
 
-from agent_toolkit._agents_server import backends, codex_weekly_reserve, launch_admission, session_errors
+from agent_toolkit._agents_server import (
+    api_credits,
+    backends,
+    codex_weekly_reserve,
+    launch_admission,
+    launch_models,
+    session_errors,
+)
 from agent_toolkit._atk import candidate_exclusions, config, config_resolution, usage_refresh, usage_review
 from agent_toolkit._common import codex_reserve, runtime_environment, storage_locations, usage_allocation
 from agent_toolkit._common.next_action import ActionableError
@@ -15,6 +23,7 @@ from agent_toolkit._testing import codex_memory_app_server as harness
 from agent_toolkit._testing import isolation, limit_policies
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
 from agent_toolkit._testing.codex_backend_support import _completed_turn
+from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
@@ -379,6 +388,40 @@ async def test_manager_does_not_start_codex_at_observed_limit(monkeypatch, tmp_p
     assert not codex.start_calls
 
 
+@pytest.mark.asyncio
+async def test_quota_for_resolved_family_explains_exhaustion_and_fallback(monkeypatch, tmp_path) -> None:
+    reset = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=1)
+
+    async def limited(_stage, *, direct):
+        raise backends.StartCandidateUnavailable(
+            "usageLimitExceeded", scope="launch_engine", retain_until=reset, next_action="解除後に再開"
+        )
+
+    monkeypatch.setattr(codex_weekly_reserve, "check_start", limited)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:astra/high")
+    config.save_mutable_settings({"codex_payg_weekly_budget_usd": "0"})
+    async with _manager_with_fake("claude") as (manager, _):
+        codex = FakeBackend(manager.sessions, "codex")
+        _install_backend(manager, "codex", codex)
+        with pytest.raises(session_errors.CandidatesQuotaExhausted) as raised:
+            await manager.start("execute", "作業", str(tmp_path))
+        failure = session_errors.start_failure(raised.value)
+        assert failure is not None and failure["kind"] == "quota_exhausted"
+        [excluded] = failure["excluded"]
+        assert excluded["model"] == "gpt-6-astra"
+        assert datetime.datetime.fromisoformat(excluded["resets_at"]) == reset
+        assert "解除後に再開" in raised.value.next_action
+
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:astra/high,claude:opus/medium")
+        result = await manager.start("execute", "作業", str(tmp_path))
+        assert result["engine"] == "claude"
+        assert result["launch_preference"]["reason"] == "usage_limit"
+        assert result["excluded_candidates"] == [
+            {"engine": "codex", "model": "gpt-6-astra", "effort": "high", "reason": "usageLimitExceeded"}
+        ]
+        assert not codex.start_calls
+
+
 @pytest.mark.parametrize("fallback", [True, False], ids=["with_other_candidate", "codex_only"])
 @pytest.mark.asyncio
 async def test_manager_starts_codex_to_wait_for_five_hour_limit(monkeypatch, tmp_path, fallback) -> None:
@@ -549,3 +592,56 @@ def test_reset_choice_reads_the_current_weekly_window(monkeypatch, auto_reset, c
         store.commit(decision)
     choice = usage_review.reset_choice()  # noqa: SLF001
     assert choice == (None if expected is None else ("reserve-test", window_end, expected))
+
+
+@pytest.mark.parametrize(("reserve", "used", "reason"), [(5, 95, "閾値=95%"), (None, 100, codex_reserve.LIMIT_REASON_PREFIX)])
+def test_credit_shortage_applies_subscription_start_block(monkeypatch, reserve, used, reason) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "prepaid")
+    _account_settings(codex_auto_reset="false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=reserve)
+    _record(used)
+    assert launch_models.connection("codex", "execute", "gpt-test", None) == "credits"
+    assert codex_weekly_reserve.start_block("execute") is None
+    try:
+        api_credits.record_shortage("codex")
+        assert launch_models.connection("codex", "execute", "gpt-test", None) == "subscription"
+        blocked = codex_weekly_reserve.start_block("execute")
+        assert blocked is not None and reason in blocked.reason
+    finally:
+        api_credits.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("shortage", "reserve", "used", "provider"),
+    [(True, 5, 95, None), (True, None, 100, None), (True, 5, 90, "openai"), (False, 5, 95, "paid-a")],
+)
+async def test_shortage_during_provider_selection(monkeypatch, tmp_path, shortage, reserve, used, provider):
+    candidates = [("codex", "gpt-test", "high"), ("claude", "fallback", "medium")]
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "paid-a")
+    monkeypatch.setenv("TEST_PROVIDER_KEY", "test")
+    _account_settings(codex_auto_reset="false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=reserve)
+    _record(used)
+    client = ProviderClient()
+    client.snapshot_id = client.account_id = "reserve-test"
+    request = client.request
+
+    async def interrupt(method, *args, **kwargs):
+        if method == "account/read" and shortage:
+            api_credits.record_shortage("codex")
+        return await request(method, *args, **kwargs)
+
+    monkeypatch.setattr(client, "request", interrupt)
+    try:
+        async with _manager_with_fake("claude") as (root, _), backend_with_client(monkeypatch, client, root) as backend:
+            _install_backend(root, "codex", backend)
+            result = await root.start("execute", "作業", str(tmp_path))
+            assert result["engine"] == ("codex" if provider else "claude")
+            assert [p["modelProvider"] for method, p in client.requests if method == "thread/start"] == (
+                [provider] if provider else []
+            )
+            assert any(method == "turn/start" for method, _ in client.requests) == bool(provider)
+    finally:
+        api_credits.clear()

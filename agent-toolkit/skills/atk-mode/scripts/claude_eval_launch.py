@@ -8,6 +8,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from collections.abc import Mapping, MutableMapping, Sequence
@@ -33,10 +34,10 @@ EXIT_REFUSED = 3
 _PRINT_OPTIONS = frozenset({"-p", "--print"})
 _XDG_DEFAULTS = {"XDG_CONFIG_HOME": ".config", "XDG_DATA_HOME": ".local/share", "XDG_CACHE_HOME": ".cache"}
 _LOCATION_KEYS = ("HOME", host_homes.CLAUDE_CONFIG_DIR_ENV, "XDG_STATE_HOME", *_XDG_DEFAULTS)
+_HOOK_MODE_KEYS = ("CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_SIMPLE")
 _INLINE_SETTINGS = "<--settingsのインラインJSON。値は記録しない>"
 _NEXT_STEP = (
-    "次の操作: 外を指す作業ディレクトリ・プラグインの複製を評価領域内へ移し、設定のenvによる保存先の上書きを外して、"
-    "同じ起動口で再照合する。"
+    "次の操作: 指摘されたパス・引数・設定を直し、同じ起動口で再照合する。"
     "隔離したまま認証できない時は、通常の環境で直接起動せず、実応答を未確認として残す。"
 )
 
@@ -141,8 +142,17 @@ def check(
             if not inside:
                 problems.append(f"{label}: {name} が評価領域の外を指す（{resolved}）")
 
-    if "--bare" in command:
-        problems.append("--bareが作業領域の外への書込を止めるフックを読まないため受け付けない")
+    if cwd.resolve() == root:
+        problems.append("--cwdには専用ホームや起動証拠を含む評価領域そのものではなく、その下の作業ディレクトリを指定する")
+    for index, argument in enumerate(command):
+        option, equals, value = argument.partition("=")
+        if option in {"--bare", "--safe-mode"}:
+            problems.append(f"{option}は書き込みを制限するフックを読まないため受け付けない")
+        elif option == "--setting-sources":
+            if not equals and index + 1 < len(command):
+                value = command[index + 1]
+            if "user" not in value.split(","):
+                problems.append("書き込みを制限するフックを読むため、--setting-sourcesにuserを含める")
     judge("環境", environ)
     try:
         sources = _settings_sources(command, environ, cwd)
@@ -160,6 +170,9 @@ def check(
         overrides = settings.get("env") if isinstance(settings, dict) else None
         if not isinstance(overrides, dict):
             continue
+        problems.extend(
+            f"{name}: フックを無効にする環境変数 {key} をenvから外す" for key in _HOOK_MODE_KEYS if key in overrides
+        )
         problems.extend(
             f"{name}: envが保存先の環境変数 {key} を上書きする。照会先が照合した保存先とずれるため受け付けない"
             for key in overrides
@@ -194,7 +207,8 @@ def child_environment(source: Mapping[str, str]) -> dict[str, str]:
     result: MutableMapping[str, str] = dict(source)
     strip_inherited_venv(result)
     mcp_environment.strip_conversation_context(result)
-    result.pop(delegated_session.HANDOFF_PATH_ENV, None)
+    for key in (delegated_session.HANDOFF_PATH_ENV, *_HOOK_MODE_KEYS):
+        result.pop(key, None)
     return dict(result)
 
 
@@ -215,7 +229,8 @@ def build_parser() -> argparse.ArgumentParser:
             "名前空間を作れないホストではBashを全部断る。"
             "`-p`の起動では、最終の返答の後に背景の処理（サーバーなど）だけが残れば、2分待ってから止めて終える"
             "（`--input-format`を付けた時と、会話の記録を残さない`--no-session-persistence`を付けた時は止めない）。"
-            "フックを無効にする起動（`--bare`、`disableAllHooks`）は受け付けない。"
+            "フックを無効にする起動（`--bare`、`--safe-mode`、`disableAllHooks`など）は受け付けない。"
+            "`--setting-sources`にはuserを含める。"
             "起動の前にagents_serverと同じClaudeの週次枠の判定を通し、止める状態なら起動しない。"
             "外を指す保存先か確かめられない保存先があれば起動せず終了コード3で終わる。"
             f"照合の結果と子の終了コードは評価領域の{EVIDENCE_NAME}へ追記する。Linux専用。"
@@ -223,7 +238,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--area", type=pathlib.Path, required=True, metavar="DIR", help="評価領域の既存ディレクトリ。")
     parser.add_argument(
-        "--cwd", type=pathlib.Path, required=True, metavar="DIR", help="子の作業ディレクトリ。評価領域内の既存ディレクトリ。"
+        "--cwd",
+        type=pathlib.Path,
+        required=True,
+        metavar="DIR",
+        help="子の作業ディレクトリ。評価領域より下の既存ディレクトリ。",
     )
     parser.add_argument(
         "--login",
@@ -271,6 +290,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("--loginでは各試行をclaude -pで指定する", file=sys.stderr)
         return 2
     environ = isolated_environment(child_environment(os.environ), area)
+    previous = signal.signal(signal.SIGTERM, _terminate) if args.login else None
     try:
         if args.login:
             for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
@@ -288,7 +308,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     finally:
         if args.login:
-            shutil.rmtree(environ["HOME"])
+            try:
+                signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                shutil.rmtree(environ["HOME"])
+            finally:
+                signal.signal(signal.SIGTERM, previous or signal.SIG_DFL)
+
+
+def _terminate(number: int, _frame: object) -> None:
+    raise SystemExit(128 + number)
 
 
 def _run(
@@ -310,7 +338,7 @@ def _run(
     record.update({"checks": rows, "problems": problems})
     if problems:
         _append(evidence, {**record, "decision": "refused"})
-        print("拒否: 保存先を評価領域内と確かめられないため起動しない", file=sys.stderr)
+        print("拒否: 保存先またはフックによる隔離を確認できないため起動しない", file=sys.stderr)
         for problem in problems:
             print(f"- {problem}", file=sys.stderr)
         print(f"根拠: {evidence}", file=sys.stderr)

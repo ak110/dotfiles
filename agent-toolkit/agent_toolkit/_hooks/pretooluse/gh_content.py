@@ -14,6 +14,7 @@ from agent_toolkit._common.bash_invocations import (
     BashInvocation,
     StdoutConnection,
     SubstitutionScope,
+    extract_bash_effects,
     unread_sources,
 )
 from agent_toolkit._common.powershell_commands import powershell_commands, powershell_unread_sources
@@ -21,7 +22,7 @@ from agent_toolkit._common.public_terms import Content, find_matches
 from agent_toolkit._common.shell_cwd import CwdResolution, bash_invocation_cwds
 from agent_toolkit._git.public_destination import default_repo, private_repository
 from agent_toolkit._hooks.notice import NoticeText
-from agent_toolkit._hooks.notice_render import posted_content_not_checked
+from agent_toolkit._hooks.notice_render import posted_content_not_checked, private_term, shell_not_executed
 from agent_toolkit._hooks.notice_text import GITHUB_COMMAND_NOT_READ, PRIVATE_TERMS_UNAVAILABLE
 from agent_toolkit._hooks.pretooluse.file_reads import read_regular_file
 
@@ -59,7 +60,7 @@ _GAP = r"[\s\"',]+"
 _WORDS = {group: "|".join(sorted(actions | set(_ALIASES))) for group, actions in _ACTIONS.items()}
 _ACTION = "|".join(rf"{group}(?:{_GAP}(?:-R|--repo)[ =]\S+)*{_GAP}(?:{words})\b" for group, words in _WORDS.items())
 _ANY_ACTION = re.compile(rf"\b(?:{_ACTION}|api{_GAP})", re.ASCII)
-_WRITTEN_POST = re.compile(rf"\bgh(?:\.exe)?(?:{_GAP}(?:-R|--repo|--hostname)[ =]\S+)*{_GAP}(?:{_ACTION}|api\b)", re.ASCII)
+_WRITTEN_POST = re.compile(rf"\b(?i:gh(?:\.exe)?)(?:{_GAP}(?:-R|--repo|--hostname)[ =]\S+)*{_GAP}(?:{_ACTION}|api\b)", re.ASCII)
 _LINE_CONTINUATION = re.compile(r"[\\`]\r?\n")
 _WITHOUT_TEXT = re.compile(
     r"--(?:(?:add|remove|enable|allow)-.+|repo|hostname|web|merge|squash|rebase|delete-branch|auto|disable-auto|admin"
@@ -531,6 +532,15 @@ def _hidden_action(args: tuple[str, ...], post: _Post) -> re.Pattern[str] | None
     return None
 
 
+def post_not_executed(command: str, *, powershell: bool) -> str:
+    if powershell:
+        commands, outputs = powershell_commands(command)
+        return shell_not_executed(chained=len(commands) > 1, file_output=bool(outputs))
+    effects = extract_bash_effects(command)
+    file_output = any(isinstance(target, str) for item in effects for target in item.variable_outputs)
+    return shell_not_executed(chained=len(effects) > 1, file_output=file_output)
+
+
 def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[str, NoticeText | None]:
     notice = None
     hidden: list[re.Pattern[str]] = []
@@ -560,7 +570,7 @@ def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[st
             continue
         if matches:
             match = matches[0]
-            return f"{match.location}: 非公開の語 {match.term!r} を取り除いてから投稿してください。", None
+            return private_term(match.location, match.term), None
         notice = notice or posted_content_not_checked(unread)
     text = _LINE_CONTINUATION.sub(" ", command)
     unread_command = (powershell_unread_sources if powershell else unread_sources)(command)

@@ -76,6 +76,46 @@ def test_rejected_mark_preserves_both_previous_note_and_judgment(
     assert entry_path(notes, name).read_bytes() == original
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == ref
     assert git_repository.git_output(notes, "status", "--short") == ""
+    assert not selection.has_pending_mark(runner.root())
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_retry_low_after_an_upstream_edit_without_a_receipt(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch, interrupted: bool
+) -> None:
+    origin = git_repository.init_bare_repository(tmp_path / "notes-remote")
+    git_repository.init_repository(notes, initial_branch="main", origin=str(origin))
+    name = _name(1)
+    _write_awi_file(notes, name)
+    _change(notes, name, "type: awi\n", "type: awi\nsource: agent\n")
+    git_repository.commit_all(notes, "before judgment")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    other = tmp_path / "other"
+    git_repository.run_git(tmp_path, "clone", "--quiet", str(origin), str(other))
+    _change(other, name, "source: agent", "source: agent\nkind: bug")
+    git_repository.commit_all(other, "upstream edit")
+    run("candidates")
+    save = selection.selection_low.wi_save.write
+
+    def concurrent_edit(path: pathlib.Path, content: str) -> None:
+        git_repository.run_git(other, "push", "origin", "main")
+        if interrupted:
+            raise SystemExit("保存前に中断")
+        save(path, content)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(selection.selection_low.wi_save, "write", concurrent_edit)
+        with pytest.raises(SystemExit if interrupted else RuntimeError, match="保存前に中断" if interrupted else "上流で"):
+            selection.judge(runner.root(), "first", {name: "low"}, private_notes=notes)
+    assert selection.has_pending_mark(runner.root()) is interrupted
+    git_repository.run_git(notes, "pull", "--ff-only")
+    run("candidates")
+    assert not selection.has_pending_mark(runner.root())
+    assert name not in selection.read(runner.root()).judged
+    _judge(run, tmp_path, {name: "low。再判断"})
+    assert selection.read(runner.root()).judged[name].text == "low。再判断"
+    saved = entry_path(notes, name).read_text(encoding="utf-8")
+    assert "kind: bug" in saved and "priority: low" in saved
 
 
 def test_selection_flag_pushes_only_the_guarded_mark_on_a_real_temp_remote(
@@ -127,7 +167,13 @@ def test_selection_restores_same_judgment_after_mark_commit_and_local_write_inte
     applied_head = git_repository.git_output(origin, "rev-parse", "main")
     assert applied_head != ref
     other = tmp_path / "other"
-    if later != "none":
+    if later == "none":
+        git_repository.run_git(notes, "update-ref", "refs/remotes/origin/main", ref)
+        _judge(run, tmp_path, {name: "別の判断"}, code=2)
+        git_repository.run_git(notes, "reset", "--keep", ref)
+        _judge(run, tmp_path, {name: "別の判断"}, code=2)
+        git_repository.run_git(notes, "pull", "--ff-only")
+    else:
         git_repository.run_git(tmp_path, "clone", "--quiet", str(origin), str(other))
         if later == "append":
             path = entry_path(other, name)

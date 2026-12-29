@@ -2,6 +2,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.message_format import llm_notice
 from agent_toolkit._hooks.pretooluse import warning_context
 from agent_toolkit._hooks.pretooluse.warning_context import format_warning_context
@@ -54,7 +55,17 @@ def test_codex_writes_one_addressable_copy_and_reuses_it(monkeypatch: pytest.Mon
     too_long = warning_context.bounded_codex_context(context, session_id="reuse", reserved_bytes=1900)
     assert "未配送" in too_long
     assert not list(tmp_path.glob("*.md"))
-    first = warning_context.bounded_codex_context(context, session_id="reuse")
-    second = warning_context.bounded_codex_context(context, session_id="reuse")
+
+    def deliver() -> str:
+        notice.begin_delivery()
+        result = warning_context.bounded_codex_context(context, session_id="reuse")
+        notice.record_delivery(result)
+        return result
+
+    first = deliver()
+    second = deliver()
     (saved,) = tmp_path.glob("*.md")
     assert first == second and str(saved) in first
+    saved.unlink()
+    assert deliver() == first
+    assert context in saved.read_text(encoding="utf-8")

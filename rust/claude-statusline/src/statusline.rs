@@ -1,14 +1,13 @@
 use serde_json::Value;
 
-pub(crate) const RESET: &str = "\x1b[0m";
-const RED: &str = "\x1b[31m";
-const GREEN: &str = "\x1b[32m";
-const YELLOW: &str = "\x1b[33m";
-pub(crate) const BLUE: &str = "\x1b[34m";
-pub(crate) const CYAN: &str = "\x1b[36m";
-pub(crate) const GRAY: &str = "\x1b[90m";
+const RESET: &str = "\x1b[0m";
+const RED: &str = "\x1b[41m";
+const GREEN: &str = "\x1b[42m";
+const YELLOW: &str = "\x1b[43m";
+const BOLD: &str = "\x1b[1m";
+const REVERSE: &str = "\x1b[7m";
 
-pub(crate) const LABEL_CONTEXT: &str = "コンテキスト";
+const LABEL_CONTEXT: &str = "コンテキスト";
 const LABEL_COST: &str = "コスト";
 const LABEL_DURATION: &str = "経過時間";
 const LABEL_SESSION: &str = "セッション";
@@ -67,19 +66,13 @@ fn render_primary_line(data: &Value, home: Option<&str>) -> String {
 
     let mut tail: Vec<String> = Vec::new();
     if let Some(pct) = ctx_pct {
-        tail.push(color(
-            &format!("{LABEL_CONTEXT}: {pct:.0}%"),
-            threshold_color(pct),
-        ));
+        tail.push(build_context_segment(pct));
     }
     if let Some(cost) = total_cost {
-        tail.push(color(&format!("{LABEL_COST}: ${cost:.2}"), GRAY));
+        tail.push(format!("{LABEL_COST}: ${cost:.2}"));
     }
     if let Some(ms) = duration_ms {
-        tail.push(color(
-            &format!("{LABEL_DURATION}: {}", format_duration(ms)),
-            GRAY,
-        ));
+        tail.push(format!("{LABEL_DURATION}: {}", format_duration(ms)));
     }
     if let Some(segment) = build_rate_limits_segment(five_hour_pct, seven_day_pct) {
         tail.push(segment);
@@ -127,10 +120,8 @@ fn build_rate_limits_segment(five_hour: Option<f64>, seven_day: Option<f64>) -> 
         (None, Some(s)) => ("7d", format!("{s:.0}%"), s),
         (None, None) => return None,
     };
-    Some(color(
-        &format!("消費量({label}): {display}"),
-        threshold_color(percentage),
-    ))
+    let marker = threshold_marker(percentage);
+    Some(format!("消費量({label}):{marker}{display}"))
 }
 
 fn render_session_line(data: &Value) -> String {
@@ -141,10 +132,10 @@ fn render_session_line(data: &Value) -> String {
 
     let mut id_name_parts: Vec<String> = Vec::new();
     if let Some(id) = &session_id {
-        id_name_parts.push(color(&format!("{LABEL_SESSION}: {id}"), GRAY));
+        id_name_parts.push(format!("{LABEL_SESSION}: {id}"));
     }
     if let Some(name) = &session_name {
-        id_name_parts.push(color(name, CYAN));
+        id_name_parts.push(color(name, BOLD));
     }
 
     let mut segments: Vec<String> = Vec::new();
@@ -177,21 +168,19 @@ fn build_prompt_cache_segment(cache: &Value, now_seconds: Option<f64>) -> Option
     {
         parts.push(format!("{:.0}%", ratio * 100.0));
     }
-    if cache["warm"].as_bool() == Some(true) {
+    let remaining = expires_at.zip(now_seconds).map(|(end, now)| end - now);
+    if cache["warm"].as_bool() == Some(true) && remaining.is_none_or(|seconds| seconds > 0.0) {
         parts.push("有効".into());
-        if let (Some(expiration), Some(now)) = (expires_at, now_seconds) {
-            parts.push(format!(
-                "残り{}",
-                format_duration((expiration - now).max(0.0) * 1000.0)
-            ));
+        if let Some(seconds) = remaining {
+            parts.push(format!("残り{}", format_duration(seconds.ceil() * 1000.0)));
         }
     } else if expires_at.is_some() {
-        parts.push(color("期限切れ", YELLOW));
+        parts.push(color("期限切れ", BOLD));
         let tokens = cache
             .get("recache_tokens_if_cold")
             .filter(|v| v.as_u64().is_some());
         if let Some(count) = crate::render::format_tokens(tokens, None) {
-            parts.push(color(&format!("次回{count}再作成"), YELLOW));
+            parts.push(color(&format!("次回{count}再作成"), REVERSE));
         }
     } else {
         parts.push("直近未使用".into());
@@ -200,16 +189,15 @@ fn build_prompt_cache_segment(cache: &Value, now_seconds: Option<f64>) -> Option
 }
 
 fn build_worktree_segment(name: Option<&str>, branch: Option<&str>) -> Option<String> {
-    let text = match (name, branch) {
+    Some(match (name, branch) {
         (Some(n), Some(b)) => format!("{LABEL_WORKTREE}: {n} ({b})"),
         (Some(n), None) => format!("{LABEL_WORKTREE}: {n}"),
         (None, Some(b)) => format!("{LABEL_WORKTREE}: ({b})"),
         (None, None) => return None,
-    };
-    Some(color(&text, BLUE))
+    })
 }
 
-fn build_head_segment(
+pub(crate) fn build_head_segment(
     model_name: Option<&str>,
     effort_level: Option<&str>,
     cwd: Option<&str>,
@@ -218,13 +206,10 @@ fn build_head_segment(
     let mut parts: Vec<String> = Vec::new();
     let label = build_model_label(model_name, effort_level);
     if !label.is_empty() {
-        parts.push(color(&format!("[{label}]"), CYAN));
+        parts.push(color(&format!("[{label}]"), BOLD));
     }
     if let Some(cwd) = cwd {
-        parts.push(color(
-            &shorten_worktree_path(&shorten_home(cwd, home)),
-            BLUE,
-        ));
+        parts.push(shorten_worktree_path(&shorten_home(cwd, home)));
     }
     parts.join(" ")
 }
@@ -238,7 +223,7 @@ fn build_model_label(model_name: Option<&str>, effort_level: Option<&str>) -> St
     }
 }
 
-pub(crate) fn shorten_home(path: &str, home: Option<&str>) -> String {
+fn shorten_home(path: &str, home: Option<&str>) -> String {
     let Some(home) = home else {
         return path.to_string();
     };
@@ -254,7 +239,7 @@ pub(crate) fn shorten_home(path: &str, home: Option<&str>) -> String {
     path.to_string()
 }
 
-pub(crate) fn shorten_worktree_path(path: &str) -> String {
+fn shorten_worktree_path(path: &str) -> String {
     let match_ = ["/", "\\"]
         .into_iter()
         .filter_map(|separator| {
@@ -290,7 +275,7 @@ pub(crate) fn home_dir() -> Option<String> {
 }
 
 fn format_duration(ms: f64) -> String {
-    let seconds = (ms / 1000.0) as i64;
+    let seconds = (ms.max(0.0) / 1000.0) as i64;
     let hours = seconds / 3600;
     let rem = seconds % 3600;
     let minutes = rem / 60;
@@ -302,17 +287,23 @@ fn format_duration(ms: f64) -> String {
     }
 }
 
-pub(crate) fn threshold_color(percentage: f64) -> &'static str {
-    if percentage > 80.0 {
+pub(crate) fn build_context_segment(pct: f64) -> String {
+    let marker = threshold_marker(pct);
+    format!("{LABEL_CONTEXT}:{marker}{pct:.0}%")
+}
+
+fn threshold_marker(percentage: f64) -> String {
+    let background = if percentage > 80.0 {
         RED
     } else if percentage > 50.0 {
         YELLOW
     } else {
         GREEN
-    }
+    };
+    color(" ", background)
 }
 
-pub(crate) fn color(text: &str, code: &str) -> String {
+fn color(text: &str, code: &str) -> String {
     if crate::NO_COLOR.get().is_some() {
         text.to_owned()
     } else {
@@ -368,6 +359,13 @@ mod tests {
         assert!(warm.contains("91%"));
         assert!(warm.contains("残り0分25秒"));
         assert!(!warm.contains("再作成"));
+        let soon = build_prompt_cache_segment(&cache, Some(124.2)).unwrap();
+        assert!(soon.contains("有効 残り0分1秒"));
+        for now in [125.0, 130.0] {
+            let expired = build_prompt_cache_segment(&cache, Some(now)).unwrap();
+            assert!(expired.contains("期限切れ"));
+            assert!(!expired.contains("有効"));
+        }
         cache["warm"] = false.into();
         let expired = build_prompt_cache_segment(&cache, Some(130.0)).unwrap();
         assert!(expired.contains("期限切れ"));
@@ -408,31 +406,31 @@ mod tests {
     fn model_and_effort_combine_with_pipe() {
         let data =
             serde_json::json!({"model": {"display_name": "opus"}, "effort": {"level": "xhigh"}});
-        assert_eq!(render(data), format!("{CYAN}[opus|xhigh]{RESET}"));
+        assert_eq!(render(data), format!("{BOLD}[opus|xhigh]{RESET}"));
     }
 
     #[test]
     fn model_only() {
         let data = serde_json::json!({"model": {"display_name": "opus"}});
-        assert_eq!(render(data), format!("{CYAN}[opus]{RESET}"));
+        assert_eq!(render(data), format!("{BOLD}[opus]{RESET}"));
     }
 
     #[test]
     fn cwd_exact_home_shortens_to_tilde() {
         let data = serde_json::json!({"workspace": {"current_dir": "/home/test"}});
-        assert_eq!(render(data), format!("{BLUE}~{RESET}"));
+        assert_eq!(render(data), "~");
     }
 
     #[test]
     fn cwd_under_home_shortens_with_tilde_prefix() {
         let data = serde_json::json!({"workspace": {"current_dir": "/home/test/projects/foo"}});
-        assert_eq!(render(data), format!("{BLUE}~/projects/foo{RESET}"));
+        assert_eq!(render(data), "~/projects/foo");
     }
 
     #[test]
     fn cwd_outside_home_kept_as_is() {
         let data = serde_json::json!({"workspace": {"current_dir": "/tmp/repo"}});
-        assert_eq!(render(data), format!("{BLUE}/tmp/repo{RESET}"));
+        assert_eq!(render(data), "/tmp/repo");
     }
 
     fn context_input(version: &str, tokens: Value, window: Value, used: Value) -> Value {
@@ -447,7 +445,7 @@ mod tests {
     }
 
     fn context_text(percentage: &str, code: &str) -> String {
-        format!("{code}{LABEL_CONTEXT}: {percentage}%{RESET}")
+        format!("{LABEL_CONTEXT}:{code} {RESET}{percentage}%")
     }
 
     #[test]
@@ -465,10 +463,10 @@ mod tests {
     #[test]
     fn context_percentage_color_thresholds() {
         let cases = [
-            (500000, "50", GREEN),
-            (500001, "50", YELLOW),
-            (800000, "80", YELLOW),
-            (800001, "80", RED),
+            (500000, "50", "\x1b[42m"),
+            (500001, "50", "\x1b[43m"),
+            (800000, "80", "\x1b[43m"),
+            (800001, "80", "\x1b[41m"),
         ];
         for (tokens, percentage, expected) in cases {
             let data = context_input("2.1.337", tokens.into(), 1000000.into(), 1.into());
@@ -509,23 +507,23 @@ mod tests {
         let cases = [
             (
                 serde_json::json!({"rate_limits": {"seven_day": {"used_percentage": 91}}}),
-                format!("{RED}消費量(7d): 91%{RESET}"),
+                format!("消費量(7d):{RED} {RESET}91%"),
             ),
             (
                 serde_json::json!({"rate_limits": {"five_hour": {"used_percentage": 60}, "seven_day": {"used_percentage": 40}}}),
-                format!("{YELLOW}消費量(5h/7d): 60% / 40%{RESET}"),
+                format!("消費量(5h/7d):{YELLOW} {RESET}60% / 40%"),
             ),
             (
                 serde_json::json!({"rate_limits": {"five_hour": {"used_percentage": 81}}}),
-                format!("{RED}消費量(5h): 81%{RESET}"),
+                format!("消費量(5h):{RED} {RESET}81%"),
             ),
             (
                 serde_json::json!({"rate_limits": {"five_hour": null, "seven_day": {"used_percentage": 40}}}),
-                format!("{GREEN}消費量(7d): 40%{RESET}"),
+                format!("消費量(7d):{GREEN} {RESET}40%"),
             ),
             (
                 serde_json::json!({"rate_limits": {"five_hour": {"used_percentage": 0}, "seven_day": {"used_percentage": null}}}),
-                format!("{GREEN}消費量(5h): 0%{RESET}"),
+                format!("消費量(5h):{GREEN} {RESET}0%"),
             ),
             (
                 serde_json::json!({"rate_limits": {"five_hour": {"used_percentage": "unknown"}, "seven_day": null}}),
@@ -540,18 +538,20 @@ mod tests {
     #[test]
     fn cost_formatted_to_two_decimals() {
         let data = serde_json::json!({"cost": {"total_cost_usd": 0.1234}});
-        assert_eq!(render(data), format!("{GRAY}{LABEL_COST}: $0.12{RESET}"));
+        assert_eq!(render(data), format!("{LABEL_COST}: $0.12"));
     }
 
     #[test]
     fn duration_formats_minutes_and_hours() {
-        let cases = [(30 * 1000, "0分30秒"), (3661 * 1000, "1時間1分1秒")];
+        let cases = [
+            (-5000, "0分0秒"),
+            (800, "0分0秒"),
+            (30 * 1000, "0分30秒"),
+            (3661 * 1000, "1時間1分1秒"),
+        ];
         for (ms, expected) in cases {
             let data = serde_json::json!({"cost": {"total_duration_ms": ms}});
-            assert_eq!(
-                render(data),
-                format!("{GRAY}{LABEL_DURATION}: {expected}{RESET}")
-            );
+            assert_eq!(render(data), format!("{LABEL_DURATION}: {expected}"));
         }
     }
 
@@ -562,7 +562,7 @@ mod tests {
             "output_style": {"name": "custom"},
             "cost": {"total_lines_added": 11, "total_lines_removed": 11}
         });
-        assert_eq!(render(data), format!("{BLUE}~/repo{RESET}"));
+        assert_eq!(render(data), "~/repo");
     }
 
     #[test]
@@ -575,7 +575,7 @@ mod tests {
         ];
         for (input, expected) in cases {
             let data = serde_json::json!({"model": {"display_name": input}});
-            assert_eq!(render(data), format!("{CYAN}[{expected}]{RESET}"));
+            assert_eq!(render(data), format!("{BOLD}[{expected}]{RESET}"));
         }
     }
 
@@ -617,7 +617,7 @@ mod tests {
         assert_eq!(
             lines[0],
             format!(
-                "{GRAY}{LABEL_SESSION}: abc123{RESET} {CYAN}my-session{RESET} | {BLUE}{LABEL_WORKTREE}: my-feature (worktree-my-feature){RESET}"
+                "{LABEL_SESSION}: abc123 {BOLD}my-session{RESET} | {LABEL_WORKTREE}: my-feature (worktree-my-feature)"
             )
         );
     }

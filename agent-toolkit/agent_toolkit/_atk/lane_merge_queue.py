@@ -127,12 +127,12 @@ def _read(repository: str, base_branch: str | None) -> dict[str, list[tuple[str,
     registry = branches.registry()
     groups: dict[str, list[tuple[str, str, str]]] = {}
     notes = locations.private_notes_root()
-    for path, repo, text, state, _ in entries.iter_entries(
+    for path, _, text, state, _ in entries.iter_entries(
         notes, WI_ACTIVE_STATES, repository, WI_TYPE_AWI, indexed=True, archive_states=()
     ):
         data, _ = frontmatter.parse_frontmatter(text) or ({}, "")
         branch = str(data.get("merge_branch") or "").strip()
-        if branch and branches.effective(text, repo, registry) in {None, base_branch}:
+        if branch and branches.effective(text, repository, registry) in {None, base_branch}:
             groups.setdefault(branch, []).append((path.name, state, text))
     return groups
 
@@ -159,7 +159,7 @@ def _read_watched(
         if not branch or row.kind != WI_TYPE_AWI:
             continue
         repo = parse_target_repo(row.text)
-        if matcher.matches(repo) and branches.effective(row.text, repo, registry) in {None, base_branch}:
+        if matcher.matches(repo) and branches.effective(row.text, repository, registry) in {None, base_branch}:
             groups.setdefault(branch, []).append((row.path.name, row.state, row.text))
     return groups
 

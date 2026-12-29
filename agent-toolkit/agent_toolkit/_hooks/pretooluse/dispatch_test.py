@@ -190,8 +190,8 @@ def test_model_setting_command_uses_host_permission(command, protected, is_codex
     asked = protected and not is_codex
     assert specific.get("permissionDecision") == ("ask" if asked else None)
     if asked:
-        assert "接続・課金の設定" in specific["permissionDecisionReason"]
-        assert "atk config approval-request" in specific["permissionDecisionReason"]
+        assert "設定変更を許可" in specific["permissionDecisionReason"]
+        assert "atk config approval-request" not in specific["permissionDecisionReason"]
 
 
 @pytest.mark.parametrize(
@@ -237,8 +237,12 @@ def test_host_decision_controls_actual_local_model_save(tmp_path, monkeypatch, c
     }
     assert pretooluse.main(json.dumps(payload)) == 0
     output = capsys.readouterr().out
-    assert json.loads(output or "{}").get("hookSpecificOutput", {}).get("permissionDecision") == (None if is_codex else "ask")
+    specific = json.loads(output or "{}").get("hookSpecificOutput", {})
+    assert specific.get("permissionDecision") == (None if is_codex else "ask")
     if approve:
+        if not is_codex:
+            name, value = specific["updatedInput"]["command"].splitlines()[0].removeprefix("export ").split("=")
+            monkeypatch.setenv(name, value.strip("'"))
         with pytest.raises(SystemExit) as result:
             atk.main(["config", "set", "claude_code_mode", setting], home=tmp_path)
         assert result.value.code == (0 if writes else 2)

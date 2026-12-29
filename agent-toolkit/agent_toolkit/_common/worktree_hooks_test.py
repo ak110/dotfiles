@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import http.client
 import http.server
 import io
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Generator
 
 import pytest
 
@@ -152,6 +154,19 @@ def test_hook_timeout_takes_precedence_over_caller_timeout(
         assert worktree_hooks.create(repo, "fixed", "owner", timeout=1, diagnostics_directory=diagnostics) == destination
 
 
+@contextlib.contextmanager
+def _http_hook(handler: type[http.server.BaseHTTPRequestHandler]) -> Generator[dict[str, str]]:
+    with http.server.HTTPServer(("127.0.0.1", 0), handler) as server:
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+        thread.start()
+        try:
+            yield {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}
+        finally:
+            server.shutdown()
+            thread.join()
+        assert not thread.is_alive()
+
+
 def test_http_project_hook_lifecycle(tmp_path: pathlib.Path) -> None:
     repo, destination = tmp_path / "repo", tmp_path / "created"
     settings = repo / ".claude/settings.local.json"
@@ -175,25 +190,17 @@ def test_http_project_hook_lifecycle(tmp_path: pathlib.Path) -> None:
         def log_message(self, *args: object, **kwargs: object) -> None:
             del args, kwargs
 
-    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
-        thread.start()
-        try:
-            hook = {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}
-            settings.write_text(
-                json.dumps({"hooks": {event: [{"hooks": [hook]}] for event in ("WorktreeCreate", "WorktreeRemove")}}),
-                encoding="utf-8",
-            )
-            diagnostics = tmp_path / "diagnostics"
-            created = worktree_hooks.create(repo, "fixed", "owner", timeout=10, diagnostics_directory=diagnostics)
-            assert created == destination
-            worktree_hooks.remove(repo, created, "owner", timeout=10, diagnostics_directory=diagnostics)
-            assert not destination.exists()
-            assert observed[1]["worktree_path"] == str(destination)
-        finally:
-            server.shutdown()
-            thread.join()
-        assert not thread.is_alive()
+    with _http_hook(Handler) as hook:
+        settings.write_text(
+            json.dumps({"hooks": {event: [{"hooks": [hook]}] for event in ("WorktreeCreate", "WorktreeRemove")}}),
+            encoding="utf-8",
+        )
+        diagnostics = tmp_path / "diagnostics"
+        created = worktree_hooks.create(repo, "fixed", "owner", timeout=10, diagnostics_directory=diagnostics)
+        assert created == destination
+        worktree_hooks.remove(repo, created, "owner", timeout=10, diagnostics_directory=diagnostics)
+        assert not destination.exists()
+        assert observed[1]["worktree_path"] == str(destination)
 
 
 @pytest.mark.parametrize("removes_on_failure", [False, True])
@@ -265,23 +272,15 @@ def test_invalid_http_response_preserves_error_and_partial_resource(tmp_path: pa
         def log_message(self, *args: object, **kwargs: object) -> None:
             del args, kwargs
 
-    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
-        thread.start()
-        try:
-            hook = {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}
-            settings.write_text(json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [hook]}]}}), encoding="utf-8")
-            diagnostics = tmp_path / "diagnostics"
-            with pytest.raises(ValueError, match="HTTPフック") as failure:
-                worktree_hooks.create(repo, "fixed", "owner", timeout=10, diagnostics_directory=diagnostics)
-            evidence = diagnostics / "WorktreeCreate-0.json"
-            assert str(evidence) in str(failure.value) and destination.is_dir()
-            observed = json.loads(evidence.read_text(encoding="utf-8"))
-            assert observed["error"] and json.loads(observed["stdout"]) == response_body
-        finally:
-            server.shutdown()
-            thread.join()
-        assert not thread.is_alive()
+    with _http_hook(Handler) as hook:
+        settings.write_text(json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [hook]}]}}), encoding="utf-8")
+        diagnostics = tmp_path / "diagnostics"
+        with pytest.raises(ValueError, match="HTTPフック") as failure:
+            worktree_hooks.create(repo, "fixed", "owner", timeout=10, diagnostics_directory=diagnostics)
+        evidence = diagnostics / "WorktreeCreate-0.json"
+        assert str(evidence) in str(failure.value) and destination.is_dir()
+        observed = json.loads(evidence.read_text(encoding="utf-8"))
+        assert observed["error"] and json.loads(observed["stdout"]) == response_body
 
 
 def test_truncated_http_response_is_recorded_as_hook_failure(tmp_path: pathlib.Path) -> None:
@@ -303,23 +302,15 @@ def test_truncated_http_response_is_recorded_as_hook_failure(tmp_path: pathlib.P
         def log_message(self, *args: object, **kwargs: object) -> None:
             del args, kwargs
 
-    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
-        thread.start()
-        try:
-            hook = {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}
-            settings.write_text(json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [hook]}]}}), encoding="utf-8")
-            diagnostics = tmp_path / "diagnostics"
-            with pytest.raises(ValueError, match="途中資源を保持した") as failure:
-                worktree_hooks.create(repo, "fixed", "owner", timeout=10, diagnostics_directory=diagnostics)
-            evidence = diagnostics / "WorktreeCreate-0.json"
-            assert isinstance(failure.value.__cause__, http.client.IncompleteRead)
-            assert str(evidence) in str(failure.value) and destination.is_dir()
-            assert "IncompleteRead" in json.loads(evidence.read_text(encoding="utf-8"))["error"]
-        finally:
-            server.shutdown()
-            thread.join()
-        assert not thread.is_alive()
+    with _http_hook(Handler) as hook:
+        settings.write_text(json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [hook]}]}}), encoding="utf-8")
+        diagnostics = tmp_path / "diagnostics"
+        with pytest.raises(ValueError, match="途中資源を保持した") as failure:
+            worktree_hooks.create(repo, "fixed", "owner", timeout=10, diagnostics_directory=diagnostics)
+        evidence = diagnostics / "WorktreeCreate-0.json"
+        assert isinstance(failure.value.__cause__, http.client.IncompleteRead)
+        assert str(evidence) in str(failure.value) and destination.is_dir()
+        assert "IncompleteRead" in json.loads(evidence.read_text(encoding="utf-8"))["error"]
 
 
 def test_diagnostic_redacts_command_response_without_changing_result(tmp_path, monkeypatch):

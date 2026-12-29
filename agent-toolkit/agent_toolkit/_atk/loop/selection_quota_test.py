@@ -8,17 +8,15 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import claude_connection, config_resolution, launch_admission_port, usage_refresh
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._atk.loop.selection_test import Run, _change, _name, _next, _wis
+from agent_toolkit._atk.loop.selection_test import Run, _assignment_repo, _change, _name, _next, _wis
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
 from agent_toolkit._atk.loop.selection_test import _run as _run
-from agent_toolkit._atk.wi import assignments
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing import git_repository, isolation, limit_policies
 from agent_toolkit.atk_test import _write_awi_file
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
-_REAL_LANE_WIS = assignments.lane_wis
 _START = 2_000_000_000
 _WEEK = 7 * 24 * 3600
 _CLAUDE = ("claude", "opus[1m]", "medium")
@@ -42,14 +40,8 @@ def _running(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> str:
-    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
-    monkeypatch.setenv("CLAUDECODE", "1")
+    _assignment_repo(tmp_path, notes, monkeypatch)
     monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [_CLAUDE])
-    repo = tmp_path / "repo"
-    (repo / "README.md").write_text("foo", encoding="utf-8")
-    git_repository.commit_all(repo, "first")
     git_repository.init_repository(notes, initial_branch="main")
     _write_awi_file(notes, running := _name(1))
     git_repository.commit_all(notes, "running")

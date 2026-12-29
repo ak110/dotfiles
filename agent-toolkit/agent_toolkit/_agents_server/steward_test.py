@@ -99,6 +99,36 @@ def test_serve_starts_waiting_agents_and_ends_when_idle(
     assert not agents_db.held(steward.LOCK)
 
 
+def test_serve_retries_only_failed_runner_after_delay(monkeypatch, caplog) -> None:
+    _create("a2-broken")
+    _create("a2-ready")
+    now = 0.0
+    attempts = []
+
+    def spawn(module, agent_id, *, plugin_root):
+        attempts.append((agent_id, now))
+        if agent_id == "a2-broken" and len(attempts) == 1:
+            raise FileNotFoundError("missing plugin")
+        with agents_db.connect() as connection:
+            agents_db.update(connection, agent_id, state="closed")
+        return SimpleNamespace(poll=lambda: 0, pid=1)
+
+    def advance(_seconds):
+        nonlocal now
+        now += steward.RESCAN_SECONDS
+        assert now <= steward.RESPAWN_SECONDS + steward.IDLE_EXIT_SECONDS
+
+    monkeypatch.setattr(steward, "time", SimpleNamespace(monotonic=lambda: now, sleep=advance, time=time.time))
+    monkeypatch.setattr(steward, "spawn", spawn)
+    steward._LOG.addHandler(caplog.handler)
+    try:
+        assert steward.serve() == 0
+    finally:
+        steward._LOG.removeHandler(caplog.handler)
+    assert attempts == [("a2-broken", 0), ("a2-ready", 0), ("a2-broken", steward.RESPAWN_SECONDS)]
+    assert any("a2-broken" in message and "missing plugin" in message for message in caplog.messages)
+
+
 def _release(root: pathlib.Path, version: str) -> pathlib.Path:
     (root / "agent_toolkit").mkdir(parents=True)
     (root / ".claude-plugin").mkdir()
