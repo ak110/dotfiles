@@ -126,6 +126,7 @@ def answer_uwi(
     allow_clear: bool = False,
     edit_latest: bool = False,
     attachment_changes: attachments.Changes | None = None,
+    new_post_id: str | None = None,
     saved: SavedAnswer | None = None,
 ) -> bool:
     if ANSWER_MARKER in answer:
@@ -154,6 +155,7 @@ def answer_uwi(
             edit_latest=edit_latest,
             allow_clear=allow_clear,
             attachment_changes=attachment_changes,
+            new_post_id=new_post_id,
             saved=saved,
             mutation=mutation,
             restoration=restoration,
@@ -173,6 +175,7 @@ def _save_answer(
     edit_latest: bool,
     allow_clear: bool,
     attachment_changes: attachments.Changes | None,
+    new_post_id: str | None,
     saved: SavedAnswer,
     mutation: _wi_sync.Mutation,
     restoration: restore.Restoration,
@@ -188,6 +191,7 @@ def _save_answer(
             edit_latest=edit_latest,
             allow_clear=allow_clear,
             attachment_changes=attachment_changes,
+            new_post_id=new_post_id,
             saved=saved,
             mutation=mutation,
             restoration=restoration,
@@ -253,6 +257,7 @@ def _post_user_answer(
     edit_latest: bool,
     allow_clear: bool,
     attachment_changes: attachments.Changes | None,
+    new_post_id: str | None,
     saved: SavedAnswer,
     mutation: _wi_sync.Mutation,
     restoration: restore.Restoration,
@@ -283,14 +288,14 @@ def _post_user_answer(
             if attachment_changes is None:
                 return False
         else:
-            posts[-1] = _uwi_thread.user_post(answer)
+            posts[-1] = _uwi_thread.user_post(answer, post_id=new_post_id)
     elif not answer.strip():
         raise WebInputError(
             Check.MISTAKE.explain("取り消せる回答がありません"),
             next_action="閉じたUWIとエージェントの投稿の後の訂正は、新しい返信として書く",
         )
     else:
-        posts.append(_uwi_thread.user_post(answer))
+        posts.append(_uwi_thread.user_post(answer, post_id=new_post_id))
     if answer.strip():
         saved.post_id = posts[-1].id
     updated = thread.with_posts(posts)

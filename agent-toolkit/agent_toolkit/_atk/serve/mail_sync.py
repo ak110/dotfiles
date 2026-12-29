@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import hashlib
 import json
 import logging
 import pathlib
@@ -18,8 +19,8 @@ import quart
 
 from agent_toolkit._atk import mail_graph
 from agent_toolkit._atk.serve import shell_routes, wi_operations
-from agent_toolkit._atk.wi import constants, sync, uwi_thread
-from agent_toolkit._common import json_file, next_action, state_paths
+from agent_toolkit._atk.wi import add_drafts, constants, frontmatter, sync, uwi_thread, web_input
+from agent_toolkit._common import json_file, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
 _LOGGER = logging.getLogger(__name__)
@@ -82,6 +83,10 @@ def repository_of(text: str, repositories: Iterable[str], short_names: Mapping[s
     return found[0] if len(found) == 1 else None
 
 
+def _digest(ident: str) -> str:
+    return hashlib.sha256(ident.encode()).hexdigest()
+
+
 class _Thread(TypedDict):
     message: str
     post: str
@@ -111,6 +116,10 @@ class _State(TypedDict):
 
 
 _STATE = pydantic.TypeAdapter(_State)
+
+
+class _RefusedError(Exception):
+    pass
 
 
 class _HaltedError(Exception):
@@ -248,11 +257,11 @@ class MailSync:
                 note = (
                     self._answer(f"{marker[1]}.md", marker[2], ident, text)
                     if marker
-                    else self._add(request[1] if request else "", text)
+                    else self._add(request[1] if request else "", ident, text)
                 )
-            except (next_action.ActionableError, wi_operations.WebApiInputError, FileNotFoundError) as error:
+            except (web_input.WebInputError, wi_operations.WebApiInputError, _RefusedError) as error:
                 reason = shell_routes.reason_without_cli_guidance(
-                    error.reason if isinstance(error, next_action.ActionableError) else str(error)
+                    error.reason if isinstance(error, web_input.WebInputError) else str(error)
                 )
                 note = f"{_OWN}お知らせです。このメールは取り込めませんでした。理由: {reason}"
             else:
@@ -276,32 +285,46 @@ class MailSync:
     def _settled_thread(self, filename: str) -> tuple[str, uwi_thread.Thread]:
         # Gitの受信はファイルを消してから書き直す。その途中を「ない」と読まない。 pyfltr: allow-comment(判断の理由)
         with sync.repo_lock(self._operations.private_notes, timeout=_LOCK_SECONDS):
-            return self._thread(filename)
+            try:
+                return self._thread(filename)
+            except FileNotFoundError as error:
+                raise _RefusedError(str(error)) from error
 
     def _answer(self, filename: str, post: str, ident: str, text: str) -> str | None:
         content, thread = self._settled_thread(filename)
-        index = thread.latest_question_index()
-        if index is None or thread.posts[index].id != post:
-            return f"{_OWN}お知らせです。この確認事項には後から新しい問いが出たため、返信を取り込みませんでした。新しい問いのメールへ返信してください。"
-        answer = answer_text(text, (choice.label for choice in thread.posts[index].choices))
-        last = thread.posts[-1]
-        # 保存の後に止まると、同じ返信をもう一度読む。 pyfltr: allow-comment(判断の理由)
-        if not last.is_user or last.body.strip() != answer.strip():
-            self._operations.answer_uwi(filename, answer, expected_content=content, edit_latest=False)
-            last = self._settled_thread(filename)[1].posts[-1]
-        self._state["threads"][filename] = {"message": ident, "post": last.id, "at": time.time()}
+        new_post = _digest(ident)[:12]
+        # 保存の後に止まると、同じ返信をもう一度読む。その間に、後の投稿や新しい問いが付くことがある。 pyfltr: allow-comment(判断の理由)
+        saved = next((item for item in thread.posts if item.id == new_post), None)
+        if saved is None:
+            index = thread.latest_question_index()
+            if index is None or thread.posts[index].id != post:
+                return f"{_OWN}お知らせです。この確認事項には後から新しい問いが出たため、返信を取り込みませんでした。新しい問いのメールへ返信してください。"
+            answer = answer_text(text, (choice.label for choice in thread.posts[index].choices))
+            last = thread.posts[-1]
+            if last.is_user and last.body.strip() == answer.strip():
+                saved = last
+            else:
+                self._operations.answer_uwi(filename, answer, expected_content=content, edit_latest=False, new_post_id=new_post)
+        if saved is not None:
+            self._operations.commit_saved(filename=filename)
+            new_post = saved.id
+        self._state["threads"][filename] = {"message": ident, "post": new_post, "at": time.time()}
         return None
 
-    def _add(self, title: str, text: str) -> str | None:
+    def _add(self, title: str, ident: str, text: str) -> str | None:
         body = "\n\n".join(filter(None, (title.strip(), text.strip())))
         if not body:
             return f"{_OWN}お知らせです。頼みたい作業を、件名の「AWI:」の後か本文に書いて、新しいメールで送ってください。"
-        self._operations.add(
-            [body],
+        proposal = f"mail/{_digest(ident)}"
+        metadata, content = frontmatter.parse_frontmatter(body) or ({}, f"\n{body}")
+        added = self._operations.add(
+            [frontmatter.serialize_frontmatter({**metadata, add_drafts.PROPOSAL_ID_KEY: proposal}, content)],
             entry_type=constants.WI_TYPE_AWI,
             target_repo=repository_of(text, *self._operations.repository_choices()) or constants.UNDECIDED_REPO,
             confirm_plan=True,
         )
+        if not added:
+            self._operations.commit_saved(proposal=proposal)
         return None
 
     def _ask(self, mailbox: mail_graph.Mailbox) -> None:
