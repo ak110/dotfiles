@@ -249,7 +249,7 @@ def test_documented_launch_arguments_match_start() -> None:
     document = (roles / f"{role}.parent.md").read_text(encoding="utf-8")
     section = document.split(f"<!-- input-contract:{role}:start -->", 1)[1].split(f"<!-- input-contract:{role}:end -->", 1)[0]
     procedure = (subject.REPO_ROOT / "agent-toolkit/skills/delegate/SKILL.md").read_text(encoding="utf-8")
-    preparation = procedure.split("は先に読まず", 1)[1].split("\n\n", 1)[0]
+    preparation = procedure.split("を持つ委譲の起動\n\n", 1)[1].split("\n\n", 1)[0]
     role_inputs = {
         name: "値"
         for line in section.splitlines()
