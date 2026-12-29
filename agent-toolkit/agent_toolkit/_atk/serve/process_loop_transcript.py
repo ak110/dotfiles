@@ -318,6 +318,8 @@ def register(
                 response = json_no_store({"error": f"{host}の発話を取得できません。"})
                 response.status_code = 503
                 return response
+            if sample.value is None:
+                return json_no_store({"state": "reading", "events": [], "before": None, "running": True, "host": host})
             events, older = loop_observations.page_for(store, host, before, limit)
             running = True
         else:

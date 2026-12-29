@@ -76,9 +76,16 @@ async def _relay_remote_notification(state: SessionsState, host: str, event: dic
     kind = event.get("type")
     if kind == session_watch.REFRESH_TYPE:
         mark_remote_changed(state, host)
+        # 新しい会話の最初の発話は、`refresh`だけで届くことがある。 pyfltr: allow-comment(連動先)
+        if state.record_changed is not None:
+            state.record_changed(host)
         await deliver_refresh(state)
         return
     if kind == session_watch.RECORD_TYPE:
+        # 画面は追記では一覧を読み直さない。`changed`にすると、追記が続く間、取得が終わるたびに読み直させる。
+        # pyfltr: allow-comment(判断の理由)
+        if (kept := state.remote_lists.get(host)) is not None:
+            kept.appended = True
         if state.record_changed is not None:
             state.record_changed(host)
         engine = event.get("engine")

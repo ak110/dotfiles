@@ -766,6 +766,28 @@ async def test_change_during_a_slow_remote_list_is_read_again(tmp_path: pathlib.
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("during_read", [False, True])
+async def test_append_on_a_remote_host_is_listed_without_reusing_the_late_list(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, during_read: bool
+) -> None:
+    remote = _RemoteLists(tmp_path, monkeypatch)
+    context = await remote.restarted()
+    queue = await sessions.subscribe(context.state)
+    append = {"type": "record", "engine": "claude", "path": "/remote/first.jsonl"}
+    assert await remote.listed(context) == ["first"]
+    if during_read:
+        await sessions_events._relay_remote_notification(context.state, "away", append)
+        assert "record" in await queue.get()
+    remote.answer("before")
+    assert "refresh" in await queue.get()
+    if not during_read:
+        await sessions_events._relay_remote_notification(context.state, "away", append)
+    monkeypatch.setattr(sessions, "REMOTE_LIST_WAIT_SEC", None)
+    remote.answer("after")
+    assert await remote.listed(context) == ["after"]
+
+
+@pytest.mark.asyncio
 async def test_unreachable_remote_host_keeps_its_warning_while_it_is_tried_again(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
