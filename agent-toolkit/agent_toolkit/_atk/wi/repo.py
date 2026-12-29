@@ -120,8 +120,8 @@ def _registered_repo_id(name: str) -> str | None:
         return None
     try:
         repositories = config_settings.repository_settings(check_paths=False, read_only=True)
-    except OSError, ValueError:
-        return None
+    except ValueError as exc:
+        raise _wi_web_input.web_input_error_from(exc, next_action=_TARGET_REPO_NEXT_ACTION) from exc
     wanted = name.strip().casefold()
     found = sorted(
         repo_id
