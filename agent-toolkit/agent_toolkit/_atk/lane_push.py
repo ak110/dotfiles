@@ -222,6 +222,8 @@ def _settle(
         commands = lane_treatments.commands(row, lane_records.integration_directory(record), note, record["lane"])
         for index, argv in enumerate(commands):
             key = f"wis:{name}:{index}"
+            state["settling"] = key
+            lane_records.save(pathlib.Path(record["record_path"]), record)
             lane_integration_steps.integration_command(record, state, key, argv, tree, timeout=record["procedure_timeout"])
         # 割当を離れると、別のレーンが同じWIの表を作れる。 pyfltr: allow-comment(判断の理由)
         _archive_review([name])
@@ -242,7 +244,10 @@ def _recover(record: dict[str, typing.Any]) -> list[str]:
         # 差し戻しの前に依存だけを追加した時は、最後のコマンドがまだ残る。 pyfltr: allow-comment(判断の理由)
         index = int(bool(row.get("upstream")))
         target = {"return": "inbox", "adopt": "adopted", "reject": "rejected"}[treatment]
-        if f"wis:{name}:{index}" in pending.get("completed", ()) or lane_integration_steps.local_wi_state(name) == target:
+        key = f"wis:{name}:{index}"
+        if key in pending.get("completed", ()) or (
+            pending.get("settling") == key and lane_integration_steps.local_wi_state(name) == target
+        ):
             treatments[name] = treatment
             recovered.append(name)
     return recovered
@@ -369,13 +374,13 @@ def _hand_off(
     path, draft = request.record, plan.draft
     assert draft is not None
     branch, ref = draft.branch, draft.ref
-    _continue(record, plan.rows, callers)
     chosen = {
         row["name"]: row
         for row in record.get("handoff_pending", {}).get("chosen", ())
         if row["name"] in record.get("treatments", {})
     }
     chosen.update({row["name"]: row for row in plan.rows if row.get("chosen") or "note" in row})
+    _continue(record, plan.rows, callers)
     state = {
         "phase": "submitting",
         "head": head,
