@@ -136,6 +136,7 @@ async def test_session_reference_links_keep_their_own_actions(screen_harness: _S
     await _open_reference(page, source)
     await _open_reference_in_new_page(page, source)
     await expect(initial).to_have_attribute("open", "")
+    await assert_screen_layout(page)
 
     for surface in ("tool_call", "tool_result", "injected"):
         block = page.locator(f"#detail > .kind-{surface}").first
@@ -150,6 +151,7 @@ async def test_session_reference_links_keep_their_own_actions(screen_harness: _S
         assert not await block.evaluate("element => element.open")
         await summary.locator(".event-kind").click()
         await expect(block).to_have_attribute("open", "")
+        await assert_screen_layout(page)
 
     delegates = page.locator("#detail .subagents")
     await delegates.locator(":scope > summary").click()
@@ -163,7 +165,9 @@ async def test_session_reference_links_keep_their_own_actions(screen_harness: _S
         assert await page.locator(".detail-back").count() == 0
         if surface == "missing":
             await expect(subagent_row.get_by_role("button")).to_be_disabled()
+            await assert_screen_layout(page)
         else:
+            await assert_screen_layout(page)
             await subagent_row.get_by_role("button").click()
             await expect(page.locator(".detail-back")).to_be_visible()
             await expect(page.locator("#detail")).to_contain_text("サブエージェントの発話")
