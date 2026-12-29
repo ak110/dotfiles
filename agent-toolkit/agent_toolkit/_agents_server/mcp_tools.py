@@ -454,10 +454,12 @@ async def atk_agents(
     cancelled = threading.Event()
     with tempfile.TemporaryDirectory(prefix="atk-agents-", ignore_cleanup_errors=True) as directory:
         receipt = pathlib.Path(directory) / "receipt.json"
+        if args[0] == "wait":
+            args = ["wait", "--receipt-file", str(receipt), *args[1:]]
         try:
             process = await asyncio.to_thread(
                 process_tree.run_with_timeout,
-                child_atk.argv(["agents", *args, *(("--receipt-file", str(receipt)) if args[0] == "wait" else ())]),
+                child_atk.argv(["agents", *args]),
                 cwd=cwd,
                 env=dict(runtime_environment.environment()),
                 stdin=subprocess.DEVNULL,

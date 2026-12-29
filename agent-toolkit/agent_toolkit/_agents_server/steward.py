@@ -188,21 +188,36 @@ def ensure_for_open_agents(connection: sqlite3.Connection) -> None:
 
 
 @contextlib.contextmanager
-def _claim(successor: bool) -> Generator[bool]:
-    with contextlib.ExitStack() as waiting:
-        if successor:
-            if waiting.enter_context(agents_db.hold(SUCCESSOR_LOCK)) is None:
-                yield False
-                return
-            while agents_db.held(LOCK):
-                time.sleep(SUCCESSOR_POLL_SECONDS)
+def _claim(successor: bool) -> Generator[bool | None]:
+    if not successor:
+        if agents_db.held(SUCCESSOR_LOCK):
+            yield False
+            return
         with agents_db.hold(LOCK) as handle:
-            waiting.close()
             yield handle is not None
+        return
+    with contextlib.ExitStack() as waiting:
+        if waiting.enter_context(agents_db.hold(SUCCESSOR_LOCK)) is None:
+            yield False
+            return
+        deadline = time.monotonic() + REPLACE_RETRY_SECONDS
+        while True:
+            with agents_db.hold(LOCK) as handle:
+                if handle is not None:
+                    waiting.close()
+                    yield True
+                    return
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(SUCCESSOR_POLL_SECONDS)
+    yield None
 
 
 def serve(*, successor: bool = False) -> int:
     with _claim(successor) as claimed:
+        if claimed is None:
+            _LOG.warning("steward_successor_timed_out")
+            return 1
         if not claimed:
             return 0
         with agents_db.connect() as connection:

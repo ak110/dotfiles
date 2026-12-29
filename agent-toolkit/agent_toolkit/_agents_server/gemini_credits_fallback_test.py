@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import (
+    antigravity,
     backends,
     configured_model,
     gemini,
@@ -528,7 +529,7 @@ async def test_exhausted_gemini_counts_as_another_candidate_only_when_credits_of
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("event", ["interrupted", "silent", "child-finished"])
+@pytest.mark.parametrize("event", ["interrupted", "switching", "silent", "child-finished"])
 async def test_a_rejection_in_the_middle_of_work_respects_what_happened_before_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, event: str
 ) -> None:
@@ -554,6 +555,29 @@ async def test_a_rejection_in_the_middle_of_work_respects_what_happened_before_i
             await asyncio.sleep(0.01)
         if event == "interrupted":
             await manager._backend("agy").interrupt(session)
+        elif event == "switching":
+            agy.mark("silent")
+            launch = asyncio.create_subprocess_exec
+            processes: list[asyncio.subprocess.Process] = []
+
+            async def observe(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
+                process = await launch(*args, **kwargs)
+                processes.append(process)
+                return process
+
+            monkeypatch.setattr(asyncio, "create_subprocess_exec", observe)
+            hold.unlink()
+            while len(agy.launches()) < 2:
+                await asyncio.sleep(0.01)
+            backend = manager._backend("agy")
+            assert isinstance(backend, antigravity.AntigravityManager)
+            tasks = tuple(backend._tasks)
+            assert len(tasks) == 2 and set(backend._task_sessions) == set(tasks)
+            await backend.interrupt(session)
+            assert all(task.done() for task in tasks) and not backend._processes
+            assert len(processes) == 1 and processes[0].returncode is not None
+            assert session.status == "interrupted" and session.result_available
+            return
         elif event == "silent":
             agy.mark("silent")
             monkeypatch.setattr(asyncio, "wait_for", expire_after_the_request)
@@ -565,6 +589,8 @@ async def test_a_rejection_in_the_middle_of_work_respects_what_happened_before_i
                 await asyncio.sleep(0.01)
         if event == "child-finished":
             assert "child" in session.terminal_child_session_ids
+        elif event == "interrupted":
+            assert session.status == "interrupted" and not session.interrupt_requested
         else:
             assert session.status == "failed", session.agent_message
     assert [launch["api"] for launch in agy.launches()] == ([True] if event == "interrupted" else [True, False])

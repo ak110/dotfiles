@@ -157,14 +157,15 @@ class LaunchModels:
             engine = original[0]
             with config_resolution.payg_mode_scope(mode):
                 kind = await run_file_operation(connection, engine, self.stage, *original[1:])
-                while True:
+                visited: dict[claude_connection.ConnectionKind, tuple[str, model_catalog.Catalog | None]] = {}
+                while kind not in visited:
                     scope = await run_file_operation(config_stage_models.connection_scope, engine, kind)
-                    catalog = await self.catalog(original, kind, scope, backend)
-                    # 一覧を今取り直して候補がないと分かれば、次の接続へ移る。 pyfltr: allow-comment(判断の理由)
-                    listed = await run_file_operation(connection, engine, self.stage, *original[1:])
-                    if engine != "agy" or listed == kind:
+                    visited[kind] = scope, await self.catalog(original, kind, scope, backend)
+                    if engine != "agy":
                         break
-                    kind = listed
+                    # 一覧を今取り直して候補がないと分かれば、次の接続へ移る。 pyfltr: allow-comment(判断の理由)
+                    kind = await run_file_operation(connection, engine, self.stage, *original[1:])
+                scope, catalog = visited[kind]
                 rejected = await run_file_operation(stop_reasons.rejected_models, scope)
                 if engine == "agy" and kind == "payg" and catalog is not None:
                     measured, _ = await run_file_operation(payg_budget.gemini_models)

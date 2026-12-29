@@ -286,6 +286,14 @@ class CliTurnManager:
         del session
 
     async def interrupt(self, session: SessionState) -> None:
+        # `_kill_with_interrupt` は同じロックの中で中断を予約してから呼ぶ。 pyfltr: allow-comment(連動先)
+        if session.interrupt_requested and session.turn_control_lock.locked():
+            await self._interrupt_locked(session)
+            return
+        async with session.turn_control_lock:
+            await self._interrupt_locked(session)
+
+    async def _interrupt_locked(self, session: SessionState) -> None:
         if session.terminal:
             return
         session.interrupt_requested = True
@@ -303,35 +311,27 @@ class CliTurnManager:
         self._cancelled_turns.pop(session.session_id, None)
 
     async def close(self) -> None:
-        await finish_task(asyncio.create_task(self._close()))
+        await finish_task(asyncio.create_task(self._stop_tasks(tuple(self._tasks))))
 
-    async def _close(self) -> None:
-        tasks = tuple(self._tasks)
+    async def _stop_owned_task(self, session_id: str) -> None:
+        await self._stop_tasks(tuple(task for task, owner in self._task_sessions.items() if owner == session_id))
+
+    async def _stop_tasks(self, tasks: tuple[asyncio.Task[Any], ...]) -> None:
         for task in tasks:
-            if not task.done():
+            if not task.done() and not task.cancelling():
                 task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         errors: list[Exception] = [
             error for task in tasks if not task.cancelled() and isinstance(error := task.exception(), Exception)
         ]
-        for task in tasks:
-            self._tasks.discard(task)
-            self._task_sessions.pop(task, None)
         if errors:
             for error in errors[1:]:
                 errors[0].add_note(f"停止時の別の失敗: {error!r}")
             raise errors[0]
-
-    async def _stop_owned_task(self, session_id: str) -> None:
-        task = next((item for item in self._tasks if self._task_sessions.get(item) == session_id), None)
-        if task is None:
-            return
-        if not task.done():
-            task.cancel()
-        outcomes = await asyncio.gather(task, return_exceptions=True)
-        if isinstance(outcomes[0], Exception):
-            raise outcomes[0]
+        for task in tasks:
+            self._tasks.discard(task)
+            self._task_sessions.pop(task, None)
 
     def _forget_task(self, task: asyncio.Task[Any]) -> None:
         if not task.cancelled() and task.exception() is not None:
@@ -379,7 +379,15 @@ class CliTurnManager:
             )
         )
         self._tasks.add(task)
-        task.add_done_callback(self._forget_task)
+        if conversation_id is not None:
+            self._task_sessions[task] = conversation_id
+
+        def finished(done: asyncio.Task[Any]) -> None:
+            self._forget_task(done)
+            if not initialized.done():
+                initialized.cancel()
+
+        task.add_done_callback(finished)
         try:
             initialized_session = await asyncio.wait_for(initialized, timeout=shared_state.SESSION_INITIALIZATION_TIMEOUT)
             return initialized_session
@@ -393,7 +401,9 @@ class CliTurnManager:
             ) from exc
         except BaseException as exc:
             await self._release_unstarted_task(task)
-            if shared_state.finish_unowned_start(initialized, turn_seq, exc):
+            if (session is None or not session.interrupt_requested) and shared_state.finish_unowned_start(
+                initialized, turn_seq, exc
+            ):
                 await self._notify_waiters()
             raise
 
@@ -404,7 +414,7 @@ class CliTurnManager:
         return error
 
     async def _release_unstarted_task(self, task: asyncio.Task[Any]) -> None:
-        if not task.done():
+        if not task.done() and not task.cancelling():
             task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         self._forget_task(task)
@@ -583,10 +593,17 @@ class CliTurnManager:
                 stderr_text = stderr_task.result()
             if (
                 session is not None
+                and session.turn_seq == turn_seq
+                and not finalized
+                and (session.interrupt_requested or self._cancelled_turns.get(session.session_id) == turn_seq)
+            ):
+                finalize_turn(session, {"status": "interrupted", "agent_message": session.agent_message, "error": None})
+                await self._notify_waiters()
+            elif (
+                session is not None
                 and connection is not None
                 and initialized.done()
                 and not finalized
-                and self._cancelled_turns.get(session.session_id) != turn_seq
                 and connection.kind == "credits"
                 and gemini.payment_required(str(exc))
                 and (conversation_id is not None or session.current_turn_output_observed)
@@ -611,8 +628,10 @@ class CliTurnManager:
             if session is not None:
                 if self._processes.get(session.session_id) is process:
                     self._processes.pop(session.session_id, None)
-                if initialized.cancelled() and shared_state.finish_unowned_start(
-                    initialized, turn_seq, asyncio.CancelledError(), session=session
+                if (
+                    initialized.cancelled()
+                    and not session.interrupt_requested
+                    and shared_state.finish_unowned_start(initialized, turn_seq, asyncio.CancelledError(), session=session)
                 ):
                     await self._notify_waiters()
 

@@ -478,14 +478,15 @@ async def test_reply_completion_does_not_replace_unreaped_reader(tmp_path: Path,
         await asyncio.gather(*backend._background_tasks)
         assert launched == 1
         assert list(backend._unassigned_clients.values()) == [reader]
-        assert session.status == "running" and not session.turn_completed
+        assert session.status == "failed" and session.result_available
+        assert not session.codex_reply_completion_scheduled
         reader.close.assert_awaited_once()
     finally:
         reader.close.return_value = []
         await backend._discard_client(reader)
 
 
-@pytest.mark.parametrize("case", ["setup_timeout", "read_timeout", "new_client", "new_turn", "missing"])
+@pytest.mark.parametrize("case", ["setup_timeout", "read_timeout", "read_failure", "new_client", "new_turn", "missing"])
 async def test_reply_recovery_without_completion(case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     session = state.SessionState("test-session", str(tmp_path))
     session.record_turn_started("verified-turn")
@@ -503,10 +504,14 @@ async def test_reply_recovery_without_completion(case: str, tmp_path: Path, monk
 
     async def read(method, params):
         await asyncio.sleep(0)
+        if case == "read_failure":
+            raise EOFError
         if case == "new_client":
             backend._clients.pop(session.session_id)
         elif case == "new_turn":
+            state.begin_reply(session)
             session.record_turn_started("other-turn")
+            session.codex_reply_completion_scheduled = True
         elif case == "missing":
             if reader.request.await_count == 1:
                 return {}
@@ -519,7 +524,7 @@ async def test_reply_recovery_without_completion(case: str, tmp_path: Path, monk
     async def connect():
         closes_at_launch.append(reader.close.await_count)
         await asyncio.sleep(0)
-        if len(closes_at_launch) > 1:
+        if len(closes_at_launch) > (2 if case == "read_failure" else 1):
             raise TimeoutError
         return reader
 
@@ -527,10 +532,19 @@ async def test_reply_recovery_without_completion(case: str, tmp_path: Path, monk
     monkeypatch.setattr(codex_replies, "asyncio", SimpleNamespace(**(vars(asyncio) | {"timeout": timeout})))
     monkeypatch.setattr(backend, "_handle_notification", notify)
     monkeypatch.setattr(backend, "_ensure_client", connect)
-    await backend._recover_reply_completion(session, client, session.turn_id)
+    session.codex_reply_reconciled = True
+    backend._schedule_reply_completion(session, client)
+    await asyncio.gather(*backend._background_tasks)
     notify.assert_not_awaited()
-    assert not session.turn_completed and not session.result_available
-    assert closes_at_launch == ([0, 1] if case == "read_timeout" else [0])
+    if case in {"setup_timeout", "read_timeout", "read_failure"}:
+        assert session.status == "failed" and session.turn_completed and session.result_available
+        reason = "EOFError" if case == "read_failure" else "TimeoutError"
+        assert session.turn_id == "verified-turn" and reason in session.error["message"]
+        await backend.interrupt(session)
+    else:
+        assert not session.turn_completed and not session.result_available
+    assert session.codex_reply_completion_scheduled == (case == "new_turn")
+    assert closes_at_launch == ([0, 1] if case in {"read_timeout", "read_failure"} else [0])
     assert deadlines[0] == state.SESSION_INITIALIZATION_TIMEOUT
     if case == "setup_timeout":
         reader.request.assert_not_awaited()
@@ -538,5 +552,5 @@ async def test_reply_recovery_without_completion(case: str, tmp_path: Path, monk
     else:
         assert deadlines[1] == 5
         reader.request.assert_awaited_with("thread/read", {"threadId": session.session_id, "includeTurns": True})
-        assert reader.request.await_count == (2 if case == "missing" else 1)
-        reader.close.assert_awaited_once()
+        assert reader.request.await_count == (2 if case in {"missing", "read_failure"} else 1)
+        assert reader.close.await_count == (2 if case == "read_failure" else 1)

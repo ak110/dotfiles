@@ -152,14 +152,11 @@ def assignments(
         owner, live = progress_coverage(
             session_id, activity=result.last_activity, sessions=result.session_rows, environment=environment
         )
+    if live is None and not _managed_workers():
+        live = {}
     result.complete = live is not None
     if live is None:
         result.missing = "担当の稼働の記録を読めない" if session_id else "オーケストレーターの会話を1つに決められない"
-    if live is None and not _managed_workers():
-        live = {}
-        result.complete = settled = True
-    else:
-        settled = False
     agents: list[RunnerAgent] = []
     unread = None
     try:
@@ -194,7 +191,6 @@ def assignments(
         covered = _lane_reviews(assign, {session for _, session in result.lane_worktrees})
         if live.keys() - covered_records - grants.keys() - covered:
             result.complete = False
-    result.complete |= settled
     _runner_agents(assign, agents)
     if unread is not None:
         result.complete, result.missing = False, unread

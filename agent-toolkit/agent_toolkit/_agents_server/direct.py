@@ -298,6 +298,8 @@ class Operations:
     async def call(self, request: OperationRequest) -> OperationResult:
         try:
             return await self._call(request)
+        except OperationText as error:
+            return OperationResult.refused(str(error), error)
         except ActionableError as error:
             return agent_operations.refused(request.name, error)
 
