@@ -30,11 +30,28 @@ from session_evidence_user_events import _query_user_events
 
 _UNRELATED = frozenset(
     {
+        "agent_toolkit._agents_server.tool_names",
+        "agent_toolkit._atk.session_record_format",
         "agent_toolkit._common.agents_db",
+        "agent_toolkit._common.agents_server_tools",
         "agent_toolkit._common.background_priority",
+        "agent_toolkit._common.bash_invocations",
+        "agent_toolkit._common.codex_execution_inputs",
+        "agent_toolkit._common.derived_index",
+        "agent_toolkit._common.display_time",
         "agent_toolkit._common.file_lock",
+        "agent_toolkit._common.file_times",
+        "agent_toolkit._common.host_homes",
+        "agent_toolkit._common.json_file",
         "agent_toolkit._common.launch_tree",
+        "agent_toolkit._common.next_action",
+        "agent_toolkit._common.session_layout",
+        "agent_toolkit._common.shell_segments",
+        "agent_toolkit._common.shell_tokens",
+        "agent_toolkit._common.state_paths",
+        "agent_toolkit._common.storage_locations",
         "session_conversation_arrivals",
+        "session_evidence_extract_commands",
         "session_evidence_extract_runtimes",
         "session_evidence_records",
         "session_evidence_tool_calls",
@@ -47,6 +64,8 @@ _UNRELATED = frozenset(
 ここから名前を借りて発話を選ぶ処理を足す時は、その定義元を直接読み込む。 pyfltr: allow-comment(判断の理由)
 """
 
+
+_UNUSED_SECONDS = 7 * 24 * 60 * 60
 
 type _Read = tuple[str, list[dict[str, Any]] | _UnresolvedRecord]
 
@@ -105,7 +124,7 @@ def _read_many(keys: list[str], projects: Path, codex_home: Path) -> Iterator[_R
         for key in keys:
             yield _read(key, projects, codex_home)
         return
-    with concurrent.futures.ProcessPoolExecutor(max_workers=workers, initializer=background_priority.lower_after_grace) as pool:
+    with concurrent.futures.ProcessPoolExecutor(max_workers=workers, initializer=background_priority.start_pool_worker) as pool:
         yield from pool.map(_read, keys, itertools.repeat(projects), itertools.repeat(codex_home), buffersize=workers * 2)
 
 
@@ -120,19 +139,17 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
     with contextlib.ExitStack() as stack:
         try:
             directory.mkdir(parents=True, exist_ok=True)
-            lock = stack.enter_context((directory / "refresh.lock").open("a+b"))
+            lock = stack.enter_context(index.with_suffix(".lock").open("a+b"))
             file_lock.acquire_until(lock, time.monotonic() + 1800, target=str(index))
         except OSError:
             # 状態の保存先が使えない時も元の記録は照会できる。 pyfltr: allow-comment(判断の理由)
             pass
         else:
             stack.callback(file_lock.release_lock, lock)
-            # 作業中と配布中の2種類を残し、過去の発話の複製が増え続けるのを防ぐ。 pyfltr: allow-comment(判断の理由)
-            with contextlib.suppress(OSError):
-                others = [p for p in directory.glob("*.json") if p != index and re.fullmatch(r"[0-9a-f]{64}", p.stem)]
-                for stale in sorted(others, key=lambda p: p.stat().st_mtime_ns, reverse=True)[1:]:
-                    stale.unlink()
         values, missing = _refresh(roots, index, code)
+    with contextlib.suppress(OSError):
+        os.utime(index)
+    _remove_unused(directory)
     tree = launch_tree.current()
     matches = []
     diagnostics = _unresolved_events(list(dict.fromkeys(missing)))
@@ -153,6 +170,18 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
         "unresolved_record_count": len({event["record"] for event in diagnostics}),
     }
     return [*matches, *diagnostics, summary]
+
+
+def _remove_unused(directory: Path) -> None:
+    """過去の発話の複製を増やし続けないよう、使われなくなった抽出処理の索引を消す。
+    `user-events.json`は、抽出処理ごとに分ける前の配布物が使う索引。 pyfltr: allow-comment(判断の理由)
+    """
+    cutoff = time.time() - _UNUSED_SECONDS
+    for index in (*directory.glob("*.json"), directory.with_suffix(".json")):
+        with contextlib.suppress(OSError):
+            if index.stat().st_mtime < cutoff:
+                index.unlink()
+                index.with_suffix(".lock").unlink(missing_ok=True)
 
 
 def _refresh(
