@@ -71,6 +71,9 @@ _VOLATILE_FACTS = frozenset(
         "waiting",
     }
 )
+_MEASURED_NUMBER = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:\d{4}-\d{2}-\d{2}(?:T(?=\d))?|\d+(?:\.\d+)?(?:ms|s)?)(?![A-Za-z0-9_-])", re.ASCII
+)
 _MEASURED_TEXTS = frozenset({"description", "reason"})
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
 _LEDGER_SKILLS = ("apply-followup-ledger",)
@@ -344,7 +347,8 @@ def _queue_status_failure(report: _Report, args: list[str], result: subprocess.C
 
 
 def _without_numbers(text: str) -> str:
-    return re.sub(r"\d+(?:\.\d+)?", "", text)
+    """WIの名前やレーンの番号など、対象を見分ける数字は残す。 pyfltr: allow-comment(判断の理由)"""
+    return _MEASURED_NUMBER.sub("", text)
 
 
 def _same_target(row: Mapping[str, Any]) -> dict[str, Any]:

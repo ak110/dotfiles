@@ -361,6 +361,30 @@ def test_queue_names_the_same_subject_while_only_the_measured_values_move(
     assert subjects[0] is not None and subjects[0] == subjects[1]
 
 
+def _reconciled(context: periodic_commands.Context, queue: _Queue, atk: _Atk, wi: str, seconds: str) -> str | None:
+    queue.run(context)
+    atk.reply("wi reconcile-remote", "", 1, stderr=f"ms@stheno（{wi}）: 応答なし（{seconds}秒、残り3.5s、2026-12-30 08:17）")
+    return periodic_commands.execute("queue", context).subject
+
+
+def test_queue_tells_apart_the_wis_of_a_failed_reconciliation(
+    context: periodic_commands.Context, queue: _Queue, atk: _Atk
+) -> None:
+    first = _reconciled(context, queue, atk, "20261230-003058-293.md", "30.5")
+    assert first is not None and "20261230-003058-293.md" in first
+    assert _reconciled(context, queue, atk, "20261230-003058-293.md", "41") == first
+    assert _reconciled(context, queue, atk, "20261230-003058-294.md", "30.5") != first
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "same"),
+    [("残り30%", "残り41.5%", True), ("lane-01が3件", "lane-01が4件", True), ("lane-01が3件", "lane-02が3件", False)],
+)
+def test_measured_numbers_are_ignored_but_names_are_not(before: str, after: str, same: bool) -> None:
+    rows = [periodic_commands._same_target({"kind": "x", "description": text}) for text in (before, after)]
+    assert (rows[0] == rows[1]) is same
+
+
 _NEW_TARGETS: dict[str, Callable[[_Queue], None]] = {
     "別のWIの超過": lambda queue: queue.status["attention"].append(_overrun(9000, "other.md")),
     "未確認": lambda queue: queue.status["unconfirmed"].append({"source": "lanes"}),
