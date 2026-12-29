@@ -46,7 +46,7 @@ description: >
 ## 文章成果物の実害
 
 主体・対象・条件・結果の曖昧さによる誤操作や誤判断、読みにくさ、書式違反を指摘し、同等の表現は許容する。
-開発文書へ足した・移した・まとめた動作の説明は、`agent-basics:writing-standards/references/artifact-writing.md`「設計の記録」で残す内容に当たらなければ、正確でも削除を求める。
+開発文書へ足した・移した・まとめた・実装に合わせて直した動作の説明は、`agent-basics:writing-standards/references/artifact-writing.md`「設計の記録」で残す内容に当たらなければ、正確でも削除を求める。
 
 ## 完成時の自己点検
 
