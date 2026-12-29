@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import (
     lane_naming,
     logging_config,
     manager_types,
+    review_breakage,
     start_inputs,
     state,
     subagent_contract,
@@ -295,6 +296,8 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
                 )
             resolved_type = model_type or task_model_type
             document = launch_requests.resolve_task_document_path(subagent_md_path).resolve()
+            if breakage := await run_file_operation(review_breakage.section, document.name, params, place):
+                task_prompt = f"{task_prompt}\n{breakage}"
             warnings = await check_model_override(
                 direct_context.caller(),
                 resolved_type,
