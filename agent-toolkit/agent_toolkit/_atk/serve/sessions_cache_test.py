@@ -802,6 +802,17 @@ async def test_unreachable_remote_host_keeps_its_warning_while_it_is_tried_again
     assert [warning["host"] for warning in warnings] == ["away"]
 
 
+@pytest.mark.asyncio
+async def test_stopping_ends_the_reads_no_one_waits_for(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    remote = _RemoteLists(tmp_path, monkeypatch)
+    context = await remote.restarted()
+    assert await remote.listed(context) == ["first"]
+    read = context.state.remote_lists["away"].read
+    assert read is not None and not read.done()
+    await sessions.stop_remote_clients(context)
+    assert read.cancelled()
+
+
 def _wait_for_file(tmp_path: pathlib.Path) -> None:
     for thread in threading.enumerate():
         if thread.name == "atk-serve-remote-list":

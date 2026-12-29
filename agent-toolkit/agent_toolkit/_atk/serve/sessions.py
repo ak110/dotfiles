@@ -125,13 +125,19 @@ async def list_sessions(context: SessionsContext) -> tuple[list[SessionSummary],
     state = context.state
     task = state.list_task
     if task is None or task.done():
-        task = asyncio.ensure_future(_collect_sessions(context))
+        task = asyncio.create_task(_collect_sessions(context))
+        _track_read(state, task)
         task.add_done_callback(_retrieve_exception)
         state.list_task = task
     entries, warnings = await asyncio.shield(task)
     # 読んでいる間に外した端末の結果を除く。 pyfltr: allow-comment(判断の理由)
     hosts = {context.hostname, *context.remote_hosts}
     return [entry for entry in entries if entry.host in hosts], [item for item in warnings if item["host"] in hosts]
+
+
+def _track_read(state: SessionsState, task: asyncio.Task[typing.Any]) -> None:
+    state.list_reads.add(task)
+    task.add_done_callback(state.list_reads.discard)
 
 
 async def _recent_remote_sessions(context: SessionsContext, host: str) -> HostSessions:
@@ -143,6 +149,7 @@ async def _recent_remote_sessions(context: SessionsContext, host: str) -> HostSe
     if kept.read is None:
         kept.changed, kept.appended, kept.overdue, kept.late = False, False, False, None
         kept.read = asyncio.create_task(_remote_sessions(context, host, previous=kept.shown))
+        _track_read(context.state, kept.read)
         kept.read.add_done_callback(lambda done: _finish_remote_list(context.state, kept, done))
     read = kept.read
     if kept.shown is None:
@@ -403,7 +410,8 @@ def start_remote_clients(context: SessionsContext) -> None:
 
 
 async def stop_remote_clients(context: SessionsContext) -> None:
-    errors = await cancel_all(context.state.tasks)
+    # 取得は、待つ要求や画面がなくなっても続く。止めないと、停止の後にSSHを始める。 pyfltr: allow-comment(判断の理由)
+    _, errors = await asyncio.gather(cancel_all(context.state.list_reads), cancel_all(context.state.tasks))
     context.state.tasks.clear()
     context.state.clients.clear()
     if errors:
