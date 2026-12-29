@@ -39,6 +39,14 @@ pyfltr: allow-comment(判断の理由)
 UNREADABLE = (OSError, ValueError, RuntimeError, sqlite3.Error)
 _STAGE = "execute"
 _STALE_SECONDS = 1800.0
+_RECENT_WINDOW_SECONDS = 3600.0
+_MIN_RECENT_SPAN_SECONDS = 900.0
+_MAX_RECENT_SPAN_SECONDS = 6 * 3600.0
+_GEMINI_SHORT_LIMIT_PERCENT = 80
+"""Geminiの5時間枠は日本語の執筆分として2割を残し、80%以上なら余りの調査を増やさない。
+pyfltr: allow-comment(判断の理由)
+"""
+_RECOVERY_DROP_PERCENT = 3.0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -48,6 +56,8 @@ class Surplus:
     resets_at: float
     running: int
     needed: int = TARGET
+    recent: bool = False
+    notify: bool = True
 
     @property
     def short(self) -> bool:
@@ -59,8 +69,9 @@ class Surplus:
             return (
                 f"Codexの週の枠は残り{100 - self.percent}%。この枠だけで動く担当は{self.running}人（要るのは{self.needed}人）"
             )
+        basis = "直近の速さだと" if self.recent else ""
         return (
-            f"{NAMES[self.engine]}の週の枠は、{display_time.format_display_time(self.resets_at)}のリセット時点で"
+            f"{NAMES[self.engine]}の週の枠は、{basis}{display_time.format_display_time(self.resets_at)}のリセット時点で"
             f"約{self.percent}%の見込み。この枠だけで動く担当は{self.running}人"
         )
 
@@ -92,7 +103,9 @@ def status_lines(supervisor_id: str) -> list[str]:
     )
 
 
-def _windows(now: float, engines: Collection[str]) -> list[usage_observation.DisplayWindow]:
+def _windows(
+    now: float, engines: Collection[str]
+) -> tuple[list[usage_observation.DisplayWindow], list[usage_observation.StoredWindow]]:
     observed = usage_observation.snapshot(include_history=True)
     agy = [window["observed_at"] for window in observed["windows"] if window["engine"] == "agy"]
     # agyの枠は、ほかの製品と違って会話の応答に載らず、使わない間は観測が古いまま残る。 pyfltr: allow-comment(外部制約)
@@ -104,11 +117,97 @@ def _windows(now: float, engines: Collection[str]) -> list[usage_observation.Dis
     ):
         observed = usage_observation.snapshot(include_history=True)
     shown = config_usage_view.display_windows(config_usage_view.profile_windows(observed), observed.get("history"))
-    return [
-        window
-        for window in shown
-        if window["scope"] == "all" and (window["duration_seconds"] or 0) >= usage_forecast.WEEK_SECONDS
+    return [window for window in shown if window["scope"] == "all"], observed.get("history", [])
+
+
+def _is_weekly(window: usage_observation.DisplayWindow) -> bool:
+    return (window["duration_seconds"] or 0) >= usage_forecast.WEEK_SECONDS
+
+
+def _gemini_writing_reserve_ok(
+    weekly: usage_observation.DisplayWindow,
+    short_windows: Iterable[usage_observation.DisplayWindow],
+    now: float,
+) -> bool:
+    used = weekly["used_percent"]
+    if weekly["rejected"] or used is None or used >= LIMIT_PERCENT:
+        return False
+    family = antigravity_cli.quota_family(weekly["window_id"])
+    for window in short_windows:
+        if antigravity_cli.quota_family(window["window_id"]) != family:
+            continue
+        if window["resets_at"] is not None and window["resets_at"] <= now:
+            continue
+        if window["rejected"] or (window["used_percent"] is not None and window["used_percent"] >= _GEMINI_SHORT_LIMIT_PERCENT):
+            return False
+    return True
+
+
+def _recent_forecast(
+    window: usage_observation.DisplayWindow,
+    history: Iterable[usage_observation.StoredWindow],
+    now: float,
+) -> int | None:
+    resets_at = window["resets_at"]
+    end_used = window["used_percent"]
+    end_at = window["usage_observed_at"]
+    if (
+        resets_at is None
+        or resets_at <= now
+        or window["rejected"]
+        or end_used is None
+        or end_used >= 100
+        or now - end_at > _STALE_SECONDS
+    ):
+        return None
+    started_at = window.get("started_at")
+    min_at = end_at - _MAX_RECENT_SPAN_SECONDS
+    max_at = end_at - _MIN_RECENT_SPAN_SECONDS
+    prior = [
+        row
+        for row in history
+        if row["engine"] == window["engine"]
+        and row["account"] == window["account"]
+        and row["window_id"] == window["window_id"]
+        and row["scope"] == window["scope"]
+        and row["used_percent"] is not None
+        and row["resets_at"] is not None
+        and usage_forecast.same_window(row["resets_at"], resets_at)
+        and min_at <= row["observed_at"] <= max_at
+        and (started_at is None or row["observed_at"] >= started_at)
     ]
+    if not prior:
+        return None
+    target_at = end_at - _RECENT_WINDOW_SECONDS
+    older = [row for row in prior if row["observed_at"] <= target_at]
+    baseline = max(older, key=lambda row: row["observed_at"]) if older else min(prior, key=lambda row: row["observed_at"])
+    start_used = baseline["used_percent"]
+    assert start_used is not None
+    if end_used < start_used - _RECOVERY_DROP_PERCENT:
+        return None
+    rate = max(0.0, end_used - start_used) / (end_at - baseline["observed_at"])
+    projected = end_used + rate * max(0.0, resets_at - end_at)
+    return math.floor(projected + 0.5)
+
+
+def _agy_group_surplus(
+    window: usage_observation.DisplayWindow,
+    short_windows: list[usage_observation.DisplayWindow],
+    history: list[usage_observation.StoredWindow],
+    now: float,
+) -> tuple[int, float, bool, bool] | None:
+    average = _forecast([window], now)
+    if antigravity_cli.quota_family(window["window_id"]) != "gemini":
+        return None if average is None else (average[0], average[1], False, True)
+    if not _gemini_writing_reserve_ok(window, short_windows, now):
+        return None
+    recent = _recent_forecast(window, history, now)
+    if recent is not None:
+        resets_at = window["resets_at"]
+        if recent >= LIMIT_PERCENT or resets_at is None:
+            return None
+        return recent, resets_at, True, average is not None
+    return None if average is None else (average[0], average[1], False, True)
 
 
 def _forecast(windows: Iterable[usage_observation.DisplayWindow], now: float) -> tuple[int, float] | None:
@@ -159,11 +258,12 @@ def _codex(windows: list[usage_observation.DisplayWindow], now: float, running: 
 def find(supervisor_id: str, now: float | None = None, *, idle: bool) -> list[Surplus]:
     current = time.time() if now is None else now
     engines = tuple(NAMES) if idle else ("codex",)
-    windows = _windows(current, engines)
+    all_windows, history = _windows(current, engines)
+    weekly = [window for window in all_windows if _is_weekly(window)]
     running = subscription_only_working(supervisor_id)
     found = []
     for engine in engines:
-        own = [window for window in windows if window["engine"] == engine]
+        own = [window for window in weekly if window["engine"] == engine]
         if engine == "codex":
             item = _codex(own, current, running[engine])
             if item is not None and _startable_models(engine):
@@ -173,14 +273,24 @@ def find(supervisor_id: str, now: float | None = None, *, idle: bool) -> list[Su
             own = [window for window in own if window["account"] == antigravity_cli.USAGE_ACCOUNT]
             if not own or not (models := _startable_models(engine)):
                 continue
+            short_windows = [
+                window
+                for window in all_windows
+                if window["engine"] == "agy"
+                and window["account"] == antigravity_cli.USAGE_ACCOUNT
+                and 0 < (window["duration_seconds"] or 0) < usage_forecast.WEEK_SECONDS
+            ]
             # agyの枠はモデルの組ごとに分かれ、片方が尽きてももう片方は使える。 pyfltr: allow-comment(外部制約)
             groups = [window for window in own if any(antigravity_cli.in_group(model, window) for model in models)]
-            forecasts = [value for window in groups if (value := _forecast([window], current)) is not None]
-            forecast = min(forecasts, default=None)
-        else:
-            forecast = _forecast(own, current)
-            if forecast is not None and not _startable_models(engine):
-                continue
-        if forecast is not None:
+            candidates = [
+                value for window in groups if (value := _agy_group_surplus(window, short_windows, history, current)) is not None
+            ]
+            chosen = min(candidates, key=lambda item: (not item[3], item[0], item[1]), default=None)
+            if chosen is not None:
+                percent, resets_at, recent, notify = chosen
+                found.append(Surplus(engine, percent, resets_at, running[engine], recent=recent, notify=notify))
+            continue
+        forecast = _forecast(own, current)
+        if forecast is not None and _startable_models(engine):
             found.append(Surplus(engine, *forecast, running[engine]))
     return found
