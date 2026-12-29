@@ -398,24 +398,29 @@ class ClaudeServerManager(ClaudeStream):
                 role=engine_types.claude_session_role(model_type),
                 env=child_environment.inherited(),
             ).isolation_env_files
-        payg = (
-            PaygBinding(
-                await run_file_operation(
-                    functools.partial(
-                        config_resolution.open_payg_turn,
-                        "claude",
-                        launch=session_id or payg_spending.launch_id(),
-                        turn=str(turn_seq),
-                        model=model,
-                        role=engine_types.claude_connection_role(model_type),
-                        session_id=session_id,
-                    )
-                )
+        payg: PaygBinding | None = None
+
+        def reserved(turn: payg_spending.Turn) -> None:
+            nonlocal payg
+            payg = PaygBinding(turn)
+
+        if connection_kind == "payg":
+            reserve = functools.partial(
+                config_resolution.open_payg_turn,
+                "claude",
+                launch=session_id or payg_spending.launch_id(),
+                turn=str(turn_seq),
+                model=model,
+                role=engine_types.claude_connection_role(model_type),
+                session_id=session_id,
             )
-            if connection_kind == "payg"
-            else None
-        )
-        if payg is None and session_id is not None:
+            try:
+                await run_file_operation(reserve, on_success=reserved)
+            except asyncio.CancelledError:
+                if session_id is None and payg is not None:
+                    await run_file_operation(payg.release_unbound)
+                raise
+        elif session_id is not None:
             await run_file_operation(payg_spending.default().leave, session_id)
         try:
             session = await self._start_reserved_task(
@@ -444,7 +449,11 @@ class ClaudeServerManager(ClaudeStream):
                 or (isinstance(prompt, ChildCompletionPrompt) and prompt.child_delivery.outcome == "not_sent")
             ):
                 payg.unbind()
-                payg.release_unbound()
+                await run_file_operation(payg.release_unbound)
+            elif payg is not None and session_id is None and payg.session is None:
+                # connected は送信中も含む。明細を照合できないため、終了週の間は見積額を保つ。
+                # pyfltr: allow-comment(判断の理由)
+                await run_file_operation(payg_spending.default().end, payg.turn, "finished")
             raise
         if payg is not None and session_id is None:
             try:
