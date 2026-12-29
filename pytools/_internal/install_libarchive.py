@@ -41,8 +41,10 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     """
     changed = False
     env_changed = False
+    installed_here = True
     if _is_loadable():
         logger.info(log_format.format_status("libarchive", f"既に利用可能 ({_INSTALL_DIR})"))
+        installed_here = (_INSTALL_DIR / libarchive_resolver.DLL_NAME).exists()
     else:
         try:
             installed = _download_dlls()
@@ -68,15 +70,17 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 )
             )
             return post_apply_outcome.PostApplyOutcome()
+        logger.info(log_format.format_status("libarchive", f"インストール完了: {_INSTALL_DIR}"))
+        changed = True
+    if installed_here:
         try:
             env_changed = winutils.append_user_path(str(_INSTALL_DIR))
         except OSError as e:
             return post_apply_outcome.PostApplyOutcome(
+                changed=changed,
                 failure=f"ユーザー PATH への登録に失敗: {e}",
                 next_action=f"Windowsのユーザー環境変数のPathへ{_INSTALL_DIR}を追加して、update-dotfilesを再実行してください。",
             )
-        logger.info(log_format.format_status("libarchive", f"インストール完了: {_INSTALL_DIR}"))
-        changed = True
     try:
         if _persist_libarchive_env_var():
             env_changed = True

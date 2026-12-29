@@ -258,6 +258,39 @@ class TestExitCode:
         assert {path.name for path in tmp_path.iterdir()} == {"abc", "_b.txt"}
         assert "置換後の名前が空になる" in caplog.text
 
+    @pytest.mark.parametrize("replacement", ["", "sub/"])
+    def test_stem_form_does_not_leave_only_the_suffix(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, replacement: str
+    ) -> None:
+        (tmp_path / "a.txt").touch()
+
+        assert self._run_main(monkeypatch, "-P", "--stem", "^a$", replacement, str(tmp_path / "a.txt")) == 1
+
+        assert [path.name for path in tmp_path.iterdir()] == ["a.txt"]
+        assert "置換後の名前が空になる" in caplog.text
+
+    def test_stem_form_moves_into_new_directory(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        (tmp_path / "a.txt").touch()
+
+        assert self._run_main(monkeypatch, "-P", "--stem", "^a$", "sub/b", str(tmp_path / "a.txt")) == 0
+
+        assert (tmp_path / "sub/b.txt").is_file()
+
+    @pytest.mark.parametrize("line", ["foo bar", "X\tfoo\tbar", "F\tfoo\tbar\tbaz"])
+    def test_malformed_pattern_file_renames_nothing(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], line: str
+    ) -> None:
+        target = tmp_path / "target"
+        target.mkdir()
+        (target / "foo.txt").touch()
+        rules = tmp_path / "rules.txt"
+        rules.write_text(f"foo\tbar\n{line}\n", encoding="utf-8")
+
+        assert self._run_main(monkeypatch, "-f", str(rules), "-t", str(target)) == 2
+
+        assert [path.name for path in target.iterdir()] == ["foo.txt"]
+        assert f"{rules}:2: " in capsys.readouterr().err
+
     def test_fullpath_keeps_item_whose_last_part_becomes_empty(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:

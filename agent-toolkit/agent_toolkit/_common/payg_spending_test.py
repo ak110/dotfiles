@@ -19,6 +19,7 @@ from agent_toolkit._common import (
     payg_budget,
     payg_ledgers,
     payg_spending,
+    process_identity,
     session_registry,
     state_paths,
     usage_observation,
@@ -208,12 +209,19 @@ def test_unbound_claude_launch_expires_after_the_initialization_week(spending, c
     assert spending.reserved_usd("claude") == 60
 
 
-def test_unbound_run_skill_stays_reserved_until_it_reports_completion(spending, clock, monkeypatch):
+@pytest.mark.parametrize(("engine", "turn"), [("claude", "abc123"), ("gemini", "1"), ("codex", "abc123")])
+def test_unbound_run_skill_stays_reserved_until_it_reports_completion(spending, clock, monkeypatch, engine, turn):
     monkeypatch.setattr(spending, "estimate_usd", lambda *_: 10.0)
-    spending.open(_status(), launch="cli", turn="abc123", model="opus", role="orchestrate")
+    spending.open(_status(engine), launch="cli", turn=turn, model="opus", role="orchestrate")
     clock.now += datetime.timedelta(days=14)
-    spending.refresh("claude")
-    assert spending.reserved_usd("claude") == 10
+    spending.refresh(engine)
+    assert spending.reserved_usd(engine) == 10
+    monkeypatch.setattr(process_identity.ProcessIdentity, "exists", lambda _identity: False)
+    spending.refresh(engine)
+    assert spending.reserved_usd(engine) == 10
+    clock.now += datetime.timedelta(days=7)
+    spending.refresh(engine)
+    assert spending.reserved_usd(engine) == 0
 
 
 @pytest.mark.parametrize("report", ["bind", "end"])
@@ -436,6 +444,36 @@ def _write_claude_record(
     return path
 
 
+@pytest.mark.parametrize("defect", ["model", "usage", "tokens", "mixed"])
+@pytest.mark.parametrize("late", [False, True])
+def test_incomplete_charges_hold_the_rest_of_the_estimate(tmp_path, spending, clock, monkeypatch, defect, late):
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    turn = _open(spending, "ten", "partial")
+    record = _write_claude_record(tmp_path, "partial", [clock.now, clock.now])
+    first, second = map(json.loads, record.read_text(encoding="utf-8").splitlines())
+    original = record.read_text(encoding="utf-8")
+    spending.end(turn, "finished", session_id="partial")
+    if late:
+        record.write_text(json.dumps(first), encoding="utf-8")
+        assert spending.refresh("claude")
+        assert spending.reserved_usd("claude") == 0
+    if defect == "mixed":
+        second["message"]["usage"] = {"input_tokens": 3_000_000, "output_tokens": None}
+    elif defect == "tokens":
+        second["message"]["usage"] = {"output_tokens": None}
+    else:
+        second["message"][defect] = "unpriced" if defect == "model" else None
+    record.write_text("\n".join(map(json.dumps, [first, second])), encoding="utf-8")
+    monkeypatch.setattr(payg_spending, "_default", spending)
+    status = payg_budget.check_payg_budget("claude", "100", now=clock.now)
+    assert status.used_usd == _unit() * (4 if defect == "mixed" else 1)
+    assert spending.reserved_usd("claude") == max(0, 10 - status.used_usd)
+    assert payg_budget.display_fields(status, key_configured=True)["usage_state"] == "unknown"
+    record.write_text(original, encoding="utf-8")
+    assert spending.refresh("claude")
+    assert spending.reserved_usd("claude") == 0
+
+
 def _unit() -> float:
     unit = model_pricing.response_price("claude-opus-5-5", {"input_tokens": 1_000_000})
     assert unit is not None
@@ -528,7 +566,7 @@ def test_judged_amount_is_the_itemized_total_and_the_running_turns(
         record.unlink()
     complete = spending.refresh("claude")
     counted = 2 if finish == "switched" or loss == "before-first-read" else 3
-    held = (50.0 - counted * _unit() if finish == "unknown" else 0.0) + 50.0 - _unit()
+    held = (50.0 - counted * _unit() if finish == "unknown" or loss == "before-first-read" else 0.0) + 50.0 - _unit()
     assert complete is (loss == "none")
     assert spending.balance("claude") == (
         payg_spending._micro((counted + 1) * _unit()),

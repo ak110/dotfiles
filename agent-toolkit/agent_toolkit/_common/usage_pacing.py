@@ -51,6 +51,8 @@ def estimate(rows: Sequence[Mapping[str, Any]], now: float) -> Pace:
         elif seconds and 0 < seconds < usage_forecast.WEEK_SECONDS:
             short.append((seconds, row))
     latest = weekly[-1] if weekly else {}
+    if latest.get("resets_at") is not None and latest["resets_at"] <= now:
+        latest = {}
     remaining = 100 - latest["used_percent"] if latest.get("used_percent") is not None else None
     exhausted_at = next(
         (

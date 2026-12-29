@@ -416,7 +416,6 @@ def _retry_writable(function: typing.Callable[[str], object], path: str, error: 
 def _remove_windows_pnpm_registration(home: Path) -> None:
     key = winutils.path_key(str(home))
     registered, _ = winutils.read_user_env_var("PNPM_HOME")
-    user_path, reg_type = winutils.read_user_env_var("Path")
     registered_here = registered is not None and winutils.path_key(registered) == key
 
     def points_here(entry: str) -> bool:
@@ -424,8 +423,9 @@ def _remove_windows_pnpm_registration(home: Path) -> None:
             return registered_here
         return winutils.path_key(entry) == key
 
-    if user_path:
-        entries = [entry for entry in user_path.split(";") if entry]
+    with winutils.user_path_lock():
+        user_path, reg_type = winutils.read_user_env_var("Path")
+        entries = [entry for entry in (user_path or "").split(";") if entry]
         kept = [entry for entry in entries if not points_here(entry)]
         if kept != entries:
             winutils.write_user_env_var("Path", ";".join(kept), reg_type)

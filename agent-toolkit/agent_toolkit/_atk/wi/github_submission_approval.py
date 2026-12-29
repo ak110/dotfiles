@@ -58,5 +58,8 @@ def apply(
             changed.append(str(entries.entry_path(private_notes, name).relative_to(private_notes)))
     metadata["state"] = state
     lines = [f"- 採否: {state}", f"- 処理日時: {now.astimezone().isoformat(timespec='seconds')}"]
-    frontmatter.write_entry_text(path, frontmatter.serialize_frontmatter(metadata, entries.append_result_lines(body, lines)))
+    frontmatter.write_entry_text(
+        path,
+        frontmatter.serialize_frontmatter(metadata, entries.append_result_lines(body, lines, entry_type=metadata.get("type"))),
+    )
     return changed

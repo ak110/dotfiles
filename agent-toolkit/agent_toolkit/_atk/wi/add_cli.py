@@ -483,6 +483,9 @@ def _cmd_add(
                 detailed=detailed,
                 confirm_plan=confirm_plan,
                 draft_sources=sources,
+                draft_namespace=namespace,
+                initial_state=initial_state,
+                depends_on=canonical_dependencies,
                 now=now,
             )
             if draft_basis is not None and basis_mismatch is None:
@@ -500,7 +503,6 @@ def _cmd_add(
                     private_notes,
                     parsed_messages,
                     entry_type=args.type,
-                    namespace=namespace,
                     timestamp=timestamp_prefix(now) if preview_retries else None,
                     depends_on=canonical_dependencies,
                 )

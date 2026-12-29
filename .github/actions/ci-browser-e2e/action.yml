@@ -7,10 +7,11 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: safe.directory の設定
-      id: safe-directory
-      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      shell: bash
+    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      id: uv
+      with:
+        enable-cache: 'false'
+        cache-local-path: ${{ runner.temp }}/setup-uv-cache
     - name: Install dependencies
       id: dependencies
       run: uv sync --all-groups --all-extras
@@ -65,7 +66,7 @@ runs:
       continue-on-error: true
       shell: bash
       env:
-        SAFE_STATUS: ${{ steps.safe-directory.outcome }}
+        UV_STATUS: ${{ steps.uv.outcome }}
         DEPENDENCY_STATUS: ${{ steps.dependencies.outcome }}
         CHROMIUM_STATUS: ${{ steps.chromium.outcome }}
         JUNIT_ID: ${{ steps.junit.outputs.artifact-id }}
@@ -73,9 +74,9 @@ runs:
       run: |
         {
           printf '### ブラウザーE2Eの成果物\n\n'
-          for check in 'safe.directory の設定' '依存の導入' 'Playwright Chromiumの導入'; do
+          for check in 'uvの導入' '依存の導入' 'Playwright Chromiumの導入'; do
             case "$check" in
-              'safe.directory の設定') status=$SAFE_STATUS ;;
+              'uvの導入') status=$UV_STATUS ;;
               '依存の導入') status=$DEPENDENCY_STATUS ;;
               *) status=$CHROMIUM_STATUS ;;
             esac

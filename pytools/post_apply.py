@@ -435,7 +435,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
         after=(_AGY_CLI, _MISE, _NPM_SUPPLY_CHAIN),
         full_only=True,
     ),
-    _StepSpec("libarchive (Windows)", install_libarchive.run, after=(_MISE,), platforms=_WINDOWS),
+    _StepSpec("libarchive (Windows)", install_libarchive.run, after=(_MISE, _FOREIGN_TOOLS), platforms=_WINDOWS),
     _StepSpec("claude-statusline バイナリの取得", setup_statusline_binary.run, after=(_CODEX_CLI,), full_only=True),
     # サービスは、直前の工程が公開した配布物へ移って動く。
     # pyfltr: allow-comment(判断の理由)

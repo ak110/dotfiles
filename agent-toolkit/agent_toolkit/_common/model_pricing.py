@@ -12,7 +12,8 @@ from typing import Literal, TypedDict
 
 lazy from agent_toolkit._common import effort
 
-PRICE_DATE = "2026-12-27"
+PRICE_DATE = "2026-12-29"
+CODEX_PRIORITY_MULTIPLIER = 2
 OPENAI_SOURCE = "https://developers.openai.com/api/docs/pricing"
 CLAUDE_SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing"
 GEMINI_SOURCE = "https://aistudio.google.com/docs/pricing"
@@ -79,7 +80,9 @@ MODEL_PRICES = {
 
 
 def price_table_id(prices: dict[str, ModelPrice]) -> str:
-    return f"{PRICE_DATE}:" + hashlib.sha256(repr(sorted(prices.items())).encode()).hexdigest()[:16]
+    return (
+        f"{PRICE_DATE}:" + hashlib.sha256(repr((CODEX_PRIORITY_MULTIPLIER, sorted(prices.items()))).encode()).hexdigest()[:16]
+    )
 
 
 PRICE_TABLE_ID = price_table_id(MODEL_PRICES)
@@ -173,7 +176,7 @@ def pricing_metadata() -> PricingMetadata:
         "formula": (
             "Claude cost-stateの累積額を優先し、未収録応答は各トークン成分×単価/100万で加算する。"
             "子孫は物理記録ごとに1回だけ数え、親cost-state内のClaudeサブエージェント分を重ねない。"
-            "単価不明は既知額から分ける。"
+            "Codexのpriorityには高速単価を使う。単価不明は既知額から分ける。"
         ),
         "cache_write_assumption": "TTL不明のClaudeは1時間、Codexは30分の書込単価を使う。",
     }

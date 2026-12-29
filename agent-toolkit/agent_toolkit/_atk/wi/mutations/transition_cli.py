@@ -196,6 +196,8 @@ def _transition(
         args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, action)
         inbox_with_commit: list[str] = []
         options = named_options()
+        if state := getattr(args, "state", None):
+            options["state"] = state
         filenames = _git_sync.retry_claim(
             lambda: transition_entries(
                 private_notes,
@@ -309,7 +311,6 @@ def cmd_hold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetim
         action="hold",
         completed="holdへ移した",
         named_options=lambda: {
-            "state": args.state,
             "user_instruction": getattr(args, "user_instruction", False),
             "force_lease_reason": getattr(args, "force_lease", None),
         },
@@ -335,7 +336,6 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
         action="return-to-inbox",
         completed="inboxへ差し戻した",
         named_options=lambda: {
-            "state": args.state,
             "cooldown": _cooldown(args),
             "next_step": _next_step(args),
             "force_lease_reason": getattr(args, "force_lease", None),

@@ -248,7 +248,12 @@ def test_ended_conversation_is_released_with_trace_and_pushed(tmp_path: pathlib.
     from agent_toolkit._atk.wi.readiness import calculate_readiness
 
     remote, host_a, _ = _clones(tmp_path, _ended())
+    unreadable = host_a / "2026/12/20261205-010000-002.md"
+    unreadable.write_bytes(b"\xff")
+    assert lease.statuses(host_a, now=_NOW, observer=_local_observer())[_NAME][1] == _ENDED
     result = lease.reconcile(host_a, now=_NOW, observer=_local_observer())
+    assert unreadable.read_bytes() == b"\xff"
+    unreadable.unlink()
     assert calculate_readiness(host_a, None, now=_NOW).ready == (_NAME,)
     assert result is not None and result.released == ((_NAME, "着手した会話のプロセスが終了した"),)
     data, body = _remote_state(remote)

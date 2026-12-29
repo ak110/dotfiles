@@ -563,6 +563,53 @@ def test_a_lane_without_changes_does_not_push(flow: _Flow, monkeypatch: pytest.M
     assert code == 0 and deleted["removed"] == ["lane-01"], deleted
 
 
+@pytest.mark.parametrize(
+    ("option", "arg_suffix", "expected_state", "expected_treatment"),
+    [
+        ("--return", "", "inbox", "return"),
+        ("--reject", "=不要", "rejected", "reject"),
+        ("--adopt", "", "adopted", "adopt"),
+    ],
+)
+def test_single_wi_settlement_interrupted_before_save_resumes_and_completes(
+    flow: _Flow,
+    monkeypatch: pytest.MonkeyPatch,
+    option: str,
+    arg_suffix: str,
+    expected_state: str,
+    expected_treatment: str,
+) -> None:
+    wi = _add_awi(flow, "sole")
+    record = _create_lane(flow, "lane-01", wi)
+    _bare_origin(flow, monkeypatch)
+    path = pathlib.Path(record["record_path"])
+    table = locations.working_plans_root() / f"wi-{record['initial_head'][:10]}-{pathlib.Path(wi).stem}.exec-review.tsv"
+    table.parent.mkdir(parents=True, exist_ok=True)
+    table.write_bytes(b"review\n")
+    args = ["lane", "submit", "--push", "--lane", "lane-01", option, f"{wi}{arg_suffix}"]
+    save = lane_records.save
+
+    def interrupt_before_completed_save(target: pathlib.Path, current: dict[str, Any]) -> None:
+        completed = current.get("handoff_pending", {}).get("completed", [])
+        if f"wis:{wi}:0" in completed:
+            raise OSError("完了の記録の保存前で中断")
+        save(target, current)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_records, "save", interrupt_before_completed_save)
+        assert flow.atk(*args)[0] == 2
+    assert _states(flow, [wi]) == [expected_state]
+    flow.ok(*args, "--check-only")
+    flow.ok(*args)
+    final = json.loads(path.read_text(encoding="utf-8"))
+    assert final["treatments"][wi] == expected_treatment
+    assert wi not in lane_records.allocation(final)["remaining_wis"]
+    assert not table.exists()
+    assert [saved.read_bytes() for saved in flow.notes.glob(f"plans/*/*/{table.name}")] == [b"review\n"]
+    code, deleted = _delete(flow, record)
+    assert code == 0 and deleted["removed"] == ["lane-01"], deleted
+
+
 def test_nothing_is_settled_when_a_commit_is_added_after_the_judgment(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     wi = _add_awi(flow, "survey")
     record = _create_lane(flow, "lane-01", wi)

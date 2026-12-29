@@ -85,6 +85,7 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
         return (
             f"{head} ユーザーがAWI {item['awi']}（{item.get('target_repo') or 'リポジトリ未定'}）{what}。"
             "atk wi showで読み、`agent-toolkit:process-loop`「ユーザーのAWIとコメント」で対応を決める。"
+            + user_utterance.classification(shown)
             + user_utterance.launch_for_wi(item["awi"])
         )
     if "policies" in item:
@@ -97,8 +98,10 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
     if "uwi_answered" in item:
         if item.get("held"):
             guidance = "着手した担当がこの投稿にも返事を書くため、返事も担当の起動もしない（担当が止まれば、候補の表に出る）。"
+        elif item.get("choice_only"):
+            guidance = ""
         else:
-            guidance = "" if item.get("choice_only") else user_utterance.launch_for_uwi(item["uwi_answered"])
+            guidance = user_utterance.launch_for_uwi(item["uwi_answered"], shown=shown)
         return (
             f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
             f"atk wi show {item['uwi_answered']}で回答を読む。"
@@ -127,7 +130,9 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
                 line += f"外す条件: {item['until']}"
         if item.get("note"):
             line += f"\n  - {NOTE_HEADING}: {item['note']}"
-        return line + RECEIPT_LINE.format(guidance=user_utterance.launch_for_message(item["id"]))
+        return line + RECEIPT_LINE.format(
+            guidance=user_utterance.classification(shown) + user_utterance.launch_for_message(item["id"])
+        )
     if "note" in item:
         return f"{head} {NOTE_HEADING}: {item['note']}" + RECEIPT_LINE.format(guidance=user_utterance.CORRECTION_GUIDANCE)
     if "audit" in item:

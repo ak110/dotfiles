@@ -5,8 +5,18 @@ import quart
 
 from agent_toolkit._atk.serve import retained, settings_routes, shell_routes, usage_routes
 from agent_toolkit._atk.serve_config import ServeConfig
-from agent_toolkit._common import state_paths, usage_observation
+from agent_toolkit._common import payg_budget, state_paths, usage_observation
 from agent_toolkit._testing import isolation
+
+
+def measured_spend(monkeypatch: pytest.MonkeyPatch, amounts: float | dict[str, float]) -> None:
+    def spend(engine: str, *, measurement: payg_budget._Measurement, **_: object) -> float:
+        measurement.complete = True
+        return amounts[engine] if isinstance(amounts, dict) else amounts
+
+    monkeypatch.setattr(payg_budget, "gemini_models", lambda: (frozenset({"gemini"}), ""))
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", spend)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
 
 
 @pytest.fixture(name="usage_client")

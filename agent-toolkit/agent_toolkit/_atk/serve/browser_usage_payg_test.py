@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved, press_usage_refresh  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.usage_routes_support import measured_spend
 
 pytestmark = [pytest.mark.browser]
 
@@ -32,10 +33,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     codex = "codex_payg_weekly_budget_usd"
     config_screen.update_settings({"action": "set", "key": claude, "value": "20"})
     config_screen.update_settings({"action": "set", "key": codex, "value": "unlimited"})
-    monkeypatch.setattr(
-        payg_budget, "weekly_payg_spend_usd", lambda engine, **_: {"claude": 7.5, "codex": 3.25, "gemini": 1.75}[engine]
-    )
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    measured_spend(monkeypatch, {"claude": 7.5, "codex": 3.25, "gemini": 1.75})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
     rate = {"jpy_per_usd": 150, "reference_date": "2026-12-02"} if has_rate else None
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: rate)
@@ -294,8 +292,7 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
     page = screen_harness.page
     expect = playwright.async_api.expect
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "20"})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 7.5)
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    measured_spend(monkeypatch, 7.5)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: {"jpy_per_usd": 150, "reference_date": "2026-12-02"})
     root = screen_harness.base_url
     await screen_harness.prepare_values()
@@ -348,8 +345,7 @@ async def test_weekly_payg_rate_expires_only_while_the_server_is_unreachable(
     page = screen_harness.page
     expect = playwright.async_api.expect
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "20"})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 7.5)
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    measured_spend(monkeypatch, 7.5)
     rate = {"jpy_per_usd": 150, "reference_date": "2026-12-02"}
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: rate)
     root = screen_harness.base_url

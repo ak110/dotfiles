@@ -10,7 +10,7 @@ __all__ = ["_isolate_platformdirs"]
 
 
 @pytest.mark.parametrize(("capacity", "possible", "unused"), [(4, 40, 20), (8, 60, 0), (None, None, None)])
-def test_weekly_pace(capacity, possible, unused):
+def test_weekly_pace(capacity, possible, unused, monkeypatch):
     now = time.time()
     window = usage_observation.QuotaWindow
     reset = now + 180000
@@ -37,6 +37,10 @@ def test_weekly_pace(capacity, possible, unused):
     }
     (public,) = usage_control.projection()["pacing"]
     assert public["P"] == possible and "account" not in public
+
+    monkeypatch.setattr(time, "time", lambda: reset)
+    (expired,) = usage_control.projection()["pacing"]
+    assert expired["W"] is None and expired["will_leave_unused"] is None
 
 
 @pytest.mark.parametrize("jitter", [1, -1])

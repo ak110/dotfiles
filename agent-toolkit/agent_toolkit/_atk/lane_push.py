@@ -249,6 +249,9 @@ def _recover(record: dict[str, typing.Any]) -> list[str]:
             pending.get("settling") == key and lane_integration_steps.local_wi_state(name) == target
         ):
             treatments[name] = treatment
+            completed = pending.setdefault("completed", [])
+            if key not in completed:
+                completed.append(key)
             recovered.append(name)
     return recovered
 

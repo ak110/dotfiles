@@ -23,7 +23,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery
 from agent_toolkit._agents_server.codex_protocol import JsonRpcResponseError
 from agent_toolkit._atk import claude_connection_plan, config_resolution
-from agent_toolkit._common import payg_budget, payg_ledgers, payg_spending
+from agent_toolkit._common import codex_fast_mode, payg_budget, payg_ledgers, payg_spending
 from agent_toolkit._testing import agents_wait_support, legacy_status_files
 from agent_toolkit._testing.agents_server_support_claude import (
     BlockingContinuationClaudeClient,
@@ -78,12 +78,16 @@ def _codex_session(tmp_path: pathlib.Path, provider: str = _PROVIDER) -> state.S
     return state.SessionState("payg-thread", str(tmp_path), engine="codex", model="gpt-6.2-sol", codex_state_provider=provider)
 
 
+@pytest.mark.parametrize(("tier", "used"), [("default", 3.0), ("priority", 6.0)])
 @pytest.mark.asyncio
 async def test_codex_payg_turn_reserves_before_start_and_settles_on_completion(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending, tier, used
 ) -> None:
     _budget(monkeypatch, 100.0)
     _charge(monkeypatch, 3.0)
+    monkeypatch.setattr(
+        config_resolution, "allocated_codex_fast", lambda *_args, **_kwargs: codex_fast_mode.FastTier(tier, "配分")
+    )
     client = _TierClient()
     async with subject.AppServerManager({}, asyncio.Condition()) as manager:
         session = _codex_session(tmp_path)
@@ -94,6 +98,7 @@ async def test_codex_payg_turn_reserves_before_start_and_settles_on_completion(
     assert session.payg_turn is None
     spending.refresh("codex")
     assert spending.reserved_usd("codex") == 0.0
+    assert spending.balance("codex").used_usd == used
 
 
 @pytest.mark.asyncio
