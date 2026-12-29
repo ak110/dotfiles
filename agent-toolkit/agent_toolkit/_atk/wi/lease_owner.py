@@ -285,18 +285,6 @@ def _current(text: str) -> Holder | None:
     return holder_of(parsed[0])
 
 
-def leased(private_notes: pathlib.Path, filenames: Iterable[str]) -> bool:
-    names = set(filenames)
-    for path in iter_entry_paths(private_notes):
-        if path.name in names or path.stem in names:
-            try:
-                if _current(path.read_text(encoding="utf-8")) is not None:
-                    return True
-            except OSError:
-                continue
-    return False
-
-
 def current_leases(private_notes: pathlib.Path, filenames: Iterable[str]) -> dict[str, Holder]:
     paths: dict[str, pathlib.Path] = {}
     pending: set[str] = set()

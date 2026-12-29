@@ -112,10 +112,9 @@ def _unchecked(private_notes: pathlib.Path, path: pathlib.Path) -> str | None:
 
 def _apply_transition(
     private_notes: pathlib.Path,
-    paths: list[pathlib.Path],
+    states: dict[pathlib.Path, str],
     *,
     action: str,
-    exclusive: bool,
     now: datetime.datetime,
     note: str | None,
     commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None],
@@ -128,6 +127,7 @@ def _apply_transition(
     next_step: str | None = None,
     unassigned: bool = False,
 ) -> _wi_sync.Claims:
+    paths = list(states)
     destination_name = {
         "start-processing": WI_STATE_PROCESSING,
         "return-to-inbox": WI_STATE_INBOX,
@@ -142,6 +142,7 @@ def _apply_transition(
         return {}
     if action == "adopt" and not actor_is_agent:
         _reject_report_with_pending_reply(paths)
+    exclusive = action == "start-processing" or (action == "reject" and WI_STATE_INBOX in states.values())
     index = _wi_sync.claim_index(private_notes, paths) if exclusive else {}
     originals = {path: path.read_bytes() for path in index} if action == "reject" else {}
     claims: dict[pathlib.Path, _wi_sync.Claim] = {}
@@ -278,17 +279,6 @@ def _reject_report_with_pending_reply(paths: typing.Iterable[pathlib.Path]) -> N
         )
 
 
-@contextlib.contextmanager
-def _transition_sync(
-    private_notes: pathlib.Path, filenames: list[str], action: str, *, inbox: bool, actor_is_agent: bool, skip_push: bool
-) -> collections.abc.Generator[bool]:
-    # `inbox`のままであることを条件に終える操作は、着手と同じく、先に着手した担当と競う。 pyfltr: allow-comment(判断の理由)
-    exclusive = action == "start-processing" or (action == "reject" and inbox)
-    synchronous = exclusive or (actor_is_agent and not skip_push and _lease.leased(private_notes, filenames))
-    with _wi_sync.local_save(False) if synchronous else contextlib.nullcontext():
-        yield exclusive
-
-
 def transition_entries(
     private_notes: pathlib.Path,
     *,
@@ -307,6 +297,7 @@ def transition_entries(
     skip_push: bool = False,
     actor_is_agent: bool = False,
     inbox_with_commit: list[str] | None = None,
+    initial_reject_states: dict[pathlib.Path, str] | None = None,
     lease: _lease.Owner | None = None,
     answer_dispositions: str | None = None,
     user_instruction: bool = False,
@@ -341,9 +332,6 @@ def transition_entries(
     inbox_dir = private_notes / WI_STATE_INBOX
     _wi_filenames.validate_filenames_only(filenames, inbox_dir)
     with (
-        _transition_sync(
-            private_notes, filenames, action, inbox=state == WI_STATE_INBOX, actor_is_agent=actor_is_agent, skip_push=skip_push
-        ) as exclusive,
         storage.mutation(private_notes, push_pending=True, skip_push=skip_push) as mutation,
         restore.restored(
             private_notes, filenames if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED} or action == "remove" else ()
@@ -413,19 +401,24 @@ def transition_entries(
             if action in {"adopt", "reject"}
             else {path: None for path in paths}
         )
+        states = {path: _wi_entries.entry_state_of(path) for path in paths}
+        if initial_reject_states is not None:
+            if initial_reject_states and states != initial_reject_states:
+                raise WebInputError(
+                    Check.DATA.explain("送信をやり直す間に不採用の対象の状態が変わった"),
+                    next_action="atk wi showで現在の状態を確認し、不採用にするWIを選び直す",
+                )
+            initial_reject_states.update(states)
         if inbox_with_commit is not None:
-            inbox_with_commit.extend(
-                _inbox_names_with_commit({path: _wi_entries.entry_state_of(path) for path in paths}, commit_values)
-            )
+            inbox_with_commit.extend(_inbox_names_with_commit(states, commit_values))
         attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
-        returned = _returned_from_processing(action, {path: _wi_entries.entry_state_of(path) for path in paths})
+        returned = _returned_from_processing(action, states)
         with contextlib.ExitStack() as attachment_stack:
             for path, attached in closing_attachments.items():
                 attachment_stack.enter_context(attached.applied(private_notes, path.name))
             claims = _apply_transition(
                 private_notes,
-                paths,
-                exclusive=exclusive,
+                states,
                 action=action,
                 now=now,
                 note=note,
@@ -445,7 +438,7 @@ def transition_entries(
         changed = restoration.changes((*paths, *attachment_paths))
         for attached in closing_attachments.values():
             changed += attached.relative_paths(private_notes)
-        if exclusive:
+        if claims:
             mutation.commit(message, changed, exclusive_claim=True, claims=claims)
         elif lease_check is not None and not mutation.skip_push:
             mutation.commit_guarded(message, changed, lease_check)
@@ -478,17 +471,8 @@ def apply_bulk_transition(
     cooldown = cooldown or Cooldown()
     paths = [entry[0] for entry in candidates]
     names = [path.name for path, _, _, state, _ in candidates if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}]
-    with (
-        _transition_sync(
-            notes,
-            [path.name for path in paths],
-            action,
-            inbox=any(entry[3] == WI_STATE_INBOX for entry in candidates),
-            actor_is_agent=actor_is_agent,
-            skip_push=skip_push,
-        ) as exclusive,
-        restore.restored(notes, names) as restoration,
-    ):
+    states = {entry[0]: entry[3] for entry in candidates}
+    with restore.restored(notes, names) as restoration:
         _preflight.reject_agent_hold(paths, action=action, actor_is_agent=actor_is_agent, user_instruction=user_instruction)
         _preflight.validate_transition_targets(
             paths,
@@ -502,12 +486,11 @@ def apply_bulk_transition(
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
         )
-        inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
+        inbox_with_commit.extend(_inbox_names_with_commit(states, commit_values))
         lease_check = _lease.guard(notes, paths, claiming=action == "start-processing") if actor_is_agent else None
         claims = _apply_transition(
             notes,
-            paths,
-            exclusive=exclusive,
+            states,
             action=action,
             now=now,
             lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
@@ -520,11 +503,11 @@ def apply_bulk_transition(
         )
         message = _transition_commit_message(action, len(paths), note)
         changed = restoration.changes(paths)
-        if exclusive:
+        if claims:
             _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push, exclusive_claim=True, claims=claims)
         elif lease_check is not None and not skip_push:
             _wi_sync.commit_guarded(notes, message, changed, lease_check)
         else:
             _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push)
-    _record_lane_returns(_returned_from_processing(action, {entry[0]: entry[3] for entry in candidates}))
+    _record_lane_returns(_returned_from_processing(action, states))
     return [path.name for path in paths]

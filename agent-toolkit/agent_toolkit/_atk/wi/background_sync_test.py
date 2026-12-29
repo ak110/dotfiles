@@ -315,7 +315,7 @@ def test_worker_reads_back_remote_after_push_result_is_lost(tmp_path, monkeypatc
 
     monkeypatch.setattr(background_sync.git, "run", lose_first_push_result)
     assert background_sync.run(notes, retry_transient=True) is True
-    assert waits == [5.0]
+    assert not waits
     assert operations.count("push") == 1
     assert "fetch" in operations[operations.index("push") + 1 :]
     assert background_sync.read_status(notes)["state"] == "synced"
@@ -460,3 +460,16 @@ def test_worker_does_not_publish_branch_switched_during_fetch(tmp_path, monkeypa
     assert background_sync.run(notes) is True
     assert git_repository.git_output(remote, "rev-parse", "main") == base
     assert git_repository.git_output(remote, "rev-parse", "draft") == draft
+
+
+def test_unhealthy_warning_identifies_wi_with_conflict_copy(tmp_path, capsys):
+    folder = tmp_path / "attachments" / "20261226-100000-001"
+    folder.mkdir(parents=True)
+    (folder / "conflict-resolution.md").touch()
+    background_sync.warn_if_unhealthy(tmp_path)
+    assert not capsys.readouterr().err
+    copy = folder / "conflict-123456abcdef.md"
+    copy.touch()
+    background_sync.warn_if_unhealthy(tmp_path)
+    warning = capsys.readouterr().err
+    assert copy.name in warning and f"atk wi show {folder.name}.md" in warning
