@@ -10,7 +10,7 @@ from typing import Any, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._atk.loop import agent_names
 from agent_toolkit._atk.loop_state import state_file
-from agent_toolkit._atk.wi import assignments, layout
+from agent_toolkit._atk.wi import assignments
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED
 from agent_toolkit._common import agents_db, agents_db_reads, wi_archive
 from agent_toolkit._common.atomic_file import atomic_write
@@ -129,6 +129,8 @@ def ended_references(text: str, private_notes: pathlib.Path) -> list[str]:
 
 
 def _finished(private_notes: pathlib.Path, name: str) -> bool:
+    from agent_toolkit._atk.wi import layout  # noqa: PLC0415
+
     path = layout.unique_dated_entry_path(private_notes, name)
     try:
         return path is not None and layout.entry_state_of(path) in (WI_STATE_ADOPTED, WI_STATE_REJECTED)
