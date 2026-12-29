@@ -123,8 +123,8 @@ async def test_list_requested_after_a_refresh_does_not_share_an_older_read(
     newer = asyncio.create_task(sessions.list_sessions(context))
     await started.get()
     assert len(collected) == 2
-    collected[1].set_result(([], [{"host": "new"}]))
-    assert (await newer)[1] == [{"host": "new"}]
+    collected[1].set_result(([], [{"host": context.hostname}]))
+    assert (await newer)[1] == [{"host": context.hostname}]
     collected[0].set_result(([], []))
     assert [warnings for _entries, warnings in await asyncio.gather(*older)] == [[], []]
 
