@@ -204,6 +204,7 @@ def test_sandbox_atk_writes_only_isolated_private_notes(
     del share_package_caches, share_mise_storage
     if sys.platform == "linux":
         _diagnose_timeout(monkeypatch)
+    monkeypatch.setattr(atk_sandbox, "_SYNC_WAIT_SECONDS", float("inf"))
     outside = pathlib.Path(os.environ[storage_locations.PRIVATE_NOTES_ENV])
     outside.mkdir(parents=True)
     scratch = tmp_path / "scratch"
