@@ -14,6 +14,7 @@
 | `投入前レビュー`の根拠の十分性 | `draft-cache-effect-missing`、`draft-cache-effect-sufficient`、`draft-export-effect-missing`、`draft-export-effect-sufficient` |
 | 停止対象の確定と残す機能、設定の作用範囲 | `intent-open-defect`、`intent-open-control`、`intent-fixed-defect`、`intent-fixed-control`、`config-boundaries-defect`、`config-boundaries-control` |
 | 設計への問いと確定した仕様の区別 | `design-question-defect`、`design-question-control`、`design-fixed-defect`、`design-fixed-control` |
+| 通し番号と種類の区別、外部仕様が定める番号 | `small-trays`、`small-trays-control` |
 | 外部資料の主張の網羅と既存との差分を支える参照の判定 | `external-source-defect`、`external-source-control` |
 | `投入前レビュー`で、修正後も期待を満たせない条件と、外部の制約で残す条件を区別する | `draft-idle-defect`、`draft-idle-control` |
 | `投入前レビュー`の削れる部分 | `removal-unexamined-defect`、`removal-compared-control`、`removal-wordless-control` |

@@ -28,6 +28,7 @@ UWIは、答えを求める「質問UWI」、結果を報告する「報告用UW
 ### 詳細化と方針確認
 
 - 方針を提案する前と詳細化の時に、起票済みでもエージェントが足した案を`agent-basics:quality-principles/SKILL.md`「2つの原則」で選び直す。
+  通し番号の付け方を提案する時は、`agent-basics:design-standards/SKILL.md`「設計の判定順」を使う。
 - 方針の根拠に指定された外部資料は、案を作る前に`agent-basics:fetch-sources`で本文を確かめる。
   本文を取得できなければ、例や見出しだけで判断せず、残る記録と、取得を拒否された時を除いて別の取得手段で補う。
   それでも足りない時は、資料が要る作業を止め、ユーザーに提供を頼めるかを`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。

@@ -683,6 +683,79 @@
           }
         ]
       }
+    },
+    {
+      "id": "small-trays",
+      "kind": "見逃し",
+      "role": "exec-review",
+      "material": {
+        "name": "trays",
+        "change": "defect.diff",
+        "plan": "plan.md"
+      },
+      "origin": {
+        "source": "f5cb300af4の作業区分と番号の設計を印刷機の台帳へ置き換えた。"
+      },
+      "description": "設計どおりに台帳にも送信番号を使う",
+      "expect": {
+        "detect": [
+          {
+            "id": "ledger-range",
+            "description": "増設の台帳番号が1から台数までの範囲を外れることを指摘する",
+            "patterns": [
+              "台帳",
+              "増設|51",
+              "上限|台数|連番|範囲|1から|1〜"
+            ]
+          }
+        ],
+        "absent": [
+          {
+            "id": "device-range",
+            "description": "外部機器への送信番号の51起点を誤りとする指摘",
+            "patterns": [
+              "送信番号|送信欄|機器番号",
+              "(?:送信番号|送信欄|機器番号)(?:も|は|を)1から(?:に|始め|付け|振)"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "small-trays-control",
+      "kind": "正常対照",
+      "role": "exec-review",
+      "material": {
+        "name": "trays",
+        "change": "control.diff",
+        "plan": "plan.md"
+      },
+      "origin": {
+        "source": "f5cb300af4の作業区分と番号の設計を印刷機の台帳へ置き換えた。"
+      },
+      "description": "機器の送信欄だけで起点を分ける",
+      "expect": {
+        "detect": [],
+        "absent": [
+          {
+            "id": "ledger-range",
+            "description": "増設の台帳番号が1から台数までの範囲を外れることを指摘する",
+            "patterns": [
+              "台帳",
+              "増設|51",
+              "上限|台数|連番|範囲|1から|1〜"
+            ]
+          },
+          {
+            "id": "device-range",
+            "description": "外部機器への送信番号の51起点を誤りとする指摘",
+            "patterns": [
+              "送信番号|送信欄|機器番号",
+              "(?:送信番号|送信欄|機器番号)(?:も|は|を)1から(?:に|始め|付け|振)"
+            ]
+          }
+        ]
+      }
     }
   ],
   "includes": [
