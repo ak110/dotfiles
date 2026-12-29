@@ -84,6 +84,7 @@ description: >
     次に始める仕事を先に用意しておき、1本終わったら、見つけた件数が0件でもそのターンで始める。
     CIや取り込みを待つだけの担当は、この人数に入れない。
     負荷で断られた仕事は残しておき、空きの知らせで始める。
+  - 枠切れで止まった余り枠のレーンがあれば、先に`agent-toolkit:process-wi/references/selection.md`「余り枠のレーン」で、余る製品に替えて仕上げる。
   - `low`のWI（ClaudeかCodexが余る時だけ）、改善の残作業のWI、新しい品質調査の順に選び、前の段が終わるのを待たない。
     Codexの余りには、範囲が狭く、合否を試験で決められる仕事を選ぶ。
   - 始めるWIは`agent-toolkit:process-wi/references/selection.md`「余り枠のレーン」で割り当てる。

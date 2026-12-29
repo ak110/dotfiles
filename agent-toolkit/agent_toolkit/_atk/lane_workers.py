@@ -18,6 +18,7 @@ from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import (
     agents_db,
+    connection_limit,
     delivery_class,
     diagnostic_redaction,
     file_lock,
@@ -261,11 +262,27 @@ def _conflict(lane: Lane, holder: str, action: str) -> LaneWorkerConflict:
     )
 
 
+def _require_lane_engine(lane: Lane) -> None:
+    """余り枠を別の製品へ替えたレーンで、元の製品の担当を再開させない。 pyfltr: allow-comment(判断の理由)"""
+    engine = _read(lane.record_path).get("subscription_only")
+    limit = connection_limit.current()
+    if engine is not None and limit is not None and limit.engine != engine:
+        raise LaneWorkerConflict(
+            Check.OWNER.explain(
+                f"{lane_records.display_lane(dict(lane.record))}は{engine}の余り枠で進めるレーンに替わったため、"
+                f"{limit.engine}の担当は始められない"
+            ),
+            next_action="前任から引き継がずに、`atk agents start --role exec`で所有登録を渡して新しいレーン担当を起動する",
+        )
+
+
 @contextlib.contextmanager
-def reserve(lane: Lane, *, excluded: Collection[str] = ()) -> Generator[None]:
+def reserve(lane: Lane, *, excluded: Collection[str] = (), moving: bool = False) -> Generator[None]:
     path = _reservation(lane)
     token = uuid.uuid4().hex
     with _locked(path):
+        if not moving:
+            _require_lane_engine(lane)
         held = _read(path)
         if any(process.exists() for process in recorded_processes(held)):
             raise _conflict(
@@ -302,3 +319,19 @@ def reserve(lane: Lane, *, excluded: Collection[str] = ()) -> Generator[None]:
         with _locked(path):
             if _read(path).get("token") == token:
                 path.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def vacate(lane: Lane) -> Generator[None]:
+    """枠待ちの子も自動で再開し、新しい担当と同じ作業ツリーへ書くため、残る会話が1つもない時だけ通す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    with reserve(lane, moving=True):
+        if running := worktree_usage.running_sessions(pathlib.Path(lane.record["worktree"])):
+            names = "、".join(item.session_id for item in running)
+            raise _conflict(
+                lane,
+                f"残した会話が動作中か枠待ち（session_id={names}）",
+                "その会話の結果を`atk agents wait`で待つか、`atk agents kill`で止めてから、同じ指定で再実行する",
+            )
+        yield
