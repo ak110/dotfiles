@@ -177,7 +177,14 @@ def test_wait_detection_uses_wait_lock_not_command_text(
     assert ("parent" not in admission.observe(tmp_path).working_sessions) is waiting
 
 
-def _agent(root: pathlib.Path, agent_id: str, *, state: agents_db.State = "active", new_work: bool = False) -> None:
+def _agent(
+    root: pathlib.Path,
+    agent_id: str,
+    *,
+    state: agents_db.State = "active",
+    new_work: bool = False,
+    parent: str | None = None,
+) -> None:
     with agents_db.connect(root) as connection:
         agents_db.create(
             connection,
@@ -185,7 +192,7 @@ def _agent(root: pathlib.Path, agent_id: str, *, state: agents_db.State = "activ
             owner_root="root",
             owner_writer="w.json",
             launcher=None,
-            parent_id=None,
+            parent_id=parent,
             cwd="/work",
             caller={},
             plugin_root="",
@@ -289,6 +296,50 @@ def test_disabled_limit_and_the_orchestrator_are_never_refused(
     with admission.seat(admission.Asker("caller"), model_type=model_type, new_work=True, state_root=tmp_path):
         pass
     assert not admission.refused("caller", tmp_path)
+
+
+def test_one_parent_leaves_room_for_others_and_is_told_when_its_own_child_ends(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _limit(monkeypatch, 6)
+    parent, other = (admission.Asker(key, "root", f"{key}.json") for key in ("a2-parent", "a2-other"))
+    _agent(tmp_path, "a2-parent")
+    for index in range(3):
+        with admission.seat(parent, model_type="review", new_work=False, state_root=tmp_path):
+            _agent(tmp_path, f"a2-child{index}", parent="a2-parent")
+    with pytest.raises(admission.Full, match="1人の親の上限") as refused:
+        _ask(tmp_path, "a2-more", parent)
+    assert "atk agents wait" in str(refused.value.next_action)
+    _ask(tmp_path, "a2-others-child", other)
+    assert admission.observe(tmp_path).working == 5
+    assert not _told(tmp_path, "a2-parent"), "全体の空きだけで知らせ、頼み直すたびに断る"
+    with agents_db.connect(tmp_path) as connection:
+        agents_db.update(connection, "a2-others-child", state="done")
+    assert not _told(tmp_path, "a2-parent")
+    with agents_db.connect(tmp_path) as connection:
+        agents_db.update(connection, "a2-child0", state="done")
+    assert _told(tmp_path, "a2-parent")
+    _ask(tmp_path, "a2-more", parent)
+
+
+def test_the_orchestrator_is_not_held_to_the_share_of_one_parent(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _limit(monkeypatch, 4)
+    supervisor = admission.Asker("supervisor", "supervisor", "root.json")
+    for index in range(4):
+        _ask(tmp_path, f"a2-lane{index}", supervisor)
+    with pytest.raises(admission.Full, match="作業中の担当が上限"):
+        _ask(tmp_path, "a2-lane4", supervisor)
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3])
+def test_a_small_limit_still_lets_a_parent_start_one_child(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, limit: int
+) -> None:
+    _limit(monkeypatch, limit)
+    _agent(tmp_path, "a2-parent")
+    _ask(tmp_path, "a2-child", admission.Asker("a2-parent", "root", "a2-parent.json"))
 
 
 def test_full_limit_of_parents_that_all_need_a_first_child_still_moves(
