@@ -583,6 +583,16 @@ async def test_removal_does_not_delete_an_external_write(
         await playwright.async_api.expect(item.get_by_role("alert")).to_have_count(1)
         await playwright.async_api.expect(alert).to_contain_text("追加は保存されず")
     assert config_usage.temporary_settings() == ({key: "5", other: "9"} if operation == "clear" else {key: "9"})
+    if adding:
+        field = item.get_by_label(key, exact=True)
+        await playwright.async_api.expect(field).to_have_value("9")
+        if operation == "cancel-saved":
+            await field.fill("8")
+        await item.get_by_label("until", exact=True).fill("2099-01-02T03:04")
+        await item.get_by_role("button", name="一時指定を保存").press("Enter")
+        await expect_saved(item)
+        await playwright.async_api.expect(item.get_by_role("alert")).to_have_count(0)
+        assert config_usage.temporary_settings()[key] == ("8" if operation == "cancel-saved" else "9")
 
 
 @routed_responses

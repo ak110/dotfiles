@@ -80,6 +80,14 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       return;
     }
     const addition = row.added && row.pending;
+    if (addition) {
+      // 取消後の読み直しでは保存先の値を表示する。取消の後に書き直した分は通常の編集として残す。 pyfltr: allow-comment(判断の理由)
+      const [input] = row.inputs;
+      input.value = input.dataset.initialValue;
+      addition.values[0] = input.value;
+      addition.changed[0] = false;
+      forgetDraft(row.draftKey);
+    }
     const removal = record.track();
     row.removing = true;
     await actions.run(host, {action: "temporary-remove", key}, row.removal, row.remove, {
@@ -196,6 +204,9 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
         finish(request, result) {
           waiting.delete(edit);
           if (!result) return;
+          if (request.action === "temporary" || request.action === "temporary-value") {
+            record.hostRows.get(request.key)?.removal.show("");
+          }
           for (const next of waiting) next.temporary = withSaved(next, request, result.public_value).temporary;
         },
       };
