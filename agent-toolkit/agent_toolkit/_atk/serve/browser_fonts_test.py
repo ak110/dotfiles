@@ -4,6 +4,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._testing import browser_evidence, browser_fonts
+from agent_toolkit._testing.serve_browser_layout_support import measure_all
 
 
 @pytest.mark.browser
@@ -25,6 +26,6 @@ async def test_generic_fonts_have_the_same_width_across_locales(
                     for family in ("system-ui", "sans-serif", "monospace", "serif")
                 )
             )
-            widths.append(await page.locator("span").evaluate_all("items => items.map(item => item.offsetWidth)"))
+            widths.append(await measure_all(page.locator("span"), "items => items.map(item => item.offsetWidth)"))
     assert widths[0] == widths[1]
     assert widths[0][0] == widths[0][1] < widths[0][2]
