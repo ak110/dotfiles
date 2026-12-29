@@ -395,17 +395,18 @@ def test_unused_releases_are_removed_at_the_next_switch(manifest_root: Path, mon
     assert not staging.exists()
 
 
+@pytest.mark.parametrize("host", ["claude", "agy", "opencode"])
 def test_republished_release_is_kept_for_sessions_started_after_the_rollback(
-    manifest_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    manifest_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host: str
 ) -> None:
-    claude = tmp_path / "bin/claude"
-    claude.parent.mkdir()
-    claude.symlink_to(sys.executable)
+    launcher = tmp_path / "bin" / host
+    launcher.parent.mkdir()
+    launcher.symlink_to(sys.executable)
     marker = manifest_root / "agent-toolkit/marker.txt"
     pids: set[int] = set()
     _scan_only(monkeypatch, pids)
     first = _publish(manifest_root)
-    before = _waiting_process([str(claude)])
+    before = _waiting_process([str(launcher)])
     after = None
     try:
         pids.add(before.pid)
@@ -414,7 +415,7 @@ def test_republished_release_is_kept_for_sessions_started_after_the_rollback(
         assert first.is_dir()
         marker.unlink()
         assert _publish(manifest_root) == first
-        after = _waiting_process([str(claude)])
+        after = _waiting_process([str(launcher)])
         pids.add(after.pid)
         _stop(before)
         marker.write_text("次の更新\n", encoding="utf-8")

@@ -51,7 +51,10 @@ _RUN_ONLY: dict[tuple[str, str], tuple[int, str]] = {
         "稼働中の担当と、判定の後に変わった先端。作業ツリーの有無は、事前の確認も同じ行を通る。"
         "取り込み待ちは、事前の確認は`waiting`で示す",
     ),
-    ("lane_push", "_continue"): (1, "確認の後に変わったWIの持ち主と状態。先に`require_continuable`が同じ判定をする"),
+    ("lane_push", "_continue"): (
+        2,
+        "事前の`require_continuable`の後に変わったレーンの割当とWIの持ち主・状態を再確認し、失敗時は返却記録を戻して再送出する",
+    ),
     ("lane_push", "_hand_off"): (2, "CIを待つ間に変わった統合先と回答"),
     ("lane_push", "_return"): (2, "CIを待つ間に変わった先端とWI"),
     ("lane_integration", "integrate"): (

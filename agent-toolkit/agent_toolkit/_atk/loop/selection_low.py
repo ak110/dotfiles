@@ -9,7 +9,7 @@ from agent_toolkit._atk import git_sync, wi_save
 from agent_toolkit._atk.wi import entries, filters, frontmatter, sections, sync
 from agent_toolkit._atk.wi.constants import WI_PRIORITY_KEY, WI_STATE_INBOX, WI_STATES, WI_TYPE_AWI, priority_of
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
-from agent_toolkit._git import command
+from agent_toolkit._git import command, remote
 
 _USER_SOURCES = {
     None,
@@ -64,7 +64,7 @@ def _has_flag(notes: pathlib.Path, ref: str, path: str) -> bool:
     return parsed is not None and priority_of(parsed[0]) == "low"
 
 
-def _receipt(notes: pathlib.Path, reference: str, base: str, token: str) -> str | None:
+def _receipts(notes: pathlib.Path, reference: str, base: str, token: str) -> list[str] | None:
     if re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", base) is None or re.fullmatch("[0-9a-f]{32}", token) is None:
         return None
     result = command.run(
@@ -74,8 +74,7 @@ def _receipt(notes: pathlib.Path, reference: str, base: str, token: str) -> str 
         text=True,
         check=False,
     )
-    commits = result.stdout.splitlines()
-    return commits[0] if result.returncode == 0 and len(commits) == 1 else None
+    return result.stdout.splitlines() if result.returncode == 0 else None
 
 
 def _flag_superseded(notes: pathlib.Path, reference: str, receipt: str, path: str) -> bool:
@@ -114,8 +113,11 @@ def mark_status(notes: pathlib.Path, changes: tuple[Mark, ...], *, base: str, to
         path = pathlib.PurePosixPath(item.path)
         if path.is_absolute() or not path.parts or ".." in path.parts or "\\" in item.path:
             return "unknown", frozenset()
-    receipt = _receipt(notes, reference, base, token)
-    if receipt is not None:
+    receipts = _receipts(notes, reference, base, token)
+    if receipts is None or len(receipts) > 1:
+        return "unknown", frozenset()
+    if receipts:
+        receipt = receipts[0]
         superseded = set()
         for item in changes:
             approved = _committed_text(notes, receipt, item.path)
@@ -124,15 +126,19 @@ def mark_status(notes: pathlib.Path, changes: tuple[Mark, ...], *, base: str, to
             if _flag_superseded(notes, reference, receipt, item.path):
                 superseded.add(pathlib.PurePosixPath(item.path).name)
         return "applied", frozenset(superseded)
-    if reference != _snapshot_id(notes, "HEAD"):
+    if target is not None and command.query(["merge-base", "--is-ancestor", "HEAD", reference], notes, absent=(1,)) is None:
+        return "unknown", frozenset()
+    if git_sync.is_worktree_dirty(notes, paths=[item.path for item in changes]):
         return "unknown", frozenset()
     for item in changes:
-        text = _committed_text(notes, reference, item.path)
+        text = _committed_text(notes, base, item.path)
         if text is None or revision(text) != item.before:
             return "unknown", frozenset()
-        current = notes / item.path
-        if not current.is_file() or revision(frontmatter.decode_entry_text(current.read_bytes())) != item.before:
-            return "unknown", frozenset()
+    if (
+        target is not None
+        and remote.remote_ref_head(notes, target.remote, target.ref, timeout=command.REMOTE_QUERY_TIMEOUT_SECONDS) != reference
+    ):
+        return "unknown", frozenset()
     return "unchanged", frozenset()
 
 

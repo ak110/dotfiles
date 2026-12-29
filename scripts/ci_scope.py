@@ -67,6 +67,12 @@ def _affects_rust(path: str) -> bool:
     return is_shared(path) or path.startswith("rust/") or path in RUST_TEST_INPUTS
 
 
+def _affects_browser(path: str) -> bool:
+    wrapped = f"/{path}"
+    name = path.rsplit("/", 1)[-1].lower()
+    return is_shared(path) or "/_atk/serve/" in wrapped or "/_testing/" in wrapped or "browser" in name
+
+
 def main() -> None:
     rust = browser = True
     event = os.environ["EVENT_NAME"]
@@ -102,7 +108,8 @@ def main() -> None:
             print("変更パス: " + json.dumps(paths, ensure_ascii=True))
             if not paths:
                 raise ValueError("変更パスを取得できない")
-            rust, browser = any(map(_affects_rust, paths)), lane
+            rust = any(map(_affects_rust, paths))
+            browser = any(map(_affects_browser, paths)) if lane else False
             categories = set()
             for path in paths:
                 if is_shared(path):
@@ -113,10 +120,11 @@ def main() -> None:
                 elif path.endswith((".md", ".md.tmpl")):
                     categories.add("文書")
                 elif path.endswith(".py") or path.startswith("agent-toolkit/agent_toolkit/_atk/serve/"):
-                    browser = True
+                    browser = browser or not lane
                     categories.add("Python・serve")
                 else:
-                    rust, browser = rust or not lane, True
+                    rust = rust or not lane
+                    browser = browser or not lane
                     categories.add("未知のパス")
             reason = "変更領域: " + "、".join(sorted(categories))
         except (OSError, ValueError, subprocess.CalledProcessError) as error:

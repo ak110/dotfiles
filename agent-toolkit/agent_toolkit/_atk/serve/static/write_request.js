@@ -143,6 +143,8 @@ export async function writeRequest(url, {answer, context, ...options} = {}) {
   const write = startWrite(url, options.body, context);
   try {
     const response = await sendWrite(write, url, options);
+    // 停止時の503は保存後にも届く。再起動後の409は再送を断った応答なので、次は新しく送れる。 pyfltr: allow-comment(判断の理由)
+    if (response.status === 503 && interruptedByShutdown(await response.clone().json().catch(() => null))) return response;
     forgetWrite(write);
     return response;
   } catch (error) {

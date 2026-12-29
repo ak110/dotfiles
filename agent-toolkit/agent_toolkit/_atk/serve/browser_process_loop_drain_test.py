@@ -26,6 +26,7 @@ from agent_toolkit._testing.serve_browser_transport import (
     lose_answers,
     routed_responses,
     server_started_long_ago,
+    wait_out_resends,
 )
 
 pytestmark = [pytest.mark.browser]
@@ -74,6 +75,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     async with _serve(app, browser) as (_context, page, port):
+        await page.clock.install()
         await page.set_viewport_size({"width": 320, "height": 640})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         opener = page.locator("#process-loop-intervene-button")
@@ -157,7 +159,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
         await expect(alert).to_contain_text("自動で送り直しています")
         await expect(alert).to_have_attribute("data-tone", "warning")
         await expect(result).to_be_hidden()
-        await expect(alert).to_contain_text("確かめられません", timeout=20_000)
+        await wait_out_resends(page, alert, "確かめられません")
         await expect(alert).to_have_attribute("data-tone", "error")
         assert attempts == SEND_ATTEMPTS
         await page.locator("#process-loop-drain-cancel").click()
@@ -167,7 +169,9 @@ async def test_drain_is_confirmed_shown_and_resumed(
         sent = await lose_answers(page, "**/api/process-loop/drain", SEND_ATTEMPTS)
         await button.click()
         await submit.click()
-        await expect(dialog).to_be_hidden(timeout=20_000)
+        async with asyncio.timeout(20):
+            while await dialog.is_visible():
+                await page.clock.run_for(5_000)
         assert len(sent) == SEND_ATTEMPTS
         await expect(section).to_be_visible()
         await expect(page.locator("#operation-notice")).to_contain_text("終了待ちにしました")

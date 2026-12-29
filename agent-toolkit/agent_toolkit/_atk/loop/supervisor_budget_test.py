@@ -6,14 +6,21 @@ import types
 
 import pytest
 
-from agent_toolkit._atk import claude_connection, config_approvals, config_resolution, launch_admission_port, payg_launch
+from agent_toolkit._atk import (
+    billing_connection,
+    claude_connection,
+    config_approvals,
+    config_resolution,
+    launch_admission_port,
+    payg_launch,
+)
 from agent_toolkit._atk.loop import cli, failure_questions, supervisor, supervisor_budget, supervisor_payg
 from agent_toolkit._atk.loop.message_box_test import _hosts, _poll_every_step  # noqa: F401
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 from agent_toolkit._atk.loop.supervisor_usage_wait_test import _LIMITED, _no_candidates, _waiting
 from agent_toolkit._atk.wi import frontmatter, layout, sync, uwi, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.mutations import transitions
-from agent_toolkit._common import operation_approvals, payg_budget, payg_spending
+from agent_toolkit._common import connection_limit, operation_approvals, payg_budget, payg_spending
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -32,8 +39,8 @@ def budget(monkeypatch):
         margin_usd=1,
     )
     current = [status]
-    monkeypatch.setattr(claude_connection, "payg_configured", lambda: True)
-    monkeypatch.setattr(config_resolution, "allocation_kinds", lambda _engine: {"payg"})
+    monkeypatch.delenv(connection_limit.ENV, raising=False)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=test-key")
     monkeypatch.setattr(config_resolution, "stage_model_candidates", lambda *a, **kw: ("claude:opus", "user"))
     monkeypatch.setattr(payg_budget, "check_payg_budget", lambda *_args, **_options: current[0])
     monkeypatch.setattr(payg_spending.Spending, "estimate_usd", lambda *a: 10)
@@ -154,6 +161,13 @@ def test_amount_includes_reservations_even_after_the_budget_is_spent(budget):
     assert supervisor_budget.proposal() is None
 
 
+_CONNECTION_READS = ((billing_connection, "profile_for_launch"), (claude_connection.settings, "read_api_env_file"))
+
+
+def _unreadable(_source):
+    raise OSError("読取失敗")
+
+
 @pytest.mark.parametrize("answer", [config_approvals.ALLOW_CHOICE, config_approvals.DENY_CHOICE])
 @pytest.mark.parametrize("change", ["cost", "week"])
 @pytest.mark.parametrize("handled", [False, True])
@@ -181,11 +195,19 @@ def test_only_a_denied_budget_question_is_not_asked_again(hosts, monkeypatch, bu
             now=datetime.datetime.now(datetime.UTC),
             answer_dispositions=json.dumps({path.name: {"reason": "確認した", "post": post.id}}),
         )
+    original = budget[0]
+    budget[0] = dataclasses.replace(original, missing_hosts=("peer",))
+    supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 0.5, waiting=True)
+    budget[0] = original
+    for elapsed, (module, name) in enumerate(_CONNECTION_READS, start=1):
+        with monkeypatch.context() as patch:
+            patch.setattr(module, name, _unreadable)
+            supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + elapsed, waiting=True)
     days, used = (0, 98) if change == "cost" else (7, 90)
     for elapsed in (1, 2):
         week = budget[0].week_start + datetime.timedelta(days=days if elapsed == 1 else 0)
         budget[0] = dataclasses.replace(budget[0], used_usd=used + elapsed, week_start=week)
-        supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + elapsed, waiting=True)
+        supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 2 + elapsed, waiting=True)
     unanswered = [
         text
         for entry in layout.iter_entry_paths(host.notes)
@@ -225,9 +247,53 @@ def test_regular_quota_or_missing_credentials_do_not_request_a_budget(tmp_path, 
     assert "利用上限の解除待ち（seven_day、" in cli.orchestrator_line(dataclasses.asdict(loop.state), "failed")
     monkeypatch.setattr(claude_connection, "payg_configured", lambda: True)
     original = budget[0]
-    for update in ({"budget_usd": 0}, {"budget_usd": 104}, {"missing_hosts": ("other",)}, {"reason": "不明"}):
+    for update in ({"budget_usd": 0}, {"budget_usd": 104}, {"unlimited": True, "budget_usd": None}):
         budget[0] = dataclasses.replace(original, **update)
         assert supervisor_budget.proposal() is None
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"missing_hosts": ("other",)},
+        {"stale_hosts": (("other", 60.0),)},
+        {"shared_unresolved": True},
+        {"shared_hosts": ("other",)},
+        {"reason": "不明"},
+    ],
+)
+def test_uncertain_budget_neither_opens_nor_recovers_a_question(tmp_path, budget, update):
+    ops = FakeOps(tmp_path)
+    loop, _ = _started(tmp_path, ops)
+    original = budget[0]
+    uncertain = dataclasses.replace(original, **update)
+    for elapsed, status in enumerate((uncertain, original, uncertain, original)):
+        budget[0] = status
+        supervisor_budget.reconcile(loop.state, ops, lambda: None, NOW + elapsed, waiting=True)
+        assert not loop.state.recovered_failures
+        assert len(ops.notified) == (0 if elapsed == 0 else 1)
+    assert loop.state.budget_wait is not None
+
+
+@pytest.mark.parametrize(("module", "name"), _CONNECTION_READS)
+def test_budget_wait_survives_connection_read_failure(tmp_path, monkeypatch, budget, module, name):
+    ops = FakeOps(tmp_path)
+    loop, _ = _started(tmp_path, ops)
+
+    for elapsed in range(4):
+        with monkeypatch.context() as patch:
+            if elapsed in (0, 2):
+                patch.setattr(module, name, _unreadable)
+            supervisor_budget.reconcile(loop.state, ops, lambda: None, NOW + elapsed, waiting=True)
+        assert not loop.state.recovered_failures
+        assert len(ops.notified) == (0 if elapsed == 0 else 1)
+    assert loop.state.budget_wait is not None
+    if module is billing_connection:
+        monkeypatch.setenv(connection_limit.ENV, "claude:subscription")
+    else:
+        monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV")
+    supervisor_budget.reconcile(loop.state, ops, lambda: None, NOW + 4, waiting=True)
+    assert loop.state.budget_wait is None and loop.state.recovered_failures
 
 
 def test_budget_question_is_a_single_config_approval_even_after_lost_reply(hosts, budget):

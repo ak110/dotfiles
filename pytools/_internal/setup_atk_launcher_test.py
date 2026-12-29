@@ -253,7 +253,7 @@ def test_plugin_manifests_fall_back_until_launcher_is_replaced(
             local = codex_plugin_manifests.local_release(manifest_root)
             assert local is not None
             codex = local / codex_plugin_manifests.CODEX_PLUGIN_ROOT_TARGET
-            agy = antigravity_plugin.outputs(manifest_root)
+            agy = antigravity_plugin.outputs(local)
             for hooks, mcp in (
                 (
                     (local / codex_plugin_manifests.HOOKS_SOURCE).read_bytes(),

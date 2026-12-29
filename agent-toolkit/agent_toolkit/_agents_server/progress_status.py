@@ -549,7 +549,7 @@ def _registered_pending_wis(record: dict[str, Any]) -> set[str]:
         return set()
     if any(not isinstance(wi, str) or not wi_layout.DATED_NAME.fullmatch(wi) for wi in selection["lane_wis"]):
         raise ValueError("割当のWI名が正しくない")
-    return set(selection["remaining_wis"])
+    return lane_records.held_wis(record)
 
 
 def _require_wi_lists(record: dict[str, Any], *fields: str) -> None:

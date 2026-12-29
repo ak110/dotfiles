@@ -39,6 +39,7 @@ managed-tempに1つのファイルを作り、レビュー担当へ`検証結果
 ### 起動と受領確認
 
 1. `agent-toolkit:delegate/roles/exec-review.parent.md`に従い`atk agents start --role exec-review`で起動する。
+   この工程の待機や結果を伝える時は、総称ではなく「`実行レビュー`の完了を待っています」「`実行レビュー`: 指摘0件」のように工程名で書く。
    - 単一AWIでは`レビュー基準: WI`・`WI記録`・`開始時のHEAD`・`対象HEAD`・`検証結果のファイル`を渡せばよい。
      レビュー担当は、WIの本文を自分で開いて要求を確かめる。
    - 処理の順序を変えた時（`agent-toolkit:implement/references/pre-check.md`「順序を変える時」）は、`order-review`を並行して1回起動する。

@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import pathlib
 from collections.abc import Callable
+from typing import Literal
 
+import pydantic
 import pytest
 
 from agent_toolkit._atk import (
@@ -468,18 +470,125 @@ def test_default_without_shared_file(tmp_path, local_notes, capsys):
     assert git.git_output(local_notes, "rev-parse", "HEAD") == head
 
 
-def test_same_value_preserves_unknown_shared_keys(tmp_path, local_notes):
+def test_saving_preserves_unknown_shared_keys(tmp_path, local_notes, capsys, monkeypatch):
     key = "session_review_auto_start"
     path = local_notes / config_settings.SHARED_SETTINGS_FILENAME
-    saved = {key: "false", "future_setting": "kept"}
+    future = {
+        "future_setting": "kept",
+        "number": 7,
+        "object": {"enabled": True},
+        "array": [None, 3],
+        "claude_code_mode": "automatic",
+        "agents_concurrency": "7",
+        "execute_models": "future:engine",
+    }
+    saved = {key: "false", **future}
     path.write_text(json.dumps(saved), encoding="utf-8")
     assert _main(tmp_path, "config", "set", key, "false") == 2
     assert json.loads(path.read_text(encoding="utf-8")) == saved
     git.commit_all(local_notes, "newer settings")
+    capsys.readouterr()
+    assert _main(tmp_path, "config", "get", key, "claude_code_mode", "agents_concurrency") == 0
+    assert capsys.readouterr().out.splitlines() == ["false", "true", "1.5x"]
     head = git.git_output(local_notes, "rev-parse", "HEAD")
     assert _main(tmp_path, "config", "set", key, "false") == 0
     assert git.git_output(local_notes, "rev-parse", "HEAD") == head
     assert not git.git_output(local_notes, "status", "--porcelain")
+    assert _main(tmp_path, "config", "set", key, "--clear") == 0
+    assert json.loads(path.read_text(encoding="utf-8")) == future
+    assert _main(tmp_path, "config", "set", key, "false") == 0
+    assert json.loads(git.git_output(local_notes, "show", f"HEAD:{path.name}")) == saved
+    assert config_settings.load_shared_settings(path) == {key: "false"}
+    assert _main(tmp_path, "config", "set", "claude_code_mode", "automatic") == 2
+    with monkeypatch.context() as newer:
+        newer.setitem(config_settings.SETTING_CHOICES, "claude_code_mode", ("true", "false", "automatic"))
+        newer.setattr(config_settings, "SHARED_FILE_KEYS", config_settings.SHARED_FILE_KEYS | {"agents_concurrency"})
+        reread = config_settings.load_shared_settings(path)
+        assert reread == {key: "false", "claude_code_mode": "automatic", "agents_concurrency": "7"}
+    assert _main(tmp_path, "config", "set", "claude_code_mode", "--clear") == 0
+    assert "claude_code_mode" not in json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_new_shared_repository_attributes_survive_settings_and_repository_edits(hosts, capsys):
+    hosts.use("a")
+    repo = "example.test/team/project"
+    attributes = {"edit": "deny", "future": {"nested": [1, True]}}
+    path = hosts.notes["a"] / config_settings.SHARED_SETTINGS_FILENAME
+    table = json.dumps({repo: attributes})
+    path.write_text(json.dumps({"repositories": table, "claude_code_mode": "false"}), encoding="utf-8")
+    git.commit_all(hosts.notes["a"], "new repository attribute")
+    assert _get(hosts, capsys, "claude_code_mode")[0] == ["false"]
+    item = config_settings.repository_settings()[repo]
+    assert item["edit"] == "deny" and "future" not in item
+    assert _main(hosts.tmp_path, "config", "set", "session_review_auto_start", "false") == 0
+    assert json.loads(path.read_text(encoding="utf-8"))["repositories"] == table
+    assert _main(hosts.tmp_path, "config", "repos", "set", repo, "--edit", "awi") == 0
+    hosts.use("b")
+    saved = json.loads((hosts.notes["b"] / path.name).read_text(encoding="utf-8"))
+    assert saved["session_review_auto_start"] == "false"
+    updated = json.loads(saved["repositories"])[repo]
+    assert updated["edit"] == "awi" and updated["future"] == attributes["future"]
+
+
+def test_new_repository_choices_stay_denied_and_survive_other_edits(hosts, capsys, monkeypatch):
+    new_attributes = pydantic.create_model(
+        "NewAttributes",
+        __base__=config_repositories.RepositoryAttributes,
+        edit=(Literal["allow", "awi", "deny", "future"], ...),
+        platforms=(list[Literal["linux", "windows", "macos"]], ["linux", "windows"]),
+    )
+
+    first = "example.test/team/first"
+    second = "example.test/team/second"
+    third = "example.test/team/third"
+    hosts.use("a")
+    with monkeypatch.context() as newer:
+        newer.setattr(config_repositories, "RepositoryAttributes", new_attributes)
+        assert _main(hosts.tmp_path, "config", "repos", "add", first, "--edit", "deny", "--platforms", "macos") == 0
+        config_screen.update_settings({"action": "repo", "operation": "add", "repo": second, "edit": "future"})
+        original = config_settings.repository_settings()
+
+    hosts.use("b")
+    local = {first: {"process_loop": True}, second: {"edit": "allow"}}
+    hosts.write_local("b", {"repositories": json.dumps(local)})
+    assert _get(hosts, capsys, "session_review_auto_start")[0] == ["true"]
+    assert _main(hosts.tmp_path, "config", "set", "session_review_auto_start", "false") == 0
+    effective = config_settings.repository_settings()
+    for repo in (first, second):
+        assert effective[repo]["edit"] == "deny" and not effective[repo]["process_loop"]
+    assert json.loads(hosts.local("b")["repositories"]) == local
+    assert _main(hosts.tmp_path, "config", "repos", "set", second, "--edit", "allow") == 2
+    assert _main(hosts.tmp_path, "config", "repos", "add", third, "--edit", "allow", "--platforms", "macos") == 2
+    with pytest.raises(ValueError, match="edit"):
+        config_screen.update_settings({"action": "repo", "operation": "add", "repo": third, "edit": "future"})
+    assert _main(hosts.tmp_path, "config", "repos", "add", third, "--edit", "awi") == 0
+    assert _main(hosts.tmp_path, "config", "get", "repositories") == 0
+
+    hosts.use("a")
+    monkeypatch.setattr(config_repositories, "RepositoryAttributes", new_attributes)
+    assert _get(hosts, capsys, "session_review_auto_start")[0] == ["false"]
+    saved = config_settings.repository_settings()
+    assert saved.pop(third)["edit"] == "awi"
+    assert saved == original
+
+
+def test_host_credentials_and_connections_are_not_carried_over(tmp_path, local_notes):
+    path = local_notes / config_settings.SHARED_SETTINGS_FILENAME
+    path.write_text(
+        json.dumps(
+            {
+                "weekly_research_x_env": "fixture",
+                "gemini_api_key": "fixture",
+                "remote_hosts": '["other"]',
+                "dotfiles_mode": "minimal",
+            }
+        ),
+        encoding="utf-8",
+    )
+    git.commit_all(local_notes, "host settings")
+    assert not config_settings.load_shared_settings(path)
+    assert _main(tmp_path, "config", "set", "session_review_auto_start", "false") == 0
+    assert json.loads(path.read_text(encoding="utf-8")) == {"session_review_auto_start": "false", "dotfiles_mode": "minimal"}
 
 
 def test_changed_value_requires_local_commit(tmp_path, local_notes, monkeypatch, capsys):

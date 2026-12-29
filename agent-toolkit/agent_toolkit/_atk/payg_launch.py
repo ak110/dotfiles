@@ -12,7 +12,7 @@ def available(engine: str, model_type: str, *, include_reservations: bool = True
         if not include_reservations:
             return (
                 config_resolution.payg_budget_status("claude", include_reservations=False).allowed
-                and claude_connection.payg_configured()
+                and claude_connection.payg_configured() is True
             )
         return (
             config_resolution.payg_budget_status("claude").allowed

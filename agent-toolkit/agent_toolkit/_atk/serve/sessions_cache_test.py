@@ -1,4 +1,6 @@
 import asyncio
+import concurrent.futures
+import datetime
 import json
 import os
 import pathlib
@@ -261,6 +263,56 @@ async def test_concurrent_list_requests_share_one_listing(tmp_path: pathlib.Path
     assert len(remote_calls) == 2
 
 
+def test_overlapping_local_lists_keep_appended_record(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    context = _context(tmp_path)
+    record = _claude_record(tmp_path)
+    tracker = sessions.session_watch.RecordChangeTracker(
+        [(tmp_path / "claude" / "projects", "claude")], lambda _refresh, _records: None, debounce_sec=60.0
+    )
+    context.state.record_watch = sessions.session_watch.RecordWatch(tracker)
+    consumed = threading.Event()
+    competing = threading.Event()
+    take = tracker.take_list_changes
+    lock = context.state.local_list_lock
+
+    class ObservedLock:
+        def __enter__(self) -> None:
+            if lock.locked():
+                competing.set()
+            lock.acquire()
+
+        def __exit__(self, *_args: object) -> None:
+            lock.release()
+
+    def held() -> tuple[bool, frozenset[str]]:
+        changes = take()
+        if changes[1]:
+            consumed.set()
+            assert competing.wait()
+        return changes
+
+    try:
+        sessions.list_local_sessions(context)
+        with record.open("a", encoding="utf-8") as stream:
+            stream.write("{}\n")
+        os.utime(record, (1700000000, 1700000000))
+        tracker.record_changed(record)
+        monkeypatch.setattr(context.state, "local_list_lock", ObservedLock())
+        monkeypatch.setattr(tracker, "take_list_changes", held)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(sessions.list_local_sessions, context)
+            assert consumed.wait()
+            second = pool.submit(sessions.list_local_sessions, context)
+            second.add_done_callback(lambda _: competing.set())
+            stat = record.stat()
+            for entries in (first.result(), second.result(), sessions.list_local_sessions(context)):
+                [entry] = entries
+                assert entry.size == stat.st_size
+                assert entry.updated_at == datetime.datetime.fromtimestamp(stat.st_mtime).astimezone().isoformat()
+    finally:
+        tracker.stop()
+
+
 def test_local_listing_reuses_previous_result_until_the_listed_set_may_change(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -301,25 +353,31 @@ def test_local_listing_reuses_previous_result_until_the_listed_set_may_change(
         rescan_started = threading.Event()
         rescan_release = threading.Event()
 
-        def held(claude_home: pathlib.Path) -> typing.Any:
+        finish = context.state.record_index.finish_scan
 
+        def held() -> None:
             rescan_started.set()
             assert rescan_release.wait()
-            return counting(claude_home)
+            finish()
 
-        monkeypatch.setattr(sessions.session_record_format, "claude_session_records", held)
+        monkeypatch.setattr(context.state.record_index, "finish_scan", held)
         expired = sessions.list_local_sessions(context)
         assert [entry.path for entry in expired] == [str(record)]
         assert rescan_started.wait()
-        assert len(scans) == 2
-
-        sessions.list_local_sessions(context)
-        rescan_release.set()
+        try:
+            with record.open("a", encoding="utf-8") as stream:
+                stream.write("{}\n")
+            tracker.record_changed(record)
+            assert sessions.list_local_sessions(context)[0].size == record.stat().st_size
+        finally:
+            rescan_release.set()
         for thread in threading.enumerate():
             if thread.name == "atk-serve-session-rescan":
                 thread.join()
         assert len(scans) == 3
         assert not context.state.local_rescan_running
+        monkeypatch.setattr(sessions_local, "LOCAL_LIST_REUSE_SEC", 3600.0)
+        assert sessions.list_local_sessions(context)[0].size == record.stat().st_size
     finally:
         tracker.stop()
 
@@ -613,18 +671,65 @@ class _RemoteLists:
 
     async def restarted(self) -> sessions.SessionsContext:
         self.answer("first")
-        first = self._context()
+        first = self.context()
         assert await self.listed(first) == ["first"]
         await asyncio.to_thread(_wait_for_file, self.tmp_path)
-        return self._context()
+        return self.context()
 
-    def _context(self) -> sessions.SessionsContext:
+    def context(self) -> sessions.SessionsContext:
         return _context(self.tmp_path, remote_hosts=["away"], ssh_runner=self._run)
 
     async def listed(self, context: sessions.SessionsContext) -> list[str]:
         entries, warnings = await sessions.list_sessions(context)
         assert not warnings
         return [entry.session_id for entry in entries if entry.host == "away"]
+
+
+@pytest.mark.asyncio
+async def test_append_while_waiting_for_remote_starts_fresh_listing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = _RemoteLists(tmp_path, monkeypatch)
+    context = remote.context()
+    record = _claude_record(tmp_path)
+    scanned = threading.Event()
+    original = sessions.list_local_sessions
+
+    def scan(source: sessions.SessionsContext) -> list[sessions.SessionSummary]:
+        entries = original(source)
+        scanned.set()
+        return entries
+
+    monkeypatch.setattr(sessions, "list_local_sessions", scan)
+    loop = asyncio.get_running_loop()
+    flushed: asyncio.Future[tuple[bool, list[tuple[str, str]]]] = loop.create_future()
+
+    def notify(refresh: bool, records: list[tuple[str, str]]) -> None:
+        loop.call_soon_threadsafe(flushed.set_result, (refresh, records))
+
+    tracker = sessions.session_watch.RecordChangeTracker([(context.claude_home / "projects", "claude")], notify, debounce_sec=0)
+    context.state.record_watch = sessions.session_watch.RecordWatch(tracker)
+    first = asyncio.create_task(sessions.list_sessions(context))
+    try:
+        await asyncio.to_thread(scanned.wait)
+        with record.open("a", encoding="utf-8") as stream:
+            stream.write("{}\n")
+        os.utime(record, (1700000000, 1700000000))
+        tracker.record_changed(record)
+        refresh, [(engine, path)] = await flushed
+        assert not refresh
+        await sessions_events.deliver_record(context.state, context.hostname, engine, path)
+        second = asyncio.create_task(sessions.list_sessions(context))
+        remote.answer("first")
+        remote.answer("second")
+        (previous, _), (current, _) = await asyncio.gather(first, second)
+        stat = record.stat()
+        [entry] = [item for item in current if item.path == str(record)]
+        assert entry.size == stat.st_size
+        assert entry.updated_at == datetime.datetime.fromtimestamp(stat.st_mtime).astimezone().isoformat()
+        assert entry not in previous
+    finally:
+        tracker.stop()
 
 
 @pytest.mark.asyncio

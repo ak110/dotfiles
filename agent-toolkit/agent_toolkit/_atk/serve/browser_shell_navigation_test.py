@@ -22,6 +22,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _hold_route,
     _open_filters,
     _wait_connected,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -357,40 +358,38 @@ async def test_narrow_navigation_select_changes_screen_without_reload(screen_har
         assert await page.evaluate("window.testPageIdentity") == "same-document"
 
 
-@pytest.mark.parametrize(
-    ("path", "screen", "title"),
-    [
-        ("/", "wi", "ワークアイテム"),
+@pytest.mark.cpu_limit(2.5, reason="全7画面への直接遷移時の見出し・ナビ・タイトルを同じサーバーとブラウザーで順に検証する。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_direct_entry_names_the_current_screen(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    screens = (
         ("/plans", "plans", "レビューの記録"),
         ("/process-loop", "process-loop", "process-loop"),
         ("/sessions", "sessions", "セッション"),
         ("/agents", "agents", "エージェント"),
         ("/usage", "usage", "利用枠"),
         ("/settings", "settings", "設定"),
-    ],
-)
-@pytest.mark.asyncio(loop_scope="session")
-async def test_direct_entry_names_the_current_screen(
-    screen_harness: _ScreenHarness, path: str, screen: str, title: str
-) -> None:
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await page.goto(screen_harness.base_url + path)
-    section = page.locator(f"#screen-{screen}")
-    header = section.locator(":scope > header")
-    heading = header.get_by_role("heading", level=1)
-    await expect(heading).to_have_text(title)
-    await expect(section.locator('nav.app-nav [aria-current="page"]')).to_have_text(title)
-    await expect(page).to_have_title(f"{title} - atk serve")
-    if screen in {"plans", "sessions"}:
-        await expect(section.get_by_role("searchbox", name=f"{title}を検索")).to_be_visible()
-        await expect(section.locator(".pane-search > label")).to_have_text(f"{title}を検索")
-    assert await measure(heading, "node => node.getBoundingClientRect().width === 1")
-    if screen == "wi":
-        for width in (390, 320):
-            await page.set_viewport_size({"width": width, "height": 844})
-            await expect(section.get_by_role("combobox", name="画面を切り替える")).to_have_value(screen)
-            assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
+        ("/", "wi", "ワークアイテム"),
+    )
+    for path, screen, title in screens:
+        await page.goto(screen_harness.base_url + path)
+        section = page.locator(f"#screen-{screen}")
+        header = section.locator(":scope > header")
+        heading = header.get_by_role("heading", level=1)
+        await expect(heading).to_have_text(title)
+        await expect(section.locator('nav.app-nav [aria-current="page"]')).to_have_text(title)
+        await expect(page).to_have_title(f"{title} - atk serve")
+        if screen in {"plans", "sessions"}:
+            await expect(section.get_by_role("searchbox", name=f"{title}を検索")).to_be_visible()
+            await expect(section.locator(".pane-search > label")).to_have_text(f"{title}を検索")
+        assert await measure(heading, "node => node.getBoundingClientRect().width === 1")
+        if screen == "wi":
+            for width in (390, 320):
+                await page.set_viewport_size({"width": width, "height": 844})
+                await expect(section.get_by_role("combobox", name="画面を切り替える")).to_have_value(screen)
+                assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
+        await assert_screen_layout(page)
 
 
 @pytest.mark.parametrize(

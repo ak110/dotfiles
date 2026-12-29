@@ -543,6 +543,7 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
     async with _serve(app, browser) as (_context, page, port):
+        await page.clock.install()
         await page.set_viewport_size({"width": width, "height": 800})
         release = asyncio.Event()
 
@@ -631,5 +632,9 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
 
         running.pop()
         store.request("loop-host")
-        await expect(places).to_be_hidden(timeout=30_000)
+        async with asyncio.timeout(15):
+            while len(store.get("loop-host").value or ()) != 1:
+                await asyncio.sleep(0.02)
+        await page.clock.run_for(5_000)
+        await expect(places).to_be_hidden()
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["aki@euryale"][1][-1])

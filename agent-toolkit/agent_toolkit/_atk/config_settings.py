@@ -45,7 +45,15 @@ from agent_toolkit._atk.config_values import parse_private_terms
 from agent_toolkit._atk.config_values import parse_remote_hosts as parse_remote_hosts
 from agent_toolkit._atk.config_values import validate_mutable_setting as validate_mutable_setting
 from agent_toolkit._atk.config_values import validate_stage_model_candidates as validate_stage_model_candidates
-from agent_toolkit._common import env_values, file_lock, payg_budget, private_notes, runtime_environment, storage_locations
+from agent_toolkit._common import (
+    env_values,
+    file_lock,
+    payg_budget,
+    private_notes,
+    runtime_environment,
+    storage_locations,
+    usage_settings,
+)
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import for_error
@@ -184,22 +192,33 @@ def shared_storage_path() -> pathlib.Path | None:
     return path if path is not None and (path.parent / ".git").exists() else None
 
 
+_EXTENSIBLE_KEYS = SETTING_CHOICES.keys() | MODEL_DEFAULTS.keys() | set(usage_settings.STAGE_MODEL_KEYS)
+_HOST_ONLY_KEYS = (HOST_SETTING_REASONS.keys() - SETTING_CHOICES.keys() - {"agents_concurrency"}) | {"gemini_api_key"}
+
+
 def load_shared_settings(path: pathlib.Path, *, defer_accounts: bool = False) -> dict[str, str]:
+    values, _ = shared_settings_for_update(path, defer_accounts=defer_accounts)
+    for key in values.keys() & _EXTENSIBLE_KEYS:
+        try:
+            validate_mutable_setting(key, values[key], stored=True)
+        except ValueError:
+            del values[key]
+    return values
+
+
+def shared_settings_for_update(path: pathlib.Path, *, defer_accounts: bool) -> tuple[dict[str, str], dict[str, object]]:
     try:
         if path.is_symlink():
             raise ValueError(Check.DATA.explain("シンボリックリンクは使えません"))
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError(Check.MISTAKE.explain("共有する設定キーだけをJSONオブジェクトで指定してください"))
-        data = {key: value for key, value in _with_current_names(data).items() if key in SHARED_FILE_KEYS}
-        for key in MODEL_DEFAULTS.keys() & data.keys():
-            try:
-                validate_mutable_setting(key, data[key], stored=True)
-            except TypeError, ValueError:
-                del data[key]
+        normalized = _with_current_names(data)
+        unknown = {
+            key: value for key, value in normalized.items() if key not in SHARED_FILE_KEYS and key not in _HOST_ONLY_KEYS
+        }
+        data = {key: value for key, value in normalized.items() if key in SHARED_FILE_KEYS}
         for key, value in data.items():
-            if key in MODEL_DEFAULTS:
-                continue
             if key == "account_settings" and defer_accounts:
                 data[key] = editable_text(value)
                 continue
@@ -207,10 +226,10 @@ def load_shared_settings(path: pathlib.Path, *, defer_accounts: bool = False) ->
                 raise ValueError(Check.MISTAKE.explain(f"{key}は文字列で指定してください"))
             if key == "repositories":
                 config_repositories.parse_shared(value)
-            else:
+            elif key not in _EXTENSIBLE_KEYS:
                 validate_mutable_setting(key, value, stored=True)
     except FileNotFoundError:
-        return {}
+        return {}, {}
     except _next_action.ActionableError:
         raise
     except (OSError, ValueError) as error:
@@ -222,7 +241,7 @@ def load_shared_settings(path: pathlib.Path, *, defer_accounts: bool = False) ->
                 hint=f"設定の保存先は{path}",
             ),
         ) from error
-    return data
+    return data, unknown
 
 
 @contextlib.contextmanager
@@ -489,7 +508,8 @@ def account_row(
     account: str, *, local: Mapping[str, str] | None = None, shared: Mapping[str, str] | None = None
 ) -> dict[str, str]:
     table = raw_mutable_setting("account_settings", local=local, shared=shared)
-    return parse_account_settings(table, keep_unknown=True).get(account, {})
+    row = parse_account_settings(table, keep_unknown=True).get(account, {})
+    return {key: value for key, value in row.items() if key not in SETTING_CHOICES or value in SETTING_CHOICES[key]}
 
 
 def normalize_setting(key: str, value: str) -> str:

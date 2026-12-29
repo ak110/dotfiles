@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 lazy from agent_toolkit._atk import config_approvals
+lazy from agent_toolkit._common import config_confirmations
 lazy from agent_toolkit._common.bash_invocations import extract_bash_effects
 lazy from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN
 lazy from agent_toolkit._common.powershell_commands import powershell_commands
@@ -12,6 +13,11 @@ lazy from agent_toolkit._common.shell_tokens import is_atk_command
 
 def unapproved(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [change for change in changes if config_approvals.approved_by(change) is None]
+
+
+def confirmation_prefix(*, powershell: bool) -> str:
+    prefix = "$env:" if powershell else "export "
+    return f"{prefix}{config_confirmations.CONFIRMATION_ENV}="
 
 
 def protected_changes(command: str, *, powershell: bool = False) -> list[dict[str, Any]]:

@@ -140,111 +140,58 @@ def test_project_pytest_reports_skip_reasons(tmp_path: pathlib.Path) -> None:
     assert "G6 skip evidence" in result.stdout
 
 
+_EXAMPLE = "agent-basics/skills/writing-standards/references/tone-examples.md"
+_APPLICATION = "agent-toolkit/agent_toolkit/new_module.py"
+_HELPER = "agent-toolkit/agent_toolkit/_testing/helper.py"
+_CONFIG = "agent-toolkit/config.json"
+_DENSITY = "agent-toolkit/skills/sample/roles/density.md"
+_REPEATED = "agent-toolkit/skills/sample/roles/repeated.md"
+
+
 @pytest.mark.parametrize(
-    (
-        "example_body",
-        "application_body",
-        "helper_tail",
-        "density_body",
-        "config_body",
-        "invalid_application_encoding",
-        "expected_returncode",
-        "expected_output",
-        "expected_density_lines",
-    ),
+    ("inputs", "expected_rc", "expected"),
     [
-        (
-            "```text\n例文: 正本を読む。\n```\n",
-            '# 失効が効く。\nprint("足すものがない")\n',
-            'raise RuntimeError("正本を読めない")\n',
-            "",
-            '{"input_path": "正本.md"}',
-            False,
+        pytest.param(
+            {
+                _EXAMPLE: "```text\n例文: 正本を読む。\n```\n",
+                _APPLICATION: '# 失効が効く。\nprint("足すものがない")\n',
+                _HELPER: '# agent-doc-tone: test-data\nsample = "既定の値を照合する。"\nraise RuntimeError("正本を読めない")\n',
+            },
             1,
-            ["正本", "失効が効く", "足すものがない", "tone-examples.md", "new_module.py", "helper.py"],
-            [],
+            {_EXAMPLE: ["正本"], _APPLICATION: ["失効が効く", "足すものがない"], _HELPER: ["正本"]},
+            id="violations",
         ),
-        (
-            "```text\n例文: 記録した値を読む。\n```\n",
-            'from pathlib import Path\npath = Path("正本.md")\nprint("是正本文")\n',
-            "",
-            "",
-            '{"input_path": "正本.md"}',
-            False,
+        pytest.param(
+            {
+                _EXAMPLE: "```text\n例文: 記録した値を読む。\n```\n",
+                _APPLICATION: 'from pathlib import Path\npath = Path("正本.md")\nprint("是正本文")\n',
+                _CONFIG: '{"input_path": "正本.md"}',
+            },
             0,
-            [],
-            [],
+            {},
+            id="compliant",
         ),
-        (
-            "```text\n例文: 記録した値を読む。\n```\n",
-            "# 入力の受け口を記録する。\nprint(1)\n",
-            "",
-            "",
-            '{"input_path": "正本.md"}',
-            False,
+        pytest.param(
+            {
+                _APPLICATION: "# 入力の受け口を記録する。\nprint(1)\n",
+                _REPEATED: "APIの受け口を確認しない。" * 20,
+                _DENSITY: _DENSITY_BODY,
+            },
             0,
-            ['"kind": "diagnostic"', "new_module.py", '"line": 1', "警告: 「受け口」"],
-            [],
+            {
+                _APPLICATION: ["警告: 「受け口」"],
+                _REPEATED: ["警告: 「受け口」", "警告: 否定形終端率"],
+                _DENSITY: ["警告: 否定形終端率 26.1%", "「値は書かない。」", "警告: 「当該」の出現率 8.7%"],
+            },
+            id="warnings",
         ),
-        (
-            "```text\n例文: 記録した値を読む。\n```\n",
-            'print("是正本文")\n',
-            "",
-            "APIの受け口を確認しない。" * 20,
-            '{"input_path": "正本.md"}',
-            False,
-            0,
-            ["警告: 「受け口」", "警告: 否定形終端率", '"line": 1'],
-            [1] * 20,
-        ),
-        (
-            "```text\n例文: 記録した値を読む。\n```\n",
-            'print("是正本文")\n',
-            "",
-            "",
-            '{"正本":\n',
-            False,
-            1,
-            ["入力の構文を読み取れない", "config.json", '"line": 2', '"rc": 2'],
-            [],
-        ),
-        (
-            "```text\n例文: 記録した値を読む。\n```\n",
-            'print("是正本文")\n',
-            "",
-            "",
-            '{"input_path": "正本.md"}',
-            True,
-            1,
-            ["入力を読み取れない", "new_module.py", '"line": 1', '"rc": 2'],
-            [],
-        ),
-        (
-            "```text\n例文: 記録した値を読む。\n```\n",
-            'print("是正本文")\n',
-            "",
-            _DENSITY_BODY,
-            '{"input_path": "正本.md"}',
-            False,
-            0,
-            ["警告: 否定形終端率 26.1%", "「値は書かない。」", "警告: 「当該」の出現率 8.7%"],
-            [7, 7, 7, 9, 10, 10, 11, 11],
-        ),
+        pytest.param({_CONFIG: '{"正本":\n'}, 2, {_CONFIG: ["入力の構文を読み取れない"]}, id="parse-error"),
+        pytest.param({_APPLICATION: b"\xff"}, 2, {_APPLICATION: ["入力を読み取れない"]}, id="read-error"),
     ],
-    ids=["violations", "compliant", "caution", "caution-and-density", "parse-error", "read-error", "density-positions"],
 )
 @pytest.mark.timeout(180)
 def test_registered_pyfltr_check_reaches_examples_and_code(
-    tmp_path: pathlib.Path,
-    example_body: str,
-    application_body: str,
-    helper_tail: str,
-    density_body: str,
-    config_body: str,
-    invalid_application_encoding: bool,
-    expected_returncode: int,
-    expected_output: list[str],
-    expected_density_lines: list[int],
+    tmp_path: pathlib.Path, inputs: dict[str, str | bytes], expected_rc: int, expected: dict[str, list[str]]
 ) -> None:
     repository = pathlib.Path(__file__).resolve().parents[1]
     settings = tomllib.loads((repository / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["pyfltr"]
@@ -266,23 +213,10 @@ def test_registered_pyfltr_check_reaches_examples_and_code(
         f"error-pattern = {json.dumps(command['error-pattern'])}\n"
     )
     (tmp_path / "pyproject.toml").write_text(config, encoding="utf-8")
-    example = tmp_path / "agent-basics/skills/writing-standards/references/tone-examples.md"
-    application = tmp_path / "agent-toolkit" / "agent_toolkit" / "new_module.py"
-    helper = application.parent / "_testing" / "helper.py"
-    path_config = tmp_path / "agent-toolkit" / "config.json"
-    density = tmp_path / "agent-toolkit/skills/sample/roles/density.md"
-    example.parent.mkdir(parents=True)
-    application.parent.mkdir(parents=True)
-    helper.parent.mkdir(parents=True)
-    density.parent.mkdir(parents=True)
-    example.write_text(example_body, encoding="utf-8")
-    application.write_text(application_body, encoding="utf-8")
-    fixture_data = '# agent-doc-tone: test-data\nsample = "既定の値を照合する。"\n'
-    helper.write_text(fixture_data + helper_tail, encoding="utf-8")
-    path_config.write_text(config_body, encoding="utf-8")
-    density.write_text(density_body, encoding="utf-8")
-    if invalid_application_encoding:
-        application.write_bytes(b"\xff")
+    for name, body in inputs.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body if isinstance(body, bytes) else body.encode("utf-8"))
     arguments = [
         sys.executable,
         "-m",
@@ -294,34 +228,28 @@ def test_registered_pyfltr_check_reaches_examples_and_code(
         "--output-format=jsonl",
         "--work-dir",
         str(tmp_path),
-        str(example),
-        str(application),
-        str(helper),
-        str(path_config),
-        str(density),
+        *(str(tmp_path / name) for name in inputs),
     ]
-
     result = subprocess.run(arguments, capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
-
-    assert result.returncode == expected_returncode, result.stdout + result.stderr
+    assert result.returncode == int(expected_rc != 0), result.stdout + result.stderr
     records = [json.loads(line) for line in result.stdout.splitlines()]
-    decoded = json.dumps(records, ensure_ascii=False)
-    for expected in expected_output:
-        assert expected in decoded
-    density_messages = [
-        message
-        for record in records
-        if record["kind"] == "diagnostic" and record["file"].endswith("density.md")
-        for message in record["messages"]
-    ]
-    element_lines = [
-        message["line"]
-        for message in density_messages
-        if "否定形で終わる文: " in message["msg"] or "数えた「当該」: " in message["msg"]
-    ]
-    assert element_lines == expected_density_lines, decoded
-
-    messages = [message for record in records if record["kind"] == "diagnostic" for message in record["messages"]]
-    for message in messages:
-        expected_severity = "warning" if message["msg"].startswith("警告: ") else "error"
-        assert message.get("severity") == expected_severity, message
+    assert any(record.get("rc") == expected_rc for record in records), records
+    diagnostics = {
+        pathlib.Path(record["file"]).name: record["messages"] for record in records if record["kind"] == "diagnostic"
+    }
+    assert diagnostics.keys() == {pathlib.Path(name).name for name in expected}
+    for name, terms in expected.items():
+        messages = diagnostics[pathlib.Path(name).name]
+        for term in terms:
+            assert any(term in message["msg"] for message in messages), (name, term, messages)
+        for message in messages:
+            assert message["severity"] == ("error" if expected_rc else "warning"), message
+        if name in {_REPEATED, _DENSITY}:
+            lines = [
+                message["line"]
+                for message in messages
+                if "否定形で終わる文: " in message["msg"] or "数えた「当該」: " in message["msg"]
+            ]
+            assert lines == ([1] * 20 if name == _REPEATED else [7, 7, 7, 9, 10, 10, 11, 11])
+        elif name in {_CONFIG, _APPLICATION} and expected_rc != 1:
+            assert messages[0]["line"] == (2 if name == _CONFIG else 1)

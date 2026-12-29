@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import filelock
 
@@ -11,7 +11,7 @@ from agent_toolkit._atk import config_settings as _settings
 from agent_toolkit._atk import interrupted_save, outcome
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import config_repository_readers, git_sync, sync_record
+lazy from agent_toolkit._atk import config_repositories, config_repository_readers, git_sync, sync_record
 lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._atk.wi import sync as wi_sync
 lazy from agent_toolkit._git import command as git_command
@@ -23,7 +23,9 @@ def shared_write_path() -> pathlib.Path | None:
     return _settings.shared_storage_path()
 
 
-def commit_values(path: pathlib.Path, values: dict[str, str], message: str, *, notes_root: pathlib.Path | None = None) -> None:
+def commit_values(
+    path: pathlib.Path, values: Mapping[str, object], message: str, *, notes_root: pathlib.Path | None = None
+) -> None:
     notes = notes_root or path.parent
     interrupted_save.save(notes, path, json.dumps(values, ensure_ascii=False, indent=2, sort_keys=True) + "\n", message)
 
@@ -58,7 +60,7 @@ def _require_clean(notes: pathlib.Path, tracked: str) -> None:
         )
 
 
-def _verify_committed(notes: pathlib.Path, tracked: str, expected: dict[str, str]) -> None:
+def _verify_committed(notes: pathlib.Path, tracked: str, expected: Mapping[str, object]) -> None:
     result = git_command.run(["show", f"HEAD:{tracked}"], cwd=notes, capture_output=True, text=True, check=False)
     try:
         committed = json.loads(result.stdout) if result.returncode == 0 else None
@@ -75,7 +77,8 @@ def update_shared_settings(
     update: Callable[[dict[str, str]], dict[str, str]],
     *,
     allow_offline: bool = False,
-    read_values: Callable[[pathlib.Path], dict[str, str]] = _settings.load_shared_settings,
+    defer_accounts: bool = False,
+    read_values: Callable[[pathlib.Path], dict[str, str]] | None = None,
     notes_root: pathlib.Path | None = None,
 ) -> bool:
     notes = notes_root or path.parent
@@ -87,12 +90,20 @@ def update_shared_settings(
             remote = git_sync.sharing_target(notes) is not None
             reachable = _sync(notes, path, allow_offline=allow_offline) if remote else False
             _require_clean(notes, tracked)
-            current = read_values(path)
+            if read_values is None:
+                current, unknown = _settings.shared_settings_for_update(path, defer_accounts=defer_accounts)
+            else:
+                current, unknown = read_values(path), {}
             changed = update(dict(current))
             if changed.get(_REPOSITORIES) != current.get(_REPOSITORIES):
                 config_repository_readers.require_compatible_readers()
+                if _REPOSITORIES in current and _REPOSITORIES in changed:
+                    changed[_REPOSITORIES] = config_repositories.preserve_unknown_attributes(
+                        current[_REPOSITORIES], changed[_REPOSITORIES]
+                    )
+            saved = unknown | changed
             if changed != current:
-                commit_values(path, changed, "chore: update shared agent settings", notes_root=notes_root)
+                commit_values(path, saved, "chore: update shared agent settings", notes_root=notes_root)
             elif not remote:
                 _require_clean(notes, tracked)
                 return False
@@ -100,7 +111,7 @@ def update_shared_settings(
                 with git_sync.undisplaced([tracked]):
                     reachable = _push_pending(notes, allow_offline=allow_offline)
             if allow_offline or not remote:
-                _verify_committed(notes, tracked, changed)
+                _verify_committed(notes, tracked, saved)
             if remote and (not reachable or git_sync.push_was_deferred(notes)):
                 if not allow_offline:
                     raise _next_action.ActionableError(

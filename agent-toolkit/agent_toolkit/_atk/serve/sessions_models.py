@@ -391,6 +391,8 @@ class SessionsState:
 
     local_list_path: pathlib.Path | None = None
     saved_local_list: list[SessionSummary] | None = None
+    local_list_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
+    appended_during_scan: set[str] = dataclasses.field(default_factory=set)
     local_scan_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     local_rescan_running: bool = False
     local_rescan_thread: threading.Thread | None = None

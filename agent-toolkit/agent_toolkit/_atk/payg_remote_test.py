@@ -22,6 +22,7 @@ class _Network:
         self.hosts = {"a": ["b"], "b": ["a"]}
         self.spending = {h: payg_spending.Spending(tmp_path / h, h) for h in self.hosts}
         self.budget = {"a": 100, "b": 100}
+        self.accounts = {"a": "team", "b": "team"}
         self.used = {"a": 95, "b": 0}
         self.offline = set()
         self.lose_reply = False
@@ -44,7 +45,7 @@ class _Network:
         return {
             "remote_hosts": json.dumps(self.hosts[h]),
             "claude_payg_weekly_budget_usd": str(self.budget[h]),
-            "claude_payg_account": "team",
+            "claude_payg_account": self.accounts.get(h, "team"),
         }[key]
 
     def snapshot(self, host, **kwargs):
@@ -53,7 +54,7 @@ class _Network:
             "payg_reserved": {"claude": self.spending[host].reserved_usd("claude")},
             "payg_budget": {
                 "claude": {
-                    "account": "team",
+                    "account": self.accounts.get(host, "team"),
                     "budget_usd": self.budget[host],
                     "own_used_usd": self.used[host],
                     "week_start": payg_budget.week_start_jst().isoformat(),
@@ -327,3 +328,74 @@ def test_host_registered_while_waiting_to_issue_is_not_left_out(network, monkeyp
     with pytest.raises(payg_spending.Refused):
         network.launch("a", "first")
     assert network.spending["a"].reserved_usd("claude") == 0
+
+
+def test_departure_needs_a_new_week_and_clear_old_wallet(network, monkeypatch):
+    week = payg_budget.week_start_jst()
+    previous = week - datetime.timedelta(days=7)
+    monkeypatch.setattr(payg_budget, "week_start_jst", lambda now=None: previous)
+    network.used["a"] = 0
+    active = network.launch("b", "old")
+    network.current.set("a")
+    network.accounts["b"] = "another"
+
+    def blocked():
+        status = config_resolution.payg_budget_status("claude", refresh_peers=True)
+        assert status.shared_unresolved and not status.allowed
+        with pytest.raises(payg_spending.Refused):
+            network.launch("a", "next")
+
+    blocked()
+    monkeypatch.setattr(payg_budget, "week_start_jst", lambda now=None: week)
+    blocked()
+    peer = network.spending["b"]
+    peer.end(active, "finished")
+    _charge(monkeypatch, 1)
+    blocked()
+    monkeypatch.setattr(payg_budget, "week_start_jst", lambda now=None: week + datetime.timedelta(days=14))
+    nonce = peer.claim("claude", ("a", "b"), 5, 0)
+    blocked()
+    peer.withdraw(nonce)
+    network.offline.add(("a", "b"))
+    blocked()
+    network.offline.clear()
+    status = config_resolution.payg_budget_status("claude", refresh_peers=True)
+    assert status.allowed and not status.requires_shared_authority
+    network.launch("a", "next")
+    network.hosts["a"] = []
+    assert config_resolution.payg_budget_status("claude").allowed
+
+
+def test_rejoining_during_departure_invalidates_the_old_reply(network, monkeypatch):
+    week = payg_budget.week_start_jst()
+    network.used["a"] = 0
+    network.accounts["b"] = "team"
+    original = network.rpc
+
+    def status():
+        return config_resolution.payg_budget_status("claude", refresh_peers=True)
+
+    assert status().wallet_protocol
+    network.accounts["b"] = "other"
+    assert not status().allowed
+    monkeypatch.setattr(payg_budget, "week_start_jst", lambda now=None: week + datetime.timedelta(days=7))
+
+    def rejoin(*args, **kwargs):
+        result = original(*args, **kwargs)
+        network.accounts["b"] = "team"
+        assert status().wallet_protocol
+        network.accounts["b"] = "other"
+        return result
+
+    monkeypatch.setattr(config_access, "run_posix", rejoin)
+    assert not status().allowed
+    assert ("a", "b", "departure") in network.calls
+    monkeypatch.setattr(config_access, "run_posix", original)
+    assert not status().allowed
+    monkeypatch.setattr(payg_budget, "week_start_jst", lambda now=None: week + datetime.timedelta(days=14))
+    standalone = status()
+    assert standalone.allowed and not standalone.requires_shared_authority
+    network.accounts["b"] = "team"
+    assert status().wallet_protocol
+    with pytest.raises(payg_spending.Refused, match="参加端末"):
+        network.spending["a"].open(standalone, launch="stale", turn="1", model="sonnet", role="delegate")

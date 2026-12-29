@@ -274,7 +274,11 @@ def _published_root() -> Path | None:
 def _checkout_targets(checkout: Path | None) -> tuple[Path, ...]:
     if checkout is None:
         return ()
-    return tuple(checkout / name / _SCRIPT_RELATIVE for name in (antigravity_plugin.PLUGIN_DIRECTORY, "agent-toolkit"))
+    toolkit = checkout / "agent-toolkit"
+    published = published_distribution.published_root(toolkit)
+    if published is None:
+        return (toolkit / _SCRIPT_RELATIVE,)
+    return (published.parent / antigravity_plugin.PLUGIN_DIRECTORY / _SCRIPT_RELATIVE, toolkit / _SCRIPT_RELATIVE)
 
 
 def _targets() -> list[Path]:

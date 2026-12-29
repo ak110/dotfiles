@@ -13,6 +13,10 @@ from agent_toolkit._atk import config, config_resolution, config_usage, payg_pee
 from agent_toolkit._atk.serve import remote_reads, usage_routes
 from agent_toolkit._atk.ssh import config_access, ssh_mux, ssh_transport
 from agent_toolkit._common import payg_budget, payg_spending
+from agent_toolkit._testing import usage_routes_support
+from agent_toolkit._testing.config_support import _main
+
+usage_client = usage_routes_support.usage_client
 
 
 @pytest.fixture(autouse=True)
@@ -135,7 +139,7 @@ def test_never_fetched_host_is_excluded_and_reported(monkeypatch: pytest.MonkeyP
 
     assert (shared.allowed, shared.used_usd) == (True, 7.0)
     assert (shared.shared_hosts, shared.missing_hosts) == (("peer",), ("down",))
-    assert any("downの使用額を一度も取得できていない" in line for line in config_usage.payg_share_lines(shared))
+    assert any("downの使用額を取得できない" in line for line in config_usage.payg_share_lines(shared))
 
 
 def test_host_that_moved_to_another_account_is_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -330,3 +334,22 @@ def _shown_peer_hosts() -> list[str]:
     budget = usage_routes._payg_budgets()["claude"]
     assert not isinstance(budget, Exception)
     return [peer["host"] for peer in budget["peers"]]
+
+
+@pytest.mark.asyncio
+async def test_unresolved_membership_blocks_usage_in_cli_and_screen(usage_client, tmp_path, monkeypatch, capsys):
+    config.save_mutable_settings(
+        {"claude_payg_weekly_budget_usd": "100", "claude_payg_account": "team", "remote_hosts": '["peer"]'}
+    )
+    _remote(monkeypatch, {"peer": _budget("team", 1.0)})
+    config.payg_budget_status("claude")
+    config.save_mutable_settings({"remote_hosts": "[]"})
+    assert _main(tmp_path, "config", "usage") == 0
+    report = capsys.readouterr().out
+    assert "共有" in report and "従量課金を使えません" in report
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    budget = json.loads(capsys.readouterr().out)["payg_budget"]["claude"]
+    assert not budget["allowed"] and budget["reason"] in report
+    await usage_routes_support.tick(usage_client, "budget")
+    display = await (await usage_client.get("/api/usage")).get_json()
+    assert display["payg_snapshot"]["budgets"]["claude"]["reason"] == budget["reason"]

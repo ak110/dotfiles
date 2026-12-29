@@ -275,7 +275,7 @@ process-loopのオーケストレーターは、AWIのユーザーコメント�
 `/atk-mode <作業> [入力]`指定時は`agent-toolkit:<作業>`を起動する。
 
 規範・開発文書・AWI・UWI・利用ガイドなどを日本語で起草・改稿する時は、`agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」に従う。
-表記を一括置換した後は、`agent-toolkit:delegate/roles/bulk-replace-review.parent.md`で独立した担当に`一括置換後レビュー`を依頼する。
+表記を一括置換した後は、差分全体の`独立コンテキストレビュー`を`一括置換後レビュー`として依頼する（`agent-toolkit:delegate/roles/bulk-replace-review.parent.md`）。
 
 品質基準は`agent-basics`の各スキルを参照する。
 使い方だけを尋ねられた時は実装を始めず起動方法を案内して終える。

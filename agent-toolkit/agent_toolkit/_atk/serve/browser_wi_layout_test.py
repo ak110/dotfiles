@@ -836,7 +836,7 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
             for key, indices in (("Tab", range(count)), ("Shift+Tab", range(count - 2, -1, -1))):
                 for index in indices:
                     await page.keyboard.press(key)
-                    cut = await measure(
+                    measured = await measure(
                         controls.nth(index),
                         """element => {
                         if (document.activeElement !== element) return null;
@@ -845,8 +845,9 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
                         const style = getComputedStyle(element);
                         const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
                         let cut = Math.max(screen.top - box.top, box.bottom - screen.bottom);
-                        if (element.closest(".summary-cell") && innerWidth === 1280 && style.position === "absolute"
-                            && element.closest(".summary-cell").textContent.startsWith(element.textContent)) return null;
+                        const summary = element.closest(".summary-cell");
+                        if (summary && innerWidth === 1280 && style.position === "absolute"
+                            && summary.textContent.startsWith(element.textContent)) return null;
                         const start = style.position === "absolute" ? element.offsetParent : element.parentElement;
                         for (const part of element.getClientRects()) {
                             if (!part.width || !part.height) continue;
@@ -859,15 +860,16 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
                             const margin = parseFloat(getComputedStyle(p).overflowClipMargin) || 0;
                             cut = Math.max(cut, view.left - box.left - margin, box.right - view.right - margin);
                         }
-                        return cut + reach;
+                        const linkedHeights = summary
+                            ? [...element.closest(".wi-table-scroll").querySelectorAll(".summary-cell:has(a)")]
+                                .map(cell => cell.getBoundingClientRect().height)
+                            : null;
+                        return {cut: cut + reach, linkedHeights};
                     }""",
                     )
-                    assert cut is not None and cut <= 0.6, (width, key, index, cut)
-                    if await page.evaluate("!!document.activeElement.closest('.summary-cell')"):
-                        assert (
-                            await measure_all(linked, "cells => cells.map(cell => cell.getBoundingClientRect().height)")
-                            == heights
-                        )
+                    assert measured is not None and measured["cut"] <= 0.6, (width, key, index, measured)
+                    if measured["linkedHeights"] is not None:
+                        assert measured["linkedHeights"] == heights
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config, config_repositories, lane, lane_claims, lane_records
-from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi import assignments, lease, listing_candidates
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._common import delegated_session, private_notes, session_launchers, session_registry
@@ -91,6 +91,34 @@ def _record_path(repo: pathlib.Path) -> pathlib.Path:
 
 def _assigned(repo: pathlib.Path) -> list[str]:
     return json.loads(_record_path(repo).read_text(encoding="utf-8"))["wis"]
+
+
+def test_returned_wi_can_move_to_another_lane_before_cleanup(
+    notes: pathlib.Path, repo: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in (_FIRST, _SECOND):
+        write_awi(notes, name)
+    git_repository.commit_all(notes, "WI")
+    code, created, stderr = _create(capsys, repo, _FIRST, _SECOND)
+    assert code == 0, stderr
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "return-to-inbox", _SECOND, "--target-repo=github.com/example/repo"])
+    assert result.value.code == 0
+    capsys.readouterr()
+    lanes = assignments.lane_wis()
+    assert lanes is not None
+    assigned = frozenset().union(*lanes.values())
+    assert assigned == assignments.remaining_wis() == {_FIRST}
+    target = config.ConfiguredRepository("github.com/example/repo", repo, repo / ".git")
+    (snapshot,) = listing_candidates.configured_repo_snapshot(notes, (target,))
+    assert snapshot.divisions(assigned, None).of[_SECOND] == listing_candidates.UNASSIGNED
+    code, moved, stderr = _invoke(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-02", "--wi", _SECOND
+    )
+    assert code == 0 and moved["started_wis"] == [_SECOND], stderr
+    code, _, stderr = _invoke(capsys, "delete", "--record", created["record_path"], "--discard")
+    assert code == 0, stderr
+    assert _states(notes, _FIRST, _SECOND) == ["inbox", "processing"]
 
 
 def test_create_starts_assigned_wis_and_drops_those_held_elsewhere(

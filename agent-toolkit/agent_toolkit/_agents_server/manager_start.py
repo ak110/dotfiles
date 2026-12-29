@@ -394,12 +394,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
                             preferred_codex_quota = dict(exc.origin) if exc.origin is not None else None
                         quota = candidate_exclusions.quota_exclusion(engine, exc.reason)
-                        if exc.scope == "launch_engine":
-                            engine_items = {
-                                item: exc.reason
-                                for item in candidates
-                                if item[0] == engine and (not quota or item == candidate)
-                            }
+                        if exc.scope == "launch_engine" and not quota:
+                            engine_items = {item: exc.reason for item in candidates if item[0] == engine}
                             excluded.update(engine_items)
                             pass_excluded.update(engine_items)
                             if exc.retain_until is not None:

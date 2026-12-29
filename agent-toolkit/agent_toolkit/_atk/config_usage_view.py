@@ -36,7 +36,11 @@ def _payg_reservation_text(budget: payg_budget.PaygBudgetStatus) -> str:
         reserved = payg_spending.default().reserved_usd(budget.engine) + budget.peer_reserved_usd
     except OSError, ValueError:
         return "、未計上の見込み=取得不明"
-    available = max(0.0, (budget.remaining_usd or 0.0) - reserved - budget.margin_usd)
+    available = (
+        0.0
+        if budget.requires_shared_authority and not budget.wallet_protocol
+        else max(0.0, (budget.remaining_usd or 0.0) - reserved - budget.margin_usd)
+    )
     return f"、未計上の見込み=${reserved:.2f}、新しい起動に使える額=${available:.2f}"
 
 
@@ -545,7 +549,7 @@ def payg_share_lines(budget: payg_budget.PaygBudgetStatus) -> list[str]:
         at = display_time.format_display_time(fetched_at)
         lines.append(f"{prefix}: {host}は確認不能（最終取得 {at}）。最後に取得した使用額で合算")
     if budget.missing_hosts:
-        lines.append(f"{prefix}: {'・'.join(budget.missing_hosts)}の使用額を一度も取得できていないため、合計から除いて判定")
+        lines.append(f"{prefix}: {'・'.join(budget.missing_hosts)}の使用額を取得できないため、合計に含めていません。")
     return lines
 
 

@@ -16,6 +16,7 @@ from agent_toolkit._atk import config, place
 from agent_toolkit._atk.loop import host_status, repository_counts, throughput
 from agent_toolkit._atk.loop_state import orchestrator_identity, place_status
 from agent_toolkit._atk.serve import (
+    process_loop_intervene,
     process_loop_remote,
     process_loop_status,
     process_loop_transcript,
@@ -391,17 +392,19 @@ def test_helper_status_is_collected_by_the_hosts_atk_for_the_requested_bucket(
         collected.append((directory, now))
         return {"at": now, "ready": 3}
 
+    launcher = process_loop_intervene.atk_command()
+
     def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        assert command[0] == "atk"
+        assert command[: len(launcher)] == launcher
         if old and "--local" in command:
             return subprocess.CompletedProcess(command, 2, "", "unrecognized arguments: --local")
         with pytest.raises(SystemExit) as exit_info:
-            atk.main(command[1:])
+            atk.main(command[len(launcher) :])
         return subprocess.CompletedProcess(command, typing.cast(int, exit_info.value.code), capsys.readouterr().out, "")
 
     monkeypatch.setattr(host_status, "collect", collect)
     monkeypatch.setattr(config, "resolve_mutable_setting", lambda _key: "[]")
-    monkeypatch.setattr(process_loop_remote.shutil, "which", lambda name: name)
+    monkeypatch.setenv("PATH", "")
     monkeypatch.setattr(process_loop_remote, "run_with_timeout", run)
 
     status = process_loop_remote.payload(process_loop_remote.STATUS, {"at": 1800.0, "previous": previous})
@@ -667,12 +670,12 @@ def test_remote_repositories_are_the_current_ones(monkeypatch: pytest.MonkeyPatc
         commands.append(command)
         return types.SimpleNamespace(returncode=0, stdout=json.dumps({"repositories": [{"name": "repo"}]}), stderr="")
 
-    monkeypatch.setattr(process_loop_remote.shutil, "which", lambda _name: "/bin/atk")
+    monkeypatch.setenv("PATH", "")
     monkeypatch.setattr(process_loop_remote, "run_with_timeout", run)
     argv = process_loop_remote.cli_argv(process_loop_remote.REPOSITORIES, {})
     args = process_loop_remote.cli_args(process_loop_remote.REPOSITORIES, argv)
     assert process_loop_remote.payload(process_loop_remote.REPOSITORIES, args) == {"repositories": [{"name": "repo"}]}
-    assert commands == [["/bin/atk", "wi", "process-loop", "status", "--json", "--local"]]
+    assert commands == [process_loop_intervene.atk_command("wi", "process-loop", "status", "--json", "--local")]
 
     def unreadable(_command: list[str], **_kwargs: object) -> object:
         return types.SimpleNamespace(

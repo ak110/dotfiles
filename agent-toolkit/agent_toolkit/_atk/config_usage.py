@@ -408,14 +408,16 @@ def dispatch(
     metadata = {engine: read_metadata(engine) for engine in ("claude", "codex")}
     remote_hosts = config_settings.parse_remote_hosts(resolve("remote_hosts"))
     budgets = [
-        payg_peers.shared_status(
-            payg_budget.check_payg_budget(
-                engine,
-                resolve(payg_budget.budget_setting_key(engine)),
-                include_usage_when_disabled=True,
-                account=payg_budget.parse_account(resolve(payg_budget.account_setting_key(engine))),
-            ),
-            remote_hosts,
+        payg_peers.for_display(
+            payg_peers.shared_status(
+                payg_budget.check_payg_budget(
+                    engine,
+                    resolve(payg_budget.budget_setting_key(engine)),
+                    include_usage_when_disabled=True,
+                    account=payg_budget.parse_account(resolve(payg_budget.account_setting_key(engine))),
+                ),
+                remote_hosts,
+            )
         )
         for engine in payg_budget.ENGINES
     ]
