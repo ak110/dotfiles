@@ -391,19 +391,20 @@ async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _S
 
 
 @routed_responses
-@pytest.mark.parametrize("width", [800, 1024, 1280])
-@pytest.mark.parametrize("length", [55, 74, 111])
+@pytest.mark.cpu_limit(
+    3.5, reason="3通りの幅と3通りのcwd長で推定費用到着時の位置不変を同じサーバーとブラウザーで順に検証する。"
+)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_cost_arrival_keeps_the_search_in_place(screen_harness: _ScreenHarness, width: int, length: int) -> None:
+async def test_cost_arrival_keeps_the_search_in_place(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
+    current_length = 55
 
     async def detail(route: playwright.async_api.Route) -> None:
         response = await route.fetch()
         tokens = {"input_tokens": 1_234_567, "output_tokens": 45_678}
         changed = {
             "session_name": "題のある会話",
-            "cwd": "/home/aki/".ljust(length, "a"),
+            "cwd": "/home/aki/".ljust(current_length, "a"),
             "usage": tokens,
             "cost_pending": True,
         }
@@ -412,13 +413,21 @@ async def test_cost_arrival_keeps_the_search_in_place(screen_harness: _ScreenHar
     await page.route("**/api/sessions/detail?*", detail)
     usage = page.locator("#detail-usage")
     fixed = page.locator("#session-record-meta, #session-reading, #detail")
-    async with _held(page, "**/api/sessions/cost?*") as held:
-        await page.goto(screen_harness.base_url + "/sessions")
-        await playwright.async_api.expect(usage).to_have_text("推定費用: 算出中")
-        await held.wait()
-        pending = await element_boxes(fixed, key_attribute="id")
-    await playwright.async_api.expect(usage).to_contain_text("子孫を含む")
-    assert_unmoved(pending, await element_boxes(fixed, key_attribute="id"), context=f"推定費用が届いた時（{length}文字）")
+    for width in (800, 1024, 1280):
+        async with _at_viewport(page, width, 900):
+            for length in (55, 74, 111):
+                current_length = length
+                async with _held(page, "**/api/sessions/cost?*") as held:
+                    await page.goto(screen_harness.base_url + "/sessions")
+                    await playwright.async_api.expect(usage).to_have_text("推定費用: 算出中")
+                    await held.wait()
+                    pending = await element_boxes(fixed, key_attribute="id")
+                await playwright.async_api.expect(usage).to_contain_text("子孫を含む")
+                assert_unmoved(
+                    pending,
+                    await element_boxes(fixed, key_attribute="id"),
+                    context=f"推定費用が届いた時（幅{width}・{length}文字）",
+                )
 
 
 @routed_responses
@@ -639,9 +648,12 @@ async def test_narrow_session_events_show_dates_when_opened(screen_harness: _Scr
     await playwright.async_api.expect(dates.first).to_be_hidden()
 
 
-@pytest.mark.parametrize(
-    ("path", "ready", "pane", "controls"),
-    [
+@pytest.mark.cpu_limit(4.0, reason="7画面の縦スクロールバー有無による操作位置の不変を同じサーバーとブラウザーで順に検証する。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_vertical_scroll_does_not_move_controls(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": 1280, "height": 900})
+    screens = (
         ("/", "#entry-list .entry-select", ".wi-screen-scroll", "#refresh-button, #create-button"),
         ("/wi-processing-lists", "#files .file", "#screen-plans main", "#plan-title, #copy-btn"),
         ("/sessions", "#sessions .session-item", "#screen-sessions main", "#detail-title, #session-search"),
@@ -649,55 +661,49 @@ async def test_narrow_session_events_show_dates_when_opened(screen_harness: _Scr
         ("/usage", "#usage-refresh:enabled", "#usage-workspace", "#usage-refresh"),
         ("/agents", ".agent-host-heading", "#agents-app", ".agent-host-heading"),
         ("/process-loop", "#process-loop-status-summary > div:nth-child(2)", "#process-loop-app", "#process-loop-log-button"),
-    ],
-)
-@pytest.mark.asyncio(loop_scope="session")
-async def test_vertical_scroll_does_not_move_controls(
-    screen_harness: _ScreenHarness, path: str, ready: str, pane: str, controls: str
-) -> None:
-    page = screen_harness.page
-    await page.set_viewport_size({"width": 1280, "height": 900})
-    await page.goto(screen_harness.base_url + path)
-    await page.locator(ready).first.wait_for(state="visible")
-    if path == "/sessions":
-        await page.locator('#sessions .session-item[data-engine="claude"]').click()
-        await page.locator("#detail .event").first.wait_for(state="visible")
-    targets = page.locator(controls)
-    before = await element_boxes(targets)
-    assert before
-    await page.reload()
-    await page.locator(ready).first.wait_for(state="visible")
-    if path == "/sessions":
-        await page.locator('#sessions .session-item[data-engine="claude"]').click()
-        await page.locator("#detail .event").first.wait_for(state="visible")
-    assert_unmoved(before, await element_boxes(targets), context=f"{path}を再読み込み")
-    scroll = page.locator(pane).first
-    if path == "/agents":
-        root = await page.evaluate(
-            "() => { const css = getComputedStyle(document.documentElement); return [css.overflowY, css.scrollbarGutter]; }"
-        )
-        assert root[0] == "scroll" and "stable" in root[1].split(), root
-        assert await measure(scroll, "el => getComputedStyle(el).scrollbarGutter") == "auto"
-        return
-    assert "stable" in (await measure(scroll, "el => getComputedStyle(el).scrollbarGutter")).split()
-    await measure(
-        scroll,
-        """el => {
-      const height = el.scrollHeight + 50 + 'px';
-      el.style.flex = 'none';
-      el.style.height = height;
-      el.style.minHeight = height;
-    }""",
     )
-    assert await measure(scroll, "el => el.scrollHeight <= el.clientHeight + 1")
-    short = await element_boxes(targets)
-    await scroll.evaluate("""el => {
-      const extra = document.createElement('div');
-      extra.style.minHeight = '3000px';
-      el.append(extra);
-    }""")
-    assert await measure(scroll, "el => el.scrollHeight > el.clientHeight")
-    assert_unmoved(short, await element_boxes(targets), context=f"{path}に縦スクロールバーを表示")
+    for path, ready, pane, controls in screens:
+        await page.goto(screen_harness.base_url + path)
+        await page.locator(ready).first.wait_for(state="visible")
+        if path == "/sessions":
+            await page.locator('#sessions .session-item[data-engine="claude"]').click()
+            await page.locator("#detail .event").first.wait_for(state="visible")
+        targets = page.locator(controls)
+        before = await element_boxes(targets)
+        assert before
+        await page.reload()
+        await page.locator(ready).first.wait_for(state="visible")
+        if path == "/sessions":
+            await page.locator('#sessions .session-item[data-engine="claude"]').click()
+            await page.locator("#detail .event").first.wait_for(state="visible")
+        assert_unmoved(before, await element_boxes(targets), context=f"{path}を再読み込み")
+        scroll = page.locator(pane).first
+        if path == "/agents":
+            root = await page.evaluate(
+                "() => { const css = getComputedStyle(document.documentElement); return [css.overflowY, css.scrollbarGutter]; }"
+            )
+            assert root[0] == "scroll" and "stable" in root[1].split(), root
+            assert await measure(scroll, "el => getComputedStyle(el).scrollbarGutter") == "auto"
+            continue
+        assert "stable" in (await measure(scroll, "el => getComputedStyle(el).scrollbarGutter")).split()
+        await measure(
+            scroll,
+            """el => {
+          const height = el.scrollHeight + 50 + 'px';
+          el.style.flex = 'none';
+          el.style.height = height;
+          el.style.minHeight = height;
+        }""",
+        )
+        assert await measure(scroll, "el => el.scrollHeight <= el.clientHeight + 1")
+        short = await element_boxes(targets)
+        await scroll.evaluate("""el => {
+          const extra = document.createElement('div');
+          extra.style.minHeight = '3000px';
+          el.append(extra);
+        }""")
+        assert await measure(scroll, "el => el.scrollHeight > el.clientHeight")
+        assert_unmoved(short, await element_boxes(targets), context=f"{path}に縦スクロールバーを表示")
 
 
 @pytest.mark.asyncio(loop_scope="session")

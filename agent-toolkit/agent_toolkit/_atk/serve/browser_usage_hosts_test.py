@@ -398,9 +398,10 @@ def _host_readings() -> list[tuple[str, ...]]:
     return pairs + list(itertools.permutations(("value-less", "stale", "fresh")))
 
 
-@pytest.mark.parametrize("readings", _host_readings(), ids="-".join)
+@pytest.mark.cpu_limit(3.0, reason="8通りのホスト観測順序のマージを同じサーバーとブラウザーで順に検証する。")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_host_merge_shows_the_most_recently_read_usage_of_the_same_window(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, readings: tuple[str, ...]
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = time.time()
     reset = float(int(now // 60) * 60 + 3600)
@@ -412,29 +413,30 @@ async def test_host_merge_shows_the_most_recently_read_usage_of_the_same_window(
         "stale": {"used_percent": 40, "observed_at": now - 600, "usage_observed_at": now - 600},
         "fresh": {"used_percent": 46, "observed_at": now - 300, "usage_observed_at": now - 300},
     }
-    hosts = tuple(f"host-{index}" for index in range(len(readings)))
-    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
-
-    def remote_snapshot(host: str, **_kwargs):
-        reading = rows[readings[hosts.index(host)]]
-        window = {**_window("claude", "session", None, now, duration_seconds=18000, resets_at=reset), **reading}
-        display = {
-            "windows": [window],
-            "metadata": {"claude": {"contract": "max"}, "codex": {}},
-            "accounts": {"claude": {"key": _key("claude", "mail-a")}, "codex": {"key": None}},
-            "refresh_failures": [],
-        }
-        return {"settings": {}, "usage_display": display}, None
-
-    monkeypatch.setattr(config_access, "remote_snapshot", remote_snapshot)
     page = screen_harness.page
     expect = playwright.async_api.expect
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    section = page.locator('section[aria-labelledby="usage-claude"]')
-    row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
-    await expect(section.locator("h3")).to_have_text("Claude")
-    await expect(row.locator(".metric-percent")).to_have_text("46%")
+    for readings in _host_readings():
+        hosts = tuple(f"host-{index}" for index in range(len(readings)))
+        monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda hosts=hosts: hosts)
+
+        def remote_snapshot(host: str, *_args, _hosts=hosts, _readings=readings, **_kwargs):
+            reading = rows[_readings[_hosts.index(host)]]
+            window = {**_window("claude", "session", None, now, duration_seconds=18000, resets_at=reset), **reading}
+            display = {
+                "windows": [window],
+                "metadata": {"claude": {"contract": "max"}, "codex": {}},
+                "accounts": {"claude": {"key": _key("claude", "mail-a")}, "codex": {"key": None}},
+                "refresh_failures": [],
+            }
+            return {"settings": {}, "usage_display": display}, None
+
+        monkeypatch.setattr(config_access, "remote_snapshot", remote_snapshot)
+        await screen_harness.prepare_values()
+        await page.goto(screen_harness.base_url + "/usage")
+        section = page.locator('section[aria-labelledby="usage-claude"]')
+        row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
+        await expect(section.locator("h3")).to_have_text("Claude")
+        await expect(row.locator(".metric-percent")).to_have_text("46%")
 
 
 @pytest.mark.parametrize("reading", ["local", "remote"])

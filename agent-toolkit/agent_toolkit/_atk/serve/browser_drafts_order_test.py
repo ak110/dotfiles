@@ -1,3 +1,4 @@
+import shutil
 import typing
 
 import playwright.async_api
@@ -226,15 +227,35 @@ async def test_restored_field_blocks_the_reload_for_new_assets(screen_harness: _
     await _expect(field).to_have_value(value)
 
 
+@pytest.mark.cpu_limit(4.0, reason="7通りの追記位置と種別を同じサーバーとブラウザーで順に検証する。")
 @pytest.mark.parametrize("unsynced", [False, True], ids=["saved", "unsynced"])
-@pytest.mark.parametrize(
-    ("reply", "position"),
-    [(True, "fill"), (True, "start"), (True, "middle"), (True, "end"), (False, "end"), (True, ""), (False, "")],
-    ids=["fill-answer", "start-answer", "middle-answer", "append-answer", "append-edit", "unchanged-answer", "unchanged-edit"],
-)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_draft_during_attachment_read(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, reply: bool, unsynced: bool, position: str
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, unsynced: bool
+) -> None:
+    cases = (
+        (True, "fill"),
+        (True, "start"),
+        (True, "middle"),
+        (True, "end"),
+        (False, "end"),
+        (True, ""),
+        (False, ""),
+    )
+    for reply, position in cases:
+        shutil.rmtree(browser_harness.root / "attachments" / "target", ignore_errors=True)
+        try:
+            await _verify_draft_during_attachment_read(
+                browser_harness, monkeypatch, reply=reply, unsynced=unsynced, position=position
+            )
+        except BaseException as error:
+            error.add_note(f"reply={reply}, unsynced={unsynced}, position={position!r}")
+            raise
+        await browser_harness.page.evaluate("localStorage.clear()")
+
+
+async def _verify_draft_during_attachment_read(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, *, reply: bool, unsynced: bool, position: str
 ) -> None:
     page = browser_harness.page
     path = _entry_path(browser_harness.root, "target.md")

@@ -64,23 +64,27 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
     decision.write_text(limit_policies.submission(claimed, "締切を優先"))
     cli("config", "allocation", "commit", "--decision-file", str(decision))
 
+    checked_conditions = False
+
     async def screen_field() -> playwright.async_api.Locator:
-        await page.goto(screen_harness.base_url + "/settings")
-        await page.get_by_role("navigation", name="設定の分類").get_by_text("接続・利用枠", exact=True).click()
+        nonlocal checked_conditions
+        await page.goto(screen_harness.base_url + "/settings?group=accounts")
         row = page.locator('[data-setting="gemini_credits_api_key"]')
         await _open_setting(row)
-        await expect(row).not_to_contain_text("既定値:")
-        for term in ("前払い", "最低5ドル", "自動チャージ"):
-            await expect(row).to_contain_text(term)
-        for term in ("登録し直", "後払い", "約10分間", "請求書払い", "実費が上限なく", "同意", "1担当", "1つの環境"):
-            await expect(row).not_to_contain_text(term)
-        assert await measure(
-            row,
-            """e => e.querySelector('.setting-description').clientWidth ===
-            e.querySelector('.settings-form-actions').clientWidth""",
-        )
-        await expect(row).not_to_contain_text("dummy-retired")
-        await _screenshot(page, "gemini-settings")
+        if not checked_conditions:
+            await expect(row).not_to_contain_text("既定値:")
+            for term in ("前払い", "最低5ドル", "自動チャージ"):
+                await expect(row).to_contain_text(term)
+            for term in ("登録し直", "後払い", "約10分間", "請求書払い", "実費が上限なく", "同意", "1担当", "1つの環境"):
+                await expect(row).not_to_contain_text(term)
+            assert await measure(
+                row,
+                """e => e.querySelector('.setting-description').clientWidth ===
+                e.querySelector('.settings-form-actions').clientWidth""",
+            )
+            await expect(row).not_to_contain_text("dummy-retired")
+            await _screenshot(page, "gemini-settings")
+            checked_conditions = True
         field = row.get_by_label("browser-test", exact=True)
         await expect(field).to_have_attribute("type", "password")
         return field

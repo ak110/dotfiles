@@ -564,49 +564,47 @@ async def test_clear_search_preserves_keyboard_position(browser_harness: _Browse
                 await _tab_to_filters(page)
 
 
+@pytest.mark.cpu_limit(3.5, reason="3通りの空一覧ボタンでのフォーカス移動を同じサーバーとブラウザーで順に検証する。")
 @pytest.mark.parametrize("pressed", [True, False], ids=["pressed", "updated"])
-@pytest.mark.parametrize(
-    ("button", "query", "state"),
-    [
-        ("#empty-all-states-button", "/", "adopted"),
-        ("#empty-all-periods-button", "/?view=search&status=active&period=2w", "inbox"),
-        ("#empty-create-button", "/?view=search&status=all&period=all", "inbox"),
-    ],
-    ids=["all-states", "all-periods", "create"],
-)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_empty_list_button_hands_focus_to_search_when_rows_appear(
-    browser_harness: _BrowserHarness, button: str, query: str, state: str, pressed: bool
+    browser_harness: _BrowserHarness, pressed: bool
 ) -> None:
     page = browser_harness.page
     expect = playwright.async_api.expect
     today = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
     old = _entry_path(browser_harness.root, "20200101-000000-001.md")
     new = _entry_path(browser_harness.root, f"{today}-000000-001.md")
-    for width, height in [(1280, 800), (320, 640)]:
-        async with _at_viewport(page, width, height):
-            for path in browser_harness.root.glob("2*/*/*.md"):
-                path.unlink()
-            text = "---\ntype: awi\nstate: {}\ntarget_repo: example/repo\n---\n\n# 項目\n"
-            if pressed and button != "#empty-create-button":
-                old.write_text(text.format(state), encoding="utf-8")
-            await page.goto(browser_harness.base_url + query)
-            await _wait_connected(page)
-            focused = page.locator(button)
-            await expect(focused).to_be_visible()
-            await focused.focus()
-            if pressed and button == "#empty-create-button":
-                await focused.press("Enter")
-                await page.locator("#create-content").fill("# 追加した項目")
-                await page.locator("#create-submit-button").click()
-            elif pressed:
-                await focused.press("Enter")
-            else:
-                new.write_text(text.format("inbox"), encoding="utf-8")
-                browser_harness.current_state.publish()
-            await expect(page.locator("#entry-list .entry-select")).to_have_count(1)
-            await expect(focused).to_be_hidden()
-            await expect(page.locator("#search-input")).to_be_focused()
+    cases = (
+        ("#empty-all-states-button", "/", "adopted"),
+        ("#empty-all-periods-button", "/?view=search&status=active&period=2w", "inbox"),
+        ("#empty-create-button", "/?view=search&status=all&period=all", "inbox"),
+    )
+    for button, query, state in cases:
+        for width, height in [(1280, 800), (320, 640)]:
+            async with _at_viewport(page, width, height):
+                for path in browser_harness.root.glob("2*/*/*.md"):
+                    path.unlink()
+                text = "---\ntype: awi\nstate: {}\ntarget_repo: example/repo\n---\n\n# 項目\n"
+                if pressed and button != "#empty-create-button":
+                    old.write_text(text.format(state), encoding="utf-8")
+                await page.goto(browser_harness.base_url + query)
+                await _wait_connected(page)
+                focused = page.locator(button)
+                await expect(focused).to_be_visible()
+                await focused.focus()
+                if pressed and button == "#empty-create-button":
+                    await focused.press("Enter")
+                    await page.locator("#create-content").fill("# 追加した項目")
+                    await page.locator("#create-submit-button").click()
+                elif pressed:
+                    await focused.press("Enter")
+                else:
+                    new.write_text(text.format("inbox"), encoding="utf-8")
+                    browser_harness.current_state.publish()
+                await expect(page.locator("#entry-list .entry-select")).to_have_count(1)
+                await expect(focused).to_be_hidden()
+                await expect(page.locator("#search-input")).to_be_focused()
 
 
 @routed_responses
@@ -806,18 +804,13 @@ async def test_period_filter_is_applied_only_in_search(browser_harness: _Browser
 
 
 @routed_responses
+@pytest.mark.cpu_limit(2.5, reason="8通りの状態フィルターでの全期間表示案内を同じサーバーとブラウザーで順に検証する。")
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("state", ["active", "processable", "all", "inbox", "processing", "hold", "adopted", "rejected"])
-async def test_empty_list_limited_by_period_offers_all_periods(browser_harness: _BrowserHarness, state: str) -> None:
+async def test_empty_list_limited_by_period_offers_all_periods(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
     await page.set_viewport_size({"width": 320, "height": 800})
     old_name = f"{datetime.datetime.now() - datetime.timedelta(days=40):%Y%m%d-%H%M%S}-001.md"
-    stored_state = "inbox" if state in {"active", "processable", "all"} else state
-    (_entry_path(harness.root, old_name)).write_text(
-        f"---\ntype: awi\nstate: {stored_state}\ntarget_repo: example/repo\nsource: browser\n---\n\n古い対応中の項目\n",
-        encoding="utf-8",
-    )
 
     async def empty_recent(route: playwright.async_api.Route) -> None:
         await route.fulfill(
@@ -825,19 +818,25 @@ async def test_empty_list_limited_by_period_offers_all_periods(browser_harness: 
         )
 
     await page.route("**/api/entries?*period=2w*", empty_recent)
-    await page.goto(harness.base_url + "/")
-    await _open_filters(page)
-    await page.locator("#state-filter").select_option(state)
-    await page.locator("#period-filter").select_option("2w")
-    await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("直近2週間")
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_hidden()
-    await page.get_by_role("button", name="全期間を表示").click()
+    for state in ("active", "processable", "all", "inbox", "processing", "hold", "adopted", "rejected"):
+        stored_state = "inbox" if state in {"active", "processable", "all"} else state
+        (_entry_path(harness.root, old_name)).write_text(
+            f"---\ntype: awi\nstate: {stored_state}\ntarget_repo: example/repo\nsource: browser\n---\n\n古い対応中の項目\n",
+            encoding="utf-8",
+        )
+        await page.goto(harness.base_url + "/")
+        await _open_filters(page)
+        await page.locator("#state-filter").select_option(state)
+        await page.locator("#period-filter").select_option("2w")
+        await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
+        await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("直近2週間")
+        await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_hidden()
+        await page.get_by_role("button", name="全期間を表示").click()
 
-    await playwright.async_api.expect(page.locator("#entry-list .entry-select").filter(has_text=old_name)).to_have_count(1)
-    await playwright.async_api.expect(page.locator("#period-filter")).to_have_value("all")
-    await playwright.async_api.expect(page.locator("#state-filter")).to_have_value(state)
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).not_to_contain_text("全期間")
+        await playwright.async_api.expect(page.locator("#entry-list .entry-select").filter(has_text=old_name)).to_have_count(1)
+        await playwright.async_api.expect(page.locator("#period-filter")).to_have_value("all")
+        await playwright.async_api.expect(page.locator("#state-filter")).to_have_value(state)
+        await playwright.async_api.expect(page.locator("#wi-effective-conditions")).not_to_contain_text("全期間")
 
 
 _ROW_INDEX = "row => [...document.querySelectorAll('#entry-list .entry-select')].indexOf(row)"

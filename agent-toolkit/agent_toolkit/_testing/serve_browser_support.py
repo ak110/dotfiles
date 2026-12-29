@@ -20,7 +20,7 @@ import playwright.async_api
 import pytest
 import pytest_asyncio
 
-from agent_toolkit._atk import antigravity_usage, status_resources, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config_stage_models, status_resources, usage_refresh
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import cli as serve_cli
@@ -615,6 +615,7 @@ def _isolate_screen_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(plan_creation_times, "index_path", lambda: tmp_path / "cache" / "index.json")
     _isolate_process_loop_pressure(monkeypatch)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
+    monkeypatch.setattr(config_stage_models, "refresh_model_catalogs", lambda: None)
     monkeypatch.setattr(session_costs, "_start_worker", lambda: contextlib.nullcontext(_InlineCostWorker()))
 
 
@@ -681,9 +682,12 @@ async def _serve(
             with screen_order.applied(app):
                 yield context, page, port
             for shown in context.pages:
-                misused += await shown.evaluate(serve_layout_guard.DANGER_ROLES_SCRIPT)
-                scattered += await shown.evaluate(serve_layout_guard.GROUP_GAPS_SCRIPT)
-                uneven += await shown.evaluate(serve_layout_guard.ICON_BUTTONS_SCRIPT)
+                found_misused, found_scattered, found_uneven = await shown.evaluate(
+                    serve_layout_guard.END_OF_TEST_CHECKS_SCRIPT
+                )
+                misused += found_misused
+                scattered += found_scattered
+                uneven += found_uneven
             assert not misused, (
                 f"取り消せない操作に、危険の部品（app.cssのbutton-dangerの説明）を使っていない: {sorted(set(misused))}"
             )

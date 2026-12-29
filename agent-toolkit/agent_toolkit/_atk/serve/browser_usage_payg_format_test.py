@@ -212,10 +212,12 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
 
 
 @routed_responses
+@pytest.mark.cpu_limit(3.5, reason="13通りのGemini従量課金の表示条件を同じサーバーとブラウザーで順に検証する。")
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize(
-    "case",
-    [
+async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarness) -> None:
+    await screen_harness.prepare_values()
+    page = screen_harness.page
+    cases = (
         "all-unused",
         "one-used",
         "no-key",
@@ -229,10 +231,18 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
         "unlimited",
         "old",
         "mixed",
-    ],
-)
-async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarness, case: str) -> None:
-    page = screen_harness.page
+    )
+    for case in cases:
+        try:
+            await _verify_unused_gemini_payg(screen_harness, page, case)
+        except BaseException as error:
+            error.add_note(f"条件: {case}")
+            raise
+        finally:
+            await page.unroute_all(behavior="ignoreErrors")
+
+
+async def _verify_unused_gemini_payg(screen_harness: _ScreenHarness, page: playwright.async_api.Page, case: str) -> None:
     week = datetime.datetime.now(datetime.UTC).isoformat()
     unused = {"budget_usd": 0, "used_usd": 0, "unlimited": False, "account": "", "week_start": week, "usage_state": "zero"}
     local = {"gemini": unused}
@@ -280,7 +290,6 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
     if case == "old":
         fetched = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=2)
     await _route_payg(page, local, remote, fetched)
-    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     await expect(page.locator("#usage-refresh")).to_be_enabled()
