@@ -1,15 +1,19 @@
 import json
 import pathlib
+import shutil
 import subprocess
+import sys
 import uuid
 from typing import Any
 
+import claude_agent_sdk
 import pytest
 
+from agent_toolkit._agents_server import wait_targets
 from agent_toolkit._atk.managed_temp.creation import resolve_session_temp
-from agent_toolkit._common import completion_exit, session_state, uwi_watch
+from agent_toolkit._common import completion_exit, function_hook_requests, session_layout, session_state, uwi_watch
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
-from agent_toolkit._hooks import completion_waits, stop, user_prompt_submit
+from agent_toolkit._hooks import completion_waits, stop, stopfailure_notifier, user_prompt_submit
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.helpers import repl_send_to_user_entries
 from agent_toolkit._testing.pretooluse_support import _run
@@ -352,12 +356,13 @@ def _screen(step: str, session: str, config: pathlib.Path) -> list[str]:
 def test_the_report_alone_closes_the_terminal_after_the_turn(
     conversation: _Conversation, tmp_path: pathlib.Path, running: bool
 ) -> None:
-    assert "await requestCompletionExit($, sessionId)" in (_HOOKS / "ui_requests.tsx").read_text(encoding="utf-8")
     (tmp_path / "agent-toolkit-function-hooks").mkdir()
     conversation.submit("/atk-mode 今どういう条件?")
     conversation.rows += _report()
     assert _screen("report", conversation.session, tmp_path) == []
     conversation.stop(background_tasks=[{"id": "b1", "type": "shell", "status": "running"}] if running else [])
+    if not running:
+        _hook_contract(tmp_path, conversation.session)
     assert _screen("turn-end", conversation.session, tmp_path) == ([] if running else ["exit"])
 
 
@@ -365,3 +370,133 @@ def test_the_report_alone_closes_the_terminal_after_the_turn(
 def test_an_approval_written_after_a_new_input_does_not_exit(tmp_path: pathlib.Path, step: str, commands: list[str]) -> None:
     (tmp_path / "agent-toolkit-function-hooks").mkdir()
     assert _screen(step, "session", tmp_path) == commands
+
+
+_CONTRACT = """
+import { expect, mock, test } from "claude-code/testing";
+
+test("Pythonとの受け渡し", async ($, on) => {
+  const { session, root, launch, files, commands, completion, requests } = fixture;
+  mock.env(on, { CLAUDE_CONFIG_DIR: root, AGENT_TOOLKIT_COMPLETION_LAUNCH_ID: launch });
+  const clock = mock.clock(on);
+  const argv = [];
+  const actions = [];
+  const notices = [];
+  on("process.run", (_$, e) => {
+    argv.push(e.argv);
+    const result = commands[argv.length - 1];
+    return { value: { ...result, isStdoutTruncated: false, isStderrTruncated: false } };
+  });
+  on("session.start", (_$, e) => ({ cwd: e.cwd }));
+  on("session.id", () => ({ value: session }));
+  on("session.info", () => ({ value: { transcriptPath: "", promptId: "prompt" } }));
+  on("session.surfaces", () => ({ value: ["terminal"] }));
+  on("session.usage", () => ({ value: { startedAt: 0, context: { tokens: 0, window: 1, percent: 0 }, rateLimits: [] } }));
+  on("session.compact", () => ({ messages: [] }));
+  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
+  on("turn.complete", () => ({ text: "" }));
+  on("tool.register", (_$, e) => ({ value: { tool: e.name } }));
+  on("tool.check", () => ({ decision: "allow" }));
+  on("tool.call", { tool: "TaskStop" }, (_$, e) => {
+    actions.push(e.task_id);
+    return { result: { task_id: e.task_id, message: "Successfully stopped task" } };
+  });
+  on("command.run", (_$, e) => { actions.push(e.command); return {}; });
+  on("ui.place", () => ({ value: { isPlaced: true, requestId: "report" } }));
+  on("ui.toast", (_$, e) => { notices.push(e.text); return { value: undefined }; });
+  on("ui.status", () => ({ value: undefined }));
+  on("fs.exists", (_$, e) => ({ value: e.path in files || e.path === requests }));
+  on("fs.list", () => ({ value: Object.keys(files).filter(p => p.startsWith(requests + "/")).map(
+    p => ({ name: p.split("/").at(-1), kind: "file", size: 1, mtimeMs: Date.now(), isLink: false })
+  ) }));
+  on("fs.read", (_$, e) => ({ value: files[e.path] ?? "consumed" }));
+  on("fs.write", (_$, e) => { files[e.path] = e.text; return { value: undefined }; });
+  await $.session.start({ cwd: root, surface: null, isInteractive: true });
+  const compact = await $.session.compact({ trigger: "manual", messages: [] });
+  expect(compact.messages.length).toBe(1);
+  await $.turn.start({ text: "依頼", turnId: "first" });
+  await clock.advance(100);
+  expect(JSON.parse(files[completion])).toEqual({ status: "requested", session });
+  await $.command.run({ command: "restart", args: "", origin: { kind: "composer" },
+    presentation: { isFullscreen: false, columns: 80 } });
+  const launched = argv.map(words => words.slice(words.indexOf(fixture.plugin + "/scripts/launch.py") + 1));
+  expect(launched).toEqual(commands.map(c => [fixture.plugin + "/" + c.target, ...c.args]));
+  expect(notices).toEqual([]);
+  expect(actions).toEqual(["wait-1", "restart"]);
+  files[completion] = fixture.approval;
+  await $.turn.complete({ answer: "", durationMs: 0, isAborted: false, turnId: "first", reason: "answer" });
+  expect(actions).toEqual(["wait-1", "restart", "exit"]);
+  for (const path of fixture.retry) expect(files[path]).toBe("consumed");
+  files[completion] = fixture.approval;
+  await $.turn.start({ text: "続き", turnId: "second" });
+  expect(JSON.parse(files[completion])).toEqual({});
+});
+"""
+
+
+def _hook_contract(root: pathlib.Path, session: str) -> None:
+    source = _HOOKS.parent
+    plugin = root / "agent-toolkit"
+    shutil.copytree(source / ".claude-plugin", plugin / ".claude-plugin")
+    shutil.copytree(_HOOKS, plugin / "hooks", ignore=shutil.ignore_patterns("*.test.ts", "*.test.tsx"))
+    policy = pathlib.Path("agent_toolkit/_common/output-policy.ts")
+    (plugin / policy.parent).mkdir(parents=True)
+    shutil.copyfile(source / policy, plugin / policy)
+    record = root / "projects" / "repo" / f"{session}.jsonl"
+    record.parent.mkdir(parents=True)
+    record.write_text("{}\n", encoding="utf-8")
+    wait_targets.retain_wait_targets(session, "root.json", ["child"])
+    child = {"session_id": "child", "launch_kind": "delegate", "status": "running"}
+    (session_layout.status_directory(session) / "root.json").write_text(json.dumps({"sessions": [child]}), encoding="utf-8")
+    command = "atk agents wait"
+    function_hook_requests.enqueue(session, "background_task", {"id": "wait-1", "command": command})
+    function_hook_requests.enqueue(session, "send_to_user", {"message": "結論。", "kind": "completion"})
+    for error in ("server_error", "rate_limit"):
+        assert stopfailure_notifier.main(json.dumps({"session_id": session, "prompt_id": "prompt", "error": error})) == 0
+    directory = root / "agent-toolkit-function-hooks"
+    completion = completion_exit.state_path(_LAUNCH)
+    assert completion is not None
+    retry = [path for path in directory.glob("*.txt") if path != completion]
+    assert len(retry) == 2
+
+    def invoke(target: str, *args: str) -> dict[str, object]:
+        result = subprocess.run(
+            [sys.executable, str(source / target), *args], capture_output=True, encoding="utf-8", timeout=30, check=False
+        )
+        assert result.returncode == 0, result.stderr
+        return {"target": target, "args": args, "exitCode": result.returncode, "stdout": result.stdout, "stderr": result.stderr}
+
+    fixture = {
+        "session": session,
+        "root": root.as_posix(),
+        "plugin": str(plugin),
+        "launch": _LAUNCH,
+        "completion": completion.as_posix(),
+        "approval": completion.read_text(encoding="utf-8"),
+        "requests": function_hook_requests.state_path(session, "ui-request").parent.as_posix(),
+        "retry": [p.as_posix() for p in retry],
+        "files": {p.as_posix(): p.read_text(encoding="utf-8") for p in directory.rglob("*.txt")},
+        "commands": [
+            invoke("skills/atk-mode/scripts/compaction_record.py", "--session-id", session),
+            invoke("agent_toolkit/_common/function_hook_requests.py", "--cleanup-session", session),
+            invoke(
+                "agent_toolkit/atk.py",
+                "run-script",
+                "wait-compaction-context",
+                "--",
+                "--session-id",
+                session,
+                f"--command={command}",
+            ),
+        ],
+    }
+    test = plugin / "hooks/contract.test.ts"
+    test.write_text(f"const fixture = {json.dumps(fixture)};\n" + _CONTRACT, encoding="utf-8")
+    binary = (
+        pathlib.Path(claude_agent_sdk.__file__).parent / "_bundled" / ("claude.exe" if sys.platform == "win32" else "claude")
+    )
+    result = subprocess.run(
+        [str(binary), "plugin", "test", str(plugin)], capture_output=True, encoding="utf-8", timeout=30, check=False
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 pass" in result.stdout
