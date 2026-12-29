@@ -90,6 +90,7 @@ JSONを1つ返す。
 | レーン1つの内訳 | `lane --agents-session-id <レーン担当のID>` | `wi_stage_costs_lane.py`・`wi_stage_costs_records.py` |
 | 期間の合計と1件あたり | `period --since <開始> --until <終了> --table` | `wi_stage_costs_period.py`・`wi_stage_costs_methods.py` |
 | 全部の場所の合計 | 別の場所で`period --summary`、手元で`--table --remote <JSON>`（受け取れない場所は`--exclude`） | `wi_stage_costs_period.py` |
+| 日ごとの費用・採用の種別・採用の後の不備と、前の7日・前の4週の同じ曜日との比較 | `period --table`の末尾 | `wi_stage_costs_daily.py`・`wi_stage_costs_quality.py` |
 | 使い道（手順書の読み取り、待つだけの応答など） | `period --table`か`api_cost`の`known_usd_by_use` | `wi_stage_costs_use.py` |
 | 実行レビューの指摘とラウンドの消費 | `period --private-notes <作業ツリー>` | `wi_review_findings.py` |
 | セルフレビューの指摘と消費 | `period --self-reviews` | `wi_review_findings.py` |
@@ -113,6 +114,11 @@ JSONを1つ返す。
 
 `--table`と`--summary`は、会話ごとの読み取り結果を状態ディレクトリの`session-review/wi-stage-costs/`に残し、変わった会話だけを読み直す（`wi_stage_costs_index.py`）。
 期間の結果を残す案は、開始と終了が実行のたびにずれて使い回せないため採らない。
+
+比較の表は、終わった日の役割・モデル別の合計を状態ディレクトリの`session-review/daily-costs.json`に残して作るため、元の記録が消えた後も比べられる。
+別の場所の日ごとの合計は、`--summary`のJSONで受け取る。
+`--table`か`--summary`を実行しなかった日は、6日前までさかのぼって補う。
+`役割なし:`の行は、役割の文書を使わない担当を名前の語で分けたもので、境目は誤りうる。
 
 登録記録とセッション記録は、保持期間を過ぎると母集団から外れる。
 別のホストの記録は`--state-dir`・`--codex-home`・`--claude-home`に読み取り専用のコピーを渡して集計する。
