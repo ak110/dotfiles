@@ -258,10 +258,10 @@ async def test_deadline_changed_while_saving_keeps_its_own_result(screen_harness
 
 @routed_responses
 @pytest.mark.parametrize("refused", [True, False])
-@pytest.mark.parametrize("retype", [True, False])
+@pytest.mark.parametrize("retype", ["7", "8", ""])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_cancelling_an_addition_keeps_only_later_input(
-    screen_harness: _ScreenHarness, refused: bool, retype: bool
+    screen_harness: _ScreenHarness, refused: bool, retype: str
 ) -> None:
     key = "codex_payg_weekly_budget_usd"
     page = screen_harness.page
@@ -291,17 +291,18 @@ async def test_cancelling_an_addition_keeps_only_later_input(
         await item.get_by_role("button", name=f"{key}の取消").click()
         field = item.get_by_label(key, exact=True)
         if retype:
-            await field.fill("8")
+            await field.fill(retype)
     finally:
         allowed.set()
     await expect(page.locator("#operation-notice")).to_contain_text(f"{key}を解除しました。")
     assert not config_usage.temporary_settings()
     if retype:
-        await expect(field).to_have_value("8")
+        await expect(field).to_have_value(retype)
+        await expect(item.get_by_role("alert")).to_have_count(0)
         await expect(field).to_be_focused()
         await item.get_by_role("button", name="一時指定を保存").press("Enter")
         await expect_saved(item)
-        assert config_usage.temporary_settings() == {key: "8"}
+        assert config_usage.temporary_settings() == {key: retype}
     else:
         await expect(field).to_have_count(0)
         await expect(item.locator(".settings-draft-state")).to_be_hidden()

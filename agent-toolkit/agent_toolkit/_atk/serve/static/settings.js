@@ -331,7 +331,7 @@ function saveRows(rows) {
       }
       if (!failed) acceptSaved(row, submitted);
       showSaving(row.item);
-      showSaved(row, message, failed, {name: save.name, warning, single: rows.length === 1, refusal: outcome.payload, submitted});
+      if (!save.cancelled || !failed) showSaved(row, message, failed, {name: save.name, warning, single: rows.length === 1, refusal: outcome.payload, submitted});
       finishSaving(row.item);
       updateUnsaved();
     });

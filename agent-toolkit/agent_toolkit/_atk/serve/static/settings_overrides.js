@@ -86,6 +86,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       input.value = input.dataset.initialValue;
       addition.values[0] = input.value;
       addition.changed[0] = false;
+      addition.cancelled = true;
       forgetDraft(row.draftKey);
     }
     const removal = record.track();
@@ -330,6 +331,8 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     const values = valuesOf(host);
     for (const row of [...record.hostRows.values()]) {
       const present = Object.hasOwn(values, row.key);
+      // 取消後の再入力は、途中で保存された同じ値ではなく解除後の空欄と比べる。 pyfltr: allow-comment(判断の理由)
+      if (!present && row.removal.running && !row.removing && row.inputs.length) row.inputs[0].dataset.initialValue = "";
       if (Boolean(row.inputs.length) !== editable(host, row.key)) drop(row);
       else if (present) row.added = false;
       else if (!row.added) {
