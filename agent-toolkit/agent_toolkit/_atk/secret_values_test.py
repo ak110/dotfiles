@@ -3,6 +3,7 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 
 import pytest
 
@@ -455,3 +456,59 @@ def test_registered_value_is_a_secret_wherever_it_is_written(monkeypatch):
     assert not _contains("接続先: fx-corp-31")
     monkeypatch.setenv("MYCORP_TOKEN", "fx-corp-31")
     assert _contains("接続先: fx-corp-31")
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_tool_result_uses_catalog_or_patterns(monkeypatch: pytest.MonkeyPatch, available: bool) -> None:
+    root = pathlib.Path(__file__).resolve().parents[2]
+    module = root / "hooks/redact_secrets.ts"
+    monkeypatch.setenv("SERVICE_TOKEN", "fx91-value-A7")
+    script = """
+import {execFileSync} from "node:child_process";
+import {readFile} from "node:fs/promises";
+import {pathToFileURL} from "node:url";
+const [module, root, python, available, text] = process.argv.slice(1);
+const {register} = await import(pathToFileURL(module));
+const notices = [];
+const engine = {
+  plugin: {root}, clock: {now: () => 0}, session: {id: () => "one"},
+  ui: {toast: value => notices.push(value)}, fs: {read: path => readFile(path, "utf8")},
+  process: {run: command => {
+    if (available === "false") return {exitCode: 1};
+    return {exitCode: 0, stdout: execFileSync(python, [command.at(-1)], {encoding: "utf8"})};
+  }},
+};
+let append;
+register((event, filter, handler) => {
+  if (event === "session.append" && filter.door === "tool-result") append = handler;
+});
+const input = {message: {content: [{type: "tool_result", content: text}]}};
+const send = () => append(engine, input, e => e.message.content[0].content);
+console.log(JSON.stringify([await send(), await send(), notices]));
+"""
+    name = "GitHubのトークン"
+    result = subprocess.run(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            script,
+            str(module),
+            str(root),
+            sys.executable,
+            json.dumps(available),
+            f"fx91-value-A7 {_FORMATS[name]}",
+        ],
+        capture_output=True,
+        check=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    first, second, notices = json.loads(result.stdout)
+    expected = secret_values.marker("SERVICE_TOKEN") if available else "fx91-value-A7"
+    assert second == f"{expected} {secret_values.marker(name)}"
+    if available:
+        assert first == second and not notices
+    else:
+        assert len(notices) == 1 and "終了コード1" in notices[0]
+        assert first == f"{second}\n{notices[0]}"

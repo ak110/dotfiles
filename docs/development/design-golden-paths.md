@@ -18,7 +18,7 @@
   流れの試験は、スーパーバイザー・CLI・レーン・WIの所有などコードの契約に置く。
 - 変更に当たる流れの試験だけを選ぶ仕組みは、CIに置かない。
   作業ブランチのCIには影響する試験を選ぶ仕組みがあったが、バージョンや設定の変更でほぼ毎回全件に戻っていたため、2026年12月25日に撤去した（`20261225-104618-652.md`）。
-  今はどのCIも全件を実行するため、流れの試験は常に動く。
+  レーンの候補では、変更内容によって画面試験などを省く（[CIの設計](design-release.md)）。
 
 ## 載せる流れと守りへの反映
 
@@ -57,6 +57,7 @@
 - process-loop-supervisor: 当てない（`run.lock`でスーパーバイザーは1つで、起動し直しも状態をファイルだけに持つ。流れの試験で届く）
 - process-loop-orchestration: 当てる（書き手は1つだが、外部の操作の失敗・待ち・停止要求の組み合わせが多く、12月9日と10日の異常終了と止まり続けは個別の試験が届かない組で起きた）
 - process-loop-orchestrator-instructions・process-loop-screen・hook-delivery・update-dotfiles: 当てない（並行する更新や状態遷移を持たないか、逐次の処理である）
+- tool-result-redaction・serve-passkey・wi-mail: 当てない（一覧の取得失敗、ログイン状態による許可と拒否、返信の反映と日次通知の重複を結合試験で直接確かめる）
 - dialogue-completion-exit: 当てない（1つの会話の中の逐次の処理で、終了の途中に入力が届く順序は`session_exit.test.ts`が1つずつ確かめる）
 - process-loop-selection・wi-add-sync: 当てる（所有とWIの同期の競合）
 - agents-delegation: 当てる（委譲の受領、担当のプロセスの終わりと依頼の競合）
@@ -64,6 +65,9 @@
   `.claude/skills/lane-allocation-interleavings`が総当たり試験を持つ
 
 ## 載せた流れと外した流れ
+
+- 会話への秘匿値の混入と未認証の操作を防ぐため、ツール結果の置換とパスキー認証を載せた。
+  返事や完了記録を失うと処理を再開できないため、メール返信・日次通知を載せ、WIの同期に自動退避と復元を含めた。
 
 - ユーザーが別環境へWIを移すbatで使う`atk wi list --pull`・`show --all --skip-pull`・`rm --all --skip-pull`を、ユーザーの要望で流れ`wi-transfer`として載せた（2026年12月7日）。
 - 対話の完了報告から自動の終了までを、流れ`dialogue-completion-exit`として載せた（2026年12月25日）。

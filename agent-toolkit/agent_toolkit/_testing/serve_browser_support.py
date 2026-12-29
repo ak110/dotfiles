@@ -522,6 +522,7 @@ async def press_when_ready(button: playwright.async_api.Locator) -> None:
 
 
 async def expect_saved(item: playwright.async_api.Locator) -> None:
+    await playwright.async_api.expect(item.locator("[data-saving]")).to_have_count(0)
     name = await item.get_attribute("data-repository") or await item.locator(".settings-row-label").first.text_content()
     await playwright.async_api.expect(item.page.locator("#operation-notice")).to_contain_text(
         re.compile(rf"{re.escape(name or '')}[^。]*を保存しました。")
