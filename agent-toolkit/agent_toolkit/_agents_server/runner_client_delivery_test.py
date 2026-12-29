@@ -5,6 +5,7 @@ import json
 import pathlib
 import threading
 import time
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -31,7 +32,8 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import agent_calls
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended, start_explore, until
+from agent_toolkit._testing.runner_support import HAIKU, Hold, Place, conversation, ended, start_explore, until
+from agent_toolkit._testing.runner_support import _hold as _hold
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -104,7 +106,7 @@ async def test_start_stopped_before_anyone_takes_it_is_not_restarted(
     interrupt_requested = asyncio.Event()
     respond = runner_client._response
 
-    async def expire_start_after_interrupt(message_id: int, timeout: float | None = None) -> dict[str, Any]:
+    async def expire_start_after_interrupt(message_id: int, timeout: float) -> dict[str, Any]:
         if timeout == runner_client.TAKE_SECONDS:
             await interrupt_requested.wait()
             timeout = 0
@@ -120,6 +122,47 @@ async def test_start_stopped_before_anyone_takes_it_is_not_restarted(
         assert (await agent_operations.kill(row["session_id"]))["status"] == "interrupted"
         with pytest.raises(ActionableError, match="中断された"):
             await task
+
+
+@pytest.mark.parametrize("handoff", [False, True])
+@pytest.mark.asyncio
+async def test_taken_opening_can_be_checked_after_timeout(
+    caller: pathlib.Path, place: Place, hold: Hold, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, handoff: bool
+) -> None:
+    now = 0.0
+
+    def monotonic() -> float:
+        nonlocal now
+        if hold.entered.is_set():
+            now += 60
+            assert now <= 600, "引き取った依頼の応答を待ち続けた"
+        return now
+
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch) as asker:
+        previous = None
+        if handoff:
+            monkeypatch.setattr(session_handoff, "prepare_prompt", lambda *_args, **_options: "引き継ぎ")
+            started = await agent_operations.start(
+                str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
+            )
+            previous = started["session_id"]
+            await ended(previous)
+        hold.close()
+        monkeypatch.setattr(runner_client, "time", SimpleNamespace(monotonic=monotonic, time=time.time))
+        with pytest.raises(ActionableError) as refused:
+            if previous is not None:
+                await agent_operations.start(handoff_from=previous)
+            else:
+                await start_explore(asker, caller)
+        (row,) = agents_db.rows()
+        agent_id = row["session_id"]
+        assert hold.entered.is_set() and "保存済み" in refused.value.message
+        assert f"atk agents show {agent_id}" in refused.value.next_action
+        hold.opened.set()
+        await ended(agent_id)
+        assert (await agent_calls.show(agent_id))["status"] == "completed"
+        assert len(place.prompts) == (2 if handoff else 1)
 
 
 @pytest.mark.asyncio

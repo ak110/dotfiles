@@ -216,6 +216,52 @@ def test_only_a_newer_ready_release_replaces_the_steward(
     assert steward._newer_release(roots) == (other if replaces else None)
 
 
+def test_successor_releases_its_place_if_the_previous_steward_stays(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 0.0
+
+    def advance(_seconds: float) -> None:
+        nonlocal now
+        assert agents_db.held(steward.SUCCESSOR_LOCK)
+        now += 10
+        assert now <= 120, "旧管理役の終了を待ち続けた"
+
+    monkeypatch.setattr(steward, "time", SimpleNamespace(monotonic=lambda: now, sleep=advance))
+    with agents_db.hold(steward.LOCK):
+        assert steward.serve(successor=True) == 1
+        assert now > 0 and not agents_db.held(steward.SUCCESSOR_LOCK)
+
+
+def test_successor_retries_when_another_start_takes_the_lock(
+    spawned: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _create("a2-open")
+    monkeypatch.setattr(steward, "IDLE_EXIT_SECONDS", 0.0)
+    hold = agents_db.hold
+    raced = False
+
+    @contextlib.contextmanager
+    def compete(name: str):
+        nonlocal raced
+        if name == steward.LOCK and not raced:
+            raced = True
+            with hold(name) as other, hold(name) as handle:
+                assert other is not None and handle is None
+                yield handle
+        else:
+            with hold(name) as handle:
+                yield handle
+
+    def normal_start(_seconds: float) -> None:
+        assert agents_db.held(steward.SUCCESSOR_LOCK)
+        assert steward.serve() == 0 and not spawned
+
+    monkeypatch.setattr(agents_db, "hold", compete)
+    monkeypatch.setattr(steward, "time", SimpleNamespace(monotonic=time.monotonic, sleep=normal_start, time=time.time))
+    assert steward.serve(successor=True) == 0
+    assert raced and spawned == [("runner", "a2-open")]
+    assert not agents_db.held(steward.SUCCESSOR_LOCK)
+
+
 def test_successor_waits_and_only_one_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(steward, "IDLE_EXIT_SECONDS", 0.0)
     _create("a2-done", done=True)

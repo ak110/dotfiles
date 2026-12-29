@@ -112,6 +112,25 @@ def test_leftovers_are_checked_until_they_stop(tmp_path: pathlib.Path, monkeypat
     assert checked[-1] == "R1" and len(ran) == 1
 
 
+def test_failed_cleanup_retains_the_mark_until_the_next_send(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    residual = ["pid 1"]
+    checked: list[str | None] = []
+    monkeypatch.setattr(runner, "stop_leftovers", lambda run_id: checked.append(run_id) or list(residual))
+    start = _create(tmp_path, state="active", conv_id="conversation", run_id="R1", fail_count=runner.MAX_FAILURES - 1)
+    with agents_db.connect() as connection:
+        agents_db.answer(connection, start, {})
+        assert runner.run(_AGENT) == 1
+        assert _state()["state"] == "done" and _state()["run_id"] == "R1"
+        agents_db.post(connection, _AGENT, "send", {"prompt": "再開"})
+    residual.clear()
+    checked.clear()
+    resume = AsyncMock()
+    monkeypatch.setattr(runner.Runner, "run", resume)
+    assert runner.run(_AGENT) == 0
+    assert checked == ["R1"] and _state()["run_id"] is None
+    resume.assert_awaited_once()
+
+
 @pytest.mark.parametrize("ending", ["killed", "exception", "reboot", "after-reboot", "send"])
 def test_repeated_runner_exits_before_cleanup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ending: str) -> None:
     class Killed(BaseException):
@@ -169,6 +188,13 @@ def test_repeated_runner_exits_before_cleanup(tmp_path: pathlib.Path, monkeypatc
         result = json.loads(report["body"])
         assert result["status"] == "failed" and "5回" in result["error"]["message"]
         assert ("強制終了" if ending != "exception" else "例外で停止") in result["error"]["message"]
+        assert _state()["run_id"] is None
+        agents_db.post(connection, _AGENT, "send", {"prompt": "再開"})
+        resume = AsyncMock()
+        monkeypatch.setattr(runner.Runner, "run", resume)
+        assert runner.run(_AGENT) == 0
+        resume.assert_awaited_once()
+        assert _state()["fail_count"] == 0 and _state()["retry_at"] is None
 
 
 @pytest.mark.parametrize("endless", [False, True])
