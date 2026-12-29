@@ -2,13 +2,14 @@ import ctypes
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
-from pytools._internal import winutils
+from pytools._internal import cleanup_user_path, prune_foreign_tools, winutils
 
 from ._test_helpers import FakeEnvironmentRegistry
 
@@ -157,3 +158,38 @@ def test_environment_broadcast_uses_pointer_sized_result(monkeypatch: pytest.Mon
     assert send.argtypes[-1] == ctypes.POINTER(ctypes.c_size_t)
     assert send.restype == ctypes.c_ssize_t
     assert ctypes.sizeof(send.call_args.args[-1]._obj) == ctypes.sizeof(ctypes.c_void_p)
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("remover", ["prune", "cleanup"])
+def test_concurrent_user_path_updates_keep_both_changes(monkeypatch: pytest.MonkeyPatch, remover: str) -> None:
+    removed = rf"{_PROFILE}\pnpm"
+    registry = FakeEnvironmentRegistry(user_path=rf"C:\keep;{removed}", system_path=removed if remover == "cleanup" else "")
+    registry.install(monkeypatch)
+    appending = threading.Event()
+    results: list[bool] = []
+
+    def append() -> None:
+        appending.set()
+        results.append(winutils.append_user_path(r"C:\added"))
+
+    appender = threading.Thread(target=append)
+    write = registry.write_user
+
+    def write_while_appending(name: str, value: str, reg_type: int) -> None:
+        if threading.current_thread() is not appender:
+            appender.start()
+            assert appending.wait(5)
+            appender.join(0.2)
+        write(name, value, reg_type)
+
+    monkeypatch.setattr(winutils, "write_user_env_var", write_while_appending)
+
+    if remover == "prune":
+        prune_foreign_tools._remove_windows_pnpm_registration(Path(removed))
+    else:
+        assert cleanup_user_path.run().changed
+    appender.join(5)
+
+    assert results == [True]
+    assert registry.user_path() == r"C:\keep;C:\added"

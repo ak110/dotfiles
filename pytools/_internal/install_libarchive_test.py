@@ -182,6 +182,34 @@ def test_partial_placement_is_reinstalled(windows_env, monkeypatch: pytest.Monke
     assert path_writes == [str(install_dir)]
 
 
+@pytest.mark.windows
+def test_lost_path_registration_is_restored(windows_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    install_dir, repository, _path_writes = windows_env
+    assert _run(monkeypatch)[0]
+    repository.requests.clear()
+    user_path: list[str] = []
+
+    def append(entry: str) -> bool:
+        if entry in user_path:
+            return False
+        user_path.append(entry)
+        return True
+
+    monkeypatch.setattr(install_libarchive.winutils, "append_user_path", append)
+
+    assert [_run(monkeypatch)[0] for _ in range(2)] == [True, False]
+    assert user_path == [str(install_dir)]
+    assert not repository.requests
+
+
+def test_library_outside_install_directory_is_not_registered(windows_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_dir, _repository, path_writes = windows_env
+    monkeypatch.setattr(install_libarchive, "_is_loadable", lambda: True)
+
+    assert not _run(monkeypatch)[0]
+    assert not path_writes
+
+
 @pytest.mark.parametrize("failure", ["unreachable", "broken", "missing"])
 def test_rerun_after_interrupted_download_completes(windows_env, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
     install_dir, repository, path_writes = windows_env
