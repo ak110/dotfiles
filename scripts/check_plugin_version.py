@@ -31,15 +31,25 @@ _REVIEW_STATIC_EXEMPT_BRANCHES = frozenset({"develop", "master", "main"})
 # `tmp/`は、意図的に失敗する変更でCIの失敗の出方を確かめる、取り込まないブランチである。
 # pyfltr: allow-comment(判断の理由)
 _REVIEW_STATIC_EXEMPT_PREFIXES = ("release/", "ci-candidate/", "ci-lane/", "handoff/", "tmp/")
+# plugin-versionの上限7分からcheckout最大5分を引いた残り2分以内に収め、接続停止を3回で失敗終了させる。
+# pyfltr: allow-comment(判断の理由)
+_FETCH_TIMEOUTS_SECONDS: tuple[float, ...] = (20.0, 20.0, 40.0)
 
 
 class CheckError(Exception):
     pass
 
 
-def _git(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _git(repo_root: pathlib.Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", *args], cwd=repo_root, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", check=False
+        ["git", *args],
+        cwd=repo_root,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=timeout,
     )
 
 
@@ -98,6 +108,22 @@ def _commit(repo_root: pathlib.Path, revision: str, operation: str) -> str:
     return _require(_git(repo_root, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"), operation)
 
 
+def _fetch_master(repo_root: pathlib.Path, timeouts: tuple[float, ...] = _FETCH_TIMEOUTS_SECONDS) -> None:
+    for attempt, timeout in enumerate(timeouts, start=1):
+        try:
+            result = _git(repo_root, "fetch", "--no-tags", "origin", "refs/heads/master", timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if attempt == len(timeouts):
+                total = sum(timeouts)
+                raise CheckError(
+                    f"公開済みmasterの取得が応答なしで停止した（{len(timeouts)}回、上限計{total:g}秒）。"
+                    "通信状態を確認して同じ検証コマンドを再実行してください。"
+                ) from None
+            continue
+        _require(result, "公開済みmasterの取得")
+        return
+
+
 def _base_revision(repo_root: pathlib.Path) -> str:
     base_sha = os.environ.get("BASE_SHA", "")
     if base_sha:
@@ -109,7 +135,7 @@ def _base_revision(repo_root: pathlib.Path) -> str:
                 )
             )
         return _commit(repo_root, base_sha, f"BASE_SHA（{base_sha}）の解決")
-    _require(_git(repo_root, "fetch", "--no-tags", "origin", "refs/heads/master"), "公開済みmasterの取得")
+    _fetch_master(repo_root, _FETCH_TIMEOUTS_SECONDS)
     return _commit(repo_root, "FETCH_HEAD", "取得したmasterの先端の解決")
 
 

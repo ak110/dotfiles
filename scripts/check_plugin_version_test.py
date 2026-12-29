@@ -295,6 +295,43 @@ def test_public_terms_pre_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     assert not check_plugin_version._pre_push(checkout, args)
 
 
+def test_master_fetch_times_out_and_retries_within_job_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    import check_plugin_version
+
+    assert sum(check_plugin_version._FETCH_TIMEOUTS_SECONDS) < 120
+    checkout, _published = _repository(tmp_path)
+    monkeypatch.delenv("BASE_SHA", raising=False)
+    monkeypatch.delenv("CURRENT_SHA", raising=False)
+    monkeypatch.setattr(check_plugin_version, "_FETCH_TIMEOUTS_SECONDS", (0.5, 0.5, 1.0))
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(4)
+        port = server.getsockname()[1]
+        original_url = _git(checkout, "remote", "get-url", "origin")
+        _git(checkout, "remote", "set-url", "origin", f"http://127.0.0.1:{port}/repo.git")
+        with pytest.raises(check_plugin_version.CheckError, match=r"公開済みmasterの取得が応答なしで停止した（3回"):
+            check_plugin_version.check(checkout)
+        _git(checkout, "remote", "set-url", "origin", original_url)
+
+    real_git = check_plugin_version._git
+    calls = 0
+
+    def fail_first_fetch(repo_root: Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+        nonlocal calls
+        if args and args[0] == "fetch":
+            calls += 1
+            if calls == 1:
+                raise subprocess.TimeoutExpired(["git", *args], timeout or 0.5)
+        return real_git(repo_root, *args, timeout=timeout)
+
+    monkeypatch.setattr(check_plugin_version, "_git", fail_first_fetch)
+    assert check_plugin_version.check(checkout) == []
+    assert calls == 2
+
+
 def test_starts_without_installed_packages() -> None:
     code = f"import sys; sys.path.insert(0, {str(_SCRIPT.parent)!r}); import check_plugin_version"
     completed = subprocess.run([sys.executable, "-S", "-s", "-c", code], capture_output=True, text=True, check=False)
