@@ -11,14 +11,13 @@
 体系は、使う人・作業・表示環境が製品に近いものから選ぶ（候補は「設計観点の出典」の各体系と、業務ツール向けの[Atlassian Design System](https://atlassian.design/foundations/)など）。
 手本の値を起点に、文字の大きさと太さ、文字の色の濃さ、地と面の色、角丸、アイコンの体系、余白を1枚の表に決め、その値だけで描く。
 余白は、一覧の行、区画の内側、操作のまとまりなどの用途ごとに、どの画面でも使う共通の値を対応づける。
-複数の資料から部分ごとに値を選ぶと、強弱と色合いがそろわない。
 手本の値でも、「業務画面の起点」の文字の下限、対比の基準、ユーザーが選んだ形に合わないものは変え、理由を表に残す。
 明暗の両方に対応する製品では、両方の値を決める。
 共通の値がある製品へ画面を足す時は、手本を選び直さず、その値とコンポーネントの使い分けの資料を使う。
 
 次の表は、余白・文字・情報の並べ方の具体例が載っている資料である。
 課題に近いものを選んで元の本文を開き、開けない資料は除く。
-守る条件ではなく、今の画面のどこを直すかを見つける材料に使う。
+守る条件ではなく、直す所を見つける材料である。
 
 | 見たいこと | 資料 |
 | --- | --- |
@@ -42,9 +41,7 @@
 ## 業務画面の起点
 
 項目名と値がひとまとまりに見え、隣の項目と区別できるように余白を取る。
-既存プロジェクトでは今の余白トークンを優先する。
-余白の基準がない新規プロジェクトでは、4pxの倍数から試す。
-実際の表示で読みやすさや操作しやすさが上がるなら、倍数にこだわらず調整する。
+余白の基準がない新規プロジェクトでは、4pxの倍数から試し、実際の表示で調整する。
 
 | 項目 | 適用する値の例 |
 | --- | --- |
@@ -56,6 +53,6 @@
 
 参考: USWDSの[Typography](https://designsystem.digital.gov/components/typography/)と[Spacing units](https://designsystem.digital.gov/design-tokens/spacing-units/)から、読みやすい行長と余白の段の決め方を取り入れた（[公開方針](https://designsystem.digital.gov/about/website-policies-notices/)・[許諾](https://github.com/uswds/uswds/blob/develop/LICENSE.md)）。
 GOV.UKの[Check answers](https://design-system.service.gov.uk/patterns/check-answers/)は、見出し・ラベル・値・操作の区別の比較例である（特記がない箇所は[Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)）。
-どちらも判断の参考とし、許諾条件の混入や権利侵害を防ぐため配色・数値・図版・コード・原文は転載せず、考え方と構成原則だけを独自の記述と実装へ活かす。
+どちらも判断の参考とし、配色・数値・図版・コード・原文は転載しない。
 
 [unslop-ui 1.0.2](https://github.com/felipebasurto/unslop-ui/blob/78cf65d311da128c7f0a9ea25f62731056834251/skills/unslop-ui/SKILL.md)からは、見出し・自明な操作や状態の再掲を省く観点を取り入れた。

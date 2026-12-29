@@ -1,10 +1,9 @@
 # 確認の選択肢と届け方
 
-ユーザー確認が必要な事項を一度で判断できる形で提示し、適切な手段で送達する基準を示す（要否判定は`agent-toolkit:confirm-with-user/SKILL.md`）。
+ユーザーが一度で判断できる確認の示し方と、送達の手段を示す（要否判定は`agent-toolkit:confirm-with-user/SKILL.md`）。
 
 ## 確認の選択肢を組む手順
 
-- 方針や問いに利用ガイドやREADMEの変更を含める時は、`agent-toolkit:confirm-with-user/SKILL.md`「利用ガイドとREADMEへの追記案」で説明の要否を決める。
 - 原稿を書く前に`agent-toolkit:confirm-with-user/SKILL.md`「画面だけで伝わる説明」を読む。
 - 求められている調査結論や案を先に示し、それに依存する質問だけを後ろに置く。
 - ユーザー固有値や認可の確認には、(1)判断対象、(2)ユーザー判断が必要な理由、(3)推奨案と対案のQCD・影響比較、(4)回答後の操作を簡潔に含める。
@@ -21,9 +20,8 @@
 ## 送信前レビュー（対話の確認ツール）
 
 対話の確認ツール（Claude Codeの`AskUserQuestion`、Antigravityの`ask_question`、Codexの`request_user_input`）でユーザーへ確認を出す前に、`uwi-question-review`を起動する。
-`方針確認`で`send_to_user`へ先に送る方針本文がある時は、その本文と確認の問いを合わせた原稿をレビューへ渡し、`判定: ask_user`を得てから本文の送信と確認ツールの呼び出しへ進む。
-手順は`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」に従い、`判定: ask_user`を得てから呼び出す。
-Claude Codeの`AskUserQuestion`とAntigravityの`ask_question`は、送信前フックが直前の未消費の合格記録を確かめ、未レビューの呼び出しを止める。
+`方針確認`で`send_to_user`へ先に送る方針本文がある時は、その本文と確認の問いを合わせた原稿をレビューへ渡し、`判定: ask_user`を得てから本文を送る。
+手順は`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」に従う。
 担当を起動できない時は、`atk agents review-unavailable --reason "<理由>"`で理由を記録してから呼び出す。
 
 ## 手段の選択
@@ -37,17 +35,14 @@ Claude Codeの`AskUserQuestion`とAntigravityの`ask_question`は、送信前フ
 
 `/implement`を`--uwi`で始めた会話では、`方針確認`の後の質問と完了報告を、`agent-toolkit:implement/SKILL.md`「`--uwi`で始めた時」に従ってUWIに書く。
 
-認可を要しない変更に事後承認は求めない。
 自律モードの作業全体の報告用UWIだけは、`agent-toolkit:report-to-user/references/evidence-and-uwi.md`に従い、内容によらず事後承認型で保存する。
 
 伝える内容がない強制応答区切りは`…`のみを返す。
 
 途中で本文（`send_to_user`、Codexの`commentary`）を届けた後の送達と最後の回答（完了報告を含む）には、前に届けた後に決まった結果、変わった点、ユーザーにしてもらう操作を書く。
-回答や承認が残る時は、上の表の手段で聞く。
 `AskUserQuestion`がある時は、本文の末尾で問わない。
 届けた結論（原因、質問への答え、調べた値など）は繰り返さず言い換えもせず、要る時は「先に送ったとおり」と指す。
 例外は、`agent-toolkit:report-to-user/SKILL.md`「工程」の4が定める、完了報告の冒頭の結論だけである。
-確かめ終えた問いの原因や答えを、残りの問いより先に届けることは、この定めで減らさない。
 
 ### Claude Codeの本文送信と再送
 
