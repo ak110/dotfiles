@@ -216,30 +216,8 @@ def _ratio(now: float | None, before: float | None) -> str:
     return f"{now / before:.1f}倍" if now is not None and before else "不明" if now is None or before is None else "新規"
 
 
-def comparison(
-    places: dict[str, dict[str, Any]], adopted: dict[str, collections.Counter[str]], last: datetime.date
-) -> list[str]:
-    """`last`の費用を、過去と並べた表。`places`は場所の名前ごとの日別の費用。 pyfltr: allow-comment(判断の理由)"""
-    hosts = [host for host, days in places.items() if last.isoformat() in days]
-    title = f"## {last:%Y-%m-%d}の費用と過去の比較"
-    if not hosts:
-        return [title, "", "この日の費用の記録がないため、比べられない"]
-    chosen = [places[host] for host in hosts]
-    week, weekdays = compared_days(last)
-    now, before, same = (_Span(chosen, adopted, days) for days in ([last], week, weekdays))
+def _role_rows(now: _Span, before: _Span, same: _Span) -> list[str]:
     lines = [
-        title,
-        "",
-        f"場所: {'、'.join(hosts)}。採用1件あたりのドル（通常と余り枠は、それぞれの採用で割る。ほかは全部の採用で割る）。",
-        f"採用（全部の場所の分）: 通常{now.counts['normal']}件、余り枠{now.counts['surplus']}件。"
-        "見逃した不具合を直した件数も採用に入るため、1件の費用だけでは、良くなったとも無駄とも言えない。",
-        f"「増えた」は、どちらかの値の{_GROWTH}倍以上で、差が{_GROWTH_USD:.2f}ドル以上の行。",
-    ]
-    if left := [host for host in places if host not in hosts]:
-        lines.append(f"この日の記録がなく、含めていない場所: {'、'.join(left)}")
-    if missing := sum(place[last.isoformat()]["missing"] for place in chosen):
-        lines.append(f"費用を読めない会話が{missing}件あり、その分は含まない")
-    lines += [
         "",
         f"| 種類 | 役割 | この日 | 前の7日（{len(before.days)}日分） | 同じ曜日（{len(same.days)}週分） "
         "| 前の7日との比 | 同じ曜日との比 | 増えた |",
@@ -257,6 +235,41 @@ def comparison(
             grew = "増えた" if any(_grew(values[0], value) for value in values[1:]) else ""
             cells = [*map(_money, values), *(_ratio(values[0], value) for value in values[1:]), grew]
             lines.append(f"| {heading} | {role} | {' | '.join(cells)} |")
+    return lines
+
+
+def comparison(
+    places: dict[str, dict[str, Any]],
+    adopted: dict[str, collections.Counter[str]],
+    last: datetime.date,
+    excluded: dict[str, str],
+) -> list[str]:
+    """`last`の費用を、過去と並べた表。`places`は場所の名前ごとの日別の費用。
+    採用は全部の場所の件数なので、費用の欠けた場所があれば、1件あたりの表を出さない。 pyfltr: allow-comment(判断の理由)
+    """
+    hosts = [host for host, days in places.items() if last.isoformat() in days]
+    title = f"## {last:%Y-%m-%d}の費用と過去の比較"
+    if not hosts:
+        return [title, "", "この日の費用の記録がないため、比べられない"]
+    chosen = [places[host] for host in hosts]
+    week, weekdays = compared_days(last)
+    now, before, same = (_Span(chosen, adopted, days) for days in ([last], week, weekdays))
+    lines = [
+        title,
+        "",
+        f"場所: {'、'.join(hosts)}。採用1件あたりのドル（通常と余り枠は、それぞれの採用で割る。ほかは全部の採用で割る）。",
+        f"採用（全部の場所の分）: 通常{now.counts['normal']}件、余り枠{now.counts['surplus']}件。"
+        "見逃した不具合を直した件数も採用に入るため、1件の費用だけでは、良くなったとも無駄とも言えない。",
+        f"「増えた」は、どちらかの値の{_GROWTH}倍以上で、差が{_GROWTH_USD:.2f}ドル以上の行。",
+    ]
+    if missing := sum(place[last.isoformat()]["missing"] for place in chosen):
+        lines.append(f"費用を読めない会話が{missing}件あり、その分は含まない")
+    absent = {**dict.fromkeys(places.keys() - set(hosts), "この日の記録がない"), **excluded}
+    if absent:
+        reasons = "、".join(f"{host}（{reason}）" for host, reason in sorted(absent.items()))
+        lines += ["", f"1件あたりの費用と過去との比は不明。費用を含めていない場所がある: {reasons}"]
+    else:
+        lines += _role_rows(now, before, same)
     lines += [
         "",
         "| 担当の役割 | モデル | この日の会話 | 1会話のドル | 前の7日の会話（全モデル） | 1会話のドル（全モデル） |",

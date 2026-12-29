@@ -62,8 +62,19 @@ def test_defects_found_later_belong_to_the_day_of_the_adoption(tmp_path: pathlib
     )
     monkeypatch.setattr(review_quality_sources, "reports", lambda _notes: [batch])
     rows = _cells(quality_table(tmp_path, processed, LAST))
+    partial = batch.model_copy(update={"observations": (observation.model_copy(update={"gaps": ("一部だけ読んだ",)}),)})
+    monkeypatch.setattr(review_quality_sources, "reports", lambda _notes: [partial])
+    assert _cells(quality_table(tmp_path, processed, LAST))["前の7日"][-1] == "記録に欠けの記載7日"
     assert rows["前の7日"] == ["4", "2（50%）", "1", "1", "1（25.0%以上）", "1", "なし"]
-    assert rows["この日"] == ["1", "0（0%）", "1", "0", "0（0.0%以上）", "0", "対話1日・AWIのコメント1日・UWIの回答1日"]
+    assert rows["この日"] == [
+        "1",
+        "0（0%）",
+        "1",
+        "0",
+        "0（0.0%以上）",
+        "0",
+        "対話1日・AWIのコメント1日・UWIの回答1日・記録に欠けの記載1日",
+    ]
 
 
 def test_unreadable_quality_records_are_unknown_not_zero(tmp_path: pathlib.Path) -> None:

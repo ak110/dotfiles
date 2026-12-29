@@ -141,7 +141,7 @@ def test_growth_is_shown_against_the_past_week_and_the_same_weekday() -> None:
     before = {(DAY - datetime.timedelta(days=back)).isoformat(): {"exec-review": 10.0, "exec": 40.0} for back in range(1, 8)}
     weekday = (DAY - datetime.timedelta(weeks=2)).isoformat()
     days = _days({**before, weekday: {"exec-review": 40.0}, DAY.isoformat(): {"exec-review": 40.0, "exec": 40.0}})
-    lines = comparison({"here": days}, _adopted(dict.fromkeys(days, {"normal": 10})), DAY)
+    lines = comparison({"here": days}, _adopted(dict.fromkeys(days, {"normal": 10})), DAY, {})
     rows = _rows(lines, "通常のWI")
     assert rows["exec-review"] == ["4.00", "1.00", "2.50", "4.0倍", "1.6倍", "増えた"]
     assert rows["exec"] == ["4.00", "4.00", "2.00", "1.0倍", "2.0倍", "増えた"]
@@ -154,7 +154,7 @@ def test_review_growth_of_december_is_shown(day: int) -> None:
         for name, (_, _, rows) in _REVIEW_COSTS.items()
     }
     adopted = _adopted({name: {"normal": normal, "surplus": surplus} for name, (normal, surplus, _) in _REVIEW_COSTS.items()})
-    lines = comparison({"here": cells}, adopted, datetime.date(2026, 12, day))
+    lines = comparison({"here": cells}, adopted, datetime.date(2026, 12, day), {})
     for role in ("exec-review", "reader-fit-review"):
         assert _rows(lines, "通常のWI")[role][-1] == "増えた"
     review = next(line for line in lines if line.startswith("| exec-review | opus-5-6 |"))
@@ -166,9 +166,12 @@ def test_days_missing_at_a_place_are_not_compared() -> None:
     yesterday = (DAY - datetime.timedelta(days=1)).isoformat()
     here = _days({yesterday: {"exec": 1.0}, DAY.isoformat(): {"exec": 10.0}})
     there = _days({DAY.isoformat(): {"exec": 10.0}})
-    lines = comparison({"here": here, "there": there, "gone": {}}, _adopted({DAY.isoformat(): {"normal": 10}}), DAY)
+    adopted = _adopted({DAY.isoformat(): {"normal": 10}})
+    lines = comparison({"here": here, "there": there}, adopted, DAY, {})
     assert _rows(lines, "通常のWI")["exec"] == ["2.00", "不明", "不明", "不明", "不明", ""]
-    assert "この日の記録がなく、含めていない場所: gone" in lines
+    lines = comparison({"here": here, "gone": {}}, adopted, DAY, {"unreachable": "SSH不通"})
+    assert not _rows(lines, "通常のWI")
+    assert any("gone（この日の記録がない）、unreachable（SSH不通）" in line for line in lines)
 
 
 def test_days_are_kept_after_their_records_are_gone(tmp_path: pathlib.Path) -> None:
@@ -203,6 +206,24 @@ def test_purpose_groups_labels(kind: str, label: str, expected: str) -> None:
     assert purpose(kind, label) == f"役割なし: {expected}"
 
 
+def test_unfinished_days_are_neither_saved_nor_compared(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = datetime.datetime.now().astimezone()
+    paths = ["--state-dir", str(homes["state"]), "--codex-home", str(homes["codex"]), "--claude-home", str(homes["claude"])]
+    period = [
+        "--since",
+        (now - datetime.timedelta(hours=1)).isoformat(),
+        "--until",
+        (now + datetime.timedelta(days=3)).isoformat(),
+    ]
+    assert main(["period", *paths, *period, "--wi-dir", str(homes["notes"]), "--table"]) == 0
+    saved = json.loads((homes["state"] / "session-review" / "daily-costs.json").read_text(encoding="utf-8"))
+    ended = [day for day in saved if datetime.date.fromisoformat(day) < datetime.datetime.now().astimezone().date()]
+    assert list(saved) == ended and max(saved) >= (now.date() - datetime.timedelta(days=1)).isoformat()
+    assert f"## {max(saved)}の費用と過去の比較" in capsys.readouterr().out
+
+
 def test_table_separates_surplus_work_and_adds_other_places(
     homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -223,5 +244,9 @@ def test_table_separates_surplus_work_and_adds_other_places(
     both = capsys.readouterr().out.splitlines()
     for kind in ("通常のWI", "余り枠のWI"):
         assert float(_rows(both, kind)["exec"][0]) == pytest.approx(2 * float(_rows(alone, kind)["exec"][0]), abs=0.02)
+    excluded = [*period, "--host", "here", "--table", "--exclude", "there", "SSH不通"]
+    assert main(["period", *paths, *excluded]) == 0
+    without = capsys.readouterr().out.splitlines()
+    assert not _rows(without, "全部") and any("there（SSH不通）" in line for line in without)
     assert set(_rows(alone, "余り枠のWI")) == {"合計", "exec"}
     assert set(_rows(alone, "通常のWI")) == {"合計", "exec", "exec-review"}
