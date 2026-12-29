@@ -234,3 +234,59 @@ async def test_reference_origin_arrives_after_open(browser_harness: _BrowserHarn
     await expect(dialog.locator(".wi-origins section")).to_be_attached()
     await expect(dialog.get_by_role("button", name="閉じる", exact=True)).to_be_in_viewport(ratio=1)
     assert await measure(content, "c => c.getBoundingClientRect().top") == pytest.approx(top, abs=1)
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_duplicate_origin_quote_hidden_when_origin_shown(browser_harness: _BrowserHarness) -> None:
+    harness = browser_harness
+    page = harness.page
+    expect = playwright.async_api.expect
+    source = wi_entry_files.entry_path(harness.root, "20200101-000000-001.md")
+    source.write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/a\n---\n\n"
+        "余り枠の改善が細かなバグ修正ばかりになっていないか？\n品質改善にもっと注力してほしい。\n",
+        encoding="utf-8",
+    )
+    report = source.with_name("20200101-000000-002.md")
+    report.write_text(
+        "---\ntype: uwi\nstate: processing\ntarget_repo: github.com/example/a\n"
+        f"source: user-reply\norigin_awi: [{source.name}]\nquestion_type: report\n---\n\n"
+        "# 報告: 余り枠の改善\n\n"
+        '<!-- atk-uwi-post {"id":"p1","author":"agent","kind":"report","at":"2020-01-01T00:05:00+09:00"} -->\n\n'
+        "2020-01-01 00:00の発話:\n\n"
+        "> 余り枠の改善が細かなバグ修正ばかりになっていないか？\n"
+        "> 品質改善にもっと注力してほしい。\n\n"
+        "## 発話の理解\n\n"
+        "- 余り枠の使い方を品質改善へ寄せてほしい要望。\n\n"
+        f"発話の元: WI {source.name}\n\n"
+        '<!-- atk-uwi-post {"id":"p2","author":"agent","kind":"reply","at":"2020-01-01T00:10:00+09:00"} -->\n\n'
+        "2020-01-01 00:08の発話:\n\n"
+        "> 追記の質問です。\n\n"
+        "## 発話の理解\n\n"
+        "- 追記への返事。\n\n"
+        f"発話の元: WI {source.name}\n\n"
+        "<!-- atk-uwi-thread-end -->\n",
+        encoding="utf-8",
+    )
+    git_repository.init_repository(harness.root, commit_message="重複引用のある報告UWI")
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route("**/api/wi-origins?*", functools.partial(_hold_route, started=started, release=release))
+    await page.goto(f"{harness.base_url}/?filename={report.name}")
+    await _wait_connected(page)
+    first_post = page.locator('#detail-content .uwi-post[data-post-id="p1"] .uwi-post-body')
+    second_post = page.locator('#detail-content .uwi-post[data-post-id="p2"] .uwi-post-body')
+    try:
+        await started.wait()
+        await expect(first_post.locator("blockquote")).to_be_visible()
+        await expect(first_post.get_by_text("2020-01-01 00:00の発話:")).to_be_visible()
+    finally:
+        release.set()
+    await expect(page.locator(".wi-origins .markdown-body")).to_contain_text(
+        "余り枠の改善が細かなバグ修正ばかりになっていないか？"
+    )
+    await expect(first_post.locator("blockquote")).to_be_hidden()
+    await expect(first_post.get_by_text("2020-01-01 00:00の発話:")).to_be_hidden()
+    await expect(first_post.get_by_text("余り枠の使い方を品質改善へ寄せてほしい要望。")).to_be_visible()
+    await expect(second_post.locator("blockquote")).to_be_visible()
+    await expect(second_post.get_by_text("2020-01-01 00:08の発話:")).to_be_visible()

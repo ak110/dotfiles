@@ -335,6 +335,10 @@ def test_understanding_post_exception_allows_once_per_user_turn_and_rejects_plai
         "# 報告: 設定の既定値の見直し\n\n2026-12-27 12:50の発話:\n\n> 既定値を変えたい\n\n"
         "## 発話の理解\n\n- 既定値変更の提案と読んだ。\n\n発話の元: 伝言 msg-1\n"
     )
+    assert add_question_review.is_understanding_post(
+        "# 報告: 設定の既定値の見直し\n\n## 発話の理解\n\n分類: 要望\n\n- 既定値変更の提案と読んだ。\n\n"
+        "発話の元: WI 20261227-125000-001.md\n"
+    )
     for rejected in (
         "受け取りました。調べます。",
         "受け取りました。原因を調べます。",

@@ -169,10 +169,45 @@ export function renderOrigins(entry, content, reopened = false) {
   void load();
 }
 
+const UTTERANCE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:の発話|に書かれた発話)[:：]?$/;
+
+function normalizedOriginText(element) {
+  return (element.textContent ?? "").replace(REFERENCE, "").replace(/\s+/g, " ").trim();
+}
+
+function duplicateOriginQuote(postBody, originTexts) {
+  const first = postBody.firstElementChild;
+  if (!first) return [];
+  const timestamp = first.tagName === "P" && UTTERANCE_TIMESTAMP.test(first.textContent.trim()) ? first : null;
+  const quote = timestamp ? timestamp.nextElementSibling : first;
+  if (quote?.tagName !== "BLOCKQUOTE") return [];
+  return originTexts.has(normalizedOriginText(quote)) ? (timestamp ? [timestamp, quote] : [quote]) : [];
+}
+
+function syncDuplicateOriginQuotes(originsBody, content) {
+  if (!originsBody || !content) return;
+  const originTexts = new Set(
+    originsBody.hidden
+      ? []
+      : [...originsBody.querySelectorAll(".markdown-body")].map(normalizedOriginText).filter(Boolean),
+  );
+  for (const postBody of content.querySelectorAll(".uwi-post-body")) {
+    for (const node of postBody.querySelectorAll("[data-origin-duplicate]")) {
+      node.hidden = false;
+      delete node.dataset.originDuplicate;
+    }
+    for (const node of duplicateOriginQuote(postBody, originTexts)) {
+      node.hidden = true;
+      node.dataset.originDuplicate = "";
+    }
+  }
+}
+
 function setOriginVisibility(body, editing) {
   body.editing = editing;
   body.hidden = editing || !body.children.length;
   body.parentElement.querySelector(".origin-error").hidden = editing || !body.failed;
+  syncDuplicateOriginQuotes(body, body.parentElement.querySelector(":scope > .entry-content"));
 }
 
 export function renderDetailView(entry, part) {
@@ -204,8 +239,10 @@ export function renderDetailView(entry, part) {
   renderAttachmentReferences(content, entry);
   linkWiReferences(content, entry);
   if (part === byId) showAnswerEditControl(content, entry);
-  if (reopened) part('detail-content').replaceChildren(...content.childNodes);
-  else mergeDocument(part('detail-content'), [...content.children]);
+  const target = part('detail-content');
+  syncDuplicateOriginQuotes(target.parentElement.querySelector('.wi-origins'), content);
+  if (reopened) target.replaceChildren(...content.childNodes);
+  else mergeDocument(target, [...content.children]);
   renderMetadata(entry, part('detail-metadata'));
 }
 
