@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import os
 import pathlib
 import secrets
 import time
@@ -15,6 +16,7 @@ from agent_toolkit._common import state_paths
 
 # 確認を出した時刻から数えるため、離席したユーザーが戻って答えるまでの時間を含める。 pyfltr: allow-comment(判断の理由)
 VALID_SECONDS = 24 * 3600
+CONFIRMATION_ENV = "AGENT_TOOLKIT_CHANGE_ID"
 
 
 def _directory() -> pathlib.Path:
@@ -35,26 +37,29 @@ def _records() -> Iterator[tuple[pathlib.Path, list[str], bool]]:
             yield path, path.name.split("."), time.time() - path.stat().st_mtime <= VALID_SECONDS
 
 
-def discard(session_id: str, actor: str) -> None:
-    """同じ主体の次のコマンドは、前の確認の答えが出た後に始まる。残っている記録は、断られたか使われなかったものである。
-    pyfltr: allow-comment(判断の理由)
-    """
-    owner = [_digest(session_id), _digest(actor)]
+def discard(session_id: str, actor: str, tool_use_id: str) -> None:
+    owner = [_digest(session_id), _digest(actor), _digest(tool_use_id)]
     for path, parts, fresh in _records():
-        if parts[:2] == owner or not fresh:
+        if not fresh or parts[:3] == owner:
             path.unlink(missing_ok=True)
 
 
-def record(session_id: str, actor: str, fingerprints: Iterable[str]) -> None:
+def record(session_id: str, actor: str, tool_use_id: str, fingerprints: Iterable[str]) -> str:
     directory = _directory()
     directory.mkdir(parents=True, exist_ok=True)
-    for fingerprint in fingerprints:
-        (directory / f"{_digest(session_id)}.{_digest(actor)}.{fingerprint}.{secrets.token_hex(4)}").touch()
+    # 手動拒否では終了イベントが届かない。許可されたシェルだけが受け取る値で照合する。 pyfltr: allow-comment(外部制約)
+    confirmation = secrets.token_hex(16)
+    for index, fingerprint in enumerate(fingerprints):
+        name = f"{_digest(session_id)}.{_digest(actor)}.{_digest(tool_use_id)}.{_digest(confirmation)}.{fingerprint}.{index}"
+        (directory / name).touch()
+    return confirmation
 
 
 def consume(session_id: str, fingerprint: str) -> bool:
+    if not (confirmation := os.environ.get(CONFIRMATION_ENV)):
+        return False
     for path, parts, fresh in _records():
-        if fresh and parts[0] == _digest(session_id) and parts[2:3] == [fingerprint]:
+        if fresh and parts[0] == _digest(session_id) and parts[3:5] == [_digest(confirmation), fingerprint]:
             try:
                 path.unlink()
             except FileNotFoundError:
