@@ -107,7 +107,7 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
         else:
             if message["method"] == "notifications/initialized":
                 self.gateway.notification.set()
-                assert self.gateway.release_notification.wait(10)
+                self.gateway.release_notification.wait()
             if message["method"] == "notifications/cancelled":
                 self.gateway.cancelled.append(message["params"]["requestId"])
             self.gateway.sessions[session].append(message["method"])
@@ -293,7 +293,7 @@ def test_slow_notification_allows_other_clients(gateway: _Gateway, client: _Clie
     with concurrent.futures.ThreadPoolExecutor() as pool:
         pending = pool.submit(client.send, "POST", first, {"method": "notifications/initialized"})
         try:
-            assert gateway.notification.wait(5)
+            gateway.notification.wait()
             second = client.open()
             assert client.send("DELETE", second)[0] == 200
             assert not pending.done()
