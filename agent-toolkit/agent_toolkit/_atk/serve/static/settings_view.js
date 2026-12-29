@@ -565,7 +565,7 @@ export function createSettingsView({content, navigation, actions}) {
     }
     for (const [host, draftKey] of offered) {
       const row = record.hostRows.get(budgetHosts(key, host)[0]);
-      if (!row?.inputs.length || rowDirty(row) || row.offered) continue;
+      if (!row?.inputs.length || rowDirty(row)) continue;
       moveDraft(draftKey, row.draftKey);
       offerRowDraft(row);
     }

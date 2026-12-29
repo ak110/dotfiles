@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator
 
 import playwright.async_api
 import pytest
+import quart
 import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -524,3 +525,50 @@ async def _expect_phone_toolbar(page: playwright.async_api.Page, step: playwrigh
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             ends = [await measure_right(selector) for selector in (".ui-command-bar", "#create-button")]
             assert ends[0] == ends[1], f"幅{width}で操作の右端が動いた: {ends}"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(2.0, reason="準備の失敗を続け、回復した後の購読のボタンまで実ブラウザーで確かめる。")
+async def test_setup_is_retried_after_repeated_temporary_failures(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _isolate_screen_server(tmp_path, monkeypatch)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    _write_entries(tmp_path)
+    app = _browser_app(tmp_path, plans)
+    failing = True
+
+    @app.before_request
+    async def fail() -> tuple[str, int] | None:
+        return ("", 503) if failing and quart.request.path == "/api/web-push" else None
+
+    async with _serve(app, notification_browser) as (context, page, port):
+        base = f"http://127.0.0.1:{port}"
+        await context.grant_permissions(["notifications"], origin=base)
+        await page.add_init_script(_FAKE_PUSH_MANAGER)
+        await page.add_init_script(
+            """window.workerListeners = 0;
+            const add = ServiceWorkerRegistration.prototype.addEventListener;
+            ServiceWorkerRegistration.prototype.addEventListener = function(name, ...rest) {
+              if (name === 'updatefound') window.workerListeners += 1;
+              return add.call(this, name, ...rest);
+            };"""
+        )
+        await _observe_screen_requests(page)
+        await page.goto(base + "/")
+        await _wait_wi_initial_load(page)
+        # 失敗が続くと次の読み取りまでの待ちが延びるため、画面へ戻った時と同じく数え直させる。 pyfltr: allow-comment(判断の理由)
+        recheck = """async () => {
+          document.dispatchEvent(new Event('visibilitychange'));
+          await (await import('/static/wi_push.js')).recheckPush();
+        }"""
+        for _ in range(2):
+            await page.evaluate(recheck)
+        notice = page.locator("#operation-notice")
+        await playwright.async_api.expect(notice).to_contain_text("Web Pushを準備できませんでした。")
+        failing = False
+        await page.evaluate(recheck)
+        await playwright.async_api.expect(page.get_by_role("button", name="閉じていても通知する")).to_be_visible()
+        await playwright.async_api.expect(notice).to_be_hidden()
+        assert await page.evaluate("window.workerListeners") == 1

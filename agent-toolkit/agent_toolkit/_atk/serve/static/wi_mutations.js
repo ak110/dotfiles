@@ -25,7 +25,7 @@ import {
   loadEntriesAfterChange
 } from "./wi_list.js";
 import {
-  PRESS_AGAIN, RESENDING, beginOperation, setBusy, unansweredText
+  PRESS_AGAIN, RESENDING, beginOperation, unansweredText
 } from "./common.js";
 import {
   emptyListTarget, entryStateText, stateLabel
@@ -159,6 +159,22 @@ export async function settleUnansweredMutation() {
   if (shown) shown.result.checked = true;
 }
 
+// 添付を読む間に別の操作が始まると、読み終えた保存を送れない。 pyfltr: allow-comment(判断の理由)
+async function readAttachments({filename}, {button, operation, attachments, options}) {
+  attachments.showError('');
+  wiState.detailMutations.set(filename, {button, operation, preparing: true});
+  syncDetailMutationAvailability();
+  try {
+    return await attachments.payload(options);
+  } catch (error) {
+    attachments.showError(error.message);
+    return null;
+  } finally {
+    wiState.detailMutations.delete(filename);
+    syncDetailMutationAvailability();
+  }
+}
+
 async function submitDetailMutation(mutation) {
   const {sent} = mutation;
   const input = detailInputs();
@@ -279,27 +295,19 @@ async function runDetailMutation(mutation, {answer, input}) {
 }
 
 export async function saveEntry() {
-  if (!wiState.currentEntry || wiState.detailRefreshRequired) return;
+  if (!wiState.currentEntry || wiState.detailRefreshRequired || pendingDetailButton()) return;
   const button = byId('save-entry-button');
-  if (button.ariaBusy === 'true') return;
   const sent = sentFromDetail();
   const content = byId('edit-content').value;
   setFieldError(byId('edit-content'), byId('edit-content-error'), content.trim() ? '' : '全文を入力してください。');
   if (firstInvalid([byId('edit-content')])) return;
   const key = entryKey(wiState.currentEntry);
   const path = `/api/entries/${encodeURIComponent(wiState.currentEntry.filename)}`;
-  editAttachments.showError('');
-  let payload = {content, expected_content: wiState.currentEntry.content};
+  const payload = {content, expected_content: wiState.currentEntry.content};
   const prepared = editDraft.prepareSave(payload);
-  setBusy(button, true);
-  try {
-    payload = {...payload, ...await editAttachments.payload()};
-  } catch (error) {
-    editAttachments.showError(error.message);
-    return;
-  } finally {
-    setBusy(button, false);
-  }
+  const files = await readAttachments(sent, {button, operation: 'save', attachments: editAttachments});
+  if (!files) return;
+  Object.assign(payload, files);
   if (!isCurrentMutationDetail(sent) || byId('edit-panel').hidden) return;
   const draft = prepared();
   clearDialogMessages('detail');
@@ -323,7 +331,6 @@ function shownInOpenDetail(sent, notice, show) {
 export async function saveAnswer() {
   if (!wiState.currentEntry || wiState.detailRefreshRequired || wiState.waitingMovePending || pendingDetailButton()) return;
   const button = byId('save-answer-button');
-  if (button.ariaBusy === 'true') return;
   let base = wiState.currentEntry;
   const thread = base.thread === true;
   const word = answerWord(base);
@@ -340,18 +347,10 @@ export async function saveAnswer() {
   const payload = {filename: base.filename, answer};
   const prepared = answerDraft.prepareSave(payload);
   if (thread) {
-    answerAttachments.showError('');
-    setBusy(button, true);
-    try {
-      Object.assign(payload, {edit_latest: editing !== ''}, await answerAttachments.payload({clear: clearing}));
-    } catch (error) {
-      answerAttachments.showError(error.message);
-      return;
-    } finally {
-      setBusy(button, false);
-    }
-    if (!isCurrentMutationDetail(sent) || wiState.waitingMovePending || pendingDetailButton() ||
-        wiState.editingPostId !== editing) return;
+    const files = await readAttachments(sent, {button, operation: 'answer', attachments: answerAttachments, options: {clear: clearing}});
+    if (!files) return;
+    Object.assign(payload, {edit_latest: editing !== ''}, files);
+    if (!isCurrentMutationDetail(sent) || wiState.editingPostId !== editing) return;
     const latest = wiState.currentEntry;
     base = sent.entry = editing && (!latest.answer_editable || latest.posts.at(-1)?.id !== editing) ? wiState.editingEntry : latest;
   }

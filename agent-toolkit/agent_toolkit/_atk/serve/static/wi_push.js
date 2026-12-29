@@ -110,13 +110,16 @@ function showFailure() {
 
 export function initializePush() {
   pushInitialization ??= setup().catch(error => {
-    // 通信できない時は、画面の帯が失敗を示している。次に確かめる時にやり直す。 pyfltr: allow-comment(判断の理由)
-    if (!setupRetried && readFailure(error.status) === 'temporary') {
-      setupRetried = true;
-      if (!publicKey) pushInitialization = undefined;
-      return;
+    if (readFailure(error.status) === 'temporary') {
+      if (publicKey) return;
+      pushInitialization = undefined;
+      // 通信できない時は、画面の帯が失敗を示している。次に確かめる時にやり直す。 pyfltr: allow-comment(判断の理由)
+      if (!setupRetried) {
+        setupRetried = true;
+        return;
+      }
     }
-    setGlobalError('Web Pushを準備できませんでした。' + subscriptionRetry);
+    setGlobalError('Web Pushを準備できませんでした。' + subscriptionRetry, 'push-setup');
   });
 }
 
@@ -124,7 +127,16 @@ async function setup() {
   const subscribe = byId('push-subscribe-button');
   const unsubscribe = byId('push-unsubscribe-button');
   if (LEAVING_TRANSPORT || !window.isSecureContext || !('serviceWorker' in navigator)) return;
+  if (!registration && !await prepareWorker()) return;
+  if (!subscribe || !unsubscribe || !('Notification' in window) || !('PushManager' in window)) return;
+  publicKey = (await api(route)).public_key;
+  resolveFailure('push-setup');
+  subscribe.addEventListener('click', () => { startChange(false); });
+  unsubscribe.addEventListener('click', () => { startChange(true); });
+  await checkDelivery();
+}
 
+async function prepareWorker() {
   if (ENCRYPTED_TRANSPORT) {
     registration = await navigator.serviceWorker.ready;
     navigator.serviceWorker.addEventListener('controllerchange', async () => {
@@ -137,19 +149,15 @@ async function setup() {
     const current = await navigator.serviceWorker.getRegistration();
     if (isTransportWorker(current?.active)) {
       if (await current.unregister()) location.reload();
-      return;
+      return false;
     }
     const installed = await navigator.serviceWorker.register(`${BASE_PATH}/wi-push-worker.js`);
     const ready = await navigator.serviceWorker.ready;
-    if (ready.scope !== installed.scope) return;
+    if (ready.scope !== installed.scope) return false;
     registration = ready;
   }
   replaceOldWorker(registration);
-  if (!subscribe || !unsubscribe || !('Notification' in window) || !('PushManager' in window)) return;
-  publicKey = (await api(route)).public_key;
-  subscribe.addEventListener('click', () => { startChange(false); });
-  unsubscribe.addEventListener('click', () => { startChange(true); });
-  await checkDelivery();
+  return true;
 }
 
 async function discardSubscription() {

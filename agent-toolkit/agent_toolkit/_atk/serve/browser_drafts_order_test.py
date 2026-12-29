@@ -496,3 +496,77 @@ async def test_edit_keeps_other_tabs_reply(browser_harness: _BrowserHarness, whe
     finally:
         held.release.set()
         await other.close()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_draft_kept_after_another_item_failed_to_keep_its_file(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    for name in ("target.md", "other.md"):
+        _entry_path(browser_harness.root, name).write_text(_AWI, encoding="utf-8")
+    detail = await _open_target(browser_harness)
+    await _wait_connected(page)
+    control = detail.locator("#edit-content")
+    await detail.locator("#edit-button").click()
+    await page.evaluate("""() => {
+      window.put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = () => { window.refused = true; throw new DOMException("合成の失敗", "QuotaExceededError"); };
+    }""")
+    await detail.locator("#edit-attachment-input").set_input_files(
+        {"name": "note.txt", "mimeType": "text/plain", "buffer": b"note"}
+    )
+    await page.wait_for_function("window.refused")
+    await _expect(control).not_to_have_attribute("data-draft-kept", "")
+    await page.evaluate("() => { IDBObjectStore.prototype.put = window.put; }")
+    await detail.locator(".dialog-close").first.click()
+    await _expect(detail).to_be_hidden()
+    await _open(page, "other.md")
+    await detail.locator("#edit-button").click()
+    await control.press_sequentially("追記")
+    await _expect(control).to_have_attribute("data-draft-kept", "")
+
+
+@pytest.mark.parametrize("reply", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_other_operations_wait_while_the_attachment_is_read(browser_harness: _BrowserHarness, reply: bool) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    if reply:
+        _thread(path)
+        await page.goto(f"{browser_harness.base_url}/?view=waiting&filename=target.md")
+    else:
+        path.write_text(_AWI, encoding="utf-8")
+        await _open_target(browser_harness)
+    detail = page.locator("#detail-dialog")
+    await _wait_connected(page)
+    if not reply:
+        await detail.locator("#edit-button").click()
+    control = detail.locator("#answer-input" if reply else "#edit-content")
+    prefix = "answer" if reply else "edit"
+    await control.press_sequentially("送る文")
+    await detail.locator(f"#{prefix}-attachment-input").set_input_files(
+        {"name": "note.txt", "mimeType": "text/plain", "buffer": b"note"}
+    )
+    await _expect(control).to_have_attribute("data-draft-kept", "")
+    await page.evaluate("""() => {
+      const read = FileReader.prototype.readAsDataURL;
+      FileReader.prototype.readAsDataURL = function(file) {
+        FileReader.prototype.readAsDataURL = read;
+        window.resumeRead = () => read.call(this, file);
+      };
+    }""")
+    other = detail.locator("#waiting-previous-button" if reply else "#cancel-detail-edit-button")
+    await _expect(other).to_be_enabled()
+    await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
+    await page.wait_for_function("!!window.resumeRead")
+    await _expect(other).to_be_disabled()
+    assert await detail.locator("button:visible:enabled:not(.dialog-close):not([aria-busy])").evaluate_all(
+        "buttons => buttons.map(button => button.id || button.getAttribute('aria-label')).sort()"
+    ) == sorted([f"{prefix}-attachment-button", "note.txtを外す"])
+    await _expect(control).to_be_enabled()
+    await page.evaluate("window.resumeRead()")
+    if reply:
+        await _expect(detail.locator(".uwi-post-user")).to_contain_text("送る文")
+        await _expect(other).to_be_enabled()
+    else:
+        await _expect(detail).to_be_hidden()
+    assert "送る文" in path.read_text(encoding="utf-8")
