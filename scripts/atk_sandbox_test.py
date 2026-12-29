@@ -220,7 +220,8 @@ def test_sandbox_atk_writes_only_isolated_private_notes(
         "wi-add",
         ["atk", "wi", "add", "--target-repo", "https://github.com/example/sandbox-probe.git", "--body-file", str(body)],
     )
-    assert status == 0, capsys.readouterr()
+    captured = capsys.readouterr()
+    assert status == 0 and "残っている" not in captured.err, captured
     notes = pathlib.Path(os.path.realpath(scratch)) / "private-notes"
     assert (notes / "atk-config.json").is_file()
     assert list(notes.rglob("[0-9]*-[0-9][0-9][0-9].md"))
@@ -229,3 +230,37 @@ def test_sandbox_atk_writes_only_isolated_private_notes(
     while atk_sandbox.remaining_processes(scratch) and time.monotonic() < deadline:
         time.sleep(0.2)
     assert atk_sandbox.cleanup(scratch) == 0
+
+
+def _start(tmp_path: pathlib.Path, scratch: pathlib.Path, name: str, seconds: float) -> subprocess.Popen[bytes]:
+    home = str(pathlib.Path(os.path.realpath(scratch)) / "home")
+    script = tmp_path / f"{name}.py"
+    script.write_text(f"import time; time.sleep({seconds})", encoding="utf-8")
+    child = subprocess.Popen([sys.executable, str(script)], env={**os.environ, "HOME": home, "USERPROFILE": home})
+    _wait_until_exec_publishes_home(child, home)
+    return child
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="子の環境に渡したHOMEで、起動の完了を確かめる")
+def test_run_waits_for_the_background_sync_and_names_other_processes(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scratch, _ = _scratch(tmp_path)
+    foreground = [sys.executable, "-c", "pass"]
+    sync = _start(tmp_path, scratch, atk_sandbox._SYNC_MODULE, 0.3)
+    atk_sandbox.run(scratch, "sync", foreground)
+    assert sync.wait(timeout=30) == 0
+    assert "残っている" not in capsys.readouterr().err
+
+    monkeypatch.setattr(atk_sandbox, "_SYNC_WAIT_SECONDS", 0.0)
+    children = [_start(tmp_path, scratch, name, 60) for name in ("resident-server", atk_sandbox._SYNC_MODULE)]
+    try:
+        atk_sandbox.run(scratch, "resident", foreground)
+        shown = capsys.readouterr().err
+        for child, name in zip(children, ("resident-server.py", atk_sandbox._SYNC_MODULE), strict=True):
+            (line,) = [line for line in shown.splitlines() if line.startswith(f"残存PID: {child.pid}（")]
+            assert name in line
+    finally:
+        for child in children:
+            child.kill()
+            child.wait(timeout=30)
