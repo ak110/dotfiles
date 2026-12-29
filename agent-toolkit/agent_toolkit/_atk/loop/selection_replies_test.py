@@ -85,9 +85,9 @@ def test_reply_classification_is_shared_by_the_visible_candidates(thread: Thread
     assert all(f"atk wi start-processing {name}" in table for name in (_UWI, _name(2)))
 
 
-@pytest.mark.parametrize("investigated", [False, True])
+@pytest.mark.parametrize("outcome", ["declined", "investigated", "asked"])
 def test_only_one_host_can_claim_a_reply_before_launch(
-    investigated: bool,
+    outcome: str,
     notes: pathlib.Path,
     run: Run,
     tmp_path: pathlib.Path,
@@ -97,7 +97,7 @@ def test_only_one_host_can_claim_a_reply_before_launch(
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     git_repository.init_repository(notes, initial_branch="main", origin=str(remote), commit_message="キュー")
     thread = Thread(notes)
-    thread.ask(**({"source": "glatasks"} if investigated else {}))
+    thread.ask(**({"source": "glatasks"} if outcome == "investigated" else {}))
     thread.answer("なぜ？")
     git_repository.run_git(notes, "push", "-u", "origin", "main")
     other = tmp_path / "other"
@@ -123,14 +123,37 @@ def test_only_one_host_can_claim_a_reply_before_launch(
     assert "state: inbox" in Thread(other).text
     assert execute(other, "second", "start-processing") != 0
     assert "この会話はその所有を持たない" in capsys.readouterr().err
-    if investigated:
+    if outcome == "investigated":
         report = tmp_path / "report.md"
         report.write_text("要求の全文と調査結果", "utf-8")
         assert execute(notes, "sup", "attach", str(report)) == 0
+    elif outcome == "asked":
+        question, _, _ = uwi_thread.question_input_from_json(question_json("どこを直しますか？", ("入口", "出口")))
+        post = uwi_thread.last_user_post(thread.text)
+        assert post is not None
+        with monkeypatch.context() as context:
+            context.delenv("CLAUDECODE")
+            context.delenv("CLAUDE_CODE_SESSION_ID")
+            uwi_reply.reply_uwi(notes, filename=_UWI, body=question.body, question=question, read_post=post.id)
     assert execute(notes, "sup", "return-to-inbox") == 0
-    assert "state: inbox" in thread.text and _COMMAND in run("candidates")
+    assert "state: inbox" in thread.text
+    assert (_COMMAND in run("candidates")) == (outcome != "asked")
     assert execute(other, "second", "start-processing") == 0
-    if investigated:
+    if outcome == "asked":
+        capsys.readouterr()
+        assert execute(other, "second", "show") == 0
+        assert "どこを直しますか？" in capsys.readouterr().out
+        assert execute(other, "second", "return-to-inbox") == 0
+        assert _COMMAND not in run("candidates")
+        Thread(other).answer("入口の仕様を調べてください")
+        assert _COMMAND in run("candidates")
+        for guidance in (notice, table):
+            assert "回答待ち" in guidance and "発話の理解" in guidance
+            assert (
+                guidance.index("atk wi start-processing") < guidance.index(f"`atk wi show {_UWI}`") < guidance.index(_COMMAND)
+            )
+        return
+    if outcome == "investigated":
         capsys.readouterr()
         assert execute(other, "second", "show") == 0
         assert "添付: report.md" in capsys.readouterr().out

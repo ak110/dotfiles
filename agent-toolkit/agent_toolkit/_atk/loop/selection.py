@@ -335,8 +335,7 @@ def _reply_guidance(entry: tuple[pathlib.Path, str, str, str, str | None], shown
         return ""
     glatasks = parse_source(text) == GLATASKS_SOURCE
     condition = "要求の全文の添付があれば割り当てる。なければ: " if glatasks else ""
-    launch = user_utterance.launch_for_uwi(path.name, glatasks=glatasks)
-    return f"\n  - {user_utterance.classification(shown)}{condition}{launch}"
+    return f"\n  - {condition}{user_utterance.launch_for_uwi(path.name, shown=shown)}"
 
 
 def _full(rows: list[_Row]) -> list[str]:

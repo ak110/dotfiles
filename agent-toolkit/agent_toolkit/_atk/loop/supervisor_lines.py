@@ -101,14 +101,7 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
         elif item.get("choice_only"):
             guidance = ""
         else:
-            guidance = user_utterance.classification(shown)
-            if "source: glatasks" not in shown:
-                shown.add("source: glatasks")
-                guidance += (
-                    "各UWIが`source: glatasks`なら着手後に`atk wi show`で添付を再確認し、"
-                    "要求の全文があれば起動せずレーンへ渡してください。"
-                )
-            guidance += user_utterance.launch_for_uwi(item["uwi_answered"])
+            guidance = user_utterance.launch_for_uwi(item["uwi_answered"], shown=shown)
         return (
             f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
             f"atk wi show {item['uwi_answered']}で回答を読む。"

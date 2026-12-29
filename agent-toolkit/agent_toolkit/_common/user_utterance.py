@@ -20,7 +20,7 @@ def _launch(utterance: str, name: str, *, claim: str = "") -> str:
     pyfltr: allow-comment(判断の理由)
     """
     label = f"{ROLE}-{name.removesuffix('.md')}"
-    recovery = f"起動を断られたら`atk wi return-to-inbox {name}`で戻してください。" if claim else ""
+    recovery = f"回答待ちか起動を断られた時は`atk wi return-to-inbox {name}`で戻してください。" if claim else ""
     return (
         "調査を任せる時は、"
         f"`atk agents list`で`{label}`が動作中なら、起動せず`atk agents send-message`で追加の投稿を伝えてください。"
@@ -30,11 +30,19 @@ def _launch(utterance: str, name: str, *, claim: str = "") -> str:
     )
 
 
-def launch_for_uwi(filename: str, *, glatasks: bool = False) -> str:
-    claim = f"`atk wi start-processing {filename}`に成功した時だけ、"
-    if glatasks:
-        claim += f"`atk wi show {filename}`で添付を再確認してください。要求の全文があれば起動せずレーンへ渡し、なければ"
-    return _launch(f"UWI {filename}", filename, claim=claim)
+def launch_for_uwi(filename: str, *, shown: set[str] | None = None) -> str:
+    if shown is None:
+        shown = set()
+    guidance = classification(shown)
+    if "UWI" not in shown:
+        shown.add("UWI")
+        guidance += (
+            "各UWIの着手後に最新の投稿と添付を読み、聞き直しへの回答待ちなら起動せず戻してください。"
+            "「発話の理解」だけを投稿して止まった担当の仕事は引き継ぎます。"
+            "`source: glatasks`で要求の全文が添付済みなら、起動せずレーンへ渡してください。"
+        )
+    claim = f"`atk wi start-processing {filename}`に成功した時だけ、`atk wi show {filename}`を読み、まだ担当が必要なら"
+    return guidance + _launch(f"UWI {filename}", filename, claim=claim)
 
 
 def launch_for_wi(filename: str | None = None) -> str:
