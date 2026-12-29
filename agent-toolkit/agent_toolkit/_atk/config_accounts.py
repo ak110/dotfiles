@@ -84,7 +84,7 @@ def update_table(updated: Callable[[str], str], *, repair: bool = False) -> bool
         return config_shared_migration.update_shared_settings(
             shared_path,
             lambda current: current | {"account_settings": updated(current_table(None, current))},
-            read_values=lambda path: _config_settings.load_shared_settings(path, defer_accounts=repair),
+            defer_accounts=repair,
         )
     local_path = _config_settings.config_file_path()
     with _config_settings.local_config_lock(local_path):

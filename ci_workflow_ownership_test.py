@@ -135,7 +135,7 @@ def test_owner_checkout_does_not_fetch_the_commit_removed_by_a_force_push(
     _run_git(tmp_path, "clone", "-q", f"--filter={checkout['filter']}", origin.as_uri(), str(clone))
     variables = tmp_path / "variables"
     monkeypatch.setenv("GITHUB_ENV", str(variables))
-    for step in steps[1:owner]:
+    for step in steps[3:owner]:
         subprocess.run(["bash", "-c", str(step["run"])], cwd=clone, check=True)
     for line in variables.read_text(encoding="utf-8").splitlines():
         monkeypatch.setenv(*line.split("=", 1))
@@ -219,11 +219,17 @@ def test_common_ci_owner_assigns_release_pr_to_release_push(
         ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "normal", (True, True)),
         ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "branch-history", (True, True)),
         ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "diverged", (True, True)),
-        ("docs/development/note.md", "push", "ci-lane/0123456789ab", "branch-history", (True, True)),
-        ("docs/development/note.md", "push", "ci-lane/0123456789ab", "first", (False, True)),
-        ("future/input.bin", "push", "ci-lane/0123456789ab", "first", (False, True)),
+        ("docs/development/note.md", "push", "ci-lane/0123456789ab", "branch-history", (True, False)),
+        ("docs/development/note.md", "push", "ci-lane/0123456789ab", "first", (False, False)),
+        ("future/input.bin", "push", "ci-lane/0123456789ab", "first", (False, False)),
+        ("agent-toolkit/agent_toolkit/_atk/wi.py", "push", "ci-lane/0123456789ab", "first", (False, False)),
+        ("agent-toolkit/agent_toolkit/_atk/serve/app.py", "push", "ci-lane/0123456789ab", "first", (False, True)),
+        ("agent-toolkit/agent_toolkit/_atk/serve/static/wi.js", "push", "ci-lane/0123456789ab", "first", (False, True)),
+        ("agent-toolkit/agent_toolkit/_testing/serve_support.py", "push", "ci-lane/0123456789ab", "first", (False, True)),
+        ("pytools/dirsize_browser_test.py", "push", "ci-lane/0123456789ab", "first", (False, True)),
+        ("docs/development/note.md", "push", "ci-lane/0123456789ab", "missing-history", (True, True)),
         ("mise.toml", "push", "ci-lane/0123456789ab", "first", (True, True)),
-        (_RUST_TEST_INPUT, "push", "ci-lane/0123456789ab", "first", (True, True)),
+        (_RUST_TEST_INPUT, "push", "ci-lane/0123456789ab", "first", (True, False)),
         (_RUST_TEST_INPUT, "push", "feature", "normal", (True, True)),
         ("docs/development/note.md", "pull_request", "feature", "pr-base", (False, False)),
         ("docs/development/note.md", "pull_request", "feature", "missing-pr-base", (True, True)),
@@ -317,8 +323,17 @@ def test_ci_scope_runs_real_workflow_selection(
     assert result.returncode == 0, result.stderr
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
     assert set(values) == {"rust", "browser", "scope_reason", "compare_base"}
-    uses_before = mode in {"branch-history", "diverged"} and not branch.startswith(("ci-candidate/", "ci-lane/"))
-    expected_base = environment["PR_BASE_SHA"] if event == "pull_request" else before if uses_before else base
+    candidate = branch.startswith(("ci-candidate/", "ci-lane/"))
+    uses_before = mode in {"branch-history", "diverged"} and not candidate
+    expected_base = (
+        ""
+        if candidate and mode == "missing-history"
+        else environment["PR_BASE_SHA"]
+        if event == "pull_request"
+        else before
+        if uses_before
+        else base
+    )
     assert values["compare_base"] == expected_base
     assert values["rust"] in {"true", "false"} and values["browser"] in {"true", "false"}
     assert (values["rust"] == "true", values["browser"] == "true") == expected

@@ -185,13 +185,21 @@ def shared_storage_path() -> pathlib.Path | None:
 
 
 def load_shared_settings(path: pathlib.Path, *, defer_accounts: bool = False) -> dict[str, str]:
+    return shared_settings_for_update(path, defer_accounts=defer_accounts)[0]
+
+
+def shared_settings_for_update(path: pathlib.Path, *, defer_accounts: bool) -> tuple[dict[str, str], dict[str, object]]:
     try:
         if path.is_symlink():
             raise ValueError(Check.DATA.explain("シンボリックリンクは使えません"))
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError(Check.MISTAKE.explain("共有する設定キーだけをJSONオブジェクトで指定してください"))
-        data = {key: value for key, value in _with_current_names(data).items() if key in SHARED_FILE_KEYS}
+        normalized = _with_current_names(data)
+        unknown = {
+            key: value for key, value in normalized.items() if key not in SHARED_FILE_KEYS and key not in HOST_SETTING_REASONS
+        }
+        data = {key: value for key, value in normalized.items() if key in SHARED_FILE_KEYS}
         for key in MODEL_DEFAULTS.keys() & data.keys():
             try:
                 validate_mutable_setting(key, data[key], stored=True)
@@ -210,7 +218,7 @@ def load_shared_settings(path: pathlib.Path, *, defer_accounts: bool = False) ->
             else:
                 validate_mutable_setting(key, value, stored=True)
     except FileNotFoundError:
-        return {}
+        return {}, {}
     except _next_action.ActionableError:
         raise
     except (OSError, ValueError) as error:
@@ -222,7 +230,7 @@ def load_shared_settings(path: pathlib.Path, *, defer_accounts: bool = False) ->
                 hint=f"設定の保存先は{path}",
             ),
         ) from error
-    return data
+    return data, unknown
 
 
 @contextlib.contextmanager

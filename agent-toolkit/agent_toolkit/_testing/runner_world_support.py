@@ -240,9 +240,8 @@ class World:
 
     def open(self, prompt: str) -> Conversation:
         head, _, inherited = prompt.partition(INHERITED)
-        found = Conversation(
-            *([token for token in TOKENS if token in text] for text in (inherited, head.partition(RECEIVED)[2]))
-        )
+        received_body = head.partition(RECEIVED)[2].partition(LAST_REPLY)[0]
+        found = Conversation(*([token for token in TOKENS if token in text] for text in (inherited, received_body)))
         with writes_uncounted(), agents_db.connect() as connection:
             agent = agents_db.agent(connection, AGENT)
             assert agent is not None
@@ -282,6 +281,9 @@ class World:
 
 RECEIVED = agents_replies.unhandled_section([""], []).strip().splitlines()[0]
 
+LAST_REPLY = next(
+    line for line in agents_replies.unhandled_section([""], [], last_reply="応答").splitlines() if line.startswith("### ")
+)
 
 INHERITED = agents_replies.unhandled_section([], [""]).strip().splitlines()[0]
 

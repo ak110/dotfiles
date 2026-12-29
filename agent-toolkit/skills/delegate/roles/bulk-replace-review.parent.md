@@ -4,7 +4,7 @@
 起動対象: bulk-replace-review.subagent.md
 ```
 
-一括置換による意味変質や期待値破壊を防ぐため、`git diff --word-diff=plain --word-diff-regex=.`の保存ファイルを独立担当へ渡して全変更箇所を検収させる。
+一括置換による意味変質や期待値破壊を防ぐため、`git diff --word-diff=plain --word-diff-regex=.`の保存ファイルを置換した人とは別の担当へ渡し、`一括置換後レビュー`で全変更箇所を検収する。
 
 ## 入力
 
