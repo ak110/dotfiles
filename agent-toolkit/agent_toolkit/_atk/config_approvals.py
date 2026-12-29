@@ -305,18 +305,20 @@ def render_message(
     else:
         deadline = "なし（保存値として残る）"
     changes = _changes(tool_input)
-    for key, amount in tool_input.get("shared_budgets", {}).items():
-        changes.append((key, f"{amount}（{tool_input['previous_until'] or '明示解除まで'}）", f"{amount}（{deadline}）"))
+    budgets = tool_input.get("shared_budgets", {})
+    for key, amount in budgets.items():
+        changes.append((key, amount, amount))
+    if budgets:
+        changes.append(("共通の期限", tool_input["previous_until"] or "明示解除まで", deadline))
     rows = "\n".join(f"| `{_cell(key)}` | {_cell(before)} | {_cell(after)} |" for key, before, after in changes)
     allow = f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"
     deny = "エージェントは設定を変えずに作業を続けます。"
     if proposal is not None:
         allow = f"エージェントに同じコマンドの実行を{limit}回まで許可します。回答だけでは設定は変わりません。"
         deny = "設定を変えず、利用枠の回復を待ちます。"
-    background = f"""このホストの`atk`の設定について、エージェントが次のコマンドを実行してよいかを尋ねます。
-値・並び・期限・キーのどれかが違うコマンドは通らず、エージェントは承認のUWIを出し直します。
-
-実行するコマンド:
+    setting = "週予算の期限を含む設定" if budgets else "接続・課金の設定"
+    period = "" if budgets else f"\n\n期限: {deadline}"
+    background = f"""実行するコマンド:
 
 ```sh
 {command}
@@ -326,9 +328,7 @@ def render_message(
 
 | キー | 現在の実効値 | 変更後 |
 | --- | --- | --- |
-{rows}
-
-期限: {deadline}
+{rows}{period}
 
 理由: {reason.strip()}
 
@@ -338,7 +338,7 @@ def render_message(
 {operation_approvals.request_display(request)}
 ```"""
     question = _uwi_thread.QuestionInput(
-        question=f"接続・課金の設定の変更 `{_cell(command.splitlines()[0])}` を許可しますか？",
+        question=f"このホストの{setting}の変更を許可しますか？",
         choices=(
             _uwi_thread.Choice(ALLOW_CHOICE, allow),
             _uwi_thread.Choice(DENY_CHOICE, deny),

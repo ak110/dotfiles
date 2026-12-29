@@ -376,6 +376,10 @@ def test_shared_budget_deadline_needs_approval(tmp_path, agent, monkeypatch, cap
 def test_model_change_approval_covers_only_shown_budgets(tmp_path, agent, notes, monkeypatch, capsys):
     config_usage.update_temporary(_KEY, "20", _UNTIL)
     filename = _request(tmp_path, capsys, *_MODEL)
+    message = entries.entry_path(notes, filename).read_text(encoding="utf-8")
+    assert message.count(_command(*_MODEL)) == 1
+    assert message.count("明示解除まで") == 1
+    assert f"| `共通の期限` | {_UNTIL} | 明示解除まで |" in message
     _answer(notes, filename, config_approvals.ALLOW_CHOICE)
     agent("claude")
     config_usage.update_temporary(_KEY, "50", _UNTIL)
