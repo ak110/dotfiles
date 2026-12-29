@@ -48,25 +48,7 @@
 - `run_after_post-apply.sh.tmpl`が渡す引数は、その更新の確認が守る。
   壊したバージョンでは`test-linux`が失敗した（run 51533424835）。
 
-### レーンの作り替え後の確認（2026年12月28日）
-
-`process-loop-lanes`では、作成と回収の試験は取り込み済みの記録を、提出はレビューの返却を、公開前の確認は追跡ブランチを用意する。
-列はGitに渡す送信先を手元のリポジトリに替え、検証に小さなコマンドを使う。
-公開とブランチの削除では手元の送信先を対象のリポジトリと認識させ、プッシュの引数か作業場所を試験から確かめる。
-リリースの取り込みは実際のGitを通し、検証の時間制限の試験はファイルの選定と起動を置き換える。
-
-次の変更を1つずつ加え、一覧の試験の失敗と、戻した後の合格を確かめた。
-後半の2件は担当の起動を変えた後の`agents-delegation`の再確認である。
-
-| 壊した処理 | 落ちた試験と観測 |
-| --- | --- |
-| `lane_merge_queue.py`で送信先を替えるGit呼び出しに候補の代わりに基点を渡す | `test_batch_lands_together_and_adopts_every_wi`が2本とも統合先に入っていないと報告した |
-| `lane_publish.py`で検証記録の確認を省く | 一覧へ加えた`test_publication_requires_passed_verification_of_the_candidate`で不合格や別の候補など5通りの送信が通った |
-| `runner_wait.py`で受け取った結果を消費済みにしない | `test_start_followup_wait_and_stop`が前の結果も受け取った |
-| `steward.py`で担当のプロセスに別のIDを渡す | `test_real_steward_and_runner_answer_a_request`が応答を待って時間切れになった |
-
-`test_partial_and_returned_wis_are_recorded_and_published[merge]`は、途中成果と差し戻しの記録が指す先端の確認を`test_mixed_treatments_are_integrated_twice_and_published`に移して削った。
-レーンの変更が既に統合先に入っている場合は取り込みを省くので、その場合の試験を残した。
+`process-loop-lanes`は、レーンの作り替えの後、2026年12月28日に同じ方法で確かめた。
 
 ## 形式検証の判定
 
