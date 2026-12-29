@@ -172,7 +172,7 @@ def adoptions_by_day(processed: Iterable[dict[str, Any]], wi_dir: pathlib.Path) 
     return counts
 
 
-class _Span:
+class Span:
     """いくつかの日を合わせた、役割ごとの1件の費用と、役割・モデルごとの1会話の費用。 pyfltr: allow-comment(判断の理由)"""
 
     def __init__(
@@ -201,10 +201,10 @@ class _Span:
         """会話の数と1会話の額のセル。モデルを省くと、役割の全部のモデルを合わせる。 pyfltr: allow-comment(判断の理由)"""
         rows = [row for (name, used), row in self.models.items() if name == role and model in (None, used)]
         usd, count = (sum(column) for column in zip(*rows, strict=True)) if rows else (0.0, 0.0)
-        return f"{count:.0f} | {_money(usd / count if count else None)}"
+        return f"{count:.0f} | {money(usd / count if count else None)}"
 
 
-def _money(value: float | None) -> str:
+def money(value: float | None) -> str:
     return "不明" if value is None else f"{value:.2f}"
 
 
@@ -216,7 +216,7 @@ def _ratio(now: float | None, before: float | None) -> str:
     return f"{now / before:.1f}倍" if now is not None and before else "不明" if now is None or before is None else "新規"
 
 
-def _role_rows(now: _Span, before: _Span, same: _Span) -> list[str]:
+def _role_rows(now: Span, before: Span, same: Span) -> list[str]:
     lines = [
         "",
         f"| 種類 | 役割 | この日 | 前の7日（{len(before.days)}日分） | 同じ曜日（{len(same.days)}週分） "
@@ -233,7 +233,7 @@ def _role_rows(now: _Span, before: _Span, same: _Span) -> list[str]:
             if max(value or 0.0 for value in values) < _GROWTH_USD and role != "合計":
                 continue
             grew = "増えた" if any(_grew(values[0], value) for value in values[1:]) else ""
-            cells = [*map(_money, values), *(_ratio(values[0], value) for value in values[1:]), grew]
+            cells = [*map(money, values), *(_ratio(values[0], value) for value in values[1:]), grew]
             lines.append(f"| {heading} | {role} | {' | '.join(cells)} |")
     return lines
 
@@ -253,7 +253,7 @@ def comparison(
         return [title, "", "この日の費用の記録がないため、比べられない"]
     chosen = [places[host] for host in hosts]
     week, weekdays = compared_days(last)
-    now, before, same = (_Span(chosen, adopted, days) for days in ([last], week, weekdays))
+    now, before, same = (Span(chosen, adopted, days) for days in ([last], week, weekdays))
     lines = [
         title,
         "",

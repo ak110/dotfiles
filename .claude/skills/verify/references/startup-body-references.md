@@ -3,7 +3,6 @@
 Claude CodeとCodexの両構成で採取する対象と、不成立として扱わない参照を示す（手順は`.claude/skills/verify/SKILL.md`「委譲先の起動の本文とフックの案内の参照の確認」）。
 
 採取は`scripts/capture_startup_bodies.py`が行い、子のCLIだけを偽物に置き換えて本文の組み立ては実装のまま通す。
-名前が`*_test.py`でないため、通常のpytestの収集とCIの対象にならず、ファイルを明示したときだけ実行される。
 対象は次の3つである。
 
 - フック: SessionStartのClaude Codeの`startup`・`compact`とCodexの`startup`、UserPromptSubmitの代表発話
@@ -23,6 +22,3 @@ Claude CodeとCodexの両構成で採取する対象と、不成立として扱�
 - Codexの起動の本文に埋め込まれる`~/.claude/rules`の本文。
   実行ホストの配布状態に依存する。
   pytestの隔離ではホームが空のため通常は現れない。
-
-試験の一時パスは試験の終了で消えるため、参照の判定は各試験の中で行う。
-pytestの一時領域は、プラグインが作成プロセスの終了後に回収する。

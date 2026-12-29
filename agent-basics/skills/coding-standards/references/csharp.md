@@ -4,7 +4,7 @@ C#のコードとテストでカルチャ依存・非同期例外・注入脆弱
 
 ## C#の実装の言語スタイル
 
-- 識別子やプロトコル語など機械向けの文字列はカルチャ差による比較不一致を防ぐため`StringComparison.Ordinal`・`OrdinalIgnoreCase`と`ToUpperInvariant()`・`ToLowerInvariant()`で扱う。
+- 識別子やプロトコル語など機械向けの文字列は`StringComparison.Ordinal`・`OrdinalIgnoreCase`と`ToUpperInvariant()`・`ToLowerInvariant()`で扱う。
   カルチャ依存のオーバーロードは人間が読む文の表示に限定し、CA1304・CA1309・CA1310・CA1311を警告以上で有効化する。
 - 新規ランタイムはサポート中の.NET LTSを基本とし（既存修正は互換範囲を維持）、`Nullable`と`TreatWarningsAsErrors`を有効にする。
 

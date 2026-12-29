@@ -6,7 +6,7 @@
 
 ## 起動と受領
 
-マージ済みまたは公開対象のPRに付いたGitHub Copilot等の自動レビュー指摘とDependabot警告を回収し、対応要否を判定する手順を定める。
+PRに付いたGitHub Copilot等の自動レビュー指摘とDependabot警告を回収し、対応要否を判定する手順を定める。
 
 `atk review-audit pending --repo <owner/repo>`の結果（同じ契機の取得分は再利用）で3件数がすべて0なら監査を省く。
 機能無効・権限不足は未取得として報告する。

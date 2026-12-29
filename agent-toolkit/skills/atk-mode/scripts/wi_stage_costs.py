@@ -72,6 +72,7 @@ from wi_stage_costs_records import (
     lane_chain,
     load_registry,
 )
+from wi_stage_costs_weeks import WEEKS_KIND, totals_by_day, weekly_tables, weeks_until
 
 
 def _homes(args: argparse.Namespace, *, indexed: bool = False) -> _RecordSources:
@@ -334,7 +335,7 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument(
         "--claude-home", type=pathlib.Path, default=None, metavar="DIR", help="Claude Codeの設定ルート（`projects/`の親）。"
     )
-    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND", help="`lane`か`period`。")
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND", help="`lane`か`period`か`weeks`。")
     lane = sub.add_parser("lane", parents=[common], help="レーン担当のIDから、工程・役割・ラウンド別に集計する。")
     lane.add_argument(
         "--agents-session-id", action="append", required=True, metavar="ID", help="レーン担当のID。交代の前後も含める。"
@@ -430,6 +431,38 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="--self-reviewsの返却を読むセッション記録のルート。反復可。既定はClaude Codeの`projects/`とCodexの記録。",
     )
+    weeks = sub.add_parser(
+        "weeks",
+        parents=[common],
+        help="月曜から始まる週ごとの、採用1件の費用と、採用の種別・後から見つかった不備を並べる。",
+    )
+    weeks.add_argument(
+        "--until",
+        type=_time,
+        required=True,
+        metavar="DATETIME",
+        help="この日時より前に終わった日までを集計する（時差が必須）。",
+    )
+    weeks.add_argument("--count", type=int, default=5, metavar="N", help="並べる週の数。既定は5。")
+    weeks.add_argument("--wi-dir", type=pathlib.Path, default=None, metavar="DIR", help="WIの保存先（private-notes）。")
+    weeks.add_argument("--summary", action="store_true", help="別の場所の--remoteへ渡す、この場所の費用だけをJSONで出す。")
+    weeks.add_argument("--host", default=socket.gethostname(), help="この場所の識別名。既定はホスト名。")
+    weeks.add_argument(
+        "--remote",
+        action="append",
+        default=[],
+        metavar="JSON",
+        help="別の場所で同じ--untilと--countを--summaryで集計したJSON。反復可。",
+    )
+    weeks.add_argument(
+        "--exclude",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("HOST", "REASON"),
+        help="process-loopが動いているのに集計を受け取れない場所と理由。1件あたりの費用を不明にする。",
+    )
+    weeks.set_defaults(supervisor_dir=None, scheduler_state=None, private_notes=None, self_reviews=False, record_root=None)
     return parser
 
 
@@ -491,6 +524,30 @@ def _comparison(
     return "\n".join(["", "", *costs, *quality_table(args.wi_dir, processed, last)])
 
 
+def _weeks(args: argparse.Namespace) -> str:
+    days, last = _daily(args)
+    weeks = weeks_until(last, args.count)
+    period = [weeks[0][1][0].isoformat(), last.isoformat()]
+    totals = totals_by_day(days, weeks)
+    if args.summary:
+        return json.dumps({"kind": WEEKS_KIND, "host": args.host, "period": period, "daily": totals}, ensure_ascii=False)
+    places = {args.host: totals}
+    excluded = {host: reason for host, reason in args.exclude}
+    for raw in args.remote:
+        value = json.loads(raw)
+        if not isinstance(value, dict) or value.get("kind") != WEEKS_KIND:
+            raise ValueError("--remoteには別の場所でweeks --summaryが出したJSONを指定する")
+        host = value["host"]
+        if host in places or host in excluded:
+            raise ValueError(f"場所が重複している: {host}")
+        if value["period"] == period:
+            places[host] = value["daily"]
+        else:
+            excluded[host] = "集計期間が異なる"
+    processed = processed_wis(args.wi_dir, start_of(weeks[0][1][0]), start_of(last + datetime.timedelta(days=1)))
+    return "\n".join(weekly_tables(places, processed, args.wi_dir, weeks, excluded))
+
+
 def _conversations(session_id: str, state_dir: pathlib.Path) -> list[str]:
     return [
         value for value in sorted(agents_db.with_conversations([session_id], state_dir)) if not agents_db.is_agent_id(value)
@@ -536,8 +593,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "period" and (args.remote or args.exclude) and not args.table:
         print("--remoteと--excludeは--tableと一緒に指定する", file=sys.stderr)
         return 2
-    if args.command == "period" and args.wi_dir is None:
-        args.wi_dir = args.private_notes or (private_notes.default_private_notes() if args.state_dir is None else None)
+    if args.command == "weeks" and args.count < 1:
+        parser.error("--countには1以上を指定する")
+    if args.command != "lane" and args.wi_dir is None:
+        args.wi_dir = args.private_notes or (
+            private_notes.default_private_notes() if args.state_dir is None or args.command == "weeks" else None
+        )
     args.state_dir = args.state_dir or _state_paths.state_dir()
     days: dict[str, Any] = {}
     last = datetime.date.max
@@ -547,6 +608,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             args.supervisor_dir = args.supervisor_dir or args.state_dir / "process-loop" / "supervisor"
             args.scheduler_state = args.scheduler_state or args.state_dir / "process-loop" / "state.json"
+            if args.command == "weeks":
+                print(_weeks(args))
+                return 0
             result = period_costs(args)
             for warning in result["warnings"]:
                 print(f"警告: {warning}", file=sys.stderr)

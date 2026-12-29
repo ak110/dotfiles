@@ -30,10 +30,8 @@
   - UWIの回答: `docs/guide/requests.md`「UWIに答える」。
   - process-loopの起動・常駐・指示・停止: `docs/guide/process-loop.md`「始める」「常駐させる」「指示を伝える」「止める」。
   - 確認のコマンド、期待する結果、復旧の手順: `docs/guide/index.md`の表から選んだ機能のページの該当する節と「困った時」。
-- Codexのメインへは最初に読むスキル`agent-toolkit:atk-mode`をSessionStartのフック案内で届ける。
 - 最初に読むスキル`agent-toolkit/skills/atk-mode/SKILL.md`と`agent-toolkit/skills/delegate/references/subagent.md`の編集は生成物を変えないが、リリース時の採番の対象となる。
   各起動の区分へ届く文書は`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」で確かめる。
-  `agent-toolkit/skills/delegate/references/subagent.md`は、`agents_server`が全modeの委譲先の起動の本文へ組み立てる元のファイルであり、`Agent`ツールの委譲先はSubagentStartの通知の案内で読む。
 - 読込表は各文書の本文の表に置く。
   読込表の別ファイル化の再発は`agent_basics_standalone_invariant_test.py`が検出する。
 
@@ -67,7 +65,6 @@ basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で
    - `agent-basics`の配布物（`agent-basics/skills/`配下）は条文に記録の所在の文を置かない。
      `agent-basics`だけを導入したエンドユーザーにも届き、`docs/development/`を指しても参照先へ届かないためである。
      プロジェクト規範（`AGENTS.md`など）と同じく、記録の見出しのファイルパスと節名が索引になる。
-     テストは、見出しのファイルと節名が実在することを確かめる。
    - `agent-toolkit/skills/`（役割文書を含む）も、記録の見出しから引ける形にし、条文に記録の所在の文を置かない。
    - 配布しない文書（`.claude/skills/`）とコードは、条文の末尾に記録の所在を示す文を1文置く。
 4. 条文を改める・削る前は、`git grep -n '<ファイルパス>' -- 'docs/development/audit-records*.md'`で根拠の記録を探す。

@@ -20,7 +20,6 @@ writes_worktree: false
 失敗時はDependabotを未確認とし、CopilotをGraphQLで全ページ代替取得する。
 代替時は`atk review-audit list --repo <owner/repo>`の判定済み`databaseId`を除き、除外できなければ投稿を保留する。
 取得結果から`Bot`かつloginに`copilot`を含むauthorのレビュー本文（全PR）と未解決のインラインスレッドを取得する。
-合わせてDependabotアラートを「Dependabotの判定」に従って確認する。
 
 ### 判定とGitHubへの記録
 

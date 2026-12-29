@@ -16,5 +16,5 @@ Alpine.jsの選定と実装でDOMずれ・CSP違反・XSS・FOUCを防ぐ基準�
 ## CSP対応とセキュリティ
 
 - `unsafe-eval`を許可できないCSP環境では標準ビルドが動作しないため`@alpinejs/csp`を使い、複雑な式は`Alpine.data()`のメソッドやgetterへ移す。
-- XSSを防ぐため信頼できないデータは`x-text`で描画して`x-html`や`insertAdjacentHTML()`へ渡さず、HTML挿入が不可欠な場面はサニタイズ済み文字列に限定する。
+- 信頼できないデータは`x-text`で描画して`x-html`や`insertAdjacentHTML()`へ渡さず、HTML挿入が不可欠な場面はサニタイズ済み文字列に限定する。
   `@alpinejs/csp` 3.17.6では`x-html`とインライン`insertAdjacentHTML()`が使えないため、[公式CSP資料](https://github.com/alpinejs/alpine/blob/5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040/packages/docs/src/en/advanced/csp.md#html-injection)と実機動作を確かめる。

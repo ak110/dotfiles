@@ -636,7 +636,7 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         async with asyncio.timeout(15):
             while len(store.get("loop-host").value or ()) != 1:
                 await asyncio.sleep(0.02)
-        await page.clock.run_for(5_000)
+        await page.clock.fast_forward(11_000)
         await expect(places).to_be_hidden()
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["aki@euryale"][1][-1])
 
