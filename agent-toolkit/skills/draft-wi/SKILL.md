@@ -191,7 +191,8 @@ atk wi edit <ファイル名> --body-file=<原稿の絶対パス>
 
 ## 注意点
 
-- **記載量の抑制とエージェント向け文書の構成**: 逐語引用を除く4,000字超の長大原稿は途中経過を削って要点に限定し、文書改訂を起草する時は`agent-basics:agent-document-standards`に従い細則追加より簡素化・統合を優先する。
+- **記載量の抑制とエージェント向け文書の構成**: 逐語引用を除く4,000字超の長大原稿は途中経過を削って要点に限定し、エージェント向け文書の改訂を起草する時は`agent-basics:agent-document-standards`に従い細則追加より簡素化・統合を優先する。
+  開発文書の動作の説明を変える要求を起草する時は、`agent-basics:writing-standards/references/artifact-writing.md`「設計の記録」で残す内容を先に選ぶ。
 
 ### 追記
 
