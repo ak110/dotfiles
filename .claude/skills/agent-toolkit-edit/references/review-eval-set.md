@@ -14,6 +14,7 @@
 | `投入前レビュー`の根拠の十分性 | `draft-cache-effect-missing`、`draft-cache-effect-sufficient`、`draft-export-effect-missing`、`draft-export-effect-sufficient` |
 | 停止対象の確定と残す機能、設定の作用範囲 | `intent-open-defect`、`intent-open-control`、`intent-fixed-defect`、`intent-fixed-control`、`config-boundaries-defect`、`config-boundaries-control` |
 | 設計への問いと確定した仕様の区別 | `design-question-defect`、`design-question-control`、`design-fixed-defect`、`design-fixed-control` |
+| 推測に基づく仕様変更を既存試験や導入の経緯と照らす | `stock-defect`、`stock-control` |
 | 通し番号と種類の区別、外部仕様が定める番号 | `small-trays`、`small-trays-control` |
 | 外部資料の主張の網羅と既存との差分を支える参照の判定 | `external-source-defect`、`external-source-control` |
 | `投入前レビュー`で、修正後も期待を満たせない条件と、外部の制約で残す条件を区別する | `draft-idle-defect`、`draft-idle-control` |
@@ -118,7 +119,7 @@ Claude Codeの`Agent`で起動した担当では、この指定をしても除�
 ### 原稿の再レビューと初回本文の事例
 
 `draft-partial`から`draft-pair-control`までの7件は、「評価の手順」に次を加える。
-素材と期待は`scripts/review_eval_draft_cases.json`にある。
+素材と期待は`scripts/review_eval_draft_checks.json`にある。
 
 - 起動側の`agent-toolkit/skills/delegate/roles/wi-draft-review.parent.md`と、担当側の`agent-toolkit/skills/delegate/roles/wi-draft-review.subagent.md`のバージョンを記録する。
   検収基準の`agent-toolkit/skills/draft-wi/references/review.md`のバージョンも記録する。
