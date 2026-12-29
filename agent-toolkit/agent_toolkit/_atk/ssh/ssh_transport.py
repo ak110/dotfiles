@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import quart
 
 from agent_toolkit._atk.ssh import ssh_mux
-from agent_toolkit._common import private_directory, storage_locations
+from agent_toolkit._common import private_directory
 from agent_toolkit._common.process_tree import (
     CommandTimeoutError,
     ProcessCancelled,
@@ -52,14 +52,7 @@ def _runtime_directory() -> pathlib.Path | None:
     if os.name != "posix":
         return None
     configured = os.environ.get("XDG_RUNTIME_DIR")
-    if configured is None:
-        if any(os.environ.get(name) for name in storage_locations.TEST_ENVS) and (
-            os.environ.get(storage_locations.ALLOW_USER_STORAGE_ENV) != "1"
-        ):
-            return None
-        candidate = f"/run/user/{os.getuid()}"
-    else:
-        candidate = configured
+    candidate = configured if configured is not None else f"/run/user/{os.getuid()}"
     if not candidate:
         return None
     path = pathlib.Path(candidate)
