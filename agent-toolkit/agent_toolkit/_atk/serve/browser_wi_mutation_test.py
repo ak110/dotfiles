@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _open_filters,
     _wait_connected,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import (
     SEND_ATTEMPTS,
@@ -210,12 +211,33 @@ async def test_edit_success_does_not_depend_on_auxiliary_detail_get(
 
 
 @routed_responses
+@pytest.mark.cpu_limit(2.0, reason="3〜4種の詳細更新操作の自己書き込み警告なしを同じサーバーとブラウザーで順に検証する。")
+@pytest.mark.parametrize(
+    "case_names",
+    [
+        tuple(list(_DETAIL_MUTATION_CASES)[:4]),
+        tuple(list(_DETAIL_MUTATION_CASES)[4:8]),
+        tuple(list(_DETAIL_MUTATION_CASES)[8:]),
+    ],
+    ids=["group-1", "group-2", "group-3"],
+)
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("case_name", list(_DETAIL_MUTATION_CASES))
-async def test_detail_mutation_self_write_does_not_warn(browser_harness: _BrowserHarness, case_name: str) -> None:
-    case = _DETAIL_MUTATION_CASES[case_name]
+async def test_detail_mutation_self_write_does_not_warn(browser_harness: _BrowserHarness, case_names: tuple[str, ...]) -> None:
     harness = browser_harness
     page = harness.page
+    for case_name in case_names:
+        try:
+            await _verify_detail_mutation_self_write(harness, page, case_name)
+            await assert_screen_layout(page)
+        except BaseException as error:
+            error.add_note(f"操作: {case_name}")
+            raise
+        finally:
+            await page.unroute_all(behavior="ignoreErrors")
+
+
+async def _verify_detail_mutation_self_write(harness: _BrowserHarness, page: playwright.async_api.Page, case_name: str) -> None:
+    case = _DETAIL_MUTATION_CASES[case_name]
     (_entry_path(harness.root, "target.md")).write_text(_state_text(case.content, case.state), encoding="utf-8")
     key = "target.md"
     await page.goto(f"{harness.base_url}/?filename=target.md")
@@ -549,21 +571,43 @@ async def test_save_failure_message_stays_at_scrolled_dialog_top(browser_harness
 
 
 @routed_responses
-@pytest.mark.cpu_limit(1.0, reason="隔離サーバーで応答切断と再読込を一つのブラウザーで検証する。")
+@pytest.mark.cpu_limit(2.5, reason="1つの操作の3通りの応答切断回復を同じサーバーとブラウザーで順に検証する。")
 @pytest.mark.parametrize("operation", ["save", "answer", "user-comment"])
-@pytest.mark.parametrize("recovery", ["resend", "watch-during", "reload", "press", "press-unsent", "watch-after"])
+@pytest.mark.parametrize(
+    "recoveries",
+    [("resend", "watch-during", "reload"), ("press", "press-unsent", "watch-after")],
+    ids=["resend-group", "press-group"],
+)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_detail_save_response_lost(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, operation: str, recovery: str
+    browser_harness: _BrowserHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    recoveries: tuple[str, ...],
 ) -> None:
     server_started_long_ago(monkeypatch)
-    harness = browser_harness
-    page = harness.page
+    harness, page = browser_harness, browser_harness.page
+    await page.clock.install()
+    for recovery in recoveries:
+        try:
+            await _verify_detail_save_response_lost(harness, page, operation, recovery)
+            await assert_screen_layout(page)
+        except BaseException as error:
+            error.add_note(f"操作: {operation}、回復: {recovery}")
+            raise
+        finally:
+            await page.unroute_all(behavior="ignoreErrors")
+            await page.evaluate("localStorage.clear()")
+            await page.goto("about:blank")
+
+
+async def _verify_detail_save_response_lost(
+    harness: _BrowserHarness, page: playwright.async_api.Page, operation: str, recovery: str
+) -> None:
     case = _DETAIL_MUTATION_CASES[operation]
     path = _entry_path(harness.root, "target.md")
     initial = _state_text(case.content, case.state)
     path.write_text(initial, encoding="utf-8")
-    await page.clock.install()
     await page.goto(f"{harness.base_url}/?filename=target.md")
     detail = page.locator("#detail-dialog")
     await detail.wait_for(state="visible")
@@ -643,9 +687,14 @@ async def test_detail_save_response_lost(
     assert path.read_text(encoding="utf-8") == saved
 
 
-@pytest.mark.parametrize(
-    ("metadata", "options"),
-    [
+@pytest.mark.cpu_limit(2.0, reason="7通りのUWI質問見出しと回答操作を同じサーバーとブラウザーで順に検証する。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_uwi_question_heading_and_answer_controls(browser_harness: _BrowserHarness) -> None:
+    harness = browser_harness
+    page = harness.page
+    path = _entry_path(harness.root, "target.md")
+    title = "通知の条件を変更するか？"
+    cases = (
         ("question_type: free-form\n", ()),
         ("question_type: future-type\n", ()),
         ("", ()),
@@ -653,51 +702,42 @@ async def test_detail_save_response_lost(
         ("question_type: choice\nchoices: [1, {label: 2}]\n", ()),
         ("question_type: choice\nchoices: [1, 2]\n", ("1", "2")),
         ("question_type: yes-no\n", ("はい", "いいえ")),
-    ],
-    ids=["old-free-form", "unknown", "missing", "empty-choices", "invalid-choices", "numeric-labels", "yes-no"],
-)
-@pytest.mark.asyncio(loop_scope="session")
-async def test_uwi_question_heading_and_answer_controls(
-    browser_harness: _BrowserHarness,
-    metadata: str,
-    options: tuple[str, ...],
-) -> None:
-    harness = browser_harness
-    page = harness.page
-    path = _entry_path(harness.root, "target.md")
-    title = "通知の条件を変更するか？"
-    initial = (
-        "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\n"
-        + metadata
-        + "---\n\n## 質問\n\n"
-        + title
-        + "\n\n## 選択肢と帰結\n\n現在の扱いを選ぶ。\n\n## 回答\n\n"
-        + "<!-- ユーザーはこの行以降に回答を追記する -->\n"
     )
-    path.write_text(initial, encoding="utf-8")
-    await page.goto(f"{harness.base_url}/?filename=target.md")
-    detail = page.locator("#detail-dialog")
-    await detail.wait_for(state="visible")
-    await playwright.async_api.expect(detail.locator("#detail-heading")).to_have_text("target.md inbox")
-    await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(title)
-    choices = detail.locator("#answer-choices")
-    field = detail.locator("#answer-input")
-    if options:
-        await playwright.async_api.expect(choices).to_be_visible()
-        await playwright.async_api.expect(choices.get_by_role("button")).to_have_text(list(options))
-        answer = options[0]
-        await choices.get_by_role("button", name=answer, exact=True).click()
-    else:
-        await playwright.async_api.expect(choices).to_be_hidden()
-        answer = "保存する入力"
-        await field.fill(answer)
-    await playwright.async_api.expect(field).to_have_value(answer)
-    assert harness.operations.answer_calls == 0
-    assert path.read_text(encoding="utf-8") == initial
-    await detail.locator("#save-answer-button").click()
-    await playwright.async_api.expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
-    assert harness.operations.answer_calls == 1
-    assert path.read_text(encoding="utf-8").endswith(answer + "\n")
+    for index, (metadata, options) in enumerate(cases):
+        initial = (
+            "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\n"
+            + metadata
+            + "---\n\n## 質問\n\n"
+            + title
+            + "\n\n## 選択肢と帰結\n\n現在の扱いを選ぶ。\n\n## 回答\n\n"
+            + "<!-- ユーザーはこの行以降に回答を追記する -->\n"
+        )
+        path.write_text(initial, encoding="utf-8")
+        await page.goto(f"{harness.base_url}/?filename=target.md")
+        detail = page.locator("#detail-dialog")
+        await detail.wait_for(state="visible")
+        await playwright.async_api.expect(detail.locator("#detail-heading")).to_have_text("target.md inbox")
+        await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(title)
+        choices = detail.locator("#answer-choices")
+        field = detail.locator("#answer-input")
+        if options:
+            await playwright.async_api.expect(choices).to_be_visible()
+            await playwright.async_api.expect(choices.get_by_role("button")).to_have_text(list(options))
+            answer = options[0]
+            await choices.get_by_role("button", name=answer, exact=True).click()
+        else:
+            await playwright.async_api.expect(choices).to_be_hidden()
+            answer = "保存する入力"
+            await field.fill(answer)
+        await playwright.async_api.expect(field).to_have_value(answer)
+        assert harness.operations.answer_calls == index
+        assert path.read_text(encoding="utf-8") == initial
+        await detail.locator("#save-answer-button").click()
+        await playwright.async_api.expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
+        assert harness.operations.answer_calls == index + 1
+        assert path.read_text(encoding="utf-8").endswith(answer + "\n")
+        await assert_screen_layout(page)
+        await page.evaluate("localStorage.clear()")
 
 
 @pytest.mark.asyncio(loop_scope="session")

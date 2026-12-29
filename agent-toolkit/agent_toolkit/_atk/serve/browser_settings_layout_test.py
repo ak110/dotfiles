@@ -27,6 +27,7 @@ from agent_toolkit._testing.serve_browser_layout_support import (
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    assert_screen_layout,
     expect_saved,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
@@ -213,61 +214,58 @@ async def test_loading_remote_host_keeps_rows_in_place(
 
 
 @pytest.mark.parametrize("width", (1280, 390))
-@pytest.mark.parametrize(
-    ("group", "row", "label", "value"),
-    [
-        ("connections", '[data-setting="claude_payg_account"]', "browser-test", "layout-account"),
-        ("automation", '[data-setting="session_review_auto_start"]', "browser-test", "false"),
-        ("repos", f'[data-repository="{_REPO}"]', "short_name", "layout-name"),
-    ],
+@pytest.mark.cpu_limit(
+    4.0, reason="3グループの設定入力と保存の前後で、操作していない行と保存ボタンの位置を同じブラウザーで比べる。"
 )
-@pytest.mark.cpu_limit(2.0, reason="設定画面の入力と保存の前後で、操作していない行と保存ボタンの位置を実ブラウザーで比べる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_typing_and_saving_do_not_move_other_settings(
     screen_harness: _ScreenHarness,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     width: int,
-    group: str,
-    row: str,
-    label: str,
-    value: str,
 ) -> None:
     page = screen_harness.page
     await _observe_settings_reads(page)
     await _prepare(screen_harness, tmp_path, monkeypatch, width)
     await _wait_settings_read(page)
     expect = playwright.async_api.expect
-    section = await _show_group(page, group)
-    item = section.locator(row)
-    await _open_setting(item)
-    following = item.locator("xpath=following-sibling::details[1]")
-    if await following.count():
-        await _open_setting(following)
-    control = item.get_by_label(label, exact=True)
-    await expect(control).to_be_visible()
-    save = item.locator(".settings-form-actions button[type=submit]")
-    watched = section.locator(_WATCHED)
-    await expect(save).to_be_disabled()
-    before = await _relative_boxes(section, watched)
-    save_before = await _relative_boxes(section, save)
-    original = await control.input_value()
-    await _fill(control, value)
-    await expect(save).to_be_enabled()
-    await _fill(control, original)
-    await expect(save).to_be_disabled()
-    await _fill(control, value)
-    await expect(save).to_be_enabled()
-    assert_unmoved(before, await _relative_boxes(section, watched), context=f"{group}の入力（幅{width}）")
-    await save.click()
-    await expect_saved(item)
-    item = section.locator(row)
-    save = item.locator(".settings-form-actions button[type=submit]")
-    await expect(save).to_be_disabled()
-    assert_unmoved(before, await _relative_boxes(section, watched), context=f"{group}の保存（幅{width}）")
-    save_after = await _relative_boxes(section, save)
-    (before_box,), (after_box,) = save_before.values(), save_after.values()
-    assert_unmoved({"保存ボタン": before_box}, {"保存ボタン": after_box}, context=f"{group}の保存ボタン（幅{width}）")
+    cases = (
+        ("connections", '[data-setting="claude_payg_account"]', "browser-test", "layout-account"),
+        ("automation", '[data-setting="session_review_auto_start"]', "browser-test", "false"),
+        ("repos", f'[data-repository="{_REPO}"]', "short_name", "layout-name"),
+    )
+    for group, row, label, value in cases:
+        section = await _show_group(page, group)
+        item = section.locator(row)
+        await _open_setting(item)
+        following = item.locator("xpath=following-sibling::details[1]")
+        if await following.count():
+            await _open_setting(following)
+        control = item.get_by_label(label, exact=True)
+        await expect(control).to_be_visible()
+        save = item.locator(".settings-form-actions button[type=submit]")
+        watched = section.locator(_WATCHED)
+        await expect(save).to_be_disabled()
+        before = await _relative_boxes(section, watched)
+        save_before = await _relative_boxes(section, save)
+        original = await control.input_value()
+        await _fill(control, value)
+        await expect(save).to_be_enabled()
+        await _fill(control, original)
+        await expect(save).to_be_disabled()
+        await _fill(control, value)
+        await expect(save).to_be_enabled()
+        assert_unmoved(before, await _relative_boxes(section, watched), context=f"{group}の入力（幅{width}）")
+        await save.click()
+        await expect_saved(item)
+        item = section.locator(row)
+        save = item.locator(".settings-form-actions button[type=submit]")
+        await expect(save).to_be_disabled()
+        assert_unmoved(before, await _relative_boxes(section, watched), context=f"{group}の保存（幅{width}）")
+        save_after = await _relative_boxes(section, save)
+        (before_box,), (after_box,) = save_before.values(), save_after.values()
+        assert_unmoved({"保存ボタン": before_box}, {"保存ボタン": after_box}, context=f"{group}の保存ボタン（幅{width}）")
+        await assert_screen_layout(page)
 
 
 @pytest.mark.cpu_limit(

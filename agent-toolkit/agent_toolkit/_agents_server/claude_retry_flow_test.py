@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from claude_agent_sdk._internal.message_parser import parse_message
 
-from agent_toolkit._agents_server import claude, manager, result_contract, resume_waits, state
+from agent_toolkit._agents_server import claude, manager, result_contract, resume_waits, state, state_publication
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._common import host_homes, quota_recovery
 from agent_toolkit._testing import late_descendant, limit_policies, manager_conversation
@@ -489,10 +489,10 @@ async def test_retry_kill_verifies_cli_process_exit(tmp_path: pathlib.Path, monk
             assert process.wait(timeout=0) is not None
 
 
-@pytest.mark.parametrize("switch_fails", [False, True])
+@pytest.mark.parametrize("outcome", ["interrupt", "failure", "force-connect", "force-init"])
 @pytest.mark.asyncio
 async def test_api_switch_serializes_kill_and_reports_switch_failure(
-    switch_fails: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    outcome: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     configure_claude_payg(monkeypatch)
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
@@ -500,16 +500,15 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     cli = _RetryCLI("retry-flow")
     resumed = _RetryCLI("retry-flow")
-    connect_started = asyncio.Event()
-    release_connect = asyncio.Event()
+    opening = asyncio.Event()
+    release = asyncio.Event()
 
-    async def connect() -> None:
-        connect_started.set()
-        await release_connect.wait()
-        if switch_fails:
+    async def pause(*_args: Any) -> None:
+        opening.set()
+        await release.wait()
+        if outcome == "failure":
             raise RuntimeError("API接続の初期化失敗")
 
-    monkeypatch.setattr(resumed, "connect", connect)
     clients = iter([cli, resumed])
     async with (
         manager.AgentsServerManager() as owner,
@@ -517,13 +516,26 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
     ):
         install_backend(owner, "claude", backend)
         started = await owner.start("claude:opus/medium", "処理", str(tmp_path))
+        session = owner.sessions[started["session_id"]]
+        if outcome == "force-init":
+            monkeypatch.setattr(session, "attach_executor_async", pause)
+        else:
+            monkeypatch.setattr(resumed, "connect", pause)
         manager_conversation.activate(owner)
         cli.messages.put_nowait(_limit("seven_day"))
         cli.messages.put_nowait(_retry())
-        await connect_started.wait()
-        if switch_fails:
-            session = owner.sessions[started["session_id"]]
-            terminal_during_init_log: list[bool] = []
+        await opening.wait()
+        notifications: list[str] = []
+
+        def record(ended: state.SessionState) -> None:
+            if ended is session:
+                notifications.append(ended.status)
+
+        terminal_during_init_log: list[bool] = []
+        prior_error = {"message": "停止前の診断"}
+        if outcome == "force-init":
+            session.error = prior_error.copy()
+        elif outcome == "failure":
             original_public = claude._InitializationDiagnostic.public_async
 
             async def inspect_during_init_log(self: Any) -> Mapping[str, object]:
@@ -531,17 +543,29 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
                 return await original_public(self)
 
             monkeypatch.setattr(claude._InitializationDiagnostic, "public_async", inspect_during_init_log)
-            release_connect.set()
-            result = await manager_conversation.wait(owner)
+        state_publication.add_terminal_listener(record)
+        try:
+            if outcome == "failure":
+                release.set()
+                result = await manager_conversation.wait(owner)
+            elif outcome == "interrupt":
+                kill = asyncio.create_task(owner.kill(session.session_id))
+                release.set()
+                result = await kill
+            else:
+                result = await owner.kill(session.session_id, force=True)
+        finally:
+            state_publication.remove_terminal_listener(record)
+        assert notifications == [result["status"]]
+        assert not session.awaiting_auto_resume
+        if outcome == "failure":
             assert terminal_during_init_log == [False]
             assert result["status"] == "failed"
             assert "初期化失敗" in result["error"]["message"]
             assert result["error"]["cause"]["apiErrorStatus"] == 429
         else:
-            kill = asyncio.create_task(owner.kill(started["session_id"]))
-            release_connect.set()
-            result = await kill
             assert result["status"] == "interrupted"
+            assert result.get("error") == (prior_error if outcome == "force-init" else None)
         assert cli.disconnected and resumed.disconnected
 
 

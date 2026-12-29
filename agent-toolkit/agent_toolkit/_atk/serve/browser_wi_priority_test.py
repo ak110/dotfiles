@@ -11,6 +11,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _open_filters,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _open_detail_more_if_needed
@@ -199,70 +200,69 @@ async def test_browser_recovers_after_priority_conflict(browser_harness: _Browse
 
 
 @routed_responses
-@pytest.mark.parametrize("chips", ["none", "many", "many-and-low"])
-@pytest.mark.parametrize(
-    ("name", "one_line"),
-    [
-        ("アルファ", True),
-        ("社内ポータル管理", True),
-        ("recordingstudio", True),
-        ("とても長い名前を付けた日本語のリポジトリの表示名とその補足", False),
-        ("a" * 60, False),
-    ],
-    ids=["short-japanese", "japanese", "unbroken-ascii", "long-japanese", "long-unbroken-ascii"],
-)
+@pytest.mark.cpu_limit(1.5, reason="3通りのチップ数と5通りのリポジトリ名を同じサーバーとブラウザーで順に検証する。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_repository_name_wraps_only_when_it_cannot_fit(
-    browser_harness: _BrowserHarness, chips: str, name: str, one_line: bool
-) -> None:
+async def test_repository_name_wraps_only_when_it_cannot_fit(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     _entry_path(browser_harness.root, "chips.md").write_text(
         "---\ntype: awi\nstate: processing\ntarget_repo: github.com/example/repo\n---\n\n# 複数のチップを持つ行\n",
         encoding="utf-8",
     )
+    names = (
+        ("アルファ", True),
+        ("社内ポータル管理", True),
+        ("recordingstudio", True),
+        ("とても長い名前を付けた日本語のリポジトリの表示名とその補足", False),
+        ("a" * 60, False),
+    )
+    current_chips = "none"
 
     async def with_chips(route: playwright.async_api.Route) -> None:
         response = await route.fetch()
         payload = await response.json()
         for entry in payload["entries"]:
-            if entry["filename"] == "chips.md" and chips != "none":
+            if entry["filename"] == "chips.md" and current_chips != "none":
                 entry.update(
                     merge_pending=True,
                     blocked_reason="dependency-unmet-internal",
                     plan=True,
-                    **({"priority": "low"} if chips == "many-and-low" else {}),
+                    **({"priority": "low"} if current_chips == "many-and-low" else {}),
                 )
         await route.fulfill(response=response, json=payload)
 
     await page.route("**/api/entries?*", with_chips)
     await page.set_viewport_size({"width": 320, "height": 640})
-    await page.goto(browser_harness.base_url + "/")
-    row = page.locator("#entry-list .entry-row").filter(has=page.locator('.entry-select[data-key="chips.md"]'))
-    await playwright.async_api.expect(row.locator(".status-chip")).to_have_count(
-        {"none": 1, "many": 4, "many-and-low": 5}[chips]
-    )
-    # 一覧は描き直すたびに行を作り直すため、行を探すことと測ることを画面の中で続けて行う。 pyfltr: allow-comment(判断の理由)
-    measured = await page.evaluate(
-        """name => {
-          const row = document.querySelector('.entry-select[data-key="chips.md"]').closest('.entry-row');
-          const cell = row.querySelector('.target-repo-cell');
-          cell.textContent = name;
-          const range = document.createRange();
-          range.selectNodeContents(cell);
-          const chips = [...row.querySelectorAll('.status-chip')];
-          return {
-            lines: new Set([...range.getClientRects()].map(box => box.top)).size,
-            overflow: [document.documentElement, cell, ...chips].some(node => node.scrollWidth > node.clientWidth),
-            outside: cell.getBoundingClientRect().right - row.getBoundingClientRect().right,
-            split: chips.filter(chip => {
-              const text = document.createRange();
-              text.selectNodeContents(chip);
-              return text.getClientRects().length > 1;
-            }).map(chip => chip.textContent),
-          };
-        }""",
-        name,
-    )
-    assert (measured["lines"] == 1) is one_line, measured
-    assert not measured["overflow"] and measured["outside"] <= 0, measured
-    assert not measured["split"], measured
+    for chips in ("none", "many", "many-and-low"):
+        current_chips = chips
+        await page.goto(browser_harness.base_url + "/")
+        row = page.locator("#entry-list .entry-row").filter(has=page.locator('.entry-select[data-key="chips.md"]'))
+        await playwright.async_api.expect(row.locator(".status-chip")).to_have_count(
+            {"none": 1, "many": 4, "many-and-low": 5}[chips]
+        )
+        # 一覧は描き直すたびに行を作り直すため、行を探すことと測ることを画面の中で続けて行う。 pyfltr: allow-comment(判断の理由)
+        for name, one_line in names:
+            measured = await page.evaluate(
+                """name => {
+                  const row = document.querySelector('.entry-select[data-key="chips.md"]').closest('.entry-row');
+                  const cell = row.querySelector('.target-repo-cell');
+                  cell.textContent = name;
+                  const range = document.createRange();
+                  range.selectNodeContents(cell);
+                  const chips = [...row.querySelectorAll('.status-chip')];
+                  return {
+                    lines: new Set([...range.getClientRects()].map(box => box.top)).size,
+                    overflow: [document.documentElement, cell, ...chips].some(node => node.scrollWidth > node.clientWidth),
+                    outside: cell.getBoundingClientRect().right - row.getBoundingClientRect().right,
+                    split: chips.filter(chip => {
+                      const text = document.createRange();
+                      text.selectNodeContents(chip);
+                      return text.getClientRects().length > 1;
+                    }).map(chip => chip.textContent),
+                  };
+                }""",
+                name,
+            )
+            assert (measured["lines"] == 1) is one_line, (chips, name, measured)
+            assert not measured["overflow"] and measured["outside"] <= 0, (chips, name, measured)
+            assert not measured["split"], (chips, name, measured)
+        await assert_screen_layout(page)

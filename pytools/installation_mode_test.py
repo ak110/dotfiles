@@ -41,6 +41,8 @@ def test_minimal_step_selection_keeps_shell_and_dotfiles_foundation(monkeypatch)
         "setup_agy_cli",
         "setup_herdr_cli",
         "setup_opencode_cli",
+        "antigravity_plugin",
+        "install_opencode_toolkit",
         "warmup_agents_server",
         "install_claude_plugins",
         "install_codex_plugins",

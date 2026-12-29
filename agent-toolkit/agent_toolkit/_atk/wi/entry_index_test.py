@@ -97,7 +97,7 @@ def test_index_invalidates_changed_file_and_removes_deleted_file(
     assert len(parses) == 1
 
 
-def test_index_omits_file_moved_during_parse(
+def test_index_reports_file_changed_during_parse(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -110,9 +110,15 @@ def test_index_omits_file_moved_during_parse(
 
     monkeypatch.setattr(entry_index.frontmatter, "parse_frontmatter", moving_parse)
 
-    result, warnings = entry_index.EntryIndex(tmp_path).scan(("inbox",))
+    index = entry_index.EntryIndex(tmp_path)
+    index.enable_change_tracking()
+    result, warnings = index.scan(("inbox",))
 
     assert not result
+    assert [(warning["state"], warning["filename"]) for warning in warnings] == [("unknown", path.name)]
+    monkeypatch.setattr(entry_index.frontmatter, "parse_frontmatter", original_parse)
+    updated, warnings = index.scan(("adopted",))
+    assert [entry.path for entry in updated] == [path]
     assert not warnings
 
 

@@ -50,6 +50,8 @@ def _is_installed_mcp_target(target: str, home: pathlib.Path) -> bool:
         return False
     if len(parts) == 4 and parts[0] == "dotfiles":
         return parts[1] in {"agent-toolkit", "agent-toolkit-agy"}
+    if len(parts) == 7 and parts[:3] == ("dotfiles", ".local-plugin-marketplace", "releases"):
+        return re.fullmatch(r"[0-9a-f]{16}", parts[3]) is not None and parts[4] in {"agent-toolkit", "agent-toolkit-agy"}
     return (
         len(parts) == 8
         and parts[0] in {".claude", ".codex"}

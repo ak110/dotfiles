@@ -351,6 +351,7 @@ def _pnpm_config_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 
 
 def _opencode_toolkit_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _publish_release(tmp_path)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
     monkeypatch.setattr(setup_opencode_cli, "find_launcher", lambda: tmp_path / "opencode")
     monkeypatch.setattr(install_opencode_toolkit, "sync", _raise(OSError("配布ファイルの書き込みに失敗")))
@@ -414,6 +415,7 @@ def _claude_settings_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 
 
 def _agy_plugin_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _publish_release(tmp_path)
     monkeypatch.setattr(common, "resolve_executable", lambda _name, **_kwargs: tmp_path / "agy")
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
     monkeypatch.setattr(antigravity_plugin, "sync", _raise(OSError("配布ファイルの書き込みに失敗")))

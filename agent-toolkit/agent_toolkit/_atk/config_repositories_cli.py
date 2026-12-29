@@ -93,6 +93,7 @@ def update_repositories(
     repositories = config_repositories.merge(shared, local)
     repo_id, located = config_repositories.identifier(args.repo)
     exists = repo_id in repositories
+    _require_editable_entry(shared, repo_id)
     if args.repos_subcommand == "add" and exists:
         change = "一覧にあるこのリポジトリの登録で" if settings_form else "`atk config repos set`で"
         raise ValueError(Check.MISTAKE.explain(f"登録済み: {repo_id}。{change}属性を変更する"))
@@ -271,6 +272,13 @@ def _save_short_name(shared_path: pathlib.Path, alias: pathlib.Path, repo_id: st
     )
 
 
+def _require_editable_entry(shared: config_repositories.Repositories, repo_id: str) -> None:
+    if repo_id in shared and not shared[repo_id]:
+        raise ValueError(
+            Check.MISTAKE.explain(f"{repo_id}にはこのバージョンで扱えない属性があるため、atkを更新してから変更する")
+        )
+
+
 def _with_shared_entry(
     shared: dict[str, str],
     repo_id: str,
@@ -278,6 +286,7 @@ def _with_shared_entry(
     fields: set[str] | None,
 ) -> dict[str, str]:
     existing = config_repositories.parse_shared(shared.get("repositories", "{}"))
+    _require_editable_entry(existing, repo_id)
     repositories: dict[str, object] = dict(existing)
     if attributes is None:
         repositories.pop(repo_id, None)
@@ -294,7 +303,8 @@ def _with_shared_entry(
         repositories[repo_id] = {key: value for key, value in existing[repo_id].items() if key not in fields} | {
             key: value for key, value in attributes.items() if key in fields
         }
-    config_repositories.parse_shared(json.dumps(repositories))
+    if repo_id in repositories:
+        config_repositories.parse_shared(json.dumps({repo_id: repositories[repo_id]}))
     return {**shared, "repositories": json.dumps(repositories, ensure_ascii=False, sort_keys=True)}
 
 

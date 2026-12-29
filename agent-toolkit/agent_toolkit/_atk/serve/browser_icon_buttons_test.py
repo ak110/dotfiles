@@ -41,9 +41,9 @@ async def test_icon_buttons_have_one_size_on_every_screen(
     report = uwi_thread.new_report_thread("# 報告: 一覧の並びを変えた").render()
     entry_path(entries, "report.md").write_text(f"{head}\n\n{report}", encoding="utf-8")
     base = screen_harness.base_url
-    context = await browser.new_context(has_touch=phone, is_mobile=phone)
+    context = await browser.new_context(has_touch=True, is_mobile=True) if phone else None
     expect = playwright.async_api.expect
-    page = await context.new_page()
+    page = await context.new_page() if context is not None else screen_harness.page
 
     async def assert_sizes(place: str, *names: str) -> None:
         for name in names:
@@ -52,33 +52,51 @@ async def test_icon_buttons_have_one_size_on_every_screen(
         assert not found, f"{place}（{'スマホ' if phone else 'マウス'}）: {found}"
 
     try:
+        await page.set_viewport_size({"width": 1280, "height": 800})
+        await page.goto(base + "/")
         for width, height in ((1280, 800), (320, 640)):
             async with _at_viewport(page, width, height):
-                await page.goto(base + "/")
                 await assert_sizes("WIの一覧", "awi.mdのファイル名をコピー")
                 await page.locator("#create-button").click()
                 await assert_sizes("新規追加", "閉じる")
+                await page.locator("#create-dialog").get_by_role("button", name="閉じる", exact=True).click()
 
-                await page.goto(base + "/?filename=report.md")
+        await page.set_viewport_size({"width": 1280, "height": 800})
+        await page.goto(base + "/?filename=report.md")
+        for width, height in ((1280, 800), (320, 640)):
+            async with _at_viewport(page, width, height):
                 await assert_sizes("WIの詳細", "ファイル名をコピー", "先頭へ", "末尾へ", "閉じる", "ファイルを選ぶ")
                 await page.locator("#detail-metadata").get_by_role("link", name="adopted.md").click()
-                await expect(page.locator(".wi-reference-dialog").get_by_role("button", name="閉じる")).to_be_visible()
+                ref_close = page.locator(".wi-reference-dialog").get_by_role("button", name="閉じる")
+                await expect(ref_close).to_be_visible()
                 await assert_sizes("参照先のWI")
+                await ref_close.click()
 
+        for width, height in ((1280, 800), (320, 640)):
+            async with _at_viewport(page, width, height):
                 await page.goto(base + "/plans")
                 if width == 320:
                     await page.locator("#files .file").first.click()
                 await assert_sizes("レビューの記録", "本文をコピー", "先頭へ")
 
-                await page.goto(base + "/sessions")
+        await page.set_viewport_size({"width": 1280, "height": 800})
+        await page.goto(base + "/sessions")
+        for width, height in ((1280, 800), (320, 640)):
+            async with _at_viewport(page, width, height):
+                if width == 320:
+                    await page.goto(base + "/sessions")
                 await assert_sizes("セッションの一覧", *(["子セッションを展開する: aki/proj"] if width == 320 else []))
                 await page.locator("#sessions .session-item").filter(has_text="proj").first.click()
                 await assert_sizes("セッション", "前のユーザー発話", "先頭へ", *([] if phone else ["この発話を開く"]))
                 await page.get_by_role("searchbox", name="記録内検索").fill("Claude")
                 await assert_sizes("記録内検索", "前の一致", "次の一致")
 
-                await page.goto(base + "/settings")
+        await page.set_viewport_size({"width": 1280, "height": 800})
+        await page.goto(base + "/settings")
+        for width, height in ((1280, 800), (320, 640)):
+            async with _at_viewport(page, width, height):
                 await expect(page.locator(".settings-guide").filter(visible=True)).to_have_count(1)
                 await assert_sizes("設定")
     finally:
-        await context.close()
+        if context is not None:
+            await context.close()

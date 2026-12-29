@@ -300,13 +300,11 @@ class EntryIndex:
         real_directories: dict[str, str] = {}
         still_pending: set[pathlib.Path] = set()
         for path in sorted(pending):
-            indexed = self._index_path(path, self._cache, real_directories, scan_started_ns, warnings)
+            indexed = self._index_path(path, self._cache, real_directories, scan_started_ns, warnings, still_pending)
             if indexed is None:
                 continue
             real_path, cached, entry = indexed
             self._cache[real_path] = cached
-            if not cached.trusted:
-                still_pending.add(path)
             if entry is not None:
                 refreshed[path] = entry
 
@@ -337,13 +335,11 @@ class EntryIndex:
         for path in iter_entry_paths(self._private_notes, on_error=unreadable):
             if stop is not None and stop.is_set():
                 return [], []
-            indexed = self._index_path(path, previous_cache, real_directories, scan_started_ns, warnings)
+            indexed = self._index_path(path, previous_cache, real_directories, scan_started_ns, warnings, pending)
             if indexed is None:
                 continue
             real_path, cached, entry = indexed
             next_cache[real_path] = cached
-            if not cached.trusted:
-                pending.add(path)
             if entry is not None:
                 result.append(entry)
         self._cache = next_cache
@@ -410,6 +406,7 @@ class EntryIndex:
         real_directories: dict[str, str],
         scan_started_ns: int,
         warnings: list[dict[str, str]],
+        pending: set[pathlib.Path],
     ) -> tuple[str, _CacheEntry, IndexedEntry | None] | None:
         state = "unknown"
         try:
@@ -505,7 +502,9 @@ class EntryIndex:
             except OSError:
                 warnings.append(_warning(path, state, "ファイル情報を読み取れません", _unreadable_next_action(path)))
                 return None
-            if (current_stat.st_mtime_ns, current_stat.st_size) != (file_stat.st_mtime_ns, file_stat.st_size):
+            if (current_stat.st_mtime_ns, current_stat.st_size, current_stat.st_ctime_ns) != stamp:
+                warnings.append(_warning(path, state, "読み取り中にWIが更新されました", "一覧を再読み込みする"))
+                pending.add(path)
                 return None
             if cached.trusted and self._cache_path is not None and _json_round_trips(metadata):
                 self._saved[real_path] = [
@@ -520,6 +519,8 @@ class EntryIndex:
                 ]
                 self._saved_dirty = True
         assert cached is not None
+        if not cached.trusted:
+            pending.add(path)
         try:
             state = "inbox" if cached.parsed.frontmatter_broken else entry_state_from_metadata(path, cached.parsed.metadata)
         except ActionableError as error:

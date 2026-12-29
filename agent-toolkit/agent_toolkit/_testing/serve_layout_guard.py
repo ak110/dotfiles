@@ -196,6 +196,8 @@ GROUP_GAPS_SCRIPT = """() => {
   return found;
 }"""
 
+END_OF_TEST_CHECKS_SCRIPT = f"() => [({DANGER_ROLES_SCRIPT})(), ({GROUP_GAPS_SCRIPT})(), ({ICON_BUTTONS_SCRIPT})()]"
+
 # 組の並び（ui-fields）ごとに、欄の右端と左端の差、組の中（ラベル・欄・文・ボタンの間）と組の間の間隔を返す。
 # 欄の直後にない文（awayFromControl）と、組を入れ子にした組どうしの間隔（betweenNested）も返す。
 # 組の欄の側に入れた並びは、広い幅では1行になるため、行の右端だけを見る。その外側の組の名前は見出しなので、組の中の間隔に含めない。 pyfltr: allow-comment(判断の理由)
