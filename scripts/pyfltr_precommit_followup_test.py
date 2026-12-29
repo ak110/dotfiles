@@ -133,3 +133,27 @@ def test_first_check_of_a_change_covers_everything(tmp_path: pathlib.Path, monke
     launched = _record_pyfltr(monkeypatch, whole=whole)
     assert pyfltr_precommit.main(["--review-static", base]) == 0
     assert len(whole) == 1 and "scan_invariant_test.py" in _targets(repo, launched[-1])
+
+
+@pytest.mark.parametrize("base_kind", ["same", "later", "earlier"])
+def test_followup_from_unintegrated_base(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, base_kind: str) -> None:
+    repo, integrated = _reviewed_lane(tmp_path, monkeypatch)
+    run_git(repo, "checkout", "--quiet", "-b", "next")
+    base = git_output(repo, "rev-parse", "HEAD")
+    (repo / "second_test.py").write_text(_TEST.format(value=2), encoding="utf-8")
+    head = commit_all(repo, "次のWI")
+    whole: list[list[str]] = []
+    launched = _record_pyfltr(monkeypatch, whole=whole)
+    assert pyfltr_precommit.main(["--review-static", base, "--whole"]) == 0
+    assert verification_records.needs_review_static(repo, head)
+    whole.clear()
+    launched.clear()
+    (repo / "first_test.py").write_text(_TEST.format(value=3), encoding="utf-8")
+    commit_all(repo, "手直し")
+    current = {"same": base, "later": head, "earlier": integrated}[base_kind]
+    assert pyfltr_precommit.main(["--review-static", current]) == 0
+    if base_kind == "earlier":
+        assert len(whole) == 1 and "scan_invariant_test.py" in _targets(repo, launched[-1])
+    else:
+        assert not whole
+        assert _targets(repo, launched[-1]) == ["first_test.py"]
