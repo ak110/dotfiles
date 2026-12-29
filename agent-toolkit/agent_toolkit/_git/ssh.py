@@ -121,11 +121,15 @@ def _prune_stale_configs(
 
 def _private_runtime(environment: Mapping[str, str]) -> pathlib.Path | None:
     configured = environment.get("XDG_RUNTIME_DIR")
-    candidate = configured if configured is not None else f"/run/user/{os.getuid()}"
-    if not candidate:
+    if configured is not None:
+        path = pathlib.Path(configured)
+        return path if configured and path.is_absolute() and _private_directory(path) else None
+    if any(os.environ.get(name) for name in storage_locations.TEST_ENVS) and (
+        os.environ.get(storage_locations.ALLOW_USER_STORAGE_ENV) != "1"
+    ):
         return None
-    path = pathlib.Path(candidate)
-    return path if path.is_absolute() and _private_directory(path) else None
+    path = pathlib.Path(f"/run/user/{os.getuid()}")
+    return path if _private_directory(path) else None
 
 
 def _private_directory(path: pathlib.Path) -> bool:

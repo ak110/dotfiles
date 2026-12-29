@@ -135,6 +135,10 @@ def test_isolated_runtime_dir_never_falls_back_to_user_runtime_dir(
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(missing))
     assert ssh._private_runtime(os.environ) is None
     assert ssh.command(os.environ) == ssh.PLAIN_COMMAND
+    # env={}のようにXDG_RUNTIME_DIRを落とした呼び出しでも、試験隔離中は/run/user/<uid>へ書かない。
+    # pyfltr: allow-comment(判断の理由)
+    assert ssh._private_runtime({}) is None
+    assert ssh.command({}) == ssh.PLAIN_COMMAND
 
 
 def test_network_git_sets_ssh_variant_alongside_git_ssh_command(
