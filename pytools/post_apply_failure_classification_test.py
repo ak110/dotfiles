@@ -52,7 +52,6 @@ from pytools._internal import (
     setup_statusline_binary,
     setup_tmpfiles_clean,
     setup_tmux_plugins,
-    update_claude_settings,
     update_npmrc,
     update_vscode_settings,
     warmup_agents_server,
@@ -378,7 +377,7 @@ def _plugin_cache_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
         version = cache / f"1.0.{index}"
         version.mkdir(parents=True)
         os.utime(version, (index + 1, index + 1))
-    monkeypatch.setattr(prune_claude_plugin_cache, "_INSTALLED_PLUGINS_PATH", tmp_path / "plugins" / "installed_plugins.json")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(prune_claude_plugin_cache, "_current_install_paths", lambda: {("market", "plugin"): {cache / "1.0.3"}})
     monkeypatch.setattr(claude_plugin_references, "scan", lambda: ())
     monkeypatch.setattr(prune_claude_plugin_cache.common.shutil, "rmtree", _raise(PermissionError("denied")))
@@ -409,8 +408,7 @@ def _codex_snapshot_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
 
 
 def _claude_settings_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(update_claude_settings, "_SETTINGS_PATH", tmp_path / "settings.json")
-    monkeypatch.setattr(update_claude_settings, "_CONFIG_PATH", tmp_path / ".claude.json")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(common, "write_settings_hybrid", lambda *_args, **_kwargs: False)
 
 

@@ -45,7 +45,7 @@ class TestStripRemovedKeys:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         settings_path = _setup_run_paths(tmp_path, monkeypatch, {})
-        config_path = tmp_path / "claude.json"
+        config_path = tmp_path / ".claude.json"
         existing = {"autoMode": {"allowMode": "extend", "allow": ["ユーザー独自ルール"]}}
         settings_path.write_text(json.dumps(existing, ensure_ascii=False), encoding="utf-8")
         config_path.write_text(json.dumps(existing, ensure_ascii=False), encoding="utf-8")
@@ -62,7 +62,7 @@ class TestStripRemovedKeys:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         settings_path = _setup_run_paths(tmp_path, monkeypatch, {"verbose": False})
-        config_path = tmp_path / "claude.json"
+        config_path = tmp_path / ".claude.json"
         settings_path.write_text(json.dumps({"verbose": True}, ensure_ascii=False), encoding="utf-8")
         config_path.write_text(json.dumps({"verbose": True, "other": 1}, ensure_ascii=False), encoding="utf-8")
 
@@ -152,7 +152,7 @@ class TestStripRemovedListItems:
             ),
             encoding="utf-8",
         )
-        config_path = tmp_path / "claude.json"
+        config_path = tmp_path / ".claude.json"
         config_path.write_text(
             json.dumps(
                 {"autoMode": {"allow": [f"{old_rule_marker} を含む config 側項目"]}},
@@ -162,8 +162,7 @@ class TestStripRemovedListItems:
         )
 
         _use_managed_files(monkeypatch, tmp_path, managed_settings_path, managed_config_path)
-        monkeypatch.setattr(mod, "_SETTINGS_PATH", settings_path)
-        monkeypatch.setattr(mod, "_CONFIG_PATH", config_path)
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
 
         mod.run()
 
@@ -316,12 +315,11 @@ class TestStripStaleLabeledListItems:
             ),
             encoding="utf-8",
         )
-        config_path = tmp_path / "claude.json"
+        config_path = tmp_path / ".claude.json"
         config_path.write_text(json.dumps({}, ensure_ascii=False), encoding="utf-8")
 
         _use_managed_files(monkeypatch, tmp_path, managed_settings_path, managed_config_path)
-        monkeypatch.setattr(mod, "_SETTINGS_PATH", settings_path)
-        monkeypatch.setattr(mod, "_CONFIG_PATH", config_path)
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
 
         mod.run()
 
@@ -404,7 +402,7 @@ class TestStripModelAutoCompactWindow:
 
     def test_claude_json_is_not_touched(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         _setup_run_paths(tmp_path, monkeypatch, {})
-        config_path = tmp_path / "claude.json"
+        config_path = tmp_path / ".claude.json"
         existing = {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}}
         config_path.write_text(json.dumps(existing), encoding="utf-8")
 

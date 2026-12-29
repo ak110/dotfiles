@@ -78,7 +78,7 @@ class TestCodexMcpRegistration:
 
     def test_user_registration_is_preserved(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         _setup_run_paths(tmp_path, monkeypatch, {})
-        config_path = tmp_path / "claude.json"
+        config_path = tmp_path / ".claude.json"
         codex = {"type": "stdio", "command": "codex", "args": ["mcp-server"], "env": {}, "timeout": 7_200_000}
         existing = {"mcpServers": {"codex": codex}}
         config_path.write_text(json.dumps(existing), encoding="utf-8")
