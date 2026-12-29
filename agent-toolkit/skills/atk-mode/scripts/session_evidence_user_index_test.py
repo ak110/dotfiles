@@ -1,12 +1,15 @@
 import datetime
 import os
 import pathlib
+import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
 import session_evidence_user_index
 import session_review_evidence as evidence
-from agent_toolkit._common import derived_index, host_homes, launch_tree
+from agent_toolkit._common import derived_index, host_homes, launch_tree, state_paths
 from agent_toolkit._testing.session_evidence_support import codex_item, read_jsonl, timestamped_entry, write_jsonl
 
 _TIME = "2026-12-21T12:00:00+00:00"
@@ -89,7 +92,13 @@ def test_scan_users(capsys, monkeypatch):
         ("session_evidence_extract_claude", True),
         ("agent_toolkit._common.runtime_inserted", True),
         ("agent_toolkit._common.session_family", True),
+        ("agent_toolkit._common.record_rows", True),
+        ("agent_toolkit._common.session_record_data", True),
+        ("session_evidence_extract_questions", True),
         ("agent_toolkit._common.launch_tree", False),
+        ("agent_toolkit._common.next_action", False),
+        ("agent_toolkit._common.bash_invocations", False),
+        ("agent_toolkit._common.storage_locations", False),
         ("agent_toolkit._atk.lane_records", False),
     ],
 )
@@ -164,3 +173,117 @@ def test_scan_tracks_archiving(capsys, monkeypatch, operation):
         moved.rename(path)
         assert evidence.main(_ARGS) == 0
         assert [e["record"] for e in read_jsonl(capsys, raw=True) if e["kind"] == "user"] == [str(path)]
+
+
+def _user_file(monkeypatch):
+    path = host_homes.claude_config_dir() / "projects/a.jsonl"
+    write_jsonl(path, [timestamped_entry(_TIME, "候補")])
+    os.utime(path, (0, 0))
+    version = ["a"]
+    monkeypatch.setattr(derived_index, "code_version", lambda *args, **kwargs: version[0] * 64)
+    monkeypatch.setattr(launch_tree, "current", lambda: None)
+    return path, version
+
+
+def _count(pattern="候補"):
+    return session_evidence_user_index.scan_users(re.compile(pattern))[-1]["count"]
+
+
+def test_alternating_extractions_keep_their_indexes(monkeypatch):
+    path, version = _user_file(monkeypatch)
+    load = session_evidence_user_index._load_records_checked
+    loaded = []
+    monkeypatch.setattr(session_evidence_user_index, "_load_records_checked", lambda key: loaded.append(key) or load(key))
+    for name in "abcabc":
+        version[0] = name
+        assert _count() == 1
+    assert loaded == [str(path)] * 3
+
+
+def test_only_unused_indexes_are_removed(monkeypatch):
+    _, version = _user_file(monkeypatch)
+    for name in "ab":
+        version[0] = name
+        _count()
+    directory = state_paths.state_dir() / "session-review/user-events"
+    old = directory.with_suffix(".json")
+    old.touch()
+    for index in (old, *directory.glob("*.json")):
+        os.utime(index, (0, 0))
+    _count()
+    assert not old.exists()
+    assert {path.name for path in directory.iterdir()} == {"b" * 64 + ".json", "b" * 64 + ".lock"}
+
+
+def test_reading_for_one_extraction_does_not_block_another(monkeypatch):
+    _, version = _user_file(monkeypatch)
+    _count()
+    load = session_evidence_user_index._load_records_checked
+    reading = threading.Event()
+    answered = threading.Event()
+
+    def read(key):
+        reading.set()
+        assert answered.wait(30)
+        return load(key)
+
+    monkeypatch.setattr(session_evidence_user_index, "_load_records_checked", read)
+    version[0] = "b"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(_count)
+        assert reading.wait(30)
+        version[0] = "a"
+        try:
+            assert pool.submit(_count).result(timeout=30) == 1
+        finally:
+            answered.set()
+        assert first.result() == 1
+
+
+def test_waiting_query_reuses_finished_read(monkeypatch):
+    path = host_homes.claude_config_dir() / "projects/a.jsonl"
+    write_jsonl(path, [timestamped_entry(_TIME, "候補")])
+    os.utime(path, (0, 0))
+    load = session_evidence_user_index._load_records_checked
+    loaded = []
+    reading = threading.Event()
+    waiting = threading.Event()
+    lock = session_evidence_user_index.file_lock
+    acquire = lock.acquire_until
+
+    def notice(*args, **kwargs):
+        if reading.is_set():
+            waiting.set()
+        acquire(*args, **kwargs)
+
+    def read(key):
+        loaded.append(key)
+        reading.set()
+        assert waiting.wait(30)
+        return load(key)
+
+    monkeypatch.setattr(lock, "acquire_until", notice)
+    monkeypatch.setattr(session_evidence_user_index, "_load_records_checked", read)
+    monkeypatch.setattr(launch_tree, "current", lambda: None)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(session_evidence_user_index.scan_users, re.compile("候補"))
+        assert reading.wait(30)
+        second = pool.submit(session_evidence_user_index.scan_users, re.compile("別の語"))
+        assert first.result()[-1]["count"] == 1
+        assert second.result()[-1]["count"] == 0
+    assert loaded == [str(path)]
+
+
+def test_parallel_read_preserves_users_and_gaps(monkeypatch):
+    home = host_homes.codex_home()
+    projects = host_homes.claude_config_dir() / "projects"
+    keys = []
+    for i in range(32):
+        path = projects / f"{i}.jsonl"
+        write_jsonl(path, [timestamped_entry(_TIME, f"候補{i}")])
+        keys.append(str(path))
+    path.write_text("{", encoding="utf-8")
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
+    assert list(session_evidence_user_index._read_many(keys, projects, home)) == [
+        session_evidence_user_index._read(key, projects, home) for key in keys
+    ]
