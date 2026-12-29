@@ -416,14 +416,18 @@ class RequestHandler:
             else:
                 self._answer_sends(requests, refusal)
             return
+        else:
+            if response.get("delivery") == "reply_handoff_required":
+                response["handoff_from"] = self.agent_id
+            previous = response.pop("previous_result", None)
+            # 記録の待ちの間に届いた中断の印も下で消す。残すと、後の追送が始まる前に取りやめになる。
+            # pyfltr: allow-comment(判断の理由)
+            batched = {} if self.session is None else await self._record_later(self.session, later, response)
         finally:
             opening_guard.STOPPED.reset(token)
             self.manager.request_id = None
             self.manager.batched = ()
             self.stopped.clear()
-        if response.get("delivery") == "reply_handoff_required":
-            response["handoff_from"] = self.agent_id
-        previous = response.pop("previous_result", None)
         if (
             self.session is not None
             and turn == self.returned_turn != self.session.turn_seq
@@ -444,10 +448,9 @@ class RequestHandler:
         ):
             payload = {**terminal_result_payload(self.session), **previous, "turn_seq": turn, "label": self.session.label}
             agents_db.add_result(self.connection, self.agent_id, turn, payload)
-        answers = {first["id"]: response, **await self._record_later(self.session, later, response)}
         self.save(force=True)
-        for message_id, answer in answers.items():
-            if answer.get("delivery") == "steered":
+        for message_id, answer in {first["id"]: response, **batched}.items():
+            if response.get("delivery") == "steered":
                 self.unread.add(message_id)
                 agents_db.acknowledge(self.connection, message_id, answer)
             else:
@@ -475,6 +478,10 @@ class RequestHandler:
             if changes := body.get("contract_changes"):
                 launch_prompt = session.prompt if session.launch_kind != "shell" else ""
                 await subagent_contract.record_followup(answer, changes, launch_prompt)
+            if answer["delivery"] == "reply_started":
+                # ターンを始めたのは最初の追送だけである。同じ値を返すと、交代で前の追送が後任へ渡らない。
+                # pyfltr: allow-comment(判断の理由)
+                answer["delivery"] = "steered"
         return answers
 
     def _settle(self) -> None:

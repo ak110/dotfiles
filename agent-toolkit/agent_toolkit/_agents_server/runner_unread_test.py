@@ -9,12 +9,19 @@ from unittest.mock import AsyncMock, Mock
 import psutil
 import pytest
 
-from agent_toolkit._agents_server import agent_operations, claude, runner, runner_manager, subagent_contract
+from agent_toolkit._agents_server import agent_operations, claude, runner, runner_client, runner_manager, subagent_contract
 from agent_toolkit._agents_server.runner_test import _AGENT, _create
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
 from agent_toolkit._agents_server.session_state import SessionState
 from agent_toolkit._agents_server.state_resume import ResumePrompt
-from agent_toolkit._common import agents_db, agents_replies, delivery_class, message_format, session_record_paths
+from agent_toolkit._common import (
+    agents_db,
+    agents_replacement,
+    agents_replies,
+    delivery_class,
+    message_format,
+    session_record_paths,
+)
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     FakeBackend,
@@ -24,7 +31,8 @@ from agent_toolkit._testing.agents_server_support import (
 )
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.runner_support import Engine, Place, conversation, ended, start_explore, until
+from agent_toolkit._testing.runner_support import Engine, Hold, Place, conversation, ended, start_explore, until
+from agent_toolkit._testing.runner_support import _hold as _hold
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -289,8 +297,34 @@ async def test_sends_held_during_a_turn_reach_the_next_turn_together_in_order(
     positions = [delivered.index(f"指示その{number}") for number in (1, 2, 3)]
     assert positions == sorted(positions)
     assert all(message_format.request_marker(row["id"]) in delivered for row in _sends(agent_id))
-    assert [json.loads(row["response"])["delivery"] for row in _sends(agent_id)] == ["reply_started"] * 3
+    assert [json.loads(row["response"])["delivery"] for row in _sends(agent_id)] == ["reply_started", "steered", "steered"]
     assert changed == [("reply_started", {"古い": "新しい"})]
+    with agents_db.connect() as connection:
+        assert agents_replacement.carried(connection, agent_id)["received"] == [row["id"] for row in _sends(agent_id)]
+    assert _reports(agent_id, "notice") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("record")
+async def test_an_interrupt_while_recording_a_batched_send_does_not_drop_the_next_send(
+    caller: pathlib.Path, place: Place, hold: Hold, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    async def record_followup(*_arguments: Any) -> None:
+        await asyncio.to_thread(runner_client._post, agent_id, "interrupt", {})
+        await until(hold.stopped)
+        await asyncio.to_thread(runner_client._post, agent_id, "send", {"prompt": "後の指示"})
+
+    monkeypatch.setattr(subagent_contract, "record_followup", record_followup)
+    monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        for prompt, changes in (("指示その1", None), ("指示その2", {"古い": "新しい"})):
+            await agent_operations.send_message(agent_id, prompt, contract_changes=changes)
+        place.release.set()
+        await until(lambda: len(_sends(agent_id)) == 3 and all(row["consumed_at"] is not None for row in _sends(agent_id)))
+        await ended(agent_id)
+    assert "後の指示" in place.prompts[-1] and len(place.prompts) == 3
     assert _reports(agent_id, "notice") == []
 
 
