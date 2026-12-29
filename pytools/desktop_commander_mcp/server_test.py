@@ -31,6 +31,10 @@ class _Gateway(http.server.ThreadingHTTPServer):
         self.initialize_params: list[dict[str, object]] = []
         self.accepts_initialize = True
         self.conflict_on_get = False
+        self.probes = 0
+        self.notification = threading.Event()
+        self.release_notification = threading.Event()
+        self.release_notification.set()
         self.get_released: threading.Event | None = None
         self.streams: dict[object, queue.SimpleQueue[list[dict[str, object]]]] = {}
         self.cancelled: list[object] = []
@@ -61,6 +65,7 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
         del format, args
 
     def do_GET(self) -> None:
+        self.gateway.probes += 1
         if self.gateway.get_released is not None:
             self.gateway.get_released.wait()
             return
@@ -91,11 +96,18 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
             )
         elif session not in self.gateway.sessions:
             self._reply(404, {"error": {"code": -32001, "message": "Session not found"}})
+        elif message["method"] == "broken":
+            self.wfile.write(b"bad status\r\n\r\n")
+        elif message["method"] == "truncated":
+            self.wfile.write(b"HTTP/1.0 200 OK\r\nContent-Length: 10\r\n\r\nx")
         elif message["method"] == "unknown":
             self._reply(404, {"error": {"code": -32601, "message": "Method not found"}}, session)
         elif message["method"] == "tools/slow":
             self._reply_after_other_request(message)
         else:
+            if message["method"] == "notifications/initialized":
+                self.gateway.notification.set()
+                assert self.gateway.release_notification.wait(10)
             if message["method"] == "notifications/cancelled":
                 self.gateway.cancelled.append(message["params"]["requestId"])
             self.gateway.sessions[session].append(message["method"])
@@ -248,6 +260,8 @@ def test_original_not_found_is_returned_when_renewal_fails(gateway: _Gateway, cl
     assert status == 404
     assert json.loads(body)["error"]["message"] == "Session not found"
     gateway.accepts_initialize = True
+    client.open()
+    assert gateway.probes == 0
     assert client.call(session)[0] == 200
 
 
@@ -273,6 +287,26 @@ def test_multiple_clients_share_one_upstream_session_and_survive_single_delete(g
     assert len(gateway.sessions) == 1
 
 
+def test_slow_notification_allows_other_clients(gateway: _Gateway, client: _Client) -> None:
+    first = client.open()
+    gateway.release_notification.clear()
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        pending = pool.submit(client.send, "POST", first, {"method": "notifications/initialized"})
+        try:
+            assert gateway.notification.wait(5)
+            second = client.open()
+            assert client.send("DELETE", second)[0] == 200
+            assert not pending.done()
+        finally:
+            gateway.release_notification.set()
+        assert pending.result()[0] == 202
+
+
+@pytest.mark.parametrize("method", ["broken", "truncated"])
+def test_bad_upstream_response_returns_bad_gateway(client: _Client, method: str) -> None:
+    assert client.call(client.open(), method)[0] == 502
+
+
 def test_slow_probe_keeps_the_shared_session(gateway: _Gateway, client: _Client, monkeypatch: pytest.MonkeyPatch) -> None:
     first = client.open()
     monkeypatch.setattr(_sessions, "_PROBE_TIMEOUT", 0.1)
@@ -296,6 +330,8 @@ def test_restarted_proxy_keeps_the_upstream_session(
 
     restart_proxy()
     session = client.open()
+    notification: dict[str, object] = {"method": "notifications/initialized"}
+    assert client.send("POST", session, notification)[0] == 202
     call: dict[str, object] = {"id": 7, "method": "tools/call", "params": {"_meta": {"progressToken": 1}}}
     assert client.send("POST", session, call)[0] == 200
     restart_proxy()
@@ -304,6 +340,8 @@ def test_restarted_proxy_keeps_the_upstream_session(
     assert before["id"] != after["id"] and before["params"] != after["params"]
     status, other, body = client.send("POST", None, {"id": 2, "method": "initialize", "params": {}})
     assert status == 200 and other != session
+    assert client.send("POST", other, notification)[0] == 202
+    assert next(iter(gateway.sessions.values())).count("notifications/initialized") == 1
     assert json.loads(body)["result"] == {"serverInfo": {"name": "dc"}}
     assert len(gateway.initialize_params) == 1
 

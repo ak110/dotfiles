@@ -142,6 +142,7 @@ class UpstreamSessions:
         self._init_result: object = {}
         self._upstream_initialized = False
         self._renewing = threading.Lock()
+        self._notifying = threading.Lock()
         self._id_prefix = f"mcp-auth-proxy-{secrets.token_hex(8)}"
         self._serial = itertools.count(1)
         self._requests: collections.OrderedDict[tuple[str, str], str] = collections.OrderedDict()
@@ -161,15 +162,25 @@ class UpstreamSessions:
             if saved is not None and isinstance(session := saved.get("session"), str) and "result" in saved:
                 self._shared_session = session
                 self._init_result = saved["result"]
+                self._upstream_initialized = saved.get("initialized", True) is True
 
-    def _share_locked(self, session: str, init_result: object) -> None:
+    def _share_locked(self, session: str, init_result: object, *, initialized: bool) -> None:
         self._shared_session = session
         self._init_result = init_result
+        self._upstream_initialized = initialized
+        self._notifying = threading.Lock()
+        self._save_locked()
+
+    def _save_locked(self) -> None:
         if self._record is None:
             return
         pending = self._record.with_name(self._record.name + ".tmp")
         try:
-            pending.write_text(json.dumps({"session": session, "result": init_result}), encoding="utf-8")
+            if self._shared_session is None:
+                self._record.unlink(missing_ok=True)
+                return
+            record = {"session": self._shared_session, "result": self._init_result, "initialized": self._upstream_initialized}
+            pending.write_text(json.dumps(record), encoding="utf-8")
             os.replace(pending, self._record)
         except OSError as error:
             LOGGER.warning("session record not saved: %s", error)
@@ -257,6 +268,7 @@ class UpstreamSessions:
         if self._shared_session == lost:
             self._shared_session = None
             self._upstream_initialized = False
+            self._save_locked()
 
     def _forward_initialize(self, body: bytes, headers: dict[str, str], message: dict[str, object]) -> Forwarded:
         with self._renewing:
@@ -271,6 +283,8 @@ class UpstreamSessions:
                     {"Content-Type": "application/json", SESSION_HEADER: alias},
                     json.dumps(synthesized).encode("utf-8"),
                 )
+            if self._shared_session is not None:
+                self._clear_lost_locked(self._shared_session)
             connection, response = self._send("POST", body, headers, _RENEW_TIMEOUT)
             payload = response.read()
             upstream = response.getheader(SESSION_HEADER)
@@ -278,8 +292,7 @@ class UpstreamSessions:
                 return connection, response, payload
             content_type = response.getheader("Content-Type") or "application/json"
             connection.close()
-            self._share_locked(upstream, _extract_init_result(payload))
-            self._upstream_initialized = False
+            self._share_locked(upstream, _extract_init_result(payload), initialized=False)
             alias = f"{_ALIAS_PREFIX}{secrets.token_hex(16)}"
             self._record_alias_locked(alias, upstream)
             return _local_response(
@@ -289,23 +302,33 @@ class UpstreamSessions:
             )
 
     def _forward_initialized_notification(self, session: str, body: bytes, headers: dict[str, str]) -> Forwarded:
-        with self._renewing:
-            current = self._resolve_locked(session)
-            if self._shared_session == current and self._upstream_initialized:
-                return _local_response(http.HTTPStatus.ACCEPTED, {SESSION_HEADER: session}, b"")
-            connection, response = self._send("POST", body, _with_session(headers, current))
-            if response.status != http.HTTPStatus.NOT_FOUND:
-                if response.status < http.HTTPStatus.BAD_REQUEST and self._shared_session == current:
-                    self._upstream_initialized = True
-                return connection, response, b""
-            payload = response.read()
-            if _LOST_MESSAGE not in payload:
-                return connection, response, payload
-            connection.close()
-            renewed = self._renew_locked(session, current, headers)
-            if renewed is None:
-                return _local_response(http.HTTPStatus.NOT_FOUND, {"Content-Type": "application/json"}, payload)
-            return _local_response(http.HTTPStatus.ACCEPTED, {SESSION_HEADER: session}, b"")
+        while True:
+            with self._renewing:
+                notifying = self._notifying
+            with notifying:
+                with self._renewing:
+                    if notifying is not self._notifying:
+                        continue
+                    current = self._resolve_locked(session)
+                    if self._shared_session == current and self._upstream_initialized:
+                        return _local_response(http.HTTPStatus.ACCEPTED, {SESSION_HEADER: session}, b"")
+                connection, response = self._send("POST", body, _with_session(headers, current))
+                if response.status != http.HTTPStatus.NOT_FOUND:
+                    with self._renewing:
+                        if (
+                            response.status < http.HTTPStatus.BAD_REQUEST
+                            and self._shared_session == current
+                            and notifying is self._notifying
+                        ):
+                            self._upstream_initialized = True
+                            self._save_locked()
+                    return connection, response, b""
+                payload = response.read()
+                if _LOST_MESSAGE not in payload:
+                    return connection, response, payload
+                connection.close()
+                if self._renew(session, current, headers) is None:
+                    return _local_response(http.HTTPStatus.NOT_FOUND, {"Content-Type": "application/json"}, payload)
 
     def _handle_get_response(
         self, current: str, connection: http.client.HTTPConnection, response: http.client.HTTPResponse
@@ -366,6 +389,7 @@ class UpstreamSessions:
         if self._shared_session is not None and self._shared_session != lost:
             self._record_alias_locked(session, self._shared_session)
             return self._shared_session
+        self._clear_lost_locked(lost)
         try:
             renewed, init_result = self._initialize(headers)
         except (OSError, http.client.HTTPException) as error:
@@ -374,8 +398,7 @@ class UpstreamSessions:
         if renewed is None:
             LOGGER.error("session renewal failed: upstream rejected initialize")
             return None
-        self._share_locked(renewed, init_result)
-        self._upstream_initialized = True
+        self._share_locked(renewed, init_result, initialized=True)
         for key in [alias for alias, target in self._aliases.items() if target == lost]:
             self._aliases[key] = renewed
         self._record_alias_locked(session, renewed)
