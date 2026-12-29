@@ -28,6 +28,7 @@ from agent_toolkit._testing.agents_server_support import (
     FakeClaudeClient,
     ResultMessage,
     SystemMessage,
+    _complete,
 )
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -452,3 +453,58 @@ def test_unread_send_to_an_agent_that_kept_failing_can_be_sent_again(
         assert runner.run(_AGENT) == 1
         response = json.loads(agents_db.message(connection, message_id)["response"])
     assert response["error"]["delivery_class"] == delivery_class.RESENDABLE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "kept"),
+    [
+        ({"message": "Individual quota reached.", "usageLimit": {"resetsAt": "2099-01-01T00:00:00+00:00"}}, False),
+        ({"message": "一時的な失敗"}, True),
+        (None, True),
+    ],
+    ids=["usage-limit", "other-failure", "completed"],
+)
+async def test_queued_sends_do_not_reenter_a_conversation_stopped_by_the_usage_limit(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: dict[str, Any] | None,
+    kept: bool,
+) -> None:
+    run = Engine._run
+
+    def fail_first(self: Engine, session: SessionState) -> None:
+        if error is None or len(place.prompts) > 1:
+            run(self, session)
+            return
+
+        async def work() -> None:
+            while not place.release.is_set():
+                await asyncio.sleep(0.01)
+            session.observe_model_output()
+            _complete(session, message="着手", error=error)
+
+        self.pending.append(asyncio.create_task(work()))
+
+    monkeypatch.setattr(Engine, "_run", fail_first)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller, "agy:gemini-4-neon/medium"))["session_id"]
+        for text in ("追加1", "追加2"):
+            assert (await agent_operations.send_message(agent_id, text))["delivery"] == "queued"
+        place.release.set()
+        await ended(agent_id)
+        notices = [report["body"] for report in _reports(agent_id, "notice")]
+        if kept:
+            assert len(place.prompts) == 2 and all(text in place.prompts[1] for text in ("追加1", "追加2"))
+            assert notices == []
+            return
+        assert len(place.prompts) == 1
+        assert [agents_replies.sent_mark(sent) for sent in _sends(agent_id)] == ["not_delivered"] * 2
+        assert ["追加1" in notices[0], "追加2" in notices[1]] == [True, True] and len(notices) == 2
+        assert all(f"--handoff-from {agent_id}" in notice for notice in notices)
+        assert [report["status"] for report in _reports(agent_id, "result")] == ["failed"]
+        await agent_operations.send_message(agent_id, "枠が戻った後の依頼")
+        await ended(agent_id)
+    assert len(place.prompts) == 2 and "枠が戻った後の依頼" in place.prompts[1]

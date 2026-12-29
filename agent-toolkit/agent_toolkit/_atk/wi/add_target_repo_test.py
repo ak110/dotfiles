@@ -580,7 +580,7 @@ def test_validate_rejects_unresolvable_frontmatter_target_repo_in_one_failure(tm
             target_commit=None,
         )
 
-    assert "`--target-repo`へローカルworktreeのパスかリモートURLを指定" in error_info.value.next_action
+    assert "`--target-repo`へローカルworktreeのパス、リモートURL、登録済みの短縮名" in error_info.value.next_action
 
 
 @pytest.mark.parametrize(

@@ -471,3 +471,24 @@ def test_runner_can_wait_for_all_children_without_starting_wait(monkeypatch: pyt
     agent_rows.start(_CHILD, _OWNER, parent_id="a2-parent")
     for message in (_stop(), advisor.compact_wait_notice(_OWNER)):
         assert f"待機中: {_CHILD}" in message and message.count(_CHILD) == 1
+
+
+@pytest.mark.usefixtures("only_advisor")
+@pytest.mark.parametrize(
+    ("message", "delegated", "warned"),
+    [
+        ("続行できない区分: context_handoff\n続行できない理由: 残りは検証\n引き継ぎ記録: /handoff.md", True, False),
+        ("状態: completed\n結果: 完了", True, True),
+        ("待機中: a2-another", True, True),
+        ("続行できない区分: owner_input\n続行できない理由: 入力待ち", True, True),
+        ("続行できない区分: context_handoff\n続行できない理由: 残りは検証", False, True),
+    ],
+)
+def test_a_worker_handing_over_leaves_its_children_to_the_successor(
+    monkeypatch: pytest.MonkeyPatch, message: str, delegated: bool, warned: bool
+) -> None:
+    if delegated:
+        monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
+        monkeypatch.setenv(delegated_session.OWNER_SESSION_ENV, "upstream")
+    agent_rows.start(_CHILD, _OWNER)
+    assert (_WARNING_BODY in _stop(last_assistant_message=message)) is warned

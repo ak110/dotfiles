@@ -124,6 +124,9 @@ class Runner(RequestHandler):
                 case "send" if any(map(self._busy, ("interrupt", "close"))):
                     continue
                 case "send" if not held and not self.closing and not self._busy("send") and not self._busy("effort"):
+                    if (reason := self._unavailable()) is not None:
+                        self.answers[request["id"]] = runner_answers.unavailable(self.agent_id, reason)
+                        continue
                     if not self._takes_input():
                         if request["response"] is None:
                             agents_db.acknowledge(self.connection, request["id"], {"delivery": "queued"})
@@ -163,6 +166,15 @@ class Runner(RequestHandler):
         engine = json.loads(self.agent["row"])["engine"] if session is None else session.engine
         backend = backends.backend_class(engine)
         return backend is not None and backend.ACCEPTS_INPUT_WHILE_RUNNING
+
+    def _unavailable(self) -> str | None:
+        """利用枠の上限などで終わった会話へ溜まった追送を続けて渡すと、同じ失敗を繰り返し、交代が遅れる。
+        終えた後に届いた追送は、枠が戻った後のこともあるため、次のランナーがそのまま渡す。 pyfltr: allow-comment(判断の理由)
+        """
+        session = self.session
+        if session is None or not session.result_available or session.status != "failed":
+            return None
+        return self.manager._unavailable_reason(session)
 
     def _takes_input(self) -> bool:
         session = self.session
