@@ -2,7 +2,6 @@ import copy
 import datetime
 import json
 import logging
-import os
 import re
 import sys
 import typing
@@ -24,11 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 _MANAGED_SETTINGS_RELATIVE = Path("share") / "claude_settings_json_managed.json"
-_SETTINGS_PATH = claude_common.SETTINGS_JSON_PATH
 _MANAGED_CONFIG_RELATIVE = Path("share") / "claude_json_managed.json"
-_CONFIG_PATH = (
-    claude_common.CLAUDE_HOME if Path(os.environ.get("CLAUDE_CONFIG_DIR", "")).is_absolute() else Path.home()
-) / ".claude.json"
 _BELL_COMMAND = r"""printf %s '{"terminalSequence":"\u0007"}'"""
 _INPUT_BELL_MATCHER = "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input"
 
@@ -219,7 +214,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     overrides = _platform_overrides(managed_settings_path)
     updates = (
         (
-            _SETTINGS_PATH,
+            claude_common.settings_json_path(),
             partial(
                 update_claude_settings,
                 managed_settings_path,
@@ -231,7 +226,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             ),
         ),
         (
-            _CONFIG_PATH,
+            host_homes.claude_json_path(),
             partial(
                 update_claude_settings,
                 dotfiles_root / _MANAGED_CONFIG_RELATIVE,
@@ -701,7 +696,7 @@ def _warn_orphan_dotfiles_hook_commands(settings: dict, managed: dict, managed_p
                     logger.warning(
                         "配布原本に存在しないフックコマンド（settings.json）: "
                         f"{command}。"
-                        f"{log_format.home_short(host_homes.claude_config_dir() / 'settings.json')}のhooksでこのコマンドの参照先を確認し、"
+                        f"{log_format.home_short(claude_common.settings_json_path())}のhooksでこのコマンドの参照先を確認し、"
                         "不要なら該当フックを削除する",
                     )
 

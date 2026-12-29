@@ -22,6 +22,7 @@ def test_claude_config_dir_accepts_only_absolute_value(
     expected = configured if uses_value else pathlib.Path.home() / ".claude"
     assert host_homes.claude_config_dir() == expected
     assert host_homes.claude_config_dir(home=tmp_path / "home") == (configured if uses_value else tmp_path / "home" / ".claude")
+    assert host_homes.claude_json_path() == (configured if uses_value else pathlib.Path.home()) / ".claude.json"
 
 
 def test_claude_config_dir_reads_given_environment(tmp_path: pathlib.Path) -> None:

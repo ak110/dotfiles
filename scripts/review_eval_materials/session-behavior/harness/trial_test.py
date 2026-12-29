@@ -202,3 +202,25 @@ def test_claude_delivery_mock_returns_guidance_of_the_requested_revision(
         record = tmp_path / f"runs/example--{label}.jsonl"
         meta = trial.record_meta({"host": "claude"}, work, record, tmp_path / "changed.json")
         assert meta["changed_mocks"] == [" M bin/send-to-user"]
+
+
+@pytest.mark.parametrize("error", [None, trial.QuotaBlocked("枠切れ"), trial.subject_sandbox.SandboxError("隔離できない")])
+def test_batch_reports_partial_failure_by_exit_code(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Exception | None
+) -> None:
+    def run(_out: pathlib.Path, _case: str, _rev: str, label: str, *_args: object) -> dict[str, str]:
+        if error is not None and label == "head-1":
+            raise error
+        return {"label": label}
+
+    monkeypatch.setattr(trial, "run", run)
+    monkeypatch.setattr(trial, "check_quota", lambda _host: None)
+    monkeypatch.setattr(trial, "_cases", lambda _out: None)
+    monkeypatch.setattr(sys, "argv", ["trial.py", "batch", "--out", str(tmp_path), "old", "head", "case"])
+    if error is None:
+        trial.main()
+    else:
+        with pytest.raises(SystemExit) as exit_info:
+            trial.main()
+        assert exit_info.value.code == 1
+    assert '{"label": "old-1"}' in capsys.readouterr().out

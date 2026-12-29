@@ -422,9 +422,7 @@ def _verify_target_plugins(
     if setting_mismatches:
         failures.append(f"enabledPlugins の設定不一致: {', '.join(setting_mismatches)}")
         if not old_cli:
-            next_action = (
-                f"{log_format.home_short(claude_common.SETTINGS_JSON_PATH)} の enabledPlugins で対象プラグインの設定を確認する"
-            )
+            next_action = f"{log_format.home_short(claude_common.settings_json_path())} の enabledPlugins で対象プラグインの設定を確認する"
     if failures:
         raise claude_plugin_settings.PluginSettingsError(" / ".join(failures), next_action)
     logger.info(log_format.format_status("plugins", "インストール後の導入状態と設定を確認しました"))
