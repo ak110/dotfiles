@@ -25,7 +25,7 @@ _SEPARATE_SOURCES = frozenset({SURPLUS_SOURCE, "session-review", "periodic-opera
 _NAME = re.compile(r"\d{8}-\d{6}-\d{3}\.md")
 
 
-class _Defect(NamedTuple):
+class Defect(NamedTuple):
     at: datetime.datetime
     origin: defect_origin.Origin
     separate: bool
@@ -35,7 +35,7 @@ def _registered_at(name: str) -> datetime.datetime:
     return datetime.datetime.strptime(name[:15], "%Y%m%d-%H%M%S").astimezone()
 
 
-def _defects(wi_dir: pathlib.Path, since: datetime.date) -> list[_Defect]:
+def read_defects(wi_dir: pathlib.Path, since: datetime.date) -> list[Defect]:
     found = []
     for path in sorted(wi_dir.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")):
         if not _NAME.fullmatch(path.name) or path.name[:8] < f"{since:%Y%m%d}":
@@ -43,11 +43,11 @@ def _defects(wi_dir: pathlib.Path, since: datetime.date) -> list[_Defect]:
         data, body = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) or ({}, "")
         if data.get("type") == "uwi" or data.get("state") == "rejected" or not defect_origin.expected(data, body):
             continue
-        found.append(_Defect(_registered_at(path.name), defect_origin.read(body), data.get("source") in _SEPARATE_SOURCES))
+        found.append(Defect(_registered_at(path.name), defect_origin.read(body), data.get("source") in _SEPARATE_SOURCES))
     return found
 
 
-def _rate(adopted: dict[str, datetime.datetime], defects: list[_Defect], days: int, now: datetime.datetime) -> tuple[str, str]:
+def _rate(adopted: dict[str, datetime.datetime], defects: list[Defect], days: int, now: datetime.datetime) -> tuple[str, str]:
     """率と、見つかり方ごとの件数。追跡を終えた採用だけを母数にする。 pyfltr: allow-comment(判断の理由)"""
     span = datetime.timedelta(days=days)
     tracked = {name: at for name, at in adopted.items() if at + span <= now}
@@ -67,15 +67,42 @@ def _rate(adopted: dict[str, datetime.datetime], defects: list[_Defect], days: i
     return f"{len(hit) / len(tracked):.1%}（{len(hit)}/{len(tracked)}）", "・".join(f"{way}{ways[way]}" for way in sorted(ways))
 
 
-def _recorded(defects: list[_Defect], counted: list[_Defect], blank: int, last: datetime.date) -> bool:
+def _recorded(defects: list[Defect], counted: list[Defect], blank: int, last: datetime.date) -> bool:
     """記入を始める前の期間を0%と読ませない。種別のない頃は、不具合の件数も0に見える。 pyfltr: allow-comment(判断の理由)"""
     if counted:
         return blank * 2 <= len(counted)
     return any(defect.origin.written and defect.at.date() <= last for defect in defects)
 
 
+def defect_rates(
+    adopted: dict[str, datetime.datetime], defects: list[Defect], days: Iterable[datetime.date], now: datetime.datetime
+) -> list[tuple[str, str]] | None:
+    """`TRACKED_DAYS`ごとの率と見つかり方。記入を始める前の期間はNoneを返す。 pyfltr: allow-comment(判断の理由)"""
+    period = set(days)
+    ordinary = [defect for defect in defects if not defect.separate]
+    counted = [defect for defect in ordinary if defect.at.date() in period]
+    blank = sum(not defect.origin.written for defect in counted)
+    if not _recorded(defects, counted, blank, max(period)):
+        return None
+    return [_rate(adopted, ordinary, span, now) for span in TRACKED_DAYS]
+
+
+def ordinary_adoptions(
+    wi_dir: pathlib.Path, processed: list[dict[str, Any]], days: Iterable[datetime.date]
+) -> dict[str, datetime.datetime]:
+    """率の母数にする、平日に採用した余り枠でないAWI。 pyfltr: allow-comment(判断の理由)"""
+    weekdays = {day for day in days if day.weekday() < 5}
+    return {
+        wi["name"]: wi["at"]
+        for wi in processed
+        if wi["counted"]
+        and wi["at"].astimezone().date() in weekdays
+        and (header_of(wi_dir, wi["name"]) or {}).get("source") != SURPLUS_SOURCE
+    }
+
+
 def _defect_cells(
-    adopted: dict[str, datetime.datetime], defects: list[_Defect], days: Iterable[datetime.date], now: datetime.datetime
+    adopted: dict[str, datetime.datetime], defects: list[Defect], days: Iterable[datetime.date], now: datetime.datetime
 ) -> list[str]:
     period = set(days)
     registered = [defect for defect in defects if defect.at.date() in period]
@@ -89,9 +116,8 @@ def _defect_cells(
         for defect in registered
     )
     rest = [f"不明{unknown}・記入なし{blank}／{len(counted)}", f"{noticed}"]
-    if not _recorded(defects, counted, blank, max(period)):
+    if (rates := defect_rates(adopted, defects, period, now)) is None:
         return ["不明"] * (len(TRACKED_DAYS) + 1) + rest
-    rates = [_rate(adopted, [defect for defect in defects if not defect.separate], span, now) for span in TRACKED_DAYS]
     return [*(rate for rate, _ in rates), rates[0][1] or "なし", *rest]
 
 
@@ -115,7 +141,7 @@ def quality_rows(
             times[day][wi["name"]] = wi["at"]
     failure = None
     try:
-        defects = _defects(wi_dir, min(times))
+        defects = read_defects(wi_dir, min(times))
     except (OSError, ValueError) as error:
         defects, failure = [], f"不備の記録を読めない: {error}"
     first, second = TRACKED_DAYS
@@ -133,13 +159,7 @@ def quality_rows(
         needed_bugs = sum(header.get("kind") == "bug" and header.get("source") != SURPLUS_SOURCE for header in headers.values())
         share = f"（{bugs / len(headers):.0%}）" if headers else ""
         cells = [f"{len(headers)}", f"{bugs}{share}", f"{needed_bugs}", f"{features}", f"{len(headers) - bugs - features}"]
-        ordinary = {
-            name: at
-            for day in days
-            if day.weekday() < 5
-            for name, at in times[day].items()
-            if headers[name].get("source") != SURPLUS_SOURCE
-        }
+        ordinary = ordinary_adoptions(wi_dir, processed, days)
         cells += ["不明"] * 5 if failure else _defect_cells(ordinary, defects, days, now)
         lines.append(f"| {label} | {' | '.join(cells)} |")
     lines += [

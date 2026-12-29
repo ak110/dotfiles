@@ -57,7 +57,7 @@ def test_slow_growth_is_visible_across_weeks_and_places(tmp_path: pathlib.Path, 
         assert main([*shared, "--until", until, "--count", "2", *extra]) == 0
         return capsys.readouterr().out
 
-    alone, defects = _tables(run(here, "here"))
+    alone, defects, _ = _tables(run(here, "here"))
     assert (alone["2026-12-07"][0], alone["2026-12-14"][0], alone["2026-12-14"][2]) == ("10.00", "13.00", "8.67")
     assert defects["2026-12-14"][:3] == ["3", "3（100%）", "2"]
     place = run(there, "there", "--summary")
