@@ -444,7 +444,7 @@ def _write_claude_record(
     return path
 
 
-@pytest.mark.parametrize("defect", ["model", "usage", "tokens"])
+@pytest.mark.parametrize("defect", ["model", "usage", "tokens", "mixed"])
 @pytest.mark.parametrize("late", [False, True])
 def test_incomplete_charges_hold_the_rest_of_the_estimate(tmp_path, spending, clock, monkeypatch, defect, late):
     _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
@@ -457,15 +457,17 @@ def test_incomplete_charges_hold_the_rest_of_the_estimate(tmp_path, spending, cl
         record.write_text(json.dumps(first), encoding="utf-8")
         assert spending.refresh("claude")
         assert spending.reserved_usd("claude") == 0
-    if defect == "tokens":
+    if defect == "mixed":
+        second["message"]["usage"] = {"input_tokens": 3_000_000, "output_tokens": None}
+    elif defect == "tokens":
         second["message"]["usage"] = {"output_tokens": None}
     else:
         second["message"][defect] = "unpriced" if defect == "model" else None
     record.write_text("\n".join(map(json.dumps, [first, second])), encoding="utf-8")
     monkeypatch.setattr(payg_spending, "_default", spending)
     status = payg_budget.check_payg_budget("claude", "100", now=clock.now)
-    assert status.used_usd == _unit()
-    assert spending.reserved_usd("claude") == 10 - _unit()
+    assert status.used_usd == _unit() * (4 if defect == "mixed" else 1)
+    assert spending.reserved_usd("claude") == max(0, 10 - status.used_usd)
     assert payg_budget.display_fields(status, key_configured=True)["usage_state"] == "unknown"
     record.write_text(original, encoding="utf-8")
     assert spending.refresh("claude")

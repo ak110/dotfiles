@@ -92,7 +92,7 @@ def _record_charges(
                 if price.usd is None or not valid_usage(engine, entries[price.index]):
                     complete = False
                     unpriced.append(price.moment.timestamp())
-                else:
+                if price.usd is not None:
                     amounts[repr(price.identity)] = (price.moment.timestamp(), price.usd)
                     if price.tier_recorded:
                         tiers.append(repr(price.identity))
