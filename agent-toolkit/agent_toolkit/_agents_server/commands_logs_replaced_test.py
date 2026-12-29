@@ -216,4 +216,5 @@ def test_markdown_identifies_each_workspace(
     assert output.count("# Session:") == output.count("| セッションID |") == 1
     for project in ("one", "two"):
         assert output.index(f"/project-{project}") < output.index(f"branch-{project}") < output.index(f"発話-{project}")
-    assert output.index("発話-one") < output.index("/project-two")
+    assert "発話-one\n\n---\n\n## 記録 2\n\nプロジェクト: /project-two" in output
+    assert output.count("### Human") == 2

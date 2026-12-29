@@ -101,14 +101,17 @@ def render_session(
     ):
         lines.append(f"| {label} | {_escape_cell(value or '記録なし')} |")
     lines.append("")
+    level = 2 if len(common) == len(fields) else 3
     for index, (record_path, records) in enumerate(parts):
+        if len(common) != len(fields):
+            lines.extend(["---", "", f"## 記録 {index + 1}", ""])
         for name, values in fields.items():
             if name not in common:
                 lines.extend([f"{name}: {_escape_cell(values[index] or '記録なし')}", ""])
         _render_events(
             lines,
             session_record_format.record_events(engine, _display_records(engine, records)),
-            heading_level=2,
+            heading_level=level,
             include_thinking=include_thinking,
             tool_details=tool_details,
         )
@@ -123,7 +126,7 @@ def render_session(
                 except OSError:
                     continue
                 description = _optional_text(item.get("description")) or _optional_text(item.get("agent_id")) or "Subagent"
-                lines.extend([f"## Subagent: {description}", ""])
+                lines.extend([f"{'#' * level} Subagent: {description}", ""])
                 agent_type = _optional_text(item.get("agent_type"))
                 if agent_type:
                     lines.extend([f"Type: {agent_type}", ""])
@@ -132,7 +135,7 @@ def render_session(
                     session_record_format.record_events(
                         "claude", _display_records("claude", child_records, is_subagent=True), subagent=True
                     ),
-                    heading_level=3,
+                    heading_level=level + 1,
                     include_thinking=include_thinking,
                     tool_details=tool_details,
                 )
