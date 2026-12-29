@@ -312,8 +312,9 @@ def _network_operation(
         git_env = {
             **environment,
             "GIT_SSH_COMMAND": ssh.command(environment),
+            "GIT_SSH_VARIANT": "ssh",
         }
-        plain_env = {**environment, "GIT_SSH_COMMAND": ssh.PLAIN_COMMAND}
+        plain_env = {**environment, "GIT_SSH_COMMAND": ssh.PLAIN_COMMAND, "GIT_SSH_VARIANT": "ssh"}
     before = snapshot()
     forward_stderr = not capture_output and stderr is None
     pipe = subprocess.PIPE if forward_stderr else stderr
