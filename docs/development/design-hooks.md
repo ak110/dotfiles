@@ -193,6 +193,10 @@ circeで汎用の`Agent`により作った担当は、拒否があった12月7�
 - Claude Code 2.1.337（2026年12月6日）では、1つのメッセージに並べた呼び出しのPreToolUseの発火時点で、同じメッセージの`tool_use`は記録に書かれていない。
   並べた2件目の発行と、拒否を読んだ後の再発行の間隔はどちらも入力の長さに比例して伸び、固定の時間差では分けられない。
 - `web-fetch`は拒否の対象から外す。
+- Antigravityでは、委譲先の`invoke_subagent`（`TypeName`が汎用の定義・`self`・`research`・役割名のもの）と`run_workflow`を同じ理由の行で判定する。
+  2026年12月23日から30日の2ホストの853会話のうち、10会話の46回が`invoke_subagent`を3〜7件並べて起動し、人数の上限とモデルの選択を通らなかった。
+  `run_workflow`は12月25日に6件を並べて利用枠を使い切り、同時に動いていたほかの2つの担当も止めた。
+  この起動は全部が`agents_server`の担当によるもので、人が直接使う会話は対象にしない。
   claude.aiのアカウントでログインしたClaude Code 2.1.287以降では、機能フラグが有効な会話でメイン会話から`WebFetch`が外れる。
   Webページの取得は`web-fetch`の起動になる（公式文書「Tools reference」の「The web-fetch subagent」）。
   `permissions.deny`で無効にする案より、独自の対応をやめてClaude Codeの標準の作法に合わせる方が保守が少ない。
