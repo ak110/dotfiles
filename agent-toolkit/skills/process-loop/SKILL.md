@@ -91,7 +91,8 @@ description: >
     agyの余りは、クレジットの鍵がある場所でも調査に使う（この指定では枠だけが使われる）。
     従量課金とAPIクレジットは使わない。
     調査・起票・実装は`execute`に任せ、レビューと検証は通常と同じに行う。
-  - 調査は、不具合の多い所、遅いか不安定なCI、規範の食い違いや写し、または`agent-basics:improve-agent-readiness/references/latent-bug-audit.md`の6観点の読み取り専用点検から選ぶ。
+  - 調査は、最新の週次の報告（`atk wi grep -l --type=uwi --state=all --target-repo=all '^weekly_slot: meta@'`の最後の名前）の`## 次に直すこと`の順に、まだ扱うWIのない不満の原因から選ぶ。
+    見出しがないか、残りがなければ、不具合の多い所、遅いか不安定なCI、規範の食い違いや写し、または`agent-basics:improve-agent-readiness/references/latent-bug-audit.md`の6観点の読み取り専用点検から選ぶ。
     取り込み済みの変更も、状態・設定・試験が増えた所から、機能を保って重複を減らせるか調べる。
     6観点点検では、オーケストレーターが個人・プロジェクトの規範で製品別の指定を確かめる。
     指定があれば対象外を除き、観点と適用条件を第1段の依頼に明記する。
